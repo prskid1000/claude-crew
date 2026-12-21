@@ -1,8 +1,8 @@
 """_kit.tracker + tracker vendors (_kit "tracker"; tracker vendors): pure helpers, the local store flow, and the
 request each REST vendor builds (net.http recorded, no network).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area tracker. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import contextlib
 import importlib
-import json
 
 import pytest
 
@@ -34,7 +34,7 @@ def tr(kit_env, monkeypatch):
     T._ST.update(statuses=None, init=False)
 
 
-def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
+def test_tracker_pure_and_local_flow(tr, monkeypatch):
     tr('none')
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
@@ -57,14 +57,14 @@ def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
     monkeypatch.setattr(ti, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
     assert ti.scopes_check(['L9', 'L2']) == ([('L9', ['odd'])], ['L2'])   # the setup -Check row: unmapped names, lists not read
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}
-    assert T.priority_('1') == T.priority_('1') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
+    assert (T.priority_('1'), T.priority_('High')) == ('1', '2') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
     page = 'API error (HTTP 400): <!DOCTYPE HTML><html><head><style>p{x}</style><title>400 Bad Request</title></head><body><h1>Request Header Too Large</h1></body></html>'
     assert T.tr_short(page) == 'API error (HTTP 400): 400 Bad Request Request Header Too Large'   # an HTML error page: its text
     assert T.bug_norm('Hello World') == T.bug_norm('hello  world ')
     d = T.set_desc_section('intro', 'kit:items', 'body 1')
     assert 'body 1' in d and 'intro' in d and 'body 2' in T.set_desc_section(d, 'kit:items', 'body 2') and 'body 1' not in T.set_desc_section(d, 'kit:items', 'body 2')
-    assert T.from_markers(T.to_markers(d)) == d or 'body 1' in T.from_markers(T.to_markers(d))
-    assert T.title_words('Fix the CSV export bug') and T.item_text('t1', 'desc', []) and isinstance(T.status_off('inTest'), bool)
+    assert T.from_markers(T.to_markers(d)) == d
+    assert T.title_words('Fix the CSV export bug') and T.item_text('t1', 'desc', []) and T.status_off('inTest') is False
     assert T.tr_json('noise {"a": 1}') == {'a': 1} and T.tr_ref('o/r#5') == ['o/r', '5'] and T.tr_date('1700000000000') == '2023-11-14T22:13:20'
     assert T.tr_comment('u', '', 't', 1)['id'] == '1' and T.tr_who(1, 'n') == {'id': '1', 'username': 'n'}
     i = T.new_task('L1', 'First task', 'some text')['id']   # New-TrackerTask returns the vendor's {id, url}
@@ -129,11 +129,21 @@ def test_tracker_pure_and_local_flow(tr, capsys, monkeypatch):
     p = T.new_task('L1', 'Parent task', 'p', new_task='test: a second top task')['id']
     T.move_task(i, parent=p)
     assert str(T.get_task(i, fresh=True)['parent'] or '').endswith(str(p))
-    rk = T.resolve_status('inProgress') or T.resolve_status('open')
-    if rk:
-        T.set_status(i, 'inProgress' if T.resolve_status('inProgress') else 'open')
+    T.set_status(i, 'review')
+    assert T.get_task(i, fresh=True)['status'] == 'inReview'
     T.flush_outbox()
-    assert T.tr_none_all() and capsys.readouterr() is not None
+    assert T.tr_none_all()
+    from _kit import jsonio, paths   # prior age is tz-aware: a 'Z' stamp 0.5 h old under an IST clock is fresh, 12.5 h is not
+    monkeypatch.setenv('KIT_NOW', '2026-12-21T12:00:00+05:30')
+    monkeypatch.setenv('KIT_PARAM_PRIOR_VALIDHOURS', '12')
+    for at, ok in (('2026-12-21T06:00:00.000Z', True), ('2026-12-20T18:00:00.000Z', False)):
+        jsonio.write_state(paths.task_file('P7'), {'prior': {'at': at, 'found': []}})
+        with pytest.raises(RuntimeError, match='refused') if not ok else contextlib.nullcontext():
+            T.assert_prior('P7', what='wt new')
+    monkeypatch.delenv('KIT_NOW')
+    gone = {'HTTP 404: task not found': True, 'Issue does not exist or you do not have permission to see it (404)': True, T.TaskGone('401 Team not authorized'): True,
+            'HTTP 401: token expired, resource not found': False, 'invalid token': False, 'timed out': False}
+    assert {str(k): T.task_gone(k) for k in gone} == {str(k): v for k, v in gone.items()}   # an auth error is never "task gone"
     views = []   # a supervise beat views a task once across its processes; a write clears it; a nameless answer: one call
     monkeypatch.setenv('KIT_API_BEAT', 'b1')
     monkeypatch.setattr(T, '_view', lambda x: views.append(x) or ({'id': x, 'name': 'n'} if x != 'z' else {'id': x}))
@@ -182,7 +192,7 @@ def test_tracker_jira_requests(tr, monkeypatch):
     assert 'search/jql?jql=project%20%3D%20%22J%22' in calls[-1][1]
     assert J.wiki('| a | b |\n|---|---|\n| 1 | x |\n\n**bold** `c`') == '||a||b||\n|1|x|\n*bold* {{c}}'
     assert J.adf_text(J.adf('| h |\n|---|\n| v |')) == '| h |\n|---|\n| v |\n'
-    T.TYPE = 'jira-server'
+    monkeypatch.setattr(T, 'TYPE', 'jira-server')
     assert J.jdoc('**x**') == '*x*' and J.auth()['Authorization'].startswith('Basic ')
     with pytest.raises(RuntimeError):
         adapters.invoke('tracker', 'jira', 'move', {'id': 'J-1', 'list': 'OTHER'})
@@ -302,7 +312,7 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     monkeypatch.setattr(CU, 'rest', lambda m, u, b, w: {'comments': [{'id': 9, 'comment': parts}, None]})
     assert adapters.invoke('tracker', 'clickup', 'files', {'id': 'abc'}) == [{'name': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4', 'comment': '9'}, {'name': 'i.png', 'url': 'https://a/i.png', 'comment': '9'}]   # comment files the CLI drops
     monkeypatch.setenv('JIRA_BASE_URL', 'https://j.example')
-    T.TYPE = 'jira'
+    monkeypatch.setattr(T, 'TYPE', 'jira')
     assert adapters.invoke('tracker', 'jira', 'create', {'list': 'J', 'name': 'N', 'description': 'd'}) == {'id': '<new>', 'url': ''}
     out = capsys.readouterr().out
     assert 'DRYRUN: POST https://j.example/rest/api/3/issue  body=' in out
@@ -310,4 +320,3 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     assert R.prio_name('3', 'A B C D') == 'C' and R.prio_name('x', 'A') == 'x' and R.base('NOPE_ENV') == '<NOPE_ENV>'
     rows = R.tag_prune_rows('s', ['a', 'b', 'kit-x'], [], lambda t: 0 if t == 'a' else 1, lambda t: None, keep='kit-')
     assert [r['result'] for r in rows] == ['would delete', 'skipped (in use)', 'skipped (status label)']
-    print(json.dumps(rows))

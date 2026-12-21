@@ -6,9 +6,9 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-310 helpers · L313-747 intest · L750-842 deploy · L845-1264 plan · L1267-1328 run · L1331-1424 restart ·
-  L1427-1879 supervise"""
-import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
+Sections: L21-310 helpers · L313-747 intest · L750-842 deploy · L845-1258 plan · L1261-1326 run · L1329-1423 restart ·
+  L1426-1878 supervise"""
+import base64, contextlib, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
 from _kit import adapters, cli, config, host, jsonio, log, markdown, params, paths, proc, tracker
@@ -942,11 +942,13 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 print(f"deploy record {e}: no -Mrs: its {len(em)} requested MR(s) recorded as the batch ({', '.join(em)})")
         params.add_trigger('deploy')
         bg = osp.join(paths.kit_path('background'), paths.slug('bossy.py deploy plan'))
-        with_suppress(os.remove, osp.join(paths.kit_path('deploys'), 'plan-cache.json'))
+        with contextlib.suppress(OSError):
+            os.remove(osp.join(paths.kit_path('deploys'), 'plan-cache.json'))
         r = jsonio.read_json(bg + '.json')
         if not (isinstance(r, dict) and r.get('pid') and proc.pid_alive(int(r['pid']), r.get('start'))):
             for x in ('.json', '.out', '.err'):
-                with_suppress(os.remove, bg + x)
+                with contextlib.suppress(OSError):
+                    os.remove(bg + x)
         done = [_c(m) for m in mrs]
         hit = [str(r.get('name')) for r in _repos() if any(d.get('target') in envs for d in _ls(r.get('deploys')))]
         if osp.exists(pf):
@@ -960,7 +962,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
     repos = _repos()
     targets = _uniq([d['target'] for r in repos for d in _ls(r.get('deploys')) if d.get('target') and not d.get('laneApk') and not _nt(d['target'])])
     if envs:
-        targets = [t for t in targets if t == envs[0]]
+        targets = [t for t in targets if t in envs]
     t_of = {str(x.get('name')): [d.get('target') for d in _ls(x.get('deploys'))] for x in repos}
     until = None
     fed_of = {}
@@ -1037,7 +1039,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             v = _mem(win, t)
             return float(v if v is not None else (win.get('default') if win.get('default') is not None else util.fparam('deploy.minIntervalHours')))
         return float(win or 0)
-    logged = log.read_log(['deploy-log'], datetime.datetime(2000, 1, 1, tzinfo=UTC))
+    logged = list(log.read_log(['deploy-log'], datetime.datetime(2000, 1, 1, tzinfo=UTC)))   # read twice: MANUAL rows, then each target's last deploy
     host_err = None
     rec_of = {f"{_c(m)}|{x.get('target')}": 1 for x in logged for m in _ls(x.get('mrs'))}
     feeds = {}
@@ -1163,14 +1165,6 @@ def _json_part(s):
     return s[i:]
 
 
-def with_suppress(fn, *a):
-    """Invoke fn(*a) ignoring any exception, returning its result or None."""
-    try:
-        fn(*a)
-    except OSError:
-        pass
-
-
 def _probe_plan(cand, repos, targets, t_of, days, timeout_sec, json_, rows, fail_of):
     """The plan's probes: green-job ancestry first, then one pokey deployed per repo slice, side by side, one deadline (rows filled in place)."""
     lim = max(2, timeout_sec)
@@ -1292,6 +1286,7 @@ def deploy_run(to, repo, mrs, decision, agent):
         print(f'REFUSED deploy run -To {to}: word {decision} is pinned ({why})')
         return 1
     from pokey.lib import deployed
+    failed = 0
     for r, d in rows:
         kd = deployed.deploy_kind(d)
         cmd_deploy = bool((d.get('command') or {}).get('deploy')) and kd != 'command'
@@ -1311,10 +1306,12 @@ def deploy_run(to, repo, mrs, decision, agent):
         except Exception as e:
             o = {'note': str(e)}
         finally:
-            with_suppress(os.remove, rf)
+            with contextlib.suppress(OSError):
+                os.remove(rf)
         o = o if isinstance(o, dict) else {'id': str(o)}
         ref = next((x for x in (o.get('url'), o.get('id')) if x), '')
         note = f" · {o['note']}" if o.get('note') else ''
+        failed += not o.get('id')
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
         if o.get('id') and o.get('id') != 'manual' and agent:   # manual: only waits for a person
             util.kit_cmd('orch', chk + ['-Use', '-Agent', agent])
@@ -1326,6 +1323,7 @@ def deploy_run(to, repo, mrs, decision, agent):
                 mark_run(to, str(r.get('name')), t0, bool(o.get('id')))
             except (OSError, ValueError, TimeoutError) as e:
                 print(f'deploy run: schedule not updated ({e}): deploy watch -Finished {r.get("name")}=success|failed')
+    return 1 if failed else 0
 
 
 # ---- restart: an ssh deploy's services, gated by its busy check right before each restart
@@ -1337,13 +1335,14 @@ def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, un
         kd = deployed.deploy_kind(d) if d else None
         cmd_r = (d or {}).get('command', {}) or {}
         if d and kd != 'ssh' and (kd == 'command' or not cmd_r.get('restart')) and adapters.has_cap('deploy-kind', kd, 'restart'):
+            err = ''
             try:
                 o = deployed.run_deploy_kind(d, 'restart', {'service': service, 'agent': agent})
             except Exception as e:
                 o, err = None, str(e)
             if not (isinstance(o, dict) and o.get('skip')):
                 if o is None:
-                    print(f'FAILED deploy restart {t}: deploy kind {kd} restart gave no answer')
+                    print(f"FAILED deploy restart {t}: deploy kind {kd} restart {f'failed: {err}' if err else 'gave no answer'}")
                     return 1
                 log.write_log('deploy-log', 'restart', {'target': t, 'services': config.split_list([service]), 'gated': False, 'kind': kd})
                 print(f'RESTARTED {t} (deploy kind {kd}): {o}')

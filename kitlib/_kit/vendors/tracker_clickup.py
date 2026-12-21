@@ -23,8 +23,8 @@ def _cli(*args):
         if 'Team not authorized' not in str(e):
             raise
         ids = [str(x) for x in args[1:3] if re.fullmatch(r'[A-Za-z0-9]{1,30}', str(x))]
-        raise RuntimeError(f"{e} -> ClickUp says 401 'Team not authorized' for a task id it does not know: check the full id"
-                           f"{' (' + ids[0] + '?)' if ids else ''}, e.g. from the branch CU-<id> or the task URL; the token is fine when other calls work") from None
+        raise T.TaskGone(f"{e} -> ClickUp says 401 'Team not authorized' for a task id it does not know: check the full id"
+                         f"{' (' + ids[0] + '?)' if ids else ''}, e.g. from the branch CU-<id> or the task URL; the token is fine when other calls work") from None
 
 
 def _err(m):

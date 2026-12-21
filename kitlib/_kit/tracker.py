@@ -7,17 +7,19 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L33-82 hooks · L85-167 setup · L170-426 helpers · L429-619 reads · L622-1099 writes · L1102-1216 prior ·
-  L1219-1390 ask bugs
+Sections: L35-84 hooks · L87-169 setup · L172-443 helpers · L446-636 reads · L639-1111 writes · L1114-1228 prior ·
+  L1231-1399 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
 from urllib.parse import quote, unquote
 
 from . import adapters
+from .clock import minutes_since
 from .config import conf, setting, value, vocab
-from .jsonio import locked, read_state, read_text, update_task_index
+from .jsonio import locked, read_state, read_text, update_task_index, write_atomic
 from .log import write_log
+from .markdown import format_doc
 from .paths import hash_text, kit_path, kit_stamp
 
 TYPE = ''              # $__trType (init sets it)
@@ -216,6 +218,22 @@ def tr_cli(exe, args):
     return out
 
 
+class TaskGone(RuntimeError):
+    """A vendor's own answer that the task id does not exist (ClickUp: 401 'Team not authorized' for an unknown id)."""
+
+
+GONE_RX = r'(?i)\b404\b|not found|does not exist|no such (task|issue|item|ticket)|could not resolve to an? issue|\binvalid (task|issue|item)\b'
+AUTH_RX = r'(?i)\b40[13]\b|unauthori[sz]ed|forbidden|expired|authenticat|invalid (token|api.?key|credential)'
+
+
+def task_gone(err):
+    """A read error that says the task does not exist: a vendor TaskGone, or not-found wording without an auth error (an expired token is not gone)."""
+    if isinstance(err, TaskGone):
+        return True
+    s = str(err or '')
+    return bool(re.search(GONE_RX, s)) and not re.search(AUTH_RX, s)
+
+
 def tr_json(out):
     """__TrJson: the JSON from the first { or [ on; None when none parses."""
     if not out:
@@ -360,8 +378,7 @@ def tr_none(i, what, change=None):
         if not o:
             o = {'id': i, 'name': '', 'status': '', 'parent': None, 'list': '', 'assignees': [], 'description': '', 'comments': []}
         change(o)
-        with open(f, 'w', encoding='utf-8') as fh:
-            fh.write(json.dumps(o, indent=2, ensure_ascii=False))
+        write_atomic(f, json.dumps(o, indent=2, ensure_ascii=False))
     return o
 
 
@@ -643,7 +660,6 @@ def write(op, task_id, arg, call):
 
 def flush_outbox(dry_run=False):
     """Replay queued tracker writes from outbox and return QUEUED / SENT / GAVE UP summary lines."""
-    import datetime as dt
     from .net import transient
     f, out = kit_path('outbox'), []
     if not osp.isfile(f):
@@ -661,10 +677,7 @@ def flush_outbox(dry_run=False):
                 out.append(f"QUEUED {e.get('op')} {e.get('id')} since {e.get('at')} (tries {e.get('tries')}): {e.get('why')}")
                 keep.append(l)
                 continue
-            try:
-                age = (dt.datetime.now() - dt.datetime.fromisoformat(str(e.get('at')).replace('Z', '+00:00')).replace(tzinfo=None)).total_seconds() / 3600
-            except ValueError:
-                age = 0
+            age = (minutes_since(e.get('at')) or 0) / 60
             if e.get('op') == 'status' and age > 24:
                 out.append(f"GAVE UP {e['op']} {e.get('id')} -> {e.get('arg')}: queued > 24 h ago (a person may have moved it)")
                 continue
@@ -679,8 +692,7 @@ def flush_outbox(dry_run=False):
                 else:
                     out.append(f"GAVE UP {e['op']} {e['id']} after {e['tries']} tries: {e['why']}")
         if keep:
-            with open(f, 'w', encoding='utf-8') as fh:
-                fh.write('\n'.join(keep) + '\n')
+            write_atomic(f, '\n'.join(keep) + '\n')
         else:
             os.remove(f)
     return out
@@ -1181,14 +1193,14 @@ def sibling_tasks(task_id):
 
 def assert_prior(task_id, repo='', what='', override='', reuse=''):
     """Assert-KitPrior: the prior-work gate (crafty.py prior first); own / sibling refs of a wave are INFO; override logged."""
-    import datetime as dt
     from .params import param
     from .paths import task_file
     if not task_id:
         return
     p = (read_state(task_file(task_id)) or {}).get('prior') or {}
+    age = minutes_since(p.get('at'))
     try:
-        fresh = bool(p.get('at')) and (dt.datetime.now() - dt.datetime.fromisoformat(str(p['at']).replace('Z', '+00:00')).replace(tzinfo=None)).total_seconds() / 3600 < float(param('prior.validHours'))
+        fresh = age is not None and age / 60 < float(param('prior.validHours'))
     except ValueError:
         fresh = False
     if not fresh and not override:
@@ -1277,9 +1289,6 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
         raise ValueError('add_ask_bug: key (the section key) is required')
     if len(key) > 80:
         key = key[:70] + '-' + hash_text(key, 'SHA256')[:8]
-    fmt = hook('format_doc')
-    if not fmt:
-        raise NotImplementedError('add_ask_bug: format_doc (crafty process_gates.format_doc) is not ported yet')
     with locked(osp.join(temp_dir(), 'claude-kit-bug-' + re.sub(r'[^\w.-]', '_', ask or key))):
         def open_(i):
             if not i:
@@ -1305,7 +1314,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                 else:
                     new.append(d)
             groups = list(dict.fromkeys(str(d.get('group') or '') for d in new))
-            sec = fmt('bug-section', {'key': key, 'head': [str(h).rstrip() for h in ([head] if isinstance(head, str) else head or []) if h], 'dups': dup,
+            sec = format_doc('bug-section', {'key': key, 'head': [str(h).rstrip() for h in ([head] if isinstance(head, str) else head or []) if h], 'dups': dup,
                                       'groups': [{'group': g, 'defects': [str(d.get('md') or '').rstrip() for d in new if str(d.get('group') or '') == g]} for g in groups]})
             if not bug.get('id'):
                 return {'section': sec, 'duplicates': dup}

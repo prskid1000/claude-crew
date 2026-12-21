@@ -199,8 +199,10 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
         mp.setattr(deploys, 'auto_word', lambda t: True)
         mp.setattr(deployed, '_merge', lambda a, push=False: 'MERGED mc!7')
         mp.setattr(ds, 'mark_run', lambda *a: marks.append(a))
-        deploys.deploy_run('env-s', 'mc', [], '', '')
-    assert 'DEPLOY mc -> env-s (ssh): MERGED mc!7' in (o := capsys.readouterr().out) and 'Next: bossy.py deploy watch -Env env-s -Started mc=<merge sha>' in o and not marks
+        assert deploys.deploy_run('env-s', 'mc', [], '', '') == 0
+        assert 'DEPLOY mc -> env-s (ssh): MERGED mc!7' in (o := capsys.readouterr().out) and 'Next: bossy.py deploy watch -Env env-s -Started mc=<merge sha>' in o and not marks
+        mp.setattr(deployed, '_merge', lambda a, push=False: 1 / 0)
+        assert deploys.deploy_run('env-s', 'mc', [], '', '') == 1 and 'FAILED mc -> env-s' in capsys.readouterr().out
     f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-s.json')
     it = {'target': 'env-s', 'kind': 'ssh', 'branch': 'staging/x', 'checkout': '', 'mrs': [], 'gates': [], 'status': 'running', 'startedAt': '2026-11-27T10:00:00+05:30'}
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'py', 'repo': 'py'}, {**it, 'name': 'mc', 'repo': 'mc'}]}))
@@ -467,8 +469,8 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     assert track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71'))
     assert track.norm_ref('https://gitlab.example/g/shop-web/merge_requests/71') == track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71')   # both forms: one key
     (tmp_path / 'run-live.json').write_text('{}', encoding='utf-8')
-    err = {'run-old': '404 Not Found', 'run-ended-b': 'ClickUp API error (HTTP 401): {"err":"Team not authorized"}', 'T2': 'timed out'}
-    monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': 'x'} if i == 'T1' else (_ for _ in ()).throw(RuntimeError(err[i])))
+    err = {'run-old': RuntimeError('404 Not Found'), 'run-ended-b': tracker.TaskGone('HTTP 401 Team not authorized'), 'T2': RuntimeError('timed out')}
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': 'x'} if i == 'T1' else (_ for _ in ()).throw(err[i]))
     w = str(tmp_path)
     assert track.route_target_live(w, {'to': 'run-live', 'kind': 'run'}) and not track.route_target_live(w, {'to': 'run-gone', 'kind': 'run'})
     assert track.route_target_live(w, {'to': 'T1', 'kind': 'task'}) and not track.route_target_live(w, {'to': 'run-ended-b', 'kind': 'task'})
@@ -610,7 +612,7 @@ def test_area_mr_tracks_under_every_item_task(failed_task):
 def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):
     """deploy intest: a failed task whose fix MRs are live moves to inTest; every skipped task is printed with its reason."""
     import json
-    from _kit import jsonio, tracker
+    from _kit import jsonio, paths, tracker
     from bossy.lib import deploys
     st, mrs, sets = failed_task
     jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3'], 'done': False}}))
@@ -730,6 +732,14 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     log.write_log('deploy-log', 'record', {'target': 'other', 'mrs': []})
     deploys.mark_in_test(env=['stage', 'other'])
     assert 'MAP' not in capsys.readouterr().out   # one env's newest record names nothing: the full sweep
+    # deploy plan: a kit deploy record inside deploy.minIntervalHours (a record-only target) gives WAIT from the kit log
+    monkeypatch.setenv('KIT_PARAM_DEPLOY_MININTERVALHOURS', '4')
+    monkeypatch.setattr(deploys.config, 'deploy_trigger', lambda t: 'ask')
+    fx = paths.kit_path('deploys') + '/fx.json'
+    jsonio.write_atomic(fx, json.dumps({'mrs': {'w!5': {'rows': [{'target': 'stage', 'state': 'NOT-DEPLOYED'}]}}}))
+    deploys.plan('plan', ['stage'], ['w!5'], '', '', '', True, fx, 14, True, 60)
+    p = json.loads(capsys.readouterr().out)[0]
+    assert (p['status'], p['lastSource'][:7]) == ('WAIT', 'kit log')
 
 
 def test_supervise_intest_retries_due_tasks_by_name(kit_env):

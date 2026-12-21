@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-99 timing · L102-198 shape · L201-255 migrations · L258-310 pattern · L313-462 schedule · L465-693 watch"""
+Sections: L13-98 timing · L101-197 shape · L200-254 migrations · L257-309 pattern · L312-461 schedule · L464-693 watch"""
 import datetime, fnmatch, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -32,7 +32,6 @@ def run_split(project, run, row):
         jobs, ok = [j for j in (host.invoke('ci.jobs', {'repo': project, 'id': run.get('id')}) or []) if j], True
     except Exception:
         jobs, ok = [], False
-    import fnmatch
     st, end = host.deploy_job(jobs, row.get('job'))
     tot = minutes(run.get('created_at'), end) if st == 'success' and end else None
     tot = pipe if tot is None else tot
@@ -687,7 +686,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
     open_ = [x for x in doc['items'] if x.get('status') in ('pending', 'running')]
     if json_:
         print(json.dumps({'done': not open_, 'lines': out, 'items': [{'name': x['name'], 'status': x.get('status'), 'actual': x.get('actual'), 'p50': x.get('p50'), 'pipeline': x.get('pipeline'), 'jobIds': x.get('jobIds')} for x in doc['items']]}, separators=(',', ':')))
-        return
+        return 1 if open_ else 0
     for l in out:
         print(l)
     print(f"watch: {', '.join(f'{v} {k}' for k, v in cnt.items())}{' · Next: act on the lines above, then deploy watch again (same -Env)' if open_ else ' · all finished'}")
+    return 1 if open_ else 0

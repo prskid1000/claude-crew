@@ -94,7 +94,7 @@ def route_target_live(waves, rt):
             v = tracker.get_task(to) or {}
             _ROUTE_LIVE[to] = bool(v.get('name') or v.get('status'))
         except Exception as e:   # unreadable now (auth, network): not called gone
-            _ROUTE_LIVE[to] = not re.search(r'(?i)not found|\b404\b|invalid|does not exist|no such|Team not a', str(e))   # ClickUp: an id outside the workspace answers 401 Team not a...
+            _ROUTE_LIVE[to] = not tracker.task_gone(e)
     return _ROUTE_LIVE[to]
 
 

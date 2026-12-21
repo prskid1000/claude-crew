@@ -292,9 +292,9 @@ def env_rows(envs):
             and not x.get('laneApk') and r.get('checkout') and osp.isdir(str(r['checkout']))]
 
 
-def reached_mrs(envs, since, until=None, budget_sec=60):
+def reached_mrs(envs, since, until=None, budget_sec=None):
     """deploy intest -Env: {'<repo>!<iid>': [task ids]} of every MR that reached the targets' branches in range (deploys outside the kit) + one line per repo."""
-    out, lines, end = {}, [], time.time() + budget_sec
+    out, lines, end = {}, [], time.time() + (budget_sec or util.fparam('deploy.planTimeoutSec'))
     for rp, dep in env_rows(envs):
         try:
             rep = env_repo(rp, dep, since, until, end, statuses=False)   # intest reads each task's status itself
@@ -370,7 +370,7 @@ def compare(repo=(), a='', b='', envs=(), since='', until='', days=14, json_=Fal
     if not envs and not (repo and a and b):
         print('usage: deploy compare -Repo <name> -From <a> -To <b> [-Since <date|Nd>] [-Until <date>] [-Json] · deploy compare -Env <target>[,..] [-Since] [-Until] [-Days 14] [-Json]')
         return 2
-    end, reps, code = time.time() + util.fparam('deploy.planTimeoutSec'), [], 0
+    end, reps = time.time() + util.fparam('deploy.planTimeoutSec'), []
     try:
         if envs:
             rows = env_rows(envs)
@@ -393,9 +393,9 @@ def compare(repo=(), a='', b='', envs=(), since='', until='', days=14, json_=Fal
     jsonio.write_atomic(f, body)
     if json_:
         print(body)
-        return code
+        return 0
     for rep in reps:
         for ln in _text(rep):
             print(ln)
     print(f'sidecar: {f}')
-    return code
+    return 0

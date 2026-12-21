@@ -1,6 +1,6 @@
 """deploy compare (bossy/lib/deploy_compare.py): two branches' own commits (cherry-picks present), merges, MRs and tasks; an env branch's pushes and
 reached MRs; deploy intest -Env takes them. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-compare. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, os, subprocess
+import datetime, json, os, subprocess
 
 import pytest
 
@@ -61,6 +61,10 @@ def test_compare_two_branches(repo, monkeypatch, capsys):
     assert '| main only |' in o and 'w!5 | f/CU-abc-thing -> main | bo | abc (promoted)' in o and '| no MR |' in o and 'zz9 (open)' in o
     assert dc.compare(['w'], 'staging', '', [], '', '') == 2 and dc.compare(['w'], 'a', 'b', [], 'soon', '') == 2   # usage
     assert dc.compare(['w'], 'staging', 'nope', [], '', '') == 1 and 'ref nope not found' in capsys.readouterr().out
+    monkeypatch.setattr(dc.util, 'fparam', lambda *a, **k: -1)   # deadline gone: no MR list, every task status says why; -Json prints the sidecar
+    assert dc.compare(['w'], 'staging', 'main', [], '2026-12-14', '2026-12-14', json_=True) == 0
+    rep = json.loads(capsys.readouterr().out)['reports'][0]
+    assert rep['tasks'] and set(rep['tasks'].values()) == {'(not read: time)'}
 
 
 def test_env_reach_and_intest(repo, monkeypatch, capsys):

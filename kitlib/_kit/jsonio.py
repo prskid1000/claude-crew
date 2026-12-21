@@ -243,10 +243,10 @@ def update_tracking(change):
 
 
 def remove_gone_task(task, err):
-    """Drop deleted tracker task state on 404/'not found' error (ignoring transient outages), returning True if removed."""
-    import re
+    """Drop deleted tracker task state when tracker.task_gone(err) (not on auth or network errors), returning True if removed."""
     from .log import write_log
-    if not re.search(r'(?is)(?=.*\b404\b)(?=.*\b(task|issue|item|ticket)\b[^.]{0,30}\b(not found|does not exist|deleted)\b)|could not resolve to an? issue', str(err)):
+    from .tracker import task_gone
+    if not task_gone(err):
         return False
 
     def drop(t):
