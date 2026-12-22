@@ -168,7 +168,7 @@ for (const x of out) {
  say(x, `${r.mrs.filter((m) => m.merged).length}/${r.mrs.length} MRs merged, scheduled ${r.mrs.filter((m) => m.mergeState === 'SCHEDULED').length}, local ${ltOf(r).status || '?'}, done ${r.done.length}, deferred ${r.deferred.length}${x.blocked ? `, BLOCKED (${x.blocked})` : ''}`)
 }
 const endOut = await measure('Fix', [releaseCmd(A.agents.map((a) => a.id))])   // every area's leases (backstop), then the spend
-if (endOut.some((l) => /\b(error|failed|refused)\b/i.test(l) && !/no lease held/.test(l))) log(`WARNING release of ${A.agents.map((a) => a.id)} failed (${endOut.join(' ').slice(0, 300)}): the server's sweep reclaims after the grace`)
+if (!endOut || endOut.some((l) => /\b(error|failed|refused)\b/i.test(l) && !/no lease held/.test(l))) log(`WARNING release of ${A.agents.map((a) => a.id)} failed (${endOut ? endOut.join(' ').slice(0, 300) : 'no answer'}): the server's sweep reclaims after the grace`)
 const outcome = {
  agents: out,
  deferred: out.flatMap((x) => (x.report ? x.report.deferred.map((d) => ({ agent: x.id, ...d })) : [])),

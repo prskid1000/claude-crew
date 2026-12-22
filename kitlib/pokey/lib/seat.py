@@ -1,5 +1,5 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
-Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
+Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
 Sections: L15-99 records · L102-171 logins · L174-349 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal

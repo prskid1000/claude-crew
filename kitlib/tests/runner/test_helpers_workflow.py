@@ -201,6 +201,9 @@ def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt go
     redo = next((c for c in out['calls'] if c['label'] == 'budget@redo'), {})
     assert redo.get('agentType') == 'steppy' and redo['prompt'].startswith('STEP: RELAUNCH 1 of 2: no report came back; rerun the same command.'), ([c['label'] for c in out['calls']], out.get('error'), out['logs'])
     assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt'] and redo['prompt'].index("release -Agent 'devy-a'") < redo['prompt'].index('budget -Run')   # the end release rides in the budget step
+    bad = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}]},
+                       {'record-args': rec, 'build:a': {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'NONE'}}, 'budget': {'ok': True, 'output': 'release: FAILED (boom)\n{"spent": 1}'}})
+    assert any('WARNING release of a failed (release: FAILED (boom))' in l for l in bad['logs']), bad['logs']   # its failure still warns
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)
