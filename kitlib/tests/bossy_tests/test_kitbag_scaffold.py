@@ -112,8 +112,9 @@ def test_new_adapter_stubs_every_verb_in_the_kind_file(kc):
     kb(kc, 'new', 'adapter', 'secret-store', 'vaultx')
     assert json.loads(Path(pj).read_text(encoding='utf-8'))['adapters']['secret-store']['names'] == 'file env keychain command vaultx'
     src = text(kc, 'kitlib/_kit/vendors/secret_store.py')
-    assert re.search(r"\nadapters\.register\('secret-store', 'vaultx', \{\n    'get': _vaultx_todo,\n\}\)\n$", src)
+    assert re.search(r"\nadapters\.register\('secret-store', 'vaultx', \{\n    'get': _secret_store_vaultx_todo,\n\}\)\n$", src)
     compile(src, 'secret_store.py', 'exec')
+    assert kb(kc, 'new', 'adapter', 'device', 'x').returncode != 0   # its file keeps no registry: refused, nothing written
 
 
 @pytest.mark.smoke

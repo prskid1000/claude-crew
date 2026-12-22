@@ -1,7 +1,7 @@
 """kit_tests.py: the kit's offline tests on pytest (the port of kitlib/tests/kit_tests.py): the areas `kitbag.py flow --impact-diff` picks for the
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--no-reuse] [--agent <you>] | --ask-full
- (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
+ (none): the picked areas with their why and WARN lines, plus the `smoke` tests (@pytest.mark.smoke) of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner or <pkg>_tests; area name: _ as -).
  rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
  KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or with KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's

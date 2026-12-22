@@ -16,8 +16,8 @@ protected (guard areas, a test comment citing an owner or hard rule), names a co
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
 Sections: L25-127 store · L129-328 stability · L330-420 record · L422-585 audit · L587-1031 policy ·
-  L1033-1064 lint TEST-REAL (owner 2026-12-04) · L1066-1084 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1086-1190 lint NAME-TESTPREFIX (owner 2026-12-04)
+  L1033-1078 lint TEST-REAL (owner 2026-12-04) · L1080-1098 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1100-1206 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -1033,7 +1033,8 @@ def cmd_policy(flags):
 # ---- lint TEST-REAL (owner 2026-12-04): logic tests fake; a test that spawns the kit, git or mysqld says so with @pytest.mark.real
 REAL_FIXTURES = {'run', 'git_kit', 'mysqld'}
 WIDE_FIXTURES = {'kit', 'module_kit'}   # kit copies
-WIDE_CALLS = {'copy_kit', 'proc.git', 'subprocess.run', 'subprocess.Popen', 'subprocess.call', 'subprocess.check_call', 'subprocess.check_output'}
+WIDE_CALLS = {'copy_kit', 'proc.git', 'subprocess.run', 'subprocess.Popen', 'subprocess.call', 'subprocess.check_call', 'subprocess.check_output',
+              'subprocess.getoutput', 'subprocess.getstatusoutput', 'os.system', 'os.popen'}
 FN_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 def real_uses(fn, fixtures, calls):
@@ -1055,13 +1056,26 @@ def unmarked_real_tests(src, wide=False, fixtures=(), helpers=()):
     if real(n.value for n in tree.body if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets)):
         return {}
     fix, calls = (REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS) if wide else (REAL_FIXTURES, {'entry'})
-    if wide:   # one level: a module fixture or helper that spawns makes its users real
+    if wide:   # one level: a module fixture or helper that spawns makes its users real; an import alias spawns as its target
+        alias = {a.asname: a.name for m in ast.walk(tree) if isinstance(m, ast.Import) for a in m.names if a.asname}
+        alias |= {a.asname or a.name: f'{m.module}.{a.name}' for m in ast.walk(tree) if isinstance(m, ast.ImportFrom) and m.module in ('subprocess', 'os') for a in m.names}
+        calls = calls | {f'{k}.{c.split(".", 1)[1]}' for k, v in alias.items() for c in calls if c.startswith(v + '.')} | {k for k, v in alias.items() if v in calls}
         names = {n.name for n in tree.body if isinstance(n, FN_DEFS) and not n.name.startswith('test_') and real_uses(n, fix, calls)}
         used = {a.asname or a.name for m in ast.walk(tree) if isinstance(m, ast.ImportFrom) and m.module == 'helpers' for a in m.names if a.name in helpers}
         fix, calls = fix | names | set(fixtures), calls | names | used
     tests = [(n, []) for n in tree.body if isinstance(n, FN_DEFS)]
     tests += [(m, c.decorator_list) for c in tree.body if isinstance(c, ast.ClassDef) and c.name.startswith('Test') for m in c.body if isinstance(m, FN_DEFS)]
     return {n.name: n.lineno for n, marks in tests if n.name.startswith('test_') and not real(n.decorator_list + marks) and real_uses(n, fix, calls)}
+
+def bad_smokes(src):
+    """{test name: line}: a @pytest.mark.smoke test that is async, inside a class or not also @pytest.mark.real."""
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return {}
+    has = lambda n, m: any(f'mark.{m}' in ast.unparse(d) for d in n.decorator_list)   # noqa: E731
+    return {n.name: n.lineno for n in ast.walk(tree) if isinstance(n, FN_DEFS) and n.name.startswith('test_') and has(n, 'smoke')
+            and (isinstance(n, ast.AsyncFunctionDef) or n not in tree.body or not has(n, 'real'))}
 
 # ---- lint TEST-BUGNAME (owner 2026-12-09): kit tests cover features and their cases, never one test per bug (AGENTS.md "Corrections")
 BUG_NAME = re.compile(r'(?:^|_)(?:regression|regress|hotfix|bugfix|incident|(?:bug|fix|issue|ticket)_?\d+|20\d\d_[01]\d(?:_[0-3]\d)?)(?:_|$)')   # a date, not a number (test_cap_2048_rows)
@@ -1137,6 +1151,8 @@ def lint_hook(k, problems, flags):
                       'one fixture or helper) without @pytest.mark.real: make it an in-process fake test (kit_env, fake_exe, fake_tracker, fake_host) '
                       'or mark it real (kitlib/tests/conftest.py header)')
                      for name, ln in unmarked_real_tests(src, True, outer.get('kitlib/tests/conftest.py', ()), outer.get('kitlib/tests/helpers.py', ())).items()]
+        problems += [('TEST-REAL', f'{f}:{ln}', f'{name}: a smoke is a module-level sync test also marked real (kit_tests.py real_smokes reads only those)')
+                     for name, ln in bad_smokes(src).items()]
         problems += [('TEST-BUGNAME', f'{f}:{ln}', f'{name} is named or described for one bug: fold its case into the feature\'s test under a '
                       'behaviour name, or drop it when another test covers it (AGENTS.md "Corrections")')
                      for name, ln in bug_named_tests(src).items()]

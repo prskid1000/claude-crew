@@ -5,7 +5,6 @@ import datetime as dt
 import json
 import os
 import os.path as osp
-import time
 
 from _kit import paths
 from bossy.lib import util, waits
@@ -21,7 +20,7 @@ def _put(folder, name, obj, age_min=0):
     f = osp.join(d, f'{name}.json')
     with open(f, 'w', encoding='utf-8') as fh:
         json.dump(obj, fh)
-    os.utime(f, (time.time() - 60 * age_min,) * 2)
+    os.utime(f, (NOW.timestamp() - 60 * age_min,) * 2)   # aged against the now the code is given
     return f
 
 
@@ -29,7 +28,7 @@ def _transcript(tmp_path, name, said, lines=(), age_min=30):
     t = tmp_path / f'{name}.jsonl'
     end = {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': said}]}}
     t.write_text('\n'.join([*lines, json.dumps(end, separators=(',', ':'))]) + '\n', encoding='utf-8')
-    os.utime(t, (time.time() - 60 * age_min,) * 2)
+    os.utime(t, (NOW.timestamp() - 60 * age_min,) * 2)   # aged against the now the code is given
     return str(t)
 
 

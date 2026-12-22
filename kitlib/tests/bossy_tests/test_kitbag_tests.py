@@ -76,6 +76,11 @@ def test_lint_test_real_flags_unmarked_spawning_tests():
     assert t.unmarked_real_tests(wide) == {}
     assert t.unmarked_real_tests(wide, True, {'git_tree'}, {'slot_git', 'run'}) == {
         'test_k': 4, 'test_l': 6, 'test_m': 8, 'test_n': 10, 'test_o': 12, 'test_q': 16}   # test_r's run is its own fake
+    assert t.unmarked_real_tests('import subprocess as sp\nfrom os import system as sh\ndef test_s():\n    sp.run([])\ndef test_t():\n    sh("x")\n', True) == {
+        'test_s': 3, 'test_t': 5}   # an import alias spawns as its target
+    smokes = ('import pytest\n@pytest.mark.smoke\n@pytest.mark.real\ndef test_u():\n    pass\n@pytest.mark.smoke\ndef test_v():\n    pass\n'
+              'class TestW:\n    @pytest.mark.smoke\n    @pytest.mark.real\n    def test_x(self):\n        pass\n')
+    assert t.bad_smokes(smokes) == {'test_v': 7, 'test_x': 12}   # a smoke is a module-level real test
 
 
 def test_lint_test_bugname_flags_tests_named_or_described_for_one_bug():

@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25-135 helpers · L137-284 new · L286-305 shared · L307-417 rename · L419-468 remove · L471-564 bundle · L566-755 refs ·
-  L757-887 port lint (audit S6)
+Sections: L25-135 helpers · L137-286 new · L288-307 shared · L309-419 rename · L421-470 remove · L473-566 bundle · L568-757 refs ·
+  L759-889 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -262,9 +262,11 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
         ad = man.get(ak)
         if not ad or not re.match(r'^[a-z][a-z0-9-]*$', name):
             sys.exit(f'kitbag new adapter <kind> <name>: kinds {sorted(x for x in man if x[0] != "_")}')
-        end, fn = f'# adapter-end:{ak}', f"_{name.replace('-', '_')}_todo"   # every adapter file is Python; a verb is fn(a, verb)
+        end, fn = f'# adapter-end:{ak}', f"_{ak.replace('-', '_')}_{name.replace('-', '_')}_todo"   # every adapter file is Python; a verb is fn(a, verb)
         def add_block(t):   # the file's own register form: adapters.register(...), an imported register(...), else the dict
             reg = 'adapters.register(' if 'adapters.register(' in t else 'register(' if re.search(r'(?m)^register\(', t) else ''
+            if not reg and not re.search(r'(?m)^\s*(from _kit(\.adapters)? import .*\b(ADAPTERS|adapters)\b|ADAPTERS\s*=)', t):
+                sys.exit(f'kitbag new adapter: {ad["file"]} registers no adapters (no register() or ADAPTERS): add the {ak} registry there first')
             body = '\n'.join(f"    '{v}': {fn}," for v in ad['verbs'].split())
             call = f"{reg}'{ak}', '{name}', {{\n{body}\n}})" if reg else f"ADAPTERS.setdefault('{ak}', {{}})['{name}'] = {{\n{body}\n}}"
             blk = (f"# adapter:{ak}/{name}: {TODO} what it talks to\ndef {fn}(a, verb):\n"
