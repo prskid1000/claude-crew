@@ -1,6 +1,6 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-every secret-store file and a SQL client with a typed password or a remote host denied; guard paths and row counts; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data.
+every secret-store file and a SQL client with a typed password or a remote host denied; guard paths and row counts; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data; a held repo's raw merge; the client's repeat counter.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import os
@@ -350,7 +350,39 @@ def test_guard_paths_and_row_counts(monkeypatch):
         assert 'remote databases are queried only through' in sq(c), c
     for c in ('mysql -h 127.0.0.1 -P 3307 -u root -p', 'mysql -h lane', 'psql -h localhost -p5432 -U me', 'sqlcmd -S . -h -1',
               'git commit -m "deny mysql -h prod -px"', "git commit -F - <<'EOF'\nmysql -h db.prod\nEOF", 'sqlcmd -S .\\SQLEXPRESS -E',
-              "mysql -h 127.0.0.1 -e 'SELECT@@version'", 'rg MYSQL_PWD= envy; mysql --version', 'MYSQL_PWD="" mysql -h ::1'):
+              "mysql -h 127.0.0.1 -e 'SELECT@@version'", 'rg MYSQL_PWD= envy; mysql --version', 'MYSQL_PWD="" mysql -h ::1',
+              'mysql --login-path=e -e "SELECT 1"', 'mysql --login-path=prod -h 127.0.0.1'):   # a local env's saved login; a typed local host wins
         assert not sq(c), c
+    for c in ('mysql --login-path=prod -e "SELECT 1"', 'mysql --ho=db.prod -u ro', 'mysql --pass=x -h 127.0.0.1'):   # mysql option prefixes (KA8-sql2)
+        assert sq(c), c
+
+
+def test_raw_merge_on_a_held_repo_denied(monkeypatch):
+    """holdMerge (a repo list) holds a raw glab mr merge and a REST merge of that repo, KIT_NO_TASK too; another repo passes."""
+    import types
+    gd = importlib.import_module('crafty.lib.guard')
+    pg = importlib.import_module('crafty.lib.process_gates')
+    monkeypatch.setattr(pg, 'mr_only', lambda cfg=None: False)
+    monkeypatch.setattr(pg, 'setting', lambda k, d=None: ['web'] if k == 'holdMerge' else d)
+
+    def why(cmd):
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': ''})
+        g.raw, g.cmd, g.here, g.conf = cmd, gd.strip_data(cmd), '', types.SimpleNamespace(tracker_type='none', tracker_tag='')
+        g.host_clis, g.hc_exe, g.hc_noun = [{'exe': 'glab', 'noun': 'mr'}], 'glab', 'mr'
+        try:
+            g.check_merges()
+        except gd._Done as e:
+            return str(e.out)
+        return ''
+    for c in ('glab mr merge 12 -R grp/web', 'KIT_NO_TASK=x glab mr merge 12 -R grp/web', 'glab api -X PUT projects/grp%2Fweb/merge_requests/12/merge'):
+        assert 'holdMerge' in why(c), c
+    for c in ('glab mr merge 12 -R grp/api', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
+        assert why(c) == '', c
+
+
+def test_client_denies_count_repeats(tmp_path):
+    """guard_client.repeat_why (both guards): the 3rd same call leads with STOP; the 5th of one rule in a row alerts the coordinator."""
+    outs = [guard_client.repeat_why('kit guard: x (rule r1)', 'cmd', 's1', 'a1', str(tmp_path)) for _ in range(5)]
+    assert not outs[1][0].startswith('kit guard STOP') and outs[2][0].startswith('kit guard STOP') and not outs[3][1] and 'rule r1' in outs[4][1]
 
 
