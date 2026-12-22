@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-256 read
+Sections: L13-113 layers · L116-258 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -182,10 +182,12 @@ def lanes_max(envs, n, defaults=None, unset=1):
     envs, seen = envs if isinstance(envs, dict) else {}, set()
     while isinstance(envs.get(n), dict) and n not in seen:
         seen.add(n)
-        if num((envs[n].get('lanes') or {}).get('max')):
-            return num(envs[n]['lanes']['max'])
+        v = (envs[n].get('lanes') or {}).get('max')
+        if v is not None:   # set here: envy's merge lets it win, even 0
+            return num(v) or 1
         n = envs[n].get('extends')
-    return num(((defaults or {}).get('lanes') or {}).get('max')) or unset
+    v = ((defaults or {}).get('lanes') or {}).get('max')
+    return (num(v) or 1) if v is not None else unset
 
 
 def split_list(values, sep=r'[\s,]+'):

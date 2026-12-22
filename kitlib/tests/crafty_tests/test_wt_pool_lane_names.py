@@ -26,8 +26,10 @@ def test_nn_map_alias_id(nn, monkeypatch):
     assert [r['id'] for r in P.lane_map()] == ['lane-01', 'lane-02', 'lane-11']
     _cfg(monkeypatch, 'nn', {'shop': {}, 'crm': {'extends': 'shop'}}, {'lanes': {'max': 2}})   # lanes.max as envy resolves it
     assert [r['id'] for r in P.lane_map()] == ['lane-01', 'lane-02', 'lane-11', 'lane-12']
+    _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 0}}, 'crm': {}}, {'lanes': {'max': 3}})   # an own 0 wins over defaults, as in envy
+    assert [r['id'] for r in P.lane_map()] == ['lane-01', 'lane-11', 'lane-12', 'lane-13']
     _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 10}}, 'crm': {}})
-    with pytest.raises(ValueError, match='> 9'):
+    with pytest.raises(ValueError, match='envs.shop.lanes.max is 10'):
         P.lane_map()
     _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 2}}, 'crm': {}})
     assert P.lane_names() == ['lane-01', 'lane-02', 'lane-11']
@@ -66,6 +68,8 @@ def test_bird_and_plain(monkeypatch):
     assert P.lane_alias() == {} and P.lane_id('shop2') == 'shop2'
     assert P.lane_text('shop3 · api') == 'shop·Osprey · api'
     assert P.lane_branch('shop2') == 'lane/shop-kestrel'
+    _cfg(monkeypatch, '', {'shop': {}, 'shop2': {'env': {}}}, {'lanes': {'max': 3}})   # a lane override is no base of its own
+    assert P.lane_names() == ['shop', 'shop2', 'shop3']
 
 
 def test_lane_alias_cache_follows_env_order(monkeypatch):

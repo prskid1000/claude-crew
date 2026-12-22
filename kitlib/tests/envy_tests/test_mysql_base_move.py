@@ -231,6 +231,12 @@ def test_lane_ids_nn(envy_conf, capsys, tmp_path):
     assert m._free_mb(str(tmp_path / 'not' / 'yet')) > 0   # the nearest existing folder's disk
     with pytest.raises(m.cli.Stop, match='non-ASCII'):   # lane inis are written ascii
         m.main(lanes=str(tmp_path / 'lanes-ü'), targets=['x'])
+    ini, ok = tmp_path / 'mysql-shop.ini', tmp_path / 'mysql-ok.ini'
+    ini.write_text('[mysqld]\n# café\n', encoding='utf-8')
+    ok.write_text('[mysqld]\n', encoding='utf-8')
+    assert m._ini_not_ascii(str(ini)) and not m._ini_not_ascii(str(ok))
+    with pytest.raises(m.cli.Stop, match='non-ASCII lines'):   # before any datadir is removed or sql runs
+        m._apply_copy(plan=[], ini_from=str(ini), mysql='', mysqld='', mysqldump='', bin='', donor_port=0, verify_port=0, admin_schema='', pool_table='')
 
 
 def test_no_old_lane_ids():

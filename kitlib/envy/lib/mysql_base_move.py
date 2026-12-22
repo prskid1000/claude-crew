@@ -16,8 +16,8 @@ templates); dir `<Lanes>/mysql-shop-falcon`, ini `<Lanes>/mysql-shop-falcon.ini`
 Never stops, starts or reconfigures the service: the last steps print for the coordinator. -Apply refuses while a client runs a
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
-Sections: L34-158 small helpers standing in for former-shell built-ins · L161-163 names · L166-275 ini and config edit ·
-  L278-500 rename helpers · L503-823 sql"""
+Sections: L34-162 small helpers standing in for former-shell built-ins · L165-167 names · L170-279 ini and config edit ·
+  L282-504 rename helpers · L507-827 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -66,6 +66,10 @@ def _set_content(path, text, encoding='utf-8', newline=True):
 def _get_raw(path):
     with open(path, encoding='utf-8-sig', newline='') as f:
         return f.read()
+
+
+def _ini_not_ascii(p):
+    return _exists(p) and not _get_raw(p).isascii()   # lane inis are written ascii
 
 
 def _num(x):
@@ -426,7 +430,7 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
                     bad.append(f"{i} mysql :{ms['port']} is up: envy down -Env {i}")
                 if _mysqld_running_on(old):
                     bad.append(f'{i} has a mysqld running on {old}')
-                if _exists(f'{old}.ini') and not _get_raw(f'{old}.ini').isascii():   # rewritten ascii below
+                if _ini_not_ascii(f'{old}.ini'):   # rewritten ascii below
                     bad.append(f'{old}.ini has non-ASCII text')
                 mysql_moves.append({'env': i, 'oldDir': old, 'newDir': new, 'oldIni': f'{old}.ini', 'newIni': f'{new}.ini', 'iniBackup': f'{bak}/mysql-{i}.ini'})
     # pokey targets: an explicit lane key (local-docs2) -> <base>-<bird> (the derived <target><k> names need no key; pokey accepts the old ones)

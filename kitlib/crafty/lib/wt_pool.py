@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-657 names · L660-747 helpers ·
-  L750-1205 branches · L1208-1238 sweep · L1241-1370 pool · L1373-1743 lease · L1746-1877 release · L1880-2120 sync ·
-  L2123-2236 pool verb · L2239-2471 sweep verb · L2474-2527 progress
+Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-661 names · L664-751 helpers ·
+  L754-1209 branches · L1212-1242 sweep · L1245-1374 pool · L1377-1747 lease · L1750-1881 release · L1884-2124 sync ·
+  L2127-2240 pool verb · L2243-2475 sweep verb · L2478-2531 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -502,8 +502,9 @@ def lane_map():
         return bool((m and m.group('b') in names) or (m2 and m2.group('d') in bn and m2.group('b') in names) or re.match(r'^lane-\d{2,}$', n))
     base = [n for n in names if not derived(n)]
     mx = {e: max(1, _lanes_max(envs, e)) for e in base}
-    if len(base) > 1 and max(mx.values()) > 9:   # lane-<10i+k> would repeat the next base env's ids
-        raise ValueError(f"localEnv.laneIds nn: lanes.max {max(mx.values())} > 9 with several base envs")
+    big = [e for e in base if mx[e] > 9]
+    if len(base) > 1 and big:   # lane-<10i+k> would repeat the next base env's ids
+        raise ValueError(f'localEnv.envs.{big[0]}.lanes.max is {mx[big[0]]}: with laneIds nn and several base envs each takes at most 9')
     return [{'id': 'lane-%02d' % ((10 * i if len(base) > 1 else 0) + k), 'env': e, 'k': k, 'old': f'{e}{k}' if k > 1 else e, 'bird': f'{e}-{bn[k - 1]}'}
             for i, e in enumerate(base) for k in range(1, mx[e] + 1)]
 
@@ -561,6 +562,9 @@ def lane_names():
             out += [n] if m2 and m2.group('b') in bn else [f'{n}-{bn[i - 1]}' for i in range(1, max(1, _lanes_max(envs, n)) + 1)]
     else:
         for n in envs:
+            m = re.match(r'^(?P<b>.+?)\d+$', n)
+            if m and m.group('b') in envs and int(n[len(m.group('b')):]) <= _lanes_max(envs, m.group('b')):
+                continue   # a lane override of its base: the base lists it (envy le())
             out += [n] + [f'{n}{i}' for i in range(2, _lanes_max(envs, n) + 1)]
     return list(dict.fromkeys(out))
 
