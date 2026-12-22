@@ -202,14 +202,15 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     kit_conf({'repos': [{'name': 'mc', 'deploys': [{'target': 'env-s', 'branch': 'staging/x', 'ssh': {'host': 'u@box', 'shaFile': '/srv/mc/.sha', 'repoDir': '/srv/mc'}},
                                                    {'target': 'env-c', 'branch': 'main-c', 'job': 'deploy*'}, {'target': 'env-m', 'manual': True}]}]})
     from pokey.lib import deployed
-    marks = []
+    marks, live = [], []
     with monkeypatch.context() as mp:
         mp.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD deploy auto', code=0))
         mp.setattr(deploys, 'auto_word', lambda t: True)
-        mp.setattr(deployed, '_merge', lambda a, push=False: 'MERGED mc!7')
+        mp.setattr(deployed, '_merge', lambda a, push=False: live.append(deploys.deploy_running('env-s')) or 'MERGED mc!7')   # in flight: its running file reads alive
         mp.setattr(ds, 'mark_run', lambda *a: marks.append(a))
         assert deploys.deploy_run('env-s', 'mc', [], '', '') == 0
         assert 'DEPLOY mc -> env-s (ssh): MERGED mc!7' in (o := capsys.readouterr().out) and 'Next: bossy.py deploy watch -Env env-s -Started mc=<merge sha>' in o and not marks
+        assert live == [True] and not deploys.deploy_running('env-s')
         mp.setattr(deployed, '_merge', lambda a, push=False: 1 / 0)
         assert deploys.deploy_run('env-s', 'mc', [], '', '') == 1 and 'FAILED mc -> env-s' in capsys.readouterr().out
     f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-s.json')
@@ -539,14 +540,21 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     assert jsonio.read_tracking()['tasks']['F1'].get('inTestDue')   # the promote's hook mark survives the run's save
 
 
-def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path):
+def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, monkeypatch):
     """All merged: promoted past a closed duplicate; a lone closed MR: ATTENTION. A deferred hold clears when a newer wave lists each item
-    done; a launched run with no wave file is a run."""
-    from _kit import jsonio, paths
+    done; a launched run with no wave file is a run. Promote reads the live status: a task closed after the beat's cached view stays closed."""
+    from _kit import jsonio, paths, tracker
     from bossy.lib import track
     st, mrs, sets = failed_task
     st['F1'], mrs['w!3'] = 'review', 'closed'
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))
+    view = tracker.get_task
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {**view(i), 'status': 'closed'} if fresh else view(i))
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('F1'), [])
+    assert not sets and jsonio.read_tracking()['tasks']['F1']['done']
+    monkeypatch.setattr(tracker, 'get_task', view)
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False))
     track.run_track('run', task='F1', detail=True)
     assert sets[-1][:2] == ('F1', 'promoted') and jsonio.read_tracking()['tasks']['F1']['done']
     mrs['x!4'] = 'merged'   # a closed MR alone in its repo is no duplicate: ATTENTION

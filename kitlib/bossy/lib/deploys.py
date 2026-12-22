@@ -6,8 +6,8 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-285 helpers · L288-722 intest · L725-817 deploy · L820-1233 plan · L1236-1301 run · L1304-1398 restart ·
-  L1401-1853 supervise"""
+Sections: L21-285 helpers · L288-722 intest · L725-816 deploy · L819-1232 plan · L1235-1300 run · L1303-1397 restart ·
+  L1400-1852 supervise"""
 import base64, contextlib, datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -813,8 +813,7 @@ def deploy_running(to):
     j = jsonio.read_json(osp.join(paths.kit_path('deploys'), f'running-{paths.slug(to)}.json'))
     if not isinstance(j, dict) or not j.get('pid'):
         return False
-    st = util.parse_at(j.get('start'))
-    return bool(proc.pid_alive(int(j['pid']), st.timestamp() + 1 if st else None))
+    return bool(proc.pid_alive(int(j['pid']), j.get('start')))
 
 
 # ---- plan: request, record, plan
@@ -1271,7 +1270,7 @@ def deploy_run(to, repo, mrs, decision, agent):
             continue
         rf = osp.join(paths.kit_path('deploys', create=True), f'running-{paths.slug(to)}.json')
         t0 = util.now().astimezone().isoformat()
-        jsonio.write_atomic(rf, json.dumps({'pid': os.getpid(), 'start': paths.kit_stamp(), 'kind': kd, 'repo': str(r.get('name'))}))
+        jsonio.write_atomic(rf, json.dumps({'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'kind': kd, 'repo': str(r.get('name'))}))
         try:
             if not has:
                 co = str(deployed._cmd(d, 'deploy', {'sha': deployed._head(r, d), 'repo': str(r.get('name')), 'mr': ','.join(mrs)}) or '').strip()

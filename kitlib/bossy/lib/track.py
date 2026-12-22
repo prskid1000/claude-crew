@@ -184,10 +184,10 @@ class _Track:
             self.holds += 1
 
     # tracker + host reads
-    def task_status(self, i):
-        """Fetch the tracker status string for a task, pruning deleted tasks."""
+    def task_status(self, i, fresh=False):
+        """Fetch the tracker status string for a task, pruning deleted tasks; fresh: skip the beat's cached view."""
         try:
-            return str((tracker.get_task(i) or {}).get('status') or '')
+            return str((tracker.get_task(i, fresh=fresh) or {}).get('status') or '')
         except Exception as e:
             if jsonio.remove_gone_task(i, e):
                 self.gone[i] = True
@@ -967,7 +967,7 @@ class _Track:
     def promote(self, o, ig):
         """Advance a task through its configured post-merge statuses when eligible."""
         quiet, tk = self.f['quiet'], o['task']
-        now = self.task_status(tk)   # never backwards (QA may have closed it)
+        now = self.task_status(tk, fresh=True)   # never backwards (a person may have closed it since the beat's cached view)
         if self.gone.get(tk):
             self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
             return

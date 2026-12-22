@@ -12,7 +12,7 @@ checklist (crafty task_items), one comment per milestone. No read while nothing 
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
 Sections: L28-57 helpers · L60-135 triage · L138-262 render · L265-511 rollup · L514-637 items · L640-734 mrlinks ·
-  L737-775 markers · L778-966 close
+  L737-776 markers · L779-967 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -754,6 +754,7 @@ def update_task_markers(task, dry_run=False):
     try:
         tracker.clear_memo(task)
         adapters.invoke('tracker', tt, 'describe', {'id': task, 'text': tracker.to_markers(raw)})   # the stored text, markers swapped
+        tracker.clear_memo(task)   # the next read sees the new text, not the cached view
         return f'MARKERS {task}: rewritten'
     except Exception as e:
         return f'MARKERS {task}: FAILED {first_line(e)}'
