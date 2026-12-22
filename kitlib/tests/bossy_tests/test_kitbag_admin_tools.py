@@ -543,6 +543,13 @@ def test_refused_shape_hits(mods):
     assert mods[0].refused_shape_hits(ls) == [1, 2]
 
 
+def test_shape_get_paths(mods):
+    """shape --get: a key, a list index, key=value picks the first match; a miss names its segment."""
+    d = {'agents': [{'id': 'A', 'f': [1]}, {'id': 'B', 'f': [2, 3]}]}
+    jg = mods[1].json_get
+    assert jg(d, 'agents.id=B.f.-1') == (3, '') and jg(d, 'agents.0.id') == ('A', '') and jg(d, 'agents.id=C.f') == (None, 'id=C') and jg(d, 'x') == (None, 'x')
+
+
 def test_clock_parse_hits(mods):
     """CLOCK-PARSE: fromisoformat / strptime under the scope hit; clock.py, a comment, clock-ok, other areas and non-.py miss."""
     ls = ['t = dt.datetime.fromisoformat(s)', '# fromisoformat(s)', 'd = datetime.strptime(s, f)   # clock-ok: git date', 'x = time.strptime(s)']

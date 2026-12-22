@@ -32,7 +32,7 @@ A multi-agent dev + QA kit for any stack, env and tracker, set in settings layer
   `<agent>-<what>.<ext>`); never `/tmp`, a main checkout or outside the workspace (guard `write-place`).
 - **No large writes:** no bulk data, scratch schemas, full dumps or copied trees. Performance: EXPLAIN, indexes, the
   read-only replica. Added data under `data.maxRows` / `data.maxMB`, then dropped.
-- Python `-X utf8` (the real python.exe); Windows paths `D:/...`. JSON: check the exit code, `kitbag.py shape` first, `.get`.
+- Python `-X utf8` (the real python.exe); Windows paths `D:/...`. JSON: check the exit code, `kitbag.py shape` first, then `--get <path>`.
 - While waiting, first do every step that does not need the result. A failure code can prevent also gets a kit fix.
 - **Secrets:** keep none in kit files; test logins live only in `skills/pokey/targets.local.json`. Never echo, copy or guess
   a `*.local.*` value. An org value you cannot derive becomes an ASK line.

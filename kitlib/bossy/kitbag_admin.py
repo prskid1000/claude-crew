@@ -5,7 +5,7 @@ scan, token cost and releases.
   python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--json]   # start tokens per agent type, workflow prompts
   python -X utf8 kitlib/bossy/kitbag.py release [--tag] [--publish]        # next SemVer + notes from Conventional Commits
   python -X utf8 kitlib/bossy/kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items
-  python -X utf8 kitlib/bossy/kitbag.py shape <file|-> [--depth 3]   # a JSON file's type tree before code indexes it (data-shape faults)
+  python -X utf8 kitlib/bossy/kitbag.py shape <file|-> [--depth 3] [--get <path>,...]   # a JSON file's type tree before code indexes it; --get: only those values
   python -X utf8 kitlib/bossy/kitbag.py rules [--json] | --write   # the effective rule set (kit < org < personal by rule id); --write: rules/org, rules/notes
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
   python -X utf8 kitlib/bossy/kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use; --write: Character
@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-68 helpers · L70-179 setup · L181-460 config · L462-669 recover · L672-721 release · L723-843 cost · L845-930 scan ·
-  L932-1228 faults · L1230-1349 popups · L1351-1384 characters · L1386-1537 tools · L1539-1634 org layer
+  L932-1265 faults · L1267-1386 popups · L1388-1421 characters · L1423-1574 tools · L1576-1671 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1204,9 +1204,44 @@ def json_shape(v, depth, pad=''):
         return [f"{pad}str {v[:40]!r}{' (JSON text: json.loads it first)' if v.lstrip()[:1] in ('{', '[') else ''}"]
     return [f'{pad}{type(v).__name__} {v!r}'[:80]]
 
+def json_get(v, path):
+    """(value, '') at a dotted path (key, list index, or key=value: the first list item whose key holds value), else (None, the segment that missed)."""
+    for seg in (s for s in path.split('.') if s):
+        k, eq, want = seg.partition('=')
+        if isinstance(v, list) and eq:
+            hit = [x for x in v if isinstance(x, dict) and str(x.get(k)) == want]
+        elif isinstance(v, list) and re.fullmatch(r'-?\d+', seg):
+            hit = [v[int(seg)]] if -len(v) <= int(seg) < len(v) else []
+        else:
+            hit = [v[seg]] if isinstance(v, dict) and seg in v else []
+        if not hit:
+            return None, seg
+        v = hit[0]
+    return v, ''
+
+def shape_get(doc, paths):
+    """Print each --get path's value, capped near usage.context.bigResultTokens (an agent's own field-printing script: 12 results of 5.7k tokens, usage -Context 12-22)."""
+    try:
+        from _kit.params import num as pnum
+        cap = int(pnum('usage.context.bigResultTokens') or 8000) * 3   # ~3 characters a token of indented JSON
+    except Exception:
+        cap = 24000
+    rc = 0
+    for p in (x.strip() for x in paths.split(',') if x.strip()):
+        v, miss = json_get(doc, p)
+        if miss:
+            print(f'== {p}: no {miss!r} (kitbag.py shape <file> lists the keys)')
+            rc = 1
+            continue
+        t = v if isinstance(v, str) else json.dumps(v, indent=1, ensure_ascii=False)
+        print(f'== {p}\n{t[:cap]}' + (f'\n... {len(t) - cap} more characters cut: a deeper --get path' if len(t) > cap else ''))
+        cap = max(0, cap - len(t))
+    return rc
+
 def cmd_shape(a):
-    """shape <file|-> [--depth 3]: the type tree of a JSON file (several documents or JSON lines: each counted, the first shown)."""
-    flags, rest = parse_opts(a, ('--depth',))
+    """shape <file|-> [--depth 3] [--get <path>[,<path>]]: the type tree of a JSON file (several documents or JSON lines: each counted, the first
+    shown); --get: only those values of the first, e.g. agents.id=B-1.findings."""
+    flags, rest = parse_opts(a, ('--depth', '--get'))
     src = rest[0] if rest else '-'
     if src != '-' and not osp.isfile(src):
         print(f'shape: no file {src}')
@@ -1223,6 +1258,8 @@ def cmd_shape(a):
     if not n:
         print('shape: empty input')
         return 1
+    if flags.get('--get'):
+        return shape_get(first, flags['--get'])
     print(f'{n} JSON document(s); the first:' if n > 1 else 'one JSON document:')
     print('\n'.join(json_shape(first, int(flags.get('--depth') or 3))))
     return 0
@@ -1630,5 +1667,5 @@ AUDIT_VERBS = {'scan': lambda kit, flags: cmd_scan(kit), 'setup': lambda kit, fl
   'recover': lambda kit, flags: cmd_recover(kit, '--fix' in flags)}
 COMMANDS = {'cost': cmd_cost, 'release': cmd_release, 'faults': cmd_faults, 'shape': cmd_shape, 'popups': cmd_popups, 'tools': cmd_tools, 'rules': cmd_rules}
 ARGS = {'audit': ({'--fix', '--fill', '--ack-caps'}, {'--kit', '--json'}, False), 'cost': ({'--steps', '--json'}, set(), True),
-  'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json'}, {'--n', '--days'}, False), 'shape': (set(), {'--depth'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
+  'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json'}, {'--n', '--days'}, False), 'shape': (set(), {'--depth', '--get'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
   'tools': ({'--json', '--write', '--deploy'}, {'--filter', '--file', '--days'}, False), 'rules': ({'--json', '--write'}, set(), False)}
