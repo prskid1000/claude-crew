@@ -5,9 +5,9 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L22-60 helpers · L63-79 health · L82-152 mirrors · L155-323 org layer · L326-415 browser policy · L418-613 impact gate ·
-  L616-699 prepush · L702-848 land · L851-1512 land train · L1515-1633 weekly tests · L1636-1663 state lint ·
-  L1666-1719 precommit · L1722-1916 health verb"""
+Sections: L22-55 helpers · L58-74 health · L77-147 mirrors · L150-318 org layer · L321-410 browser policy · L413-602 impact gate ·
+  L605-689 prepush · L692-838 land · L841-1498 land train · L1501-1619 weekly tests · L1622-1649 state lint ·
+  L1652-1705 precommit · L1708-1902 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
