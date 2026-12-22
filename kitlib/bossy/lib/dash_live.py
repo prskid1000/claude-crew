@@ -13,7 +13,15 @@ from bossy.lib import util
 
 
 # ---- collect: one code path for the sweep and the server's refresh
-_js = jsonio.compact   # ConvertTo-Json -Compress (one JSON form for the files); a date a source hands over is its ISO text
+def _js(o):
+    """ConvertTo-Json -Compress (one JSON form for the files); a datetime or date a source hands over is its ISO text."""
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=_iso)
+
+
+def _iso(v):
+    if hasattr(v, 'isoformat'):   # datetime, date, time: the page's Date() reads ISO
+        return v.isoformat()
+    raise TypeError(f'Object of type {type(v).__name__} is not JSON serializable')
 
 
 def dash_live():

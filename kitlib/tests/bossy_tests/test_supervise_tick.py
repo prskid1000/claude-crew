@@ -653,6 +653,12 @@ def test_tick_pid_alive_checks_start():
     assert tick.pid_alive(me) and tick.pid_alive(me, proc.pid_start(me))
     assert not tick.pid_alive(me, '2001-01-01T00:00:00Z')
     assert tick.holder_alive({'holderPid': me, 'holderStart': '2001-01-01T00:00:00Z', 'pid': me}) is False
+    import psutil, sys
+    sys.modules['psutil'] = None   # a bare python: the OS answers
+    try:
+        assert proc.pid_alive(me) and not proc.pid_alive('x')
+    finally:
+        sys.modules['psutil'] = psutil
 
 
 def test_os_beat_reregisters_a_moved_tick_script(kit_env, monkeypatch):

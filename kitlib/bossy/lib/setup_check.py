@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-263 machine+presets · L266-494 check · L497-757 services · L760-953 template · L956-1058 backup"""
+Sections: L17-263 machine+presets · L266-494 check · L497-757 services · L760-953 template · L956-1060 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -727,7 +727,7 @@ def setup_services(apply=False, detect='', json_=False):
         print('dry run: add -Apply to write the chosen ports into the lane config (backup next to it) and check them with envy.py doctor')
         return 0
     f = osp.join(_root(), '.state', 'setup-services.json')
-    jsonio.write_atomic(f, json.dumps({'at': clock.now().strftime('%Y-%m-%dT%H:%M:%S'), 'rows': rows}, indent=2))
+    jsonio.write_atomic(f, json.dumps({'at': clock.now().strftime('%Y-%m-%dT%H:%M:%S'), 'rows': rows}, indent=2).replace('\n', os.linesep))   # os.linesep: the bytes text mode wrote
     print(f'recorded: {f} (setup -Check flags a reused service that moved or went)')
     out = set_service_cfg(cfg, rows)
     for x in out:
@@ -911,7 +911,7 @@ def setup_template(from_template, root='', preset='', machine='', apply=False):
     print(f'written: {file}')
     stub = jsonio.read_text(stub_src) if stub_src else stub_json
     if stub and not osp.exists(tgt):
-        jsonio.write_atomic(tgt, json.dumps(to_stub(json.loads(stub)), indent=2, ensure_ascii=False))
+        jsonio.write_atomic(tgt, json.dumps(to_stub(json.loads(stub)), indent=2, ensure_ascii=False).replace('\n', os.linesep))
         print(f'written: {tgt} (names only: fill your own logins)')
     return 0
 
@@ -980,11 +980,13 @@ def backup_files(full=False):
                 for n in fs:
                     a = osp.join(dp, n)
                     rel = osp.relpath(a, kit).replace('\\', '/')
+                    if re.search(r'(?i)node_modules|__pycache__', a) or rel in files:
+                        continue
                     try:
                         small = osp.getsize(a) < 20 * 2 ** 20
                     except OSError:   # a dangling link: skipped, the backup goes on
                         continue
-                    if not re.search(r'(?i)node_modules|__pycache__', a) and small and rel not in files:
+                    if small:
                         files.append(rel)
     skip = () if full else ('local-bench', 'media', 'runtimes', 'kit-tests', 'backups', 'forgotten', 'published', 'desc-backups', 'storage', 'audit')
     sd, cap = osp.join(kit, '.state'), float('inf') if full else 20 * 2 ** 20

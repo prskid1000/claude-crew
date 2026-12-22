@@ -153,6 +153,7 @@ def test_as_list_host_group_and_none_safe_reads(kit_env, monkeypatch):
 
 def test_split_list():
     assert config.split_list(['a,b c', "'x y',\"z\""]) == ['a', 'b', 'c', 'x y', 'z']
+    assert config.to_list(('a', None, ''), drop_blank=True) == ['a'] and config.to_list('', drop_blank=True) == [] and config.to_list('') == ['']
 
 
 def test_dig_bird_name_loads_or_text(kit_env):

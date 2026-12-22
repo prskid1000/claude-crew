@@ -39,7 +39,7 @@ def _git1(*a, root=None):
 
 
 def _kitbag(*a, timeout=300):
-    return proc.kit_script('bossy/kitbag.py', *a, timeout=timeout)
+    return proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(_root(), 'kitlib', 'bossy', 'kitbag.py'), *a], timeout=timeout)
 
 
 def main_root():
