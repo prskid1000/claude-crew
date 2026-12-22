@@ -17,7 +17,7 @@ also --decision, as settings set); a machine-layer (kit.local.json) value of the
 (SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
-Sections: L29-172 modes · L175-248 runs · L251-350 setup · L353-695 groups
+Sections: L29-172 modes · L175-248 runs · L251-350 setup · L353-696 groups
 """
 import json, os, re, sys
 import os.path as osp
@@ -628,10 +628,11 @@ def setup_apply(ans, change=False, decision=''):
 def interview(raw='', change=False, mode='questions', decision='', js=False):
     """questions: the next round as JSON (<= 4, in order); plan: the summary lines; apply: write. raw = answers JSON text or file."""
     try:
-        if raw and osp.isfile(raw):
+        text = raw or '{}'
+        if raw and osp.isfile(raw):   # an empty file stays an error, not {}
             with open(raw, encoding='utf-8') as fh:
-                raw = fh.read()
-        ans = json.loads(raw or '{}')
+                text = fh.read()
+        ans = json.loads(text)
     except (OSError, ValueError) as e:
         return 2, [f'interview --answers: not JSON ({e})']
     ans = ans if isinstance(ans, dict) else {}

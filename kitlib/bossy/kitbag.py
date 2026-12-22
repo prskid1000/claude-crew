@@ -3646,7 +3646,7 @@ def cmd_prose(a):
     kinds, banned = writing_standards(KIT_DIR)
     flags, files = parse_opts(a, PROSE_VALUED)
     if '--kinds' in flags:
-        if '--json' in flags:   # {kind: limits}: pokey results patch names the caps in a refusal
+        if '--json' in flags:   # {kind: limits} for outside callers (pokey finalize reads _kit.docs in-process)
             print(json.dumps({name: spec['limits'] for name, spec in kinds.items()}))
             return 0
         for name, spec in kinds.items():
