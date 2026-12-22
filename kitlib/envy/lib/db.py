@@ -226,7 +226,7 @@ def test_smoke(e):
 
 
 # ---- marks: a named binlog position + the code live then (zero bytes); restore = the row changes after it flashed back, the
-# migrations recorded after it rolled back, its code started (db.engine mysql / mariadb: lib/db_presets.py)
+# migrations recorded after it rolled back, its code started (binlog or snapshot engines: lib/db_presets.py)
 def marks_on(e):
     return _has(db_presets, 'test_db_marks') and bool(db_presets.test_db_marks(e) or snap_on(e))
 

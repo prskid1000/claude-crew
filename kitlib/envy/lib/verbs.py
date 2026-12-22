@@ -682,8 +682,8 @@ def _v_cleanup(p):   # owner / coordinator: orphans of envs no longer configured
 
 def _v_teardown(p):   # owner: the cascade guard's triggers and journal schema removed (doctor installs them again)
     e = p['e']
-    if not db.marks_on(e):
-        raise RuntimeError(f'[{e}] teardown: no marks here (db.engine mysql or mariadb, lib/db_presets.py)')
+    if not db_presets.test_db_marks(e):   # the guard journals for binlog marks; snapshot engines have none
+        raise RuntimeError(f'[{e}] teardown: no cascade guard here (an engine with binlog marks, lib/db_presets.py)')
     g = db_presets.install_db_guard(e, remove=True) or {}
     _say(f"[{e}] cascade guard removed: {_s(g.get('removed'))} trigger(s), the journal schema dropped; envy.py doctor -Env {e} installs it again")
 

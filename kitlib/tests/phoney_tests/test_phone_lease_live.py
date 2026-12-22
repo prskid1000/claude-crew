@@ -118,6 +118,31 @@ def test_lane_priority_reaches_the_lease(kit_env, monkeypatch):
     assert all({'Name', 'WorkingSet'} <= set(p) for p in shared_builds._sys_procs()[:5])
 
 
+def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
+    """procs db_chores returns the watchdog / pool lines (a str result is one line); a killed build fails a drop of a branch in the
+    repo's layer list; cleanup matches a lane worktree under a root spelled with other slashes, an unknown lane stays an orphan."""
+    import types
+    from envy.lib import cleanup, db, db_presets, procs, shared_builds
+    ev = []
+    monkeypatch.setattr(db, 'db_svc_down', lambda e: False)
+    monkeypatch.setattr(db, 'marks_on', lambda e: False)
+    monkeypatch.setattr(db_presets, 'test_db_temp', lambda e: True)
+    monkeypatch.setattr(db_presets, 'db_temp_watch', lambda e: 'killed db connection 7')
+    monkeypatch.setattr(db_presets, 'run_db_pool', lambda e: 'db pool: 256 -> 2048 MB')
+    monkeypatch.setattr(procs.config, 'event', lambda e, k, d: ev.append(k))
+    assert procs.db_chores('shop', {}, {}) == ['killed db connection 7', 'db pool: 256 -> 2048 MB'] and ev == ['db-kill', 'db-pool']
+    res = {}
+    shared_builds.set_killed_build('killed', [], lambda l: False, [{'id': 'q1', 'kind': 'drop', 'branch': 'b1'}], {'r': [{'branch': 'b1'}]}, 'r', res)
+    assert res['q1']['outcome'] == 'failed'
+    root = tmp_path / 'x-wt'
+    for n in ('lane-falcon-r', 'lane-kestrel-r'):
+        (root / n).mkdir(parents=True)
+    ec = types.SimpleNamespace(env_names=lambda: ['shop'], env_repos=lambda n: {'r': {'wt': str(root / 'lane-falcon-r')}}, env_services=lambda n: [], le=lambda: {})
+    monkeypatch.setattr(cleanup, 'config', ec)
+    monkeypatch.setattr(cleanup, 'kc', types.SimpleNamespace(conf=lambda: types.SimpleNamespace(worktree_roots=[f'{tmp_path.as_posix()}//x-wt/'], workspace=str(tmp_path))))
+    assert [osp.basename(o['path']) for o in cleanup.get_env_orphans() if o['kind'] == 'worktree'] == ['lane-kestrel-r']
+
+
 def test_add_tool_flags():
     """code _add_tool_flags: flags go after each mvn / gradle at a command start, never inside another word."""
     from envy.lib import code

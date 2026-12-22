@@ -16,17 +16,16 @@ templates); dir `<Lanes>/mysql-shop-falcon`, ini `<Lanes>/mysql-shop-falcon.ini`
 Never stops, starts or reconfigures the service: the last steps print for the coordinator. -Apply refuses while a client runs a
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
-Sections: L35-157 small helpers standing in for former-shell built-ins · L160-162 names · L165-274 ini and config edit ·
-  L277-492 rename helpers · L495-811 sql"""
+Sections: L34-158 small helpers standing in for former-shell built-ins · L161-163 names · L166-275 ini and config edit ·
+  L278-505 rename helpers · L508-825 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
 if __name__ != '__main__':
-    from _kit import cli, proc
+    from _kit import cli, paths, proc
 
 IS_WIN = os.name == 'nt'
 SYS_DRIVE = re.escape(os.environ['SystemDrive']) if os.environ.get('SystemDrive') else '(?!)'   # search data moves off it (none on POSIX)
-KIT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 DEFAULT_BIRDS = ['Falcon', 'Kestrel', 'Osprey', 'Heron', 'Merlin', 'Harrier', 'Kite', 'Swift']
 SYS_SCHEMAS = "'information_schema','performance_schema','mysql','sys','kit_journal'"
 COUNT_SQL = "SELECT table_schema, COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','performance_schema','mysql','sys') GROUP BY table_schema ORDER BY 1"
@@ -147,8 +146,10 @@ def _service_info(name):
 
 
 def _free_mb(lanes):
-    """Return free disk space in MB for the drive holding lanes."""
-    root = f'{lanes[0]}:/' if IS_WIN and lanes[:1].isalpha() else os.path.abspath(os.sep)
+    """Return free disk space in MB for the disk holding lanes (its nearest existing folder: a POSIX mount may hold it)."""
+    root = os.path.abspath(lanes)
+    while not os.path.isdir(root) and os.path.dirname(root) != root:
+        root = os.path.dirname(root)
     return round(shutil.disk_usage(root).free / 1048576)
 
 
@@ -275,11 +276,19 @@ def update_base_move_config(cfg, spec, donor, lanes_dir, birds):
 
 
 # ---- rename helpers: lane ids, slugs, nn pairs
-def _lanes_max(e):
-    return int(e['lanes']['max']) if isinstance(e, dict) and e.get('lanes') and e['lanes'].get('max') else 1
+def _lanes_max(envs, n, defaults=None, unset=1):
+    """lanes.max of env n as envy resolves it: its own, else its extends chain, else localEnv.defaults, else unset."""
+    seen = set()
+    while isinstance(envs.get(n), dict) and n not in seen:
+        seen.add(n)
+        mx = (envs[n].get('lanes') or {}).get('max')
+        if mx:
+            return int(mx)
+        n = envs[n].get('extends')
+    return int(((defaults or {}).get('lanes') or {}).get('max') or unset)
 
 
-def lane_ids(envs):
+def lane_ids(envs, defaults=None):
     """Expand base env configs into ordered list of lane ids (e.g. rm, rm2, rm3)."""
     out = []
     for n in list(envs):
@@ -287,7 +296,7 @@ def lane_ids(envs):
         if m and m.group(1) in envs:
             continue
         out.append(n)
-        out += [f'{n}{k}' for k in range(2, _lanes_max(envs[n]) + 1)]
+        out += [f'{n}{k}' for k in range(2, _lanes_max(envs, n, defaults) + 1)]
     return out
 
 
@@ -298,7 +307,7 @@ def lane_slug(i, birds):
     return f'{m.group(1)}-{_bird(birds, int(m.group(2)) if m.group(2) else 1)}' if m else i
 
 
-def nn_pairs(envs, birds):
+def nn_pairs(envs, birds, defaults=None):
     """Assign numeric lane aliases (`-Ids nn`: lane k of i-th base env -> lane-<10i+k>, or k when single env)."""
     al = list(envs)
     bn = [_bird(birds, n) for n in range(1, 41)]
@@ -315,7 +324,10 @@ def nn_pairs(envs, birds):
     base = [x for x in al if not derived(x)]
     rows = []
     for i, e in enumerate(base):
-        for k in range(1, _lanes_max(envs[e]) + 1):
+        mx = _lanes_max(envs, e, defaults)
+        if mx > 9 and len(base) > 1:   # lane-<10i+k> would repeat the next base env's ids
+            _fail(f'-Ids nn: {e} has lanes.max {mx}; with several base envs each takes at most 9')
+        for k in range(1, mx + 1):
             rows.append({'id': 'lane-%02d' % ((10 * i if len(base) > 1 else 0) + k), 'k': k, 'old': f'{e}{k}' if k > 1 else e, 'bird': f'{e}-{_bird(birds, k)}'})
     return rows
 
@@ -366,12 +378,13 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
     cfg = _read_cfg(config_file)
     envs = cfg['localEnv']['envs']
     mysql_moves, moves, bad = [], [], []
-    nn_rows = nn_pairs(envs, birds) if ids == 'nn' else []
+    dflt = cfg['localEnv'].get('defaults')
+    nn_rows = nn_pairs(envs, birds, dflt) if ids == 'nn' else []
     from_bird = str(cfg['localEnv'].get('laneIds') or '').lower() == 'bird'   # nn: from today's ids (bird or old)
     if ids == 'nn':
         renames = [{'id': r['bird'] if from_bird else r['old'], 'slug': r['id'], 'k': r['k']} for r in nn_rows]
     else:
-        renames = [{'id': x, 'slug': lane_slug(x, birds), 'k': int(re.search(r'(\d+)$', x).group(1)) if re.search(r'(\d+)$', x) else 1} for x in lane_ids(envs)]
+        renames = [{'id': x, 'slug': lane_slug(x, birds), 'k': int(re.search(r'(\d+)$', x).group(1)) if re.search(r'(\d+)$', x) else 1} for x in lane_ids(envs, dflt)]
     for rn in renames:
         i, slug, k = rn['id'], rn['slug'], rn['k']
         if slug == i:
@@ -611,8 +624,7 @@ def _move_search(*, plan, config_file, lanes, birds):
         if not m:
             continue
         old, sp = m.group(1), sr.get('port')
-        dflt = ((now['localEnv'].get('defaults') or {}).get('lanes') or {}).get('max')
-        lmx = int(next(x for x in ((e.get('lanes') or {}).get('max'), dflt, 3) if x))   # lane 1 = '', lane k = k; unset: 3 as before
+        lmx = _lanes_max(now['localEnv'].get('envs') or {}, p['env'], now['localEnv'].get('defaults'), unset=3)   # lane 1 = '', lane k = k; unset: 3 as before
         for k in [''] + ([str(n) for n in range(2, lmx + 1)] if lmx >= 2 else []):
             src = old.replace('{lane}', k)
             to = f"{lanes}/search-{p['env']}-{_bird(birds, int(k) if k else 1)}/data"
@@ -635,13 +647,15 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
          birds: list = None, ids: Literal['bird', 'nn'] = 'bird', apply: bool = False, replace: bool = False, force: bool = False):
     """Plan or execute MySQL/OpenSearch base data cloning from donor port into per-lane data directories."""
     lanes_given = bool(lanes)
-    lanes = (lanes or os.path.join(KIT_DIR, '.state/localenv/lanes')).replace('\\', '/').rstrip('/')
+    lanes = (lanes or os.path.join(paths.kit_path('localenv-env'), 'lanes')).replace('\\', '/').rstrip('/')
+    if not lanes.isascii():   # the lane inis are written ascii: a non-ASCII datadir would become '?'
+        _fail(f'REFUSED mysql-base-move: the lanes folder {lanes} has non-ASCII characters; pass -Lanes with an ASCII path')
     if not ini_from:
         hits = sorted(glob.glob(os.path.join(lanes, 'mysql-*.ini')), key=lambda x: os.path.basename(x).lower())
         ini_from = os.path.normpath(hits[0]) if hits else ''
-    runtime = runtime or _join(KIT_DIR, '.runtime')
-    pokey_file = pokey_file or _join(KIT_DIR, 'skills/pokey/targets.local.json')
-    config_file = config_file or _join(KIT_DIR, 'skills/crafty/kit.local.json')   # layer-ok: a standalone tool, the machine's own base (-ConfigFile)
+    runtime = runtime or paths.kit_path('runtime')   # CLAUDE_RUNTIME honoured
+    pokey_file = pokey_file or _join(paths.SKILLS, 'pokey/targets.local.json')
+    config_file = config_file or _join(paths.SKILLS, 'crafty/kit.local.json')   # layer-ok: a standalone tool, the machine's own base (-ConfigFile)
     # org values: args, else localEnv.baseMove (no built-in product, port or service)
     bm = _try_cfg(config_file, 'localEnv', 'baseMove')
     if isinstance(bm, dict):
@@ -753,7 +767,7 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
                 if not p['keep'] or gone:
                     bad.append(f"{p['env']}: " + (f"kept schemas missing (or without tables) on the donor: {', '.join(gone)}" if gone else 'nothing to keep (-Only matches none of its schemas)'))
                 p['mb'] = float(sum(sizes.get(s.lower(), 0) for s in p['keep']))
-            # need: the kept data once, its redo (innodb_redo_log_capacity, 512M) and the empty server (~200 MB) per target
+            # need per target: the kept data x 1.3, the redo (FORCE: 64M), the empty server (~200 MB), the rest of 800 MB a margin
             need = int(round(sum(p['mb'] * 1.3 + 800 for p in plan)))
             free = _free_mb(lanes)
             info.append(f'donor :{donor_port} clients: {busy} running, {sleep} idle; {lanes[0]}: free {free} MB, need {need} MB')
@@ -807,5 +821,5 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
 
 if __name__ == '__main__':
     sys.path[0] = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from _kit import cli, proc
+    from _kit import cli, paths, proc
     sys.exit(cli.run_verb('mysql-base-move.py', 'mysql-base-move', main, sys.argv[1:], __doc__))

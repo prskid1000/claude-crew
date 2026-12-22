@@ -1,7 +1,7 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-24 base · L27-141 state · L144-291 layer drops · L294-520 leases"""
+Sections: L22-24 base · L27-135 state · L138-285 layer drops · L288-514 leases"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -79,13 +79,7 @@ def update_state(e, change):
         if json.dumps(st, sort_keys=True, default=str) == was and osp.exists(f):
             return   # nothing changed: no write (the loop calls this every tick)
         text = json.dumps(st, indent=2, ensure_ascii=False, default=str)
-        for i in range(3):   # a reader holding the file (Windows): ~6 s in all, as the old 5 s loop
-            try:
-                jsonio.write_atomic(f, text)
-                break
-            except PermissionError:
-                if i == 2:
-                    raise
+        jsonio.write_atomic(f, text)   # retries a reader holding the file (Windows) itself
         try:   # leases.jsonl: each lease / hold that came or went; never fails a write
             for k in ('leases', 'holds'):
                 for n in [n for n in st[k] if f'{k}|{n}' not in had]:

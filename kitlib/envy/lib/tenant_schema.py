@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-77 small helpers · L80-388 tenants · L391-762 tenant import"""
+Sections: L18-77 small helpers · L80-392 tenants · L395-764 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -212,6 +212,8 @@ def get_tenant_plan(e, name, others, no_users=False):
             vals = [r[0] for r in q(f"SELECT DISTINCT {_id(fk[3])} FROM {_id(adm)}.{_id(n['table'])} WHERE {n['where']}") if _lc(r[0]) != 'null']
             push(fk[0], sql_in(fk[1], vals))
         i += 1
+    if todo:   # a partial plan deletes with FK checks off: refuse it
+        raise RuntimeError(f'[{e}] tenant {name}: the FK walk passed {i} steps with {len(todo)} left: refused, drop by hand')
     for s in [s for s in steps if not s.get('missing')]:
         s['rows'] = _count(q(f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE {s['where']}"))
     mb = q(f'SELECT ROUND(IFNULL(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1), COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = {_q(name)}')[0]
@@ -289,16 +291,18 @@ def tenant_drop(e, names, dry_run=False):
     t = tenant_cfg(e)
     adm = str(t['schema'])
     lst = get_tenant_list(e)
-    names = _list(names)
-    bad = []
-    for n in names:
+    bad, canon = [], []
+    for n in _list(names):
         x = next((r for r in lst if _ieq(r['name'], n)), None)
         if not x:
             bad.append(f'{n} : no such tenant (registry row or schema)')
         elif x.get('keep'):
             bad.append(f"{n} : kept ({x['keep']})")
+        else:
+            canon.append(x['name'])
     if bad:
         raise RuntimeError(f"[{e}] tenant drop refused: {'; '.join(bad)}")
+    names = list(dict.fromkeys(canon))   # the listed name: a case-sensitive server drops only that spelling
     st = state.read_state(e)
     if not dry_run and (st.get('train') or st['leases'] or st['holds']):
         raise RuntimeError(f'[{e}] tenant drop refused: the env is in use ({_busy_why(st)}): run it with no lease, hold or train')
@@ -408,14 +412,15 @@ def _match(pat, s):
 
 def _run_raw_cmd(cmdline, timeout):
     """Execute cmdline raw through cmd.exe /d /s /c (Windows) or /bin/sh -c without extra argv quoting."""
-    try:
-        argv = f'cmd.exe /d /s /c "{cmdline}"' if os.name == 'nt' else ['/bin/sh', '-c', cmdline]   # the other-OS shell runs the same line
-        r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
-        return proc.ExeResult(r.returncode, (r.stdout or '').rstrip('\r\n'), (r.stderr or '').rstrip('\r\n'))
-    except subprocess.TimeoutExpired:
-        return proc.ExeResult(-1, '', f'cmd.exe timed out after {timeout} s', True)
-    except OSError as ex:
-        return proc.ExeResult(127, '', f'cmd.exe: {ex}')
+    if os.name == 'nt':
+        try:
+            r = subprocess.run(f'cmd.exe /d /s /c "{cmdline}"', capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+            return proc.ExeResult(r.returncode, (r.stdout or '').rstrip('\r\n'), (r.stderr or '').rstrip('\r\n'))
+        except subprocess.TimeoutExpired:
+            return proc.ExeResult(-1, '', f'cmd.exe timed out after {timeout} s', True)
+        except OSError as ex:
+            return proc.ExeResult(127, '', f'cmd.exe: {ex}')
+    return proc.run_exe('/bin/sh', ['-c', cmdline], timeout)
 
 
 def get_import_source(e, frm):
@@ -429,10 +434,7 @@ def get_import_source(e, frm):
         raise RuntimeError(f"[{e}] tenant import refused: source '{frm}' is production (prod: true or the name matches prodPattern); only test / staging copies are imported")
     c = {'host': str(s.get('host') or ''), 'port': str(s.get('port') or ''), 'user': str(s.get('user') or ''), 'password': '', 'cfg': s}
     if s.get('creds'):
-        if os.name == 'nt':
-            r = _run_raw_cmd(str(s['creds']), 120)   # param-ok: hang bound
-        else:
-            r = proc.run_exe('/bin/sh', ['-c', str(s['creds'])], 120)
+        r = _run_raw_cmd(str(s['creds']), 120)   # param-ok: hang bound
         if r.code:
             raise RuntimeError(f"[{e}] import source '{frm}': its creds command failed (exit {r.code})")   # its output may hold the secret: never shown
         try:
@@ -549,7 +551,7 @@ def get_tenant_clone_sql(e, tpl, as_, set_):
 
 
 def _flashback_py():
-    return getattr(db_presets, 'DB_FLASHBACK_PY', None) or osp.join(paths.KITLIB, 'envy', 'adapters', 'db_flashback.py')
+    return db_presets.DB_FLASHBACK_PY
 
 
 def _write_text(f, text):

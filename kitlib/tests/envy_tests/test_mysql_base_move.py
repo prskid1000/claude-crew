@@ -1,5 +1,5 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
-envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, seed on a down DB, db_flashback offline parsing (touched slices, CREATE text, inverse ALTER), kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
+envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, seed on a down DB, db_flashback offline parsing (touched slices, CREATE text, inverse ALTER), tenant plan / clone SQL / drop refusals, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import glob, json, os, re, socket, subprocess, sys, time, types
 import os.path as osp
 
@@ -223,6 +223,11 @@ def test_lane_ids_nn(envy_conf, capsys):
     ec.get_env_cfg('shop2')
     assert len([l for l in capsys.readouterr().err.splitlines() if 'old lane id' in l]) == 1
     assert any(re.search(r'old lane id envs\.shop-kestrel: rename the key to lane-02', r) for r in rows('lane-01'))
+    from envy.lib import mysql_base_move as m   # -Rename counts lanes as envy does: own, extends, defaults
+    envs = {'shop': {'extends': 'base'}, 'base': {'lanes': {'max': 2}}, 'desk': {}}
+    assert m.lane_ids(envs, {'lanes': {'max': 3}}) == ['shop', 'shop2', 'base', 'base2', 'desk', 'desk2', 'desk3']
+    with pytest.raises(m.cli.Stop, match='at most 9'):   # lane-<10i+k> would repeat across base envs
+        m.nn_pairs({'shop': {'lanes': {'max': 10}}, 'desk': {}}, ['falcon'])
 
 
 def test_no_old_lane_ids():
@@ -545,6 +550,58 @@ def test_restore_after_runs_the_tenant_orphans(monkeypatch):
     assert code.restore_after('shop', 'm1', purge=False)[-1].endswith('(dry run)') and not [q for q in ran if q.startswith('DELETE')]
     out = code.restore_after('shop', 'm1')
     assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
+
+
+def test_tenant_plan_clone_and_drop(monkeypatch):
+    """tenant_schema on a stub registry (tenant <- site.tenant_id): the plan walks the FK; the clone inserts the tenant row first and
+    maps site.tenant_id to its new id; drop refuses unknown and kept names and drops the listed spelling; an FK walk past its bound refuses."""
+    from envy.lib import config, db, state, tenant_schema as ts
+    cfg = {'schema': 'adm', 'table': 'tenant', 'key': 'id', 'name': 'name', 'idColumns': [], 'nameColumns': []}
+    fks = [['site', 'tenant_id', 'tenant', 'id', 'fk_site']]
+    ran, gone = [], []
+
+    def sql(e, q, *a):
+        ran.append(q)
+        if 'KEY_COLUMN_USAGE' in q:
+            return fks if 'CONSTRAINT_NAME' in q else [f[:3] for f in fks]
+        if 'COLUMNS WHERE' in q and 'TABLE_NAME =' in q:
+            return [['id', 'auto_increment', 'PRI', 'bigint'], ['site' in q and 'tenant_id' or 'name', '', '', 'site' in q and 'bigint' or 'varchar']]
+        if 'information_schema.COLUMNS' in q:
+            return [['tenant', 'id'], ['tenant', 'name'], ['site', 'id'], ['site', 'tenant_id']]
+        if 'WHERE `name` =' in q:
+            return [['1']] if "'Acme'" in q else []
+        if q.startswith(('SELECT DISTINCT', 'SELECT `id` FROM `adm`.`tenant`')):
+            return [['1']]
+        if q.startswith('SELECT `id` FROM `adm`.`site`'):
+            return [['10']]
+        if 'SUM(DATA_LENGTH' in q:
+            return [['0.5', '2']]
+        if 'SCHEMATA' in q:
+            return [] if gone else [['1']]
+        if 'COUNT(*)' in q:
+            return [['0' if gone or 'NOT (' in q else '1']]
+        if q.startswith('DROP DATABASE'):
+            gone.append(q)
+        return []
+    monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg)
+    monkeypatch.setattr(ts, 'get_import_cfg', lambda e: {})
+    monkeypatch.setattr(ts, '_sql', sql)
+    assert [(s['table'], s['where'], s['rows']) for s in ts.get_tenant_plan('shop', 'Acme', [])['steps']] == [('tenant', "`id` IN ('1')", 1), ('site', "`tenant_id` IN ('1')", 1)]
+    c = ts.get_tenant_clone_sql('shop', 'Acme', 'Neo', {})
+    assert c['counts'] == ['tenant 1', 'site 1'] and "SELECT 'Neo' FROM `adm`.`tenant` WHERE `id` = '1'" in c['sql'] and "WHEN '1' THEN @kit_k0" in c['sql'], c['sql']
+    monkeypatch.setattr(ts, 'get_tenant_list', lambda e: [{'name': 'Acme', 'registry': True, 'keep': None}, {'name': 'Kept', 'registry': True, 'keep': 'tenants.keep'}])
+    monkeypatch.setattr(state, 'read_state', lambda e: {'leases': {}, 'holds': {}})
+    monkeypatch.setattr(db, 'new_mark', lambda *a: 'm1')
+    monkeypatch.setattr(db, 'test_smoke', lambda e: None)
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    with pytest.raises(RuntimeError, match='nope : no such tenant.*kept : kept'):
+        list(ts.tenant_drop('shop', ['ACME', 'nope', 'kept']))
+    out = list(ts.tenant_drop('shop', ['ACME']))
+    assert gone == ['DROP DATABASE IF EXISTS `Acme`'] and out[-1].startswith('[shop] tenant Acme dropped'), out
+    fks[:] = [[f't{i + 1}', 'pid', f't{i}', 'id', f'fk{i}'] for i in range(600)]
+    cfg['table'] = 't0'
+    with pytest.raises(RuntimeError, match='FK walk passed 500 steps'):
+        ts.get_tenant_plan('shop', 'Acme', [])
 
 
 def test_has_migrations_compares_the_moved_target_with_the_live_sha(monkeypatch):

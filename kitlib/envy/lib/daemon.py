@@ -430,7 +430,7 @@ def run_train():
     rel_mark = None
     mig_repos = [rn for rn in ok if code.release_migrates(env_repos[rn], _rel_repo(st, rn).get('targetSha'), repo_out[rn].get('targetSha'), new_layers.get(rn))]
     if mig_repos and not marks_on:
-        notes.append(f"migrations in {', '.join(mig_repos)} change the shared DB: no marks (db.engine mysql / mariadb), no way back")
+        notes.append(f"migrations in {', '.join(mig_repos)} change the shared DB: no marks (an engine with marks: binlog or snapshot), no way back")
 
     prev_svc = {s['name']: _sv(st2, s['name']) for s in switch}
     flag = {'restored': False, 'reverted': [], 'fallback': False}
@@ -1104,7 +1104,7 @@ def _loop(e):
                 elif (time.time() - quiet_since) / 60 >= config.LOOP_EXIT_M:
                     if hasattr(db_presets, 'run_db_pool') and not db.db_svc_down(e):
                         try:
-                            for k in list(db_presets.run_db_pool(e, now=True) or []):
+                            for k in kc.to_list(db_presets.run_db_pool(e, now=True)):
                                 say(k)
                         except Exception:
                             pass

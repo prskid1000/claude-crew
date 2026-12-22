@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-241 base · L244-464 processes · L467-596 history and RAM · L599-944 starts"""
+Sections: L22-241 base · L244-464 processes · L467-596 history and RAM · L599-947 starts"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
@@ -771,7 +771,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
         if rc:
             config.event(e, 'init-failed', {'service': name, 'why': db.get_shell_why(rc)})
             raise RuntimeError(f"[{e}] {name}: init failed ({db.get_shell_why(rc)}): {' | '.join(list(getattr(db, 'SHELL_OUT', None) or [])[-5:])}. Log: {ilog}")
-        lane_standard.assert_init_donor(e, s, copied=config.expand_placeholders(str(ini.get('creates') or ''), e, s, d, ''))
+        lane_standard.assert_init_donor(e, s, copied=True, marker=config.expand_placeholders(str(ini.get('creates') or ''), e, s, d, ''))
         config.event(e, 'init', {'service': name, 'sec': int(time.time() - t0i)})
         if (db.db_svc(e) or {}).get('name') == name:
             db.new_mark(e, _new_kit_name('baseline', e), 'baseline')
@@ -899,34 +899,36 @@ def start_svc_once(e, s, release, artifact, latest=False):
 # baseline marks (the first at a DB start, promotion, a lane init's donor): lane_standard "baseline"
 def db_chores(e, st, at):
     """Run periodic DB chores: temp watchdog and buffer pool every minute, baseline every 10 min, mark expiry daily (fixed cadences);
-    skipped while the env's own DB service is down. at: {temp, pool, base, marks} -> last run datetime."""
+    skipped while the env's own DB service is down. at: {temp, pool, base, marks} -> last run datetime.
+    Returns the lines to say (the loop's stdout is DEVNULL on Windows)."""
+    out = []
     if db.db_svc_down(e):
-        return
+        return out
     nw = datetime.datetime.now()
     since = lambda k: (nw - at[k]).total_seconds() if at.get(k) else float('inf')
     watch, use, pool = (getattr(db_presets, n, None) for n in ('db_temp_watch', 'test_db_temp_use', 'run_db_pool'))
     if since('temp') >= 60 and watch and (db_presets.test_db_temp(e) or (use and use(e))):
         at['temp'] = nw   # the top temp user above db.tempMaxGB is killed; one gone before the KILL: said
         try:
-            for k in watch(e) or []:
-                print(k)
+            for k in kc.to_list(watch(e)):   # one line (str) or None
+                out.append(k)
                 config.event(e, 'db-kill', {'by': 'watchdog', 'what': k})
         except Exception as ex:
-            print(f'db temp watchdog: {_first(ex)}')
+            out.append(f'db temp watchdog: {_first(ex)}')
     if since('pool') >= 60 and pool:   # db_presets, db.bufferPool
         at['pool'] = nw
         try:
-            for k in pool(e) or []:
-                print(k)
+            for k in kc.to_list(pool(e)):
+                out.append(k)
                 config.event(e, 'db-pool', {'what': k})
         except Exception as ex:
-            print(f'db pool: {_first(ex)}')
+            out.append(f'db pool: {_first(ex)}')
     if db.marks_on(e) and since('base') / 60 >= 10:   # param-ok: fixed cadence (docstring)
         at['base'] = nw
         try:
             lane_standard.update_baseline(e, st)
         except Exception as ex:
-            print(f'baseline: {_first(ex)}')
+            out.append(f'baseline: {_first(ex)}')
     bl = st.get('binlog') or {}
     ck = _parse_dt(bl.get('checkedAt')) if bl else None
     if db.marks_on(e) and since('marks') >= 60 and (not bl or not ck or (nw - ck).total_seconds() / 3600 >= 24):
@@ -934,11 +936,12 @@ def db_chores(e, st, at):
         try:
             db.update_marks(e)
         except Exception as ex:
-            print(f'marks: {_first(ex)}')
+            out.append(f'marks: {_first(ex)}')
+    return out
 
 
 def get_loop_stamp():
     """Compute mtime fingerprint across config and envy code files so the daemon restarts cleanly when kit code changes."""
     fs = [kc.config_file(), osp.join(paths.KITLIB, 'envy', 'envy.py')] + sorted(glob.glob(osp.join(paths.KITLIB, 'envy', 'lib', '*.py'))) \
-        + sorted(glob.glob(osp.join(paths.KITLIB, '_kit', '*.py')))
+        + sorted(glob.glob(osp.join(paths.KITLIB, 'envy', 'adapters', '*.py'))) + sorted(glob.glob(osp.join(paths.KITLIB, '_kit', '*.py')))
     return ','.join(f'{osp.basename(f)}={int(os.stat(f).st_mtime * 10 ** 7) + 621355968000000000}' for f in fs if f and osp.exists(f))

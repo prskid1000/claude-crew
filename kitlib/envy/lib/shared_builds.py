@@ -899,7 +899,7 @@ def set_killed_build(why, kept, is_new, reqs, cur, rn, results):
     for l in [l for l in _list(kept) if is_new(l)]:
         if l.get('request'):
             results[l['request']] = {'outcome': 'failed', 'message': m}
-    br = _list(((cur or {}).get(rn) or {}).get('branch'))
+    br = [l.get('branch') for l in _list((cur or {}).get(rn)) if isinstance(l, dict)]   # cur[rn]: the repo's layer list
     for q in [q for q in _list(reqs) if q.get('kind') == 'drop' and q.get('branch') in br]:
         results[q['id']] = {'outcome': 'failed', 'message': m}
 

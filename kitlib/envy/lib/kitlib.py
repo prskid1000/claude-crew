@@ -1,6 +1,6 @@
 """envy lane names (wt_pool adapters) and small output helpers; params, leases and JSON files come from _kit.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L10-27 lanes · L30-39 output"""
+Sections: L10-23 lanes · L26-35 output"""
 import json
 import os.path as osp
 
@@ -9,10 +9,6 @@ from _kit import config
 
 # ---- lanes: lib/wt_pool.py names, from the crafty port (one copy)
 from crafty.lib.wt_pool import BIRDS, bird_name, lane_branch, lane_map, lane_row, lane_slug, match_dep_store, pool_label  # noqa: E402,F401
-
-
-def lane_ids():
-    return str(config.setting('localEnv.laneIds', '') or '')
 
 
 def lane_worktree(lane, checkout, old=False, new=False):

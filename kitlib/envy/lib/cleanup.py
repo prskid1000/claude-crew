@@ -1,12 +1,11 @@
 """envy cleanup: remove unused worktrees, logs, runs, old releases, and dataRoots orphans (test_readonly_sql also lives here).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-205 base"""
+Sections: L14-204 base"""
 import glob, json, os, re, shutil, time
 import os.path as osp
 
 from _kit import config as kc, paths, proc
-from envy.lib import config, state, code, db, procs, daemon, verbs, shared_builds, db_engines, db_presets, lane_standard, \
-    tenant_models, tenant_schema
+from envy.lib import config, state, db, shared_builds
 
 MB = 1024 ** 2
 _KNOWN = r'^(loop|train(-\w+)?|db|smoke|migrations|seed|restore|tenant)$'   # no <env>-events.jsonl: events = kitlog stream env
@@ -36,7 +35,7 @@ def get_env_orphans():
         except (OSError, TypeError):
             ds = []
         for w in [x for x in ds if re.match(r'^(localenv|lane)-', x.name, re.I)]:
-            if w.path.rstrip('\\/').lower() in wts:
+            if _full(w.path).lower() in wts:   # scandir keeps the root's own slashes: abspath both sides
                 continue
             r = proc.git(w.path, 'status', '--porcelain')   # an unreadable worktree counts as dirty
             add('worktree', w.path, 'no configured env runs it', [x for x in r.out.splitlines() if x] or r.code)

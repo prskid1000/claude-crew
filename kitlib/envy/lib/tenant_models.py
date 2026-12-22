@@ -150,7 +150,7 @@ def _col_orphans(a, verb=None):
         raise RuntimeError(f'[{e}] {_COL_NEED}')
     reg = str(c['table']).split('.')[-1].lower()
     steps = [{'table': tb, 'column': str(c['column'])} for tb in get_tenant_column_tables(e) if tb.split('.')[-1].lower() != reg]
-    return clear_tenant_key_orphans(e, steps, f"SELECT DISTINCT {c['column']} FROM {c['table']}",
+    return clear_tenant_key_orphans(e, steps, f"SELECT DISTINCT {c['column']} FROM {c['table']} WHERE {c['column']} IS NOT NULL",   # one NULL: NOT IN matches nothing
                                     dry_run=_flag(a, 'dryRun', 'dry_run', 'noMark', 'no_mark'))
 
 
