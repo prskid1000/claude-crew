@@ -1,7 +1,7 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-171 io · L174-218 state · L221-307 tracking
+Sections: L10-177 io · L180-225 state · L228-314 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import contextlib, json, os, sys, time
+import contextlib, json, os, re, sys, time
 import os.path as osp
 
 from .locks import locked
@@ -129,6 +129,12 @@ def write_atomic(path, text, volatile=None):
             time.sleep(0.05)
 
 
+def rewrite_json(path, data):
+    """A hand-kept JSON file (a layer file) rewritten in its own indent (2 when none shows), UTF-8 kept, one closing newline."""
+    m = re.search(r'\n( *)"', read_text(path) or '')
+    write_atomic(path, json.dumps(data, indent=len(m.group(1)) if m else 2, ensure_ascii=False) + '\n')
+
+
 _TYPES = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'number': (int, float), 'integer': int, 'null': type(None)}
 
 
@@ -202,11 +208,12 @@ def write_state(path, data, version=1):
     return data
 
 
-def update_task_index(task, change):
-    """Update-KitTaskIndex: change(x) on .state/tasks/<id>.json under its lock; docs / comments dicts and envRuns list ensured."""
+def update_task_index(task, change, folder=None):
+    """Update-KitTaskIndex: change(x) on .state/tasks/<id>.json under its lock; docs / comments dicts and envRuns list ensured;
+    folder: another tasks/ dir."""
     if not task or task.startswith('-') or task[0].isspace():
         raise ValueError(f"not a task id: '{task}' (a flag where the task id goes?)")
-    f = task_file(task)
+    f = osp.join(folder, re.sub(r'[^\w.-]', '_', task) + '.json') if folder else task_file(task)
     os.makedirs(osp.dirname(f), exist_ok=True)
     with locked(f):
         x = read_state(f) or {'task': task}

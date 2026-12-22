@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
-  L414-1119 load · L1121-1698 lint · L1700-2039 lint command · L2041-2171 audit · L2173-2205 registry · L2207-2264 runOn ·
-  L2266-2352 tools · L2354-3127 parity · L3129-3407 arch lint · L3409-3551 prose · L3553-3750 code · L3752-3992 sections ·
-  L3994-4069 budget · L4071-4347 migrate · L4349-4491 plugins · L4493-4686 state lint · L4688-4755 main"""
+Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
+  L382-1071 load · L1073-1650 lint · L1652-1991 lint command · L1993-2123 audit · L2125-2157 registry · L2159-2216 runOn ·
+  L2218-2304 tools · L2306-3071 parity · L3073-3351 arch lint · L3353-3495 prose · L3497-3694 code · L3696-3936 sections ·
+  L3938-4012 budget · L4014-4278 migrate · L4280-4409 plugins · L4411-4604 state lint · L4606-4673 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -65,24 +65,22 @@ if osp.join(KIT_DIR, 'kitlib') not in sys.path:
     sys.path.insert(0, osp.join(KIT_DIR, 'kitlib'))
 from _kit.locks import _lock_byte, locked   # noqa: E402,F401  (devtools.py imports locked from here)
 from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
-from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir   # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
+from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir, read_org_config   # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
 from _kit import jsonio   # noqa: E402
 from _kit.jsonio import bak_name   # noqa: E402,F401
-from _kit.log import append_line, log_file   # noqa: E402,F401
-from _kit.paths import task_file   # noqa: E402,F401
+from _kit.log import LOG, append_line, log_file, mask   # noqa: E402,F401
+from _kit.paths import common_dir, task_file   # noqa: E402,F401
+from _kit.fmt import tokens   # noqa: E402
+from _kit.steps import _dot   # noqa: E402
 
 with contextlib.suppress(OSError):   # a read-only kit keeps the OS default rather than failing every import
     tempfile.tempdir = kit_path('tmp', create=True)   # every tempfile.* call of a kit script (it imports kitbag): <runtime>/tmp, never the OS temp
 
 # ---- state: cache/state read/write, task index updates, and tracking helpers
 def state_read(path):
-    """A state file's object; None when missing or unreadable (tolerant reader: state-lint flags the bad file)."""
-    try:
-        with open(path, encoding='utf-8-sig') as fh:
-            o = json.load(fh)
-        return o if isinstance(o, dict) else None
-    except (OSError, ValueError):
-        return None
+    """A state file's object; None when missing or unreadable (tolerant reader: state-lint flags the bad file; no state-bad log line)."""
+    o = jsonio.read_json(path)
+    return o if isinstance(o, dict) else None
 
 state_write = jsonio.write_state   # the one state writer: skips a file whose only change is the stamp (owner 2026-12-09)
 
@@ -241,23 +239,26 @@ def next_name(kind, topic='', folder='', cap=12):
         state_write(f, x)
     return name
 
+def board_rows(max_age=None):
+    """The board's rows not left (dicts; an unreadable file skipped); max_age: only files written within that many seconds."""
+    d = kit_path('board')
+    for n in os.listdir(d) if osp.isdir(d) else []:
+        p = osp.join(d, n)
+        if n.endswith('.json') and not (max_age and time.time() - osp.getmtime(p) > max_age):
+            row = load_json(p)[0]
+            if isinstance(row, dict) and row.get('status') != 'left':
+                yield row
+
 def board_live(field):
     """{field value} of the board rows not left (board join, kitbag.py naming next id)."""
-    d, out = kit_path('board'), set()
-    for f in (osp.join(d, n) for n in os.listdir(d) if n.endswith('.json')) if os.path.isdir(d) else []:
-        row, err = load_json(f)
-        if not err and isinstance(row, dict) and row.get('status') != 'left' and row.get(field):
-            out.add(str(row[field]))
-    return out
+    return {str(row[field]) for row in board_rows() if row.get(field)}
 
 def owner_active(agent):
     """A board row of agent not left, beat within idle.beatMinutes: a stopped subagent keeps a stale row (2026-12-08, cases --replace)."""
-    now, bm, d = datetime.datetime.now(datetime.timezone.utc), float(kit_param('idle.beatMinutes')), kit_path('board')
-    for f in (osp.join(d, n) for n in os.listdir(d) if n.endswith('.json')) if os.path.isdir(d) else []:
-        row = load_json(f)[0]
-        b = str(row.get('beat') or '') if isinstance(row, dict) else ''
-        if isinstance(row, dict) and str(row.get('agent')) == agent and row.get('status') != 'left' and (
-                not b or (now - datetime.datetime.fromisoformat(b.replace('Z', '+00:00'))).total_seconds() < bm * 60):
+    now, bm = datetime.datetime.now(datetime.timezone.utc), float(kit_param('idle.beatMinutes'))
+    for row in board_rows():
+        b = str(row.get('beat') or '')
+        if str(row.get('agent')) == agent and (not b or (now - datetime.datetime.fromisoformat(b.replace('Z', '+00:00'))).total_seconds() < bm * 60):
             return True
     return False
 
@@ -265,15 +266,7 @@ def task_index(task, change, folder=None):
     """Change .state/tasks/<id>.json (docs.<kind>, comments.<kind>, envRuns, track) under its lock; folder: another tasks/ dir."""
     if not str(task) or str(task).startswith('-'):   # `cases round --help` wrote tasks/--help.json
         raise SystemExit(f'no task id: {task!r} (a flag is no task id)')
-    f = osp.join(folder, re.sub(r'[^\w.-]', '_', str(task)) + '.json') if folder else task_file(task)
-    os.makedirs(osp.dirname(f), exist_ok=True)
-    with locked(f):
-        x = state_read(f) or {'task': task}
-        for k in ('docs', 'comments'):
-            x[k] = x[k] if isinstance(x.get(k), dict) else {}
-        x['envRuns'] = [r for r in x.get('envRuns') or [] if r]
-        change(x)
-        return state_write(f, x)
+    return jsonio.update_task_index(task, change, folder)
 
 def read_tracking(legacy=None):
     """{tasks: {id: track}, automerge: {ref: at}} from tasks/*.json and automerge.json, plus tracking.json until its move;
@@ -294,39 +287,14 @@ def read_tracking(legacy=None):
     t['automerge'].update((state_read(kit_path('automerge')) or {}).get('refs') or {})
     return t
 
-# ---- kitlog: every log line (_paths.log; _kit.log.write_log writes the same lines)
-LOG = MAP['log']
-_MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r)) for p, r in LOG['mask']]   # case-insensitive, as .NET -replace
-
-def mask(v, d=0):
-    """Secrets out of a value: keys matching secretKey -> [redacted], strings through the mask patterns."""
-    if isinstance(v, str):
-        for rx, r in _MASKS:
-            v = rx.sub(r, v)
-        return v
-    if isinstance(v, dict) and d < 5:
-        return {k: '[redacted]' if re.search(LOG['secretKey'], str(k)) else mask(x, d + 1) for k, x in v.items()}
-    if isinstance(v, (list, tuple)) and d < 5:
-        return [mask(x, d + 1) for x in v]
-    return v if v is None or isinstance(v, (bool, int, float)) else mask(str(v))
-
+# ---- kitlog: every log line (_paths.log; LOG and mask: _kit.log)
 def kit_who(args=()):
     """run / agent: KIT_RUN / KIT_AGENT, else the board entry claiming a folder among the arguments."""
     who = {'run': os.environ.get('KIT_RUN', ''), 'agent': os.environ.get('KIT_AGENT', '')}
     dirs = [osp.normcase(osp.abspath(a)) for a in args if isinstance(a, str) and len(a) > 3 and osp.isdir(a)]
-    bd = kit_path('board')
-    if not who['agent'] and dirs and osp.isdir(bd):
-        for n in os.listdir(bd):
-            p = osp.join(bd, n)
-            if not n.endswith('.json') or time.time() - osp.getmtime(p) > 86400:
-                continue
-            try:
-                e = json.load(open(p, encoding='utf-8-sig'))
-            except (OSError, ValueError):
-                continue
-            if e.get('status') != 'left' and any(d.startswith(osp.normcase(osp.abspath(w))) for w in e.get('worktrees') or [] if w for d in dirs):
-                who = {'run': who['run'] or e.get('run') or '', 'agent': e.get('agent') or ''}
-                break
+    for e in board_rows(86400) if not who['agent'] and dirs else ():
+        if any(d.startswith(osp.normcase(osp.abspath(w))) for w in e.get('worktrees') or [] if w for d in dirs):
+            return {'run': who['run'] or e.get('run') or '', 'agent': e.get('agent') or ''}
     return who
 
 _CALL = {}
@@ -455,18 +423,17 @@ def start_local(k):
     """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md + the notes view rules/notes/*.md) tokens: this
     machine's files that load at session start too (in start_rows), with start_standing. A linked worktree has none (git-ignored):
     the main clone's count."""
-    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
-    skills = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
+    skills = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
     base = main_clone(k.dir)
     rd = osp.join(base, 'rules')
     loc = [f'rules/{f}' for f in (sorted(os.listdir(rd)) if osp.isdir(rd) else []) if f.endswith('.local.md')]
     org = [osp.join(od, f) for od in (osp.join(rd, 'org'), osp.join(rd, 'notes')) for f in (sorted(os.listdir(od)) if osp.isdir(od) else []) if f.endswith('.md')]
-    rules = sum(tok(t) for t in [read(osp.join(base, r)) or '' for r in loc if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
+    rules = sum(tokens(t) for t in [read(osp.join(base, r)) or '' for r in loc if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
     return skills, rules
 
 def start_standing(k):
     """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut; a worktree: the main clone's)."""
-    return (len((read(osp.join(main_clone(k.dir), STANDING_MD)) or '').encode('utf-8')) + 3) // 4
+    return tokens(read(osp.join(main_clone(k.dir), STANDING_MD)))
 
 def step0_roles(k, agent, skill):
     """The --role values of the `note inject --event start` the agent file runs (else its skill's step 0; else agent + skill)."""
@@ -501,7 +468,7 @@ def main_start_lint(k, bad, over=None, mode=''):
 def note_tokens(k, roles, phase='', over=None):
     """Tokens of the roles' step 0: the real `note inject --event start` output for this kit (notes of every level; over: one mode's values)."""
     from _kit import notes
-    return (len(notes.inject_start(sorted(r for r in roles if r), phase, kit=k.dir, over=over).encode('utf-8')) + 3) // 4
+    return tokens(notes.inject_start(sorted(r for r in roles if r), phase, kit=k.dir, over=over))
 
 def mode_overlays(k):
     """{mode: its setting values} for each work mode (built-in + the person's saved) that sets a key some live note's `when` reads; the
@@ -524,7 +491,7 @@ def skill_start_tokens(k, agent, skill):
     that matches nothing: whole)."""
     text = (read(osp.join(k.dir, f'skills/{skill}/SKILL.md')) or '').replace('\r', '')
     m = re.search(rf'skills/{skill}/SKILL\.md` ((?:"[^"\n]+"|[Ss]teps? \d+(?:-\d+)?|[A-Z]\d+)(?:(?: and |, | )(?:"[^"\n]+"|[A-Z]\d+))*)', k.texts.get(f'agents/{agent}.md', '') or '')
-    whole = (len(text.encode('utf-8')) + 3) // 4
+    whole = tokens(text)
     if not m:
         return whole
     ls, keep = text.split('\n'), set(range(min(READ_TOP, len(text.split('\n')))))
@@ -546,16 +513,15 @@ def skill_start_tokens(k, agent, skill):
         while j < len(ls) and not stop(ls[j]):
             j += 1
         keep |= set(range(i, j))
-    return (len('\n'.join(ls[j] for j in sorted(keep)).encode('utf-8')) + 3) // 4
+    return tokens('\n'.join(ls[j] for j in sorted(keep)))
 
 def start_rows(k, over=None):
     """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too; omitClaudeMd: none) + every
     skill description, then its agent file, its skill and its step-0 notes (note_tokens; over: one mode's values). Everything else loads
     later, through a pointer."""
-    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
-    ftok = lambda rel: tok(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
+    ftok = lambda rel: tokens(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
     rules = [f for f in k.files if re.match(r'rules/[^/]+\.md$', f) and not f.endswith('.local.md') and 'paths' not in frontmatter(k.texts.get(f, ''))]
-    descs = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
+    descs = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
     always = descs + ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1] + start_standing(k)
     rows = []
     for agent, m in (manifest(k.dir).get('agents') or {}).items():
@@ -570,14 +536,13 @@ def start_rows(k, over=None):
 def start_kit_rows(k):
     """{role: start tokens from kit files only}: start_rows less this machine's local files, standing rules, step-0 notes and
     tools grants (kit.local.json tools.roles, smudged into agents/*.md) (the same on every clone)."""
-    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     loc_skills, loc_rules = start_local(k)
     out = {}
     for role, always, own in start_rows(k):
         m = (manifest(k.dir).get('agents') or {}).get(role) or {}
         omit = frontmatter(k.texts.get(f'agents/{role}.md', '')).get('omitClaudeMd') == 'true'
         raw = read(osp.join(k.dir, 'agents', f'{role}.md')) or ''
-        grants = tok(raw) - tok(set_tools_line(raw, role_tools(role, k.dir) or ''))
+        grants = tokens(raw) - tokens(set_tools_line(raw, role_tools(role, k.dir) or ''))
         out[role] = always + own - (loc_skills or 0) - (0 if omit else (loc_rules or 0) + start_standing(k)) - note_tokens(k, step0_roles(k, role, m.get('skill') or '')) - grants
     return out
 
@@ -593,7 +558,6 @@ def phase_rows(k, over=None):
     """[(role:phase, always, own)]: a phased role's start per phase: agent file, skill, its lessons for that phase and the entry
     doc the phase prompt names: a Files-index doc whose step range starts at the phase's first step (ship: ship.md); docs read
     later in the phase (templates.md, testing.md, envy) count in READ-BUDGET. Lint START-BUDGET, like start_rows."""
-    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     rows, base = [], {r: (a, o) for r, a, o in start_rows(k, over)}
     for role, phases in PHASES.items():
         skill = ((manifest(k.dir).get('agents') or {}).get(role) or {}).get('skill') or ''
@@ -603,7 +567,7 @@ def phase_rows(k, over=None):
         roles = step0_roles(k, role, skill)
         full = note_tokens(k, roles, over=over)
         for ph, first in phases.items():
-            docs = sum(tok(read(osp.join(k.dir, f)) or '') for n, when, hits in k.index.get(skill, []) for f in hits[:1]
+            docs = sum(tokens(read(osp.join(k.dir, f)) or '') for n, when, hits in k.index.get(skill, []) for f in hits[:1]
                        if f.endswith('.md') and (m := re.search(r'\bsteps? (\d+)(?:-\d+)?\b', when)) and int(m.group(1)) == first and first)
             rows.append((f'{role}:{ph}', always, own - full + note_tokens(k, roles, ph, over) + docs))
     return rows
@@ -787,19 +751,7 @@ def main_clone(d):
     key = osp.normcase(d)
     if key in _MAIN_CLONE:
         return _MAIN_CLONE[key]
-    dot, common = osp.join(d, '.git'), None
-    if osp.isdir(dot):
-        common = dot
-    elif osp.isfile(dot):   # a linked worktree: gitdir: <main>/.git/worktrees/<name>, its commondir file points back (each config lookup ran git rev-parse: 800 git.exe per lint)
-        try:
-            with open(dot, encoding='utf-8') as f:
-                gd = f.read().strip().split('gitdir:', 1)[-1].strip()
-            gd = gd if osp.isabs(gd) else osp.join(d, gd)
-            with open(osp.join(gd, 'commondir'), encoding='utf-8') as f:
-                cd = f.read().strip()
-            common = cd if osp.isabs(cd) else osp.join(gd, cd)
-        except OSError:
-            common = None
+    common = common_dir(d)   # .git read without git (each config lookup ran git rev-parse: 800 git.exe per lint)
     if common is None:
         rc, out, _ = git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir', timeout=20)   # param-ok: hang bound
         common = out if rc == 0 and out else None
@@ -2850,14 +2802,6 @@ def param_obs(key, value, ctx='', result='ok', unit=''):
         pass
 
 
-def _dot(o, path):
-    for p in path.split('.'):
-        if not isinstance(o, dict) or p not in o:
-            return None
-        o = o[p]
-    return None if o == '' else o
-
-
 from _kit.steps import resolve as step_resolve   # noqa: E402  (the one step resolver: _kit/steps.py)
 
 
@@ -3514,7 +3458,7 @@ def prose_check(kind, text, spec, banned):
         targets = {'(all)': body} if not scope else {'(first line)': body[:1]} if scope == 'first' else {k: v for k, v in secs.items() if (k, u) not in own} if scope == 'each' else {'(prose)': [l for l in body if not re.match(r'\s*(?:\|.*\||!\[.*\))\s*$', l)]} if scope == 'prose' else {scope: secs.get(scope, [])}   # prose: no table rows (cells have own caps), no image lines
         for name, ls in targets.items():
             txt = '\n'.join(ls)
-            v = {'w': lambda: words(txt) - (fixed_words(kind, txt) if name == '(all)' else 0), 't': lambda: (len(txt.encode('utf-8')) + 3) // 4, 'l': lambda: len([l for l in ls if l.strip()]),
+            v = {'w': lambda: words(txt) - (fixed_words(kind, txt) if name == '(all)' else 0), 't': lambda: tokens(txt), 'l': lambda: len([l for l in ls if l.strip()]),
              'b': lambda: len([l for l in ls if re.match(r'^(?:[-*]|\d+\.)\s', l)])}.get(u, lambda: 0)()
             if v > n:
                 out.append(f"{name}: {v} {dict(w='words', t='tokens', l='lines', b='bullets')[u]} (max {n})")
@@ -3995,9 +3939,8 @@ def cmd_sections(a):
 def budget_modes(k, flags):
     """kitbag.py budget --modes: start tokens per role x work mode, the mode-only share, the delta against a saved --json (--compare)."""
     from _kit import notes
-    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     rows = {m: {**{r: a + o for r, a, o in phase_rows(k, ov) + start_rows(k, ov)},
-                'main': tok(notes.start_context(k.texts.get('ROUTER.md', ''), notes.agent_roles('', k.dir), k.dir, ov))}   # health's context, no status
+                'main': tokens(notes.start_context(k.texts.get('ROUTER.md', ''), notes.agent_roles('', k.dir), k.dir, ov))}   # health's context, no status
             for m, ov in [('default', None)] + list(mode_overlays(k).items())}
     old, err = load_json(flags['--compare']) if isinstance(flags.get('--compare'), str) else ({}, None)
     if err or not isinstance(old, dict):
@@ -4008,7 +3951,7 @@ def budget_modes(k, flags):
                                      + (f' [mode-only {t - rows["default"][r]:+d}]' if m != 'default' and t != rows['default'][r] else '') for r, t in per.items()))
     start_cap = instr_cap(k.dir, 'start')
     over = sorted({f'{r} in {m}' for m, per in rows.items() for r, t in per.items() if t > start_cap})
-    print(f'INFO not in a start row: the agent-type listing ~{sum(tok(frontmatter(k.texts.get(f, "")).get("description", "")) for f in k.files if re.match(r"agents/[^/]+[.]md$", f))} '
+    print(f'INFO not in a start row: the agent-type listing ~{sum(tokens(frontmatter(k.texts.get(f, "")).get("description", "")) for f in k.files if re.match(r"agents/[^/]+[.]md$", f))} '
           f'tokens (roles with the Agent tool) · main = the main session\'s health context (bound rules + ROUTER.md; + status lines, '
           f'all within {notes.START_TARGET} chars)')
     if isinstance(flags.get('--json'), str):
@@ -4184,14 +4127,10 @@ def cmd_migrate(a):
         done.append(f'{osp.relpath(stamps, kit)}: removed')
     keys = [k for k in (x[:-1] + 'ies' if x.endswith('y') else x + 's' for x in sorted(markers)) if k in cfg]   # the list named after a marker
     if keys:
-        text = read(cfg_path)
-        indent = len(re.search(r'\n( *)"', text).group(1)) if re.search(r'\n( *)"', text) else 2
         for key in keys:
             cfg.pop(key)
             done.append(f'skills/crafty/kit.local.json: key "{key}" removed')
-        with open(cfg_path + '.tmp', 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(json.dumps(cfg, indent=indent, ensure_ascii=False) + '\n')
-        os.replace(cfg_path + '.tmp', cfg_path)
+        jsonio.rewrite_json(cfg_path, cfg)
     if markers:   # last: a failed step above leaves the blocks for the next run
         with open(ex + '.tmp', 'w', encoding='utf-8', newline='\n') as fh:
             fh.write('\n'.join(keep).rstrip('\n') + '\n')
@@ -4298,11 +4237,7 @@ def rename_keys(path):
                 up.pop(op[i - 1])
         moved.append((old, ', '.join(f'{n}={json.dumps(v)}' for n, v in got) or 'the defaults'))
     if moved:
-        text = read(path)
-        indent = len(re.search(r'\n( *)"', text).group(1)) if re.search(r'\n( *)"', text) else 2
-        with open(path + '.tmp', 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(json.dumps(cfg, indent=indent, ensure_ascii=False) + '\n')
-        os.replace(path + '.tmp', path)
+        jsonio.rewrite_json(path, cfg)
     return moved
 
 def migrate_config(path):
@@ -4339,11 +4274,7 @@ def migrate_config(path):
                     cur[parts[-1]][k] = v
                     added.append(f'{dotted}.{k}')
     cfg['configVersion'] = CONFIG_VERSION
-    text = read(path)
-    indent = len(re.search(r'\n( *)"', text).group(1)) if re.search(r'\n( *)"', text) else 2
-    with open(path + '.tmp', 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write(json.dumps(cfg, indent=indent, ensure_ascii=False) + '\n')
-    os.replace(path + '.tmp', path)
+    jsonio.rewrite_json(path, cfg)
     return None, added
 
 # ---- plugins: kitlib/bossy/kitbag_<name>.py modules register commands, audit verbs, args, and lint hooks
@@ -4377,18 +4308,7 @@ def local_config_path(kit, fname):
 
 def org_config(kit=KIT_DIR):
     """org/kit.org.json without the person-keyed settings; {} when there is no org layer."""
-    p = osp.join(org_dir(kit), 'kit.org.json')
-    oc = (load_json(p)[0] or {}) if osp.isfile(p) else {}
-    for key in ORG_PERSONAL:
-        *head, last = key.split('.')
-        node = oc
-        for h in head:
-            node = node.get(h) if isinstance(node, dict) else None
-        if isinstance(node, dict):
-            node.pop(last, None)
-        if isinstance(oc.get('_locks'), dict):
-            oc['_locks'].pop(key, None)
-    return oc
+    return read_org_config(org_dir(kit)) or {}
 
 def config_layers(kit):
     """[(layer, values)], last wins (_kit.config.resolve_config): org < user (kit.personal.local.json) < machine (kit.local.json)."""
@@ -4454,7 +4374,8 @@ _PLUGIN_MODS = {}
 
 
 def plugin(name):
-    """A plugin module (kitbag_<name>.py) with this module's names, loaded once: devtools.py renders through plugin('docs')."""
+    """A plugin module (kitbag_<name>.py) with this module's names, loaded once per process (load_plugins shares it): devtools.py
+    renders through plugin('docs')."""
     if name not in _PLUGIN_MODS:
         spec = importlib.util.spec_from_file_location(f'kitbag_{name}', osp.join(osp.dirname(osp.abspath(__file__)), f'kitbag_{name}.py'))
         mod = importlib.util.module_from_spec(spec)
@@ -4465,17 +4386,14 @@ def plugin(name):
 
 
 def load_plugins():
-    """Load the plugins (kitbag_<name>.py): each sees this module's names, adds COMMANDS, AUDIT_VERBS, ARGS and a lint_hook."""
+    """Load the plugins (kitbag_<name>.py) through plugin(): each sees this module's names, adds COMMANDS, AUDIT_VERBS, ARGS and a lint_hook."""
     here = osp.dirname(osp.abspath(__file__))
     for fname in sorted(os.listdir(here)):
         if not re.match(r'kitbag_[\w-]+\.py$', fname):
             continue
-        spec = importlib.util.spec_from_file_location(fname[:-3], osp.join(here, fname))
-        mod = importlib.util.module_from_spec(spec)
         shared = {n: v for n, v in globals().items() if not n.startswith('__')}
-        mod.__dict__.update(shared)
         try:
-            spec.loader.exec_module(mod)
+            mod = plugin(fname[7:-3])
         except Exception as e:   # a broken plugin must not break lint (the commit gate)
             print(f'kitbag: plugin {fname} not loaded: {e}', file=sys.stderr)
             continue

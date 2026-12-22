@@ -134,6 +134,16 @@ def test_step_alias_per_layer(monkeypatch, kitbag):
     assert got([('org', {}), ('user', {}), ('machine', {'steps': {**al['steps'], **new['steps']}})]) == ['kit.local.json']
 
 
+def test_plugin_state_shared(monkeypatch, kitbag):
+    """load_plugins registers the module plugin() returns: one copy per plugin, so its caches and state are built once."""
+    for n in ('PLUGINS', 'AUDIT_VERBS', 'ARGS'):
+        monkeypatch.setattr(kitbag, n, dict(getattr(kitbag, n)))
+    for n in ('LINT_HOOKS', 'WARN_HOOKS'):
+        monkeypatch.setattr(kitbag, n, [])
+    kitbag.load_plugins()
+    assert kitbag.PLUGINS['settings'].__globals__ is vars(kitbag.plugin('settings'))
+
+
 def test_set_feature_rows(tmp_path, kitbag):
     """SET-FEATURE: a switch or adapter choice needs a Switches row (<x> = any word); numbers, learned keys and names do not; a stale row is flagged."""
     s = kitbag.plugin('settings')
