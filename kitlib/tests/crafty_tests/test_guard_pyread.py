@@ -29,6 +29,7 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     assert gs.py_file_read(runs % 1, str(tmp_path), '') is None and "d['scores']" in gs.py_file_read(runs % 2, str(tmp_path), '')['deny']
     two = "import json\nfor i in (1, 2):\n    pass\nfor f in ['run1.json', 'run2.json']:\n    d = json.load(open(f))\n    print(f, d['scores'])\n"
     assert 'run2.json' in gs.py_file_read(two, str(tmp_path), '')['deny']   # a loop that opens nothing comes first
+    assert gs.py_file_read("import json\nfor r in (1, 2):\n    print(r)\nd = json.load(open(f'run{r}.json'))\nprint(d['body'])\n", str(tmp_path), '') is None   # an open after the loop: the last item only
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nd=d['spec']\nprint(d['checks'])", str(tmp_path), '') is None   # reassigned
     two = tmp_path / 'two.json'   # a body, then a second document: json.load crashes for sure
     two.write_text('[1]\n{"meta": 1}', encoding='utf-8')
@@ -287,7 +288,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
     assert [fc(c, "ModuleNotFoundError: No module named 'fitz'")[0] for c in ('python -X utf8 -c "import fitz;print(\'fitz\')" 2>&1 | tail -1', 'python -c "import fitz, a as b; from x import y; print(1)"',
-                                                                               'python -c "import fitz;fitz.open(1);print(1)"', 'python -X utf8 -c "import fitz" 2>&1 | tail -1')] == ['py-probe', 'py-probe', 'py-import', 'py-probe']   # imports + at most one print: a probe
+                                                                               'python -c "import fitz;fitz.open(1);print(1)"', 'python -X utf8 -c "import fitz" 2>&1 | tail -1', 'cd D:/k/work/x && python -c "import fitz"', 'python -c "import fitz"; python s1.py')] == ['py-probe', 'py-probe', 'py-import', 'py-probe', 'py-import', 'py-import']   # imports + at most one print, no work/ path or script: a probe
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
     adm, log = kitbag.plugin('admin'), tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read

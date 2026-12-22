@@ -441,7 +441,7 @@ def save_body(s, redact=lambda o: o):
     up to 200 KB, else {_truncated, text}."""
     if not s:
         return None
-    if len(s) <= 4 * 1024 * 1024:
+    if len(s.encode('utf-8', 'replace')) <= 4 * 1024 * 1024:   # bytes, as the guard's 4 MB walk cap counts them
         try:
             return redact(json.loads(s))
         except ValueError:

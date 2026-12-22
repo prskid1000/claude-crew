@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1518 json walk · L1521-1559 edits · L1562-2096 commands · L2098-2153 agent id ·
-  L2155-2205 reads · L2207-2879 base tools"""
+Sections: L29-444 helpers · L447-1527 json walk · L1530-1568 edits · L1571-2105 commands · L2107-2162 agent id ·
+  L2164-2214 reads · L2216-2888 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1262,6 +1262,15 @@ def _const_ok(code, name):
             and not any(isinstance(n, ast.arg) and n.arg == name or isinstance(n, ast.alias) and (n.asname or n.name) == name for n in ast.walk(tree)))
 
 
+def _loop_end(code, m):
+    """End offset of the for-block m heads (a one-line body: its own line); an open after the loop reads one item only."""
+    nl = code.find('\n', m.end())
+    if nl < 0 or code[m.end():nl].strip():
+        return len(code) if nl < 0 else nl
+    e = re.search(rf'(?m)^(?!{re.escape(m.group("ind"))}[ \t]+\S|[ \t]*$)', code[nl + 1:])
+    return nl + 1 + e.start() if e else len(code)
+
+
 def py_loop_files(code):
     """for f in ['a.json', 'b.json']: ... open(f) once, or for r in (1, 2): ... open(f'run{r}.json') once -> one code per file (the loop
     replaced by f = <item>; if 1:, the open by the file literal), else [] (faults 2026-12-21: print(f) kept open(f) unwalked; an f-string path)."""
@@ -1270,7 +1279,7 @@ def py_loop_files(code):
     for m in re.finditer(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+)\s*,?){2,6})\s*[\])][ \t]*:', code):
         v, items = m.group('v'), re.findall(r'([\'"])([^\'"\r\n]+)\1|(\d+)', m.group('l'))
         op = list(re.finditer(rf'\bopen\(\s*(?:{v}|f([\'"])(?P<t>[^\'"\r\n{{}}]*\{{{v}\}}[^\'"\r\n{{}}]*)\1)(?=\s*[,)])', code))
-        if len(op) == 1 and op[0].start() > m.end() and not re.search(rf'\b{v}\s*=(?!=)', code) \
+        if len(op) == 1 and m.end() < op[0].start() < _loop_end(code, m) and not re.search(rf'\b{v}\s*=(?!=)', code) \
                 and (op[0].group('t') or all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items)):
             break   # the first loop whose own open reads its name (a loop over numbers before it opens nothing)
     else:
