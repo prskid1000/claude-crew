@@ -688,7 +688,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             continue
         if ls.get('parked'):
             pa = _dt(ls.get('parkedAt') or ls.get('since'))
-            if pa and (now - pa).total_seconds() / 3600 >= _p('phone.parkedWatchHours'):
+            if pa and (now - pa).total_seconds() / 3600 >= _p('pool.parkedWatchHours'):
                 out.append(flag('WATCH', f"slot {ls['slot']} parked {int((now - pa).total_seconds() / 3600)} h: {ls.get('parkedWhy')}",
                                 f"Its branch's next agent resumes it (crafty.py wt lease -Branch {ls.get('branch')}); else commit or drop the files in {ls.get('path')}, then wt release -Dir {ls.get('path')}"))
             continue
