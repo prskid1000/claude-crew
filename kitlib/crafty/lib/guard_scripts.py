@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1501 json walk · L1504-1542 edits · L1545-2079 commands · L2081-2136 agent id ·
-  L2138-2188 reads · L2190-2862 base tools"""
+Sections: L29-444 helpers · L447-1518 json walk · L1521-1559 edits · L1562-2096 commands · L2098-2153 agent id ·
+  L2155-2205 reads · L2207-2879 base tools"""
 import base64
 import fnmatch
 import glob
