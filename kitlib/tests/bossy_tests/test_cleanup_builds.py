@@ -15,9 +15,19 @@ def test_live_names_come_from_checkout_folders(tmp_path):
 def test_orphan_needs_no_checkout_and_idle():
     idle = {'live-idle': True, 'gone-idle': True, 'gone-fresh': False}
     assert cleanup.orphan_builds(list(idle), {'live-idle'}, idle.get) == ['gone-idle']
-    runs = [('r/old-live', 1, 50, 40), ('r/old', 2, 50, 40), ('r/fresh', 3, 50, 40), ('r/mid', 4, 50, 40), ('r/new', 5, 50, 40)]
-    got = cleanup.qa_runs_over_cap(runs, 170, '[{"rundir": "d:/x/old-live", "note": "old-live2"}]', lambda p: p != 'r/fresh')
-    assert got == ['r/old', 'r/mid']   # over the cap: oldest idle runs first; a live row's run and a fresh one stay; stops under the cap
+
+
+def test_qa_cap_takes_oldest_idle_published_media_first(tmp_path):
+    for rel, n in (('T1/shots/a.png', 30), ('T1/evidence/shots/b.png', 10), ('T1/report.md', 5), ('T2/notes.txt', 5)):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b'x' * n)
+    t, media, mb, pub = cleanup.qa_run_parts(str(tmp_path))
+    assert (t, mb, pub, sorted(m[len(str(tmp_path)) + 1:].replace('\\', '/') for m in media)) == (50, 40, True, ['T1/evidence', 'T1/evidence/shots', 'T1/shots'])
+    assert cleanup.qa_run_parts(str(tmp_path), {str(tmp_path / 'T1' / 'shots')})[:3:2] == (20, 10)   # a folder already going counts nowhere
+    runs = [('r/held', 1, 50, 40, True), ('r/old', 2, 50, 40, True), ('r/fresh', 3, 50, 40, True), ('r/draft', 0, 50, 40, False),
+            ('r/mid', 4, 50, 40, True), ('r/new', 5, 50, 40, True)]
+    got = cleanup.qa_runs_over_cap(runs, 210, lambda n: n == 'held', lambda p: p != 'r/fresh')
+    assert got == ['r/old', 'r/mid', 'r/new']   # a held and a fresh run stay; an unpublished one goes last; stops under the cap
 
 
 def test_scratch_trees_are_kit_copies_and_test_temps_only(tmp_path):

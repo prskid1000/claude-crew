@@ -1,6 +1,6 @@
 """The document engine core: definitions (skills/bossy/assets/formats.json + overrides), conditions, the detail dial and
 render (markdown | html). Commands, existing-text merges and golden checks: kitlib/bossy/kitbag_docs.py (`kitbag.py doc`).
-Sections: L13-79 model · L82-144 conditions · L147-197 detail · L200-312 render
+Sections: L14-80 model · L83-145 conditions · L148-198 detail · L201-313 render
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import json, math, re
 import os.path as osp
@@ -8,7 +8,8 @@ from html import escape as html_escape   # render_block's html flag shadows the 
 
 from .config import cfg_at, effective
 from .jsonio import read_json
-from .paths import KIT_DIR
+
+KIT_DIR = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # the definitions ship with this code (a test's paths.KIT_DIR has none)
 
 # ---- model: definitions, overrides, data
 FORMATS_FILE = 'skills/bossy/assets/formats.json'   # kind -> definition (one registry)

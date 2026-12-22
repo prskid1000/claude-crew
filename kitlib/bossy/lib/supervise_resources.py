@@ -318,7 +318,7 @@ def qa_run_held(run):
         if b and b.get('status') not in ('left', 'crashed') and run in (str(b.get('run') or ''), leaf(b.get('runDir'))) and util.holder_alive(b) is not False:
             return True
     for lr in _json_files(paths.kit_path('launches')):
-        if lr and not lr.get('done') and leaf(lr.get('runDir')) == run and util.holder_alive(lr) is True:
+        if lr and not (lr.get('done') or lr.get('completed')) and leaf(lr.get('runDir')) == run and util.holder_alive(lr) is True:
             return True
     return False
 
