@@ -639,7 +639,7 @@ def budget_type(f, files=None):
         return 'workflow'
     if f == PATHS_JSON:   # every config key's sample + doc, read on demand (never at start)
         return 'config'
-    if f == 'kitlib/bossy/settings.desc.json':   # a line per setting (dashboard, settings list); agents edit one line, never load it whole
+    if f in ('kitlib/bossy/settings.desc.json', PARAMS_JSON):   # a line per setting, read by scripts; agents edit one line, never load it whole
         return 'desc'
     if f.endswith('.md'):
         return 'template'
