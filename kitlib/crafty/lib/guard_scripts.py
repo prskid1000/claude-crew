@@ -2031,7 +2031,7 @@ def check_script_faults(a, verb=None):
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
             py_f = drive_path(py_arg.replace('\\', '/'))
             ch_abs = (py_f if re.match(r'^[A-Za-z]:|^/', py_f) else _join_path(cwd, py_f) if cwd else '') if py_f.lower().endswith('.py') else ''
-            if ch_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', ch_abs, re.I) and os.path.isfile(ch_abs) and os.path.getsize(ch_abs) < 200000:
+            if ch_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', ch_abs, re.I) and os.path.isfile(ch_abs) and os.path.getsize(ch_abs) < SCRIPT_SCAN_MAX_BYTES:
                 try:   # a bare name runs from the tracked cwd too; an unreadable file: no guess (a guard crash blocks the call)
                     with open(ch_abs, encoding='utf-8-sig', errors='replace') as ch_fh:
                         ch_code = ch_fh.read()
