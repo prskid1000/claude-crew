@@ -201,7 +201,7 @@ const AREAS = [].concat(R.areas || []).filter((a) => a && /^[a-z]+$/.test(a.area
 const AJS = AREAS.map((a) => `${rp('retros')}/${RUN}-${a.area}.json`), KJ = `${rp('retros')}/${RUN}.json`, KIT = !!(R.kit && R.digest)
 const NOLESSON = stepOn('steps.learn.lessons', null, 'on') ? '' : '\nLESSONS OFF (steps.learn.lessons): never run note save; a lesson verdict is "proposed" with its text.'
 // judge steps both judges share: board join, the lesson note, a fix row + its to-do, the report
-// live-kit scripts by name after the KSL line; the guard runs the kitlib one (guard_scripts.kit_script)
+// live-kit scripts by name after the KSL line; the guard runs the kitlib one (guard_shell.bare_kit_script)
 const KS = 'python -X utf8 ', KSL = `\nKit scripts: ${KS}<name>.py runs ${C}/kitlib/<bossy|crafty>/<name>.py (bossy.py, kitbag.py: bossy; crafty.py, devtools.py: crafty) from the workspace cwd; "can't open file": type that full path; W/kitlib/... as written.`
 const JOIN = (s) => `${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject ${s} -Area kit (S = its SESSION).`
 const SAVE = '"<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific (names a product, host, tracker, DB or tool our config picks): --project <name>) -> "applied"'

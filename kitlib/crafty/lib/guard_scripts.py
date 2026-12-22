@@ -409,7 +409,7 @@ def check_script_faults(a, verb=None):
                     ch_args.append(ch_w)
                 if ch_deny := py_chdir_arg(ch_abs, ch_code, ch_args, cwd, raw[raw.find(py_arg):] if py_arg in raw else ''):
                     return ch_deny
-            if s_at >= 0 and py_arg in words and (ks := bare_kit_script(py_f, cwd)) and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
+            if s_at >= 0 and py_arg in words and (ks := bare_kit_script(py_f, cwd if cwd == cwd0 else '')) and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
                 jv_ed.append((cw[0], cw[1], ks, f'{py_arg} is a kit script: {ks} runs (script-fault path-missing)'))   # step prompts name kit scripts bare after the first full path
             if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
                     and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):

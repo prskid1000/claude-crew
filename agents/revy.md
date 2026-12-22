@@ -32,7 +32,8 @@ serve>` (none named: no -Run) alone in a call; checkpoint `-Step review` per rou
    A route that drops an output or gate, or a kit fix on one route only: **blocking** (AGENTS.md "Routes").
 5. Kind mr: `kinds.md` "mr" (spec rules, goals vs testing doc, diff within the area: blocking; precheck).
 
-**doc / qa / plan / dispute:** `kinds.md` the kind's section. **module** (findings only): `module-audit.md`.
+**doc / qa / plan / dispute:** `kinds.md` the kind's section. **debate-turn:** no vote, the deciding evidence only, its
+`debate put` line. **module** (findings only): `module-audit.md`.
 
 ## Rules
 - Never change code, branches, docs or tracker state; Write only a repro script under `crafty.py dir -Agent <your id>`.

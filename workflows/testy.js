@@ -222,7 +222,7 @@ const QA = `${KIT}/skills/pokey`
 const Q = `${KIT}/kitlib/pokey/pokey.py`
 const SWARM = `${KIT}/skills/phoney`, PHONEY = `${KIT}/kitlib/phoney/phoney.py`
 const ORCH = `${KIT}/kitlib/bossy/bossy.py`
-// agent prompts name entry scripts bare after COMMON's KIT SCRIPTS line; the guard runs the kitlib one (guard_scripts.kit_script)
+// agent prompts name entry scripts bare after COMMON's KIT SCRIPTS line; the guard runs the kitlib one (guard_shell.bare_kit_script)
 const PS = (n) => `${PY} ${n}.py`, KITS = `KIT SCRIPTS: ${PS('<name>')} runs ${KIT}/kitlib/<name>/<name>.py (pokey, bossy, phoney, envy, crafty); "can't open file": type that full path.`
 if (!R.runDir || !Array.isArray(R.items) || !R.items.length) throw new Error('args.runDir and items are required: args.items[], a <runDir>/run.json or args.select (header)')
 const outDir = (it) => `${R.runDir}/${it.code}`

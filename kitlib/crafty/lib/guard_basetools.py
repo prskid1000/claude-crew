@@ -512,7 +512,7 @@ def check_base_tools(a, verb=None):
                     pass
             elif re.match(r'^(popd|pop-location)$', leaf):
                 cwd_b = str(hook.get('cwd') or '') or os.getcwd()
-            if script0 and not _KIT_RX.search(script0) and re.match(r'^(python[\d.]*|py)$', leaf) and (ks := bare_kit_script(script0, cwd_b)):
+            if script0 and not _KIT_RX.search(script0) and re.match(r'^(python[\d.]*|py)$', leaf) and (ks := bare_kit_script(script0, cwd_b if cwd_b == (str(hook.get('cwd') or '') or os.getcwd()) else '')):   # no guess after a cd
                 script0 = ks   # a bare kit entry name runs as its kitlib path (script-faults rewrites it)
             kit_run = False
             if script0 and _KIT_RX.search(script0):

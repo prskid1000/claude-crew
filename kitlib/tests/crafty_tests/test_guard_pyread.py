@@ -441,6 +441,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     (wt / 'kitlib' / 'bossy').mkdir(parents=True)
     (wt / 'kitlib' / 'bossy' / 'kitbag.py').write_text('', encoding='utf-8')
     assert gs.bare_kit_script('kitbag.py', str(wt)) == f'{wt.as_posix()}/kitlib/bossy/kitbag.py'
+    assert 'kitlib' not in str(run(f'cd {wt.as_posix()} && python -X utf8 kitbag.py x') or '')   # after a cd: no guess (python form too)
+    assert 'kitlib' not in gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': str(tmp_path)}).script_rewrite('Push-Location /x; pokey.py a')
     (tmp_path / 'pokey.py').write_text('', encoding='utf-8')
     assert run('python -X utf8 pokey.py seat release -Agent a') is None   # the cwd's own file wins
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads

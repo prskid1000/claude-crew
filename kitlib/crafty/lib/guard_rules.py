@@ -688,7 +688,7 @@ class _CommandRules:
             if ext == 'ps1' and self.tn != 'Bash':   # that tool runs its own scripts in place
                 return m.group(0)
             interp = 'pwsh -NoProfile -File' if ext == 'ps1' else ('python -X utf8' if ext == 'py' else 'node')   # ref-ok: the fix for an agent's own script
-            moved = re.search(r'(^|[;&|(]\s*)(cd|pushd|popd|Set-Location)\b', text[:m.start()], re.I)   # cwd unknown after a cd: no kit guess
+            moved = re.search(rf'(^\s*|[;&|(]\s*)({CD_WORDS}|popd|Pop-Location)\b', text[:m.start()], re.I)   # cwd unknown after a cd: no kit guess
             ks = (_rule_fn('crafty.lib.guard_shell', 'bare_kit_script') or (lambda *a: ''))(m.group('s'), '' if moved else self.here) if ext == 'py' else ''   # a bare kit script name: its kitlib path
             return f"{m.group('lead')}{interp} {ks or m.group('q') + m.group('s') + m.group('q')}"
         out = re.sub(rw_rx, rep, text)
