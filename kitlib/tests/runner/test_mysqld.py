@@ -44,6 +44,7 @@ def test_start_kit_mysql_retries_without_breakaway_on_permission_error(tmp_path,
     assert len(seen) == 2 and (seen[0] & tm.subprocess.CREATE_BREAKAWAY_FROM_JOB) and not (seen[1] & tm.subprocess.CREATE_BREAKAWAY_FROM_JOB) and srv.port > 0
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_take_answers_sql_and_resets_to_the_baseline(mysqld):
     assert mysqld.sql('SELECT 1') == ['1']

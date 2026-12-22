@@ -16,6 +16,7 @@ def test_command_signer_keeps_url_and_fills_per_token():
     assert h == {'X-Url': url, 'X-User': 'ann b x', 'X-Body': '{"k":1}'}
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the area's smoke: a real shell pipe into a real signer process
 def test_command_signer_with_a_pipe_runs_through_the_shell():
     code = "import sys;print('X-Sig: '+sys.stdin.read().strip())"
@@ -29,6 +30,7 @@ def test_command_signer_missing_program_gives_no_headers():
     assert h == {}
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # a real hung signer behind a shell pipe: the tree dies at SIGNER_SEC, never a pipe a grandchild holds
 def test_command_signer_timeout_fails_both_forms(monkeypatch):
     import time

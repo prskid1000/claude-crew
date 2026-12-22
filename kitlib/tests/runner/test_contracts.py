@@ -75,6 +75,7 @@ def _gh_ready():
     return slug
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the live gh answers keep the CLI contracts the fake gh answers are held to
 def test_real_gh_keeps_cli_contracts():
     calls = contracts.real_calls(_gh_ready())
@@ -82,6 +83,7 @@ def test_real_gh_keeps_cli_contracts():
     assert [b for n, _, ans in calls for b in contracts.check(n, ans)] == []
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the live github adapter keeps the git-host / ci contracts the fakes are held to
 @pytest.mark.parametrize('name,verb,args', ADAPTER_CALLS, ids=[c[0] for c in ADAPTER_CALLS])
 def test_real_github_adapter_keeps_contract(kit_conf, name, verb, args):
@@ -91,6 +93,7 @@ def test_real_github_adapter_keeps_contract(kit_conf, name, verb, args):
     assert v and contracts.check(name, v) == []
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the built-in local tracker (tracker none) answers the task contracts fake_tracker is held to
 def test_real_local_tracker_keeps_task_contract(kit_conf):
     from _kit import adapters, tracker

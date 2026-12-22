@@ -7,6 +7,7 @@ from helpers import _patch_all, kitfn
 
 
 # ---- pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage
+@pytest.mark.smoke
 @pytest.mark.real
 def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run):
     """pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone prints usage."""

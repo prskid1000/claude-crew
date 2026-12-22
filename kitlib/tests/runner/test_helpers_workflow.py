@@ -1,4 +1,4 @@
-"""Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line; workflows/learny.js phases;
+"""Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line; workflows/learny.js phases (tidy.js, its old name, too);
 workflows/buildy.js on stubs (node_js): unfilled ids, debate turns, decide waits, noneIds / mergeHeld / ruleWaiver, the args file.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
@@ -246,9 +246,10 @@ def verdicts(applied=(), proposed=(), rejected=(), report='/r/x.md'):
 
 
 @pytest.mark.real
-def test_learny_five_phases_land_only_fix_verdicts():
+@pytest.mark.parametrize('wf', ['learny.js', 'tidy.js'])   # tidy.js: the old name's bundle copy runs the same phases
+def test_learny_five_phases_land_only_fix_verdicts(wf):
     route = {'digest': '/d/digest-1-kit.md', 'kit': 2, 'areas': [{'area': 'bossy', 'digest': '/d/digest-1-bossy.md', 'n': 2}], 'dropped': 1, 'faults': 0, 'ask': '', 'judges': 2, 'booked': 4, 'pending': 0}
-    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {
+    out = run_workflow(wf, {'kitDir': '/ws/.claude'}, {
         'prep': learny_prep(), 'route': {'ok': True, 'output': json.dumps(route)}, 'judge:bossy': verdicts(proposed=['fix x [g-00000001]']),
         'judge:kit': verdicts(rejected=['no [g-00000002]'], report='/r/learny-3.md'), 'land:bossy': dict(verdicts(applied=['g-00000001: x']), sha='abc1234', dir='/w', session='S', agent='kitty-1'),
         'review:bossy': {'findings': []}, 'land:bossy~ship': verdicts(applied=['g-00000001: x (abc1234)']),

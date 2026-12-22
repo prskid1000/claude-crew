@@ -1,5 +1,6 @@
 """envy (essential): leases and prune, procs (params, stop wait, loop chores), daemon restore order, verbs seed / down / restart,
-db search timeouts, sql -Fix and teardown refusals, tenant plan / clone / drop and restore.after orphans, cleanup roots, mask salt.
+db search timeouts, sql -Fix and teardown refusals, tenant plan / clone / drop and restore.after orphans, cleanup roots, mask salt;
+config merge and lane ports, log tails, cleanup's read-only SQL check.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 import types
@@ -55,6 +56,49 @@ def test_envy_reads_shared_params(kit_env, monkeypatch):
     monkeypatch.setenv('KIT_PARAM_LOCALENV_KEEPFREEFLOORGB', '20')
     assert procs.start_min({}) == 7.0 and procs.start_min({'startMinutes': 2}) == 2.0
     assert procs.get_keep_free_from([], 100.0)['gb'] == 20.0
+
+
+def test_lane_cfg_shifts_ports_and_merges_overrides(kit_env):
+    """merge_cfg: dicts deep, named lists by name ([] clears), scalars win; a lane: ports + (k-1) * portStep (an external service
+    it does not start keeps its port), {lane} / {bird} / {port:x} and old ports in text follow, lane 1's init is inherited."""
+    from envy.lib import config
+    assert config.merge_cfg({'a': {'x': 1, 'y': 2}, 's': [{'name': 'web', 'p': 1}, {'name': 'db', 'p': 2}]},
+                            {'a': {'y': 3}, 's': [{'name': 'db', 'p': 9}, {'name': 'q'}]}) == {'a': {'x': 1, 'y': 3}, 's': [{'name': 'web', 'p': 1}, {'name': 'db', 'p': 9}, {'name': 'q'}]}
+    assert config.merge_cfg({'s': [{'name': 'web'}]}, {'s': []}) == {'s': []} and config.merge_cfg(None, 1) == 1 and config.merge_cfg(1, None) == 1
+    base = {'lanes': {'portStep': 10}, 'db': {'port': 3306},
+            'services': [{'name': 'api', 'port': 8080, 'url': 'http://localhost:8080/{lane}', 'init': {'cmd': 'seed'}},
+                         {'name': 'mysql', 'port': 3306, 'debugPort': 5005}, {'name': 'mail', 'port': 25, 'external': True},
+                         {'name': 'web', 'port': 3000, 'env': 'API=http://localhost:{port:api} BIRD={bird}'}]}
+    c = config.get_lane_cfg(base, 'shop', 3, {'services': [{'name': 'web', 'port': 4000}]})
+    s = {x['name']: x for x in c['services']}
+    assert (s['api']['port'], s['mysql']['port'], s['mysql']['debugPort'], s['mail']['port'], s['web']['port']) == (8100, 3326, 5025, 25, 4000)
+    assert s['api']['url'] == 'http://localhost:8100/3' and s['web']['env'] == f'API=http://localhost:8100 BIRD={config.kitlib.bird_name(3).lower()}'
+    assert s['api']['init']['inherited'] and c['db']['port'] == 3326 and (c['group'], c['lane']) == ('shop', 3)
+    one = config.get_lane_cfg(base, 'shop', 1, None)
+    assert one['services'][0]['port'] == 8080 and one['services'][0]['url'] == 'http://localhost:8080/' and 'inherited' not in one['services'][0]['init']
+
+
+def test_read_log_tail_keeps_the_last_lines_and_entries_since(kit_env, tmp_path):
+    """tail: the last n lines (grep filters); since: entries newer than the cut, an untimed continuation line rides with its entry."""
+    import datetime
+    from envy.lib import procs
+    now = datetime.datetime.now().astimezone()
+    at = lambda m: (now - datetime.timedelta(minutes=m)).isoformat(timespec='seconds')   # noqa: E731
+    f = tmp_path / 'svc.log'
+    f.write_text(f'{at(90)} INFO old\n  at old.Frame\n{at(20)} ERROR boom\n  at new.Frame\n{at(5)} INFO ok\n', encoding='utf-8')
+    assert procs.read_log_tail(str(f), 2) == ['  at new.Frame', f'{at(5)} INFO ok']
+    assert procs.read_log_tail(str(f), 5, grep='error') == [f'{at(20)} ERROR boom']
+    assert procs.read_log_tail(str(f), 50, since_min=30) == [f'{at(20)} ERROR boom', '  at new.Frame', f'{at(5)} INFO ok']
+
+
+@pytest.mark.parametrize('q, ok', [('SELECT * FROM t', True), ('  show tables', True), ('with x as (select 1) select * from x', True),
+                                   ('db.orders.find({})', True), ('explain select 1', True), ('DELETE FROM t', False),
+                                   ('select 1; drop table t', False), ('select * into out_t from t', False), ('select `a` from t', False),
+                                   ('db.orders.deleteMany({})', False), ('update t set a=1', False), ('select 1;', True)])
+def test_cleanup_read_only_sql_allows_reads_only(q, ok):
+    """cleanup queries -Quick runs unasked: a read (select / show / explain / with / a Mongo find) with no write word, quote or second statement."""
+    from envy.lib import cleanup
+    assert cleanup.test_read_only_sql(q) is ok
 
 
 @pytest.mark.real

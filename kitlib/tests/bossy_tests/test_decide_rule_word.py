@@ -251,6 +251,7 @@ def test_env_option_change_records_against_its_word(kit_env, kit_conf, capsys):
     assert decide('check', id_=own, gate='other', item='eb-env-a') == 1 and 'no person' in capsys.readouterr().out
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_failed_deploy_run_leaves_the_word_unused(run, kit):
     """deploy run of a target that fails before deploying (an awsStack row with no template) does not spend the word."""
@@ -265,6 +266,7 @@ def test_failed_deploy_run_leaves_the_word_unused(run, kit):
     assert later.returncode == 0, _text(later)
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_unconfigured_rule_is_refused(run, kit):
     call = lambda *a: run('bossy', 'decide', *a, env=ENV)

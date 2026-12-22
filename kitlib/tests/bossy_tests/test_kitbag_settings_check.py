@@ -231,6 +231,7 @@ def test_config_doc_empty_row_falls_back_to_readme(kitbag):
     assert st.config_doc('a', {'a': 'row text'}, 'the readme') == 'row text'
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_settings_explain(module_kit):
     bad, ok, step = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size', 'steps.dev.precheck.SECRET'))

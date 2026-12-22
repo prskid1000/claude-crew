@@ -114,6 +114,7 @@ def test_mr_list_once_per_beat(kit_conf, monkeypatch, tmp_path):   # a supervise
     host.invoke('mr.list', q), host.MEMO.clear(), host.invoke('mr.list', q)   # MEMO cleared: another process of the beat
     host.invoke('mr.list', q, no_memo=True)
     monkeypatch.delenv('KIT_API_BEAT'), host.invoke('mr.note', {'repo': 'shop', 'n': 1, 'body': 'x'}), monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    os.utime(host._drop_stamp(), (time.time() - 1,) * 2)   # the next read starts after the write: a read in the write's clock tick is never shared
     assert host.invoke('mr.list', q) == [{'iid': 1}] and seen == ['mr.list', 'mr.list', 'mr.note', 'mr.list']
     bf = host._beat_memo(next(k for k in host.MEMO if '|mr.list|' in k))
     host.MEMO.clear(), os.utime(bf, (time.time() - 91, time.time() - 91))   # older than the MEMO's 90 s: asked again
@@ -135,6 +136,7 @@ def test_mr_list_once_per_beat(kit_conf, monkeypatch, tmp_path):   # a supervise
 
 
 # ---- a failed host call says why on stderr
+@pytest.mark.smoke
 @pytest.mark.real
 def test_host_failure_says_why_on_stderr(kit, run, tmp_path):
     """A failed host command prints null plus 'host <verb> failed: <exit and stderr>'; mr.list passes stdout through."""

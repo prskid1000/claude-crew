@@ -261,6 +261,7 @@ def test_cli_missing_mandatory_and_exit_codes(kit_env, capsys):
     assert [r['rc'] for r in ends] == [2, 1]
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_entry_runs_ported_and_pending(run, kit, capsys):
     r = run('crafty', 'dir', '-Agent', 'A 1', '-Name', 'n.md')

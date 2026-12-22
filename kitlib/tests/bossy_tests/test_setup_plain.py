@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the area's smoke: bossy.py setup as a child process on a kit copy
 def test_plain_setup_not_a_clone(run, kit):
     r = run('bossy', 'setup')
@@ -17,6 +18,7 @@ def test_plain_setup_not_a_clone(run, kit):
     assert not osp.exists(osp.join(kit, 'skills', 'crafty', 'kit.local.json'))
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_write_local_and_quiet(run, kit, tmp_path):
     (tmp_path / 'home' / 'org').mkdir(parents=True, exist_ok=True)   # the run fixture's KIT_ORG_DIR
@@ -31,6 +33,7 @@ def test_write_local_and_quiet(run, kit, tmp_path):
     assert prune(ex, {'a': {'b': 5}, 'd': ['o']}) == {'a': {'c': 2}, 'g': {}}
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_allow_keeps_own_entries(run, kit):
     sl = osp.join(kit, 'settings.local.json')
@@ -43,6 +46,7 @@ def test_allow_keeps_own_entries(run, kit):
     assert run('bossy', 'setup', '-Allow').stdout == ''   # unchanged: no line
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_exclude_block(run, kit):
     subprocess.run(['git', '-C', kit, 'init', '-q'], check=True, capture_output=True)

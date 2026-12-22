@@ -30,16 +30,17 @@ def test_area_names_from_files_classnames_and_node_ids(kt, tmp_path):
 
 
 def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
-    """owner 2026-12-04: an area's code change also runs that marker folder's `real` tests (never the picked files twice, never another folder)."""
-    for d, f, src in (('core', 'test_a.py', ''), ('core', 'test_b.py', 'import pytest\n@pytest.mark.real\ndef test_w():\n    pass\ndef test_l():\n    pass\n'),
-                      ('core', 'test_c.py', 'import pytest\npytestmark = [pytest.mark.real]\ndef test_x():\n    pass\n'),
-                      ('refs', 'test_d.py', 'import pytest\n@pytest.mark.real\ndef test_y():\n    pass\n')):
+    """owner 2026-12-04: an area's code change also runs that marker folder's `smoke` tests (never a real-only test, the picked files twice or another folder)."""
+    for d, f, src in (('core', 'test_a.py', ''), ('core', 'test_b.py', 'import pytest\n@pytest.mark.smoke\n@pytest.mark.real\ndef test_w():\n    pass\n'
+                                                                       '@pytest.mark.real\ndef test_l():\n    pass\n'),
+                      ('core', 'test_c.py', 'import pytest\npytestmark = [pytest.mark.real, pytest.mark.smoke]\ndef test_x():\n    pass\n'),
+                      ('refs', 'test_d.py', 'import pytest\n@pytest.mark.smoke\ndef test_y():\n    pass\n')):
         (tmp_path / d).mkdir(exist_ok=True)
         (tmp_path / d / f).write_text(src)
     assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path)) == {'b': ['kitlib/tests/core/test_b.py::test_w'], 'c': ['kitlib/tests/core/test_c.py']}
     assert kt.real_smokes(['kitlib/tests/core/test_b.py'], str(tmp_path)) == {'c': ['kitlib/tests/core/test_c.py']}
     assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path), skip={'kitlib/tests/core/test_c.py'}) == {'b': ['kitlib/tests/core/test_b.py::test_w']}   # a reused area's
-    (tmp_path / 'core' / 'test_s.py').write_text('import pytest\n@pytest.mark.slow\n@pytest.mark.real\ndef test_z():\n    pass\n')
+    (tmp_path / 'core' / 'test_s.py').write_text('import pytest\n@pytest.mark.slow\n@pytest.mark.smoke\ndef test_z():\n    pass\n')
     assert 's' not in kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path))   # deselected without --slow: no result read as red
     have = {'a': ['kitlib/tests/core/test_a.py'], 'd': ['kitlib/tests/refs/test_d.py']}
     assert kt.smoke_areas(['kitlib/tests/core/test_b.py::test_w'], ['a', 'd'], have) == ['a']   # a red core smoke fails core's picked areas only
@@ -336,7 +337,8 @@ def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):
 
 
 def test_store_link_writes_a_py_version_once(tmp_path):
-    """Each .py version is stored once and linked with a valid .pyc; a store entry written through a link is never reused."""
+    """Each .py version is stored once and linked with a valid .pyc; a store entry written through a link is never reused; store_blob
+    stores a big non-.py file once too."""
     import importlib.util
     from conftest import store_link, store_prune
     src, store, used = tmp_path / 'm.py', str(tmp_path / 'store'), set()
@@ -364,6 +366,13 @@ def test_store_link_writes_a_py_version_once(tmp_path):
     assert osp.isdir(osp.join(store, key))   # this tree's version: kept
     store_prune(store, set(), days=0)
     assert not osp.exists(osp.join(store, key))
+    from conftest import store_blob   # a big non-.py file: one read-only store copy, hard-linked; no target folder: the caller copies
+    png, used = tmp_path / 'p.png', set()
+    png.write_bytes(b'\x89PNG' * 10)
+    assert store_blob(str(png), str(tmp_path / 'a' / 'p.png'), store, used) and store_blob(str(png), str(tmp_path / 'b' / 'p.png'), store, used)
+    fin = osp.join(store, next(iter(used)), 'p.png')
+    assert osp.samefile(tmp_path / 'a' / 'p.png', fin) and osp.samefile(tmp_path / 'b' / 'p.png', fin) and not os.access(fin, os.W_OK)
+    assert store_blob(str(png), str(tmp_path / 'none' / 'p.png'), store) is False
 
 
 def _git_src(tmp_path):
@@ -378,6 +387,7 @@ def _git_src(tmp_path):
     return src, g, g(src, 'write-tree')
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # real git
 def test_slot_git_resets_a_dirty_checkout_to_the_next_tree(tmp_path):   # a 12 MB git kit copy per test, 10.7 MB per worktree add
     from conftest import slot_git
@@ -434,6 +444,7 @@ def _run(mini_kit, tmp_path, *args):
 
 
 @pytest.mark.slow
+@pytest.mark.smoke
 @pytest.mark.real   # the area's smoke: kit_tests.py as git and the gate call it
 def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     fail_dir = osp.join(mini_kit, '.runtime', 'logs', 'kit-tests-fail')

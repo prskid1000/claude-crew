@@ -10,7 +10,7 @@ import pytest
 from helpers import kitfn, set_json
 
 TI = 'crafty.lib.task_items'   # tags, kinds and task order
-FAKES = ('fk', 'fkt', 'fkl')   # trackers these tests register (the registry is per process)
+FAKES = ('fkt', 'fkl')   # the tags fixture's fake trackers, live while its checks read the registry
 
 
 def _need(kind, name, mod=''):
@@ -72,7 +72,9 @@ CAPS = {'declOff': lambda c, t: not _fk(c, t)[0].has_cap('tracker', 'fk', 'check
 
 
 @pytest.mark.parametrize('check', list(CAPS))
-def test_caps_case_holds(kit_conf, tmp_path, check):
+def test_caps_case_holds(kit_conf, tmp_path, monkeypatch, check):
+    from _kit import adapters
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fk', None)   # _fk's registration goes with the test
     assert CAPS[check](kit_conf, tmp_path)
 
 
@@ -160,6 +162,7 @@ def test_tags_parity(tags, check):
     assert TAGS[check](tags)
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_tracker_retag(kit, run):
     tnd = osp.join(kit, '.state', 'tracker-none')
@@ -525,6 +528,7 @@ def test_web_login(kit_conf, monkeypatch):
 
 
 # ---- local-env caps off (no localEnv, no devices, no tenants): supervise and health print no WATCH / ACT for lanes, marks, partitions, phones
+@pytest.mark.smoke
 @pytest.mark.real
 def test_local_env_caps_off(run):
     rx = re.compile(r'(?i)lane|mark|tenant|partition|phone|device|local env|envy')

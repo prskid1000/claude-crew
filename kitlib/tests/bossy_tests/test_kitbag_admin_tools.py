@@ -480,6 +480,7 @@ def test_tools_write_idempotent(kit):
     assert Path(ag).read_bytes().decode('utf-8') == before
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     """pre-commit in-process on a git kit: `tools --write` and git run real; its whole-kit lint is faked (its call asserted; lint's own
@@ -566,6 +567,7 @@ def test_copy_source_drops_rendered_grants():
     assert clean_agent_text(src) == '---\r\ntools: Read, Bash\r\nmodel: opus\r\n---\r\n'
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the git hook entry as git calls it
 def test_switch_hooks_and_tools_are_python(kit, tmp_path):
     """The switch: every settings.json hook and .githooks gate runs python; no crew tools line grants the old shell tool. The pre-push run
