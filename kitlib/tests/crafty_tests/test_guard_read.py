@@ -72,7 +72,8 @@ def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # war
     assert not bt('python kitbag.py state todo add t.md G3 "wait with phoney.py acquire -Lane a"') and bt("bash -c 'python phoney.py acquire -Lane a'")   # quoted prose passes
     for c in ('python -X utf8 kitlib/tests/kit_tests.py --area x', './gradlew build', 'python crafty.py pipes -Mrs a!1 -MaxMinutes 55', 'python phoney.py acquire -Lane a',
               'cd "D:/k" && python kit_tests.py --area x -k "a b"', '"C:/Program Files/py/python.exe" kit_tests.py --area x', 'cmd /C "python crafty.py check -Repo x"',
-              'pwsh -command "python crafty.py check -Repo x"', "bash -c  'python kit_tests.py --area x'", 'eval "python kit_tests.py --area x"'):   # a quoted command word or script still runs; ref-ok: guard inputs
+              'pwsh -command "python crafty.py check -Repo x"', "bash -c  'python kit_tests.py --area x'", 'eval "python kit_tests.py --area x"',   # ref-ok: guard inputs
+              'OUT="$(python kit_tests.py --area x)"', 'echo "`./gradlew build`"'):   # a quoted command word, script or substitution still runs
         assert 'run_in_background true and no timeout' in bt(c) and not bt(c, run_in_background=True), c
     assert not bt('git commit -m "run kit_tests.py once"') and not bt('python kit_tests.py --help') and not bt('python kitbag.py flow --impact kitlib/tests/kit_tests.py')
     assert not bt('python kit_tests.py --ask-full') and not bt('python crafty.py check -h') and bt("bash -c 'python kit_tests.py --area x'") and not bt('python kit_tests.py --area x', timeout=20000)
