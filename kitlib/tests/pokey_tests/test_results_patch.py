@@ -113,6 +113,15 @@ def test_patch_guards_text_and_evidence(tmp_path):
         assert already(rd, 'T1') == '' and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json'))   # that round archived: tests afresh
 
 
+def test_seat_gate_failure_is_no_wait(tmp_path, monkeypatch, capsys):   # only the gate's wait (3, timeout -1) reruns; a crash: FAILED exit 1
+    import contextlib
+    from pokey.lib import seat
+    sx = type('Sx', (), {'seats': str(tmp_path), 'dir': str(tmp_path), 'list': lambda self: [], 'locked': lambda self: contextlib.nullcontext()})()
+    for rc, want, line in ((3, 4, 'STILL WAITING'), (-1, 4, 'STILL WAITING'), (2, 1, 'FAILED memory gate exit 2: Traceback boom')):
+        monkeypatch.setattr(seat, 'kit_cmd', lambda *a, rc=rc, **k: (rc, ['queued for memory', 'Traceback boom']))
+        assert seat._acquire(sx, 'test:T1@r', 'web', {}, '', '', 'w1', 1, 0, '', '', 'r', 1.0, 'T1') == want and line in capsys.readouterr().out
+
+
 def test_finalize_counts_and_hash_follow_patched_results(tmp_path, monkeypatch):
     """Counts and the results hash reflect patched results; an unconfirmed FAIL counts as unproven."""
     from _kit import config

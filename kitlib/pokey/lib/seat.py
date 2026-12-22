@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15-99 records · L102-171 logins · L174-346 verb"""
+Sections: L15-99 records · L102-171 logins · L174-349 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -323,6 +323,9 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
     if not rc_:
         with contextlib.suppress(OSError):
             os.remove(wq)
+    elif rc_ not in (3, -1):   # the gate failed (not a wait): a rerun would loop on it
+        print(f"FAILED memory gate exit {rc_}: {(said or ['no output'])[-1]}")
+        return 1
     else:
         os.utime(wq)
         w = [x for x in said if re.search('waiting|queued', x, re.I)]

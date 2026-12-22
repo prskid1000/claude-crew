@@ -196,7 +196,7 @@ function seatBlock(it, label0) {
  return `
 AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';
 SEAT, your FIRST command (pokey step 1; SEAT_USER: "Shared environment"): ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
- exit 4: run it again until 0. exit 3 / "ALREADY": stop, return { code: "${it.code}", skipped: true, reason: "<its ALREADY line>", checks: [] }.
+ exit 4: run it again until 0. exit 3 / "ALREADY" / exit 1 "FAILED memory gate": stop, return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
  LAST command (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const modelFor = (it) => ({ model: it.model || MODELS.test, ...(it.effort ? { effort: it.effort } : {}) })
