@@ -30,6 +30,8 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch, or
         os.environ['KIT_ORPHAN_T'] = '1'
         return {'KIT_ORPHAN_T': None}   # its prior value: unset
     monkeypatch.setattr(process_gates, 'set_commit_env', fake_env)
+    orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10, may_rescue=lambda: False)   # the sweep's time is up
+    assert not git(org, 'branch', '--list', 'kit/ck2').stdout.strip()   # recorded only: rescued next beat
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10)
     assert 'KIT_ORPHAN_T' not in os.environ   # the rescue commit's env is restored
     rf = osp.join(orphans.paths.kit_path('orphans'), 'pushed-.claude.json')
@@ -131,12 +133,16 @@ def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch)
     assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'slot-t1.json'))
 
 
-def test_status_agents_reads_old_pid_rows(kit_env):
+def test_status_agents_reads_old_pid_rows(kit_env, tmp_path):
     """status -Agents: an old row's pid stands in for holderPid; a silent row with a live holder is STALLED, a gone one DEAD."""
     rows = [{'agent': 'a', 'run': 'r', 'pid': os.getpid(), 'beat': '2026-01-01T00:00:00Z'}, {'agent': 'b', 'run': 'r', 'holderPid': 2 ** 22 + 7},
             {'agent': 'c', 'run': 'r'}]
     got = [(x['agent'], x['state'], x['holder']) for x in orphans.status_agents(board=rows, grace_min=10)]
     assert got == [('a', 'STALLED', 'alive'), ('b', 'DEAD', 'gone'), ('c', 'unknown', '?')]
+    tx = tmp_path / 'agent-a.jsonl'   # orphan_work: a row a sweep marked left whose transcript is still written is live
+    tx.write_text('{}', encoding='utf-8')
+    now = orphans.util.now()
+    assert [r['agent'] for r in orphans._live_rows([{'agent': 'a', 'status': 'left', 'transcript': str(tx)}, {'agent': 'b', 'status': 'left'}], now, 10)] == ['a']
 
 
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):

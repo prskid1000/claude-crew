@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-140 context · L143-270 workflows · L273-388 board · L391-491 status · L494-620 tracker ·
-  L623-758 QA · L761-797 decisions · L800-853 retro · L856-890 anomalies · L893-1037 sweep · L1040-1077 server ·
-  L1080-1240 heartbeat
+Sections: L27-30 helpers · L33-147 context · L150-277 workflows · L280-398 board · L401-509 status · L512-638 tracker ·
+  L641-776 QA · L779-816 decisions · L819-872 retro · L875-909 anomalies · L912-1056 sweep · L1059-1096 server ·
+  L1099-1259 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -47,7 +47,7 @@ class Sweep:
         sv = state.get('sweep') if isinstance(state.get('sweep'), dict) else {}
         self.cost = dict(sv.get('cost') or {}) if sv.get('v') == 2 else {}   # seconds per section and call (EWMA 0.3)
         self.starved = [x for x in sv.get('starved') or [] if isinstance(x, str) and x]   # skipped last round
-        self.went = set()   # names within() let run
+        self.went, self.hook_secs = set(), {}   # names within() let run; seconds per flags hook
 
     def within(self, name):
         """Within: time is left: a starved name (skipped last round) runs up to 10 s past the deadline; another one also needs
@@ -77,6 +77,13 @@ class Sweep:
 
     def left(self):
         return max(5, int(self.deadline - time.time()))
+
+    def phase(self, target):
+        """hooks.run calls it before each hook ('' ends the last): seconds per hook, for the calls log's sweep line."""
+        now, (t, t0) = time.time(), getattr(self, '_phase', ('', 0.0))
+        if t:
+            self.hook_secs[t.split(':')[-1]] = round(now - t0, 2)
+        self._phase = (target, now)
 
     def flag(self, level, what, action, **cols):
         from _kit import steps
@@ -324,7 +331,8 @@ def sec_board(sw):
         if a in done_n and (not sw.done_at.get(a) or not s.get('joined') or epoch(s.get('joined')) <= sw.done_at[a]) and sw.auto_fix:
             mark_left(s, 'finished')
             sw.flag('INFO', f"auto-fixed: board entry {a} ({s.get('run')}) left: its workflow step has a journal result", 'Nothing to do.')
-    rest = [s for s in stale if s.get('agent') not in live_n and s.get('agent') not in done_n]
+    waits = waiting_tx(sw)   # quiet while its own background command runs (kit tests, the land train): alive
+    rest = [s for s in stale if s.get('agent') not in live_n and s.get('agent') not in done_n and _norm_tx(s.get('transcript') or '') not in waits]
     calls = set()
     if rest:
         since = datetime.datetime.fromtimestamp(sw.now - 60 * bm, datetime.timezone.utc)
@@ -332,7 +340,9 @@ def sec_board(sw):
     for s in (s for s in rest if s.get('agent') not in run_n):   # a running step: STUCK row, never left
         a, run = s.get('agent'), s.get('run')
         sib = [e for e in entries if e.get('run') == run and e.get('session') != s.get('session')]
-        if sw.auto_fix and run and sib and all(e.get('status') == 'left' for e in sib):
+        mine = min(epoch(e.get('joined')) for e in sib + [s] if e.get('agent') == a)   # a re-join keeps the agent's first join
+        first = all(mine <= epoch(e.get('joined')) for e in sib if e.get('agent') != a)   # the run's owner: its reviewers joined and left after it (12-22: 6 live kitties left)
+        if sw.auto_fix and run and sib and not first and all(e.get('status') == 'left' for e in sib):
             mark_left(s, 'finished')
             sw.flag('INFO', f'auto-fixed: board entry {a} ({run}) left: every other agent of its run left', 'Nothing to do.')
             continue
@@ -409,14 +419,22 @@ def park_paused(sw, rows, leave=None):
             sw.flag('INFO', f'auto-fixed: parked {name} ({run}): its run is paused', 'Nothing to do; a resume picks it up.')
 
 
+def _norm_tx(f):
+    return osp.normcase(osp.abspath(str(f)))
+
+
+def waiting_tx(sw):
+    """Transcripts with a live background shell or Monitor of their own: a quiet agent waiting for that notice, never finished."""
+    return {_norm_tx(s['tx']) for s in (sw.state.get('shells') or {}).values() if isinstance(s, dict) and s.get('tx') and s.get('bg') and not s.get('ended') and not s.get('killed')}
+
+
 def returned(sw, rows):
     """Board entries of a subagent that returned but never left (a turn end, quiet idle.beatMinutes): left, never STUCK. A turn end
     with a live background shell or Monitor of its own waits for that notice (kitty-qwen-bench 12-21: its bench shards ran on)."""
-    norm = lambda f: osp.normcase(osp.abspath(str(f)))
-    waits = {norm(s['tx']) for s in (sw.state.get('shells') or {}).values() if isinstance(s, dict) and s.get('tx') and s.get('bg') and not s.get('ended') and not s.get('killed')}
+    waits = waiting_tx(sw)
     bm = param('idle.beatMinutes')
     done = {r['session'] for r in rows if r.get('session') and r.get('done') == 'turn complete' and re.search(r'[\\/]subagents[\\/]', str(r.get('tx') or ''))
-            and r.get('last') and (sw.now - epoch(r['last'])) / 60 >= bm and norm(r['tx']) not in waits}
+            and r.get('last') and (sw.now - epoch(r['last'])) / 60 >= bm and _norm_tx(r['tx']) not in waits}
     return [e for e in sw.entries if e.get('session') in done and e.get('status') != 'left']
 
 
@@ -789,8 +807,9 @@ def sec_decisions(sw):
 
 def sec_flags(sw):
     """Run the supervise flag hooks and raise a RAM floor ACT when needed."""
-    for x in hooks.run('supervise_flags', auto_fix=sw.auto_fix, sw=sw):
+    for x in hooks.run('supervise_flags', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
         sw.add(x)
+    sw.phase('')
     avail = float(sw.mem.get('AvailGB') or 0)
     if sw.ram_need and sw.mem and avail < sw.keep_free + sw.ram_need:
         big = '; '.join(f"{r['name']} {round(float(r['gb']), 1)} GB" for r in sorted((r for r in sw.res if r.get('gb')), key=lambda r: -float(r['gb']))[:3])
@@ -1011,7 +1030,7 @@ def _finish(sw, state, now, write):
             sw.ran.pop('dashboard data', None)
     state['sweep'] = sw.learn()
     if write:   # the collector's gather is not a sweep
-        log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5},
+        log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5}, 'hooks': {k: v for k, v in sw.hook_secs.items() if v >= 2},
                                          'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out)})
         with locks.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
             _keep_others(state, jsonio.read_json(state_file(), {}) or {}, time.time())

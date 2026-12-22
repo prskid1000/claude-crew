@@ -642,6 +642,14 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     at = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).isoformat()
     rows = [{'session': n, 'done': 'turn complete', 'tx': tx(n), 'last': at(2 if n != 'x' else 0)} for n in 'wefx']
     assert [e['agent'] for e in sv.returned(sw, rows)] == ['e', 'f']
+    bd = paths.kit_path('board', create=True)   # sec_board: a quiet row whose run's other agents all left (12-22: kitties left while waiting)
+    for n, run, j, st in (('k1', 'r1', 1, 'working'), ('v1', 'r1', .9, 'left'), ('p2', 'r2', 1, 'left'), ('s2', 'r2', .8, 'working'),
+                          ('w', 'r3', .8, 'working'), ('v3', 'r3', 1, 'left')):   # quiet 48-60 min: stale, short of the 120 min rule
+        with open(osp.join(bd, f'{n}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': n, 'session': n, 'run': run, 'status': st, 'joined': at(j), 'beat': at(j), 'transcript': tx(n)}, fh)
+    sv.sec_board(sw)
+    left = sorted(n for n in ('k1', 's2', 'w') if json.load(open(osp.join(bd, f'{n}.json'), encoding='utf-8'))['status'] == 'left')
+    assert left == ['s2']   # k1 owns its run (its reviewer joined later); w waits on its own background shell
 
 
 def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
