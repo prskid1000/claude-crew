@@ -68,7 +68,7 @@ from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
 from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir  # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
 from _kit import jsonio   # noqa: E402
 from _kit.jsonio import bak_name   # noqa: E402,F401
-from _kit.log import LOG, append_line, log_file, mask   # noqa: E402,F401
+from _kit.log import LOG, _MASKS, append_line, log_file, mask   # noqa: E402,F401  (devtools.py reads kitbag._MASKS)
 from _kit.paths import common_dir, task_file   # noqa: E402,F401
 from _kit.fmt import tokens   # noqa: E402
 from _kit.steps import _dot   # noqa: E402
