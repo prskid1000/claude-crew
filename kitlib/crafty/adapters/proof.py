@@ -90,7 +90,7 @@ def _word(wid, tid, gate=''):
     """decide check -Id <wid> -Item <task> [-Gate <gate>] -> its first line (WORD ... = the owner's word)."""
     orch = os.path.join(DT.KIT_DIR, 'kitlib', 'bossy', 'bossy.py')
     return DT._run([sys.executable, '-X', 'utf8', orch, 'decide', 'check', '-Id', str(wid), '-Item', tid] + (['-Gate', gate] if gate else [])
-                   + ['-MaxHours', f"{DT.kit_param('decide.scopeWordHours'):g}"], write=False)
+                   + ['-MaxHours', str(int(DT.kit_param('decide.scopeWordHours')))], write=False)
 
 
 def waiver_gap(g, tid):

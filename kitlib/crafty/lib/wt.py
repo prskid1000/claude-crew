@@ -462,7 +462,7 @@ def _commit(o):
         fs = (P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{at}...HEAD')) if at else []) + P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
         out = scope_outside(list(dict.fromkeys(fs)), area)
         if out:   # -ScopeOk <id>: that word, keyed by the branch or an item id (dec-52)
-            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', f"{params.num('decide.scopeWordHours'):g}", timeout=120)   # param-ok: hang bound
+            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', str(int(params.num('decide.scopeWordHours'))), timeout=120)   # param-ok: hang bound
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 why.append(f"{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
     if not is_merge and not wip and not src and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"

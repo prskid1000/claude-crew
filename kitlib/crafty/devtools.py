@@ -815,7 +815,7 @@ def scope_refusal(files, globs, branch, ref='', what='mr'):
     # --scope-ok <id>, else a scope word recorded for this branch / MR
     orch = os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py')
     for k in [['-Item', branch]] + ([['-Mrs', ref]] if ref else []):
-        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', f"{kit_param('decide.scopeWordHours'):g}", *k], write=False)
+        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', str(int(kit_param('decide.scopeWordHours'))), *k], write=False)
         if word.startswith('WORD '):
             kitlog('calls', 'scope-override', {'what': what, 'branch': branch, 'mr': ref, 'decision': SCOPE_OK or (word.split() + ['', ''])[1], 'outside': out[:20]})
             return ''
@@ -1341,7 +1341,7 @@ WAIVES_LOCAL = re.compile(r'(?i)\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-
 
 def _loop_waived(tid):
     """A proof word on the task (a standing-rule record too) whose question or answer waives the local loop: no repro row is due (tidy-23)."""
-    w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', f"{kit_param('decide.scopeWordHours'):g}"], write=False)
+    w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', str(int(kit_param('decide.scopeWordHours')))], write=False)
     m = re.match(r'^WORD \S+ \([^)]*\): "(.*)" by .*?\| question: (.*)$', w, re.S)
     refused = m and re.match(r'(?i)^\W*(?:B(?=\W|$)|(?:no|nope|nah|never|keep|run|hold|stop|not)\b)', m[1]) and \
         not re.match(r'(?i)^\W*no (problems?|worries|objections?|need to (test|run|wait))\b', m[1])   # buildy.js noneWordOk's refused

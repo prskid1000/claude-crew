@@ -33,7 +33,7 @@
    "localEnv.*", "models.mode", "models.runOn", "models.tiers", "pool.*", "reposRoot", "storage.toolCaches", "storage.trendScans", "supervise.minDiskFreeGB", "worktreeRoots", "writes.tracer"],
   "fixed": ["ask.*", "board.*", "budget.*", "check.*", "cleanup.*", "dashboard.*", "data.*", "decide.*", "deploy.autoDueMinutes", "deploy.doneLookbackDays",
    "deploy.inTestRetryMinutes", "deploy.inTestSweepMinutes", "deploy.keepHours", "deploy.mergePollSec", "deploy.minIntervalHours", "deploy.opsyBeatMinutes",
-   "deploy.planCacheMinutes", "deploy.schedule.historyDays", "deploy.schedule.historyRuns", "deploy.waitRetryMinutes", "deploy.waitWordHours", "deploy.wordsDays",
+   "deploy.planCacheMinutes", "deploy.sessionHours","deploy.schedule.historyDays", "deploy.schedule.historyRuns", "deploy.waitRetryMinutes", "deploy.waitWordHours", "deploy.wordsDays",
    "docs.*", "formats.*", "gate.*", "guard.*", "idle.*", "kitAudit.*", "kitTests.*", "launch.*", "learny.*", "lint.*", "merge.*", "migrations.changedSinceDays",
    "net.*", "notes.*", "outcomes.*", "params.*", "phone.*", "plan.*", "pool.parkedWatchHours", "prior.*", "proc.*", "qa.bugsOlderHours", "qa.bugsRecentDays", "qa.matrixRun.parallel", "qa.matrixRun.variantSec",
    "qa.parentsKeepDays", "qa.questionWatchMinutes", "qa.untestedHours", "runtimeProbe.*", "scope.*", "scriptFaults.*", "setup.*", "similarity.*", "storage.*", "supervise.*", "sync.*",
