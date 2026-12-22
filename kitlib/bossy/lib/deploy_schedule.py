@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-311 pattern · L314-463 schedule · L466-695 watch"""
+Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-314 pattern · L317-466 schedule · L469-698 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import clock, config, host, jsonio, locks, log, params, paths, proc
@@ -258,7 +258,6 @@ def migration_kind(checkout, branch, src):
 
 # ---- pattern: how a target's producer / consumer pipelines really started vs deploy.schedule.mode (the owner changes the rule)
 EXPECT = {'parallel': 'together', 'auto': 'producer first', 'serial': 'producer first'}
-PAIR_MIN, TOGETHER_MIN = 120, 5   # starts further apart are separate deploys; within TOGETHER_MIN a person started them at once
 
 
 def starts(repo, row, runs):
@@ -270,8 +269,11 @@ def starts(repo, row, runs):
     return [t for t in (offset(r.get('created_at')) for r in rs if r and host.ci_state(str(r.get('status'))) not in ('none', 'canceled')) if t]
 
 
-def start_pattern(prod, cons, mode, window=PAIR_MIN, together=TOGETHER_MIN, least=3):
-    """Pair consumer and producer starts one to one, nearest first, within <window> min -> offsets (consumer - producer), counts, seen vs the mode's expected."""
+def start_pattern(prod, cons, mode, window=None, together=None, least=3):
+    """Pair consumer and producer starts one to one, nearest first, within <window> min (deploy.schedule.pairWindowMinutes: further apart = separate deploys;
+    within deploy.schedule.togetherMinutes a person started them at once) -> offsets (consumer - producer), counts, seen vs the mode's expected."""
+    window = util.fparam('deploy.schedule.pairWindowMinutes') if window is None else window
+    together = util.fparam('deploy.schedule.togetherMinutes') if together is None else together
     offs, used_c, used_p = [], set(), set()
     for d, ci, pi in sorted((abs((c - p).total_seconds()), ci, pi) for ci, c in enumerate(cons) for pi, p in enumerate(prod)):
         if d <= window * 60 and ci not in used_c and pi not in used_p:
@@ -294,10 +296,11 @@ def patterns(target, mode=''):
     mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
     rows = [(rp, d) for rp in config.repos() for d in _ls(rp.get('deploys')) if str(d.get('target')) == target and d.get('branch')]
     runs, out = 2 * int(util.fparam('deploy.schedule.historyRuns')), []
+    pair_m, together_m = util.fparam('deploy.schedule.pairWindowMinutes'), util.fparam('deploy.schedule.togetherMinutes')
     for c, p in [(c, p) for c in rows for p in rows if c is not p and (p[0]['name'] in _ls(c[1].get('after')) or (c[0].get('role') == 'consumer' and p[0].get('role') == 'producer'))]:
         cn, pn = str(c[0]['name']), str(p[0]['name'])
         ps, cs = starts(pn, p[1], runs), starts(cn, c[1], runs)
-        lo = max(min(ps), min(cs)) - datetime.timedelta(minutes=PAIR_MIN) if ps and cs else None   # the span both fetches cover
+        lo = max(min(ps), min(cs)) - datetime.timedelta(minutes=pair_m) if ps and cs else None   # the span both fetches cover
         r = start_pattern([x for x in ps if not lo or x >= lo], [x for x in cs if not lo or x >= lo], mode)
         if not r['offsets'] and not r['alone']:
             continue
@@ -305,8 +308,8 @@ def patterns(target, mode=''):
         k = r['counts']
         tail = {'differs': "DIFFERS from history: propose a rule change (bossy.py decide ask: deploy.schedule.mode); never changed silently",
                 'agrees': 'agrees', 'too little data': 'too little data'}[r['state']]
-        out.append(dict(r, mode=mode, line=f"PATTERN {target} {cn} vs {pn}: last {len(r['offsets'])} paired start(s): {k['together']} together (<= {TOGETHER_MIN} min), "
-                        f"{k['producer first']} {pn} first (median +{med([o for o in r['offsets'] if o > TOGETHER_MIN])} min), {k['consumer first']} {cn} first, {r['alone']} alone · "
+        out.append(dict(r, mode=mode, line=f"PATTERN {target} {cn} vs {pn}: last {len(r['offsets'])} paired start(s): {k['together']} together (<= {util._num(together_m)} min), "
+                        f"{k['producer first']} {pn} first (median +{med([o for o in r['offsets'] if o > together_m])} min), {k['consumer first']} {cn} first, {r['alone']} alone · "
                         f"mode {mode} expects {r['expect'].replace('producer', pn).replace('consumer', cn)}: {tail}"))
     return out
 

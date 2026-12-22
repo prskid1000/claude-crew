@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-389 helpers · L392-602 check · L605-682 verbs"""
+Sections: L17-390 helpers · L393-603 check · L606-683 verbs"""
 import glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -85,7 +85,7 @@ def warnings(me, act):
     out = []
     for o in [o for o in act if o.get('session') != me.get('session')]:
         same = o.get('agent') == me.get('agent') and (not me.get('run') or o.get('run') == me.get('run'))
-        quiet = _age(o) >= 3 and not (o.get('pid') and proc.pid_alive(o['pid'], o.get('pidStart')))   # join's takeover rule
+        quiet = _age(o) >= util.fparam('board.quietMinutes') and not (o.get('pid') and proc.pid_alive(o['pid'], o.get('pidStart')))   # join's takeover rule
         if same and quiet:
             out.append(f"STALE: {o['agent']} in session {o.get('session')} is quiet since {_hm(o.get('beat'))}: not a duplicate, continue")
         elif same:
@@ -206,17 +206,18 @@ def _join_locked(a, d, stale):
     if isinstance(ck0, dict) and not ck0.get('done') and ck0.get('next') != 'none':   # a resume prompt's join: the quiet row is its own (learny-12-p4)
         a['resume'] = True
         notes.append(f"RESUME: {agent} has a checkpoint in run {run} and its row is quiet: taking it over")
+    quiet_m, rejoin_m = util.fparam('board.quietMinutes'), util.fparam('board.rejoinMinutes')
     # no claims, no -Session: two spawns of one id -> PARALLEL
-    rj = [e for e in same if not a['resume'] and (mine or (a['session'] and e.get('session') == a['session'])) and _age(e, now) < 2
+    rj = [e for e in same if not a['resume'] and (mine or (a['session'] and e.get('session') == a['session'])) and _age(e, now) < rejoin_m
           and '|'.join(sorted(set(_claims(e.get('worktrees'))))) == '|'.join(mine)]
     rejoin = max(rj, key=lambda e: util.parse_at(e.get('joined')) or now) if rj else None
 
     def fresh_tx(e):
         t = e.get('transcript')
         return bool(t) and osp.exists(t) and (now.timestamp() - osp.getmtime(t)) / 60 < stale / 6
-    def held(e):   # no holder process found (detached, non-Claude): a row under 3 min is kept below, so it is a peer too
+    def held(e):   # no holder process found (detached, non-Claude): a row under board.quietMinutes is kept below, so it is a peer too
         hl = util.holder_alive(e)
-        return hl is True or (hl is None and _age(e, now) < 3)
+        return hl is True or (hl is None and _age(e, now) < quiet_m)
     peer = [e for e in same if not (a['resume'] or rejoin) and held(e) and (_age(e, now) < stale or fresh_tx(e))]
     other = [e for e in every if not auto and not a['resume'] and run and e.get('run') and (not a['session'] or e.get('session') != a['session'])
              and typ != 'coordinator' and e.get('agent') == agent and str(e.get('run')) != run and e.get('status') != 'left'
@@ -238,7 +239,7 @@ def _join_locked(a, d, stale):
         notes.append(f"PARALLEL: {b} runs in session {peer[0].get('session')}: you are {agent}")
     if rejoin:
         tok, joined = rejoin['session'], rejoin.get('joined')
-        notes.append(f'REJOIN: same agent, run and claims within 2 min - reusing session {tok}')
+        notes.append(f'REJOIN: same agent, run and claims within {util._num(rejoin_m)} min - reusing session {tok}')
     else:
         tok, joined = re.sub(r'[\\/:*?"<>|\s]', '-', agent) + '-' + uuid.uuid4().hex[:8], paths.kit_stamp('stored', now)
     for o in [o for o in same if o.get('session') != tok]:   # the dead pid is the join shell's: not alone
@@ -247,10 +248,10 @@ def _join_locked(a, d, stale):
         shared = [c for c in _claims(o.get('worktrees')) if c in mine]
         hl = util.holder_alive(o)   # one session's agents share its process: a live holder loses its row only to -Resume
         why = (f"its session process {o.get('holderPid')} is gone (crash or restart)" if hl is False
-               else f'no heartbeat for {int(age)} min' if not alive and age >= 3 and hl is None
+               else f'no heartbeat for {int(age)} min' if not alive and age >= quiet_m and hl is None
                else ('-Resume' + (f" on {', '.join(shared)}" if shared else '')) if a['resume'] and (shared or not mine) else None)
         if not why:
-            if age >= 3:
+            if age >= quiet_m:
                 notes.append(f"QUIET: session {o.get('session')} of a live session process, last beat {_hm(o.get('beat'))}: kept (a crashed one: join -Resume)")
             continue
         try:

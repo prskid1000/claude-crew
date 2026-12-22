@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-140 context · L143-270 workflows · L273-388 board · L391-491 status · L494-620 tracker ·
-  L623-758 QA · L761-797 decisions · L800-853 retro · L856-890 anomalies · L893-1037 sweep · L1040-1077 server ·
-  L1080-1240 heartbeat
+Sections: L27-30 helpers · L33-141 context · L144-271 workflows · L274-389 board · L392-492 status · L495-621 tracker ·
+  L624-759 QA · L762-798 decisions · L801-854 retro · L857-891 anomalies · L894-1038 sweep · L1041-1078 server ·
+  L1081-1241 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -33,8 +33,9 @@ def json_files(name):
 # ---- context: one sweep's flags, lines, state and budget
 class Sweep:
     """State, budget and collected flags/lines for one supervision sweep."""
-    def __init__(self, now, state, auto_fix=False, me='', budget=240, scope=''):
+    def __init__(self, now, state, auto_fix=False, me='', budget=None, scope=''):
         self.now, self.state, self.auto_fix, self.me, self.scope = now, state, auto_fix, me, scope
+        budget = int(param('supervise.sweepBudgetSec')) if budget is None else budget
         self.flags, self.lines, self.ran, self.pending, self.act_sec, self.skipped, self.timed_out = [], [], {}, [], {}, [], []
         self.budget, self.deadline, self.cur, self.cache = budget, time.time() + budget, '', {}
         self.res, self.owner_info, self.ram_need, self.rows, self.entries, self.active, self.stale = [], [], 0.0, [], [], [], []
@@ -934,7 +935,7 @@ def _acks(sw):
     sw.flags = list(srep.select_flags(sw.flags, st['acks'], sw.dt) or [])
 
 
-def sweep(auto_fix=False, write=True, budget=240):
+def sweep(auto_fix=False, write=True, budget=None):
     """One process, each section once. Returns the Sweep (flags, lines, wake lines in .wake)."""
     from _kit import status as kstatus
     now = time.time()

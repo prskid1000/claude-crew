@@ -58,7 +58,7 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
     """Compute and print multi-agent token/spend budget plan for a run wave."""
     from bossy.lib import usage as usage_mod
     if usage:   # detached: a week's backlog (~150 s) once, then new lines only
-        usage_mod.show_usage(180, json_)
+        usage_mod.show_usage(util.fparam('usage.passSec'), json_)
         return 0
     from crafty.lib import supervise_report
     if run:
@@ -219,7 +219,7 @@ def lineage(s, wf_dirs=()):
                 o['ids'].append(p['runId'])
             m = p if p.get('run') else None   # not by time: runs share a minute
             if not m and p.get('runId'):
-                m = next((x for x in al if x.get('run') and 'self-' in x['_file'] and abs((_at(x) - t).total_seconds()) <= 1800
+                m = next((x for x in al if x.get('run') and 'self-' in x['_file'] and abs((_at(x) - t).total_seconds()) <= util.fparam('launch.pairGapMinutes') * 60
                           and resolve_run_id({'selfFile': x['_file'], 'leaf': _leaf(x.get('script')), 'run': x['run']}, wf_dirs, fnv_only=True) == p['runId']), None)
             for x in [y for y in (p, m) if y]:
                 o['since'] = min(o['since'], _at(x))
@@ -333,7 +333,7 @@ def stopped_runs_of(records, selfs, since, all_):
         if not all_ and not s.get('paused') and (alive(s) is True or (s.get('wfDir') and live_ids.get(wf_of(s)))):
             continue
         # only a completed record of THIS launch hides it
-        if [r for r in records if r.get('completed') and launch_run_name(r.get('args')) == s.get('run') and _at(r) and abs((_at(r) - _at(s)).total_seconds()) <= 1800]:
+        if [r for r in records if r.get('completed') and launch_run_name(r.get('args')) == s.get('run') and _at(r) and abs((_at(r) - _at(s)).total_seconds()) <= util.fparam('launch.pairGapMinutes') * 60]:
             continue
         a = s.get('args') if isinstance(s.get('args'), dict) else {}
         out.append({'runId': None, 'leaf': _leaf(s.get('script')), 'script': s.get('script'), 'run': s.get('run'), 'at': _at(s), 'file': None, 'selfFile': s['_file'],

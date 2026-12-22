@@ -139,7 +139,7 @@ def supervise_flags_waits(auto_fix=False, at=None):
     at = at or util.now()
     cap = util.fparam('supervise.stuckMinutes')
     out = []
-    for d in deploy_idle(at, 10):
+    for d in deploy_idle(at, util.fparam('supervise.deployIdleMinutes')):
         if d['notLive']:   # green pipeline, the target lacks the commit: watch again, never record it
             out.append({'level': 'ACT', 'what': f"DEPLOY IDLE: {d['name']} -> {d['target']} pipeline green {d['min']} min ago, not live: {d['notLive']} (agent: {d['agent']})",
                         'kind': 'DEPLOY IDLE', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': 'pipeline green, the commit is not on the target',
@@ -148,7 +148,7 @@ def supervise_flags_waits(auto_fix=False, at=None):
         out.append({'level': 'ACT', 'what': f"DEPLOY IDLE: {d['name']} -> {d['target']} finished {d['min']} min ago, no deploy record (agent: {d['agent']})",
                     'kind': 'DEPLOY IDLE', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': 'verify / record / intest not run',
                     'action': f"{d['to']}: bossy.py deploy watch -Env {d['target']} (as one background command), then opsy steps 5-7; no live opsy: respawn opsy (kind deploy, resume)"})
-    for s in stalled_waits(at, 10):
+    for s in stalled_waits(at, util.fparam('supervise.stalledMinutes')):
         out.append({'level': 'ACT', 'what': f"STALLED: {s['agent']} ended its turn waiting {s['min']} min ago with nothing to wake it: {s['said']}", 'kind': 'STALLED',
                     'who': s['agent'], 'age': f"{s['min']} min", 'problem': 'a wait with no live background command or monitor',
                     'action': f"{board.send_to(s['agent'], s['transcript'])}: your wait has no waker: rerun the wait as one background command whose exit wakes you (deploy watch, crafty.py pipes), or go on"})

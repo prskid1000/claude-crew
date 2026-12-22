@@ -63,7 +63,7 @@ def _qa_times(days, now=None):
 def plan_rows(now=None):
     """Load clean historical QA item rows tagged with their dominant test kind."""
     out = []
-    for r in _qa_times(90, now):
+    for r in _qa_times(util.fparam('plan.historyDays'), now):
         if r.get('event') == 'item' and r.get('clean') and float(r.get('minutes') or 0) > 0 and float(r.get('checks') or 0) > 0:
             a = {k: int(r.get(k) or 0) for k in KINDS}
             r['dom'] = sorted(('ui', 'api', 'app'), key=lambda k: -a[k])[0]
@@ -301,8 +301,8 @@ def plan_record(run_dir):
                                           if str(o.get('run') or '') == run or re.fullmatch(re.escape(run) + r'-w.*', str(o.get('run') or ''))) if x], reverse=True)
     if ls and (not rs or ls[0] > rs):   # this launch: an item an earlier launch started counts from here
         rs = ls[0]
-    done = {r.get('code') for r in _qa_times(90) if str(r.get('qaRun') or '') == run and r.get('event') == 'item'}
-    max_min, n, last, mins = 480, 0, None, 0.0
+    done = {r.get('code') for r in _qa_times(util.fparam('plan.historyDays')) if str(r.get('qaRun') or '') == run and r.get('event') == 'item'}
+    max_min, n, last, mins = util.fparam('plan.maxItemMinutes'), 0, None, 0.0
     for it in rj.get('items') or []:
         code = str((it or {}).get('code') or '')
         d = osp.join(run_dir, code)
@@ -352,8 +352,8 @@ def plan_record(run_dir):
 
 # ---- watch: a task past its own p90 -> supervise WATCH; the dashboard rows
 def plan_overrun(now):
-    """Detect started active QA items exceeding their p90 duration estimate (quiet < 30 min)."""
-    nt = now.timestamp()
+    """Detect started active QA items exceeding their p90 duration estimate (quiet under plan.quietMinutes)."""
+    nt, quiet_max = now.timestamp(), util.fparam('plan.quietMinutes')
     for pf in glob.glob(osp.join(paths.kit_path('qa-runs'), '*', 'plan.json')):
         if (nt - osp.getmtime(pf)) / 3600 >= 12:
             continue
@@ -371,7 +371,7 @@ def plan_overrun(now):
             if not files:
                 continue
             m, quiet = int(round((nt - min(anyd)) / 60)), int(round((nt - max(osp.getmtime(f) for f in files)) / 60))
-            if m > float(t['p90']) and quiet < 30:
+            if m > float(t['p90']) and quiet < quiet_max:
                 yield {'run': osp.basename(osp.dirname(pf)), 'code': str(t['code']), 'min': m, 'p50': float(t.get('p50') or 0), 'p90': float(t['p90']),
                        'basis': str(t.get('basis') or '')}
 
