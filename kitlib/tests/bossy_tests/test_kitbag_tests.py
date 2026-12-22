@@ -96,7 +96,7 @@ def test_lint_name_testprefix_flags_layout_names_and_stale_areas():
     code = ['kitlib/_kit/host.py', 'kitlib/_kit/os_.py', 'kitlib/bossy/lib/board.py', 'kitlib/tests/mysqld.py']
     tests = {'kitlib/tests/core/test_host_generic.py': 'def test_mr_list_pages():\n    pass\ndef test_caps():\n    pass\n',
              'kitlib/tests/core/test_os_timer.py': '', 'kitlib/tests/test_loose.py': '',
-             'kitlib/tests/bossy_tests/test_board.py': '', 'kitlib/tests/runner/test_mysqld.py': '', 'kitlib/tests/compare/test_compare.py': '',
+             'kitlib/tests/bossy_tests/test_board.py': '', 'kitlib/tests/runner/test_mysqld.py': '',
              'kitlib/tests/bossy_tests/test_usage.py': '', 'kitlib/tests/refs/test_board.py': '',
              'kitlib/tests/helpers.py': 'def test_bound():\n    pass\n'}
     got = t.prefix_problems(code + list(tests), tests, "EXTENDED = ('host-generic', 'gone')\n")

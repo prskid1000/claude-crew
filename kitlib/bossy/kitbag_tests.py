@@ -1093,10 +1093,10 @@ def extended_areas(runner_text):
     return re.findall(r"'([\w-]+)'", m.group(1)) if m else []
 
 # ---- lint NAME-TESTPREFIX (owner 2026-12-04): kitlib/tests mirrors kitlib, tests are test_<unit>_<behaviour> (conftest.py header)
-TEST_FOLDERS = {'core': '_kit', 'runner': 'tests'}   # else <pkg>_tests -> kitlib/<pkg>; compare/ is exempt (it runs whole entries)
+TEST_FOLDERS = {'core': '_kit', 'runner': 'tests'}   # else <pkg>_tests -> kitlib/<pkg>
 
 def prefix_problems(files, texts, runner_text=''):
-    """NAME-TESTPREFIX: a test file outside the mirror (folder not core / runner / compare / <pkg>_tests, or a name not
+    """NAME-TESTPREFIX: a test file outside the mirror (folder not core / runner / <pkg>_tests, or a name not
     test_<module>[_<topic>] of that package); a test named with one word (test_<unit>_<behaviour>); a test_* function outside a
     test file (pytest collects a fixture or helper so named); an EXTENDED area with no test file."""
     mods = {}
@@ -1113,7 +1113,7 @@ def prefix_problems(files, texts, runner_text=''):
         elif is_test:
             areas.add(name[5:-3].replace('_', '-'))
             pkg = TEST_FOLDERS.get(p[2]) or (p[2][:-6] if p[2].endswith('_tests') else '')
-            if p[2] != 'compare' and not any(name[5:-3] == m.strip('_') or name[5:-3].startswith(m.strip('_') + '_') for m in mods.get(pkg, ()) if m != '__init__'):
+            if not any(name[5:-3] == m.strip('_') or name[5:-3].startswith(m.strip('_') + '_') for m in mods.get(pkg, ()) if m != '__init__'):
                 out.append(('NAME-TESTPREFIX', f, f'{name}: tests mirror kitlib: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py for kitlib/<pkg>/../<module>.py '
                                                   f'(core: kitlib/_kit, runner: kitlib/tests; conftest.py header)'))
         try:

@@ -2,7 +2,7 @@
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] | --ask-full
  (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
- An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner, compare or <pkg>_tests; area name: _ as -).
+ An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner or <pkg>_tests; area name: _ as -).
  rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
  KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or with KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
@@ -41,7 +41,7 @@ def area_print(out_lines, area, cap=AREA_PRINT_LINES):
     return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: the failed-area log under kit-tests-fail/ or kit-tests-last.txt (read a range)']
 
 
-MARKERS = ('core', 'bossy', 'crafty', 'envy', 'phoney', 'pokey', 'compare', 'runner')   # the folder markers (conftest.py AREAS)
+MARKERS = ('core', 'bossy', 'crafty', 'envy', 'phoney', 'pokey', 'runner')   # the folder markers (conftest.py AREAS)
 
 
 # ---- areas and pick

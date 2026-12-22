@@ -1,5 +1,5 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
-Sections: L7-16 Rules · L18-25 Indexes · L27-85 Inventory · L87-133 Artefacts
+Sections: L7-16 Rules · L18-25 Indexes · L27-84 Inventory · L86-132 Artefacts
 
 Readers: kitty, revy (kit), task agents (Indexes).
 Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; BAD = supervise WATCH).
@@ -50,7 +50,6 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `disk-writes` | `bossy.py supervise` | `jsonl v0: at m k o + d` | 35 d |
 | `kit-tests-db` | `kitlib/tests/mysqld.py` | `json v0: server port key holders` | keep |
 | `kit-tests-history` | `kitbag.py tests` | `jsonl v0: at tr k a x + s c n` | age |
-| `kit-tests-compare` | `test_compare.py` | `dir v0` | keep |
 | `outcomes-sweep` | `lib/outcomes.py` | `text v0` | 30 d |
 | `signals` | `bossy.py learn` | `jsonl v0: at skill kind text + run script verb ref source id` | `logs.keepDays`, then `logs-summary` (retired: kept) |
 | `notes` | `kitbag.py note` | `dir v0` (`pending/`, `org/`, `project/<p>/` without an org layer, `user/`, `machine/`, `use.json`) | keep |

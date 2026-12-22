@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-77 small helpers · L80-392 tenants · L395-764 tenant import"""
+Sections: L18-77 small helpers · L80-392 tenants · L395-765 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -639,6 +639,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     if not (mcf or {}).get('rules'):
         kitlib.warn(f'[{e}] tenant import: no kit.local.json masking.rules: only the generic column names (password, token, email, phone, name, address ...) '
                     "are masked; add the app's own (audit columns, name columns of exact tables) there (envy db.md)")
+    pk['_salt'] = 'profile' if (prof or {}).get('salt') else 'machine-v1'   # the salt mode, never its value: old public-salt dumps get a new key
     pj = kitlib.compress(pk)   # the cache key: source + tenant + the profile and masking config only
     ph = hashlib.sha256(pj.encode('utf-8')).hexdigest()[:8].lower()
     pre = f'{frm}-{tenant}-{mask}-'

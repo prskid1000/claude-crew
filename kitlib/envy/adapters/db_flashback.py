@@ -21,9 +21,9 @@
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
 Sections: L42-276 binlog · L279-408 row events · L411-665 flashback · L668-744 touched · L747-806 slices · L809-916 structure ·
-  L919-969 objects · L972-1040 guard · L1043-1279 mask
+  L919-969 objects · L972-1040 guard · L1043-1283 mask
 """
-import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, time, zlib
+import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
 from kitbag import kit_path   # tempfile.* lands in <runtime>/tmp (kitbag sets it)
 
@@ -1065,18 +1065,22 @@ SQL_UNESC = {'0': '\0', "'": "'", '"': '"', 'b': '\b', 'n': '\n', 'r': '\r', 't'
 def machine_salt():
     """The default mask salt: random per machine, kept in <state>/localenv/mask-salt (a public default makes masks guessable)."""
     p = os.path.join(kit_path('localenv-env', create=True), 'mask-salt')
-    try:
-        with open(p, 'x', encoding='ascii') as fh:   # exclusive create: two first runs keep one salt
-            fh.write(os.urandom(16).hex())
-    except FileExistsError:
-        pass
-    for _ in range(50):   # bounded: the creator writes 32 chars right after the create
-        with open(p, encoding='ascii') as fh:
-            v = fh.read().strip()
-        if v:
-            return v.encode()
-        time.sleep(0.02)
-    raise RuntimeError(f'mask salt {p} is empty: delete it and run again')
+    if not os.path.exists(p):
+        tmp = f'{p}.{os.getpid()}.part'
+        try:
+            with open(tmp, 'w', encoding='ascii') as fh:
+                fh.write(os.urandom(16).hex())
+            os.link(tmp, p)   # whole file or none: a crash never leaves an empty salt
+        except FileExistsError:
+            pass   # another first run won: keep its salt
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+    with open(p, encoding='ascii') as fh:
+        v = fh.read().strip()
+    if not v:
+        raise RuntimeError(f'mask salt {p} is empty: delete it and run again')
+    return v.encode()
 
 
 class Masker:

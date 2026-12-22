@@ -160,7 +160,7 @@ def db_sql_fix(e, q, who):
         out = [m.group(1) for m in re.finditer(r'\b(?:from|update|into|join)\s+`?(\w+)`?\.', q, re.I) if m.group(1).lower() not in [x.lower() for x in scopes]]
         if out:
             why = f"schema {', '.join(out)} is outside the mark's scopes ({', '.join(scopes)}): a restore could not undo it"
-    if not why and not test_db_marks(e):   # ROW_COUNT() is MySQL's: a snapshot engine would run the DML, then fail
+    if not why and (get_db_engine_name(e) not in ('mysql', 'mariadb') or not test_db_marks(e)):   # ROW_COUNT() is MySQL's: a snapshot engine would run the DML, then fail
         why = f'[{e}] db.engine {_s(_db(e).get("engine"))} has no affected-row count here (mysql / mariadb only)'
     if why:
         raise RuntimeError(f'sql -Fix refused: {why}')

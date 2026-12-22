@@ -1,5 +1,5 @@
 """crafty.py: crafty commands (SKILL.md steps 1-8). python -X utf8 <kit>/kitlib/crafty/crafty.py <verb> [args]
-A verb maps to 'crafty.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former crafty entry (kitlib/tests/compare).
+A verb maps to 'crafty.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former crafty entry.
 Exit codes: 0 ok · 1 problem · 2 usage.
 """
 import os, sys

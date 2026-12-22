@@ -95,8 +95,8 @@ python -X utf8 $L release -Env <env> -Agent <id>   # 6. always, also on early st
 - No dev servers by hand (guard blocks them while `localEnv` is set); never edit env worktrees, push `lane/*` or install there.
 - A migration layer changes the shared local DB for every layer: say so.
 - Local DB drift (leftover table, missing user or grant) breaking a deploy: ENV-FIX (the coordinator runs `seed`,
-  `restore -Mark <n>` or, for lane DB rows, `sql -Fix -Query <one DML>` (coordinator, kitty, datay: loopback lane port
-  only, a mark first)); never repair the shared DB by hand.
+  `restore -Mark <n>` or, for lane DB rows, `sql -Fix -Query <one DML>` (coordinator, kitty, datay: MySQL / MariaDB
+  only, loopback lane port only, a mark first)); never repair the shared DB by hand.
 - Owner / coordinator only: `up` (named services only), `unhold`, `restart -Services` (keeps leases; `down` ends them),
   `down`, `drop`, `refresh`, `restore`, `teardown`, `tenant`, `cleanup`.
 - `priority high | normal -Run <run>` (coordinator, on the owner's word; 72 h; no op: the list): the run's agents go first in the

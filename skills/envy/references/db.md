@@ -1,6 +1,6 @@
 # Local env DB (envy SKILL.md "Model" detail)
 Sections: L11-19 Migration tool · L21-61 DB marks, restore, seed · L63-65 Test data · L67-71 DB temp · L73-76 DB buffer pool ·
-  L78-116 Tenants
+  L78-117 Tenants
 
 Read by: datay, devy (test data, migrations), the coordinator (owner verbs), kitty.
 - `db.engine` = a `lib/db_engines.py` adapter (kind db-engine; missing verb refuses). Cascade guard and schema tenants need
@@ -96,12 +96,13 @@ Read by: datay, devy (test data, migrations), the coordinator (owner verbs), kit
     "<value | {tenant} | {source:<table>.<column>}>" }, `restart`, `prodPattern`, `cacheHours` (unset: never expires).
   - `profiles` { <name>: { extends ('personal', built in: names, emails, phones, addresses, logins, secrets by column name;
     '' = none), rules { "<table>.<column> glob": kind | { kind, value } } (keep, null, fixed, password, hash, email, login,
-    shape, first, last, name, address, text), skipData, passwordHash, salt, keepValues, keepDomains, scanEmails (true) } }.
+    shape, first, last, name, address, text), skipData, passwordHash, salt (unset: random per machine,
+    `<state>/localenv/mask-salt`), keepValues, keepDomains, scanEmails (true) } }.
   - Top-level `masking` { rules (an app's own columns, after the profile's, before the built-in), logins (kept as-is),
     names { first, last, streets } }: the org's masking for every 'personal' profile.
-- Import refused: a source marked prod or matching `prodPattern`, a writable one (`@@read_only` 0), a schema over `maxMB`, a
-  taken name, or while a lease, hold or train is on.
-- Import flow: schema streamed through the mask (never stored unmasked; deterministic: a value masks alike in every table),
+- Import refused: a prod source (marked or `prodPattern`), a writable one (`@@read_only` 0), a schema over `maxMB`, a
+  taken name, a live lease, hold or train.
+- Import flow: schema streamed through the mask (never stored unmasked; per salt, a value masks alike in every table),
   loaded as `<name>`; registered by cloning the `template` tenant's registry rows (new ids; name columns and text values
   equal to the template's name = `<name>`; `set` on top) in one transaction (failure drops the new schema and its registry
   rows); routines, triggers, events come along (DEFINER dropped); a routine the source lacks while its history says it ran
@@ -109,8 +110,8 @@ Read by: datay, devy (test data, migrations), the coordinator (owner verbs), kit
   guard; then `db.migrations.runAt`, `verify`, `seed -Check`. `tenants.import.register`: builtin:clone (default) or a
   command ({tenant} {template} {source}).
 - Saved copy: one masked dump per source + tenant + profile config (`profiles.<p>` + `masking`; kept over kit updates:
-  migrations update it), reused until `-Refresh` or `cacheHours`; source read only with no usable copy (on reuse only its
-  metadata: read-only, size, charset, `set` values). Profile changed: old copy reused, warned (no unmasked copy to re-mask);
+  migrations update it), reused until `-Refresh` or `cacheHours`; source read only with no usable copy (reuse reads only its
+  metadata). Profile changed: old copy reused, warned (no unmasked copy to re-mask);
   `-Refresh` masks a new one. Lanes (own DB copies): import on each lane (`-Env <env><k>`), one source read.
 - A failed load or registration deletes only the registry rows it inserted (auto-increment id above the max before it; a
   plan row pointing at a staying tenant's row: left, named); a template plan reaching other tenants' rows is refused.

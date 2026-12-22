@@ -108,7 +108,7 @@
  "hints": {"skills/crafty/lib.ps1": "the _kit package: name the module (`_kit.config`, `_kit.leases`, ...) whose def names the lib.ps1 function"},
  "flags": {"kitlib/tests/kit_tests.py": {"-Area": "--area", "-Full": "--full", "-Set": "--set", "-Slow": "--slow", "-Detail": "--detail", "-Detached": "--detached", "-Marker": "--marker"}},
  "tests": {"rx": "(?<![\\w-])(?:tests[/\\\\]+)?([\\w-]+)\\.tests\\.ps1\\b", "to": "kitlib/tests/{marker}/test_{name}.py", "why": "an area file -> its pytest file (name: - as _; marker: the folder that holds it)"},
- "skip": ["*.ps1", "*.psm1", "*.mjs", "kitlib/bossy/py-port-map.json", "tests/local_bench_cases.py", "kitlib/tests/compare/*"],
+ "skip": ["*.ps1", "*.psm1", "*.mjs", "kitlib/bossy/py-port-map.json", "tests/local_bench_cases.py"],
  "legacy": "(?i)\\.ps1\\b|\\.psm1\\b|\\.mjs\\b|\\bpwsh\\b|\\bpowershell\\b",
  "allow": [
   {"rx": "ref-ok:", "why": "a line that must keep the word says why (ref-ok: <why>)"},
