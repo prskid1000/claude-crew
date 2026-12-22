@@ -6,22 +6,12 @@ import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
 
-from _kit import config, gate, jsonio, log, params, paths, proc
+from _kit import config, gate, jsonio, log, os_, params, paths, proc
 from bossy.lib import hooks, util
 
 
 # ---- context: Size / Gone / Old of the ps1, shared with the cleanup hooks (ctx: now, dry_run, actions, gone, old, freed)
-def _size(p):
-    if osp.isfile(p):
-        return osp.getsize(p)
-    n = 0
-    for root, _, files in os.walk(p):
-        for f in files:
-            try:
-                n += osp.getsize(osp.join(root, f))
-            except OSError:
-                pass
-    return n
+_size = os_.tree_size
 
 
 def pyc_over(folder, cap_mb):

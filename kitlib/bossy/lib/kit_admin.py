@@ -8,11 +8,11 @@ stopped train.
 Sections: L22-60 helpers · L63-79 health · L82-152 mirrors · L155-323 org layer · L326-415 browser policy · L418-613 impact gate ·
   L616-699 prepush · L702-848 land · L851-1512 land train · L1515-1633 weekly tests · L1636-1663 state lint ·
   L1666-1719 precommit · L1722-1916 health verb"""
-import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
+import datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, locks, net, notes, paths, proc
+from _kit import cli, clock, config, jsonio, locks, net, notes, os_, paths, proc
 from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
 
@@ -20,12 +20,7 @@ LAND = 'kit-land'
 
 
 # ---- helpers: git, python, the main clone, the crew
-@functools.lru_cache(None)
-def crew_rx(rule=False):
-    """A crew agent's name or id (kit.example.json `_manifest.agents` + coordinator; `devy-api`, `devy_b` yes, `vidya` no), any case;
-    rule: a `standing rule` answer too. The one copy: decide, scope, practice_capture, devtools_render read it."""
-    ag = ((jsonio.read_json(osp.join(paths.KITLIB, 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}).get('agents') or {}
-    return rf"(?i)^({'|'.join(re.escape(str(n)) for n in ['standing rule'] * rule + ['coordinator', *ag])})(?![a-z0-9])"
+crew_rx = config.crew_rx   # decide, scope, practice_capture, devtools_render read it here
 
 
 def _root():
@@ -44,7 +39,7 @@ def _git1(*a, root=None):
 
 
 def _kitbag(*a, timeout=300):
-    return proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(_root(), 'kitlib', 'bossy', 'kitbag.py'), *a], timeout=timeout)
+    return proc.kit_script('bossy/kitbag.py', *a, timeout=timeout)
 
 
 def main_root():
@@ -401,7 +396,7 @@ def browser_model_line(clean=False):
     dirs = browser_model_dirs()
     if not dirs:
         return None
-    mb = round(sum(osp.getsize(osp.join(t, f)) for d in dirs for t, _, fs in os.walk(d) for f in fs) / 2 ** 20)
+    mb = round(sum(os_.tree_size(d) for d in dirs) / 2 ** 20)
     if not clean:
         return f'browser models: {len(dirs)} folder(s), {mb} MB left in test profiles; delete: bossy.py setup -BrowserPolicy -Clean'
     import shutil
@@ -434,7 +429,7 @@ def impact_gate(stage, blobs, tree='', sha=''):
         return []
     mb = _git1('merge-base', sha or 'HEAD', 'refs/remotes/origin/main')
     if mb:   # a file back at its base blob has no net diff: impact-diff never lists it (tidy-24: IMPACT then COVER-GAP)
-        at = {m.group(2): m.group(1) for ln in _git('-c', 'core.quotepath=off', 'ls-tree', '-r', mb, '--', *blobs)[1] if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
+        at = _blobs(mb, blobs)
         blobs = {f: b for f, b in blobs.items() if at.get(f, '') != b}
         if not blobs:
             return []
@@ -447,7 +442,7 @@ def impact_gate(stage, blobs, tree='', sha=''):
     if ok:
         if not impact_ok_answered(ok):
             return hits + [f'IMPACT      KIT_IMPACT_OK={ok} names no answered owner decision (bossy.py decide ask, the owner answers)']
-        lf = osp.join(main_path('audit'), datetime.date.today().isoformat(), 'guard.jsonl')
+        lf = osp.join(main_path('audit'), clock.now().date().isoformat(), 'guard.jsonl')
         util.append_jsonl(lf, dict(at=paths.kit_stamp(), event='kit-impact-ok', decision=ok, stage=stage, branch=br, files=list(blobs)))
         print(f'pre-{stage}: impact gate skipped: KIT_IMPACT_OK={ok} (logged)')
         return hits
@@ -456,7 +451,7 @@ def impact_gate(stage, blobs, tree='', sha=''):
     bare = [f for f in f_area if blobs[f] and not f_area[f] and re.search(code_rx, f)]
     if bare:
         hits.append(f"IMPACT      no test area picked for {len(bare)} code file(s) ({', '.join(bare[:6])}): add a case naming the file or its changed function to the area that should cover it, then flow --impact-diff")
-    ex = (jsonio.read_json(osp.join(_root(), 'kitlib', 'crafty', 'kit.example.json')) or {})
+    ex = config.example(_root())
     tp = config.setting('tests.policy.kit', ((ex.get('tests') or {}).get('policy') or {}).get('kit')) or {}
     tp_on = re.fullmatch(r'(?i)true|on', str(tp.get('on', ''))) is not None
     g_code = [f for f in blobs if blobs[f] and re.search(r'\.(ps1|psm1|py|mjs|js|sh)$', f) and not f.startswith('kitlib/tests/')]
@@ -536,13 +531,7 @@ def receipt_cover(br, blobs):
 
 def area_recs():
     """The kit-tests area receipt rows (kit_tests.py write_receipt), oldest first; a torn row is skipped."""
-    out, lf = [], osp.join(main_path('logs'), 'kit-tests-areas.jsonl')
-    for line in (jsonio.read_text(lf) or '').splitlines() if osp.exists(lf) else []:
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            pass
-    return [r for r in out if isinstance(r, dict)]
+    return list(jsonio.read_jsonl(osp.join(main_path('logs'), 'kit-tests-areas.jsonl')))
 
 
 def head_passes(sha, branch, recs=None):
@@ -617,12 +606,13 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
 def push_blobs(base, head, root=None):
     """{path: blob sha ('' = deleted)} of the files head changes over base: the impact gate's input (prepush, the land train)."""
     pf = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', base, head, root=root)[1] if base else []
-    pb = {f: '' for f in pf}
-    for ln in _git('-c', 'core.quotepath=off', 'ls-tree', '-r', head, '--', *pf, root=root)[1] if pf else []:
-        m = re.match(r'^\S+ blob (\w+)\t(.+)$', ln)
-        if m:
-            pb[m.group(2)] = m.group(1)
-    return pb
+    return {f: '' for f in pf} | _blobs(head, pf, root)
+
+
+def _blobs(rev, files, root=None):
+    """{path: blob sha} of files at rev (git ls-tree); none listed: {}."""
+    rows = _git('-c', 'core.quotepath=off', 'ls-tree', '-r', rev, '--', *files, root=root)[1] if files else []
+    return {m.group(2): m.group(1) for ln in rows if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
 
 
 def push_revs(ups, remote, root=None):
@@ -976,11 +966,7 @@ def lander_red(dir_, br, after=()):
         pf = sorted(set(_git('-c', 'core.quotepath=off', 'log', '--format=', '--name-only', '--no-renames', 'HEAD', f'^{mb}', *[f'^{h}' for h in heads], root=dir_)[1]))
     else:
         pf = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, 'HEAD', root=dir_)[1] if mb else []
-    pb = {f: '' for f in pf}
-    for ln in _git('-c', 'core.quotepath=off', 'ls-tree', '-r', 'HEAD', '--', *pf, root=dir_)[1] if pf else []:
-        m = re.match(r'^\S+ blob (\w+)\t(.+)$', ln)
-        if m:
-            pb[m.group(2)] = m.group(1)
+    pb = {f: '' for f in pf} | _blobs('HEAD', pf, dir_)
     if not pf:
         return [], ['(nothing ahead of origin/main)']
     _, need, f_area, miss = receipt_cover(br, pb)
@@ -1600,7 +1586,7 @@ def weekly_tests(idle):
         kind = 'essential'   # owner 2026-12-01: once per kit change, never by each agent
     else:
         return out
-    cmd = [sys.executable, '-X', 'utf8', kt, *(['--full'] if kind == 'full' else ['--set', 'essential']), '--detached']
+    cmd = [proc.python_exe(), '-X', 'utf8', kt, *(['--full'] if kind == 'full' else ['--set', 'essential']), '--detached']
     env = dict(os.environ, KIT_PRIORITY='background', KIT_TESTS_WIDE='idle')   # 'idle': wide even when the heartbeat runs in an agent session
     st = dict(at=paths.kit_stamp() if kind == 'full' else str(s.get('at') or ''), read=False, greenAt=str(s.get('greenAt') or ''), set=kind, tree=tree,
               essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp(), answers=asked)   # a full run's try counts for essential too; a cut asked run runs again
@@ -1684,7 +1670,7 @@ def precommit():
                 _git('add', '--', f)
                 print(f'pre-commit: Sections: map of {f} regenerated and staged')
     for f in _git('diff', '--cached', '--name-only', '--diff-filter=ACMR', '--', '*.py')[1]:   # a broken hook script fails open
-        r = proc.run_exe(sys.executable, ['-m', 'py_compile', osp.join(root, f)])
+        r = proc.run_exe(proc.python_exe(), ['-m', 'py_compile', osp.join(root, f)])
         if r.code:
             print(f"pre-commit: BLOCKED - py_compile {f}: {' '.join(f'{r.out}{r.err}'.splitlines()[:4])}")
             return 1

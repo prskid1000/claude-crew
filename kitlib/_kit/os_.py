@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-69 files · L72-151 watch · L154-261 processes · L264-321 spend · L324-471 links · L474-527 tools · L530-566 env ·
-  L569-634 flagged
+Sections: L20-83 files · L86-165 watch · L168-275 processes · L278-335 spend · L338-485 links · L488-541 tools · L544-580 env ·
+  L583-648 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -67,6 +67,20 @@ def copy_file(src, dst, peers=()):
 def exe_name(name):
     """Get-ExeName: name + .exe on Windows."""
     return f'{name}.exe' if IS_WINDOWS else name
+
+
+def tree_size(p):
+    """Bytes of a file, or of every file under a folder (an unreadable file counts 0)."""
+    if osp.isfile(p):
+        return osp.getsize(p)
+    n = 0
+    for root, _, files in os.walk(p):
+        for f in files:
+            try:
+                n += osp.getsize(osp.join(root, f))
+            except OSError:
+                pass
+    return n
 
 
 # ---- watch: local waits wake on a folder change or a process exit (owner 2026-12-09, note kit-waits-state-writes-event-2)
