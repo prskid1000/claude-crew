@@ -147,6 +147,14 @@ def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch)
     assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'slot-t1.json'))
 
 
+def test_status_agents_reads_old_pid_rows(kit_env):
+    """status -Agents: an old row's pid stands in for holderPid; a silent row with a live holder is STALLED, a gone one DEAD."""
+    rows = [{'agent': 'a', 'run': 'r', 'pid': os.getpid(), 'beat': '2026-01-01T00:00:00Z'}, {'agent': 'b', 'run': 'r', 'holderPid': 2 ** 22 + 7},
+            {'agent': 'c', 'run': 'r'}]
+    got = [(x['agent'], x['state'], x['holder']) for x in orphans.status_agents(board=rows, grace_min=10)]
+    assert got == [('a', 'STALLED', 'alive'), ('b', 'DEAD', 'gone'), ('c', 'unknown', '?')]
+
+
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
     """launch -Done leaves a closed run's board rows and releases their agents' leases."""
     from bossy.lib import outcomes, supervise_resources

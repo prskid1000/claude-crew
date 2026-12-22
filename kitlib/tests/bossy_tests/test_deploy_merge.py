@@ -543,6 +543,36 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     assert jsonio.read_tracking()['tasks']['F1'].get('inTestDue')   # the promote's hook mark survives the run's save
 
 
+def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path):
+    """In review, all MRs merged: promoted, a closed (never merged) duplicate dropped; every MR closed: ATTENTION. A deferred-items hold
+    clears once a wave lists each item done; route -To a launched run with no wave file yet routes to the run, not a task id."""
+    import json, os
+    from _kit import jsonio, paths
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'], mrs['w!3'] = 'review', 'closed'
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))
+    track.run_track('run', task='F1', detail=True)
+    assert sets[-1][:2] == ('F1', 'promoted') and jsonio.read_tracking()['tasks']['F1']['done']
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3'], 'onMerged': ['promoted'], 'done': False}}))
+    st['F2'] = 'review'
+    assert any('ATTENTION F2: w!3 closed' in x for x in track.run_track('run', task='F2', detail=True))
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    o = {'task': 'F2', 'holdPromotion': 'deferred items: F2 J4-1, J4-2'}
+    os.makedirs(t.waves, exist_ok=True)
+    with open(os.path.join(t.waves, 'wf-a.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'agents': {'a': {'done': ['F2 J4-1']}}}, fh)
+    assert t.clear_stale_hold(o) == '' and o['holdPromotion']   # J4-2 not done yet
+    with open(os.path.join(t.waves, 'wf-b.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'agents': {'b': {'done': ['f2  j4-2']}}}, fh)
+    t.memo.clear()
+    assert t.clear_stale_hold(o).startswith('RELEASED F2:') and 'holdPromotion' not in o
+    os.makedirs(paths.kit_path('launches'), exist_ok=True)
+    with open(os.path.join(paths.kit_path('launches'), 'self-buildy-bugfix-q1-ab.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'run': 'bugfix-q1'}, fh)
+    assert track.run_known(t.waves, 'bugfix-q1') and not track.run_known(t.waves, 'bugfix-q') and not track.run_known(t.waves, 'F2')
+
+
 def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
     """A parent without testing-doc links: promoted with its subtasks' links once every MR sits on a subtask that has them."""
     from _kit import config, jsonio, tracker

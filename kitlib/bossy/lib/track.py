@@ -3,8 +3,8 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-124 refs · L127-1040 track · L1043-1087 rebuild · L1090-1104 verb"""
-import contextlib, datetime, io, os, re
+Sections: L16-54 helpers · L57-132 refs · L135-1070 track · L1073-1117 rebuild · L1120-1134 verb"""
+import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
 
@@ -84,11 +84,19 @@ MR_REF = re.compile(r'[\w./-]+!\d+')
 _ROUTE_LIVE = {}
 
 
+def run_known(waves, to):
+    """A run: its waves/<run>.json, or a launch record of it (a run launched minutes ago has no wave file yet: never a task id)."""
+    if osp.exists(osp.join(waves, f'{to}.json')):
+        return True
+    d = paths.kit_path('launches')
+    return bool(to) and any((jsonio.read_json(f) or {}).get('run') == to for f in glob.glob(osp.join(glob.escape(d), f'*{glob.escape(to)}*.json')))
+
+
 def route_target_live(waves, rt):
-    """A route's target still exists: a run's waves/<run>.json, or a task the tracker reads (one read per process)."""
+    """A route's target still exists: a run (run_known), or a task the tracker reads (one read per process)."""
     to = str(rt.get('to') or '')
-    if rt.get('kind') == 'run' or osp.exists(osp.join(waves, f'{to}.json')):
-        return osp.exists(osp.join(waves, f'{to}.json'))
+    if rt.get('kind') == 'run' or run_known(waves, to):
+        return run_known(waves, to)
     if to not in _ROUTE_LIVE:
         try:
             v = tracker.get_task(to) or {}
@@ -304,8 +312,8 @@ class _Track:
         from bossy.lib import usage
         return usage.wave_dead(w)
 
-    def wave_files(self, hours):
-        cut = util.now().timestamp() - hours * 3600
+    def wave_files(self, hours=0):
+        cut = util.now().timestamp() - hours * 3600 if hours else 0   # 0: every wave
         return [osp.join(self.waves, n) for n in sorted(os.listdir(self.waves)) if n.endswith('.json') and osp.getmtime(osp.join(self.waves, n)) > cut] \
             if osp.isdir(self.waves) else []
 
@@ -394,16 +402,30 @@ class _Track:
         self.save(o, run=True)
         return f"DONE {o['task']}: status '{hs}' already past promoted; hold dropped ({o.get('holdPromotion') or 'planned areas'})" if past else ''
 
-    @staticmethod
-    def clear_stale_hold(o):
-        """Drop a deferred-items hold once every dependency task is done."""
+    def wave_done(self):
+        """Every wave agent's done entries ('<task> <item>' or '<task>'), lower case, one space: a deferred item a later wave did."""
+        if 'waveDone' not in self.memo:
+            self.memo['waveDone'] = {' '.join(str(x).lower().split()) for fp in self.wave_files() for av in ((jsonio.read_json(fp) or {}).get('agents') or {}).values()
+                                     if isinstance(av, dict) for x in av.get('done') or [] if isinstance(av.get('done'), list)}
+        return self.memo['waveDone']
+
+    def clear_stale_hold(self, o):
+        """Drop a deferred-items hold once each item is done: its task tracked done, or any wave lists '<task> <item>' done."""
         hp = str(o.get('holdPromotion') or '')
         m = re.fullmatch(r'deferred items:\s*(?P<l>.+)', hp.strip())
         if not m:
             return ''
-        to = _uniq(re.split(r'[\s:]', x.strip(), maxsplit=1)[0] for x in re.split(r',(?![^()]*\))', m['l']))
-        al = jsonio.read_tracking()['tasks']
-        if not to or any(t == o['task'] or not al.get(t) or not al[t].get('done') for t in to):
+        items = _uniq(' '.join(x.lower().split()) for x in re.split(r',(?![^()]*\))', m['l']) if x.strip())
+        al, tk = {str(k).lower(): v for k, v in jsonio.read_tracking()['tasks'].items()}, str(o['task']).lower()
+
+        def done(x):   # '<task> <item>', '<other task>[: why]' or a bare item of this task
+            t = re.split(r'[\s:]', x, maxsplit=1)[0]
+            if t == tk:
+                return x in self.wave_done()
+            if t in al:
+                return bool(al[t].get('done')) or x in self.wave_done() or t in self.wave_done()
+            return f'{tk} {x}' in self.wave_done()
+        if not items or not all(done(x) for x in items):
             return ''
 
         def change(t):
@@ -411,7 +433,7 @@ class _Track:
                 t['tasks'][o['task']].pop('holdPromotion', None)
         jsonio.update_tracking(change)
         o.pop('holdPromotion', None)
-        return f"RELEASED {o['task']}: hold '{hp}' dropped: {', '.join(to)} done"
+        return f"RELEASED {o['task']}: hold '{hp}' dropped: its {len(items)} item(s) done (tracked task or a wave's done list)"
 
     # verbs
     def go(self, action):
@@ -584,7 +606,7 @@ class _Track:
         frm, to = util.norm_task(f['from']), str(f['to'] or '').strip()
         if not frm or not to:
             raise cli.Stop('usage: bossy.py track route -From <failed or [Bug] task> -To <task id | run id> [-Items <check ids>] [-Mrs <its fix MRs already open or merged>]')
-        kind = 'run' if osp.exists(osp.join(self.waves, f'{to}.json')) else 'task'
+        kind = 'run' if run_known(self.waves, to) else 'task'
         if kind == 'task':
             to = util.norm_task(to)
             if not to or to == frm:
@@ -719,9 +741,14 @@ class _Track:
         from bossy.lib import outcomes
         return list(outcomes.planned_areas(o['task'], o.get('planReleased'), merged=True) or [])
 
+    def closed_dropped(self, o, ig):
+        """ig + the task's closed (never merged) MRs while another of its MRs is open or merged: a closed duplicate never blocks 'all merged'."""
+        cl = [r for r in o['mrs'] if self.task_mr_state(o, r) == 'closed']
+        return _uniq(list(ig) + cl) if cl and len(cl) < len(o['mrs']) else ig
+
     def run_one(self, i, ig):
         """Evaluate MR states, holds, and routes for a single tracked task."""
-        f, quiet = self.f, self.f['quiet']
+        quiet = self.f['quiet']
         o = self.load(i)
         if not o or o.get('done'):
             return
@@ -754,6 +781,7 @@ class _Track:
             o['lagAt'] = _stamp()
             o.pop('lagLine', None)
             self.save(o, run=True)
+            ig = self.closed_dropped(o, ig)
             ms = [self.task_mr_state(o, r) for r in o['mrs'] if not (self.task_mr_state(o, r) == 'closed' and r in ig)]
             ls = self.task_status(tk)
             fx = [r for r in o.get('routedMrs') or [] if r] if tracker.status_is(ls, ['failedTesting', 'inProgress']) else []   # a fix round follows its fix MRs only
@@ -847,6 +875,7 @@ class _Track:
                 self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
                 return
             if not tracker.status_is(cur, 'review'):
+                ig = self.closed_dropped(o, ig)
                 if any(self.task_mr_state(o, r) != 'merged' and not (self.task_mr_state(o, r) == 'closed' and r in ig) for r in o['mrs']):
                     o.pop('allMergedAt', None)
                     self.save(o, run=True)
@@ -863,6 +892,7 @@ class _Track:
             self.hold(f'HOLD {tk}: no MR registered yet (bossy.py track add -Task {tk} -Mrs <repo>!<iid>)')
             return
         states = {m: self.task_mr_state(o, m) for m in o['mrs']}
+        ig = self.closed_dropped(o, ig)
         states = {m: v for m, v in states.items() if not (v == 'closed' and m in ig)}
         if not states:
             self.hold(f'HOLD {tk}: its only MRs are closed and ignored (bossy.py track remove -Task {tk} -Mrs <ref>)')

@@ -5,9 +5,9 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L21-58 helpers · L61-77 health · L80-150 mirrors · L153-321 org layer · L324-413 browser policy · L416-611 impact gate ·
-  L614-713 prepush · L716-886 land · L889-1549 land train · L1552-1670 weekly tests · L1673-1700 state lint ·
-  L1703-1756 precommit · L1759-1938 health verb"""
+Sections: L21-59 helpers · L62-78 health · L81-151 mirrors · L154-322 org layer · L325-414 browser policy · L417-612 impact gate ·
+  L615-714 prepush · L717-887 land · L890-1550 land train · L1553-1671 weekly tests · L1674-1701 state lint ·
+  L1704-1757 precommit · L1760-1939 health verb"""
 import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -20,10 +20,11 @@ LAND = 'kit-land'
 
 # ---- helpers: git, python, the main clone, the crew
 @functools.lru_cache(None)
-def crew_rx():
-    """A crew agent's name or id (kit.example.json `_manifest.agents` + coordinator; `devy-api` yes, `vidya` no), any case."""
+def crew_rx(rule=False):
+    """A crew agent's name or id (kit.example.json `_manifest.agents` + coordinator; `devy-api`, `devy_b` yes, `vidya` no), any case;
+    rule: a `standing rule` answer too. The one copy: decide, scope, practice_capture, devtools_render read it."""
     ag = ((jsonio.read_json(osp.join(paths.KITLIB, 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}).get('agents') or {}
-    return rf"(?i)^({'|'.join(re.escape(str(n)) for n in ['coordinator', *ag])})\b"
+    return rf"(?i)^({'|'.join(re.escape(str(n)) for n in ['standing rule'] * rule + ['coordinator', *ag])})(?![a-z0-9])"
 
 
 def _root():

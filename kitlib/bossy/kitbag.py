@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
   L414-1118 load · L1120-1684 lint · L1686-2025 lint command · L2027-2157 audit · L2159-2190 registry · L2192-2249 runOn ·
   L2251-2337 tools · L2339-3107 parity · L3109-3377 arch lint · L3379-3521 prose · L3523-3720 code · L3722-3962 sections ·
-  L3964-4039 budget · L4041-4324 migrate · L4326-4468 plugins · L4470-4663 state lint · L4665-4732 main"""
+  L3964-4039 budget · L4041-4317 migrate · L4319-4461 plugins · L4463-4656 state lint · L4658-4725 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -4075,14 +4075,6 @@ def retire_ports(kit):
     os.remove(pm)
     return out + ['ports-deployed.json: removed']
 
-def person_id(kit=KIT_DIR):
-    """Resolve effective identity for person acting on kit (tracker.owner, git user.email, or OS user)."""
-    p = str((local_config(kit, 'kit.local.json').get('tracker') or {}).get('owner') or '')
-    if not p:
-        rc, out, _ = git(kit, 'config', 'user.email', timeout=10)   # param-ok: hang bound
-        p = out.strip() if rc == 0 else ''
-    return (p or os.environ.get('USERNAME') or os.environ.get('USER') or '').lower()
-
 def stamp_standing_rules(kit):
     """Standing rules approved before they were keyed to a person: this kit's person (owner 2026-12-01: never a teammate's kit)."""
     p = kit_path('standing-rules')
@@ -4091,7 +4083,8 @@ def stamp_standing_rules(kit):
     todo = [r for r in rules if isinstance(r, dict) and not r.get('person')]
     if not todo:
         return []
-    me = person_id(kit)
+    from bossy.lib.outcomes import person_id   # O9: the id rule checks read (a kit.local-only owner stamped another id)
+    me = person_id()
     for r in todo:
         r['person'] = me
     state_write(p, {'rules': rules})

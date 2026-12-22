@@ -4,7 +4,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-207 bugbrief · L210-335 debate"""
+Sections: L16-219 bugbrief · L222-347 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -16,6 +16,18 @@ from bossy.lib import util
 # ---- bugbrief: bug-fix brief + /buildy args
 def _repo_of(repos, r):
     return next((x for x in repos if x and (x.get('name') == r or r in (x.get('aliases') or []))), None)
+
+
+def _area_paths(orig):
+    """The fix's area globs: each folder the task's and its parent's MRs changed (`<dir>/**`); none: precheck borrowed another brief's area (SCOPE NO-WORD)."""
+    from crafty.lib.scope import _files_of
+    out = []
+    for o in orig:
+        try:
+            out += [f'{osp.dirname(f)}/**' if osp.dirname(f) else f for f in _files_of(o['ref'])]
+        except Exception:   # an unreadable MR: no globs from it
+            pass
+    return list(dict.fromkeys(out))
 
 
 def _skips(skip):
@@ -179,7 +191,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     os_.prose_check('bug-brief', path=out)
     from crafty.lib import process_gates
     wf = process_gates.bug_wf_args(out, run_name, agent, f'{task} {ids}', '; '.join(str(x.get('screen') or '') for x in checks),
-                                                             mandate or [], complex_, c.kit)
+                                   mandate or [], complex_, c.kit, _area_paths(orig))
     js = f'{out[:-3]}.args.json'   # the launch's argsFile: the coordinator never hand-writes one (state.md "Artefacts")
     with open(js, 'w', encoding='utf-8', newline='') as fh:
         json.dump(wf, fh, ensure_ascii=False, indent=1)

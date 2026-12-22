@@ -57,8 +57,14 @@ def test_release_keeps_a_branch_only_its_wip_snapshot_holds(kit_env, tmp_path, m
     git(d, 'remote', 'set-head', 'origin', 'main')
     git(d, 'fetch', '-q', 'origin')
     git(d, 'switch', '-q', '--detach')
-    gone, why, sn = P.delete_branch_if_safe(str(d), 'f/x')
-    assert gone and why == 'merged into origin/main' and sn.startswith('wip: origin/wip/f/x kept (files not on ') and _wip_refs(o) == 'refs/heads/wip/f/x'
+    from crafty.lib import wt   # wt remove's branch step reads the same verdict
+    assert wt._finish(str(d), '') == []
+    with monkeypatch.context() as m:
+        m.setattr(P, 'delete_branch_if_safe', lambda rp, br: 1 / 0)
+        assert wt._finish(str(d), 'f/x') == ['kept branch f/x: verdict failed (division by zero)']
+    out = wt._finish(str(d), 'f/x')
+    assert out[0] == 'deleted branch f/x (merged into origin/main)' and out[1].startswith('wip: origin/wip/f/x kept (files not on ') and _wip_refs(o) == 'refs/heads/wip/f/x'
+    assert wt._finish(str(d), 'f/x')[0].startswith('kept branch f/x: ')   # gone already: never deleted twice
 
 
 def _commit(d, msg, **files):

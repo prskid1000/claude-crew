@@ -248,7 +248,7 @@ def run(a, out):
             kinds = {}
             for t, *_ in res:
                 kinds[RT.get(t, t)] = kinds.get(RT.get(t, t), 0) + 1
-            out.add('resources: ' + ', '.join(f'{k} {n}' for k, n in kinds.items()) + f' (sha256 per payload in the full file)')
+            out.add('resources: ' + ', '.join(f'{k} {n}' for k, n in kinds.items()) + ' (sha256 per payload in the full file)')
             ver = next((r for r in res if r[0] == 16), None)
             if ver:
                 vs = version_strings(b[ver[3]:ver[3] + ver[4]])

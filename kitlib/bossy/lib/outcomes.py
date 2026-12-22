@@ -532,7 +532,7 @@ def perf_day_rows(tasks, dk, now=None):
     if not dk:
         return {}
     p = agent_perf(tasks, now=now, days=max(14, len(dk)))
-    ro, nd = p['rollup'], len(dk)
+    ro = p['rollup']
 
     def fv(v, unit=''):
         if v is None:
@@ -1038,7 +1038,7 @@ def read_standing_rules():
 
 
 def person_id():
-    """Return the person id from tracker.owner, git user.email, or the OS user (matching kitbag.person_id)."""
+    """The person id: tracker.owner (any settings layer), git user.email, or the OS user; one home (kitbag migrate stamps rules with it)."""
     p = _s(config.setting('tracker.owner', ''))
     if not p:
         try:

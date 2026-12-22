@@ -314,11 +314,17 @@ def test_reusable_areas_picks_unmapped_file(monkeypatch):
     from bossy.lib import kit_admin as ka
     root, seen = os.path.dirname(paths.KITLIB), {}
     monkeypatch.setattr(ka, 'branch_receipts', lambda br: [{'fileAreas': {}}])
-    monkeypatch.setattr(ka, '_red_areas', lambda r, need, fa, tree, strict, pick: seen.update(a=pick('kitlib/bossy/lib/kit_admin.py'), b=pick('kitlib/bossy/lib/kit_admin.py'), hub=pick('kitlib/bossy/kitbag.py')) or [])
+    monkeypatch.setattr(ka, '_red_areas', lambda r, need, fa, tree, strict, pick: seen.update(a=pick('kitlib/bossy/lib/kit_admin.py'), b=pick('kitlib/bossy/lib/kit_admin.py'),
+                                                                                             hub=pick('kitlib/bossy/kitbag.py'), edited=pick('kitlib/bossy/kitbag_x.py')) or [])
+    monkeypatch.syspath_prepend(os.path.join(paths.KITLIB, 'bossy'))
+    import kitbag
+    fl = kitbag.plugin('flow')
+    real = fl.pick_areas   # the hub's hunks faked: no live git diff decides the case
+    hunks = {'kitlib/bossy/kitbag.py': ([], []), 'kitlib/bossy/kitbag_x.py': (['area-x'], [])}
+    monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, f, mb, **k: hunks[f] if f in hunks else real(kit, data, texts, f, mb, **k))
     assert ka.reusable_areas(root, ['x'], 'T', 'kit/none') == ['x']
     assert 'supervise-tick' in seen['a'] and seen['a'] == seen['b']   # the unmapped file's blast radius, from one loaded model
-    changed = subprocess.run(['git', '-C', root, 'diff', '--quiet', 'origin/main...HEAD', '--', 'kitlib/bossy/kitbag.py']).returncode   # a branch that edits the hub
-    assert (seen['hub'] is None) == (not changed)   # an unchanged hub picks no area (no hunk since the merge-base): unknown, blocks reuse
+    assert seen['hub'] is None and seen['edited'] == ['area-x']   # an unchanged hub picks no area (no hunk since the merge-base): unknown, blocks reuse
 
 
 def test_lander_red_accepts_a_reusable_area(monkeypatch):

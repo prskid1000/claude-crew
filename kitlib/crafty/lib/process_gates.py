@@ -270,12 +270,12 @@ def task_doc_link(task):
     return not any(not re.search(rf"(?im)^\W{{0,3}}{re.escape(x['label'])}\W{{0,3}}:[ \t*_]*[^\s*_]", d) for x in process_docs() if x['required'])
 
 
-def bug_wf_args(brief, run_name, agent, items, area, mandate, complex_, kit_dir):
-    """Get-BugWfArgs: this request's mandate only; the models.build tier unless complex."""
+def bug_wf_args(brief, run_name, agent, items, area, mandate, complex_, kit_dir, paths_=None):
+    """Get-BugWfArgs: this request's mandate only; the models.build tier unless complex; paths_: the area globs (precheck SCOPE)."""
     import sys
     if not mandate:
         print("WARNING: no -Mandate: replace the placeholder with the owner's words of this request (agents drop items for later chat messages without them)", file=sys.stderr)
-    a = {'id': agent, 'items': items, 'area': str(area)[:160]}
+    a = {'id': agent, 'items': items, 'area': str(area)[:160], **({'paths': list(paths_)} if paths_ else {})}
     if complex_:
         a['complex'] = True
     return {'brief': brief, 'run': run_name, 'mode': 'bugfix', 'kitDir': str(kit_dir).replace('\\', '/'),

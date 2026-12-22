@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-585 render · L588-1118 spec
+# Sections: L6-585 render · L588-1120 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -1035,14 +1035,16 @@ def spec_wanted(tid):
 
 SPEC_RULE_STATES = ('as-written', 'different', 'missing')
 NO_RULE = r'(?i)\bwaive|\boutside\b|\bscope\b|\b(start|launch|merge|deploy|close)\b|not tested'   # asks that change no spec rule
-OWNER_CREW = r'(?i)^(standing rule|coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)\b'
+def _owner_crew():
+    from bossy.lib.kit_admin import crew_rx   # the one crew list (kit.example.json _manifest.agents)
+    return crew_rx(rule=True)
 
 
 def _owner_decision(i):
     """An answered decision of a person: the id a builder cites for a rule that is not as written."""
     from _kit.status import read_json_files
     d = next((x for x in read_json_files(kit_path('decisions')) if str(x.get('id')) == str(i)), None) if i else None
-    return bool(d and d.get('status') == 'answered' and d.get('kind') != 'envfix' and not re.match(OWNER_CREW, str(d.get('by') or '')))
+    return bool(d and d.get('status') == 'answered' and d.get('kind') != 'envfix' and not re.match(_owner_crew(), str(d.get('by') or '')))
 
 
 def spec_decision_gaps(tid):
@@ -1059,7 +1061,7 @@ def spec_decision_gaps(tid):
     return [f'decision {d["id"]} ("{str(d.get("answer"))[:50]}") is in no spec change line: spec write with a "change" naming {d["id"]}, or decide nospec -Id {d["id"]} -Rationale <why>'
             for d in ds if d.get('id') and d.get('status') == 'answered' and d.get('gate') in (None, '', 'plan', 'other') and d.get('kind') != 'envfix'
             and str(d.get('task') or d.get('item') or '').lower() == str(tid).lower() and d.get('source') != 'rule' and not d.get('noSpecChange') and str(d['id']) not in log
-            and str(d['id']) not in gone and not re.match(OWNER_CREW, str(d.get('by') or '')) and str(d.get('answeredAt') or '')[:10] >= first
+            and str(d['id']) not in gone and not re.match(_owner_crew(), str(d.get('by') or '')) and str(d.get('answeredAt') or '')[:10] >= first
             and (d.get('gate') == 'other' or not re.search(NO_RULE, str(d.get('ask') or d.get('question') or '')))]   # a product question holding a NO_RULE word needs -Gate other
 
 

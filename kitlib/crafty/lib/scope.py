@@ -3,11 +3,11 @@
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
 Sections: L18-33 glob_rx · L36-41 scope_outside · L44-48 _mr_call · L51-57 _files_of · L60-133 scope"""
-import datetime as dt, glob, json, re, time
+import datetime as dt, json, re, time
 import os.path as osp
 
 from _kit import cli, clock, host as khost, params, status
-from _kit.config import conf, split_list
+from _kit.config import split_list
 from _kit.jsonio import read_json, write_atomic
 from _kit.log import read_log, write_log
 from _kit.paths import kit_path, kit_stamp
@@ -67,9 +67,9 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
             areas[str(x['mr'])] = x
         elif x.get('event') == 'checked':
             seen[str(x.get('mr'))] = x
-    crew = ['coordinator'] + [osp.splitext(osp.basename(f))[0] for f in glob.glob(osp.join(conf().kit, 'agents', '*.md'))]
+    from bossy.lib.kit_admin import crew_rx   # the one crew list
     words = [d for d in status.read_json_files(kit_path('decisions')) if d.get('gate') == 'scope' and d.get('status') == 'answered'
-             and re.split(r'[-_ :]', str(d.get('by') or ''))[0] not in crew]
+             and not re.match(crew_rx(), str(d.get('by') or ''))]
 
     def lifted(c):   # a person's scope word
         return any((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []) for d in words)

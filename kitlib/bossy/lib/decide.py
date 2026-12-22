@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-140 helpers · L143-226 ask · L229-304 list · L307-375 answer · L378-401 wait · L404-566 record · L569-698 check ·
-  L701-751 verb"""
+Sections: L22-139 helpers · L142-225 ask · L228-303 list · L306-374 answer · L377-400 wait · L403-565 record · L568-697 check ·
+  L700-750 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -21,9 +21,8 @@ CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_D
 
 # ---- helpers: records, notes, publish
 def _crew_rx():
-    names = ['coordinator'] + sorted(osp.splitext(f)[0] for f in os.listdir(osp.join(paths.KIT_DIR, 'agents')) if f.endswith('.md')) \
-        if osp.isdir(osp.join(paths.KIT_DIR, 'agents')) else ['coordinator']
-    return rf"(?i)^({'|'.join(re.escape(n) for n in names)})([-_ :]|$)"
+    from bossy.lib.kit_admin import crew_rx
+    return crew_rx()
 
 
 def _get(d, i):

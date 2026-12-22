@@ -445,7 +445,7 @@ def over_cap():
 
 # ---- hooks: lint BUDGET and prose print the forget candidates
 def lint_hook(k, problems, flags):
-    """Lint hook checking forgotten section/decision marker invariants."""
+    """Lint hook: a BUDGET problem on a file gets its first 3 forget candidates and the forget command appended."""
     for n, (code, where, msg) in enumerate(list(problems)):
         if code != 'BUDGET':
             continue

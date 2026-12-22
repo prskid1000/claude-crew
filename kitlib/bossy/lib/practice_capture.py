@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask), each fi
 is the P3 API. No model, no network call of its own, prints nothing.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 record_action / tap / poll / read. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L20-62 store · L65-93 owner turns · L96-139 actions · L142-304 world (C3) · L307-347 hook"""
+Sections: L20-62 store · L65-93 owner turns · L96-139 actions · L142-304 world (C3) · L307-348 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -325,7 +325,8 @@ def unrecorded_line():
     """One line when owner turns (not plain questions) came in since the newest decision record: count and time only, no text; '' when none (no model call)."""
     from _kit import paths
     from _kit.status import read_json_files
-    crew = r'(?i)(standing rule|coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)\b'   # a pending ask, a rule or a crew answer is no owner word
+    from bossy.lib.kit_admin import crew_rx
+    crew = crew_rx(rule=True)   # a pending ask, a rule or a crew answer is no owner word
     last = max([str(d.get('answeredAt') or '') for d in read_json_files(paths.kit_path('decisions')) if d.get('status') == 'answered' and d.get('kind') != 'envfix'
                 and d.get('source') != 'rule' and not re.match(crew, str(d.get('by') or ''))] or [''])
     n = len([r for r in read('events', last) if r.get('t') != ['question']]) if last else 0

@@ -1,6 +1,8 @@
 """Failed / stopped / waited workflow steps grouped by type for the learny prep digest (bossy/lib/outcomes.py step_failure_groups),
 and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok); QA days, crew -By, MR ref forms (outcomes.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-step-failures. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import re
+
 from bossy.lib import outcomes, usage
 
 
@@ -122,8 +124,10 @@ def test_qa_days_counts_item_and_run_level_results_under_their_run(kit_env):
 
 def test_crew_by_is_a_whole_manifest_name_in_any_case(kit_env, capsys):
     """-By / an answer's by: a crew name or id (any case) is no person; a name that only starts like one is."""
-    assert all(outcomes._crew(b) for b in ('Devy', 'devy-api', 'coordinator', 'STEPPY'))
-    assert not any(outcomes._crew(b) for b in ('vidya', 'owner', 'devyn', ''))
+    assert all(outcomes._crew(b) for b in ('Devy', 'devy-api', 'devy_b', 'coordinator', 'STEPPY'))
+    assert not any(outcomes._crew(b) for b in ('vidya', 'owner', 'devyn', '', 'standing rule x'))
+    from bossy.lib.kit_admin import crew_rx   # rule=True: a standing rule's answer is no person's word either
+    assert re.match(crew_rx(rule=True), 'Standing rule rule-x') and not re.match(crew_rx(rule=True), 'standing rules')
     assert outcomes.standing_rules(text='keep x', by='Devy') == 1 and 'REFUSED' in capsys.readouterr().out
     assert outcomes.standing_rules(text='keep x', by='vidya') == 0
 
