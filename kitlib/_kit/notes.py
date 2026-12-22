@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L17-155 model · L158-415 select · L418-588 hook · L591-909 write · L912-1043 tidy · L1046-1347 migrate ·
-  L1350-1465 render"""
+Sections: L17-155 model · L158-417 select · L420-590 hook · L593-911 write · L914-1045 tidy · L1048-1349 migrate ·
+  L1352-1467 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -308,15 +308,16 @@ def owner_text(n):
 
 def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='', over=None):
     """(lines step 0 prints, notes cut by the cap): start notes of the roles that load in folder <ws> (default: the kit's workspace) and whose
-    `when` holds (over: setting values that win, e.g. one mode's), ranked."""
+    `when` holds (over: setting values that win, e.g. one mode's), ranked; owner-protected notes are never cut (max_ and cap bind the rest)."""
     u = use(kit)
     top = live_notes(kit, ws)
     chk = {n['id']: when_check(n, kit, over) for n in top if n.get('when')}
     cand = sorted((n for n in top if n['load'] == 'start' and n['body'] and matches(n, roles, phase, projects) and chk.get(n['id'], (True,))[0]),
                   key=lambda n: rank(n, u, phase, projects))
     cap = start_cap(kit) if cap is None else cap
-    out, used = [], 0
+    out, used, cut = [], 0, []
     for i, n in enumerate(cand):
+        keep = n.get('protect') and owner_text(n)   # the owner's protected words always print; they use up the cap the others share
         miss = chk.get(n['id'], (True, []))[1]
         bd = n['body'].strip()   # a lesson: line 1 up to its first part; a protected rule: whole minus its reasons; protected owner words: whole
         one = (bd if owner_text(n) else rule_part(bd)) if n.get('protect') else WHY_PART.split(bd.split('\n')[0], 1)[0].rstrip()   # (ctxcut-5, revy-2318)
@@ -324,11 +325,12 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
         if one.split() != bd.split() and (not n.get('protect') or len(one) + len(ptr) < len(bd)):   # a protected rule: only when the pointer costs less
             n = dict(n, body=one + ptr)
         ln = line(n, u) + (f" · when: unreadable {', '.join(miss)}, loaded" if miss else '')
-        if len(out) >= max_ or used + fmt.tokens(ln) > cap:
-            return out, cand[i:]
+        if not keep and (cut or len(out) >= max_ or used + fmt.tokens(ln) > cap):
+            cut.append(cand[i])
+            continue
         out.append(ln)
         used += fmt.tokens(ln)
-    return out, []
+    return out, cut
 
 
 def bound(roles, phase='', projects=(), kit=None, ws=''):

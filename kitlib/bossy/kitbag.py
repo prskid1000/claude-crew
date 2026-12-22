@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
-  L382-1073 load · L1075-1655 lint · L1657-1996 lint command · L1998-2128 audit · L2130-2162 registry · L2164-2219 runOn ·
-  L2221-2307 tools · L2309-3076 parity · L3078-3371 arch lint · L3373-3502 prose · L3504-3701 code · L3703-3943 sections ·
-  L3945-4019 budget · L4021-4285 migrate · L4287-4428 plugins · L4430-4623 state lint · L4625-4701 main"""
+  L382-1076 load · L1078-1658 lint · L1660-1999 lint command · L2001-2131 audit · L2133-2165 registry · L2167-2222 runOn ·
+  L2224-2310 tools · L2312-3079 parity · L3081-3374 arch lint · L3376-3505 prose · L3507-3704 code · L3706-3946 sections ·
+  L3948-4022 budget · L4024-4288 migrate · L4290-4431 plugins · L4433-4626 state lint · L4628-4704 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -444,14 +444,14 @@ def step0_roles(k, agent, skill):
     return {agent, skill}
 
 def protected_start_lint(k, bad, over=None, mode=''):
-    """lint START-BUDGET: a protected note the step-0 cap cuts, per manifest agent and devy phase (never cut silently; over: one mode's values)."""
+    """lint START-BUDGET: a protected note the step-0 cap cuts, per manifest agent, devy phase and the main session (never cut silently; over: one mode's values)."""
     from _kit import notes
-    for agent, m in (manifest(k.dir).get('agents') or {}).items():
-        roles = sorted(r for r in step0_roles(k, agent, m.get('skill') or '') if r)
+    runs = [(agent, f'agents/{agent}.md', sorted(r for r in step0_roles(k, agent, m.get('skill') or '') if r)) for agent, m in (manifest(k.dir).get('agents') or {}).items()]
+    for agent, where, roles in runs + [('main session', 'ROUTER.md', notes.agent_roles('', k.dir))]:
         for ph in [''] + list(PHASES.get(agent, {})):
             cut = notes.protected_cut(roles, ph, kit=k.dir, over=over)
             if cut:
-                bad('START-BUDGET', f'agents/{agent}.md', f"{agent}{':' + ph if ph else ''}{' in mode ' + mode if mode else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
+                bad('START-BUDGET', where, f"{agent}{':' + ph if ph else ''}{' in mode ' + mode if mode else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
                     f"(notes.cap.start {notes.start_cap(k.dir)} tokens, notes.START_MAX {notes.START_MAX} notes): {', '.join(n['level'] + '/' + n['id'] for n in cut[:5])}: "
                     'narrow their roles / phases, merge them, or raise the cap')
 
@@ -463,6 +463,9 @@ def main_start_lint(k, bad, over=None, mode=''):
     if n + notes.STATUS_ROOM > notes.START_TARGET:
         bad('START-BUDGET', 'ROUTER.md', f"main session start context{' in mode ' + mode if mode else ''}: {n} chars + {notes.STATUS_ROOM} status "
             f'> {notes.START_TARGET} (hook cap {notes.HOOK_CAP}): move rarely used ROUTER.md text into its `<!-- at start: <pointer> -->` block, or narrow bound rules\' roles')
+    t, cap = note_tokens(k, notes.agent_roles('', k.dir), over=over), instr_cap(k.dir, 'start')   # owner notes are never cut: this bounds them
+    if t > cap:
+        bad('START-BUDGET', 'ROUTER.md', f"main session step 0{' in mode ' + mode if mode else ''}: {t} note tokens > {cap}: narrow owner notes' roles or merge them")
     return n
 
 def note_tokens(k, roles, phase='', over=None):
