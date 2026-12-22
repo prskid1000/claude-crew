@@ -9,13 +9,14 @@
   python -X utf8 kitlib/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L23-93 rules · L95-179 parts · L181-353 control · L355-670 parse · L672-916 link · L918-995 cycles · L997-1134 pack ·
-  L1136-1606 page · L1607 command · L1608-1716 impact · L1718-2198 receipt
+Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-915 link · L917-994 cycles · L996-1133 pack ·
+  L1135-1593 page · L1594 command · L1595-1703 impact · L1705-2203 receipt
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
 import os.path as osp
 from collections import defaultdict, deque
+from _kit import proc
 
 ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff', '--no-receipt'}, {'--out', '--impact', '--depth', '--base', '--steps', '--repo', '--mode'}, True)}
 
@@ -701,9 +702,7 @@ def model(k, problems, cache_path=None, write=True):
     cache['files'] = {f: v for f, v in cache['files'].items() if f in parsed}
     if cache_path and dirty and write:
         try:
-            os.makedirs(osp.dirname(cache_path), exist_ok=True)
-            with open(cache_path, 'w', encoding='utf-8') as fh:
-                json.dump(cache, fh)
+            jsonio.write_atomic(cache_path, json.dumps(cache))
         except OSError:
             pass
     return link(k, parsed, problems)
@@ -1146,21 +1145,9 @@ def write(out, data, texts):
     """The page plus its sidecar (<page>-src.js: every file's text and node descriptions, loaded when a node is first shown)."""
     side = out[:-5] + '-src.js' if out.endswith('.html') else out + '-src.js'
     js = lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
-    write_changed(side, 'window.KF_SRC=' + js(texts) + ';window.KF_DESC=' + js([n[4] for n in data['nodes']]) + ';')
-    write_changed(out, html(dict(data, nodes=[n[:4] + [''] + n[5:] for n in data['nodes']]), osp.basename(side)))
-
-def write_changed(path, text):
-    """Write only new bytes: every lint rewrote the MB page and sidecar unchanged."""
-    new = text.encode('utf-8')
-    try:
-        if osp.getsize(path) == len(new):
-            with open(path, 'rb') as fh:
-                if fh.read() == new:
-                    return
-    except OSError:
-        pass
-    with open(path, 'wb') as fh:
-        fh.write(new)
+    # write_atomic writes only new bytes: every lint rewrote the MB page and sidecar unchanged
+    jsonio.write_atomic(side, 'window.KF_SRC=' + js(texts) + ';window.KF_DESC=' + js([n[4] for n in data['nodes']]) + ';')
+    jsonio.write_atomic(out, html(dict(data, nodes=[n[:4] + [''] + n[5:] for n in data['nodes']]), osp.basename(side)))
 
 PAGE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><title>Claude Crew kit map</title>
 <meta name="description" content="Interactive map of the Claude Crew kit: its agents, skills and workflows, and who calls, runs or loads whom.">
@@ -1841,9 +1828,8 @@ def named_areas(texts, path):
     rx = file_rx(path, list(texts))
     return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
 
-def merge_base(kit, base='origin/main'):
-    rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=kit_param('flow.gitTimeoutSec'))
-    return '' if rc else mb.strip()
+def merge_base(kit, base='origin/main', fallback=''):
+    return proc.merge_base(kit, base, fallback=fallback, timeout=kit_param('flow.gitTimeoutSec'))
 
 _RENAMES = {}
 
@@ -1860,10 +1846,13 @@ def diff_u0(kit, mb, path):
     out = git(kit, '-c', 'core.quotepath=off', 'diff', '-U0', *(['-M', '-C', mb, '--', old, path] if old else ['--no-renames', mb, '--', path]))[1] if mb else ''
     return ''.join(s for s in re.split(r'(?m)^(?=diff --git )', out) if re.search(r'(?m)^\+\+\+ b/' + re.escape(path) + r'$', s)) if old else out   # the old path's own edit (a forwarder) is not this file's
 
+def hunks(diff):
+    """[(new start, new count)] of the @@ hunk headers of a diff (no count: 1)."""
+    return [(int(m.group(1)), int(m.group(2) or 1)) for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', diff or '', re.M)]
+
 def hunk_lines(kit, mb, path):
     """The new-side lines git diff -U0 changes in path since mb (a pure deletion: the line before it, git's +N,0)."""
-    out = diff_u0(kit, mb, path)
-    return [ln for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', out, re.M) for ln in range(int(m.group(1)), int(m.group(1)) + max(1, int(m.group(2) or 1)))]
+    return [ln for s, n in hunks(diff_u0(kit, mb, path)) for ln in range(s, s + max(1, n))]
 
 DEF_LINE = re.compile(r'^[-+]\s*(?:async\s+)?def\s+(\w+)\s*(\(.*?)\s*$')
 
@@ -1990,6 +1979,27 @@ def pointer_edit(kit, mb, path):
     return pointer_lines([ln[1:] for ln in out.split('\n') if ln.startswith('-') and not ln.startswith('---')],
                          [ln[1:] for ln in out.split('\n') if ln.startswith('+') and not ln.startswith('+++')])
 
+def inbound(data):
+    """{node: the nodes with an edge into it} (has edges left out), built once per page data (pick_areas, kitbag_tests.py diff_gap)."""
+    if '_inn' not in data:
+        data['_inn'] = defaultdict(set)
+        for e in data['edges']:
+            if e[2] != 'has':
+                data['_inn'][e[1]].add(e[0])
+    return data['_inn']
+
+def fns_of(nodes, fi):
+    """The node ids of file fi's functions with an end line."""
+    return [n for n, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and nd[6]]
+
+def fns_at(nodes, fns, ln):
+    """The functions of fns (node ids) whose lines hold line ln."""
+    return [n for n in fns if nodes[n][3] <= ln <= nodes[n][6]]
+
+def innermost(nodes, hold):
+    """The shortest function of hold (node ids): the innermost one holding a line."""
+    return min(hold, key=lambda n: nodes[n][6] - nodes[n][3])
+
 def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     """([area], [why line]) to run for one changed file: with a coverage map (cover, kitbag_tests.py cover_pick) the areas whose checks
     ran each changed function + guards; else the areas naming it or its graph neighbours (impact depth 1; a stable-tier area,
@@ -2041,21 +2051,16 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
         return [], [f'{path}: a doc {len(whole)} areas name (over kitTests.maxAreas {cap}): no area picked; lint checks it at commit']
     nodes, files = data['nodes'], [f['id'] for f in data['files']]
     fi = files.index(path) if path in files else -1
-    fns = [n for n, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and nd[6]]
-    if '_inn' not in data:
-        data['_inn'] = defaultdict(set)
-        for e in data['edges']:
-            if e[2] != 'has':
-                data['_inn'][e[1]].add(e[0])
-    inn, parts, top, picked = data['_inn'], set(), [], set()
+    fns = fns_of(nodes, fi)
+    inn, parts, top, picked = inbound(data), set(), [], set()
     for ln in hunk_lines(kit, mb, path):
-        hold = [n for n in fns if nodes[n][3] <= ln <= nodes[n][6]]
+        hold = fns_at(nodes, fns, ln)
         if not hold:
             top.append(ln)
             continue
         # a nested helper (js_tdz's kind / scope / walk) is its outer function's part: its bare name pulled 9 areas (tidy-24)
         hold = [n for n in hold if not any(m != n and nodes[m][3] <= nodes[n][3] and nodes[n][6] <= nodes[m][6] for m in hold)] or hold
-        inner = min(hold, key=lambda n: nodes[n][6] - nodes[n][3])
+        inner = innermost(nodes, hold)
         parts |= set(hold) | {u for u in inn[inner] if nodes[u][1] in ('fn', 'cmd')}
     parts |= {u for p in list(parts) for u in inn[p] if nodes[u][1] == 'cmd' and nodes[u][2] == fi}   # the verbs a changed handler serves
     why, names = [], {}
@@ -2144,7 +2149,7 @@ def cmd_flow(a):
         i = a.index('--html')
         if i + 1 < len(a) and not a[i + 1].startswith('-') and not is_kit(a[i + 1]):
             a[i:i + 2] = ['--html', '--out', a[i + 1]]
-    flags, rest = parse_opts(a, {'--out', '--impact', '--depth', '--base', '--steps', '--repo', '--mode'})
+    flags, rest = parse_opts(a, ARGS['flow'][1])
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
     if flags.get('--steps'):
         return cmd_steps(kit, flags)

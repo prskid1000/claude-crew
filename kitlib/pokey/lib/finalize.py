@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-257 helpers · L260-307 evidence · L310-500 guards · L503-727 check · L730-836 entry · L839-1243 publish"""
+Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-725 check · L728-834 entry · L837-1241 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, paths
@@ -400,12 +400,10 @@ def prose_now(run_dir, code, results='results.json'):
 
 
 def prose_caps():
-    """'result-note <limits> · qa-report <limits>' (kitbag.py prose --kinds): a refusal names the caps the next patch must fit (tidy-27: 64 refusals)."""
-    try:
-        lim = json.loads('\n'.join(py_run(tool('kitbag'), 'prose', '--kinds', '--json', timeout=60)[1]) or '{}')   # param-ok: hang bound
-    except ValueError:
-        return ''
-    return ' · '.join(f'{k} {lim[k]}' for k in ('result-note', 'qa-report') if isinstance(lim, dict) and lim.get(k))
+    """'result-note <limits> · qa-report <limits>' (templates.md, read in-process): a refusal names the caps the next patch must fit (tidy-27: 64 refusals)."""
+    from _kit.docs import writing_standards
+    kinds = writing_standards()[0]
+    return ' · '.join(f'{k} {kinds[k]["limits"]}' for k in ('result-note', 'qa-report') if (kinds.get(k) or {}).get('limits'))
 
 
 def _known_bad(item, checks):

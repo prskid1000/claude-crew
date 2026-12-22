@@ -24,7 +24,7 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L37-69 existing · L72-139 tests · L142-430 commands
+Sections: L37-69 existing · L72-139 tests · L142-436 commands
 """
 import json, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -216,6 +216,12 @@ def _opt(argv, name, default=None):
     return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else default
 
 
+def _text(path, enc='utf-8'):
+    """A file's text, the handle closed (a missing file raises, as the CLI did)."""
+    with open(path, encoding=enc) as fh:
+        return fh.read()
+
+
 def _opts(argv, name):
     return [argv[i + 1] for i, x in enumerate(argv) if x == name and i + 1 < len(argv)]
 
@@ -285,7 +291,7 @@ def send(dest, path, ref, kind, code_ok=''):
     owner's --code-ok, passed on to the kit's own writers (-CodeOk / --code-ok)."""
     if dest in ('file', 'stdout', 'chat'):
         if dest != 'file':
-            print(open(path, encoding='utf-8').read())
+            print(_text(path))
         return 0
     tpl = (step_conf('formats.destinations') or {}).get(dest) or DESTINATIONS.get(dest)
     if not tpl:
@@ -340,13 +346,13 @@ def cmd_doc(argv):
         return 1 if p else 0
     if verb == 'testplan':
         det = _opt(rest, '--detail')
-        print(json.dumps(test_plan(json.load(open(_opt(rest, '--data'), encoding='utf-8')) if _opt(rest, '--data') else {}, _opt(rest, '--strategy'),
+        print(json.dumps(test_plan(json.loads(_text(_opt(rest, '--data'))) if _opt(rest, '--data') else {}, _opt(rest, '--strategy'),
                                    float(det) if det is not None else None), indent=1, ensure_ascii=False))
         return 0
     if verb == 'diagram':
         return diagram(rest[0], _opt(rest, '--out')) if rest else 2
     if verb == 'batch':   # code callers: [{kind, data, detail}] -> JSON texts, one process; data computed by code, not validated
-        jobs = json.load(open(_opt(rest, '--data'), encoding='utf-8-sig'))
+        jobs = json.loads(_text(_opt(rest, '--data'), 'utf-8-sig'))
         print(json.dumps([render(j['kind'], j.get('data') or {}, j.get('as') or 'markdown', j.get('detail'), j.get('level')) for j in (jobs if isinstance(jobs, list) else [jobs])]))
         return 0
     if verb not in ('schema', 'fill', 'render', 'read') or not rest:
@@ -363,7 +369,7 @@ def cmd_doc(argv):
     if verb in ('schema', 'fill') and d.get('input') and '--render' not in rest:   # the agent's form, not the render data
         d = {'kind': kind, 'fields': d['input'].get('fields') or {}, 'open': True, 'via': d['input'].get('via', '')}
     det, lev = _detail_args(rest)
-    load = lambda p: json.load(open(p, encoding='utf-8')) if p else {}
+    load = lambda p: json.loads(_text(p)) if p else {}
     if verb == 'schema':
         data = load(_opt(rest, '--data'))
         dt = detail_of(d, data, det, lev) if (det is not None or lev or data) else 100.0
@@ -380,7 +386,7 @@ def cmd_doc(argv):
     if verb == 'read':
         if len(rest) < 2:
             return 2
-        data, fl = read_doc(open(rest[1], encoding='utf-8').read()), [f for f in (_opt(rest, '--fields') or '').split(',') if f]
+        data, fl = read_doc(_text(rest[1])), [f for f in (_opt(rest, '--fields') or '').split(',') if f]
         print(json.dumps({f: get(data, f) for f in fl} if fl else data, ensure_ascii=False))
         return 0
     data = load(_opt(rest, '--json') or (_opt(rest, '--data') if verb == 'render' else None))

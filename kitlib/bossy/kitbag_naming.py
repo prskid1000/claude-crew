@@ -26,7 +26,7 @@ DUP-WORDS: a name never repeats what its key or tags say (product, a leading are
 rename strip them. TAGS (owner 2026-11-24): the facts a title no longer says, one vocabulary (TAG_GROUPS, naming.tags);
 one kind, one broad area (naming.tags.areaMap) and one product tag first (scan, WATCH TAGS; fix: tracker retag); no wave or kit state tag (env, decision, origin).
 Exit codes: 0 ok · 1 names off the standard · 2 usage error.
-Sections: L34-125 model · L128-236 no repeats · L239-622 tags
+Sections: L34-125 model · L128-236 no repeats · L239-624 tags
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -569,7 +569,8 @@ def hook_entry_names(kd, files):
     while todo:
         p = osp.join(kd, todo.pop())
         try:
-            txt = open(p, encoding='utf-8', errors='replace').read()
+            with open(p, encoding='utf-8', errors='replace') as fh:
+                txt = fh.read()
         except OSError:
             continue
         for n in set(rx.findall(txt)) - names:
@@ -596,7 +597,8 @@ def lint_hook(k, problems, flags):
                  and not re.match(FILE_RX[osp.splitext(f)[1]], osp.basename(f)) and osp.basename(f) not in ex and osp.basename(f) != '__init__.py']   # a package's init: Python's own name
     for f in (f for f in kf if re.match(r'(?:skills|kitlib|workflows)/(?!pokey/)', f) and osp.splitext(f)[1] in FILE_RX):   # pokey: evidence names keep <CODE>-<check>_<nn>
         try:
-            lines = open(osp.join(k.dir, f), encoding='utf-8', errors='replace').read().splitlines()
+            with open(osp.join(k.dir, f), encoding='utf-8', errors='replace') as fh:
+                lines = fh.read().splitlines()
         except OSError:
             continue
         problems += [('NAME-PADDED', f'{f}:{i}', 'a padded counter or a date in a made name (owner 2026-11-24): <kind>-<words> (kitbag.py naming next name), '

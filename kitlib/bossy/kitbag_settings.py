@@ -32,19 +32,21 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L52-430 catalog · L433-554 audit · L557-681 features · L684-750 naming · L753-908 noread ·
-  L911-1084 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1087-1144 drift · L1147-1305 rows ·
-  L1308-1374 check · L1377-1560 write · L1563-1875 edits
+Sections: L54-464 catalog · L467-588 audit · L591-715 features · L718-784 naming · L787-942 noread ·
+  L945-1111 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1114-1171 drift · L1174-1328 rows ·
+  L1331-1397 check · L1400-1590 write · L1593-1903 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
 
+from _kit import clock
 from _kit.jsonio import loads_or_text, write_atomic
+from _kit.params import clamp as param_range
 from _kit.proc import run_exe
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
-    from kitbag import (KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, USER_MAPS, bak_name, cfg_at,
+    from kitbag import (CONF_DOC, KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, USER_MAPS, bak_name, cfg_at,
                         code_line, conf_rows, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked,
                         main_clone, org_config, org_dir, param_spec, param_unmeasured, plugin, read, resolve_config, settings_explain, step_resolve,
                         steps_registry, tracked)
@@ -124,9 +126,27 @@ def config_doc(key, docs, readme):
     return '; '.join(parts) if parts and len(text) > 160 else text
 
 
+_CAT = {}   # kit -> (its input files' (mtime_ns, size), catalog): one build per edit, not one per row
+
+
 def catalog(kit=None):
-    """{key: {key, origin step|param|config, base, default, example, modes, min, max, unit, doc, desc, group, class, entry, learned}}."""
+    """{key: {key, origin step|param|config, base, default, example, modes, min, max, unit, doc, desc, group, class, entry, learned}};
+    built again only when a registry, the example, the desc / facets file or configuration.md moves (callers never change it)."""
     kit = kit or KIT_DIR
+    stamp = []
+    for f in (STEPS_JSON, PARAMS_JSON, FACETS_JSON, DESC_JSON, EXAMPLE_JSON, CONF_DOC):
+        try:
+            st = os.stat(osp.join(kit, f))
+            stamp.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamp.append(None)
+    hit = _CAT.get(kit)
+    if not hit or hit[0] != stamp:
+        hit = _CAT[kit] = (stamp, _catalog(kit))
+    return hit[1]
+
+
+def _catalog(kit):
     reg = load_json(osp.join(kit, STEPS_JSON))[0] or {}
     fr = facet_rules(kit)
     dj = load_json(osp.join(kit, DESC_JSON))[0] or {}
@@ -147,9 +167,7 @@ def catalog(kit=None):
             lo, hi = 0 if lo is None else lo, 100 if hi is None else hi
         how, d = sp.get('how', ''), _num(sp.get('default')) or 0
         rule = ' '.join(f'{x}={sp[x]}' for x in ('q', 'k', 'up', 'down', 'min', 'safe') if x in sp)
-        # the learner's range (_kit.params.clamp); the owner's own value may sit outside it
-        top = _num(sp.get('ceil')) or (min(100, 4 * d) if unit == '%' else 1 if d <= 1 and (unit in ('ratio', 'share') or sp.get('src') == 'share') else 4 * d)
-        top = min(top, _num(sp['cap'])) if sp.get('cap') else top
+        top = param_range(sp, d)[1]   # the learner's range; the owner's own value may sit outside it
         clamp = f'{_num(sp.get("floor")) if sp.get("floor") else _num(round(d / 4, 3))}..{_num(top)}{" (owner cap)" if sp.get("cap") else ""}'
         out[key] = {'key': key, 'origin': 'param', 'base': 'number', 'default': _num(sp.get('default')), 'modes': None, 'min': lo, 'max': hi, 'unit': unit,
                     'doc': (f'owner-set ({sp.get("tier", "fixed")})' if how == 'config' else f'learned: rule {how} {rule}'.rstrip() + f'; source {sp.get("src", "-")}; '
@@ -335,8 +353,7 @@ def learn_text(c, layer='default'):
               'ewma': f'moving average of {LEARN_SRC[src]} + {k} × their spread',
               'aimd': f'+10% after {n("min", 5)} failure-free runs; a failure {"doubles" if safe_up else "halves"} it'}[how]
     win = n('win', PARAM_WINDOWS.get(sp.get('tier'), 90))
-    top = n('ceil', 0) or (min(100, 4 * d) if unit == '%' else 1 if d <= 1 and (unit in ('ratio', 'share') or src == 'share') else 4 * d)
-    top = min(top, n('cap', top)) if sp.get('cap') else top
+    top = param_range(sp, d)[1]
     lo = n('floor', 0) or _num(round(d / 4, 3))
     up, down = _num(round(100 * n('up', .25))), _num(round(100 * min(.1, n('down', .1))))
     rng = f'never below {lo} or above {_num(top)}{" (owner cap)" if sp.get("cap") else ""} {unit}'.rstrip() if d else 'never below ¼ or above 4 × its default'
@@ -398,6 +415,23 @@ def lint_hook(k, problems, flags):
 _CAND = {}
 
 
+_SRC = {}   # path -> ((mtime_ns, size), text): settings check reads each code file once per process, again only after a change
+
+
+def src_of(kit, f):
+    """A tracked file's text (read), cached until its mtime or size moves."""
+    p = osp.join(kit, f)
+    try:
+        st = os.stat(p)
+        key = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return read(p)
+    hit = _SRC.get(p)
+    if not hit or hit[0] != key:
+        hit = _SRC[p] = (key, read(p))
+    return hit[1]
+
+
 def candidates(kit=None):
     """(dead, dup): params no tracked code names (literal or a built family key), keys with a default in two registries."""
     kit = kit or KIT_DIR
@@ -406,7 +440,7 @@ def candidates(kit=None):
     params = (load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}
     steps = (load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
-    texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and (not f.startswith('kitlib/tests/') or f == 'kitlib/tests/kit_tests.py')}   # the runner reads kitTests.* (audit P7)
+    texts = {f: src_of(kit, f) for f in tracked(kit) if f.endswith(('.py', '.js')) and (not f.startswith('kitlib/tests/') or f == 'kitlib/tests/kit_tests.py')}   # the runner reads kitTests.* (audit P7)
     code = '\n'.join(texts.values())
     _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts)) if texts else set()   # no file list (not a git clone): no "not learning" claim
     _CAND[kit + '|fams'] = {m.group(1) for f, t in texts.items() if f.endswith('.py') and not f.startswith('kitlib/tests/')
@@ -458,9 +492,9 @@ def is_known(key, names):
 def reader_code(kit):
     """Tracked kit .py / .js (no tests) and the org repo's tracked .py / .js (org skills read org keys): what counts as a settings reader."""
     od = org_dir(kit)
-    fs = [osp.join(kit, f) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/')]
-    fs += [osp.join(od, f) for f in (tracked(od) if osp.isdir(osp.join(od, '.git')) else []) if f.endswith(('.py', '.js'))]
-    return '\n'.join(read(f) for f in fs)
+    fs = [(kit, f) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/')]
+    fs += [(od, f) for f in (tracked(od) if osp.isdir(osp.join(od, '.git')) else []) if f.endswith(('.py', '.js'))]
+    return '\n'.join(src_of(d, f) for d, f in fs)
 
 
 def unknown_key(key, kit=None, names=None, code=None):
@@ -497,7 +531,7 @@ def code_reads(kit, files=None):
     for f in files if files is not None else tracked(kit):
         if not f.endswith(('.py', '.js')) or f.startswith('kitlib/tests/'):
             continue
-        for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
+        for ln, line in enumerate(src_of(kit, f).split('\n'), 1):
             for rx in KEY_READS:
                 for key in rx.findall(line):
                     if not key.endswith('.json'):   # a layer file name passed to a reader (local_config(kit, 'kit.local.json')), not a key
@@ -518,7 +552,7 @@ def settings_check(kit=None, files=None):
     for f in files if files is not None else tracked(kit):
         if f in LAYER_READERS or f.startswith('kitlib/tests/') or not f.endswith(('.py', '.js')):
             continue
-        for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
+        for ln, line in enumerate(src_of(kit, f).split('\n'), 1):
             if LAYER_OPEN.search(line) and 'layer-ok:' not in line:
                 out.append(('SET-LAYER', f'{f}:{ln}', 'reads kit.local.json itself: org and user layer values are ignored here -> the merged config '
                             '(_kit.config.setting, kit_config.py kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
@@ -693,7 +727,7 @@ def default_drift(kit, cat, files=None):
     for f in files if files is not None else tracked(kit):
         if not f.endswith(('.py', '.js')) or (f.startswith('kitlib/tests/') and f != 'kitlib/tests/kit_tests.py'):
             continue
-        for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
+        for ln, line in enumerate(src_of(kit, f).split('\n'), 1):
             for m in FALLBACK_READ.finditer(line):
                 key, lit = m.group(1), m.group(2) or m.group(3)
                 d = (cat.get(key) or {}).get('default')
@@ -720,7 +754,7 @@ def _code_files(kit, files):
 
 def legacy_names(kit, files=None, base=None):
     """NAME-LEGACY: Verb-KitName words in Python (code, strings, docstrings, comments) over the _facets.legacyNames baseline (ratchet down)."""
-    hits = [(f, ln) for f in _code_files(kit, files) for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1) for _ in LEGACY_NAME.finditer(line)]
+    hits = [(f, ln) for f in _code_files(kit, files) for ln, line in enumerate(src_of(kit, f).split('\n'), 1) for _ in LEGACY_NAME.finditer(line)]
     if base is None or len(hits) <= int(base):
         return []
     return [('NAME-LEGACY', f'{hits[0][0]}:{hits[0][1]}', f'{len(hits)} shell-port name(s) (Verb-Kit<Name>) in Python, baseline {base} -> say the Python name or the job '
@@ -732,7 +766,7 @@ def dup_helpers(kit, files=None, base=None):
     _facets.dupHelpers: import the one in _kit instead."""
     groups = {}
     for f in _code_files(kit, files):
-        src = read(osp.join(kit, f))
+        src = src_of(kit, f)
         try:
             tree = ast.parse(src)
         except SyntaxError:
@@ -847,7 +881,7 @@ def key_readers(kit, keys, files=None):
     for f in files if files is not None else tracked(kit):
         test = f.startswith('kitlib/tests/') and re.match(r'(test_\w+|conftest|helpers)\.py$', osp.basename(f))
         if f.endswith(('.py', '.js')) and not test and f not in NOREAD_SKIP:
-            texts[f] = _code_text(f, read(osp.join(kit, f)))
+            texts[f] = _code_text(f, src_of(kit, f))
     word_rx, idx = _build_reader_index(texts)
     q, out = r'''['"`]''', {}
     for key in keys:
@@ -952,11 +986,9 @@ def param_history(ly):
     if osp.isfile(f):
         with open(f, encoding='utf-8', errors='replace') as fh:
             try:
-                first = datetime.datetime.fromisoformat(str(json.loads(fh.readline()).get('at')).replace('Z', '+00:00'))
+                first = clock.parse(json.loads(fh.readline()).get('at'))   # a naive 'at': local
             except (ValueError, AttributeError):
                 first = None
-    if first and first.tzinfo is None:   # a caller's own 'at' may be naive
-        first = first.astimezone()
     months = _num(cfg_at(resolve_config(ly), 'pool.shrinkWindowMonths'))
     return first, 2 if months is None else months
 
@@ -979,12 +1011,7 @@ STALE_CAUSES = {'nosrc': ('no data source', 'wire a source: params.add_obs at th
                 'dead': ('dead', 'remove the key: registry, sample and desc rows')}
 
 
-def _when(s):
-    try:
-        t = datetime.datetime.fromisoformat(str(s).replace('Z', '+00:00'))
-        return t if t.tzinfo else t.astimezone()
-    except ValueError:
-        return None
+_when = clock.parse   # an ISO stamp -> aware datetime (naive: local); None when unreadable
 
 
 def stale_pick(cat, pst, last, nosrc, dead, now, days=30, fams=(), rare_days=0, first=None):
@@ -1093,7 +1120,7 @@ def drift(auto_fix=False):
     pall = load_json(live_path('param-state'))[0] or {}
     pst, learn_on = pall.get('byKey') or {}, str(cfg_at(resolve_config(config_layers(KIT_DIR)), 'params.learning') or 'on') == 'on'
     decided, f = {}, live_path('params-changes')   # (key, ctx) -> the value a decision kept (every line, not only the newest)
-    for line in open(f, encoding='utf-8', errors='replace') if osp.isfile(f) else ():
+    for line in read(f).split('\n'):   # a missing file: ''
         e = loads_or_text(line)
         if isinstance(e, dict) and 'decision ' in str(e.get('why') or ''):
             decided[(e.get('key'), e.get('ctx'))] = e.get('to')
@@ -1168,19 +1195,18 @@ def resolve(key, kind=None, repos=()):
 def last_changes(f=None):
     """key -> its last params-changes line (at, who, from, to, ctx; person = the newest line a person wrote); f: default the live clone's."""
     out, f = {}, f or live_path('params-changes')
-    if osp.isfile(f):
-        for line in open(f, encoding='utf-8', errors='replace'):
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if e.get('key'):
-                row = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx', 'why')}
-                if row['ctx'] == 'personal':   # rows before the level rename (2026-12-08): read, never rewritten
-                    row['ctx'] = 'user'
-                person = (dict(row) if row['who'] not in (None, '', *KIT_WRITERS)   # setup rewrites the machine value; a learner line does not
-                          else None if row['who'] == 'setup' else (out.get(e['key']) or {}).get('person'))
-                out[e['key']] = dict(row, person=person) if person else row
+    for line in read(f).split('\n'):   # a missing file: ''
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get('key'):
+            row = {x: e.get(x) for x in ('at', 'who', 'from', 'to', 'ctx', 'why')}
+            if row['ctx'] == 'personal':   # rows before the level rename (2026-12-08): read, never rewritten
+                row['ctx'] = 'user'
+            person = (dict(row) if row['who'] not in (None, '', *KIT_WRITERS)   # setup rewrites the machine value; a learner line does not
+                      else None if row['who'] == 'setup' else (out.get(e['key']) or {}).get('person'))
+            out[e['key']] = dict(row, person=person) if person else row
     return out
 
 
@@ -1189,11 +1215,8 @@ def changed_since(days, last=None):
     since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
     out = set()
     for key, e in (last if last is not None else last_changes()).items():
-        try:
-            if datetime.datetime.fromisoformat(str(e.get('at')).replace('Z', '+00:00')) >= since:
-                out.add(key)
-        except ValueError:
-            continue
+        if (t := _when(e.get('at'))) and t >= since:
+            out.add(key)
     return out
 
 
@@ -1391,7 +1414,10 @@ def write_key(path, dotted, value, remove=False, backup=True):
 def write_keys(path, changes, backup=True):
     """Set (value) or remove (REMOVE) dotted keys in one locked write: one .bak, one atomic replace (a work mode); -> {key: old value}."""
     with locked(path):
-        text = open(path, encoding='utf-8-sig').read() if osp.isfile(path) else '{}\n'   # a BOM (an old Windows editor) reads like load_json
+        text = '{}\n'
+        if osp.isfile(path):
+            with open(path, encoding='utf-8-sig') as fh:   # a BOM (an old Windows editor) reads like load_json
+                text = fh.read()
         data, olds, touched = json.loads(text or '{}'), {}, False
         for dotted, value in changes.items():
             parts, cur, remove = dotted.split('.'), data, value is REMOVE
@@ -1419,11 +1445,7 @@ def write_keys(path, changes, backup=True):
             with open(bak_name(path), 'w', encoding='utf-8', newline='') as fh:
                 fh.write(text)
         nl = '\r\n' if '\r\n' in text else '\n'
-        tmp = f'{path}.tmp-{os.getpid()}'
-        os.makedirs(osp.dirname(path) or '.', exist_ok=True)
-        with open(tmp, 'w', encoding='utf-8', newline='') as fh:
-            fh.write(json.dumps(data, indent=_indent(text), ensure_ascii=False).replace('\n', nl) + nl)
-        os.replace(tmp, path)
+        write_atomic(path, json.dumps(data, indent=_indent(text), ensure_ascii=False).replace('\n', nl) + nl)
         return olds
 
 
@@ -1481,6 +1503,18 @@ def default_layer(key):
     return 'machine' if c and facets_of(c, facet_rules())[0] == 'machine' else 'user'
 
 
+def org_pull():
+    """'' when the org repo fast-forwards to its origin, else why not (an org-layer write goes on a synced file)."""
+    if git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:   # param-ok: hang bound
+        return 'org layer: git pull --ff-only failed in the org repo (behind or diverged): sync it first'
+    return ''
+
+
+def who_of(via):
+    """The params-changes who of a write: owner-ui (the page), a kit writer by name, else the agent (KIT_AGENT) or cli."""
+    return 'owner-ui' if via == 'ui' else via if via in KIT_WRITERS else (os.environ.get('KIT_AGENT') or 'cli')
+
+
 def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='', via='cli', reset=False):
     """The one writer: validate, write the level's file at the key (or steps.byKind / byRepo), log. -> (0, msg, old) | (1|2, why, None)."""
     layer = layer or default_layer(key)
@@ -1493,8 +1527,7 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     if layer == 'kit' and osp.normcase(osp.abspath(main_clone(KIT_DIR))) == osp.normcase(osp.abspath(KIT_DIR)):
         return 1, '--level kit: the live clone is read-only: set it in a kit worktree (kitlib/crafty/kit.example.json), then land it', None
     bad = check_value(key, None if reset else value, decision, via, layer) or (org_ready() if layer in ('org', 'project') else '')
-    if not bad and layer in ('org', 'project') and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:   # param-ok: hang bound
-        bad = 'org layer: git pull --ff-only failed in the org repo (behind or diverged): sync it first'
+    bad = bad or (org_pull() if layer in ('org', 'project') else '')
     if bad:
         return 1, bad, None
     path = layer_file(layer)
@@ -1525,9 +1558,8 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     note = org_push(key) if layer in ('org', 'project') else ''
     if note.startswith('org commit failed'):   # the file is put back: no change to log
         return 1, note, None
-    who = 'owner-ui' if via == 'ui' else via if via in KIT_WRITERS else (os.environ.get('KIT_AGENT') or 'cli')
     kitlog('params-changes', 'change', {'key': key, 'ctx': (f'kind {kind}' if kind else f'repo {repo}' if repo else layer), 'from': old, 'to': None if reset else value,
-                                        'why': '; '.join(x for x in (why, f'decision {decision}' if decision else '') if x), 'who': who, 'via': via})
+                                        'why': '; '.join(x for x in (why, f'decision {decision}' if decision else '') if x), 'who': who_of(via), 'via': via})
     order = ('kit', 'org', 'user', 'machine')   # last wins; project always has a repo: no shadow
     shadow = '' if kind or repo else next((n for n in reversed(order[order.index(layer) + 1:]) if cfg_at(raw_layer(n), key) is not None), '')
     msg = f'{key}{f" ({at})" if at != key else ""}: {json.dumps(old)} -> {"default" if reset else json.dumps(value)} in {osp.basename(path)}'
@@ -1547,9 +1579,7 @@ def unset_setting(key, layer=None, why='', via='cli'):
         return 2, f'--level {layer}: unset takes user | machine | org', None
     if layer not in held:
         return 0, f'{key}: not set in {layer}', None
-    bad = org_ready() if layer == 'org' else ''
-    if not bad and layer == 'org' and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:   # param-ok: hang bound
-        bad = 'org layer: git pull --ff-only failed in the org repo (behind or diverged): sync it first'
+    bad = (org_ready() or org_pull()) if layer == 'org' else ''
     if bad:
         return 1, bad, None
     old = write_key(layer_file(layer), key, None, remove=True, backup=layer not in SHARED_LEVELS)
@@ -1631,9 +1661,7 @@ def _save_edits_state(keys, seen, key=None):
     with locked(p):   # merged with what another process (server / sweep) saved since our read: no spent id is lost
         cur = _edits_state()
         key = str(cur.get('key') or '') if len(str(cur.get('key') or '')) >= 64 else key
-        with open(p + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': _spent({'ids': {**_spent(cur), **seen}})}, fh, ensure_ascii=False)
-        os.replace(p + '.tmp', p)
+        write_atomic(p, json.dumps({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': _spent({'ids': {**_spent(cur), **seen}})}, ensure_ascii=False))
     return key
 
 

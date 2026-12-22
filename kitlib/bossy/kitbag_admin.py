@@ -13,12 +13,13 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-68 helpers · L70-179 setup · L181-460 config · L462-669 recover · L672-721 release · L723-843 cost · L845-930 scan ·
-  L932-1275 faults · L1277-1396 popups · L1398-1431 characters · L1433-1584 tools · L1586-1681 org layer
+Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-658 recover · L661-710 release · L712-832 cost · L834-919 scan ·
+  L921-1220 faults · L1222-1341 popups · L1343-1376 characters · L1378-1529 tools · L1531-1626 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
-import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
+import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
+from _kit.config import BIRDS, claude_project_dir
 
 # ---- helpers: example config, child python, the live kit
 OWN = KIT_DIR
@@ -49,23 +50,14 @@ def py():
     return sys.executable or shutil.which('python3') or shutil.which('python')
 
 
-def get(d, dotted):
-    """Look up dotted key path inside nested dict d, or None."""
-    cur = d
-    for part in dotted.split('.'):
-        if not isinstance(cur, dict) or part not in cur:
-            return None
-        cur = cur[part]
-    return cur
-
 def report_type(c):
     """reports.type as _kit.config conf().report_type resolves it (env, then the merged config, else markdown; gws on PATH is no default)."""
-    return (os.environ.get('KIT_REPORT_TYPE') or get(c, 'reports.type') or 'markdown').lower()
+    return (os.environ.get('KIT_REPORT_TYPE') or cfg_at(c, 'reports.type') or 'markdown').lower()
 
 def host_token_envs(c, hk):
     """The token env var a REST git host reads, as _kit.host.rest: gitHostApi.tokenEnv, else the vendor's default."""
     d = {'bitbucket': 'BITBUCKET_TOKEN', 'azure': 'AZURE_DEVOPS_EXT_PAT', 'gitea': 'GITEA_TOKEN'}.get(hk)
-    return [get(c, 'gitHostApi.tokenEnv') or d] if d else []
+    return [cfg_at(c, 'gitHostApi.tokenEnv') or d] if d else []
 
 # ---- setup: audit setup, the install checks
 def cmd_setup(kit, fix):
@@ -80,7 +72,7 @@ def cmd_setup(kit, fix):
         need_setup.append('core.hooksPath is not .githooks (pre-push gate off)')
     cfg = local_config(kit, 'kit.local.json')   # org < personal < machine: an org-only tracker / git host still gets its CLI check
     rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')
-    excl = open(ex, encoding='utf-8', errors='replace').read() if rc == 0 and osp.isfile(ex) else ''
+    excl = read(ex) if rc == 0 and osp.isfile(ex) else ''
     miss = [p for p in ((cfg or {}).get('localOnly') or []) if f"/{p.replace(chr(92), '/').strip('/')}" not in excl]
     if miss:
         need_setup.append(f'{len(miss)} localOnly path(s) not in .git/info/exclude')
@@ -98,7 +90,7 @@ def cmd_setup(kit, fix):
         if not osp.isdir(kit_path(n, kit=kit)):
             need_setup.append(f'runtime folder {n}/ missing')
     pf = kit_path('kit-protect', kit=kit)   # bossy.py setup records the kit origin's main branch protection
-    st = [x for x in open(pf, encoding='utf-8', errors='replace').read().split('\n') if x.strip()] if osp.isfile(pf) else []
+    st = [x for x in read(pf).split('\n') if x.strip()] if osp.isfile(pf) else []
     bad = [x for x in st if not re.match(r'^\S+ (ok|set|skip)', x)] if st else ['unchecked']
     if bad:
         need_setup.append('origin main protection: ' + ', '.join(bad))
@@ -152,11 +144,11 @@ def cmd_setup(kit, fix):
     for exe in ('git', 'node'):
         if not shutil.which(exe):
             out('ACT', 'SETUP-CLI', exe, 'not on PATH (the kit needs it)')
-    tt = (os.environ.get('KIT_TRACKER_TYPE') or get(cfg, 'tracker.type') or 'none').lower()
+    tt = (os.environ.get('KIT_TRACKER_TYPE') or cfg_at(cfg, 'tracker.type') or 'none').lower()
     # registry: tracker + git-host adapters: _kit/vendors/<vendor>.py headers (CLIs, env vars)
     need = {'clickup': ['clickup'], 'github': ['gh'], 'gitlab': ['glab'], 'jira': [], 'none': []}.get(tt, [])
     # as _kit.host: by name only, no vendor default (unknown: the config step asks for gitHostType)
-    hk = get(cfg, 'gitHostType') or next((k for k, rx in (('github', 'github'), ('bitbucket', 'bitbucket'), ('azure', r'dev\.azure|visualstudio'), ('gitea', 'gitea|forgejo|codeberg'), ('gitlab', 'gitlab')) if re.search(rx, str(get(cfg, 'gitHost') or ''))), '')
+    hk = cfg_at(cfg, 'gitHostType') or next((k for k, rx in (('github', 'github'), ('bitbucket', 'bitbucket'), ('azure', r'dev\.azure|visualstudio'), ('gitea', 'gitea|forgejo|codeberg'), ('gitlab', 'gitlab')) if re.search(rx, str(cfg_at(cfg, 'gitHost') or ''))), '')
     host_cli = {'github': 'gh', 'gitlab': 'glab'}.get(hk)   # REST hosts need a token, no CLI
     for v in host_token_envs(cfg, hk):
         if not os.environ.get(v):
@@ -204,7 +196,7 @@ def cmd_config(kit, fill, ack=False):
         for p in key_paths(ex):
             if any(p.startswith(m + '.') for m in USER_MAPS):
                 continue
-            ev, lv = get(ex, p), get(loc, p)
+            ev, lv = cfg_at(ex, p), cfg_at(loc, p)
             if lv is None:   # unset = the code's default; a copy here would hide a later kit default change
                 continue
             if ev is not None and not PLACEHOLDER.search(json.dumps(ev)) and type(ev) is not type(lv) and not (
@@ -212,7 +204,7 @@ def cmd_config(kit, fill, ack=False):
                 out('ACT', 'CONFIG-TYPE', f'{loc_rel} {p}', f'is {type(lv).__name__}, expected {type(ev).__name__} (as in {osp.basename(ex_rel)})')
         for p in key_paths(loc):
             top = p.split('.')[0]
-            if get(ex, p) is None and p not in documented and p not in regs and f'`{p}' not in doc and not any(p.startswith(m + '.') for m in USER_MAPS) \
+            if cfg_at(ex, p) is None and p not in documented and p not in regs and f'`{p}' not in doc and not any(p.startswith(m + '.') for m in USER_MAPS) \
               and top not in ('default', 'browser', 'keepFreeGB') and not under_documented(p, documented):
                 out('WARN', 'CONFIG-UNKNOWN', f'{loc_rel} {p}', 'key not in the example nor skills/crafty/references/configuration.md: a typo, or an undocumented key a script reads?')
         # deploy.triggers: a key = an env, its group (<key>-*) or a repo; one matching nothing never gives the standing word
@@ -289,25 +281,25 @@ def caps_of(c):
     """Extract configured environment capability toggles from kit config c."""
     le = c.get('localEnv') if isinstance(c.get('localEnv'), dict) else {}
     envs = [e for e in (le.get('envs') or {}).values() if isinstance(e, dict)]
-    eng = sorted({str((e.get('db') or {}).get('engine') or (get(le, 'defaults.db.engine') or '')).lower() for e in envs} - {''})
+    eng = sorted({str((e.get('db') or {}).get('engine') or (cfg_at(c, 'localEnv.defaults.db.engine') or '')).lower() for e in envs} - {''})
     deps = sorted({deploy_kind(d) for r in c.get('repos') or [] if isinstance(r, dict) for d in (r.get('deploys') or []) if isinstance(d, dict)} - {''})
     v = lambda x, d='off': d if x in (None, '', [], {}) else (','.join(map(str, x)) if isinstance(x, list) else str(x))
-    return {'tracker': v(get(c, 'tracker.type'), 'none'), 'gitHost': v(c.get('gitHostType') or ('set' if c.get('gitHost') else None)),
-            'docStore': v(get(c, 'reports.type'), 'markdown'), 'processGates': v(sorted((get(c, 'steps.policy.gates') or {}).keys())),
-            'deployKinds': v(deps), 'deployTrigger': v(get(c, 'deploy.trigger'), 'owner'), 'localEnv': v(len(envs) or None),
+    return {'tracker': v(cfg_at(c, 'tracker.type'), 'none'), 'gitHost': v(c.get('gitHostType') or ('set' if c.get('gitHost') else None)),
+            'docStore': v(cfg_at(c, 'reports.type'), 'markdown'), 'processGates': v(sorted((cfg_at(c, 'steps.policy.gates') or {}).keys())),
+            'deployKinds': v(deps), 'deployTrigger': v(cfg_at(c, 'deploy.trigger'), 'owner'), 'localEnv': v(len(envs) or None),
             'lanes': 'on' if le.get('laneIds') or any(e.get('lane') for e in envs) else 'off', 'dataStore': v(eng),
             'dbMarks': 'on' if set(eng) & {'mysql', 'mariadb'} else 'off',
-            'partitions': v(get(le, 'defaults.tenants.model') or next((get(e, 'tenants.model') for e in envs if get(e, 'tenants.model')), None), 'none'),
+            'partitions': v(cfg_at(c, 'localEnv.defaults.tenants.model') or next((m for e in envs if (m := (e.get('tenants') or {}).get('model'))), None), 'none'),
             # the tool may be set per repo (repos[].migrations.tool) instead of top level
-            'migrations': v(sorted({str(t) for t in [get(c, 'migrations.tool')] + [get(r, 'migrations.tool') for r in c.get('repos') or [] if isinstance(r, dict)] if t}) or None, 'none'), 'phones': v(get(c, 'devices.type'), 'none'),
-            'qaLanes': v(sorted((get(c, 'qa.lanes') or {}).keys())), 'e2e': 'on' if get(c, 'tests.e2e') else 'off',
-            'fallbackRunner': v(get(c, 'tests.fallbackRunner'), 'none'), 'mavenOffline': v(get(c, 'build.mavenOffline'), 'False'),
+            'migrations': v(sorted({str(t) for t in [cfg_at(c, 'migrations.tool')] + [cfg_at(r, 'migrations.tool') for r in c.get('repos') or [] if isinstance(r, dict)] if t}) or None, 'none'), 'phones': v(cfg_at(c, 'devices.type'), 'none'),
+            'qaLanes': v(sorted((cfg_at(c, 'qa.lanes') or {}).keys())), 'e2e': 'on' if cfg_at(c, 'tests.e2e') else 'off',
+            'fallbackRunner': v(cfg_at(c, 'tests.fallbackRunner'), 'none'), 'mavenOffline': v(cfg_at(c, 'build.mavenOffline'), 'False'),
             # adapter contracts (kitlib/crafty/parity.json): a tracker cap switched off in tracker.caps, the stores, the QA result rule
-            'trackerCaps': v(sorted(k for k in TRACKER_CAPS if get(c, f'tracker.caps.{k}') is not False)), 'secretStore': v(get(c, 'secrets.store'), 'file'),
-            'evidenceStore': v(get(c, 'reports.evidence') if get(c, 'reports.evidence') not in (None, '', 'report') else {'gdocs': 'drive'}.get(get(c, 'reports.type'), 'local')), 'newDefect': v(get(c, 'process.qaResult.newDefect'), 'items'),
+            'trackerCaps': v(sorted(k for k in TRACKER_CAPS if cfg_at(c, f'tracker.caps.{k}') is not False)), 'secretStore': v(cfg_at(c, 'secrets.store'), 'file'),
+            'evidenceStore': v(cfg_at(c, 'reports.evidence') if cfg_at(c, 'reports.evidence') not in (None, '', 'report') else {'gdocs': 'drive'}.get(cfg_at(c, 'reports.type'), 'local')), 'newDefect': v(cfg_at(c, 'process.qaResult.newDefect'), 'items'),
             # repos whose merge needs the local loop (repos[].localTest required, the default); the testing docs (process.docs, unset: vocab pair)
             'localLoopRepos': v(sorted(str(r.get('name')) for r in c.get('repos') or [] if isinstance(r, dict) and r.get('name') and str(r.get('localTest') or 'required') == 'required')),
-            'testingDocs': v(sorted(str(d.get('key')) for d in (get(c, 'process.docs') if isinstance(get(c, 'process.docs'), list) else (load_json(osp.join(OWN, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('docs') or []) if isinstance(d, dict) and d.get('key') and d['key'] not in _docs_off(c)))}
+            'testingDocs': v(sorted(str(d.get('key')) for d in (cfg_at(c, 'process.docs') if isinstance(cfg_at(c, 'process.docs'), list) else (load_json(osp.join(OWN, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('docs') or []) if isinstance(d, dict) and d.get('key') and d['key'] not in _docs_off(c)))}
 TRACKER_CAPS = ('attach', 'checklist', 'commentDelete', 'commentEdit', 'move', 'statuses')
 
 def caps_rules(kit, c, ack=False):
@@ -340,16 +332,16 @@ def deploy_kind(d):
 def config_rules(kit, c):
     """Values a feature in use needs and no default can supply: ASK the lead (key paths only, never values)."""
     dks = _deploy_kinds()
-    ssh_fb = get(local_config(kit, 'kit.local.json'), 'deploy.ssh.key')   # merged layers: the personal one holds it
+    ssh_fb = cfg_at(local_config(kit, 'kit.local.json'), 'deploy.ssh.key')   # merged layers: the personal one holds it
     if not c.get('gitHostType') and not c.get('gitHost') and not any(isinstance(r, dict) and r.get('checkout') for r in c.get('repos') or []):
         out('ASK', 'CONFIG-NEED', 'kit.local.json gitHostType', 'git host unknown (no gitHostType, gitHost or repos[].checkout origin): gitlab / github / bitbucket / gitea / azure / command')
-    tt =(os.environ.get('KIT_TRACKER_TYPE') or get(c, 'tracker.type') or 'none').lower()
+    tt =(os.environ.get('KIT_TRACKER_TYPE') or cfg_at(c, 'tracker.type') or 'none').lower()
     tn = ((manifest(kit).get('adapters') or {}).get('tracker') or {}).get('names', 'none').split()
     from _kit.tracker import VENDOR_OF   # tracker.init's names: its aliases + one kitlib/_kit/vendors/tracker_<name>.py each
     tn += list(VENDOR_OF) + [osp.basename(f)[8:-3] for f in glob.glob(osp.join(kit, 'kitlib', '_kit', 'vendors', 'tracker_*.py'))]
     if tt not in tn:
         out('ACT', 'CONFIG-VALUE', 'kit.local.json tracker.type', 'not one of ' + ' / '.join(tn))
-    if tt in ('github', 'gitlab') and not get(c, 'tracker.repo'):
+    if tt in ('github', 'gitlab') and not cfg_at(c, 'tracker.repo'):
         out('ASK', 'CONFIG-NEED', 'kit.local.json tracker.repo', f'tracker.type {tt} needs owner/name or group/project')
     rt = report_type(c)
     if rt == 'gdocs' and not c.get('driveParent'):
@@ -398,7 +390,7 @@ def config_rules(kit, c):
                 out('ACT', 'CONFIG-VALUE', f'{dw}.kind', f'{kind} is not one of {" / ".join(dks)}')
             if kind == 'ci-job' and not d.get('job'):
                 out('ASK', 'CONFIG-NEED', f'{dw}.job', 'branch deploys need the CI job name')
-            if kind != 'laneApk' and d.get('production') is None and not get(c, 'deploy.productionPattern'):
+            if kind != 'laneApk' and d.get('production') is None and not cfg_at(c, 'deploy.productionPattern'):
                 out('ASK', 'CONFIG-NEED', f'{dw}.production', 'neither deploys[].production nor deploy.productionPattern: the target counts as a test env (set production true / false)')
             if kind == 'command' and not isinstance(d.get('command'), dict):
                 out('ASK', 'CONFIG-NEED', f'{dw}.command', 'kind command needs { isDeployed, lastDeploy, isRunning, restart } command lines')
@@ -423,9 +415,6 @@ def config_rules(kit, c):
     for p, who in ports.items():
         if len(who) > 1:
             out('ACT', 'CONFIG-VALUE', f'kit.local.json localEnv port {p}', f'used by {len(who)} services (ports must be unique across envs)')
-
-BIRDS = ('falcon', 'kestrel', 'osprey', 'heron', 'merlin', 'harrier', 'kite', 'swift', 'raven', 'wren', 'egret', 'ibis', 'lark', 'owl', 'petrel', 'robin', 'shrike', 'tern', 'finch', 'plover')   # lib/wt_pool.py KitBirds
-
 
 def targets_rules(t):
     """Audit targets configuration rows for missing URLs, auth fields, or duplicate aliases."""
@@ -454,9 +443,9 @@ def swarm_rules(s):
     if not s.get('lanes'):
         out('ASK', 'CONFIG-NEED', 'swarm.config.json lanes', 'no emulator lane defined')
     for k in ('package', 'appDir'):
-        if not get(s, f'app.{k}'):
+        if not cfg_at(s, f'app.{k}'):
             out('ASK', 'CONFIG-NEED', f'swarm.config.json app.{k}', 'missing')
-    if get(s, 'app.appDir') and not osp.isdir(osp.expanduser(str(get(s, 'app.appDir')))):
+    if cfg_at(s, 'app.appDir') and not osp.isdir(osp.expanduser(str(cfg_at(s, 'app.appDir')))):
         out('ACT', 'CONFIG-VALUE', 'swarm.config.json app.appDir', 'folder does not exist on this machine')
 
 # ---- recover: audit recover, stopped work and leftovers
@@ -505,7 +494,7 @@ def cmd_recover(kit, fix):
         wd = osp.join(kit, '.runtime', 'work', 'agents', 'kitty')
         for l in [l for l in lines[1:] if l.startswith('?? ') and '/' not in l[3:].strip('"')]:
             a, b = osp.join(kit, l[3:].strip('"')), osp.join(wd, l[3:].strip('"'))
-            if osp.isfile(a) and osp.isfile(b) and open(a, 'rb').read() == open(b, 'rb').read():
+            if osp.isfile(a) and osp.isfile(b) and filecmp.cmp(a, b, shallow=False):
                 os.remove(a)
                 dirty.remove(l[3:])
                 out('FIX', 'RECOVER-STRAY', a, 'untracked copy of the kitty work-dir file removed')
@@ -643,7 +632,7 @@ def cmd_recover(kit, fix):
         for d in sorted(os.listdir(root)) if osp.isdir(root) else []:
             gp = osp.join(root, d, '.git')
             if osp.isfile(gp):
-                gd = open(gp, encoding='utf-8', errors='replace').read().replace('gitdir:', '').strip()
+                gd = read(gp).replace('gitdir:', '').strip()
                 if not osp.isdir(gd):
                     out('ACT', 'RECOVER-ORPHAN', osp.join(root, d), 'worktree folder whose repo record is gone (git cannot see or clean it)',
                      'check it holds nothing unpushed, then the lead deletes the folder; run git worktree prune in its repo')
@@ -1064,8 +1053,7 @@ def fault_class(cmd, text):
 
 def fault_roots():
     """(harness, root, glob) of the Claude Code transcript tree (_kit.vendors transcript adapter; KIT_TRANSCRIPTS overrides)."""
-    home, ws = osp.expanduser('~'), osp.dirname(main_clone(KIT_DIR))
-    return [('claude', os.environ.get('KIT_TRANSCRIPTS') or osp.join(home, '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', ws)), '**/*.jsonl')]
+    return [('claude', os.environ.get('KIT_TRANSCRIPTS') or claude_project_dir(main_clone(KIT_DIR)), '**/*.jsonl')]
 
 def _fault_calls(h, o, pend):
     """Yield (tool, cmd, rc, text, at) failed calls of one transcript record; pend: call id -> (tool, cmd) across lines."""
@@ -1256,7 +1244,11 @@ def cmd_shape(a):
     if src != '-' and not osp.isfile(src):
         print(f'shape: no file {src}')
         return 2
-    text = sys.stdin.read() if src == '-' else open(src, encoding='utf-8-sig', errors='replace').read()
+    if src == '-':
+        text = sys.stdin.read()
+    else:
+        with open(src, encoding='utf-8-sig', errors='replace') as fh:
+            text = fh.read()
     first, n, i, dec, ws = None, 0, 0, json.JSONDecoder(), re.compile(r'\s*')
     while (i := ws.match(text, i).end()) < len(text):   # match from i: no copy of the rest per document (JSON lines stay linear)
         try:
@@ -1534,7 +1526,7 @@ def mcp_line(home=None, ws=None):
 def tool_use(days=14, root=None):
     """{role: Counter(tool: calls)} from the workspace's Claude Code subagent transcripts of the last days (crew roles only)."""
     import collections, glob, time
-    root = Path(root or Path.home() / '.claude' / 'projects' / re.sub(r'[^A-Za-z0-9]', '-', str(Path(main_clone(KIT_DIR)).parent)))
+    root = Path(root or claude_project_dir(main_clone(KIT_DIR)))
     cut, rx, out = time.time() - days * 86400, re.compile(r'"type":"tool_use","id":"[^"]+","name":"([^"]+)"'), collections.defaultdict(collections.Counter)
     for m in glob.glob(str(root / '*' / 'subagents' / '**' / 'agent-*.meta.json'), recursive=True):
         f = m[:-10] + '.jsonl'

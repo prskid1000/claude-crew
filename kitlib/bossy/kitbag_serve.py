@@ -20,7 +20,7 @@ page open or not; the Runs section while a page is open). No request log; files 
 port, started, key} (key: stop only), its lock file (once), dash-server.err (a failed start; supervise_resources.py start_dash_server
 reads it) and dash-sweep.err (a failed sweep's stderr tail).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L28-103 core · L106-239 routes · L242-419 events · L422-683 lifecycle
+Sections: L28-103 core · L106-237 routes · L240-417 events · L420-683 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -154,11 +154,9 @@ def _settings(req, path, body):
 
 def _epoch(stamp):
     """An ISO stamp as epoch seconds; None when empty or unparsable."""
-    import datetime
-    try:
-        return datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()
-    except (TypeError, ValueError):
-        return None
+    from _kit import clock
+    t = clock.parse(stamp)
+    return t.timestamp() if t else None
 
 
 def _age_s(stamp, now):
@@ -435,9 +433,12 @@ def _state():
 def _ask(st, method, path, timeout, headers=None):
     import http.client
     c = http.client.HTTPConnection('127.0.0.1', int(st['port']), timeout=timeout)
-    c.request(method, path, headers=headers or {})
-    r = c.getresponse()
-    return r.status, r.read()
+    try:
+        c.request(method, path, headers=headers or {})
+        r = c.getresponse()
+        return r.status, r.read()
+    finally:
+        c.close()
 
 
 def _alive(st, timeout=1.0):
@@ -529,9 +530,8 @@ def serve(srv, state=True, collect=None, tick=60.0):
             os.remove(p[:-len('.json')] + '.err')   # bound: the last failed start is over
         except OSError:
             pass
-        with open(p + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp(), 'key': srv.key}, fh)
-        os.replace(p + '.tmp', p)
+        from _kit.jsonio import write_atomic
+        write_atomic(p, json.dumps({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp(), 'key': srv.key}))
 
     threading.Thread(target=watcher, args=(srv, tick), daemon=True).start()
     if state if collect is None else collect:
