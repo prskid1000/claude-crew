@@ -57,13 +57,14 @@ def test_rank_then_cap_cut(kit_env):
     _note('hist', f'rule five\n**History:** moved twice{story}\nRelated: [[other-note]]{story}', protect=True)
     _note('short', 'rule six **Why:** brief', protect=True)   # dropping the why saves less than the pointer costs: whole
     _note('inline', 'lesson one **Why:** inline reason\nline two')   # unprotected: line 1 up to its first part
-    _note('crlf', f'rule seven\r\n**Why:** said so{story}\r\n**How to apply:** step one', protect=True)
+    assert notes.rule_part('rule seven\r\n**Why:** said so\r\n**How to apply:** step one') == 'rule seven **How to apply:** step one'   # CRLF (parse drops \r)
     _note('own', f'owner rule eight **Why:** a broad yes covered that session only, never later loads{story}', protect=True, source='owner')
+    _note('mem', f'memory rule nine **Why:** the laptop crashed at 11.7 GiB{story}', level='user', protect=True, source='migrated:memory')
     lines = notes.start(['devy'], cap=10_000)[0]
     for want in ('- [how] rule four **How to apply:** run the check first (more: kitbag.py note show how)', '- [hist] rule five (more: kitbag.py note show hist)',
                  '- [short] rule six **Why:** brief', '- [inline] lesson one (more: kitbag.py note show inline)',
-                 '- [crlf] rule seven **How to apply:** step one (more: kitbag.py note show crlf)',
-                 f"- [own] owner rule eight **Why:** a broad yes covered that session only, never later loads{story}"):   # owner words: whole, Why too
+                 f"- [own] owner rule eight **Why:** a broad yes covered that session only, never later loads{story}",   # owner words: whole, Why too
+                 f"- [mem] memory rule nine **Why:** the laptop crashed at 11.7 GiB{story} · user"):   # the owner's migrated memory: whole
         assert want in lines, (want, lines)
 
 
