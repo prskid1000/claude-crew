@@ -55,11 +55,13 @@ def test_devtools_followups_url_without_group_uses_host_group(kit, tmp_path):
 @pytest.mark.real
 def test_devtools_spec_merge_and_decision_clash(kit, tmp_path):
     """A reused decision id with another question clashes; merge_spec drops None keys and replaces list sections; show --part: one
-    line per entry (rules: id text | acceptance), 40 lines then a 'more: --all' hint."""
+    line per entry (rules: id text | acceptance), 40 lines then a 'more: --all' hint; an object part a key per line; --fields: only those keys."""
     code = (f"import sys, io, contextlib; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nq = {{'decisions': [{{'id': 'D2', 'question': 'q'}}]}}\n"
-            "d.spec_rec, d.state_read = (lambda k: {'data': {'rules': [{'id': f'S{i}', 'text': 't', 'acceptance': 'a', 'status': 'removed' if i == 0 else ''} for i in range(45)]}}), (lambda p: {})\n"
-            "def sh(*x):\n    with contextlib.redirect_stdout(io.StringIO()) as o:\n        d.spec_cmd(['show', 'T1', '--part', 'rules', *x])\n    return o.getvalue().splitlines()\n"
+            "d.spec_rec, d.state_read = (lambda k: {'data': {'rules': [{'id': f'S{i}', 'text': 't', 'acceptance': 'a', 'status': 'removed' if i == 0 else ''} for i in range(45)],"
+            " 'decisions': [{'id': 'D1', 'question': 'q', 'why': 'w'}], 'scope': {'in': 'x', 'out': ['y']}}}), (lambda p: {})\n"
+            "def sh(*x, part='rules'):\n    with contextlib.redirect_stdout(io.StringIO()) as o:\n        d.spec_cmd(['show', 'T1', '--part', part, *x])\n    return o.getvalue().splitlines()\n"
             "p, pa = sh(), sh('--all')\n"
+            "assert sh('--fields', 'id,question', part='decisions') == ['{\"id\": \"D1\", \"question\": \"q\"}'] and sh(part='scope') == ['in: x', 'out: [\"y\"]'], sh(part='scope')\n"
             "print(d.decision_clash(q, {'decisions': [{'id': 'D2', 'question': 'x'}]}) == ['D2'] and not d.decision_clash(q, q) and not d.decision_clash(q, {'decisions': [{'question': 'x'}]})"
             " and d.merge_spec({'i': {'c': 1, 'p': 1}}, {'i': {'l': 1, 'p': None}}) == {'i': {'c': 1, 'l': 1}} and d.merge_spec({'r': {'n': 1}}, {'r': {'t': 1}}, d.SPEC_LISTS) == {'r': {'t': 1}}"
             " and p[0] == 'S1 t | a' and len(p) == 41 and p[-1].startswith('+4 more: --all') and len(pa) == 44)")

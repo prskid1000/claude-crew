@@ -15,7 +15,7 @@ def test_routing_server_sweeps_heartbeat_reads(kit_env, monkeypatch):
     from bossy.lib import supervise as sv
     calls = []
     monkeypatch.setattr(sv, 'server_sweep', lambda json_=False: calls.append('server') or 0)
-    monkeypatch.setattr(sv, 'heartbeat', lambda brief=False, json_=False: calls.append(('beat', brief)) or 0)
+    monkeypatch.setattr(sv, 'heartbeat', lambda brief=False, json_=False, full=False: calls.append(('beat', brief)) or 0)
     assert sv.supervise(collect=True) == 0 and sv.supervise(brief=True) == 0 and sv.supervise() == 0
     assert calls == ['server', ('beat', True), ('beat', False)]
 
@@ -52,6 +52,19 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     from crafty.lib import supervise_report as srep
     srep.add_flag_ack('DECISION dec-c-1, dec-q-3', 'owner asked')   # a rebuilt line keeps the sweep's ack filter
     assert sv.heartbeat(brief=True) == 0 and 'ship c-1?' not in capsys.readouterr().out
+    monkeypatch.setattr(sv, 'dash_shell_path', lambda: 'D:/x/supervise-report.html')   # html mode: the ACT · / WATCH · lines
+    assert sv.heartbeat(brief=True) == 0 and sv.heartbeat(brief=True) == 0   # the same lines again: heads only, the cron prompt not repeated; -Full: whole
+    capsys.readouterr()
+    assert sv.heartbeat(brief=True) == 0
+    o = capsys.readouterr()
+    assert '(unchanged since ' in o.out and 'supervise -Brief -Full prints them whole' in o.out and 'HEARTBEAT_PROMPT=' not in o.err and 'HEARTBEAT_PROMPT unchanged' in o.err
+    sv.forget_brief()   # SessionStart (a compacted context): whole again, like -Full
+    for k in ({}, {'full': True}):
+        assert sv.heartbeat(brief=True, **k) == 0
+        o = capsys.readouterr()
+        assert '(unchanged since ' not in o.out and 'HEARTBEAT_PROMPT=' in o.err
+    ls, seen = sv.brief_repeats(['ACT · A · x -> fix it', 'ACT · B · y -> fix it', 'report: u'], {}, '10:00')
+    assert ls == ['ACT · A · x -> fix it', 'ACT · B · y -> the fix above', 'report: u'] and set(seen.values()) == {'10:00'}
     assert sv.supervise(ack='') == 2 and "-Ack '<flag start>'" in capsys.readouterr().out   # a bare -Ack names the form, no report (learn 2026-12-22)
 
 
@@ -130,10 +143,10 @@ def test_sweep_state_write_keeps_a_beat_and_an_ack_made_during_it(kit_env, monke
     old = {'coordAt': '2026-12-07T08:00:00Z', 'acks': {}}
     sw = sv.Sweep(time.time(), dict(old), True, 'server')
     with open(sv.state_file(), 'w', encoding='utf-8') as fh:   # the heartbeat and an -Ack wrote while the sweep ran
-        json.dump({'coordAt': sv.paths.kit_stamp(), 'acks': {'disk 9': {'at': sv.paths.kit_stamp()}}}, fh)
+        json.dump({'coordAt': sv.paths.kit_stamp(), 'acks': {'disk 9': {'at': sv.paths.kit_stamp()}}, 'briefSeen': {'session': 's'}}, fh)
     sv._finish(sw, sw.state, sw.now, True)
     st = sv.jsonio.read_json(sv.state_file())
-    assert st['coordAt'] != old['coordAt'] and 'disk 9' in st['acks'] and st['report']
+    assert st['coordAt'] != old['coordAt'] and 'disk 9' in st['acks'] and st['report'] and st['briefSeen'] == {'session': 's'}
 
 
 def act(what, kind=''):

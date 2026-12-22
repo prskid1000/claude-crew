@@ -320,6 +320,9 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
     typo = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-bdy', str(md)], capture_output=True, text=True, encoding='utf-8')
     assert bad.returncode == 2 and "--kind 'bogus' unknown" in bad.stderr and 'file missing' in nofile.stderr
     assert typo.returncode == 2 and '(nearest: mr-body)' in typo.stderr and 'nearest' not in bad.stderr
+    hlp, verb = (subprocess.run([sys.executable, '-X', 'utf8', kb, *x], capture_output=True, text=True, encoding='utf-8') for x in (['prose', '-h'], ['lnt']))
+    assert hlp.returncode == 0 and hlp.stdout.splitlines()[0].lstrip().startswith('python -X utf8 kitbag.py prose') and 'kitbag.py lint' not in hlp.stdout   # one command's lines
+    assert verb.returncode == 2 and "unknown command 'lnt'" in verb.stdout and 'lint' in verb.stdout and len(verb.stdout) < 800   # the command list, not the usage
     bc = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'bossy.py'), 'board', 'check', '-Decision', 'continue', '-Ctx', 'k'], capture_output=True, text=True, encoding='utf-8')
     assert bc.returncode == 2 and '-Reason missing' in bc.stderr and '-Ctx' not in bc.stderr.split(':')[-1]
 

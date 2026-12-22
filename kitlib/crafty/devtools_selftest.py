@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-361 selftest · L364-990 selftest helpers
+# Sections: L6-374 selftest · L377-1003 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -159,7 +159,7 @@ def selftest():
     expect('spec write ... --help: usage and exit 0 before anything is written', hrc == 0 and 'spec write' in hp.getvalue())
     with _c.redirect_stdout(io.StringIO()) as hp2:
         hrc2 = spec_cmd(['setup', '--help'])   # usage too: mmdc is not installed
-    expect('spec setup --help: usage and exit 0, no install', hrc2 == 0 and 'spec write' in hp2.getvalue())
+    expect('spec setup --help: that verb\'s usage and exit 0, no install', hrc2 == 0 and 'spec setup' in hp2.getvalue() and 'spec write' not in hp2.getvalue())
     sg, sv = globals(), {}
     for n_, f_ in (('spec_rec', lambda k: {'data': {'rules': [{'id': 'S1', 'text': 'one'}, {'id': 'S2', 'text': 'two'}, {'id': 'S3', 'status': 'removed'}]}}),
                    ('spec_wanted', lambda k: (['S1'] if k == 'T1' else ['S2'], {})), ('spec_decision_gaps', lambda k: []), ('state_read', lambda f: {}), ('task_file', lambda k: k)):
@@ -179,10 +179,23 @@ def selftest():
                                           '| A | T1 | r1 |\n| B | T2 | r1 |\n## Rule changes\n- T2 only\n')
     with _c.redirect_stdout(io.StringIO()) as bp:
         brief_cmd([bf, 'A'])
+    open(bf, 'w', encoding='utf-8').write('# Wave\nshared line\n# Brief A\n## Ownership\n| Agent | Items |\n|---|---|\n| A | T1 |\nA prose\n'
+                                          '# Brief B\n## Ownership\n| Agent | Items |\n|---|---|\n| B | T2 |\nB prose\n')
+    with _c.redirect_stdout(io.StringIO()) as bp2:
+        brief_cmd([bf, 'A'])
+    open(bf, 'w', encoding='utf-8').write('# Wave\n## Agents\n| Agent | Items |\n|---|---|\n| A | T1 |\n| B | T5 |\n# Bug-fix brief: T5\n## Ownership\n| Agent | Repo |\n|---|---|\n| B | r1 |\nfix T5\n')
+    with _c.redirect_stdout(io.StringIO()) as bp3:
+        brief_cmd([bf, 'B'])
+    with _c.redirect_stdout(io.StringIO()) as bp4:
+        brief_cmd([bf, 'A'])
     shutil.rmtree(bd, ignore_errors=True)
+    expect('brief: a bug-fix section added to a wave brief stays its agent\'s (its first row is in the wave table), named for the others',
+           'fix T5' in bp3.getvalue() and 'fix T5' not in bp4.getvalue() and 'Bug-fix brief: T5' in bp4.getvalue())
     expect('brief <file> <agent>: the Sections map, its own Agents row, the Repos rows it names, every prose line',
            bp.getvalue().startswith('Sections: L2-6 Repos · L7-11 Agents') and '| A | T1 |' in bp.getvalue() and '| B |' not in bp.getvalue()
            and '| r1 |' in bp.getvalue() and '| r2 |' not in bp.getvalue() and '- T2 only' in bp.getvalue())
+    expect('brief: a "# " section per agent -> its own and the shared text, the others named by range, never printed',
+           'shared line' in bp2.getvalue() and 'A prose' in bp2.getvalue() and 'B prose' not in bp2.getvalue() and 'L9-14 Brief B' in bp2.getvalue())
     expect('mr-title refusal: a filled example of the format', _title_example() and '{' not in _title_example())
 
     fd, path = tempfile.mkstemp(suffix='.json')

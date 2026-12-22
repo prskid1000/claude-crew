@@ -169,7 +169,7 @@ def test_tracker_retag(kit, run):
     j91 = set_json(osp.join(tnd, 'LOCAL-91.json'), {'id': 'LOCAL-91', 'name': 'SHOP-CAT-002 [Bug] Catalogue: crash on save [flaky]', 'status': 'open', 'parent': 'LOCAL-90',
                                                     'list': 'L', 'assignees': [], 'description': 'd', 'comments': []})
     t = lambda *a: run('crafty', 'tracker', *a, env={'KIT_TRACKER_TYPE': 'none'})
-    view = lambda i: json.loads(t('view', i).stdout)
+    view = lambda i: json.loads(t('view', i, '-Json').stdout)
     rd = t('retag', 'LOCAL-90', '-DryRun').stdout
     with open(osp.join(tnd, 'LOCAL-90.json'), encoding='utf-8') as fh:
         rt0 = json.load(fh)['name']

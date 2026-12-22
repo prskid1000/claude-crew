@@ -1,18 +1,18 @@
 """bossy.py supervise: the dashboard server's sweep (-Collect) and the session's heartbeat (owner 2026-12-07: the server does the
 work, the heartbeat only the agent and owner actions, the OS timer only keeps the server up).
-  supervise [-Brief] [-Json]                     # the heartbeat: no section runs; the server's last sweep, a down / late server (re)started
+  supervise [-Brief [-Full]] [-Json]             # the heartbeat: no section runs; the server's last sweep, a down / late server (re)started
   supervise -Collect [-Json] | -Collect -Sections runs [-Out <dir>: render there + page.html, a worktree's proof]   # the server's calls
   supervise -Ack '<flag start>' [-Reason]
 -Collect: one sweep, every section in SECTIONS once (sub-steps gate on sw.within(name): the time budget), auto-fixes (none while a
 pause covers product or kit runs), the report, page and ACT wake lines (supervise_tick.update_acts). Section helpers are direct imports (lazy).
-Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
-HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
+Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
+beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-148 context · L151-278 workflows · L281-399 board · L402-512 status · L515-641 tracker ·
-  L644-779 QA · L782-819 decisions · L822-875 retro · L878-912 anomalies · L915-1059 sweep · L1062-1099 server ·
-  L1102-1268 heartbeat
+  L644-779 QA · L782-819 decisions · L822-875 retro · L878-912 anomalies · L915-1061 sweep · L1064-1101 server ·
+  L1104-1315 heartbeat
 """
-import datetime, importlib, json, os, re, sys, time, traceback
+import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
 
 from _kit import config, gate, jsonio, locks, log, paths, proc
@@ -939,7 +939,9 @@ def _run(sw, name, f, force=False):
 
 
 def _keep_others(st, s1, now):
-    """The keys other processes write (-Ack: acks 24 h, known refs MRs 2 d / noise 30 d; the heartbeat: coordAt) from s1, the file's copy."""
+    """The keys other processes write (-Ack: acks 24 h, known refs MRs 2 d / noise 30 d; the heartbeat: coordAt, briefSeen) from s1, the file's copy."""
+    if 'briefSeen' in s1:   # the -Brief beat's last lines, written during the sweep
+        st['briefSeen'] = s1['briefSeen']
     st['known'] = {r: v for r, v in (s1.get('known') or {}).items() if (now - epoch(v)) / 86400 < (30 if str(r).startswith('noise:') else 2)}
     st['acks'] = {k: v for k, v in (s1.get('acks') or {}).items() if (now - epoch((v or {}).get('at'))) / 3600 < 24}
     if epoch(s1.get('coordAt')) > epoch(st.get('coordAt')):   # the session's heartbeat beat during the sweep
@@ -1151,8 +1153,9 @@ def saved_rows(j):
     return {**j, 'rows': j.get('rows') or j.get('agents') or []} if j else j
 
 
-def heartbeat(brief=False, json_=False):
-    """The coordinator's beat: its mark (coordAt, health OVERDUE), the server kept up, the last sweep's ACT / WATCH lines."""
+def heartbeat(brief=False, json_=False, full=False):
+    """The coordinator's beat: its mark (coordAt, health OVERDUE), the server kept up, the last sweep's ACT / WATCH lines (-Brief: a
+    repeat of the last beat cut to its head, -Full whole)."""
     from crafty.lib import supervise_report as srep
     try:
         from bossy.lib import sessions
@@ -1180,17 +1183,27 @@ def heartbeat(brief=False, json_=False):
     lines = head + (list(srep.format_supervise_out(j, j, dash_shell_path()) or []) if j else [f'no sweep yet: {srv}'])
     if not brief:
         print(f"=== supervise {datetime.datetime.now().strftime('%H:%M')} ===")
-    for x in lines:
-        print(x)
     if brief:
         try:   # owner turns no decision record covers (count + time, no text; nothing when none)
             from bossy.lib import practice_capture
             if line := practice_capture.unrecorded_line():
-                print(f'WATCH · {line}')
+                lines.append(f'WATCH · {line}')
         except Exception:   # noqa: BLE001 (a missing store is no flag)
             pass
+        with locks.locked(state_file()):   # the last beat's lines: a repeat prints its head only (-Full: whole)
+            st = jsonio.read_json(state_file(), {}) or {}
+            sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')   # another coordinator session never saw these lines: whole
+            bs = st.get('briefSeen') if isinstance(st.get('briefSeen'), dict) and st['briefSeen'].get('session') == sid and not full else {}
+            ls, seen = brief_repeats(lines, bs.get('lines') or {}, datetime.datetime.now().strftime('%H:%M'))
+            pr, ph = _beat_prompt_new(bs.get('prompt'), full)
+            lines, st['briefSeen'] = ls, {'session': sid, 'lines': seen, 'prompt': ph}
+            jsonio.write_atomic(state_file(), jsonio.dumps(st))
+    for x in lines:
+        print(x)
+    if brief:
         print(f'NEXT={nb}', file=sys.stderr)
-        _print_beat_prompt()
+        if pr is not None:
+            print(f'HEARTBEAT_PROMPT={pr}' if pr else 'HEARTBEAT_PROMPT unchanged since the last beat (whole: supervise -Brief -Full)', file=sys.stderr)
     else:
         print(f'NEXT {nb} min')
     return 0
@@ -1230,19 +1243,53 @@ def status(*, watch: bool = False, seconds: int = 30, json_: bool = False, sessi
         time.sleep(seconds)
 
 
-def _print_beat_prompt():
-    """stderr HEARTBEAT_PROMPT=<text> only when there is one (an empty line made the coordinator CronCreate a blank prompt)."""
+def _beat_prompt_new(old, full=False):
+    """(text, hash): the cron prompt when new since this session's last beat printed it (hash old), '' when unchanged, None when there
+    is none (an empty line made the coordinator CronCreate a blank prompt; the same 150 tokens each beat, ctxcut-5)."""
     try:
         from bossy.lib import sessions
         p = sessions.beat_prompt()
     except Exception as e:   # noqa: BLE001 (said on stderr)
-        p = ''
         print(f'HEARTBEAT_PROMPT unavailable: {type(e).__name__}: {e}', file=sys.stderr)
-    if p:
-        print(f'HEARTBEAT_PROMPT={p}', file=sys.stderr)
+        return None, old
+    if not p:
+        return None, old
+    h = hashlib.sha1(p.encode('utf-8')).hexdigest()[:12]
+    return (p if full or old != h else ''), h
 
 
-def supervise(*, json_: bool = False, brief: bool = False, ack: str = None, reason='', collect: bool = False, sections='', out='', auto_fix: bool = False):
+def forget_brief():
+    """SessionStart (health): a new or compacted context no longer holds the last beat's lines or the cron prompt: the next -Brief prints whole."""
+    with locks.locked(state_file()):
+        st = jsonio.read_json(state_file(), {}) or {}
+        if st.pop('briefSeen', None) is not None:
+            jsonio.write_atomic(state_file(), jsonio.dumps(st))
+
+
+def brief_repeats(lines, seen, hm):
+    """(lines, seen): an ACT / WATCH line the last -Brief beat printed word for word -> its head + '(unchanged since HH:MM)'; a fix text
+    an earlier line of this beat holds -> 'the fix above'; seen = {line hash: first HH:MM} of this beat (a ~1.2k-token beat repeated, ctxcut-5)."""
+    out, now, fixes, cut = [], {}, set(), 0
+    for x in lines:
+        if not re.match(r'(ACT|WATCH) · ', x):
+            out.append(x)
+            continue
+        h = hashlib.sha1(x.encode('utf-8')).hexdigest()[:12]
+        now[h] = seen.get(h) or hm
+        hd, sep, fix = x.partition(' -> ')
+        if h in seen:
+            cut += 1
+            out.append(f"{hd[:140].rstrip()}{'...' if len(hd) > 140 else ''} (unchanged since {seen[h]})")
+            continue
+        out.append(f'{hd} -> the fix above' if sep and fix in fixes else x)
+        if sep:
+            fixes.add(fix)
+    if cut:
+        out.append(f'{cut} line(s) unchanged since the last beat, cut to their head: supervise -Brief -Full prints them whole')
+    return out, now
+
+
+def supervise(*, json_: bool = False, brief: bool = False, full: bool = False, ack: str = None, reason='', collect: bool = False, sections='', out='', auto_fix: bool = False):
     """The session's heartbeat, the server's sweep (-Collect), its Runs refresh (-Collect -Sections) or a flag ack (-Ack);
     -AutoFix (the old heartbeat cron prompt, gone 2026-12-07): one line naming the new prompt, exit 2."""
     from crafty.lib import supervise_report as srep
@@ -1265,4 +1312,4 @@ def supervise(*, json_: bool = False, brief: bool = False, ack: str = None, reas
         r = srep.add_flag_ack(ack, reason)
         print(r)
         return 1 if str(r).startswith('REFUSED') else 0
-    return heartbeat(brief, json_)
+    return heartbeat(brief, json_, full)

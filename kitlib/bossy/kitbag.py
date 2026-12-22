@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
   L382-1073 load · L1075-1655 lint · L1657-1996 lint command · L1998-2128 audit · L2130-2162 registry · L2164-2221 runOn ·
   L2223-2309 tools · L2311-3076 parity · L3078-3371 arch lint · L3373-3502 prose · L3504-3701 code · L3703-3943 sections ·
-  L3945-4019 budget · L4021-4285 migrate · L4287-4428 plugins · L4430-4623 state lint · L4625-4692 main"""
+  L3945-4019 budget · L4021-4285 migrate · L4287-4428 plugins · L4430-4623 state lint · L4625-4701 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -4650,14 +4650,23 @@ def parse_opts(a, valued=()):
 def is_kit(d):
     return osp.isdir(osp.join(d, 'skills')) and any(osp.isfile(osp.join(d, f)) for f in ('AGENTS.md', 'CLAUDE.md'))
 
+def usage_for(cmd):
+    """The usage lines of one command (a 1.6k-token whole usage per -h or typo, ctxcut-5); none: the command list."""
+    use = [ln for ln in __doc__.splitlines() if re.match(rf'\s+python -X utf8 kitbag\.py {re.escape(cmd)}\b', ln)] if cmd else []
+    fn = PLUGINS.get(cmd) or COMMANDS.get(cmd)
+    use = use or [x for x in [((fn.__doc__ if fn else '') or '').strip()] if x]   # a plugin command: its docstring
+    return '\n'.join(use + ['all commands: kitbag.py --help']) if use else (
+        f"kitbag.py: {'no usage line for' if cmd in ARGS else 'unknown command'} {cmd!r}; commands: {', '.join(sorted(set(ARGS) | set(PLUGINS)))} (usage: kitbag.py --help)")
+
 def check_args(cmd, rest):
-    """None = go on; else the exit code: --help/-h prints usage (0); an unknown command or flag, a non-kit dir is 2 (a plugin's command without its file: unknown)."""
+    """None = go on; else the exit code: --help/-h prints usage (0: the whole for a bare --help, one command's lines for its -h);
+    an unknown command or flag, a non-kit dir is 2 (a plugin's command without its file: unknown)."""
     if cmd in ('-h', '--help', 'help') or (cmd in ARGS and any(x in ('-h', '--help') for x in rest)):
-        print(__doc__)
+        print(__doc__ if cmd in ('-h', '--help', 'help') else usage_for(cmd))
         return 0
     verb = rest[0] if cmd == 'audit' and rest else ''
     if cmd not in ARGS or (cmd == 'audit' and verb not in AUDIT_VERBS):
-        print(__doc__)
+        print((usage_for(cmd) + (f"\naudit verbs: {', '.join(sorted(AUDIT_VERBS))}" if cmd == 'audit' else '')) if cmd else __doc__)
         return 2
     if '--kit' in rest and rest.index('--kit') + 1 < len(rest) and not is_kit(rest[rest.index('--kit') + 1]):
         print(f'kitbag {cmd}: --kit {rest[rest.index("--kit") + 1]!r} is not a kit folder', file=sys.stderr)

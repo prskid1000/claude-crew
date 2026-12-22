@@ -8,7 +8,7 @@ Exit codes: 0 ok / land wait LANDED · 1 blocked (prepush, precommit) / refused 
 take queued, land board on a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
 Sections: L23-56 helpers · L59-75 health · L78-149 mirrors · L152-320 org layer · L323-412 browser policy · L415-623 impact gate ·
   L626-710 prepush · L713-887 land · L890-1642 land train · L1645-1763 weekly tests · L1766-1793 state lint ·
-  L1796-1854 precommit · L1857-2051 health verb"""
+  L1796-1854 precommit · L1857-2056 health verb"""
 import ast, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -1927,6 +1927,11 @@ def health(*, flow=False, fetch=False, checks=False):
     py = proc.python_exe()
     with_py = bool(py and (osp.isabs(py) or proc.which(py)))
     set_bash_python()
+    try:   # SessionStart (startup, resume, compact): the context holds no earlier beat, the next supervise -Brief prints whole
+        from bossy.lib import supervise
+        supervise.forget_brief()
+    except Exception as e:   # noqa: BLE001 (said, never a failed start)
+        print(f'health: forget brief: {e}', file=sys.stderr)
     if checks:   # 6-7 s: background, health shows the last run
         if with_py:
             print(' '.join(_kitbag('lint', kit, '--summary', '--warn', '--no-flow').out.splitlines()))

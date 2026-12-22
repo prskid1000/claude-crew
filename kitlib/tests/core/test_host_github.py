@@ -219,7 +219,7 @@ def tr(kit, run):
             t('status', tid, 'promoted')
         return tid
     t.new = new
-    t.status = lambda tid: json.loads(t('view', tid).stdout)['status']
+    t.status = lambda tid: json.loads(t('view', tid, '-Json').stdout)['status']
     t.out = lambda r: r.stdout + r.stderr
     return t
 

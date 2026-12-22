@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-390 helpers · L393-603 check · L606-683 verbs"""
+Sections: L17-391 helpers · L394-604 check · L607-684 verbs"""
 import glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -283,15 +283,16 @@ def _join_locked(a, d, stale):
     act = [e for e in active(stale) if e.get('session') != tok]
     near = [e for e in act if (run and str(e.get('run') or '') == run) or any(c in mine for c in _claims(e.get('worktrees')))]
     far = [e for e in act if e not in near]
-    if typ == 'coordinator' or not far:
+    if typ == 'coordinator' or not act:
         _print(act)
-    else:
-        _print(near) if near else print('board: nobody else in your run')
+    else:   # a crew join: its run's peers one line per run, other runs counted
+        util.emit(usage.show_board_rows(near, brief=True)) if near else print('board: nobody else in your run')
         groups = {}
         for e in far:
             k = str(e.get('run') or '')
             groups[k] = groups.get(k, 0) + 1
-        print(f"  other runs: {' · '.join(f'{k or '(no run)'} {v}' for k, v in sorted(groups.items()))} (rows: board show [-Run <run>])")
+        if groups:
+            print(f"  other runs: {' · '.join(f'{k or '(no run)'} {v}' for k, v in sorted(groups.items()))} (rows: board show [-Run <run>])")
     util.emit(notes)
     w = warnings(me, act)
     if w:

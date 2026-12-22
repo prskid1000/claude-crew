@@ -47,9 +47,11 @@ def test_rank_then_cap_cut(kit_env):
     lines, cut = notes.start(['devy'], cap=10_000, max_=2)
     assert len(lines) == 2 and [n['id'] for n in cut] == ['many-hits', 'low-hits']
     _note('long', 'first line rule\n\n**Why:** long history')   # detail behind a pointer
-    _note('kept', 'owner rule\nrule two', protect=True)   # a protected rule prints whole
+    _note('kept', 'owner rule\nrule two', protect=True)   # a protected rule prints whole, up to its why part
+    _note('why', 'owner rule three **Why:** owner 2026-12-01 said so at length, with the history of the case and a long story', protect=True)
     lines = notes.start(['devy'], cap=10_000)[0]
     assert '- [long] first line rule (more: kitbag.py note show long)' in lines and '- [kept] owner rule rule two' in lines
+    assert any(x.startswith('- [why] owner rule three (more: kitbag.py note show why)') for x in lines), lines
 
 
 def test_protected_rule_cut_is_reported(kit_conf):
