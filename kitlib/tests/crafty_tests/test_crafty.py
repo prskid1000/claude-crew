@@ -1,4 +1,4 @@
-"""crafty: crafty.py wt / check / gate / guard adapter notes / pipes / checkpoint, lib helpers (_kit), settings commit.precommitStrict. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crafty. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""crafty: crafty.py check / gate / guard adapter notes / checkpoint, lib helpers (_kit), settings commit.precommitStrict (wt commit / remove / sync / push: test_wt.py). Usage: python -X utf8 kitlib/tests/kit_tests.py --area crafty. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, os, re, subprocess, sys
 import os.path as osp
 

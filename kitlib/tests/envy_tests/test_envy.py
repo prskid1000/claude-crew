@@ -279,7 +279,8 @@ def test_restore_plan_steps_drops_objects_and_fallbacks(monkeypatch):
     snap = {'on': False}
     monkeypatch.setattr(sb.db, 'snap_on', lambda e: snap['on'])
     monkeypatch.setattr(sb.db_presets, 'get_snap_restore_plan', lambda e, m, schemas: {'snapshot': 'snap-1'})
-    monkeypatch.setattr(sb.state, 'read_state', lambda e: {'marks': [m2], 'undone': []})
+    m0 = {'name': 'm0', 'pos': 'b.1:50', 'slices': {'tables': ['old', 'kept'], 'objects': True, 'dir': 'd0', 'bytes': 100}}   # before m1: never used
+    monkeypatch.setattr(sb.state, 'read_state', lambda e: {'marks': [m0, m2], 'undone': []})
     monkeypatch.setattr(sb.db_presets, 'get_db_pos', lambda e: 'b.1:900')
     monkeypatch.setattr(sb.db_presets, 'run_db_flashback', lambda e, frm, to, schemas, undone: {'ddl': ddl, 'statements': 3})
     p = sb.get_restore_plan('shop', {'name': 'm1', 'pos': 'b.1:100'}, ['s'])
