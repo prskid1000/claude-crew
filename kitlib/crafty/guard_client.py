@@ -875,7 +875,7 @@ def wf_wait_sec(fg_max):
 
 
 WAIT_HOW = ('a long wait is one background command whose exit wakes you: Bash run_in_background true, no timeout (a kit wait verb: bossy.py '
-            'deploy watch, crafty.py pipes -MaxMinutes 55, bossy.py land wait, decide wait, envy wait; else the command itself), then end your '
+            'deploy watch, crafty.py pipes -MaxMinutes 55, crafty.py tracker wait, decide wait, envy wait, kit_tests.py; else the command itself), then end your '
             'turn idle. Monitor only for a stream you act on per line (grep --line-buffered){cap}. skills/crew/SKILL.md "Waits"')
 ONE_SHOT_RX = (r'(?i)\buntil\b|\bwhile\b[^;]*;[^;]*\bsleep\b|\b(?:land\s+(?:status|wait)|decide\s+(?:watch|wait)|deploy\s+watch|pipes\b|tracker\s+wait|'
                r'wake\s+wait|envy\.py\s+wait|kit_tests\.py)')
@@ -901,7 +901,7 @@ def warm_rule(tn, ti, sub):
     if not w:
         return
     if tn == 'Monitor' or re.search(r'(?i)\bsleep\b', str(ti.get('command') or '')):   # only on a wait: one agent-file read
-        w = max(float(w), agent_ttl_sec((HOOK or {}).get('agent_type')))
+        w = max(float(w), min(1800 if tn == 'Monitor' else 3300, agent_ttl_sec((HOOK or {}).get('agent_type'))))   # Monitor's own deadline: 30 min
     w = _js(w)
     fg = _js(wf_wait_sec(param('guard.fgTimeoutMaxSec')))
     wf_how = (f"you run as a workflow step: ending your turn ends the step with your result as it stands, so a Monitor notice never reaches you. Wait in the "

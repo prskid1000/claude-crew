@@ -79,16 +79,21 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
 def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
     from bossy.lib.wake import stop_verdict, H1, H2
     shell = {'type': 'shell', 'status': 'running', 'command': 'python bossy.py wake wait -MaxMinutes 55'}
-    assert stop_verdict({'background_tasks': []}, 'stop', live=[{'agent': 'devy-1'}]) == H1
-    assert stop_verdict({'background_tasks': [shell]}, 'stop', live=[{'agent': 'devy-1'}]) == ''
-    assert stop_verdict({'background_tasks': []}, 'stop', live=[]) == ''   # nothing live: nothing to wait for
-    assert stop_verdict({'background_tasks': [], 'stop_hook_active': True}, 'stop', live=[{'agent': 'devy-1'}]) == ''   # once
-    assert stop_verdict({}, 'stop', live=[{'agent': 'devy-1'}]) == ''   # an input without background_tasks: allowed
+    live = [{'agent': 'devy-1'}]
+    assert stop_verdict({'background_tasks': []}, 'stop', live=live, holder='') == H1
+    assert stop_verdict({'background_tasks': [shell]}, 'stop', live=live, holder='') == ''
+    assert stop_verdict({'background_tasks': []}, 'stop', live=[], holder='') == ''   # nothing live: nothing to wait for
+    assert stop_verdict({'background_tasks': [], 'stop_hook_active': True}, 'stop', live=live, holder='') == ''   # once
+    assert stop_verdict({}, 'stop', live=live, holder='') == ''   # an input without background_tasks: allowed
+    assert stop_verdict({'background_tasks': []}, 'stop', live=live, holder={'session': 'other'}) == ''   # another session coordinates
+    assert stop_verdict({'background_tasks': [], 'agent_type': 'devy'}, 'stop', live=live, holder='') == ''   # not the main session
     said = {'last_assistant_message': 'Pipeline started; waiting for its exit notice.'}
     assert stop_verdict({**said, 'background_tasks': []}, 'subagent') == H2
     assert stop_verdict({**said, 'background_tasks': [dict(shell, command='crafty.py pipes')]}, 'subagent') == ''
     assert stop_verdict({**said, 'background_tasks': [dict(shell, status='completed')], 'stop_hook_active': True}, 'subagent') == ''
-    assert stop_verdict({'last_assistant_message': 'Done: 3 files fixed.', 'background_tasks': []}, 'subagent') == ''
+    for done in ('Done: 3 files fixed.', '{"verdict": "changes", "summary": "a Monitor finding; the land train is waiting"}',
+                 'Reviewed: the Monitor rule and the waiting agents are fine.'):   # final reports: never a wait
+        assert stop_verdict({'last_assistant_message': done, 'background_tasks': []}, 'subagent') == ''
 
 
 def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):

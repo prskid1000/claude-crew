@@ -7,8 +7,8 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L19-89 wait · L92-122 stop-wait"""
-import glob, json, sys, time
+Sections: L19-90 wait · L93-131 stop-wait"""
+import glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
@@ -42,7 +42,7 @@ def _line(r, me, live):
     what = f"{src}{'' if rc is None else f' rc={rc}'}{f' {text}' if text else ''}"
     if ag == me:
         return f"WAKE {me} {what}: bossy.py board inbox -Agent {me}" if src == 'board-msg' else f'WAKE {me} {what}'
-    mine = [e for e in live if e.get('agent') == ag and e.get('status') != 'left']
+    mine = sorted((e for e in live if e.get('agent') == ag and e.get('status') != 'left'), key=lambda e: str(e.get('joined') or ''))   # as send_to
     if not mine:
         return ''
     tr = str(mine[-1].get('transcript') or '')
@@ -64,6 +64,7 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
     files = lambda: sorted(glob.glob(osp.join(d, '*.jsonl')))
     if not isinstance(seen, dict):   # the first wait: history is not replayed
         seen = {'offsets': {osp.basename(f): osp.getsize(f) for f in files()}, 'pending': []}
+        jsonio.write_atomic(cf, jsonio.compact(seen))   # kept even when this wait is killed: later rows are not skipped
     offs, pending, out = seen.get('offsets') or {}, list(seen.get('pending') or []), []
 
     def ready():
@@ -96,18 +97,26 @@ H2 = ('your wait has no waker: none of your background commands runs. Start the 
       '(a kit wait verb or the command itself), or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
 
 
-def stop_verdict(j, event, live=None):
-    """Hook input -> the block reason, '' to allow. live: the board's active rows (None: read them)."""
+WAIT_SAID = re.compile(r"(?i)\b(i.ll wait|i am waiting|waiting (for|on) (its|the|my|a)\b|until it (finishes|exits|lands)|(exit|notice) wakes? me|wakes? me)\b")
+
+
+def stop_verdict(j, event, live=None, holder=None):
+    """Hook input -> the block reason, '' to allow. live: the board's active rows; holder: another session holding the heartbeat (None: read)."""
     bt = j.get('background_tasks')
     if j.get('stop_hook_active') or not isinstance(bt, list):
         return ''
     run = [t for t in bt if isinstance(t, dict) and str(t.get('status') or 'running').lower() in ('running', 'pending')]
-    if event == 'subagent':
-        from bossy.lib.waits import _SAID
-        return H2 if not run and _SAID.search(str(j.get('last_assistant_message') or '')) else ''
-    if any('wake wait' in str(t.get('command') or '') for t in run):
+    if event == 'subagent':   # a final report (JSON) or a step runner never waits; only the message's end says what comes next
+        m = str(j.get('last_assistant_message') or '').strip()
+        return H2 if not run and not m.startswith(('{', '[')) and j.get('agent_type') != 'steppy' and WAIT_SAID.search(m[-300:]) else ''
+    if j.get('agent_type') or os.environ.get('CLAUDE_CODE_ENTRYPOINT', 'cli').startswith('sdk') or any('wake wait' in str(t.get('command') or '') for t in run):
+        return ''   # a subagent, a -p / SDK run (local model steps) or an armed wait
+    if not (board.active() if live is None else live):
         return ''
-    return H1 if (board.active() if live is None else live) else ''
+    if holder is None:
+        from bossy.lib import sessions
+        holder = sessions.beat_holder() or ''
+    return '' if holder else H1   # another session coordinates: this one is not the coordinator
 
 
 @cli.quiet

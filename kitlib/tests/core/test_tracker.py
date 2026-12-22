@@ -333,6 +333,11 @@ def test_tracker_wait_exits_on_status_or_cap(tr, capsys, monkeypatch):   # track
     assert tv._tracker(['wait', 'T1', 'In Test,closed']) == 0 and capsys.readouterr().out.strip() == 'T1 in test'
     monkeypatch.setattr(tv.tracker, 'get_task', lambda i: {'status': 'to do'})
     assert tv._tracker(['wait', 'T1', 'closed', '-MaxMinutes', '0']) == 4 and 'T1 still to do after 0 min' in capsys.readouterr().out
+    monkeypatch.setattr(tv.tracker, 'status_is', lambda st, w, scope='': (st, w) == ('qa now', 'inTest'))   # a kit role name
+    monkeypatch.setattr(tv.tracker, 'get_task', lambda i: {'status': 'qa now'})
+    assert tv._tracker(['wait', 'T1', 'inTest']) == 0
+    monkeypatch.setattr(tv.tracker, 'get_task', lambda i: 1 / 0)   # a bad id or login: 3 failed reads end it
+    assert tv._tracker(['wait', 'T9', 'closed']) == 1 and '3 reads failed' in capsys.readouterr().err
 
 
 def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):

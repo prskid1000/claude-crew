@@ -52,12 +52,12 @@ def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # war
     with pytest.raises(Denied, match='a Monitor is no wait.*timeout_ms <= 270000') as e:
         guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1')
     assert 're-arm' not in str(e.value)
-    monkeypatch.setattr(guard_client, 'HOOK', {'agent_type': 'opsy'})   # a 1 h cache agent (cacheTtl: 1h): a stream of up to 55 min
+    monkeypatch.setattr(guard_client, 'HOOK', {'agent_type': 'opsy'})   # a 1 h cache agent (cacheTtl: 1h): a stream up to Monitor's 30 min
     monkeypatch.setattr(guard_client, 'KIT', str(tmp_path))
     (tmp_path / 'agents').mkdir()
     (tmp_path / 'agents' / 'opsy.md').write_text('---\nname: opsy\nexperimental:\n  cacheTtl: 1h\n---\nbody', encoding='utf-8')
     assert guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1') is None
-    with pytest.raises(Denied, match='timeout_ms <= 3300000'):
+    with pytest.raises(Denied, match='timeout_ms <= 1800000'):
         guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 3600000}, 'a1')
 
 

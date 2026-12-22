@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-680 the verb
+Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-686 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -281,10 +281,10 @@ def remove_comment(task, comment):
 # ---- the verb: CLI tracker dispatcher and flag parser
 SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'All', 'Full', 'Save')
 VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority', 'Text', 'File', 'Kind', 'ProseOk', 'CodeOk', 'Key', 'NewTask',
-          'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply', 'MaxMinutes')
+          'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply', 'MaxMinutes', 'Agent')
 USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|'
          'group|order|tags|retag|attach|images|files|roles|list|wait <id> ... [-Type <backend>] [-DryRun]\n'
-         '  wait <id> <status>[,<status>] [-MaxMinutes 55]: exits when the task reaches one (0) or at the cap (4); run it in the background\n'
+         '  wait <id> <status|role>[,...] [-MaxMinutes 55] [-Agent <you>]: exits at one (0), at the cap (4), on 3 failed reads (1); run it in the background\n'
          '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper\n'
          '  view <id> / comments <id>: a summary by default (keys, counts, description head); -Full prints the whole payload')
 
@@ -425,14 +425,20 @@ def _tracker(argv):
             print(f'tracker statuses: {bad} view(s) failed', file=sys.stderr)
     elif v == 'wait':   # one background wait (crew SKILL "Waits"): the tracker is read every 60 s inside this process
         if not tid or not x:
-            cli.stop('tracker: usage: tracker wait <id> <status>[,<status>] [-MaxMinutes 55]', 2)
-        want, end, st = {s.lower() for s in split_list(x)}, time.time() + float(g('MaxMinutes') or 55) * 60, ''
+            cli.stop('tracker: usage: tracker wait <id> <status|role>[,...] [-MaxMinutes 55] [-Agent <you>]', 2)
+        if g('Agent'):   # whose wake row the end writes (cli.run_verb)
+            from _kit import log
+            log.CALL['who'] = {**(log.CALL.get('who') or {}), 'agent': g('Agent')}
+        want, end, st, bad = split_list(x), time.time() + float(g('MaxMinutes') or 55) * 60, '', 0
         while True:
             try:
-                st = _s(_d(tracker.get_task(tid)).get('status'))
-            except Exception:   # a failed read: the last state stands, tried again next round
-                pass
-            if st.lower() in want:
+                st, bad = _s(_d(tracker.get_task(tid)).get('status')), 0
+            except Exception as e:   # a failed read: tried again next round; 3 in a row: a bad id or login, not a wait
+                bad += 1
+                if bad >= 3:
+                    print(f'tracker wait {tid}: 3 reads failed: {e}', file=sys.stderr)
+                    return 1
+            if st and any(st.lower() == w.lower() or tracker.status_is(st, w) for w in want):
                 print(f'{tid} {st}')
                 return 0
             if time.time() >= end:

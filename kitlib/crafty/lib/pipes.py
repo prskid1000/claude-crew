@@ -1,8 +1,8 @@
 """crafty pipes: wait for MR / PR pipelines and print one JSON status line.
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
-Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
-Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled or a bad url (-UntilMerged: closed too) · 2 usage (no MR found) ·
-4 still running after -MaxMinutes (rerun it). Run it in the background: its end wakes you (crew SKILL "Waits").
+Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings] [-Agent <you>]
+Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled or a bad url (-UntilMerged: closed too), even with others running ·
+2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). Run it in the background: its end wakes you (crew SKILL "Waits").
 Sections: L17-63 state · L66-143 pipes
 """
 import json, os, os.path as osp, re, sys, time
@@ -69,8 +69,8 @@ def _git(*a):
 
 
 @cli.aliases(mrs=['Mr'])
-def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = False, run='', repo='', branch='', sha='', findings: bool = False):
-    """Invoke-Pipes (max_minutes None = ci.waitMinutes, a -Branch wait deploy.pipelineWaitMinutes)."""
+def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = False, run='', repo='', branch='', sha='', findings: bool = False, agent=''):
+    """Invoke-Pipes (max_minutes None = ci.waitMinutes, a -Branch wait deploy.pipelineWaitMinutes); agent: whose wake row its end writes (cli.run_verb)."""
     mrs = [x for x in (mrs or []) if x]
     if branch:   # retro 1508: opsy waits on a deploy branch
         if not repo:
@@ -125,7 +125,7 @@ def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = Fal
             break   # one will never merge: stop now
         wait_backoff(bk, ' '.join(str(s['status']) for s in states), 30, end)
         states = [pipe_state(s['mr'], sha, until_merged, no_mr_ci) if s['status'] not in ('merged', 'closed', 'bad-url') else s for s in states]
-    if busy:
+    if busy and not any(s['status'] in ('failed', 'canceled', 'closed', 'bad-url') for s in states):
         print(f"pipes: still {' '.join(str(s['status']) for s in busy)} after {max_minutes} min: run it again", file=sys.stderr)
     if findings:   # the workflow's fix round reads these as they are
         fs = []
@@ -140,4 +140,4 @@ def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = Fal
         return 0
     print(json.dumps({'done': not busy, 'mrs': states}, separators=(',', ':'), ensure_ascii=False))
     red = ('failed', 'canceled', 'bad-url') + (('closed',) if until_merged else ())
-    return 4 if busy else 1 if any(s['status'] in red for s in states) else 0
+    return 1 if any(s['status'] in red for s in states) else 4 if busy else 0   # a red one wins over one still running

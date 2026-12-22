@@ -1,6 +1,6 @@
 """kit_tests.py: the kit's offline tests on pytest (the port of kitlib/tests/kit_tests.py): the areas `kitbag.py flow --impact-diff` picks for the
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
-Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] | --ask-full
+Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--agent <you>] | --ask-full
  (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner or <pkg>_tests; area name: _ as -).
  rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
@@ -550,6 +550,7 @@ def _run(argv, out):
     ap.add_argument('--detail', action='store_true')
     ap.add_argument('--detached', action='store_true')
     ap.add_argument('--ask-full', action='store_true')
+    ap.add_argument('--agent', default='')   # whose wake row the run's end writes (__main__)
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick; the areas whose real smokes it runs ('': none)
     try:
         o = ap.parse_args(argv)
@@ -755,5 +756,5 @@ if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)   # each line as printed: a queued run into a file showed nothing for ~40 min (KT-flush)
     code = run(sys.argv[1:])
     from _kit import wake
-    wake.post('', 'kit_tests.py', code)   # a background run's end wakes its agent (crew SKILL "Waits")
+    wake.post(next((b for a, b in zip(sys.argv[1:], sys.argv[2:]) if a == '--agent'), ''), 'kit_tests.py', code)   # a background run's end wakes its agent (crew SKILL "Waits")
     sys.exit(code)

@@ -51,10 +51,11 @@ One structure for every agent and the coordinator (owner 2026-12-22). A wait cos
 - **My command, <= 30 s:** foreground Bash, `timeout` <= `guard.fgTimeoutMaxSec`.
 - **My command, longer:** Bash `run_in_background: true`, no timeout; end your turn idle. Its exit wakes you; Read its
   output file from the line you need.
-- **A kit process with an end:** its wait verb in the background, then end your turn:
-  - CI: `crafty.py pipes -Mrs <repo!iid> -MaxMinutes 55` (0 green, 1 red, 4 still running)
-  - tests: `kit_tests.py ...` itself (it queues for a slot; 3 = queued 60 min)
-  - deploy: `bossy.py deploy watch -Env <env>`; env: `envy.py wait ... -Timeout 3300`; phone: `phoney.py acquire ...`
+- **A kit process with an end:** its wait verb in the background with `-Agent <you>`, then end your turn:
+  - CI: `crafty.py pipes -Mrs <repo!iid> -MaxMinutes 55` (0 green, 1 red, 4 running)
+  - tests: `kit_tests.py ... --agent <you>` (it queues for a slot; 3 = queued 60 min)
+  - deploy: `bossy.py deploy watch -Env <env>`; env: `envy.py wait -Id <request> -Wait 55` (or `-Until <state> -Timeout
+    3300`); phone: `phoney.py acquire ...`
   - owner answer: `bossy.py decide wait -Id <id> -MaxMinutes 55`; tracker: `crafty.py tracker wait <id> <status> -MaxMinutes 55`
   - land: `bossy.py land status` after the board msg LANDED / BOUNCED, never in a loop
 - **Another agent:** `bossy.py board msg -To <agent>` what you need, end your turn; the reply reaches you.
@@ -73,8 +74,7 @@ One structure for every agent and the coordinator (owner 2026-12-22). A wait cos
   output file; rerun until a final state.
 - **Coordinator:** one background `bossy.py wake wait -MaxMinutes 55` while anything runs; do each WAKE line (it names
   the SendMessage), then rerun it. Heartbeat cron: safety net only (ROUTER.md "Coordinator").
-- **Why:** a background job costs no tokens while it runs; each poll or Monitor event is a turn that re-reads your context
-  (2026-12-22: ~1,900 wait turns, ~160M cache-read tokens a day).
+- **Why:** a background job costs no tokens while it runs; each poll or Monitor event is a turn (2026-12-22: ~1,900 a day).
 
 ## Learn and end
 - **Learn:** `bossy.py learn -Skill <your skill> -Kind <kind> -Text "<what + fix>" [-Ref <id>]`: a surprise `friction`,
