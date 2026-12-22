@@ -6,7 +6,7 @@ Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL 
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
 
 ## Basics
-- **Files:** `.runtime/`, `.state/`: AGENTS.md "Multi-agent work"; secrets only in `*.local.*` ("Org layer"); notes: README
+- **Files:** `.runtime/`, `.state/`: skills/crew/SKILL.md "Files and waits"; secrets only in `*.local.*` ("Org layer"); notes: README
   "Memory and notes"; your own files: `crafty.py dir`.
 - **Settings:** layers and locks: "Org layer"; every switch: FEATURES.md (the interview reads it at run time); one key:
   `kitbag.py settings explain <key>`.
@@ -41,7 +41,7 @@ me to semi-auto", "I'm testing only today", "turn off <switch>") skips the quest
    your session your answer is your word, as a dashboard edit; a spawned agent's class b off needs `--decision`. Relay the
    `applied <layer>` lines. Change: drop the answers to redo, back to step 1.
 
-What the script asks, in order: **who** (the org layer has settings -> `teammate`, else `owner`; an agent passes
+What the script asks, in order: **who** (`teammate` when the org layer has settings, else `owner`; an agent passes
 `recover`), **roles** (FEATURES.md "Roles", several), **mode** (FEATURES.md "Modes"), one question per "Setup groups" group,
 per area one Keep / Review question for the switches no group covers (Review first on an owner's or a lead's first setup),
 then each switch of a reviewed area (its Needs parent first; a false parent skips it).
@@ -164,7 +164,7 @@ builds, context handoffs); change them only in a kit worktree.
 | PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
 
 The guard client hands each call to a warm `guard_server.py`; env flags `KIT_GUARD_BYPASS`, `KIT_GUARD_WARM`: FEATURES.md
-"Switches outside the settings catalog". Plugin jdtls-lsp stays off (owner 2026-12-01: ~11 GB/week).
+"Switches outside the settings catalog". Plugin jdtls-lsp stays off (~11 GB/week).
 
 ## Presets
 `setup -Size` (`lib/setup_check.py` PRESETS, with `laneShare` and `phoneShare`; overrides: `setup.presets`) reads RAM,
@@ -185,8 +185,8 @@ stay off the dashboard until changed: `kitbag.py settings explain <key>`). Lanes
 | `cleanup.maxBrowserProfiles`, `idle.graceMinutes` | 2, 5 | 3, 8 | 4, 10 | 4, 10 | frees resources sooner; kit-tuned: `kitbag.py settings explain idle.graceMinutes` |
 | `supervise.minDiskFreeGB` | 40 | 35 | 30 | 30 | earlier disk alarm on small drives |
 
-The OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-registers an old one) runs `tick.py`: idle -> stops
-the dashboard server; live -> `kitbag.py serve ensure`.
+The OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-registers an old one) runs `tick.py`: when nothing runs it
+stops the dashboard server; while a run is live it runs `kitbag.py serve ensure`.
 
 ## Services inventory (`setup -Services [-Apply] [-Detect <json>]`)
 Wanted: each `localEnv.envs.*.services[]` entry named like MySQL / MariaDB, Elasticsearch / OpenSearch, Redis, a queue or a

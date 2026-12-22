@@ -90,7 +90,7 @@ def row_of(tf, board):
 
 
 def pause_line(row, d):
-    """KIT PAUSE (AGENTS.md "Pause"): every tool call of a live row an open pause covers (_kit.leases.pause_covers)."""
+    """KIT PAUSE (skills/crew/SKILL.md "Pause"): every tool call of a live row an open pause covers (_kit.leases.pause_covers)."""
     try:
         ps = [p for p in (_json(osp.join(d, f)) for f in os.listdir(d) if f.endswith('.json')) if isinstance(p, dict) and p.get('state') != 'resumed']
     except OSError:

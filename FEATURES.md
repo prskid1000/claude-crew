@@ -56,7 +56,7 @@ flowchart LR
 - Crew roles, skills and workflows have no off switch: the router or a step calls each; a step's switch skips a role.
 
 ## Build
-Steps: `kitbag.py flow --steps dev` (your layers' flow); one key per step, on every route (owner 2026-12-16).
+Steps: `kitbag.py flow --steps dev` (your layers' flow); one key per step, on every route.
 - **Spec and tests** (`steps.dev.spec`, `.tests`, `buildy.grouping`): `bdd` needs `spec-first` (lint SET-NEEDS).
 - **Review** `advisory`: findings become Follow-ups. **Merge** `mr-only`: agents only raise MRs; `holdMerge`: repos a
   person merges.

@@ -25,7 +25,7 @@ block; code goes to the repo or `crafty.py tracker attach`, linked; a diagram: `
 |---|---|---|---|---|
 | skill | how an agent does one job | kit-admin.md "Shapes": front matter, Load when, Not when, Hands off to, Files, Steps, Rules | 3000t 130ch | path |
 | skill-step | one numbered step | `N. **Name:** action -> result` + commands | 90w 30sw | cmd |
-| agent | one role's own steps (the common ones: AGENTS.md "Agent contract") | kit-admin.md "Shapes": front matter, Character, Kind, Load first, Steps, Rules, Finish | 2400t 130ch | path |
+| agent | one role's own steps (the common ones: skills/crew/SKILL.md) | kit-admin.md "Shapes": front matter, Character, Kind, Load first, Steps, Rules, Finish | 2400t 130ch | path |
 | rule | a hard rule for one file kind | `paths:` front matter (path-scoped), bullets | 900t 12b 130ch | — |
 | reference | a guide inside a SKILL.md / README | `##` per topic, bullets, tables | each:250w 130ch | path |
 | note | one note file's body (`kitbag.py note save`) | `<when> -> <do this>` or one fact + optional `**Why:** <cost>` line | 2l 60w 400ch | — |
@@ -58,7 +58,7 @@ block; code goes to the repo or `crafty.py tracker attach`, linked; a diagram: `
 ## Wave brief
 Fill `wave-brief` (`doc schema wave-brief`), then `devtools.py render wave-brief <spec.json> <brief.md>` (+ `.contracts.md`
 `.order.json`, `.args.json`: its keys in the `args` comment of workflows/buildy.js).
-**Areas** (owner 2026-11-25): split a task only into parts with disjoint files that truly run in parallel; else one item,
+**Areas**: split a task only into parts with disjoint files that truly run in parallel; else one item,
 one MR per repo per task. Group by disjoint screens / packages / files; a shared one-line hook -> one owner plus its glob
 in `overlaps`; consumers wait on producers' `dependsOn`; migration ranges never overlap. Render refuses two areas sharing a
 glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. `buildy.grouping`: `area` (default, owner
@@ -102,7 +102,7 @@ gap, a rule not as-written with no decision, an answered decision no `change` li
 ```
 
 ## Resume brief
-Rendered: `bossy.py recover` (crash) or the HANDOFF checkpoint (AGENTS.md "Agent contract" Budget; `-Next <step>`). The
+Rendered: `bossy.py recover` (crash) or the HANDOFF checkpoint (skills/crew/SKILL.md "Budget and handoff"; `-Next <step>`). The
 next agent joins with the same id + `-Resume` (TAKEOVER), `wt lease -Branch <b>` + `wt status`, reads the task and MRs;
 files changing under it: stop, report. `<run>.resume.md`: per area, done (skip) / missing (run) steps.
 
@@ -127,7 +127,7 @@ lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without).
 Blocking, Option / Choice / Trade-off table, Recommended, Answer); structured options feed the question tools (bossy E4).
 
 ## Final reports (one JSON shape per crew member, <= 200 words)
-After AGENTS.md "Agent contract" End: the last reply is <= 10 lines, then one fenced `json` block, `role` first; the
+After skills/crew/SKILL.md "End": the last reply is <= 10 lines, then one fenced `json` block, `role` first; the
 coordinator reads it with `devtools.py render final-report <file>`.
 - **every role** adds `"assumptions": []`: `"<gap the source leaves> -> <what you chose> -> <who notices>"`; none: empty.
 - **devy**: `{ "role": "devy", "agent", "mrs": [{ "url", "state" }], "localTest": { "status", "rounds", "envFix": [], "blocked" },

@@ -64,7 +64,7 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 ## Folder structure
 | Path | Holds |
 |---|---|
-| `CLAUDE.md`, `AGENTS.md` | rules every session and agent loads |
+| `CLAUDE.md`, `AGENTS.md` | rules every session and agent loads (crew agents add `skills/crew/SKILL.md`) |
 | `ROUTER.md` | the coordinator's routing table and its own rules |
 | `agents/*.md` | one file per crew agent |
 | `skills/<skill>/` | a skill: `SKILL.md` and its reference docs |
@@ -91,8 +91,8 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 | kitty | the kit itself: fixes, audits, setup, local env |
 | steppy | one mechanical workflow step |
 
-Skills: `bossy` (coordinate), `crafty` (build and ship), `envy` (local env), `phoney` (phones), `pokey` (test),
-`reversy` (reverse engineering).
+Skills: `bossy` (coordinate), `crafty` (build and ship), `crew` (every crew agent's shared rules), `envy` (local env),
+`phoney` (phones), `pokey` (test), `reversy` (reverse engineering).
 
 ## How it runs
 - **Router:** the coordinator matches each request to the first `ROUTER.md` row that fits: big work to `/buildy`, one small

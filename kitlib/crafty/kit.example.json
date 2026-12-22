@@ -171,13 +171,13 @@
     "character": { "traits": "literal clerk", "bias": "the command as written", "catchphrase": "Exactly as written.", "never": "rewords an output" } }
   },
   "toolSets": { "crew": "Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch" },
-  "skills": ["crafty", "bossy", "pokey", "envy", "phoney", "reversy"],
+  "skills": ["bossy", "crafty", "crew", "envy", "phoney", "pokey", "reversy"],
   "workflows": {
    "buildy": { "covers": "any multi-item build: features, fixes, refactors, migrations, bug waves, resume, disputes, debates", "crew": ["rechy", "devy", "revy", "datay", "kitty"], "router": "R5", "units": { "Spike": "rechy:spike", "Build": "steppy:read-args! steppy:record-args! steppy:budget steppy:release devy:build devy:docs devy:handoff devy:local devy:local-strong devy:loop devy:postmerge", "Decide": "devy:resume devy:envfix-resume steppy:decide steppy:envfix", "Review": "steppy:steps-reload revy:review datay:migration-review revy:dispute steppy:ci steppy:none-word steppy:rule-waiver", "Fix": "steppy:pickup devy:fix devy:followups devy:ship rechy:debate revy:debate steppy:debate-start steppy:debate-ask steppy:merge-wait steppy:order steppy:producer-wait steppy:track", "Deploy": "steppy:deploy-batch", "Learn": "steppy:cleanup kitty:learn" } },
    "testy": { "covers": "any test run: tracker selection, smoke after a deploy, regression sweep, retest, on local or a test env", "crew": ["checky", "kitty"], "router": "R8", "units": { "Prepare": "steppy:record-args! steppy:prepare! steppy:load-run!", "Test": "steppy:budget steppy:saved steppy:capacity checky:test checky:handoff checky:retest steppy:add-followups", "Verify": "checky:audit checky:retest-strong checky:envfix-retest checky:verify steppy:envfix-ask steppy:envfix-wait", "Close": "steppy:hold steppy:close checky:close steppy:release datay:data-cleanup", "Learn": "steppy:cleanup kitty:learn" } },
    "learny": { "aliases": ["tidy"], "covers": "kit retro in 5 phases: Ingest (`bossy.py learny prep`: digest + issue ledger, no LLM), Route (`learny route`: one batched owner ask, SCRIPT-FAULTS, judge queues per kit area), Judge (a kitty per queue), Land (a kitty kind fix per area with fix verdicts, a revy review, then the land train), Close (`learny done`)", "crew": ["kitty", "revy"], "router": "R4", "units": { "Ingest": "steppy:prep! kitty:prep!", "Route": "steppy:route", "Judge": "kitty:judge", "Land": "kitty:land revy:review", "Close": "steppy:close" } }
   },
-  "router": ["R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R18", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17", "R19", "R20", "R21"],
+  "router": ["R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R18", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17", "R19", "R20", "R22", "R21"],
   "events": ["E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "E9", "E10", "E11", "E12", "E13", "E14", "E15"],
    "ram": { "_readme": "supervise RAM categories by process name (no .exe) after the kit trees (kit), then windowsPath (exe path); else unknown; unowned RAM: windows; supervise.ramNames overrides a key", "kit": "^claude$",
    "windows": "^(System|Registry|Idle|Secure System|smss|csrss|wininit|winlogon|services|lsass|LsaIso|svchost|dwm|fontdrvhost|Memory Compression|MsMpEng|Search\\w+|spoolsv|WmiPrvSE|RuntimeBroker|sihost|taskhostw|ctfmon|explorer|\\w*Host|audiodg|conhost|dllhost|NVIDIA.*|nv\\w+|tailscaled?|Intel.*)$",
@@ -186,7 +186,7 @@
     "servers": "^(sqlservr|postgres|mysqld|mariadbd|redis-server|memurai|mongod|elasticsearch|rabbitmq.*|erl|nginx|httpd|w3wp)$",
     "vms": "^(vmmem.*|vmwp|vmcompute|wsl.*|wslservice|VirtualBox.*|VBox.*|vmware.*|com\\.docker.*|docker.*|qemu.*)$",
     "windowsPath": "(?i)^[a-z]:\\\\Windows\\\\|\\\\DriverStore\\\\|\\\\Program Files( \\(x86\\))?\\\\(Microsoft|Windows|Intel|Lenovo|Realtek|NVIDIA|Common Files)\\\\" },
-  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "md rewrite", "devy": 5990, "revy": 5989, "checky": 6263, "kitty": 4319, "briefy": 4740, "rechy": 3498, "datay": 3528, "opsy": 5144, "watchy": 4989, "vidy": 4707, "steppy": 804}},
+  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "md-pass2: owner correction 2026-12-22 rewrote the crew contract as plain sentences (+120 tokens per crew agent); pass B trims", "devy": 6106, "revy": 6093, "checky": 6208, "kitty": 4265, "briefy": 4686, "rechy": 3444, "datay": 3474, "opsy": 5090, "watchy": 4936, "vidy": 4653, "steppy": 822}},
   "renamed": { "dev-agent": "devy", "mr-reviewer": "revy", "qa-tester": "checky", "qa-verifier": "checky", "kit-auditor": "kitty", "kit-audit": "kitty", "tech-audit": "revy",
    "dev-wave": "buildy", "test-and-close": "testy", "kit-retro": "learny", "kit.ps1": "bossy.py", "kitflow.py": "kitbag.py", "paths.json": "kit.example.json", "migrations.py": "devtools.py", "tech-audit.py": "devtools.py",
    "CONTRIBUTING.md": "README.md", "examples/rules.md": "README.md", "multi-agent.md": "AGENTS.md",

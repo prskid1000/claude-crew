@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25-135 helpers · L137-278 new · L280-299 shared · L301-411 rename · L413-462 remove · L465-556 bundle · L558-747 refs ·
-  L749-879 port lint (audit S6)
+Sections: L25-135 helpers · L137-279 new · L281-300 shared · L302-412 rename · L414-463 remove · L466-557 bundle · L559-748 refs ·
+  L750-880 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -160,6 +160,7 @@ def cmd_new(a):
 name: {name}
 description: "{TODO}: what it does. Spawned by {TODO}: which workflow or the coordinator. Precondition: {TODO}. Loads {skill} first. Not for: {TODO}."
 model: sonnet
+skills: crew
 ---
 
 **Character:** traits: {TODO} · bias: {TODO} · catchphrase: "{TODO}" · never: {TODO}.

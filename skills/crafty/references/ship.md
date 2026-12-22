@@ -32,7 +32,7 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   live names per scope: `crafty.py tracker roles <scope>`.
 - **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (dated section per round);
   comments: `tracker comment -Kind <kind>` (edits the last kit one; decisions: `decide` only); `mr` edits the open MR.
-- **Dev-env change** (owner 2026-11-26): product-repo change serving only the dev env (lane settings, defaults unchanged)
+- **Dev-env change**: product-repo change serving only the dev env (lane settings, defaults unchanged)
   keeps its task (tags chore + dev-env): no testing docs, QA or deploy request; closed on merge, never `promoted`.
 
 ## In a /buildy wave (devy, from every goal PASS on)
@@ -54,3 +54,7 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT, no
   rerun. Others: say why.
 - `GROUPED TASKS`: one MR per repo; finish each.
+
+<!-- moved-in from AGENTS.md / ROUTER.md: Own tasks only (owner correction 2026-12-22: tracker.mineOnly enforces it; fold into Tracker) -->
+- **Own tasks only** (`tracker.mineOnly`, enforced by the tracker adapter): work only on tasks of the tracker's login user,
+  unless one is named.

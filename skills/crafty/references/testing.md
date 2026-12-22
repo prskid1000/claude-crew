@@ -5,7 +5,7 @@ Readers: devy steps 2, 4-5; revy kinds mr, kit, config.
 
 - **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after; kit:
   AGENTS.md "Corrections"); integration/API tests for endpoints touched; no new tests for
-  UI-only changes, prose, config, docs or wiring (owner 2026-12-04; their proof: build, lint, screenshots, the local loop).
+  UI-only changes, prose, config, docs or wiring (their proof: build, lint, screenshots, the local loop).
   Never weaken, skip or delete a test to pass.
 - **Shape:** arrange / act / assert; one behaviour per test; names `should_<behaviour>_when_<condition>` (or the repo's
   style); fixed clock, no sleeps; no shared mutable state; deterministic builders / fixtures; mocks only at boundaries; no
@@ -45,7 +45,7 @@ you know:
 - Inline task images: `crafty.py tracker images <task>`. Evidence links (videos, screenshots): `pokey.py evidence index
   <link>` first; `unread: run vidy` -> spawn `vidy` (R19: the task, its testing doc, your question), use its report.
 
-## Preflight (staging-shaped data, `qa.preflight` set; owner 2026-11-26; a gap refuses finish, a non-Draft `mr` and `merge`)
+## Preflight (staging-shaped data, `qa.preflight` set; a gap refuses finish, a non-Draft `mr` and `merge`)
 `preflight` in the cases spec, all four lists (`[]` = the change has none):
 `{"queries": [{id, sql, table, scanOk}], "fields": [{table, column, values, nullOk}], "envKeys": [],
 "calls": [{id, call, allow}]}`:
@@ -70,7 +70,7 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   (`lib/browser.py tester_screen()`, `qa.testerViewport`; `mobile: true`: the mobile one, phone lane
   `viewport=device:<lane>`), app's global widgets on (chat, banners, help), `ui_checks.hit_test()` on each control touched:
   `cases result <task> <id> PASS <shot>=<link> viewport=1366x768 hit=PASS`. MRs in 2+ repos: one lane runs every branch,
-  `repos=<a>,<b>` (owner 2026-11-26). API JSON, a stub or NOT_TESTED_LOCAL proves no ui goal; not runnable locally:
+  `repos=<a>,<b>`. API JSON, a stub or NOT_TESTED_LOCAL proves no ui goal; not runnable locally:
   `preverify` = staging run's evidence link, or `waiver` = owner's decision id.
 - **ai:** a deterministic guard in code (validates output or plan: create-only plans, a cancel needs a reason, ids owned),
   its unit test in `guard`, plus the goal's `passRate` (`"4/5"`: k of n real model runs on a lane pass before merge; owner
@@ -95,11 +95,11 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
 
 ## Test cases (the gates judge the rendered text)
 - `checks` = the human doc (`| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |`), POSITIVE
-  only, from the request (task, acceptance, stated qualities), never the code; UI-driven (owner 2026-11-20): what a person
+  only, from the request (task, acceptance, stated qualities), never the code; UI-driven: what a person
   clicks or types and sees, a backend change through the UI action that triggers it; endpoints, payloads, code names
   refused. A screenshot per check; request / response JSON only from that action (network or app log) as extra;
   Screenshot / Extra evidence / Result left empty (an env run fills them: pokey finalize or a person, a dated "<env> run"
-  section). Refused (owner 2026-12-10): empty `environment` / `logins` / `testData`; step 1 not `<Menu> > <Screen> >
+  section). Refused: empty `environment` / `logins` / `testData`; step 1 not `<Menu> > <Screen> >
   <Tab>`; needed data without numbered `dataSteps`; a label no repo holds.
 - `cases` = every positive, negative, edge and regression case (invalid input, role denials, boundaries, empty data,
   concurrency, nearby features, impact edges); each human check run by a case naming it (`check`). Bug fix: a `repro` case

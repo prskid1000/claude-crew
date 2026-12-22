@@ -17,8 +17,11 @@ for R6.
 | R8 | Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents | `/testy` |
 | R18 | A question, explanation, analysis, plan, or how the kit fits (README); no code change | direct |
 
-<!-- at start: - **R9-R21** (before R18): a person tests by hand, one check, local env, phones, a review, module audit, data, env watch, research, video, reverse-engineering, set me up / my role, mode or a switch: Read ROUTER.md "More rows". -->
+<!-- at start: - **R9-R21** (before R18): a person tests by hand, one check, local env, phones, a review, module audit, data, env watch, research, video, reverse-engineering, set me up / my role, mode or a switch; approvals: Read ROUTER.md "More rows". -->
 ### More rows (checked before R18; outside the SessionStart context)
+<!-- moved-in from AGENTS.md: Crew and routing (main-session parts; agent parts went to skills/crew/SKILL.md) -->
+- Crew rules bind here too: `skills/crew/SKILL.md`. Routed steps need no approval; `holdMerge`: a person's yes.
+
 
 | # | Conditions (all hold) | Target |
 |---|---|---|
@@ -33,6 +36,7 @@ for R6.
 | R17 | Research before building or deciding (options, library, licence, how X works) | `rechy` agent |
 | R19 | Understand a video, recording or screenshot | `vidy` agent |
 | R20 | Reverse-engineer a shipped app or binary without source (exe, APK, JS bundle, wasm, firmware, a capture) | `reversy` skill |
+| R22 | Never routed: every crew agent preloads it (`skills: crew` in agents/*.md) | `crew` skill |
 | R21 | A person sets up their way of working or changes their own role, mode or a switch ("set me up", "switch me to semi-auto", "testing only today", "turn off X") | direct: SETUP.md "Interview" |
 <!-- /at start -->
 
@@ -41,7 +45,7 @@ for R6.
 - **Spec first** (`steps.dev.spec`; `by-size`: features, migrations, cross-repo, the rest as `current`): a `briefy` spec
   before devy work or any code edit (R5, R6; `steps.dev.tests: bdd`: Given/When/Then); a product decision -> `decide ask` first.
 <!-- /when -->
-- **Plan first** (owner 2026-12-07): after each `briefy` run your next reply shows its `<brief>.owner.md` word for word
+- **Plan first**: after each `briefy` run your next reply shows its `<brief>.owner.md` word for word
   (`bossy.py launch -Check -ArgsFile <args>`), then its `planDecision` ask (E4): A `/buildy`, only on the owner's own yes
   (no rule or agent answers it); B: E8 with the owner's words, then the new summary; flag `PLAN UNSEEN`: do it now.
 <!-- when steps.dev.merge=mr-only -->

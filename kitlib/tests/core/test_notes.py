@@ -277,6 +277,11 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     monkeypatch.setattr(kb, 'start_standing', lambda k: 0)
     monkeypatch.setattr(kb, 'step0_roles', lambda *a: [])
     assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
+    # frontmatter `skills: crew` preloads the shared crew contract: its SKILL.md counts in the agent's own tokens
+    own = {r: o for r, _, o in kb.start_rows(k)}
+    texts['agents/devy.md'] = '---\nname: devy\nskills: crew\n---\n'
+    assert {r: o for r, _, o in kb.start_rows(k)} == {'devy': own['devy'] + 100, 'steppy': own['steppy']}
+    texts['agents/devy.md'] = '---\nname: devy\n---\n'
     # lint START-GROWTH (owner 2026-12-10): kit-file start tokens over _manifest.caps.start fail until budget --accept records why
     monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {}, 'steppy': {}}, 'caps': {'start': {'_why': 'x', 'devy': 300, 'steppy': 5}}})
     monkeypatch.setattr(kb, 'start_local', lambda k: (0, 7))   # local rules: never growth (not the same on every clone)

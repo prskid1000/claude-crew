@@ -17,14 +17,14 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `guard_client.py`, `guard_server.py`, `kit_config.py`, `../_kit/*.py`, `adapters/*` | loaded by kit scripts (SETUP.md "Wiring"); never by hand |
 | `lint_changed.py` | PostToolUse hook (lint on your changed lines), precheck LINT; never by hand |
 | `devtools.py` (parts `devtools_render.py`, `devtools_selftest.py`) | steps 6-7, rebase conflicts (`keepboth`) |
-| `spec.py`, `spec.mjs` | step 4: `check -Step test` runs them (node) for a web project with no unit-test target (ref-ok: stays JS, owner 2026-12-04) |
+| `spec.py`, `spec.mjs` | step 4: `check -Step test` runs them (node) for a web project with no unit-test target (ref-ok: stays JS) |
 | `<kit>/skills/revy/references/module-audit.md` | `revy` kind module (`devtools.py findings`) |
 | `kit.example.json`, `references/configuration.md` | setup (`bossy.py setup -WriteLocal`), bossy E14 ("Rule examples"); a key: `kitbag.py settings explain <key>`; `_paths`: state paths |
 | `parity.json` | a new adapter verb (kit-admin.md "Parity"; `kitbag.py parity`) |
 | `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config overrides them |
 
 ## Steps (every devy; your brief wins where it differs)
-Start, budget, handoff, pause: AGENTS.md "Agent contract"; the order of steps today: the `FLOW` line of step 0.
+Start, budget, handoff, pause: skills/crew/SKILL.md; the order of steps today: the `FLOW` line of step 0.
 ```bash
 D=<kit>/kitlib/crafty/crafty.py; O=<kit>/kitlib/bossy/bossy.py; P=<kit>/kitlib/crafty/devtools.py
 python -X utf8 <kit>/kitlib/bossy/kitbag.py note inject --role crafty --phase <code|local|ship: your PHASE> --project <repos>   # 0. notes (no PHASE: no --phase)
@@ -51,7 +51,7 @@ python -X utf8 $D wt commit -Dir <wt> -Spec mr.json   # hooks run
 python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir <wt> -Evidence "round <n> PASS"
 #   6-9. ship (MR, docs, merge, deploy batch, leave): ship.md
 ```
-- D1. **Decision pause** (AGENTS.md "Agent contract"; design, data handling, migration strategy, UX):
+- D1. **Decision pause** (skills/crew/SKILL.md "Decision pauses"; design, data handling, migration strategy, UX):
   `python -X utf8 $O decide ask -Run <run> -Agent <id> -Item <item> -Question "<q>" -Options "A: <label> — <why>" "B: .."
   -Recommend <A|B> -Context "<today, why>" -Contracts <brief>.contracts.md` (`-Fyi`: no wait); `needsDecision`; the answer
   lands in the contracts file (`decide wait -Id <id>`). NO-WORD (`decide check`): wait or build only the brief text, never
@@ -64,7 +64,7 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   `required` (default): merge waits for a person's word (`localTest.decisionId`); `optional` / `none`: your step-0 note.
 
 ## Rules
-- **Board** (join and leave: AGENTS.md "Agent contract"): `beat -Session <t> -Status "<doing>"` before builds and pushes;
+- **Board** (join and leave: skills/crew/SKILL.md "Start"): `beat -Session <t> -Status "<doing>"` before builds and pushes;
   `check -Worktree <wt> -Session <t>` before each commit (claims it, cleanup keeps it; another writer -> stop, tell the
   coordinator); DUPLICATE -> write nothing.
 - **Worktrees:** a fixed pool per repo (`pool.size`, `repos[].poolSize`): `wt lease` one per repo and branch (all busy:
@@ -73,7 +73,7 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   kit. Deps-differ warning -> `-LinkFrom <target checkout>`. Worktrees link the `repos[].linkFromByTarget` stores, never
   copy or install (configuration.md "Dependency stores").
 - **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal; run it in the background (bounded, no stdin
-  read, killed before `leave`), then Read its output; while it queues: AGENTS.md "Waits" (other items' code, testing
+  read, killed before `leave`), then Read its output; while it queues: skills/crew/SKILL.md "Waits" (other items' code, testing
   docs, MR text, tracker, review fixes). Still queued when you must stop: push, Draft MR `Not run: <gate>`, report
   NOT_MERGED. No dev servers by hand; at most one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name
   <r>` first, `release` when done.
@@ -107,3 +107,11 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   before the local loop and every push.
 
 A guard hook block names the right command.
+
+<!-- moved-in from AGENTS.md: Multi-agent work (builds) and CLIs -->
+- Builds and tests through `crafty.py check` (memory gate); parallel work in `crafty.py wt` worktrees, `wt commit`, `wt sync`
+  before edit, push, merge; no `git stash`, `--no-verify`, installs into linked `node_modules` / `.venv`; merge on green,
+  producers first.
+- **CLIs:** check auth first (never log in headlessly); Windows: resolve shims with `shutil.which()`. `glab` / `gh`: MRs/PRs,
+  pipelines (`_kit.host`; `glab auth status` / `gh auth status`); tracker: only through `crafty.py tracker` (`tracker.type`;
+  check `crafty.py tracker view <id>`). More CLIs and org rules: SETUP.md "Org layer".

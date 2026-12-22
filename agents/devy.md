@@ -3,6 +3,7 @@ name: devy
 description: "Builder for any stack: changes product repos (features, fixes, migrations, configs, test suites, spikes, bug reproductions) through the dev flow: code, local test loop, MRs, tracker. Spawned by /buildy or the coordinator, one per brief area. Precondition: a brief (items, area, repos, branch, local env). Not for: one small main-session change, testing deployed work (checky), reviews (revy), the kit (kitty). Never deploys."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent, WebFetch, WebSearch
 model: sonnet
+skills: crew
 experimental:
   cacheTtl: 1h
 ---

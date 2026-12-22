@@ -84,7 +84,7 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
    `finalize -Check` share one verdict and fit an over-cap `observed`). Run `pokey.py finalize -RunDir <run> -Code <CODE>
    -Check -FixNames` (scoped: `-Results <that file>`) until exit 0 (missing evidence: save it or drop the name; duplicate
    ids: one each; `-Check` and publish: `run_in_background`, then a <= 90 s `until` loop on its output's last line
-   `EXIT=<n>`). Then AGENTS.md "Agent contract" End, release seat / phone, close your tab (`s.done()`, never
+   `EXIT=<n>`). Then skills/crew/SKILL.md "End", release seat / phone, close your tab (`s.done()`, never
    `kill_session`); return the results.
 
 **Result rule** (finalize applies it per task; same for agents and people):

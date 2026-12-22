@@ -1038,7 +1038,7 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
             print(f'[mr] an open MR from {src} already exists (a previous call opened it): {url} - update its description if needed', file=sys.stderr)
     if not url:
         why = str(m.get('raw') if isinstance(m, dict) and 'raw' in m else m).strip()   # the host's error (stderr), not null
-        raise SystemExit(f'MR not created: {why[-500:] or "no host output"}\nnext: push {src} (crafty.py wt push -Dir <the worktree>; a kit worktree: the land train pushes), check the git host login (AGENTS.md "CLIs") and that {src} has commits over {tgt}; then run mr again (it reuses an open MR)')
+        raise SystemExit(f'MR not created: {why[-500:] or "no host output"}\nnext: push {src} (crafty.py wt push -Dir <the worktree>; a kit worktree: the land train pushes), check the git host login (skills/crafty/SKILL.md "CLIs") and that {src} has commits over {tgt}; then run mr again (it reuses an open MR)')
     mr_labels(host, proj, m if isinstance(m, dict) and (m.get('iid') or m.get('number')) else {'iid': (re.search(r'(\d+)/?$', url) or [0, ''])[1]}, src, title, body_md)
     scope_note(url, globs, src)
     return url

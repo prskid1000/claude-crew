@@ -159,7 +159,7 @@
       },
       "accepted": {
         "instance/drop,import,footprint": "each tenant is an env of its own: envy.py on that env (teardown, seed, sql schemaSizes) is the native path",
-        "column/import": "rows share tables with every tenant: an import risks id clashes and large writes (AGENTS.md \"No large writes\"); the env's seed or the app's own import"
+        "column/import": "rows share tables with every tenant: an import risks id clashes and large writes (skills/crew/SKILL.md \"No large writes\"); the env's seed or the app's own import"
       }
     },
     "migration": {
