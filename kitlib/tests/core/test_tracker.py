@@ -40,7 +40,7 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
     assert [T.status_key(x) for x in ('in-test', 'inReview', 'for review', 'Nope')] == ['inTest', 'review', 'review', 'Nope']   # a role's name -> the role
-    from crafty.lib import task_items as ti   # a live name of no role: its open / closed type maps it, custom stays unmapped
+    from crafty.lib import task_items as ti, task_status as ts   # a live name of no role: its open / closed type maps it, custom stays unmapped
     T._ST['statuses'] = {'open': ['to do'], 'promoted': ['promoted'], 'inTest': ['in test'], 'closed': ['closed'], 'onHold': ['blocked']}
     m = ti.to_scope_roles('L9', [{'name': n, 'type': y} for n, y in (('To Do', 'open'), ('refined', 'open'), ('shipped', 'closed'), ('odd', 'custom'), ('blocked', 'custom'), ('promoted', 'custom'))])
     assert m['roles'].get('open') == ['To Do', 'refined'] and m['roles']['closed'] == ['shipped'] and m['roles']['onHold'] == ['blocked'] and m['unmapped'] == ['odd']
@@ -49,13 +49,13 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
         mp.setattr(T, 'status_off', lambda k: k == 'inTest')
         assert ti.missing_roles(m) == []
     with monkeypatch.context() as mp:
-        mp.setattr(ti, 'setting', lambda k, d=None: {'L9': {'inTest': None}} if k == 'tracker.statusMap' else d)
+        mp.setattr(ts, 'setting', lambda k, d=None: {'L9': {'inTest': None}} if k == 'tracker.statusMap' else d)
         assert ti.missing_roles(m) == []
     # parent follows its subtasks: a held subtask holds it; a held parent moves only to inTest, once every open subtask is in test
     assert ti.parent_status_target('onHold', ['inTest', 'closed']) == 'inTest' and ti.parent_status_target('onHold', ['inTest', 'promoted']) == ''
     assert ti.parent_status_target('promoted', ['inTest', 'onHold']) == '' and ti.parent_status_target('promoted', ['inTest']) == 'inTest'
     assert ti.open_subtasks({'subtasks': [{'id': 'a', 'status': 'blocked'}, {'id': 'b', 'status': 'in test'}]}) == []   # a held subtask: the parent sets its own
-    monkeypatch.setattr(ti, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
+    monkeypatch.setattr(ts, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
     assert ti.scopes_check(['L9', 'L2']) == ([('L9', ['odd'])], ['L2'])   # the setup -Check row: unmapped names, lists not read
     with monkeypatch.context() as mp:   # retag -DryRun whose naming plan is no JSON: the error, and the tracker stays dry
         mp.setattr(T, 'DRY', True)
@@ -313,12 +313,12 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
         adapters.invoke('tracker', 'jira', 'owner', {'name': 'Ann Le'})
     tr('jira', lambda m, u, b: {'fields': {'attachment': [{'filename': 'a.mp4', 'content': 'https://j.example/a'}, {'filename': 'x'}]}})
     assert adapters.invoke('tracker', 'jira', 'files', {'id': 'J-1'}) == [{'name': 'a.mp4', 'url': 'https://j.example/a', 'comment': ''}]
-    from crafty.lib import task_items as ti, tracker_verb as tv
+    from crafty.lib import task_files as tf, task_items as ti, tracker_verb as tv
     monkeypatch.setattr(ti.tracker, 'tr_can', lambda c: False)
     monkeypatch.setattr(ti.tracker, 'get_comments', lambda i: [{'id': 'c1', 'text': '[MR](https://g/x/-/merge_requests/1) [v.mp4](https://g/p/uploads/h/v.mp4) [i](https://uploads.linear.app/a/i.png)'}])
     assert [r['name'] for r in ti.tracker_files('T1')] == ['v.mp4', 'i']   # an MR link is no file
-    monkeypatch.setattr(ti, 'kit_path', lambda k: str(tmp_path))
-    monkeypatch.setattr(ti, 'tracker_image_file', lambda u, f: open(f, 'w').close() or {'code': 200, 'type': 'text/html' if 'v.mp4' in u else 'image/png'})
+    monkeypatch.setattr(tf, 'kit_path', lambda k: str(tmp_path))
+    monkeypatch.setattr(tf, 'tracker_image_file', lambda u, f: open(f, 'w').close() or {'code': 200, 'type': 'text/html' if 'v.mp4' in u else 'image/png'})
     rows = ti.tracker_files('T1', save=True)
     assert [bool(r['file']) for r in rows] == [False, True] and 'HTTP 200 text/html' in rows[0]['why']   # a sign-in page is never kept
     assert (tv._tracker(['files']), tv._tracker(['files', 'T1', '-Save'])) == (2, 1)
