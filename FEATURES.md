@@ -1,58 +1,33 @@
 # Features and switches
-Sections: L14-28 How to set a switch · L30-40 Coordination · L42-48 Build and test · L50-55 Deploy · L57-66 Guard ·
-  L68-72 Memory and notes · L74-76 Resources and gate · L78-82 Dashboard · L84-85 Mirrors · L87-95 Tracker and host adapters ·
-  L97-100 Phones · L102-105 Local env · L107-113 Roles · L115-123 Modes · L125-220 Switches ·
-  L222-240 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-41 Guard ·
+  L43-54 Notes, resources, dashboard and adapters · L56-62 Roles · L64-72 Modes · L74-169 Switches ·
+  L171-189 Switches outside the settings catalog
 
-Every kit switch, behaviour and adapter choice, by area. The setup interview (SETUP.md "Interview") reads "Roles", "Modes"
-and "Switches" at run time, so editing a row changes its questions.
-- **In scope:** on / off and mode keys, adapter and mode choices (`*.type`, `*.mode`, `*.trigger`, `*.store`, `*.tool`).
-- **Out of scope:** numbers (timeouts, caps, sizes, thresholds) and `params.registry.json` keys (`bossy.py param show`).
-- **Check:** lint `SET-FEATURE` makes sure each switch has a row and each row a setting. Details:
-  `skills/crafty/references/configuration.md`.
+Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
+`bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
+questions; lint `SET-FEATURE` keeps rows and settings in step.
 
 ## How to set a switch
-`kitbag.py` means `python -X utf8 <kit>/kitlib/bossy/kitbag.py`.
-- **View:** `kitbag.py settings explain <key>` shows each layer's value and the winner. Search with `settings list --q
-  "<words>"` or `--group "<group>"`.
-- **Set:** `kitbag.py settings set <key> <value> [--level user|machine|org|project] [--repo <r>] [--decision <id>]`, or use
-  the dashboard. `settings reset <key>` goes back to the default; `settings unset <key> [--level <l>]` removes a renamed or
-  dead key.
-- **Layers:** their order and locks are in SETUP.md "Org layer". In the Layer column, `org` is the team's (org repo), `user`
-  is yours and `machine` is this computer.
-- **Class:** a is free; b needs `--decision <id>` to turn off; c is fixed. **Owner** of a value: learned, derived, fixed
-  (`--decision`) or setup. `holdMerge` and `deploy.*` are org only; a looser personal merge, LOOP or precommit value needs
-  `--decision`.
-- **Work modes** set several switches at once: `kitbag.py settings mode use <mode>`. Built-ins: `autonomous` (default),
-  `tdd`, `bdd`, `spec-driven`, `code-review`, `qa-gated`, plus the ones in "Modes". One is active (`settings mode list`
-  marks it; `settings mode show <name>` lists its keys). With no mode, each key stays as set.
+- **View:** `kitbag.py settings explain <key>` (each layer's value and the winner); search: `settings list --q "<words>"`.
+- **Set:** `kitbag.py settings set <key> <value> [--level user|machine|org|project] [--decision <id>]` or the dashboard;
+  `settings reset <key>` restores the default.
+- **Layers** (order and locks: SETUP.md "Org layer"): `org` is the team's, `user` yours, `machine` this computer.
+- **Class:** a is free; b needs `--decision <id>` to turn off; c is fixed. `holdMerge` and `deploy.*` are org only.
+- **Work modes** set several switches at once: `settings mode use <mode>` (built-ins `autonomous` (default), `tdd`, `bdd`,
+  `spec-driven`, `code-review`, `qa-gated`, plus "Modes"; `settings mode list | show <name>`).
 
 ## Coordination
 - **Crew models** (`models.mode`, `models.runOn`): `local` and `mixed` need a local model server (`models.local.*`,
-  `crafty.py local`); when none answers, local starts are refused. In `mixed`, `models.runOn` picks cloud or local per
-  agent. A local step sends its schema as the StructuredOutput tool (a step with no schema runs on the cloud). When the
-  server is down, has no free seat, passes its deadline or returns a reply the schema cannot take, the step reruns on the
-  cloud, and supervise raises one WATCH while any step fell back in the last hour.
+  `crafty.py local`), else local starts are refused. A local step that fails (server down, no seat, deadline, a reply its
+  schema rejects) reruns on the cloud; supervise raises one WATCH an hour.
 - **Standing rules** (`decide.neverAuto`): a saved owner answer answers the same question later (`bossy.py decide rules`,
-  `-Revoke <id>`; per person: `rules/standing-rules.local.md`). Never for deploy, data, prod, customer or
-  `decide.neverAuto` words. A practice seen on 2 or more days (`lib/practice.py`) joins that daily ask (5 items): a yes
-  saves a note, a no means it is never asked again.
-- Crew roles, skills and workflows have no off switch: the router or a step calls each. A step's switch skips a role.
+  `-Revoke <id>`), never for deploy, data, prod or customer questions. A practice seen on 2 or more days joins the daily
+  ask: a yes saves a note, a no is never asked again.
+- Crew roles, skills and workflows have no off switch; a step's switch skips a role.
 
-## Build and test
+## Build, test and deploy
 `kitbag.py flow --steps dev|test` prints the step order your layers give; each step has one key, used on every route.
-Groups: `kitbag.py settings list --group "Steps / buildy"` (or `"Steps / testy"`).
-- **Gates and prechecks** (`steps.dev.gate.<gate>`, `steps.dev.precheck.<CHECK>`): `warn` prints, `block` stops.
-- **Test plans:** risky items (money, data writes, migrations, auth) get their own check (`testing.riskFloor`).
-- **Verify** (`steps.test.verify`, `.noteAudit`, `.strongRetry`) off: a FAIL says "not re-tested" (a [Bug] is still
-  raised), notes stay as written, untested checks stay untested.
-
-## Deploy
-Who may start a deploy: `skills/opsy/references/deploys.md`; `opsy` runs it.
-- **Deploy word** (`deploy.trigger`): `owner` means only a person's `deploy <env>` starts one; `ask` sends one batched ask
-  per env, and its yes is the word.
-- **Deploy batch** (`steps.dev.deployRequest`) off: a person names the MRs in `deploy <env>`; the dashboard shows no
-  pending list.
+Gates and prechecks: `warn` prints, `block` stops. Who may start a deploy: `skills/opsy/references/deploys.md`.
 
 ## Guard
 `guard_client.py` (a PreToolUse hook; SETUP.md "Wiring") checks every Bash, PowerShell, Edit, Write, Read, Glob, Monitor
@@ -65,43 +40,17 @@ and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed-env and
   or refused (`block`). `guard.writeRoots` adds folders agents may create files in.
 - **Env flags:** see "Switches outside the settings catalog".
 
-## Memory and notes
-- **Notes** (`kitbag.py note save`; levels: README "Memory and notes"): scope a note with `--role`, `--phase`, `--project`,
-  `--repos` / `--paths`, or `--when <key>=<v>` (it loads only while that setting holds). `--load find` keeps a note out of
-  step 0; `--protect` marks owner words, never trimmed. To turn one off: `note retire <id> --why "<why>"`.
-- **Learning** (`params.learning`): `on` uses a learned tunable after a shadow period; a value set in a layer pins it.
-
-## Resources and gate
-The build gate, leases (env lanes, browser tabs, phones), the worktree pool and disk care have no switch; their numbers
-are learned (`bossy.py param show`). `repos[].poolSize` 0 turns the pool off for one repo (it uses `wt new` instead).
-
-## Dashboard
-Served at `127.0.0.1:<dashboard.port>`; its sections are fixed.
-- **Flags** (`steps.watch.flags`): ACT always shows.
-- **OS timer** (`supervise.osTimer`): unset means setup offers it. Off: the server starts only from a session (`bossy.py
-  heartbeat install | uninstall`).
-
-## Mirrors
-- **Kit mirrors** (`kitMirrors`): the server's sweep pushes them fast-forward; health flags a drift (KIT MIRROR).
-
-## Tracker and host adapters
-Each adapter runs only when config selects it; `kitbag.py parity` lists gaps per verb.
-- **Git host and CI** (`gitHostType`, `ci.type`): an unset host type is guessed from `gitHost`; CI `host` means the git
-  host's pipelines.
-- **Tracker** (`tracker.type`): `none` (local files) turns `steps.tracker.*`, `steps.tags.*` and the tracker doc gates into
-  no-ops. With `steps.tracker.<role>` off, agents never set that status. `tracker.caps.<cap>` false turns one vendor
-  capability off.
-- **Reports and docs** (`reports.type`, `docs.<kind>.code`, `docs.diagram`, `docs.codeSink`): where reports and code go.
-- **Migrations** (`migrations.tool`): with an adapter, bug briefs plan a migration check.
-
-## Phones
-- **Phone lanes** (`devices.type`): `none` means `phoney.py` verbs refuse and app checks are NOT_TESTED; `android` uses
-  emulators; `ios` uses simulators (macOS only). Per machine: `kitbag.py settings set devices.type android --level
-  machine`, then `bossy.py setup -Check` (L6).
-
-## Local env
-- **Local loop** (`localEnv`, `steps.dev.localOnFail`, `steps.dev.localStrong`): `localEnv.envs` defines the local envs
-  devy tests on (`skills/envy/references/reference.md` "Config"); unset means no local env. Each repo's
+## Notes, resources, dashboard and adapters
+- Notes (README "Memory and notes"): `note save --when <key>=<v>` loads a note only while that setting holds.
+- The build gate, leases (env lanes, browser tabs, phones), the worktree pool and disk care have no switch; their numbers
+  are learned (`bossy.py param show`). `repos[].poolSize` 0 turns the pool off for one repo.
+- The dashboard (`127.0.0.1:<dashboard.port>`) has fixed sections; `supervise.osTimer` off: the server starts only from a
+  session (`bossy.py heartbeat install | uninstall`).
+- Each adapter runs only when config selects it; `kitbag.py parity` lists gaps per verb. An unset `gitHostType` is guessed
+  from `gitHost`. `tracker.type: none` turns `steps.tracker.*`, `steps.tags.*` and the tracker doc gates into no-ops.
+- Phones (`devices.type`): `none` -> `phoney.py` verbs refuse and app checks are NOT_TESTED; `ios` needs macOS. Set it per
+  machine (`--level machine`), then `bossy.py setup -Check`.
+- Local env: `localEnv.envs` defines the envs devy tests on (`skills/envy/references/reference.md` "Config"); each repo's
   `repos[].localTest` (required, optional, none) and `localFallback` (ci, unit) decide the proof.
 
 ## Roles

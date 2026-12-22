@@ -1,18 +1,13 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-16 Basics · L18-30 Steps · L32-52 Interview · L54-72 Summary · L74-124 Setup groups · L126-153 Layers ·
-  L155-167 Wiring · L169-189 Presets · L191-208 Services inventory · L210-225 Org layer · L227-231 Backup and restore of layer 0
+Sections: L8-11 Basics · L13-25 Steps · L27-41 Interview · L43-46 Summary · L48-98 Setup groups · L100-125 Layers ·
+  L127-139 Wiring · L141-160 Presets · L162-176 Services inventory · L178-193 Org layer · L195-199 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
 
 ## Basics
-- **Files:** `.runtime/`, `.state/`: skills/crew/SKILL.md "Files and waits"; secrets only in `*.local.*` ("Org layer"); notes: README
-  "Memory and notes"; your own files: `crafty.py dir`.
-- **Settings:** layers and locks: "Org layer"; every switch: FEATURES.md (the interview reads it at run time); one key:
-  `kitbag.py settings explain <key>`.
-- **Flows:** `kitbag.py flow --steps dev` and `--steps test` print the steps your layers turn on. You talk to the coordinator
-  (main session); it routes by `ROUTER.md` to the crew (README "Crew and skills").
-- **Decisions:** owner choices wait in `bossy.py decide ask`; standing rules: FEATURES.md "Coordination"; deploy words:
+- Secrets only in `*.local.*` files ("Org layer"); settings layers and locks: "Org layer"; every switch: FEATURES.md.
+- Owner choices wait in `bossy.py decide ask`; standing rules: FEATURES.md "Coordination"; deploy words:
   `skills/opsy/references/deploys.md`.
 
 ## Steps
@@ -36,40 +31,19 @@ me to semi-auto", "I'm testing only today", "turn off <switch>") skips the quest
 1. `interview [--answers <file>] [--change]` prints `{who, roles, mode, pending, questions}`: ask the `questions` (<= 4) as
    given, add the answers to the file (`{"<id>": "<label>" | [labels]}`), rerun until `pending` is 0.
 2. `interview --answers <file> --plan`: show "Summary" word for word, then one ask: Apply / Change.
-3. Apply: `interview --answers <file> --apply`: all checked first (a refusal writes nothing), then org (its pull or push can
-   stop it: rerun), roles, the mode (`settings mode use`), each answer (`settings set`; one over a mode key: personal). In
-   your session your answer is your word, as a dashboard edit; a spawned agent's class b off needs `--decision`. Relay the
+3. Apply: `interview --answers <file> --apply` (all checked first: a refusal writes nothing; an org pull or push can stop
+   it: rerun). In your session your answer is your word; a spawned agent's class b off needs `--decision`. Relay the
    `applied <layer>` lines. Change: drop the answers to redo, back to step 1.
 
-What the script asks, in order: **who** (`teammate` when the org layer has settings, else `owner`; an agent passes
-`recover`), **roles** (FEATURES.md "Roles", several), **mode** (FEATURES.md "Modes"), one question per "Setup groups" group,
-per area one Keep / Review question for the switches no group covers (Review first on an owner's or a lead's first setup),
-then each switch of a reviewed area (its Needs parent first; a false parent skips it).
-- **Only yours:** your roles, your layers (owner: org, personal, machine; teammate: personal, machine; recover: detected
-  machine values, no questions), not org-locked, not set yet (`--change`: set ones too). An answer outside your layers is
-  saved at personal; roles land in `workModes.roles`, the mode in `workModes.active`, both in the session-start `you:` line.
-- **Options:** the recommended first (your mode's value, else the current one), tagged `your mode` / `now`.
-- **Detected, not asked:** the git host type (`gitHost`), phone lanes (`adb`, `xcrun`), the CLIs on PATH.
+It asks, in order: **who** (`owner`, `teammate`; an agent passes `recover`), **roles** (FEATURES.md "Roles"), **mode**
+(FEATURES.md "Modes"), one question per "Setup groups" group, then per area Keep / Review for the other switches. Only
+your roles' and layers' keys, not org-locked, not set yet (`--change`: set ones too); the recommended option first. The git
+host type, phone lanes and CLIs on PATH are detected, not asked.
 
 ## Summary
-`--plan` prints it; `--apply` prints it again plus one `applied <layer>: <n> key(s) in <file>` line per layer; a later change
-shows only its diff. One line each, areas in FEATURES.md order:
-```text
-SETUP PLAN · who <owner|teammate|recover> · roles <r1, r2> [(was <old>)] · mode <mode> [(was <old>)]
-Groups: <group> <option> [(implied by <group>)] · ...
-<area>
-  ON  <key>  <old> -> <new> · <effect> · <org|personal|machine> [(mode|detected)]
-  OFF <key>  <old> -> <new> · <effect> · <layer>
-  SET <key>  <old> -> <new> · <effect> · <layer>
-  LOCKED <key> <value> · org lock: <why>
-  REFUSED <why>
-Kit decides: <n> switch(es) keep the layers' value (settings explain <key>): <keys>
-Detected: <key> <value> [(already set)] · CLIs <names>
-Needs a person: <setup -Check MISSING / MANUAL rows: logins, secrets in *.local files, org-layer push> | nothing
-Next: <steps>
-Confirm: Apply / Change
-```
-`ON` = off, none, false or empty -> a value; `OFF` = the reverse; `SET` = any other change.
+`--plan` prints it (`SETUP PLAN` line, groups, per FEATURES.md area `ON` / `OFF` / `SET` / `LOCKED` / `REFUSED` rows, kit
+decides, detected, needs a person, next, `Confirm: Apply / Change`); `--apply` prints it again plus one `applied <layer>`
+line per layer; a later change shows only its diff. `ON` = off, none, false or empty -> a value; `OFF` = the reverse.
 
 ## Setup groups
 The interview reads this table at run time: one question per group; the picked option sets each key in its Sets (each a
@@ -148,9 +122,7 @@ one option, the kit default first.
 | 8 verify | L8.tests, L8.heartbeat | tests, lint, parity; the session cron | MANUAL, commands printed |
 
 **Container engine** (`runtimes.<docker|podman|colima>`, leased by `crafty.py runtime`): `isUp` = `<engine> info`. Docker
-Desktop on Windows: with `com.docker.service` (UAC to start), `WSLService`, `vmcompute` and `hns` running,
-`docker desktop start` needs no prompt; `needsOwnerClickIf` answers while `com.docker.service` is stopped. Podman:
-`podman machine start` (Testcontainers: `DOCKER_HOST` = its socket); Colima: `colima start`.
+Desktop on Windows starts without a prompt once `com.docker.service` runs (a UAC click; `needsOwnerClickIf` until then).
 
 ## Wiring
 `settings.json` hooks (check L3.settings); no switch: removing one drops its safety (force pushes, stray writes, ungated
@@ -167,11 +139,10 @@ The guard client hands each call to a warm `guard_server.py`; env flags `KIT_GUA
 "Switches outside the settings catalog". Plugin jdtls-lsp stays off (~11 GB/week).
 
 ## Presets
-`setup -Size` (`lib/setup_check.py` PRESETS, with `laneShare` and `phoneShare`; overrides: `setup.presets`) reads RAM,
-cores, GPU and free disk, picks the preset (RAM < 20 / 28 / 48 GB: machine16 / 24 / 32, else 64) and prints current vs recommended; `-Apply` writes `kit.local.json` (backup beside it),
-only raising counts while runs are live. A hand override stays and shows as a difference on the next `-Size` (kit-tuned keys
-stay off the dashboard until changed: `kitbag.py settings explain <key>`). Lanes are also capped by RAM: `laneShare` x
-(RAM - `gate.keepFreeGB`) / laned envs / the env's `services[].ramGB` sum.
+`setup -Size` (`lib/setup_check.py` PRESETS; overrides: `setup.presets`) reads RAM, cores, GPU and free disk, picks the
+preset (RAM < 20 / 28 / 48 GB: machine16 / 24 / 32, else 64) and prints current vs recommended; `-Apply` writes
+`kit.local.json` (backup beside it), only raising counts while runs are live. A hand override stays and shows as a
+difference on the next `-Size`. Lanes are also capped by RAM (`laneShare`).
 
 | Key | machine16 | machine24 | machine32 | machine64 | Source |
 |---|---|---|---|---|---|
@@ -189,10 +160,8 @@ The OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-regis
 stops the dashboard server; while a run is live it runs `kitbag.py serve ensure`.
 
 ## Services inventory (`setup -Services [-Apply] [-Detect <json>]`)
-Wanted: each `localEnv.envs.*.services[]` entry named like MySQL / MariaDB, Elasticsearch / OpenSearch, Redis, a queue or a
-mail sandbox, with its port, version and `ramGB`. Found: listening ports and their process, running Windows services,
-`docker ps`, WSL distros, versions read on each wanted port without credentials (MySQL / MariaDB greeting packet, the
-search root endpoint, Redis `INFO server`). A service is classed by its name, else by the program its `start` runs.
+Matches each `localEnv.envs.*.services[]` entry (database, search, cache, queue, mail sandbox) against what runs here:
+listening ports, Windows services, `docker ps`, WSL distros, versions read without credentials.
 
 | Decision | When | Effect |
 |---|---|---|
@@ -202,10 +171,9 @@ search root endpoint, Redis `INFO server`). A service is classed by its name, el
 | docker | none found, or a version the lane cannot use | the kit's own container on its port |
 | conflict | the port belongs to another program | the next free port (not another lane's, not a kind's default) goes into `services[].port` on `-Apply` |
 
-Your services are never stopped, reconfigured or deleted; a lane writes only its own new schema. Low RAM: reuse beats a
-container. `-Apply` records the decisions in `.state/setup-services.json`, writes the chosen ports (a MySQL service: `db.host`
-/ `db.port`) into `kit.local.json` (backup `.bak`), then runs `envy.py doctor` on those lanes: a port FAIL puts the old file
-back (exit 1). `setup -Check` re-detects each run and flags a reused service that moved or went.
+Your services are never stopped, reconfigured or deleted; a lane writes only its own new schema. `-Apply` records the
+decisions in `.state/setup-services.json`, writes the ports into `kit.local.json` (backup `.bak`) and runs `envy.py doctor`
+on those lanes: a port FAIL puts the old file back (exit 1).
 
 ## Org layer
 A private org repo at `<kit>/org` (git-ignored; `org.repo`, else a kit remote's `<url>-org`): `bossy.py setup` clones or pulls

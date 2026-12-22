@@ -343,10 +343,12 @@ def test_prose_word_cap_leaves_out_the_format_fixed_text():
 
 
 def test_prose_forget_hint_skips_value_flags(monkeypatch):
-    """prose-forget: value flags (--target, --fit) are skipped; only the file is planned."""
+    """prose-forget: value flags (--target, --fit) are skipped; only the file is planned; owner lines stay protected."""
     kit_import_path('bossy')
     import kitbag
     fg, seen = kitbag.plugin('forget'), []
+    prot = [x['protected'] for x in fg._prose(['a rule (owner 2026-12-01)', 'a rule per dec-owner-28', 'plain text'])]
+    assert prot == [True, True, False], prot
     monkeypatch.setattr(fg, 'cmd_prose', lambda a: 1)
     monkeypatch.setattr(fg, 'plan', lambda f, o: seen.append(f) or {'error': 'x'})
     fg.cmd_prose_forget(['--kind', 'testing-ai', '--target', 't', '--fit', '9', 'f.md'])

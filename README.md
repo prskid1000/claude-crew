@@ -38,8 +38,7 @@ Every script prints its usage with no arguments.
 | signal | `bossy.py learn` (logs and artefacts: machine level only) |
 | config | layers and locks: SETUP.md "Org layer" |
 
-`kitbag.py settings explain <key>` / `kitbag.py rules` show the winning value; `kitbag.py settings set <key> <value>` or the
-dashboard changes one.
+`kitbag.py settings explain <key>` / `kitbag.py rules` show the winning value.
 
 ## Memory and notes
 One store: `kitbag.py note` (no harness auto-memory). One fact per file; the same id at a higher level replaces the lower one.
@@ -54,12 +53,10 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 
 - **Scope:** `--role` (the agents that load it), `--phase`, `--project`, `--repos` / `--paths`, `--when <setting>`; load `start`
   (step 0), `always` (every session), `path` (a Read or Edit of a matching file), `find` (only `note find`).
-- **Step 0:** `note inject --role <skill>` (main session: `--event start`); capped at `notes.cap.start` tokens, highest rank
-  first; `note why` shows what the cap cut.
-- **Save:** `note save "<fact>"`: `--replaces <id>` updates a fact, `--protect` keeps owner words from tidy and expiry; a
-  duplicate bumps the old note; an org term at level kit, a secret, or a rule not from the owner is refused.
-- **Signals vs notes:** /learny turns repeated `bossy.py learn` signals into a kit fix or a note; `note retire` drops a fixed
-  one, and its text saved again flags a regression.
+- **Step 0:** `note inject --role <skill>`, capped at `notes.cap.start` tokens, highest rank first (`note why`: what it cut).
+- **Save:** `note save "<fact>"` (`--replaces <id>`, `--protect` for owner words); an org term at level kit, a secret, or a
+  rule not from the owner is refused.
+- /learny turns repeated `bossy.py learn` signals into a kit fix or a note; a retired note saved again flags a regression.
 
 ## Folder structure
 | Path | Holds |
@@ -102,9 +99,8 @@ Skills: `bossy` (coordinate), `crafty` (build and ship), `crew` (every crew agen
 - **Events:** the coordinator handles runs, flags, decisions, deploys and failures by `skills/bossy/SKILL.md` "Events".
 - **Hooks:** `settings.json` (guard, health, context check, pause) and git hooks (pre-commit lint, pre-push org-term and
   local-file checks): SETUP.md "Wiring".
-- **Polling:** the dashboard server sweeps state every `dashboard.collectSec`; while a run is live a session cron runs
-  `bossy.py supervise -Brief` every `supervise.heartbeatMinutes`; opt-in OS timer: `bossy.py heartbeat install`. Values:
-  `kitbag.py settings explain <key>`.
+- **Polling:** while a run is live a session cron runs `bossy.py supervise -Brief`; opt-in OS timer: `bossy.py heartbeat
+  install`.
 - **Dashboard:** `http://127.0.0.1:<dashboard.port>/`; without a browser: `bossy.py status -Watch`.
 
 ## Contributing

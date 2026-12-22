@@ -30,45 +30,33 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      merge -Mrs <pick MR>` (each commit an equal patch of the source line; a conflict: REFUSED, fix through a main-line MR).
      A re-run resumes the open pick MR. Record and `deploy intest` with the main-line refs.
    - A service restart by hand only through `deploy restart -Env <target>` (busy check re-run on the host right before it;
-     NOT RUN: host busy -> `decide ask`), never a bare service restart. ssh rows: `ssh.manager` systemd | docker | pm2 | custom
-     restartCmd, `ssh.sudo`, `ssh.key` (else `deploy.ssh.key`: a personal path, kit.personal.local.json); awsStack:
-     `ecsService` (`ecsCluster`): a new ECS deployment; laneApk: the app stopped on phones free or leased by -Agent, never
-     another holder's; a row's `command.restart` wins over its kind.
-   - ssh deploys hold `ssh.lockFile` (default `/tmp/kit-deploy-<target>.lock`: the pid) while they run: the plan's DEPLOYING;
-     a CI deploy may write it too.
+     NOT RUN: host busy -> `decide ask`), never a bare service restart; laneApk: only phones free or leased by -Agent, never
+     another holder's. Per kind: `ssh.manager` (systemd | docker | pm2 | custom `restartCmd`), `ssh.sudo`, `ssh.key` (else
+     `deploy.ssh.key`, personal layer), `ecsService` (`ecsCluster`); a row's `command.restart` wins. ssh deploys hold
+     `ssh.lockFile` while they run (the plan's DEPLOYING).
    - Any kind: `deploy run -To <env> -Mrs <refs> -Decision <id> -Agent <you>` (the word you used) runs each row's kind
      `deploy` verb (branch-mr / ci-job / tag: deploy merge; command, or any row's `command.deploy`; ssh: `ssh.deployCmd`;
      awsStack: `template` (repo path) at the deploy head; laneApk: phoney.py build; manual: prints `manual`, a person
      deploys); while it runs the plan says DEPLOYING; UNSUPPORTED / FAILED rows: by hand, then record.
-   - Several targets or repos: `deploy schedule -Env <env> -Mrs <refs>` first. Shape (parallel, serial, staggered or mixed
-     stages) from each row's p50 / p90 (the host's green runs on its deploy branch: start to the deploy job `deploys[].job` done = live, never
-     the whole pipeline, build / deploy split; the deploy log's `timing` lines), edges (`repos[].role` producer -> consumer, `deploys[].after`, `-After` / `-Strict`) and limits
-     (`deploy.schedule` maxParallel, `deploys[].lock`); a consumer finishes at or just after its producer goes live; no
-     history: it waits for live.
+   - Several targets or repos: `deploy schedule -Env <env> -Mrs <refs>` first. Its shape comes from each row's p50 / p90 to
+     the deploy job (`deploys[].job`) done, never the whole pipeline; edges (`repos[].role`, `deploys[].after`, `-After` /
+     `-Strict`) and limits (`deploy.schedule` maxParallel, `deploys[].lock`); a consumer finishes at or just after its
+     producer goes live; no history: it waits for live.
    - A producer's migrations in the batch set the edge: breaking (drop, rename, type change, not null,
      delete; `deploy.schedule.breakingMigrationRx`) = strict (starts only once the producer's deploy succeeded, never on
      the predicted clock), additive (add column / table / index) = the p50 edge (runs in parallel).
-   - `deploy watch -Env <env> -Started <name | target>=<sha>`: one bounded loop; a gate re-planned on elapsed time (past p90:
-     wait for live); a row with a branch and a sha (ssh too) is polled by its pipeline; DONE when its deploy job succeeds and
-     the target holds the sha (green, not live: `NOT LIVE`, watch again). Every line names the pipeline and job ids; the
-     job manual or missing: `NO JOB`, it returns (never timed by the whole pipeline). Post-deploy test jobs (e2e) are reported apart
-     (`pipeline <state> after the deploy job`), never waited for, never gate verify or record (`crafty.py pipes -Branch`,
-     `deploy plan` DEPLOYING, last deploy time: the same).
+   - `deploy watch -Env <env> -Started <name | target>=<sha>`: one bounded loop; DONE when the deploy job succeeds and the
+     target holds the sha (`NOT LIVE`: watch again; `NO JOB`: the job is manual or missing, it returns).
+     Post-deploy test jobs (e2e) are reported apart, never waited for, never gate verify or record.
 3. `bossy.py deploy record -Env <target>[,<target>..] -Mrs <refs> -By <who>`: each a `repos[].deploys` target name (one
    per host deployed), never a host group.
 4. `bossy.py deploy intest -Apply -Env <target> -Mrs <refs>` once live: those MRs' tasks move when all their MRs are live.
-   No -Mrs / -Env: every promoted task, whoever deployed it (the dashboard server's sweep runs it while no opsy is live: FIXED
-   lines; a deployed state it cannot read: a STATUS WATCH). `PAGE` -> the same command again (a cursor per env resumes).
-   A task promoted after its MRs went live moves on its promote (`-Task <id>`, started then; due tasks retried by name); a
-   parent named by `-Task` brings its promoted subtasks. Every MR live but not moved: `LIVE NOT IN TEST` ACT.
-   `-Env` without -Mrs also takes every MR that reached the env's deploy branches in `-Since` (else `-Days`), a person's
-   deploy outside the kit included (`REACH` lines). A full deploy moves every promoted task whose MRs are live, whoever the
-   assignee (`tracker.mineOnly` does not apply to `deploy intest`, the `trackerLists` sweep included).
-5. `bossy.py deploy compare -Repo <name> -From <a> -To <b> [-Since <date|Nd>] [-Until <date>]`: each side's own commits
-   (a cherry-pick counts as present), first-parent merges and shared history, branch-into-branch merges, MR, task and status
-   per row; `-Env <target>`: the deploy branches' pushes (CI runs: merge, fast-forward, reset, force-push; else the fetched
-   ref's reflog, else git dates) and what they brought.
-   Sidecar JSON path printed; `-Json` prints it.
+   No -Mrs / -Env: every promoted task, whoever deployed it (the dashboard sweep runs it while no opsy is live). `PAGE` ->
+   the same command again. `-Env` without -Mrs also takes every MR that reached the env's deploy branches in `-Since`, a
+   person's deploy outside the kit included. `tracker.mineOnly` does not apply here. Every MR live but not moved:
+   `LIVE NOT IN TEST` ACT.
+5. What differs between two branches or envs: `bossy.py deploy compare -Repo <name> -From <a> -To <b> [-Env <target>]
+   [-Json]`.
 
 Deploy kinds (`repos[].deploys[].kind`, else from the row keys): ci-job (branch + job), branch-mr, ssh, awsStack, probe,
 tag, manual, laneApk, command (`{ isDeployed, lastDeploy, isRunning, restart, deploy }` command lines: `{sha} {target}

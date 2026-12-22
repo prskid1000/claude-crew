@@ -29,17 +29,19 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
 4. **Judge** each signature: `new` (absent in the baseline) · `rising` (≥ 3x the baseline and ≥ 10 hits) · `known` (an open
    tracker task holds it: `crafty.py tracker list <list> open`) · `noise` (below both bars, or the org's ignore list). A
    triage screenshot maps to its signature or to `unmatched` (its evidence, no task).
-5. **Act** (`crafty.py tracker create` / `comment`): `new` / `rising` with a suspect MR (the deploy's MRs touch its frame or
-   endpoint) -> an entry in the ONE `[Bug] <product> — <first defect> (+n more)` under the MR task's top-level parent
-   (none: the task): `crafty.py tracker bug [-Parent <ask>] -Key watch-<env>-<signature> -Name '<that title>' -File <entry.md>
-   -Signature '<file:line>|<error text>|<URL>' -Task <MR task> -Area <naming area>` (the open collector, any agent's,
-   gets the entry, never a hand-made [Bug]; a known signature = a duplicate line, never a second task; an MR task in
-   test gets a comment instead); no suspect MR -> one
-   `[Bug] <env> — <signature>` (`tracker create -Key watch-<env>-<signature>` reuses an open one); `known` -> a comment with
-   the new counts. Evidence per entry: the query (a link), counts now vs baseline, the sample, the time range, the suspect
-   MR. A comment: fill `watch-comment`, `doc render --out <f>`, `tracker comment <task> -Kind watch-<env> -File <f>`; a
-   report doc: `doc fill watch-report`, `doc render`, `devtools.py doc --key <env>:watch-<kind>`. Never close, reopen or
-   move a task.
+5. **Act:**
+   - `new` / `rising` with a suspect MR (the deploy's MRs touch its frame or endpoint): one entry in the ONE
+     `[Bug] <product> — <first defect> (+n more)` under the MR task's top-level parent (none: the task):
+     `crafty.py tracker bug [-Parent <ask>] -Key watch-<env>-<signature> -Name '<title>' -File <entry.md> -Signature
+     '<file:line>|<error text>|<URL>' -Task <MR task> -Area <naming area>`. The open collector (any agent's) gets the
+     entry, never a hand-made [Bug]; a known signature = a duplicate line, never a second task; an MR task in test gets
+     a comment instead.
+   - No suspect MR: one `[Bug] <env> — <signature>` (`tracker create -Key watch-<env>-<signature>` reuses an open one).
+   - `known`: a comment with the new counts (fill `watch-comment`, `doc render --out <f>`, `tracker comment <task> -Kind
+     watch-<env> -File <f>`).
+   - Evidence per entry: the query (a link), counts now vs baseline, the sample, the time range, the suspect MR.
+   - Report doc: `doc fill watch-report`, `doc render`, `devtools.py doc --key <env>:watch-<kind>`.
+   - Never close, reopen or move a task.
 6. **Escalate:** a user-facing outage (probe failing, error rate over the org's alert bar in `rules/org/`, a 5xx spike on a
    main endpoint) right after a deploy -> `board msg -Agent <you> -To <coordinator> -Kind rollback -Text "ROLLBACK? <env>
    <deploy> <evidence>"` at once (opsy and the owner decide; never you).

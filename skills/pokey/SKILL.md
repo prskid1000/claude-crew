@@ -32,9 +32,8 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
    never FAIL.
 3. **Test each check:**
    - API: `pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'|@<file>] [-Save <name> -OutDir <abs dir>]`
-     (exit 1 on HTTP 0 / >= 400, body still printed). The `-Save` file is `{meta, request, response: {status, headers, body}}`;
-     a JSON body stays whole up to 4 MB; a bigger or non-JSON body over 200 KB is `{_truncated, text}` (never `json.loads` it).
-     `kitbag.py shape <file>` first; save big list endpoints filtered or paged.
+     (exit 1 on HTTP 0 / >= 400). A big body saves as `{_truncated, text}`: `kitbag.py shape <file>` first; save big list
+     endpoints filtered or paged.
    - Web: `lib/browser.py` (`session(path=...)`; `ui_checks.wait_for(...)`, never a fixed sleep; `mark`, `shot`, `sheet`
      (many shots, one Read); `save_net`; independent checks: parallel runs). UI variants: `devtools.py matrix-scope <task>
      --dir <wt>`, then `lib/matrix.py` (all variants in one browser) + `layout_issues(page)`; stated qualities measured
@@ -81,12 +80,10 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
    - **PENDING**: tested later in another lane (the workflow adds `<code>A`). **findings**: context only.
 6. **Leave:** `results.json` (scoped: `results-retry.json`) gets the rows so far after each check (an earlier try's: keep
    all but NOT_TESTED); each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`; limits:
-   templates.md "Writing standards" `result-note`, `qa-report` (also run.json `envLines`; `results patch [-Check]` and
-   `finalize -Check` share one verdict and fit an over-cap `observed`). Run `pokey.py finalize -RunDir <run> -Code <CODE>
-   -Check -FixNames` (scoped: `-Results <that file>`) until exit 0 (missing evidence: save it or drop the name; duplicate
-   ids: one each; `-Check` and publish: `run_in_background`, then a <= 90 s `until` loop on its output's last line
-   `EXIT=<n>`). Then skills/crew/SKILL.md "End", release seat / phone, close your tab (`s.done()`, never
-   `kill_session`); return the results.
+   templates.md "Writing standards" `result-note`, `qa-report`. Run `pokey.py finalize -RunDir <run> -Code <CODE> -Check
+   -FixNames` (scoped: `-Results <that file>`; `run_in_background`, then a <= 90 s `until` loop on its last line `EXIT=<n>`)
+   until exit 0. Then skills/crew/SKILL.md "End", release seat / phone, close your tab (`s.done()`, never `kill_session`);
+   return the results.
 
 **Result rule** (finalize applies it per task; same for agents and people):
 all pass -> **closed** · own check FAILED or not all tested -> `process.qaResult.fail` (default failedTesting), one QA

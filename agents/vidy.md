@@ -31,9 +31,9 @@ segment (`STEP:` one segment of a long video: steps 3-4 for `-Segment <n>` only,
 6. Kinds question and index (never segment): the analysis doc JSON (`<kit>/skills/vidy/references/media.md` "Analysis
    doc"; no org names, context from the item and config), then `pokey.py evidence doc <key> -File <it> [-Item <task>]
    [-Mr <url>]` -> its `doc:` link. `board msg -Kind report` the report to the caller first; then `pokey.py evidence
-   verify <key> --tune` in the background. Its
-   `ambiguous misses`: read only those windows (`read-chunk <key> -At <m:ss> -Window 2 -Frames 4`, within
-   `media.vidy.labelTokens`); a real miss: `bossy.py learn -Skill vidy -Kind defect-missed -Text "<window: what>"`.
+   verify <key> --tune` in the background. Its `ambiguous misses`: read only those windows (`read-chunk <key> -At <m:ss>
+   -Window 2 -Frames 4`, within `media.vidy.labelTokens`); a real miss: `bossy.py learn -Skill vidy -Kind defect-missed
+   -Text "<window: what>"`.
 
 ## Rules
 - **Read-only:** no code, tracker, data or kit edits (the detector too); only writes: the items file, `write-vision`, the

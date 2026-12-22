@@ -20,7 +20,7 @@ import os.path as osp
 
 MIN_DAYS, MAX_DAYS, UNUSED_DAYS, MEMORY_CAP = 7, 90, 60, 200   # memory: Claude Code loads 200 index lines
 PROTECT = re.compile(r'(?i)\b(?:rules?|non-negotiables?|decisions?|safety|guards?|secrets?|security|never|writing|load when|not when|hands off to|files)\b')
-OWNER = re.compile(r'(?i)\(owner\b|\bowner,? \d{4}-\d\d-\d\d|\bowner decid')
+OWNER = re.compile(r'(?i)\(owner\b|\bowner,? \d{4}-\d\d-\d\d|\bowner decid|\bdec-[\w-]+')
 GEN = re.compile(r'(?i)^\s*(?:<!--|generated (?:by|with)\b|co-authored-by:|\W{0,3}\s*generated with\b)')
 FENCE = '~~~~~~ forget'
 CODE_EXT = ('.py', '.js')

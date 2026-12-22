@@ -1,6 +1,6 @@
 # Evidence media (`pokey.py evidence`, `vidy`)
-Sections: L7-18 Flow · L20-27 Fetchers · L29-41 Detect and index · L43-50 Analysis doc · L52-63 Verify loop and bench ·
-  L65-73 Resources and config
+Sections: L7-18 Flow · L20-27 Fetchers · L29-41 Detect and index · L43-50 Analysis doc · L52-60 Verify loop and bench ·
+  L62-68 Resources and config
 
 Readers: vidy, any agent given a video or screenshot link (pokey "Evidence"), and kitty (detector fixes).
 
@@ -52,22 +52,17 @@ new file, pipeline version, or a change of `detect` / `chunk` / `stt` settings o
 ## Verify loop and bench
 - It runs by script (zero tokens; kitlog `media-verify` / `media-tune`): after vidy's answer, `verify <key> -Tune` runs in
   the background.
-- `label` (every frame, the oracle) is compared with the detector's keyframes; `feedback` records each miss
-  (`<state>/media/feedback.jsonl`) and the clip (`<state>/media/corpus.json`). No miss: `passed`.
-- A miss runs `tune` against the synthetic gate and the corpus: it applies the result (`<state>/media/params.json`) only
-  at corpus recall 1.0 with every gate passing; else it names the clips and windows a kitty (kind fix) must fix in code.
+- `label` (every frame) is compared with the detector's keyframes; each miss is recorded (`<state>/media/`). A miss runs
+  `tune`: its params apply only at corpus recall 1.0 with every gate passing; else it names the clips and windows a kitty
+  (kind fix) must fix in code.
 - vidy only confirms ambiguous misses (cap `vidy.labelTokens`), never edits the detector. Media, labels, corpus, feedback,
   params stay local (git-ignored); the kit holds only the generator code (a test checks it).
-- `bench`: synthetic clips with exact ground truth plus every cached corpus clip; the gate is in `kitlib/pokey/video_bench.py`;
-  `-Record` stores a clip's recall and image tokens, never worse. Evicted corpus media: `index <link>` fetches again.
-  Measured speed and accuracy: `note find media`.
+- `bench`: synthetic clips plus every cached corpus clip (gate: `kitlib/pokey/video_bench.py`).
 
 ## Resources and config
 - One OS lock per video key (a second agent waits, then reads the same cache). STT holds lease `local-stt` (one job, bound
   to its process); the memory gate reserves `stt.ramGB` (kind `local-ai`). A silent server or a wait past `-WaitMinutes`
   prints "waiting for local AI" and indexes without speech. The kit never starts or reconfigures the STT server.
-- Config: `media` in kit.local.json, every key optional (`fetchers`, `<fetcher>.hosts`, `detect`, `corpus`, `chunk`,
-  `stt`, `vidy`); keys and defaults: `DEFAULTS` in `kitlib/pokey/video.py`. `sharepoint.cookies` (`{host | "*": <cookies.txt
-  path>}`): local only. `detect.deltaShare` 0 = full frames only. `vidy.model` = the agent's model; `vidy.docTarget`
-  report | file; `vidy.attach` item | none. Env `KIT_MEDIA_CONFIG`: a JSON file with a media object on top (tests).
+- Config: `media` in kit.local.json, every key optional; keys and defaults: `DEFAULTS` in `kitlib/pokey/video.py`.
+  `sharepoint.cookies` (`{host | "*": <cookies.txt path>}`): local only. Env `KIT_MEDIA_CONFIG`: a media JSON file (tests).
 - Needs: yt-dlp, ffmpeg + ffprobe, Python OpenCV + numpy, Playwright and Chrome / Edge for headless grabs; optional `gws`.

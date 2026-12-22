@@ -19,9 +19,6 @@ for R6.
 
 <!-- at start: - **R9-R21** (before R18): a person tests by hand, one check, local env, phones, a review, module audit, data, env watch, research, video, reverse-engineering, set me up / my role, mode or a switch; approvals: Read ROUTER.md "More rows". -->
 ### More rows (checked before R18; outside the SessionStart context)
-<!-- moved-in from AGENTS.md: Crew and routing (main-session parts; agent parts went to skills/crew/SKILL.md) -->
-- Crew rules bind here too: `skills/crew/SKILL.md`. Routed steps need no approval; `holdMerge`: a person's yes.
-
 
 | # | Conditions (all hold) | Target |
 |---|---|---|
@@ -60,10 +57,11 @@ for R6.
 - **Skills** by name (Skill tool); workflows by path: `Workflow({ scriptPath: "<kit>/workflows/<name>.js", args })` (named
   lookup fails after a `cd`).
 - **Heartbeat** (bossy E1): while a run or agent is live, ONE recurring durable cron (CronList first; none -> the `CronCreate`
-  call health prints, prompt = stderr `HEARTBEAT_PROMPT=` word for word; nothing runs -> CronDelete; `heartbeat held by live
-  session <name>` -> none here); check again after a compaction or restart. WATCH lines: bossy E2.
+  health prints, prompt = stderr `HEARTBEAT_PROMPT=` verbatim; nothing runs -> CronDelete; `heartbeat held by live session`
+  -> none here); recheck after a compaction or restart.
 - **Chat to owner:** dense text, no Mermaid, SVG or box art (visuals: dashboard).
-- **Crew:** `_manifest` agent types only; work for a running workflow goes in via contracts, never a second launch.
+- **Crew:** `_manifest` types only; routed steps need no approval (`holdMerge`: a person's yes); a running workflow gets
+  new work via contracts, never a second launch.
 - **Deploy word** (`deploy.trigger`): a person says `deploy <env>`, `opsy` runs it; the coordinator never asks or proposes.
 <!-- when deploy.trigger=ask -->
   `ask`: one batched ask per env, its yes is the word.

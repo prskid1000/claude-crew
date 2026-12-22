@@ -44,16 +44,14 @@ description: "Load when: an Android phone lane is needed: devy's local test with
   never `up`, `down` or `install` for others. Relaunch or clear: `phoney.py launch -Serial <s> [-Clear]`. Logs: `pokey.py ui
   log <tag>`.
   - Camera: tap the app's camera icon, then `pokey.py ui photo [shutterId]`.
-  - Voice: start the app's listening, then `pokey.py ui mic <16-bit PCM wav | phrase>` (a phrase uses Windows speech).
-    On-device speech needs the language pack (Settings > System > Languages > On-device recognition, once per lane). Lanes
-    boot with `-allow-host-audio`: listening with nothing injected hears the host mic; speakers stay off.
+  - Voice: start the app's listening, then `pokey.py ui mic <16-bit PCM wav | phrase>` (on-device speech needs the
+    lane's language pack once; nothing injected = the host mic).
 - A2b. Lane offline (`phoney.py status` says "down, leased by <you>"): `phoney.py ensure -Agent <id>` cold-boots it and keeps
   the lease and reverses. Lease file gone: `acquire -Agent <id> -Lane <name> -NoInstall`.
 - A3. Before long work off the phone, run `phoney.py release -Agent <id>` (removes reverses); acquire again later.
 - A4. When done, `phoney.py release -Agent <id>`. The next acquire without `-Apk` puts the lane APK back.
-- A5. Recording for vidy: `phoney.py events start -Serial <s>`, then `events stop -Serial <s> -Out <recording>` writes
-  `<recording>.events.json` (taps, swipes, clicks with their text, typing, screens; taps show while it runs). Off by default;
-  turn on with `swarm.config.json` `"events": true`.
+- A5. Recording for vidy (`swarm.config.json` `"events": true`): `phoney.py events start -Serial <s>`, then `events stop
+  -Serial <s> -Out <recording>` writes `<recording>.events.json` (taps, swipes, typing, screens).
 
 ## Lead steps
 - L0. `kitbag.py note inject --role phoney`; write `swarm.config.json` once.
@@ -63,9 +61,8 @@ description: "Load when: an Android phone lane is needed: devy's local test with
   -Lanes <name> -Level cold|snapshots|wipe|recreate`.
   - An adopted AVD (`lanes[].avd`) is never recreated and is wiped only with `-WipeAdopted` on the owner's word (`-Force` does
     not). `up` refuses while it runs outside the lane (close it first); `slim` changes it too.
-  - Image: `devices.avd`, else `swarm.config.json` `avd`. The default `abi` is the host's (`arm64-v8a` or `x86_64`). `gpu` is
-    `host` (default) or a software mode (`swiftshader`: no GPU memory and no GPU lease; emulator 36.4 on Windows crashes on
-    exit with it). A lane made before the virtual mic needs `recreate` for `ui mic`.
+  - Image: `devices.avd`, else `swarm.config.json` `avd` (`abi`: the host's; `gpu`: `host` or `swiftshader`, no GPU lease).
+    A lane made before the virtual mic needs `recreate` for `ui mic`.
   - `slim` turns off the Play Store and Google extras, so Play services cannot fetch modules. One lane keeps them: give its
     `lanes[]` row `"caps": ["play"]` (a `google_apis_playstore` image), then once, while it is free, `avd reset -Lanes <name>
     -Level cold` (`-Level recreate` when it was made from another image).

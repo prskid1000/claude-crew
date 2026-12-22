@@ -40,15 +40,16 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
 4. **Deploy** per the org's deploy rules. Shape first: `bossy.py deploy schedule -Env <env> -Mrs <refs> -Decision <id>
    [-After <consumer>=<producer>] [-Strict ..]` (step 3's order: `-After`; `-Strict` only for a contract the old consumer
    cannot run with; migrations: never); its SHAPE, plan, WHY and PATTERN lines go in the report (PATTERN DIFFERS: tell the
-   coordinator). Start each `start now` target (a deploy branch only through a deploy MR, never a
-   push: `bossy.py deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id> -Agent <you>`, squash off, merged
-   on green), then `bossy.py deploy watch -Env <env> -Started <name>=<merge sha>` as ONE background command (its exit wakes
-   you; never a Monitor on a log or a self-written loop); a target added: stop the old watch, start one with every
-   target; START -> start it, watch again; DONE -> step 5 for that target while the rest run (no CI run: `deploy run`
-   marks it; else `-Finished
-   <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`); FAILED -> step 6 for that target only (dependents
-   HELD). Restart by hand only via `bossy.py deploy restart -Env <target>` (NOT RUN -> `decide ask`). `UNRESOLVED`: stop
-   that target, report its worktree and files; handed back: the same `deploy merge` resumes it.
+   coordinator).
+   - Start each `start now` target: a deploy branch only through a deploy MR, never a push (`bossy.py deploy merge -Repo
+     <checkout> -To <env> -Mr -Mrs <refs> -Decision <id> -Agent <you>`, squash off, merged on green).
+   - Then `bossy.py deploy watch -Env <env> -Started <name>=<merge sha>` as ONE background command (its exit wakes you;
+     never a Monitor on a log or a self-written loop); a target added: stop the old watch, start one with every target.
+   - START -> start it, watch again. DONE -> step 5 for that target while the rest run (no CI run: `deploy run` marks it;
+     else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`). FAILED -> step 6 for that target
+     only (dependents HELD). `UNRESOLVED`: stop that target, report its worktree and files; handed back: the same
+     `deploy merge` resumes it.
+   - Restart by hand only via `bossy.py deploy restart -Env <target>` (NOT RUN -> `decide ask`).
 5. **Verify** (every deploy): test env: `pokey.py deployed -Mrs <refs> -Detail` = DEPLOYED or N/A (MANUAL resolved);
    production: the org rules' version check; services active; each `probe` / health URL answers 200; no new error lines in
    the service logs since the deploy; monitoring error rate vs the hour before. All pass -> `bossy.py deploy record -Env
