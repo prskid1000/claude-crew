@@ -310,9 +310,10 @@ def customer_visible(s):
 def commit_data(s):
     """formats/commit.json data: the subject when naming or the legacy commitFormat makes it, the body rows, trailers."""
     k = str(s.get('key') or '') or task_key(s.get('task'))   # naming: the MR title's form, <type>(<scope>): <change> [<KEY>]
-    subj = naming().make('mr', {**s, 'summary': s.get('change'), 'key': k}) if k and not CFG.get('commitFormat') else fmt_line(CFG['commitFormat'], {**s, 'key': k}) if CFG.get('commitFormat') else ''
+    cf = '' if s.get('conventional') else CFG.get('commitFormat')   # a kit tree keeps its type: an org's commitFormat dropped it (33bb28d17)
+    subj = naming().make('mr', {**s, 'summary': s.get('change'), 'key': k}) if k and not cf else fmt_line(cf, {**s, 'key': k}) if cf else ''
     body = [{x: c[x] for x in ('text', 'technical') if c.get(x)} for c in s.get('changes') or [] if c.get('text')]
-    return {**_line_vals(s, k), 'subject': subj, **({'legacy': True} if CFG.get('commitFormat') else {}), 'body': body + ([{'spec': ', '.join(map(str, _as_list(s['specIds'])))}] if _as_list(s.get('specIds')) else []),   # the S-ids this commit builds
+    return {**_line_vals(s, k), 'subject': subj, **({'legacy': True} if cf else {}), 'body': body + ([{'spec': ', '.join(map(str, _as_list(s['specIds'])))}] if _as_list(s.get('specIds')) else []),   # the S-ids this commit builds
             'trailers': [str(x) for x in s.get('trailers') or []]}
 
 

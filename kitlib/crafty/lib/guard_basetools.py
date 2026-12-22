@@ -107,7 +107,7 @@ _WAIT_VERBS = ((r'land\s+status', 'bossy.py land wait -Branch <kit/branch> -Agen
                (r'\bglab\s+(?:ci|mr)\b|\bgh\s+(?:run|pr\s+checks)\b|/pipelines\b|crafty\.py\S*\s+(?:pipes|mr)\b', 'crafty.py pipes -Mrs <repo!iid> -MaxMinutes 55'),
                (r'tracker\s+(?:show|get|status)', 'crafty.py tracker wait <id> <status> -MaxMinutes 55'), (r'envy\.py\S*\s+(?:status|list)', 'envy.py wait -Id <request> -Wait 55'),
                (r'deploy\s+(?:status|show)', 'bossy.py deploy watch -Env <env>'), (r'board\s+(?:show|inbox)', 'bossy.py board msg -To <agent> (the reply wakes you)'))
-_LONG_RX = (r'(?i)\bpy(?:thon[\d.]*)?(?:\.exe)?["\']?(?:\s+-X\s+\S+)?\s+["\']?\S*kit_tests\.py(?![^;&|\n]*\s(?:-h|--help|--ask-full)\b)'
+_LONG_RX = (r'(?i)(?<!\.)\bpy(?:thon[\d.]*)?(?:\.exe)?["\']?(?:\s+-X\s+\S+)?\s+["\']?\S*kit_tests\.py(?![^;&|\n]*\s(?:-h|--help|--ask-full)\b)'
             r'|(?:crafty\.py\S*\s+(?:check|gate|pipes|tracker\s+wait)|bossy\.py\S*\s+(?:deploy\s+watch|land\s+wait|decide\s+wait|wake\s+wait))\b(?![^;&|\n]*\s(?:-h|--help)\b)'
             r'|envy\.py\S*\s+wait\b|phoney\.py\S*\s+acquire\b|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&|\n]*\s)?(?:build|test|assemble|check)\b'
             r'|\bmvnw?(?:\.cmd)?\s+(?:[^;&|\n]*\s)?(?:package|install|verify|test)\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?build\b|\bng\s+build\b')

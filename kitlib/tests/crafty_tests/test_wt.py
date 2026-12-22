@@ -47,10 +47,24 @@ def test_wt_commit_subfolder(module_kit, outer):
 
 
 @pytest.mark.real
-def test_wt_commit_message_file(module_kit, outer):
+def test_wt_commit_message_file(module_kit, outer, tmp_path):
     (outer / 'msg.txt').write_text('feat: from file\n')
     p = wt(module_kit, outer, 'commit', '-MessageFile', outer / 'msg.txt', cwd=outer / 'outer')
     assert p.returncode == 0 and git(outer / 'outer', 'log', '-1', '--format=%s').stdout.strip() == 'feat: from file'
+    sp, pr, kt = tmp_path / 'c.json', tmp_path / 'pr', tmp_path / 'kt'   # -Spec: an org commitFormat shapes a product commit; a kit tree keeps <type>(<scope>)
+    sp.write_text(json.dumps({'type': 'fix', 'scope': 'wt', 'change': 'keep the type'}))
+    (kt / 'kitlib' / 'bossy').mkdir(parents=True)
+    (kt / 'kitlib' / 'bossy' / 'kitbag.py').write_text('')
+    pr.mkdir()
+    local_cfg(module_kit, {'commitFormat': '{scope}: {change}'})
+    try:
+        for d in (pr, kt):
+            git(d, 'init', '-q', '-b', 'main')
+            (d / 's.txt').write_text('s\n')
+            wt(module_kit, outer, 'commit', '-Dir', d, '-Spec', sp)
+    finally:
+        local_cfg(module_kit, None)
+    assert [git(d, 'log', '-1', '--format=%s').stdout.strip() for d in (pr, kt)] == ['wt: keep the type', 'fix(wt): keep the type']
 
 
 @pytest.mark.real

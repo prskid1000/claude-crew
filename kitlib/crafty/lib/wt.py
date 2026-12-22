@@ -407,7 +407,7 @@ def _commit(o):
     if o.spec:   # commitFormat subject + change bullets
         if msg:
             raise WtError('commit: -Spec or -Message / -MessageFile, not both')
-        r = _py(DEVTOOLS, 'render', 'commit', o.spec)
+        r = _py(DEVTOOLS, 'render', 'commit', o.spec, *(['--conventional'] if paths.is_kit_tree(d) else []))   # the kit's own commits are Conventional
         if r.code:
             raise WtError(f"commit spec: {' '.join(((r.out or '') + chr(10) + (r.err or '')).split(chr(10))).strip()}")
         msg = (r.out or '').rstrip()
