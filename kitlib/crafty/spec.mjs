@@ -10,8 +10,8 @@
 // project's jsdom (no layout: sizes 0); no jsdom -> NOT RUN.
 // <spec>: paths (relative to --dir, default cwd; space/comma-separated) or a path part ("price-calc"); none = all (slow).
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
-// Sections: L22-26 kit paths · L28-167 spec shim · L169-229 registry · L231-294 runner · L295-358 angular · L359-400 jsdom ·
-//   L401-458 main
+// Sections: L22-26 kit paths · L28-167 spec shim · L169-229 registry · L231-295 runner · L296-359 angular · L360-401 jsdom ·
+//   L402-459 main
 import Module, { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
@@ -244,6 +244,7 @@ for (let i = 0; i < args.length; i++) {
 const say = (m) => console.log(`[node-spec] ${m}`)
 
 // --self-check: the shim's own matcher cases (no esbuild, no project); exit 0 all passed, 1 a failure
+if (selfCheck && wanted.length) { say('--self-check takes no spec paths'); process.exit(2) }
 if (selfCheck) {
  install()
  const boom = (E, m) => () => { throw new E(m) }

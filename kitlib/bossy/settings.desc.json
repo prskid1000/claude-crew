@@ -688,7 +688,7 @@
   "secrets.command": "CLI lines for command secret store ({name}, {prefix}); no set = read-only",
   "secrets.command.*": "{entry} = verb (get, set, list, delete) -> its command line",
   "secrets.store": "Test login and secret backend: file, env, keychain or command",
-  "stack.presets": "Stack presets allowed to detect build, test, lint commands; unset = all",
+  "stack.presets": "Allowed stack presets: stack names (go, rust) or adapter names (presets = all built-ins); unset = all; false or [] = none",
   "storage.toolCaches": "Tool cache folders sized by storage scan when disk runs low",
   "supervise.osTimer": "OS heartbeat scheduler: unset = offered, true = installed, false = off, or scheduler name (mode)",
   "supervise.output": "Supervise -Brief result target: html link, chat tables, or both",

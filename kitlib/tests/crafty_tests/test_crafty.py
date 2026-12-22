@@ -451,14 +451,23 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
     import crafty.lib.stack_presets   # noqa: F401  registers core + presets
     gm.mkdir()
     (gm / 'go.mod').write_text('module x\n', encoding='utf-8')
-    for on, want in ((['go'], 'go'), (['presets'], 'go'), (['rust'], None), (False, None)):
-        monkeypatch.setattr('crafty.lib.stack.setting', lambda k, d=None, on=on: on)
+    from _kit import adapters
+    monkeypatch.setitem(adapters.ADAPTERS['stack'], 'mylocal', {'detect': lambda a: 'mine' if osp.exists(osp.join(a['dir'], 'mine.txt')) else None})
+    for on, want in ((['go'], 'go'), (['presets'], 'go'), (None, 'go'), (['rust'], None), (False, None), ([], None)):   # None: null = unset = all
         monkeypatch.setattr('crafty.lib.stack.effective', lambda on=on: {'stack': {'presets': on}})
         if want:
             assert gs(str(gm))['stack'] == want, on
         else:
             with pytest.raises(LookupError):   # a build file no allowed preset detects
                 gs(str(gm))
+    monkeypatch.setattr('crafty.lib.stack.effective', lambda: {'stack': {'presets': ['rust']}})
+    (gm / '.claude-stack.json').write_text('{"stack": "custom"}', encoding='utf-8')   # ['rust']: the go preset's commands are dropped
+    assert all(v is None for v in gs(str(gm))['commands'].values())
+    os.remove(str(gm / 'go.mod'))
+    os.remove(str(gm / '.claude-stack.json'))
+    (gm / 'mine.txt').write_text('x', encoding='utf-8')
+    monkeypatch.setattr('crafty.lib.stack.effective', lambda: {'stack': {'presets': ['mylocal']}})
+    assert gs(str(gm))['stack'] == 'mine'   # a local adapter by its name
     ks = kitfn('crafty.lib.check', 'kit_stack', 'crafty')
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')

@@ -2,12 +2,12 @@
 .claude-stack.json overrides (stack, commands, deps). Presets: crafty.lib.stack_presets (core first, then stack.presets).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok, a FAILED stop = 1.
 
-Sections: L19-51 get_stack · L54-73 find_stack · L76-96 stack"""
+Sections: L19-52 get_stack · L55-74 find_stack · L77-97 stack"""
 import json, os
 import os.path as osp
 
 from _kit import adapters
-from _kit.config import effective, setting
+from _kit.config import effective
 from _kit.jsonio import read_json
 from _kit.proc import run_exe
 from _kit import cli
@@ -21,9 +21,9 @@ def get_stack(d):
     c = dict.fromkeys(KEYS)
     # stack.presets (owner dec-kit-ask-6): unset = all; a list = the allowed preset names (a stack name such as go, or an adapter
     # name; 'presets' = every built-in one); false / [] = none
-    on = setting('stack.presets', None)
+    on = (effective().get('stack') or {}).get('presets')   # null = unset = all (setting() reads [] as None too)
     names = {str(x) for x in on} if isinstance(on, list) else {on} if isinstance(on, str) else set()
-    raw = 'presets' in (effective().get('stack') or {})
+    raw = on is not None
     det, s = {'dir': d, 'commands': c, 'deps': []}, None
     reg = adapters.ADAPTERS.get('stack', {})
     order = [(k, v) for k, v in reg.items() if k == 'core'] + [(k, v) for k, v in reg.items() if k != 'core' and v and (not raw or names)]
@@ -33,6 +33,7 @@ def get_stack(d):
             if s and raw and k != 'core' and not names & {k, s}:
                 s = None   # a preset the list does not allow: its commands go too
                 c.update(dict.fromkeys(KEYS))
+                det['deps'] = []
     deps = list(det['deps'])
     ovr = read_json(osp.join(d, '.claude-stack.json'))
     ovr = ovr if isinstance(ovr, dict) else None
