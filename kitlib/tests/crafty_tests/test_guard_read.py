@@ -259,6 +259,8 @@ def test_markdown_webfetch_file_route_once(tmp_path, monkeypatch):   # usage -Co
         f(f'{d}/llms.txt', 'rechy')   # a kit agent with Bash
     assert not any(f(u, at) for u, at in ((f'{d}/en/hooks', ''), (f'{d}/x.md', 'claude-code-guide'), (f'{d}/x.md', 'no/such'),
                                            ('https://github.com/o/r/blob/main/README.md', '')))   # HTML, no Bash, a bad type, a host that runs the prompt
+    monkeypatch.setattr(guard_client, 'cache_dir', lambda: '')
+    assert f(f'{d}/en/other.md') is None   # no read log: never a deny that cannot turn into a pass
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
