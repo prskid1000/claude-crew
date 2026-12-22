@@ -26,8 +26,8 @@ function takeConfig(out) {
  const c = jl('CONFIG', out); takeCommon(c, ARGS0.config || {})
  if (c.qaLanes && typeof c.qaLanes === 'object' && Object.keys(c.qaLanes).length) QL = c.qaLanes
  if (typeof c.intermittentRx === 'string' && c.intermittentRx) { try { INTERMITTENT = new RegExp(c.intermittentRx, 'i') } catch (e) { log(`WARNING: qa.intermittentRx is no regex (${e.message}): the default stays`) } }
- const n = (v, d) => (Number.isFinite(v) ? v : d)   // a CONFIG without the key keeps the default
- HANDOFFS = n((c.maxHandoffs || {}).testy, HANDOFFS); RETEST_SHARE = n(c.retestShare, RETEST_SHARE); BROKEN_SHARE = n(c.brokenShare, BROKEN_SHARE); FLAKY_RUNS = n(c.intermittentAttempts, FLAKY_RUNS)
+ const n = (v, d, lo, hi = Infinity) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d)   // a CONFIG without the key keeps the default
+ HANDOFFS = Math.round(n((c.maxHandoffs || {}).testy, HANDOFFS, 0)); RETEST_SHARE = n(c.retestShare, RETEST_SHARE, 0, 1); BROKEN_SHARE = n(c.brokenShare, BROKEN_SHARE, 0, 1); FLAKY_RUNS = Math.round(n(c.intermittentAttempts, FLAKY_RUNS, 1))
 }
 function takeSteps() {   // after takeConfig (STEPS)
  VERIFY = stepOn('steps.test.verify', null, 'on'); LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.test.learn', null, 'on')]
@@ -273,7 +273,7 @@ ${finds || '(none)'}`
 }
 
 // ---- verify: retries, verify and final prompts
-// the tester's count, else 5 for flaky-looking FAILs (qa.intermittentRx)
+// the tester's count, else qa.intermittentAttempts for flaky-looking FAILs (qa.intermittentRx)
 let INTERMITTENT = /time[d ]?out|took too long|\b50[234]\b|cold[- ]start|stall|intermittent|flak|busy|rate[- ]limit/i
 function attemptsNeeded(c) {
  return Math.max(c.attempts || 1, INTERMITTENT.test(`${c.observed || ''} ${c.what_was_done || ''}`) ? FLAKY_RUNS : 1)

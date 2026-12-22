@@ -152,9 +152,11 @@ RUNS = [   # (args, replies, step labels, DONE line)
      ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'learn'],
      'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F3: pass 2/2, fail 0, not tested 0, out of scope 0, pending 0 (saved: partial) | F2: pass 0/1, fail 1, not tested 0, out of scope 0, pending 0'),
 ]
+RUNS.append((RUNS[0][0], {**RUNS[0][1], 'record-args': recorded({'retestShare': 0.2}, '{}'), 'retest:F1': checks('F1', check('C4', 'PASS'))},   # CONFIG qa.retestShare: 1 of 4 > 20%
+             ['saved', 'record-args', 'test:F1', 'retest:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'learn'], RUNS[0][3]))
 
 
-@pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup', 'retry-keeps-its-fails', 'resume-skips-saved'])
+@pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup', 'retry-keeps-its-fails', 'resume-skips-saved', 'config-retest-share'])
 @pytest.mark.real
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
