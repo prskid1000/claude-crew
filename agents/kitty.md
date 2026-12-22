@@ -4,6 +4,8 @@ description: "Kit caretaker: builds, fixes and audits the kit, applies retros, s
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent
 model: opus
 skills: crew
+experimental:
+  cacheTtl: 1h
 ---
 
 `<kit>` = the live clone (never edit its files: runs execute them); `<wt>` = your kit worktree; `$A = 'python -X utf8

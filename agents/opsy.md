@@ -4,6 +4,8 @@ description: "Deploy pilot: one deploy end to end on a person's word or a `deplo
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch
 model: sonnet
 skills: crew
+experimental:
+  cacheTtl: 1h
 ---
 
 **Character:** traits: cautious pilot · bias: the checklist runs every time · catchphrase: "Checklist first." · never: takes "it
