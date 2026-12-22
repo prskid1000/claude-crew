@@ -425,6 +425,26 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert f'{tmp_path.as_posix()}/kitlib/sub/tool.py' in run(f'python -X utf8 {tmp_path.as_posix()}/skills/sub/tool.py')['rewrite']   # tidy-27: skills/<s>/ -> kitlib/<s>/
     assert f'it is at {tmp_path.as_posix()}/kitlib/sub/tool.py' in run(f'python -X utf8 {tmp_path.as_posix()}/kitlib/nosuch/tool.py')   # learny-11: a missing kitlib folder
     assert 'it is at' not in (run(f'python -X utf8 {tmp_path.as_posix()}/kitlib/nosuch/other.py') or '')
+    (tmp_path / 'kitlib' / 'pokey').mkdir()   # step prompts name kit entry scripts bare: their kitlib path runs (python or command word)
+    (tmp_path / 'kitlib' / 'pokey' / 'pokey.py').write_text('', encoding='utf-8')
+    (tmp_path / 'kitlib' / 'bossy').mkdir()   # tmp_path is a kit tree: a cwd inside it resolves there
+    (tmp_path / 'kitlib' / 'bossy' / 'kitbag.py').write_text('', encoding='utf-8')
+    pk = f'python -X utf8 {tmp_path.as_posix()}/kitlib/pokey/pokey.py seat release -Agent a'
+    assert run('python -X utf8 pokey.py seat release -Agent a')['rewrite'] == pk and run('python -X utf8 tool.py') is None   # entry scripts only
+    gd = importlib.import_module('crafty.lib.guard')
+    assert gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': str(tmp_path)}).script_rewrite('pokey.py seat release -Agent a') == pk
+    assert 'kitlib' not in gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': str(tmp_path)}).script_rewrite(f'cd {sub.as_posix()} && pokey.py x')   # after a cd: no guess
+    bt = 'python -X utf8 pokey.py seat release -Agent a'   # in the kit: a bare name is still a kit run (no foreground timeout cap)
+    gb = importlib.import_module('crafty.lib.guard_basetools')
+    assert gb.check_base_tools({'cmd': bt, 'raw': bt, 'rw': bt, 'hook': {'tool_name': 'Bash', 'tool_input': {'command': bt, 'timeout': 600000}, 'cwd': gs.paths.KIT_DIR}, 'config': {}}) is None
+    wt = tmp_path / 'wt'   # a cwd inside another kit tree: that tree's script
+    (wt / 'kitlib' / 'bossy').mkdir(parents=True)
+    (wt / 'kitlib' / 'bossy' / 'kitbag.py').write_text('', encoding='utf-8')
+    assert gs.bare_kit_script('kitbag.py', str(wt)) == f'{wt.as_posix()}/kitlib/bossy/kitbag.py'
+    assert 'kitlib' not in str(run(f'cd {wt.as_posix()} && python -X utf8 kitbag.py x') or '')   # after a cd: no guess (python form too)
+    assert 'kitlib' not in gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': str(tmp_path)}).script_rewrite('Push-Location /x; pokey.py a')
+    (tmp_path / 'pokey.py').write_text('', encoding='utf-8')
+    assert run('python -X utf8 pokey.py seat release -Agent a') is None   # the cwd's own file wins
     r3 = run(f'pwsh -NoProfile -File {(sub / "none" / "probe.ps1").as_posix()}')   # ref-ok: the launcher the guard reads
     assert r3 and 'script-fault path-missing' in r3 and 'no script' in r3
     gone = (tmp_path / 'gone-wt').as_posix()   # faults 2026-12-08
