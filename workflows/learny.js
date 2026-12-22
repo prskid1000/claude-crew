@@ -11,9 +11,10 @@ export const meta = {
  ],
 }
 
-// Sections: L15-59 shared · L60-74 args · L75-104 ingest · L106-116 route · L118-165 judge · L167-201 land · L203-216 close
+// Sections: L15-127 shared · L128-138 args · L139-168 ingest · L170-180 route · L182-233 judge · L235-269 land · L271-284 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
-// the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
+// the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
+// Sections: L1-113 shared
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
 // launch record: bossy.py launch -Self checks the args file by FNV-1a (-Fnv) or by value (-Canon: same values, other bytes)
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
@@ -57,6 +58,73 @@ let RELAUNCH = 2
 const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|lease|pipeline))/i
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
+// run setup (kitPaths() first): args, kit paths, launch record, CONFIG, budget, decide waits
+const argsOf = (hint) => { if (typeof args !== 'string') return args || {}; try { return JSON.parse(args) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): ${hint}`) } }
+// = kit.example.json _paths (lint RUNTIME-MAP)
+const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/", "retros": "logs/retros/", "qa-runs": "work/qa-runs/"}, "durable": {}}
+const ABS = /^([A-Za-z]:|[\\/])/, trim = (p) => p.replace(/[\\/]+$/, '')
+// paths: rel + the Bash line of every STEP prompt
+let KITP = {}
+const kitPaths = (kd, rd) => { const kit = trim(kd || '.claude'), rel = ABS.test(kit) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.'
+ return (KITP = { kit, rt: trim(rd || `${kit}/.runtime`), rel, paths: `${rel}\nKit commands run in Bash as written.`, orch: `python -X utf8 ${kit}/kitlib/bossy/bossy.py` }) }
+const rp = (n) => (n in KP.durable ? `${KITP.kit}/.state/${KP.durable[n]}` : `${KITP.rt}/${KP.runtime[n]}`).replace(/\/$/, '')
+const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
+// one command by a cheap agent: { ok, output: its last line, or all (whole) }
+const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false, again = '' } = {}) => unfilled(cmd, label) ||
+ agent(`STEP: run exactly this in Bash${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else.${again}${KITP.paths}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
+// launch -Self's echo: RECORDED, CONFIG (+ BUDGET with a plan), SUM (outcomes.launch_sum)
+const recOk = (s, plan = true) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
+// the launch record (a resume needs it byte-exact): a.argsFile is the record, else the args go to <launches>/args-<wf>-<run>.json; ex: more flags
+async function recordArgs(wf, run, a, phaseName, plan0 = '', ex = '') {
+ const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
+ const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${KITP.paths}
+${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
+<<<ARGS
+${json}
+ARGS>>>
+`}${w ? 1 : 2}. Run in Bash, as one call: ${KITP.orch} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? '-NoTasks ' : `-Fnv ${fnv(json)} `}-Canon ${fnv(canon(a).sort().join('\n'))} ${ex}${vf}${plan ? `-Plan '${plan}'` : ''}
+Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG JSON lines too: SUM checks them) ${w ? '' : '(MISMATCH: write the file again once, re-run).'} (LIVE: stop, no re-run.)`
+ for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ['record-args-verify', '-Verify ']]) {
+  const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' }), out = unwrap(r && r.output)
+  const lv = /^LIVE .*/m.exec(out)   // the live clone lags: a retry would record on the old script
+  if (lv) throw new Error(`${lv[0]} (not started)`)
+  if (r && r.ok && recOk(out, plan)) return out
+  log(`${label}: echo unusable: ${out.slice(0, 160)}`)
+ }
+ throw new Error(`launch -Self output re-worded twice: not started${w ? ` (or ${file} differs)` : ''}`)
+}
+// CONFIG; ov = args.config wins (a resume replays it)
+const takeCommon = (c, ov = {}) => { setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels(); if (c.runOn) RUNON = c.runOn
+ const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl))); if (c.steps && c.steps._) STEPS = c.steps }
+// BUDGET line: over the cap refused; at stopAt no new work. measure: pre = end commands, same step (their lines returned)
+const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
+async function measure(phaseName, pre = []) {
+ const r = await runStep([...pre, `${KITP.orch} budget -Run '${RUN}' -Json`].join('; '), 'budget', phaseName, { whole: pre.length > 0 }).catch(() => null)
+ const out = unwrap(r && r.output).split('\n'), j = out.filter((l) => l.startsWith('{')).pop()
+ try { const b = JSON.parse(j); BUD.spent = b.spent; BUD.min = b.minutes; BUD.guess = 0 } catch {}
+ return r ? out.filter((l) => l.trim() && l !== j) : null
+}
+// before new work, measured only near the stop line; rest: what stops
+async function spendGate(ph, rest) {
+ if (BUD.stop || !BUD.cap) return !BUD.stop
+ BUD.guess += BUD.unit
+ if (BUD.spent + BUD.guess < 0.6 * BUD.stopAt * BUD.cap) return true
+ await (BUD.m = BUD.m || measure(ph).then(() => { BUD.m = null }))
+ if (BUD.spent >= BUD.stopAt * BUD.cap && !BUD.stop) { BUD.stop = true; log(`BUDGET: spent ${BUD.spent} of the cap ${BUD.cap}: ${rest}`) }
+ return !BUD.stop
+}
+// decide wait in 1-min foreground slices (the guard blocks a background poll loop), rerun on PENDING; a failed step: twice more
+const WAIT_STOP = new Map()
+async function waitAnswer(id, label, tries, ph = 'Decide') {
+ for (let t = 0, bad = 0; t < tries; t++) {
+  const w = await runStep(`${KITP.orch} decide wait -Id ${id} -MaxMinutes 1`, label, ph, { ok: 'when it prints ANSWERED', again: ' On PENDING, return that line at once: never rerun the command (the workflow loop reruns it).' })
+  if (w && w.ok) return w.output
+  const o = String((w && w.output) || '').trim(), nd = /(^|\n)no decision \S+/.test(o)
+  if (/(^|\n)PENDING \S+/.test(o)) { bad = 0; continue }
+  if (nd || ++bad > 2) return WAIT_STOP.set(id, nd ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`), null
+ }
+ return WAIT_STOP.set(id, 'no answer within the wait'), null
+}
 // ---- args: all optional
 /* args (all optional): {
  kitDir: 'C:/work/.claude',  // absolute (recommended); default '.claude' under workspace root
@@ -64,30 +132,26 @@ const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd,
  mandate: ['<the owner words, verbatim>'],  // as for every workflow (bossy step 3): the judge reads it as WHY
  model: '<model>',  // every step on it (a live models.override: supervise names it); default haiku / sonnet
 } */
-const A = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass an object with the keys above (or none)') } })()
+const A = argsOf('pass an object with the keys above (or none)')
 const badArgs = Object.keys(A).filter((k) => !['kitDir', 'runtimeDir', 'mandate', 'model'].includes(k))   // refused, never dropped
 if (badArgs.length) throw new Error(`learny.js args refused: unknown ${badArgs.join(', ')}`)
-const C = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
-const RT = (A.runtimeDir || `${C}/.runtime`).replace(/[\\/]+$/, '')
-// kit paths by name: the same names and values as kitlib/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
-const KP = {"runtime": {"retros": "logs/retros/", "launches": "work/launches/", "agents": "work/agents/"}, "durable": {}}
-const rp = (n) => (n in KP.durable ? `${C}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
+const { kit: C, paths: PATHS } = kitPaths(A.kitDir, A.runtimeDir)
 // ---- ingest: the launch record (a resume needs the args byte-exact) + the script step (ingest + checks)
-const PATHS = (/^([A-Za-z]:|[\\/])/.test(C) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
- '\nKit commands run in Bash as written.'
 const AJ = JSON.stringify(A), AF = `${rp('launches')}/args-learny.json`
 const STEP = { type: 'object', properties: { ok: { type: 'boolean' }, record: { type: 'string' }, prep: { type: 'string' }, run: { type: 'string' }, route: { type: 'string' } }, required: ['ok', 'record', 'prep', 'run'] }
-MODELS.step = A.model || TIERS.fast   // a local runOn step (onLocal)
+// stage -> tier (TIERS, MODELS: the shared section); args.model: every step on it
+const MT = { step: TF, stepRetry: TB, judge: TB }, PIN = A.model ? { models: { step: A.model, stepRetry: A.model, judge: A.model } } : {}
+takeCommon({}, PIN)
 const agentOn = async (p, o) => { const lr = await onLocal(p, o); return lr && typeof lr === 'object' ? lr : agent(lr ? `${lr}\n${p}` : p, o) }
 phase('Ingest')
 let P = null, RUN = 'learny', RO = ''   // N3 run id from the prep step (an old tidy-<n> run resumes as is); RO: its route line
-for (const [label, model] of [['prep', A.model || 'haiku'], ['prep-retry', A.model || 'sonnet']]) {
+for (const [label, model] of [['prep', MODELS.step], ['prep-retry', MODELS.stepRetry]]) {
  const r = await agent(`STEP: record this workflow's launch args, then run the script step. Do exactly this, nothing else:${PATHS}
 1. Write the line between the markers to ${AF} with the Write tool, byte for byte (one line of JSON; no markers, nothing added):
 <<<ARGS
 ${AJ}
 ARGS>>>
-2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script learny.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:2,kitty/:1,revy/:1'
+2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script learny.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${MODELS.step}:2,kitty/:1,revy/:1'
  (MISMATCH = the file differs: write it again once, re-run. LIVE = stop, skip steps 3-4.) record = its full output.
 3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
@@ -97,7 +161,7 @@ ARGS>>>
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Ingest', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
  const lv = /^LIVE .*/m.exec(String((r && r.record) || ''))   // launch -Self: the live clone lags (or a pull changed workflows/): relaunch
  if (lv) return { applied: [], proposedForApproval: [], rejected: [], report: lv[0] }
- try { P = JSON.parse((r && r.prep) || ''); RO = String(r.route || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; STEPS = cf.steps || STEPS; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
+ try { P = JSON.parse((r && r.prep) || ''); RO = String(r.route || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; takeCommon(jl('CONFIG', r.record) || {}, PIN); break } catch (e) { P = null }
 }
 if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'learny prep failed twice: run bossy.py learny prep by hand' }
 log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ledger ${P.ledger || '-'}, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
@@ -131,34 +195,38 @@ const WHY = A.mandate && [].concat(A.mandate).length ? `\nWHY: the owner asked, 
 const AREAS = [].concat(R.areas || []).filter((a) => a && /^[a-z]+$/.test(a.area) && a.digest)
 const AJS = AREAS.map((a) => `${rp('retros')}/${RUN}-${a.area}.json`), KJ = `${rp('retros')}/${RUN}.json`, KIT = !!(R.kit && R.digest)
 const NOLESSON = stepOn('steps.learn.lessons', null, 'on') ? '' : '\nLESSONS OFF (steps.learn.lessons): never run note save; a lesson verdict is "proposed" with its text.'
+// judge steps both judges share: board join, the lesson note, a fix row + its to-do, the report
+const JOIN = (s) => `python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject ${s} -Area kit (S = its SESSION).`
+const SAVE = '"<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific (names a product, host, tracker, DB or tool our config picks): --project <name>) -> "applied"'
+const FIX_ROW = (id) => `a "proposed" row with the exact edit (file, function, new value), every route of its step (AGENTS.md "Routes"), and a kit to-do item: python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${id}.md ${id}-p<n> "<proposal, no ·>" <its g-id>`
+const WRITE = (j) => `Write ${j} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }] } (ids, paths, commands in backticks; each entry names its [g-...] ids: only those leave the ledger's open list), then python -X utf8 ${C}/kitlib/crafty/devtools.py render retro ${j} ${j.replace(/\.json$/, '.md')}; python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
+Return the lists and the report path (.md).`
 const AP = (a, j) => `Kind retro (area judge, ${a.area}): judge only the ${a.n} issue groups of ${a.digest}. Read-only on the kit: no worktree, no edit; the Land phase ships your fix verdicts and folds your lessons, Close runs learny done.${PATHS}${WHY}${NOLESSON}
 Time box: ${P.minutes || 3} min. Read that file (a line's source only when you need it to decide).
-0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject retro-${a.area} -Area kit (S = its SESSION).
+0. ${JOIN(`retro-${a.area}`)}
 1. One verdict per [g-...] line (a "seen again" or "Hit again" line is a regression: a fix):
- lesson (only when no script, guard, check or default can prevent it; the reason in its entry): python -X utf8 ${C}/kitlib/bossy/kitbag.py note save "<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific: --project <name>) -> "applied";
- fix: a "proposed" row with the exact edit (file, function, new value), every route of its step (AGENTS.md "Routes"), and a kit to-do item: python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}-${a.area}.md ${RUN}-${a.area}-p<n> "<proposal, no ·>" <its g-id>;
+ lesson (only when no script, guard, check or default can prevent it; the reason in its entry): python -X utf8 ${C}/kitlib/bossy/kitbag.py note save ${SAVE};
+ fix: ${FIX_ROW(`${RUN}-${a.area}`)};
  reject: a "rejected" row with why.
-2. Write ${j} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }] } (each entry names its [g-...] ids), then python -X utf8 ${C}/kitlib/crafty/devtools.py render retro ${j} ${j.replace(/\.json$/, '.md')}; python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
-Return the lists and the report path (.md).`
-const ARP = Promise.all(AREAS.map((a, i) => agentOn(AP(a, AJS[i]), { label: `judge:${a.area}`, phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' })
+2. ${WRITE(j)}`
+const ARP = Promise.all(AREAS.map((a, i) => agentOn(AP(a, AJS[i]), { label: `judge:${a.area}`, phase: 'Judge', schema: RESULT, agentType: 'kitty', model: MODELS.judge })
  .catch((e) => (log(`judge:${a.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed area: its groups stay open for the next retro
 const JP = `Kind retro (kit judge): judge the ${R.kit} lines of ${R.digest}: verdicts only. Read-only on the kit: no worktree, no edit; the Land phase ships fix verdicts and folds lessons, Close runs learny done.${PATHS}${WHY}${NOLESSON}
 Time box: ${P.minutes || 3} min. Read that file (nothing else unless a line needs its source to decide).${AREAS.length ? `\nArea judges take ${AREAS.map((a) => `${a.area} (${a.n})`).join(', ')}: their groups are not yours.` : ''}
-0. python -X utf8 ${C}/kitlib/bossy/bossy.py board join -Type kitty -Run ${RUN} -Subject retro -Area kit (S = its SESSION).
-1. Notes (python -X utf8 ${C}/kitlib/bossy/kitbag.py note): a "Signal groups" line with "-> lesson ... [<id>]" = bump <id>; a group without one = save "<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific (names a product, host, tracker, DB or tool our config picks): --project <name>) -> "applied"; a single signal only when it is a clear win or a hard failure; a "seen again" line = a regression: a fix.
+0. ${JOIN('retro')}
+1. Notes (python -X utf8 ${C}/kitlib/bossy/kitbag.py note): a "Signal groups" line with "-> lesson ... [<id>]" = bump <id>; a group without one = save ${SAVE}; a single signal only when it is a clear win or a hard failure; a "seen again" line = a regression: a fix.
  A note at (3×) or more and still true -> a "proposed" short rule in its SKILL.md or rules/*.md (its lander retires the note).
 2. "Outcomes" lines (results, not friction): a repeat cause or an area / agent with most fix rounds -> a note (--role of the step that failed) or a proposed rule edit for the brief or check that would have caught it.
  A "waste:" signal (ref waste:<role>:<kind>) is never left open: a fix naming its ref (its commit carries the trailer "Waste-Fix: <its ref>"), or close it: python -X utf8 ${C}/kitlib/bossy/bossy.py learn -Skill <role> -Kind false-positive -Text "<why not>" -Ref <its ref>.
-3. Scripts, defaults, templates (guard blocks, script errors, slow builds, failed upkeep steps, every "No kit fix" line; a lesson alone only when no script, guard, check or default can prevent it, its reason in "rejected"): a "proposed" row with the exact edit (file, function, new value), every route of its step (AGENTS.md "Routes"), and a kit to-do item: python -X utf8 ${C}/kitlib/bossy/kitbag.py state todo add ${rp('agents')}/kitty/kit-${RUN}.md ${RUN}-p<n> "<proposal, no ·>" <its g-id>.
-4. Write ${KJ} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }] } (ids, paths, commands in backticks; each entry names its [g-...] ids: only those leave the ledger's open list), then python -X utf8 ${C}/kitlib/crafty/devtools.py render retro ${KJ} ${KJ.replace(/\.json$/, '.md')}; python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
-Return the lists and the report path (.md).`
+3. Scripts, defaults, templates (guard blocks, script errors, slow builds, failed upkeep steps, every "No kit fix" line; a lesson alone only when no script, guard, check or default can prevent it, its reason in "rejected"): ${FIX_ROW(RUN)}.
+4. ${WRITE(KJ)}`
 // hollow: nothing listed and no report path, or pending words
 const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
 let res = null
 for (let n = 0; KIT && n <= RELAUNCH; n++) {
  if (n) { log(`judge:kit: relaunch ${n}/${RELAUNCH} (${res ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
  res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). ${KJ.replace(/\.json$/, '.md')} exists -> return its lists, write nothing.\n${JP}` : JP,
-  { label: n ? `judge:kit@redo${n > 1 ? n : ''}` : 'judge:kit', phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' }).catch((e) => (log(`judge:kit: ${String(e.message || e).slice(0, 160)}`), null))   // kitty kind retro: sonnet (bossy K1)
+  { label: n ? `judge:kit@redo${n > 1 ? n : ''}` : 'judge:kit', phase: 'Judge', schema: RESULT, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`judge:kit: ${String(e.message || e).slice(0, 160)}`), null))   // kitty kind retro: sonnet (bossy K1)
  if (res && !hollow(res)) break
  if (n === RELAUNCH) res = null }
 const AR = await ARP
@@ -187,7 +255,7 @@ Findings: ${JSON.stringify(rv.findings || [])}` : `no review came back: never la
 3. python -X utf8 ${C}/kitlib/bossy/bossy.py board leave -Session S.
 Return applied ("<g-ids>: <change> (<sha>)" each, boarded ones only), proposedForApproval (left open), rejected, report = ${x.todo}.`
 const landOne = async (x) => {
- const o = { phase: 'Land', agentType: 'kitty', model: A.model || 'sonnet' }
+ const o = { phase: 'Land', agentType: 'kitty', model: MODELS.judge }
  const l = await agentOn(LP(x, x.area === 'kit' && FOLD), { ...o, label: `land:${x.area}`, schema: LAND })
  if (!l || !l.sha) return l   // nothing committed: nothing to review or board
  const rv = await agent(RVP(x, l), { label: `review:${x.area}`, phase: 'Land', schema: REVIEW, agentType: 'revy', ...(A.model ? { model: A.model } : {}) }).catch((e) => (log(`review:${x.area}: ${String(e.message || e).slice(0, 160)}`), null))

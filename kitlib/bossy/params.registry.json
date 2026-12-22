@@ -322,5 +322,5 @@
   "kitTests.stableDays": "quantile tier=structural src=gap default=14 floor=7 ceil=60 unit=d",
   "phone.uiDumpRetryMs": "config tier=behaviour fixed=onesided default=1500 unit=ms"
  },
- "_literals": {"kitlib/bossy/lib/storage.py": 1, "kitlib/crafty/devtools.py": 2, "kitlib/crafty/devtools_render.py": 2, "kitlib/pokey/lib/browser.py": 8, "workflows/testy.js": 1}
+ "_literals": {"kitlib/bossy/lib/storage.py": 1, "kitlib/crafty/devtools.py": 2, "kitlib/crafty/devtools_render.py": 2, "kitlib/pokey/lib/browser.py": 8, "workflows/testy/p2-run.js": 1}
 }

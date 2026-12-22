@@ -14,7 +14,7 @@ const results = await pipeline(
   if (open.length) { const why = `producer(s) ${open.join(', ')} not MERGED: not started (outcome.afterMerge)`; say(a, why); return { id: a.id, error: why, blocked: why, waitFor: open } }
   return releasing(a, 'Build', async () => {
   const dbt = a.debate && MODE !== 'resume' ? debateOrAsk(a, { ...a.debate, trigger: 'brief' }, 'Build') : null
-  const ph = PHASED && !['spike', 'repro'].includes(a.kind)
+  const ph = PHASED && !NO_CODE_KINDS.includes(a.kind)
   let r = await agent(buildPrompt(a) + (ph ? PH.code : ''), dvo(a, 'build', 'Build'))
   if (!r) return { id: a.id, error: stopWhy(a, 'build') }
   // a HANDOFF keeps its phase; no report: earlier stands
