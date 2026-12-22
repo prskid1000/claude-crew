@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-659 recover · L662-711 release · L713-839 cost · L841-926 scan ·
-  L928-1277 faults · L1279-1398 popups · L1400-1433 characters · L1435-1586 tools · L1588-1683 org layer
+Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-659 recover · L662-711 release · L713-840 cost · L842-927 scan ·
+  L929-1278 faults · L1280-1399 popups · L1401-1434 characters · L1436-1587 tools · L1589-1684 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -742,7 +742,7 @@ function mock(label) {
   case 'route': return { ok: true, output: JSON.stringify({ digest: '/ws/.claude/<runtime>/logs/retros/digest-kit.md', kit: 3, areas: [{ area: 'bossy', digest: '/ws/.claude/<runtime>/logs/retros/digest-bossy.md', n: 2 }], judges: 2, booked: 4, pending: 1, dropped: 0, faults: 0, ask: '' }) }
   case 'judge': case 'land': return { applied: ['x'], proposedForApproval: ['fix y [g-00000001]'], rejected: [], report: 'r.md' }
   case 'record-args': case 'record-args-retry': case 'record-args-verify': {   // launch -Self's lines + their SUM (FNV-1a, as the workflows check it)
-   const ln = 'BUDGET {"cap":0,"estimate":0,"stopAt":0.8}\nCONFIG {"roles":{"api":"producer","app":"consumer"},"qaLanes":{"web":{"kind":"web","parallel":5,"followUp":"app"},"api":{"kind":"api","parallel":5,"followUp":"app"},"app":{"kind":"app","devices":"android"}}}'
+   const ln = 'BUDGET {"cap":0,"estimate":0,"stopAt":0.8}\nCONFIG {"roles":{"api":"producer","app":"consumer"},"qaLanes":{"web":{"kind":"web","parallel":5,"followUp":"app"},"api":{"kind":"api","parallel":5,"followUp":"app"},"app":{"kind":"app","devices":"android"}},"results":' + (process.argv[3] || '[]') + '}'   // results: pokey RESULTS, as usage.workflow_config (testy refuses a CONFIG without them)
    let h = 0x811c9dc5; for (let i = 0; i < ln.length; i++) { h ^= ln.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
    return { ok: true, output: `RECORDED\n${ln}\nSUM ${h.toString(16).padStart(8, '0')}` } }
   default: return 'ok'
@@ -785,7 +785,8 @@ def workflow_calls(kit):
         src = osp.join(tmp, 'cost.mjs')   # ref-ok: a temp node ES module that renders the workflows
         with open(src, 'w', encoding='utf-8') as fh:
             fh.write(COST_MJS)
-        rc, o, e = run([node, src, kit], timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
+        from pokey.lib.results import RESULTS
+        rc, o, e = run([node, src, kit, json.dumps(list(RESULTS))], timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
     try:
         calls = json.loads(o).get('calls', [])
     except ValueError:
