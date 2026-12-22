@@ -425,6 +425,12 @@ def test_project_name_is_one_folder():
     assert ns[1]['project'] == 'rm-hm-web-shared' and notes.proj_slug('../x') == 'x'
 
 
+def test_port_names_stay_on_notes():
+    """Migrate and render moved to notes_port.py: every moved name still resolves on notes, as the same object."""
+    from _kit import notes, notes_port
+    assert all(getattr(notes, n) is getattr(notes_port, n) for n in notes._MOVED['_kit.notes_port'])
+
+
 def test_org_term_refused_at_kit_and_default_levels(kit_env, monkeypatch):
     from _kit import notes
     monkeypatch.setattr(notes, 'org_terms', lambda: ['acmecorp'])

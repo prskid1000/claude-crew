@@ -15,7 +15,7 @@ local-env APK; `datay` for DB marks, restores, seed.
 | `envy.py`, `lib/*.py` | steps 1-6; owner verbs: Rules |
 | `references/reference.md` | steps 2-4 (a NOTICE, wait or lane you do not follow); Rules (editing `localEnv`, owner verbs) |
 | `references/db.md` | Local testing step 2 ("Test data"); Rules (DB drift, migration layers, `mark` / `restore` / `seed` / `tenant` / `dbtemp`) |
-| `lib/db_engines.py`, `lib/db_presets.py`, `lib/tenant_*.py`, `adapters/db_flashback.py` | Rules: DB engines, marks, restore, tenants (db.md) |
+| `lib/db_engines.py`, `lib/db_presets.py`, `lib/tenant_*.py`, `adapters/db_*.py` | Rules: DB engines, marks, restore, tenants (db.md) |
 | `lib/shared_builds.py`, `lib/lane_standard.py`, `lib/mysql_base_move.py` | step 2: shared builds, lanes; `doctor`; base env move (reference.md) |
 | `adapters/*.local.py` | org-only: `adapters.register('envy-verb', <verb>, {ops, run})` adds a verb; db-engine / tenant-model / migration alike |
 

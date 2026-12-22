@@ -388,7 +388,7 @@ def test_structure_compare_skips_the_system_tablespace():
 
 def test_mask_salt(tmp_path, monkeypatch):
     """db_flashback mask: with no profile salt every run on a machine uses one random salt from the state folder; a profile salt wins."""
-    from envy.adapters import db_flashback as fb
+    from envy.adapters import db_mask as fb
     monkeypatch.setattr(fb, 'kit_path', lambda name, create=False: str(tmp_path))
     a = fb.machine_salt()
     assert len(a) == 32 and fb.machine_salt() == a and fb.Masker({}).salt == a and fb.Masker({'salt': 'org'}).salt == b'org'
@@ -400,3 +400,9 @@ def test_mask_salt(tmp_path, monkeypatch):
     (tmp_path / 'old.sql.profile.json').write_text('{"extends":"personal"}')
     (tmp_path / 'new.sql.profile.json').write_text('{"_salt":"machine-v1"}')
     assert not ts.same_salt(str(tmp_path / 'old.sql'), 'machine-v1') and ts.same_salt(str(tmp_path / 'new.sql'), 'machine-v1')
+
+
+def test_mask_names_stay_on_db_flashback():
+    """The mask verb moved to db_mask.py: every moved name still resolves on db_flashback, as the same object."""
+    from envy.adapters import db_flashback, db_mask
+    assert all(getattr(db_flashback, n) is getattr(db_mask, n) for n in db_flashback._MOVED['db_mask'])

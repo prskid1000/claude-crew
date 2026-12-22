@@ -199,6 +199,12 @@ def test_failed_checks_keep_each_screen_under_one_id():
     assert [(c['screen'], c['saw']) for c in T.failed_checks([new, old])] == [('Packages T4', 'a'), ('Packages T2', 'b')]
 
 
+def test_ask_bug_names_stay_on_tracker():
+    """The ask bugs moved to ask_bugs.py: every moved name still resolves on tracker, as the same object."""
+    from _kit import ask_bugs
+    assert all(getattr(T, n) is getattr(ask_bugs, n) for n in T._MOVED['_kit.ask_bugs'])
+
+
 def test_tracker_jira_requests(tr, monkeypatch):
     monkeypatch.setenv('JIRA_BASE_URL', 'https://j.example/')
     monkeypatch.setenv('JIRA_EMAIL', 'e@x')

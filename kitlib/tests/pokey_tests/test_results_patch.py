@@ -382,6 +382,12 @@ def test_finalize_bug_area_from_tested_task():
     assert key_area(['t1', 't2', 't3'], keys.get) == 'WEB-ORD' and key_area(['t1', None], keys.get) == ''
 
 
+def test_finalize_publish_name_stays_on_finalize():
+    """The publish step moved to finalize_publish.py: finalize still resolves it, as the same object."""
+    from pokey.lib import finalize, finalize_publish
+    assert all(getattr(finalize, n) is getattr(finalize_publish, n) for n in finalize._MOVED['pokey.lib.finalize_publish'])
+
+
 def test_finalize_bug_needs_an_ask_unless_top_level():
     """A [Bug] with no ask is refused unless it is top-level (finalize files another feature's defect with top=True)."""
     from _kit import tracker
