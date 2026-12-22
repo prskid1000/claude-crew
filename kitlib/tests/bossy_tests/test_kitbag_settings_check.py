@@ -226,7 +226,7 @@ def test_settings_explain(module_kit):
 
 
 # ---- S2 + handoff points: launch -Check writes a live override into the args; a local model's own budget row
-CFG = {'models': {'override': {'model': 'm-all', 'until': '2026-11-30T00:00+05:30'}},
+CFG = {'models': {'override': {'model': 'm-all', 'until': '2026-11-30T00:00+05:30'}, 'local': {'baseUrl': 'http://localhost:1235'}},   # the local proxy
        'budget': {'models': [{'match': 'moe-35b', 'row': 'local-moe'}, {'match': 'dense-27b', 'row': 'local-dense'}]}}
 
 
@@ -250,10 +250,10 @@ def _row(b):
 
 def test_s2_launch_override(s2):
     add = kitfn('bossy.lib.usage', 'add_launch_override')
-    first, second = list(add(s2) or []), list(add(s2) or [])
+    first, second = add(s2), add(s2)   # the note line once, then nothing to write
     sa = json.load(open(s2, encoding='utf-8'))
     t = sa['config']['tiers']
-    assert any(re.match('MODEL OVERRIDE m-all', x) for x in first) and len(second) == 0
+    assert re.match('MODEL OVERRIDE m-all', first or '') and second is None
     assert (t['fast'], t['balanced'], t['strong'], sa['runDir']) == ('m-all', 'm-all', 'm-all', 'C:/runs/G')
 
 

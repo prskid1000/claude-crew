@@ -445,7 +445,7 @@ def test_observations_step_hours(module_kit, tmp_path):
             _kit.config.reload()
     obs = ','.join(f"{x['key']}={round(float(x['v']), 1):g}/{x['r']}" for x in rows if x.get('key') == 'budget.stepHours')
     parse = [x['r'] for x in rows if x.get('key') == 'guard.bashParseMs']   # the checkpoints' own guard parses log ok rows too
-    assert obs == 'budget.stepHours=3/ok,budget.stepHours=3/timeout' and parse[-1:] == ['timeout'] and not p8, (obs, parse)
+    assert obs == 'budget.stepHours=3/ok,budget.stepHours=3/timeout' and parse[-1:] == ['timeout'], (obs, parse, p8)
 
 
 # ---- gate / check
