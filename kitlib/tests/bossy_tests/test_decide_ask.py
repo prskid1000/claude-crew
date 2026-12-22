@@ -156,6 +156,12 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypa
     assert [r['id'] for r in seen['x']['rollup']['triage']['rows']] == ['C2']
     monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'description': '<!-- kit:delivery -->'})
     assert not task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and not task_rollup.rollup_checks('', 'B-1.md', 'B-1', [])
+    calls = []   # markers rewrite: the memo is cleared after the describe write, so the next read sees the new text
+    monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'name': 'x', 'description': '<!-- kit:items -->a<!-- /kit:items -->'})
+    monkeypatch.setattr(task_rollup.adapters, 'has_cap', lambda *a: True)
+    monkeypatch.setattr(task_rollup.adapters, 'invoke', lambda *a, **k: calls.append(('invoke', a[2])))
+    monkeypatch.setattr(task_rollup.tracker, 'clear_memo', lambda t: calls.append(('clear', t)))
+    assert task_rollup.update_task_markers('T1') == 'MARKERS T1: rewritten' and calls[-2:] == [('invoke', 'describe'), ('clear', 'T1')]
     # every child closed: the rollup closes the parent, unless the parent has its own MRs (testing closes those)
     monkeypatch.setattr(task_rollup.tracker, 'set_status', lambda t, s: closed.append(t) or 'ok')
     for own, want in ((['java!9869'], []), ([], ['P1'])):

@@ -542,19 +542,20 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
 
 def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, monkeypatch):
     """All merged: promoted past a closed duplicate; a lone closed MR: ATTENTION. A deferred hold clears when a newer wave lists each item
-    done; a launched run with no wave file is a run. Promote reads the live status: a task closed after the beat's cached view stays closed."""
+    done; a launched run with no wave file is a run. A cached 'failed testing' is read again live: a task closed since then stays closed."""
     from _kit import jsonio, paths, tracker
     from bossy.lib import track
     st, mrs, sets = failed_task
-    st['F1'], mrs['w!3'] = 'review', 'closed'
-    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!1']))
     view = tracker.get_task
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {**view(i), 'status': 'closed'} if fresh else view(i))
     t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
     t.promote(t.load('F1'), [])
     assert not sets and jsonio.read_tracking()['tasks']['F1']['done']
     monkeypatch.setattr(tracker, 'get_task', view)
-    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False))
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[]))
+    st['F1'], mrs['w!3'] = 'review', 'closed'
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))
     track.run_track('run', task='F1', detail=True)
     assert sets[-1][:2] == ('F1', 'promoted') and jsonio.read_tracking()['tasks']['F1']['done']
     mrs['x!4'] = 'merged'   # a closed MR alone in its repo is no duplicate: ATTENTION

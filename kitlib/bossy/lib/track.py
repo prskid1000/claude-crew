@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-128 refs · L131-1091 track · L1094-1138 rebuild · L1141-1155 verb"""
+Sections: L16-54 helpers · L57-128 refs · L131-1093 track · L1096-1140 rebuild · L1143-1157 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -185,7 +185,7 @@ class _Track:
 
     # tracker + host reads
     def task_status(self, i, fresh=False):
-        """Fetch the tracker status string for a task, pruning deleted tasks; fresh: skip the beat's cached view."""
+        """Fetch the tracker status string for a task, pruning deleted tasks; fresh: skip the cross-beat cache (a view made in this beat is still used)."""
         try:
             return str((tracker.get_task(i, fresh=fresh) or {}).get('status') or '')
         except Exception as e:
@@ -967,7 +967,9 @@ class _Track:
     def promote(self, o, ig):
         """Advance a task through its configured post-merge statuses when eligible."""
         quiet, tk = self.f['quiet'], o['task']
-        now = self.task_status(tk, fresh=True)   # never backwards (a person may have closed it since the beat's cached view)
+        now = self.task_status(tk)   # never backwards (QA may have closed it)
+        if tracker.status_is(now, 'failedTesting'):   # back= skips set_status's forward-only check: a cross-beat cached view could reopen a closed task
+            now = self.task_status(tk, fresh=True)
         if self.gone.get(tk):
             self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
             return
