@@ -431,6 +431,8 @@ def mini_kit(tmp_path_factory):
     (base / 'kitlib' / 'tests' / 'crafty').mkdir()
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_g.py').write_text('def test_ok():\n    assert True\n', encoding='utf-8')
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_c.py').write_text('def test_boom():\n    assert False, "boom"\n', encoding='utf-8')
+    (base / 'kitlib' / 'tests' / 'crafty' / 'test_m.py').write_text('import pathlib\n\n\ndef test_edits():\n    pathlib.Path(__file__).with_name("m.txt").write_text("x")\n', encoding='utf-8')   # an edit mid-run
+    (base / '.gitignore').write_text('/.runtime/\n/.state/\n__pycache__/\n', encoding='utf-8')
     for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base']):
         git(base, *a)
     return str(base)
@@ -451,6 +453,7 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     green = _run(mini_kit, tmp_path, '--area', 'g')
     assert green.returncode == 0, green.stdout + green.stderr
     assert re.search(r'(?m)^== g \(\d+ s\): 1 passed$', green.stdout) and '0 failure(s) in 1 area(s)' in green.stdout and not osp.exists(fail_dir)
+    assert 'TREE-MOVED' not in green.stdout
     temps = osp.join(mini_kit, '.runtime', 'tmp', 'kit-tests')
     assert os.listdir(temps) == []   # a passed run's pytest temp is gone
     red = _run(mini_kit, tmp_path, '--area', 'c')
@@ -462,6 +465,9 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     assert re.match(r'area c: exit 1, \d+ s of a \d+ s run, .*RAM (\d+%|not measured) at start / (\d+%|not measured) at end', body) and 'FAIL test_boom' in body
     receipts = [json.loads(x) for x in Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]
     assert receipts[-1]['areas'] == {'c': 'fail'} and receipts[0]['areas'] == {'g': 'pass'}
+    moved = _run(mini_kit, tmp_path, '--area', 'm')   # its test edits the kit: the green it ran belongs to no tree
+    assert moved.returncode == 0 and 'TREE-MOVED' in moved.stdout, moved.stdout + moved.stderr
+    assert len(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()) == len(receipts)
 
 
 @pytest.mark.real

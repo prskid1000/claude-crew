@@ -554,6 +554,9 @@ def _py_code(r):
         return None
 
 
+TEST_SHARED = ('kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py', 'kitlib/tests/pytest.ini')   # every area's run reads them
+
+
 def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
     recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own).
@@ -563,10 +566,9 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
     diffs, a_txt, a_rel = {}, {}, {}
 
     def rel(a):
-        """The area's pytest file (kitlib/tests/<marker>/test_<area, - as _>.py), relative to root."""
+        """The area's pytest files (kitlib/tests/<marker>/test_<area, - as _>.py, every marker: kit_tests.py area_files), relative to root."""
         if a not in a_rel:
-            hit = glob.glob(osp.join(root, 'kitlib', 'tests', '*', f"test_{a.replace('-', '_')}.py"))
-            a_rel[a] = osp.relpath(hit[0], root).replace('\\', '/') if hit else ''
+            a_rel[a] = tuple(osp.relpath(h, root).replace('\\', '/') for h in sorted(glob.glob(osp.join(root, 'kitlib', 'tests', '*', f"test_{a.replace('-', '_')}.py"))))
         return a_rel[a]
 
     named_seen, tree_seen = {}, {}
@@ -578,8 +580,10 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
 
     def named_in(a, f):
         if a not in a_txt:
-            a_txt[a] = (jsonio.read_text(osp.join(root, rel(a))) or '') if rel(a) else ''
+            a_txt[a] = '\n'.join(jsonio.read_text(osp.join(root, x)) or '' for x in rel(a))
         if re.search(r'(?<![\w.-])' + re.escape(f.split('/')[-1]) + r'(?![\w-])', a_txt[a]):
+            return True
+        if f.endswith('.py') and re.search(rf'(?m)^\s*(?:from|import)\s+{re.escape(f.split("/")[-1][:-3])}\b(?!\.)', a_txt[a]):   # from helpers import x: the pythonpath top-level import
             return True
         pkg, _, mod = (f[7:-3].replace('/', '.') if f.startswith('kitlib/') and f.endswith('.py') else '').rpartition('.')   # kitfn('crafty.lib.gate'), from crafty.lib import gate
         return bool(mod) and re.search(rf'(?<![\w.]){re.escape(pkg)}\.{mod}\b|from {re.escape(pkg)} import [^\n]*\b{mod}\b', a_txt[a]) is not None
@@ -611,7 +615,7 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
             if t not in diffs:
                 c, o = diff(t, tree)
                 diffs[t] = ['?'] if c else o
-            tree_seen[t, a] = not any(f == '?' or (f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)
+            tree_seen[t, a] = not any(f == '?' or (f in (*rel(a), *TEST_SHARED) or a in f_area.get(f, []) or named(a, f)
                                       or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f))) and code_changed(t, f) for f in diffs[t])   # strict: a kit file the pick never mapped
         return tree_seen[t, a]
     red = []
