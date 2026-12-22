@@ -6,6 +6,7 @@ import re
 
 import pytest
 from helpers import node_js, run_workflow
+from pokey.lib.results import RESULTS
 
 ARGS = {'select': {'statuses': ['inTest']}, 'target': 'env-a', 'kitDir': '/ws/.claude', 'mandate': ['test the deployed tasks']}
 RUN_DIR = '/ws/runs/testy-env-a'
@@ -153,7 +154,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
      ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'learn'],
      'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F3: pass 2/2, fail 0, not tested 0, out of scope 0, pending 0 (saved: partial) | F2: pass 0/1, fail 1, not tested 0, out of scope 0, pending 0'),
 ]
-RUNS.append((RUNS[0][0], {**RUNS[0][1], 'record-args': recorded({'retestShare': 0.2}, '{}'), 'retest:F1': checks('F1', check('C4', 'PASS'))},   # CONFIG qa.retestShare: 1 of 4 > 20%
+RUNS.append((RUNS[0][0], {**RUNS[0][1], 'record-args': recorded({'retestShare': 0.2, 'results': list(RESULTS)}, '{}'), 'retest:F1': checks('F1', check('C4', 'PASS'))},   # CONFIG qa.retestShare: 1 of 4 > 20%
              ['saved', 'record-args', 'test:F1', 'retest:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'learn'], RUNS[0][3]))
 
 
@@ -164,6 +165,8 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
     assert out['result']['retroDue'] is True and out['result']['unpublished'] == (['F3'] if 'partial' in done else []), out   # a cut publish: finalize, no retest
     prompts = {c['label']: c['prompt'] for c in out['calls']}
+    enum = next(c['schema']['properties']['checks']['items']['properties']['result'].get('enum') for c in out['calls'] if c['label'].startswith('test:'))
+    assert enum == (list(RESULTS) if '"results"' in replies['record-args']['output'] else None), enum   # the result enum: launch CONFIG results (pokey RESULTS)
     testers = [p for k, p in prompts.items() if re.match(r'(test|retest|retest-strong|envfix-retest|handoff):', k)]   # a stopped run keeps each finished check
     assert testers and all('SAVE AS YOU GO' in p and 'to the LAST STEP file' in p for p in testers), testers[:1]
     assert all('exit 5 PAUSE (a resume reruns this item)' in p and 'stop (no board join, no checkpoint)' in p and p.index('seat acquire') < p.index('board join')
