@@ -5,11 +5,11 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-355 parse · L358-479 rows"""
+Sections: L15-354 parse · L357-478 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
-from _kit import jsonio, paths
+from _kit import jsonio, os_, paths
 from bossy.lib.util import fparam, parse_at
 
 # ---- parse: transcript lines -> one session record
@@ -111,7 +111,6 @@ _HELPERS = frozenset(('ls', 'echo', 'date', 'printf', 'true', 'false', 'sleep', 
                       'measure-object', 'select-string'))   # 'other'
 _MODEL = re.compile(r'"model":"([^"]+)"')
 _TITLE = re.compile(r'"aiTitle":"((?:[^"\\]|\\.)*)"')
-_NUM = [re.compile(rf'"{k}":(\d+)') for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'ephemeral_1h_input_tokens')]
 SWEEP_BYTES = 64 * 2 ** 20   # parse budget per sweep: a huge first read spreads over sweeps
 CACHE_WRITE_SEC = 900   # the ~5 MB cache changes every sweep (0.9 GB/day): rewritten at most this often; a skipped write only re-reads
 
@@ -245,7 +244,7 @@ def _line(rec, ln, gap):
     mid = mm.group(1) if mm else ''
     model = md.group(1) if md and md.group(1) != '<synthetic>' else (rec.get('model') or '')
     rec['model'] = model
-    uu = [int(x.group(1)) if (x := rx.search(ln)) else 0 for rx in _NUM]
+    uu = os_.usage_vector(ln)
     prev = rec['lastU'] if mid and mid == rec['lastId'] else [0] * 5   # one message streams over lines: count its last usage once
     dv = [uu[i] - prev[i] for i in range(5)]
     tv = rec['tok'].setdefault(model, [0] * 5)

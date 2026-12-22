@@ -14,11 +14,11 @@ only on disk is rescued by the script, no model needed.
   `bossy.py orphan done -Name <record|branch> -Why <reason>` (work checked and kept out of main, e.g. pre-rewrite history) hides it
   until its branch tip moves or its worktree gets dirty.
 - A pool slot record whose task is in test, promoted or closed, with no work only on disk, is stale: removed, an INFO flag says so.
-Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
+Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-121 helpers · L124-239 work · L242-261 slot · L264-328 records · L331-360 flags · L363-395 status agents ·
-  L398-420 verb"""
+Sections: L30-130 helpers · L133-248 work · L251-270 slot · L273-337 records · L340-375 flags · L378-410 status agents ·
+  L413-435 verb"""
 import datetime, json, os, re, time
 import os.path as osp
 from typing import Literal
@@ -89,6 +89,15 @@ def _holder_state(r):
     return util.holder_alive(r if r.get('holderPid') else {**r, 'holderPid': r.get('pid'), 'holderStart': r.get('pidStart')})
 
 
+def _own_holder(r):
+    """_holder_state of a row whose holder process is its own; None for a subagent's row (its transcript, recorded at beat, is not
+    its caller session's: the shared session process outlives it, so only its beat and transcript tell)."""
+    tx, cs = str(r.get('transcript') or ''), str(r.get('callerSession') or '')
+    if cs and str(r.get('type') or '') != 'coordinator' and osp.splitext(osp.basename(tx))[0] != cs:
+        return None
+    return _holder_state(r)
+
+
 def _live_rows(rows, now, grace):
     def live(r):
         if r.get('paused'):
@@ -98,7 +107,7 @@ def _live_rows(rows, now, grace):
             return True
         if r.get('status') == 'left':
             return False
-        if _holder_state(r) is True:
+        if _own_holder(r) is True:
             return True
         m = util.minutes_since(r.get('beat'), now)
         return m is not None and m < grace
@@ -166,7 +175,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         if mins < grace:
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
-        held = any(_holder_state(r) is True for r in all_ if orphan_live(p, b, [r]))   # a claiming row's session process lives (a sweep may have marked it left): never touched
+        held = any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r]))   # a claiming row's own session process lives (a sweep may have marked it left): never touched
         fix, pf = bool(auto_fix and ts and mins >= rescue and not held and (may_rescue is None or may_rescue())), ''
         sec = [x for x in dirty if x.startswith('??') and host.secret_named(osp.basename(x[3:].strip('"')))]
         gd = _g1(p, 'rev-parse', '--absolute-git-dir')
@@ -332,14 +341,20 @@ def orphan_records(kit=None, dropped=None):
 RESCUE_SEC = 180   # one rescue's worst case: commit (60 s, the pre-commit lint hit it 12-22) + push (120 s); else it waits a beat
 
 
+def supervise_prefetch_orphans(sw=None):
+    """An -AutoFix sweep's scan and rescue run first (prefetch), while RESCUE_SEC of the budget is left; a rescue starts only then
+    (12-22: rescues in live kitties' worktrees made a 298 s flags step; the flags step starts with ~170 s of 240 left)."""
+    if sw is not None and sw.auto_fix and paths.KIT_DIR:
+        orphan_work(auto_fix=True, kit=paths.KIT_DIR, may_rescue=lambda: sw.deadline - time.time() >= RESCUE_SEC)
+
+
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):
-    """Emit ACT ORPHAN flags for every open orphan record during supervise sweep; a rescue starts only with RESCUE_SEC of the
-    sweep left (12-22: rescues in live kitties' worktrees made a 298 s flags step)."""
+    """Emit ACT ORPHAN flags for every open orphan record during supervise sweep (an -AutoFix sweep scanned in prefetch)."""
     kit, at = kit or paths.KIT_DIR, at or util.now()
     if not kit:
         return []
-    ok = (lambda: sw.deadline - time.time() >= RESCUE_SEC) if sw is not None else None
-    orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board, may_rescue=ok)
+    if not (sw is not None and auto_fix):
+        orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
     dropped = []
     recs = orphan_records(kit, dropped)
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]

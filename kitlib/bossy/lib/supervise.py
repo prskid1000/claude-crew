@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-148 context · L151-278 workflows · L281-399 board · L402-512 status · L515-641 tracker ·
-  L644-779 QA · L782-819 decisions · L822-875 retro · L878-912 anomalies · L915-1061 sweep · L1064-1101 server ·
-  L1104-1315 heartbeat
+Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-401 board · L404-514 status · L517-643 tracker ·
+  L646-781 QA · L784-821 decisions · L824-877 retro · L880-914 anomalies · L917-1064 sweep · L1067-1104 server ·
+  L1107-1318 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -85,6 +85,8 @@ class Sweep:
         if t:
             self.hook_secs[t.split(':')[-1]] = round(now - t0, 2)
         self._phase = (target, now)
+        if self.cur:   # the API ledger names the hook (12-22: 'flags (mr.changes) 60' named no caller)
+            os.environ['KIT_API_WHO'] = f"{self.cur}:{target.split(':')[-1]}" if target else self.cur
 
     def flag(self, level, what, action, **cols):
         from _kit import steps
@@ -1035,8 +1037,9 @@ def _finish(sw, state, now, write):
             sw.ran.pop('dashboard data', None)
     state['sweep'] = sw.learn()
     if write:   # the collector's gather is not a sweep
+        pg = sys.modules.get('crafty.lib.process_gates')   # its API_TOP: this beat's top API callers
         log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5}, 'hooks': {k: v for k, v in sw.hook_secs.items() if v >= 2},
-                                         'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out)})
+                                         'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out), 'api': list(getattr(pg, 'API_TOP', []))})
         with locks.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
             _keep_others(state, jsonio.read_json(state_file(), {}) or {}, time.time())
             jsonio.write_atomic(state_file(), jsonio.dumps(state))

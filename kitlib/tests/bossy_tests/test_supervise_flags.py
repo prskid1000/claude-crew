@@ -236,7 +236,12 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     adapters.invoke('tracker', 'apifake', 'view', {'id': 9})
     assert not osp.exists(ld)
     pg.start_api_beat()
-    assert pg.api_beat_flag() is None   # under the cap
+    from bossy.lib import supervise as sup
+    sw = sup.Sweep(time.time(), {}, budget=60)   # a flags hook's calls name it: '<section>:<hook>'
+    sw.cur = 'flags'
+    sw.phase('bossy.lib.deploys:supervise_flags_deploys')
+    adapters.invoke('tracker', 'apifake', 'view', {'id': 7})
+    assert pg.api_beat_flag() is None and pg.API_TOP == ['flags:supervise_flags_deploys (view) 1']   # under the cap; every beat's top callers go to the sweep log line
     monkeypatch.setattr(T, '_ensure', lambda: 'apifake')   # a later beat reuses a view (supervise.apiCacheMinutes); a kit write, fresh or age refetch
     racing = []   # a kit write that lands during the view: that view is not kept
     monkeypatch.setattr(T, '_view', lambda x: (racing and (T.clear_memo(x), racing.pop()), adapters.invoke('tracker', 'apifake', 'view', {'id': x}))[-1])

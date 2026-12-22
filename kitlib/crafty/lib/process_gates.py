@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-458 api budget · L461-608 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-612 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -436,6 +436,9 @@ def api_room():
     return max(0, int(params.num('supervise.apiCallsPerBeat')) - len(api_calls()))
 
 
+API_TOP = []   # the last beat's top callers ('<who> (<verb>) <n>')
+
+
 def api_beat_flag():
     """End the beat: ledger and memo dropped; over supervise.apiCallsPerBeat -> one WATCH naming the top 3 callers, else None."""
     import shutil
@@ -446,14 +449,15 @@ def api_beat_flag():
         shutil.rmtree(osp.join(paths.kit_path('cache'), 'api-memo', os.environ.pop('KIT_API_BEAT')), ignore_errors=True)
     params.add_obs('supervise.apiCallsPerBeat', len(calls))
     cap = params.num('supervise.apiCallsPerBeat')
-    if len(calls) <= cap:
-        return None
     by = {}
     for c in calls:
         p = (c.split(' ', 2) + ['', ''])
         k = f'{p[2]} ({p[1]})'   # the verb too: the WATCH names what to cache
         by[k] = by.get(k, 0) + 1
-    top = [f'{k} {n}' for k, n in sorted(by.items(), key=lambda x: -x[1])[:3]]
+    API_TOP[:] = [f'{k} {n}' for k, n in sorted(by.items(), key=lambda x: -x[1])[:6]]   # the calls log's sweep line: every beat measurable
+    if len(calls) <= cap:
+        return None
+    top = API_TOP[:3]
     return {'level': 'WATCH', 'what': f"API budget: {len(calls)} host / tracker adapter verbs this beat (supervise.apiCallsPerBeat {cap:g}): {', '.join(top)}",
             'action': 'Cache or back off the top caller (kitty kind fix); raise the cap in kit.local.json only for a real need.'}
 

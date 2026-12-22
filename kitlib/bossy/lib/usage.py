@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-121 helpers · L124-428 usage · L431-667 runs · L670-1082 pass · L1085-1386 page · L1389-2033 context ·
-  L2036-2273 context flags · L2276-2416 waste · L2419-2575 split · L2578-2789 budget · L2792-2895 handoffs · L2898-2941 limits ·
-  L2944-3067 workflow config · L3070-3080 dead runs · L3083-3200 reset
+Sections: L23-121 helpers · L124-427 usage · L430-666 runs · L669-1081 pass · L1084-1385 page · L1388-2018 context ·
+  L2021-2258 context flags · L2261-2401 waste · L2404-2560 split · L2563-2774 budget · L2777-2880 handoffs · L2883-2926 limits ·
+  L2929-3052 workflow config · L3055-3065 dead runs · L3068-3185 reset
 """
 import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
@@ -122,7 +122,6 @@ def transcript_root():
 
 
 # ---- usage: one transcript's totals since its last read offset (append-only files); per message id; vector [in, out, cr, cw, cw1]
-_NUM_RX = {k: re.compile(rf'"{k}":(\d+)') for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'ephemeral_1h_input_tokens')}
 _PARTIAL = [False]
 _WAIT_CALL = re.compile(r'"type":"tool_use"[^\n]{0,200}?"name":"Monitor"|"name":"Bash","input":\{"command":"(?:[^"\\]|\\.)*?(?:\b(?:until|while)\b[^"]*?;\s*do\b|(?:(?<=")|[;&|(]\s*)sleep\s+\d)')   # a wait turn
 
@@ -184,7 +183,7 @@ def update_usage_file(path, rec, left, cache=None):
         md = re.search(r'"model":"([^"]+)"', ln)
         if md and md.group(1) != '<synthetic>':
             rec['model'] = md.group(1)
-        uu = [int(m.group(1)) if (m := rx.search(ln)) else 0 for rx in _NUM_RX.values()]
+        uu = os_.usage_vector(ln)
         if mid and mid == rec.get('lastId'):
             p = [_i(x) for x in rec.get('lastU') or [0] * 5]
         else:
@@ -1790,25 +1789,11 @@ def ctx_check_file(key):
 
 
 def ctx_check_line(transcript, ctx, design):
-    """Format the CONTEXT-CHECK line at budget.reviewAt * design and repeating every budget.reviewEvery tokens."""
+    """The CONTEXT-CHECK line at budget.reviewAt * design, then every budget.reviewEvery tokens (ctx_hook.ask_line: one record and line)."""
     if not transcript or ctx <= 0:
         return None
-    key = osp.splitext(osp.basename(transcript))[0]
-    cf = ctx_check_file(key)
-    at = round(fparam('budget.reviewAt') * design)
-    ev = fparam('budget.reviewEvery')
-    if at <= 0 or ev <= 0 or ctx < at:
-        return None
-    th = at + ev * math.floor((ctx - at) / ev)
-    rec = jsonio.read_json(cf)
-    rec = rec if isinstance(rec, dict) else {}
-    if _f(rec.get('asked')) >= th:
-        return None
-    rec.update({'transcript': transcript, 'asked': th, 'askedAt': _stamp()})
-    jsonio.write_atomic(cf, _dump(rec))
-    orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py').replace('\\', '/')
-    return (f'CONTEXT-CHECK: context {round(ctx / 1000)}k (self-check at {round(th / 1000)}k, next at {round((th + ev) / 1000)}k): decide now: continue when the rest of this phase fits '
-            f"(reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, a fresh agent); record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
+    from bossy import ctx_hook
+    return ctx_hook.ask_line(transcript, ctx, round(fparam('budget.reviewAt') * design), fparam('budget.reviewEvery'), osp.dirname(ctx_check_file('_')))
 
 
 def set_ctx_check(key, decision, reason, board_file=''):

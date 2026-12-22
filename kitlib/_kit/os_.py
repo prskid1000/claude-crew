@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-83 files · L86-167 watch · L170-277 processes · L280-337 spend · L340-487 links · L490-551 tools · L554-590 env ·
-  L593-658 flagged
+Sections: L20-83 files · L86-167 watch · L170-277 processes · L280-345 spend · L348-495 links · L498-559 tools · L562-598 env ·
+  L601-666 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -278,6 +278,14 @@ def stop_process(pid):
 
 
 # ---- spend: a transcript's token use
+USAGE_RX = [re.compile(rf'"{k}":(\d+)') for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'ephemeral_1h_input_tokens')]
+
+
+def usage_vector(line):
+    """A transcript line's usage [in, out, cache read, cache write, 1 h cache write] by regex (no JSON parse; 0 when absent)."""
+    return [int(m.group(1)) if (m := rx.search(line)) else 0 for rx in USAGE_RX]
+
+
 def _spend_lines(t):
     """Read-KitSpendLines: the newest line with message.usage -> {spend, model}."""
     for l in reversed(t):

@@ -6,7 +6,7 @@ one CONTEXT-CHECK line to the agent's context; the agent decides continue or a f
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L18-65 context · L68-160 events · L163-248 main
+Sections: L18-65 context · L68-160 events · L163-253 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -199,17 +199,22 @@ def check(j, out):
     from kit_config import kit_config, kit_param   # only once a check may be due
     win = float(_cfg_at(kit_config(KIT), 'budget.window') or _cfg_at(ex, 'budget.window') or 0)
     win = min(win, float(os.environ.get('KIT_LOCAL_CTX') or win))   # a local model: its served context
-    first, every = int(kit_param(KIT, 'budget.reviewAt') * win + 0.5), kit_param(KIT, 'budget.reviewEvery')
+    out += [x for x in [ask_line(tf, ctx, int(kit_param(KIT, 'budget.reviewAt') * win + 0.5), kit_param(KIT, 'budget.reviewEvery'),
+                                 osp.join(rt, pm['runtime']['cache'], 'ctx-checks'))] if x]
+
+
+def ask_line(tf, ctx, first, every, cache):
+    """The CONTEXT-CHECK line at first tokens, then every `every`: one per threshold and transcript (a lock: parallel calls ask
+    once); None when not due. Also bossy.py board beat's (usage.ctx_check_line: tools without this hook)."""
     if first <= 0 or every <= 0 or ctx < first:
-        return
+        return None
     th = first + every * ((ctx - first) // every)
     key = re.sub(r'(?i)\.jsonl?$', '', osp.basename(tf))
-    cache = osp.join(rt, pm['runtime']['cache'], 'ctx-checks')
     cf = osp.join(cache, re.sub(r'[^\w.-]', '_', key) + '.json')
     os.makedirs(cache, exist_ok=True)
     lock = cf + '.lock'
     if not _take_lock(lock):   # parallel tool calls: one hook asks
-        return
+        return None
     ask = False
     try:
         rec = _json(cf) or {}
@@ -224,12 +229,12 @@ def check(j, out):
         except OSError:
             pass
     if not ask:
-        return
+        return None
     orch = osp.join(HERE, 'bossy.py').replace('\\', '/')
     k = lambda n: f'{int(n / 1000 + 0.5)}k'
-    out.append(f"CONTEXT-CHECK: context {k(ctx)} (self-check at {k(th)}, next at {k(th + every)}): decide now: continue when the rest of this "
-               f"phase fits (reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, "
-               f"a fresh agent); record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
+    return (f"CONTEXT-CHECK: context {k(ctx)} (self-check at {k(th)}, next at {k(th + every)}): decide now: continue when the rest of this "
+            f"phase fits (reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, "
+            f"a fresh agent); record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
 
 
 def main():

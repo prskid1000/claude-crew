@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-606 verbs · L609-702 refs · L705-932 repos
+Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-608 verbs · L611-704 refs · L707-934 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -470,7 +470,7 @@ def invoke(verb, a=None, no_memo=False):
                     return json.load(h)
         except (OSError, ValueError):
             pass
-        if verb == 'mr.get' and (o := adapters.ttl_get(_memo_name(mk), _drop_at())) is not None:   # merged: final, kept across beats
+        if verb in _FINAL and (o := adapters.ttl_get(_memo_name(mk), _drop_at())) is not None:   # merged: final, kept across beats
             return o
     ad = vendor(kind, name)
     if verb == 'ci.failure' and ad and 'failure' not in ad:
@@ -491,7 +491,8 @@ def invoke(verb, a=None, no_memo=False):
         _beat_drop()   # again once the write landed: a read in between saved pre-write data
     elif v is not None:
         MEMO[mk] = {'at': time.time(), 'v': v}
-        if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'merged' and t0 > _drop_at():
+        merged = isinstance(v, dict) and (v.get('state') == 'merged' or (verb == 'mr.changes' and adapters.ttl_get(_memo_name(mk.replace('|mr.changes|', '|mr.get|', 1))) is not None))
+        if verb in _FINAL and merged and t0 > _drop_at():   # a merged MR's changes: final too (its state, or its merged mr.get kept)
             adapters.ttl_put(_memo_name(mk), v, t0)
         try:
             if bf and t0 > _drop_at():   # a list begun before a write elsewhere is not shared
@@ -506,6 +507,7 @@ def invoke(verb, a=None, no_memo=False):
 
 
 BEAT_SHARED = ('mr.list',)   # one supervise beat lists the same MRs from several sections and children (17 calls a beat, 12-21)
+_FINAL = ('mr.get', 'mr.changes')   # a merged MR's answer never changes: kept across beats (12-22: flags mr.changes 60 a beat)
 
 
 def _beat_memo(mk):
