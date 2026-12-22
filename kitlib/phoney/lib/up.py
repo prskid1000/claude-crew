@@ -1,6 +1,6 @@
 """phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-52 helpers · L55-166 up"""
+Sections: L23-53 helpers · L56-167 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -11,6 +11,7 @@ from _kit.jsonio import dumps, read_text, write_atomic
 from _kit.locks import locked
 from _kit.paths import kit_path
 from _kit.os_ import stop_process
+from _kit.params import num as pnum
 from _kit.proc import pid_start
 
 from . import arrange as arrange_mod
@@ -66,17 +67,17 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
     if not lanes:
         lanes = [str(l.get('name')) for l in alls[:count if count > 0 else len(alls)]]
     ledger = kit_path('build-gate', create=True)
-    out = []
+    out, boot_min = [], pnum('devices.bootMinutes')
     for name in lanes:
         l = next((x for x in alls if x.get('name') == name), None)
         if not l:
             raise Throw(f"unknown lane {name} (swarm.config.json lanes: {', '.join(str(x.get('name')) for x in alls)})")
         serial, port = f"emulator-{l.get('port')}", l.get('port')
-        # leftover not 'device': < 8 min booting, older hung
+        # leftover not 'device': within devices.bootMinutes + 2 booting, older hung
         left = emu_procs(port)
         if left and not lane_up(l):
             age = round(min((datetime.datetime.now() - created(p)).total_seconds() / 60 for p in left))
-            if age < 8 and any(p['Name'].startswith('qemu-system') for p in left):
+            if age < boot_min + 2 and any(p['Name'].startswith('qemu-system') for p in left):
                 say(f'{name} is already booting ({age} min) ...')
                 out.append({'lane': name, 'serial': serial, 'port': port})
                 continue
@@ -132,13 +133,13 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
     for o in out:
         # bounded wait: wait-for-device hangs if it dies
         booted = False
-        for _ in range(120):
+        for _ in range(int(boot_min * 20)):   # a poll every 3 s
             if any('1' in x for x in exe(adb, ['-s', o['serial'], 'shell', 'getprop', 'sys.boot_completed'])):
                 booted = True
                 break
             wait_poll(3)
         if not booted:
-            warn(f"{o['lane']} did not finish booting in 6 min: killed (a hidden emulator keeps its RAM)")
+            warn(f"{o['lane']} did not finish booting in {num(boot_min)} min: killed (a hidden emulator keeps its RAM)")
             for p in emu_procs(o['port']):
                 stop_process(p['Id'])
             continue

@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-164 helpers · L167-193 status · L196-382 acquire · L385-461 ensure / release · L464-478 verbs"""
+Sections: L23-164 helpers · L167-193 status · L196-382 acquire · L385-462 ensure / release · L465-479 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -448,6 +448,7 @@ def _phone(action, agent, lane, wait_minutes, keep, no_install, holder, apk, rev
     except ValueError as e:
         raise Throw(f'Cannot convert -Reverse to int: {e}') from None
     cap = split_list(cap or [])
+    wait_minutes = int(param('devices.acquireWaitMinutes')) if wait_minutes is None else wait_minutes
     c = swarm_config()
     d, wait_dir = _dirs()
     if action == 'status':
@@ -462,17 +463,17 @@ def _phone(action, agent, lane, wait_minutes, keep, no_install, holder, apk, rev
 
 
 # ---- verbs: shared options wrapper around _phone
-def acquire(*, agent='', lane='', wait_minutes: int = 90, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
+def acquire(*, agent='', lane='', wait_minutes: int = None, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
     return _phone('acquire', agent, lane, wait_minutes, keep, no_install, holder, apk, reverse, cap)
 
 
-def ensure(*, agent='', lane='', wait_minutes: int = 90, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
+def ensure(*, agent='', lane='', wait_minutes: int = None, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
     return _phone('ensure', agent, lane, wait_minutes, keep, no_install, holder, apk, reverse, cap)
 
 
-def release(*, agent='', lane='', wait_minutes: int = 90, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
+def release(*, agent='', lane='', wait_minutes: int = None, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
     return _phone('release', agent, lane, wait_minutes, keep, no_install, holder, apk, reverse, cap)
 
 
-def status(*, agent='', lane='', wait_minutes: int = 90, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
+def status(*, agent='', lane='', wait_minutes: int = None, keep: bool = False, no_install: bool = False, holder='', apk='', reverse: list = None, cap: list = None):
     return _phone('status', agent, lane, wait_minutes, keep, no_install, holder, apk, reverse, cap)

@@ -341,8 +341,8 @@ def view_copy(page, file, scale):
         os.makedirs(osp.dirname(out), exist_ok=True)
         cdp = page.context.new_cdp_session(page)
         try:
-            r = cdp.send('Page.captureScreenshot', {'format': 'jpeg', 'quality': 75, 'clip': {'x': x, 'y': y, 'width': v.get('width') or 1600,
-                                                                                            'height': v.get('height') or 1000, 'scale': scale}})
+            r = cdp.send('Page.captureScreenshot', {'format': 'jpeg', 'quality': 75, 'clip': {'x': x, 'y': y, 'width': v.get('width') or b.DEFAULTS['width'],
+                                                                                            'height': v.get('height') or b.DEFAULTS['height'], 'scale': scale}})
         finally:
             cdp.detach()
         with open(out, 'wb') as fh:

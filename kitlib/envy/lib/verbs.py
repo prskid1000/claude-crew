@@ -457,7 +457,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
               owner, name, mark, release, schemas, dry_run, refresh, stale, migrate, lanes_only, sync, quick, check, use_tool_rollback, fix, minutes, wait,
               tail, grep, since, json_, lane, until, timeout, all_services):
     global WAIT, JSON, LANE_OUT, STATUS_SNAP
-    warm = float(params.param('guard.warmSec') or 270)   # -Wait / -Timeout unset: the longest wait an agent may sit in
+    warm = params.num('guard.warmSec')   # -Wait / -Timeout unset: the longest wait an agent may sit in
     wait, timeout = warm / 60 if wait is None else wait, int(warm) if timeout is None else timeout
     agent_given = agent is not None
     agent = agent if agent_given else (os.environ.get('CLAUDE_AGENT') or 'main')
@@ -888,7 +888,7 @@ def _v_release(p):
     _say(f'[{e}] lease of {ag} released')
 
 
-def _v_up(p):   # -Owner: the owner's hold for -Minutes (120); else a hold that lives while its holder does
+def _v_up(p):   # -Owner: the owner's hold for -Minutes (localEnv.ownerHoldMinutes); else a hold that lives while its holder does
     e, ag = p['e'], state.AGENT
     if not p['services']:
         st = state.read_state(e)
@@ -896,7 +896,7 @@ def _v_up(p):   # -Owner: the owner's hold for -Minutes (120); else a hold that 
         need = '; '.join(f"{k} [{','.join(map(_s, v.get('services') or []))}]" for k, v in st['leases'].items())
         _say(f"[{e}] up needs -Services <svc,..>. Leases need: {need}{'nothing' if not st['leases'] else ''}")
         raise SystemExit(1)
-    names, mn = config.closure(e, p['services']), p['minutes'] or 120
+    names, mn = config.closure(e, p['services']), p['minutes'] or int(params.num('localEnv.ownerHoldMinutes'))
     state.wake_deferred(e, until_done=True)
 
     def ch(x):
@@ -985,7 +985,7 @@ def _v_down(p):
             if [s for s in (x['leases'][a].get('services') or []) if s in names]:
                 o['lost'].append(a)
                 x['leases'].pop(a)
-        x['suppress'] = {'services': names, 'until': paths.kit_stamp('stored', _now_add(30))}
+        x['suppress'] = {'services': names, 'until': paths.kit_stamp('stored', _now_add(params.num('localEnv.downQuietMinutes')))}
     state.update_state(e, ch)
     if o['lost']:
         _say(f"[{e}] ended the leases of {', '.join(o['lost'])}")

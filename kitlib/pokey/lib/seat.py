@@ -45,11 +45,11 @@ class Seats:
         return machine_lock('Global\\claude-qa-seats', timeout=None if os.name == 'nt' else 120, path=self.lock)   # POSIX: a hung holder fails after 130 s
 
     def lease_live(self, o, f):
-        """Return True if seat lease is live (6 h limit without holderPid, else checks holder PID and run liveness)."""
+        """Return True if seat lease is live (qa.seatLeaseHours limit without holderPid, else checks holder PID and run liveness)."""
         since = clock.parse(o.get('since'), naive=True) or clock.now(naive=True)
         age = (clock.now(naive=True) - since).total_seconds()
         if 'holderPid' not in o:
-            return age / 3600 < 6
+            return age / 3600 < params.num('qa.seatLeaseHours')
         run = (str(o.get('agent') or '').split('@', 1) + [''])[1]
         if run and age / 60 > float(params.param('idle.graceMinutes') or 10):
             ids = {run, re.sub(r'-\d+$', '', run)}
@@ -165,7 +165,7 @@ def seat(action: Literal['acquire', 'release', 'status', 'capacity', 'cleanup'],
     except ValueError as e:
         cli.fail('Seat', str(e))
     kind = ln['name']
-    web = params.param('qa.seatGB', None, 'web') if ln['kind'] in ('web', 'desktop') else 0.4
+    web = params.param('qa.seatGB', None, 'web' if ln['kind'] in ('web', 'desktop') else 'other')
     need = float(setting(f"qa.seatGB.{ln['name']}", setting(f"qa.seatGB.{ln['kind']}", web)) or 0)
     lease = (agent.split(':', 1)[-1]).split('@')[0]
     run_name = run or (osp.basename(run_dir.rstrip('\\/')) if run_dir else os.environ.get('KIT_RUN') or 'adhoc')

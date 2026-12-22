@@ -1,7 +1,7 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L29-259 base"""
+Sections: L30-260 base"""
 import datetime, glob, os, re, shutil, time
 import os.path as osp
 
@@ -10,6 +10,7 @@ from _kit.jsonio import dumps, read_text, write_atomic
 from _kit.proc import git, git_out
 from _kit.net import split_command
 from _kit.os_ import copy_file, exe_name
+from _kit.params import num
 
 from .app_kinds import app_prebuild, lane_abis
 from .common import IS_MAC, IS_WIN, Throw, as_list, exe_all, gate, now_s, say, throws, warn
@@ -28,8 +29,8 @@ _INIT = """allprojects {
 
 # ---- base: shared helpers of this module
 def _gate_run(d, cmd):
-    """Run cmd through crafty.py gate (-Dir, -WaitMinutes 120), print output, and return its exit code."""
-    r = gate('-Dir', d, '-Cmd', cmd, '-WaitMinutes', 120)
+    """Run cmd through crafty.py gate (-Dir, -WaitMinutes devices.buildWaitMinutes), print output, and return its exit code."""
+    r = gate('-Dir', d, '-Cmd', cmd, '-WaitMinutes', int(num('devices.buildWaitMinutes')))
     say(*(r.out.splitlines() if r.out else []))
     return r.code
 

@@ -21,6 +21,7 @@ def main(argv):
         return 0 if '--help' in argv or '-?' in argv else 2
     if arg(argv, 'agent'):
         os.environ['CLAUDE_AGENT'] = arg(argv, 'agent')
+    from _kit import params
     from pokey.lib import browser as b, ui_checks as ui
     cfg, case, task = ui.qa_cfg(), arg(argv, 'case'), arg(argv, 'task')
     # the variants: the task's recorded scope (devtools.py matrix-scope <task> --dir <wt>), else the full qa.matrix
@@ -47,7 +48,7 @@ def main(argv):
         if arg(argv, 'path'):
             b.go(s.page, arg(argv, 'path'))
         rows = ui.matrix(s, lambda v: mod.main({**v, 'b': b, 'ui': ui, 'out': out, 'case': case}), sc['matrix'],
-                         parallel=int(arg(argv, 'parallel') or 0) or int(run.get('parallel') or 4), variant_sec=int(run.get('variantSec') or 300))
+                         parallel=int(arg(argv, 'parallel') or 0) or int(run.get('parallel') or 4), variant_sec=int(params.num('qa.matrixRun.variantSec')))
     finally:
         s.done()
     line, fails = ui.matrix_line(rows, sc), [x for x in rows if not ui.passed(x['result'])]

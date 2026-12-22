@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L21-63 value helpers · L66-96 presets · L99-179 engine dispatch · L182-289 marks · L292-380 snapshot marks ·
-  L383-483 temp · L486-600 pool"""
+  L383-483 temp · L486-607 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
@@ -485,6 +485,13 @@ def get_db_temp_doctor(e):
 
 # ---- pool: db.bufferPool (mysql) = innodb_buffer_pool_size busyMB (2048) while a lease or train is live on any env of this db
 #      server, idleMB (256) once none was for idle.graceMinutes; online, chunk-aligned, one resize at a time, never mid switch-over
+def _pool_mb(b, busy):
+    """The env's busyMB / idleMB, else localEnv.db.bufferPool.<that>."""
+    if busy:
+        return b.get('busyMB') or int(params.num('localEnv.db.bufferPool.busyMB'))
+    return b.get('idleMB') or int(params.num('localEnv.db.bufferPool.idleMB'))
+
+
 def get_db_pool_vars(e):
     v = {}
     for r in db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('innodb_buffer_pool_size', 'innodb_buffer_pool_chunk_size', 'innodb_buffer_pool_instances')") or []:
@@ -516,7 +523,7 @@ def run_db_pool(e, now=False):
         DB_POOL_IDLE_SINCE = datetime.datetime.now()
     if not busy and not now and (datetime.datetime.now() - DB_POOL_IDLE_SINCE).total_seconds() / 60 < _d(params.param('idle.graceMinutes', 10)):
         return None
-    mb = _d((b.get('busyMB') or 2048) if busy else (b.get('idleMB') or 256))
+    mb = _d(_pool_mb(b, busy))
     v = get_db_pool_vars(e)
     unit = max(1, v.get('innodb_buffer_pool_chunk_size') or 0) * max(1, v.get('innodb_buffer_pool_instances') or 0)
     want = int(math.ceil(mb * MB / unit) * unit)
@@ -565,7 +572,7 @@ def get_db_pool_doctor(e):
     b = b if isinstance(b, dict) else {}
     ws = _working_set_bytes('mysqld', 'mariadbd')
     ram = f'{_l(ws / MB)} MB' if ws else 'unknown (no local mysqld)'
-    return [_row('OK', f"db pool: innodb_buffer_pool_size {_l(_d(v.get('innodb_buffer_pool_size')) / MB)} MB (db.bufferPool busy {_s(b.get('busyMB') or 2048)} / idle {_s(b.get('idleMB') or 256)} MB); server RAM {ram}")]
+    return [_row('OK', f"db pool: innodb_buffer_pool_size {_l(_d(v.get('innodb_buffer_pool_size')) / MB)} MB (db.bufferPool busy {_s(_pool_mb(b, True))} / idle {_s(_pool_mb(b, False))} MB); server RAM {ram}")]
 
 
 def get_db_expect_doctor(e):

@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L41-136 config · L138-407 fetchers · L409-427 probe · L429-435 parts · L437-561 transcribe · L563-666 vision ·
-  L668-794 index · L796-875 read · L877-1009 verbs · L1011-1160 cli
+Sections: L41-137 config · L139-408 fetchers · L410-428 probe · L430-436 parts · L438-562 transcribe · L564-667 vision ·
+  L669-795 index · L797-876 read · L878-1010 verbs · L1012-1161 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -50,9 +50,10 @@ DEFAULTS = {
     'detect': {'fps': 10, 'edge': 960, 'edgeHi': 1280, 'idleSec': 3, 'frames': 24, 'framesPerMin': 6, 'maxFrames': 120, 'fillSec': 8, 'fillCoverage': 0.99,
                'deltaShare': 0.5, 'deltaMarginPx': 16, 'montageSec': 30},   # keyframes: frames + framesPerMin, <= maxFrames; fills over it; delta pictures (deltas())
     'chunk': {'minSec': 20, 'maxSec': 60, 'sectionSec': 300, 'twoLevelOverSec': 3600},
-    'stt': {'baseUrl': '', 'model': 'whisper-1', 'path': '/v1/audio/transcriptions', 'pieceSec': 30, 'timeoutSec': 300},
+    'stt': {'baseUrl': '', 'model': 'whisper-1', 'path': '/v1/audio/transcriptions', 'pieceSec': 30, 'timeoutSec': 300,
+            'silenceDb': -35, 'mutedDb': -60},   # silenceDb: speech pieces split below it; mutedDb: a track whose peak stays under it is no audio
     'corpus': {'keep': 10, 'pin': []},   # media kept for the newest <keep> corpus clips; pin: keys or links never evicted
-    'vidy': {'model': 'sonnet', 'batch': 8, 'segmentSec': 300, 'labelTokens': 80000,   # one vidy per segment; labelTokens: the verify phase's cap per video
+    'vidy': {'model': 'sonnet', 'batch': 8, 'segmentSec': 300, 'labelTokens': 80000, 'edge': 2000,   # one vidy per segment; labelTokens: the verify phase's cap per video; edge: long-edge px of the frames vidy reads
              'docTarget': 'report', 'attach': 'item'},   # the analysis doc: reports.type | file; linked on the item given | none
 }
 
@@ -421,7 +422,7 @@ def probe(path):
         r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', path, '-vn', '-af', 'volumedetect', '-f', 'null', '-'], timeout=600)   # param-ok: hang bound
         m = re.search(r'max_volume: (-?[\d.]+) dB', r.stderr or '')
         info['maxDb'] = float(m.group(1)) if m else None
-        if m and float(m.group(1)) < -60:
+        if m and float(m.group(1)) < float(CFG['stt']['mutedDb']):
             info['audio'] = False
             info['silent'] = True
     return info
@@ -478,7 +479,7 @@ def endpoint_up(base, timeout=5):
 
 def speech_pieces(wav, dur):
     """Detect non-silent intervals in wav via ffmpeg silencedetect and cap piece lengths at CFG.stt.pieceSec."""
-    r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', wav, '-af', 'silencedetect=noise=-35dB:d=0.6', '-f', 'null', '-'], timeout=600)   # param-ok: hang bound
+    r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', wav, '-af', f"silencedetect=noise={CFG['stt']['silenceDb']}dB:d=0.6", '-f', 'null', '-'], timeout=600)   # param-ok: hang bound
     sil, start = [], None
     for m in re.finditer(r'silence_(start|end): (-?[\d.]+)', r.stderr or ''):
         if m.group(1) == 'start':
@@ -561,7 +562,7 @@ def transcribe(path, info, fj, out_dir):
     return {'source': 'stt', 'segments': segs, 'sec': round(time.time() - t0, 1)}
 
 # ---- vision: the keyframes vidy reads (Read tool, batches) and writes back as screen text + a UI line each; no model call here
-VIDY_EDGE = 2000   # the frame vidy reads: native resolution, long edge <= 2000 px
+VIDY_EDGE = int(CFG['vidy']['edge'])   # the frame vidy reads: native resolution, long edge <= media.vidy.edge px
 
 def segments_of(dur):
     n = max(1, -(-int(dur) // max(1, int(CFG['vidy']['segmentSec'])))) if dur else 1

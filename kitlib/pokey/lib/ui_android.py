@@ -135,7 +135,7 @@ def run(action, a, emit):
     elif action == 'photo':   # shutter: arg = id suffix, else common ids; arg2 = confirm text
         time.sleep(3)   # param-ok: settle pause
         al = nodes()
-        ids = [arg] if arg else ['take-image-button', 'shutter', 'capture', 'take_photo', 'camera_button', 'btnCapture']
+        ids = [arg] if arg else setting('qa.shutterIds', ['take-image-button', 'shutter', 'capture', 'take_photo', 'camera_button', 'btnCapture'])
         st = setting('qa.shutterText', '^(Take photo|Capture|Shutter|Take picture)$')
         hits = [x for x in (find(al, f'#{i}') for i in ids) if x] + [x for x in al if re.search(st, x['text'], re.I)]
         if not hits:

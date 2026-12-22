@@ -445,7 +445,7 @@ def _ssh_deploy(a, v):
     lk = sq(_lock(a['d']))
     c = f'echo $$ > {lk}; trap "rm -f {lk}" EXIT\n{c}'   # the lock isRunning reads: this host shell's pid while it runs
     b64 = base64.b64encode(c.encode('utf-8')).decode()
-    o = bounded_ssh(_ssh_opts(s, ssh_key(s)) + [f'echo {b64} | base64 -d | bash && echo KIT_DEPLOY_OK'], 900)
+    o = bounded_ssh(_ssh_opts(s, ssh_key(s)) + [f'echo {b64} | base64 -d | bash && echo KIT_DEPLOY_OK'], param('deploy.sshDeployTimeoutSec'))
     if 'KIT_DEPLOY_OK' not in o:   # the marker proves it ran and exited 0 (a timeout returns nothing)
         return {'note': f"ssh deploy failed or timed out: {' / '.join(o[-3:])}"}
     return {'id': f"ssh {_s(_g(s, 'host'))}", 'note': ' / '.join([x for x in o if x != 'KIT_DEPLOY_OK'][-3:])}

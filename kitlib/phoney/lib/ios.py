@@ -1,7 +1,7 @@
 """phoney iOS Simulator verbs: install, launch, up, down through xcrun simctl when devices.type is ios (macOS hosts).
 phoney.py routes these four here; build and the lease verbs are shared, avd / slim / events / arrange are Android only.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-56 install / launch · L59-86 up · L89-105 down"""
+Sections: L21-57 install / launch · L60-87 up · L90-106 down"""
 from typing import Literal
 import os.path as osp
 
@@ -10,6 +10,7 @@ from _kit.config import split_list
 from _kit.gate import free_gb
 from _kit.jsonio import read_json
 from _kit.leases import write_lease_log
+from _kit.params import num as pnum
 
 from .common import Throw, as_list, num, say, show_output, swarm, swarm_lines, throws, warn
 from .config import lane_serial, lane_up, resolve_lane, simctl, swarm_config
@@ -74,7 +75,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             warn(f'{name} not started: no udid (xcrun simctl create <name> <device type> <runtime>, its udid into lanes[])')
             continue
         if not lane_up(l):
-            if not turn(c, 'simulator', name, 3):
+            if not turn(c, 'simulator', name, pnum('devices.simulatorGB')):
                 continue
             simctl('boot', l['udid'])
             say(*swarm_lines(simctl('bootstatus', l['udid'], '-b', timeout=1800))[-1:])   # param-ok: hang bound
