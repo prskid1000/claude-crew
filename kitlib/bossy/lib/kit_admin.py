@@ -1,13 +1,14 @@
 """kit-admin (port of lib/kit_admin.py minus learn, which is lib/learn.py): the kit's git hooks, the landing queue, health
 and setup lines (weekly audit, mirrors, org layer, browser policy), the weekly kit tests, the state-lint supervise flag.
-Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent].
+Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent] | wait -Branch [-MaxMinutes 55].
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
-one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
-Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
-stopped train.
-Sections: L22-55 helpers · L58-74 health · L77-148 mirrors · L151-319 org layer · L322-411 browser policy · L414-622 impact gate ·
-  L625-709 prepush · L712-858 land · L861-1612 land train · L1615-1733 weekly tests · L1736-1763 state lint ·
-  L1766-1824 precommit · L1827-2021 health verb"""
+one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg;
+`wait` = one background wait for a branch's train result.
+Exit codes: 0 ok / land wait LANDED · 1 blocked (prepush, precommit) / refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land
+take queued, land board on a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
+Sections: L23-56 helpers · L59-75 health · L78-149 mirrors · L152-320 org layer · L323-412 browser policy · L415-623 impact gate ·
+  L626-710 prepush · L713-887 land · L890-1642 land train · L1645-1763 weekly tests · L1766-1793 state lint ·
+  L1796-1854 precommit · L1857-2051 health verb"""
 import ast, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -814,12 +815,40 @@ def board_session_refusal(agent, session):
     return f"land: -Session {session} is not {agent}'s board session: pass -Session {rows[-1].get('session')} (board join printed SESSION)"
 
 
-def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard'], *, agent='', session='', dir_='', after: list = None, alone: bool = False,
-         text=''):
+def land_wait(branch, max_minutes):
+    """land wait: one background wait for a boarded branch's train result -> 0 LANDED, 1 BOUNCED, 3 not boarded and no result, 4 still boarded at the cap."""
+    from _kit.os_ import wait_change
+    br = branch if branch.startswith('kit/') else f'kit/{branch}'
+    since = min((str(e.get('at') or '') for e in train_state().get('boarded') or [] if e.get('branch') == br), default=None)
+    if since is None:   # not boarded now: nothing to wait for (an older result is not this board's)
+        print(f'LAND NOT BOARDED {br}: bossy.py land board -Agent <id> -Session <s> -Dir <wt> first; land status lists past results')
+        return 3
+
+    def done():   # train_record drops the boarded entry and writes its result in one locked write
+        s = train_state()
+        if any(e.get('branch') == br for e in s.get('boarded') or []):
+            return None
+        return next((x for t in reversed(s.get('trains') or []) for x in reversed(t.get('branches') or [])
+                     if x.get('branch') == br and str(x.get('at') or '') >= since), None) or {'result': ''}
+    got = wait_change(done, [osp.dirname(train_file())], max_minutes * 60, 10)
+    if not got:
+        print(f"LAND WAITING {br}: still boarded after {max_minutes:g} min; bossy.py land status names the train's phase, then rerun land wait")
+        return 4
+    if not got.get('result'):
+        print(f'LAND NOT BOARDED {br}: no train result; bossy.py land board -Agent <id> -Session <s> -Dir <wt> first')
+        return 3
+    print(f"{got['result']} {br} {got.get('sha') or got.get('why') or ''}".rstrip())
+    return 0 if got['result'] == 'LANDED' else 1
+
+
+def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard', 'wait'], *, agent='', session='', dir_='', after: list = None,
+         alone: bool = False, text='', branch='', max_minutes: float = 55):
     """Coordinate `bossy.py land` lock and train queue actions."""
+    if action == 'wait':
+        return land_wait(branch, max_minutes) if branch else cli.stop('usage: bossy.py land wait -Branch <kit/branch> [-MaxMinutes 55] [-Agent <RUN-ID>]')
     if action in ('take', 'board') and not (agent and session and dir_):
         cli.stop('usage: bossy.py land board|take -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> [-After <branch,..>] [-Alone]'
-                 " | release -Agent <RUN-ID> [-Session <s>] | status | conduct | unboard [-Agent <RUN-ID> -Text '<why>']")
+                 " | release -Agent <RUN-ID> [-Session <s>] | status | conduct | unboard [-Agent <RUN-ID> -Text '<why>'] | wait -Branch <b> [-MaxMinutes 55]")
     if action in ('take', 'board') and (why := board_session_refusal(agent, session)):
         cli.stop(why)
     if action == 'unboard':
@@ -1056,7 +1085,8 @@ def land_board(agent, session, dir_, br, after, alone):
         return 3
     print(f'LAND BOARDED #{pos} {br} {head[:8]}{started}: the train lands it; leave this worktree as is. End your turn or keep working elsewhere:'
           ' a board msg brings LANDED <sha> (then crafty.py wt remove -Session <yours>) or BOUNCED <why> (fix, test, land board again); land status shows the train')
-    print('  a board msg wakes you (ctx_hook inbox push); no Monitor or poll needed')
+    print(f'  wait: bossy.py land wait -Branch {br} -Agent {agent} with run_in_background, then end your turn: its exit wakes you (0 LANDED,'
+          ' 1 BOUNCED, 4 cap); no Monitor or poll')
     return 0
 
 
@@ -1090,9 +1120,9 @@ def drop_landed():
     root = main_root()
     _git('fetch', '-q', 'origin', root=root, timeout=180)   # param-ok: hang bound
     gone = [e for e in train_state().get('boarded') or [] if on_main(e, root)]
-    heads = {(e.get('branch'), e.get('head')) for e in gone}
-    if heads:
-        train_state(lambda s: s.update(boarded=[x for x in s.get('boarded') or [] if (x.get('branch'), x.get('head')) not in heads]))
+    tid = paths.kit_stamp()
+    for e in gone:   # a LANDED row: a land wait on it ends LANDED, never NOT BOARDED
+        train_record(tid, util.now(), e, result='LANDED', sha=str(e.get('head') or '')[:12], why='already on origin/main')
     return gone
 
 

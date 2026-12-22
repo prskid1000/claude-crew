@@ -60,7 +60,7 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     os.utime(idle, (time.time() - 600,) * 2)
     os.utime(busy, (time.time() + 600,) * 2)   # its transcript moved after the row: the native notice woke it
     assert wake.wake(max_minutes=0) == 4   # the first wait: earlier rows are not replayed
-    srp.send_board_msg('devy-1', 'coordinator', 'merged?')
+    srp.send_board_msg('devy-1', 'coordinator', 'merged\n?', ref='r1')
     monkeypatch.setenv('KIT_AGENT', 'devy-1')
     wk.post_verb('crafty.py', 'pipes', 1)   # cli.run_verb's end: a wait verb's row for its caller
     wk.post_verb('bossy.py', 'board show', 0)   # not a wait verb: no row
@@ -69,11 +69,13 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     capsys.readouterr()
     assert wake.wake(max_minutes=0, grace_sec=0) == 0
     assert capsys.readouterr().out.splitlines() == [
-        'WAKE coordinator board-msg from devy-1: bossy.py board inbox -Agent coordinator',
+        'WAKE coordinator board-msg from devy-1: merged ? (ref r1)',   # the text on one line with its ref: no inbox read, and board inbox skips it
         'WAKE devy-1 crafty.py pipes rc=1: SendMessage a0123456789abc (devy-1) "WAKE: crafty.py pipes rc=1; read its output, then go on"']
+    assert srp.read_inbox_new('coordinator') == []
     monkeypatch.setattr(wk.time, 'strftime', lambda f, *a: '20991231')   # the next day's file: read from its start
     wk.post('coordinator', 'decide-answer', None, 'dec-1: A')
     assert wake.wake(max_minutes=0) == 0 and capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-answer dec-1: A']
+    assert wake.wake(max_minutes=0) == 4   # re-armed: a handled row never prints again
 
 
 def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once

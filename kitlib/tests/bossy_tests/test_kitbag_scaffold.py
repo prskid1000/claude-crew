@@ -262,6 +262,9 @@ def test_lint_poll_write_flags_a_sleep_loop_that_writes_state(kitbag):   # owner
            'while True:\n    time.sleep(1)\n'
            'for x in rows:\n    jsonio.write_atomic(p, x)\n    time.sleep(1)\n')
     assert kitbag.poll_write_hits(src) == [(1, 'write_state')]
+    txt = ('Re-arm the Monitor when it times out\npoll land status every minute\n- **Never:** a Monitor as a wait, polling the board\n'
+           'start a Monitor to wait for CI\nMonitor a log stream per line until it ends\nNo Monitor needed. Poll land status every minute\n')   # WAIT-WORDS
+    assert [n for n, _ in kitbag.wait_words_hits(txt)] == [1, 2, 4, 6]   # a negation counts in its own sentence only
 
 
 def test_ref_dangling_resolves_kit_paths_and_agents_parts(kitbag):

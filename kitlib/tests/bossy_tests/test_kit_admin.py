@@ -262,8 +262,14 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
         capsys.readouterr()
         assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 0
         out = capsys.readouterr().out
-        assert 'LAND BOARDED' in out and 'a board msg wakes you' in out and 'Monitor or poll needed' in out and 'arm a Monitor' not in out
-        ka.train_state(lambda s: s.update(boarded=[x for x in s['boarded'] if x['branch'] != 'kit/o']))
+        assert 'LAND BOARDED' in out and 'land wait -Branch kit/o -Agent k with run_in_background' in out and 'arm a Monitor' not in out
+        assert ka.land('wait', branch='o', max_minutes=0) == 4 and 'still boarded' in capsys.readouterr().out   # land wait: the cap
+        from _kit import os_
+        o, real_wait = next(x for x in ka.train_state()['boarded'] if x['branch'] == 'kit/o'), os_.wait_change
+        monkeypatch.setattr(os_, 'wait_change', lambda ready, *a, **k: ka.train_record('t9', ka.util.now(), o, result='LANDED', sha='abc') or ready())
+        assert ka.land('wait', branch='o') == 0 and capsys.readouterr().out.strip() == 'LANDED kit/o abc'   # the result written while it waits
+        monkeypatch.setattr(os_, 'wait_change', real_wait)
+        assert ka.land('wait', branch='kit/o', max_minutes=0) == 3 and 'NOT BOARDED' in capsys.readouterr().out   # not boarded: an older result is not this board's
     spawned = []   # land conduct by hand: the stop clears, the detached conductor starts (never in the caller's shell)
     monkeypatch.delenv(ka.CONDUCTOR_ENV, raising=False)
     monkeypatch.setattr(ka, 'ensure_conductor', lambda: spawned.append(1) or ' (conductor started)')

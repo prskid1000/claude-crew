@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-380 board messages · L383-392 inbox · L395-469 supervise out ·
-  L472-577 transcripts · L580-622 doing · L625-695 sweep · L698-1005 status rows
+Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-381 board messages · L384-393 inbox · L396-470 supervise out ·
+  L473-578 transcripts · L581-623 doing · L626-696 sweep · L699-1006 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -311,7 +311,8 @@ def send_board_msg(frm, to, text, kind='note', ref=''):
     with locked(f), open(f, 'a', encoding='utf-8') as fh:
         fh.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
     from _kit import wake
-    wake.post(to, 'board-msg', None, f"from {frm}{f' [{kind}]' if kind != 'note' else ''}")
+    wake.post(to, 'board-msg', None, f"from {frm}{f' [{kind}]' if kind != 'note' else ''}: {' '.join(str(text).split())}{f' (ref {ref})' if ref else ''}",
+              key=msg_key(row))   # the text on one line: no inbox read after the wake
     return to
 
 

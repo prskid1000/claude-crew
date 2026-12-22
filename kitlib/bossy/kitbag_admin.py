@@ -2,7 +2,7 @@
 scan, token cost and releases.
 
   python -X utf8 kitlib/bossy/kitbag.py audit setup [--fix] | config [--fill] [--ack-caps] | recover [--fix] | scan [--kit <dir>] [--json <file>]
-  python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--json]   # start tokens per agent type, workflow prompts
+  python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--json] | --waits   # start tokens per agent type, workflow prompts; --waits: wait turns a day
   python -X utf8 kitlib/bossy/kitbag.py release [--tag] [--publish]        # next SemVer + notes from Conventional Commits
   python -X utf8 kitlib/bossy/kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items
   python -X utf8 kitlib/bossy/kitbag.py shape <file|-> [--depth 3] [--get <path>,...]   # a JSON file's type tree before code indexes it; --get: only those values
@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-659 recover · L662-711 release · L713-833 cost · L835-920 scan ·
-  L922-1268 faults · L1270-1389 popups · L1391-1424 characters · L1426-1577 tools · L1579-1674 org layer
+Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-659 recover · L662-711 release · L713-839 cost · L841-926 scan ·
+  L928-1274 faults · L1276-1395 popups · L1397-1430 characters · L1432-1583 tools · L1585-1680 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -807,6 +807,12 @@ def cmd_cost(a):
     """Start tokens (UTF-8 bytes / 4) per agent type (always-loaded files, agent definition, its skill, its step-0 notes)
     plus each workflow run's prompts and each step's always-loaded files and preloaded skills."""
     flags, rest = parse_opts(a)
+    if '--waits' in flags:   # the daily wait metric (owner 2026-12-22): turns spent on a Monitor, a sleep or an until-loop, from the usage cache
+        from bossy.lib.usage import wait_days
+        rows = wait_days()
+        print('| Day | wait turns | cache-read tokens |\n|---|---:|---:|\n' + '\n'.join(f'| {d} | {n} | {cr} |' for d, n, cr in rows) if rows
+              else 'no wait turns in the usage cache (bossy.py usage refreshes it)')
+        return 0
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
     calls = workflow_calls(kit)
     if '--steps' in flags:
@@ -1669,6 +1675,6 @@ def cmd_rules(a):
 AUDIT_VERBS = {'scan': lambda kit, flags: cmd_scan(kit), 'setup': lambda kit, flags: cmd_setup(kit, '--fix' in flags), 'config': lambda kit, flags: cmd_config(kit, '--fill' in flags, '--ack-caps' in flags),
   'recover': lambda kit, flags: cmd_recover(kit, '--fix' in flags)}
 COMMANDS = {'cost': cmd_cost, 'release': cmd_release, 'faults': cmd_faults, 'shape': cmd_shape, 'popups': cmd_popups, 'tools': cmd_tools, 'rules': cmd_rules}
-ARGS = {'audit': ({'--fix', '--fill', '--ack-caps'}, {'--kit', '--json'}, False), 'cost': ({'--steps', '--json'}, set(), True),
+ARGS = {'audit': ({'--fix', '--fill', '--ack-caps'}, {'--kit', '--json'}, False), 'cost': ({'--steps', '--json', '--waits'}, set(), True),
   'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json'}, {'--n', '--days'}, False), 'shape': (set(), {'--depth', '--get'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
   'tools': ({'--json', '--write', '--deploy'}, {'--filter', '--file', '--days'}, False), 'rules': ({'--json', '--write'}, set(), False)}

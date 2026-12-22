@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-734 base tools"""
+Sections: L16-54 edits · L57-772 base tools"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -101,6 +101,31 @@ def _wf_wait():
     """A workflow step's foreground wait slice (guard_client.wf_wait_sec: one bound for both guards)."""
     from crafty.guard_client import wf_wait_sec
     return wf_wait_sec(_int('guard.fgTimeoutMaxSec'))
+
+
+_WAIT_VERBS = ((r'land\s+status', 'bossy.py land wait -Branch <kit/branch> -Agent <you>'), (r'decide\s+(?:list|show|status)', 'bossy.py decide wait -Id <id> -MaxMinutes 55'),
+               (r'\bglab\s+(?:ci|mr)\b|\bgh\s+(?:run|pr\s+checks)\b|/pipelines\b|crafty\.py\S*\s+(?:pipes|mr)\b', 'crafty.py pipes -Mrs <repo!iid> -MaxMinutes 55'),
+               (r'tracker\s+(?:show|get|status)', 'crafty.py tracker wait <id> <status> -MaxMinutes 55'), (r'envy\.py\S*\s+(?:status|list)', 'envy.py wait -Id <request> -Wait 55'),
+               (r'deploy\s+(?:status|show)', 'bossy.py deploy watch -Env <env>'), (r'board\s+(?:show|inbox)', 'bossy.py board msg -To <agent> (the reply wakes you)'))
+_LONG_RX = (r'(?i)\bpy(?:thon[\d.]*)?(?:\.exe)?["\']?(?:\s+-X\s+\S+)?\s+["\']?\S*kit_tests\.py(?![^;&|\n]*\s(?:-h|--help|--ask-full)\b)'
+            r'|(?:crafty\.py\S*\s+(?:check|gate|pipes|tracker\s+wait)|bossy\.py\S*\s+(?:deploy\s+watch|land\s+wait|decide\s+wait|wake\s+wait))\b(?![^;&|\n]*\s(?:-h|--help)\b)'
+            r'|envy\.py\S*\s+wait\b|phoney\.py\S*\s+acquire\b|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&|\n]*\s)?(?:build|test|assemble|check)\b'
+            r'|\bmvnw?(?:\.cmd)?\s+(?:[^;&|\n]*\s)?(?:package|install|verify|test)\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?build\b|\bng\s+build\b')
+
+
+def _wait_verb(cmd):
+    """G1: the kit wait verb for what a poll loop checks ('' none)."""
+    return next((v for rx, v in _WAIT_VERBS if re.search(rx, cmd, re.I)), '')
+
+
+def _short_call(cmd, ti, at):
+    """A call bounded to guard.sleepMaxSec (the Bash timeout, or a timeout N wrapping the statement at offset at): a foreground wait that may
+    stay (crew "Waits": <= 30 s)."""
+    cap, t = _int('guard.sleepMaxSec'), ti.get('timeout')
+    if isinstance(t, (int, float)) and 0 < t <= cap * 1000:
+        return True
+    w = re.search(r'(?:^|[;&|(\n])\s*timeout\s+(?:-\S+\s+)*(\d+)s?\s[^;&|\n]*$', cmd[:at])
+    return bool(w) and int(w.group(1)) <= cap
 
 
 def _dir_call():
@@ -456,9 +481,22 @@ def check_base_tools(a, verb=None):
                 'Write <file>.py, then python -X utf8 <file>')
     body = re.sub(_HS_RX, '""', _DOC_BODY.sub(r'<<doc\3', raw))
     loop_txt = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', body))   # loop syntax only: comments and quoted text dropped
-    if not bg and re.search(r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)', loop_txt):
-        say('monitor', 'a poll loop (while / until + sleep) in the foreground', base_tool('Monitor'),
-            f'Monitor command "until <check>; do sleep 5; done" timeout_ms {(_int("guard.warmSec") or 270) * 1000}')
+    loop_rx = r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)'
+    loop_src = re.sub(r'(\b(?:ba)?sh(?:\.exe)?\s+-c\s+)(?:"((?:\\.|[^"\\])*)"|\'([^\']*)\')', lambda m: m.group(1) + (m.group(2) or m.group(3) or '').replace('\\"', '"'),
+                      body)   # a bash -c script is code, in place; other quoted text is not
+    loop_src = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', loop_src))
+    wf, lp = in_workflow(hook), re.search(loop_rx, loop_src)
+    if not wf and lp and (not bg and not _short_call(loop_src, ti, lp.start()) or _wait_verb(loop_src)):   # G1: a poll loop
+        say('monitor', 'a poll loop (while / until + sleep)' + ('' if bg else ' in the foreground'), 'one background wait',
+            f'{_wait_verb(loop_src) or "the command itself"} with run_in_background true and no loop, then end your turn: its exit wakes you'
+            " (no verb for it: timeout 3300 bash -c 'until <check>; do sleep 20; done' in the background; skills/crew/SKILL.md \"Waits\")")
+    elif wf and not bg and re.search(loop_rx, loop_txt):   # a workflow step: bare loops only (its bounded slice is a quoted bash -c)
+        say('monitor', 'a poll loop (while / until + sleep) in the foreground', 'a bounded foreground slice',
+            f"Bash timeout {_wf_wait()} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat")
+    no_text = re.sub(r'(\s-(?:m|-message|Text|Body|Notes|Title|Why|Reason)\s+)("[^"]*"|\'[^\']*\')', r'\1""', body)   # message operands name no command
+    if not bg and not wf and (long_ := re.search(_LONG_RX, no_text)) and not _short_call(no_text, ti, long_.start()):   # G2: a known long command
+        say('monitor', f'{long_.group(0).strip()} runs for minutes in the foreground', 'one background command',
+            'the same call with run_in_background true and no timeout, then end your turn: its exit wakes you (skills/crew/SKILL.md "Waits")')
     sts = split_shell_statements(body, tool)
     seg_n, any_kit, slept = 0, False, 0.0
     kr = os.path.abspath(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'

@@ -58,7 +58,7 @@ a background job costs no tokens while it runs, each poll or Monitor event a tur
   - deploy: `bossy.py deploy watch -Env <env>`; env: `envy.py wait -Id <request> -Wait 55` (or `-Until <state> -Timeout
     3300`); phone: `phoney.py acquire ...`
   - owner answer: `bossy.py decide wait -Id <id> -MaxMinutes 55`; tracker: `crafty.py tracker wait <id> <status> -MaxMinutes 55`
-  - land: `bossy.py land status` after the board msg LANDED / BOUNCED, never in a loop
+  - land: `bossy.py land wait -Branch <b>` (0 LANDED, 1 BOUNCED, 4 still boarded)
 - **Another agent:** `bossy.py board msg -To <agent>` what you need, end your turn; the reply reaches you.
 - **A person:** `bossy.py decide ask`; that item waits, the rest go on.
 - **A stream you act on per line** (log errors, per-step progress): Monitor filtered with `grep --line-buffered` to the

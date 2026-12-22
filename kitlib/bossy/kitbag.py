@@ -5,7 +5,7 @@
   python -X utf8 kitbag.py flow [<kit>] --html [<out.html>] | --impact <x>   # on demand: the interactive kit map, the blast radius (kitbag_flow.py)
   python -X utf8 kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use (exit 1: a used tool not allowed); Character blocks + tools lines (kitbag_admin.py)
   python -X utf8 kitbag.py audit stamp | scan [--kit <dir>] [--json <file>]   # stamp resets the audit nudge; scan: kitbag_admin.py
-  python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json]   # start tokens per agent, workflow prompts (kitbag_admin.py)
+  python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json] | --waits   # start tokens per agent, workflow prompts; --waits: wait turns a day (kitbag_admin.py)
   python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_admin.py)
@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
-  L382-1073 load · L1075-1652 lint · L1654-1993 lint command · L1995-2125 audit · L2127-2159 registry · L2161-2218 runOn ·
-  L2220-2306 tools · L2308-3073 parity · L3075-3353 arch lint · L3355-3484 prose · L3486-3683 code · L3685-3925 sections ·
-  L3927-4001 budget · L4003-4267 migrate · L4269-4410 plugins · L4412-4605 state lint · L4607-4674 main"""
+  L382-1073 load · L1075-1655 lint · L1657-1996 lint command · L1998-2128 audit · L2130-2162 registry · L2164-2221 runOn ·
+  L2223-2309 tools · L2311-3076 parity · L3078-3371 arch lint · L3373-3502 prose · L3504-3701 code · L3703-3943 sections ·
+  L3945-4019 budget · L4021-4285 migrate · L4287-4428 plugins · L4430-4623 state lint · L4625-4692 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1644,6 +1644,9 @@ def lint(k, g=None, org_terms=None):
         for i, line in enumerate((k.texts.get(f) or read(osp.join(k.dir, f)) or '').split('\n')):
             if retired.search(line):
                 bad('RETIRED-WORD', f'{f}:{i + 1}', 'the retired optional-part word: name the file, adapter or feature instead')
+    for f in (x for x in k.files if WAIT_WORDS_FILES.match(x)):   # owner 2026-12-22: one background wait verb, never a poll
+        for ln, w in wait_words_hits(k.texts.get(f) or read(osp.join(k.dir, f)) or ''):
+            bad('WAIT-WORDS', f'{f}:{ln}', f'"{w}" tells an agent to poll or re-arm for a one-shot wait: name its background wait verb (skills/crew/SKILL.md "Waits")')
     return probs
 
 def cmd_flow(a):
@@ -3096,6 +3099,21 @@ def code_line(line, cm):
     return line
 
 STATE_WRITES = frozenset({'write_atomic', 'write_state', 'update_entry', 'update_state', 'save_lock_state', 'save_gpu_state', 'write_text', 'dump'})
+
+
+WAIT_WORDS_RX = re.compile(r'(?i)\bre-?arm\w*|\bpoll(?:s|ing)?\s+(?:every|again|until|it\b|the\s+(?:board|pipeline)|land\s+status|board|decide|pipeline)'
+                           r'|\bsleep[- ]loop|\bkeep\s+(?:polling|checking)|\bMonitor\b[^.;]{0,60}?\b(?:to\s+wait|wait\s+for)\b')
+WAIT_WORDS_FILES = re.compile(r'^(skills/.+\.md|agents/[^/]+\.md|ROUTER\.md|workflows/.+\.js|.*templates\.md)$')
+
+
+def wait_words_hits(text):
+    """[(line, words)] where a prompt or skill text tells an agent to poll, sleep-loop or re-arm a Monitor for a one-shot wait (crew SKILL
+    "Waits": one background wait verb); a line saying never / no / not before the words is the rule itself."""
+    out = []
+    for i, line in enumerate(text.split('\n')):
+        out += [(i + 1, m.group(0)) for m in WAIT_WORDS_RX.finditer(line)   # a negation in the same sentence or clause
+                if not re.search(r"(?i)\b(never|no|not|nor|without|don't|instead of)\b", line[max(line.rfind('. ', 0, m.start()), line.rfind('; ', 0, m.start())) + 1:m.start()])]
+    return out
 
 
 def poll_write_hits(text):

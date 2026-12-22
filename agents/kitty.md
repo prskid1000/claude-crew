@@ -49,9 +49,9 @@ standards" (step 6).
    changed: `kitbag.py ui-check <page>` 0 clipped, then read its shots (overlap, gaps, contrast; never a graph traded for
    text, every bar labelled). One `revy` (kind kit; its prompt names `<run>`) on the branch and sha before pushing.
 9. **Ship:** `crafty.py wt commit` (Conventional Commits, the org's author rules); after revy, `$O land board -Agent <id>
-   -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split). BOARDED: the train tests and pushes;
-   end your turn, never touch `<wt>`; a board msg brings LANDED <sha> (`crafty.py wt remove -Dir <wt> -Session <yours>`) or
-   BOUNCED <why> (fix, test, board again). Solo `land take` only when the coordinator says. Report: `kit-admin.md` "Audit
+   -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split). BOARDED: never touch `<wt>`;
+   background `$O land wait -Branch <b> -Agent <id>`, end your turn: 0 LANDED (`crafty.py wt remove -Dir <wt> -Session
+   <yours>`), 1 BOUNCED (fix, test, board again). Solo `land take` only when the coordinator says. Report: `kit-admin.md` "Audit
    report" (`<runtime>/logs/kitty-audits/<run>.md`); audit: `$A stamp`. Shells and monitors end on their own (timeout or
    bounded loop, no stdin reads).
 

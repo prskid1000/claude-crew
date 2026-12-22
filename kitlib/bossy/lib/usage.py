@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-121 helpers · L124-411 usage · L414-650 runs · L653-1065 pass · L1068-1369 page · L1372-2016 context ·
-  L2019-2256 context flags · L2259-2399 waste · L2402-2558 split · L2561-2763 budget · L2766-2869 handoffs · L2872-2915 limits ·
-  L2918-3038 workflow config · L3041-3051 dead runs · L3054-3171 reset
+Sections: L23-121 helpers · L124-428 usage · L431-667 runs · L670-1082 pass · L1085-1386 page · L1389-2033 context ·
+  L2036-2273 context flags · L2276-2416 waste · L2419-2575 split · L2578-2780 budget · L2783-2886 handoffs · L2889-2932 limits ·
+  L2935-3055 workflow config · L3058-3068 dead runs · L3071-3188 reset
 """
 import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
@@ -124,6 +124,7 @@ def transcript_root():
 # ---- usage: one transcript's totals since its last read offset (append-only files); per message id; vector [in, out, cr, cw, cw1]
 _NUM_RX = {k: re.compile(rf'"{k}":(\d+)') for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'ephemeral_1h_input_tokens')}
 _PARTIAL = [False]
+_WAIT_CALL = re.compile(r'"type":"tool_use"[^\n]{0,200}?"name":"Monitor"|"name":"Bash","input":\{"command":"(?:[^"\\]|\\.)*?(?:\b(?:until|while)\b[^"]*?;\s*do\b|(?:(?<=")|[;&|(]\s*)sleep\s+\d)')   # a wait turn
 
 
 def _keep_cut():
@@ -199,17 +200,33 @@ def update_usage_file(path, rec, left, cache=None):
                 dv = rec['days'].get(dk) or [0] * 5
                 now5 = [rec['in'], rec['out'], rec['cr'], rec['cw'], rec['cw1']]
                 rec['days'][dk] = [_i(dv[i]) + now5[i] - was[i] for i in range(5)]
+                if _WAIT_CALL.search(ln) and rec.get('wdId') != (mid or ln[:80]):   # kitbag.py cost --waits: wait turns a day, once a message (owner 2026-12-22)
+                    rec['wdId'], wd, d = mid or ln[:80], rec.setdefault('wd', {}), dk[:10]
+                    wd[d] = [_i((wd.get(d) or [0, 0])[0]) + 1, _i((wd.get(d) or [0, 0])[1]) + uu[2]]
                 if rec.get('tOk'):
                     hk = f"{t.astimezone().strftime('%Y-%m-%d %H')}|{rec['model']}"
                     if any(now5[i] - was[i] for i in range(5)):
                         hv = rec['hrs'].get(hk) or [0] * 5
                         rec['hrs'][hk] = [_i(hv[i]) + now5[i] - was[i] for i in range(5)]
     cut = _keep_cut()
-    for key in ('hrs', 'tmd'):
+    for key in ('hrs', 'tmd', 'wd'):
         if rec.get(key):
             for k in [k for k in rec[key] if str(k) < cut]:
                 del rec[key][k]
     return rec
+
+
+def wait_days(days=7):
+    """[(day, wait turns, cache-read tokens)] of the last days from the usage cache (hot + cold), oldest first: kitbag.py cost --waits."""
+    cf = paths.kit_path('usage-cache')
+    recs = [r for f in (cf, re.sub(r'\.json$', '.cold.json', cf)) for r in ((jsonio.read_json(f) or {}).get('files') or {}).values() if isinstance(r, dict)]
+    tot, cut = {}, (clock.now() - datetime.timedelta(days=days - 1)).strftime('%Y-%m-%d')
+    for r in recs:
+        for d, v in (r.get('wd') or {}).items():
+            if str(d) >= cut:
+                t, v = tot.setdefault(d, [0, 0]), _l(v) + [0, 0]
+                t[0], t[1] = t[0] + _i(v[0]), t[1] + _i(v[1])
+    return [(d, *tot[d]) for d in sorted(tot)]
 
 
 def _first_uuid(f):

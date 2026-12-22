@@ -2,12 +2,12 @@
 Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 10]   (run in the background; rerun after each return)
        bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
-rc=<n> <text>: <relay>'. Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
+rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs; H2 a
 subagent whose last message says it waits while none of its background tasks runs. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L19-90 wait · L93-131 stop-wait"""
+Sections: L19-96 wait · L99-137 stop-wait"""
 import glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -41,7 +41,13 @@ def _line(r, me, live):
     ag, src, rc, text = str(r.get('agent') or ''), r.get('source') or '?', r.get('rc'), r.get('text') or ''
     what = f"{src}{'' if rc is None else f' rc={rc}'}{f' {text}' if text else ''}"
     if ag == me:
-        return f"WAKE {me} {what}: bossy.py board inbox -Agent {me}" if src == 'board-msg' else f'WAKE {me} {what}'
+        whole = src == 'board-msg' and r.get('key') and len(text) < 300   # the line carries the whole message: board inbox skips it (ctx_hook's .pushed keys)
+        if whole:
+            from crafty.lib.supervise_report import inbox_file
+            with open(osp.splitext(inbox_file(me))[0] + '.pushed', 'a', encoding='utf-8', newline='\n') as fh:
+                fh.write(f"{r['key']}\n")
+        return f"WAKE {me} {what}: bossy.py board inbox -Agent {me}" if src == 'board-msg' and not whole else f'WAKE {me} {what}'
+    what = what.split(': ', 1)[0] if src == 'board-msg' else what   # a relay names the sender only: the agent's hook shows the message
     mine = sorted((e for e in live if e.get('agent') == ag and e.get('status') != 'left'), key=lambda e: str(e.get('joined') or ''))   # as send_to
     if not mine:
         return ''

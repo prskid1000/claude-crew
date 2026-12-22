@@ -924,7 +924,7 @@ def wf_wait_sec(fg_max):
 
 
 WAIT_HOW = ('a long wait is one background command whose exit wakes you: Bash run_in_background true, no timeout (a kit wait verb: bossy.py '
-            'deploy watch, crafty.py pipes -MaxMinutes 55, crafty.py tracker wait, decide wait, envy wait, kit_tests.py; else the command itself), then end your '
+            'land wait, deploy watch, crafty.py pipes -MaxMinutes 55, crafty.py tracker wait, decide wait, envy wait, kit_tests.py; else the command itself), then end your '
             'turn idle. Monitor only for a stream you act on per line (grep --line-buffered){cap}. skills/crew/SKILL.md "Waits"')
 ONE_SHOT_RX = (r'(?i)\buntil\b|\bwhile\b[^;]*;[^;]*\bsleep\b|\b(?:land\s+(?:status|wait)|decide\s+(?:watch|wait)|deploy\s+watch|pipes\b|tracker\s+wait|'
                r'wake\s+wait|envy\.py\s+wait|kit_tests\.py)')

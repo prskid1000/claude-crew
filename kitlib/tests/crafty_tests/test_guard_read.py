@@ -59,6 +59,22 @@ def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # war
     assert guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1') is None
     with pytest.raises(Denied, match='timeout_ms <= 1800000'):
         guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 3600000}, 'a1')
+    from crafty.lib import guard_basetools as gb   # G1 poll loops, G2 long foreground commands (check_base_tools): the deny names the background one-shot
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: False)
+    bt = lambda c, **ti: (gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': str(tmp_path)}}) or '')
+    assert 'bossy.py land wait -Branch' in bt('until bossy.py land status | grep -q LANDED; do sleep 20; done')
+    assert 'bossy.py land wait' in bt("timeout 3300 bash -c 'until bossy.py land status | grep -q x; do sleep 20; done'", run_in_background=True)   # a verb exists
+    assert not bt("timeout 3300 bash -c 'until curl -sf h; do sleep 20; done'", run_in_background=True)   # no verb: the crew form
+    assert not bt("timeout 25 bash -c 'until curl -sf h; do sleep 1; done'") and not bt('until test -f o; do sleep 2; done', timeout=20000)   # <= guard.sleepMaxSec
+    assert bt("timeout 5 git fetch; bash -c 'until test -f x; do sleep 5; done'") and bt('timeout 5 git fetch && python kit_tests.py --area x')   # another statement's timeout
+    assert not bt('git commit -m "while true; do sleep 5; done"') and not bt("timeout 3300 bash -c 'until test -f pipeline.log; do sleep 20; done'", run_in_background=True)
+    assert 'run_in_background true' in bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'")
+    for c in ('python -X utf8 kitlib/tests/kit_tests.py --area x', './gradlew build', 'python crafty.py pipes -Mrs a!1 -MaxMinutes 55'):
+        assert 'run_in_background true and no timeout' in bt(c) and not bt(c, run_in_background=True), c
+    assert not bt('git commit -m "run kit_tests.py once"') and not bt('python kit_tests.py --help') and not bt('python kitbag.py flow --impact kitlib/tests/kit_tests.py')
+    assert not bt('python kit_tests.py --ask-full') and not bt('python crafty.py check -h') and bt("bash -c 'python kit_tests.py --area x'") and not bt('python kit_tests.py --area x', timeout=20000)
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: foreground slices of the verb
+    assert not bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'") and not bt('python kit_tests.py --area x')
 
 
 def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):
@@ -288,11 +304,11 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
     assert 'more than 200 lines' in run('git -C r diff a...b -- x.py | head -n 300', 'default')['note']
     assert not any(run('git -C r diff a...b -- x.py ' + t) for t in ('| grep x', '| head -n 50', '--stat | cat', '| sed -n 1,200p'))   # harmless pipes: none
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: its wait slice, its sleeps within its own wait hint's bound
     wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
     wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
                            f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]
     assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file, too many lines: Read
-    monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step's sleeps within its own wait hint's bound
     sl = [run(c) for c in ('sleep 60', 'sleep 200', 'sleep 60; sleep 60')]
     assert not sl[0] and 'base-tool monitor' in sl[1] and 'base-tool monitor' in sl[2]
 

@@ -69,6 +69,18 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
     assert lines[0].startswith('kit instructions 1.3B (') and all(row.match(x) for x in lines), lines
     tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
     assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')   # a stat tile keeps the B in its value
+    # the wait meter (kitbag.py cost --waits): a Monitor, a sleep or an until-loop turn counts with the cache it re-read; other calls do not
+    now = usage.datetime.datetime.now(usage.datetime.timezone.utc)
+    tr, day, ts = osp.join(str(kit_env), 'w.jsonl'), now.astimezone().strftime('%Y-%m-%d'), now.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    with open(tr, 'w', encoding='utf-8') as fh:
+        for n, (name, inp) in enumerate((('Monitor', {'command': 'tail -f x'}), ('Bash', {'command': 'sleep 20'}), ('Bash', {'command': 'until x; do y; done'}), ('Bash', {'command': 'ls'}),
+                                         ('Bash', {'command': 'git log --until=x'}), ('Bash', {'command': 'sleep 5'}))):   # the last: msg_2's second block, one turn
+            fh.write(json.dumps({'type': 'assistant', 'timestamp': ts, 'message': {'id': f'msg_{2 if n == 5 else n}', 'model': 'm', 'usage': {'cache_read_input_tokens': 100},
+                                 'content': [{'type': 'tool_use', 'id': f'w{n}', 'name': name, 'input': inp}]}}, separators=(',', ':')) + '\n')
+    rec = usage.update_usage_file(tr, None, [10 ** 9])
+    assert rec['wd'] == {day: [3, 300]}
+    usage.jsonio.write_atomic(usage.paths.kit_path('usage-cache', create=True), json.dumps({'files': {tr: rec}}))
+    assert usage.wait_days() == [(day, 3, 300)]
 
 
 @pytest.mark.real
