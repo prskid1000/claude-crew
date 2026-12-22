@@ -8,7 +8,7 @@
   "steps.dev.tests": { "flow": "dev", "order": 20, "label": {"test-first": "tests -> code", "bdd": "BDD -> tests -> code", "after": "code -> tests"}, "alias": "steps.buildy.tests", "class": "a", "default": "after", "modes": ["test-first", "bdd", "after"], "reads": ["kitlib/crafty/adapters/proof.py"], "group": "Steps / buildy" },
   "steps.dev.localPerson": { "alias": "steps.buildy.flow", "aliasMap": { "has:local:person": "on", "*": "off" }, "class": "a", "default": "off", "modes": ["on", "off"], "reads": ["workflows/buildy.js"], "group": "Steps / buildy" },
   "steps.dev.reviewPerson": { "alias": "steps.buildy.flow", "aliasMap": { "has:review:person": "on", "*": "off" }, "class": "a", "default": "off", "modes": ["on", "off"], "reads": ["workflows/buildy.js"], "group": "Steps / buildy" },
-  "steps.dev.localWaiverRule": { "param": "steps.dev.local", "alias": "steps.buildy.localWaiverRule", "class": "a", "default": "", "type": "string", "reads": ["kitlib/bossy/lib/outcomes.py"], "group": "Steps / buildy" },
+  "steps.dev.localWaiverRule": { "param": "steps.dev.local", "alias": "steps.buildy.localWaiverRule", "class": "a", "default": "", "type": "string", "reads": ["kitlib/bossy/lib/decide_rules.py"], "group": "Steps / buildy" },
   "steps.dev.impactMap": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/adapters/proof.py"], "group": "Steps / buildy" },
   "steps.custom": { "class": "a", "default": {}, "type": "map", "reads": ["workflows/buildy.js"], "group": "Steps / buildy" },
   "testing.missingValueCase": { "class": "a", "default": "off", "modes": ["on", "off"], "reads": ["kitlib/crafty/adapters/proof.py"], "group": "Testing" },

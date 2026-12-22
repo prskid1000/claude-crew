@@ -203,9 +203,10 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     """The sweep's upkeep pulls a lagging live clone only when no pause holds it, no other run is live and no tracked file changed;
     it is due by lint.sweepHours."""
     import datetime, types
+    from bossy.lib import learny
     st, calls, live = {'rev-list': '2', 'status': '', 'rev-parse': ''}, [], []
     monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[2]) or types.SimpleNamespace(code=0, out=st.get(a[2], ''), err=''))
-    monkeypatch.setattr(outcomes, '_json_files', lambda *a: live)
+    monkeypatch.setattr(learny, '_json_files', lambda *a: live)
     monkeypatch.setattr(outcomes.util, 'holder_alive', lambda l: True)
     assert outcomes.live_clone_lag('t1') == 'not a clone, lag unknown' and 'fetch' not in calls   # a test kit inside a clone: never its parent repo
     st['rev-parse'] = outcomes.paths.KIT_DIR

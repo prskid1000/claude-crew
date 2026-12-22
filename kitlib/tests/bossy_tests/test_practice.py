@@ -127,10 +127,10 @@ def test_one_ask_a_day_five_shown_items_revoke_and_decision_edit(kit_env, monkey
     retires its note; `<id> = "<words>"` on a decision rule replaces its answer and makes it guidance."""
     import json, os.path as osp
     from _kit import notes, paths
-    from bossy.lib import outcomes
+    from bossy.lib import decide_rules, outcomes
     calls = []
-    monkeypatch.setattr(outcomes, '_decide_ask', lambda a: calls.append(a) or ['DECISION d-1'])
-    monkeypatch.setattr(outcomes, 'decision_patterns', lambda: [])
+    monkeypatch.setattr(decide_rules, '_decide_ask', lambda a: calls.append(a) or ['DECISION d-1'])
+    monkeypatch.setattr(decide_rules, 'decision_patterns', lambda: [])
     rs = [{'id': f'rule-p{c}', 'status': 'proposed', 'gate': 'practice', 'text': f'Post the {c} link in every reply', 'scope': 'user', 'roles': ['devy'],
            'n': 3, 'days': 2, 'kind': 'chat', 'askId': ''} for c in 'abcdef'] + [{'id': 'rule-dec', 'status': 'proposed', 'gate': 'proof', 'question': 'waive local?',
                                                                                   'answer': 'yes waive', 'auto': True, 'askId': ''}]

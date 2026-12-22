@@ -1,20 +1,19 @@
 """Outcomes (port of bossy/lib/outcomes.py): result signals for the learning loop: per-task outcome rows (.state/outcomes.jsonl,
-one row per state change), their summary (learny prep digest, dashboard Delivery band), owner decision patterns -> standing rule
-proposals (approved rules answer matching decide asks; never deploy, data, prod or customer-visible), retro due, the learny verb body,
+one row per state change), their summary (learny prep digest, dashboard Delivery band), retro due, signal groups,
 collisions, decision records, run end, decision loops, launch tasks, the param verb body, CI-raised tasks, planned areas, QA days.
-Usage: library of bossy.py verbs: learny (run_learny; old name tidy), decide rules (standing_rules), decide ask (ask_gap, standing_rule_answer,
-set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -Check (complete_launch_done, launch_task_steps,
+Standing rules live in decide_rules.py, the learny step and the issue ledger in learny.py (both re-exported here).
+Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Tasks / -Check (complete_launch_done, launch_task_steps,
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L23-86 helpers · L89-371 outcomes · L374-886 summary · L889-1001 patterns · L1004-1344 rules · L1347-1382 retro due ·
-  L1385-2027 learny · L2030-2167 the issue ledger · L2170-2200 collisions · L2203-2295 decisions · L2298-2466 run end ·
-  L2469-2992 decision loops · L2995-3100 params · L3103-3193 ci tasks · L3196-3260 planned · L3263-3308 qa
+Sections: L22-154 helpers · L157-439 outcomes · L442-954 summary · L957-992 retro due · L995-1025 collisions ·
+  L1028-1120 decisions · L1123-1291 run end · L1294-1817 decision loops · L1820-1925 params · L1928-2018 ci tasks ·
+  L2021-2085 planned · L2088-2133 qa · L2136-2161 moved
 """
-import datetime, functools, getpass, glob, json, math, os, re, subprocess, sys, time
+import datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
 
-from _kit import cli, config, fmt, host, jsonio, locks, log, markdown, notes, os_, params, paths, proc
+from _kit import config, fmt, host, jsonio, locks, log, markdown, os_, params, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
@@ -84,6 +83,75 @@ def _json_files(name, pattern='*.json', max_age_hours=0):
 
 def _compact(o):
     return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=str)
+
+
+def _cut(s, n=140, words=False):
+    """Text in one line cut to n chars (words: n words) with '...'."""
+    if words:
+        ws = _s(s).split()
+        return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
+    s = re.sub(r'\s+', ' ', _s(s))
+    return s[:n - 3] + '...' if len(s) > n else s
+
+
+SIGNAL_PATH = r'(?:[\w.-]+/)+[\w.-]+\.(?:py|js|mjs|ps1|md|json)\b'
+SIGNAL_VERB = r'\b[\w-]+\.(?:py|js|ps1)\s+[a-z][\w-]+'
+
+
+def signal_key(text):
+    """A signal's shared key: the last 3 parts of a kit path it names, else its '<script> <verb>'; '' = none."""
+    t = _s(text).replace('\\', '/')
+    m = re.search(SIGNAL_PATH, t)
+    if m:
+        return '/'.join(m.group(0).lower().split('/')[-3:])
+    m = re.search(SIGNAL_VERB, t)
+    return re.sub(r'\s+', ' ', m.group(0).lower()) if m else ''
+
+
+def signal_groups(signals, lessons, min_=None, keyed=True):
+    """Group signals: one naming the same path or script verb (signal_key) with half the word overlap joins that group whatever its
+    skill; else the same skill when pairwise word overlap >= min. Each pairs with its closest lesson; at = its newest signal."""
+    min_ = util.fparam('similarity.wordOverlap', None, 'group') if min_ is None else min_
+    groups = []
+    for s in signals:
+        k, w = signal_key(s.get('text')) if keyed else '', word_set(s.get('text'))
+        hit = (next((g for g in groups if g['key'] == k and any(overlap(x, w) >= min_ / 2 for x in g['words'])), None) if k else
+               next((g for g in groups if not g['key'] and g['skill'] == s.get('skill') and any(overlap(x, w) >= min_ for x in g['words'])), None))
+        if hit:
+            hit['items'].append(s)
+            hit['words'].append(w)
+        else:
+            groups.append({'skill': s.get('skill'), 'key': k, 'items': [s], 'words': [w]})
+    out = []
+    for g in groups:
+        best, bs = None, 0
+        sk = _uniq([_s(x.get('skill')) for x in g['items']])
+        for l in [l for l in lessons if l.get('skill') in sk]:
+            lw = word_set(l.get('text'))
+            sc = max(overlap(x, lw) for x in g['words'])
+            if sc > bs:
+                bs, best = sc, l
+        out.append({'skill': ','.join(sk), 'key': g['key'], 'n': len(g['items']), 'kinds': ','.join(_uniq([_s(x.get('kind')) for x in g['items']])), 'text': g['items'][0].get('text'),
+                    'refs': _uniq([x.get('ref') for x in g['items'] if x.get('ref')]), 'lesson': best.get('text') if best and bs >= min_ else None, 'score': round(bs, 2),
+                    'at': max(_s(x.get('at')) for x in g['items']),   # agents and runs: the queue weight (a deviation's run is its ref's first part)
+                    'agents': len({_s(x.get('agent')) or _s(x.get('skill')) for x in g['items']}),
+                    'runs': len({_s(x.get('run')) or (_s(x.get('ref')).split('/')[0] if x.get('source') == 'workflow' else '') for x in g['items']} - {''})})
+    return out
+
+
+def word_set(text):
+    """Tokenize text into a normalized word set."""
+    return set(markdown.word_set(text))
+
+
+def overlap(a, b):
+    """Return the Jaccard similarity between two word sets."""
+    return markdown.overlap(a, b)
+
+
+def _crew(by):
+    """True when -By / an answer's `by` names a crew agent, not a person."""
+    return bool(re.match(config.crew_rx(), _s(by)))
 
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -886,464 +954,6 @@ def outcome_lines(days=None):
     return out
 
 
-# ---- patterns: one topic, the same owner choice 3+ times, no contrary answer -> a standing rule proposal
-RULE_NEVER_GATES = ['deploy', 'rollback', 'secret', 'data', 'close', 'merge', 'premerge', 'plan']
-_NEVER_RX = None
-
-
-def rule_never_rx():
-    """$KitRuleNeverRx: words a question never gets a standing rule for (the kit's hard rule) + decide.neverAuto (an org's regex words)."""
-    global _NEVER_RX
-    if _NEVER_RX is None:
-        extra = []
-        for x in _list(config.setting('decide.neverAuto', [])):
-            try:
-                re.compile(x)
-                extra.append(x)
-            except re.error:
-                _warn(f"decide.neverAuto '{x}' is no regex: skipped")
-        words = ['prod(?!uct)\\w*', 'deploy\\w*', 'release', 'rollback', 'secret\\w*', 'credential\\w*', 'customer\\w*', 'client[- ]facing', '\\w+[- ](visible|facing)',
-                 'tenant\\w*', 'migrat\\w*', 'backfill\\w*', 'delete\\w*', 'drop', 'truncate', 'purge', 'data'] + extra
-        _NEVER_RX = re.compile(r'(?i)\b(' + '|'.join(words) + r')\b')
-    return _NEVER_RX
-
-
-def word_set(text):
-    """Tokenize text into a normalized word set."""
-    return set(markdown.word_set(text))
-
-
-def overlap(a, b):
-    """Return the Jaccard similarity between two word sets."""
-    return markdown.overlap(a, b)
-
-
-def topic_words(question):
-    """Extract salient topic words from text."""
-    q = re.sub(r'\([^)]*\)', ' ', _s(question))
-    q = re.sub(r'\b[A-Za-z]+-\d+[a-z]?\b', ' ', q)
-    q = re.sub(r'\b[0-9a-z_]*\d[0-9a-z_]*\b', ' ', q)
-    return word_set(q)
-
-
-def choice_words(answer):
-    """Extract choice words, keeping short polarity terms (no, keep, all)."""
-    s = _s(answer).lower()
-    s = re.sub(r'\(recommended\)', ' ', s)
-    s = re.sub(r'\((owner|by|via|standing)[^)]*\)', ' ', s)
-    s = re.sub(r'^\s*[a-z0-9]{1,2}\s*[:.)]\s+', '', s)
-    s = re.sub(r'\b(?:[de]-\d{14}\S*|(?:dec|envfix|debate)-[a-z0-9]+(?:-[a-z0-9]+)*)', ' ', s)
-    s = re.sub(r"\b(don|doesn|didn|won|can|shouldn|wouldn|isn|aren|couldn)['’]?t\b|\bcannot\b", ' not ', s)
-    stop = {'the', 'an', 'of', 'to', 'on', 'in', 'for', 'and', 'or', 'as', 'is', 'it', 'be', 'by', 'at', 'its'}
-    return {m for m in re.findall(r'[a-z][a-z0-9-]+', s) if m not in stop}
-
-
-def to_word_set(words):
-    """words as a set of strings (a lone value: one word)."""
-    return {str(x) for x in _list(words)}
-
-
-def same_choice(a, b, min_=None):
-    """Return True when the shorter answer's words lie in the longer one with matching polarity."""
-    min_ = util.fparam('similarity.wordOverlap', None, 'sameChoice') if min_ is None else min_
-    if not a or not b:
-        return False
-    neg = lambda s: any(x in ('no', 'not', 'never', 'none', 'without', 'dont', 'cant', 'wont', 'nothing', 'neither', 'skip') for x in s)
-    if neg(a) != neg(b):
-        return False
-    return len([x for x in a if x in b]) / min(len(a), len(b)) >= min_
-
-
-def rule_never_word(text):
-    """The first never word of text, '' when none; 'tenant' / 'data' right after 'local' (the agent's own disposable env) is none."""
-    t = _s(text)
-    return next((m.group(0) for m in rule_never_rx().finditer(t)
-                 if not (re.fullmatch(r'(?i)tenant\w*|data', m.group(0)) and re.search(r'(?i)(?<![\w-])local\s+$', t[:m.start()]))), '')
-
-
-def rule_sensitive(gate, question):
-    """Return True if text represents a rule-sensitive decision."""
-    return gate in RULE_NEVER_GATES or bool(rule_never_word(question))
-
-
-def _q(d):
-    return _s(d.get('ask') or d.get('question'))
-
-
-def decision_patterns(min_=None, topic=None, same=None):
-    """Extract recurring decision patterns across logged answers."""
-    min_ = int(util.fparam('decide.minMatches')) if min_ is None else min_
-    topic = util.fparam('similarity.wordOverlap', None, 'topic') if topic is None else topic
-    same = util.fparam('similarity.wordOverlap', None, 'sameChoice') if same is None else same
-    groups = []
-    for d in sorted(owner_answers(), key=lambda d: _at(d.get('at')) or MIN):
-        w = topic_words(_q(d))   # ask: the bare question (no plain-words context)
-        if len(w) < 2:
-            continue
-        hit = next((g for g in groups if g['gate'] == _s(d.get('gate')) and any(overlap(x, w) >= topic for x in g['words'])), None)
-        if hit:
-            hit['items'].append(d)
-            hit['words'].append(w)
-        else:
-            groups.append({'gate': _s(d.get('gate')), 'items': [d], 'words': [w]})
-    out = []
-    for g in groups:
-        if len(g['items']) < min_:
-            continue
-        ref = g['items'][-1]
-        rw = choice_words(ref.get('answer'))
-        agree = [x for x in g['items'] if same_choice(choice_words(x.get('answer')), rw, same)]
-        if len(agree) < min_ or len(agree) != len(g['items']):   # one contrary answer: no pattern
-            continue
-        rq = _q(ref)
-        out.append({'gate': g['gate'], 'question': rq, 'answer': _s(ref.get('answer')), 'evidence': [x.get('id') for x in g['items']], 'words': sorted(topic_words(rq)),
-                    'auto': not any(rule_sensitive(_s(x.get('gate')), _q(x)) for x in g['items'])})
-    return out
-
-
-# ---- rules: proposals, the owner's approval (one decide ask), rules/standing-rules.local.md, auto-answers
-def read_standing_rules():
-    """Read standing approval rules from state."""
-    return [r for r in ((jsonio.read_state(paths.kit_path('standing-rules')) or {}).get('rules') or []) if r]
-
-
-def person_id():
-    """The person id: tracker.owner (any settings layer), git user.email, or the OS user; one home (kitbag migrate stamps rules with it)."""
-    p = _s(config.setting('tracker.owner', ''))
-    if not p:
-        try:
-            p = (proc.run_exe('git', ['-C', paths.KIT_DIR, 'config', 'user.email'], timeout=20).out or '').strip()   # param-ok: hang bound
-        except Exception:
-            p = ''
-    if not p:
-        p = getpass.getuser()
-    return p.lower()
-
-
-LOCAL_WAIVER_RX = r'(?i)\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only'   # buildy.js noneWordOk's waiver question
-
-
-def local_waiver_rules():
-    """Standing rule ids that waive a local proof: steps.dev.localWaiverRule (an id or comma list), else your approved auto rules whose
-    question or answer waives the local proof, with no deploy / prod / data / customer word (2026-12-09: the key was unset, website items held)."""
-    from _kit import steps
-    named = [x.strip() for x in re.split(r'[,\s]+', _s(steps.step('steps.dev.localWaiverRule') or '')) if x.strip()]
-    if named:
-        return named
-    from bossy.lib import deploys
-    me = person_id()
-    return [_s(r.get('id')) for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r['person']) == me)
-            and _s(r.get('gate')) in ('', 'proof', 'other') and any(re.search(LOCAL_WAIVER_RX, _s(r.get(k))) for k in ('question', 'answer'))
-            and not (re.match(r"(?i)^\W*(B:|(no|nope|nah|never|stop|hold|cancel(l?ed)?|not now)\b)", _s(r.get('answer'))) and not deploys.proceed_word(_s(r.get('answer')), _s(r.get('question'))))   # an owner 'no' (decide.NEG_RX; "don't test", "no need" waive)
-            and not rule_sensitive(_s(r.get('gate')), _s(r.get('question'))) and not rule_never_word(_s(r.get('answer')))]
-
-
-def standing_rules_data(ok):
-    """the data formats/standing-rules.json renders for the approved rules."""
-    return {'rules': [{'id': _s(r.get('id')), 'text': _s(r.get('text')), 'question': _s(r.get('question')), 'answer': _s(r.get('answer')), 'guidance': not r.get('auto'),
-                       'pick': _s(r.get('pick')), 'evidence': [_s(x) for x in _list(r.get('evidence'))], 'approved': _s(r.get('approvedAt'))[:10], 'by': _s(r.get('approvedBy'))} for r in ok]}
-
-
-def save_standing_rules(rules):
-    """the state file + rules/standing-rules.local.md (approved rules of this person only)."""
-    jsonio.write_state(paths.kit_path('standing-rules', create=True), {'rules': list(rules)}, 1)
-    me = person_id()
-    md = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
-    ok = [r for r in rules if r.get('status') == 'approved' and r.get('gate') != 'practice' and (not r.get('person') or _s(r.get('person')) == me)]   # practice rules: notes (practice.apply)
-    if not ok:
-        if osp.exists(md):
-            os.remove(md)
-        return
-    os.makedirs(osp.dirname(md), exist_ok=True)
-    with open(md, 'w', encoding='utf-8', newline='') as fh:   # formats/standing-rules.json
-        fh.write(markdown.format_doc('standing-rules', standing_rules_data(ok)))
-
-
-def find_standing_rule(rules, gate, words, min_=None):
-    """the gate's rule whose words overlap words most (at least min_), else None."""
-    min_ = util.fparam('similarity.wordOverlap', None, 'ruleMatch') if min_ is None else min_
-    sc = [(r, overlap(to_word_set(r.get('words')), words)) for r in rules if _s(r.get('gate')) == gate]
-    sc = sorted([x for x in sc if x[1] >= min_], key=lambda x: -x[1])
-    return sc[0][0] if sc else None
-
-
-def set_standing_rule_answer(ask_id, answer, by):
-    """Apply standing rule approval ('A'/'all' approves every rule; named ids approve those and reject the rest; `<id> = "<words>"` approves
-    it with the owner's words); approved practice rules are then applied (practice.apply: a note or setting) -> its lines."""
-    f = paths.kit_path('standing-rules', create=True)
-    with locks.locked(f):
-        rules = read_standing_rules()
-        mine = [r for r in rules if r.get('askId') == ask_id and r.get('status') == 'proposed']
-        if not mine:
-            return
-        named = [r['id'] for r in mine if re.search(rf"(?<![\w-]){re.escape(_s(r.get('id')))}(?![\w-])", _s(answer))]
-        if re.search(r'(?i)\b(except|but not|excluding)\b', _s(answer)):   # unclear pick: the next prep asks again
-            for r in mine:
-                r['askId'] = ''
-            save_standing_rules(rules)
-            return
-        all_ = not named and re.search(r'(?i)^\s*(a\s*([:.)]|$)|approve all\b|all\b|yes\b)', _s(answer))
-        for r in mine:
-            if all_ or r['id'] in named:
-                ed = re.search(rf'(?<![\w-]){re.escape(r["id"])}\s*=\s*["“\']([^"”\']+)["”\']', _s(answer))
-                edit = {}
-                if ed:   # the owner's words: a practice rule's note text; a decision rule's answer (guidance until re-proposed)
-                    edit = {'text': ed.group(1).strip()} if r.get('gate') == 'practice' else {'answer': ed.group(1).strip(), 'auto': False, 'pick': ''}
-                r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id(), **edit)
-            else:
-                r['status'] = 'rejected'
-        save_standing_rules(rules)
-    if any(r.get('gate') == 'practice' for r in mine):
-        from bossy.lib import practice
-        return practice.apply()
-
-
-def env_blame_gap(text, diagnostic, d):
-    """Return refusal text if an ask blames a lane or the environment, else ''."""
-    env_word = r'(?:lanes?|emulators?|simulators?|avds?|local env(?:ironment)?)'
-    cant = r"(?:can(?:no|['’])?t|can not|unable to|does(?: not|n['’]t) (?:support|work)|not supported|unsupported|not possible|impossible|no way to|could(?: not|n['’]t)|won['’]t|will not|fails? to|failed to|not able to|not available)"
-    m = re.search(rf'(?i)\b{env_word}(?:\s+[\w-]+){{0,3}}?\s+{cant}\b|\b{cant}\b[^.;:]{{0,60}}\b(?:on|in|by|with) (?:the |a |an |this |our |any )?(?:[\w-]+ )?{env_word}\b(?=\s*(?:[,.:;?!)]|$))', _s(text))
-    if not m:   # "in the lane list" is product talk
-        return ''
-    blame = m.group(0)
-    fix_ids = [x.lower() for x in re.findall(r'(?i)\benvfix-[a-z0-9-]+', _s(diagnostic)) if osp.exists(osp.join(d, f'{x.lower()}.json'))]
-    if len(_s(diagnostic).split()) >= 6 and fix_ids:
-        return ''
-    return (f'REFUSED decide ask: it blames the env ("{blame}"). An env failure is an ENV-FIX first, never a waiver: 1. check it (phoney.py status: caps and play on / off, '
-            'the package state, the config, the device log); 2. bossy.py decide ask -Kind envfix -Question "<what fails + what you checked>" (kitty fixes it); 3. still a limit: '
-            'ask again with -Diagnostic "<what was checked and found>; <that ENV-FIX id>". Not about the env: reword the question. Nothing was asked.')
-
-
-def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d):
-    """Return decide ask refusal text if today/why, option effects, or a pick is missing, else ''."""
-    if kind != 'decision':
-        return ''
-    opts = _list(opts)
-    miss = []
-    if not context and len(_s(question).split(' ')) < 15:
-        miss.append('-Context "today: <what happens now, a short example>; why it comes up"')
-    if len(opts) < 2:
-        miss.append('two or more -Options')
-    bad = [o for o in opts if not o.get('description') and len(_s(o.get('label')).split()) < 6]
-    if bad:
-        miss.append('each option "<key>: <label> — <its effect on users / business / cost / risk, plain words>" (a label under 6 words needs its effect: '
-                    + '; '.join(f'"{_s(o.get("key")) + ": " if o.get("key") else ""}{_s(o.get("label"))} — <its effect>"' for o in bad) + ')')
-    if not recommend:
-        miss.append('-Recommend <key> (the default when the owner is not sure)')
-    if miss:
-        return f"REFUSED decide ask: missing {'; '.join(miss)}. Plain words; a technical term gets a one-line explanation. Nothing was asked."
-    return env_blame_gap(f'{context} {question} {option_text}', diagnostic, d)
-
-
-def standing_rule_answer(ask, rule_id='', context=''):
-    """Return `(answer text, rule id)` when a pending ask matches an approved auto rule, else None."""
-    if ask.get('kind') != 'decision' or ask.get('item') == 'standing-rules':
-        return None
-    qc = f"{_s(ask.get('question'))} {context}"
-    if rule_sensitive(_s(ask.get('gate')), qc):   # a named rule that stays silent says why
-        if rule_id:
-            sw = f"gate {ask.get('gate')}" if _s(ask.get('gate')) in RULE_NEVER_GATES else f"the word '{rule_never_word(qc)}'"
-            _warn(f'-Rule {rule_id}: {sw} makes this a deploy / prod / data / customer-visible ask, never answered by a rule: asking the owner')
-        return None
-    me = person_id()
-    auto = [r for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r.get('person')) == me)
-            and not rule_sensitive(_s(r.get('gate')), _s(r.get('question')))]   # another person's rule never answers here
-    if rule_id and not any(r.get('id') == rule_id for r in auto):
-        _warn(f'-Rule {rule_id} is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)')
-        return None
-    aw = topic_words(ask.get('question'))
-    mn = util.fparam('similarity.wordOverlap', None, 'ruleMatch')
-    neg = r'(?i)\b(not|never|stop|don.?t|no longer)\b'
-    cands = []
-    for r in auto:
-        if rule_id and r.get('id') != rule_id or (_s(ask.get('gate')) and _s(r.get('gate')) != _s(ask.get('gate'))):
-            continue
-        rw = to_word_set(r.get('words'))
-        inn = len([w for w in rw if w in aw])
-        cov = inn / len(rw) if len(rw) >= 5 else 0
-        ov = overlap(rw, aw)
-        ng = bool(re.search(neg, _s(ask.get('question')))) and not re.search(neg, _s(r.get('question')))
-        if ng:
-            cov = ov = 0
-        sg = bool(_s(r.get('gate'))) and _s(ask.get('gate')) == _s(r.get('gate'))
-        ok = (cov >= 0.5 or ov >= mn or (sg and bool(_s(r.get('pick'))) and not ng and bool(_list(ask.get('options'))))) if rule_id else False
-        sc = max(ov, cov)
-        if sc >= mn or ok:
-            cands.append((r, sc))
-    cands.sort(key=lambda x: -x[1])
-    if not cands:
-        if rule_id:
-            rg = _s(next((r for r in auto if r.get('id') == rule_id), {}).get('gate'))
-            _warn(f"-Rule {rule_id}: the question shares too few words with the rule's (decide rules shows it){f'; an ask of its gate passes -Gate {rg}' if rg and _s(ask.get('gate')) != rg else ''}; asking the owner")
-        return None
-    opts = _list(ask.get('options'))
-    if not opts:
-        r = cands[0][0]
-        return f"{_s(r.get('answer'))} (standing rule {r['id']})", r['id']
-    miss = []
-    for r, _sc in cands:   # best match first; one that cannot pick an option passes to the next
-        rw, fit = choice_words(r.get('answer')), []
-        for o in opts:
-            hd = re.split(r' - | — |;', _s(o.get('label')))[0]
-            ow = choice_words(hd)
-            ok = (bool(re.search(r['pick'], hd)) and not re.search(r'(?i)^\W*(no|not|never|don.?t|skip|cancel)', hd)) if r.get('pick') else same_choice(ow, rw)
-            if ok:
-                fit.append((o, overlap(ow, rw)))
-        fit.sort(key=lambda x: -x[1])
-        if fit and (len(fit) == 1 or fit[0][1] > fit[1][1]):
-            break
-        miss.append(f"{r['id']} ({'two options fit' if fit else 'no option makes its choice'})")
-    else:
-        _warn(f"standing rules match but none picks an option: {', '.join(miss)} (the coordinator sets one: decide rules -Rule <id> -PickRx '<regex of the wanted option label>')")
-        return None
-    with locks.locked(paths.kit_path('standing-rules')):
-        rules = read_standing_rules()
-        for x in rules:
-            if x.get('id') == r['id']:
-                x['used'] = _int(x.get('used')) + 1
-        save_standing_rules(rules)
-    return f"{_s(fit[0][0].get('key'))}: {_s(fit[0][0].get('label'))} (standing rule {r['id']})", r['id']
-
-
-def format_rules_ask(open_, max_words=70):
-    """Format rule-approval ask questions within the decision-request cap (trimming quotes and listing trailing ids)."""
-    cut = lambda s, n: _cut(s, n, words=True)
-    each = [f"{r['id']}: \"{cut(r.get('text'), 30)}\" ({_s(r.get('scope'))}, {_s(r.get('n'))}x/{_s(r.get('days'))}d)" if r.get('gate') == 'practice' else
-            f"{r['id']}: \"{cut(r.get('question'), 10)}\" -> \"{cut(r.get('answer'), 6)}\"{'' if r.get('auto') else ' [guidance]'} ({len(_list(r.get('evidence')))}x)" for r in open_]
-    q = ''
-    for n in range(len(each), 0, -1):
-        rest = [r['id'] for r in open_[n:]]
-        q = ('Approve (revocable; a rule answers matching asks, a practice item becomes a note): ' + ' · '.join(each[:n])
-             + (f" · next ask: {', '.join(rest)}" if rest else ''))   # a practice item is shown whole or waits (its note is its text)
-        if len(q.split()) <= max_words:
-            break
-    return q
-
-
-def _crew(by):
-    """True when -By / an answer's `by` names a crew agent, not a person."""
-    return bool(re.match(config.crew_rx(), _s(by)))
-
-
-def _new_name(kind, text, cap=20):
-    """Generate a unique name for a task or log entry (crafty task_items)."""
-    from crafty.lib import task_items
-    return task_items.new_name(kind, text, cap=cap)
-
-
-def _decide_ask(args):
-    """Run `bossy.py decide ask` in a child process and return its stdout lines."""
-    r = proc.kit_cmd('orch', 'decide', 'ask', *args, timeout=120)   # param-ok: hang bound
-    return (r.out or '').splitlines()
-
-
-def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
-    """Run `bossy.py decide rules`, print its lines, and return the exit code."""
-    f = paths.kit_path('standing-rules', create=True)
-    show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
-    if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
-        if _crew(by):
-            print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
-            return 1
-        with locks.locked(f):
-            rules = read_standing_rules()
-            tr = {'id': _new_name('rule', text, 20), 'status': 'approved', 'gate': '', 'question': '', 'answer': '', 'text': text, 'evidence': [], 'words': [], 'auto': False,
-                  'approvedAt': _stamp(), 'approvedBy': by}
-            rules.append(tr)
-            save_standing_rules(rules)
-        print(f"APPROVED {tr['id']}: {show(tr)} (revoke: decide rules -Revoke {tr['id']})")
-        return 0
-    if rule and pick:   # the regex an option label must match for this rule's choice
-        if _crew(by):
-            print("REFUSED decide rules: a pick is the owner's (or the coordinator relaying one); use -By owner")
-            return 1
-        try:
-            re.compile(pick)
-        except re.error:
-            print(f'{pick} is no regex')
-            return 2
-        with locks.locked(f):
-            rules = read_standing_rules()
-            hit = [r for r in rules if r.get('id') == rule]
-            for r in hit:
-                r['pick'] = pick
-            if hit:
-                save_standing_rules(rules)
-        if not hit:
-            print(f'no standing rule {rule}')
-            return 1
-        print(f'PICK {rule}: {pick}')
-        return 0
-    if revoke or approve:
-        ids = config.split_list([x for x in (revoke, approve) if x])
-        with locks.locked(f):
-            rules = read_standing_rules()
-            hit = [r for r in rules if r.get('id') in ids or (approve == 'all' and r.get('status') == 'proposed')]
-            for r in hit:
-                if revoke:
-                    r.update(status='revoked', revokedAt=_stamp())
-                else:
-                    r.update(status='approved', approvedAt=_stamp(), approvedBy=by)
-            if hit:
-                save_standing_rules(rules)
-        if not hit:
-            print(f"no standing rule {', '.join(ids)}")
-            return 1
-        _out([f"{r['status'].upper()} {r['id']}: {show(r)}" for r in hit])
-        if any(r.get('gate') == 'practice' for r in hit):   # approved: its note now; revoked: its note goes now
-            from bossy.lib import practice
-            _out(practice.apply())
-        return 0
-    if propose:
-        with locks.locked(f):
-            rules, added = read_standing_rules(), []
-            for p in decision_patterns():
-                have = find_standing_rule(rules, p['gate'], to_word_set(p['words']))
-                if have:   # rejected / revoked stay so: the owner re-opens with -Approve
-                    have['evidence'] = _uniq(_list(have.get('evidence')) + _list(p['evidence']))
-                    continue
-                r = {'id': _new_name('rule', p['question'], 20), 'status': 'proposed', 'gate': p['gate'], 'question': p['question'], 'answer': p['answer'],
-                     'evidence': list(p['evidence']), 'words': list(p['words']), 'auto': p['auto'], 'proposedAt': _stamp(), 'askId': ''}
-                rules.append(r)
-                added.append(r)
-            save_standing_rules(rules)
-        from bossy.lib import practice
-        open_ = [r for r in read_standing_rules() if r.get('status') == 'proposed' and not r.get('askId')][:practice.ASK_MAX]   # the rest join the next ask
-        today = util.now().astimezone().strftime('%Y-%m-%d')
-        asks = [d for d in _json_files('decisions') if d.get('item') == 'standing-rules']
-        if open_ and not [d for d in asks if d.get('status') == 'pending' or ((_at(d.get('at')) or MIN).astimezone().strftime('%Y-%m-%d') == today)]:   # one ask a day
-            q = format_rules_ask(open_)
-            ask = _decide_ask(['-Run', 'learny', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times, or worked this way on 2+ days', '-Question', q,
-                               '-Options', 'A: approve all — each answers its future matches or loads as a note', 'B: approve none — all rejected, never asked again',
-                               'C: approve only the ids I name (<id> = "<words>" puts it in my words) — the rest are rejected, never asked again',
-                               '-Recommend', 'A', '-NoPublish'])
-            m = re.search(r'DECISION (\S+)', ' '.join(ask))
-            ask_id = m.group(1) if m else ''
-            if ask_id:
-                with locks.locked(f):
-                    rules = read_standing_rules()
-                    for r in rules:
-                        if r.get('id') in [o['id'] for o in open_ if f"{o['id']}:" in q]:   # an 'also <id>' tail item was never shown: the next ask
-                            r['askId'] = ask_id
-                    save_standing_rules(rules)
-            print(f"PROPOSED {len(open_)} standing rule(s) ({', '.join(o['id'] for o in open_)}): ask {ask_id}")
-        elif added:
-            print(f'PROPOSED {len(added)} standing rule(s): they join the next ask (one is pending)')
-        return 0
-    all_ = read_standing_rules()
-    if json_:
-        print(json.dumps(all_, ensure_ascii=False, indent=2))
-        return 0
-    if not all_:
-        print('no standing rules (decide rules -Propose finds patterns)')
-        return 0
-    for r in all_:
-        gate = f" [{r['gate']}]" if r.get('gate') else ''
-        used = f" | used {r['used']}x" if r.get('used') else ''
-        print(f"{_s(r.get('status')).upper()} {r.get('id')}{gate}: {show(r)}{'' if r.get('auto') else ' (guidance)'} | evidence {', '.join(_s(x) for x in _list(r.get('evidence')))}{used}")
-    return 0
-
-
 # ---- retro due: one rule for health, supervise and report
 def retro_since():
     """Return the cutoff timestamp since the last retro."""
@@ -1380,791 +990,6 @@ def retro_due(run_finished=False, runs=None):
     if n >= int(util.fparam('learny.dueSignals')) or g >= int(util.fparam('learny.dueDenies')) or f >= int(util.fparam('learny.dueSteps')) or (run_finished and (n or f)):
         return f'{n} signal(s) + {g} guard block(s) + {f} failed step(s) since the last retro'
     return None
-
-
-# ---- learny: /learny script step (digest + upkeep) and retro stamp
-def _cut(s, n=140, words=False):
-    """Text in one line cut to n chars (words: n words) with '...'."""
-    if words:
-        ws = _s(s).split()
-        return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
-    s = re.sub(r'\s+', ' ', _s(s))
-    return s[:n - 3] + '...' if len(s) > n else s
-
-
-def digest_file(folder):
-    from crafty.lib import task_items
-    return osp.join(folder, f"{task_items.new_name('digest', '', folder)}.md")   # digest, a tie digest-2
-
-
-def stale_line(stl, sidecar, dry_run, py):
-    """plan P6 (owner: counts + sidecar, never a key list): one digest line of counts per cause, the keys in a sidecar tsv, one kitty
-    to-do item per fixable cause (once per code); [] when no key is stale."""
-    labels, hit = stl.get('labels') or {}, {c: k for c, k in (stl.get('causes') or {}).items() if k}
-    if not hit:
-        return []
-    word = lambda c: (labels.get(c) or [c, ''])[0]
-    if not dry_run:
-        with open(sidecar, 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(''.join(f'{word(c)}\t{k}\n' for c, ks in hit.items() for k in ks))
-        td = osp.join(paths.kit_path('agents', create=True), 'kitty', 'kit-settings-stale.md')
-        os.makedirs(osp.dirname(td), exist_ok=True)
-        have = jsonio.read_text(td) if osp.isfile(td) else ''
-        for c, ks in hit.items():
-            if (labels.get(c) or ['', ''])[1] and f' stale-{c} · ' not in have:
-                py(['state', 'todo', 'add', td, f'stale-{c}', f'{len(ks)} kit-tuned key(s), {word(c)}: {labels[c][1]}', sidecar])
-    return [f"stale settings (30 d): {' · '.join(f'{word(c)} {len(k)}' for c, k in hit.items())} -> {sidecar}"]
-
-
-def _mr_repo(m):
-    """The repo leaf of an MR ref (shop-web!12, org/shop-api#3) or MR / PR URL ('' = none)."""
-    x = re.match(r'^([\w./-]+?)[!#]\d+$', _s(m)) or re.search(r'https?://[^/]+/(.+?)/(?:-/)?(?:merge_requests|pull)/\d+', _s(m))
-    return x.group(1).rsplit('/', 1)[-1] if x else ''
-
-
-def _step_sig(admin, err, res):
-    """One failed step's type: its error line folded (kitbag faults); a kit status line (PENDING <id> ..., NO-WORD id <id> ...) = its word."""
-    wl = next((x.strip() for x in err.splitlines() if res == 'wait' and re.match(r'\s*WAITING\b', x)), '')   # a wait slice after a preamble line
-    ln = wl or admin.fault_line(err) or next((x.strip() for x in err.splitlines() if x.strip() and not admin.FAULT_HEAD.match(x.strip()) and not x.strip().startswith('NOTE:')), '')   # NOTE: = an info line (track: registering under <task>)
-    if not ln:
-        return 'no result: the run ended or stopped first' if res == 'stopped' else 'no output'
-    s = re.sub(r'^(&:\s*)+', '', re.sub(r'\[(\d+|<n>)(;(\d+|<n>))*m', '', admin.fault_norm(ln)))   # a shell's '&:' prefix and colour codes
-    m = re.match(r'(PENDING|DECISION|ANSWERED|NO-WORD|WORD)\b', s)   # kit decide status words: their id is the variable part
-    if m:
-        return m.group(1)
-    return s[:90]
-
-
-def _fault_admin():
-    """The kitbag faults plugin (fault_class, fault_norm, FAULT_GUARD)."""
-    if osp.join(paths.KITLIB, 'bossy') not in sys.path:
-        sys.path.append(osp.join(paths.KITLIB, 'bossy'))
-    import kitbag   # plugin() binds kitbag's names into kitbag_admin (as _kit.decisions does for docs)
-    return kitbag.plugin('admin')
-
-
-def _owned_class(cls, prev):
-    """A fault class SCRIPT-FAULTS owns (kitbag.py faults next): any class but the unclassed exit and an accepted one."""
-    return bool(cls) and cls != 'exit' and not _s(prev).startswith('accepted')
-
-
-def rank_weight(n, agents=1, runs=1):
-    """An issue group's judge-queue weight: hits x agents x runs (plan T7 Route), each at least 1."""
-    return max(1, int(n or 0)) * max(1, int(agents or 0)) * max(1, int(runs or 0))
-
-
-def step_failure_groups(runs, since=MIN, admin=None, denies=()):
-    """Failed, stopped, waited and retried workflow steps (usage runs) grouped by failure type (owner 2026-12-05): [{result, sig, n, kinds,
-    roles, repos, example, action, owner}], most first. sig: the error line folded as kitbag faults does; a failed step whose agent hit
-    guard denies (rows by agentId): its most common deny; action: a kit fix item or a lesson; a classed fault: owner `faults`
-    (SCRIPT-FAULTS, never judged here); a passed retry's first try is result `retried` (friction, its `retried` error).
-    admin: the kitbag faults plugin (None: loaded here)."""
-    admin = admin or _fault_admin()
-    dmap = {}
-    for d in denies or []:
-        if _s(d.get('agentId')):
-            dmap.setdefault(_s(d.get('agentId')), []).append(admin.fault_norm(_s(d.get('why'))))
-    gs = {}
-    for r in runs or []:
-        rr = {x for x in map(_mr_repo, _list(r.get('mrAll'))) if x}
-        for s in r.get('steps') or []:
-            res, err = _s(s.get('result')), _s(s.get('err'))
-            if res in ('pass', 'wait') and s.get('retried'):
-                res, err = 'retried', _s(s.get('retried'))
-            if res not in ('fail', 'stopped', 'wait', 'retried') or (_at(s.get('at')) or MIN) <= since:
-                continue
-            role = _s(s.get('role')) or '-'
-            # an agent's summary or an error naming a deny: its denies explain it; a tool error of its own keeps its class
-            dn = dmap.get(_s(s.get('aid'))) if res in ('fail', 'retried') and (role != 'steppy' or re.search(r'kit guard|PreToolUse|denied', err)) else None
-            agent = res in ('fail', 'retried') and role != 'steppy' and bool(err) and not dn   # an agent's own summary: no shared wording, so its role and step kind
-            sig = (f"guard deny: {max(set(dn), key=dn.count)[:90]}" if dn else
-                   f"{role} {re.sub(r'-retry$', '', _s(s.get('type')))}: the agent's summary" if agent else _step_sig(admin, err, res))
-            g = gs.setdefault((res, sig), {'result': res, 'sig': sig, 'n': 0, 'kinds': {}, 'roles': {}, 'repos': {}, 'ex': None, 'err': err, 'agent': agent, 'deny': bool(dn), 'refs': [], 'aids': set(), 'runs': set()})
-            g['aids'].add(_s(s.get('aid')) or role)
-            g['runs'].add(_s(r.get('run')))
-            rp = ','.join(sorted({x for x in map(_mr_repo, _list(s.get('mrAll'))) if x} or rr)) or '-'
-            for k, v in (('kinds', _s(s.get('type')) or '-'), ('roles', role), ('repos', rp)):
-                g[k][v] = g[k].get(v, 0) + 1
-            g['n'] += 1
-            g['refs'].append(f"{_s(r.get('run'))} {_s(s.get('label'))}")
-            if not g['ex'] or _s(s.get('at')) > _s(g['ex'][1].get('at')):
-                g['ex'], g['err'] = (r, s), err
-    out = []
-    for g in sorted(gs.values(), key=lambda g: -rank_weight(g['n'], len(g['aids']), len(g['runs']))):   # the heaviest first: a section cap keeps them
-        r, s = g.pop('ex')
-        err, agent, deny, refs = g.pop('err'), g.pop('agent'), g.pop('deny'), g.pop('refs')
-        g['w'] = rank_weight(g['n'], len(g.pop('aids')), len(g.pop('runs')))
-        cls, prev, gsince = ('', '', '') if agent or deny else admin.fault_class('', err)[:3]   # a raw tool error, not an agent's summary of one
-        role = max(g['roles'], key=g['roles'].get)
-        wf = {'test': 'workflows/testy.js', 'build': 'workflows/buildy.js', 'kit': 'workflows/learny.js'}.get(_s(r.get('kind')), 'its workflow')
-        g['owner'] = 'faults' if _owned_class(cls, prev) and g['result'] != 'wait' else ''
-        if g['result'] == 'wait' and g['sig'].startswith('WAITING'):   # a kit wait slice (usage.py STEP_NOT_FAILED): the step runs it again
-            act = 'none: a wait slice, run again'
-        elif g['result'] == 'wait':
-            act = 'lesson: waits on an owner answer; the same ask 3+ times -> a standing rule (bossy.py decide rules)'
-        elif deny:
-            act = f'kit fix item when the deny caused it: what the agents ran that the guard denies (a {wf} prompt, a moved path, or the guard rule)'
-        elif g['owner']:   # one fault owner: SCRIPT-FAULTS ships the guard or tightens a leaking one
-            act = f"SCRIPT-FAULTS: class {cls}{' leaks past its guard' if prev.startswith(admin.FAULT_GUARD) and gsince and _s(s.get('at'))[:10] >= gsince else ''} (kitbag.py faults next)"
-        elif g['result'] == 'retried':
-            act = f'friction: passed on a retry; a script, prompt or guard that prevents the first failure -> kit fix item ({wf}), else a lesson'
-        elif role == 'steppy':
-            act = f'kit fix item: the step command or prompt in {wf}'
-        elif g['result'] == 'stopped':
-            act = f'kit fix item: the resume / handoff path in {wf}'
-        else:
-            act = f'lesson: bossy.py learn -Skill {role} (the agent judged it; a script can check it -> kit fix item)'
-        top = lambda d: ' '.join(f'{k} {v}' for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:4])
-        more = [x for x in refs if x != f"{_s(r.get('run'))} {_s(s.get('label'))}"]
-        out.append(dict(g, kinds=top(g['kinds']), roles=top(g['roles']), repos=top(g['repos']), action=act, at=_s(s.get('at')),
-                        example=f"{_s(r.get('run'))} {_s(s.get('label'))} {_s(s.get('at'))[:16]}{': ' + _cut(err, 90) if agent or deny else ''}"
-                        + (f" (+{len(more)}: {', '.join(more[:3])}{' ...' if len(more) > 3 else ''})" if more else '')))
-    return out
-
-
-@cli.aliases(prep_run=['Run'])
-def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach=False, judged=''):
-    """Run `bossy.py learny prep | done` (old verb: tidy), print its lines, and return the exit code."""
-    if action == 'done':   # signals up to the prep time count as reviewed; -Judged: the groups retro.json names are judged, the rest stay open
-        t = _at(at)
-        if not t:
-            print('usage: learny done -At <time> [-Judged <retro.json>[,<area retro.json>...]] [-Run <run>]')
-            return 2
-        jfs = [x.strip() for x in _s(judged).split(',') if x.strip()]
-        for jf in jfs if not dry_run else []:   # one retro.json per judge: each marks its own groups, whatever the others did
-            n = ledger_judge(jf, prep_run or osp.splitext(osp.basename(jf))[0], t) if osp.isfile(jf) else 0
-            print(f"ledger: {n} group(s) judged by {osp.basename(jf)}; the rest stay open{'' if osp.isfile(jf) else ' (file missing)'}")
-        if jfs and not osp.isfile(jfs[0]):   # the first report (the kit judge's, when it ran) missing: its lines come back next retro,
-            print(f'last retro kept: {osp.basename(jfs[0])} missing')   # groups judged here do not (learny route drops them); a missing area report alone stamps: its groups stay open in the ledger
-            return 0
-        m = paths.kit_path('last-retro', create=True)
-        if not dry_run:
-            jsonio.write_atomic(m, _stamp(t) + '\n')
-            if osp.exists(m + '.start'):   # .start: the old workflow's marker
-                os.remove(m + '.start')
-        print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
-        return 0
-    if action == 'route':
-        r = learny_route(prep_run, dry_run)
-        if r is None:
-            print('usage: learny route -Run <run> (after learny prep -Detach -Run <run>: its result file is missing)')
-            return 2
-        ar = ', '.join(f"{a['area']} {a['n']}" for a in r['areas']) or 'none'
-        print(_compact(r) if json_ else '\n'.join([f"QUEUE kit {r['kit']} line(s), areas {ar}; {r['dropped']} already judged",
-                                                   f"FAULTS {r['faults']} step(s) -> SCRIPT-FAULTS (kitbag.py faults next)", f"ASK {r['ask'] or 'none'}", f"BOOKED kitty {r['booked']}"]))
-        return 0
-    if action != 'prep':
-        print('usage: learny prep [-DryRun] [-Json] [-Detach -Run <run>] | learny route -Run <run> [-Json] [-DryRun] | learny done -At <time> [-Judged <retro.json>] [-Run <run>] [-DryRun]')
-        return 2
-    if prep_run and not re.match(r'^[\w.-]+$', prep_run):
-        print('usage: learny prep -Detach -Run <run> (letters, digits, . _ -)')
-        return 2
-    pf = osp.join(paths.kit_path('retros', create=True), f'prep-{prep_run}') if prep_run else ''   # <run>.json: the result line
-    if detach:   # a workflow step: prep takes 2-4 min, one call is capped (guard.fgTimeoutMaxSec)
-        if not prep_run:
-            print('usage: learny prep -Detach -Run <run>')
-            return 2
-        lk = osp.join(paths.kit_path('retros'), 'prep.lock')   # one prep at a time, any run
-
-        def holder():
-            lo = jsonio.read_json(lk)
-            return lo if isinstance(lo, dict) and lo.get('pid') and proc.pid_alive(lo['pid'], lo.get('start') or None) else None
-        if not osp.exists(pf + '.json') and not holder():
-            a = [proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'learny', 'prep', '-Json', '-Run', prep_run] + (['-DryRun'] if dry_run else [])
-            pp = proc.spawn_hidden(a, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            jsonio.write_atomic(lk, _compact({'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'run': prep_run}))
-        until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - 30   # returns under the cap: the step reruns it
-        while not osp.exists(pf + '.json') and holder() and time.time() < until:
-            time.sleep(2)   # poll-ok: a local file, bounded under the cap; param-ok: settle pause
-        if osp.exists(pf + '.json'):
-            print((jsonio.read_text(pf + '.json') or '').strip())
-            return 0
-        lh = holder()
-        lr = _s((jsonio.read_json(lk) or {}).get('run')) if osp.exists(lk) else ''
-        if lh or (lr and lr != prep_run):   # another run's prep ended: the next call starts this one
-            print(f"WAIT learny prep {lh.get('run') if lh else prep_run} running: run the same command again")
-            return 0
-        cli.stop(f'learny prep {prep_run} ended without a result: run bossy.py learny prep by hand (its error: bossy.py audit -Since 1h)', 1)
-    t0 = util.now()
-    since = retro_since()
-    win_days = util.fparam('learny.windowDays')
-    frm = since if since > t0 - datetime.timedelta(days=win_days) else t0 - datetime.timedelta(days=win_days)
-    if not dry_run and since > MIN:   # how far back this prep needs: the last retro's age
-        try:
-            _add_obs('learny.windowDays', (t0 - since).total_seconds() / 86400)
-        except Exception:
-            pass
-    steps = []
-    kitbag = osp.join(paths.KITLIB, 'bossy', 'kitbag.py')
-
-    def run(name, body):
-        s0, st = time.time(), 'ok'
-        try:
-            o = []
-            for x in body() or []:
-                x = f"{x.get('level')} {x.get('what')}" if isinstance(x, dict) and x.get('what') else _s(x)
-                if x.strip():
-                    o.append(x)
-        except Exception as ex:
-            st, o = 'failed', [str(ex)]
-        if o and o[0].startswith('skip:'):
-            st = 'skip'
-        steps.append({'step': name, 'state': st, 'sec': round(time.time() - s0, 1), 'out': o[-12:]})
-
-    def py(a):
-        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kitbag] + a, timeout=600)   # param-ok: hang bound
-        o = ((r.out or '') + (r.err or '')).splitlines()
-        if r.code:
-            raise RuntimeError(f"kitbag {' '.join(a[:2])} rc {r.code}: {o[-1] if o else ''}")
-        return o
-
-    # upkeep (param learn, cleanup + worktree prune, live-clone pull, lint) runs in every supervise sweep on its own dues, never here (owner 2026-12-10)
-    from bossy.lib import kit_admin, supervise_resources, usage
-    uk = jsonio.read_json(_upkeep_file()) or {}   # the sweep's last live-clone check and kit lint
-    run('live clone', lambda: [_s(uk.get('live')) or 'skip: no sweep upkeep yet (bossy.py upkeep)'])
-    run('outcomes', lambda: ['skip: dry run'] if dry_run else [f'{update_outcomes()} new row(s)'])
-    from bossy.lib import practice
-    prac = []   # plan P3: proposed practice rules join the one ask learny route sends
-    run('practice', lambda: prac.extend(practice.prep(dry_run)) or prac[:1])
-    try:
-        pn = [x for x in py(['parity', 'next', '--n', '0']) if not x.startswith('parity next:')]   # every open gap and fallback (owner 2026-12-05)
-    except Exception:
-        pn = []
-    try:
-        sl = py(['settings', 'lifecycle'])   # plan 5c: settings to delete, merge or inline; merge / inline need the owner's yes
-    except Exception:
-        sl = []
-    try:
-        stl = json.loads((py(['settings', 'stale', '--json']) or ['{}'])[-1])   # plan P6: kit-tuned keys untouched 30+ d, by cause
-    except Exception:
-        stl = {}
-    try:   # plan T5 d: the settings audit, once per learny.settingsAuditDays (a skip: {'skip'})
-        sau = json.loads((py(['settings', 'audit', '--json', '--days', _s(util.fparam('learny.settingsAuditDays')), '--at', t0.isoformat()] +(['--dry-run'] if dry_run else [])) or ['{}'])[-1])
-    except Exception as ex:
-        sau = {'skip': f'failed ({_cut(ex, 100)})'}
-    sig = list(jsonio.read_jsonl(paths.kit_path('signals')))
-    try:   # usage runs: failed steps (below) and the steps' deviations, friction signals
-        u_runs = (usage.read_usage_result() or {}).get('runs')
-    except Exception:
-        u_runs = []
-    new = [x for x in sig if x.get('kind') != 'retired' and (_at(x.get('at')) or MIN) > since] + step_deviations(u_runs, since)
-    notes_all = notes.load_all()   # a matched note: `note bump <id>`
-    lessons = [{'skill': r, 'text': f"[{n['id']}] {n['body']}"} for n in notes_all if n['kind'] == 'lesson' for r in n['roles']]
-    groups = signal_groups(new, lessons)
-    for g in groups:
-        g['w'] = rank_weight(g['n'], g['agents'], g['runs'])
-    groups.sort(key=lambda g: -g['w'])
-    back = regressions(new, sig)
-    lg = [r for r in log.read_log(None, frm) if (_at(r.get('at')) or MIN) > since]
-    by = lambda s, ev: [r for r in lg if r.get('stream') == s and re.search(ev, _s(r.get('event')))]
-    deny = by('guard', '^deny$')
-    errs = [r for r in lg if r.get('stream') == 'calls' and _s(r.get('rc')) != '3' and (r.get('event') == 'error' or _s(r.get('rc')) == '2' or (r.get('event') == 'end' and r.get('error')))]
-    adm = _fault_admin()
-    dag = {}   # a deny signature -> the agents it hit (its queue weight)
-    for x in deny:
-        dag.setdefault(adm.fault_norm(_s(x.get('why'))), set()).add(_s(x.get('agentId')))
-    err_tx = lambda x: _cut(x.get('error'), 90) if x.get('error') else f"exit {_s(x.get('rc'))}, message on stderr only (not a crash)"
-    bld = by('builds', '^end$')
-    env_f = by('env', 'fail')
-    runs = sorted([r for r in _json_files('launches', 'self-*.json') if r.get('at') and (_at(r['at']) or MIN) > since], key=lambda r: _at(r['at']))
-    b_runs = sorted([r for r in _list(usage.board_runs(since, all_=True, no_label=True)) if (_at(r.get('started')) or MIN) > since], key=lambda r: _at(r.get('started')))   # runs outside a workflow
-    qd = paths.kit_path('qa-runs')
-    qa = [osp.join(qd, x) for x in sorted(os.listdir(qd)) if osp.isdir(osp.join(qd, x)) and osp.getmtime(osp.join(qd, x)) > since.timestamp()] if osp.isdir(qd) else []
-    m = re.search(r'(\d+) problem', ' '.join(_list(uk.get('lint'))))
-    lp = int(m.group(1)) if m else 0
-    file = digest_file(paths.kit_path('retros', create=True))
-    prev, side = last_digest_sections(osp.dirname(file), since), {}
-    oc_t = f"Outcomes, {int(util.fparam('outcomes.days'))} days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)"
-    oc = outcome_lines()
-    oc_new = [x for x in oc if x not in set(prev.get(oc_t) or [])]   # a cause the last judged digest showed is no new work
-    failed = [s for s in steps if s['state'] == 'failed']
-    pend = [n for n in notes_all if n['pending']]
-    try:   # workflow steps that failed, stopped, waited or passed on a retry, by type (owner 2026-12-05)
-        fg = step_failure_groups(u_runs, since, adm, deny)
-    except Exception as ex:
-        fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
-    fg_own, fg = [g for g in fg if g.get('owner')], [g for g in fg if not g.get('owner')]
-    sa_rows = _list(sau.get('found'))   # each line under the cap carries gid's ledger prefix; file names only: an edit above it is no new line
-    sa_k = lambda r: r['kind'].replace('doc-b', 'doc') + ' ' + r['key']   # one ledger id per doc finding, either class
-    sa_l = [f"{'[' + ledger_id('setting', sa_k(r)) + '] ' if i < 20 else ''}{r['kind']} {r['key']} {','.join(sorted({w.split(':')[0] for w in _s(r.get('where')).split(',') if w}))}".rstrip() for i, r in enumerate(sa_rows)]
-    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc_new if x.startswith('cause ')]) + len(pend) + len([g for g in fg if g['result'] != 'wait' and g['n']]) \
-        + len([x for x in sa_l if x not in set(prev.get(SETTINGS_AUDIT_T) or [])])   # owner waits and settings findings a judged digest showed are no work
-    mn = util.fparam('learny.judgeMinutes')
-    def hit(g):
-        refs = f" refs {','.join(_s(r) for r in g['refs'])}" if g['refs'] else ''
-        les = f" -> lesson ({_s(g['score'])}): {_cut(g['lesson'], 90)}" if g.get('lesson') else ''
-        return f"{_cut(g['text'])}{refs}{les}"
-
-    def tally(items, key, show=None):   # [(key, n, shown, newest at)], most first; shown: the first item's text
-        cnt = {}
-        for x in items:
-            c = cnt.setdefault(key(x), [0, (show or key)(x), ''])
-            c[0], c[2] = c[0] + 1, max(c[2], _s(x.get('at')))
-        return [(k, *v) for k, v in sorted(cnt.items(), key=lambda kv: -kv[1][0])]
-    top = lambda items, key: [f'{n}x {k}' for k, n, _, _ in tally(items, key)]
-    led = []   # the issue ledger: every line the judge sees (under its section cap) carries its issue group id (ledger_merge)
-
-    def gid(src, key, sig, n, at, i, cap, w=0):
-        if i >= cap:
-            return ''
-        led.append({'src': src, 'key': _s(key), 'sig': _s(sig), 'n': n, 'at': at, 'w': w or rank_weight(n)})
-        return f'[{ledger_id(src, _s(key))}] '
-    gkey = lambda g: g['key'] or f"{g['skill']} {' '.join(sorted(word_set(g['text'])))}"
-    d = []
-
-    def part(title, lines, cap=30, delta=False):   # delta: a section not cut at the last retro (repeats across digests)
-        side[title] = [_s(x) for x in lines or []]
-        d.extend(digest_part(title, side[title], prev.get(title) if delta else None, cap, file))
-    d.append(f"# learny digest {t0.astimezone().strftime('%Y-%m-%d %H:%M')}")
-    since_tx = f"never; logs from {frm.astimezone().strftime('%Y-%m-%d')}" if since == MIN else since.astimezone().strftime('%Y-%m-%d %H:%M')
-    d.append(f'Since the last retro ({since_tx}): '
-             f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).'
-             + (' Outcomes, parity, settings and upkeep show only lines new since the last judged digest; every line: the .json beside this file.' if prev else ''))
-    part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)',
-         [f"{gid('signal', gkey(g), g['text'], g['n'], g['at'], i, 25, g['w'])}{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for i, g in enumerate(x for x in groups if x['n'] >= 2)], 25)
-    part('Pending notes (the kit lander folds them: note fold)', [f"{','.join(p['roles'])}: [{p['id']}] {_cut(p['body'])}" for p in pend])
-    part('Single signals', [f"{gid('signal', g['key'], g['text'], 1, g['at'], i, 30, g['w']) if g['key'] else ''}{g['skill']} [{g['kinds']}] {hit(g)}"   # a keyless single: no stable id
-                            for i, g in enumerate(x for x in groups if x['n'] < 2)])
-    part('No kit fix (friction / failure: step 3 fixes it, or keeps a lesson with the reason no code can)',
-         [f"{_s(x.get('skill'))} [{_s(x.get('kind'))}] {_cut(x.get('text'))}" for x in unfixed_signals(new, sig)])
-    part('Retired lessons seen again (regression candidates)', back, 10)
-    part(oc_t, oc, delta=True)
-    part('Practice: candidates, probes, drift (no LLM; counts: the Upkeep line "practice")', prac[1] if len(prac) > 1 else [], 5, delta=True)
-    part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
-    part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
-    for i, r in enumerate(sa_rows):   # the ledger rows of the lines below
-        gid('setting', sa_k(r), r['kind'] + ' ' + r['key'], 1, r['at'], i, 20)
-    part(SETTINGS_AUDIT_T, sa_l, 20, delta=True)
-    part('Guard blocks', [f"{gid('deny', k, s, n, a, i, 10, rank_weight(n, len(dag.get(k, ()))))}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(deny, lambda x: adm.fault_norm(_s(x.get('why'))), lambda x: _cut(x.get('why'), 110)))], 10)
-    part('Wasted round trips per agent (guard denies)', _s(supervise_resources.wasted_trips(deny, [], len(deny))).split(', ') if deny else [], 10)
-    part('Script errors (crash or usage)', [f"{gid('error', k, s, n, a, i, 10)}{n}x {s}" for i, (k, n, s, a) in enumerate(tally(
-        errs, lambda x: adm.fault_norm(f"{_s(x.get('script'))} {_s(x.get('verb'))}: {_s(x.get('error'))}"), lambda x: f"{_s(x.get('script'))} {_s(x.get('verb'))}: {err_tx(x)}"))], 10)
-    part('Failed / stopped / waited / retried workflow steps by type (count · signature · step kinds · roles · repos · newest · one action)',
-         [f"{gid('step', g['result'] + ' ' + g['sig'], g['sig'], g['n'], g.get('at', ''), i, 20, g.get('w')) if g['result'] != 'wait' else ''}{g['n']}x {g['result']} · {g['sig']} · {g['kinds']} · {g['roles']} · repo {g['repos']} · e.g. {g['example']} -> {g['action']}"
-          for i, g in enumerate(fg)], 20)
-    rows = ledger_merge(led, t0, dry_run)
-    seen = {ledger_id(x['src'], x['key']) for x in led}
-    part('Hit again after a verdict (regression candidates)', [f"[{i}] {rows[i]['sig']} (was {rows[i]['again']})" for i in sorted(seen) if rows[i].get('again') and rows[i].get('status') == 'open'], 10)
-    part('Open groups from earlier digests (not judged yet; judge one by its id)',
-         [f"[{r['id']}] {r['src']} {_s(r.get('n'))}x {r['sig']} (last {_s(r.get('last'))[:10]})" for r in sorted(rows.values(), key=lambda r: _s(r.get('last')), reverse=True)
-          if r.get('status') == 'open' and r['id'] not in seen], 10)
-    bk = {}
-    for b in bld:
-        bk.setdefault(_s(b.get('kind')), []).append(b)
-    bl = []
-    for kname, g in bk.items():
-        q = sorted(_fl(x.get('sec')) for x in g)
-        ws = [_fl(x.get('waitSec')) for x in g if x.get('waitSec') is not None]
-        pk = [_fl(x.get('peakGB')) for x in g if x.get('peakGB') is not None]
-        bl.append(f"{kname}: {len(g)}, {len([x for x in g if _s(x.get('code')) != '0'])} failed, p50 {_s(q[(len(q) - 1) // 2])} s, max {_s(q[-1])} s, wait max {_s(max(ws)) if ws else ''} s, peak max {_s(max(pk)) if pk else ''} GB")
-    part('Builds per kind (gate)', bl)
-    part('Local env failures', top(env_f, lambda x: f"{_s(x.get('event'))} {_s(x.get('env'))} {_s(x.get('service'))}".strip()), 8)
-    from crafty.lib import process_gates
-    part('Runs since', [f"{r.get('run')} ({osp.basename(_s(r.get('script')))}) spent {_int(r.get('spent'))} of {_int(r.get('cap'))}" for r in reversed(runs)]
-         + [f"{r.get('run')} ({r.get('kind')}, {_s(r.get('agents'))} agent(s), no workflow) spent {_s(r.get('spend'))}" for r in reversed(b_runs)]
-         + [f"QA {osp.basename(x)}{_s(process_gates.qa_run_gap(x))}" for x in reversed(qa)], 40)
-    audit = _list(kit_admin.health_lines_audit())   # the audit lines only (area bossy)
-    lint_l = f"lint (supervise sweep, {_s(uk.get('at'))}): {_cut(' | '.join(_list(uk.get('lint'))), 400)}" if uk else 'lint: not run yet (the supervise sweep runs it every lint.sweepHours)'
-    try:
-        stale = stale_line(stl, file[:-3] + '-stale.tsv', dry_run, py)
-    except (OSError, ValueError, KeyError, TypeError) as ex:   # the digest still writes
-        stale = [f'stale settings: skipped ({ex})']
-    stale.append(f"settings audit: {sau['skip']}" if sau.get('skip') else f"settings audit: {' · '.join(f'{c} {n}' for c, n in (sau.get('counts') or {}).items())}, {len(_list(sau.get('found')))} finding(s)")
-    part('Upkeep (no LLM)', [f"{s['step']}: {s['state']}{': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + [lint_l] + audit + stale, delta=True)
-    with open(file, 'w', encoding='utf-8', newline='') as fh:   # learny route ranks it and splits it per area
-        fh.write('\n'.join(d) + '\n')
-    if not dry_run:   # every line of every section, for the next digest's delta and the judge's lookups
-        jsonio.write_atomic(re.sub(r'\.md$', '.json', file), _compact({'at': _stamp(t0), 'sections': side}))
-    stamped = not work and not dry_run and not failed
-    if stamped:   # nothing to judge
-        _capture(lambda: run_learny('done', at=_stamp(t0)))
-    o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn, 'pending': len(pend),
-         'faults': sum(g['n'] for g in fg_own),
-         'sec': round((util.now() - t0).total_seconds(), 1), 'steps': [f"{s['step']} {s['state']} {_s(s['sec'])}s" for s in steps],
-         'behind': next((x for s in steps if s['step'] == 'live clone' for x in s['out'] if x.startswith('BEHIND')), ''),
-         'ledger': ' · '.join(f"{sum(r.get('status') == k for r in rows.values())} {k}" for k in ('open', 'judged', 'fixed'))}
-    if pf:   # -Detach reads it
-        jsonio.write_atomic(pf + '.json', _compact(o))
-    if json_:
-        print(_compact(o))
-        return 0
-    _out([f'DIGEST {file}', f"AT {o['at']}", f"WORK {work} ({o['groups']} group(s) of 2+){'; nothing to judge: last retro stamped' if stamped else ''}", f'MINUTES {_s(mn)}']
-         + [f'  {x}' for x in o['steps']])
-    return 0
-
-
-def _capture(fn):
-    """A verb body's printed lines (the ps1 captured a function's output)."""
-    import contextlib, io
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        fn()
-    return [x for x in buf.getvalue().splitlines() if x]
-
-
-def digest_part(title, lines, old=None, cap=30, file=''):
-    """One digest section: its count, then only the lines the last judged digest did not show, at most cap, then
-    '<n> more' naming the sidecar that holds every line; no lines: nothing."""
-    if not lines:
-        return []
-    seen = set(old or [])
-    ch = [x for x in lines if x not in seen]
-    same = len(lines) - len(ch)
-    more = [f"- {len(ch) - cap} more: {osp.basename(re.sub(r'\.md$', '.json', file)) or 'the sidecar'}"] if len(ch) > cap else []
-    return ['', f"## {title} ({len(lines)}{f', {same} unchanged' if same else ''})"] + [f'- {x}' for x in ch[:cap]] + more
-
-
-JUDGE_AREAS = (('settings', r'kit\.example\.json|settings\.desc\.json|params\.registry\.json|kitbag\.py settings|bossy\.py param\b'),
-               ('workflows', r'\bworkflows/[\w-]+\.js\b|\b(?:buildy|testy|learny|tidy)\.js\b'),
-               ('pokey', r'kitlib/(?:pokey|phoney|envy)/|\b(?:pokey|phoney|envy)\.py\b'), ('crafty', r'kitlib/crafty/|\b(?:crafty|devtools)\.py\b'),
-               ('bossy', r'kitlib/(?:bossy|_kit)/|\b(?:bossy|kitbag)\.py\b'))
-SETTINGS_AUDIT_T = 'Settings audit (weekly; each fix: `kitbag.py settings audit --dry-run`; board = kit-tuned key shown, new / moved = confirm its class, doc / doc-b = a person doc names a kit-tuned / an off-dashboard person key)'
-JUDGE_SECTION = {'## Guard blocks': 'crafty', '## Failed / stopped': 'workflows', '## Settings audit': 'settings'}   # a section owned by one area (the guard: crafty lib/guard*.py)
-
-
-def judge_area(text, sec=''):
-    """The kit area a digest line names: its section's owner, else a kit path or script (JUDGE_AREAS, first match); '' = the kit judge's."""
-    t = _s(text).replace('\\', '/')
-    return next((a for p, a in JUDGE_SECTION.items() if sec.startswith(p)), '') or next((a for a, rx in JUDGE_AREAS if re.search(rx, t)), '')
-
-
-def judge_split(d, file, min_n):
-    """Digest lines with a ledger id ([g-...]) move to <digest>-<area>.md, one judge each, when their area has min_n ids; an id keeps
-    the area of its first line. -> (the kit judge's lines (emptied sections dropped) + one line naming the area files, [{area, digest, n}])."""
-    by, sec, area_of = {}, '', {}
-    for i, x in enumerate(d):
-        sec = x if x.startswith('## ') else sec
-        m = re.match(r'- \[(g-[0-9a-f]{8})\] ', x)
-        a = area_of.setdefault(m.group(1), judge_area(x[m.end():], sec)) if m else ''
-        if a:
-            by.setdefault(a, []).append((i, sec))
-    out, moved = [], set()
-    for a, rows in sorted(by.items()):
-        n = len({i for i, v in area_of.items() if v == a})
-        if n < max(1, int(min_n)):
-            continue
-        f, body, last = f'{file[:-3]}-{a}.md', d[:2] + ['', f'Area {a}: {n} issue group(s); the rest: {osp.basename(file)}'], ''
-        for i, s in rows:
-            body += ['', s] if s != last else []
-            body.append(d[i])
-            last = s
-        with open(f, 'w', encoding='utf-8', newline='') as fh:
-            fh.write('\n'.join(body) + '\n')
-        moved.update(i for i, _ in rows)
-        out.append({'area': a, 'digest': f, 'n': n})
-    keep = _drop_empty([x for i, x in enumerate(d) if i not in moved])
-    named = ', '.join(f"{o['area']} {o['n']}" for o in out)
-    return (keep[:2] + [f'Area judges (their lines are not here): {named}'] + keep[2:] if out else keep), out
-
-
-def _drop_empty(kept):
-    """Digest lines without the section headers (and the blank line before each) that no longer head a '- ' line."""
-    return [x for j, x in enumerate(kept) if not (x.startswith('## ') and (j + 1 >= len(kept) or not kept[j + 1].startswith('- ')))
-            and not (x == '' and j + 1 < len(kept) and kept[j + 1].startswith('## ') and (j + 2 >= len(kept) or not kept[j + 2].startswith('- ')))]
-
-
-def route_queue(d, rows):
-    """Digest lines -> the judge queue: a line whose group a verdict already covers (ledger judged or fixed, not hit again) drops;
-    in each section the id lines go heaviest first (ledger w: hits x agents x runs), the other lines keep their order after them.
-    -> (lines, dropped count)."""
-    out, body, drop = [], [], 0
-
-    def flush():
-        key = lambda ix: (0, -_int((rows.get(ix[2]) or {}).get('w')), ix[0]) if ix[2] else (1, 0, ix[0])
-        out.extend(x for _, x, _ in sorted(body, key=key))
-        body.clear()
-    for i, x in enumerate(d):
-        m = re.match(r'- \[(g-[0-9a-f]{8})\] ', x)
-        if m and (rows.get(m.group(1)) or {}).get('status') in ('judged', 'fixed'):
-            drop += 1
-            continue
-        if x.startswith('- '):
-            body.append((i, x, m.group(1) if m else ''))
-            continue
-        flush()
-        out.append(x)
-    flush()
-    return _drop_empty(out), drop
-
-
-def learny_route(run, dry_run=False):
-    """`learny route -Run <run>` (plan T7 Route, no LLM) on its prep result: proposed standing and practice rules -> the one batched
-    owner ask (decide rules -Propose: one a day, at most 5); classed faults stay with SCRIPT-FAULTS (prep keeps them out of the digest);
-    the rest -> the judge queue (route_queue), split per kit area (judge_split; the kit judge's rest: <digest>-kit.md); the run's launch
-    record books 2 kitties per judge (a judge + its lander). -> {digest, kit, areas, dropped, faults, ask, judges, booked, pending}; None: no prep result."""
-    pj = jsonio.read_json(osp.join(paths.kit_path('retros', create=True), f'prep-{run}.json')) if run else None
-    if not isinstance(pj, dict) or not osp.isfile(_s(pj.get('digest'))):
-        return None
-    ask = '' if dry_run else ' '.join(_capture(lambda: standing_rules(propose=True)))
-    d, drop, areas, kit = [], 0, [], ''
-    if not pj.get('stamped'):   # a stamped prep had nothing to judge
-        d, drop = route_queue((jsonio.read_text(pj['digest']) or '').splitlines(), ledger_read())
-        d, areas = judge_split(d, pj['digest'], util.fparam('learny.areaMin'))
-    n_kit = len([x for x in d if x.startswith('- ')])
-    if n_kit:
-        kit = pj['digest'][:-3] + '-kit.md'
-        with open(kit, 'w', encoding='utf-8', newline='') as fh:
-            fh.write('\n'.join(d) + '\n')
-    judges = len(areas) + bool(n_kit)
-    from bossy.lib import launch
-    if not dry_run:
-        launch.rebook(run, 'kitty', 2 * judges)
-    return {'digest': kit, 'kit': n_kit, 'areas': areas, 'dropped': drop, 'faults': _int(pj.get('faults')), 'ask': ask, 'judges': judges,
-            'booked': 2 * judges, 'pending': _int(pj.get('pending')), 'at': _s(pj.get('at'))}
-
-
-def last_digest_sections(folder, since):
-    """Sections of the newest digest sidecar a retro judged (its at <= the last retro stamp): {title: [lines]}."""
-    if since <= MIN:
-        return {}
-    for f in sorted(glob.glob(osp.join(glob.escape(folder), 'digest*.json')), key=osp.getmtime, reverse=True):
-        j = jsonio.read_json(f)
-        t = _at(j.get('at')) if isinstance(j, dict) else None
-        if t and t <= since:
-            return j.get('sections') or {}
-    return {}
-
-
-def _upkeep_file():
-    return osp.join(paths.kit_path('retros', create=True), 'upkeep.json')
-
-
-def upkeep_due():
-    """'lint': the last upkeep is older than lint.sweepHours; 'pull': only its live-clone pull was held, retried each sweep; '' = none due
-    (cleanup -IfDue and param learn keep their own sweep dues)."""
-    uk = jsonio.read_json(_upkeep_file()) or {}
-    t = _at(_s(uk.get('at')))
-    return 'lint' if not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('lint.sweepHours') else 'pull' if 'not pulled' in _s(uk.get('live')) else ''
-
-
-def upkeep(dry_run=False, no_pull=False, pull_only=False):
-    """`bossy.py upkeep [-NoPull | -PullOnly]`: the live clone's lag (pulled when no run is live; -NoPull: a pause) and kit lint ->
-    <retros>/upkeep.json (learny prep reads both); it holds no lease or lane, so it runs while agents work (owner 2026-12-10)."""
-    live = live_clone_lag('', dry_run, no_pull)
-    if pull_only:   # the lint fields stay as the last full upkeep wrote them
-        if not dry_run:
-            jsonio.write_atomic(_upkeep_file(), _compact(dict(jsonio.read_json(_upkeep_file()) or {}, live=live)))
-        _out([f'live clone: {live}'])
-        return 0
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
-    l = ((r.out or '') + (r.err or '')).splitlines()
-    o = {'at': _stamp(util.now()), 'rc': r.code, 'live': live, 'lint': [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]}
-    if not dry_run:
-        jsonio.write_atomic(_upkeep_file(), _compact(o))
-    _out(o['lint'][:1] or [f'kitbag lint: exit {r.code}'])
-    return 0
-
-
-def live_clone_lag(run='', dry_run=False, paused=False):
-    """Commits the live clone lags origin/main; pulled (fast-forward) when no pause holds it, no other run is live (launch.pullWhileLive: even then) and no tracked file changed."""
-    kit = paths.KIT_DIR
-    git = lambda *a, t=60: proc.run_exe('git', ['-C', kit, *a], timeout=t)   # param-ok: hang bound
-    top = _s(git('rev-parse', '--show-toplevel').out).strip()
-    if not top or osp.normcase(osp.abspath(top)) != osp.normcase(osp.abspath(kit)):   # a test kit inside the clone's runtime: never the parent repo
-        return 'not a clone, lag unknown'
-    if git('fetch', '-q', 'origin', 'main', t=120).code:
-        return 'fetch failed, lag unknown'
-    n = _s(git('rev-list', '--count', 'HEAD..origin/main').out).strip()
-    if not n.isdigit() or not int(n):
-        return 'current' if n.isdigit() else 'lag unknown'
-    live = [l for l in _json_files('launches', 'self-*.json', 48) if not l.get('completed') and _s(l.get('run')) != run and util.holder_alive(l) is True]
-    why = ('dry run' if dry_run else 'a pause holds auto-fixes' if paused else f'{len(live)} other run(s) live' if live and not config.setting('launch.pullWhileLive', False)
-           else 'tracked changes in the live clone' if _s(git('status', '--porcelain', '--untracked-files=no').out).strip() else '')
-    if why:
-        return f'BEHIND {n}: not pulled ({why})'
-    r = git('pull', '-q', '--ff-only', t=120)
-    return f'BEHIND {n}: pulled' if not r.code else f"BEHIND {n}: pull failed: {_cut(r.err or r.out, 120)}"
-
-
-SIGNAL_PATH = r'(?:[\w.-]+/)+[\w.-]+\.(?:py|js|mjs|ps1|md|json)\b'
-SIGNAL_VERB = r'\b[\w-]+\.(?:py|js|ps1)\s+[a-z][\w-]+'
-
-
-def signal_key(text):
-    """A signal's shared key: the last 3 parts of a kit path it names, else its '<script> <verb>'; '' = none."""
-    t = _s(text).replace('\\', '/')
-    m = re.search(SIGNAL_PATH, t)
-    if m:
-        return '/'.join(m.group(0).lower().split('/')[-3:])
-    m = re.search(SIGNAL_VERB, t)
-    return re.sub(r'\s+', ' ', m.group(0).lower()) if m else ''
-
-
-def step_deviations(runs, since=MIN):
-    """Each deviation a workflow step reported (its schema's `deviations`, usage step `dev`) -> a friction signal (source workflow)."""
-    return [{'skill': _s(s.get('role')) or 'agent', 'kind': 'friction', 'text': _s(d), 'ref': f"{_s(r.get('run'))}/{_s(s.get('label'))}", 'at': s.get('at'), 'source': 'workflow'}
-            for r in runs or [] for s in r.get('steps') or [] if (_at(s.get('at')) or MIN) > since for d in _list(s.get('dev'))]
-
-
-def signal_groups(signals, lessons, min_=None, keyed=True):
-    """Group signals: one naming the same path or script verb (signal_key) with half the word overlap joins that group whatever its
-    skill; else the same skill when pairwise word overlap >= min. Each pairs with its closest lesson; at = its newest signal."""
-    min_ = util.fparam('similarity.wordOverlap', None, 'group') if min_ is None else min_
-    groups = []
-    for s in signals:
-        k, w = signal_key(s.get('text')) if keyed else '', word_set(s.get('text'))
-        hit = (next((g for g in groups if g['key'] == k and any(overlap(x, w) >= min_ / 2 for x in g['words'])), None) if k else
-               next((g for g in groups if not g['key'] and g['skill'] == s.get('skill') and any(overlap(x, w) >= min_ for x in g['words'])), None))
-        if hit:
-            hit['items'].append(s)
-            hit['words'].append(w)
-        else:
-            groups.append({'skill': s.get('skill'), 'key': k, 'items': [s], 'words': [w]})
-    out = []
-    for g in groups:
-        best, bs = None, 0
-        sk = _uniq([_s(x.get('skill')) for x in g['items']])
-        for l in [l for l in lessons if l.get('skill') in sk]:
-            lw = word_set(l.get('text'))
-            sc = max(overlap(x, lw) for x in g['words'])
-            if sc > bs:
-                bs, best = sc, l
-        out.append({'skill': ','.join(sk), 'key': g['key'], 'n': len(g['items']), 'kinds': ','.join(_uniq([_s(x.get('kind')) for x in g['items']])), 'text': g['items'][0].get('text'),
-                    'refs': _uniq([x.get('ref') for x in g['items'] if x.get('ref')]), 'lesson': best.get('text') if best and bs >= min_ else None, 'score': round(bs, 2),
-                    'at': max(_s(x.get('at')) for x in g['items']),   # agents and runs: the queue weight (a deviation's run is its ref's first part)
-                    'agents': len({_s(x.get('agent')) or _s(x.get('skill')) for x in g['items']}),
-                    'runs': len({_s(x.get('run')) or (_s(x.get('ref')).split('/')[0] if x.get('source') == 'workflow' else '') for x in g['items']} - {''})})
-    return out
-
-
-# ---- the issue ledger: one row per issue group across retros: open | judged (its retro + verdict) | fixed (its sha)
-LEDGER_ID = r'\bg-[0-9a-f]{8}\b'
-LEDGER_VERDICT = {'applied': 'applied', 'proposed': 'fix', 'rejected': 'reject'}   # retro.json list -> the verdict of a group it names
-
-
-def ledger_id(src, key):
-    return f"g-{paths.fnv(f'{src}|{key}')}"
-
-
-def ledger_read():
-    rows = {}
-    f = paths.kit_path('retro-ledger')
-    for r in jsonio.read_jsonl(f):
-        if r.get('id'):
-            rows[r['id']] = r
-    return rows
-
-
-def ledger_write(rows):
-    """The ledger, rows not hit for logs.keepDays dropped; written only on a change (write_atomic)."""
-    cut = _stamp(util.now() - datetime.timedelta(days=util.fparam('logs.keepDays')))
-    jsonio.write_atomic(paths.kit_path('retro-ledger', create=True), ''.join(_compact(r) + '\n' for r in rows.values() if _s(r.get('last')) >= cut))
-
-
-def ledger_merge(items, at, dry_run=False):
-    """items [{src, key, sig, n, at}] -> each gets its ledger `id`; a new key opens a row, a judged or fixed one hit after its verdict
-    (at: the newest hit, else the prep time) reopens (`again`: its old verdict); n = the newest digest's count. -> the rows."""
-    rows, t = ledger_read(), _stamp(at)
-    for it in items:
-        i = it['id'] = ledger_id(it['src'], it['key'])
-        r = rows.get(i)
-        if not r:
-            rows[i] = {'id': i, 'src': it['src'], 'sig': _cut(it['sig'], 160), 'status': 'open', 'n': it['n'], 'w': it.get('w') or rank_weight(it['n']), 'first': t, 'last': t}
-            continue
-        hit_at = _at(it.get('at'))
-        if r.get('status') != 'open' and (_stamp(hit_at) if hit_at else t) > _s(r.get('judgedAt') or r.get('last')):
-            r.update(status='open', again=_s(r.get('ref') or r.get('verdict')))
-        r.update(n=it['n'], w=it.get('w') or rank_weight(it['n']), last=t)
-    if not dry_run:
-        ledger_write(rows)
-    return rows
-
-
-def ledger_judge(file, retro, at):
-    """`learny done -Judged <retro.json>`: each group id an applied / proposed / rejected entry names -> judged with that verdict;
-    the rest stay open. -> the count marked."""
-    j = jsonio.read_json(file)
-    if not isinstance(j, dict):
-        return 0
-    rows, n = ledger_read(), 0
-    for k, v in LEDGER_VERDICT.items():
-        for e in _list(j.get(k)):
-            for i in re.findall(LEDGER_ID, json.dumps(e)):
-                if i in rows:
-                    if rows[i].get('status') == 'fixed' and _s(rows[i].get('judgedAt')) >= _stamp(at):
-                        continue   # its lander shipped it after this prep (Land runs before Close)
-                    rows[i].pop('again', None)
-                    rows[i].pop('ref', None)   # the newest verdict is what a later hit reports
-                    rows[i].update(status='judged', retro=retro, verdict=v, judgedAt=_stamp(at))
-                    n += 1
-    if n:
-        ledger_write(rows)
-    return n
-
-
-def ledger_fix(gid, ref):
-    """`learn -Fixed <g-id> -Ref <sha>`: that group fixed in kit; False = no such group."""
-    rows = ledger_read()
-    if gid not in rows:
-        return False
-    rows[gid].pop('again', None)
-    rows[gid].update(status='fixed', ref=f'fixed {ref}', judgedAt=_stamp(util.now()))
-    ledger_write(rows)
-    return True
-
-
-def regressions(new, sig):
-    """New signals like a retired one and seen after it (its own pre-fix signal is no regression) -> digest lines."""
-    retired = [{'skill': x.get('skill'), 'text': x.get('text'), 'words': word_set(x.get('text')), 'at': _at(x.get('at')) or MIN} for x in sig
-               if x.get('kind') == 'retired' and not _s(x.get('ref')).startswith(('merged into', 'expired'))]   # a merge or expiry was no fix (notes.UPKEEP)
-    reg_sim, back = util.fparam('similarity.wordOverlap', None, 'regression'), []
-    for x in new:
-        w = word_set(x.get('text'))
-        r = next((r for r in retired if x.get('skill') in str(r['skill']).split(',') and r['at'] < (_at(x.get('at')) or MIN) and overlap(r['words'], w) >= reg_sim), None)
-        if r:
-            back.append(f"{x.get('skill')}: {_cut(x.get('text'), 100)} <- retired: {_cut(r['text'], 100)}")
-    return back
-
-
-def unfixed_signals(new, sig, min_=None):
-    """Friction / failure signals with no kit fix item: no `learn -Fixed -Ref` row, no kit to-do line alike (owner 2026-12-06)."""
-    min_ = util.fparam('similarity.wordOverlap', None, 'group') if min_ is None else min_
-    done = {_s(x.get('text')) for x in sig if x.get('kind') == 'retired'}
-    td = osp.join(paths.kit_path('agents'), 'kitty')
-    todo = [word_set(l) for f in sorted(glob.glob(osp.join(glob.escape(td), 'kit-*.md'))) for l in (jsonio.read_text(f) or '').split('\n')
-            if re.match(r'^\s*[-*] \[[ xX]\]', l)]
-    return [x for x in new if x.get('kind') in ('friction', 'failure') and _s(x.get('text')) not in done
-            and not any(overlap(word_set(x.get('text')), w) >= min_ for w in todo)]
-
-
-def orphan_qa_items(hours=48):
-    """Get-OrphanQaItems: QA run items with results but no finalize / held, not worked by a live launch or this session's board rows."""
-    from bossy.lib import sessions
-    live = set()
-    for l in _json_files('launches'):
-        if not l.get('completed') and util.holder_alive(l) is not False:
-            rd = _s(l.get('runDir') or ((l.get('args') or {}).get('runDir') if isinstance(l.get('args'), dict) else ''))
-            if rd:
-                live.add(osp.basename(rd))
-    rows, rh = None, util.fparam('board.rowHours')
-    qd = paths.kit_path('qa-runs')
-    cut = time.time() - hours * 3600
-    out = []
-    for name in sorted(os.listdir(qd)) if osp.isdir(qd) else []:
-        dd = osp.join(qd, name)
-        if not osp.isdir(dd) or osp.getmtime(dd) <= cut or name in live:
-            continue
-        codes, fails = [], []
-        rj = jsonio.read_json(osp.join(dd, 'run.json')) or {}
-        for it in _list(rj.get('items') if isinstance(rj, dict) else None):
-            c = _s(it.get('code'))
-            idir = osp.join(dd, c)
-            if not c or not osp.exists(osp.join(idir, 'results.json')) or osp.exists(osp.join(idir, 'finalize.json')) or osp.exists(osp.join(idir, 'held.json')):
-                continue
-            codes.append(c)
-            res = jsonio.read_json(osp.join(idir, 'results.json')) or {}
-            if any(x.get('result') == 'FAIL' and not x.get('verify') for x in _list(res.get('checks'))):
-                fails.append(c)
-        if not codes:
-            continue
-        if rows is None:   # agents a live session runs without a workflow: its own = still worked; another's = owned there
-            rows = [r for r in _json_files('board', '*.json', rh) if r.get('status') not in ('left', 'crashed') and r.get('run') and r.get('beat')
-                    and _fresh(r['beat'], rh * 60) and util.holder_alive(r) is True]
-        wk = [r for r in rows if _s(r.get('run')) in (name, _s(rj.get('name')))]
-        if any(sessions.is_mine(r) for r in wk):
-            continue
-        out.append({'run': name, 'dir': dd, 'codes': codes, 'fails': fails, 'owner': sessions.session_label(wk[0]) if wk else None})
-    return out
 
 
 # ---- collisions: a step result that reports a collision / halt, open until a later run delivers its area (supervise)
@@ -3306,3 +2131,31 @@ def qa_days(now=None, days=7, stats_from=None):
     sm = lambda rs, k: sum(x[k] for x in rs)
     return {'days': [{'day': d, 'pass': sm(list(rs.values()), 'pass'), 'fail': sm(list(rs.values()), 'fail'), 'nt': sm(list(rs.values()), 'nt'), 'oos': sm(list(rs.values()), 'oos'),
                       'runs': list(rs.values())} for d, rs in by_day.items()], 'causes': causes}
+
+
+# ---- moved: standing rules now in decide_rules.py, the learny step and the issue ledger in learny.py, loaded on first use (no import cycle)
+_MOVED = {
+    'bossy.lib.decide_rules': (
+        'LOCAL_WAIVER_RX', 'RULE_NEVER_GATES', '_NEVER_RX', '_decide_ask', '_new_name', '_q', 'ask_gap', 'choice_words',
+        'decision_patterns', 'env_blame_gap', 'find_standing_rule', 'format_rules_ask', 'local_waiver_rules',
+        'person_id', 'read_standing_rules', 'rule_never_rx', 'rule_never_word', 'rule_sensitive', 'same_choice',
+        'save_standing_rules', 'set_standing_rule_answer', 'standing_rule_answer', 'standing_rules',
+        'standing_rules_data', 'to_word_set', 'topic_words'
+    ),
+    'bossy.lib.learny': (
+        'JUDGE_AREAS', 'JUDGE_SECTION', 'LEDGER_ID', 'LEDGER_VERDICT', 'SETTINGS_AUDIT_T', '_capture', '_drop_empty',
+        '_fault_admin', '_mr_repo', '_owned_class', '_step_sig', '_upkeep_file', 'digest_file', 'digest_part',
+        'judge_area', 'judge_split', 'last_digest_sections', 'learny_route', 'ledger_fix', 'ledger_id', 'ledger_judge',
+        'ledger_merge', 'ledger_read', 'ledger_write', 'live_clone_lag', 'orphan_qa_items', 'rank_weight',
+        'regressions', 'route_queue', 'run_learny', 'stale_line', 'step_deviations', 'step_failure_groups',
+        'unfixed_signals', 'upkeep', 'upkeep_due'
+    ),
+}
+
+
+def __getattr__(name):
+    """old `outcomes.<name>` callers of the moved names keep working."""
+    for mod, names in _MOVED.items():
+        if name in names:
+            return getattr(importlib.import_module(mod), name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
