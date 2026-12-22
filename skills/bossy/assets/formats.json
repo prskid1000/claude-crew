@@ -3606,7 +3606,7 @@
  },
  "standing-rules": {
   "kind": "standing-rules",
-  "doc": "The approved standing rules every session loads: rules/standing-rules.local.md. Writer: bossy.py decide rules (lib/outcomes.py save_standing_rules); the rules themselves live in .state with their evidence and approver (decide rules -Json; the never-auto list stays code). Every session loads the file: one short line per rule (owner 2026-12-03 trim).",
+  "doc": "The approved standing rules every session loads: rules/standing-rules.local.md. Writer: bossy.py decide rules (lib/decide_rules.py save_standing_rules); the rules themselves live in .state with their evidence and approver (decide rules -Json; the never-auto list stays code). Every session loads the file: one short line per rule (owner 2026-12-03 trim).",
   "title": "Standing rules (owner-approved; written by bossy.py decide rules, never by hand)",
   "fields": {
    "rules": {

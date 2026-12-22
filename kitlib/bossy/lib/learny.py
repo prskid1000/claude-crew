@@ -309,7 +309,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     try:   # workflow steps that failed, stopped, waited or passed on a retry, by type (owner 2026-12-05)
         fg = step_failure_groups(u_runs, since, adm, deny)
     except Exception as ex:
-        fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: outcomes.py step_failure_groups'}]
+        fg = [{'result': 'fail', 'sig': f'step grouping failed: {_cut(ex, 100)}', 'n': 0, 'kinds': '', 'roles': '', 'repos': '', 'example': '', 'action': 'kit fix item: learny.py step_failure_groups'}]
     fg_own, fg = [g for g in fg if g.get('owner')], [g for g in fg if not g.get('owner')]
     sa_rows = _list(sau.get('found'))   # each line under the cap carries gid's ledger prefix; file names only: an edit above it is no new line
     sa_k = lambda r: r['kind'].replace('doc-b', 'doc') + ' ' + r['key']   # one ledger id per doc finding, either class

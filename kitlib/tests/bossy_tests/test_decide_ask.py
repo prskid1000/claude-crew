@@ -1,4 +1,4 @@
-"""decide ask (bossy/lib/decide.py option_parts, _kit/cli.py @whole, bossy/lib/outcomes.py ask_gap, rule_sensitive,
+"""decide ask (bossy/lib/decide.py option_parts, _kit/cli.py @whole, bossy/lib/decide_rules.py ask_gap, rule_sensitive,
 standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
 by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
 scope word (item_keys) counts for its task id, branch and MR; list -Ask drops merge asks of done MRs; a repeat ask reuses the earlier record (_repeat).
