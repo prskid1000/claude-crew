@@ -200,10 +200,13 @@ def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt go
                        {'record-args': rec, 'build:a': {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'NONE'}}, 'budget@redo': {'ok': True, 'output': '{"spent": 1}'}})
     redo = next((c for c in out['calls'] if c['label'] == 'budget@redo'), {})
     assert redo.get('agentType') == 'steppy' and redo['prompt'].startswith('STEP: RELAUNCH 1 of 2: no report came back; rerun the same command.'), ([c['label'] for c in out['calls']], out.get('error'), out['logs'])
-    assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt'] and redo['prompt'].index("release -Agent 'devy-a'") < redo['prompt'].index('budget -Run')   # the end release rides in the budget step
-    bad = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}]},
-                       {'record-args': rec, 'build:a': {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'NONE'}}, 'budget': {'ok': True, 'output': 'release: FAILED (boom)\n{"spent": 1}'}})
-    assert any('WARNING release of a failed (release: FAILED (boom))' in l for l in bad['logs']), bad['logs']   # its failure still warns
+    assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt']
+    done = {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'PASS', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}, 'testerGuide': 'n/a: x', 'summary': 's',
+            **{k: [] for k in ('deferred', 'needsDecision', 'needsLiveCheck', 'seed', 'foreignHooks', 'specRules', 'assumptions')}}
+    bad = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}], 'phases': False},
+                       {'record-args': rec, 'build:a': done, 'release:a': STEP, 'learn': {'signals': 0}, 'budget': {'ok': True, 'output': 'release: FAILED (boom)\n{"spent": 1}'}})
+    end = [c['prompt'] for c in bad['calls'] if c['label'] == 'budget'][-1]   # the end release rides in the budget step; its failure still warns
+    assert end.index("release -Agent 'devy-a'") < end.index('budget -Run') and any('WARNING release of a failed (release: FAILED (boom))' in l for l in bad['logs']), (end, bad['logs'])
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)
