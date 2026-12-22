@@ -54,7 +54,7 @@ def _git_timed(key, args, env=None):
     from . import params
     from .proc import run_exe
     t0 = time.monotonic()
-    r = run_exe('git', args, timeout=params.param(key), env=env)
+    r = run_exe('git', args, timeout=int(params.param(key)), env=env)
     params.add_elapsed(key, time.monotonic() - t0, failed=bool(r.code) and not r.timed_out)
     return r
 
@@ -793,7 +793,7 @@ def wip_snapshot(d, why='checkpoint'):
     from .proc import run_exe
 
     def g(*args, env=None):   # quick steps under the same limit; only add -A and push feed its learning
-        return run_exe('git', ['-C', d, *args], timeout=params.param('flow.gitTreeSec'), env=env).out.strip()
+        return run_exe('git', ['-C', d, *args], timeout=int(params.param('flow.gitTreeSec')), env=env).out.strip()
     br = g('branch', '--show-current')   # a wip/* branch is a work branch too (a resumed handoff, porters' wip/py-port-*): tidy-24
     if not br or f'origin/{br}' == g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'):
         return 'wip: not a work branch'
@@ -846,7 +846,7 @@ def wip_refusal(d, sha, br, main, head):
     from .proc import run_exe
 
     def g(*args):
-        return run_exe('git', ['-C', d, *args], timeout=params.param('flow.gitTreeSec'))
+        return run_exe('git', ['-C', d, *args], timeout=int(params.param('flow.gitTreeSec')))
     if g('merge-base', sha, main).code:
         return f'{br} shares no history with {main}: start a fresh branch off {main} and carry the work over'
     fp = g('merge-base', '--fork-point', main, sha).out.strip()   # the reflog keeps main's pre-rewrite tips

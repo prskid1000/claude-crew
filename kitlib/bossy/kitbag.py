@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
   L414-1118 load · L1120-1699 lint · L1701-2040 lint command · L2042-2172 audit · L2174-2205 registry · L2207-2264 runOn ·
-  L2266-2352 tools · L2354-3122 parity · L3124-3392 arch lint · L3394-3536 prose · L3538-3735 code · L3737-3977 sections ·
-  L3979-4054 budget · L4056-4332 migrate · L4334-4476 plugins · L4478-4671 state lint · L4673-4740 main"""
+  L2266-2352 tools · L2354-3127 parity · L3129-3397 arch lint · L3399-3541 prose · L3543-3740 code · L3742-3982 sections ·
+  L3984-4059 budget · L4061-4337 migrate · L4339-4481 plugins · L4483-4676 state lint · L4678-4745 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1781,7 +1781,7 @@ def cmd_lint(a):
     if '--json' in flags:
         with open(flags['--json'], 'w', encoding='utf-8') as fh:
             json.dump([{'code': c, 'where': w, 'problem': m} for c, w, m in problems], fh, indent=1)
-    warns = [] if '--summary' in flags else literal_warns(k, '--ratchet' in flags) + nosrc_warns(k) + param_restate_warns(k) + \
+    warns = [] if '--summary' in flags else literal_warns(k, '--ratchet' in flags) + nosrc_warns(k) + getattr(k, 'restates', []) + \
         [p for p in arch_lint(k) if p[0] not in ARCH_COUNTED | {'ARCH-VOCAB'}] + [p for h in WARN_HOOKS for p in h(k)] + root_stray_warns(kit)   # not counted (WARN; an error later)
     if '--summary' in flags:
         if problems:
@@ -2990,28 +2990,20 @@ def params_lint(k, bad):
             bad('PARAM-NORULE', PARAMS_JSON, f'{key}: src= one of {", ".join(sorted(PARAM_SRCS))} (what its observations measure)')
         elif sp.get('cap') and sp.get('default') and float(sp['cap']) < float(sp['default']):
             bad('PARAM-REG', PARAMS_JSON, f'{key}: cap={sp["cap"]} under its default={sp["default"]}')
-    for key, lit, where in param_sites(k):
-        if key in (reg.get('_renamed') or {}):
-            bad('PARAM-UNREG', where, f'{key} was merged into {reg["_renamed"][key]}: read that')
-        elif key not in params:
-            bad('PARAM-UNREG', where, f'{key} is read here but not in {PARAMS_JSON}: register it (how, default, unit)')
-        elif lit is not None and 'default' in param_spec(params[key]) and float(lit) != float(param_spec(params[key])['default']):
-            bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={param_spec(params[key])["default"]} in the registry: drop the literal')
-
-
-def param_sites(k):
-    """(key, call-site default literal or None, file:line) of each param read in kit code (an obs call's value is no default)."""
+    k.restates = []   # PARAM-DEFAULT WARN: a literal equal to the registry default (cmd_lint lists it)
     for f in k.files:
         t = (k.texts.get(f) or '') if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/') else ''
         for m in PARAM_SITE.finditer(t):
-            yield m.group(2), None if m.group(1).startswith(('Add-KitParam', 'param_obs')) else m.group(3), f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
-
-
-def param_restate_warns(k):
-    """PARAM-DEFAULT WARN (D18; counted once the call sites drop them): a site literal equal to the registry default restates it."""
-    params = (load_json(osp.join(k.dir, PARAMS_JSON))[0] or {}).get('params') or {}
-    return [('PARAM-DEFAULT', where, f'{key}: {lit} restates the registry default: drop the literal') for key, lit, where in param_sites(k)
-            if lit is not None and key in params and 'default' in param_spec(params[key]) and float(lit) == float(param_spec(params[key])['default'])]
+            key, lit, where = m.group(2), m.group(3), f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
+            if key in (reg.get('_renamed') or {}):
+                bad('PARAM-UNREG', where, f'{key} was merged into {reg["_renamed"][key]}: read that')
+            elif key not in params:
+                bad('PARAM-UNREG', where, f'{key} is read here but not in {PARAMS_JSON}: register it (how, default, unit)')
+            elif lit is not None and not m.group(1).startswith(('Add-KitParam', 'param_obs')) and (d := param_spec(params[key]).get('default')) is not None:
+                if float(lit) != float(d):
+                    bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={d} in the registry: drop the literal')
+                else:
+                    k.restates.append(('PARAM-DEFAULT', where, f'{key}: {lit} restates the registry default'))
 
 
 def literal_sites(k):

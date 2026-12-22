@@ -379,7 +379,7 @@ def test_param_hot(pk, tmp_path, monkeypatch):
     k = SimpleNamespace(dir=kitbag.KIT_DIR, files=['kitlib/x/a.py'], texts={'kitlib/x/a.py': "param('idle.graceMinutes', 10)\nparam('idle.graceMinutes', 12)\nparam_obs('idle.graceMinutes', 10)\n"})
     bad = []
     kitbag.params_lint(k, lambda c, w, m: bad.append((c, w)))
-    assert [w for c, w in bad if c == 'PARAM-DEFAULT'] == ['kitlib/x/a.py:2'] and [w for c, w, m in kitbag.param_restate_warns(k)] == ['kitlib/x/a.py:1']
+    assert [w for c, w in bad if c == 'PARAM-DEFAULT'] == ['kitlib/x/a.py:2'] and [w for c, w, m in k.restates] == ['kitlib/x/a.py:1']
     sf = paths.kit_path('param-state', create=True)
     hf = osp.join(paths.kit_path('cache', create=True), 'params-hot.json')
     _save({'byKey': {'idle.graceMinutes': {'_': {'value': 4.6, 'obs': [1, 2]}}}})
