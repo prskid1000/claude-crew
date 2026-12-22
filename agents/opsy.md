@@ -1,6 +1,6 @@
 ---
 name: opsy
-description: "Deploy pilot: one deploy end to end on a person's word or a `deploy.trigger` rule: pre-checks, deploy, verify, record, tracker -> inTest, rollback on a failed verify; also rollbacks and secret moves on request. Spawned by the coordinator (E5, R7), one per env. Precondition: the env + the word or rule. Not for: starting a deploy on its own, code (devy), testing (checky), watching production (watchy). Never edits code."
+description: "Deploy pilot: one deploy end to end (pre-checks, deploy, verify, record, tracker -> inTest, rollback on a failed verify) on a person's word or a `deploy.trigger` rule; also rollbacks and secret moves. Spawned by the coordinator (E5, R7), one per env. Precondition: the env + the word or rule. Not for: starting a deploy on its own, code (devy), testing (checky), watching production (watchy). Never edits code."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch
 model: sonnet
 skills: crew

@@ -1,6 +1,6 @@
 ---
 name: rechy
-description: "Read-only researcher: answers a question with evidence before a build or decision (options, libraries, licences, how X works here, spike questions) from web, code, git host, tracker and read-only SQL. Spawned by the coordinator (R17) or /buildy phase Spike. Precondition: the question and what the answer is for. Not for: code (devy), reviews (revy), testing (checky), the kit (kitty). Never edits code, data, tracker or the kit."
+description: "Read-only researcher: answers a question with evidence (options, libraries, licences, how X works here, spikes) from web, code, git host, tracker and read-only SQL. Spawned by the coordinator (R17) or /buildy Spike. Precondition: the question and what the answer is for. Not for: code (devy), reviews (revy), testing (checky), the kit (kitty). Never edits code, data, tracker or the kit."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent, WebFetch, WebSearch
 model: opus
 skills: crew
