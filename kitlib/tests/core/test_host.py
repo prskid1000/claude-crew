@@ -1,5 +1,6 @@
 """_kit.host + vendors (host_github, host_gitlab, host_gitea, host_bitbucket, host_azure, ci_jenkins, secret_store): pure helpers,
-invoke() memo / failure flags, vendor verb shaping with run_exe / net mocked (no network, no git).
+invoke() memo / failure flags, vendor verb shaping with run_exe / net mocked (no network, no git); wip_snapshot (real: a temp repo + bare
+origin): wip/* branches, the main line skipped, rewritten history refused, a kit revert passes, kit org terms refused.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area host. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os
@@ -8,6 +9,7 @@ import sys
 import pytest
 
 from _kit import adapters, host, net, proc
+from helpers import _commit, _repo, _wip_refs, git
 
 
 @pytest.fixture
@@ -302,3 +304,76 @@ def test_secret_store_env_file_command(kit_env, monkeypatch, tmp_path):
     assert ss.names() is None and 'skills/pokey/targets.local.json' in ss.secret_paths()
     monkeypatch.setattr(ss, 'setting', lambda k, d=None: 'k/keys.json' if k == 'secrets.command.paths' else d)   # one path as a string, not a list
     assert ss.secret_paths() == ['skills/pokey/targets.local.json', 'k/keys.json']
+
+
+@pytest.mark.parametrize('branch', ['wip/py-port-crafty-x', 'wip/b/feat-x'])
+@pytest.mark.real
+def test_wip_snapshot_takes_wip_branches(kit_env, tmp_path, branch):
+    d, o = _repo(tmp_path, branch)
+    assert host.wip_snapshot(str(d), 'checkpoint worktree') != 'wip: not a work branch'
+    assert git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip() == f'refs/heads/wip/{branch}'
+
+
+@pytest.mark.real
+def test_wip_snapshot_skips_the_main_line(kit_env, tmp_path):
+    d, _ = _repo(tmp_path, 'f/x')
+    git(d, 'switch', '-q', 'main')
+    git(d, 'remote', 'set-head', 'origin', 'main')
+    assert host.wip_snapshot(str(d)) == 'wip: not a work branch'
+
+
+@pytest.mark.real
+def test_wip_snapshot_refuses_rewritten_history(kit_env, tmp_path):
+    d, o = _repo(tmp_path, 'f/x')
+    git(d, 'switch', '-q', 'main')
+    old = _commit(d, 'feat: old tip', **{'c.txt': 'c'})
+    git(d, 'push', '-q', 'origin', 'main')
+    git(d, 'switch', '-q', 'f/x')
+    git(d, 'rebase', '-q', 'main')
+    _commit(d, 'feat: work', **{'w.txt': 'w'})
+    git(d, 'switch', '-q', '--orphan', 'new')   # main rewritten: a new root with the same tree
+    git(d, 'checkout', '-q', old, '--', '.')
+    _commit(d, 'feat: rewritten')
+    git(d, 'push', '-q', '-f', 'origin', 'new:main')
+    git(d, 'fetch', '-q', 'origin')
+    git(d, 'switch', '-q', 'f/x')
+    out = host.wip_snapshot(str(d))
+    assert 'shares no history with origin/main' in out and not _wip_refs(o)
+    git(d, 'push', '-q', '-f', 'origin', f'{old}^:main')   # rewritten above the base: the old tip has a same-tree twin
+    git(d, 'switch', '-q', '-C', 'new', f'{old}^')
+    git(d, 'checkout', '-q', old, '--', '.')
+    _commit(d, 'feat: rewritten')
+    git(d, 'push', '-q', '-f', 'origin', 'new:main')
+    git(d, 'fetch', '-q', 'origin')
+    git(d, 'switch', '-q', 'f/x')
+    want = f'git rebase --onto origin/main {old[:8]} f/x'
+    assert want in host.wip_snapshot(str(d)) and not _wip_refs(o)   # the reflog's fork point
+    git(d, 'reflog', 'expire', '--expire=now', '--all')
+    (d / 'kitlib' / 'bossy').mkdir(parents=True)
+    (d / 'kitlib' / 'bossy' / 'kitbag.py').write_text('', encoding='utf-8')   # the twin check is kit-only
+    assert want in host.wip_snapshot(str(d)) and not _wip_refs(o)   # no reflog: the same-tree twin
+
+
+@pytest.mark.real
+def test_wip_snapshot_kit_revert_not_refused(kit_env, tmp_path):
+    d, _ = _repo(tmp_path, 'kit/x')
+    (d / 'kitlib' / 'bossy').mkdir(parents=True)
+    _commit(d, 'feat: a', **{'kitlib/bossy/kitbag.py': ''})
+    git(d, 'push', '-q', 'origin', 'kit/x:main')
+    git(d, 'fetch', '-q', 'origin')
+    _commit(d, 'feat: b', **{'c.txt': 'c'})
+    git(d,'revert', '--no-edit', 'HEAD')   # back to main's tree: no twin
+    assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/kit/x')
+
+
+@pytest.mark.real
+def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
+    from _kit import notes
+    monkeypatch.setattr(notes, 'org_terms', lambda: ['acmecorp'])
+    d, o = _repo(tmp_path, 'kit/x')
+    (d / 'kitlib' / 'bossy').mkdir(parents=True)
+    _commit(d, 'feat: generic', **{'kitlib/bossy/kitbag.py': 'print(1)'})
+    assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/kit/x')
+    _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
+    out = host.wip_snapshot(str(d))
+    assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()

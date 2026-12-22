@@ -5,7 +5,7 @@ import os.path as osp
 import pytest
 
 from bossy.lib import supervise_resources as sr
-from helpers import git
+from helpers import _commit, _repo, git
 
 
 @pytest.mark.real
@@ -421,3 +421,36 @@ def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
         fh.write('0 failure(s) in 56 areas\n')
     ka.weekly_tests(True)
     assert not osp.exists(fs['ask']) and len(cmds) == 1   # answered: no second run
+
+
+@pytest.mark.real
+def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path, monkeypatch):
+    """push_revs lists commits a stale remote-tracking ref still holds; an update lists only commits past the remote sha;
+    a delete-only push (wip/<branch> after LANDED) scans nothing, a delete of main is blocked."""
+    import io, sys
+    from _kit.notes import commit_org_terms
+    from bossy.lib.kit_admin import prepush, push_revs
+    for ref, rc in (('refs/heads/wip/kit/x', 0), ('refs/heads/main', 1)):
+        monkeypatch.setattr(sys, 'stdin', io.StringIO(f"(delete) {'0' * 40} {ref} {'1' * 40}\n"))
+        assert prepush('origin') == rc
+    d, o = _repo(tmp_path, 'kit/x')
+    head = _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
+    git(d, 'push', '-q', 'origin', 'kit/x')
+    git(o, 'branch', '-q', '-D', 'kit/x')   # gone upstream; the local origin/kit/x still holds it
+    assert not git(d, 'rev-list', head, '--not', '--remotes').stdout.strip()
+    revs = push_revs([{'lsha': head}], 'origin', root=str(d))
+    assert revs == [head] and commit_org_terms(revs, ['acmecorp'], root=str(d))
+    assert push_revs([{'lsha': head}], 'https://h/x', root=str(d)) == [head]   # a URL remote: origin/main
+    new = _commit(d, 'feat: more', **{'e.txt': 'e'})
+    assert push_revs([{'lsha': new, 'rsha': head}], 'origin', root=str(d)) == [new]   # an update: only past the remote's sha
+
+
+def test_fit_status_keeps_whole_lines_action_first():
+    from bossy.lib import kit_admin
+    beat, other = 'heartbeat: CronCreate ' + 'p' * 300, 'kit: ' + 'k' * 300
+    assert kit_admin.fit_status([other, beat], 2000) == f'{other} | {beat} (bossy Events)'
+    out = kit_admin.fit_status([other, beat], 500)
+    assert out == f'{beat} (bossy Events; 1 more: bossy.py health)'   # whole lines only, the heartbeat first
+    import _kit
+    pc = _kit.PYC   # health's bytecode line: on when writes are off, no prefix or another folder
+    assert [bool(kit_admin.pyc_line(dw, p)) for dw, p in ((0, pc), (1, pc), (0, None), (0, 'D:/other/pyc'))] == [False, True, True, True]

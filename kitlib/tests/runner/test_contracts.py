@@ -7,6 +7,7 @@ import datetime, json, shutil, subprocess
 import pytest
 
 import contracts
+from _kit import adapters
 from conftest import FakeMiss
 
 ADAPTER_CALLS = [   # (contract, host verb, args) on the recorded PR #1 and run (recorded.json)
@@ -101,3 +102,24 @@ def test_real_local_tracker_keeps_task_contract(kit_conf):
     assert v and contracts.check('tracker view', v) == []
     lst = adapters.invoke('tracker', 'none', 'list', {'list': 'L1', 'status': v['status']})
     assert lst and contracts.check('tracker list', lst) == []
+
+
+def test_fake_tracker_fixture(fake_tracker):
+    fake_tracker.answers['view'] = lambda a: {'id': a['id'], 'name': 'One', 'status': 'open'}   # the task contract (kitlib/tests/contracts.py)
+    assert adapters.invoke('tracker', 'fake', 'view', {'id': 'T1'})['status'] == 'open' and fake_tracker.calls[0][0] == 'view'
+
+
+def test_fakes_fail_closed():
+    """A fake asked for a verb or path it holds no answer for raises and fails its test (owner 2026-12-04: no silent None)."""
+    import pytest
+    from conftest import Fake, FakeMiss
+    from helpers import gitlab_shim
+    f = Fake('tracker', {'view': None})
+    v = f.verbs()['*']
+    assert v({'id': 'T1'}, 'view') is None and not f.misses
+    with pytest.raises(FakeMiss, match="no answer for verb 'edit'"):
+        v({'id': 'T1'}, 'edit')
+    with pytest.raises(AssertionError, match='tracker edit'):
+        f.check()
+    with pytest.raises(AssertionError, match='no canned answer for mr.get'):
+        gitlab_shim({})('mr.get', {'repo': 'g/r', 'n': 1})

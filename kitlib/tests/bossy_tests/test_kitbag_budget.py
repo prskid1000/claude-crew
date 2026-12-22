@@ -1,0 +1,105 @@
+"""kitbag budget (bossy/kitbag.py budget, start rows, cost): doc errors at start, budget modes, start rows and local rules, skill start parts, a run's cost per step.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-budget. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os.path as osp
+
+
+def test_start_doc_errors_flow_blocks_skill_names_and_dup_facts():
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    real = osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))))
+    same = 'Never print or copy a value from a local settings file anywhere.'
+    texts = {'AGENTS.md': f'code -> goals doc -> local loop -> review -> merge\nHeartbeat every 15 min (`supervise.heartbeatMinutes`).\n{same}\n'
+                          'one area\'s tasks per agent (`buildy.grouping`)\n| E7 | a run ends | the merge -> a test of it -> note it -> cleanup later |\n',
+             'ROUTER.md': '<!-- when steps.dev.mr=off -->\ncode -> MR -> review -> merge\n<!-- /when -->\nonly `steps.dev.review` here\n',
+             'agents/a.md': f'---\nname: a\n---\n**Kind** x\n**Load first:** y\n## Steps\n**Finish:** z\n{same}\n',
+             'agents/b.md': '**Load first:** y\n**Kind** x\n## Rules\n**Finish:** z\n',
+             'skills/envy/SKILL.md': '---\nname: local-env\n---\nlearn -Skill local-env\n**Files** read or run each only at its step, never in between.\n',
+             'skills/pokey/SKILL.md': '---\nname: pokey\n---\n**Files** read or run each only at its step, never in between.\n'}
+    k, probs = type('K', (), {'dir': real, 'files': sorted(texts), 'texts': texts, 'repo_files': []})(), []
+    mod = importlib.import_module('kitbag').plugin('note')
+    mod.lint_hook(k, probs, {})   # errors, not warnings
+    assert not [w for w in mod.warn_hook(k) if w[0] in ('FLOW-LITERAL', 'AGENT-BLOCK', 'SKILL-NAME', 'DUP-FACT')]   # reported once
+    got = sorted((w[0], w[1]) for w in probs)
+    assert got == [('AGENT-BLOCK', 'agents/b.md'), ('DUP-FACT', 'AGENTS.md:3'), ('FLOW-LITERAL', 'AGENTS.md:1'), ('FLOW-LITERAL', 'AGENTS.md:2'),
+                   ('SKILL-NAME', 'skills/envy/SKILL.md'), ('SKILL-NAME', 'skills/envy/SKILL.md:4')]   # ROUTER when blocks, the Files block header: exempt
+
+
+def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch, kitbag):
+    kb = kitbag
+    k = type('K', (), {'dir': str(kit_conf({})), 'texts': {}, 'files': []})()
+    monkeypatch.setattr(kb, 'mode_overlays', lambda k: {'tdd': {'steps.dev.tests': 'test-first'}})
+    monkeypatch.setattr(kb, 'start_rows', lambda k, ov=None: [('devy', 100, 50 if ov else 40)])
+    monkeypatch.setattr(kb, 'phase_rows', lambda k, ov=None: [])
+    old = tmp_path / 'old.json'
+    old.write_text('{"tdd": {"devy": 140}}')
+    assert kb.budget_modes(k, {'--compare': str(old)}) == 0
+    out = capsys.readouterr().out
+    assert '(+10)' in out and '[mode-only +10]' in out
+    assert kb.budget_modes(k, {'--compare': str(tmp_path / 'none.json')}) == 2   # a missing saved run is no clean compare
+    monkeypatch.setattr(kb, 'instr_cap', lambda *a: 120)
+    assert kb.budget_modes(k, {}) == 1 and 'devy in tdd' in capsys.readouterr().out
+
+
+def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch, kitbag):
+    kb = kitbag
+    texts = {'agents/steppy.md': '---\nname: steppy\nomitClaudeMd: true\n---\n', 'agents/devy.md': '---\nname: devy\n---\n',
+             'skills/crafty/SKILL.md': '---\nname: crafty\ndescription: ' + 'x' * 40 + '\n---\n'}
+    k = type('K', (), {'dir': 'kit', 'files': [], 'texts': texts, 'skills': ['crafty']})()
+    monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {}, 'steppy': {}}})
+    monkeypatch.setattr(kb, 'read', lambda p: 'y' * 400)   # CLAUDE.md, AGENTS.md: 100 tokens each
+    monkeypatch.setattr(kb, 'note_tokens', lambda *a, **kw: 0)
+    monkeypatch.setattr(kb, 'start_local', lambda k: (None, 0))
+    monkeypatch.setattr(kb, 'start_standing', lambda k: 0)
+    monkeypatch.setattr(kb, 'step0_roles', lambda *a: [])
+    assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
+    # frontmatter `skills: crew` preloads the shared crew contract: its SKILL.md counts in the agent's own tokens
+    own = {r: o for r, _, o in kb.start_rows(k)}
+    texts['agents/devy.md'] = '---\nname: devy\nskills: crew\n---\n'
+    assert {r: o for r, _, o in kb.start_rows(k)} == {'devy': own['devy'] + 100, 'steppy': own['steppy']}
+    texts['agents/devy.md'] = '---\nname: devy\n---\n'
+    # lint START-GROWTH (owner 2026-12-10): kit-file start tokens over _manifest.caps.start fail until budget --accept records why
+    monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {}, 'steppy': {}}, 'caps': {'start': {'_why': 'x', 'devy': 300, 'steppy': 5}}})
+    monkeypatch.setattr(kb, 'start_local', lambda k: (0, 7))   # local rules: never growth (not the same on every clone)
+    assert kb.start_kit_rows(k) == {'devy': 310, 'steppy': 110} and kb.start_growth(k) == [('devy', 310, 300), ('steppy', 110, 5)]
+    # installed kit: tools grants smudged into agents/*.md are machine-local, never growth (the clean file counts: 31 bytes = 8)
+    monkeypatch.setattr(kb, 'manifest', lambda d: {'agents': {'devy': {'tools': 'Read'}, 'steppy': {}}, 'caps': {'start': {'devy': 218}}})
+    monkeypatch.setattr(kb, 'read', lambda p: '---\nname: devy\ntools: Read, mcp__db\n---\n' if p.endswith('devy.md') else 'y' * 400)
+    assert kb.start_kit_rows(k)['devy'] == 218 and kb.start_growth(k) == []
+
+
+def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypatch, kitbag):
+    """In a worktree, start_local counts the main clone's local rules and notes; standing rules count apart."""
+    kb = kitbag
+    live, wt = tmp_path / 'live', tmp_path / 'wt'
+    (live / 'rules' / 'notes').mkdir(parents=True)
+    wt.mkdir()
+    (live / 'rules' / 'org.local.md').write_text('r' * 400, encoding='utf-8')   # 100 tokens
+    (live / 'rules' / 'notes' / 'n.md').write_text('n' * 40, encoding='utf-8')   # 10
+    (live / kb.STANDING_MD).write_text('s' * 80, encoding='utf-8')   # 20, counted apart
+    monkeypatch.setattr(kb, 'main_clone', lambda d: str(live))
+    k = type('K', (), {'dir': str(wt), 'texts': {}, 'skills': [], 'local_rules': []})()
+    assert kb.start_local(k) == (0, 110) and kb.start_standing(k) == 20
+
+
+def test_skill_start_counts_the_named_parts(monkeypatch, kitbag):
+    kb = kitbag
+    skill = '\n' * 39 + '1. early\n## Steps\n1. a\n2. b\n3. c\n## Events\n| E5 | ee |\n| E6 | ff |\n**Rule** rr\n\nmore\n**Next** ' + 'z' * 400
+    monkeypatch.setattr(kb, 'read', lambda p: skill)
+    k = lambda line: type('K', (), {'dir': 'kit', 'texts': {'agents/x.md': line}})()
+    whole = (len(skill) + 3) // 4
+    assert kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md`, follow it'), 'x', 's') == whole   # no part named: the whole file
+    assert kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` "Nope"'), 'x', 's') == whole   # a part that matches nothing: whole
+    part = kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` Steps 1-2, E5 and "Rule"'), 'x', 's')
+    assert part == (len('\n' * 39 + '1. early\n1. a\n2. b\n| E5 | ee |\n**Rule** rr\n\nmore') + 3) // 4   # top 40 lines + each part (steps under ## Steps)
+
+
+def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):
+    import json
+    ad = kitbag.plugin('admin')
+    monkeypatch.setattr(ad, 'start_rows', lambda k: [('devy', 210, 1), ('steppy', 10, 1)])
+    monkeypatch.setattr(ad, 'load', lambda kit: None)
+    monkeypatch.setattr(ad, 'preload_tokens', lambda k: {'devy': 40})   # devy's `skills: crew` loads whole per step; steppy preloads none
+    monkeypatch.setattr(ad, 'workflow_calls', lambda kit: [{'wf': 'buildy', 'agentType': t, 'tokens': 5} for t in ('devy', 'steppy', 'steppy')])
+    assert ad.cmd_cost(['--json']) == 0
+    assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 270, 'files': 15, 'total': 285}

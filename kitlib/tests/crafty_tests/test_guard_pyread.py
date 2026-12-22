@@ -299,22 +299,6 @@ def test_import_misses(tmp_path):
     assert 'which imports kbx' in gs.py_file_read("import sys; sys.path.insert(0, '.'); import vmod", k + '/pokey', '')['deny']   # a line after the part runs too late
 
 
-def test_devtools_loads_under_a_free_name():
-    """devtools.py loads under any module name, and its plugins patch that module, not a copy."""
-    import importlib.util, os, sys
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    path = os.path.join(os.path.dirname(os.path.dirname(gs.__file__)), 'devtools.py')
-    spec = importlib.util.spec_from_file_location('dt_free_name', path)
-    mod = importlib.util.module_from_spec(spec)
-    argv, sys.argv = sys.argv, ['x']
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        sys.argv = argv
-    assert 'dt_free_name' not in sys.modules and callable(mod.load_plugins)
-    assert mod.auto_merge.__qualname__.startswith('wrap_merge')   # plugins patched the module, not a copy
-
-
 @pytest.mark.real
 def test_guessed_module_names_and_cut_refs(tmp_path):
     import subprocess

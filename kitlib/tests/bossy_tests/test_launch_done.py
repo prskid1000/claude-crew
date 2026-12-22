@@ -235,3 +235,20 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     st['rev-list'] = '2'
     outcomes.upkeep(pull_only=True)
     assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}) == {'at': (now - datetime.timedelta(hours=1)).isoformat(), 'live': 'BEHIND 2: pulled', 'lint': ['kitbag lint: 0']}
+
+
+def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
+    """launch -Done leaves a closed run's board rows and releases their agents' leases."""
+    from bossy.lib import outcomes, supervise_resources
+    from crafty.lib import wt_pool
+    lf = tmp_path / 'launch.json'
+    lf.write_text('{"run": "r1"}', encoding='utf-8')
+    row = {'_file': str(tmp_path / 'row.json'), 'agent': 'devy-1', 'run': 'r1', 'type': 'devy', 'status': 'working', 'beat': '2026-01-01T00:00:00Z'}
+    monkeypatch.setattr(outcomes, '_json_files', lambda kind: [row] if kind == 'board' else [])
+    monkeypatch.setattr(supervise_resources, 'stop_left_shells', lambda e: [])
+    monkeypatch.setattr(wt_pool, 'remove_pool_waits', lambda ag: None)
+    monkeypatch.setattr(outcomes.util, 'update_entry', lambda f, fn: fn(dict(row)))
+    got = []
+    monkeypatch.setattr(supervise_resources, 'release_agent', lambda agents, reason='', session='': got.append((agents, reason)) or ['released'])
+    out = outcomes.close_run_rows([str(lf)])
+    assert got == [(['devy-1'], 'run closed (launch -Done)')] and out[-1] == 'released'

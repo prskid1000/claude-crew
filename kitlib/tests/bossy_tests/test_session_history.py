@@ -119,3 +119,15 @@ def test_cmd_group(tmp_path):
     assert cmd_group('python -X utf8 kitlib/bossy/kitbag.py lint', cwd=k) == 'kit'   # relative: the transcript's cwd
     assert cmd_group('python -X utf8 kitlib/bossy/kitbag.py lint', cwd=other) == 'other'   # same name, no kit there
     assert cmd_group(f'cd {k} && git status') == 'other' and cmd_group(f'python {other}/tools/x.py') == 'other'
+
+
+def test_cmd_label():
+    from bossy.lib.session_history import cmd_label
+    cases = {'cd D:/x && python -X utf8 D:/k/kitlib/bossy/bossy.py board beat -S': 'bossy.py board', 'git -C D:/x status': 'git status',
+             '"C:/v/Scripts/python.exe" -X utf8 "D:/k/tool.py" check': 'tool.py check', 'd=$(node -e 1 dir)': 'node',
+             'git status --short': 'git status', 'for m in 1 2; do echo; done': 'other', 'python -X utf8 -c "print(1)"': 'python -c',
+             'for r in a b; do git -C D:/x/$r fetch -q 2>&1 | tail -1; done': 'git fetch', 'cd D:/k && L=$(python -X utf8 c.py dir -A x | tail -1); cat $L': 'c.py dir',
+             'ls; pwsh -NoProfile -File D:/k/crafty.ps1 dir -Agent a': 'crafty.ps1 dir',   # ref-ok: transcripts hold old calls
+             '(cd D:/x && make)': 'make', '$env:X=1; python a.py run': 'a.py run', 'if git diff --quiet; then echo; fi': 'git diff', 'Set-Location D:/x; Get-Content a': 'other',
+             'FOO=1 npm test': 'npm test', 'py -m pytest -q': 'python -m pytest', 'timeout 115 python -X utf8 k.py ui-check': 'k.py ui-check', '': 'shell'}
+    assert {c: cmd_label(c) for c in cases} == cases

@@ -208,3 +208,30 @@ def _patch_all(monkeypatch, module, name, fn):
     for mod in list(sys.modules.values()):
         if mod is not module and getattr(mod, name, None) is real:
             monkeypatch.setattr(mod, name, fn)
+
+
+def _repo(tmp_path, branch):
+    d, o = tmp_path / 'wt', tmp_path / 'origin.git'
+    subprocess.run(['git', 'init', '-q', '--bare', str(o)], check=True, capture_output=True)
+    d.mkdir()
+    git(d, 'init', '-q', '-b', 'main')
+    (d / 'a.txt').write_text('a', encoding='utf-8')
+    git(d, 'add', '-A')
+    git(d,'commit', '-q', '-m', 'feat: base')
+    git(d, 'remote', 'add', 'origin', str(o))
+    git(d, 'push', '-q', 'origin', 'main')
+    git(d, 'switch', '-q', '-c', branch)
+    (d / 'b.txt').write_text('b', encoding='utf-8')
+    return d, o
+
+
+def _commit(d, msg, **files):
+    for f, t in files.items():
+        (d / f).write_text(t, encoding='utf-8')
+    git(d, 'add', '-A')
+    git(d,'commit', '-q', '-m', msg)
+    return git(d, 'rev-parse', 'HEAD').stdout.strip()
+
+
+def _wip_refs(o):
+    return git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip()

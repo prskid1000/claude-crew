@@ -139,3 +139,28 @@ def test_area_mr_tracks_under_every_item_task(failed_task):
     fix = jsonio.read_tracking()['tasks']['zz9f1a']['routedMrs']
     assert out[0].startswith(f'SHARED {fix[0]} -> zz9f1a') and len(fix) == 1 and fix[0].endswith('w!2')
     assert not track._Track(dict(track._FLAGS), {}, []).share_area_mrs()   # once
+
+
+# ---- track HOLD on a dead workflow (owner 2026-11-26)
+def test_track_dead_hold(tmp_path, monkeypatch):
+    """A running wave step holds its MR (track in_flight); the wave of a finished run never does."""
+    from bossy.lib import supervise, usage
+    from bossy.lib.track import _Track
+    w = {'run': 'wf-1', 'running': ['build:web'], 'agents': {'web': {'mrs': ['https://h/grp/web/-/merge_requests/7']}}}
+    (tmp_path / 'wf-1.json').write_text(json.dumps(w), encoding='utf-8')
+    t = object.__new__(_Track)
+    t.waves = str(tmp_path)
+    monkeypatch.setattr(usage.status, 'workflow_dirs', lambda: [])
+    monkeypatch.setattr(supervise, 'finished_runs', lambda: [])
+    assert t.in_flight('grp/web!7') == 'build:web (wf-1)' and t.in_flight('grp/web!8') is None
+    monkeypatch.setattr(supervise, 'finished_runs', lambda: ['wf-1'])
+    assert t.in_flight('grp/web!7') is None
+
+
+def test_pending_ask_finds_an_open_ask_by_task_or_mr():
+    """An MR's pending ask matches by its task or its MR; answered asks are skipped."""
+    from bossy.lib.track import _Track
+    pa = _Track.pending_ask
+    tr = {'tasks': {'T1': {'task': 'T1', 'mrs': ['grp/web!7']}}}
+    recs = [{'id': 'd-1', 'status': 'answered', 'mrs': ['web!7']}, {'id': 'd-2', 'status': 'pending', 'task': 'T1'}, {'id': 'd-3', 'status': 'pending', 'mrs': ['api!9']}]
+    assert pa(None, 'grp/web!7', recs, tr) == 'd-2' and pa(None, 'grp/api!9', recs, tr) == 'd-3' and pa(None, 'grp/web!8', recs, tr) == ''

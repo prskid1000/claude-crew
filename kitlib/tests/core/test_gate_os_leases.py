@@ -1,15 +1,17 @@
 """_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases) + the skeleton's config / jsonio / paths helpers;
-crafty local run's seat lease and its cloud fallback.
+crafty local run's seat lease and its cloud fallback; _kit.test_slots (the train first, grant order, a dead runner freed, prune).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area gate-os-leases. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json
 import os
 import os.path as osp
 import sys
+import time
 
 import pytest
 
 from _kit import config, gate, jsonio, leases, os_, paths
+from conftest import SRC
 
 DEAD = 2 ** 22 + 7   # a pid no process holds here
 
@@ -366,156 +368,102 @@ def test_wait_change_wakes_on_a_rename_and_ends_at_its_time(tmp_path, monkeypatc
     assert len(calls) <= 3   # an ended pid fires once, never a 10 Hz spin
 
 
-def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, monkeypatch):
-    """crafty local run (the local-model seat lease): down, no seat, slow, a reply the schema cannot take: exit 3 FALLBACK, logged;
-    one ackable WATCH (no overflow); no schema: never starts; the probe runs before the RAM check; seat waits are learned."""
-    from _kit import cli
-    from _kit.proc import ExeResult
-    from crafty.lib import local_model as lm, video
-    logged, real_state = [], video.local_ai_state
-    monkeypatch.setattr(lm, 'resolve_run_on', lambda u: {'unit': u, 'on': 'local', 'why': 'models.runOn', 'mode': 'mixed'})
-    monkeypatch.setattr(lm, 'add_run_on_fallback', lambda u, w, kind='fallback', **k: kind == 'fallback' and logged.append(w))
-    jf, job = str(tmp_path / 'job.json'), {'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object', 'properties': {'ok': {'type': 'boolean'}}, 'required': ['ok', 'output']}}
-
-    def run(res, dl=0, jb=None):   # the job's files go with each run: written again
-        with open(jf, 'w', encoding='utf-8') as h:
-            h.write(json.dumps(job if jb is None else jb))
-        seen['n'] = 0
-        monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: seen.update(a=a, n=seen['n'] + 1) or res)
-        try:
-            return lm._run_job(jf, '', dl, 'a1')
-        except cli.Stop as e:
-            return (e.code, e.msg)
-    seen = {}
-    assert run(None, jb=[1]) == (3, 'FALLBACK cloud: ? the job file is no JSON object') and not osp.exists(jf)   # a bad job file: cloud, removed
-    with pytest.raises(cli.Stop) as gone:
-        lm._run_job(str(tmp_path / 'none.json'), '', 0, 'a1')
-    assert gone.value.code == 3 and gone.value.msg.startswith('FALLBACK cloud: ?') and len(logged) == 2
-    logged.clear()   # the launcher cases below count their own fallbacks
-    down = run(ExeResult(1, 'REFUSED local claude: no local model server at http://localhost:1 (refused)', ''))
-    assert down[0] == 3 and down[1].startswith('FALLBACK cloud: steppy:ci launcher exit 1')
-    assert run(ExeResult(3, 'OVERFLOW cloud: local model seats full (1/1: b) -> run this step on the cloud', ''))[1].startswith('FALLBACK cloud: ')
-    assert run(ExeResult(124, '', '', True))[1].startswith('FALLBACK cloud (started): steppy:ci no answer in 540 s')
-    half = run(ExeResult(0, json.dumps({'result': '{"ok": "true", "output": "x"}'}), ''))   # every schema rule, not only the required keys
-    assert half[0] == 3 and 'schema invalid: $.ok: expected boolean' in half[1] and half[1].startswith('FALLBACK cloud (started)')
-    assert 'no JSON answer (sorry)' in run(ExeResult(0, json.dumps({'result': 'sorry'}), ''))[1]
-    rep = run(ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'done'}}), ''))
-    assert rep.split(' ', 2)[:2] == ['REPLY', lm.paths.fnv(rep.split(' ', 2)[2])] and json.loads(rep.split(' ', 2)[2]) == {'ok': True, 'output': 'done'} and not osp.exists(jf)
-    run(ExeResult(3, 'QUEUED: seats full after 1 min -> rerun', ''), 360)
-    a = list(seen['a'])
-    assert float(a[a.index('-WaitMinutes') + 1]) == 1.0 and '-SchemaFile' in a and '-DeadlineSec' in a   # (360 - 300) / 60: the answer keeps 5 min
-    assert len(logged) == 6 and logged[-1].startswith('launcher exit 3: QUEUED')
-    cut = run(ExeResult(0, json.dumps({'result': '', 'stop_reason': 'max_tokens', 'num_turns': 4}), ''))   # out of tokens: a failed answer, the cloud redoes it
-    assert cut[1].startswith('FALLBACK cloud (started): steppy:ci token limit')
-    blip = run(ExeResult(11, json.dumps({'is_error': True, 'num_turns': 1, 'result': 'API Error: 400 bad'}), ''))   # refused before any tool: once more, then not started
-    assert seen['n'] == 2 and blip[1].startswith('FALLBACK cloud: steppy:ci client exit 11')
-    monkeypatch.setenv('KIT_SMOKE_NONCE', '')
-    monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': os.environ['KIT_SMOKE_NONCE']}}), ''))
-    assert lm._smoke('a1').startswith('SMOKE ok')   # the shell value came back: Bash ran in a step with a schema
-    monkeypatch.setattr(lm, 'kit_cmd', lambda *a, **k: ExeResult(0, json.dumps({'structured_output': {'ok': True, 'output': 'guess'}}), ''))
-    with pytest.raises(cli.Stop, match='SMOKE failed: the answer lacks the shell value'):
-        lm._smoke('a1')
-    del logged[6:]
-    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': w} for w in logged])
-    fl = video.local_fallback_flag()
-    assert len(fl) == 1 and fl[0]['level'] == 'WATCH' and '6 runOn step(s)' in fl[0]['what'] and 'Kinds: broken reply, seat wait, seats full, server down, too slow.' in fl[0]['action']
-    from crafty.lib.supervise_report import flag_key
-    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[1]}])
-    assert flag_key(video.local_fallback_flag()[0]['what']) == flag_key(fl[0]['what'])   # other count and kinds: one ack holds
-    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [])
-    assert video.local_fallback_flag() == []
-    monkeypatch.setattr(lm, 'run_on_fallbacks', lambda h=24.0: [{'why': logged[0]}])
-    monkeypatch.setattr(lm, 'local_model_seats', lambda: {'mode': 'mixed', 'max': 1, 'used': 0, 'waiting': 0, 'holders': []})
-    monkeypatch.setattr(video, 'local_ai_state', lambda n: {'leases': [], 'waiting': []})
-    monkeypatch.setattr(video, 'local_ai_file', lambda n: str(tmp_path / f'{n}.json'))
-    assert [x['level'] for x in video.supervise_guard_local_ai() if isinstance(x, dict)] == ['WATCH']   # once a sweep
-    # no schema: never free-text local, and no fallback logged
-    assert run(None, jb={'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x'})[1].startswith('FALLBACK cloud: steppy:ci has no schema') and len(logged) == 6
-    pf = str(tmp_path / 'p.md')
-    open(pf, 'w').write('x')
-    monkeypatch.setattr(lm, 'resolve_local_model_exe', lambda c, cfg: 'claude.exe')
-    monkeypatch.setattr(lm, 'local_model_served', lambda cfg, tok: {'up': False, 'ids': [], 'error': 'refused'})
-    monkeypatch.setattr(lm, 'local_model_ram', lambda *a: (_ for _ in ()).throw(AssertionError('RAM before the probe')))
-    st = lambda at, sf, w=-1: lm._start('claude', [], {**lm.local_model_config(), 'overflow': 'cloud', 'defaultModel': 'm', 'forbidden': []}, '', '', False, False, False, pf, sf, at, 'a1', '', w)
-    with pytest.raises(cli.Stop, match='no local model server'):
-        st('', '')
-    with pytest.raises(cli.Stop, match='without -SchemaFile'):   # a crew agent never runs free-text local
-        st('revy', '')
-    monkeypatch.setattr(lm, 'local_model_served', lambda cfg, tok: {'up': True, 'ids': ['m'], 'error': ''})
-    monkeypatch.setattr(lm, 'local_model_ram', lambda *a: {'ok': True})
-    monkeypatch.setattr(lm, 'local_model_ctx', lambda *a: 0)
-    waits, learned = [], []
-    monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: waits.append(k['wait_minutes']) or k['wait_minutes'] == 1)
-    monkeypatch.setattr(lm.params, 'add_elapsed', lambda k, s, **kw: learned.append(k))
-    monkeypatch.setattr(lm, 'model_mode', lambda: 'mixed')
-    with pytest.raises(cli.Stop, match='OVERFLOW cloud'):   # overflow cloud waits briefly (0.5 min), whatever -WaitMinutes says
-        st('', '', 4)
-    monkeypatch.setattr(lm, 'model_mode', lambda: 'local')
-    monkeypatch.setattr(lm, 'remove_local_ai', lambda n: None)
-    monkeypatch.setattr(lm.subprocess, 'Popen', lambda *a, **k: type('P', (), {'returncode': 0, 'pid': 1, 'communicate': lambda s, i=None, timeout=None: ('', '')})())
-    assert st('', '', 1) == 0 and waits == [0.5, 1] and learned == ['models.local.queueMinutes', 'models.local.answerSec']   # a capped wait that got a seat, the answer time: learned
-    monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: True)
-    assert st('', '', 0) == 0 and learned == ['models.local.queueMinutes', 'models.local.answerSec']   # -WaitMinutes 0 (bench) is never learned
-    monkeypatch.setattr(video, 'local_ai_state', real_state)   # one seat pool for every caller (steps, agents, bench): 6 at once on 5 seats
-    monkeypatch.setattr(lm, 'use_local_ai', video.use_local_ai)
-    got = [video.use_local_ai('local-model', agent=f'a{i}', wait_minutes=0, max_=5) for i in range(5)]
-    monkeypatch.setattr(lm, 'model_mode', lambda: 'mixed')
-    with pytest.raises(cli.Stop, match=r'OVERFLOW cloud: local model seats full \(5/5'):   # the 6th: the cloud, said
-        lm._start('claude', [], {**lm.local_model_config(), 'overflow': 'cloud', 'defaultModel': 'm', 'forbidden': [], 'maxConcurrent': 5}, '', '', False, False, False, pf, '', '', 'a6', '', 0)
-    assert got == [True] * 5 and len(real_state('local-model')['leases']) == 5
-    video.remove_local_ai('local-model')
-    pc, cf = osp.join(lm.paths.kit_path('cache'), 'local-probe.json'), lm.local_model_config()   # a real request's server failure marks the probe down
-    monkeypatch.setattr(lm, '_get', lambda *a: (_ for _ in ()).throw(AssertionError('probed')))
-    for res in (ExeResult(124, '', '', True), ExeResult(11, '', 'connect ECONNREFUSED 127.0.0.1:1235')):
-        os.path.exists(pc) and os.remove(pc)
-        run(res, jb={'unit': 'steppy:ci', 'agentType': 'steppy', 'prompt': 'STEP: x', 'schema': {'type': 'object'}})
-        assert lm.probe(cf, '')['up'] is False   # read from the cache: no probe
-    sf = lambda r: lm.server_failed(json.dumps({'is_error': True, 'api_error_status': None, 'result': r}), '')   # captured result-line shapes
-    assert not sf('the connect() pool leaks') and not sf('API Error: 400 {"type":"error","error":{"status":400}}')
-    assert not sf('API Error: {"type":"error","error":{"type":"upstream_error","status":500,"message":"Failed to parse tool call arguments"}}')
-    assert sf('API Error: Connection error.') and sf('API Error: Request timed out.') and sf('API Error: {"type":"error","error":{"type":"upstream_error","status":503}}')
+CONTEND = r'''
+import json, sys, time
+from _kit import test_slots
+kind, want, hold, out, rt = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), sys.argv[4], sys.argv[5]
+got = test_slots.acquire(kind, want, wait_minutes=1, say=lambda s: None, rt=rt, poll=0.05)
+import os
+from _kit import paths
+led = paths.kit_path('build-gate')
+rec = {'kind': kind, 'got': got, 'gotAt': time.time(), 'ledger': json.load(open(os.path.join(led, f'{os.getpid()}.json')))['need']}
+open(out, 'w').write(json.dumps(rec))
+time.sleep(hold)
+test_slots.release(got, rt=rt)
+open(out, 'w').write(json.dumps({**rec, 'freedAt': time.time()}))
+'''
 
 
-def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
-    """20 parallel callers in one window: 1 probe of /v1/models; down: no probe inside its window (doubled on a repeat);
-    a failed real request marks it down; status forces one."""
-    import threading, time
-    from crafty.lib import local_model as lm
-    gets, up = [], [True]
+def _contender(tmp_path, rt, name, kind, want, hold):
+    import subprocess
+    env = {**os.environ, 'PYTHONPATH': osp.join(SRC, 'kitlib'), 'CLAUDE_RUNTIME': str(tmp_path / 'runtime'), 'KIT_PARAM_KITTESTS_SLOTS': '3'}
+    return subprocess.Popen([sys.executable, '-X', 'utf8', '-c', CONTEND, kind, str(want), str(hold), str(tmp_path / f'{name}.json'), rt], env=env)
 
-    def get(url, tok):
-        gets.append(url)
-        if not up[0]:
-            raise OSError('refused')
-        return {'data': [{'id': 'm'}]} if url.endswith('/v1/models') else {}
-    monkeypatch.setattr(lm, '_get', get)
-    cfg = {**lm.local_model_config(), 'baseUrl': 'http://probe.test'}
-    ts = [threading.Thread(target=lm.local_model_served, args=(cfg, '')) for _ in range(20)]
-    [t.start() for t in ts]
-    [t.join() for t in ts]
-    assert sum(u.endswith('/v1/models') for u in gets) == 1 and lm.local_model_ctx(cfg, '', 'm') == 0 and len(gets) == 3
-    lm.mark_down(cfg, 'ECONNREFUSED')
-    assert lm.local_model_served(cfg, '') == {'up': False, 'ids': [], 'error': 'request failed: ECONNREFUSED'} and len(gets) == 3
-    up[0] = False
-    assert not lm.local_model_served(cfg, '', force=True)['up'] and len(gets) == 4   # status: fresh
-    c = lm.probe(cfg, '')
-    assert c['downs'] == 2 and c['until'] - time.time() > lm.params.num('models.local.probeDownSec') * 1.5 and len(gets) == 4
-    # one request's context: a slot's share (conversation_ctx, else the window over total_slots)
-    monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'active': {'active_model': 'm', 'ctx_size': 1000000, 'conversation_ctx': 125000}})
-    assert lm.local_model_ctx(cfg, '', 'm') == 125000
-    monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'props': {'n_ctx': 800, 'total_slots': 8}})
-    assert lm.local_model_ctx(cfg, '', 'm') == 100
-    # the child env: a User-Agent naming the kit merged with other header lines, the config's mode kept, background calls pinned
-    monkeypatch.setenv('ANTHROPIC_CUSTOM_HEADERS', 'User-Agent: me')
-    ev = lm.local_model_env('claude', {**cfg, 'env': {'ANTHROPIC_CUSTOM_HEADERS': 'X-A: 1'}}, '', 'm')
-    assert ev['ANTHROPIC_CUSTOM_HEADERS'].split('\n') == ['User-Agent: me kit-local', 'X-A: 1'] and 'KIT_MODEL_MODE' not in ev and ev['ANTHROPIC_SMALL_FAST_MODEL'] == 'm'
-    os.makedirs(osp.join(lm.paths.KIT_DIR, 'agents'), exist_ok=True)
-    with open(osp.join(lm.paths.KIT_DIR, 'agents', 'checky.md'), 'w', encoding='utf-8') as h:
-        h.write('---\ntools: Bash, Agent, Monitor\n---\nx')
-    assert json.loads(lm.local_model_agent_json('checky', lm.DROP_TOOLS))['checky']['tools'] == ['Bash', 'StructuredOutput']   # a subagent would hold no seat
-    # runOn local takes effect only on production-shape evidence
-    ro = {'a:x': 'local', 'a:y': {'on': 'local', 'evidence': {'s': {'shape': 'replay', 'qualifies': True, 'n': 50}}},
-          'a:z': {'on': 'local', 'evidence': {'s': {'shape': 'production', 'qualifies': True, 'n': 12}}}}
-    monkeypatch.setattr(lm, 'setting', lambda k, d=None: {'models.runOn': ro, 'models.mode': 'mixed'}.get(k, d))
-    monkeypatch.delenv('KIT_MODEL_MODE', raising=False)
-    assert [lm.resolve_run_on(u)['on'] for u in ro] == ['cloud', 'cloud', 'local'] and 'no production-shape' in lm.resolve_run_on('a:x')['why']
+
+def _record(tmp_path, name, key, timeout=60):
+    end = time.time() + timeout
+    while time.time() < end:
+        with __import__('contextlib').suppress(OSError, ValueError):
+            r = json.loads((tmp_path / f'{name}.json').read_text())
+            if key in r:
+                return r
+        time.sleep(0.05)
+    raise AssertionError(f'{name}: no {key} in {timeout} s')
+
+
+@pytest.mark.real   # real processes contend for one pool
+def test_test_slots_serve_the_train_first_and_leave_nothing(tmp_path):   # owner 2026-12-09: the train never waits behind agent runs
+    rt = str(tmp_path / 'slots')
+    blocker = _contender(tmp_path, rt, 'blocker', 'agent', 3, 3)
+    b = _record(tmp_path, 'blocker', 'gotAt')
+    assert b['got'] == [1, 2]   # agent runs share all but one slot (3 slots)
+    agent = _contender(tmp_path, rt, 'agent', 'agent', 2, 0.2)
+    qf = osp.join(rt, 'queue', f'{agent.pid}.json')
+    for _ in range(1200):   # the agent run queues first
+        if osp.isfile(qf):
+            break
+        time.sleep(0.05)
+    assert osp.isfile(qf), 'the agent run never queued'
+    train = _contender(tmp_path, rt, 'train', 'train', 3, 3)
+    t = _record(tmp_path, 'train', 'gotAt')
+    for p in (blocker, agent, train):
+        assert p.wait(60) == 0
+    b, a, t = (_record(tmp_path, n, 'freedAt') for n in ('blocker', 'agent', 'train'))
+    assert (b['ledger'], t['ledger'], a['ledger']) == (1.0, 0.5, 1.0)   # the gate counts each run's slots (SLOT_GB each)
+    assert t['got'] == [3] and t['gotAt'] < b['freedAt']   # the kept slot: the train never waits behind agent runs
+    assert a['gotAt'] > t['freedAt'] and len(a['got']) == 2   # the earlier queued agent run waits while the train runs
+    ledger = osp.join(tmp_path, 'runtime', 'work', 'build-gate')   # the children's runtime
+    assert not [n for n in os.listdir(rt) if n.endswith('.json')] and not os.listdir(osp.join(rt, 'queue'))   # no lease or queue entry left
+    assert not osp.isdir(ledger) or not [f for f in os.listdir(ledger) if f.endswith('.json')]
+
+
+def test_test_slot_of_a_dead_runner_is_freed_after_the_grace(tmp_path, monkeypatch):
+    from _kit import test_slots
+    rt = str(tmp_path / 'slots')
+    os.makedirs(rt)
+    dead = {'slot': 1, 'kind': 'agent', 'pid': 2 ** 22 + 7, 'pidStart': '2020-01-01T00:00:00.0000000Z', 'at': '2020-01-01T00:00:00Z'}
+    (tmp_path / 'slots' / '1.json').write_text(json.dumps(dead), encoding='utf-8')
+    monkeypatch.setenv('KIT_PARAM_IDLE_GRACEMINUTES', '10')
+    assert 1 in test_slots.held(rt) and json.loads((tmp_path / 'slots' / '1.json').read_text())['graceLeft'] == 10   # its grace runs
+    o = json.loads((tmp_path / 'slots' / '1.json').read_text())
+    (tmp_path / 'slots' / '1.json').write_text(json.dumps({**o, 'seen': '2020-01-01T00:00:00.000Z'}), encoding='utf-8')   # first seen dead long ago
+    assert test_slots.held(rt) == {} and not (tmp_path / 'slots' / '1.json').exists()
+    (tmp_path / 'slots' / '1.json').write_text(json.dumps({**dead, 'branch': 'kit/x'}), encoding='utf-8')
+    assert 1 in test_slots.held(rt, branch='kit/y') and test_slots.held(rt, branch='kit/x') == {}   # its own branch acquiring: freed at once
+
+
+@pytest.mark.parametrize('me,live,waiting,want', [
+    ({'kind': 'agent', 'pid': 1, 'want': 3}, {}, [{'kind': 'hold', 'pid': 9}, {'kind': 'agent', 'pid': 1}], []),   # a train's turn queues agent runs
+    ({'kind': 'agent', 'pid': 1, 'want': 3}, {1: {'kind': 'train'}}, [{'kind': 'agent', 'pid': 1}], []),   # a running train too
+    ({'kind': 'wide', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}}, [{'kind': 'wide', 'pid': 1}], []),   # a wide run waits for agent runs
+    ({'kind': 'agent', 'pid': 2, 'want': 1}, {}, [{'kind': 'agent', 'pid': 1}, {'kind': 'agent', 'pid': 2}], []),   # oldest first
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [{'kind': 'agent', 'pid': 1}], [1, 2]),   # agent runs keep one slot free
+    ({'kind': 'train', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}, 2: {'kind': 'agent'}}, [{'kind': 'hold', 'pid': 9}, {'kind': 'train', 'pid': 1}], [3]),
+])
+def test_test_slot_grant_order(me, live, waiting, want):
+    from _kit import test_slots
+    assert test_slots._grant(me, live, waiting, 3) == want
+
+
+def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp_path):   # /learny: a broken slot is rebuilt on its next lease
+    from _kit import paths, proc, test_slots
+    rt = tmp_path / 'slots'
+    for n in ('1', '2', '7', '0-kit'):
+        (rt / n / 'git' / '.claude' / '.git' / 'objects' / 'info').mkdir(parents=True)
+        (rt / n / 'git' / '.claude' / '.git' / 'objects' / 'info' / 'alternates').write_text(str(tmp_path / 'gone') + '\n', encoding='utf-8')
+    os.utime(rt / '0-kit', (1, 1))
+    (rt / '2.json').write_text(json.dumps({'slot': 2, 'kind': 'agent', 'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}), encoding='utf-8')
+    gone = []
+    test_slots.prune(lambda p, why: gone.append((osp.basename(p), why)), rt=str(rt))
+    assert sorted(n for n, _ in gone) == ['0-kit', '1.dead', '7.dead'] and 'alternate object store' in dict(gone)['1.dead'] and 'past kitTests.slots' in dict(gone)['7.dead']
+    assert test_slots.lines(str(rt))[0].startswith('  test slot 2: agent')

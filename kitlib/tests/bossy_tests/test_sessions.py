@@ -111,3 +111,13 @@ def test_unparsable_stamp_is_never_fresh(kit_env):
     from bossy.lib import sessions
     assert not sessions.session_fresh({'beat': 'not a time'}) and not sessions.session_fresh({})
     assert sessions._mins('bad') == float('inf')
+
+
+def test_caller_sessions():
+    from bossy.lib.sessions import caller_sessions
+    u = '5bdd82c4-35e0-4200-94e1-78b72fe9bd3b'
+    row = lambda s, j, **k: dict({'session': s, 'joined': f'2026-12-08T09:{j}:00Z', 'holderPid': 1, 'holderStart': 't'}, **k)
+    got = caller_sessions([row('a', 10, callerSession='S1'), row('b', 20, transcript=f'C:/p/D--x/{u}/subagents/agent-1.jsonl'),
+                           row('c', 21), row('d', 22, holderPid=2), row('e', 11, holderStart='t2'), row('f', 15),
+                           row('g', 30, holderPid=3, callerSession='X', transcript=f'C:/p/D--x/{u}.jsonl'), dict(row('h', 31, holderPid=3), joined='2026-12-15T09:31:00Z')])
+    assert got == {'a': 'S1', 'b': u, 'c': u, 'g': u}   # stamped; transcript folder first; a cut join line: its holder's peer within 30 min

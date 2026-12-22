@@ -1,6 +1,6 @@
 """kitbag_tests.py: the history's stability judge, rotation and stable tier; lint checks TEST-REAL (a spawning test carries
 @pytest.mark.real), NAME-TESTPREFIX (kitlib/tests mirrors kitlib, tests named test_<unit>_<behaviour>, no test_* helper, no stale
-EXTENDED area), TEST-BUGNAME (no test named for one bug).
+EXTENDED area), TEST-BUGNAME (no test named for one bug); the gap check skips doc lines, covers a unit moved unchanged and a verb a test runs.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-tests. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime
 import importlib
@@ -105,3 +105,56 @@ def test_lint_name_testprefix_flags_layout_names_and_stale_areas():
         ('NAME-TESTPREFIX', 'kitlib/tests/refs/test_board.py'), ('NAME-TESTPREFIX', 'kitlib/tests/helpers.py'),
         ('NAME-TESTPREFIX', 'kitlib/tests/kit_tests.py'), ('NAME-TESTPREFIX', 'kitlib/tests/test_loose.py')}
     assert [w for _, w, _ in got if w.endswith(':3')] == ['kitlib/tests/core/test_host_generic.py:3']
+
+
+def test_gap_skips_docstring_and_comment_lines(kitbag):
+    """kitbag_tests doc_lines / doc_skip: docstring/comment edits are no code lines; deleted/commented-out code and multi-line strings stay code."""
+    kt = kitbag.plugin('tests')
+    doc_lines, doc_skip = kt.doc_lines, kt.doc_skip
+    src = '"""Mod.\nSections: L4 a"""\nimport os\n# ---- a\ndef f(x):\n    """Why,\n    two lines."""\n    return x  # tail\ndef g(): """same line"""; return 1\n'
+    assert doc_lines(src) == {1, 2, 4, 6, 7, 10}   # 9: code before the docstring; 10: the trailing empty line
+    assert doc_lines('def (') == set()
+    # multi-line string '#' / blank lines stay code; UTF-8 col offsets on docstring line
+    s3 = 'def f():\n    "hé"  # \u2014\n    x = """\n# in string\n\n"""\n    return x\n'
+    assert doc_lines(s3) == {2, 8}   # 4, 5: inside the multi-line string, so not skipped; 8: trailing empty line
+    # deleting code anchored on blank line or turning code into comment is NOT skipped; deleting a docstring IS skipped
+    old = 'def f(x):\n    y = 1\n\n    if x: return 0\n    return y\n'
+    new_del = 'def f(x):\n    y = 1\n\n    return y\n'
+    assert doc_skip(new_del, old, '@@ -4 +3,0 @@\n-    if x: return 0\n') == set()
+    new_cmt = 'def f(x):\n    y = 1\n\n    # if x: return 0\n    return y\n'
+    assert doc_skip(new_cmt, old, '@@ -4 +4 @@\n-    if x: return 0\n+    # if x: return 0\n') == set()
+    assert doc_skip('def f():\n    return 1\n', 'def f():\n    """Old."""\n    return 1\n', '@@ -2 +1,0 @@\n-    """Old."""\n') == {1}
+
+
+def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path, kitbag):
+    """kitbag_tests moved_unit: a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
+    kt = kitbag.plugin('tests')
+    old = 'import os\ndef f(x):\n    return x + 1\n'
+    monkeypatch.setattr(kitbag.plugin('flow'), 'git', lambda kit, *a: (0, old) if a[-1] == 'mb:a.py' else (1, ''))
+    m = {'by': {'a.py#f': [0], 'a.py#g': [1]}}
+    assert kt.def_source('class K:\n    def f(self):\n        return 2\n', 'K.f') == 'def f(self):\n    return 2'
+    assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', '# part\ndef f(x):\n    return x + 1\n') == 'a.py#f'
+    assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', 'def f(x):\n    return x + 2\n') == ''
+    (tmp_path / 'a.py').write_text(old, encoding='utf-8')   # still defined in a.py: a copy, not a move
+    assert kt.moved_unit(str(tmp_path), 'mb', m, 'a_part.py', 'f', old) == ''
+    monkeypatch.setattr(kitbag.plugin('flow'), 'renamed_from', lambda *a: '')   # moved_as_is: no map entry, the same body at mb in a changed file
+    assert kt.moved_as_is('k', 'mb', ['a.py', 'b.py'], 'b.py', 'f', '# b\ndef f(x):\n    return x + 1\n', {})
+    assert not kt.moved_as_is('k', 'mb', ['a.py', 'b.py'], 'b.py', 'f', 'def f(x):\n    return x + 2\n', {})
+    assert not kt.moved_as_is('k', 'mb', ['b.py'], 'b.py', 'f', old, {})   # a.py not in the diff
+    assert not kt.moved_as_is(str(tmp_path), 'mb', ['a.py', 'b.py'], 'b.py', 'f', old, {})   # still defined in a.py: a copy
+
+
+def test_gap_counts_a_function_a_tested_verb_runs_as_named(kitbag):
+    """kitbag_tests verb_runs: a verb a test runs in a subprocess reaches fn through calls / impl, or a function naming fn as a value."""
+    kt = kitbag.plugin('tests')
+    nodes = [['x.py check', 'cmd', 0, 1, 0, '', 0], ['check()', 'fn', 0, 1, 0, '', 6], ['r_title()', 'fn', 0, 8, 0, '', 9], ['targets()', 'fn', 0, 11, 0, '', 12],
+             ['r_body()', 'fn', 0, 14, 0, '', 15], ['idle()', 'fn', 0, 18, 0, '', 19], ['gone()', 'fn', 0, 21, 0, '', 22]]
+    data = {'nodes': nodes, '_inn': {1: {0}, 2: {1}}}
+    src = ('def check(c):\n    out = timed(targets, c)\n    for r in RULES:\n        r(c)\n    return out\n\n\ndef r_title(c):\n    return []\n\ndef targets(c):\n'
+           '    return []\n\ndef r_body(c):\n    return []\nRULES = [r_body]\n\ndef idle(c):\n    return c  # gone is not used here\n\ndef gone(c):\n    return []\n')
+    run = {'a': "sh('x.py check --json')"}
+    assert kt.verb_runs(data, 0, 'r_title', src, run)   # calls upstream: check <- x.py check
+    assert kt.verb_runs(data, 0, 'targets', src, run)   # no call edge: check names it as a value
+    assert kt.verb_runs(data, 0, 'r_body', src, run)   # a module-level RULES = [fn]: check reads RULES
+    assert not kt.verb_runs(data, 0, 'gone', src, run)   # a comment naming it is no reference
+    assert not kt.verb_runs(data, 0, 'targets', src, {'a': "sh('x.py other')"})

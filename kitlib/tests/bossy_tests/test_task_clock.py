@@ -1,11 +1,11 @@
 """task-clock: clock phases (vocab clockPhases), the per-task clock (bossy.lib.task_clock), supervise TASK CLOCK, the wave-brief split
-check, dead-workflow holds (track in_flight), dev-env tags / precheck, the USAGE LIMIT ACT, check python -Tests <folder>. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
+check, dev-env tags / precheck, check python -Tests <folder>. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, os
 import os.path as osp
 
 import pytest
 
-from helpers import entry, git, kitfn, save_git_repo, set_json
+from helpers import entry, git, save_git_repo, set_json
 
 
 def _py(kit, script, *args):   # script: kitlib/<skill>/<file>
@@ -199,31 +199,6 @@ def test_wave_order_contract_never_closes_a_cycle(capsys):
     assert 'contract c1: trk after tools closes a cycle' in capsys.readouterr().err
 
 
-# ---- track HOLD on a dead workflow (owner 2026-11-26)
-def test_track_dead_hold(tmp_path, monkeypatch):
-    """A running wave step holds its MR (track in_flight); the wave of a finished run never does."""
-    from bossy.lib import supervise, usage
-    from bossy.lib.track import _Track
-    w = {'run': 'wf-1', 'running': ['build:web'], 'agents': {'web': {'mrs': ['https://h/grp/web/-/merge_requests/7']}}}
-    (tmp_path / 'wf-1.json').write_text(json.dumps(w), encoding='utf-8')
-    t = object.__new__(_Track)
-    t.waves = str(tmp_path)
-    monkeypatch.setattr(usage.status, 'workflow_dirs', lambda: [])
-    monkeypatch.setattr(supervise, 'finished_runs', lambda: [])
-    assert t.in_flight('grp/web!7') == 'build:web (wf-1)' and t.in_flight('grp/web!8') is None
-    monkeypatch.setattr(supervise, 'finished_runs', lambda: ['wf-1'])
-    assert t.in_flight('grp/web!7') is None
-
-
-def test_pending_ask_finds_an_open_ask_by_task_or_mr():
-    """An MR's pending ask matches by its task or its MR; answered asks are skipped."""
-    from bossy.lib.track import _Track
-    pa = _Track.pending_ask
-    tr = {'tasks': {'T1': {'task': 'T1', 'mrs': ['grp/web!7']}}}
-    recs = [{'id': 'd-1', 'status': 'answered', 'mrs': ['web!7']}, {'id': 'd-2', 'status': 'pending', 'task': 'T1'}, {'id': 'd-3', 'status': 'pending', 'mrs': ['api!9']}]
-    assert pa(None, 'grp/web!7', recs, tr) == 'd-2' and pa(None, 'grp/api!9', recs, tr) == 'd-3' and pa(None, 'grp/web!8', recs, tr) == ''
-
-
 @pytest.mark.real   # kitbag.py naming reads the kit copy's config
 def test_naming_tags_dev_env(module_kit):
     cfg = osp.join(module_kit, 'skills', 'crafty', 'kit.local.json')
@@ -262,25 +237,6 @@ def test_precheck_dev_env(module_kit, tmp_path):
     chg, plain = pc('--kind', 'dev-env'), pc()
     bad = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--kind', 'staging').returncode
     assert 'DEFAULTS' not in new and 'LOOP' in new and 'DEFAULTS' in chg and 'DEFAULTS' not in plain and 'LOOP' in plain and bad == 2, (new, chg, plain, bad)
-
-
-# ---- usage limit (owner 2026-11-26): two agents of two runs hit one weekly limit -> ONE ACT; a 4 h old one none
-def test_usage_limit(kit_env, tmp_path, monkeypatch):
-    flags = kitfn('bossy.lib.usage', 'supervise_flags_usage_limit')
-    txt = tmp_path / 'txul'
-    for wf, model, age in (('wf_ul1', 'claude-m-a', 0), ('wf_ul2', 'claude-m-b', 0), ('wf_ul3', 'claude-m-c', 240)):
-        d = txt / 's1' / 'subagents' / 'workflows' / wf
-        d.mkdir(parents=True)
-        f = d / 'agent-a1.jsonl'
-        jl = lambda o: json.dumps(o, separators=(',', ':')) + '\n'   # noqa: E731  transcripts are compact JSON lines
-        f.write_text(jl({'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'work'}]}}) +
-                     jl({'type': 'assistant', 'message': {'model': '<synthetic>', 'content': [{'type': 'text', 'text': "You've hit your weekly limit · resets Dec 2, 8:30am (UTC)"}]},
-                         'apiError': 'usage_limit_reached'}), encoding='utf-8')
-        t = (datetime.datetime.now() - datetime.timedelta(minutes=age)).timestamp()
-        os.utime(f, (t, t))
-    monkeypatch.setenv('KIT_TRANSCRIPTS', str(txt))
-    out = [f"{x['level']}|{x['what']}|{x['who']}" for x in flags()]
-    assert out == ["ACT|USAGE LIMIT: You've hit your weekly limit · resets Dec 2, 8:30am (UTC)|claude-m-a, claude-m-b in run(s) wf_ul1, wf_ul2"], out
 
 
 # ---- python -Tests <folder>: its test_*.py scripts run directly, never `unittest <folder>` (0 tests, exit 5)

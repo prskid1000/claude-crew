@@ -1,5 +1,5 @@
 """Dashboard sessions in the Runs map (owner 2026-12-05: the Sessions section merged into Runs): the supervising session's live
-state over the map; a session row's total = its own turns + its runs + its agents, each once (map_rollup); command labels; each fact
+state over the map; a session row's total = its own turns + its runs + its agents, each once (map_rollup); each fact
 once (dash_live.section_dupes); the coordinator's hours ride Trends.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area sessions-section. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
@@ -194,14 +194,6 @@ def test_session_rollup(kit_env):
     assert cnt('rr-wf_1-ag') == ['2'] and cnt('rr-sess-aaaaaaaa') == ['4'] and 'agent-min' not in row('rr-wf_1-a0')
 
 
-def test_caller_sessions():
-    from bossy.lib.sessions import caller_sessions
-    u = '5bdd82c4-35e0-4200-94e1-78b72fe9bd3b'
-    row = lambda s, j, **k: dict({'session': s, 'joined': f'2026-12-08T09:{j}:00Z', 'holderPid': 1, 'holderStart': 't'}, **k)
-    got = caller_sessions([row('a', 10, callerSession='S1'), row('b', 20, transcript=f'C:/p/D--x/{u}/subagents/agent-1.jsonl'),
-                           row('c', 21), row('d', 22, holderPid=2), row('e', 11, holderStart='t2'), row('f', 15),
-                           row('g', 30, holderPid=3, callerSession='X', transcript=f'C:/p/D--x/{u}.jsonl'), dict(row('h', 31, holderPid=3), joined='2026-12-15T09:31:00Z')])
-    assert got == {'a': 'S1', 'b': u, 'c': u, 'g': u}   # stamped; transcript folder first; a cut join line: its holder's peer within 30 min
     # no peer, a /resume between two peers (f: S1 before, u after), a peer 7 days before: none
 
 
@@ -258,18 +250,6 @@ def test_no_record_reason(kit_env):
         {'agent': 'kitty-x', 'type': 'kitty', 'run': 'r9', 'joined': '2026-12-04T09:00:00', 'beat': '2026-12-04T09:29:00', 'tool': 'nosuchtool', 'session': 'kitty-x-1a2b'}]}
     s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
     assert s.count('tool &#39;nosuchtool&#39;, which has no transcript reader') >= 2 and '1 runs running' in s   # on the agent's cell and its run's
-
-
-def test_cmd_label():
-    from bossy.lib.session_history import cmd_label
-    cases = {'cd D:/x && python -X utf8 D:/k/kitlib/bossy/bossy.py board beat -S': 'bossy.py board', 'git -C D:/x status': 'git status',
-             '"C:/v/Scripts/python.exe" -X utf8 "D:/k/tool.py" check': 'tool.py check', 'd=$(node -e 1 dir)': 'node',
-             'git status --short': 'git status', 'for m in 1 2; do echo; done': 'other', 'python -X utf8 -c "print(1)"': 'python -c',
-             'for r in a b; do git -C D:/x/$r fetch -q 2>&1 | tail -1; done': 'git fetch', 'cd D:/k && L=$(python -X utf8 c.py dir -A x | tail -1); cat $L': 'c.py dir',
-             'ls; pwsh -NoProfile -File D:/k/crafty.ps1 dir -Agent a': 'crafty.ps1 dir',   # ref-ok: transcripts hold old calls
-             '(cd D:/x && make)': 'make', '$env:X=1; python a.py run': 'a.py run', 'if git diff --quiet; then echo; fi': 'git diff', 'Set-Location D:/x; Get-Content a': 'other',
-             'FOO=1 npm test': 'npm test', 'py -m pytest -q': 'python -m pytest', 'timeout 115 python -X utf8 k.py ui-check': 'k.py ui-check', '': 'shell'}
-    assert {c: cmd_label(c) for c in cases} == cases
 
 
 OC_KEYS = ('empty', 'fail', 'stopped', 'running', 'stuck', 'wait')

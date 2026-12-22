@@ -215,23 +215,6 @@ def test_data_driven(pk, monkeypatch):
     assert (ch['data']['win'], ch['data']['src'], ch['data']['clamp']) == (14, 'elapsed', [1, 2])
 
 
-def test_disk_verdict_trend():
-    from bossy.lib import storage
-    c = {'minRateGBh': 5, 'factor': 10, 'actHours': 1, 'watchFreeGB': 50, 'actFreeGB': 30, 'scanDropGB': 1, 'trendScans': 4, 'bigFreeGB': 100}
-
-    def run(frees, size, step=60):
-        return storage.disk_verdict([{'t': 1000 + i * step, 'free': f, 'size': size} for i, f in enumerate(frees)], c, 0.1)
-    spike = [700.0] * 8 + [662.0, 644.0]                  # one 56 GB jump on a roomy drive, 10 scans
-    assert run(spike, 950)['level'] == 'OK'
-    assert run([90.0] * 9 + [60.0], 300)['level'] == 'OK'                               # one-step burst, tight drive: median step 0
-    assert run([60, 54, 48, 42, 36, 30, 24, 40], 300)['rate'] == 0                      # fill then cleanup: rebound cancels it
-    assert run([200 - 2 * i for i in range(11)], 700)['level'] == 'OK'                  # roomy: 10 min of fill is not a trend
-    assert run([40 - 2 * i for i in range(11)], 300)['anomaly']                         # tight drive, steady fill
-    assert run([60, 50, 40], 300, 200)['rate'] == 0                                     # 400 s span but under trendScans samples
-    assert run([60.0 - 8 * i for i in range(5)], 300, 231)['rescue']                    # steady fill at the real 231 s beat gap
-    assert run([400.0 - 2 * i for i in range(36)], 950)['anomaly']                      # roomy drive, 35 min sustained fill
-
-
 def test_log_trim_and_wake(pk, monkeypatch):
     from _kit import paths
     from _kit.log import read_log
@@ -388,21 +371,6 @@ def test_param_hot(pk, tmp_path, monkeypatch, kitbag):
     assert kit_config.param_hot(sf, hf) is None   # stale copy: a reader falls back to the state
     pk._MEMO.clear()
     assert pk.param('idle.graceMinutes', 10) == 5.5
-
-
-def test_no_mrs():
-    from bossy.lib.supervise_resources import no_mrs
-    s = [{'agentId': 'b1', 'label': 'build:W2'}, {'agentId': 'b2', 'label': 'local:W2'}]
-    r1 = {'mrs': [], 'worktrees': ['C:\\wt\\w2-web'], 'deferred': [{'id': 'T9'}]}
-    rs = [{'agentId': 'b1', 'result': r1}, {'agentId': 'b2', 'result': {'mrs': [{'url': 'u'}]}}]
-    tk = {'tasks': {'T9': {'mrs': ['api!4']}}}
-    got = [no_mrs(s, rs, 'build:W2', r1, 'not done', tk), no_mrs(s, rs[:1], 'build:W2', r1, 'not done', tk),
-           no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'mrs': ['web!5']}}}), no_mrs(s, rs[:1], 'build:W2', r1, 'shipped', tk),
-           no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'done': True, 'mrs': ['web!5']}}})]
-    assert [bool(x) for x in got] == [False, True, False, False, True]
-    r9 = {'mrs': [], 'done': ['T9'], 'worktrees': ['D:/w/x-web']}
-    assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': {'done': False, 'mrs': ['web!12']}}}) is False
-    assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
 
 
 # ---- merged settings (owner 2026-12-04 "similar settings can be also merged"): each reader keeps its value

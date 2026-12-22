@@ -240,3 +240,19 @@ def test_devtools_testing_doc_quality(kit, tmp_path):
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
                        env=clean_env(str(tmp_path / 'home')), timeout=60)
     assert [x for x in r.stdout.splitlines() if x.split(' ')[0] in ('UIF', 'HUM', 'AI', 'WAIVE', 'MERGE')] == ['UIF True', 'HUM True', 'AI True', 'WAIVE True', 'MERGE True'], r.stdout[-600:] + r.stderr[-600:]
+
+
+def test_devtools_loads_under_a_free_name():
+    """devtools.py loads under any module name, and its plugins patch that module, not a copy."""
+    import importlib.util, os, sys
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    path = os.path.join(os.path.dirname(os.path.dirname(gs.__file__)), 'devtools.py')
+    spec = importlib.util.spec_from_file_location('dt_free_name', path)
+    mod = importlib.util.module_from_spec(spec)
+    argv, sys.argv = sys.argv, ['x']
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.argv = argv
+    assert 'dt_free_name' not in sys.modules and callable(mod.load_plugins)
+    assert mod.auto_merge.__qualname__.startswith('wrap_merge')   # plugins patched the module, not a copy

@@ -6,7 +6,7 @@ from typing import Literal
 
 import pytest
 
-from _kit import adapters, cli, config, jsonio, locks, log, paths
+from _kit import cli, config, jsonio, locks, log, paths
 
 
 def test_merge_named_lists_and_locks(kit_env, tmp_path):
@@ -254,27 +254,6 @@ def test_cli_missing_mandatory_and_exit_codes(kit_env, capsys):
     assert cli.dispatch('x.py', {'v': 'pending:core'}, ['v'], 'usage') == 2 and 'porter area core' in capsys.readouterr().err
     ends = [r for r in log.read_log(['calls']) if r.get('event') == 'end']
     assert [r['rc'] for r in ends] == [2, 1]
-
-
-def test_fake_tracker_fixture(fake_tracker):
-    fake_tracker.answers['view'] = lambda a: {'id': a['id'], 'name': 'One', 'status': 'open'}   # the task contract (kitlib/tests/contracts.py)
-    assert adapters.invoke('tracker', 'fake', 'view', {'id': 'T1'})['status'] == 'open' and fake_tracker.calls[0][0] == 'view'
-
-
-def test_fakes_fail_closed():
-    """A fake asked for a verb or path it holds no answer for raises and fails its test (owner 2026-12-04: no silent None)."""
-    import pytest
-    from conftest import Fake, FakeMiss
-    from helpers import gitlab_shim
-    f = Fake('tracker', {'view': None})
-    v = f.verbs()['*']
-    assert v({'id': 'T1'}, 'view') is None and not f.misses
-    with pytest.raises(FakeMiss, match="no answer for verb 'edit'"):
-        v({'id': 'T1'}, 'edit')
-    with pytest.raises(AssertionError, match='tracker edit'):
-        f.check()
-    with pytest.raises(AssertionError, match='no canned answer for mr.get'):
-        gitlab_shim({})('mr.get', {'repo': 'g/r', 'n': 1})
 
 
 @pytest.mark.real

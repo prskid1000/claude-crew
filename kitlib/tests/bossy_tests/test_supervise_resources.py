@@ -104,3 +104,18 @@ def test_prior_foreign_tag(kit_conf):
     assert list(pf({**own, 'matched': [other]}, ['wave: abc1 and zzz9'])) == []
     kit_conf({'tracker': {'branchTag': ''}})
     assert list(pf({**own, 'matched': [other]}, ['wave: abc1 and zzz9'])) == [other]   # no tag: no task id read from a ref
+
+
+def test_no_mrs():
+    from bossy.lib.supervise_resources import no_mrs
+    s = [{'agentId': 'b1', 'label': 'build:W2'}, {'agentId': 'b2', 'label': 'local:W2'}]
+    r1 = {'mrs': [], 'worktrees': ['C:\\wt\\w2-web'], 'deferred': [{'id': 'T9'}]}
+    rs = [{'agentId': 'b1', 'result': r1}, {'agentId': 'b2', 'result': {'mrs': [{'url': 'u'}]}}]
+    tk = {'tasks': {'T9': {'mrs': ['api!4']}}}
+    got = [no_mrs(s, rs, 'build:W2', r1, 'not done', tk), no_mrs(s, rs[:1], 'build:W2', r1, 'not done', tk),
+           no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'mrs': ['web!5']}}}), no_mrs(s, rs[:1], 'build:W2', r1, 'shipped', tk),
+           no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'done': True, 'mrs': ['web!5']}}})]
+    assert [bool(x) for x in got] == [False, True, False, False, True]
+    r9 = {'mrs': [], 'done': ['T9'], 'worktrees': ['D:/w/x-web']}
+    assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': {'done': False, 'mrs': ['web!12']}}}) is False
+    assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True

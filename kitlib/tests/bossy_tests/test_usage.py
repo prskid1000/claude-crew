@@ -1,10 +1,12 @@
-"""usage (bossy/lib/usage.py): context flags, the re-read and build-log meters, the context fix's reflog day, handoffs that close. Usage: python -X utf8 kitlib/tests/kit_tests.py --area usage. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, os, time
+"""usage (bossy/lib/usage.py): context flags, the re-read and build-log meters, the context fix's reflog day, handoffs that close,
+hot and cold run files, the usage limit. Usage: python -X utf8 kitlib/tests/kit_tests.py --area usage. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime, json, os, time
 import os.path as osp
 
 import pytest
 
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
+from helpers import kitfn
 
 
 def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
@@ -120,3 +122,22 @@ def test_usage_runs_split_hot_and_cold_files(kit_env):
     usage.write_runs(f, runs[:1], day + datetime.timedelta(days=1))   # the next day: 'new' went cold
     open(f, 'w', encoding='utf-8').write(hot)   # a reader between the two writes: yesterday's hot, today's cold
     assert [x['id'] for x in usage.read_runs(f)] == ['new']
+
+
+# ---- usage limit (owner 2026-11-26): two agents of two runs hit one weekly limit -> ONE ACT; a 4 h old one none
+def test_usage_limit(kit_env, tmp_path, monkeypatch):
+    flags = kitfn('bossy.lib.usage', 'supervise_flags_usage_limit')
+    txt = tmp_path / 'txul'
+    for wf, model, age in (('wf_ul1', 'claude-m-a', 0), ('wf_ul2', 'claude-m-b', 0), ('wf_ul3', 'claude-m-c', 240)):
+        d = txt / 's1' / 'subagents' / 'workflows' / wf
+        d.mkdir(parents=True)
+        f = d / 'agent-a1.jsonl'
+        jl = lambda o: json.dumps(o, separators=(',', ':')) + '\n'   # noqa: E731  transcripts are compact JSON lines
+        f.write_text(jl({'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'work'}]}}) +
+                     jl({'type': 'assistant', 'message': {'model': '<synthetic>', 'content': [{'type': 'text', 'text': "You've hit your weekly limit · resets Dec 2, 8:30am (UTC)"}]},
+                         'apiError': 'usage_limit_reached'}), encoding='utf-8')
+        t = (datetime.datetime.now() - datetime.timedelta(minutes=age)).timestamp()
+        os.utime(f, (t, t))
+    monkeypatch.setenv('KIT_TRANSCRIPTS', str(txt))
+    out = [f"{x['level']}|{x['what']}|{x['who']}" for x in flags()]
+    assert out == ["ACT|USAGE LIMIT: You've hit your weekly limit · resets Dec 2, 8:30am (UTC)|claude-m-a, claude-m-b in run(s) wf_ul1, wf_ul2"], out
