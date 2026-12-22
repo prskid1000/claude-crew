@@ -129,7 +129,7 @@
   "steps.learn.lessons": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["workflows/learny.js"], "group": "Steps / learny" },
   "steps.learn.notesFold": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["workflows/learny.js"], "group": "Steps / learny" },
   "steps.learn.kitFix": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["workflows/learny.js"], "group": "Steps / learny" },
-  "steps.learn.practice": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/lib/practice_capture.py"], "group": "Steps / learny" },
+  "steps.learn.practice": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/_kit/practice_ledger.py"], "group": "Steps / learny" },
   "steps.notes.inject": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/kitbag_note.py"], "group": "Notes" },
   "steps.notes.liveInject": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/ctx_hook.py"], "group": "Notes" },
   "steps.guard.base-tools": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule base-tools allows what it denied; the other rules still run" } },

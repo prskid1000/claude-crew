@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
-document engine (kitlib/bossy/kitbag_docs.py render, in process; _kit.decisions._doc ran `kitbag.py doc batch`).
+document engine (_kit/docs.py render, in process).
 Each def names its old function.
-Sections: L12-78 texts · L81-169 rows
+Sections: L12-73 texts · L76-164 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
@@ -12,13 +12,8 @@ from .markdown import letters, md_cell, s_
 # ---- texts: choices, request and list texts
 def _doc(kind, data):
     """Format-KitDoc (crafty lib/process_gates.py): one formats/<kind>.json text."""
-    import os.path as osp, sys
-    from .paths import KITLIB
-    d = osp.join(KITLIB, 'bossy')
-    if d not in sys.path:
-        sys.path.append(d)
-    import kitbag   # its plugin() binds kitbag's names (KIT_DIR, ...) into kitbag_docs, as devtools.py does
-    return kitbag.plugin('docs').render(kind, data, 'markdown')
+    from .docs import render
+    return render(kind, data, 'markdown')
 
 
 def choices(options, recommend=''):

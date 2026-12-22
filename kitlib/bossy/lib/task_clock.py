@@ -1,12 +1,12 @@
 """Task clock: each task's elapsed time from first kit
 call -> done (owner 2026-11-25: every task under budget.taskMinutes). The verbs in crafty/vocab.json clockPhases write a start and an
-end row of their phase (_kit.cli.run_verb calls clock_phase). Per task: elapsed (time with a live agent), the phase it is in, minutes
+end row of their phase (_kit.cli.clock_phase). Per task: elapsed (time with a live agent), the phase it is in, minutes
 per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR or past budget.taskMinutes not done, naming the
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
-Usage: clock_phase(script, verb, named) (cli) · task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
+Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-50 phase · L53-187 clock · L190-238 flags · L241-270 page"""
-import datetime, html, os, re, subprocess
+Sections: L19-153 clock · L156-204 flags · L207-236 page"""
+import datetime, html, re
 import os.path as osp
 
 from _kit import config, jsonio, log, paths
@@ -14,40 +14,6 @@ from bossy.lib import util
 
 NEXT = {'investigate': 'investigate', 'code': 'code', 'build': 'code', 'lane': 'local', 'local': 'local', 'precheck': 'mr', 'mr': 'review',
         'ci': 'review', 'merge': 'merge', 'decision': 'code'}   # a phase between calls: the one its last call leads to
-
-
-# ---- phase: the clock row written for an invoked verb
-_VOCAB = None
-
-
-def clock_phase(script, verb, named):
-    """'<script> <verb>[:<-Step>]' in vocab clockPhases -> {phase, task?}; None = no clock row."""
-    global _VOCAB
-    if _VOCAB is None:
-        _VOCAB = (jsonio.read_json(osp.join(paths.KITLIB, 'crafty', 'vocab.json'), {}) or {}).get('clockPhases') or {}
-    if not _VOCAB:
-        return None
-    named = {k.lower().replace('_', ''): v for k, v in (named or {}).items()}
-    key = f'{script} {verb}'
-    step = str(named.get('step') or '').lower()
-    ph = (_VOCAB.get(f'{key}:{step}') if step else None) or _VOCAB.get(key)
-    if not ph:
-        return None
-    tk, br = str(named.get('task') or ''), str(named.get('branch') or '')
-    d = str(named.get('dir') or named.get('worktree') or '')
-    if not tk and not br and d and osp.exists(d):
-        try:
-            br = subprocess.run(['git', '-C', d, 'branch', '--show-current'], capture_output=True, text=True, timeout=10).stdout.strip()   # param-ok: hang bound
-        except (OSError, subprocess.SubprocessError):
-            br = ''
-    rx = util.task_tag_rx() if not tk and br else ''
-    m = re.search(rx, br, re.I) if rx else None
-    if m:
-        tk = m.groupdict().get('id') or m.group(0)
-    o = {'phase': str(ph)}
-    if tk:
-        o['task'] = tk
-    return o
 
 
 # ---- clock: clock rows -> one dict per task {task, agent, run, start, min, done, doneAt, mrAt, mrMin, now, nowMin, open, spent, stopped, idle}

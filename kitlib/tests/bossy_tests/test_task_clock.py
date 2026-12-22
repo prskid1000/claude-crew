@@ -15,7 +15,7 @@ def _py(kit, script, *args):   # script: kitlib/<skill>/<file>
 
 # ---- phase map: -Step picks '<verb>:<step>', else the verb; the task from -Task; an unmapped verb: none
 def test_clock_phase():
-    from bossy.lib.task_clock import clock_phase
+    from _kit.cli import clock_phase
     a, b = clock_phase('crafty.py', 'check', {'Step': 'test'}), clock_phase('crafty.py', 'check', {})
     c = clock_phase('crafty.py', 'wt lease', {'Task': 'T1'})
     assert (a['phase'], b['phase'], c['phase'], c.get('task')) == ('local', 'build', 'investigate', 'T1')

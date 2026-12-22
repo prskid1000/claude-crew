@@ -58,11 +58,11 @@ def invoke(kind, name, verb, a=None):
     v = f(a or {}, verb)
     if verb in ('mr.merge', 'status', 'comment', 'comment-edit'):   # the practice ledger (plan P1 C2): kit merges and tracker writes
         with contextlib.suppress(Exception):
-            from bossy.lib.practice_capture import adapter_action
+            from .practice_ledger import adapter_action
             adapter_action(kind, verb, a, v)
     elif os.environ.get('KIT_API_LEDGER'):   # a supervise beat's reads feed the practice poller (plan P2 C3); tap checks the beat is live
         with contextlib.suppress(Exception):
-            from bossy.lib.practice_capture import tap
+            from .practice_ledger import tap
             tap(kind, verb, a, v)
     return v
 

@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L17-155 model · L158-398 select · L401-571 hook · L574-876 write · L879-1010 tidy · L1013-1314 migrate ·
-  L1317-1432 render"""
+Sections: L17-155 model · L158-398 select · L401-571 hook · L574-892 write · L895-1026 tidy · L1029-1330 migrate ·
+  L1333-1448 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -607,6 +607,22 @@ def org_terms():
             if t and not str(t).startswith('<') and t not in out:
                 out.append(t)
     return out
+
+
+def commit_org_terms(revs, terms, root=None):
+    """The pre-push 'ORG TERM commit <sha> adds' lines: an org term on an added line of any commit (prepush; land board refuses early)."""
+    rx, hits = [], []
+    for t in (t.strip() for t in terms if t.strip()):
+        stem = t.rstrip('*')
+        rx.append((t, re.compile(r'(?<![\w-])' + re.escape(stem) + ('' if t.endswith('*') else r'(?![\w-])'), 0 if stem != stem.lower() else re.I)))
+    for r0 in revs if rx else []:
+        for line in str(proc.git(root or paths.KIT_DIR, 'show', '--format=', '--unified=0', '--no-color', r0).out or '').splitlines():
+            if not line.startswith('+') or line.startswith('+++'):
+                continue
+            hit = next((t for t, x in rx if x.search(line)), None)
+            if hit:
+                hits.append(f'ORG TERM    commit {r0[:8]} adds "{hit}": {line[:120]}')
+    return hits
 
 
 def vendor_word(text):
