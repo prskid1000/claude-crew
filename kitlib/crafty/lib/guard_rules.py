@@ -111,7 +111,7 @@ class _FileRules:
         if hits:
             self.raw = f'{self.tool} {hits[0]}'
             self.deny(f'kit guard: {hits[0]} is in the shared temp root (other agents use the same names): {self.place_fix}')
-        login, script_edit = _rule_fn('crafty.lib.guard_localenv', 'login_literal'), _rule_fn('crafty.lib.guard_scripts', 'script_edit')
+        login, script_edit = _rule_fn('crafty.lib.guard_localenv', 'login_literal'), _rule_fn('crafty.lib.guard_basetools', 'script_edit')
         text = f"{_s(ti.get('content'))} {_s(ti.get('new_string'))} {new_s}"
         for e in edits_s:
             if not e:

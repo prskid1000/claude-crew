@@ -1,5 +1,5 @@
 """guard.py: the PreToolUse guard: a deny, a rewrite, a note or nothing per tool call.
-The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
+The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
 Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-897 guard state · L900-919 entry"""
@@ -810,7 +810,7 @@ class _Guard(_FileRules, _CommandRules):
     def run_adapters(self):
         """Evaluate registered `guard` adapters (deployed-env, large-writes, secrets, full-tests, etc.)."""
         from _kit import adapters
-        for mod in ('crafty.lib.guard_scripts', 'crafty.lib.guard_localenv', 'crafty.lib.runtimes', 'bossy.lib.guard_sendmessage'):
+        for mod in ('crafty.lib.guard_scripts', 'crafty.lib.guard_basetools', 'crafty.lib.guard_localenv', 'crafty.lib.runtimes', 'bossy.lib.guard_sendmessage'):
             try:
                 __import__(mod)
             except ImportError:

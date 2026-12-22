@@ -870,7 +870,7 @@ def _runtime_hits(folder, tail, base, secs=1.5):   # the live runtime tree (220k
 # ---- idle: an idle wait over the 5 min prompt-cache life re-writes the whole context on the next call (owner 2026-11-27)
 def in_workflow(sub, tp=None):
     """A workflow step agent: its turn end is its final result, so a Monitor notice never reaches it (2026-12-03); its meta file
-    sits in subagents/workflows or one folder below (guard_scripts.in_workflow calls this)."""
+    sits in subagents/workflows or one folder below (guard_basetools.in_workflow calls this)."""
     tp = str((HOOK or {}).get('transcript_path') or '') if tp is None else tp
     if not sub or not tp:
         return False
