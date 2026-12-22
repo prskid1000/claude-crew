@@ -50,6 +50,7 @@ def test_saved_evidence_redacts_secret_names_only():
     from pokey.lib.api import save_body   # a JSON body over 200 KB stays whole (a cut one never parses); other text over it is cut
     big = [{'id': i, 'pad': 'x' * 100} for i in range(3000)]
     assert save_body(json.dumps(big)) == big and save_body('x' * 300000) == {'_truncated': True, 'text': 'x' * 204800} and save_body('') is None
+    assert save_body(json.dumps({'password': 'p', 'pad': 'x' * 250000}), lambda o: {**o, 'password': '[redacted]'})['password'] == '[redacted]'
 
 
 def test_api_keeps_the_stdlib_http_module():

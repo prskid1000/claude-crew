@@ -1265,18 +1265,20 @@ def _const_ok(code, name):
 def py_loop_files(code):
     """for f in ['a.json', 'b.json']: ... open(f) once, or for r in (1, 2): ... open(f'run{r}.json') once -> one code per file (the loop
     replaced by f = <item>; if 1:, the open by the file literal), else [] (faults 2026-12-21: print(f) kept open(f) unwalked; an f-string path)."""
-    m = re.search(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+)\s*,?){2,6})\s*[\])][ \t]*:', code)
-    if not m or len(re.findall(rf'\b{m.group("v")}\s*=(?!=)', code)) or re.search(r'[\'"][wax]\+?b?[\'"]', code):
+    if re.search(r'[\'"][wax]\+?b?[\'"]', code):
         return []
-    v, items = m.group('v'), re.findall(r'([\'"])([^\'"\r\n]+)\1|(\d+)', m.group('l'))
-    op = list(re.finditer(rf'\bopen\(\s*(?:{v}|f([\'"])(?P<t>[^\'"\r\n{{}}]*\{{{v}\}}[^\'"\r\n{{}}]*)\1)(?=\s*[,)])', code))
-    if len(op) != 1 or not op[0].group('t') and not all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items):
+    for m in re.finditer(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+)\s*,?){2,6})\s*[\])][ \t]*:', code):
+        v, items = m.group('v'), re.findall(r'([\'"])([^\'"\r\n]+)\1|(\d+)', m.group('l'))
+        op = list(re.finditer(rf'\bopen\(\s*(?:{v}|f([\'"])(?P<t>[^\'"\r\n{{}}]*\{{{v}\}}[^\'"\r\n{{}}]*)\1)(?=\s*[,)])', code))
+        if len(op) == 1 and op[0].start() > m.end() and not re.search(rf'\b{v}\s*=(?!=)', code) \
+                and (op[0].group('t') or all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items)):
+            break   # the first loop whose own open reads its name (a loop over numbers before it opens nothing)
+    else:
         return []
-    out = []
-    for q, x, n in items:
-        fl = op[0].group('t').replace('{' + v + '}', x or n) if op[0].group('t') else x
-        body = code[m.end():].replace(op[0].group(0), f'open({fl!r}', 1)
-        out.append(code[:m.start()] + f"{m.group('ind')}{v} = {q + x + q if q else n}\n{m.group('ind')}if 1:" + body)
+    o, out = op[0], []
+    for q, x, n in items:   # the source's own quoting: a path keeps its backslashes as written
+        lit = o.group(1) + o.group('t').replace('{' + v + '}', x or n) + o.group(1) if o.group('t') else q + x + q
+        out.append(code[:m.start()] + f"{m.group('ind')}{v} = {q + x + q if q else n}\n{m.group('ind')}if 1:" + code[m.end():o.start()] + f'open({lit}' + code[o.end():])
     return out
 
 
