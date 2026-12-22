@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L36-85 hooks · L88-170 setup · L173-433 helpers · L436-626 reads · L629-1101 writes · L1104-1214 prior ·
-  L1217-1385 ask bugs
+Sections: L36-85 hooks · L88-170 setup · L173-433 helpers · L436-630 reads · L633-1105 writes · L1108-1218 prior ·
+  L1221-1389 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -463,7 +463,8 @@ def _memo_name(k):
 
 def get_task(task_id, fresh=False):
     """Get-TrackerTask: memoized 90 s per type|id, and for a whole supervise beat across its processes (a task without a name is
-    not kept); fresh=True refetches, except a view this beat already made (usage 12-21: one beat viewed a task twice, 121 calls)."""
+    not kept) and supervise.apiCacheMinutes across beats (adapters.ttl_get); fresh=True refetches, except a view this beat
+    already made (usage 12-21: one beat viewed a task twice, 121 calls)."""
     k = f'{_ensure()}|{task_id}'
     bf = _beat_memo(k)
     if fresh:
@@ -475,9 +476,12 @@ def get_task(task_id, fresh=False):
         if bf and osp.isfile(bf):
             with open(bf, encoding='utf-8') as h:
                 return json.load(h)
+    if not fresh and (o := adapters.ttl_get(_memo_name(k))):   # an earlier beat's view (supervise.apiCacheMinutes)
+        return o
     v = _view(task_id)
     if v and v.get('name'):
         _MEMO[k] = (time.time(), v)
+        adapters.ttl_put(_memo_name(k), v)
         with contextlib.suppress(OSError, TypeError, ValueError):
             if bf:
                 os.makedirs(osp.dirname(bf), exist_ok=True)

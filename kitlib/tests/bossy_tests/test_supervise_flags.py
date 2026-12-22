@@ -1,8 +1,10 @@
 """Supervise flags: QA QUESTION only for a held run; page renderers smoke; the server sweep's
 auto-fixes (left-out MR links, failed-testing routes, memory restarts, parked rows) (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os
+import datetime, glob, json, os, time
 import os.path as osp
+
+from _kit import paths
 
 from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
@@ -258,8 +260,9 @@ def test_agent_builds_match_whole_folders(monkeypatch, tmp_path):
 def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     from _kit import adapters, params
     from crafty.lib import process_gates as pg
-    adapters.register('tracker', 'apifake', {'view': lambda a, v: {'id': a.get('id')}, 'url': lambda a, v: 'u'})
-    monkeypatch.setattr(params, 'num', lambda k, d=None, c='': 2 if k == 'supervise.apiCallsPerBeat' else d)
+    from _kit import tracker as T
+    adapters.register('tracker', 'apifake', {'view': lambda a, v: {'id': a.get('id'), 'name': 'n'}, 'url': lambda a, v: 'u'})
+    monkeypatch.setattr(params, 'num', lambda k, d=None, c='': {'supervise.apiCallsPerBeat': 2, 'supervise.apiCacheMinutes': 25}.get(k, d))
     monkeypatch.setattr(params, 'add_obs', lambda *a, **k: None)
     for k in ('KIT_API_LEDGER', 'KIT_API_BEAT', 'KIT_API_WHO'):
         monkeypatch.delenv(k, raising=False)   # start_api_beat sets them: undone after the test
@@ -279,6 +282,16 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     assert not osp.exists(ld)
     pg.start_api_beat()
     assert pg.api_beat_flag() is None   # under the cap
+    monkeypatch.setattr(T, '_ensure', lambda: 'apifake')   # a later beat reuses a view (supervise.apiCacheMinutes); a kit write, fresh or age refetch
+    monkeypatch.setattr(T, '_view', lambda x: adapters.invoke('tracker', 'apifake', 'view', {'id': x}))
+
+    def beat(step=lambda: None, fresh=False):
+        pg.start_api_beat(), T._MEMO.clear(), step(), T.get_task('P1', fresh=fresh)
+        n = len(pg.api_calls())
+        pg.api_beat_flag()
+        return n
+    old = lambda: [os.utime(f, (0, time.time() - 26 * 60)) for f in glob.glob(osp.join(paths.kit_path('cache'), 'api-memo', 'ttl', '*'))]
+    assert [beat(), beat(), beat(lambda: T.clear_memo('P1')), beat(fresh=True), beat(old), beat()] == [1, 0, 1, 1, 1, 0]
 
 
 def test_brief_names_every_group_to_account_for():   # crafty/lib/supervise_report.py format_supervise_out: the heartbeat reply covers each group

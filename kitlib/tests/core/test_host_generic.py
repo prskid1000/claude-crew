@@ -114,7 +114,7 @@ def test_no_git_host(kit_conf, fake_exe, capsys):
     assert kitfn('_kit.host', 'host_user')() == '' and conf().git_host == '' and not calls
 
 
-def test_mr_list_once_per_beat(kit_conf, monkeypatch):   # a supervise beat's processes share one mr.list answer; a write anywhere drops it
+def test_mr_list_once_per_beat(kit_conf, monkeypatch, tmp_path):   # a supervise beat's processes share one mr.list answer; a write anywhere drops it
     from _kit import adapters, host
     kit_conf({'gitHostType': 'gitea', 'repos': [{'name': 'shop'}]})
     seen = []
@@ -129,6 +129,14 @@ def test_mr_list_once_per_beat(kit_conf, monkeypatch):   # a supervise beat's pr
     host.MEMO.clear(), os.utime(bf, (time.time() - 91, time.time() - 91))   # older than the MEMO's 90 s: asked again
     host.invoke('mr.list', q)
     assert seen[-1] == 'mr.list' and len(seen) == 5
+    (tmp_path / 'ledger').write_text('')
+    monkeypatch.setenv('KIT_API_LEDGER', str(tmp_path / 'ledger'))   # supervise: a merged MR outlives its beat (supervise.apiCacheMinutes), a closed one and a write do not
+    monkeypatch.setattr(adapters, 'invoke', lambda k, n, v, a=None: seen.append(f"{v} {a.get('n')}") or {'state': 'merged' if a.get('n') == 1 else 'closed'})
+    for b in ('b2', 'b3', 'w', 'b4'):
+        monkeypatch.setenv('KIT_API_BEAT', b), host.MEMO.clear()
+        _ = b == 'w' and host.invoke('mr.note', {'repo': 'shop', 'n': 1, 'body': 'x'})
+        host.invoke('mr.get', {'repo': 'shop', 'n': 1}), host.invoke('mr.get', {'repo': 'shop', 'n': 2})
+    assert seen[5:] == ['mr.get 1', 'mr.get 2', 'mr.get 2', 'mr.note 1', 'mr.get 1', 'mr.get 2', 'mr.get 2']   # b4: only the closed MR
 
 
 # ---- area scope: globs, post-hoc WATCH, -Mrs plan, the scope word; tracker statuses; spec merge

@@ -105,7 +105,7 @@ function seatBlock(it, label0) {
  return `
 AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';
 SEAT, your FIRST command (pokey step 1; SEAT_USER: "Shared environment"): ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
- exit 4: run it again until 0. exit 3 / "ALREADY" / exit 1 "FAILED memory gate": stop, return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
+ exit 4: run it again until 0. exit 5 "seat: PAUSE": ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Step seat -Next 'redo: seat', ${PY} ${ORCH} board leave -Status paused, then as below. exit 3 / "ALREADY" / exit 1 "FAILED memory gate" / exit 5: stop, return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
  LAST command (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const modelFor = (it) => ({ model: it.model || MODELS.test, ...(it.effort ? { effort: it.effort } : {}) })
@@ -114,8 +114,8 @@ const CHECKS_SCHEMA = {
  type: 'object',
  properties: {
   code: _S,
-  skipped: dsc('true ONLY when seat acquire answered ALREADY', _B),
-  reason: dsc('skipped only: the ALREADY line', _S),
+  skipped: dsc('true ONLY when seat acquire answered ALREADY, FAILED memory gate or PAUSE', _B),
+  reason: dsc('skipped only: that seat line', _S),
   checks: {
    type: 'array',
    items: {

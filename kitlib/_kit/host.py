@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-596 verbs · L599-692 refs · L695-922 repos
+Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-604 verbs · L607-700 refs · L703-930 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -470,6 +470,8 @@ def invoke(verb, a=None, no_memo=False):
                     return json.load(h)
         except (OSError, ValueError):
             pass
+        if verb == 'mr.get' and (o := adapters.ttl_get(_memo_name(mk), _drop_at())) is not None:   # merged: final, kept across beats
+            return o
     ad = vendor(kind, name)
     if verb == 'ci.failure' and ad and 'failure' not in ad:
         v = ci_failure(a)
@@ -489,6 +491,8 @@ def invoke(verb, a=None, no_memo=False):
         _beat_drop()   # again once the write landed: a read in between saved pre-write data
     elif v is not None:
         MEMO[mk] = {'at': time.time(), 'v': v}
+        if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'merged' and t0 > _drop_at():
+            adapters.ttl_put(_memo_name(mk), v)
         try:
             if bf and t0 > _drop_at():   # a list begun before a write elsewhere is not shared
                 os.makedirs(osp.dirname(bf), exist_ok=True)
@@ -505,9 +509,13 @@ BEAT_SHARED = ('mr.list',)   # one supervise beat lists the same MRs from severa
 
 def _beat_memo(mk):
     """A supervise beat's shared answer file for one call (KIT_API_BEAT; the beat's end drops the folder); '' outside a beat."""
-    import hashlib
     b = os.environ.get('KIT_API_BEAT')
-    return osp.join(paths.kit_path('cache'), 'api-memo', b, 'host-' + hashlib.sha1(mk.encode('utf-8')).hexdigest()[:20] + '.json') if b else ''
+    return osp.join(paths.kit_path('cache'), 'api-memo', b, _memo_name(mk)) if b else ''
+
+
+def _memo_name(mk):
+    import hashlib
+    return 'host-' + hashlib.sha1(mk.encode('utf-8')).hexdigest()[:20] + '.json'
 
 
 def _drop_stamp():

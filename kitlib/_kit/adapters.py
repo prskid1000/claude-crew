@@ -2,8 +2,9 @@
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L13-14 Unsupported · L17-18 register · L26-42 load · L45-67 invoke · L70-76 add_api_call · L79-89 has_cap"""
-import contextlib, importlib, logging, os, re
+Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L46-68 invoke · L71-77 add_api_call · L80-88 ttl_get ·
+  L91-99 ttl_put · L102-105 _ttl_file · L108-110 _ttl_min · L113-123 has_cap"""
+import contextlib, importlib, json, logging, os, re, time
 
 from .config import setting
 
@@ -74,6 +75,39 @@ def add_api_call(kind, verb):
         return   # local verbs; a beat already over (a detached child outlives it): no orphan ledger
     with contextlib.suppress(OSError), open(ld, 'a', encoding='utf-8') as h:
         h.write(f"{kind} {verb} {os.environ.get('KIT_API_WHO') or 'script'}\n")
+
+
+def ttl_get(name, after=0.0):
+    """A read an earlier supervise beat kept (<cache>/api-memo/ttl/<name>, younger than supervise.apiCacheMinutes and than after);
+    None outside a beat (KIT_API_LEDGER), at 0 or missing. A kit write removes it with the beat copies (api-memo/*/<name>)."""
+    f = _ttl_file(name)
+    with contextlib.suppress(OSError, ValueError):
+        if f and time.time() - os.path.getmtime(f) < 60 * _ttl_min() and os.path.getmtime(f) > after:
+            with open(f, encoding='utf-8') as h:
+                return json.load(h)
+    return None
+
+
+def ttl_put(name, v):
+    """Keep a read for the next beats (ttl_get); never fails the call."""
+    f = _ttl_file(name)
+    with contextlib.suppress(OSError, TypeError, ValueError):
+        if f and _ttl_min() > 0:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f'{f}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
+                json.dump(v, h, default=str)
+            os.replace(f'{f}.{os.getpid()}.tmp', f)
+
+
+def _ttl_file(name):
+    from .paths import kit_path
+    ld = os.environ.get('KIT_API_LEDGER')
+    return os.path.join(kit_path('cache'), 'api-memo', 'ttl', name) if ld and os.path.exists(ld) else ''   # an ended beat's child: none
+
+
+def _ttl_min():
+    from .params import num
+    return num('supervise.apiCacheMinutes')
 
 
 def has_cap(kind, name, cap):
