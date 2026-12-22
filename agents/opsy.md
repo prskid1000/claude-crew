@@ -45,8 +45,8 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
    coordinator).
    - Start each `start now` target: a deploy branch only through a deploy MR, never a push (`bossy.py deploy merge -Repo
      <checkout> -To <env> -Mr -Mrs <refs> -Decision <id> -Agent <you>`, squash off, merged on green).
-   - Then `bossy.py deploy watch -Env <env> -Started <name>=<merge sha>` as ONE background command (its exit wakes you);
-     a target added: stop the old watch, start one with every target.
+   - Then `bossy.py deploy watch -Env <env> -Started <name>=<merge sha>` as ONE background command
+     (its exit wakes you; no Monitor); a target added: stop the old watch, start one with every target.
    - START -> start it, watch again. DONE -> step 5 for that target while the rest run (no CI run: `deploy run` marks it;
      else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`). FAILED -> step 6 for that target
      only (dependents HELD). `UNRESOLVED`: stop that target, report its worktree and files; handed back: the same
