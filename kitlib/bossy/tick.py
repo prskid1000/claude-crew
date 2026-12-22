@@ -10,7 +10,7 @@ Inputs: idle.beatMinutes, board.rowHours, dashboard.collectSec; KIT_TICK_CLAUDE=
 Outputs: the server line (UP / STARTED / RESTARTED / idle) and <state>/programs/os-timer.json lastTick + result; --wait: the ACT
 lines + 'WAKE seq <n>: ...'.
 Exit codes: 0 ok · 1 the server check failed · 2 usage error.
-Sections: L28-42 state · L45-121 live · L124-184 tick
+Sections: L30-40 state · L43-88 live · L91-151 tick
 """
 import json, os, subprocess, sys, time
 import os.path as osp
@@ -22,18 +22,16 @@ import bossy.lib   # noqa: E402  the namespace package, bound before kitbag's fo
 sys.path.append(HERE)
 import kitbag as kb   # noqa: E402  paths, params, the serve plugin
 from _kit.clock import epoch as ts   # noqa: E402
+from _kit import jsonio   # noqa: E402
 from _kit.jsonio import write_atomic   # noqa: E402
+from _kit.proc import pid_alive   # noqa: E402
 
 
 # ---- state: small JSON files
 def read_json(p, default=None):
-    """Read UTF-8 JSON file p, returning default on missing or corrupt file."""
-    try:
-        with open(p, encoding='utf-8') as fh:
-            v = json.load(fh)
-        return v if isinstance(v, dict) else default
-    except (OSError, ValueError):
-        return default
+    """The JSON object in file p; default when it is missing, corrupt or no object."""
+    v = jsonio.read_json(p)
+    return v if isinstance(v, dict) else default
 
 
 def param(key):
@@ -43,37 +41,6 @@ def param(key):
 
 
 # ---- live: a Claude Code process, a live session row, board agent, open run or running deploy watch
-def pid_alive(pid, start=None):
-    """The pid runs and, given its stored start (holderStart), started within 2 s of it: a reused PID is not the holder."""
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return False
-    try:
-        import psutil
-        try:
-            p = psutil.Process(pid)
-            return not start or abs(p.create_time() - ts(start)) < 2
-        except psutil.Error:
-            return False
-    except ImportError:
-        pass
-    if os.name == 'nt':
-        import ctypes
-        k32 = ctypes.windll.kernel32
-        h = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
-        code = ctypes.c_ulong()
-        ok = bool(h) and k32.GetExitCodeProcess(h, ctypes.byref(code))
-        if h:
-            k32.CloseHandle(h)
-        return bool(ok) and code.value == 259   # STILL_ACTIVE
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
-
-
 def holder_alive(r):
     """A board row's process: holderPid + holderStart, else pid + pidStart (rows from before holders)."""
     return pid_alive(r['holderPid'], r.get('holderStart')) if r.get('holderPid') else pid_alive(r.get('pid'), r.get('pidStart'))

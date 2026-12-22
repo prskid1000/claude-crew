@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-34 tools · L37-80 windows · L83-169 run · L172-227 pids"""
+Sections: L11-34 tools · L37-80 windows · L83-169 run · L172-252 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 from . import clock
@@ -195,8 +195,12 @@ def pid_start(pid):
 
 
 def pid_alive(pid, start=None):
-    """Return True if pid is running and (when start given) started within 2 s of start (guards against PID reuse)."""
-    import psutil
+    """Return True if pid is running and (when start given) started within 2 s of start (guards against PID reuse); no psutil: the
+    OS says whether it runs, its start unchecked."""
+    try:
+        import psutil
+    except ImportError:
+        return _pid_runs(pid)
     try:
         p = psutil.Process(int(pid))
     except (psutil.Error, ValueError, TypeError):
@@ -207,6 +211,27 @@ def pid_alive(pid, start=None):
         s0 = clock.parse(start)
         return s0 is not None and abs(p.create_time() - s0.timestamp()) < 2
     except (ValueError, psutil.Error):
+        return False
+
+
+def _pid_runs(pid):
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if os.name == 'nt':
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        code = ctypes.c_ulong()
+        ok = bool(h) and k32.GetExitCodeProcess(h, ctypes.byref(code))
+        if h:
+            k32.CloseHandle(h)
+        return bool(ok) and code.value == 259   # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
         return False
 
 
