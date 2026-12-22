@@ -195,7 +195,8 @@ def stop_server(st):
     if 'mysqld' not in p.name().lower():
         return
     if st.get('port') and port_open(st['port']):
-        subprocess.run(['mysqladmin', '-h', '127.0.0.1', '-P', str(st['port']), '-u', 'root', 'shutdown'], capture_output=True, env={**os.environ, 'MYSQL_PWD': ''})
+        with contextlib.suppress(subprocess.TimeoutExpired):   # mysqladmin waits on the pid file: a server gone mid-shutdown hung a train 45 min
+            subprocess.run(['mysqladmin', '-h', '127.0.0.1', '-P', str(st['port']), '-u', 'root', 'shutdown'], capture_output=True, env={**os.environ, 'MYSQL_PWD': ''}, timeout=60)
     try:
         p.wait(60)
     except psutil.TimeoutExpired:

@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-55 helpers · L58-74 health · L77-147 mirrors · L150-318 org layer · L321-410 browser policy · L413-602 impact gate ·
-  L605-689 prepush · L692-838 land · L841-1498 land train · L1501-1619 weekly tests · L1622-1649 state lint ·
-  L1652-1705 precommit · L1708-1902 health verb"""
+  L605-689 prepush · L692-838 land · L841-1512 land train · L1515-1633 weekly tests · L1636-1663 state lint ·
+  L1666-1719 precommit · L1722-1916 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -942,7 +942,9 @@ def train_lines():
     if s.get('stopped'):
         out.append(f"TRAIN STOPPED {util.hhmm(s['stopped'].get('at'))}: {s['stopped'].get('why')} (fix main, then bossy.py land conduct; a stale BOARDED entry: land unboard [-Agent])")
     if r and proc.pid_alive(r.get('pid'), r.get('start')):
-        out.append(f"TRAIN running since {util.hhmm(r.get('at'))}: {r.get('phase')}: {', '.join(r.get('branches') or [])}")
+        pa = util.parse_at(r.get('phaseAt')) if r.get('phaseAt') else None   # a silent phase shows its age (a 45 min hang looked like a fresh one)
+        out.append(f"TRAIN running since {util.hhmm(r.get('at'))}: {r.get('phase')}" + (f" ({round((util.now() - pa).total_seconds() / 60)} min)" if pa else '')
+                   + f": {', '.join(r.get('branches') or [])}")
     out += [f"BOARDED #{i + 1} {e.get('agent')} {e.get('branch')} {str(e.get('head'))[:8]} since {util.hhmm(e.get('at'))}"
             for i, e in enumerate(train_order(s.get('boarded') or []))]
     seen, res = {e.get('branch') for e in s.get('boarded') or []}, []
@@ -1148,7 +1150,7 @@ def _say(*a):
 
 def _phase(p, branches=None):
     def put(s):
-        s.setdefault('run', {})['phase'] = p
+        s.setdefault('run', {}).update(phase=p, phaseAt=paths.kit_stamp())
         if branches is not None:
             s['run']['branches'] = branches
     train_state(put)
@@ -1279,7 +1281,10 @@ def train_areas(wt, local=False):
 
 
 class TrainStop(Exception):
-    """No test result (kit_tests queued 3 times, crashed): the train stops, nobody is bounced."""
+    """No test result (kit_tests queued 3 times, crashed, hung twice): the train stops, nobody is bounced; transient: it resumes by itself."""
+    def __init__(self, why, transient=False):
+        super().__init__(why)
+        self.transient = transient
 
 
 def train_test(wt, areas):
@@ -1293,15 +1298,22 @@ def train_test(wt, areas):
 def _train_chunks(wt, areas):
     areas, failed = list(areas), set()
     n = max(1, int(util.fparam('kitTests.maxAreas', 10)))
+    cap = util.fparam('kitTests.trainChunkMinutes')
     for i in range(0, len(areas), n):
-        part = areas[i:i + n]
-        for _ in range(3):   # exit 3: queued 60 min behind another run
+        part, hung = areas[i:i + n], 0
+        for _ in range(3):   # exit 3: queued 60 min behind another run; a hang (tree killed) runs once more
             _phase(f"test {','.join(part)}")
-            r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'tests', 'kit_tests.py'), '--area', ','.join(part)], cwd=wt, timeout=3 * 3600)
+            r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'tests', 'kit_tests.py'), '--area', ','.join(part)], cwd=wt, timeout=cap * 60)
             err = '\n'.join((r.err or '').splitlines()[-8:]) if r.code else ''
             _say(f'kit_tests exit {r.code}:', '\n'.join((r.out or '').splitlines()[-8:]), *(['\nstderr:', err] if err else []))
+            hung += bool(r.timed_out)
+            if r.timed_out and hung < 2:
+                _notify({'agent': 'coordinator'}, f"TRAIN chunk {','.join(part)} hung past kitTests.trainChunkMinutes ({util._num(cap)} min): process tree killed, running it once more")
+                continue
             if r.code != 3:
                 break
+        if r.timed_out:
+            raise TrainStop(f"kit_tests.py --area {','.join(part)} hung past kitTests.trainChunkMinutes ({util._num(cap)} min) twice: process tree killed", transient=True)
         recs = area_recs()[-20:]   # a torn row is skipped, never a TRAIN STOPPED
         rec = next((x for x in reversed(recs) if x.get('branch') == TRAIN_BRANCH and isinstance(x.get('areas'), dict) and set(part) <= set(x['areas'])), None)
         if r.code not in (0, 1) or not rec:
@@ -1388,7 +1400,9 @@ def train_record(tid, t0, e, **row):
 
     def put(s):
         s['boarded'] = [x for x in s.get('boarded') or [] if not (x.get('branch') == e['branch'] and x.get('head') == e.get('head'))]   # a re-board stays
-        ts = list(s.get('trains') or [])
+        if isinstance(s.get('run'), dict):   # land status lists only the branches still riding
+            s['run']['branches'] = [b for b in s['run'].get('branches') or [] if b != e['branch']]
+        ts =list(s.get('trains') or [])
         if not ts or ts[-1].get('id') != tid:
             ts.append(dict(id=tid, at=tid, branches=[]))
         ts[-1]['branches'].append(row)
@@ -1446,7 +1460,7 @@ def run_train(train):
                 touches = lambda e: {a for f in e.get('files') or [] for a in f_area.get(f) or []}
                 c = train_bisect(kept, failed, touches, retest)
         except TrainStop as x:
-            return stop(str(x))
+            return stop(str(x), x.transient)
         if failed:
             if c is None:
                 return stop(f"area(s) {','.join(sorted(failed))} fail without any boarded branch touching them (main red?)")
@@ -1472,7 +1486,7 @@ def run_train(train):
                     failed = train_test(wt, gated)
                     c = train_bisect(kept, failed, lambda e: set(failed), retest) if failed else None
                 except TrainStop as x:
-                    return stop(str(x))
+                    return stop(str(x), x.transient)
                 if failed and c is None:
                     return stop(f"area(s) {','.join(sorted(failed))} fail on origin/main alone (main red): fix main, then bossy.py land conduct")
                 if c:

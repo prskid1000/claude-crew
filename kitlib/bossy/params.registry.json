@@ -290,6 +290,7 @@
   "localEnv.restartLoopCount": "config tier=behaviour fixed=target default=2",
   "localEnv.baselineWarnDays": "config tier=behaviour fixed=target default=3 unit=d",
   "kitTests.trainNetRetryMinutes": "config tier=behaviour fixed=onesided default=10 unit=min",
+  "kitTests.trainChunkMinutes": "config tier=behaviour fixed=onesided default=30 unit=min",
   "kitTests.fetchEveryMinutes": "config tier=behaviour fixed=onesided default=10 unit=min",
   "audit.idleHours": "config tier=behaviour fixed=onesided default=2 unit=h",
   "audit.boardStaleHours": "config tier=behaviour fixed=onesided default=12 unit=h",
