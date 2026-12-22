@@ -10,8 +10,8 @@ Note: HTML/CSS dashboard card rendering is handed off via write_supervise_html t
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L28-147 helpers · L150-181 land · L184-196 reap · L199-288 builds · L291-1098 supervise · L1101-1526 shells ·
-  L1529-2556 page · L2559-2658 release · L2661-2700 lines · L2703-2870 cleanup · L2873-2989 launch · L2992-3264 pause ·
-  L3267-3306 origin · L3309-3612 page assets
+  L1529-2557 page · L2560-2659 release · L2662-2701 lines · L2704-2871 cleanup · L2874-2990 launch · L2993-3265 pause ·
+  L3268-3307 origin · L3310-3613 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1833,6 +1833,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         os_next = _try(None, 'os next', lambda: stored(os_timer.next_sweep(at)))
         sx = _try(None, 'sessions', lambda: claude_sessions(sweep_procs()), {}) or {}   # the sweep's one snapshot: the live sessions (Runs map rows, the supervising line)
         j = {'at': stored(at), 'next': nxt, 'osNext': os_next, 'flags': fl, 'agents': list(d.get('rows') or []), 'boardLive': dlive.get('boardLive'), 'mem': d.get('mem'),
+             'keepFree': d.get('keepFree'), 'info': list(d.get('info') or []),
              'resources': list(d.get('resources') or []), 'sessions': list(sx.get('sessions') or []), 'shells': list(d.get('shells') or []), 'claude_other': list(sx.get('other') or []),
              'sessionHistory': _try(None, 'session history', lambda: session_history.history(at)), 'history': hist, 'stats': st}
         dash_live.write_dash_json(pj, j)

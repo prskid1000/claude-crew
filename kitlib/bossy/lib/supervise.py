@@ -10,7 +10,7 @@ HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, n
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-148 context · L151-278 workflows · L281-399 board · L402-512 status · L515-641 tracker ·
   L644-779 QA · L782-819 decisions · L822-875 retro · L878-912 anomalies · L915-1059 sweep · L1062-1099 server ·
-  L1102-1262 heartbeat
+  L1102-1268 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -1146,6 +1146,11 @@ def owner_flags_now(j):
     return dict(j, flags=keep(fl[:i0]) + (fresh.flags if fresh else []) + keep(fl[i0:]))
 
 
+def saved_rows(j):
+    """The saved report names its status rows 'agents'; the formatters read 'rows' (12-22: the brief said 0 agent(s) active)."""
+    return {**j, 'rows': j.get('rows') or j.get('agents') or []} if j else j
+
+
 def heartbeat(brief=False, json_=False):
     """The coordinator's beat: its mark (coordAt, health OVERDUE), the server kept up, the last sweep's ACT / WATCH lines."""
     from crafty.lib import supervise_report as srep
@@ -1171,6 +1176,7 @@ def heartbeat(brief=False, json_=False):
     if json_:
         print(json.dumps({'at': j.get('at'), 'server': srv, 'flags': j.get('flags') or [], 'nextBeat': nb}, ensure_ascii=False, indent=2, default=str))
         return 0
+    j = saved_rows(j)
     lines = head + (list(srep.format_supervise_out(j, j, dash_shell_path()) or []) if j else [f'no sweep yet: {srv}'])
     if not brief:
         print(f"=== supervise {datetime.datetime.now().strftime('%H:%M')} ===")
