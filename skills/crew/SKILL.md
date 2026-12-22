@@ -46,7 +46,8 @@ AGENTS.md "Base tools"; .ipynb: NotebookEdit. The guard's caps per class: `guard
 - **Resources** (env service, tab, phone, build): lease only what your item declares, release when done (`idle.graceMinutes`).
 
 ## Waits
-One structure for every agent and the coordinator (owner 2026-12-22). A wait costs one turn: the one that handles its result.
+One structure for every agent and the coordinator (owner 2026-12-22). A wait costs one turn: the one that handles its result;
+a background job costs no tokens while it runs, each poll or Monitor event a turn.
 - **First:** do every step that does not need the result; start the wait before it so both overlap.
 - **My command, <= 30 s:** foreground Bash, `timeout` <= `guard.fgTimeoutMaxSec`.
 - **My command, longer:** Bash `run_in_background: true`, no timeout; end your turn idle. Its exit wakes you; Read its
@@ -67,14 +68,12 @@ One structure for every agent and the coordinator (owner 2026-12-22). A wait cos
   `decide list` or a pipeline in a loop.
 - **No verb for it:** `bossy.py learn -Kind friction -Text "<wait> has no wait verb"`; meanwhile one background
   `timeout 3300 bash -c 'until <check>; do sleep 20; done'` (every failure state in `<check>`).
-- **On waking:** 0: go on; non-zero: its last line names the state (red job, timeout): act on it. Timeout twice:
-  `board msg -To coordinator`. A message woke you: `board inbox`, then check your wait's output file for an exit.
+- **On waking:** non-zero: its last line names the state; act on it. Timeout twice: `board msg -To coordinator`.
 - **Workflow agents (`STEP:` prompts):** never end the turn on a running command (the step returns hollow): foreground
   slices of the verb (Bash `timeout` <= `guard.fgTimeoutMaxSec`), or an until-loop of <= 90 s on a background job's
   output file; rerun until a final state.
 - **Coordinator:** one background `bossy.py wake wait -MaxMinutes 55` while anything runs; do each WAKE line (it names
   the SendMessage), then rerun it. Heartbeat cron: safety net only (ROUTER.md "Coordinator").
-- **Why:** a background job costs no tokens while it runs; each poll or Monitor event is a turn (2026-12-22: ~1,900 a day).
 
 ## Learn and end
 - **Learn:** `bossy.py learn -Skill <your skill> -Kind <kind> -Text "<what + fix>" [-Ref <id>]`: a surprise `friction`,
