@@ -114,7 +114,7 @@ const agent = async (prompt, o = {}) => {
   return got
 }
 const parallel = (fns) => Promise.all(fns.map((f) => (typeof f === 'function' ? f() : f)))
-const pipeline = async (input, ...stages) => { let v = input; for (const s of stages) v = await s(v); return v }
+const pipeline = async (xs, ...st) => Promise.all(xs.map(async (a) => { let v = a; for (const s of st) v = await s(v, a); return v }))
 const phase = (name) => { phases.push(name) }, log = (s) => { logs.push(String(s)) }
 const fn = new (Object.getPrototypeOf(async function () {}).constructor)('args', 'agent', 'parallel', 'pipeline', 'phase', 'log', src)
 const out = (o) => console.log(JSON.stringify({ ...o, ...(missing.length ? { stopped: missing[0], missing } : {}), calls, logs, phases }))

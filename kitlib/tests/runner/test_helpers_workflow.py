@@ -192,8 +192,7 @@ def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt go
     from conftest import SRC
     with open(f'{SRC}/workflows/buildy.js', encoding='utf-8') as f:
         src = f.read()
-    per_item = 'async (xs, ...st) => Promise.all(xs.map(async (a) => { let v = a; for (const s of st) v = await s(v, a); return v }))'   # the real pipeline: each item through the stages
-    (tmp_path / 'buildy.js').write_text(f'const setTimeout = (ok) => ok()\nreturn (async (pipeline) => {{\n{src}\n}})({per_item})\n', encoding='utf-8')   # no 20 s back-off
+    (tmp_path / 'buildy.js').write_text(f'const setTimeout = (ok) => ok()\n{src}\n', encoding='utf-8')   # no 20 s back-off
     lines = ['CONFIG {}', 'BUDGET {"cap": 100, "estimate": 70}']
     rec = {'ok': True, 'output': '\n'.join(['RECORDED buildy-x', *lines, f'SUM {fnv(chr(10).join(lines))}'])}
     out = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}]},

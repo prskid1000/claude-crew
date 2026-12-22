@@ -143,6 +143,9 @@ def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
     o.dir, o.branch = wtd, 'Unknown'
     P.wt_lease(o)
     assert o.branch == 'f/linked'
+    o.dir, o.branch = wtd, 'HEAD'
+    P.wt_lease(o)
+    assert o.branch == 'f/linked'
     o.branch = 'f/x-y'
     P.wt_lease(o)
     assert o.branch == 'f/x-y'
