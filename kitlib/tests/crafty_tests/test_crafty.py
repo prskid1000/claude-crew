@@ -846,3 +846,29 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     cur = argparse.Namespace(set='s', transcripts=str(tmp_path / 'tr'), keep='', curate=5, force=True, unfreeze=True, add=False, degrade='')
     assert lb.cmd_curate(cur) == 1 and osp.isfile(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't1' / 'meta.json'))
     assert not osp.exists(str(tmp_path / 'local-bench' / 's.new'))
+    for n in range(1, 5):   # 4 revy runs with 1-4 tool calls: the set is replaced; level and why by rank in the unit, written once
+        js = tmp_path / 'tr' / f'r{n}.jsonl'
+        set_json(str(js)[:-len('.jsonl')] + '.meta.json', {'agentType': 'revy', 'description': 'review'})
+        calls = [x for i in range(n) for x in ({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': f'u{i}', 'name': 'Bash', 'input': {'command': 'ls'}}]}},
+                                                {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'tool_use_id': f'u{i}', 'content': 'ok'}]}})]
+        end = {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': 'f', 'name': 'StructuredOutput', 'input': {'ok': True}}]}}
+        js.write_text('\n'.join(json.dumps(x) for x in [{'type': 'user', 'message': {'content': f'Review change {n}'}}, *calls, end]), encoding='utf-8')
+    assert lb.cmd_curate(cur) == 0 and not osp.exists(str(tmp_path / 'local-bench' / 's.new'))
+    sd = tmp_path / 'local-bench' / 's'
+    ms = [get_json(str(sd / 'tasks' / t / 'meta.json')) for t in sorted(os.listdir(str(sd / 'tasks')))]
+    assert len(ms) == 4 and not (sd / 'tasks' / 't1').exists() and not (sd / 'm').exists()
+    assert {m['level'] for m in ms} == {'easy', 'typical', 'hard'} and all(m['why'].endswith(f"{m['level']} by tool calls in the unit ({m['calls']})") for m in ms)
+    deg = dict(set='d', degrade='s', roles=[], force=False, unfreeze=False, add=False, curate=0)
+    assert lb.cmd_degrade(argparse.Namespace(n=4, **deg)) == 0 and len(os.listdir(str(tmp_path / 'local-bench' / 'd' / 'tasks'))) == 4   # -N 4: never capped at 3
+    monkeypatch.setattr(lb, 'local_config', lambda *a: {})
+    assert lb.main(['build', '-Degrade', 's', '-Set', 'd3']) == 0 and len(os.listdir(str(tmp_path / 'local-bench' / 'd3' / 'tasks'))) == 3   # no -N: 3
+
+
+def test_spec_shim_self_check():
+    """spec.mjs --self-check: the jasmine / jest shim's matcher cases (toThrowError(Type, msg) holds both) pass under node."""   # ref-ok: spec.mjs stays JS (owner 2026-12-04)
+    import shutil
+    if not shutil.which('node'):
+        pytest.skip('node is not on PATH')
+    mjs = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'crafty', 'spec.mjs')   # ref-ok: node runs the .mjs
+    r =subprocess.run([shutil.which('node'), mjs, '--self-check'], capture_output=True, text=True, encoding='utf-8', timeout=60)   # param-ok: hang bound
+    assert r.returncode == 0 and 'self-check: 4 passed, 0 failed' in r.stdout, r.stdout + r.stderr

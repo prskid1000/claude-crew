@@ -2,7 +2,7 @@
 // Runs *.spec.ts / *.test.ts under plain node for web projects with no unit-test target (no Karma/Vitest/Jest/`test` script);
 // crafty.py stack lists it as their test command, crafty.py check -Step test falls back to it (memory gate):
 //   python -X utf8 <kit>/kitlib/crafty/crafty.py check -Dir <web module> -Step test -Tests "src/app/x.service.spec.ts"
-//   node <kit>/kitlib/crafty/spec.mjs [--dir <project>] [--tsconfig <file>] [--real-angular] [<spec> ...]
+//   node <kit>/kitlib/crafty/spec.mjs [--dir <project>] [--tsconfig <file>] [--real-angular] [<spec> ...]  ·  node spec.mjs --self-check (the shim's matcher cases)
 // Bundled by the project's own esbuild + tsconfig (paths/baseUrl, experimentalDecorators). '@angular/core' -> stub
 // (no-op decorators; EventEmitter/signal/computed work; inject() throws) unless --real-angular or a spec imports
 // @angular/forms. TestBed,
@@ -10,8 +10,8 @@
 // project's jsdom (no layout: sizes 0); no jsdom -> NOT RUN.
 // <spec>: paths (relative to --dir, default cwd; space/comma-separated) or a path part ("price-calc"); none = all (slow).
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
-// Sections: L22-26 kit paths · L28-167 spec shim · L169-229 registry · L231-277 runner · L278-341 angular · L342-383 jsdom ·
-//   L384-441 main
+// Sections: L22-26 kit paths · L28-167 spec shim · L169-229 registry · L231-294 runner · L295-358 angular · L359-400 jsdom ·
+//   L401-458 main
 import Module, { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
@@ -230,17 +230,34 @@ export async function run({ log = console.log } = {}) {
 
 // ---- runner: hooks, timeouts, results
 const args = process.argv.slice(2)
-let dir = process.cwd(), tsconfig = null, realAngular = false
+let dir = process.cwd(), tsconfig = null, realAngular = false, selfCheck = false
 const wanted = []
 for (let i = 0; i < args.length; i++) {
  const a = args[i]
- if (a === '--dir') dir = resolve(args[++i])
+ if (a === '--self-check') selfCheck = true
+ else if (a === '--dir') dir = resolve(args[++i])
  else if (a === '--tsconfig') tsconfig = args[++i]
  else if (a === '--real-angular') realAngular = true
  else if (a === '-h' || a === '--help') { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).join('\n')); process.exit(0) }
  else wanted.push(...a.split(',').map((s) => s.trim()).filter(Boolean))
 }
 const say = (m) => console.log(`[node-spec] ${m}`)
+
+// --self-check: the shim's own matcher cases (no esbuild, no project); exit 0 all passed, 1 a failure
+if (selfCheck) {
+ install()
+ const boom = (E, m) => () => { throw new E(m) }
+ const it = globalThis.it   // the installed globals: the module's describe / it are their factories
+ globalThis.describe('toThrowError(Type, msg)', () => {
+  it('passes on the type with the text', () => expect(boom(TypeError, 'xy')).toThrowError(TypeError, 'x'))
+  it('fails on another type with the text', () => expect(() => expect(boom(RangeError, 'x')).toThrowError(TypeError, 'x')).toThrow())
+  it('fails on the type without the text', () => expect(() => expect(boom(TypeError, 'y')).toThrowError(TypeError, 'x')).toThrow())
+  it('.not passes on another type', () => expect(boom(RangeError, 'x')).not.toThrowError(TypeError, 'x'))
+ })
+ const r = await run()
+ say(`self-check: ${r.passed} passed, ${r.failed} failed`)
+ process.exit(r.failed ? 1 : 0)
+}
 
 // esbuild: the project's own (its or a parent's node_modules), never installed
 let esbuild
