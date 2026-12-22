@@ -17,9 +17,9 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-118 helpers · L121-234 work · L237-256 slot · L259-323 records · L326-350 flags · L353-385 status agents ·
-  L388-410 verb"""
-import datetime, json, os, re
+Sections: L30-121 helpers · L124-238 work · L241-260 slot · L263-327 records · L330-359 flags · L362-394 status agents ·
+  L397-419 verb"""
+import datetime, json, os, re, time
 import os.path as osp
 from typing import Literal
 
@@ -93,6 +93,9 @@ def _live_rows(rows, now, grace):
     def live(r):
         if r.get('paused'):
             return True
+        tx = str(r.get('transcript') or '')
+        if tx and osp.isfile(tx) and now.timestamp() - osp.getmtime(tx) < grace * 60:   # still writing: alive, even on a row a sweep marked left
+            return True
         if r.get('status') == 'left':
             return False
         if _holder_state(r) is True:
@@ -123,8 +126,9 @@ def _path_of(line):
     return line[3:].strip('"').split(' -> ')[-1]
 
 
-def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None):
-    """Detect, optionally rescue via auto_fix, and record orphan worktrees/branches."""
+def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None, may_rescue=None):
+    """Detect, optionally rescue via auto_fix, and record orphan worktrees/branches; may_rescue() False (the sweep's time is
+    up): recorded only, rescued next beat."""
     now, kit, train = now or util.now(), kit or paths.KIT_DIR, _train()
     grace = util.fparam('idle.graceMinutes', 10) if grace_min is None else float(grace_min)
     rescue = max(grace, util.fparam('supervise.stuckMinutes')) if rescue_min is None else rescue_min
@@ -162,7 +166,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         if mins < grace:
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
-        fix, pf = bool(auto_fix and ts and mins >= rescue), ''
+        fix, pf = bool(auto_fix and ts and mins >= rescue and (may_rescue is None or may_rescue())), ''
         sec = [x for x in dirty if x.startswith('??') and host.secret_named(osp.basename(x[3:].strip('"')))]
         gd = _g1(p, 'rev-parse', '--absolute-git-dir')
         add = [_path_of(x) for x in dirty if x not in sec]
@@ -324,12 +328,17 @@ def orphan_records(kit=None, dropped=None):
 
 
 # ---- flags: supervise and SessionStart
-def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None):
-    """Emit ACT ORPHAN flags for every open orphan record during supervise sweep."""
+RESCUE_SEC = 60   # a rescue starts with its commit's timeout left (the pre-commit lint hit it 12-22); later ones wait a beat
+
+
+def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):
+    """Emit ACT ORPHAN flags for every open orphan record during supervise sweep; a rescue starts only with RESCUE_SEC of the
+    sweep left (12-22: rescues in live kitties' worktrees made a 298 s flags step)."""
     kit, at = kit or paths.KIT_DIR, at or util.now()
     if not kit:
         return []
-    orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
+    ok = (lambda: sw.deadline - time.time() >= RESCUE_SEC) if sw is not None else None
+    orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board, may_rescue=ok)
     dropped = []
     recs = orphan_records(kit, dropped)
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
