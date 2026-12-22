@@ -4,7 +4,6 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit cod
 import datetime, glob, json, os, time
 import os.path as osp
 
-import pytest
 from _kit import paths
 
 from bossy.lib import supervise_resources as sr
@@ -59,52 +58,6 @@ def test_audit_stream_guard_lists_blocks_alone(kit_env, capsys):
     with pytest.raises(cli.Stop) as e:   # a -Since it cannot read: usage, never a silent last day
         report.audit(since='2w')
     assert e.value.code == 2
-
-
-def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
-    """READY auto-word targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key; a hold or a person-deployed row: none."""
-    import json
-    from types import SimpleNamespace
-    from _kit import paths
-    from bossy.lib import deploys
-    now = datetime.datetime(2026, 1, 5, 12, 0, tzinfo=datetime.timezone.utc)
-    monkeypatch.setenv('KIT_NOW', now.isoformat())
-    conf = lambda **dp: kit_conf({'deploy': {'trigger': 'ask', **dp}, 'repos': [
-        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging', 'branch': 'stg'}, {'target': 'svc-prod', 'production': True, 'branch': 'prod'}]},
-        {'name': 'web', 'target': 'dev', 'deploys': [{'target': 'web-staging'}]}]})
-    ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
-    plan = lambda m: json.dumps([{'target': t, 'status': 'READY', 'mrs': [{'mr': f'{r}!2', 'mergedAt': ago(m)}, {'mr': f'{r}!1', 'mergedAt': ago(m - 5)}],
-                                  'riding': [{'mr': f'{r}!{i}'} for i in (1, 2, 3)]} for t, r in (('svc-staging', 'svc'), ('svc-prod', 'svc'), ('web-staging', 'web'))])
-
-    def flags(m):
-        pc = osp.join(paths.kit_path('deploys', create=True), 'plan-cache.json')
-        if osp.exists(pc):
-            os.remove(pc)
-        sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(m).splitlines())
-        res = deploys.supervise_flags_deploys(sw=sw)
-        return [r['what'] for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')], [r['info'] for r in res if r.get('info')]
-    conf(triggers={'svc': 'auto'})
-    assert flags(120)[0] == ['AUTO DEPLOY DUE svc-staging: 3 merged MR(s) on main not deployed for 120 min']   # web: ask; svc-prod: a group key only
-    assert flags(10)[0] == []   # under the lag
-    conf(triggers={'svc': 'auto', 'svc-prod': 'auto'})
-    assert [a.split(':')[0] for a in flags(120)[0]] == ['AUTO DEPLOY DUE svc-staging', 'AUTO DEPLOY DUE svc-prod']
-    conf(triggers={'svc': 'auto'}, hold=['svc-staging'])
-    acts, info = flags(120)
-    assert acts == [] and any(i.startswith('deploy svc-staging') and 'ready' not in i for i in info)   # a hold outranks the auto word; its line stays
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
-        {'target': 'svc-staging', 'branch': 'staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
-    sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(120).splitlines())
-    pc = osp.join(paths.kit_path('deploys'), 'plan-cache.json')
-    if osp.exists(pc):
-        os.remove(pc)
-    act = [r['action'] for r in deploys.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
-    assert len(act) == 1 and 'deploy merge -Repo svc -To svc-staging -Mr' in act[0] and 'deploy run' not in act[0]   # its row's own verb: a branch deploy merges
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
-        {'target': 'svc-staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
-    os.remove(pc)
-    res = deploys.supervise_flags_deploys(sw=sw)
-    assert not [r for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')]   # no deployCmd, no branch: a person deploys, no opsy word
-    assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)
 
 
 def _question(run_id):
@@ -305,51 +258,6 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     assert racing == ['view']
 
 
-def test_brief_names_every_group_to_account_for():   # crafty/lib/supervise_report.py format_supervise_out: the heartbeat reply covers each group
-    from crafty.lib.supervise_report import format_supervise_out
-    d = {'at': '2026-12-14T10:00:00', 'rows': [], 'flags': [{'level': 'ACT', 'kind': 'deploy', 'what': 'x', 'action': 'y'},
-                                                          {'level': 'WATCH', 'kind': 'env', 'what': 'a'}, {'level': 'WATCH', 'kind': 'env', 'what': 'b'}]}
-    out = format_supervise_out(d, d, 'x')
-    assert any(x.startswith('ACCOUNT FOR · 2 group(s): ACT deploy x1, WATCH env x2') for x in out)
-    assert any(x.startswith('ACCOUNT FOR · 2 group(s)') for x in format_supervise_out(d, d, ''))   # the chat route too
-    assert not any('ACCOUNT FOR' in x for x in format_supervise_out({**d, 'flags': []}, d, 'x'))   # nothing to account for: no line
-    from bossy.lib import supervise as sv   # the heartbeat reads the saved report: its rows under 'agents', both routes
-    saved = sv.saved_rows({'at': d['at'], 'flags': [], 'agents': [{'state': 'ACTIVE', 'name': 'k1 (kitty)'}, {'state': 'FINISHED'}]})
-    assert format_supervise_out(saved, saved, 'x')[-1].startswith('1 agent(s) active')
-    from crafty.lib import supervise_report as srep
-    assert srep.report_data(saved)['status'][0]['agent'] != '—'
-    ci = [{'level': 'WATCH', 'kind': 'CI', 'what': f'CI pipeline {n} failed: quota'} for n in (11, 12, 13)]   # one alert per pipeline: one line
-    area = {'level': 'WATCH', 'kind': 'AREA', 'what': 'AREA a!1 (2 outside x/y/**, x/z/**: x/q.ts, x/r.ts, x/s.ts)', 'action': 'ask a/b, a/c'}
-    out = format_supervise_out({**d, 'flags': ci + [area]}, d, 'x')
-    assert out[1:3] == ['WATCH · CI · CI pipeline 11 failed: quota (x3 alike, also: 12, 13)', 'WATCH · AREA · AREA a!1 (2 outside x/y/** +1 more: x/q.ts +2 more) -> ask a/b, a/c']
-    retry = [{**f, 'action': f"retry {f['what'].split()[2]}"} for f in ci]   # different actions never merge
-    assert sum(x.startswith('WATCH · CI') for x in format_supervise_out({**d, 'flags': retry}, d, 'x')) == 3
-    from crafty.lib.supervise_report import acked
-    assert acked(area, ['AREA · AREA a!1 (2 outside x/y/** +1 more: x/q.ts +2 more)']) and acked(ci[0], [out[1].split(' · ', 1)[1]])   # a pasted brief line acks its flag
-    assert not acked({**area, 'what': 'AREA a!1 (2 outside x/y/**, x/z/**: x/q.ts, x/r.ts, x/s.ts, x/t.ts)'}, ['AREA · AREA a!1 (2 outside x/y/** +1 more: x/q.ts +2 more)'])   # a grown list is a new flag
-    assert [acked(f, [out[1].split(' · ', 1)[1]]) for f in ci + [{**ci[0], 'what': 'CI pipeline 14 failed: quota'}]] == [True, True, True, False]   # a merged line acks each listed flag, not a new one
-    stuck = [{'level': 'WATCH', 'kind': 'STUCK', 'what': f'STUCK {t}: no beat 40 min (retry {r})'} for t, r in (('T15', 3), ('T16', 4))]
-    line = format_supervise_out({**d, 'flags': stuck}, d, 'x')[1].split(' · ', 1)[1]
-    assert 'x2 alike' in line and all(acked(f, [line]) for f in stuck), line
-
-
-def test_per_task_flags_count_as_one_watch_group():   # supervise_report.flag_groups: brief, ACCOUNT FOR, dashboard chip and table agree
-    from crafty.lib import supervise_report as srep
-    one = lambda t: {'level': 'WATCH', 'kind': 'IN TEST UNTESTED', 'who': t, 'problem': 'no QA run covers it', 'what': f'IN TEST UNTESTED {t}: 9 h', 'group': 'tasks in test with no QA run'}
-    fl = [one('T1'), one('T2'), one('T3'), {'level': 'WATCH', 'kind': 'env', 'what': 'a'}]
-    d = {'at': '2026-12-14T10:00:00', 'rows': [], 'flags': fl}
-    assert [len(g) for g in srep.flag_groups(fl)] == [3, 1]   # every task stays inside its group
-    out = srep.format_supervise_out(d, d, 'x')
-    assert any(x.startswith('WATCH · IN TEST UNTESTED · 3 tasks in test with no QA run · T1, T2, T3') for x in out)
-    assert any('ACCOUNT FOR · 2 group(s): WATCH IN TEST UNTESTED x1, WATCH env x1' in x for x in out) and any(x.endswith('0 ACT · 2 WATCH') for x in out)
-    assert [r['who'] for r in srep.report_data(d)['flags']] == ['T1, T2, T3', 'coordinator']   # the chat table: one row per group
-    two = [{'level': 'ACT', 'kind': 'HANDOFF', 'who': w, 'problem': 'over budget', 'action': f'brief {w}', 'what': f'HANDOFF {w}'} for w in ('a', 'b')]
-    assert [len(g) for g in srep.flag_groups(two)] == [1, 1]   # no group noun: different actions never merge
-    line = next(x for x in out if x.startswith('WATCH · IN TEST UNTESTED'))
-    assert all(srep.acked(f, [line]) for f in fl[:3]) and not srep.acked(fl[3], [line])   # the pasted group line hides the group only
-    assert srep.acked(fl[1], ['IN TEST UNTESTED T2']) and not srep.acked(fl[0], ['IN TEST UNTESTED T2']) and srep.acked(fl[2], ['IN TEST UNTESTED'])   # -Ack: one task, or the group
-
-
 def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):   # supervise_resources.qa_left_out_flags
     import json
     from _kit import jsonio, paths, tracker
@@ -377,16 +285,6 @@ def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):
     jsonio.update_task_index('U4', lambda x: x.__setitem__('inTestAt', long_ago))
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: calls.append(i) or {'name': i, 'status': status[i]})
     assert 'U4' in who(held=lambda r: False) and 'U4' in who(held=lambda r: False) and calls.count('U4') == 1
-
-
-def test_merged_items_finish_a_quiet_row():   # crafty/lib/supervise_report.py merged_at: FINISHED, never STUCK
-    from crafty.lib.supervise_report import merged_at
-    j = datetime.datetime(2026, 12, 6, 10, 0)
-    trk = {'T1': {'mergedSeenAt': '2026-12-06T11:00:00'}, 'T2': {'done': True, 'doneAt': '2026-12-06T12:00:00'}, 'T3': {'mergedSeenAt': '2026-12-06T09:00:00'}}
-    assert merged_at(trk, 'T1, T2', j) == datetime.datetime(2026, 12, 6, 12, 0)
-    assert merged_at(trk, 'T1 T9', j) is None and merged_at(trk, '', j) is None   # one not merged / no items
-    assert merged_at(trk, 'T3', j) is None   # merged before it joined: a fix round
-    assert merged_at({'T4': {'mergedSeenAt': '2026-12-06T11:00:00', 'reopenedAt': '2026-12-06T12:00:00'}}, 'T4', j) is None   # reopened after
 
 
 def test_stop_learn_signals_findings_once_per_run(kit_env, monkeypatch, tmp_path):
@@ -667,98 +565,6 @@ def test_sweep_phase_times_each_flags_hook(monkeypatch):   # Sweep.phase: the ca
     for t in ('bossy.lib.orphans:supervise_flags_orphans', 'bossy.lib.waits:supervise_flags_waits', ''):
         sw.phase(t)
     assert sw.hook_secs == {'supervise_flags_orphans': 3.5, 'supervise_flags_waits': 0.5}
-
-
-def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
-    from bossy.lib import usage
-    st = {'cx': {**usage.new_context_rec(), 'top': ['90000|1|huge.log'], 'last': 1000, 'add': [0] * 8, 'rr': [0, ''], 'w': [0] * 6}, 'role': 'devy', 'label': 'devy-1', 'tf': 'D:/t/agent-1.jsonl', 'result': 'running'}
-    now = datetime.datetime.now(datetime.timezone.utc)
-    for status, seen in (('active', True), ('left', False)):
-        monkeypatch.setattr(usage, 'read_json_files', lambda *a, s=status: [{'transcript': 'D:\\t\\agent-1.jsonl', 'status': s}])
-        assert any('devy-1' in f['what'] for f in usage.context_flags([dict(st)], now)) is seen, status
-    big = [{**st, 'label': f'devy-{i}', 'tf': f'D:/t/agent-{i}.jsonl', 'cx': {**st['cx'], 'top': ['90000|5|Bash cd D:/k && python -X utf8 D:/k/w/res.py report']}} for i in range(5)]
-    act = ' '.join(f['action'] for f in usage.context_flags(big, now) if 'results over' in f['what'])
-    assert 'top: Bash res.py 5' in act, act   # the oversized command named by its script, not 'python'
-
-
-@pytest.mark.real
-def test_reread_meter_counts_unchanged_results_only(kit_env):
-    # a re-shot screen under one name and a failed Read are no re-reads (the guard's count); the same body three times is
-    import json
-    from bossy.lib import usage
-    cx = usage.new_context_rec()
-
-    def read(n, body, err=False):
-        usage.step_context_line(cx, json.dumps({'type': 'assistant', 'timestamp': '2026-12-09T04:11:21Z', 'message': {'content': [
-            {'type': 'tool_use', 'id': f't{n}', 'name': 'Read', 'input': {'file_path': 'D:/q/shot.png', 'limit': 1}}]}}, separators=(',', ':')))
-        res = {'type': 'tool_result', 'content': body, 'is_error': True, 'tool_use_id': f't{n}'} if err else {'tool_use_id': f't{n}', 'type': 'tool_result', 'content': body}
-        usage.step_context_line(cx, json.dumps({'type': 'user', 'message': {'content': [res]}, 'uuid': f'u{n}', 'timestamp': f'2026-12-09T04:1{n}:00Z'}, separators=(',', ':')))
-    for n, body in enumerate(('missing', 'missing'), 1):
-        read(n, body, err=True)
-    for n, body in enumerate(('shot v1', 'shot v2', 'shot v3'), 3):
-        read(n, body)
-    assert cx['rmax'][0] == 1
-    for n in (6, 7):
-        read(n, 'shot v3')
-    assert cx['rmax'][0] == 3 and cx['rmax'][1] == 'D:/q/shot.png'
-    # a parallel batch: the same body before a normal and before a failed Bash result is still a re-read
-    for n, nxt in ((8, {'tool_use_id': 'b8', 'type': 'tool_result', 'content': 'ok'}), (9, {'type': 'tool_result', 'content': 'boom', 'is_error': True, 'tool_use_id': 'b9'})):
-        usage.step_context_line(cx, json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': f't{n}', 'name': 'Read', 'input': {'file_path': 'D:/q/shot.png', 'limit': 1}},
-                                                                                           {'type': 'tool_use', 'id': f'b{n}', 'name': 'Bash', 'input': {'command': 'ls'}}]}}, separators=(',', ':')))
-        usage.step_context_line(cx, json.dumps({'type': 'user', 'message': {'content': [{'tool_use_id': f't{n}', 'type': 'tool_result', 'content': 'shot v3'}, nxt]}}, separators=(',', ':')))
-    assert cx['rmax'][0] == 5
-    # build category (4): kit_tests.py counts only when python runs it, never as an operand
-    assert [usage.context_cmd_cat(c) == 4 for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
-                                                    'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
-    # the build-log meter: a build whose output is cut, filed or silent pastes no log, the rest of the call is another category
-    for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; tail -5 lint.txt', 'mvn test &>out.log',
-              'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A'):
-        assert usage.context_cmd_cat(c) != 4, c
-    for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
-        assert usage.context_cmd_cat(c) == 4, c
-    # instructions: only the call's own note inject / kit doc reads (CTX-2: a chained board join counted as instructions)
-    assert [usage.context_cmd_cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python kitbag.py note inject --role x; python bossy.py board join -Type x',
-                                               'git -C k pull && python kitbag.py note inject', 'python -c "import re; print(open(\'k/SKILL.md\').read()[:900])"')] == [0, 3, 0, 0]
-    # an item's guide is task input its tester reads whole (a brief), other run files kit data
-    assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
-    # a context fix counts from when this clone's HEAD got it (reflog), not its commit date: older agents ran the old categories
-    from helpers import git
-    src = osp.join(osp.dirname(kit_env), 'origin')
-    g = lambda d, *a, **e: git(d, *a, env=e)
-    for d in (src, str(kit_env)):
-        os.makedirs(d, exist_ok=True)
-        g(d, 'init', '-q')
-    for m, at in (('base', '2019-01-01T00:00:00Z'), ('fix(context,tracker): x', '2020-01-01T00:00:00Z')):
-        g(src, 'commit', '-q', '--allow-empty', '-m', m, GIT_COMMITTER_DATE=at)
-        g(str(kit_env), 'pull', '-q', '--ff-only', src, 'HEAD')   # the clone gets each today
-    assert usage._live_since('HEAD') > '2020-01-02' and usage._live_since('HEAD~1').startswith('2019')   # older than the reflog: its commit time
-    assert usage._git('log', '-1', '-E', f'--grep={usage.CTX_FIX_GREP}', '--format=%s').strip() == 'fix(context,tracker): x'   # a multi-scope fix counts
-    # the hover card draws the carried lines as a table: each parses with the page's ROW regex, a 1B+ value too (today's rows fell back to a list)
-    import re
-    js = ss.POPOVER_JS_BODY
-    row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
-    tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 4}).split('\n')
-    lines = tip[tip.index('carried (re-sent each call) · added:') + 1:][:7]
-    assert lines[0].startswith('kit instructions 1.3B (') and all(row.match(x) for x in lines), lines
-    tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
-    assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')   # a stat tile keeps the B in its value
-
-
-def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
-    from bossy.lib import usage
-    ho = {'agent': 'briefy-5', 'run': '', 'type': 'briefy', 'session': 's1', 'beat': '2026-12-09T11:41:00Z', 'handoffBrief': 'resume-r1.md', 'joined': '2026-12-09T11:00:00Z'}
-    nx = {'agent': 'briefy-5', 'run': 'r1', 'type': 'briefy', 'session': 's2', 'beat': '2026-12-10T05:09:00Z', 'joined': '2026-12-10T05:07:00Z'}
-    monkeypatch.setattr(usage.util, 'now', lambda: datetime.datetime(2026, 12, 10, 6, tzinfo=datetime.timezone.utc))
-    monkeypatch.setattr(usage, 'handoff_done', lambda *a: '')
-    for rows, want in (([ho], ['briefy-5']), ([ho, nx], [])):
-        monkeypatch.setattr(usage, 'read_json_files', lambda *a, rows=rows: rows)
-        assert [h['agent'] for h in usage.handoffs(24)] == want
-
-
-def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):
-    from bossy.lib import usage
-    ho = {'agent': 'devy-2', 'run': 'r9', 'items': 'T7', 'beat': '2026-12-11T05:00:00Z'}   # tracker not yet promoted: the merge is enough
-    assert usage.handoff_done(ho, [ho], {'tasks': {'T7': {'allMergedAt': '2026-12-11T05:30:00Z'}}}) == 'items T7 merged'
 
 
 def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):

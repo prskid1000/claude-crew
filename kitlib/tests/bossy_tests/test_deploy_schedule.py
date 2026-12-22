@@ -1,0 +1,202 @@
+"""deploy schedule (bossy/lib/deploy_schedule.py): manual targets, gates, watch, parallel mode, start pattern, an ssh run's own clock. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-schedule. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json, os
+
+
+def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
+    """deploy schedule: a target only a person deploys (awsStack, no template; ssh, no command or branch) is left out on a MANUAL line and never gates its consumer."""
+    from bossy.lib import deploy_schedule as ds
+    kit_conf({'repos': [{'name': 'svc', 'role': 'producer', 'deploys': [{'target': 'env-a', 'awsStack': 'stack-a'}]},
+                        {'name': 'web', 'role': 'consumer', 'deploys': [{'target': 'env-a', 'branch': 'stage'}]}]})
+    ds.schedule(['env-a'], [], [], [], [], '', '', json_=True)
+    doc = json.loads(capsys.readouterr().out)
+    assert [(i['name'], i['gates']) for i in doc['items']] == [('web', [])] and [(x['name'], x['manual']) for x in doc['leftOut']] == [('svc', True)]
+    assert ds.manual_why({'target': 'env-a', 'awsStack': 'stack-a', 'template': 'stack.yml'}) == ''
+    assert ds.manual_why({'target': 'e', 'ssh': {'host': 'h'}}) and not ds.manual_why({'target': 'e', 'ssh': {'host': 'h'}, 'branch': 'b'})   # ssh: a command or a merge branch
+
+
+def test_watch_skip_lifts_the_gate(kit_env, capsys):
+    """deploy watch -Finished <name>=skipped -Note <why>: its consumer starts; recorded as skipped, never success.
+    A strict gate (breaking migration) waits for the producer's success, never its predicted clock; a p50 edge starts on it."""
+    import datetime, os.path as osp
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_schedule as ds
+    t = {'p50': 20.0, 'p90': 28.0, 'min': 15.0, 'lock': '', 'after': [], 'strict': []}
+    sh = ds.shape([{**t, 'name': 'api'}, {**t, 'name': 'web', 'strict': ['api'], 'p50': 10.0}, {**t, 'name': 'app', 'after': ['api'], 'p50': 10.0}])
+    assert [(i['name'], i['start'], [g['kind'] for g in i['gates']]) for i in sh['items']] == [('api', 0.0, []), ('web', 20.0, ['strict']), ('app', 12.0, ['left'])]
+    sv = ds.shape([{**t, 'name': 'api'}, {**t, 'name': 'svc'}, {**t, 'name': 'web', 'strict': ['api']}], 'serial')['items'][2]['gates']
+    assert [(g['on'], g['kind']) for g in sv] == [('svc', 'live'), ('api', 'strict')]   # serial keeps the strict producer gated
+    now = datetime.datetime.now(datetime.timezone.utc)
+    api = {'name': 'api', 'status': 'running', 'p50': 20.0, 'p90': 28.0, 'startedAt': (now - datetime.timedelta(minutes=19)).isoformat()}
+    assert not ds.gate_ok({'on': 'api', 'kind': 'strict', 'lead': None}, api, now)['ok'] and not ds.gate_ok({'on': 'api', 'kind': 'left90', 'lead': 13}, api, now)['ok']
+    assert ds.gate_ok({'on': 'api', 'kind': 'left', 'lead': 8}, api, now)['ok'] and ds.gate_ok({'on': 'api', 'kind': 'strict'}, dict(api, status='success'), now)['ok']
+    f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-a.json')
+    item = {'target': 'env-a', 'kind': 'ci-job', 'branch': 'stage', 'checkout': '', 'mrs': [], 'status': 'pending', 'gates': []}
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-a'], 'decision': '', 'pin': '', 'maxParallel': 0, 'items': [
+        {**item, 'name': 'svc', 'repo': 'svc', 'kind': 'awsStack', 'branch': ''}, {**item, 'name': 'web', 'repo': 'web', 'gates': [{'on': 'svc', 'kind': 'live', 'lead': None}]}]}))
+    assert ds.watch(['env-a'], [], ['svc=skipped'], 0) == 2
+    ds.watch(['env-a'], [], ['svc=skipped'], 0, note='no change since the last deploy')
+    assert 'START web -> env-a' in capsys.readouterr().out
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['skipped', 'pending']
+
+
+def test_parallel_mode_and_start_pattern():
+    """Mode parallel: a p50 edge starts together (a WHY names -Strict for a contract), a strict one still waits.
+    PATTERN: past consumer starts paired with the nearest producer start; the mode's expected shape agrees or differs."""
+    import datetime
+    from bossy.lib import deploy_schedule as ds
+    t = {'p50': 20.0, 'p90': 28.0, 'min': 15.0, 'lock': '', 'after': [], 'strict': []}
+    sh = ds.shape([{**t, 'name': 'api'}, {**t, 'name': 'web', 'after': ['api'], 'p50': 10.0}, {**t, 'name': 'app', 'strict': ['api'], 'p50': 10.0}], 'parallel')
+    assert [(i['name'], i['start']) for i in sh['items']] == [('api', 0.0), ('web', 0.0), ('app', 20.0)]
+    assert any('-Strict web=api' in w for w in sh['why'])
+    at = lambda h, m: datetime.datetime(2026, 12, 10, h, m, tzinfo=datetime.timezone.utc)
+    prod, cons = [at(10, 4), at(8, 30), at(2, 4)], [at(9, 34), at(9, 0), at(2, 38)]   # consumer first, then producer first twice
+    r = ds.start_pattern(prod, cons, 'parallel')
+    assert (r['offsets'], r['state'], r['seen']) == ([-30.0, 30.0, 34.0], 'differs', 'producer first')
+    assert ds.start_pattern(prod, cons, 'auto')['state'] == 'agrees'
+    assert ds.start_pattern([at(9, 0), at(2, 0), at(5, 0)], [at(9, 2), at(2, 1), at(5, 4)], 'parallel')['state'] == 'agrees'
+    assert ds.start_pattern(prod[:1], cons[:1], 'parallel')['state'] == 'too little data'
+    one = ds.start_pattern([at(9, 0)], [at(9, 1), at(9, 3)], 'parallel')   # one to one: a consumer retry is alone
+    assert (one['offsets'], one['alone']) == ([1.0], 1)
+    near = ds.start_pattern([at(9, 0), at(9, 10)], [at(9, 9)], 'parallel')   # nearest first; the other producer start is alone
+    assert (near['offsets'], near['alone']) == ([-1.0], 1)
+
+
+def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
+    """deploy run (ssh, no CI run): the schedule item takes the run's own clock; a hand -Finished is no timing sample.
+    A branch row with no deployCmd merges: Next names watch, the schedule untouched. Watch: DONE only once commit_live holds the sha."""
+    import datetime, os.path as osp
+    from types import SimpleNamespace as NS
+    from _kit import jsonio, log, paths
+    from bossy.lib import deploy_schedule as ds, deploys, waits
+    full, old = 'abc123'.ljust(40, '0'), 'd' * 40
+    kit_conf({'repos': [{'name': 'mc', 'deploys': [{'target': 'env-s', 'branch': 'staging/x', 'ssh': {'host': 'u@box', 'shaFile': '/srv/mc/.sha', 'repoDir': '/srv/mc'}},
+                                                   {'target': 'env-c', 'branch': 'main-c', 'job': 'deploy*'}, {'target': 'env-m', 'manual': True}]}]})
+    from pokey.lib import deployed
+    marks, live = [], []
+    with monkeypatch.context() as mp:
+        mp.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD deploy auto', code=0))
+        mp.setattr(deploys, 'auto_word', lambda t: True)
+        mp.setattr(deployed, '_merge', lambda a, push=False: live.append(deploys.deploy_running('env-s')) or 'MERGED mc!7')   # in flight: its running file reads alive
+        mp.setattr(ds, 'mark_run', lambda *a: marks.append(a))
+        assert deploys.deploy_run('env-s', 'mc', [], '', '') == 0
+        assert 'DEPLOY mc -> env-s (ssh): MERGED mc!7' in (o := capsys.readouterr().out) and 'Next: bossy.py deploy watch -Env env-s -Started mc=<merge sha>' in o and not marks
+        assert live == [True] and not deploys.deploy_running('env-s')
+        mp.setattr(deployed, '_merge', lambda a, push=False: 1 / 0)
+        assert deploys.deploy_run('env-s', 'mc', [], '', '') == 1 and 'FAILED mc -> env-s' in capsys.readouterr().out
+    f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-s.json')
+    it = {'target': 'env-s', 'kind': 'ssh', 'branch': 'staging/x', 'checkout': '', 'mrs': [], 'gates': [], 'status': 'running', 'startedAt': '2026-11-27T10:00:00+05:30'}
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'py', 'repo': 'py'}, {**it, 'name': 'mc', 'repo': 'mc'}]}))
+    assert ds.watch(['env-s'], ['env-s=abc'], [], 0) == 2   # a target with two items: refused, its item names listed
+    ds.mark_run('env-s', 'py', '2026-12-02T18:00:00+05:30', True)
+    got = []
+    monkeypatch.setattr(log, 'write_log', lambda n, e, o: got.append(o))
+    assert ds.watch(['env-s'], [], ['mc=success'], 0) == 0   # all finished: 0; still open: 1
+    assert [(o['repo'], o['measured']) for o in got] == [('py', True), ('mc', False)]
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'success']
+    # an ssh row merged to its branch: -Started <target>=<sha> maps to its one item and polls the branch pipeline (tidy-27)
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'pending'}]}))
+    hv = {'repo.commit': lambda a: {'id': full}, 'repo.base': lambda a: {'id': old if a['b'] == old else a['a']},
+          'ci.jobs': lambda a: [{'name': 'deploy-stg', 'status': 'success', 'finished_at': '10:04'}]}
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: hv.get(verb, lambda a: [{'sha': full, 'id': 9, 'status': 'success', 'updated_at': '2026-12-10T10:05:00+05:30'}])(a))
+    monkeypatch.setattr(ds.host, 'host_project', lambda *a, **k: 'grp/mc')
+    real_split = ds.run_split
+    monkeypatch.setattr(ds, 'run_split', lambda *a: {'total': 5.0})
+    dsha = [old]   # the host's shaFile: the old deploy until the new one lands
+    monkeypatch.setattr(deployed, 'bounded_ssh', lambda args, sec: [f'HEAD={old[:7]} 2026-12-10', f'DSHA={dsha[0]}', 'ANC=no', 'RC=0', 'FILES=1'])
+    capsys.readouterr()
+    ds.watch(['env-s'], ['env-s=abc123'], [], 0)   # green, host unchanged: never DONE
+    assert 'NOT LIVE mc' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
+    idle = waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-10T10:35:00+05:30'))   # 30 min green, not live: nagged as not live, never "record"
+    assert [r['what'] for r in idle if r['kind'] == 'DEPLOY IDLE'] == [f'DEPLOY IDLE: mc -> env-s pipeline green 30 min ago, not live: deployed commit dddddddd (/srv/mc/.sha) lacks abc12300; staging/x is at abc12300: a deploy pending or failed (agent: no live opsy)']
+    assert len([r for r in waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-12T10:35:00+05:30')) if r['kind'] == 'DEPLOY IDLE']) == 1   # still not live after a day: the stuck case stays flagged
+    dsha[0] = full
+    ds.watch(['env-s'], [], [], 0)
+    assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('success', 'abc123')]
+    idle = waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-10T10:35:00+05:30'))   # live, no record yet: the plain row
+    assert [r['what'] for r in idle if r['kind'] == 'DEPLOY IDLE'] == ['DEPLOY IDLE: mc -> env-s finished 30 min ago, no deploy record (agent: no live opsy)']
+    assert not [r for r in waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-12T10:35:00+05:30')) if r['kind'] == 'DEPLOY IDLE']   # a finish over a day old is an earlier batch's: no nag
+    assert [deployed.commit_live('mc', t, 'abc123')[0] for t in ('env-c', 'env-m', 'env-x')] == ['DEPLOYED', 'CANNOT', 'UNKNOWN']   # ci-job: a green deploy job holds it
+    ds.watch(['env-s'], ['env-s=abc123'], [], 0)   # the same sha again: its finished run kept, no second sample
+    assert (kept := jsonio.read_json(f))['items'][0]['status'] == 'success'
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'success'}]}))   # an old plan's success, no sha
+    ds.watch(['env-s'], ['env-s=fff111'], [], 0)
+    assert [(i['status'], i['sha']) for i in jsonio.read_json(f)['items']] == [('running', 'fff111')]
+    jsonio.write_atomic(f, json.dumps(kept))
+    ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', False)   # the later deploy run's result and clock win over its pipeline's
+    assert [(i['status'], i['startedAt'], i['recorded']) for i in jsonio.read_json(f)['items']] == [('failed', '2026-12-10T10:06:00+05:30', False)]
+    held = {**it, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}]}   # the next deploy's sha: never the old pipeline; what it held waits again
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': jsonio.read_json(f)['items'] + [held]}))
+    ds.watch(['env-s'], ['mc=def456'], [], 0)
+    assert [(i['status'], i.get('sha')) for i in jsonio.read_json(f)['items']] == [('running', 'def456'), ('pending', None)]
+    # a failed pipeline, a live ssh deploy: the run's success wins and its held dependent waits again; a pipeline row 6 h+ old is never matched
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'failed', 'byPipeline': True, 'finishedAt': '2026-12-10T10:05:00+05:30'},
+                                                                    {**it, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}]},
+                                                                    {**it, 'name': 'app', 'repo': 'app', 'status': 'held', 'gates': [{'on': 'web', 'kind': 'live'}]},
+                                                                    {**it, 'name': 'db', 'repo': 'db', 'status': 'failed'},
+                                                                    {**it, 'name': 'both', 'repo': 'both', 'status': 'held', 'gates': [{'on': 'mc', 'kind': 'live'}, {'on': 'db', 'kind': 'live'}]}]}))
+    ds.mark_run('env-s', 'mc', '2026-12-10T20:00:00+05:30', True)
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['failed', 'held', 'held', 'failed', 'held']
+    ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', True)   # 'both' stays held: its other producer failed
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'pending', 'pending', 'failed', 'held']
+    # the run ends while watch polls: its result on disk wins over the failed pipeline watch holds in memory
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'sha': 'abc123'},
+                                                                    {**it, 'name': 'web', 'repo': 'web', 'status': 'pending', 'gates': [{'on': 'mc', 'kind': 'live'}]}]}))
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', True) or
+                        [{'sha': 'abc123', 'status': 'failed', 'updated_at': '2026-12-10T10:05:00+05:30'}])
+    capsys.readouterr()
+    ds.watch(['env-s'], [], [], 0)
+    o = capsys.readouterr().out
+    assert 'FAILED mc' not in o and 'HELD web' not in o and 'DONE mc -> env-s: its deploy run succeeded' in o
+    got_items = jsonio.read_json(f)['items']
+    assert [i['status'] for i in got_items] == ['success', 'pending'] and 'byPipeline' not in got_items[0]
+    done = {'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'success', 'recorded': True, 'sha': 'abc123'}]}
+    jsonio.write_atomic(f, json.dumps(done))
+    os.utime(f, (1000, 1000))
+    ds.watch(['env-s'], [], [], 0)   # nothing changed: the plan file is not rewritten (owner 12-09)
+    assert os.stat(f).st_mtime == 1000
+    # mark_run picks the newest plan by its `at`, not its mtime
+    g = osp.join(osp.dirname(f), 'schedule-zz.json')
+    pend = {**it, 'name': 'mc', 'repo': 'mc', 'status': 'pending'}
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'at': '2026-12-01T10:00:00+05:30', 'items': [pend]}))
+    jsonio.write_atomic(g, json.dumps({'envs': ['zz'], 'at': '2026-12-10T10:00:00+05:30', 'items': [pend]}))
+    os.utime(g, (1000, 1000))   # the old plan was touched last
+    ds.mark_run('env-s', 'mc', '2026-12-10T10:06:00+05:30', True)
+    assert (jsonio.read_json(f)['items'][0]['status'], jsonio.read_json(g)['items'][0]['status']) == ('pending', 'success')
+    os.remove(g)
+    rows = [{'event': 'timing', 'repo': 'py', 'target': 'env-s', 'status': 'success', 'sha': str(n), 'totalMin': t, **m} for n, (t, m) in enumerate(
+        [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
+    monkeypatch.setattr(log, 'read_log', lambda names, since: rows)
+    assert [h['total'] for h in ds.history('py', {'target': 'env-s', 'kind': 'ssh'})] == [3.2]   # unflagged old ssh samples dropped
+    # a CI row: live = its deploy job done; the running e2e behind it is reported apart, never waited, never a timing (owner 12-16)
+    run = {'id': 5, 'sha': full, 'status': 'running', 'created_at': '2026-12-16T10:00:00+05:30', 'updated_at': '2026-12-16T11:30:00+05:30'}
+    jobs = [{'name': 'build', 'status': 'success', 'finished_at': '2026-12-16T10:05:00+05:30'}, {'id': 7, 'name': 'deploy-stg', 'status': 'success', 'finished_at': '2026-12-16T10:13:00+05:30'},
+            {'name': 'e2e', 'status': 'running'}]
+    monkeypatch.setattr(ds, 'run_split', real_split)
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
+    monkeypatch.setattr(deployed, 'commit_live', lambda *a: ('DEPLOYED', ''))
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full, 'p50': 15.0, 'p90': 20.0}]}))
+    got.clear()
+    capsys.readouterr()
+    ds.watch(['env-s'], [], [], 0)
+    assert 'DONE web -> env-s in 13 min' in (o := capsys.readouterr().out) and 'pipeline running after the deploy job' in o and 'pipeline 5, job deploy* 7' in o
+    assert [(g['totalMin'], g['live'], g['buildMin']) for g in got] == [(13.0, 'job', 5.0)]
+    # the deploy job manual (or absent): NO JOB with the ids, returned at once, never timed by the whole pipeline's e2e
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'id': 8, 'name': 'deploy-stg', 'status': 'manual'}, {'id': 9, 'name': 'e2e', 'status': 'running'}] if verb == 'ci.jobs' else [run])
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
+    assert ds.watch(['env-s'], [], [], 5) == 1
+    assert 'NO JOB web -> env-s: pipeline 5, job deploy* not started (8 manual)' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'name': 'build', 'status': 'failed'}, {'id': 3, 'name': 'deploy-stg', 'status': 'skipped'}] if verb == 'ci.jobs' else [{**run, 'status': 'failed'}])
+    ds.watch(['env-s'], [], [], 0)   # a build failed before the deploy job: FAILED, never NO JOB
+    assert 'FAILED web -> env-s' in (o := capsys.readouterr().out) and 'NO JOB' not in o
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
+    assert ds.run_split('grp/mc', run, {})['total'] == 90.0   # no deploy job named: the whole pipeline, as before
+    jobs[1:1] = [{'name': 'deploy-rollback', 'status': 'manual'}]   # a never-started manual job is no live step
+    assert ds.run_split('grp/mc', run, {'job': 'deploy*'})['total'] == 13.0 and ds.run_split('grp/mc', run, {'job': 'nope*'})['total'] == 90.0   # a job not in the run: the whole pipeline
+    jobs[2]['status'] = 'failed'   # the deploy job failed while the pipeline still runs: FAILED now
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
+    capsys.readouterr()
+    assert ds.watch(['env-s'], [], [], 0, json_=True) == 0
+    assert 'FAILED web' in capsys.readouterr().out
+    jobs[2]['status'] = 'success'
+    ra = {'repo': 'grp/mc', 'd': {'branch': 'main-c', 'job': 'deploy*'}}   # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
+    assert deployed._ci_running(ra, None) is False and (deployed._ci_last(ra, None)['at'] - datetime.datetime.fromisoformat('2026-12-16T10:13:00+05:30')).total_seconds() == 0

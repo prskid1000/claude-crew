@@ -1,0 +1,141 @@
+"""track (bossy/lib/track.py): task refs, fix MRs, promotion past duplicates and on subtask docs, area MRs per item task. Usage: python -X utf8 kitlib/tests/kit_tests.py --area track. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json, os
+
+
+def _put(d, name, body):
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name), 'w', encoding='utf-8') as fh:
+        json.dump(body, fh)
+
+
+def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
+    from _kit import tracker
+    from bossy.lib import track
+    assert not track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/-/project/1234/merge_requests/71'))   # refused on add, BADREF on run
+    assert track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71'))
+    assert track.norm_ref('https://gitlab.example/g/shop-web/merge_requests/71') == track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71')   # both forms: one key
+    (tmp_path / 'run-live.json').write_text('{}', encoding='utf-8')
+    err = {'run-old': RuntimeError('HTTP 404: task not found'), 'run-ended-b': tracker.TaskGone('HTTP 401 Team not authorized'), 'T2': RuntimeError('timed out')}
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': 'x'} if i == 'T1' else (_ for _ in ()).throw(err[i]))
+    w = str(tmp_path)
+    assert track.route_target_live(w, {'to': 'run-live', 'kind': 'run'}) and not track.route_target_live(w, {'to': 'run-gone', 'kind': 'run'})
+    assert track.route_target_live(w, {'to': 'T1', 'kind': 'task'}) and not track.route_target_live(w, {'to': 'run-ended-b', 'kind': 'task'})
+    assert not track.route_target_live(w, {'to': 'run-old', 'kind': 'task'}) and track.route_target_live(w, {'to': 'T2', 'kind': 'task'})   # network: not gone
+    from _kit import status
+    (tmp_path / 'journal.jsonl').write_text('\n'.join(json.dumps({'type': 'result', 'result': r}) for r in (
+        {'done': True, 'mrs': True, 'needsLiveCheck': True}, {'done': ['T9 shipped'], 'needsLiveCheck': ['open the card']})), encoding='utf-8')
+    monkeypatch.setattr(status, 'workflow_dirs', lambda: [w])
+    assert track._Track.live_steps({'task': 'T9', 'mrs': []}) == ['open the card']   # bool fields in a journal result are skipped
+    calls, newest = [], [{'iid': 4, 'title': '#T7 fix', 'source_branch': 'x', 'state': 'opened'}, {'iid': 5, 'title': 'y', 'source_branch': 'fix/#T7-a', 'state': 'merged'}]
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a: calls.append(a.get('search', '')) or ([] if a.get('search') else newest))
+    monkeypatch.setattr(track.config.conf(), 'tracker_tag', '#', raising=False)
+    assert track.find_task_mrs('T7', ['w'], recent=True) == ['w!4', 'w!5'] and calls == ['']   # a rediscovery: the shared newest list, no per-task search
+    assert track.find_task_mrs('T7', ['w']) == ['w!4', 'w!5'] and calls[1:] == ['#T7', '']
+
+
+def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
+    """A failed-testing task follows its fix MRs: none marked: stays; one open: review; all merged: promoted (due for its in-test check);
+    old merged MRs alone never promote it."""
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    from crafty.lib import task_items
+    st, mrs, sets = failed_task
+    fake = tracker.set_status
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': fake(i, s, back) and task_items.complete_status_write(i, s, 'ok', {}, back) or 'ok')
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('F1'), [])
+    assert 'no fix MR marked' in t.out[-1] and not sets
+    out = track.run_track('add', task='F1', mrs=['w!2'])
+    assert jsonio.read_tracking()['tasks']['F1']['routedMrs'] == ['w!2'] and any('fix MRs: w!2' in x for x in out)
+    track.run_track('run', task='F1', detail=True)   # its fix MR open: review
+    assert sets[-1][:2] == ('F1', 'review') and 'fix MR open' in sets[-1][2]
+    assert jsonio.read_tracking()['tasks']['F1']['mergedMrs'] == ['w!1']   # a merged MR is kept on the record
+    assert t.task_mr_state({'task': 'F1', 'mergedMrs': ['w!1']}, 'w!1') == 'merged'   # answered from the record
+    mrs['w!2'], mrs['w!1'], st['F1'] = 'merged', 'opened', 'failed testing'   # w!1 now answers 'opened': a re-asked call would block the promote
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(lagAt='2000-01-01T00:00:00Z'))
+    track.run_track('run', task='F1', detail=True)   # all merged: promoted
+    assert sets[-1][:2] == ('F1', 'promoted') and 'fixed by w!2' in sets[-1][2]
+    assert jsonio.read_tracking()['tasks']['F1'].get('inTestDue')   # the promote's hook mark survives the run's save
+
+
+def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, monkeypatch):
+    """All merged: promoted past a closed duplicate; a lone closed MR: ATTENTION. A deferred hold clears when a newer wave lists each item
+    done; a launched run with no wave file is a run. A cached 'failed testing' is read again live: a task closed since then stays closed."""
+    from _kit import jsonio, paths, tracker
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!1']))
+    view = tracker.get_task
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {**view(i), 'status': 'closed'} if fresh else view(i))
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('F1'), [])
+    assert not sets and jsonio.read_tracking()['tasks']['F1']['done']
+    monkeypatch.setattr(tracker, 'get_task', view)
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[]))
+    st['F1'], mrs['w!3'] = 'review', 'closed'
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))
+    track.run_track('run', task='F1', detail=True)
+    assert sets[-1][:2] == ('F1', 'promoted') and jsonio.read_tracking()['tasks']['F1']['done']
+    mrs['x!4'] = 'merged'   # a closed MR alone in its repo is no duplicate: ATTENTION
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3', 'x!4'], 'onMerged': ['promoted'], 'done': False}}))
+    st['F2'] = 'review'
+    assert any('ATTENTION F2: w!3 closed' in x for x in track.run_track('run', task='F2', detail=True))
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    _put(t.waves, 'wf-0.json', {'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}})   # an older round's: never releases a later hold
+    track.run_track('add', task='F2', mrs=['w!3'], holdpromotion='deferred items: F2 J4-1, J4-2')
+    o = jsonio.read_tracking()['tasks']['F2']
+    assert o['holdSkip'] == ['wf-0.json']
+    _put(t.waves, 'wf-0.json', {'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}})   # rewritten: still skipped
+    assert t.clear_stale_hold(o) == '' and t.clear_stale_hold({k: v for k, v in o.items() if k != 'holdSkip'}) == ''
+    _put(t.waves, 'wf-a.json', {'agents': {'a': {'done': ['F2 J4-1']}}})
+    assert t.clear_stale_hold(o) == '' and o['holdPromotion']   # J4-2 not done yet
+    _put(t.waves, 'wf-b.json', {'agents': {'b': {'done': [{'id': 'f2  j4-2'}]}}})
+    t.memo.clear()
+    assert t.clear_stale_hold(o).startswith('RELEASED F2:') and 'holdPromotion' not in o and 'holdSkip' not in jsonio.read_tracking()['tasks']['F2']
+    _put(paths.kit_path('launches'), 'self-buildy-bugfix-q1-ab.json', {'run': 'bugfix-q1'})
+    _put(paths.kit_path('launches'), 'self-buildy-fix_q_2-ab.json', {'run': 'fix q/2'})   # launch.py's file name form
+    assert track.run_known(t.waves, 'fix q/2') and track.run_known(t.waves, 'bugfix-q1') and not track.run_known(t.waves, 'bugfix-q') and not track.run_known(t.waves, 'F2')
+
+
+def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
+    """A parent without testing-doc links: promoted with its subtasks' links once every MR sits on a subtask that has them."""
+    from _kit import config, jsonio, tracker
+    from crafty.lib import process_gates as pg
+    from bossy.lib import track
+    monkeypatch.setattr(config.conf(), 'tracker_type', 'clickup')   # the promote gate runs only with a tracker (conf() is cached)
+    lb = [d['label'] for d in pg.process_docs() if d['required']]
+    line = lambda n: ''.join(f'**{x}:** [open](https://docs/{n}{i})\n\n' for i, x in enumerate(lb))
+    own = f'**{lb[0]}:** own\n\nBody' if len(lb) > 1 else 'Body'   # its own doc line stays
+    desc, sets = {'P1': own, 'S1': line('a'), 'S2': line('b'), 'S3': ''}, []
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'review', 'description': desc[i],
+                                                                     'subtasks': [{'id': s} for s in ('S1', 'S2', 'S3')] if i == 'P1' else []})
+    monkeypatch.setattr(tracker, 'set_description', lambda i, d, resolved=False: desc.__setitem__(i, d))
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s)) or 'ok')
+    monkeypatch.setattr(pg, 'process_gate', lambda g, p: {'ok': pg.task_doc_link(p['task']) is True, 'how': 'builtin:testingDocs'})
+    monkeypatch.setattr(track._Track, 'set_items', lambda self, i: None)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'P1': {'task': 'P1', 'mrs': ['w!1', 'w!2'], 'onMerged': ['promoted'], 'done': False},
+                                                        'S1': {'task': 'S1', 'mrs': ['w!1', 'w!3']}, 'S3': {'task': 'S3', 'mrs': ['w!2']}}))
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('P1'), [])
+    assert not sets and 'no testing-doc link' in t.out[-1] and desc['P1'] == own   # w!2 only on S3, which has no docs
+    jsonio.update_tracking(lambda t: t['tasks'].update({'S2': {'task': 'S2', 'mrs': ['w!2']}}))
+    t.promote(t.load('P1'), [])
+    i = len(lb) - 1
+    assert sets == [('P1', 'promoted')] and desc['P1'].endswith(own) and f'[S1](https://docs/a{i}) · [S2](https://docs/b{i})' in desc['P1']
+
+
+def test_area_mr_tracks_under_every_item_task(failed_task):
+    """An area MR tracks under every task its area's items name, once."""
+    from _kit import jsonio, paths
+    from bossy.lib import track
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(task='zz9f1a'))   # keyed F1: a short ref needs a long id
+    jsonio.update_tracking(lambda t: t['tasks'].update({'zz9f1a': {**t['tasks'].pop('F1'), 'done': True}}))
+    failed_task[0]['zz9f1a'] = 'in progress'   # the launch started its fix round
+    for d, n, body in (('launches', 'self-buildy-r1-1.json', {'run': 'r1', 'wfDir': 'C:/wf/wf_1', 'args': {'run': 'r1', 'agents': [{'id': 'web', 'task': 'P-1', 'items': '9f1a, K14'}]}}),
+                       ('waves', 'wf_1.json', {'run': 'wf_1', 'agents': {'web': {'mrs': ['https://git.example/g/w/-/merge_requests/2']}}})):
+        _put(paths.kit_path(d), n, body)
+    out = track._Track(dict(track._FLAGS), {}, []).share_area_mrs()
+    fix = jsonio.read_tracking()['tasks']['zz9f1a']['routedMrs']
+    assert out[0].startswith(f'SHARED {fix[0]} -> zz9f1a') and len(fix) == 1 and fix[0].endswith('w!2')
+    assert not track._Track(dict(track._FLAGS), {}, []).share_area_mrs()   # once

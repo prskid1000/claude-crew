@@ -30,8 +30,8 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from helpers import rm_tree  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
-EXTENDED = ('host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-scaffold', 'liquibase', 'mysql-base-move', 'params', 'supervise-flags',
-            'task-clock')   # areas (test file names) not on each change: the essential set is every other area; lint NAME-TESTPREFIX refuses a stale one
+EXTENDED = ('devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-scaffold', 'liquibase', 'mysql-base-move', 'params', 'pipes',
+            'precheck', 'scope', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock', 'usage')   # areas (test file names) not on each change: the essential set is every other area; lint NAME-TESTPREFIX refuses a stale one
 AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
 FAIL_TEMP_HOURS = 24   # a failed run's pytest temp (0.2-0.6 GB) is kept this long for debugging
 def area_print(out_lines, area, cap=AREA_PRINT_LINES):

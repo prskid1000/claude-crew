@@ -1,0 +1,37 @@
+"""pipes (crafty/lib/pipes.py): -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area pipes. Exit codes: pytest's (0 pass, 1 a test failed)."""
+
+import pytest
+
+from helpers import _patch_all, kitfn
+
+
+# ---- pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage
+@pytest.mark.real
+def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run):
+    """pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone prints usage."""
+    from _kit import host as khost
+    calls = []
+
+    def invoke(verb, a=None, no_memo=False):
+        calls.append(f"CALL {verb} {a.get('repo')} {a.get('ref') or ''}".strip())
+        return {'ci.runs': [{'id': 6, 'sha': 'aaa111', 'state': 'success'}, {'id': 7, 'sha': 'bbb222', 'state': 'failed'}],
+                'ci.jobs': [{'id': 9, 'name': 'deploy-stg', 'status': 'failed'}], 'ci.log': 'ok\nERROR: rollout timed out'}.get(verb)
+    _patch_all(monkeypatch, khost, 'invoke', invoke)
+    monkeypatch.setattr(khost, 'host_project', lambda repo, raw=False: repo, raising=False)
+    pipes = kitfn('crafty.lib.pipes', 'pipes')
+    assert pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1) == 1   # a red pipeline: exit 1 (0 green, 4 still running)
+    assert pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True) == 0
+    pb = capsys.readouterr().out
+    pu = run('crafty', 'pipes', '-Branch', 'staging')
+    assert '"done":true' in pb and '"mr":"branch:shop@staging","status":"failed","job":"deploy-stg","reason":"","infra":false,"error":"ERROR: rollout timed out"' in pb
+    assert 'CALL ci.runs shop staging' in calls and '-Branch needs -Repo' in pu.stdout + pu.stderr
+    assert '"findings":[{"mr":"branch:shop@staging","file":"CI job deploy-stg","severity":"blocking","problem":"The MR pipeline failed in job deploy-stg:\\nERROR: rollout timed out"' in pb
+    quota = {'ci.runs': [{'id': 7, 'sha': 'bbb222', 'state': 'failed'}], 'ci.log': '',   # a CI quota stop: no log, its failure_reason only
+             'ci.jobs': [{'id': 9, 'name': 'unit', 'status': 'failed', 'failure_reason': 'ci_quota_exceeded', 'reason': 'infra'}]}
+    _patch_all(monkeypatch, khost, 'invoke', lambda verb, a=None, no_memo=False: quota.get(verb))
+    pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True)
+    assert 'INFRA ci_quota_exceeded: no code fault. The MR pipeline failed in job unit:\\nfailure_reason ci_quota_exceeded' in capsys.readouterr().out
+    import importlib
+    monkeypatch.setattr(importlib.import_module('crafty.lib.pipes'), 'pipe_state', lambda u, *a: {'mr': u, 'status': 'failed' if u == 'u1' else 'running'})
+    assert pipes(mrs=['u1', 'u2'], until_merged=True, max_minutes=1) == 1   # red beats one still running: no "run it again"

@@ -1,8 +1,8 @@
 """Test helpers shared by every test file (fixtures: conftest.py): kitfn (a kit function by module + name), JSON + git + import-path
-helpers, file trees (write_tree, rm_tree), the node harnesses (run_workflow, node_js), the GitLab-path host shim. A helper two test files need lives here, never as a per-file copy.
+helpers, file trees (write_tree, rm_tree), the node harnesses (run_workflow, node_js), the GitLab-path host shim, _patch_all (a name patched in every module that imported it). A helper two test files need lives here, never as a per-file copy.
 Usage: `from helpers import kitfn, set_json, save_git_repo` in a kitlib/tests/<folder>/test_*.py (pytest.ini puts kitlib/tests on the path).
 Exit codes: none (functions only)."""
-import json, os, subprocess, time
+import json, os, subprocess, sys, time
 import os.path as osp
 import urllib.parse
 
@@ -199,3 +199,12 @@ def entry(kit, skill, *args, env=None, cwd=None, timeout=120, script=None):
                        capture_output=True, text=True, encoding='utf-8', timeout=timeout, cwd=str(cwd or osp.dirname(str(kit))), env=clean_env(home, env))
     r.out = (r.stdout or '') + (r.stderr or '')
     return r
+
+
+def _patch_all(monkeypatch, module, name, fn):
+    """module.name = fn, and every loaded module that imported it by name."""
+    real = getattr(module, name)
+    monkeypatch.setattr(module, name, fn)
+    for mod in list(sys.modules.values()):
+        if mod is not module and getattr(mod, name, None) is real:
+            monkeypatch.setattr(mod, name, fn)

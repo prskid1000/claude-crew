@@ -4,11 +4,13 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area tracker. Exit codes: pyte
 import contextlib
 import importlib
 import json
+import os.path as osp
 
 import pytest
 
 from _kit import adapters, net
 from _kit import tracker as T
+from helpers import kitfn
 
 
 @pytest.fixture
@@ -365,3 +367,36 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
         with pytest.raises(RuntimeError) as ei:
             CU._cli('task', 'view', 'zz9')
         assert type(ei.value) is kind
+
+
+# ---- tracker outbox on any tracker adapter
+def _outbox(kit_env, monkeypatch):
+    from _kit import adapters
+    from _kit.paths import kit_path
+    monkeypatch.setenv('KIT_NET_TRIES', '1')
+    fails = {'v': 'dial tcp: lookup api.example: no such host'}
+
+    def status(a, verb):
+        if fails['v']:
+            raise RuntimeError(fails['v'])
+        return 'ok'
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fake', {'status': status})
+    kitfn('_kit.tracker', 'init')('fake')
+    st = kitfn('_kit.tracker', 'set_status')
+    q = st('o/r#9', 'inTest', deployed='deploy-intest')
+    res = {'queued': str(q).startswith('QUEUED') and osp.exists(kit_path('outbox'))}
+    fails['v'] = ''
+    s = list(kitfn('_kit.tracker', 'flush_outbox')() or [])
+    res['sent'] = bool(s) and str(s[0]).startswith('SENT status o/r#9') and not osp.exists(kit_path('outbox'))
+    fails['v'] = 'no issue 9 in o/r (HTTP 404)'
+    try:
+        st('o/r#9', 'inTest', deployed='deploy-intest')
+        res['real'] = False
+    except Exception:
+        res['real'] = not osp.exists(kit_path('outbox'))
+    return res
+
+
+@pytest.mark.parametrize('check', ['queued', 'sent', 'real'])
+def test_outbox_case_holds(kit_env, monkeypatch, check):
+    assert _outbox(kit_env, monkeypatch)[check]

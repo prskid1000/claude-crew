@@ -1,0 +1,119 @@
+"""bugbrief (bossy/lib/bugbrief.py): a bug's or failed task's run checks, the wave brief, area paths, debate put rows and verdict, the printed put line. Usage: python -X utf8 kitlib/tests/kit_tests.py --area bugbrief. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json
+
+import pytest
+
+
+def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypatch):
+    """bugbrief _run_item: the run item that raised the [Bug] or failed the feature task, with that task's failed checks from results.json."""
+    import os
+    import os.path as osp
+    from _kit import paths
+    from bossy.lib import bugbrief
+    it = osp.join(paths.kit_path('qa-runs', create=True), 'testy-1', 'T2')
+    os.makedirs(it)
+    for n, body in (('finalize.json', {'subtasks': [{'id': 'F-1', 'failIds': ['C2'], 'bug': 'B-1'}, {'id': 'F-2', 'failIds': []}]}),
+                    ('results.json', {'checks': [{'id': 'C1', 'subtask_id': 'F-1', 'result': 'PASS'}, {'id': 'C2', 'subtask_id': 'F-1', 'screen': 'Cart', 'observed': 'no  total'}]})):
+        with open(osp.join(it, n), 'w', encoding='utf-8') as fh:
+            json.dump(body, fh)
+    want = (it, [{'id': 'C2', 'screen': 'Cart', 'saw': 'no total'}])
+    assert [bugbrief._run_item(t) for t in ('B-1', 'F-1', 'F-2')] == [want, want, (None, [])]
+    # -Tasks: one brief (a section per agent), agents[] merged, run set, the args path printed
+    one = bugbrief.bugbrief
+
+    def fake(*, task, agent, run_name='', **kw):
+        assert run_name == 'wave-1'   # every section names the wave's run
+        b = osp.join(it, f'{task}.md')
+        with open(b, 'w', encoding='utf-8') as fh:
+            fh.write(f'brief of {task}\n')
+        open(b[:-3] + '.args.json', 'w').close()   # its own args file: dropped, the wave launches from one
+        print(json.dumps({'brief': b, 'run': f'bugfix-{task}', 'mode': 'bugfix', 'kitDir': 'k', 'mandate': ['m'], 'agents': [{'id': agent, 'items': task}]}))
+        return 0
+    with monkeypatch.context() as mp:
+        mp.setattr(bugbrief, 'bugbrief', fake)
+        assert bugbrief._merge(['X1:B-X1', 'X2:B-X2'], 'wave-1', it) == 0
+    wf = json.load(open(osp.join(it, 'wave-1.args.json'), encoding='utf-8'))
+    assert not osp.exists(osp.join(it, 'X1.args.json')) and wf['run'] == 'wave-1'
+    from _kit import cli
+    assert cli.parse(one, ['-Task', 'X1', '-Mandate', 'fix a, b and c', '-Repos', 'r1,r2'], 'bugbrief')[1] == {'task': 'X1', 'mandate': ['fix a, b and c'], 'repos': ['r1', 'r2']} and [a['id'] for a in wf['agents']] == ['B-X1', 'B-X2'] and wf['mode'] == 'bugfix'
+    txt = open(osp.join(it, 'wave-1.md'), encoding='utf-8').read()
+    assert '<!-- section B-X2 (X2) -->' in txt and 'brief of X1' in txt
+    from crafty.lib import process_gates, scope   # area paths: the folders the task's and parent's MRs changed (precheck SCOPE had none)
+    files = {'web!1': ['src/menu/a.ts', 'src/menu/b.ts', 'README.md'], 'api!2': ['svc/main/x/Y.java']}
+    with monkeypatch.context() as mp:
+        mp.setattr(scope, '_files_of', lambda m: files[m] if m in files else 1 / 0)
+        ps = bugbrief._area_paths([{'ref': 'web!1'}, {'ref': 'api!2'}, {'ref': 'gone!3'}])
+    assert ps == ['src/menu/**', 'README.md', 'svc/main/x/**', 'svc/test/x/**'] and process_gates.bug_wf_args('b', 'r', 'B-1', 'i', 'a', ['m'], False, 'k', ps)['agents'][0]['paths'] == ps
+    assert 'paths' not in process_gates.bug_wf_args('b', 'r', 'B-1', 'i', 'a', ['m'], False, 'k')['agents'][0]
+    # the bug's checks become the parent's item table (/buildy refuses a parent with no delivery section); a parent that has one is left alone
+    from bossy.lib import task_rollup
+    seen, closed = {}, []
+    monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'description': 'x'})
+    monkeypatch.setattr(task_rollup, 'update_parent_rollup', lambda p, force=False: seen.setdefault('rolled', p))
+    monkeypatch.setattr(task_rollup.jsonio, 'update_task_index', lambda p, fn: fn(seen.setdefault('x', {})))
+    assert task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and seen['rolled'] == 'P1'
+    assert [r['id'] for r in seen['x']['rollup']['triage']['rows']] == ['C2']
+    monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'description': '<!-- kit:delivery -->'})
+    assert not task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and not task_rollup.rollup_checks('', 'B-1.md', 'B-1', [])
+    calls = []   # markers rewrite: the memo is cleared after the describe write, so the next read sees the new text
+    monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'name': 'x', 'description': '<!-- kit:items -->a<!-- /kit:items -->'})
+    monkeypatch.setattr(task_rollup.adapters, 'has_cap', lambda *a: True)
+    monkeypatch.setattr(task_rollup.adapters, 'invoke', lambda *a, **k: calls.append(('invoke', a[2])))
+    monkeypatch.setattr(task_rollup.tracker, 'clear_memo', lambda t: calls.append(('clear', t)))
+    assert task_rollup.update_task_markers('T1') == 'MARKERS T1: rewritten' and calls[-2:] == [('invoke', 'describe'), ('clear', 'T1')]
+    # every child closed: the rollup closes the parent, unless the parent has its own MRs (testing closes those)
+    monkeypatch.setattr(task_rollup.tracker, 'set_status', lambda t, s: closed.append(t) or 'ok')
+    for own, want in ((['java!9869'], []), ([], ['P1'])):
+        monkeypatch.setattr(task_rollup.jsonio, 'read_tracking', lambda own=own: {'tasks': {'P1': {'mrs': own}}})
+        pc = task_rollup.parent_close('P1', {'status': 'promoted'}, [{'id': 'Q1', 'name': '[Bug] x', 'closed': True}], {})
+        assert closed == want and ('close by testing' in pc['note']) == bool(own)
+
+
+def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
+    from bossy.lib import bugbrief
+    f = str(tmp_path / 'debate-x.json')
+    open(f, 'w', encoding='utf-8').write(json.dumps({'id': 'debate-x', 'question': 'q?', 'options': ['A: x', 'B: y']}))
+    row = {'label': 'x', 'change': 'c', 'cost': '1', 'risk': 'r', 'effort': 'e', 'evidence': ['a.py:1']}
+    for side, rnd, v in [('A', 0, row), ('B', 0, {**row, 'label': 'y'}), ('A', 1, {'against': 'B breaks z'}), ('B', 1, {'against': 'A slow'}), ('revy', 1, {'recommend': 'A', 'why': 'w'})]:
+        assert bugbrief.debate('put', file=f, side=side, round_=rnd, json_=json.dumps(v)) == 0
+    d = json.load(open(f, encoding='utf-8'))
+    assert [(x['option'], x['label'], x['against']) for x in d['rows']] == [('A', 'x', 'A slow'), ('B', 'y', 'B breaks z')] and d['verdict']['recommend'] == 'A'
+    capsys.readouterr()
+    assert bugbrief.debate('brief', file=f, side='B', round_=1) == 0
+    seen = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith('SEEN ')]
+    assert len(seen) == 1 and json.loads(seen[0][5:]) == {**row, 'option': 'A'}   # only the other side's round-0 case
+    sees = lambda sd, rd: (bugbrief.debate('brief', file=f, side=sd, round_=rd), [json.loads(x[5:]) for x in capsys.readouterr().out.splitlines() if x.startswith('SEEN ')])[1]   # noqa: E731
+    assert sees('A', 0) == [] and all('against' in x for x in sees('revy', 1))   # round 0 is blind; the summariser sees the rebuttals
+    assert bugbrief.debate('put', file=f, side='revy', round_=1, json_=json.dumps({'recommend': 'A', 'why': "user's w", 'settleBy': 't'})) == 0
+    assert len(r2 := sees('revy', 2)) == 3 and r2[-1]['settleBy'] == 't'
+    assert bugbrief.debate('put', file=f, side='revy', round_=2, json_=json.dumps({'recommend': 'B', 'why': 'w', 'test': 't -> ok'})) == 0
+    st = dict(run='r-deb', item='I-1', question='q?', options=['A: x', 'B: y'], why='low confidence')   # 1 debate per run, unless -Owner or -Always
+    assert [bugbrief.debate('start', **st), bugbrief.debate('start', **st), bugbrief.debate('start', always=True, **st)] == [0, 1, 0]
+    assert json.load(open(f, encoding='utf-8'))['verdict'] == {'recommend': 'B', 'why': 'w', 'test': 't -> ok'}
+    assert bugbrief.debate('put', file=f, side='A', round_=2, json_='{}') == 2 and bugbrief.debate('put', file=f, json_='no') == 2
+
+
+@pytest.mark.real
+def test_debate_put_line_runs_in_bash_as_printed(kit_env, tmp_path, capsys):
+    # the printed put line runs in bash as printed: forward-slash path
+    from bossy.lib import bugbrief
+    import os.path as osp
+    import shutil
+    import subprocess
+    bash = shutil.which('bash')
+    capsys.readouterr()
+    f = str(tmp_path / 'debate-y.json')
+    open(f, 'w', encoding='utf-8').write(json.dumps({'id': 'debate-y', 'question': 'q?', 'options': ['A: x', 'B: y']}))
+    bugbrief.debate('brief', file=f, side='A', round_=0)
+    out = capsys.readouterr().out
+    cmd = out[out.index('python -X utf8 '):].replace('<your JSON>', json.dumps({'label': "it's x", 'evidence': []}))
+    printed = cmd.split()[3]
+    assert '\\' not in printed and printed.endswith('kitlib/bossy/bossy.py')
+    if bash:
+        if not osp.isfile(printed):   # the test kit copy holds no bossy.py: run this checkout's
+            cmd = cmd.replace(printed, osp.abspath(osp.join(osp.dirname(__file__), '..', '..', 'bossy', 'bossy.py')).replace('\\', '/'))
+        r = subprocess.run([bash, '-c', cmd], capture_output=True, text=True, timeout=60)
+        assert 'DEBATE PUT A0' in r.stdout, r.stdout + r.stderr
+        assert json.load(open(f, encoding='utf-8'))['rows'][0]['label'] == "it's x"
+    else:
+        pytest.skip('no bash: the printed put line was not run (forward-slash path checked)')

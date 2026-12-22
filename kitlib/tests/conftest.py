@@ -772,3 +772,21 @@ def origin_clone(tmp_path):
             git(kc, 'remote', 'set-head', 'origin', 'main')
         return org, kc
     return make
+
+
+@pytest.fixture
+def failed_task(kit_env, monkeypatch):
+    """F1 failed testing with merged w!1; tracker writes recorded; MR states from the dict returned."""
+    from _kit import jsonio, tracker
+    from crafty.lib import process_gates
+    from bossy.lib import track
+    st, mrs, sets = {'F1': 'failed testing'}, {'w!1': 'merged'}, []
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st.get(i, 'promoted')})
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s, back)) or st.__setitem__(i, s) or 'ok')
+    monkeypatch.setattr(track._Track, '_mr_state', staticmethod(lambda r: mrs.get(r, 'opened')))
+    monkeypatch.setattr(track._Track, 'set_items', lambda self, i: None)
+    monkeypatch.setattr(track, 'task_of_mr', lambda r: '')
+    monkeypatch.setattr(process_gates, 'process_gate', lambda *a, **k: {'ok': True})
+    monkeypatch.setattr(process_gates, 'task_doc_link', lambda t: True)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F1': {'task': 'F1', 'mrs': ['w!1'], 'onMerged': ['promoted'], 'done': False}}))
+    return st, mrs, sets

@@ -1,0 +1,122 @@
+"""usage (bossy/lib/usage.py): context flags, the re-read and build-log meters, the context fix's reflog day, handoffs that close. Usage: python -X utf8 kitlib/tests/kit_tests.py --area usage. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime, os, time
+import os.path as osp
+
+import pytest
+
+from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
+
+
+def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
+    from bossy.lib import usage
+    st = {'cx': {**usage.new_context_rec(), 'top': ['90000|1|huge.log'], 'last': 1000, 'add': [0] * 8, 'rr': [0, ''], 'w': [0] * 6}, 'role': 'devy', 'label': 'devy-1', 'tf': 'D:/t/agent-1.jsonl', 'result': 'running'}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for status, seen in (('active', True), ('left', False)):
+        monkeypatch.setattr(usage, 'read_json_files', lambda *a, s=status: [{'transcript': 'D:\\t\\agent-1.jsonl', 'status': s}])
+        assert any('devy-1' in f['what'] for f in usage.context_flags([dict(st)], now)) is seen, status
+    big = [{**st, 'label': f'devy-{i}', 'tf': f'D:/t/agent-{i}.jsonl', 'cx': {**st['cx'], 'top': ['90000|5|Bash cd D:/k && python -X utf8 D:/k/w/res.py report']}} for i in range(5)]
+    act = ' '.join(f['action'] for f in usage.context_flags(big, now) if 'results over' in f['what'])
+    assert 'top: Bash res.py 5' in act, act   # the oversized command named by its script, not 'python'
+
+
+def test_reread_meter_counts_unchanged_results_only(kit_env):
+    # a re-shot screen under one name and a failed Read are no re-reads (the guard's count); the same body three times is
+    import json
+    from bossy.lib import usage
+    cx = usage.new_context_rec()
+
+    def read(n, body, err=False):
+        usage.step_context_line(cx, json.dumps({'type': 'assistant', 'timestamp': '2026-12-09T04:11:21Z', 'message': {'content': [
+            {'type': 'tool_use', 'id': f't{n}', 'name': 'Read', 'input': {'file_path': 'D:/q/shot.png', 'limit': 1}}]}}, separators=(',', ':')))
+        res = {'type': 'tool_result', 'content': body, 'is_error': True, 'tool_use_id': f't{n}'} if err else {'tool_use_id': f't{n}', 'type': 'tool_result', 'content': body}
+        usage.step_context_line(cx, json.dumps({'type': 'user', 'message': {'content': [res]}, 'uuid': f'u{n}', 'timestamp': f'2026-12-09T04:1{n}:00Z'}, separators=(',', ':')))
+    for n, body in enumerate(('missing', 'missing'), 1):
+        read(n, body, err=True)
+    for n, body in enumerate(('shot v1', 'shot v2', 'shot v3'), 3):
+        read(n, body)
+    assert cx['rmax'][0] == 1
+    for n in (6, 7):
+        read(n, 'shot v3')
+    assert cx['rmax'][0] == 3 and cx['rmax'][1] == 'D:/q/shot.png'
+    # a parallel batch: the same body before a normal and before a failed Bash result is still a re-read
+    for n, nxt in ((8, {'tool_use_id': 'b8', 'type': 'tool_result', 'content': 'ok'}), (9, {'type': 'tool_result', 'content': 'boom', 'is_error': True, 'tool_use_id': 'b9'})):
+        usage.step_context_line(cx, json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': f't{n}', 'name': 'Read', 'input': {'file_path': 'D:/q/shot.png', 'limit': 1}},
+                                                                                           {'type': 'tool_use', 'id': f'b{n}', 'name': 'Bash', 'input': {'command': 'ls'}}]}}, separators=(',', ':')))
+        usage.step_context_line(cx, json.dumps({'type': 'user', 'message': {'content': [{'tool_use_id': f't{n}', 'type': 'tool_result', 'content': 'shot v3'}, nxt]}}, separators=(',', ':')))
+    assert cx['rmax'][0] == 5
+    # build category (4): kit_tests.py counts only when python runs it, never as an operand
+    assert [usage.context_cmd_cat(c) == 4 for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
+                                                    'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
+    # the build-log meter: a build whose output is cut, filed or silent pastes no log, the rest of the call is another category
+    for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; tail -5 lint.txt', 'mvn test &>out.log',
+              'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A'):
+        assert usage.context_cmd_cat(c) != 4, c
+    for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
+        assert usage.context_cmd_cat(c) == 4, c
+    # instructions: only the call's own note inject / kit doc reads (CTX-2: a chained board join counted as instructions)
+    assert [usage.context_cmd_cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python kitbag.py note inject --role x; python bossy.py board join -Type x',
+                                               'git -C k pull && python kitbag.py note inject', 'python -c "import re; print(open(\'k/SKILL.md\').read()[:900])"')] == [0, 3, 0, 0]
+    # an item's guide is task input its tester reads whole (a brief), other run files kit data
+    assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
+    # the hover card draws the carried lines as a table: each parses with the page's ROW regex, a 1B+ value too (today's rows fell back to a list)
+    import re
+    js = ss.POPOVER_JS_BODY
+    row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
+    tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 4}).split('\n')
+    lines = tip[tip.index('carried (re-sent each call) · added:') + 1:][:7]
+    assert lines[0].startswith('kit instructions 1.3B (') and all(row.match(x) for x in lines), lines
+    tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
+    assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')   # a stat tile keeps the B in its value
+
+
+@pytest.mark.real
+def test_context_fix_counts_from_its_reflog_day(kit_env):
+    # a context fix counts from when this clone's HEAD got it (reflog), not its commit date: older agents ran the old categories
+    from bossy.lib import usage
+    from helpers import git
+    src = osp.join(osp.dirname(kit_env), 'origin')
+    g = lambda d, *a, **e: git(d, *a, env=e)
+    for d in (src, str(kit_env)):
+        os.makedirs(d, exist_ok=True)
+        g(d, 'init', '-q')
+    for m, at in (('base', '2019-01-01T00:00:00Z'), ('fix(context,tracker): x', '2020-01-01T00:00:00Z')):
+        g(src, 'commit', '-q', '--allow-empty', '-m', m, GIT_COMMITTER_DATE=at)
+        g(str(kit_env), 'pull', '-q', '--ff-only', src, 'HEAD')   # the clone gets each today
+    assert usage._live_since('HEAD') > '2020-01-02' and usage._live_since('HEAD~1').startswith('2019')   # older than the reflog: its commit time
+    assert usage._git('log', '-1', '-E', f'--grep={usage.CTX_FIX_GREP}', '--format=%s').strip() == 'fix(context,tracker): x'   # a multi-scope fix counts
+
+
+def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
+    from bossy.lib import usage
+    ho = {'agent': 'briefy-5', 'run': '', 'type': 'briefy', 'session': 's1', 'beat': '2026-12-09T11:41:00Z', 'handoffBrief': 'resume-r1.md', 'joined': '2026-12-09T11:00:00Z'}
+    nx = {'agent': 'briefy-5', 'run': 'r1', 'type': 'briefy', 'session': 's2', 'beat': '2026-12-10T05:09:00Z', 'joined': '2026-12-10T05:07:00Z'}
+    monkeypatch.setattr(usage.util, 'now', lambda: datetime.datetime(2026, 12, 10, 6, tzinfo=datetime.timezone.utc))
+    monkeypatch.setattr(usage, 'handoff_done', lambda *a: '')
+    for rows, want in (([ho], ['briefy-5']), ([ho, nx], [])):
+        monkeypatch.setattr(usage, 'read_json_files', lambda *a, rows=rows: rows)
+        assert [h['agent'] for h in usage.handoffs(24)] == want
+
+
+def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):
+    from bossy.lib import usage
+    ho = {'agent': 'devy-2', 'run': 'r9', 'items': 'T7', 'beat': '2026-12-11T05:00:00Z'}   # tracker not yet promoted: the merge is enough
+    assert usage.handoff_done(ho, [ho], {'tasks': {'T7': {'allMergedAt': '2026-12-11T05:30:00Z'}}}) == 'items T7 merged'
+
+
+def test_usage_runs_split_hot_and_cold_files(kit_env):
+    """Runs older than the day go to a cold file that is rewritten only when it changes; read_runs merges both."""
+    import datetime
+    from bossy.lib import usage
+    f, day = osp.join(kit_env, 'r.runs.json'), datetime.datetime(2026, 12, 9, tzinfo=datetime.timezone.utc)
+    runs = [{'id': 'new', 'lastAt': '2026-12-09T08:00:00Z'}, {'id': 'old', 'lastAt': '2026-12-01T08:00:00Z'}, {'id': 'live'}]
+    usage.write_runs(f, runs, day)
+    cold = osp.join(kit_env, 'r.runs.cold.json')
+    t = int(time.time()) - 10   # recent: write_atomic touches an unchanged file only after 5 min
+    os.utime(cold, (t, t))
+    usage.write_runs(f, [{'id': 'newer', 'lastAt': '2026-12-09T09:00:00Z'}] + runs, day)
+    assert [x['id'] for x in usage.read_runs(f)] == ['newer', 'new', 'old', 'live'] and os.stat(cold).st_mtime == t
+    usage.write_runs(f, runs[:2], day)
+    hot = open(f, encoding='utf-8').read()
+    usage.write_runs(f, runs[:1], day + datetime.timedelta(days=1))   # the next day: 'new' went cold
+    open(f, 'w', encoding='utf-8').write(hot)   # a reader between the two writes: yesterday's hot, today's cold
+    assert [x['id'] for x in usage.read_runs(f)] == ['new']
