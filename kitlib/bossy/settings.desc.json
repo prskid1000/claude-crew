@@ -694,6 +694,8 @@
   "qa.intermittentRx": "JS regex, any case, on QA FAIL text (timeouts, 502-504, rate limits); match reruns check up to qa.intermittentAttempts times",
   "qa.maxHandoffs": "Fresh testers a /testy item gets after budget handoffs before it stops; higher = longer items (count)",
   "qa.intermittentAttempts": "Runs a FAIL matching qa.intermittentRx needs before a verifier may refute it; higher = stricter (tries)",
+  "qa.prepareWaitSec": "/testy select: pokey.py prepare -Wait per run; higher = slow trackers awaited",
+  "qa.prepareRuns": "/testy select: prepare runs a step makes while it prints WAITING; higher = longer wait",
   "qa.retestShare": "NOT_TESTED share of an item's checks above which /testy retests it (steps.test.retestUntested); lower = more retests (ratio 0-1)",
   "qa.brokenShare": "NOT_TESTED share of an item's checks after the stronger retry, shared env, that holds it as a broken run; lower = held sooner (ratio 0-1)",
   "qa.newDefectIdRx": "Regex on check ids marking new defects when no defect field is set",

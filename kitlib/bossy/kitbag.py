@@ -28,8 +28,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
-  L382-1073 load · L1075-1655 lint · L1657-1996 lint command · L1998-2128 audit · L2130-2162 registry · L2164-2221 runOn ·
-  L2223-2309 tools · L2311-3076 parity · L3078-3371 arch lint · L3373-3502 prose · L3504-3701 code · L3703-3943 sections ·
+  L382-1073 load · L1075-1655 lint · L1657-1996 lint command · L1998-2128 audit · L2130-2162 registry · L2164-2219 runOn ·
+  L2221-2307 tools · L2309-3076 parity · L3078-3371 arch lint · L3373-3502 prose · L3504-3701 code · L3703-3943 sections ·
   L3945-4019 budget · L4021-4285 migrate · L4287-4428 plugins · L4430-4623 state lint · L4625-4701 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -2191,7 +2191,7 @@ def runon_unit_of(agent_type, label, units=None):
 
 
 def runon_lint(k, man, bad):
-    """RUNON: kit.example.json models.runOn names every unit once, each cloud | local; a workflow step label maps to a declared unit."""
+    """RUNON: each kit.example.json models.runOn entry is a run unit set cloud | local; a workflow step label maps to a declared unit."""
     units = runon_units(k.dir)
     try:
         ro = ((json.loads(k.texts.get(PATHS_JSON, '') or '{}').get('models') or {}).get('runOn')) or {}
@@ -2199,9 +2199,7 @@ def runon_lint(k, man, bad):
         return
     for u in sorted(set(ro) - set(units)):
         bad('RUNON', PATHS_JSON, f'models.runOn "{u}" is no run unit (crafty.py local bench runon lists them): a typo, or register it in _manifest')
-    for u in [x for x in units if x not in ro]:
-        bad('RUNON', PATHS_JSON, f'models.runOn misses unit "{u}" ({units[u]["by"]}): crafty.py local bench runon -Write <file> adds it as cloud')
-    for u, v in ro.items():
+    for u, v in ro.items():   # an unlisted unit runs on the cloud (local_model.resolve_run_on): no row needed
         on = v.get('on') if isinstance(v, dict) else v
         if on not in ('cloud', 'local'):
             bad('RUNON', PATHS_JSON, f'models.runOn "{u}" = {json.dumps(v)[:60]}: cloud | local | {{"on": .., "evidence": ..}}')
@@ -2846,6 +2844,8 @@ def steps_lint(k, bad):
             bad('STEP-REG', STEPS_JSON, f'{key}: needs class a|b|c, modes or type number|boolean|list|map|string, reads, group')
         elif step_resolve(key, steps, {})['value'] != e.get('default') or (num and isinstance(e.get('default'), bool)):
             bad('STEP-REG', STEPS_JSON, f'{key}: default {e.get("default")!r} is not one of its modes / in its range')
+        elif e.get('class') == 'c' and len(e.get('modes') or []) > 1:   # fixed: no other mode to offer
+            bad('STEP-REG', STEPS_JSON, f'{key}: class c (fixed) lists only its default in modes')
         elif e.get('class') == 'b' and 'off' in (e.get('modes') or []) and not (e.get('off') or {}).get('say'):
             bad('STEP-REG', STEPS_JSON, f'{key}: class b with an off mode needs off.say (the replacement)')
         for f in e.get('reads') or []:

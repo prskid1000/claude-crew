@@ -40,9 +40,11 @@ function takeSteps() {   // after takeConfig (STEPS)
 // ---- record-args: the launch record (recordArgs: the shared section); runDir rides along once known
 const RUN = (R.runDir ? String(R.runDir).split(/[\\/]/).filter(Boolean).pop() : String(R.name || R.target || 'run').replace(/^(?!testy-)/, 'testy-')) + (R.instance ? `-${R.instance}` : '')
 const recordTesty = (runDir, phaseName, plan = '') => recordArgs('testy', RUN, ARGS0, phaseName, plan, runDir ? `-RunDir '${runDir}' ` : '', false)   // recorded twice (runDir, plan): no -Verify pass
-if (!Array.isArray(R.items)) await recordTesty(R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
+let PREP_WAIT = 600, PREP_RUNS = 10   // qa.prepareWaitSec, qa.prepareRuns: this record's CONFIG (a CONFIG without them keeps these)
+if (!Array.isArray(R.items)) { const c = jl('CONFIG', await recordTesty(R.runDir || '', R.runDir ? 'Test' : 'Prepare')) || {}   // recorded again with its plan
+ if (c.prepareWaitSec > 0) PREP_WAIT = Math.round(c.prepareWaitSec); if (c.prepareRuns > 0) PREP_RUNS = Math.round(c.prepareRuns) }
 // ---- prepare: pokey.py prepare builds (select) or names (runDir) the run
-const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`, PREP_RUNS = 10
+const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
  const ask = (p, lb, model, runs) => agent(`STEP: ${p}run exactly this (foreground)${runs > 1 ? `; rerun it on "WAITING ...", at most ${runs} runs` : ''}. Return ok=true when it exits 0 (else ok=false); output, nothing else: a last line "WAITING ...": that line; "RUN {...}": "RUN " + the text of <runDir>/run.json whole (Read tool; runDir: from that line; drop Read's line numbers; never copy the echoed line):${PATHS}\n${cmd}`,
@@ -67,7 +69,7 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  const job = { ...S, runFolder: `${rp('qa-runs')}/<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${rp('launches')}/job-testy-${RUN.replace(/[^\w.-]/g, '_')}.json`
- let run = await prepStep(`${PREP} -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
+ let run = await prepStep(`${PREP} -Job '${q0(jobFile)}' -Wait ${PREP_WAIT}`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
  if (run && run.cut) run = await prepStep(`${PREP} -RunDir '${q0(run.runDir)}'`, 'load-run')
  if (!run || !run.runDir) throw new Error(`pokey.py prepare gave no run: ${jobFile}.*.log`)
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)

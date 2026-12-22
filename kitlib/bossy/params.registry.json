@@ -34,6 +34,8 @@
   "qa.retestShare": "config tier=behaviour default=0.25 unit=ratio",
   "qa.brokenShare": "config tier=behaviour default=0.5 unit=ratio",
   "qa.intermittentAttempts": "config tier=behaviour default=5 unit=tries",
+  "qa.prepareWaitSec": "config tier=behaviour default=600 unit=s",
+  "qa.prepareRuns": "config tier=behaviour default=10 unit=runs",
   "devices.maxLanesBusy": "config tier=behaviour default=2 unit=count",
   "devices.manualHoldMinutes": "config tier=behaviour default=240 unit=min",
   "devices.acquireWaitMinutes": "config tier=behaviour default=90 unit=min",
