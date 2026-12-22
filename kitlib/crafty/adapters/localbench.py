@@ -1,7 +1,7 @@
 """localbench.py: replay recorded real agent steps against a local model and score them (crafty.py local bench).
   build  [-Set s] [-Roles r1,r2] [-N 4] [-Since yyyy-mm-dd] [-Transcripts dir] [-Force | -Add]   replay set from recorded steps, per
          role; an existing set: -Force empties it (results of a changed task are never reused: meta.promptSha), -Add tops each
-         run unit up to -N with transcripts the set lacks (a unit with none: "no history")
+         step or kind unit (<type>:<step>, <type>@<kind>; never a bare <type>) up to -N with transcripts the set lacks (none: "no history")
          -Degrade <set> -Set <new> [-N 3]: a bad-prompt set: per role -N tasks of <set> with their prompt degraded mechanically (modes
          vague: steps cut to 400 chars · noformat: no schema block, no JSON-only line · noisy: numbered steps dropped, log noise added);
          cloud.json / schema.json kept; the answer shape reaches the model only through the run's system contract
@@ -29,14 +29,16 @@
 A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A task: the step's prompt, its tool calls with output (cut),
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
-Sections: L56-164 store · L167-304 runon · L307-341 reply parsing · L344-510 outcome · L513-669 build · L672-743 contract ·
-  L746-964 curate · L967-1443 run
+Sections: L58-124 store · L127-261 runon · L264-298 reply parsing · L301-467 outcome · L470-630 build · L633-704 contract ·
+  L707-920 curate · L923-1396 run
 """
-import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
+import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 import os.path as osp
-sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'bossy'))   # <kit>/skills/bossy
+sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'bossy'))   # <kit>/kitlib/bossy
 from kitbag import kit_path, local_config, local_config_path, runon_units, runon_unit_of, KIT_DIR  # noqa: E402
-from _kit.jsonio import schema_errors  # noqa: E402  (kitbag put kitlib on the path)
+from _kit.jsonio import read_json, schema_errors, write_atomic  # noqa: E402  (kitbag put kitlib on the path)
+from _kit.locks import locked  # noqa: E402
+from _kit.proc import kill_tree, spawn_hidden  # noqa: E402
 
 CUT_RES, CUT_CMD, CUT_ALL = 2500, 1500, 60000
 DEFAULT_ROLES = ['steppy', 'checky:close', 'checky:hold', 'kitty:learn', 'kitty:track', 'devy:track', 'devy:followups', 'checky:audit',
@@ -72,7 +74,7 @@ def default_set():
 
 
 def frozen(st):
-    return bool((rjson(osp.join(bench_dir(st), 'set.json'), {}) or {}).get('frozen'))
+    return bool((read_json(osp.join(bench_dir(st), 'set.json'), {}) or {}).get('frozen'))
 
 
 def refused(a, st):
@@ -103,16 +105,7 @@ def done_rows(st, model):
     if re.search(r'~s\d+$', model):
         shard = re.compile(re.escape(re.sub(r'[^\w.-]', '_', base)) + r'(_[a-z]+)*_s\d+')   # any mode's shards: ok() keeps only this mode's rows
         dirs |= {bench_dir(st, base)} | ({osp.join(root, d) for d in os.listdir(root) if shard.fullmatch(d)} if osp.isdir(root) else set())
-    return [r for r in (rjson(osp.join(d, 'results.json'), {}) or {} for d in sorted(dirs)) if isinstance(r, dict)]
-
-
-def rjson(p, default=None):
-    """Read UTF-8 JSON file p, returning default on OSError or parse failure."""
-    try:
-        with open(p, encoding='utf-8') as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return default
+    return [r for r in (read_json(osp.join(d, 'results.json'), {}) or {} for d in sorted(dirs)) if isinstance(r, dict)]
 
 
 def sha(text):
@@ -120,48 +113,15 @@ def sha(text):
 
 
 def wjson(p, v):
-    """Atomically write value v as pretty-printed UTF-8 JSON to path p."""
-    os.makedirs(osp.dirname(p), exist_ok=True)
-    tmp = f'{p}.{os.getpid()}.tmp'   # two writers never share one temp file
-    with open(tmp, 'w', encoding='utf-8') as fh:
-        json.dump(v, fh, ensure_ascii=False, indent=1)
-    for i in range(40):   # Windows: a reader (a sibling shard) holding p open makes replace fail for a moment
-        try:
-            return os.replace(tmp, p)
-        except PermissionError:
-            if i == 39:
-                raise
-            time.sleep(0.05)
+    write_atomic(p, json.dumps(v, ensure_ascii=False, indent=1))
 
 
 def locked_update(p, key, row, mine):
-    """Set p[key] = row under a lock file (another writer's rows stay); mine: the rows this run saved, kept when a read fails."""
-    lk = p + '.lock'
-    for _ in range(1200):   # ~60 s, then the holder counts as dead
-        try:
-            fd = os.open(lk, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            try:
-                if time.time() - osp.getmtime(lk) > 60:   # a writer that died holding it: renamed away first, so a lock taken meanwhile is never removed
-                    gone = f'{lk}.{os.getpid()}.stale'
-                    os.rename(lk, gone)
-                    if time.time() - osp.getmtime(gone) > 60:
-                        os.remove(gone)
-                    else:   # a fresh lock moved by mistake: put back
-                        os.rename(gone, lk)
-            except OSError:
-                pass
-            time.sleep(0.05)
-    else:
-        raise TimeoutError(f'{lk}: held over 60 s; the row is not written (rerun the id)')
-    try:
-        res = {**mine, **(rjson(p, {}) or {}), key: row}   # the file's rows win; a failed read never writes a smaller file
+    """Set p[key] = row under the file's lock (another writer's rows stay); mine: the rows this run saved, kept when a read fails."""
+    with locked(p, stale=60):   # TimeoutError after ~70 s: the row is not written (rerun the id)
+        res = {**mine, **(read_json(p, {}) or {}), key: row}   # the file's rows win; a failed read never writes a smaller file
         wjson(p, res)
         return res
-    finally:
-        os.close(fd)
-        os.remove(lk)
 
 
 # ---- runon: models.runOn units, edited in place in a config file (its layout kept: only the runOn object is rewritten)
@@ -234,17 +194,14 @@ def write_runon(path, ro, drop_use=False):
     else:
         text = text[:mo + 1] + ' ' + new + (',' if mm else ' ') + text[mo + 1:]
     json.loads(text)   # never leave a broken config
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(('\ufeff' if bom else '') + text)
-    os.replace(tmp, path)
+    write_atomic(path, ('\ufeff' if bom else '') + text)
 
 
 def cmd_runon(a):
     """Recommend models.runOn unit assignments from local-bench scores."""
     units = runon_units()
     src = a.write or local_config_path(KIT_DIR, 'kit.local.json')
-    conf = rjson(src, {}) if src else {}
+    conf = read_json(src, {}) if src else {}
     mo = conf.get('models') or {}
     have, use = mo.get('runOn') or {}, ((mo.get('local') or {}).get('use')) or []
     unknown = [u for u in have if u not in units]
@@ -285,7 +242,7 @@ def cmd_coverage(a):
     for s in sets:
         td = osp.join(bench_dir(s), 'tasks')
         for tid in sorted(os.listdir(td)) if osp.isdir(td) else []:
-            m = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+            m = read_json(osp.join(td, tid, 'meta.json'), {}) or {}
             u = bench_unit(m, units)
             if u:
                 cnt[u][s] += 1
@@ -405,7 +362,7 @@ def cloud_env(extra):
 
 def make_judge(model, path):
     """One claude call per text pair (cached by content): the verdict and its reason are kept in judge.json for audit."""
-    cache = rjson(path, {}) or {}
+    cache = read_json(path, {}) or {}
     exe = cloud_exe()
     env = cloud_env({'ANTHROPIC_CUSTOM_HEADERS': 'User-Agent: kit-local-bench-judge', 'KIT_AGENT': 'localbench-judge'})
     ask = ('Reference text:\n<<<\n%s\n>>>\n\nCandidate text:\n<<<\n%s\n>>>\n\nDoes the candidate state the same facts as the reference, with no '
@@ -591,6 +548,19 @@ def wanted(want, role):
     return role == want or role.split(':')[0].split('@')[0] == want or role.startswith(want + '@')
 
 
+def write_task(td, prompt, seq, final, meta):
+    """One task folder: prompt.md (brief, replayed calls, answer schema), schema.json, cloud.json, meta.json (+ promptSha)."""
+    sch = deep_schema(final)
+    body = PREFIX + prompt[:20000] + '\n\n=== TOOL CALLS ALREADY RUN (in order) ===\n' + replay(seq)
+    body += f'\n\n=== JSON SCHEMA OF THE ANSWER (reply with the JSON object only) ===\n{json.dumps(sch)}\n'
+    os.makedirs(td, exist_ok=True)
+    with open(osp.join(td, 'prompt.md'), 'w', encoding='utf-8') as fh:   # text mode: the line ends every scored set has
+        fh.write(body)
+    wjson(osp.join(td, 'schema.json'), sch)
+    wjson(osp.join(td, 'cloud.json'), final)
+    wjson(osp.join(td, 'meta.json'), dict(meta, promptSha=sha(body)))
+
+
 def cmd_build(a):
     """Build curated local-bench task fixtures from recorded transcripts."""
     root = transcript_root(a.transcripts)
@@ -607,7 +577,7 @@ def cmd_build(a):
         for s in set_names(argparse.Namespace(sets=[])):
             sd2 = osp.join(bench_dir(s), 'tasks')
             for tid in os.listdir(sd2):
-                om = rjson(osp.join(sd2, tid, 'meta.json'), {}) or {}
+                om = read_json(osp.join(sd2, tid, 'meta.json'), {}) or {}
                 used.add(om.get('transcript'))
                 if s == a.set:
                     ou = bench_unit(om, units) or om.get('role')
@@ -624,7 +594,7 @@ def cmd_build(a):
                 if osp.exists(js) and osp.getmtime(js) >= since:
                     metas.append((osp.getmtime(js), p, js))
     for _, p, js in sorted(metas, reverse=True):   # newest first
-        m = rjson(p, {})
+        m = read_json(p, {})
         role = role_of(m, js)
         if not any(wanted(re.split(r'[@:]', w)[0], role) for w in want):   # a unit (steppy:release) by its type; matched below
             continue
@@ -641,16 +611,7 @@ def cmd_build(a):
         while a.add and osp.exists(osp.join(sd, 'tasks', f'{slug}-{nr}')):
             nr += 1
         tid = f'{slug}-{nr}'
-        sch = deep_schema(final)
-        body = PREFIX + prompt[:20000] + '\n\n=== TOOL CALLS ALREADY RUN (in order) ===\n' + replay(seq)
-        body += f'\n\n=== JSON SCHEMA OF THE ANSWER (reply with the JSON object only) ===\n{json.dumps(sch)}\n'
-        td = osp.join(sd, 'tasks', tid)
-        os.makedirs(td, exist_ok=True)
-        with open(osp.join(td, 'prompt.md'), 'w', encoding='utf-8') as fh:
-            fh.write(body)
-        wjson(osp.join(td, 'schema.json'), sch)
-        wjson(osp.join(td, 'cloud.json'), final)
-        wjson(osp.join(td, 'meta.json'), {'id': tid, 'role': hit, 'tier': model, 'label': m.get('description'), 'transcript': js, 'calls': len(seq), 'promptSha': sha(body)})
+        write_task(osp.join(sd, 'tasks', tid), prompt, seq, final, {'id': tid, 'role': hit, 'tier': model, 'label': m.get('description'), 'transcript': js, 'calls': len(seq)})
     missing = [w for w in want if not any(wanted(w, r) or r == w for r in made) and not (a.add and have.get(w, 0) >= a.n)]
     print(f"build {a.set}: {sum(made.values())} task(s) in {sd}: " + ', '.join(f'{k} {v}' for k, v in made.items()) + (f' · no history: {", ".join(missing)}' if missing else ''))
     return 0 if made or a.add else 1
@@ -665,7 +626,7 @@ def tasks_of(a):
             print(f'run: unknown ids {", ".join(sorted(set(a.ids) - set(ids)))} (not in set {a.set})', file=sys.stderr)
         ids = [i for i in ids if i in a.ids]
     if a.roles:
-        ids = [i for i in ids if (rjson(osp.join(td, i, 'meta.json'), {}) or {}).get('role') in a.roles]
+        ids = [i for i in ids if (read_json(osp.join(td, i, 'meta.json'), {}) or {}).get('role') in a.roles]
     return td, ids
 
 
@@ -682,7 +643,7 @@ def deep_schema(v):
 
 
 def contract_of(td, tid):
-    cloud = rjson(osp.join(td, tid, 'cloud.json'), {}) or {}
+    cloud = read_json(osp.join(td, tid, 'cloud.json'), {}) or {}
     return ('Your whole reply is ONE JSON object: no analysis, no reasoning, no prose before or after, no code fence. Shape of the answer '
             '(every key required, values copied from the tool outputs, list items with the keys shown):\n' + json.dumps(deep_schema(cloud), ensure_ascii=False) + '\n')
 
@@ -719,9 +680,9 @@ def cmd_degrade(a):
     shutil.rmtree(dst, ignore_errors=True)
     per, made = {}, 0
     for tid in sorted(os.listdir(src)):
-        m = rjson(osp.join(src, tid, 'meta.json'), {}) or {}
+        m = read_json(osp.join(src, tid, 'meta.json'), {}) or {}
         role = m.get('role') or tid
-        if (a.roles and role not in a.roles) or per.get(role, 0) >= min(a.n, 3):
+        if (a.roles and role not in a.roles) or per.get(role, 0) >= a.n:
             continue
         try:
             with open(osp.join(src, tid, 'prompt.md'), encoding='utf-8') as fh:
@@ -770,7 +731,7 @@ def first_prompt(js):
 def tiers():
     """{model alias: tier} from models.tiers.claude (fast / balanced / strong -> haiku / sonnet / opus)."""
     conf = (local_config(KIT_DIR, 'kit.local.json').get('models') or {}).get('tiers') or {}
-    tm = conf.get('claude') or {'fast': 'haiku', 'balanced': 'sonnet', 'strong': 'opus'}
+    tm = conf.get('claude') or (((read_json(osp.join(KIT_DIR, 'kitlib', 'crafty', 'kit.example.json'), {}) or {}).get('models') or {}).get('tiers') or {}).get('claude') or {}
     return {str(v).lower(): k for k, v in tm.items()}
 
 
@@ -800,10 +761,6 @@ def spread(items, k):
     if k >= len(items):
         return list(items)
     return [items[min(len(items) - 1, int((i + 0.5) * len(items) / k))] for i in range(k)]
-
-
-def level(calls, cuts):
-    return 'easy' if calls <= cuts[0] else 'hard' if calls >= cuts[1] else 'typical'
 
 
 def quotas(n, strata):
@@ -855,7 +812,7 @@ def cmd_curate(a):
             js = osp.join(dp, f[:-len('.meta.json')] + '.jsonl')
             if not osp.exists(js):
                 continue
-            m = rjson(osp.join(dp, f), {}) or {}
+            m = read_json(osp.join(dp, f), {}) or {}
             role = role_of(m, js)
             prompt, model = first_prompt(js)
             if ':' not in role and kind_of(prompt):
@@ -867,7 +824,7 @@ def cmd_curate(a):
     for s in [x for x in re.split(r'[,\s]+', a.keep) if x]:
         td = osp.join(bench_dir(s), 'tasks')
         for tid in sorted(os.listdir(td)) if osp.isdir(td) else []:
-            m = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+            m = read_json(osp.join(td, tid, 'meta.json'), {}) or {}
             u = bench_unit(m, units)
             if u and not m.get('degrade'):
                 keep.append({'src': osp.join(td, tid), 'from': f'{s}/{tid}', 'unit': u, 'tier': tier_of(m.get('tier'), tmap), 'meta': m, 'js': m.get('transcript'), 'calls': int(m.get('calls') or 0)})
@@ -885,8 +842,16 @@ def cmd_curate(a):
         e['keep'].append(k)
     q, target = quotas(a.curate, strata)
     sd = bench_dir(a.set, create=True)
-    for e in os.listdir(sd):
-        shutil.rmtree(osp.join(sd, e)) if osp.isdir(osp.join(sd, e)) else os.remove(osp.join(sd, e))
+    nd = sd + '.new'   # built apart: the set is swapped in only when it has tasks
+    shutil.rmtree(nd, ignore_errors=True)
+    try:
+        return curate_into(a, sd, nd, units, strata, q, target)
+    finally:
+        shutil.rmtree(nd, ignore_errors=True)
+
+
+def curate_into(a, sd, nd, units, strata, q, target):
+    """Write the curated tasks into nd, rank levels per unit, then replace set sd with nd (0); no task: sd untouched (1)."""
     made, per_tier, seen, slugs = {}, {}, set(), {}
 
     def tid_of(u):
@@ -898,8 +863,6 @@ def cmd_curate(a):
     for (u, t), e in sorted(strata.items()):
         why = f"unit {u}, tier {t}: {e['runs']} recorded runs, {q[(u, t)]} task(s) here"
         kp = sorted(e['keep'], key=lambda k: k['calls'])
-        cs = sorted(k['calls'] for k in kp) or [0]
-        cuts = (cs[len(cs) // 3], cs[2 * len(cs) // 3])
         took = 0
         pick = spread(kp, q[(u, t)])
         for k in pick + [k for k in kp if k not in pick]:   # a transcript two kept sets share: the next one
@@ -909,9 +872,9 @@ def cmd_curate(a):
                 continue
             seen.add(k['js'])
             tid = tid_of(u)
-            shutil.copytree(k['src'], osp.join(sd, 'tasks', tid))
-            kind, scoring = task_traits(u, rjson(osp.join(k['src'], 'cloud.json'), {}) or {})
-            wjson(osp.join(sd, 'tasks', tid, 'meta.json'), dict(k['meta'], id=tid, unit=u, cloudTier=t, kind=kind, scoring=scoring, level=level(k['calls'], cuts),
+            shutil.copytree(k['src'], osp.join(nd, 'tasks', tid))
+            kind, scoring = task_traits(u, read_json(osp.join(k['src'], 'cloud.json'), {}) or {})
+            wjson(osp.join(nd, 'tasks', tid, 'meta.json'), dict(k['meta'], id=tid, unit=u, cloudTier=t, kind=kind, scoring=scoring,
                                                                 source=k['from'], why=f"{why}; kept from {k['from']} (old scores comparable)"))
             took += 1
         need, picked = q[(u, t)] - took, []
@@ -925,43 +888,36 @@ def cmd_curate(a):
                 continue
             seen.update((c['js'], prompt[:3000]))
             picked.append((c, prompt, seq, final, model))
-        cs = sorted(len(p[2]) for p in picked) or [0]
-        cuts = (cs[len(cs) // 3], cs[2 * len(cs) // 3])
         for c, prompt, seq, final, model in picked:
             tid = tid_of(u)
-            sch = deep_schema(final)
-            body = PREFIX + prompt[:20000] + '\n\n=== TOOL CALLS ALREADY RUN (in order) ===\n' + replay(seq)
-            body += f'\n\n=== JSON SCHEMA OF THE ANSWER (reply with the JSON object only) ===\n{json.dumps(sch)}\n'
-            td = osp.join(sd, 'tasks', tid)
-            os.makedirs(td, exist_ok=True)
-            with open(osp.join(td, 'prompt.md'), 'w', encoding='utf-8') as fh:
-                fh.write(body)
-            wjson(osp.join(td, 'schema.json'), sch)
-            wjson(osp.join(td, 'cloud.json'), final)
             kind, scoring = task_traits(u, final)
-            lv = level(len(seq), cuts)
-            wjson(osp.join(td, 'meta.json'), {'id': tid, 'unit': u, 'role': c['role'], 'tier': model, 'cloudTier': t, 'label': c['label'], 'transcript': c['js'],
-                                               'calls': len(seq), 'kind': kind, 'scoring': scoring, 'level': lv, 'promptSha': sha(body),
-                                               'why': f'{why}; {lv} by tool calls ({len(seq)})'})
+            write_task(osp.join(nd, 'tasks', tid), prompt, seq, final, {'id': tid, 'unit': u, 'role': c['role'], 'tier': model, 'cloudTier': t, 'label': c['label'],
+                                                                         'transcript': c['js'], 'calls': len(seq), 'kind': kind, 'scoring': scoring, 'why': why})
             took += 1
         per_tier[t] = per_tier.get(t, 0) + took
+    n = sum(made.values())
+    if not n:
+        print(f'build {a.set}: no task from the history (no run unit has a transcript with a final answer); the set is unchanged ({sd})')
+        return 1
     byu = {}   # level by rank of tool calls within the unit (a stratum of 1-3 tasks has no terciles)
-    for tid in os.listdir(osp.join(sd, 'tasks')):
-        mp = osp.join(sd, 'tasks', tid, 'meta.json')
-        byu.setdefault((rjson(mp, {}) or {}).get('unit'), []).append(mp)
+    for tid in os.listdir(osp.join(nd, 'tasks')):
+        mp = osp.join(nd, 'tasks', tid, 'meta.json')
+        byu.setdefault((read_json(mp, {}) or {}).get('unit'), []).append(mp)
     for mps in byu.values():
-        ms = sorted(((rjson(mp, {}) or {}) | {'_p': mp} for mp in mps), key=lambda m: int(m.get('calls') or 0))
+        ms = sorted(((read_json(mp, {}) or {}) | {'_p': mp} for mp in mps), key=lambda m: int(m.get('calls') or 0))
         for i, m in enumerate(ms):
             mp = m.pop('_p')
             m['level'] = 'easy' if 3 * i < len(ms) else 'hard' if 3 * i >= 2 * len(ms) else 'typical'
+            m['why'] = f"{m.get('why')}; {m['level']} by tool calls in the unit ({int(m.get('calls') or 0)})"
             wjson(mp, m)
-    n = sum(made.values())
     gaps = [f'{u} {made.get(u, 0)}' for u in units if made.get(u, 0) < 3]
-    wjson(osp.join(sd, 'set.json'), {'frozen': True, 'built': datetime.datetime.now().isoformat(timespec='seconds'), 'target': a.curate, 'tasks': n, 'keep': a.keep,
+    wjson(osp.join(nd, 'set.json'), {'frozen': True, 'built': datetime.datetime.now().isoformat(timespec='seconds'), 'target': a.curate, 'tasks': n, 'keep': a.keep,
                                      'tiers': per_tier, 'tierTarget': target, 'units': made})
+    shutil.rmtree(sd)   # tasks and every model's runs and scores: ids are reused
+    os.replace(nd, sd)
     print(f'build {a.set}: {n} task(s) over {len(made)} unit(s), frozen ({sd}); per tier: '
           + ', '.join(f'{t} {v} (target {target.get(t)})' for t, v in sorted(per_tier.items())) + f'; under 3 (history has fewer): {", ".join(gaps) or "none"}')
-    return 0 if n else 1
+    return 0
 
 
 # ---- run: each task through crafty.py local claude (the launcher's checks, seat and env), no tools, one id at a time
@@ -980,7 +936,7 @@ def cmd_run(a):
     shape = 'production' if prod else 'replay'
     md = bench_dir(a.set, a.model, create=True)
     res_p = osp.join(md, 'results.json')
-    res = rjson(res_p, {}) or {}
+    res = read_json(res_p, {}) or {}
     env = dict(os.environ)
     real, bare = a.model.split('~')[0], prod or 'contract' not in a.model.split('~')   # a shard (<m>~contract~s1) too
     benv = (cfg().get('bench') or {}).get('env') if not prod else None   # production: models.local.env only, as a step sends
@@ -998,12 +954,12 @@ def cmd_run(a):
         wjson(deny, {'hooks': {'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': hook}]}]},   # a crashed hook: the deny list still refuses
                      'permissions': {'deny': ['Read', 'Grep', 'Glob', 'Bash', 'PowerShell', 'Write', 'Edit', 'WebFetch', 'WebSearch']}})
     for tid in ids:
-        meta = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+        meta = read_json(osp.join(td, tid, 'meta.json'), {}) or {}
         psha = meta.get('promptSha')
         con = '' if bare else contract_of(td, tid)
         csha = sha(con)
         sf, src = (step_schema(td, tid, meta) if prod else (osp.join(td, tid, 'schema.json'), 'derived'))   # the schema as a request field (StructuredOutput's input_schema)
-        sch = rjson(sf, None)
+        sch = read_json(sf, None)
         sent = isinstance(sch, dict) and bool(sch)
         ok = lambda r: ((r or {}).get('rc') == '0' and r.get('promptSha') == psha and r.get('contract') == csha and bool(r.get('schemaSent')) == sent
                         and (r.get('shape') or 'replay') == shape)   # rows before shape existed: replay
@@ -1026,7 +982,6 @@ def cmd_run(a):
             argv = ([sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')]
                     + (['-SchemaFile', sf] if sent else []) + (['-AgentType', agent_type] if agent_type else []) + ['-DeadlineSec', str(a.timeoutsec)] + rest)
         t0 = time.time()
-        from _kit.proc import spawn_hidden
         pin = None
         if cloud_tier:
             with open(osp.join(td, tid, 'prompt.md'), 'rb') as fh:
@@ -1039,10 +994,7 @@ def cmd_run(a):
             out, err = pr.communicate(pin, timeout=a.timeoutsec) if pin is not None else pr.communicate(timeout=a.timeoutsec)
             rc = pr.returncode
         except subprocess.TimeoutExpired:
-            if os.name == 'nt':   # the client is a grandchild: end the whole tree
-                subprocess.run(['taskkill', '/T', '/F', '/PID', str(pr.pid)], capture_output=True)
-            else:
-                os.killpg(pr.pid, signal.SIGKILL)
+            kill_tree(pr.pid)   # the client is a grandchild: end the whole tree
             try:
                 out, err = pr.communicate(timeout=10)   # param-ok: hang bound
             except subprocess.TimeoutExpired:
@@ -1094,7 +1046,7 @@ def step_schema(td, tid, meta):
         wjson(sp, found)
         return sp, 'transcript'
     if not osp.exists(dp):
-        wjson(dp, deep_schema(rjson(osp.join(td, tid, 'cloud.json'), {}) or {}))
+        wjson(dp, deep_schema(read_json(osp.join(td, tid, 'cloud.json'), {}) or {}))
     return dp, 'derived'
 
 
@@ -1119,8 +1071,8 @@ def cmd_merge(a):
     md = bench_dir(a.set, a.model, create=True)
     res_p, got = osp.join(md, 'results.json'), 0
     for d in shards:
-        for tid, r in (rjson(osp.join(root, d, 'results.json'), {}) or {}).items():
-            have = (rjson(res_p, {}) or {}).get(tid)
+        for tid, r in (read_json(osp.join(root, d, 'results.json'), {}) or {}).items():
+            have = (read_json(res_p, {}) or {}).get(tid)
             if not isinstance(r, dict) or (have and str(have.get('at') or '') >= str(r.get('at') or '')):
                 continue
             for ext in ('.json', '.err', '.system.md'):
@@ -1167,20 +1119,20 @@ def cmd_score(a):
     md = bench_dir(a.set, a.model)
     jm = a.judge or str((cfg().get('bench') or {}).get('judge') or '')
     judge = make_judge(jm, osp.join(md, 'judge.json')) if jm and jm != 'off' else None
-    res = rjson(osp.join(md, 'results.json'), {}) or {}
+    res = read_json(osp.join(md, 'results.json'), {}) or {}
     sc_p = osp.join(md, 'score.json')
-    sc = {k: v for k, v in (rjson(sc_p, {}) or {}).items() if osp.isdir(osp.join(td, k))}   # ids of a rebuilt set drop out
+    sc = {k: v for k, v in (read_json(sc_p, {}) or {}).items() if osp.isdir(osp.join(td, k))}   # ids of a rebuilt set drop out
     m, bare = lm(), 'contract' not in a.model.split('~')
     for tid in ids:
         r = res.get(tid)
-        meta = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+        meta = read_json(osp.join(td, tid, 'meta.json'), {}) or {}
         shape = (r or {}).get('shape') or 'replay'
-        sch = rjson(step_schema(td, tid, meta)[0] if shape == 'production' else osp.join(td, tid, 'schema.json'), None)
+        sch = read_json(step_schema(td, tid, meta)[0] if shape == 'production' else osp.join(td, tid, 'schema.json'), None)
         if (not r or r.get('promptSha') != meta.get('promptSha') or bool(r.get('schemaSent')) != (isinstance(sch, dict) and bool(sch))
                 or (r.get('contract') is not None and r.get('contract') != sha('' if bare or shape == 'production' else contract_of(td, tid)))):
             sc.pop(tid, None)   # never run, run on an older prompt, or in the other mode (schema sent or prompt only, contract or bare: never one rate)
             continue
-        schema, cloud = sch or {}, rjson(osp.join(td, tid, 'cloud.json'), {})
+        schema, cloud = sch or {}, read_json(osp.join(td, tid, 'cloud.json'), {})
         JUDGE = judge if meta.get('scoring') in (None, 'judge') else None   # a curated task with objective fields: no model call
         raw = open(osp.join(md, 'runs', tid + '.json'), encoding='utf-8', errors='replace').read() if osp.exists(osp.join(md, 'runs', tid + '.json')) else ''
         err = open(osp.join(md, 'runs', tid + '.err'), encoding='utf-8', errors='replace').read() if osp.exists(osp.join(md, 'runs', tid + '.err')) else ''
@@ -1246,13 +1198,13 @@ def write_evidence(a, sc):
     td = osp.join(bench_dir(a.set), 'tasks')
     per = {}
     for tid, s in sc.items():
-        u = bench_unit(rjson(osp.join(td, tid, 'meta.json'), {}) or {'role': s.get('role')}, units)
+        u = bench_unit(read_json(osp.join(td, tid, 'meta.json'), {}) or {'role': s.get('role')}, units)
         if u and not is_infra(s):   # infra fails are no evidence
             e = per.setdefault(u, [0, 0, set()])
             e[0] += bool(s['accepted'])
             e[1] += 1
             e[2].add(s.get('shape') or 'replay')
-    ro = dict(((rjson(p, {}) or {}).get('models') or {}).get('runOn') or {})
+    ro = dict(((read_json(p, {}) or {}).get('models') or {}).get('runOn') or {})
     within, base = int((cfg().get('bench') or {}).get('withinPoints') or 15), cloud_rates(a.set)
     for u, (acc, n, shapes) in per.items():
         v = ro.get(u, 'cloud')
@@ -1272,8 +1224,8 @@ def cloud_rates(st):
     for d in (os.listdir(root) if osp.isdir(root) else []):
         if not d.startswith('cloud-'):
             continue
-        for tid, s in (rjson(osp.join(root, d, 'score.json'), {}) or {}).items():
-            u = bench_unit(rjson(osp.join(root, 'tasks', tid, 'meta.json'), {}) or {'role': s.get('role')}, units)
+        for tid, s in (read_json(osp.join(root, d, 'score.json'), {}) or {}).items():
+            u = bench_unit(read_json(osp.join(root, 'tasks', tid, 'meta.json'), {}) or {'role': s.get('role')}, units)
             if u and s['rc'] == '0' and d == f"cloud-{s.get('cloudTier')}":   # a cloud error says nothing on agreement; only the unit's own tier
                 e = per.setdefault(u, [0, 0])
                 e[0] += bool(s['accepted'])
@@ -1289,7 +1241,7 @@ def mode_of(sc):
 
 def cmd_report(a):
     """Print summary table of local-bench scoring results."""
-    sc = rjson(osp.join(bench_dir(a.set, a.model), 'score.json'), {}) or {}
+    sc = read_json(osp.join(bench_dir(a.set, a.model), 'score.json'), {}) or {}
     if not sc:
         print(f'report: no score for {a.set}/{a.model} (local bench score first)'); return 1
     rows = summary(sc)
@@ -1317,7 +1269,7 @@ def report_tiers(a, sc):
     for tid, s in sc.items():
         if is_infra(s):
             continue   # infra fails are no evidence
-        m = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+        m = read_json(osp.join(td, tid, 'meta.json'), {}) or {}
         t = s.get('cloudTier') or m.get('cloudTier') or tier_of(m.get('tier'), tiers())
         u = bench_unit(m, units) or str(s.get('role'))
         e = by.setdefault(t, {}).setdefault(u, [0, 0])
@@ -1356,7 +1308,7 @@ def cmd_baseline(a):
         print(f'baseline: {a.set}/{name} exists: -Force replaces it'); return 1
     shutil.rmtree(dst, ignore_errors=True)
     shutil.copytree(src, dst)
-    print(f'baseline {a.set}/{name}: {len(rjson(osp.join(dst, "score.json"), {}) or {})} scored id(s) from {a.model} ({dst})')
+    print(f'baseline {a.set}/{name}: {len(read_json(osp.join(dst, "score.json"), {}) or {})} scored id(s) from {a.model} ({dst})')
     return 0
 
 
@@ -1366,7 +1318,7 @@ def cmd_diff(a):
         a.against = last_baseline(a.set, a.model)
         if not a.against:
             print(f'diff: no baseline of {a.model} in {a.set} (local bench baseline -Model {a.model}, or -Against <model>)'); return 1
-    s1, s2 =(rjson(osp.join(bench_dir(a.set, m), 'score.json'), {}) or {} for m in (a.model, a.against))
+    s1, s2 =(read_json(osp.join(bench_dir(a.set, m), 'score.json'), {}) or {} for m in (a.model, a.against))
     if not s1 or not s2:
         print(f'diff: a score is missing ({a.model}: {len(s1)}, {a.against}: {len(s2)})'); return 1
     both = sorted(set(s1) & set(s2))
@@ -1406,7 +1358,7 @@ def main(argv):
     ap.add_argument('-Against', '--against', dest='against', default='')
     ap.add_argument('-Roles', '--roles', dest='roles', default='')
     ap.add_argument('-Ids', '--ids', dest='ids', default='')
-    ap.add_argument('-N', '--n', dest='n', type=int, default=4)
+    ap.add_argument('-N', '--n', dest='n', type=int, default=None)
     ap.add_argument('-Since', '--since', dest='since', default='')
     ap.add_argument('-Transcripts', '--transcripts', dest='transcripts', default='')
     ap.add_argument('-Agent', '--agent', dest='agent', default=os.environ.get('CLAUDE_AGENT') or 'main')
@@ -1419,6 +1371,7 @@ def main(argv):
     if a.verb == 'deny-tool':
         return cmd_deny_tool(a)
     a.timeoutsec = a.timeoutsec or lm().STEP_SEC
+    a.n = (3 if a.degrade else 4) if a.n is None else a.n   # the docstring's defaults: build -N 4, -Degrade -N 3
     a.roles = [x for x in re.split(r'[,\s]+', a.roles) if x]
     a.ids = [x for x in re.split(r'[,\s]+', a.ids) if x]
     a.sets = [x for x in re.split(r'[,\s]+', a.set) if x] if a.verb == 'coverage' else []   # coverage without -Set: every set

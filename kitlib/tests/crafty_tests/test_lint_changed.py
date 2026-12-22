@@ -52,3 +52,8 @@ def test_custom_chunks_and_unlinted_names_code_without_a_linter(tmp_path, monkey
     assert L.custom(str(tmp_path), rels, row, 1000) == [] and runs == [40, 5]
     assert L.unlinted(str(tmp_path), rels, row) == ['tool.py', 'web/a.ts']   # docs never count; no eslint above web/a.ts
     assert L.unlinted(str(tmp_path), rels, None)[:1] == ['src/A0.java']
+    monkeypatch.setattr(L, 'DEADLINE', 0)   # the hook's deadline ran out: no tool starts, each is "not run" (a crash, never a finding)
+    runs.clear()
+    out = L.custom(str(tmp_path), rels, row, 1000)
+    assert runs == [] and len(out) == 2 and all(f['crash'] and 'deadline' in f['msg'] for f in out)
+    assert L.run(['node', 'x'], str(tmp_path), 1000)[0] is None and L.git(str(tmp_path), ['status']) == ''

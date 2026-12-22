@@ -345,9 +345,12 @@ def test_transcript_walk_cache_and_session_start(pk, tmp_path, monkeypatch):
     assert json.dumps(decisions.ask_payload([]), separators=(',', ':')) == '{"ids":[],"questions":[]}'
 
 
-def test_param_hot(pk):
+def test_param_hot(pk, tmp_path, monkeypatch):
     from _kit import paths
     from crafty import kit_config
+    monkeypatch.setenv('KIT_PARAM_GATE_HEAPMINGB', '0')   # another kit's read: an env 0 wins, as in _kit.params
+    assert kit_config.kit_param(str(tmp_path), 'gate.heapMinGB') == 0
+    monkeypatch.delenv('KIT_PARAM_GATE_HEAPMINGB')
     sf = paths.kit_path('param-state', create=True)
     hf = osp.join(paths.kit_path('cache', create=True), 'params-hot.json')
     _save({'byKey': {'idle.graceMinutes': {'_': {'value': 4.6, 'obs': [1, 2]}}}})

@@ -4,7 +4,7 @@ kit_config(kit) = org (person-keyed settings dropped) < personal < machine, org 
 kit_param(kit, key) = _kit.params.param without context: KIT_PARAM_<KEY>, a layer pin, a param pin, learned, else the registry default.
 Light imports only (hooks run it on every tool call). Exit codes: none (a module).
 
-Sections: L20-22 kit_config · L25-34 test_mark · L37-44 param_hot · L50-53 _once · L56-57 _num · L60-106 kit_param"""
+Sections: L20-22 kit_config · L25-34 test_mark · L37-44 param_hot · L50-53 _once · L56-57 _num · L60-107 kit_param"""
 import json, os, re, sys
 import os.path as osp
 
@@ -65,11 +65,12 @@ def kit_param(kit, key):
             return _params.param(key)
     except (ImportError, NotImplementedError):
         pass
-    try:
-        env = float(os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper()) or 0)
+    try:   # set and not empty wins, 0 too (as _kit.params.resolve)
+        ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
+        env = float(ev) if ev else None
     except ValueError:
-        env = 0
-    if env:
+        env = None
+    if env is not None:
         return int(env) if env.is_integer() else env
     cfg = _once(f'cfg|{kit}', lambda: _config.effective(osp.normpath(kit)))
     pin = cfg_at(cfg, key)

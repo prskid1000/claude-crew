@@ -2,8 +2,8 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L15-45 check builds · L48-130 check stamps · L133-209 main skip · L212-295 java incremental · L298-314 ci runs ·
-  L317-362 run digest
+Sections: L15-45 check builds · L48-130 check stamps · L133-208 main skip · L211-294 java incremental · L297-313 ci runs ·
+  L316-361 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -198,8 +198,7 @@ def save_main_key(ck=None, rc=0, log=''):
         return
     if not compiled or not same or not osp.isdir(osp.join(m['dir'], 'target/classes')):
         return
-    with open(m['file'], 'w', encoding='ascii', errors='replace', newline='\r\n' if os.name == 'nt' else '\n') as h:
-        h.write(f"{m['key']}\n{main_mark(m['dir'])}\n")
+    write_atomic(m['file'], f"{m['key']}\n{main_mark(m['dir'])}\n")   # UTF-8: a non-ASCII JAVA_HOME in the key still matches
 
 
 def main_slot(slot, ck=None):

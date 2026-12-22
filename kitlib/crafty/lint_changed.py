@@ -5,9 +5,9 @@ Usage: python -X utf8 <kit>/kitlib/crafty/lint_changed.py < PostToolUse hook inp
 Tools: eslint from the repo's node_modules (JSON, warnings count; no eslint.config.*: ESLINT_USE_FLAT_CONFIG=false; 40 files a call); hook only: prettier parse errors (exit 2; unformatted is the commit
 hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
-Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
+Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L19-124 context · L127-151 changed · L154-272 tools · L275-336 main
+Sections: L19-134 context · L137-161 changed · L164-288 tools · L291-357 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -24,6 +24,13 @@ JS = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|mts|cts|vue)$')
 PRETTY = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|vue|html|css|scss|less|json|ya?ml)$')
 CODE = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|mts|cts|vue|java|kt|kts|groovy|scala|py|go|rb|php|cs|swift|dart|rs|c|cc|cpp|h|hpp)$')
 CHUNK = 40   # files per tool call: a longer command line fails on Windows (WinError 206)
+HOOK_SEC = 55   # the hook's one deadline for git and every tool (settings.json hook timeout 60 s)
+DEADLINE = None   # time.time() the hook must be done by; None: no deadline (--dir)
+
+
+def cap_sec(sec):
+    """A call's timeout: sec, cut to what DEADLINE leaves (0: it ran out, the call is not run)."""
+    return sec if DEADLINE is None else max(0.0, min(sec, DEADLINE - time.time()))
 
 
 def chunks(xs):
@@ -45,7 +52,10 @@ def key(p):
 def git(d, args):
     """Run git -C d <args> cleanly and return stdout on exit 0, else ''."""
     try:
-        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=60)   # param-ok: hang bound
+        t = cap_sec(60)   # param-ok: hang bound
+        if not t:
+            return ''
+        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=t)
     except (OSError, subprocess.TimeoutExpired):
         return ''
     return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''
@@ -167,8 +177,10 @@ def pkg_bin(frm, root, pkg, name=None):
 
 def run(args, cwd, ms, env=None):
     """-> (status | None, stdout, stderr, error); env: extra variables over os.environ."""
+    if not cap_sec(ms / 1000):
+        return None, '', '', TimeoutError(f'not run: the hook deadline ({HOOK_SEC} s) ran out')
     try:
-        r = subprocess.run(args, cwd=cwd, capture_output=True, timeout=ms / 1000, env={**os.environ, **env} if env else None)
+        r = subprocess.run(args, cwd=cwd, capture_output=True, timeout=cap_sec(ms / 1000), env={**os.environ, **env} if env else None)
         return r.returncode, r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace'), None
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, '', '', e
@@ -246,8 +258,10 @@ def custom(root, rels, row, ms):
     out = []
     for lt, files in ((lt, part) for lt, fs in custom_files(rels, row) for part in chunks(fs)):
         try:
+            if not cap_sec(ms / 1000):
+                raise TimeoutError(f'the hook deadline ({HOOK_SEC} s) ran out')
             r = subprocess.run(str(lt['run']).replace('{files}', ' '.join(f'"{f}"' for f in files)), cwd=root, shell=True, capture_output=True,
-                               timeout=ms / 1000)
+                               timeout=cap_sec(ms / 1000))
         except (OSError, subprocess.TimeoutExpired) as e:
             out.append({'file': files[0], 'line': 0, 'msg': f"repos[].lint {lt['run'].split(' ')[0]} did not run: {e}", 'always': True, 'crash': True})
             continue
@@ -265,8 +279,10 @@ def unlinted(root, rels, row):
 
 
 def lint(root, rels, base, hook):
-    """Run eslint, prettier (in hook mode), and custom repos[].lint filtered to changed lines."""
-    ms = 25000 if hook else 300000
+    """Run eslint, prettier (in hook mode), and custom repos[].lint filtered to changed lines; hook: all within HOOK_SEC."""
+    global DEADLINE
+    DEADLINE = time.time() + HOOK_SEC if hook else None
+    ms = HOOK_SEC * 1000 if hook else 300000
     row, changed = repo_row(root), changed_lines(root, base, rels)
     found = eslint(root, rels, ms) + (prettier(root, rels, ms) if hook else []) + custom(root, rels, row, ms)
     return [{**f, 'file': f['file'].replace('\\', '/')} for f in found if f.get('always') or on_changed(changed, f['file'], f['line'])]
@@ -278,7 +294,8 @@ def main(argv):
     def opt(k):
         return argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else ''
     from _kit import steps
-    if steps.step('steps.dev.precheck.LINT') == 'off':
+    mode = steps.step('steps.dev.precheck.LINT')
+    if mode == 'off':
         return 0
     if opt('--dir'):
         d = osp.abspath(opt('--dir'))
@@ -326,8 +343,12 @@ def main(argv):
     if found:
         lines = '\n'.join(f"{f['file']}:{f['line']} {f['msg']}" for f in found[:15])
         more = f'\n+ {len(found) - 15} more' if len(found) > 15 else ''
-        print(json.dumps({'decision': 'block', 'reason': f"lint_changed: {len(found)} finding(s) on the lines you changed (the repo's own linters; fix them now, "
-                                                         f'precheck LINT refuses them later):\n{lines}{more}'}, ensure_ascii=False, separators=(',', ':')))
+        text = f"lint_changed: {len(found)} finding(s) on the lines you changed (the repo's own linters; "
+        if mode == 'warn':   # warn prints, never blocks
+            out = {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': f'{text}precheck LINT warns):\n{lines}{more}'}}
+        else:
+            out = {'decision': 'block', 'reason': f'{text}fix them now, precheck LINT refuses them later):\n{lines}{more}'}
+        print(json.dumps(out, ensure_ascii=False, separators=(',', ':')))
     return 0
 
 

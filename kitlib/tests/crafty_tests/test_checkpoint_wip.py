@@ -169,3 +169,6 @@ def test_checkpoint_no_push_keeps_the_work_local(kit_env, tmp_path, capsys):
     assert checkpoint(agent='c8', run='r8', step='loop', dir=str(d), no_push=True) == 0
     assert '(-NoPush)' in capsys.readouterr().out and not _wip_refs(o)
     assert checkpoint(agent='c8', run='r8', step='mr', dir=str(d)) == 0 and _wip_refs(o) == 'refs/heads/wip/kit/x'
+    capsys.readouterr()
+    assert checkpoint(agent='c8', run='r8', step='Done', dir=str(d)) == 0 and not _wip_refs(o)   # any case: done drops the snapshot
+    assert '-> next none' in capsys.readouterr().out

@@ -790,7 +790,7 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
         def communicate(self, timeout=None):
             return b'{}', b''
     monkeypatch.setattr(lb.subprocess, 'Popen', Pr)
-    monkeypatch.setattr(lb, 'spawn_hidden', Pr, raising=False)
+    monkeypatch.setattr(lb, 'spawn_hidden', Pr)
     a = argparse.Namespace(set='s', model='m~s2', ids=None, roles=None, force=False, agent='x', timeoutsec=5)
     assert lb.cmd_run(a) == 0 and len(ran) == 1 and 't3' in ran[0]
     assert sorted(get_json(mine)) == ['t3', 'tx'] and get_json(mine)['t3']['schemaSent'] is True
@@ -834,3 +834,15 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
         set_json(str(tmp_path / 'local-bench' / 's' / f'q_s{n}' / 'results.json'), {'t2': {'rc': '0', 'sec': n, 'at': at, 'promptSha': 'p'}})
     assert lb.cmd_merge(argparse.Namespace(set='s', model='q', judge='off', ids=[], roles=[])) == 0
     assert get_json(str(tmp_path / 'local-bench' / 's' / 'q' / 'results.json'))['t2']['sec'] == 2
+    # runon -Write on a BOM kit.local.json keeps its units; build -Curate that finds no task keeps the set
+    units = {u: {'boot': False, 'by': 'x'} for u in ('devy', 'revy')}
+    monkeypatch.setattr(lb, 'runon_units', lambda: units)
+    kl = str(tmp_path / 'kit.local.json')
+    with open(kl, 'w', encoding='utf-8-sig') as h:
+        h.write('{ "models": { "runOn": { "devy": "local" } } }')
+    assert lb.cmd_runon(argparse.Namespace(write=kl, json=True)) == 0
+    assert get_json(kl)['models']['runOn'] == {'devy': 'local', 'revy': 'cloud'} and open(kl, 'rb').read(3) == b'\xef\xbb\xbf'
+    (tmp_path / 'tr').mkdir()
+    cur = argparse.Namespace(set='s', transcripts=str(tmp_path / 'tr'), keep='', curate=5, force=True, unfreeze=True, add=False, degrade='')
+    assert lb.cmd_curate(cur) == 1 and osp.isfile(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't1' / 'meta.json'))
+    assert not osp.exists(str(tmp_path / 'local-bench' / 's.new'))

@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L18-87 kinds · L90-206 helpers · L209-485 run
+Sections: L19-82 kinds · L85-201 helpers · L204-480 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -10,17 +10,13 @@ from _kit import paths
 from _kit.jsonio import read_json, read_text, write_atomic
 from crafty.lib import build_heap
 from crafty.lib.check_stamps import _cut
+from crafty.lib.stack_presets import tsc_no_output
 from _kit import clock, status
 
 IS_WIN = os.name == 'nt'
 
 
 # ---- kinds: command regex -> kind; its starting GB until 2 runs are learned: gate.kindGB.<kind>
-def _tsc_no_output():
-    from _kit.config import vocab
-    return str((vocab() or {}).get('tscNoOutput') or '')
-
-
 def gate_kinds():
     """Ordered mapping of gate command kind names to detection regexes (first match wins)."""
     return {
@@ -29,7 +25,7 @@ def gate_kinds():
         'android-test': r'gradlew.*\btest|connectedAndroidTest|lintDebug',
         'gradle': r'gradle(w|w\.bat)?\b',
         'rn-bundle': r'export:embed|react-native bundle|expo export',
-        'typecheck': r'^\s*((npx|yarn|pnpm)\s+(exec\s+)?)?(vue-)?tsc\b[^&|;]*' + re.escape(_tsc_no_output()),   # before e2e
+        'typecheck': r'^\s*((npx|yarn|pnpm)\s+(exec\s+)?)?(vue-)?tsc\b[^&|;]*' + re.escape(tsc_no_output()),   # before e2e
         'cypress': r'cypress',
         'e2e': r'playwright|\b(npm|yarn|pnpm|bun)\s+(run\s+)?e2e\b',
         'docker': r'\bdocker(\.exe)?"?\s+(compose\s+(-\S+(\s+(?!-)\S+)?\s+)*)?(build|run|up|buildx\s+build)\b|\bdocker-compose(\.exe)?\s+(-\S+(\s+(?!-)\S+)?\s+)*(build|run|up)\b',
@@ -69,8 +65,7 @@ def has_containers(d):
     fs = [osp.join(d, f) for f in ('build.gradle', 'build.gradle.kts', 'gradle/libs.versions.toml', 'pyproject.toml', 'requirements.txt',
                                    'requirements-dev.txt', 'package.json') if osp.isfile(osp.join(d, f))]
     for root, dirs, files in os.walk(d):
-        if root[len(d):].count(os.sep) >= 2:
-            dirs[:] = []
+        dirs[:] = [] if root[len(d):].count(os.sep) >= 2 else [x for x in dirs if x not in ('node_modules', '.git', 'target', 'build')]   # per test gate: never a dependency tree
         if 'pom.xml' in files:
             fs.append(osp.join(root, 'pom.xml'))
     return any('testcontainers' in (read_text(f) or '') for f in fs)

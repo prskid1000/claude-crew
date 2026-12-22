@@ -2,21 +2,24 @@
 presets (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make; stack.presets names which run). detect(a): a = {dir, commands
 (filled in place), deps} -> the stack name or None. A local module registers more with adapters.register('stack', <name>, {'detect': fn}).
 Usage: import from crafty.lib.stack (no CLI). Exit codes: none (library).
-Sections: L19-132 helpers · L135-258 core · L261-337 presets"""
+Sections: L17-135 helpers · L138-261 core · L264-340 presets"""
 import fnmatch, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
 from _kit import adapters
-from _kit.config import setting
+from _kit.config import setting, vocab
 from _kit.paths import KIT_DIR, KITLIB
 from _kit.jsonio import read_json
 
 WIN = sys.platform == 'win32'
-VOCAB = read_json(osp.join(KITLIB, 'crafty', 'vocab.json'), {}) or {}
-TSC_NO_OUTPUT = str(VOCAB.get('tscNoOutput') or '')   # unset: no typecheck command
 
 
 # ---- helpers: wrapper lookup, text read, package-manager detection, and tool command helpers
+def tsc_no_output():
+    """vocab.json tscNoOutput: the tsc flag that skips emitting (unset: no typecheck command); the gate's typecheck kind uses it too."""
+    return str(vocab().get('tscNoOutput') or '')
+
+
 def wrapper(d, name, win_ext, fallback):
     """Resolve local wrapper binary under d (handling Windows extension variants) or return fallback."""
     if WIN:
@@ -113,7 +116,7 @@ def node_spec_cmd():
 def test_runners():
     """kit.local.json tests.runners, else vocab.json testRunners [{name, deps, files, cmd, wholeSuiteRx, specGlobs, ignore}]."""
     r = setting('tests.runners', None)
-    return [x for x in (r if r else VOCAB.get('testRunners') or []) if x]
+    return [x for x in (r if r else vocab().get('testRunners') or []) if x]
 
 
 def node_tools(d):
@@ -134,7 +137,7 @@ def _android(d):
 
 # ---- core: Maven, Gradle (not Android), Angular, Node, Python
 def detect_core(a, _verb='detect'):
-    """Detect built-in stack (node, python, maven, gradle, dotnet, go, rust, etc.) and populate commands/deps."""
+    """Detect a core stack (Maven, Gradle (not Android), Angular, Node, Python) and fill commands / deps."""
     d, c, s = a['dir'], a['commands'], None
     if osp.exists(osp.join(d, 'pom.xml')):
         s = 'java-maven'
@@ -161,8 +164,8 @@ def detect_core(a, _verb='detect'):
         s, n = 'angular', node_tools(d)
         a['deps'] = ['node_modules']
         tsc = 'tsconfig.app.json' if osp.exists(osp.join(d, 'tsconfig.app.json')) else 'tsconfig.json'
-        if TSC_NO_OUTPUT:
-            c['typecheck'] = f'npx tsc -p {tsc} {TSC_NO_OUTPUT}'
+        if tsc_no_output():
+            c['typecheck'] = f'npx tsc -p {tsc} {tsc_no_output()}'
         c['build'] = 'npx ng build --configuration production'
         ng_test = None
         try:
@@ -193,9 +196,9 @@ def detect_core(a, _verb='detect'):
         dp = n['deps']
         s = 'react-native' if 'react-native' in dp else 'node-next' if 'next' in dp else 'node-react' if 'react' in dp else 'node'
         pm = node_pm(d)
-        if n['ts'] and TSC_NO_OUTPUT:
+        if n['ts'] and tsc_no_output():
             tp = ts_project(d)
-            c['typecheck'] = f'npx tsc -p {tp} {TSC_NO_OUTPUT}' if tp else f'npx tsc {TSC_NO_OUTPUT}'
+            c['typecheck'] = f'npx tsc -p {tp} {tsc_no_output()}' if tp else f'npx tsc {tsc_no_output()}'
         if n['vitest']:
             c['test'] = 'npx vitest run {tests}'
         elif n['jest']:
@@ -260,7 +263,7 @@ def _cap(v):
 
 # ---- presets: Android Gradle, .NET, Go, Rust, CMake, Make
 def detect_presets(a, _verb='detect'):
-    """Detect framework presets (angular, nextjs, vite, nestjs, spring, fastapi, etc.) and refine commands."""
+    """Detect a preset stack (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make) and fill commands."""
     d, c, s = a['dir'], a['commands'], None
     if has(d, 'build.gradle', 'build.gradle.kts', 'settings.gradle*') and _android(d):
         gw = wrapper(d, 'gradlew', 'bat', 'gradle')

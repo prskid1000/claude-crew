@@ -89,8 +89,8 @@ def typecheck(tc_cmd, ck):
     tsb = osp.join(paths.kit_path('tsbuild', create=True), f'{h}.ts5103.tsbuildinfo')
     tsc = f'"{binp}"' if binp else 'npx tsc'
     print(f"[check] typecheck TS5103 fallback: temp tsconfig (ignoreDeprecations {ver}), {binp or 'npx tsc'}")
-    from crafty.lib.gate import _tsc_no_output
-    fb = f'{tsc} -p "{tmp}" {_tsc_no_output()} --pretty false --incremental --tsBuildInfoFile "{tsb}" >> "{log}" 2>&1'
+    from crafty.lib.stack_presets import tsc_no_output
+    fb = f'{tsc} -p "{tmp}" {tsc_no_output()} --pretty false --incremental --tsBuildInfoFile "{tsb}" >> "{log}" 2>&1'
     start = dt.datetime.now().astimezone()
     try:
         with open(tmp, 'w', encoding='utf-8') as f:

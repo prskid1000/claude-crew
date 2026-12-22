@@ -2,8 +2,8 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L20-68 lock · L71-162 repo · L165-222 python env · L225-324 e2e lanes · L327-523 e2e · L526-554 migrations ·
-  L557-796 steps
+Sections: L21-69 lock · L72-163 repo · L166-223 python env · L226-325 e2e lanes · L328-524 e2e · L527-555 migrations ·
+  L558-797 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -11,6 +11,7 @@ from typing import Literal
 from _kit import cli, paths
 from _kit.config import setting, value
 from _kit.jsonio import read_json, read_text, write_atomic
+from _kit.proc import python_exe
 from crafty.lib import check_stamps as cs, container_tests as ct
 from _kit import clock
 
@@ -620,7 +621,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     for s in (['compile', 'typecheck', 'lint'] if step == 'quick' else [step]):
         cmd, fill = (st['commands'] or {}).get(s), None
         if not cmd and s == 'test' and osp.exists(osp.join(d, 'package.json')):
-            cmd = f'python -X utf8 "{osp.join(paths.KIT_DIR, "kitlib", "crafty", "spec.py")}" {{tests}}'
+            cmd = f'"{python_exe()}" -X utf8 "{osp.join(paths.KIT_DIR, "kitlib", "crafty", "spec.py")}" {{tests}}'   # never a python.bat shim
         if not cmd:
             if step != 'quick':
                 print(f"[check] {st['stack']} has no '{s}' step")

@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] [-DeadlineSec s] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · smoke · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, prompt over the context, client missing), smoke failed · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · 124 no answer in time (client ended) · else the client's (its 1-3 as 11-13).
-Sections: L22-306 config · L309-445 checks · L448-799 verb
+Sections: L22-306 config · L309-445 checks · L448-800 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -486,14 +486,15 @@ def token_limit(res, text=''):
 
 
 def _run_job(job_file, fnv, deadline_sec, agent, routed=True):
-    """local run: one workflow step (a job file a STEP wrote) on the local model; any failure exits 3, the workflow runs it on the
-    cloud. Prints REPLY <fnv> <answer json> (onLocal checks the copy). routed False: the smoke (no runOn check)."""
+    """local run: one workflow step (a job file a STEP wrote) on the local model; any failure exits 3 (FALLBACK cloud), the workflow
+    runs it on the cloud; a job copy that differs exits 4 (MISMATCH: write it again). Prints REPLY <fnv> <answer json> (onLocal checks
+    the copy). routed False: the smoke (no runOn check)."""
     try:
         with open(job_file, encoding='utf-8', newline='') as h:
             raw = h.read().lstrip('\ufeff').rstrip('\r\n')
     except Exception as e:
         add_run_on_fallback('?', f'job file unreadable: {e}')
-        cli.stop(f'local run: -JobFile <job json {{ unit, agentType, schema, prompt }}>: {e}')
+        cli.stop(f'FALLBACK cloud: ? -JobFile <job json {{ unit, agentType, schema, prompt }}> unreadable: {e}', 3)
     job = None
     with contextlib.suppress(Exception):
         job = json.loads(raw)
@@ -503,7 +504,7 @@ def _run_job(job_file, fnv, deadline_sec, agent, routed=True):
         cli.stop(f'MISMATCH: the job file hashes to {paths.fnv(raw)}, not {fnv}: write it again, byte for byte', 4)
     if not isinstance(job, dict):
         add_run_on_fallback(unit, 'job file is no JSON object')
-        cli.stop('local run: the job file is no JSON object')
+        cli.stop(f'FALLBACK cloud: {unit} the job file is no JSON object', 3)
 
     def fall(why, started=False):   # before the client starts: "FALLBACK cloud:"; after: "FALLBACK cloud (started):"
         with contextlib.suppress(OSError):   # the job holds the whole prompt: never left behind

@@ -67,7 +67,7 @@ def runtime_up(name, timeout_sec=None):
 
 
 def runtime_lease_live(l):
-    """Check whether an auto-managed runtime lease stays alive (active matching agent command or within idle.graceMinutes)."""
+    """Check whether an auto-managed runtime lease stays alive (active matching agent command or used within idle.beatMinutes)."""
     if l.get('auto'):
         used = clock.parse(l.get('used'), naive=True)
         return bool(used) and (clock.now(naive=True) - used).total_seconds() / 60 < params.num('idle.beatMinutes') and leases.holder_alive(l) is not False

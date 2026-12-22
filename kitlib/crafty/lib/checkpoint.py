@@ -1,7 +1,7 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L20-39 wip · L42-146 verb"""
+Sections: L19-38 wip · L41-145 verb"""
 import contextlib, os, re
 import os.path as osp
 
@@ -11,7 +11,6 @@ from _kit.config import split_list
 from _kit.jsonio import read_json, read_text, write_atomic, write_state
 from _kit.paths import checkpoint_file, kit_path, kit_stamp, slug
 from _kit.proc import git
-from crafty.lib.dirs import dir_
 
 STEPS = ['worktree', 'commit', 'goals', 'loop', 'mr', 'review', 'ci', 'doc', 'tracker', 'merge', 'done']   # each: a steps.registry.json leaf's stage or a _fixed dev.<stage> row (lint STEP-LEAF)
 MARK = '<!-- checkpoint -->'
@@ -70,8 +69,8 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
         show_verb_inbox(['-Agent', agent])
     if not run and not read:
         run = f'adhoc-{slug(agent)}'
-    with contextlib.redirect_stdout(open(os.devnull, 'w', encoding='utf-8')):
-        dir_(agent=agent)
+    step = step.lower() if step.lower() in STEPS else step   # -Step Done: the step words match lower case below; a check id keeps its case
+    os.makedirs(osp.join(kit_path('agents'), slug(agent)), exist_ok=True)
     jf = checkpoint_file(agent, run, write=not read)
     mf = re.sub(r'\.json$', '.md', jf)
     if read:
@@ -94,7 +93,7 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
         s['dir'] = dir
         s['head'] = _git(dir, 'rev-parse', '--short', 'HEAD')[1]
         c['worktrees'] = list(dict.fromkeys([w for w in list(c.get('worktrees') or []) + [dir] if w]))
-    i = STEPS.index(step.lower()) if step.lower() in STEPS else -1
+    i = STEPS.index(step) if step in STEPS else -1
     c['steps'] = list(c['steps']) + [s]
     c['done'] = False
     c['updated'] = s['at']

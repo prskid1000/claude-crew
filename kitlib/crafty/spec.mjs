@@ -10,8 +10,8 @@
 // project's jsdom (no layout: sizes 0); no jsdom -> NOT RUN.
 // <spec>: paths (relative to --dir, default cwd; space/comma-separated) or a path part ("price-calc"); none = all (slow).
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
-// Sections: L22-26 kit paths · L28-162 spec shim · L164-224 registry · L226-272 runner · L273-336 angular · L337-378 jsdom ·
-//   L379-436 main
+// Sections: L22-26 kit paths · L28-167 spec shim · L169-229 registry · L231-277 runner · L278-341 angular · L342-383 jsdom ·
+//   L384-441 main
 import Module, { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
@@ -147,7 +147,12 @@ function expect(actual) {
     const ok = r.threw && (want === undefined || (typeof want === 'string' ? m.includes(want) : want instanceof RegExp ? want.test(m) : typeof want === 'function' ? r.e instanceof want : want?.message === m))
     if (ok === neg) throw new Fail(`expected function ${neg ? 'not ' : ''}to throw${want !== undefined ? ' ' + show(want) : ''}${r.threw ? `, it threw ${show(m)}` : ', it did not throw'}`)
    },
-   toThrowError: (a, b) => build(neg).toThrow(b !== undefined ? b : a),
+   toThrowError: (a, b) => {   // (Type, 'msg'): both must hold
+    if (b === undefined || typeof a !== 'function') return build(neg).toThrow(b !== undefined ? b : a)
+    const r = thrown(); const m = r.e?.message ?? String(r.e)
+    const ok = r.threw && r.e instanceof a && (b instanceof RegExp ? b.test(m) : m.includes(b))
+    if (ok === neg) throw new Fail(`expected function ${neg ? 'not ' : ''}to throw ${a.name} ${show(b)}${r.threw ? `, it threw ${r.e?.constructor?.name} ${show(m)}` : ', it did not throw'}`)
+   },
    toHaveBeenCalled: () => check(called().length > 0, 'to have been called'),
    toHaveBeenCalledTimes: (n) => check(called().length === n, `to have been called ${n} times (was ${actual?.calls?.count?.()})`),
    toHaveBeenCalledWith: (...a) => check(called().some((c) => equals(c, a)), `to have been called with ${show(a)} (calls: ${show(actual?.calls?.allArgs?.())})`),
@@ -275,7 +280,7 @@ if (!uniq.length) { say(`no spec files found under ${dir}`); process.exit(2) }
 const formsSpec = realAngular ? null : uniq.find((f) => /['"]@angular\/forms['"]/.test(readFileSync(f, 'utf8')))
 if (formsSpec) { realAngular = true; say(`real @angular/core (${relative(dir, formsSpec)} imports @angular/forms)`) }
 
-// no --tsconfig: each spec takes the nearest one from its folder up to --dir (a sub-project's baseUrl / paths: site-app 'app/...')
+// no --tsconfig: each spec takes the nearest one from its folder up to --dir (a sub-project's own baseUrl / paths)
 const TS_NAMES = ['tsconfig.spec.json', 'tsconfig.json']
 const tsFor = (spec) => {
  for (let d = dirname(spec); ; d = dirname(d)) {
