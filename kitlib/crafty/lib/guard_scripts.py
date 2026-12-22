@@ -8,7 +8,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-444 helpers · L447-1575 json walk · L1578-1616 edits · L1619-2152 commands · L2154-2211 agent id ·
-  L2213-2263 reads · L2265-2930 base tools"""
+  L2213-2263 reads · L2265-2933 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2886,8 +2886,9 @@ def check_base_tools(a, verb=None):
                     base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there; named files too (revy: 7k-token diffs of 2-3 files, usage -Context 12-21)
                     if (base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and len(pipe) == 1 and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
                             and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
-                        hit['cap'] = f'{base_} | head -n {GIT_CAP_LINES}'   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
-                        hit['more'] = 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {GIT_CAP_LINES + 1},{2 * GIT_CAP_LINES}p'
+                        gc = git_cap()
+                        hit['cap'], hit['n'] = f'{base_} | head -n {gc}', gc   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
+                        hit['more'] = 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p'
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')
@@ -2905,26 +2906,28 @@ def check_base_tools(a, verb=None):
     if hit['deny']:
         return hit['deny']
     if hit.get('cap'):
-        return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: first {GIT_CAP_LINES} lines shown; {hit["more"]}'])}
+        return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: first {hit["n"]} lines shown; {hit["more"]}'])}
     if notes:
         return {'note': '\n'.join(notes)}
     return None
 
 
-GIT_CAP_LINES = 300   # ~4k tokens of diff: under usage.context.bigResultTokens (5.9k)
+def git_cap():
+    """Lines a git diff / show may print: usage.context.bigResultTokens at ~27 tokens a diff line (300 lines gave 5.4-6.2k-token results, usage -Context 12-22)."""
+    return max(100, _int('usage.context.bigResultTokens') // 27)
 
 
 def _git_limited(g):
-    """A pipe step after git that keeps <= GIT_CAP_LINES lines: grep / wc / awk, head / tail -n N, sed -n a,bp, select -First N (CTX-2: | head -n 2000 or | cat passed)."""
-    lf, t = g['leaf'].lower(), ' '.join(g['args'])
+    """A pipe step after git that keeps <= git_cap() lines: grep / wc / awk, head / tail -n N, sed -n a,bp, select -First N (CTX-2: | head -n 2000 or | cat passed)."""
+    lf, t, cap_n = g['leaf'].lower(), ' '.join(g['args']), git_cap()
     if lf in ('grep', 'wc', 'awk'):
         return True
     if lf in ('head', 'tail'):
         m = re.search(r'(?:^|\s)(?:-n\s*|--lines[=\s]|-)([+-]?)(\d+)\b', t)
-        return not m.group(1) and int(m.group(2)) <= GIT_CAP_LINES if m else not re.search(r'(^|\s)-c\b', t)   # default 10 lines; tail -n +N, head -n -N, -c bytes: no line count
+        return not m.group(1) and int(m.group(2)) <= cap_n if m else not re.search(r'(^|\s)-c\b', t)   # default 10 lines; tail -n +N, head -n -N, -c bytes: no line count
     if lf == 'sed':
         rs = re.findall(r'(\d+)\s*,\s*(\d+)\s*p', t) if re.search(r'(^|\s)-n\b', t) else []
-        return bool(rs) and sum(int(b) - int(a) + 1 for a, b in rs) <= GIT_CAP_LINES
+        return bool(rs) and sum(int(b) - int(a) + 1 for a, b in rs) <= cap_n
     m = re.search(r'-(?:First|Last)\s+(\d+)', t, re.I) if lf in ('select-object', 'select') else None
-    return bool(m) and int(m.group(1)) <= GIT_CAP_LINES
+    return bool(m) and int(m.group(1)) <= cap_n
 adapters.register('guard', 'base-tools', {'check': check_base_tools})
