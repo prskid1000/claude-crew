@@ -1,6 +1,6 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-every secret-store file denied; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data.
+every secret-store file and a SQL client with a typed password or a remote host denied; guard paths and row counts; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import os
@@ -331,5 +331,23 @@ def test_open_file_skips_quoted_data_in_a_python_call():
     assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
     assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
+
+
+def test_guard_paths_and_row_counts(monkeypatch):
+    """One resolve for the guard's path rules: Git Bash /d/x only on Windows; a 1ek count keeps its mantissa (5e4 = 50000); a SQL
+    client with a typed password or a remote host is denied (_sql_cli), the local env, a prompt and quoted text pass."""
+    gd, gl = importlib.import_module('crafty.lib.guard'), importlib.import_module('crafty.lib.guard_localenv')
+    monkeypatch.setenv('KIT_GUARD_OS', 'linux')
+    assert gd.resolve('/d/x', '') == gd._full('/d/x') and gd.resolve('a$b', '/') is None
+    monkeypatch.setenv('KIT_GUARD_OS', 'windows')
+    assert gd.drive_path('/d/x') == 'd:/x' and gd.drive_path('/d') == 'd:/'
+    assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
+    sq = lambda c: gl.check_secrets({'raw': c, 'config': {'localEnv': {'envs': {'e': {'db': {'host': 'lane'}}}}}}) or ''
+    for c in ("mysql -uro -p'pw' -e 'SELECT 1'", 'MYSQL_PWD=x mysql -h 127.0.0.1', 'cd x && "C:/My SQL/mysql.exe" -h db.prod.example.com',
+              'psql postgresql://u:pw@db/app', 'sqlcmd -S stage,1433 -U sa', 'timeout 30 mysqldump --host=10.1.2.3 app'):
+        assert 'remote databases are queried only through' in sq(c), c
+    for c in ('mysql -h 127.0.0.1 -P 3307 -u root -p', 'mysql -h lane', 'psql -h localhost -p5432 -U me', 'sqlcmd -S . -h -1',
+              'git commit -m "deny mysql -h prod -px"'):
+        assert not sq(c), c
 
 

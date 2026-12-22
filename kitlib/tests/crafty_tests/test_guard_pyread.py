@@ -607,13 +607,3 @@ def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
     assert 'crafty.py gate' in msg['reader'] and 'Write, then run' not in msg['reader'] and 'Write, then run' in msg['kitty']
 
 
-def test_guard_paths_and_row_counts(monkeypatch):
-    """One resolve for the guard's path rules: Git Bash /d/x only on Windows; a 1ek count keeps its mantissa (5e4 = 50000)."""
-    gd, gl = importlib.import_module('crafty.lib.guard'), importlib.import_module('crafty.lib.guard_localenv')
-    monkeypatch.setenv('KIT_GUARD_OS', 'linux')
-    assert gd.resolve('/d/x', '') == gd._full('/d/x') and gd.resolve('a$b', '/') is None
-    monkeypatch.setenv('KIT_GUARD_OS', 'windows')
-    assert gd.drive_path('/d/x') == 'd:/x' and gd.drive_path('/d') == 'd:/'
-    assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
-
-

@@ -8,7 +8,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-444 helpers · L447-1501 json walk · L1504-1542 edits · L1545-2079 commands · L2081-2136 agent id ·
-  L2138-2188 reads · L2190-2852 base tools"""
+  L2138-2188 reads · L2190-2860 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2209,7 +2209,15 @@ def base_tool(tool):
     if re.match(r'^https?://(localhost|127\.[\d.]+|\[::1\])(:|/|$)', os.environ.get('ANTHROPIC_BASE_URL', ''), re.I) and (
             own := str(setting(f'guard.baseTools.local.{tool}', '') or '')):
         return own
-    if tool.lower() == 'sql':
+    if tool.lower() == 'sql':   # the allowed MCP SQL tool by name (the hook matcher's mcp__*sql|query*), else the generic one
+        for f in (os.path.join(paths.KIT_DIR, 'settings.local.json'), os.path.join(paths.KIT_DIR, 'settings.json'), os.path.expanduser('~/.claude/settings.json')):
+            try:
+                with open(f, encoding='utf-8') as fh:
+                    allow = ((json.load(fh) or {}).get('permissions') or {}).get('allow') or []
+            except (OSError, ValueError, AttributeError):
+                continue
+            if hit := next((t for t in allow if isinstance(t, str) and re.fullmatch(r'mcp__[\w-]+__\w*(sql|query)\w*', t, re.I)), None):
+                return f'{hit} (project + env; read-only)'
         return 'the read-only SQL MCP tool (ToolSearch query "sql")'
     return f'{tool} (not in your tools: ToolSearch select:{tool})' if tool.lower() in _DEFERRED else tool
 

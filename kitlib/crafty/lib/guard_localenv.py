@@ -1,9 +1,9 @@
 """Guard rules deployed-env, large-writes, secrets, full-tests.
 deployed-env (K56): no hand change of a deployed env's config or runtime without an owner's decision; large-writes: no bulk
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command reads
-the secret store; full-tests: no wide kit-tests run or whole product suite by an agent.
+the secret store or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L17-26 helpers · L29-72 deployed-env · L74-147 large-writes · L149-216 secrets · L219-254 full-tests"""
+Sections: L17-26 helpers · L29-72 deployed-env · L74-147 large-writes · L149-254 secrets · L257-292 full-tests"""
 import os
 import re
 
@@ -76,7 +76,7 @@ adapters.register('guard', 'deployed-env', {'check': check_deployed_env})
 _LW_TRIG = re.compile(r'create|generate_series|range|\bseq\b|executemany|recursive|infile|dump|\bcp\b|copy|robocopy|xcopy|archive|<|\.\.\d', re.I)
 _LW_ENVY = re.compile(r'^\s*(&\s*)?(pwsh\s+(-\S+\s+)*)?["\']?[^\s"\']*envy\.py', re.I)   # ref-ok: matches a typed shell launcher
 _LW_QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'')
-_LW_QEXE = re.compile(r'[\\/](mysql|mariadb|psql|sqlcmd|mysqladmin)(\.exe)?["\']$', re.I)
+_LW_QEXE = re.compile(r'[\\/](mysql|mariadb|mysqlsh|mysqldump|psql|sqlcmd|mysqladmin)(\.exe)?["\']$', re.I)
 _LW_CLIENT = re.compile(r'(?:^|[;&|(]\s*|\n\s*)(?:&\s*)?(?:\w+=\S*\s+)*(mysql|mariadb|psql|sqlcmd|mysqladmin)(\.exe)?(\s|$)', re.I | re.M)
 _LW_PORT = re.compile(r'(?:\s-P\s*|--port[= ]|\bpsql\b[^|;&]*\s-p\s*|\bMYSQL_TCP_PORT=)(\d+)', re.I)
 # the count bound to its generator; 1ek alone with <= 4 digits before e (a uuid group or a sha is an id, not a count)
@@ -191,8 +191,46 @@ _SEC_MSG = [
 ]
 
 
+# owner 2026-12-22: staging / prod queries ran mysql -p<password> -h <remote>: a SQL client with a password on its command line or a
+# non-local host is denied; remote SQL goes through the read-only SQL MCP tool (envy and kit scripts pass MYSQL_PWD in the child env)
+_SQL_CLI = re.compile(r'(?:^|[;&|(\n]\s*)(?:&\s*)?(?:\w+=\S*\s+|(?:timeout\s+\S+|nohup|sudo|env|exec|command|time)\s+)*(?:\S*[\\/])?(mysql|mariadb|mysqlsh|mysqldump|psql|sqlcmd)(?:\.exe)?(?=\s|$)([^;&|\n]*)', re.I)
+_SQL_PWENV = re.compile(r'\b(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)\s*=\s*(?!["\']{2}|\s|$)', re.I)
+_SQL_PW = {'sqlcmd': re.compile(r'\s-P\s*\S'), 'psql': re.compile(r'\w:[^@\s/]+@')}   # case-sensitive: sqlcmd -P / mysql -p are passwords
+_SQL_PW_MY = re.compile(r'\s(-p\S|--password=)|\w:[^@\s/]+@')
+_SQL_HOST = {'sqlcmd': re.compile(r'\s-S\s*(?:tcp:)?([^\s,]+)')}
+_SQL_HOST_ANY = re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|@([\w.-]+)')
+
+
+def _sql_cli(a):
+    """A SQL client with a password on its command line or a non-local host -> the deny text, else None."""
+    raw = str(a.get('raw') or '')
+    # a short quoted word is its text (-p'x', -h "db"); longer quoted text is data (a message naming mysql)
+    bare = _LW_QUOTED.sub(lambda q: (m.group(1) if (m := _LW_QEXE.search(q.group(0))) else
+                                     q.group(0)[1:-1] if re.fullmatch(r'.[^\s;&|]*.', q.group(0)) else '""'), raw)
+    envs = ((a.get('config') or {}).get('localEnv') or {}).get('envs') or {}
+    local = {str(((ev or {}).get('db') or {}).get('host') or '').lower() for ev in (envs.values() if isinstance(envs, dict) else []) if isinstance(ev, dict)}
+    for m in _SQL_CLI.finditer(bare):
+        cli, args = m.group(1).lower(), ' ' + m.group(2)
+        why = None
+        if _SQL_PWENV.search(raw) or (_SQL_PW.get(cli) or _SQL_PW_MY).search(args):
+            why = 'a password on the command line'
+        else:
+            for hm in (_SQL_HOST.get(cli) or _SQL_HOST_ANY).finditer(args):
+                h = (hm.group(1) or hm.group(len(hm.groups()))).lower()
+                if not (re.fullmatch(r'localhost|127(\.\d+){3}|::1|\[::1\]|\.|\(local\)', h) or h in local):
+                    why = f'host {h} (not the local env)'
+                    break
+        if why:
+            from crafty.lib.guard_scripts import base_tool   # lazy: guard_scripts imports this module
+            return (f'kit guard: {cli} with {why}: staging, production and other remote databases are queried only through {base_tool("SQL")}; '
+                    'the local env: that tool\'s local target, or envy.py sql -Fix for one lane DML (coordinator, kitty, datay). Never type a DB password.')
+    return None
+
+
 def check_secrets(a, verb=None):
-    """Guard rule secrets: no command reads or prints the secret store's files."""
+    """Guard rule secrets: no command reads or prints the secret store's files, or runs a SQL client with a password or a remote host."""
+    if why := _sql_cli(a):
+        return why
     sec_cmd = str(a.get('raw') or '')
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:
