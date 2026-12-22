@@ -285,7 +285,7 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     assert pg.api_beat_flag() is None   # under the cap
     monkeypatch.setattr(T, '_ensure', lambda: 'apifake')   # a later beat reuses a view (supervise.apiCacheMinutes); a kit write, fresh or age refetch
     racing = []   # a kit write that lands during the view: that view is not kept
-    monkeypatch.setattr(T, '_view', lambda x: (racing and (time.sleep(0.05), T.clear_memo(x), racing.pop()), adapters.invoke('tracker', 'apifake', 'view', {'id': x}))[-1])
+    monkeypatch.setattr(T, '_view', lambda x: (racing and (T.clear_memo(x), racing.pop()), adapters.invoke('tracker', 'apifake', 'view', {'id': x}))[-1])
 
     def beat(step=lambda: None, fresh=False):
         pg.start_api_beat(), T._MEMO.clear(), step(), T.get_task('P1', fresh=fresh)

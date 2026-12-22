@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L36-85 hooks · L88-170 setup · L173-441 helpers · L444-653 reads · L656-1128 writes · L1131-1241 prior ·
-  L1244-1412 ask bugs
+Sections: L36-85 hooks · L88-170 setup · L173-441 helpers · L444-647 reads · L650-1122 writes · L1125-1235 prior ·
+  L1238-1406 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -484,12 +484,12 @@ def get_task(task_id, fresh=False):
         if bf and osp.isfile(bf):
             with open(bf, encoding='utf-8') as h:
                 return json.load(h)
-    if not fresh and (o := adapters.ttl_get(_memo_name(k), _drop_at())):   # an earlier beat's view (supervise.apiCacheMinutes)
+    if not fresh and (o := adapters.ttl_get(_memo_name(k))):   # an earlier beat's view (supervise.apiCacheMinutes)
         return o
-    t0, v = time.time(), _view(task_id)
+    d0, v = read_text(_drop_stamp()), _view(task_id)
     if v and v.get('name'):
         _MEMO[k] = (time.time(), v)
-        if t0 > _drop_at():   # a write landed during the view: not kept across beats
+        if read_text(_drop_stamp()) == d0:   # a write landed during the view: not kept across beats (stamp vs stamp: no clock mix)
             adapters.ttl_put(_memo_name(k), v)
         with contextlib.suppress(OSError, TypeError, ValueError):
             if bf:
@@ -507,7 +507,8 @@ def clear_memo(task_id=''):
     _MEMO.pop(k, None)
     with contextlib.suppress(OSError):   # a view begun before it is not kept across beats (get_task)
         os.makedirs(osp.dirname(_drop_stamp()), exist_ok=True)
-        open(_drop_stamp(), 'w').close()
+        with open(_drop_stamp(), 'w', encoding='utf-8') as h:
+            h.write(f'{time.time_ns()} {os.getpid()}')   # each write a new text: get_task compares it, not times
     for f in glob.glob(osp.join(glob.escape(kit_path('cache')), 'api-memo', '*', glob.escape(_memo_name(k)))):
         with contextlib.suppress(OSError):
             os.remove(f)
@@ -515,13 +516,6 @@ def clear_memo(task_id=''):
 
 def _drop_stamp():
     return osp.join(kit_path('cache'), 'api-memo', 'tracker-writes.stamp')
-
-
-def _drop_at():
-    try:
-        return osp.getmtime(_drop_stamp())
-    except OSError:
-        return 0.0
 
 
 def _plain_markers(v):
