@@ -1,6 +1,6 @@
 """phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-53 helpers · L56-167 up"""
+Sections: L23-53 helpers · L56-168 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -117,7 +117,8 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             else:
                 if not osp.exists(c['emulator']):
                     raise Throw(f"no emulator at {c['emulator']} - set ANDROID_HOME (or ANDROID_SDK_ROOT)")
-                start_detached(c['emulator'], a, osp.dirname(c['emulator']), log=osp.join(c['out'], f'emulator-{name}.log'))
+                with open(osp.join(c['out'], f'emulator-{name}.log'), 'w') as lf:   # stdout given: its own session, no setsid needed
+                    start_detached(c['emulator'], a, osp.dirname(c['emulator']), stdout=lf)
             say(f'{name} booting on {serial} ...')
             # gate ledger entry: the booting emulator's memory
             wait_poll(3)
