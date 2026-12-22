@@ -1,8 +1,9 @@
 """crafty pipes: wait for MR / PR pipelines and print one JSON status line.
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
-Exit codes: 0 printed · 2 usage (no MR found).
-Sections: L16-62 state · L65-141 pipes
+Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled or a bad url (-UntilMerged: closed too) · 2 usage (no MR found) ·
+4 still running after -MaxMinutes (rerun it). Run it in the background: its end wakes you (crew SKILL "Waits").
+Sections: L17-63 state · L66-143 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -138,4 +139,5 @@ def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = Fal
         print(json.dumps({'done': not busy, 'findings': fs}, separators=(',', ':'), ensure_ascii=False))
         return 0
     print(json.dumps({'done': not busy, 'mrs': states}, separators=(',', ':'), ensure_ascii=False))
-    return 0
+    red = ('failed', 'canceled', 'bad-url') + (('closed',) if until_merged else ())
+    return 4 if busy else 1 if any(s['status'] in red for s in states) else 0

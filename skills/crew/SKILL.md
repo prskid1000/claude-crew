@@ -42,10 +42,39 @@ AGENTS.md "Base tools"; .ipynb: NotebookEdit. The guard's caps per class: `guard
 - **File inspection:** never a bare path as a command. Read the top 40 lines (`Sections:` map), then ranges; lookups:
   Grep or LSP. A growing log from the last line seen, an image once. A kit script is run, never read whole. WebFetch: a
   prompt naming the one section (heading) you need.
-- **Waits:** foreground `timeout` <= `guard.fgTimeoutMaxSec`, Monitor <= `guard.warmSec`, then end your turn for its
-  notice; kit waits return early: rerun them. A workflow step never ends on a running command: an until-loop of <= 90 s,
-  Read only new lines. Files, large writes, Python: AGENTS.md.
+- Waits: "Waits" below. Files, large writes, Python: AGENTS.md.
 - **Resources** (env service, tab, phone, build): lease only what your item declares, release when done (`idle.graceMinutes`).
+
+## Waits
+One structure for every agent and the coordinator (owner 2026-12-22). A wait costs one turn: the one that handles its result.
+- **First:** do every step that does not need the result; start the wait before it so both overlap.
+- **My command, <= 30 s:** foreground Bash, `timeout` <= `guard.fgTimeoutMaxSec`.
+- **My command, longer:** Bash `run_in_background: true`, no timeout; end your turn idle. Its exit wakes you; Read its
+  output file from the line you need.
+- **A kit process with an end:** its wait verb in the background, then end your turn:
+  - CI: `crafty.py pipes -Mrs <repo!iid> -MaxMinutes 55` (0 green, 1 red, 4 still running)
+  - tests: `kit_tests.py ...` itself (it queues for a slot; 3 = queued 60 min)
+  - deploy: `bossy.py deploy watch -Env <env>`; env: `envy.py wait ... -Timeout 3300`; phone: `phoney.py acquire ...`
+  - owner answer: `bossy.py decide wait -Id <id> -MaxMinutes 55`; tracker: `crafty.py tracker wait <id> <status> -MaxMinutes 55`
+  - land: `bossy.py land status` after the board msg LANDED / BOUNCED, never in a loop
+- **Another agent:** `bossy.py board msg -To <agent>` what you need, end your turn; the reply reaches you.
+- **A person:** `bossy.py decide ask`; that item waits, the rest go on.
+- **A stream you act on per line** (log errors, per-step progress): Monitor filtered with `grep --line-buffered` to the
+  lines you act on, every failure signature included, `timeout_ms` <= `guard.warmSec`. The only Monitor use.
+- **A time:** `board msg -To coordinator -Kind note` with the time; crew agents create no crons.
+- **Never:** a foreground `sleep` over 5 s, a Monitor as a wait or re-armed to wait longer, polling the board, `land status`,
+  `decide list` or a pipeline in a loop.
+- **No verb for it:** `bossy.py learn -Kind friction -Text "<wait> has no wait verb"`; meanwhile one background
+  `timeout 3300 bash -c 'until <check>; do sleep 20; done'` (every failure state in `<check>`).
+- **On waking:** 0: go on; non-zero: its last line names the state (red job, timeout): act on it. Timeout twice:
+  `board msg -To coordinator`. A message woke you: `board inbox`, then check your wait's output file for an exit.
+- **Workflow agents (`STEP:` prompts):** never end the turn on a running command (the step returns hollow): foreground
+  slices of the verb (Bash `timeout` <= `guard.fgTimeoutMaxSec`), or an until-loop of <= 90 s on a background job's
+  output file; rerun until a final state.
+- **Coordinator:** one background `bossy.py wake wait -MaxMinutes 55` while anything runs; do each WAKE line (it names
+  the SendMessage), then rerun it. Heartbeat cron: safety net only (ROUTER.md "Coordinator").
+- **Why:** a background job costs no tokens while it runs; each poll or Monitor event is a turn that re-reads your context
+  (2026-12-22: ~1,900 wait turns, ~160M cache-read tokens a day).
 
 ## Learn and end
 - **Learn:** `bossy.py learn -Skill <your skill> -Kind <kind> -Text "<what + fix>" [-Ref <id>]`: a surprise `friction`,

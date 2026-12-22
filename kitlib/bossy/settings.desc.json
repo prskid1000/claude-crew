@@ -147,7 +147,7 @@
   "guard.activeWorkHours": "Age under which runtime work/ write marks a run in progress that guard keeps from deletion; higher = kept longer",
   "guard.repeatStop": "Denies of one call, or one rule in a row, before guard leads with STOP line; higher = later STOP (denies)",
   "guard.repeatWindowSec": "Window in which one rule's denies count as in a row for STOP line; higher = more STOP lines",
-  "guard.warmSec": "Longest Monitor or foreground sleep subagent may idle; higher = longer waits, cache may expire; lower = more re-arms; 0 = off",
+  "guard.warmSec": "Longest Monitor (streams) or foreground sleep a subagent may idle, under its cache life; longer: background; 0 = off",
   "guard.writeMaxChars": "Largest file body shell redirect or heredoc may write before guard demands Write; higher = bigger shell writes (chars)",
   "guard.writeMaxLines": "Longest file body shell redirect or heredoc may write before guard demands Write; higher = longer shell writes",
   "guard.writeRoots": "Extra folders (~ = home) agents may create files in beyond workspace, kit, worktrees; personal layer only; empty = built-ins (list)",

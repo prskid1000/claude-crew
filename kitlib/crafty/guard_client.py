@@ -874,19 +874,41 @@ def wf_wait_sec(fg_max):
     return max(10, (fg_max or 120) - 30)
 
 
+WAIT_HOW = ('a long wait is one background command whose exit wakes you: Bash run_in_background true, no timeout (a kit wait verb: bossy.py '
+            'deploy watch, crafty.py pipes -MaxMinutes 55, bossy.py land wait, decide wait, envy wait; else the command itself), then end your '
+            'turn idle. Monitor only for a stream you act on per line (grep --line-buffered){cap}. skills/crew/SKILL.md "Waits"')
+ONE_SHOT_RX = (r'(?i)\buntil\b|\bwhile\b[^;]*;[^;]*\bsleep\b|\b(?:land\s+(?:status|wait)|decide\s+(?:watch|wait)|deploy\s+watch|pipes\b|tracker\s+wait|'
+               r'wake\s+wait|envy\.py\s+wait|kit_tests\.py)')
+
+
+def agent_ttl_sec(agent_type):
+    """An agent file whose front matter sets cacheTtl: 1h (dec-set-prompt: TTL per agent) -> 3300 s of warm cap, else 0."""
+    if not re.fullmatch(r'[\w-]{1,40}', str(agent_type or '')):
+        return 0
+    try:
+        with open(osp.join(KIT, 'agents', f'{agent_type}.md'), encoding='utf-8') as fh:
+            head = fh.read(3000)
+    except OSError:
+        return 0
+    return 3300 if re.search(r'(?m)^\s*cacheTtl:\s*["\']?1h\b', head.split('\n---', 1)[0]) else 0
+
+
 def warm_rule(tn, ti, sub):
-    """Subagents only: the main session writes its cache with a 1 h life."""
+    """Monitor on a one-shot wait (every session): denied. Subagents: the warm cap (the main session writes its cache with a 1 h life)."""
+    if tn == 'Monitor' and re.search(ONE_SHOT_RX, str(ti.get('command') or '')) and not in_workflow(sub):   # G3: one notification = a background command
+        deny(f'kit guard: a Monitor on a one-shot wait polls a turn per event; {WAIT_HOW.format(cap="")}')
     w = param('guard.warmSec') if sub else 0
     if not w:
         return
+    if tn == 'Monitor' or re.search(r'(?i)\bsleep\b', str(ti.get('command') or '')):   # only on a wait: one agent-file read
+        w = max(float(w), agent_ttl_sec((HOOK or {}).get('agent_type')))
     w = _js(w)
     fg = _js(wf_wait_sec(param('guard.fgTimeoutMaxSec')))
     wf_how = (f"you run as a workflow step: ending your turn ends the step with your result as it stands, so a Monitor notice never reaches you. Wait in the "
               f"foreground: a kit wait (decide wait, envy wait), or Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read"
               f" the background command's output file; repeat "
               f"until it exits, then finish the step")
-    how = [f'wait in slices of <= {w} s (guard.warmSec): a Monitor with timeout_ms <= {_js(float(w) * 1000)} (it returns at once: end your turn for its '
-           f'notice, re-arm only on the expiry notice); a long command: run_in_background, then that Monitor; kit waits (decide wait, envy wait) return within it, rerun them']
+    how = [WAIT_HOW.format(cap=f', timeout_ms <= {_js(float(w) * 1000)} (guard.warmSec: the subagent cache life)')]
 
     def wf():   # read only on a deny path
         if in_workflow(sub):
@@ -896,7 +918,7 @@ def warm_rule(tn, ti, sub):
         deny(f'kit guard: {wf_how}')
     tmo = ti.get('timeout_ms')
     if tn == 'Monitor' and float(300000 if tmo is None else tmo) > float(w) * 1000:
-        deny(f'kit guard: a Monitor over {w} s lets your prompt cache expire (5 min) while you idle: the next call re-writes your whole context. {how[0]}')
+        deny(f'kit guard: a Monitor over {w} s outlives your prompt cache (guard.warmSec); a Monitor is no wait: {how[0]}')
     if tn == 'Monitor' and re.match(r'^\s*sleep\s+\d+\s*(;\s*echo\b[^;|&]*)?$', str(ti.get('command') or '')):   # site-fixes-63ym
         deny(f'kit guard: a sleep-only Monitor is no wait (Monitor returns at once). {how[0]}')
     if tn in ('Bash', 'PowerShell') and ti.get('run_in_background') is not True:
@@ -908,7 +930,7 @@ def warm_rule(tn, ti, sub):
             s = max(s, v)
         if s > float(w):
             wf()
-            deny(f'kit guard: sleep {_js(s)} in the foreground lets your prompt cache expire (5 min): the next call re-writes your whole context. {how[0]}')
+            deny(f'kit guard: sleep {_js(s)} in the foreground is a poll: {how[0]}')
 
 
 # ---- main

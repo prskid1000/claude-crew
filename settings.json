@@ -140,6 +140,30 @@
      }
     ]
    }
+  ],
+  "Stop": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python",
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "stop-wait", "-Event", "stop"],
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "SubagentStop": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python",
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "stop-wait", "-Event", "subagent"],
+      "timeout": 10
+     }
+    ]
+   }
   ]
  }
 }

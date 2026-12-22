@@ -190,7 +190,7 @@
     "servers": "^(sqlservr|postgres|mysqld|mariadbd|redis-server|memurai|mongod|elasticsearch|rabbitmq.*|erl|nginx|httpd|w3wp)$",
     "vms": "^(vmmem.*|vmwp|vmcompute|wsl.*|wslservice|VirtualBox.*|VBox.*|vmware.*|com\\.docker.*|docker.*|qemu.*)$",
     "windowsPath": "(?i)^[a-z]:\\\\Windows\\\\|\\\\DriverStore\\\\|\\\\Program Files( \\(x86\\))?\\\\(Microsoft|Windows|Intel|Lenovo|Realtek|NVIDIA|Common Files)\\\\" },
-  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "md-pass2: owner correction 2026-12-22 rewrote the crew contract as plain sentences (+120 tokens per crew agent); pass B trims", "devy": 6106, "revy": 6093, "checky": 6208, "kitty": 4265, "briefy": 4686, "rechy": 3444, "datay": 3474, "opsy": 5090, "watchy": 4936, "vidy": 4653, "steppy": 822}},
+  "caps": {"content": 44, "plumbing": 9, "start": {"_why": "owner 2026-12-22 (wait-build): one crew SKILL Waits section replaces the scattered wait rules; ~1,900 wait turns/day to remove", "devy": 6504, "revy": 6490, "checky": 6653, "kitty": 4757, "briefy": 5178, "rechy": 3936, "datay": 3966, "opsy": 5587, "watchy": 5412, "vidy": 5138, "steppy": 821}},
   "renamed": { "dev-agent": "devy", "mr-reviewer": "revy", "qa-tester": "checky", "qa-verifier": "checky", "kit-auditor": "kitty", "kit-audit": "kitty", "tech-audit": "revy",
    "dev-wave": "buildy", "test-and-close": "testy", "kit-retro": "learny", "kit.ps1": "bossy.py", "kitflow.py": "kitbag.py", "paths.json": "kit.example.json", "migrations.py": "devtools.py", "tech-audit.py": "devtools.py",
    "CONTRIBUTING.md": "README.md", "examples/rules.md": "README.md", "multi-agent.md": "AGENTS.md",
@@ -213,7 +213,7 @@
   "runtime": {
    "work": "work/", "cache": "cache/", "logs": "logs/", "waves": "work/waves/", "qa-runs": "work/qa-runs/",
    "board": "work/board/", "live-sessions": "work/live-sessions/", "briefs": "work/briefs/", "phones": "work/phones/", "wt-slots": "work/wt-slots/", "qa-seats": "work/qa-seats/",
-   "launches": "work/launches/", "decisions": "work/decisions/", "disputes": "work/disputes/",
+   "launches": "work/launches/", "decisions": "work/decisions/", "disputes": "work/disputes/", "wake": "work/wake/",
    "deploys": "work/deploys/", "audits": "work/audits/", "docs": "work/docs/", "evidence": "work/evidence/",
    "shots": "work/shots/", "chrome-profiles": "cache/chrome-profiles/", "sessions": "cache/sessions/",
    "tokens": "cache/tokens/", "tsbuild": "cache/tsbuild/", "check-builds": "cache/check-builds/", "check-stamps": "cache/check-stamps/", "check-logs": "logs/check-logs/", "android-swarm": "cache/android-swarm/",
@@ -244,7 +244,7 @@
     ["://[^/\\s:@]+:[^/\\s@]+@", "://[redacted]@"], ["[\\w.+-]+@[\\w-]+(\\.[\\w-]+)*\\.[A-Za-z]{2,}\\b", "[email]"]] },
   "keep": { "_readme": "cleanup: hours an entry of the path stays after its last write ([hours, newest N kept]); unnamed entries: 72 h in the runtime root, 168 h in work/, 720 h in cache/ and logs/ (.state: never).",
    "sessions": 8, "tokens": 8, "android-tmp": 72, "shots": 72, "launches": 72, "agents": 168, "node-spec": 168, "apks": [72, 3], "evidence": 168, "waves": 168, "board": 168,
-   "qa-seats": 168, "decisions": 336, "briefs": 720, "docs": 720, "tsbuild": 720, "check-logs": 72, "audit": 720, "retros": 2160, "kitty-audits": 2160, "media": 168, "background": 72, "tmp": 24 }
+   "qa-seats": 168, "decisions": 336, "briefs": 720, "docs": 720, "tsbuild": 720, "check-logs": 72, "audit": 720, "retros": 2160, "kitty-audits": 2160, "media": 168, "background": 72, "tmp": 24, "wake": 24 }
  },
  "api": { "tokenFields": null,"defaultUser": null},
  "docs": { "weights": {}, "shapes": {},"presets": {}},

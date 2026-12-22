@@ -278,6 +278,16 @@ def test_answer_on_an_env_fix_record_is_refused(kit_env, monkeypatch, capsys):
     assert decide.decide('answer', id_='dec-e', answer='A') == 1 and capsys.readouterr().out.startswith('REFUSED decide answer: dec-e is an ENV-FIX')
 
 
+def test_ask_and_answer_write_wake_rows(kit_env, capsys):   # the coordinator's wake wait brings each ask; an answer wakes the asking agent
+    import glob
+    from _kit import wake
+    assert decide.decide('ask', kind='envfix', agent='devy-1', item='i1', question='The local DB is down: start it?') == 0
+    did = capsys.readouterr().out.split()[1]
+    assert decide.decide('answer', id_=did, answer='done: started', by='coordinator') == 0
+    rows = [json.loads(ln) for f in sorted(glob.glob(f'{wake.wake_dir()}/*.jsonl')) for ln in open(f, encoding='utf-8')]
+    assert [(r['agent'], r['source']) for r in rows] == [('coordinator', 'decide-ask'), ('devy-1', 'decide-answer')]
+
+
 def test_option_label_keeps_its_comma():
     named = cli.parse(decide.decide, ['ask', '-Options', 'A: waive, merge on CI: yes — x', 'B: keep — y'], 'decide')[1]
     assert decide.option_parts(named['options']) == ['A: waive, merge on CI: yes — x', 'B: keep — y']

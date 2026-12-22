@@ -6,10 +6,11 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L18-64 verbs · L67-203 parse · L206-315 run · L318-345 dispatch"""
+Sections: L19-65 verbs · L68-204 parse · L207-317 run · L320-347 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
+from .wake import post_verb
 
 PENDING = 'pending'   # VERBS value 'pending:<area>': not ported yet -> exit 2 with the area that owns it
 ON_ERROR = None       # $KitVerbOnError: an entry's fn(exc) run after a crash is logged, before 'FAILED' (e.g. a lease release)
@@ -312,6 +313,7 @@ def run_verb(script, verb, fn, tokens, usage=''):
             if clock:
                 log.write_log('clock', 'end', {**clock, 'rc': rc})
             log.write_log('calls', 'end', {'pid': os.getpid(), 'rc': rc, 'ms': int((time.time() - t0) * 1000), **({'error': why[:300]} if why else {})})
+        post_verb(script, log.CALL['verb'], rc)   # a wait verb's end wakes its agent (crew SKILL "Waits")
     return rc
 
 

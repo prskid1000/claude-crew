@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-139 helpers · L142-225 ask · L228-303 list · L306-374 answer · L377-400 wait · L403-565 record · L568-697 check ·
-  L700-750 verb"""
+Sections: L22-139 helpers · L142-228 ask · L231-306 list · L309-379 answer · L382-405 wait · L408-570 record · L573-702 check ·
+  L705-755 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -206,6 +206,9 @@ def _ask(d, a):
     _save(d, o)
     if task:
         _track_decision(task, o['id'])
+    if not sr:   # the coordinator's wake wait brings the ask (bossy SKILL E1, E4)
+        from _kit import wake
+        wake.post('coordinator', 'decide-ask', None, f"{o['id']} ({a['agent'] or '?'}): {q[:120]}")
     if a['kind'] == 'envfix':
         _note(a['contracts'], f"## ENV-FIX NEEDED {o['id']} ({a['agent']}, item {a['item']}){f' [Task: {task}]' if task else ''}\n{q}\nDone: pending (the coordinator appends it below)")
         print(f"ENV-FIX {o['id']} pending: the coordinator fixes the local env; item {a['item']} waits. Wait: bossy.py decide wait -Id {o['id']}")
@@ -326,6 +329,8 @@ def _answer(d, a, crew):
     rn = a['rationale']
     _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
     print(f"answered {i} ({o.get('agent') or ''}, item {o.get('item') or ''}): {ans}")
+    from _kit import wake
+    wake.post(str(o.get('agent') or 'coordinator'), 'decide-answer', None, f'{i}: {ans}')
     opts = o.get('options') or []
     labels = ' '.join(str(x.get('label') or '') for x in opts if isinstance(x, dict))
     is_scope = o.get('gate') == 'scope' or bool(re.search(r'\boutside\b[^.?]{0,60}\b(area|paths?|scope)\b|\bscope[- ]?(ok|word|record)\b', f"{o.get('question') or ''} {labels}", re.I))

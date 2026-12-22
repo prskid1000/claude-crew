@@ -753,4 +753,7 @@ def _run(argv, out):
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)   # each line as printed: a queued run into a file showed nothing for ~40 min (KT-flush)
-    sys.exit(run(sys.argv[1:]))
+    code = run(sys.argv[1:])
+    from _kit import wake
+    wake.post('', 'kit_tests.py', code)   # a background run's end wakes its agent (crew SKILL "Waits")
+    sys.exit(code)

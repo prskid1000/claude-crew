@@ -324,6 +324,17 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     assert (tv._tracker(['files']), tv._tracker(['files', 'T1', '-Save'])) == (2, 1)
 
 
+def test_tracker_wait_exits_on_status_or_cap(tr, capsys, monkeypatch):   # tracker wait: 0 at a wanted status, 4 at -MaxMinutes
+    from crafty.lib import tracker_verb as tv
+    tr('none')
+    seen = iter(['to do', 'in review', 'in test'])
+    monkeypatch.setattr(tv.tracker, 'get_task', lambda i: {'id': i, 'status': next(seen)})
+    monkeypatch.setenv('KIT_POLL_MS', '1')
+    assert tv._tracker(['wait', 'T1', 'In Test,closed']) == 0 and capsys.readouterr().out.strip() == 'T1 in test'
+    monkeypatch.setattr(tv.tracker, 'get_task', lambda i: {'status': 'to do'})
+    assert tv._tracker(['wait', 'T1', 'closed', '-MaxMinutes', '0']) == 4 and 'T1 still to do after 0 min' in capsys.readouterr().out
+
+
 def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     tr('clickup', dry=True)
     assert adapters.invoke('tracker', 'clickup', 'url', {'id': 'abc'}) == 'https://app.clickup.com/t/abc'

@@ -1,0 +1,122 @@
+"""wake: the coordinator's one event wait and the Stop / SubagentStop hooks that check a wait has a waker (skills/crew/SKILL.md "Waits").
+Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 10]   (run in the background; rerun after each return)
+       bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
+wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
+rc=<n> <text>: <relay>'. Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
+stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs; H2 a
+subagent whose last message says it waits while none of its background tasks runs. No background_tasks in the input: allowed.
+Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
+
+Sections: L19-89 wait · L92-122 stop-wait"""
+import glob, json, sys, time
+import os.path as osp
+from typing import Literal
+
+from _kit import cli, jsonio, wake as wk
+from bossy.lib import board
+
+
+# ---- wait: the coordinator's relay of wake rows
+
+def _read(f, off):
+    """Rows after byte off -> (rows, new offset)."""
+    rows = []
+    try:
+        with open(f, 'rb') as fh:
+            fh.seek(off)
+            data = fh.read()
+    except OSError:
+        return rows, off
+    cut = data.rfind(b'\n') + 1   # a half-written last line waits for its end
+    for ln in data[:cut].splitlines():
+        try:
+            rows.append(json.loads(ln))
+        except ValueError:
+            pass
+    return rows, off + cut
+
+
+def _line(r, me, live):
+    """A row -> its WAKE line, '' when no relay is due."""
+    ag, src, rc, text = str(r.get('agent') or ''), r.get('source') or '?', r.get('rc'), r.get('text') or ''
+    what = f"{src}{'' if rc is None else f' rc={rc}'}{f' {text}' if text else ''}"
+    if ag == me:
+        return f"WAKE {me} {what}: bossy.py board inbox -Agent {me}" if src == 'board-msg' else f'WAKE {me} {what}'
+    mine = [e for e in live if e.get('agent') == ag and e.get('status') != 'left']
+    if not mine:
+        return ''
+    tr = str(mine[-1].get('transcript') or '')
+    try:
+        if tr and osp.getmtime(tr) > float(r.get('ts') or 0):
+            return ''
+    except OSError:
+        pass
+    relay = board.send_to(ag, rows_=live)
+    return '' if relay.startswith('bossy.py board msg') else f'WAKE {ag} {what}: {relay} "WAKE: {what}; read its output, then go on"'
+
+
+def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 10):
+    """bossy.py wake wait: the first new wake rows, one WAKE line each."""
+    from _kit.os_ import wait_change
+    d, me = wk.wake_dir(), agent or 'coordinator'
+    cf = osp.join(d, f'.seen-{me}.json')
+    seen = jsonio.read_json(cf)
+    files = lambda: sorted(glob.glob(osp.join(d, '*.jsonl')))
+    if not isinstance(seen, dict):   # the first wait: history is not replayed
+        seen = {'offsets': {osp.basename(f): osp.getsize(f) for f in files()}, 'pending': []}
+    offs, pending, out = seen.get('offsets') or {}, list(seen.get('pending') or []), []
+
+    def ready():
+        fs = files()
+        for n in set(offs) - {osp.basename(f) for f in fs}:   # dropped by cleanup
+            offs.pop(n)
+        for f in fs:   # a file new since the last wait: read from its start
+            rows, offs[osp.basename(f)] = _read(f, int(offs.get(osp.basename(f)) or 0))
+            pending.extend(rows)
+        now, live = time.time(), None
+        for r in [r for r in pending if r.get('agent') == me or now - float(r.get('ts') or 0) >= grace_sec]:
+            pending.remove(r)
+            live = board.rows() if live is None else live
+            if ln := _line(r, me, live):
+                out.append(ln)
+        return out
+    wait_change(ready, [d], max_minutes * 60, min(grace_sec, 10), backstop=min(grace_sec, 10), names=False)
+    jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': pending}))
+    if not out:
+        print(f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait')
+        return 4
+    print('\n'.join(out))
+    return 0
+
+
+# ---- stop-wait: Stop (H1) and SubagentStop (H2) hooks
+H1 = ('agents are live and no `bossy.py wake wait` runs: start it as one background command (run_in_background, -MaxMinutes 55), '
+      'then end your turn (skills/crew/SKILL.md "Waits", Coordinator)')
+H2 = ('your wait has no waker: none of your background commands runs. Start the wait as one background command whose exit wakes you '
+      '(a kit wait verb or the command itself), or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
+
+
+def stop_verdict(j, event, live=None):
+    """Hook input -> the block reason, '' to allow. live: the board's active rows (None: read them)."""
+    bt = j.get('background_tasks')
+    if j.get('stop_hook_active') or not isinstance(bt, list):
+        return ''
+    run = [t for t in bt if isinstance(t, dict) and str(t.get('status') or 'running').lower() in ('running', 'pending')]
+    if event == 'subagent':
+        from bossy.lib.waits import _SAID
+        return H2 if not run and _SAID.search(str(j.get('last_assistant_message') or '')) else ''
+    if any('wake wait' in str(t.get('command') or '') for t in run):
+        return ''
+    return H1 if (board.active() if live is None else live) else ''
+
+
+@cli.quiet
+def stop_wait(event: Literal['stop', 'subagent'] = 'stop'):
+    """bossy.py stop-wait: the Stop / SubagentStop hook (settings.json)."""
+    try:
+        j = json.loads(sys.stdin.read() or '{}') if not sys.stdin.isatty() else {}
+    except ValueError:
+        return 0
+    if why := stop_verdict(j if isinstance(j, dict) else {}, event):
+        print(json.dumps({'decision': 'block', 'reason': why}))
+    return 0

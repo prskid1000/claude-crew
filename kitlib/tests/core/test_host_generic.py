@@ -661,8 +661,8 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run)
     _patch_all(monkeypatch, khost, 'invoke', invoke)
     monkeypatch.setattr(khost, 'host_project', lambda repo, raw=False: repo, raising=False)
     pipes = kitfn('crafty.lib.pipes', 'pipes')
-    pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1)
-    pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True)
+    assert pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1) == 1   # a red pipeline: exit 1 (0 green, 4 still running)
+    assert pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True) == 0
     pb = capsys.readouterr().out
     pu = run('crafty', 'pipes', '-Branch', 'staging')
     assert '"done":true' in pb and '"mr":"branch:shop@staging","status":"failed","job":"deploy-stg","reason":"","infra":false,"error":"ERROR: rollout timed out"' in pb

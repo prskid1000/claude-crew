@@ -3,8 +3,8 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 {kind, shape, title, code, parent, list, assignee, priority, newTask, problem, goal, items: [{code, desc, mrs, done}], acceptance, links,
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
-Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-666 the verb
+Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
+Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-680 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -281,9 +281,10 @@ def remove_comment(task, comment):
 # ---- the verb: CLI tracker dispatcher and flag parser
 SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'All', 'Full', 'Save')
 VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority', 'Text', 'File', 'Kind', 'ProseOk', 'CodeOk', 'Key', 'NewTask',
-          'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply')
+          'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply', 'MaxMinutes')
 USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|'
-         'group|order|tags|retag|attach|images|files|roles|list <id> ... [-Type <backend>] [-DryRun]\n'
+         'group|order|tags|retag|attach|images|files|roles|list|wait <id> ... [-Type <backend>] [-DryRun]\n'
+         '  wait <id> <status>[,<status>] [-MaxMinutes 55]: exits when the task reaches one (0) or at the cap (4); run it in the background\n'
          '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper\n'
          '  view <id> / comments <id>: a summary by default (keys, counts, description head); -Full prints the whole payload')
 
@@ -422,6 +423,22 @@ def _tracker(argv):
                 bad += 1
         if bad:
             print(f'tracker statuses: {bad} view(s) failed', file=sys.stderr)
+    elif v == 'wait':   # one background wait (crew SKILL "Waits"): the tracker is read every 60 s inside this process
+        if not tid or not x:
+            cli.stop('tracker: usage: tracker wait <id> <status>[,<status>] [-MaxMinutes 55]', 2)
+        want, end, st = {s.lower() for s in split_list(x)}, time.time() + float(g('MaxMinutes') or 55) * 60, ''
+        while True:
+            try:
+                st = _s(_d(tracker.get_task(tid)).get('status'))
+            except Exception:   # a failed read: the last state stands, tried again next round
+                pass
+            if st.lower() in want:
+                print(f'{tid} {st}')
+                return 0
+            if time.time() >= end:
+                print(f"{tid} still {st or 'unread'} after {g('MaxMinutes') or 55} min: rerun the wait")
+                return 4
+            time.sleep(min(int(os.environ.get('KIT_POLL_MS') or 60000) / 1000, max(0.1, end - time.time())))
     elif v == 'roles':
         _say(ti.show_scope_roles(tid))
     elif v == 'status':

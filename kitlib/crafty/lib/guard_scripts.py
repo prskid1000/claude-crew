@@ -2798,12 +2798,12 @@ def check_base_tools(a, verb=None):
                     sec = float(tm.group(1))
                 slept += sec or 0   # the call's total: one bounded wait
                 if sec is not None and sec > _int('guard.sleepMaxSec') and not (slept <= _wf_wait() and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
-                    say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", base_tool('Monitor'),
-                        'run_in_background, then Monitor with an until-loop and timeout_ms')
+                    say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", 'a background wait',
+                        'the kit wait verb or the command itself with run_in_background true, then end your turn: its exit wakes you (skills/crew/SKILL.md "Waits")')
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec'):
                     say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
-                        base_tool('Monitor'), f"timeout {_int('guard.fgTimeoutMaxSec')} (the cap, not a lower guess), or the same call with run_in_background "
-                        f"true and no shell timeout, then Monitor (timeout_ms <= {(_int('guard.warmSec') or 270) * 1000}, re-armed)")
+                        'a background wait', f"timeout {_int('guard.fgTimeoutMaxSec')} (the cap, not a lower guess), or the same call with run_in_background "
+                        'true and no shell timeout, then end your turn: its exit wakes you (skills/crew/SKILL.md "Waits")')
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
                         or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
                     say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
@@ -2938,9 +2938,9 @@ def check_base_tools(a, verb=None):
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')
     if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit:
-        say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', f"run_in_background + {base_tool('Monitor')}",
-            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms {(_int("guard.warmSec") or 270) * 1000}, re-armed); a kit '
-            f'wait (decide wait, envy.py wait) returns within {(_int("guard.warmSec") or 270)} s: rerun it with no timeout')
+        say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', 'run_in_background',
+            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then '
+            'end your turn: its exit wakes you (skills/crew/SKILL.md "Waits")')
     seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
     if seg_max and seg_n > seg_max:
         say('chain', f'{seg_n} commands that change something in one call (cap {seg_max}: guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, '

@@ -58,7 +58,7 @@ for R6.
   lookup fails after a `cd`).
 - **Heartbeat** (bossy E1): while a run or agent is live, ONE recurring durable cron (CronList first; none -> the `CronCreate`
   health prints, prompt = stderr `HEARTBEAT_PROMPT=` verbatim; nothing runs -> CronDelete; `heartbeat held by live session`
-  -> none here); recheck after a compaction or restart.
+  -> none); recheck after compaction or restart. Waits: crew SKILL "Waits".
 - **Chat to owner:** dense text, no Mermaid, SVG or box art (visuals: dashboard).
 - **Crew:** `_manifest` types only; routed steps need no approval (`holdMerge`: a person's yes); a running workflow gets
   new work via contracts, never a second launch.

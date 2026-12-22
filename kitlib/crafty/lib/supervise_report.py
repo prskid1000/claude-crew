@@ -310,6 +310,8 @@ def send_board_msg(frm, to, text, kind='note', ref=''):
         row['addressed'] = asked
     with locked(f), open(f, 'a', encoding='utf-8') as fh:
         fh.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
+    from _kit import wake
+    wake.post(to, 'board-msg', None, f"from {frm}{f' [{kind}]' if kind != 'note' else ''}")
     return to
 
 

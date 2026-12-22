@@ -2,7 +2,7 @@
 A verb maps to 'bossy.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former bossy entry.
 Exit codes: 0 ok · 1 problem / not answered / blocked / REFUSED <verb> · 2 usage · 3 not run, nothing
 changed: board beat unknown session (join first), land take QUEUED, land board on a stopped train (boarded, waits), supervise -Collect skipped,
-deploy restart host busy.
+deploy restart host busy · 4 wake wait: no event within -MaxMinutes.
 """
 import os, sys
 
@@ -21,7 +21,8 @@ VERBS.update(bugbrief='bossy.lib.bugbrief:bugbrief', debate='bossy.lib.bugbrief:
 VERBS.update(program='bossy.lib.program:program', param='bossy.lib.program:param', track='bossy.lib.track:track', report='bossy.lib.report:report',
             audit='bossy.lib.report:audit', cleanup='bossy.lib.cleanup:cleanup')
 VERBS.update({'setup': 'bossy.lib.setup_check:setup', 'backup-local': 'bossy.lib.setup_check:backup_local', 'restore-local': 'bossy.lib.setup_check:restore_local'})
-VERBS.update(board='bossy.lib.board:board', release='bossy.lib.board:release')
+VERBS.update(board='bossy.lib.board:board', release='bossy.lib.board:release', wake='bossy.lib.wake:wake')
+VERBS.update({'stop-wait': 'bossy.lib.wake:stop_wait'})
 VERBS.update(land='bossy.lib.kit_admin:land', prepush='bossy.lib.kit_admin:prepush', precommit='bossy.lib.kit_admin:precommit',
             health='bossy.lib.kit_admin:health')
 VERBS.update(launch='bossy.lib.launch:launch', budget='bossy.lib.launch:budget', recover='bossy.lib.recover:recover',

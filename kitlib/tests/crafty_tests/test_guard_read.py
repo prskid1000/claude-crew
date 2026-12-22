@@ -40,6 +40,27 @@ def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branc
     assert ' '.join(got) == 'True True True True False False False False'
 
 
+def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # warm_rule: a one-shot Monitor denied in every session, a stream passes; no re-arm advice
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    monkeypatch.setattr(guard_client, 'param', lambda k: 270 if k == 'guard.warmSec' else 120)
+    monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: False)
+    for cmd in ('python bossy.py land status', "until grep -q EXIT= o.txt; do sleep 20; done", 'python crafty.py pipes -Mrs a!1'):
+        with pytest.raises(Denied, match='one-shot wait.*run_in_background true') as e:
+            guard_client.warm_rule('Monitor', {'command': cmd, 'timeout_ms': 60000}, None)   # the coordinator too
+        assert 're-arm' not in str(e.value)
+    assert guard_client.warm_rule('Monitor', {'command': 'tail -f app.log | grep --line-buffered ERROR', 'timeout_ms': 60000}, 'a1') is None
+    with pytest.raises(Denied, match='a Monitor is no wait.*timeout_ms <= 270000') as e:
+        guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1')
+    assert 're-arm' not in str(e.value)
+    monkeypatch.setattr(guard_client, 'HOOK', {'agent_type': 'opsy'})   # a 1 h cache agent (cacheTtl: 1h): a stream of up to 55 min
+    monkeypatch.setattr(guard_client, 'KIT', str(tmp_path))
+    (tmp_path / 'agents').mkdir()
+    (tmp_path / 'agents' / 'opsy.md').write_text('---\nname: opsy\nexperimental:\n  cacheTtl: 1h\n---\nbody', encoding='utf-8')
+    assert guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1') is None
+    with pytest.raises(Denied, match='timeout_ms <= 3300000'):
+        guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 3600000}, 'a1')
+
+
 def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
     monkeypatch.setattr(guard_client, 'param', lambda k: 3 if k == 'usage.context.rereadWatch' else 0)
