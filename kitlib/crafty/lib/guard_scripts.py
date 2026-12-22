@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1591 json walk · L1594-1632 edits · L1635-2173 commands · L2175-2232 agent id ·
-  L2234-2284 reads · L2286-2956 base tools"""
+Sections: L29-444 helpers · L447-1602 json walk · L1605-1643 edits · L1646-2193 commands · L2195-2252 agent id ·
+  L2254-2304 reads · L2306-2976 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1019,17 +1019,28 @@ def py_script_miss(path, code, raw='', cwd=None, args=()):
     return deny if 'script-fault py-import)' in deny else None   # the attr / importlib rules read prose in a whole file: python -c only
 
 
-def py_chdir_arg(path, code, args, cwd):
-    """An agent's own script that runs os.chdir() before it opens sys.argv[N] (or a name set from it), given a relative path there
-    -> the deny text (faults 2026-12-22: cat-dump.py changed to the kit root, wrote old-cat.json there, the next step read it from cwd)."""
-    cd = re.search(r'\bos\.chdir\(([^)\n]*)', code)
-    if not cd or not cwd or ('__file__' in cd.group(1) and os.path.normcase(os.path.dirname(path)) == os.path.normcase(os.path.normpath(cwd))):
-        return None   # back to its own folder, which is the cwd: the same place
-    names = {m.group(1): m.group(2) for m in re.finditer(r'^\s*(\w+)\s*=\s*sys\.argv\[\s*(\d+)\s*\]\s*$', code, re.M)}
+def py_chdir_arg(path, code, args, cwd, later=''):
+    """An agent's own script that runs os.chdir(sys.argv[K]) before it opens sys.argv[N] (or a name set only from them), given a
+    relative path that a later step of the call names again (later: the call from the script name on) -> the deny text (faults 2026-12-22: cat-dump.py changed to the
+    kit root, wrote old-cat.json there, the next step read it from cwd). One chdir only; any other target (__file__, a computed path): no guess."""
+    names = {}
+    for m in re.finditer(r'^\s*(\w+)\s*=\s*(.+?)\s*$', code, re.M):   # a name set once from sys.argv[N]; set again from anything else: dropped
+        v = re.fullmatch(r'sys\.argv\[\s*(\d+)\s*\]', m.group(2))
+        if v and m.group(1) not in names:
+            names[m.group(1)] = v.group(1)
+        else:
+            names[m.group(1)] = None
+    cds = list(re.finditer(r'\bos\.chdir\(\s*(?:sys\.argv\[\s*(\d+)\s*\]|(\w+))\s*\)', code))
+    if len(re.findall(r'\bos\.chdir\(', code)) != 1 or len(cds) != 1 or not cwd:
+        return None
+    cd = cds[0]
+    if not (cd.group(1) or names.get(cd.group(2))):
+        return None   # the target is not a sys.argv word
     for m in re.finditer(r'\bopen\(\s*(?:sys\.argv\[\s*(\d+)\s*\]|(\w+)\s*[,)])', code[cd.end():]):
         n = int(m.group(1) or names.get(m.group(2)) or 0)
         a = args[n - 1] if 0 < n <= len(args) else ''
-        if a and a[:1] != '-' and not re.search(r'[$`~*?]', a) and not is_rooted(a) and not re.match(r'^[A-Za-z]:', a):
+        if (a and a[:1] != '-' and not re.search(r'[$`~*?]', a) and not is_rooted(a) and not re.match(r'^[A-Za-z]:', a)
+                and len(re.findall(rf'(?<![\w./\\-]){re.escape(a)}(?![\w-])', later)) > 1):   # later = the call from its args on: named again, read from cwd
             return (f"kit guard: {_leaf_name(path)} runs os.chdir() before it opens sys.argv[{n}] ({a}, a relative path), so the file is "
                     f"opened in the folder it changes to, not {cwd}: pass {_join_path(cwd, a).replace(chr(92), '/')} (script-fault path-missing).")
     return None
@@ -2019,9 +2030,18 @@ def check_script_faults(a, verb=None):
             py_f = drive_path(py_arg.replace('\\', '/'))
             ch_abs = (py_f if re.match(r'^[A-Za-z]:|^/', py_f) else _join_path(cwd, py_f) if cwd else '') if py_f.lower().endswith('.py') else ''
             if ch_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', ch_abs, re.I) and os.path.isfile(ch_abs) and os.path.getsize(ch_abs) < 200000:
-                with open(ch_abs, encoding='utf-8-sig', errors='replace') as ch_fh:   # a bare name runs from the tracked cwd too
-                    if ch_deny := py_chdir_arg(ch_abs, ch_fh.read(), words[words.index(py_arg) + 1:], cwd):
-                        return ch_deny
+                try:   # a bare name runs from the tracked cwd too; an unreadable file: no guess (a guard crash blocks the call)
+                    with open(ch_abs, encoding='utf-8-sig', errors='replace') as ch_fh:
+                        ch_code = ch_fh.read()
+                except OSError:
+                    ch_code = ''
+                ch_args = []
+                for ch_w in words[words.index(py_arg) + 1:]:
+                    if re.match(r'^\d*[<>|&]', ch_w):
+                        break   # a redirect or the next step: not sys.argv
+                    ch_args.append(ch_w)
+                if ch_deny := py_chdir_arg(ch_abs, ch_code, ch_args, cwd, raw[raw.find(py_arg):] if py_arg in raw else ''):
+                    return ch_deny
             if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
                     and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
                 py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not is_rooted(py_f) else '')

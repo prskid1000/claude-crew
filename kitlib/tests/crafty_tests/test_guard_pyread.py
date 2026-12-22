@@ -465,9 +465,13 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
         assert run(ok) is None, ok
     assert run(f'git worktree add {gone} x; git -C {gone} status') is None   # made in the same call
     (tmp_path / 'work' / 'agents' / 'k').mkdir(parents=True)   # faults 2026-12-22: os.chdir() before open(sys.argv[2], 'w') wrote it elsewhere
-    (tmp_path / 'work' / 'agents' / 'k' / 'dump.py').write_text("import os, sys\nout = sys.argv[2]\nos.chdir(sys.argv[1])\nopen(out, 'w')\n", encoding='utf-8')
-    dump = f'cd {tmp_path.as_posix()}/work/agents/k && python -X utf8 dump.py {tmp_path.as_posix()} '
-    assert f'pass {tmp_path.as_posix()}/work/agents/k/o.json' in run(dump + 'o.json') and run(dump + f'{tmp_path.as_posix()}/o.json') is None
+    k, src = tmp_path / 'work' / 'agents' / 'k', "import os, sys\nout = sys.argv[2]\nos.chdir(sys.argv[1])\nopen(out, 'w')\n"
+    dump = f'cd {k.as_posix()} && python -X utf8 dump.py {tmp_path.as_posix()} %s 2>&1 && python -c "open(\'o.json\')"'
+    for code, deny in ((src, True), (src.replace("out = sys.argv[2]", "out = os.path.abspath(sys.argv[2])"), False),
+                       (src.replace('os.chdir(sys.argv[1])', 'os.chdir(os.path.dirname(__file__))'), False), (src + 'os.chdir(HOME)\n', False)):
+        (k / 'dump.py').write_text(code, encoding='utf-8')   # a made-absolute path, a chdir to its own folder or back: no guess
+        assert (f'pass {k.as_posix()}/o.json' in str(run(dump % 'o.json'))) == deny and run(dump % f'{tmp_path.as_posix()}/o.json') is None, code
+    assert run(dump.split(' && python -c')[0] % 'o.json') is None   # no later step reads it from cwd: the target may be meant
     op = "python -X utf8 -c \"print(open('sub/miss.py').read())\""   # python -c opening a missing literal file
     for named in (op, f'git ls-files | grep -i "miss.py"; {op}', f'ls sub/miss.py; {op}'):   # a read of the name writes nothing
         assert 'script-fault path-missing' in str(run(named)), named

@@ -12,7 +12,7 @@ from bossy.lib import util
 
 # ---- record: signal lines
 KINDS = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win | cost | observed'   # cost: a token / time waste with its size; observed: a person's habit -> the practice store (practice.mine evidence)
-KIND_FOR = {'surprise': 'friction', 'time-sink': 'friction', 'slow': 'cost', 'waste': 'cost', 'error': 'failure', 'bug': 'failure', 'success': 'win', 'lesson': 'idea'}   # words agents guessed (crew "Learn" names events)
+KIND_FOR = {'surprise': 'friction', 'time-sink': 'cost', 'slow': 'cost', 'waste': 'cost', 'error': 'failure', 'bug': 'failure', 'success': 'win', 'lesson': 'idea'}   # words agents guessed (crew "Learn" names events)
 
 
 def _signals(f):

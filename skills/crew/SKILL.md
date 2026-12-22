@@ -48,7 +48,8 @@ AGENTS.md "Base tools"; .ipynb: NotebookEdit. The guard's caps per class: `guard
 - **Resources** (env service, tab, phone, build): lease only what your item declares, release when done (`idle.graceMinutes`).
 
 ## Learn and end
-- **Learn:** `bossy.py learn -Skill <your skill> -Kind <kind> -Text "<what + fix>" [-Ref <id>]`: a time sink or surprise
-  `friction`, a failure `failure`, a win `win` (all: `bossy.py learn`, no args); a person's habit only you saw: `-Kind observed`.
+- **Learn:** `bossy.py learn -Skill <your skill> -Kind <kind> -Text "<what + fix>" [-Ref <id>]`: a surprise `friction`,
+  a time or token sink `cost`, a failure `failure`, a win `win` (all: `bossy.py learn`, no args); a person's habit only
+  you saw: `-Kind observed`.
 - **Notes:** save a surprise (`note save`).
 - **End:** `bossy.py release -Agent <id>`, stop your monitors and shells, `board leave`, then the "Final reports" JSON.
