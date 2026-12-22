@@ -1263,12 +1263,21 @@ def _const_ok(code, name):
 
 
 def py_loop_files(code):
-    """for f in ['a.json', 'b.json']: ... open(f) once -> one code per file (the loop replaced by f = '<file>'; if 1:), else []."""
-    m = re.search(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*([\'"])[^\'"\r\n{}$*?%]+\.\w{2,5}\4\s*,?){2,6})\s*[\])][ \t]*:', code)
-    if not m or len(re.findall(rf'\bopen\(\s*{m.group("v")}\s*[,)]', code)) != 1 or len(re.findall(rf'\b{m.group("v")}\s*=(?!=)', code)) or re.search(r'[\'"][wax]\+?b?[\'"]', code):
+    """for f in ['a.json', 'b.json']: ... open(f) once, or for r in (1, 2): ... open(f'run{r}.json') once -> one code per file (the loop
+    replaced by f = <item>; if 1:, the open by the file literal), else [] (faults 2026-12-21: print(f) kept open(f) unwalked; an f-string path)."""
+    m = re.search(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+)\s*,?){2,6})\s*[\])][ \t]*:', code)
+    if not m or len(re.findall(rf'\b{m.group("v")}\s*=(?!=)', code)) or re.search(r'[\'"][wax]\+?b?[\'"]', code):
         return []
-    files = re.findall(r'([\'"])([^\'"\r\n]+)\1', m.group('l'))
-    return [code[:m.start()] + f"{m.group('ind')}{m.group('v')} = {q}{fl}{q}\n{m.group('ind')}if 1:" + code[m.end():] for q, fl in files]
+    v, items = m.group('v'), re.findall(r'([\'"])([^\'"\r\n]+)\1|(\d+)', m.group('l'))
+    op = list(re.finditer(rf'\bopen\(\s*(?:{v}|f([\'"])(?P<t>[^\'"\r\n{{}}]*\{{{v}\}}[^\'"\r\n{{}}]*)\1)(?=\s*[,)])', code))
+    if len(op) != 1 or not op[0].group('t') and not all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items):
+        return []
+    out = []
+    for q, x, n in items:
+        fl = op[0].group('t').replace('{' + v + '}', x or n) if op[0].group('t') else x
+        body = code[m.end():].replace(op[0].group(0), f'open({fl!r}', 1)
+        out.append(code[:m.start()] + f"{m.group('ind')}{v} = {q + x + q if q else n}\n{m.group('ind')}if 1:" + body)
+    return out
 
 
 def _load_certain(code, lds):
@@ -1289,13 +1298,19 @@ def py_save_open(code, raw, at, dir_=''):
     values, the path as written), else (code, None, '') (faults 2026-12-09: for a in d / d.get('body', d) over {meta, request, response})."""
     names = {re.sub(r'\.json$', '', _leaf_name(m.group('s'))) for m in _POKEY_SAVE.finditer(raw[:at])} if raw and at and at > 0 else set()
     m = re.search(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n]+)\1', code) if names else None
-    g = _PY_GLOB.search(code) if names and not m and len(re.findall(r'\bglob\(', code)) == 1 else None   # v = glob.glob('<dir>/*<name>*.json'); open(v[0]) (faults 2026-12-14)
-    gp = g.group('p') if g else ''
+    one = names and not m and len(re.findall(r'\bglob\(', code)) == 1
+    g = _PY_GLOB.search(code) if one else None   # v = glob.glob('<dir>/*<name>*.json'); open(v[0]) (faults 2026-12-14)
+    fg = None if g or not one else re.search(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]+glob\.glob\(\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]+)(?P=q)\s*\)[ \t]*:', code)   # for f in glob(p): open(f) (faults 2026-12-21)
+    gp = (g or fg).group('p') if g or fg else ''
     leaf = _leaf_name(gp).lower()
-    if g and re.fullmatch(r'glob\.glob\([^)]*\)', g.group('e').strip()) and re.search(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", code) \
-            and any(n.lower() in leaf and fnmatch.fnmatch(n.lower() + '.json', leaf) for n in names) \
+    ok = (g and re.fullmatch(r'glob\.glob\([^)]*\)', g.group('e').strip()) and re.search(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", code)
+          or fg and len(re.findall(rf"\bopen\(\s*{fg.group('v')}\s*[,)]", code)) == 1 and not re.search(rf"\b{fg.group('v')}\s*=(?!=)", code))
+    if ok and any(n.lower() in leaf and fnmatch.fnmatch(n.lower() + '.json', leaf) for n in names) \
             and not re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', gp)) \
             and not glob.glob(gp if is_rooted(gp) or re.match(r'^[A-Za-z]:', gp) or not dir_ else _join_path(dir_, gp)):   # a file there now: no layout guess
+        if fg:
+            out = code[:fg.start()] + f"{fg.group('ind')}{fg.group('v')} = {_SAVE_LIT!r}\n{fg.group('ind')}if 1:" + code[fg.end():]
+            return re.sub(rf"\bopen\(\s*{fg.group('v')}(?=\s*[,)])", lambda _m: f'open({_SAVE_LIT!r}', out), _save_doc(), gp
         out = code[:g.start('e')] + f'[{_SAVE_LIT!r}]' + code[g.end('e'):]
         out = re.sub(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", lambda _m: f'open({_SAVE_LIT!r}', out)
         return out, _save_doc(), g.group('p')

@@ -1,4 +1,5 @@
 """pokey api: the 'command' auth signer runs as an argument list, through the shell only with | > < & ^. Usage: python -X utf8 kitlib/tests/kit_tests.py --area api-signer. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json
 import sys
 
 import pytest
@@ -46,6 +47,9 @@ def test_saved_evidence_redacts_secret_names_only():
     red = lambda s: SECRET_PARAM.sub(r'\1[redacted]', s)
     assert red('/x?apiKey=a&refresh_token=b&X-Amz-Signature=c&password=d') == '/x?apiKey=[redacted]&refresh_token=[redacted]&X-Amz-Signature=[redacted]&password=[redacted]'
     assert red('/x?consignmentNo=C1&keyword=dock&passengerCount=3&assignee=7') == '/x?consignmentNo=C1&keyword=dock&passengerCount=3&assignee=7'
+    from pokey.lib.api import save_body   # a JSON body over 200 KB stays whole (a cut one never parses); other text over it is cut
+    big = [{'id': i, 'pad': 'x' * 100} for i in range(3000)]
+    assert save_body(json.dumps(big)) == big and save_body('x' * 300000) == {'_truncated': True, 'text': 'x' * 204800} and save_body('') is None
 
 
 def test_api_keeps_the_stdlib_http_module():

@@ -354,3 +354,25 @@ def test_guard_paths_and_row_counts(monkeypatch):
         assert not sq(c), c
 
 
+def test_live_writes_keep_bash_escaped_quotes_whole():
+    """check_live_writes reads a '\\'' escape as part of one quoted word; a real redirect into the live clone is denied."""
+    gd = importlib.import_module('crafty.lib.guard')
+
+    def denied(cmd, cwd):
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd})
+        g.raw = cmd
+        try:
+            g.check_live_writes()
+        except gd._Done:
+            return True
+        return False
+    live = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}}).live
+    if not live:
+        pytest.skip('no live clone above this kit')
+    patch = ("python -X utf8 kitlib/pokey/pokey.py results patch -Code T6 -Patch "
+             "'{\"observed\":\"site 89'\\''s files; /about loads /media/<file>.jpg; shows '\\''not loaded'\\''\"}'")
+    assert not denied(patch, live)   # '\'' keeps the quoted note one word
+    assert denied('echo x > notes/zz-probe.md', live)
+    assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
+
+

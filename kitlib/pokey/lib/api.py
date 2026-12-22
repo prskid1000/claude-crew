@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L15-102 auth · L105-445 call · L448-484 verb"""
+Sections: L15-102 auth · L105-449 call · L452-488 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
@@ -423,16 +423,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
                     raw_urls.append(was)
             return o
 
-        def parse(s):
-            if not s:
-                return None
-            if len(s) > 200 * 1024:
-                return {'_truncated': True, 'text': redact(s[:200 * 1024])}
-            try:
-                return redact(json.loads(s))
-            except ValueError:
-                return redact(s)
-
+        parse = lambda s: save_body(s, redact)
         m = re.match(r'^([A-Za-z0-9]+)-([A-Za-z]*\d+)', save)
         doc = {'meta': {'code': m.group(1) if m else '', 'check': m.group(2) if m else '', 'target': target, 'tenant': tenant, 'user': str(u[0] or ''),
                         'at': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'durationMs': ms, 'tool': 'pokey.py api'},
@@ -443,6 +434,19 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
     lines += [f'HTTP {status}'] + ([] if content is None else [content])
     lines += [f'URL {x} (signed; redacted in {save}.json)' for x in dict.fromkeys(raw_urls if save else [])]
     return lines, (1 if not status or int(status) >= 400 else 0)
+
+
+def save_body(s, redact=lambda o: o):
+    """A body as the -Save file keeps it: JSON whole up to 4 MB (a cut JSON text never parses: faults 2026-12-21 json-input), other text
+    up to 200 KB, else {_truncated, text}."""
+    if not s:
+        return None
+    if len(s) <= 4 * 1024 * 1024:
+        try:
+            return redact(json.loads(s))
+        except ValueError:
+            pass
+    return {'_truncated': True, 'text': redact(s[:200 * 1024])} if len(s) > 200 * 1024 else redact(s)
 
 
 # ---- verb: api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...')

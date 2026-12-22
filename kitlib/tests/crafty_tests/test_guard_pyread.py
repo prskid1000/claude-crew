@@ -22,6 +22,11 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     (tmp_path / 'w.json').write_text('{"q": {"x": 1}}', encoding='utf-8')
     loop = "import json\nfor f in ['u.json', '%s.json']:\n    for x in json.load(open(f)):\n        print(x.get('q'))\n"   # a literal file list: each file walked
     assert gs.py_file_read(loop % 'u', str(tmp_path), '') is None and 'w.json' in gs.py_file_read(loop % 'w', str(tmp_path), '')['deny']
+    assert 'w.json' in gs.py_file_read(loop.replace('print(', 'print(f, ') % 'w', str(tmp_path), '')['deny']   # f read again (faults 2026-12-21)
+    runs = "import json\nfor r in (1, %s):\n    d=json.load(open(f'run{r}.json'))\n    print(r, d['scores'])\n"   # an f-string path over the items
+    (tmp_path / 'run1.json').write_text('{"scores": 1}', encoding='utf-8')
+    (tmp_path / 'run2.json').write_text('{"body": {}}', encoding='utf-8')
+    assert gs.py_file_read(runs % 1, str(tmp_path), '') is None and "d['scores']" in gs.py_file_read(runs % 2, str(tmp_path), '')['deny']
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nd=d['spec']\nprint(d['checks'])", str(tmp_path), '') is None   # reassigned
     two = tmp_path / 'two.json'   # a body, then a second document: json.load crashes for sure
     two.write_text('[1]\n{"meta": 1}', encoding='utf-8')
@@ -132,6 +137,8 @@ def test_reads_run_on_the_real_document(tmp_path):
         code = f"import json,glob\nf=glob.glob('D:/x/ev/*agents*.json')\nd=json.load(open(f[0],encoding='utf-8'))\n{body}"   # the -Save file found by a glob (faults 2026-12-14)
         hit = gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))
         assert (bad in hit['deny']) if bad else hit is None, code
+    code = "import json,glob\nfor f in glob.glob('D:/x/ev/agents*'):\n    d=json.load(open(f,encoding='utf-8'))\n    for a in d: print(f, a.get('id'))"   # a loop over the glob (faults 2026-12-21)
+    assert "a.get('id')" in gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))['deny']
     (tmp_path / 'other.json').write_text('[{"id": 1}]', encoding='utf-8')
     for pat in ('*.json', '*'):   # a wide glob, or a file there now: no layout guess
         code = f"import json,glob\nf=glob.glob('{tmp_path.as_posix()}/{pat}')\nd=json.load(open(f[0],encoding='utf-8'))\nfor a in d: print(a['id'])"
@@ -278,7 +285,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
     assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
     assert [fc(c, "ModuleNotFoundError: No module named 'fitz'")[0] for c in ('python -X utf8 -c "import fitz;print(\'fitz\')" 2>&1 | tail -1', 'python -c "import fitz, a as b; from x import y; print(1)"',
-                                                                               'python -c "import fitz;fitz.open(1);print(1)"')] == ['py-probe', 'py-probe', 'py-import']   # imports + one print: a probe
+                                                                               'python -c "import fitz;fitz.open(1);print(1)"', 'python -X utf8 -c "import fitz" 2>&1 | tail -1')] == ['py-probe', 'py-probe', 'py-import', 'py-probe']   # imports + at most one print: a probe
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
     adm, log = kitbag.plugin('admin'), tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read
@@ -572,29 +579,6 @@ def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
     assert 'STOP' not in got[1] and 'denied again; send exactly this instead: Glob pattern \\"**/*x*\\" path \\"d1\\".' in got[1]
     assert 'this rule denied 3 of your calls in a row' in got[2] and 'send exactly this instead: Glob pattern' in got[2]
     assert [(s[1], s[3]) for s in sent] == [('coordinator', 'rule')] and 'base-tool glob' in sent[0][2]   # once per streak
-
-
-def test_live_writes_keep_bash_escaped_quotes_whole():
-    """check_live_writes reads a '\\'' escape as part of one quoted word; a real redirect into the live clone is denied."""
-    import pytest
-    gd = importlib.import_module('crafty.lib.guard')
-
-    def denied(cmd, cwd):
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd})
-        g.raw = cmd
-        try:
-            g.check_live_writes()
-        except gd._Done:
-            return True
-        return False
-    live = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}}).live
-    if not live:
-        pytest.skip('no live clone above this kit')
-    patch = ("python -X utf8 kitlib/pokey/pokey.py results patch -Code T6 -Patch "
-             "'{\"observed\":\"site 89'\\''s files; /about loads /media/<file>.jpg; shows '\\''not loaded'\\''\"}'")
-    assert not denied(patch, live)   # '\'' keeps the quoted note one word
-    assert denied('echo x > notes/zz-probe.md', live)
-    assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
 
 
 def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
