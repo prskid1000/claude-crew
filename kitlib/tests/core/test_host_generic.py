@@ -197,10 +197,10 @@ def _scope_globs(e):
 
 def _scope_spec(e):   # a spec merge leaves the stored spec as read, keeps entries without a key and merges docs by key
     o0 = {'items': [{'code': 'A1', 'desc': 'old'}], 'docs': {'spec': 'https://d/s'}}
-    mg = kitfn('crafty.lib.tracker', 'merge_task_spec')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
+    mg = kitfn('crafty.lib.task_items', 'merge_task_spec')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
     return o0['items'][0]['desc'] == 'old' and mg['items'][0]['desc'] == 'new' and len(mg['items']) == 2 and mg['items'][1]['desc'] == 'no code' and \
         mg['docs'] == {'spec': 'https://d/s', 'testing-doc': 'https://d/t'} and o0['docs'] == {'spec': 'https://d/s'} and \
-        kitfn('crafty.lib.tracker', 'merge_task_spec')(mg, {'docs': {'spec': ''}})['docs'] == {'spec': '', 'testing-doc': 'https://d/t'}
+        kitfn('crafty.lib.task_items', 'merge_task_spec')(mg, {'docs': {'spec': ''}})['docs'] == {'spec': '', 'testing-doc': 'https://d/t'}
 
 
 def _scope_statuses(e, monkeypatch=None):
@@ -211,8 +211,10 @@ def _scope_statuses(e, monkeypatch=None):
             raise RuntimeError('down')
         return {'status': f'st {i}'}
     _patch_all(e['mp'], _kit.tracker, 'get_task', get_task)
-    out = kitfn('crafty.lib.tracker', 'statuses')('a,b,c')
-    lines = [re.sub(r' \d{4}-\d\d-\d\dT\S+ ', ' ', x) for x in (out if isinstance(out, list) else str(out).splitlines())]
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()) as buf, contextlib.redirect_stderr(io.StringIO()):
+        kitfn('crafty.lib.tracker_verb', 'tracker_')('statuses', 'a,b,c')
+    lines = [re.sub(r' \d{4}-\d\d-\d\dT\S+ ', ' ', x) for x in buf.getvalue().splitlines()]
     return '|'.join(lines) == 'a st a|c st c'
 
 

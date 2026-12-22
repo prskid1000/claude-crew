@@ -238,7 +238,7 @@ def _row(b):
 
 
 def test_s2_launch_override(s2):
-    add = kitfn('bossy.lib.launch', 'add_launch_override')
+    add = kitfn('bossy.lib.usage', 'add_launch_override')
     first, second = list(add(s2) or []), list(add(s2) or [])
     sa = json.load(open(s2, encoding='utf-8'))
     t = sa['config']['tiers']
@@ -247,7 +247,7 @@ def test_s2_launch_override(s2):
 
 
 def test_budget_local_rows(s2):
-    bud = kitfn('bossy.lib.budget', 'kit_budget')
+    bud = kitfn('bossy.lib.usage', 'budget')
     assert _row(bud(tool='local', model='moe-35b-a3b', role='devy')) == 'local-moe|200000|160000'
     assert _row(bud(tool='local', model='local/dense-27b', role='devy')) == 'local-dense|64000|51200'
     assert _row(bud(tool='local', model='tiny-4b')) == 'local|32000|25600'
@@ -255,7 +255,7 @@ def test_budget_local_rows(s2):
 
 def test_budget_local_by_base_url(s2, monkeypatch):
     """A claude-named model behind the telecode proxy budgets as the local MoE row; a cloud URL stays claude."""
-    bud = kitfn('bossy.lib.budget', 'kit_budget')
+    bud = kitfn('bossy.lib.usage', 'budget')
     monkeypatch.setenv('ANTHROPIC_BASE_URL', 'http://localhost:1235')
     assert _row(bud(tool='claude', model='claude-opus-x', role='devy')) == 'local-moe|200000|160000'
     assert _row(bud(model='claude-opus-x')) == 'local-moe|200000|160000'
@@ -264,7 +264,7 @@ def test_budget_local_by_base_url(s2, monkeypatch):
 
 
 def test_budget_served_context(s2, monkeypatch):
-    bud = kitfn('bossy.lib.budget', 'kit_budget')
+    bud = kitfn('bossy.lib.usage', 'budget')
     monkeypatch.setenv('KIT_LOCAL_CTX', '64000')
     bm = bud(tool='local', model='moe-35b-a3b')
     assert _row(bm) == 'local-moe|64000|51200'

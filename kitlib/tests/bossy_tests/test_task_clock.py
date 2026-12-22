@@ -266,7 +266,7 @@ def test_precheck_dev_env(module_kit, tmp_path):
 
 # ---- usage limit (owner 2026-11-26): two agents of two runs hit one weekly limit -> ONE ACT; a 4 h old one none
 def test_usage_limit(kit_env, tmp_path, monkeypatch):
-    flags = kitfn('bossy.lib.supervise', 'supervise_flags_usage_limit')
+    flags = kitfn('bossy.lib.usage', 'supervise_flags_usage_limit')
     txt = tmp_path / 'txul'
     for wf, model, age in (('wf_ul1', 'claude-m-a', 0), ('wf_ul2', 'claude-m-b', 0), ('wf_ul3', 'claude-m-c', 240)):
         d = txt / 's1' / 'subagents' / 'workflows' / wf

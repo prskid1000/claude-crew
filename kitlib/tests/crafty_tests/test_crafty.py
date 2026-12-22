@@ -422,7 +422,7 @@ def test_wt_usage_pipes_checkpoint(module_kit, outer, tmp_path):
 
 @pytest.mark.real
 def test_observations_step_hours(module_kit, tmp_path):
-    bash_parse = kitfn('crafty.lib.guard', 'bash_parse')
+    bash_parse = kitfn('crafty.lib.guard_scripts', 'bash_parse')
     s8 = datetime.datetime(2026, 12, 3, 10, 0, 0).astimezone()
     b8 = osp.join(module_kit, '.state', 'board', 'c8.json')
     set_json(b8, {'agent': 'c8', 'joined': (s8 - datetime.timedelta(hours=3)).isoformat(), 'beat': s8.isoformat(), 'status': 'working'})

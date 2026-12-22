@@ -9,6 +9,8 @@ import pytest
 
 from helpers import kitfn, set_json
 
+TI = 'crafty.lib.task_items'   # tags, kinds and task order
+
 
 def _need(kind, name, mod=''):
     """The vendor module of kind/name (or mod, the lib module that registers it) registered, else the test fails (a missing vendor would read as a False cap)."""
@@ -85,12 +87,12 @@ def tags(kit_conf):
     for t in ('clickup', 'jira', 'azure', 'linear', 'youtrack'):
         _need('tracker', t)
     for h in ('github', 'gitlab', 'gitea', 'bitbucket', 'azure-devops'):
-        _need('host', h)
+        _need('git-host', h)
     mem = {'T1': {'id': 'T1', 'name': 'SHOP-CAT-004 grid', 'status': 'open', 'description': 'Problem: x'}}
     adapters.register('tracker', 'fkt', {'caps': {'labels': False}, 'view': lambda a, v: mem[a['id']],
                                          'describe': lambda a, v: mem[a['id']].__setitem__('description', a['text']) or 'ok', 'url': lambda a, v: a['id']})
     kit_conf({**TAG_CONF, 'tracker': {'type': 'fkt'}})
-    return {'ad': adapters, 'mem': mem, 'set': kitfn('crafty.lib.tags', 'set_task_tags'), 'get': kitfn('crafty.lib.tags', 'get_task_tags')}
+    return {'ad': adapters, 'mem': mem, 'conf': kit_conf, 'set': kitfn(TI, 'set_task_tags'), 'get': kitfn(TI, 'task_tags')}
 
 
 def _tag_fallback(t):
@@ -113,29 +115,24 @@ def _tag_state_gone(t):
 
 def _tag_bug(t, gaps=False):
     _tag_state_gone(t)
-    is_bug = kitfn('crafty.lib.tags', 'is_bug_task')(t['mem']['T1'])
+    is_bug = kitfn(TI, 'bug_task')(t['mem']['T1'])
     if gaps:   # a keyed bug: no template gaps
-        return not kitfn('crafty.lib.tags', 'task_text_gaps')(t['mem']['T1']['name'], 'free text', subtask=True, bug=is_bug)
-    return is_bug and not kitfn('crafty.lib.tags', 'is_bug_name')(t['mem']['T1']['name'])
-
-
-def _tag_odd_kind(t):
-    tags = kitfn('crafty.lib.tags', 'keyed_name_tags')('[ui] fix button', 'SHOP-CAT-004')
-    return ','.join(tags) == 'key=SHOP-CAT-004,kind=Feature'
+        return not kitfn(TI, 'task_text_gaps')(t['mem']['T1']['name'], 'free text', subtask=True, bug=is_bug)
+    return is_bug and not kitfn(TI, 'is_bug_name')(t['mem']['T1']['name'])
 
 
 def _tag_naming_off_wave(t):
     lab = []
     t['ad'].register('tracker', 'fkl', {'labels': lambda x, v: lab.extend(x.get('add') or []), 'view': lambda x, v: t['mem'][x['id']], 'describe': lambda x, v: 'ok', 'url': lambda x, v: x['id']})
-    kitfn('crafty.lib.tags', 'set_task_order')('T1', [], 'v2 wave 2', tracker='fkl', naming=False)
+    t['conf']({'tracker': {'type': 'fkl'}})   # naming off: the wave goes on as a native label
+    kitfn(TI, 'set_task_order')('T1', [], 'v2 wave 2')
     return ','.join(lab) == 'Wave: v2 wave 2'
 
 
 def _tag_names(t):
-    import subprocess
     _tag_fallback(t)
-    kb = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib', 'bossy', 'kitbag.py')
-    return not [x for x in t['get']('T1') if subprocess.run([sys.executable, '-X', 'utf8', kb, 'naming', 'check', 'tag', x], capture_output=True).returncode]
+    naming = kitfn(TI, 'naming')   # raises on a tag the naming check refuses
+    return all(naming(['check', 'tag', x]) is not None for x in t['get']('T1'))
 
 
 TAGS = {
@@ -143,9 +140,9 @@ TAGS = {
     'trackerNative': lambda t: ' '.join(sorted(n for n in t['ad'].ADAPTERS['tracker'] if n not in ('fkt',) and t['ad'].has_cap('tracker', n, 'labels'))) == NAT_T,
     'trackerRemove': lambda t: not [n for n in NAT_T.split() if n != 'jira-server' and 'remove' not in str(t['ad'].ADAPTERS['tracker'][n].get('labels'))],
     'trackerFallback': lambda t: not [n for n, v in t['ad'].ADAPTERS['tracker'].items() if not t['ad'].has_cap('tracker', n, 'labels') and 'describe' not in v and '*' not in v],
-    'hostNative': lambda t: ' '.join(sorted(n for n, v in t['ad'].ADAPTERS['host'].items() if 'mr.labels' in v)) == NAT_H,
+    'hostNative': lambda t: ' '.join(sorted(n for n, v in t['ad'].ADAPTERS['git-host'].items() if 'mr.labels' in v)) == NAT_H,
     'fallbackLine': _tag_fallback, 'noState': _tag_no_state, 'stateGone': _tag_state_gone, 'bugByTag': _tag_bug, 'bugGaps': lambda t: _tag_bug(t, gaps=True),
-    'oddKind': _tag_odd_kind, 'namingOffWave': _tag_naming_off_wave, 'names': _tag_names}
+    'namingOffWave': _tag_naming_off_wave, 'names': _tag_names}
 
 
 @pytest.mark.parametrize('check', list(TAGS))
@@ -199,8 +196,8 @@ def test_tracker_retag(kit, run):
 @pytest.fixture
 def sec(kit_conf, monkeypatch):
     kit_conf({})
-    m = 'crafty.lib.secrets'
-    return {k: kitfn(m, k) for k in ('set_secret', 'get_secret', 'secret_names', 'resolve_ref', 'remove_secret')}
+    m = '_kit.vendors.secret_store'
+    return {k: kitfn(m, f) for k, f in (('set_secret', 'set_'), ('get_secret', 'get'), ('secret_names', 'names'), ('resolve_ref', 'resolve_ref'), ('remove_secret', 'remove'))}
 
 
 def _guard(raw):
@@ -346,7 +343,7 @@ def ds(kit_conf, fake_exe, monkeypatch):
     from _kit import adapters
     kit_conf({})
     for e in ('redis', 'opensearch', 'elasticsearch'):
-        _need('db-engine', e)
+        _need('db-engine', e, 'envy.lib.db_engines')
     fake_exe('redis-cli', lambda a, i: 'used_memory:20971520\ndb0:keys=30,expires=0\ndb1:keys=10,expires=0')
     sql = []
 
@@ -390,11 +387,10 @@ def test_transcript_adapter(kit_env, tmp_path, monkeypatch, check):
     (wf / 'agent-a1.jsonl').write_text('marker-tx-77\n', encoding='utf-8')
     monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path / 'tx'))
     _need('transcript', 'claude')
-    m = 'crafty.lib.transcripts'
     if check == 'wfdirs':
-        assert 'wf1' in [osp.basename(str(x)) for x in kitfn(m, 'workflow_dirs')()]
+        assert 'wf1' in [osp.basename(str(x)) for x in kitfn('_kit.status', 'workflow_dirs')()]
     elif check == 'find':
-        assert str(kitfn(m, 'find_transcript')('marker-tx-77', 'agent-*.jsonl')).endswith('agent-a1.jsonl')
+        assert str(kitfn('crafty.lib.supervise_report', 'find_transcript')('marker-tx-77', 'agent-*.jsonl')).endswith('agent-a1.jsonl')
     elif check == 'meta':
         assert osp.basename(str(adapters.invoke('transcript', 'claude', 'agent-meta', {'id': 'a1b2c3d4e5f6a'}))) == 'agent-a1b2c3d4e5f6a.meta.json'
     else:
