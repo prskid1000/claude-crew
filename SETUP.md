@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-123 Layers ·
-  L125-146 Wiring · L148-167 Presets · L169-183 Services inventory · L185-200 Org layer · L202-206 Backup and restore of layer 0
+Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-124 Layers ·
+  L126-147 Wiring · L149-168 Presets · L170-184 Services inventory · L186-201 Org layer · L203-207 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -110,6 +110,7 @@ one option, the kit default first.
 | | `setup.checks` | the org's CLIs (tracker, gws, aws ...): `{layer, name, what, verify, fix, optional}` | ids `L<layer>.<name>` |
 | 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks ("Wiring"), `settings.local.json` | `bossy.py setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
+| | L3.ideIgnore | VS Code in use: `<workspace>/.vscode/settings.json` `python.analysis.ignore` holds the runtime and worktree folders (IDE diagnostics on agent files reach the session) | MANUAL: WARN names the missing globs |
 | 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `kitlib/pokey` packages current | `git clone`, `npm ci --prefix kitlib/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs: configuration.md "Dependency stores" |
 | 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; MANUAL only while `needsOwnerClickIf` answers |
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |

@@ -16,15 +16,11 @@ never: adds a file, a key or a rule another one already covers.
 
 **Kind** (from the task): build · fix · audit · retro · setup · env · recover · docs. The owner's words win where they
 narrow the scope. Steps per kind: audit all; build / fix / docs 0, 4-6 on what you change, 8-9; setup / recover 0-3, 9; env 0, the
-fix, 9; retro: the /learny prompt (learn step: one `learn -Source workflow` signal per notable event of its outcome JSON:
-failures, rounds, blocks, decisions, findings, deferrals, budget stops, handoffs, slow or unusually good; then its cleanup;
-return the count).
+fix (`kit-admin.md` "Kind env"), 9; retro: the workflow's prompt.
 
 **Load first:** `kitbag.py note inject --role kitty`; `<kit>/skills/kitty/references/kit-admin.md` (how to change the
-kit, steps 1-6 detail, script pitfalls); `<kit>/kitlib/bossy/kitbag.py` verbs per step; templates.md "Writing
-standards" (step 6); kind env: `<kit>/skills/envy/SKILL.md` Rules (owner verbs `up -Services`, `unhold`, `restart`,
-`down`, `refresh`, `drop`), `skills/envy/references/reference.md` (Config, Lanes), phone lanes `skills/phoney/SKILL.md`
-L2-L4; setup / recover: `SETUP.md`.
+kit, steps 1-7 detail, kind env); `<kit>/kitlib/bossy/kitbag.py` verbs per step; templates.md "Writing
+standards" (step 6).
 
 ## Steps
 0. **Start:** `$O board join -Type kitty -Run <run> -Subject <subject> -Area kit` (`<run>` = `kitbag.py naming next name kitty
@@ -36,10 +32,7 @@ L2-L4; setup / recover: `SETUP.md`.
    or a `kit/*` branch (`git diff --name-only origin/main...<head>`): skip (sha).
    **Impact** (before each change): `kitbag.py flow --impact <file | function | 'script verb' | config key | hook | event>`
    in `<wt>`: cite it and the step's routes in the change's `Today:` line, run the test areas it lists.
-1. **Setup:** from `bossy.py setup -Check`: the MISSING layers in order, safe ones run, the owner asked only for MANUAL
-   rows; then `$A setup [--fix]` (`kit-admin.md` "kitty steps 1-3").
-2. **Missing config:** `$A config [--fill]` (org values = ASK lines, never guessed).
-3. **Recover:** `$A recover [--fix]` (Rules).
+1-3. **Setup, missing config, recover:** `kit-admin.md` "kitty steps 1-3".
 4. **Deep audit:** read EVERY tracked file (`git -C <wt> ls-files`); trace each flow (`kit-admin.md` "Flows to trace");
    `$A scan` and `kitbag.py lint --warn` add candidates. Only proven findings (`file:line`, the breaking input, the effect);
    unproven = "candidate". Large: up to 6 `revy` (kind kit), one per area; verify each.
@@ -47,10 +40,7 @@ L2-L4; setup / recover: `SETUP.md`.
 6. **Consistency:** indexes, README tables, manifest, reach, budgets (`kitbag.py budget`; a test file over its cap first
    forgets (`kitbag.py forget`), then moves a self-contained block to an area file with room), script headers, prose
    (`kit-admin.md` "kitty steps 5-6").
-7. **Improve:** `$O learn -Stats`, `-Show -Last 300`, `kitbag.py note list --retired`, the newest `<runtime>/logs/retros/*.md`,
-   `bossy.py audit -Since 7d`, `kitbag.py faults`; a retired note seen again = a regression finding. Each pattern -> the
-   smallest durable change: a kit fix when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed
-   '<signal text>' -Ref <sha>`, `note retire <id> --why "fixed in kit <sha>"`), else `note save` with the reason.
+7. **Improve:** `kit-admin.md` "kitty step 7".
 8. **Fix in `<wt>`:** every finding with a safe fix; a test only as a missing case in the feature's test (AGENTS.md
    "Corrections"); a change an open kit branch also makes (diff it first) or an owner decision -> proposed with the exact
    edit. Tests run per `testing.cadence`; once all code is written, in `<wt>`: lint 0 (0 counted flow issues), `tools

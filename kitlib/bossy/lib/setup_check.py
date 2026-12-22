@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-263 machine+presets · L266-494 check · L497-757 services · L760-953 template · L956-1060 backup"""
+Sections: L17-263 machine+presets · L266-501 check · L504-764 services · L767-960 template · L963-1067 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -376,6 +376,13 @@ def setup_items(layer=(), quick=False):
                 have.update(n for n, _ in _props(srv))
         for mn in cfg_list(cfg, 'setup.mcp'):
             add(3, 'L3.mcp', pf(_s(mn) in have), f'MCP server {mn}', f"claude mcp add {mn} ... (the org's setup note); its config file is local")
+        vs = osp.join(osp.dirname(kit), '.vscode', 'settings.json')   # IDE diagnostics on agent-written files reach the session as context (ctxcut 12-22: ~520M token-calls a day)
+        if osp.exists(vs) or has('code') or osp.isdir(osp.join(home, '.claude', 'ide')):   # VS Code in use; the workspace file may not exist yet
+            want = [f'**/{osp.basename(kit)}/.runtime/**', '**/.kit-worktrees/**', '**/.worktrees/**']
+            m = re.search(r'"python\.analysis\.ignore"\s*:\s*\[([^\]]*)\]', jsonio.read_text(vs) or '')   # JSONC: comments allowed, so no json parse
+            miss = [g for g in want if not m or f'"{g}"' not in m.group(1)]
+            add(3, 'L3.ideIgnore', 'WARN' if miss else 'PASS', f".vscode/settings.json python.analysis.ignore{f' lacks {len(miss)} agent folders' if miss else ''}",
+                f"MANUAL add {', '.join(miss)} to python.analysis.ignore in {vs} (created if missing)")
     # L4 repos and toolchains
     for r in [x for x in (_get(cfg, 'repos') or []) if _get(x, 'name')]:
         ok = bool(r.get('checkout')) and osp.exists(osp.join(_s(r['checkout']), '.git'))

@@ -331,6 +331,7 @@
   "guard.sleepMaxSec": "config tier=behaviour fixed=safety default=30 unit=s",
   "guard.sqlStarRows": "config tier=behaviour fixed=safety default=10 unit=rows",
   "guard.globMaxHits": "config tier=behaviour fixed=safety default=60 unit=files",
+  "guard.grepMaxLines": "config tier=behaviour fixed=safety default=60 unit=lines",
   "guard.globIndexSec": "config tier=behaviour fixed=onesided default=600 unit=s",
   "guard.activeWorkHours": "config tier=behaviour fixed=safety default=3 unit=h",
   "guard.repeatStop": "config tier=behaviour fixed=target default=3 unit=denies",

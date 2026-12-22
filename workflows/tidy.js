@@ -11,10 +11,10 @@ export const meta = {
  ],
 }
 
-// Sections: L15-131 shared · L132-142 args · L143-172 ingest · L174-184 route · L186-237 judge · L239-273 land · L275-288 close
+// Sections: L15-132 shared · L133-143 args · L144-173 ingest · L175-185 route · L187-238 judge · L240-274 land · L276-289 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
-// Sections: L1-117 shared
+// Sections: L1-118 shared
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
 // launch record: bossy.py launch -Self checks the args file by FNV-1a (-Fnv) or by value (-Canon: same values, other bytes)
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
@@ -35,6 +35,7 @@ const TOOLS = '\nFiles: Read (offset, limit), Grep, Glob, never Bash cat, head, 
 // runStep: foreground capped at 120 s; EXIT= proves the exit (47 false fails, 12-17)
 const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output) with a Bash timeout of at most 120000 ms (moved to the background: never rerun it, wait ${BG_WAIT.slice(BG_WAIT.indexOf('with foreground'))})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
+const RETRO = 'one `learn -Source workflow` signal per notable event of the outcome JSON (failures, rounds, blocks, decisions, findings, deferrals, budget stops, handoffs, slow or unusually good); return the count'
 // step leaves resolved at launch (CONFIG steps: layers, org locks, run pins; usage.workflow_steps); a key CONFIG lacks: d
 let STEPS = { _: {}, by: {} }
 const stepOf = (k, a, d) => { const b = (STEPS.by || {})[a && a.id] || {}; return k in b ? b[k] : k in (STEPS._ || {}) ? STEPS._[k] : d }

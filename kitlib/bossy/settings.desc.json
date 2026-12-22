@@ -171,6 +171,7 @@
   "guard.sqlMaxRows": "Largest LIMIT SQL row query may ask (no LIMIT is refused); higher = more rows into context",
   "guard.sqlStarRows": "Largest LIMIT SELECT * query may ask; higher = more full rows into context",
   "guard.globMaxHits": "Runtime files one Glob may match before guard refuses it; higher = longer path lists (files)",
+  "guard.grepMaxLines": "Lines a content Grep without head_limit returns (0 = the tool's own 250); higher = longer match lists",
   "guard.globIndexSec": "Age of runtime name index Glob checks reuse before a new walk; higher = fewer walks, new files seen later",
   "guard.activeWorkHours": "Age under which runtime work/ write marks a run in progress that guard keeps from deletion; higher = kept longer",
   "guard.repeatStop": "Denies of one call, or one rule in a row, before guard leads with STOP line; higher = later STOP (denies)",
