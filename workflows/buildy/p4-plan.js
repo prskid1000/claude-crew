@@ -34,20 +34,7 @@ const uniq = (x) => [...new Set(x)], fails = (lt) => (lt.failing || []).join('; 
 // C:\a\b and c:/a/b/ = one worktree
 const uniqPath = (x) => { const seen = new Set(); return x.filter((p) => { const k = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return k && !seen.has(k) && seen.add(k) }) }
 const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (x) => byKey(x, 'id')
-// a slice = one step, one foreground call (decide wait -MaxMinutes 1, inside the guard's 120 s cap); the loop reruns it on PENDING: a background run + poll loop was blocked by the guard
-// (sleep, grep, whole-file reads) and the step gave up 'no output yet' (wf_40faabb7); a failed step is tried twice more, a PENDING one again
-const WAIT_STOP = new Map(), PARKED = []
-async function waitAnswer(id, label, tries) {
- for (let t = 0, bad = 0; t < tries; t++) {
-  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${id} -MaxMinutes 1`, label, 'Decide', { ok: 'when it prints ANSWERED', again: ' On PENDING, return that line at once: never rerun the command (the workflow loop reruns it).' })
-  if (w && w.ok) return w.output
-  const o = String((w && w.output) || '').trim()
-  if (/(^|\n)PENDING \S+/.test(o)) { bad = 0; continue }
-  if (/(^|\n)no decision \S+/.test(o) || ++bad > 2) { WAIT_STOP.set(id, /(^|\n)no decision \S+/.test(o) ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`); return null }
- }
- WAIT_STOP.set(id, 'no answer within the wait')
- return null
-}
+const PARKED = []   // waitAnswer, WAIT_STOP: the shared section
 function mergeReports(x, r2, note) {
  if (!r2) return x
  const mrs = [...r2.mrs, ...x.mrs.filter((m) => !r2.mrs.some((n) => nu(n.url) === nu(m.url))).map((m) => ({ ...m, head: '' }))]
@@ -77,7 +64,7 @@ const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) &&
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
 // steps.dev.local off / warn (owner 2026-12-15 "no local testing unless i say"): NONE needs no round or waiver, as the Python gates
 const LOOP_OFF = (a) => stepOf('steps.dev.local', a, 'block') !== 'block'   // the local step gates only at block (warn: as the Python gates)
-const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r) && !LOOP_OFF(a)
+const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !NO_LOOP_KINDS.includes(a.kind) && !fallbackOk(lt, r) && !LOOP_OFF(a)
 const RULE_WAIVED = {}
 // NONE's decide ids, in turn: the devy's own, the area's / run's args.localWaiver, ruleWaiver's find or record
 const noneIds = (lt, a) => [lt.decisionId, a.localWaiver, A.localWaiver, RULE_WAIVED[a.id]].filter((x, i, l) => DEC_ID.test(x) && l.indexOf(x) === i)
@@ -127,7 +114,7 @@ async function waivedBlock(a, r) {
 const keepLocal = (b, r5) => (r5 && ltOf(b || {}).status === 'NONE' && ['NONE', undefined].includes(ltOf(r5).status) ? { ...r5, localTest: { ...ltOf(r5), ...ltOf(b) } } : r5)
 const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 1, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
 const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
-const LOOPED = new Set(), loopFirst = (a, x) => (LOOP_OFF(a) || ['doc', 'spike', 'repro'].includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
+const LOOPED = new Set(), loopFirst = (a, x) => (LOOP_OFF(a) || NO_LOOP_KINDS.includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
 const HANDOFFS = 8, spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
 async function localLoop(a, r, retries, stage) {
  for (let h = 0; r && r.handoff && !r.budgetStopped && h < HANDOFFS; h++) {

@@ -5,7 +5,7 @@
 //   (bossy.py recover), complex, phases, learn (+ 'auto'), batch, runtimeDir, run, argsFile, steps (class b: + stepsDecision;
 //   c: refused), localWaiver
 // returns: outcome, { resumedDone } / { refused, batch | taskGaps, next } / { spikeOpen, next }
-const ARG0 = (() => { try { return (typeof args === 'string' ? JSON.parse(args) : args) || {} } catch { throw new Error('args: not JSON; pass the args object (workflows/buildy.js "args" comment), e.g. the content of briefy\'s <brief>.args.json') } })()   // a large object can arrive as its JSON text
+const ARG0 = argsOf('pass the args object (workflows/buildy.js "args" comment), e.g. the content of briefy\'s <brief>.args.json')
 // {argsFile} alone: a steppy reads the file; launch -Self -Canon (record-args) then checks the copy against it
 const fileArgs = async (a) => { const r = await agent1(`STEP: Read ${a.argsFile} with the Read tool (a relative path is from the workspace root) and return ok=true with output = its whole content, byte for byte, nothing else; not found or not JSON: ok=false, output = the error.`,
  { label: 'read-args', phase: 'Build', schema: OK_SCHEMA, agentType: 'steppy', model: TIERS.balanced, effort: 'low' }).catch((e) => ({ ok: false, output: String(e.message || e) }))
@@ -18,17 +18,11 @@ const BATCH = A0.batch > 0 && Array.isArray(A0.agents) && A0.agents.length > A0.
 const IN = BATCH ? A0.agents.slice(0, BATCH) : A0.agents || []
 const own = (gs) => gs.map((a) => ({ ...a, dependsOn: ls(a.dependsOn).filter((p) => gs.some((b) => b.id === p)) }))
 const A = BATCH ? { ...A0, agents: own(IN) } : A0
-const KIT = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
+const { kit: KIT, paths: PATHS } = kitPaths(A.kitDir, A.runtimeDir)
 const K = `${KIT}/skills/crafty`
 const DEV = `${KIT}/kitlib/crafty/crafty.py`
 const DT = `${KIT}/kitlib/crafty/devtools.py`
 const ORCH = `${KIT}/kitlib/bossy/bossy.py`
-const RT = (A.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
-// = kit.example.json _paths (lint RUNTIME-MAP)
-const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/"}, "durable": {}}
-const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
-const PATHS = (/^([A-Za-z]:|[\\/])/.test(KIT) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
- '\nKit commands run in Bash as written.'   // relayed chat: skills/crew/SKILL.md "Working with others"
 if (!A.brief || !Array.isArray(A.agents) || !A.agents.length) throw new Error('args.brief and args.agents[] are required')
 const DEPS = Object.fromEntries(A.agents.map((a) => [a.id, ls(a.dependsOn)]))
 for (const [id, ps] of Object.entries(DEPS)) for (const p of ps) if (!(p in DEPS) || p === id) throw new Error(`agents[${id}].dependsOn: unknown or self area '${p}'`)
@@ -137,6 +131,8 @@ const hollow = (r, keys, work) => { if (!r || typeof r !== 'object' || r.skipped
 // a step with no result after its relaunches stops with this reason; resume = checkpoint -Read
 let RETRY_ON = false
 const stopWhy = (a, what) => { const rid = [...(OTHER_RID[a.id] || [])].pop(); return `${what} agent returned no usable report (none or hollow) ${RETRY_ON ? `after ${RELAUNCH} relaunches` : 'with no relaunch (step retry off)'}: resume at its checkpoint (crafty.py checkpoint -Agent ${rid || `<devy run id of ${a.id}: bossy.py board>`} -Read)` }
+// area kinds with no code (no phases) and no local loop
+const NO_CODE_KINDS = ['spike', 'repro'], NO_LOOP_KINDS = ['doc', ...NO_CODE_KINDS]
 const WORK_KEYS =['done', 'mrs', 'deferred', 'needsDecision', 'needsEnvFix', 'debate', 'disputes']
 // a STEP prompt goes to Bash as written: its note holds no <...> (a redirect)
 const relaunchNote = (n, ed, step) => step ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back; rerun the same command.\n` : `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : `: first python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read (resume there), then `}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
@@ -148,52 +144,27 @@ try { RETRY_ON = true; agent = async (p, o = {}) => { const ed = EDIT.test(o.lab
   try { err = null; r = await ((o2.agentType === 'steppy' && unfilled(p2, o2.label)) || agentUp(p2, o2)) } catch (e) { if (!tries || LIMIT.test(String(e.message || e))) throw e; err = e; r = null }
   noteRid(o2, r); if (r && !hollow(r, WORK_KEYS, ed)) return mrRefs(r, o2.label) }
  if (err) throw err; return null } } catch { log('WARNING: no step retry') }
-const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
-const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false, again = '' } = {}) => unfilled(cmd, label) ||
- agent(`STEP: run exactly this in Bash${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else.${again}${PATHS}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
 
 const WHY = `WHY: ${A.mandate && A.mandate.length ? `the owner asked for this, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}\n` : ''}Your items below ARE that request.
 `
 // stage -> tier (TIERS, MODELS: the shared section)
 const MT = { spike: TS, debate: TB, build: TB, review: TS, ci: TF, ship: TF, docs: TB, learn: TF, complex: TB, retest: TS, retestEffort: 'high', step: TF, stepRetry: TB }
 setStr(TIERS, (A0.config || {}).tiers); tierModels()
-const recOk = (s) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && jl('BUDGET', s) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
 // repos[].role (name / alias): merge order
 const CFG = { roles: {}, local: {}, serial: [] }
 function takeConfig(out) {
- const c = jl('CONFIG', out)
- // args.config wins (a resume replays the cached CONFIG)
- const ov = A0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
+ const c = jl('CONFIG', out); takeCommon(c, A0.config || {})
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
- CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
- hold(c.holdMerge); STEPS = c.steps || STEPS
+ CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule
+ hold(c.holdMerge)
  WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300)); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
- const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl)))
  LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.dev.learn', null, 'on')]   // args.learn: a run pin in CONFIG (usage.workflow_steps)
 }
 // a mode use mid-run (LIVE line) re-pins the run's steps: reloaded once, when the first area reaches Review
 let RELOAD = null
 const reloadSteps = () => (RELOAD = RELOAD || runStep(`python -X utf8 ${KIT}/kitlib/bossy/kitbag.py settings mode run '${RUN}'`, 'steps-reload', 'Review', { ok: 'when it prints a STEPS line', whole: true })
  .then((r) => { const o = unwrap(r && r.output), m = /^STEPS (\{.*\})$/m.exec(o), s = jl('STEPS', o); if (s && s._ && m && (/^SUM (\w+)/m.exec(o) || [])[1] === fnv(m[1])) STEPS = s }, () => {}))
-// ---- record-args: the launch record
-async function recordArgs(wf, run, a, phaseName, plan0) {
- const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
- const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${PATHS}
-${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
-<<<ARGS
-${json}
-ARGS>>>
-`}${w ? 1 : 2}. Run in Bash, as one call: python -X utf8 ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? '-NoTasks ' : `-Fnv ${fnv(json)} `}-Canon ${fnv(canon(a).sort().join('\n'))} ${vf}-Plan '${plan}'
-Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG JSON lines too: SUM checks them) ${w ? '' : '(MISMATCH: write the file again once, re-run).'} (LIVE: stop, no re-run.)`
- for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ['record-args-verify', '-Verify ']]) {
-  const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' }), out = unwrap(r && r.output)
-  const lv = /^LIVE .*/m.exec(out)   // the live clone lags or a pull changed workflows/: a retry would record on the old script
-  if (lv) throw new Error(`${lv[0]} (not started)`)
-  if (r && r.ok && recOk(out)) return out
-  log(`${label}: echo unusable: ${out.slice(0, 160)}`)
- }
- throw new Error(`launch -Self output re-worded twice: not started${w ? ` (or ${file} differs)` : ''}`)
-}
+// ---- record-args: the launch record (recordArgs: the shared section)
 async function recordTasks(run, a, ph) {
  if (!a.argsFile) return ''
  for (const l of ['record-tasks', 'record-tasks-retry']) {
@@ -202,21 +173,5 @@ async function recordTasks(run, a, ph) {
  }
  throw new Error('launch -Tasks re-worded twice')
 }
-// ---- budget: over the cap refused; at stopAt the rest -> next
-const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
-// pre: end commands first, same step (whole output: budget's JSON line + their lines, returned)
-async function measure(phaseName, pre = []) {
- const r = await runStep([...pre, `python -X utf8 ${ORCH} budget -Run '${RUN}' -Json`].join('; '), 'budget', phaseName, { whole: pre.length > 0 }).catch(() => null)
- const out = unwrap(r && r.output).split('\n'), j = out.filter((l) => l.startsWith('{')).pop()
- try { BUD.spent = JSON.parse(j).spent; BUD.guess = 0 } catch {}
- return r ? out.filter((l) => l.trim() && l !== j) : null
-}
-async function gate(phaseName) {
- if (BUD.stop || !BUD.cap) return !BUD.stop
- BUD.guess += BUD.unit
- if (BUD.spent + BUD.guess < 0.6 * BUD.stopAt * BUD.cap) return true
- BUD.m = BUD.m || measure(phaseName).then(() => { BUD.m = null })
- await BUD.m
- if (BUD.spent >= BUD.stopAt * BUD.cap && !BUD.stop) { BUD.stop = true; log(`BUDGET: spent ${BUD.spent} of the cap ${BUD.cap}: no new round; the rest -> next`) }
- return !BUD.stop
-}
+// ---- budget: over the cap refused; at stopAt the rest -> next (BUD, measure, spendGate: the shared section)
+const gate = (phaseName) => spendGate(phaseName, 'no new round; the rest -> next')

@@ -150,14 +150,14 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
     assert '-Script tidy.js' in old and '-Script learny.js' not in old   # launch pairs its records by the file it ran
     with open(Path(kc, 'workflows', '_shared', 'prelude.js'), 'a', encoding='utf-8') as fh:   # a one-file workflow's shared section follows the prelude
         fh.write('// shared test marker\n')
-    assert re.search(r'STALE workflows/testy\.js: its shared section', kb(kc, 'bundle', '--check').stdout)
+    assert re.search(r'STALE workflows/learny\.js: its shared section', kb(kc, 'bundle', '--check').stdout)
     kb(kc, 'bundle')
-    one = text(kc, 'workflows/testy.js')
+    one = text(kc, 'workflows/learny.js')
     assert kb(kc, 'bundle', '--check').returncode == 0 and one.index('// shared test marker') < one.index('// ---- args:')
     with open(Path(kc, 'workflows', '_shared', 'prelude.js'), 'a', encoding='utf-8') as fh:   # a second marker would grow every refill: refused
         fh.write('// ---- more: x\n')
     kb(kc, 'bundle')
-    assert text(kc, 'workflows/testy.js') == one and 'STALE workflows/_shared/prelude.js: holds 2' in kb(kc, 'bundle', '--check').stdout
+    assert text(kc, 'workflows/learny.js') == one and 'STALE workflows/_shared/prelude.js: holds 2' in kb(kc, 'bundle', '--check').stdout
 
 
 def test_port_target_names_a_missing_function(tmp_path):
