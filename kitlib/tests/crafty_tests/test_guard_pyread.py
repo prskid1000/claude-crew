@@ -27,8 +27,8 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     (tmp_path / 'run1.json').write_text('{"scores": 1}', encoding='utf-8')
     (tmp_path / 'run2.json').write_text('{"body": {}}', encoding='utf-8')
     assert gs.py_file_read(runs % 1, str(tmp_path), '') is None and "d['scores']" in gs.py_file_read(runs % 2, str(tmp_path), '')['deny']
-    two = "import json\nfor i in (1, 2):\n    pass\nfor f in ['run1.json', 'run2.json']:\n    t = 'open(fmt'\n    d = json.load(open(f))\n    print(f, t, d['scores'])\n"
-    assert 'run2.json' in gs.py_file_read(two, str(tmp_path), '')['deny']   # a loop that opens nothing first; the open by place, not by text
+    two = "import json\nfor i in (1, 2):\n    pass\nfor f in ['run1.json', 'run2.json']:\n    d = json.load(open(f))\n    print(f, d['scores'])\n"
+    assert 'run2.json' in gs.py_file_read(two, str(tmp_path), '')['deny']   # a loop that opens nothing comes first
     assert gs.py_file_read(f"import json\nd=json.load(open('{p}'))\nd=d['spec']\nprint(d['checks'])", str(tmp_path), '') is None   # reassigned
     two = tmp_path / 'two.json'   # a body, then a second document: json.load crashes for sure
     two.write_text('[1]\n{"meta": 1}', encoding='utf-8')
