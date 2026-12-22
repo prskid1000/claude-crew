@@ -523,6 +523,7 @@ def test_switch_hooks_and_tools_are_python(kit, tmp_path):
     hooks = json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['hooks']
     cmds = [h for ev in ('SessionStart', 'PreToolUse', 'PostToolUse') for blk in hooks.get(ev, []) for h in blk['hooks']]
     assert cmds and all(h['command'] == 'python' and h['args'][:2] == ['-X', 'utf8'] and h['args'][2].endswith('.py') for h in cmds)
+    assert [h.get('onFailure') for h in cmds if h['args'][2].endswith('guard_client.py')] == ['block']   # the guard fails closed when its hook cannot run (owner dec-make-guard)
     for g in ('pre-commit', 'pre-push', 'post-merge'):
         t = Path(SRC, '.githooks', g).read_text(encoding='utf-8')
         assert 'bossy.py' in t or 'kitbag.py' in t, g

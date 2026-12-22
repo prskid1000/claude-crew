@@ -255,13 +255,17 @@ def test_fit_status_keeps_whole_lines_action_first():
 
 
 @pytest.mark.real
-def test_session_start_of_an_agent_session_skips_router_and_status(run):
-    """A --agent session (a local or headless crew run): health adds no router or status line."""
+def test_session_start_of_an_agent_session_skips_router_and_status(run, kit):
+    """A kit crew agent run with --agent (local or headless): health adds no router or status; a custom main-thread agent keeps them."""
     import json
-    hk = lambda src: json.dumps({'hook_event_name': 'SessionStart', 'source': src, 'session_id': 's9', 'agent_type': 'steppy'})
-    assert run('bossy', 'health', stdin=hk('startup')).stdout.strip() == ''
-    out = run('bossy', 'health', stdin=hk('compact')).stdout   # after a compaction: its roles' rules only
-    assert '# Router' not in out and 'bossy Events' not in out
+    from _kit import notes
+    notes._write(osp.join(str(kit), 'notes', 'own-revy.md'), dict(id='own-revy', kind='rule', load='always', roles=['revy'], phases=[], project='', source='migrated',
+                                                                status='ok', protect=True, created='2026-12-01', updated='2026-12-01', hits=1, body='alpha beta gamma delta'))
+    hk = lambda src, at: json.dumps({'hook_event_name': 'SessionStart', 'source': src, 'session_id': 's9', 'agent_type': at})
+    assert run('bossy', 'health', stdin=hk('startup', 'revy')).stdout.strip() == ''
+    out = run('bossy', 'health', stdin=hk('compact', 'revy')).stdout   # after a compaction: its roles' rules only
+    assert 'alpha beta gamma delta' in out and '# Router' not in out and 'bossy Events' not in out
+    assert '# Router' in run('bossy', 'health', stdin=hk('startup', 'my-main')).stdout
 
 
 def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch, kitbag):

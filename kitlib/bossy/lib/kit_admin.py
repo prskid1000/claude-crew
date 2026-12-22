@@ -7,7 +7,7 @@ Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 u
 stopped train.
 Sections: L22-60 helpers · L63-79 health · L82-152 mirrors · L155-323 org layer · L326-415 browser policy · L418-613 impact gate ·
   L616-699 prepush · L702-848 land · L851-1511 land train · L1514-1632 weekly tests · L1635-1662 state lint ·
-  L1665-1718 precommit · L1721-1905 health verb"""
+  L1665-1718 precommit · L1721-1906 health verb"""
 import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -1820,7 +1820,8 @@ def health(*, flow=False, fetch=False, checks=False):
     except Exception as e:
         print(f'health: notes: {e}', file=sys.stderr)
     at = str(hook.get('agent_type') or '') if isinstance(hook, dict) else ''
-    if at:   # a --agent session (a local or headless crew run): step 0 loads its notes; after a compaction its roles' rules; router, status and upkeep are the coordinator's
+    if at and osp.isfile(osp.join(kit, 'agents', f'{at}.md')):   # a kit crew agent run with --agent (local or headless): crew Start loads its notes; after a
+        # compaction its roles' rules; router, status and upkeep are the coordinator's (a custom main-thread agent keeps them)
         from _kit import notes, status
         util.emit(status.session_start_text('', hook, notes.start_context('', notes.agent_roles(at)) if hook.get('source') == 'compact' else ''))
         return 0

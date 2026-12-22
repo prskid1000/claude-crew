@@ -97,7 +97,8 @@
       "type": "command",
       "command": "python",
       "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/crafty/guard_client.py"],
-      "statusMessage": "kit guard",
+      "statusMessage": "kit: guard",
+      "onFailure": "block",
       "timeout": 30
      }
     ]

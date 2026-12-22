@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
 Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-123 Layers ·
-  L125-140 Wiring · L142-161 Presets · L163-177 Services inventory · L179-194 Org layer · L196-200 Backup and restore of layer 0
+  L125-141 Wiring · L143-162 Presets · L164-178 Services inventory · L180-195 Org layer · L197-201 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -133,11 +133,12 @@ builds, context handoffs); change them only in a kit worktree.
 | PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Monitor, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
 | PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
 
-Each hook carries a `statusMessage` label (`kit: ...`). A `--agent` session (a local or headless crew run) gets no router, status
-or owner-turn line from SessionStart; its step 0 loads its notes.
+Each hook carries a `statusMessage` label (`kit: ...`). A kit crew agent run with `--agent` (local or headless) gets no router,
+status or owner-turn line from SessionStart (a crew agent loads its notes itself); the async cleanup and fetch still run, gated.
 
-The guard client hands each call to a warm `guard_server.py`; env flags `KIT_GUARD_BYPASS`, `KIT_GUARD_WARM`: FEATURES.md
-"Switches outside the settings catalog". Plugin jdtls-lsp stays off (~11 GB/week).
+The guard hook has `onFailure: block`: a guard that cannot start blocks the call (owner dec-make-guard). The guard client
+hands each call to a warm `guard_server.py`; env flags `KIT_GUARD_BYPASS`, `KIT_GUARD_WARM`: FEATURES.md "Switches outside
+the settings catalog". Plugin jdtls-lsp stays off (~11 GB/week).
 
 ## Presets
 `setup -Size` (`lib/setup_check.py` PRESETS; overrides: `setup.presets`) reads RAM, cores, GPU and free disk, picks the
