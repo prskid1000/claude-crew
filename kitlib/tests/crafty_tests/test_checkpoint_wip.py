@@ -25,12 +25,14 @@ def _repo(tmp_path, branch):
 
 
 @pytest.mark.parametrize('branch', ['wip/py-port-crafty-x', 'wip/b/feat-x'])
+@pytest.mark.real
 def test_wip_snapshot_takes_wip_branches(kit_env, tmp_path, branch):
     d, o = _repo(tmp_path, branch)
     assert host.wip_snapshot(str(d), 'checkpoint worktree') != 'wip: not a work branch'
     assert git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip() == f'refs/heads/wip/{branch}'
 
 
+@pytest.mark.real
 def test_wip_snapshot_skips_the_main_line(kit_env, tmp_path):
     d, _ = _repo(tmp_path, 'f/x')
     git(d, 'switch', '-q', 'main')
@@ -38,6 +40,7 @@ def test_wip_snapshot_skips_the_main_line(kit_env, tmp_path):
     assert host.wip_snapshot(str(d)) == 'wip: not a work branch'
 
 
+@pytest.mark.real
 def test_release_keeps_a_branch_only_its_wip_snapshot_holds(kit_env, tmp_path, monkeypatch):
     """wt release's branch_verdict: origin/wip/<branch> is no push of the work; a branch pushed as itself is."""
     from crafty.lib import wt_pool as P
@@ -79,6 +82,7 @@ def _wip_refs(o):
     return git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip()
 
 
+@pytest.mark.real
 def test_wip_snapshot_refuses_rewritten_history(kit_env, tmp_path):
     d, o = _repo(tmp_path, 'f/x')
     git(d, 'switch', '-q', 'main')
@@ -110,6 +114,7 @@ def test_wip_snapshot_refuses_rewritten_history(kit_env, tmp_path):
     assert want in host.wip_snapshot(str(d)) and not _wip_refs(o)   # no reflog: the same-tree twin
 
 
+@pytest.mark.real
 def test_wip_snapshot_kit_revert_not_refused(kit_env, tmp_path):
     d, _ = _repo(tmp_path, 'kit/x')
     (d / 'kitlib' / 'bossy').mkdir(parents=True)
@@ -121,6 +126,7 @@ def test_wip_snapshot_kit_revert_not_refused(kit_env, tmp_path):
     assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/kit/x')
 
 
+@pytest.mark.real
 def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     from _kit import notes
     monkeypatch.setattr(notes, 'org_terms', lambda: ['acmecorp'])
@@ -133,6 +139,7 @@ def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()
 
 
+@pytest.mark.real
 def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path, monkeypatch):
     """push_revs lists commits a stale remote-tracking ref still holds; an update lists only commits past the remote sha;
     a delete-only push (wip/<branch> after LANDED) scans nothing, a delete of main is blocked."""
@@ -154,6 +161,7 @@ def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path, monke
     assert push_revs([{'lsha': new, 'rsha': head}], 'origin', root=str(d)) == [new]   # an update: only past the remote's sha
 
 
+@pytest.mark.real
 def test_handoff_checkpoint_refuses_uncommitted_work(kit_env, tmp_path, capsys):
     from crafty.lib.checkpoint import checkpoint
     d, _ = _repo(tmp_path, 'f/x')
@@ -163,6 +171,7 @@ def test_handoff_checkpoint_refuses_uncommitted_work(kit_env, tmp_path, capsys):
     assert checkpoint(agent='c7', notes='T4 PASS') == 2 and '-Step missing (-Notes rides on a step' in capsys.readouterr().out   # learny-11: -Notes alone
 
 
+@pytest.mark.real
 def test_checkpoint_no_push_keeps_the_work_local(kit_env, tmp_path, capsys):
     from crafty.lib.checkpoint import checkpoint
     d, o = _repo(tmp_path, 'kit/x')

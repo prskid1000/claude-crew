@@ -28,12 +28,14 @@ def s1(module_kit):
     os.remove(layer(module_kit, 'user'))
 
 
+@pytest.mark.real
 def test_s1_video(s1):
     code = "import sys; sys.path.insert(0, sys.argv[1]); import video; print(video.CFG['stt']['model'] + '|' + video.CFG['vidy']['model'])"
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code, osp.join(s1, 'kitlib', 'pokey')], capture_output=True, text=True, encoding='utf-8', env=_env(s1))
     assert r.stdout.strip() == 'p-model|sonnet', r.stdout + r.stderr
 
 
+@pytest.mark.real
 def test_s1_ctx_hook(s1, tmp_path):
     tf = tmp_path / 'sc-sess.jsonl'
     tf.write_text('{"type":"assistant","message":{"usage":{"input_tokens":50000,"output_tokens":10}}}\n')
@@ -67,18 +69,21 @@ def lint(module_kit):
     return r.returncode, json.loads(r.stdout)
 
 
+@pytest.mark.real
 def test_set_layer(lint):
     rc, j = lint
     codes = [f"{p['code']} {p['where']}" for p in j['problems']]
     assert len([c for c in codes if c.startswith('SET-LAYER ')]) == 1 and 'SET-LAYER skills/extra/bad.py:1' in codes and rc == 1, codes
 
 
+@pytest.mark.real
 def test_set_misspelt(lint):
     ms = {p['where']: p['problem'] for p in lint[1]['problems'] if p['code'] == 'SET-MISSPELT'}
     assert re.search(r'nearest: pool\.size', ms.pop('machine layer pool.sise'))
     assert 'settings unset pool.qqzzxw --level machine' in ms.pop('machine layer pool.qqzzxw') and not ms, ms   # nothing names or reads it
 
 
+@pytest.mark.real
 def test_set_renamed_both_names(lint):
     rn = [p['where'] for p in lint[1]['problems'] if p['code'] == 'SET-RENAMED' and 'also sets' in p['problem']]
     assert rn == ['machine layer steps.buildy.spec'], rn
@@ -113,6 +118,7 @@ def test_settings_unset_refuses(unset_kit, monkeypatch):
     assert s.unset_setting('pool.qqzzxw', 'org')[:2] == (1, 'org layer: no clone')
 
 
+@pytest.mark.real
 def test_set_undeclared(lint):
     j = lint[1]
     assert j['undeclared'].get('zeta.unknownKey') == 'skills/extra/bad.py:3'
@@ -243,7 +249,7 @@ def _row(b):
 
 
 def test_s2_launch_override(s2):
-    add = kitfn('bossy.lib.launch', 'add_launch_override', 'bossy')
+    add = kitfn('bossy.lib.launch', 'add_launch_override')
     first, second = list(add(s2) or []), list(add(s2) or [])
     sa = json.load(open(s2, encoding='utf-8'))
     t = sa['config']['tiers']
@@ -252,7 +258,7 @@ def test_s2_launch_override(s2):
 
 
 def test_budget_local_rows(s2):
-    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
+    bud = kitfn('bossy.lib.budget', 'kit_budget')
     assert _row(bud(tool='local', model='moe-35b-a3b', role='devy')) == 'local-moe|200000|160000'
     assert _row(bud(tool='local', model='local/dense-27b', role='devy')) == 'local-dense|64000|51200'
     assert _row(bud(tool='local', model='tiny-4b')) == 'local|32000|25600'
@@ -260,7 +266,7 @@ def test_budget_local_rows(s2):
 
 def test_budget_local_by_base_url(s2, monkeypatch):
     """A claude-named model behind the telecode proxy budgets as the local MoE row; a cloud URL stays claude."""
-    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
+    bud = kitfn('bossy.lib.budget', 'kit_budget')
     monkeypatch.setenv('ANTHROPIC_BASE_URL', 'http://localhost:1235')
     assert _row(bud(tool='claude', model='claude-opus-x', role='devy')) == 'local-moe|200000|160000'
     assert _row(bud(model='claude-opus-x')) == 'local-moe|200000|160000'
@@ -269,7 +275,7 @@ def test_budget_local_by_base_url(s2, monkeypatch):
 
 
 def test_budget_served_context(s2, monkeypatch):
-    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
+    bud = kitfn('bossy.lib.budget', 'kit_budget')
     monkeypatch.setenv('KIT_LOCAL_CTX', '64000')
     bm = bud(tool='local', model='moe-35b-a3b')
     assert _row(bm) == 'local-moe|64000|51200'
@@ -294,6 +300,7 @@ def test_wf_clock_sees_code_after_a_regex_literal(kitbag):
 
 
 # ---- prose: every over-long sentence in one run
+@pytest.mark.real
 def test_prose_reports_every_over_long_sentence(tmp_path):
     long_ = ' '.join(['word'] * 30)
     md = tmp_path / 'sc-doc.md'

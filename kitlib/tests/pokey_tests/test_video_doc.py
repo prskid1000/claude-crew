@@ -63,6 +63,7 @@ def _run(kit, tmp_path, body, media=None):
     return json.loads(lines[-1])
 
 
+@pytest.mark.real
 def test_video_doc_non_software_video_leaves_optional_sections_out(kit, tmp_path):
     o = _run(kit, tmp_path, "t, im = render(how_to)\nprint(json.dumps({'t': t, 'im': im, 'lint': lint(t)}))")
     t = o['t']
@@ -73,6 +74,7 @@ def test_video_doc_non_software_video_leaves_optional_sections_out(kit, tmp_path
     assert '| 0:12 | ![k001](' in t and 'Step 2: slice thin' in t and len(o['im']) == 2
 
 
+@pytest.mark.real
 def test_video_doc_bug_report_marks_the_failure_frame(kit, tmp_path):
     o = _run(kit, tmp_path, "import os\nt, im = render(bug)\nprint(json.dumps({'t': t, 'im': [os.path.basename(x) for x in im], 'ok': all(os.path.isfile(x) for x in im), 'lint': lint(t)}))")
     t = o['t']
@@ -82,6 +84,7 @@ def test_video_doc_bug_report_marks_the_failure_frame(kit, tmp_path):
     assert any(x.endswith('-marked.jpg') for x in o['im']) and any(x.endswith('-crop.jpg') for x in o['im'])
 
 
+@pytest.mark.real
 def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
     body = ("t, im = render(how_to)\ntry:\n    render(dict(how_to, findings=[])); no_findings = 'rendered'\n"
             "except ValueError as e:\n    no_findings = str(e)\nprint(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings}))")
@@ -105,6 +108,7 @@ def test_video_corpus_write_under_lock(kit, tmp_path):
     ({'vidy': {'attach': 'none'}}, 'T-1', 'https://git.example/g/r/-/merge_requests/7', ['evidence', 'doc']),
     ({}, '', '', ['evidence', 'doc']),
 ])
+@pytest.mark.real
 def test_video_doc_publish_targets(kit, tmp_path, media, item, mr, want):
     body = ("t, im = render(how_to)\nmd = os.path.join(v.doc_dir(key), 'analysis.md'); open(md, 'w', encoding='utf-8').write(t)\n"
             f"res = v.publish_doc(key, md, im, 'Video analysis: x', {item!r}, {mr!r})\n"
@@ -125,6 +129,7 @@ def test_video_doc_publish_targets(kit, tmp_path, media, item, mr, want):
         assert set(o['res']) == {'doc'}
 
 
+@pytest.mark.real
 def test_devtools_doc_title_drops_the_video_suffix(kit, tmp_path):
     code = (f"import sys, types; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
             "d.task_key = lambda s: 'K-1'\nd.naming = lambda: types.SimpleNamespace(make=lambda what, f: f['kind'])\n"
@@ -148,6 +153,7 @@ print(json.dumps({'out': d.mr_note('https://git.example/g/r/-/merge_requests/7',
 
 
 @pytest.mark.parametrize('answer,want', [({'note': 11}, ['mr.get', 'mr.note']), ({'raw': 'UNSUPPORTED'}, ['mr.get', 'mr.note', 'mr.update'])])
+@pytest.mark.real
 def test_devtools_note_comment_or_body_line(kit, tmp_path, answer, want):
     code = f'KIT, NOTE_ANSWER = {str(kit)!r}, {answer!r}\n' + NOTE
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),

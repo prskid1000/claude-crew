@@ -1,5 +1,4 @@
-"""crafty: crafty.py wt / check / gate / guard adapter notes / pipes / checkpoint, lib helpers (_kit), settings commit.precommitStrict. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crafty. Exit codes: pytest's (0 pass, 1 a test failed).
-A verb crafty.py has not landed xfails through helpers.entry; a _kit contract stub through kitfn."""
+"""crafty: crafty.py wt / check / gate / guard adapter notes / pipes / checkpoint, lib helpers (_kit), settings commit.precommitStrict. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crafty. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, os, re, subprocess, sys
 import os.path as osp
 
@@ -25,6 +24,7 @@ def crafty(kit, *a, **kw):
 
 
 # ---- guard write-place (write_place_why): nothing loose at the runtime or work root
+@pytest.mark.real
 def test_guard_runtime_root_files(module_kit):
     rt = osp.join(module_kit, '.runtime')
     os.makedirs(osp.join(rt, 'work', 'agents'), exist_ok=True)
@@ -39,6 +39,7 @@ def test_guard_runtime_root_files(module_kit):
     assert ' '.join(got) == 'True True True False False False True True True False True True'
 
 
+@pytest.mark.real
 def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
     """A crew agent's Edit in a repo's main checkout is denied until it leases a worktree; the main session passes."""
     mc = tmp_path / 'app'
@@ -59,6 +60,7 @@ def test_guard_wt_new_of_the_kit_skips_the_pool_rule():
     assert guard._is_kit_repo('.claude', '/w/.claude') and guard._is_kit_repo('C:\\w\\.claude\\', '/w/.claude') and not guard._is_kit_repo('app', '/w/.claude')
 
 
+@pytest.mark.real
 def test_guard_reviewer_impact_no_receipt(module_kit):
     """The guard appends --no-receipt to every flow --impact a revy agent runs, never to other agents' calls."""
     c = 'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/a.py 2>&1 && python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/b.py'
@@ -84,18 +86,21 @@ def wt(module_kit, r, *a, **kw):
     return crafty(module_kit, 'wt', *a, env={'CLAUDE_WT_ROOT': str(r / 'wt')}, **kw)
 
 
+@pytest.mark.real
 def test_wt_commit_subfolder(module_kit, outer):
     p = wt(module_kit, outer, 'commit', '-Dir', outer / 'outer' / 'inner', '-Message', 'm')
     assert p.returncode != 0 and 'not the top of a git worktree' in re.sub(r'\s+', ' ', p.out)
     assert not git(outer / 'outer', 'diff', '--cached', '--name-only').stdout.strip()
 
 
+@pytest.mark.real
 def test_wt_commit_message_file(module_kit, outer):
     (outer / 'msg.txt').write_text('feat: from file\n')
     p = wt(module_kit, outer, 'commit', '-MessageFile', outer / 'msg.txt', cwd=outer / 'outer')
     assert p.returncode == 0 and git(outer / 'outer', 'log', '-1', '--format=%s').stdout.strip() == 'feat: from file'
 
 
+@pytest.mark.real
 def test_wt_commit_prose(module_kit, outer):
     o = outer / 'outer'
     (o / 'z.txt').write_text('z\n')
@@ -110,6 +115,7 @@ def test_wt_commit_prose(module_kit, outer):
     assert git(o, 'log', '-3', '--format=%s').stdout.splitlines()[2] == lm.strip()
 
 
+@pytest.mark.real
 def test_wt_commit_kit_prep(tmp_path):
     """A kit/* commit regenerates what the hook would (Sections maps) on fully staged files only, then writes the impact receipt."""
     import importlib
@@ -129,6 +135,7 @@ def test_wt_commit_kit_prep(tmp_path):
     assert 'flow --impact-diff' in (d / 'ran.txt').read_text()
 
 
+@pytest.mark.real
 def test_wt_commit_paths(module_kit, outer):
     o = outer / 'outer'
     (o / 'g1.txt').write_text('g1\n')
@@ -208,6 +215,7 @@ def test_wt_commit_exact_pick(module_kit, outer, tmp_path):
     assert git(p, 'rev-list', '--count', 'main..pick2').stdout.strip() == '1' and pid('pick2') == pid(s)
 
 
+@pytest.mark.real
 def test_wt_commit_secret_and_env(module_kit, outer):
     o = outer / 'outer'
     (o / 'sk.txt').write_text('aws = ' + 'AKIA' + 'ABCDEFGHIJKLMNOP\n')   # split: the kit's own secret scan reads this file
@@ -232,7 +240,7 @@ def test_wt_commit_secret_and_env(module_kit, outer):
 
 def test_commitlint_module_prefix(tmp_path):
     """commitlint_why returns the repo commitlint's rejection for a subject without an allowed module prefix, '' for an accepted one."""
-    why = kitfn('crafty.lib.process_gates', 'commitlint_why', 'crafty')
+    why = kitfn('crafty.lib.process_gates', 'commitlint_why')
     (tmp_path / 'commitlint.config.js').write_text('module.exports = {};\n')
     b = tmp_path / 'node_modules' / '.bin'
     b.mkdir(parents=True)
@@ -247,9 +255,10 @@ def test_commitlint_module_prefix(tmp_path):
     assert "rejects the subject's type (✖ type must be one of [a/b] [type-enum])" in got[0] and got[1:] == ['', '']
 
 
+@pytest.mark.real
 def test_precommit_strict(module_kit, outer, monkeypatch):
-    line = kitfn('crafty.lib.process_gates', 'precommit_strict_line', 'crafty')
-    flag = kitfn('crafty.lib.process_gates', 'supervise_flags_precommit_strict', 'crafty')
+    line = kitfn('crafty.lib.process_gates', 'precommit_strict_line')
+    flag = kitfn('crafty.lib.process_gates', 'supervise_flags_precommit_strict')
     o = outer / 'outer'
     hk = o / '.git' / 'hooks' / 'pre-commit'
     hk.write_text(f'#!/bin/sh\necho "[$KIT_T_PS]" >> \'{outer.as_posix()}/ps.txt\'', newline='\n')
@@ -294,6 +303,7 @@ def worktrees(module_kit, outer):
     return outer
 
 
+@pytest.mark.real
 def test_wt_remove_name(module_kit, worktrees, monkeypatch):
     r = worktrees
     bad = [wt(module_kit, r, 'remove', *a, '-Force', cwd=r / 'outer').returncode for a in ([], ['-Dir', r / 'outer'], ['-Name', 'zz'], ['-Name', 'c'])]
@@ -320,6 +330,7 @@ def test_wt_remove_name(module_kit, worktrees, monkeypatch):
     assert (solo.returncode == 0) == bool(hp['holderPid']) and shared.returncode and 'agent k8' in ' '.join(shared.out.split()) and take.returncode == 0, (solo.out, shared.out, take.out)
 
 
+@pytest.mark.real
 def test_wt_remove_unexpanded(module_kit, worktrees):
     p = wt(module_kit, worktrees, 'remove', '-Dir', f'{worktrees}/$n')
     assert p.returncode and re.search(r'unexpanded variable \(\$n\)', p.out)
@@ -329,6 +340,7 @@ def _git_dir(w):
     return git(w, 'rev-parse', '--absolute-git-dir').stdout.strip()
 
 
+@pytest.mark.real
 def test_wt_remove_corrupt_index(module_kit, worktrees):
     r = worktrees
     for n in ('ci', 'cu'):
@@ -342,6 +354,7 @@ def test_wt_remove_corrupt_index(module_kit, worktrees):
     assert 'u.txt' in cu.out and cu.returncode >= 1 and (r / 'wt' / 'cu' / 'u.txt').exists()
 
 
+@pytest.mark.real
 def test_wt_remove_why_sync(module_kit, worktrees):
     r = worktrees
     w = r / 'wt' / 'ab-outer'
@@ -354,6 +367,7 @@ def test_wt_remove_why_sync(module_kit, worktrees):
     assert re.search('remove failed.*locked', ws) and re.search('ab-outer fetch', ws) and re.search('holds worktrees.*-outer', ws), ws   # edits never stop a sync: they ride the rebase
 
 
+@pytest.mark.real
 def test_wt_sync_regenerate(module_kit, tmp_path):
     g, bare = tmp_path / 'gen', tmp_path / 'fix.git'
     git(tmp_path, 'init', '-q', '--bare', str(bare))
@@ -389,6 +403,7 @@ def test_wt_sync_regenerate(module_kit, tmp_path):
     assert 'a.txt' in git(g, 'show', '--stat', '--format=', 'origin/f').stdout
 
 
+@pytest.mark.real
 def test_wt_usage_pipes_checkpoint(module_kit, outer, tmp_path):
     wm = wt(module_kit, outer, 'commit', '-Dir', outer / 'outer').out
     local_cfg(module_kit, {'repos': [{'name': 'shop', 'checkout': str(outer / 'outer')}]})
@@ -405,8 +420,9 @@ def test_wt_usage_pipes_checkpoint(module_kit, outer, tmp_path):
     assert pu.returncode == 2 and 'Usage: pipes -Mrs' in pu.out and 'Usage: pipes' in str(calls[-1].get('error')) and cr['run'] == 'adhoc-c9'
 
 
+@pytest.mark.real
 def test_observations_step_hours(module_kit, tmp_path):
-    bash_parse = kitfn('crafty.lib.guard', 'bash_parse', 'crafty')
+    bash_parse = kitfn('crafty.lib.guard', 'bash_parse')
     s8 = datetime.datetime(2026, 12, 3, 10, 0, 0).astimezone()
     b8 = osp.join(module_kit, '.state', 'board', 'c8.json')
     set_json(b8, {'agent': 'c8', 'joined': (s8 - datetime.timedelta(hours=3)).isoformat(), 'beat': s8.isoformat(), 'status': 'working'})
@@ -428,11 +444,11 @@ def test_observations_step_hours(module_kit, tmp_path):
 # ---- gate / check
 def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys):
     """A kit worktree without .claude-stack.json resolves to the kit stack with a pytest test command; repos[].checks none passes."""
-    ckf = kitfn('crafty.lib.check', 'check', 'crafty')   # a docs-only repo with no stack: no checks, exit 0
+    ckf = kitfn('crafty.lib.check', 'check')   # a docs-only repo with no stack: no checks, exit 0
     monkeypatch.setattr('crafty.lib.check.check_repo', lambda d: {'top': str(tmp_path), 'conf': {'name': 'docs', 'checks': 'none'}})
     assert ckf(dir=str(tmp_path), step='build') == 0 and 'no checks' in capsys.readouterr().out
-    assert kitfn('crafty.lib.stack', 'stack', 'crafty')(dir=str(tmp_path)) == 0 and 'stack: none' in capsys.readouterr().out
-    gs, gm = kitfn('crafty.lib.stack', 'get_stack', 'crafty'), tmp_path / 'gomod'   # stack.presets: the allowed preset names
+    assert kitfn('crafty.lib.stack', 'stack')(dir=str(tmp_path)) == 0 and 'stack: none' in capsys.readouterr().out
+    gs, gm = kitfn('crafty.lib.stack', 'get_stack'), tmp_path / 'gomod'   # stack.presets: the allowed preset names
     import crafty.lib.stack_presets   # noqa: F401  registers core + presets
     gm.mkdir()
     (gm / 'go.mod').write_text('module x\n', encoding='utf-8')
@@ -453,7 +469,7 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
     (gm / 'mine.txt').write_text('x', encoding='utf-8')
     monkeypatch.setattr('crafty.lib.stack.effective', lambda: {'stack': {'presets': ['mylocal']}})
     assert gs(str(gm))['stack'] == 'mine'   # a local adapter by its name
-    ks = kitfn('crafty.lib.check', 'kit_stack', 'crafty')
+    ks = kitfn('crafty.lib.check', 'kit_stack')
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')
     hit = ks(str(tmp_path / 'kitlib'))
@@ -473,12 +489,13 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
     from _kit import cli
     with pytest.raises(cli.Stop, match='no such path'):
         ckf(dir=str(tmp_path / 'kitlib'), step='test', tests='kitlib/nope/test_zz.py')
-    pb = kitfn('crafty.lib.check', 'path_builds', 'crafty')   # repos[].builds: a run joins -Step build when its glob matches a change
+    pb = kitfn('crafty.lib.check', 'path_builds')   # repos[].builds: a run joins -Step build when its glob matches a change
     conf = {'builds': [{'glob': 'ui/projects/site-*/**', 'run': 'yarn build-site'}, {'glob': 'api/**', 'run': 'mvn x'}]}
     ck = lambda *fs: {'repo': lambda: {'top': str(tmp_path), 'conf': conf}, 'changed': lambda: [str(tmp_path / f) for f in fs]}
     assert pb(ck('ui/projects/site-renderer/a/site-render.css')) == ['yarn build-site'] and pb(ck('ui/src/app.ts')) == []
 
 
+@pytest.mark.real
 def test_gate_runs(module_kit, tmp_path, monkeypatch):
     sd = tmp_path / 'stack-only'
     sd.mkdir()
@@ -497,20 +514,21 @@ def test_gate_runs(module_kit, tmp_path, monkeypatch):
     fail_log = tmp_path / 'fail.log'   # a failed run prints the failing test and the log path, not the log
     fail_log.write_text('\n'.join([f'[INFO] build {i}' for i in range(100)] + ['[ERROR] testFoo(com.x.FooTest)  <<< FAILURE!', 'java.lang.AssertionError: expected 1 but was 2']
                                   + [f'[ERROR] at frame {i} error' for i in range(200)] + [f'[INFO] end {i}' for i in range(10)]))
-    digest = kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(fail_log), 1)
+    digest = kitfn('crafty.lib.check_stamps', 'run_digest')(str(fail_log), 1)
     assert len(digest) <= 35 and sum('at frame' in x for x in digest) <= 10 and str(fail_log) in digest[-1], digest
     assert any('<<< FAILURE' in x for x in digest[:3]) and '[gate] first error:' in digest and 'line 101' in digest[-1], digest
     noisy = tmp_path / 'noisy.log'   # no compiler or test line: the tool's failure, never an early WARN
     noisy.write_text('\n'.join(['npm WARN deprecated error-ex@1'] + [f'> Task :t{i}' for i in range(60)] + ['e: Foo.kt: (12, 5): Unresolved reference: bar', 'FAILURE: Build failed'] + [f'* Try {i}' for i in range(30)]))
-    assert any('Unresolved reference' in x for x in kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(noisy), 1))
+    assert any('Unresolved reference' in x for x in kitfn('crafty.lib.check_stamps', 'run_digest')(str(noisy), 1))
     monkeypatch.setenv('KIT_PARAM_CHECK_PRINTLINES', '20')   # a small cap keeps the error line itself
-    small = kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(fail_log), 1)
+    small = kitfn('crafty.lib.check_stamps', 'run_digest')(str(fail_log), 1)
     assert len(small) <= 20 and any('<<< FAILURE' in x for x in small[small.index('[gate] first error:'):]), small
 
 
+@pytest.mark.real
 def test_check_lane_port_files_glob(module_kit, tmp_path):
     """A portFiles glob rewrites every tracked file it matches (lane 1 port -> the lane's) and the restore puts them back."""
-    use, restore = kitfn('crafty.lib.check', 'use_lane_port_files', 'crafty'), kitfn('crafty.lib.check', 'restore_lane_port_files', 'crafty')
+    use, restore = kitfn('crafty.lib.check', 'use_lane_port_files'), kitfn('crafty.lib.check', 'restore_lane_port_files')
     rp = tmp_path / 'pf-repo'
     (rp / 'specs').mkdir(parents=True)
     for n in ('a.cy.ts', 'b.cy.ts'):
@@ -523,9 +541,10 @@ def test_check_lane_port_files_glob(module_kit, tmp_path):
     assert (rp / 'specs' / 'a.cy.ts').read_text().count(':8443') == 1
 
 
+@pytest.mark.real
 def test_check_exclusive_tests(module_kit, tmp_path):
     """Two ADb runs share lock db (serial: 'sese'), C runs free, a 0.03 min wait cap = exit 3 naming the holder, a dead holder dropped."""
-    lock_state = kitfn('_kit.gate', 'lock_state', 'core')
+    lock_state = kitfn('_kit.gate', 'lock_state')
     lr = tmp_path / 'lock-repo'
     (lr / 'api').mkdir(parents=True)
     log_ = tmp_path / 'lock.log'
@@ -544,8 +563,6 @@ def test_check_exclusive_tests(module_kit, tmp_path):
     try:
         p1, p2 = cp('ADb'), cp('ADb#m')
         o1, o2 = p1.communicate(timeout=100)[0], p2.communicate(timeout=100)[0]
-        if 'not ported yet' in o1:
-            pytest.xfail('awaiting crafty porter: crafty.py check')
         assert log_.read_text() == 'sese' and p1.returncode + p2.returncode == 0 and 'waiting for lock db held by' in o1 + o2
         assert lock_state() is not None
     finally:
@@ -556,12 +573,12 @@ def test_check_exclusive_tests(module_kit, tmp_path):
 def test_gate_helpers(case, tmp_path, fake_exe):
     """The old Expect-Each 'gate: #'; crafty.lib.gate on wip/kit/py-port-crafty."""
     if case == 'kinds':
-        kind = kitfn('crafty.lib.gate', 'gate_kind', 'crafty')
+        kind = kitfn('crafty.lib.gate', 'gate_kind')
         cmds = ['py -m unittest', 'py t/test_a.py', 'echo running tests', 'ng test', 'mvn package -DskipTests', 'mvn verify',
                 'npx tsc --noEmit -p cypress/tsconfig.json', 'npx cypress run', 'docker compose -f a.yml up -d', 'npx playwright test']
         assert ','.join(kind(c) for c in cmds) == 'python,python,other,ng-test,maven,maven-test,typecheck,cypress,docker,e2e'
     elif case == 'pkgkind':
-        kind, ctr = kitfn('crafty.lib.gate', 'gate_kind', 'crafty'), kitfn('crafty.lib.gate', 'has_containers', 'crafty')
+        kind, ctr = kitfn('crafty.lib.gate', 'gate_kind'), kitfn('crafty.lib.gate', 'has_containers')
         pk, pm, none = tmp_path / 'gate-pkg', tmp_path / 'gate-pom' / 'mod', tmp_path / 'gate-none'
         for d in (pk, pm, none):
             d.mkdir(parents=True)
@@ -570,14 +587,14 @@ def test_gate_helpers(case, tmp_path, fake_exe):
         assert kind('yarn test:api', str(pk)) == 'cypress' and kind('yarn test', str(pk)) == 'js-test'
         assert ctr(str(pk)) and ctr(str(pm.parent)) and not ctr(str(none))
     elif case == 'ctrgb':
-        gb = kitfn('crafty.lib.gate', 'container_gb', 'crafty')
+        gb = kitfn('crafty.lib.gate', 'container_gb')
         fake_exe('docker', lambda a, i: '1.5GiB / 15GiB\n512MiB / 15GiB\n0B / 0B')
         assert gb() == 2
     elif case == 'histcmd':
-        hc = kitfn('crafty.lib.gate', 'hist_cmd', 'crafty')
+        hc = kitfn('crafty.lib.gate', 'hist_cmd')
         assert hc(r'mvn -f C:\w\a\p.xml', 'C:/W/a') == r'mvn -f .\p.xml' and len(hc('x' * 200, r'C:\w')) == 120
     else:
-        av = kitfn('_kit.gate', 'gate_avail_gb', 'core')
+        av = kitfn('_kit.gate', 'gate_avail_gb')
         if case == 'cache':
             assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 0}) == pytest.approx(24.1)   # sys_mem() always has all four keys
         else:   # commit over gate.commitRatio (0.95) x RAM counts as used
@@ -600,7 +617,7 @@ def test_guard_adapter_note(tmp_path):
 @pytest.mark.real   # the area's smoke: a real git kit and its linked worktree
 def test_lib_linked_worktree(git_kit, monkeypatch):
     import _kit.config, _kit.paths
-    fetch = kitfn('_kit.host', 'git_fetch', 'core')
+    fetch = kitfn('_kit.host', 'git_fetch')
     main = git_kit()
     set_json(osp.join(main, 'skills', 'crafty', 'kit.local.json'), {'tracker': {'type': 'jira'}, 'zz': [{'p': 'q'}]})
     lw = git_kit.linked(main)   # reset, not re-added (10.7 MB per run)
@@ -616,6 +633,7 @@ def test_lib_linked_worktree(git_kit, monkeypatch):
         _kit.config.reload()
 
 
+@pytest.mark.real
 def test_wt_push_refuses_behind(module_kit, tmp_path):
     """wt push (kitlib/crafty/lib/wt.py _push): BEHIND n until wt sync; a branch rebased after its first push goes with --force-with-lease."""
     g, bare = tmp_path / 'p', tmp_path / 'p.git'
@@ -748,6 +766,7 @@ def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
     assert cs.java_inc_conf(str(tmp_path), {'repo': lambda: {'conf': None}}) is None   # not a git folder: no fallback hit
 
 
+@pytest.mark.real
 def test_java_inc_plan_an_input_the_last_build_used_is_no_change(tmp_path):
     """An uncommitted .proto or deletion the last good build compiled is no clean compile again (a full build per check, 12-17)."""
     from crafty.lib import container_tests as ct
@@ -897,6 +916,7 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     assert lb.main(['build', '-Degrade', 's', '-Set', 'd3']) == 0 and len(os.listdir(str(tmp_path / 'local-bench' / 'd3' / 'tasks'))) == 3   # no -N: 3
 
 
+@pytest.mark.real
 def test_spec_shim_self_check():
     """spec.mjs --self-check: the jasmine / jest shim's matcher cases (toThrowError(Type, msg) holds both) pass under node."""   # ref-ok: spec.mjs stays JS (owner 2026-12-04)
     import shutil

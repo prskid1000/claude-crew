@@ -114,6 +114,7 @@ def test_fmt_forms():
     assert fmt.json_text({'a': 'x '}, compress=True) == '{"a":"x\\u2028"}'
 
 
+@pytest.mark.real   # another process holds the lock
 def test_locks_try_and_hold(tmp_path, monkeypatch):
     p = str(tmp_path / 'x.lock')
     fd = locks.try_lock(p)
@@ -167,6 +168,7 @@ def test_locks_try_and_hold(tmp_path, monkeypatch):
         pass
 
 
+@pytest.mark.real   # the git wiring itself
 def test_proc_git(tmp_path):
     assert proc.git(str(tmp_path), 'init', '-q').code == 0
     r = proc.git(str(tmp_path), 'rev-parse', '--show-toplevel')

@@ -200,11 +200,11 @@ def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch, 
 ROUTER_CRLF = '# R\r\n<!-- when no.such.key=on -->\r\nmode text\r\n<!-- /when -->\r\n'
 
 
-def _main_lint(kit, router):
+def _main_lint(kit_dir, router):
     import importlib
     from helpers import kit_import_path
     kit_import_path('bossy')
-    found, k = [], type('K', (), {'dir': str(kit), 'texts': {'ROUTER.md': router}})()
+    found, k = [], type('K', (), {'dir': str(kit_dir), 'texts': {'ROUTER.md': router}})()
     return importlib.import_module('kitbag').main_start_lint(k, lambda *f: found.append(f)), found
 
 
@@ -594,15 +594,14 @@ def test_repo_import_and_render_never_lose_or_clobber(kit_env, tmp_path, monkeyp
     assert rc == 1 and 'CLAUDE.md is hand-written' in msg and (twin / 'CLAUDE.md').read_text(encoding='utf-8').startswith('hand'), msg
 
 
-def test_repo_import_reads_the_main_line_not_the_checkout(kit_env, tmp_path):
-    from _kit import notes, proc
-    src, repo = tmp_path / 'origin', tmp_path / 'shop-docs'
-    src.mkdir()
-    (src / 'CLAUDE.md').write_text('# Docs\n\n## Rules\n- merged rule\n', encoding='utf-8')
-    for args in (('init', '-q', '-b', 'main'), ('add', '.'), ('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'docs')):
-        assert proc.git(str(src), *args).code == 0
-    assert proc.git('', 'clone', '-q', str(src), str(repo)).code == 0
+def test_repo_import_reads_the_main_line_not_the_checkout(kit_env, tmp_path, fake_exe):
+    from _kit import notes
+    repo = tmp_path / 'shop-docs'
+    (repo / '.git').mkdir(parents=True)
     (repo / 'CLAUDE.md').write_text('# Docs\n\n## Rules\n- feature branch draft\n', encoding='utf-8')
+    main = {'origin/HEAD': '# Docs\n\n## Rules\n- merged rule\n'}   # the main line's file (git show <ref>:CLAUDE.md)
+    fake_exe('git', lambda a, _in: (0, '', '') if 'fetch' in a else (0, 'sha', '') if 'rev-parse' in a and a[-1].split('^')[0] in main
+             else (0, main[a[-1].split(':')[0]], '') if 'show' in a else (1, '', 'fatal: bad ref'))
     spec = {'project': 'shop', 'repo': str(repo), 'files': [{'file': 'CLAUDE.md'}]}
     assert notes.import_repo(spec)[0] == 0
     bodies = ' '.join(n['body'] for n in notes.repo_notes(notes.repo_name(str(repo))))

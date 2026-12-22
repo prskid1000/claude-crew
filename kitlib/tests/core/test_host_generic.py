@@ -47,8 +47,8 @@ def gitea(kit_conf, fake_exe, monkeypatch):
     verb = kitfn('_kit.host', 'invoke')
     p = verb('mr.parseRef', {'ref': 'shop!3'})
     out = {'parse': p['repo'] == 'shop' and str(p['n']) == '3', 'unknownverb': verb('mr.rebase', {'repo': 'shop', 'n': 3}) is None,
-           'lacks': kitfn('pokey.lib.deployed', 'run_deploy_kind', 'pokey_node')({'target': 'm', 'manual': True}, 'lastDeploy') is None}
-    rows = {r['target']: r for r in json.loads(kitfn('pokey.lib.deployed', 'deployed', 'pokey_node')(mrs='shop!3', json_=True))}
+           'lacks': kitfn('pokey.lib.deployed', 'run_deploy_kind')({'target': 'm', 'manual': True}, 'lastDeploy') is None}
+    rows = {r['target']: r for r in json.loads(kitfn('pokey.lib.deployed', 'deployed')(mrs='shop!3', json_=True))}
     return {'http': http, 'ssh': '\n'.join(ssh), 'cli': [c for c in clis if not c.startswith('ssh ')], 'rows': rows, **out}
 
 
@@ -205,10 +205,10 @@ def _scope_globs(e):
 
 def _scope_spec(e):   # a spec merge leaves the stored spec as read, keeps entries without a key and merges docs by key
     o0 = {'items': [{'code': 'A1', 'desc': 'old'}], 'docs': {'spec': 'https://d/s'}}
-    mg = kitfn('crafty.lib.tracker', 'merge_task_spec', 'crafty')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
+    mg = kitfn('crafty.lib.tracker', 'merge_task_spec')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
     return o0['items'][0]['desc'] == 'old' and mg['items'][0]['desc'] == 'new' and len(mg['items']) == 2 and mg['items'][1]['desc'] == 'no code' and \
         mg['docs'] == {'spec': 'https://d/s', 'testing-doc': 'https://d/t'} and o0['docs'] == {'spec': 'https://d/s'} and \
-        kitfn('crafty.lib.tracker', 'merge_task_spec', 'crafty')(mg, {'docs': {'spec': ''}})['docs'] == {'spec': '', 'testing-doc': 'https://d/t'}
+        kitfn('crafty.lib.tracker', 'merge_task_spec')(mg, {'docs': {'spec': ''}})['docs'] == {'spec': '', 'testing-doc': 'https://d/t'}
 
 
 def _scope_statuses(e, monkeypatch=None):
@@ -219,7 +219,7 @@ def _scope_statuses(e, monkeypatch=None):
             raise RuntimeError('down')
         return {'status': f'st {i}'}
     _patch_all(e['mp'], _kit.tracker, 'get_task', get_task)
-    out = kitfn('crafty.lib.tracker', 'statuses', 'crafty')('a,b,c')
+    out = kitfn('crafty.lib.tracker', 'statuses')('a,b,c')
     lines = [re.sub(r' \d{4}-\d\d-\d\dT\S+ ', ' ', x) for x in (out if isinstance(out, list) else str(out).splitlines())]
     return '|'.join(lines) == 'a st a|c st c'
 
@@ -234,6 +234,7 @@ def test_crafty_scope(scope_env, monkeypatch, check):
     assert SCOPE[check](scope_env)
 
 
+@pytest.mark.real
 def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline selftest: a change to it picks this area
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'crafty', 'devtools.py'), 'selftest'], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), timeout=300)
     assert r.returncode == 0 and '0 failure(s)' in r.stdout, r.stdout[-600:] + r.stderr[-300:]
@@ -246,6 +247,7 @@ def _snippet(tmp_path, code):
     return ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1]
 
 
+@pytest.mark.real
 def test_devtools_scope_word(kit, tmp_path):
     code = (f"import sys, os, datetime; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\n"
             "from _kit import jsonio, paths\n"
@@ -256,6 +258,7 @@ def test_devtools_scope_word(kit, tmp_path):
     assert _snippet(tmp_path, code) == 'True'
 
 
+@pytest.mark.real
 def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
     """brief_scope takes paths from wave briefs by branch, branches[], an area sub-task's row (spec code + parent) or the task / branch task id; no match gives []."""
     import importlib.util
@@ -282,6 +285,7 @@ def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
     assert osp.samefile(pc.branch_wt(str(repo), 'f/x'), wt) and pc.branch_wt(str(repo), 'f/none') == ''
 
 
+@pytest.mark.real
 def test_precheck_typecheck_memo_keeps_clean_runs_only(kit, tmp_path):
     """lint_facts caches a clean typecheck per package and code state; a failure runs again (a deps fix shows)."""
     import importlib.util
@@ -298,6 +302,7 @@ def test_precheck_typecheck_memo_keeps_clean_runs_only(kit, tmp_path):
     assert len(calls) == 3   # both failures ran; the second clean one came from the cache
 
 
+@pytest.mark.real
 def test_devtools_rows_by_owner(kit, tmp_path):
     """rows_by_owner splits case rows into the agent's own and other agents' rows, by owner."""
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
@@ -306,6 +311,7 @@ def test_devtools_rows_by_owner(kit, tmp_path):
     assert _snippet(tmp_path, code) == 'True'
 
 
+@pytest.mark.real
 def test_devtools_followups_url_without_group_uses_host_group(kit, tmp_path):
     """An MR URL without a group resolves to <hostGroup>/<repo>; a grouped URL keeps its group."""
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nseen = []\n"
@@ -316,6 +322,7 @@ def test_devtools_followups_url_without_group_uses_host_group(kit, tmp_path):
     assert _snippet(tmp_path, code) == 'True'
 
 
+@pytest.mark.real
 def test_devtools_spec_merge_and_decision_clash(kit, tmp_path):
     """A reused decision id with another question clashes; merge_spec drops None keys and replaces list sections; show --part: one
     line per entry (rules: id text | acceptance), 40 lines then a 'more: --all' hint."""
@@ -415,6 +422,7 @@ print('AREA', ad_set[:2] == ('https://h/ai-set', 'https://h/P9:testing-doc') and
 '''
 
 
+@pytest.mark.real
 def test_devtools_merge_finish_and_case_gates(kit, tmp_path):
     """MR spec title / draft / visible line, a red head pipeline, mr --scope-ok alone, cases --help; merge needs the required body lines;
     finish needs a readable lint pass; an area subtask without a goals doc takes its spec's or parent's docs and goals; new checks need a
@@ -494,6 +502,7 @@ print('MERGE', gd and 'no UI case' in mq and mq.endswith('NOT_MERGED') and hq.en
 '''
 
 
+@pytest.mark.real
 def test_devtools_testing_doc_quality(kit, tmp_path):
     """ui_facts on git repos (changed, unchanged web repo, change list only); human doc: header cells, step-1 path, numbered data
     steps, labels (created records are data); AI doc: a UI case and a Setup with data, none without a doc; --quality-ok waives, logged,
@@ -559,7 +568,7 @@ def untracked(kit_conf, monkeypatch):
             return {'changes': [{'new_path': '.gitlab-ci.yml' if str(p.get('n')) == '2' else 'src/a.ts'}]}
     _patch_all(monkeypatch, khost, 'invoke', invoke)
     monkeypatch.setattr(khost, 'host_project', lambda r, raw=False: r, raising=False)
-    st['flag'] = kitfn('bossy.lib.supervise_resources', 'untracked_mr_flag', 'supervise')
+    st['flag'] = kitfn('bossy.lib.supervise_resources', 'untracked_mr_flag')
     st['now'] = dt.datetime.now().astimezone()
     st['s'] = lambda: {'hostUser': {'at': str(st['now']), 'v': 'u'}}
     return st
@@ -618,7 +627,7 @@ def test_untracked_tracked_mr_not_asked(untracked, monkeypatch):
 
 def test_untracked_off_without_tracker(kit_conf, monkeypatch):
     """tracker.type none: no untracked-MR WATCH and no host call."""
-    sec = kitfn('bossy.lib.supervise', 'sec_untracked_mrs', 'supervise')
+    sec = kitfn('bossy.lib.supervise', 'sec_untracked_mrs')
     monkeypatch.setitem(sec.__globals__, 'fn', lambda name: pytest.fail(f'called {name}'))
     kit_conf({'tracker': {'type': 'none'}})
     sw = type('SW', (), {'state': {}, 'dt': None, 'flags': [], 'within': lambda self, x: True})()
@@ -627,7 +636,7 @@ def test_untracked_off_without_tracker(kit_conf, monkeypatch):
 
 def test_prior_foreign_tag(kit_conf):
     """tracker.branchTag: a tag-prefixed hit of its own task is no PRIOR; another task's is, unless a live brief names both."""
-    pf = kitfn('bossy.lib.supervise_resources', 'prior_foreign', 'supervise')
+    pf = kitfn('bossy.lib.supervise_resources', 'prior_foreign')
     kit_conf({'tracker': {'branchTag': 'CU-'}})
     own, other = {'task': 'abc1', 'reason': '', 'matched': [{'ref': 'f/CU-abc1-x'}]}, {'ref': 'f/CU-zzz9-y'}
     assert list(pf(own, [])) == [] and list(pf({**own, 'matched': [other]}, [])) == [other]
@@ -638,7 +647,7 @@ def test_prior_foreign_tag(kit_conf):
 
 # ---- pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage
 @pytest.mark.real
-def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, cli):
+def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run):
     """pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone prints usage."""
     from _kit import host as khost
     calls = []
@@ -649,11 +658,11 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, cli)
                 'ci.jobs': [{'id': 9, 'name': 'deploy-stg', 'status': 'failed'}], 'ci.log': 'ok\nERROR: rollout timed out'}.get(verb)
     _patch_all(monkeypatch, khost, 'invoke', invoke)
     monkeypatch.setattr(khost, 'host_project', lambda repo, raw=False: repo, raising=False)
-    pipes = kitfn('crafty.lib.pipes', 'pipes', 'crafty')
+    pipes = kitfn('crafty.lib.pipes', 'pipes')
     pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1)
     pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True)
     pb = capsys.readouterr().out
-    pu = cli('crafty', 'pipes', '-Branch', 'staging')
+    pu = run('crafty', 'pipes', '-Branch', 'staging')
     assert '"done":true' in pb and '"mr":"branch:shop@staging","status":"failed","job":"deploy-stg","reason":"","infra":false,"error":"ERROR: rollout timed out"' in pb
     assert 'CALL ci.runs shop staging' in calls and '-Branch needs -Repo' in pu.stdout + pu.stderr
     assert '"findings":[{"mr":"branch:shop@staging","file":"CI job deploy-stg","severity":"blocking","problem":"The MR pipeline failed in job deploy-stg:\\nERROR: rollout timed out"' in pb
@@ -666,14 +675,14 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, cli)
 
 # ---- a failed host call says why on stderr
 @pytest.mark.real
-def test_host_failure_says_why_on_stderr(kit, cli, tmp_path):
+def test_host_failure_says_why_on_stderr(kit, run, tmp_path):
     """A failed host command prints null plus 'host <verb> failed: <exit and stderr>'; mr.list passes stdout through."""
     hf, hl = tmp_path / 'hf.py', tmp_path / 'hl.py'
     hf.write_text("import sys\nsys.stderr.write('409 branch already has an MR\\n')\nsys.exit(3)\n", encoding='utf-8')
     hl.write_text("print('[{\"iid\":1}]')\n", encoding='utf-8')
     with open(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
         json.dump({'gitHostType': 'command', 'gitHostApi': {'commands': {'mr.create': f'"{sys.executable}" "{hf}"', 'mr.list': f'"{sys.executable}" "{hl}"'}}}, fh)
-    r = cli('crafty', 'host', 'mr.create', '{"repo":"shop","source":"f/x","target":"main","title":"t","body":"b"}')
-    hl1 = cli('crafty', 'host', 'mr.list', '{"repo":"shop","state":"opened"}').stdout.strip()
+    r = run('crafty', 'host', 'mr.create', '{"repo":"shop","source":"f/x","target":"main","title":"t","body":"b"}')
+    hl1 = run('crafty', 'host', 'mr.list', '{"repo":"shop","state":"opened"}').stdout.strip()
     out = r.stdout + r.stderr
     assert re.search(r'(?m)^null', out) and re.search(r'host mr\.create failed: mr\.create exit 3: .*409 branch already has an MR', out) and hl1 == '[{"iid":1}]'

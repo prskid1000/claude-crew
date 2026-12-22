@@ -545,11 +545,13 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     assert receipts[-1]['areas'] == {'c': 'fail'} and receipts[0]['areas'] == {'g': 'pass'}
 
 
+@pytest.mark.real
 def test_end_to_end_wide_refused_exit_2(mini_kit, tmp_path):
     r = _run(mini_kit, tmp_path, '--full')
     assert r.returncode == 2 and 'refused (rule-full-near)' in r.stdout
 
 
+@pytest.mark.real
 def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path, kitbag):
     """kitbag_flow diff_u0: a renamed file, or one copied behind a forwarder at its old path, changes only its edited lines."""
     fl, r = kitbag.plugin('flow'), str(tmp_path)
@@ -596,6 +598,7 @@ def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch,
     assert pick(t('walk(x)\n', 'run(y)\n', "[py, 'js_tdz.py', 'selftest']\n")) == ['beta', 'gamma']   # the file's own selftest rides any change
 
 
+@pytest.mark.real
 def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path, kitbag):
     """kitbag_flow diff_renames / rename_lines: a def renamed with the same signature and its call sites are rename lines (no new
     test asked); a line that also changes logic, or a def whose signature changed, is not."""
