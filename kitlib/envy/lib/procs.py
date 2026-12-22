@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-147 base · L150-363 processes · L366-494 history and RAM · L497-845 starts"""
+Sections: L22-104 base · L107-320 processes · L323-451 history and RAM · L454-802 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -102,49 +102,6 @@ def _tcp_rows():
                      'RemotePort': c.raddr.port if c.raddr else 0, 'State': 'Listen' if c.status == psutil.CONN_LISTEN else str(c.status),
                      'OwningProcess': int(c.pid or 0)})
     return rows
-
-
-class _StartLock:
-    """The machine-wide start lock ([Threading.Mutex] Global\\kit-localenv-start: the same named mutex as the old script on Windows)."""
-    def __init__(self):
-        self.h = self.fh = None
-        if os.name == 'nt':
-            import ctypes
-            k = ctypes.windll.kernel32
-            k.CreateMutexW.restype = ctypes.c_void_p
-            k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
-            k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-            k.ReleaseMutex.argtypes = k.CloseHandle.argtypes = [ctypes.c_void_p]
-            self.k, self.h = k, k.CreateMutexW(None, 0, 'Global\\kit-localenv-start')
-        else:
-            self.fh = open(osp.join(paths.kit_path('localenv', create=True), 'kit-localenv-start.lock'), 'a+')
-
-    def acquire(self, sec):
-        if os.name == 'nt':
-            return self.k.WaitForSingleObject(self.h, int(sec * 1000)) in (0, 0x80)   # 0x80 abandoned: ours now
-        import fcntl
-        until = time.time() + sec
-        while True:
-            try:
-                fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return True
-            except OSError:
-                if time.time() >= until:
-                    return False
-                time.sleep(0.2)
-
-    def release(self):
-        if os.name == 'nt':
-            self.k.ReleaseMutex(self.h)
-        else:
-            import fcntl
-            fcntl.flock(self.fh, fcntl.LOCK_UN)
-
-    def close(self):
-        if os.name == 'nt':
-            self.k.CloseHandle(self.h)
-        else:
-            self.fh.close()
 
 
 # ---- processes: CPU load, port owners, service processes
@@ -674,7 +631,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
         if (db.db_svc(e) or {}).get('name') == name:
             db.new_mark(e, lane_standard.new_kit_name('baseline', e), 'baseline')
     # RAM first, then the machine-wide start lock for launch + health only; RAM is checked again under the lock
-    mx = _StartLock()
+    mx = kitlib.NamedLock('kit-localenv-start', osp.join(paths.kit_path('localenv', create=True), 'kit-localenv-start.lock'))
     got, tw, db_started = False, time.time(), False
     try:
         rnd = 1

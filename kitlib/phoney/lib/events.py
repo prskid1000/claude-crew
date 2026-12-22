@@ -6,9 +6,9 @@ import os.path as osp
 from typing import Literal
 
 from _kit.jsonio import dumps, read_json, read_text, write_atomic
-from _kit.os_ import stop_process
+from _kit.os_ import start_detached, stop_process
 
-from .common import Throw, as_list, exe, say, start_detached, throws
+from .common import Throw, as_list, exe, say, throws
 from .config import swarm_config
 
 _UI_KINDS = {'TYPE_VIEW_CLICKED': 'click', 'TYPE_VIEW_LONG_CLICKED': 'click', 'TYPE_VIEW_TEXT_CHANGED': 'type', 'TYPE_WINDOW_STATE_CHANGED': 'screen'}
@@ -80,8 +80,8 @@ def events(action: Literal['start', 'stop'], *, serial, out=''):
         touch = ' '.join(exe(adb, ['-s', serial, 'shell', 'settings', 'get', 'system', 'show_touches'])).strip()
         exe(adb, ['-s', serial, 'shell', 'settings', 'put', 'system', 'show_touches', '1'])   # taps show in the video too
         with open(osp.join(st, 'touch.txt'), 'w') as tf, open(osp.join(st, 'ui.txt'), 'w') as uf:
-            ge = start_detached(adb, ['-s', serial, 'shell', 'get' + 'event', '-lt'], None, stdout=tf)
-            ui = start_detached(adb, ['-s', serial, 'shell', 'uiautomator', 'events'], None, stdout=uf)
+            ge = start_detached(adb, ['-s', serial, 'shell', 'get' + 'event', '-lt'], None, stdout=tf, breakaway=True)
+            ui = start_detached(adb, ['-s', serial, 'shell', 'uiautomator', 'events'], None, stdout=uf, breakaway=True)
         write_atomic(osp.join(st, 'state.json'), dumps({'uptime': up, 'at': at, 'size': size, 'max': mx, 'touch': touch, 'pids': [ge, ui]}))
         say(f'events: capturing on {serial} (show taps on) -> phoney.py events stop -Serial {serial} -Out <the recording>')
         return

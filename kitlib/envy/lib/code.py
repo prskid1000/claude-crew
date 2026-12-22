@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L13-27 base · L30-78 helpers · L81-121 code · L124-126 migrations · L129-457 migration tool · L460-728 shared builds"""
+Sections: L13-18 base · L21-69 helpers · L72-112 code · L115-117 migrations · L120-448 migration tool · L451-719 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -11,16 +11,7 @@ from envy.lib import config, kitlib, state
 
 
 # ---- base: shared helpers of this module
-class _Lazy:
-    """A sibling module imported on first use (siblings not written yet must not break this import)."""
-    def __init__(self, n):
-        self._n = n
-
-    def __getattr__(self, a):
-        return getattr(importlib.import_module('envy.lib.' + self._n), a)
-
-
-db, procs, shared_builds, db_presets, lane_standard, tenant_models = (_Lazy(n) for n in ('db', 'procs', 'shared_builds', 'db_presets', 'lane_standard', 'tenant_models'))
+db, procs, shared_builds, db_presets, lane_standard, tenant_models = (kitlib.Lazy(n) for n in ('db', 'procs', 'shared_builds', 'db_presets', 'lane_standard', 'tenant_models'))
 
 KILLED = ''   # $script:Killed: why the kit stopped the last gated build ('' = not stopped); the daemon reads it
 _MIG_FILE_RE = r'(^|/)((deploy|revert)/[^/]+|\d+[_.-][^/]*)\.sql$|(^|/)versions/\w+\.py$'

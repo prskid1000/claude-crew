@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-48 small helpers · L51-363 tenants · L366-742 tenant import"""
+Sections: L18-48 small helpers · L51-350 tenants · L353-726 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -345,22 +345,9 @@ def clear_tenant_orphans(e, dry_run=False, no_mark=False):
                  f"{_id(adm)}.{_id(l['table'])}.{_id(l['column'])})")
             n = kitlib.count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(l['table'])} WHERE {w}"))
             if n:
-                plan.append({'table': str(l['table']), 'tenant': tn, 'rows': n, 'where': w})
-    if not plan:
-        yield f'[{e}] tenant orphans: none'
-        return
-    for p in plan:
-        yield f"[{e}] tenant orphans: {p['table']} {p['rows']} row(s) of {p['tenant']} point at no {p['tenant']} row{' (dry run)' if dry_run else ''}"
-    if dry_run:
-        return
-    if not no_mark:
-        mk = db.new_mark(e, 'before-tenant-orphans', 'owner', None)
-        if mk:
-            yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings them back'
-    for p in plan:
-        _sql(e, f"DELETE FROM {_id(adm)}.{_id(p['table'])} WHERE {p['where']}", 600)
-        config.event(e, 'tenant-orphans', {'table': p['table'], 'tenant': p['tenant'], 'rows': p['rows']})
-    yield f"[{e}] tenant orphans deleted: {sum(p['rows'] for p in plan)} row(s)"
+                plan.append({'line': f"{l['table']} {n} row(s) of {tn} point at no {tn} row", 'target': f"{_id(adm)}.{_id(l['table'])}", 'where': w,
+                             'event': {'table': str(l['table']), 'tenant': tn, 'rows': n}})
+    yield from tenant_models.apply_orphan_plan(e, plan, dry_run, no_mark, _sql)
 
 
 # ---- tenant import: one tenant schema from a read-only, non-production source (tenants.import.sources), masked by a profile
@@ -431,16 +418,13 @@ def get_import_source(e, frm):
 
 def src_sql(c, e, sql):
     """Run read-only SQL against import source and return parsed rows (verified via end marker)."""
-    stdin = sql.rstrip().rstrip(';') + ";\nSELECT '__kit_rows_end__';\n"   # stdin: no command-line cap
-    with config.with_env({'MYSQL_PWD': c['password']}):
-        r = proc.run_exe(_g(db_engines.db_conn(e), 'mysql'), ['-h', c['host'], '-P', c['port'], '-u', c['user'], '--default-character-set=utf8mb4', '-N', '-B',
-                                                              '--unbuffered'], 300, stdin=stdin)   # param-ok: hang bound
+    r, lines = db_engines.mysql_lines(_g(db_engines.db_conn(e), 'mysql'), ['-h', c['host'], '-P', c['port'], '-u', c['user'], '--default-character-set=utf8mb4'],
+                                      sql, 300, {'MYSQL_PWD': c['password']})   # param-ok: hang bound
     if r.code:
         raise RuntimeError(f"source mysql: {log.mask(str(r.err or '').split(chr(10))[-1])}")
-    lines = [x for x in re.split(r'\r?\n', str(r.out or '')) if x]
-    if not lines or lines[-1] != '__kit_rows_end__':
+    if lines is None:
         raise RuntimeError(f'source mysql: exit 0 without the end marker: {sql[:80]}')
-    return [x.split('\t') for x in lines[:-1]]
+    return [x.split('\t') for x in lines]
 
 
 def get_tenant_clone_sql(e, tpl, as_, set_):

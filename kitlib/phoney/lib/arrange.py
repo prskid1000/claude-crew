@@ -1,9 +1,9 @@
 """phoney arrange: tile visible emulator windows in a row on the main monitor (Windows).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L10-28 windows · L31-76 arrange"""
-import os, re
+import re
 
-from .common import say, warn
+from .common import IS_WIN, say, warn
 from .config import lane_avd, swarm_config
 
 
@@ -31,7 +31,7 @@ def _emulator_windows(user32, wt):
 # ---- arrange: lane-order row of equal windows centred on the main monitor (physical px)
 def arrange(*, gap: int = 16, height_share: float = 0.78):
     """Tile emulator windows across the primary monitor (-Gap px apart, -HeightShare of monitor height)."""
-    if os.name != 'nt': return say('window arranging is Windows-only (Win32 APIs): skipped - place emulator windows by hand or use phoney.py up -Headless')
+    if not IS_WIN: return say('window arranging is Windows-only (Win32 APIs): skipped - place emulator windows by hand or use phoney.py up -Headless')
     import ctypes
     from ctypes import wintypes as wt
 
