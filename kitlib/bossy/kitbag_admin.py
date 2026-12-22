@@ -192,7 +192,7 @@ def cmd_config(kit, fill, ack=False):
             elif loc_rel.endswith('targets.local.json'): targets_rules(loc)
             else: out('ACT', 'CONFIG-FILE', loc_rel, 'no example to compare with')
             continue
-        regs = {key for f, sec in ((PARAMS_JSON, 'params'), (STEPS_JSON, 'steps')) for key in ((load_json(osp.join(OWN, f))[0] or {}).get(sec) or {})}   # their defaults live there, not in the example
+        regs = set((load_json(osp.join(OWN, PARAMS_JSON))[0] or {}).get('params') or {}) | set(__import__('_kit.steps', fromlist=['registry']).registry(OWN))   # their defaults live there, not in the example
         for p in key_paths(ex):
             if any(p.startswith(m + '.') for m in USER_MAPS):
                 continue

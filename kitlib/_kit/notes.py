@@ -182,8 +182,8 @@ def when_parse(c):
 
 def _defaults(kit=None):
     """(registry steps, kit.example.json): where a `when` key's default comes from when no layer sets it."""
-    reg = jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'bossy', 'steps.registry.json'), {})
-    reg = reg.get('steps') if isinstance(reg, dict) else None
+    from . import steps   # family rows (docs.*.code) expanded to their leaves
+    reg = steps.registry(kit or paths.KIT_DIR)
     return (reg if isinstance(reg, dict) else {}), config.example(kit)
 
 

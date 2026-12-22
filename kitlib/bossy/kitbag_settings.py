@@ -41,7 +41,7 @@ import os.path as osp
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
 
-from _kit import clock
+from _kit import clock, steps as kit_steps
 from _kit.jsonio import loads_or_text, read_text, write_atomic
 from _kit.params import clamp as param_range
 from _kit.proc import run_exe
@@ -147,7 +147,7 @@ def catalog(kit=None):
 
 
 def _catalog(kit):
-    reg = load_json(osp.join(kit, STEPS_JSON))[0] or {}
+    reg = {'steps': kit_steps.registry(kit)}   # family rows (docs.*.code) expanded to their leaves
     fr = facet_rules(kit)
     dj = load_json(osp.join(kit, DESC_JSON))[0] or {}
     pdesc = dj.get('desc') or {}   # the plain line where a registry has none (a param's doc is its rule)
@@ -425,10 +425,10 @@ def guard_deadline_problems(kit):
     txt = read_text(osp.join(kit, 'kitlib', 'crafty', 'guard_client.py')) or ''
     ms = re.search(r"KIT_GUARD_TIMEOUT_MS'\) or 0\) or (\d+)\)", txt)
     hooks = [h for v in ((load_json(osp.join(kit, 'settings.json'))[0] or {}).get('hooks') or {}).values() for g in v or [] for h in g.get('hooks') or []]
-    sec = next((h.get('timeout') for h in hooks if 'guard_client.py' in json.dumps(h)), None)
+    sec = min([float(h['timeout']) for h in hooks if 'guard_client.py' in json.dumps(h) and h.get('timeout')] or [0]) or None
     if not ms or not sec:
         return ['settings.json / guard_client.py: no guard hook timeout or client deadline found (KIT_GUARD_TIMEOUT_MS default)'] if txt else []
-    return [] if int(ms.group(1)) < float(sec) * 1000 else [f'kitlib/crafty/guard_client.py: deadline {ms.group(1)} ms is not under the settings.json guard hook timeout {sec} s: lower it']
+    return [] if int(ms.group(1)) <= sec * 1000 - 500 else [f'kitlib/crafty/guard_client.py: deadline {ms.group(1)} ms is not 500 ms under the settings.json guard hook timeout {sec:g} s (interpreter start): lower it']
 
 
 def lint_hook(k, problems, flags):
@@ -472,7 +472,7 @@ def candidates(kit=None):
     if kit in _CAND:
         return _CAND[kit]
     params = (load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}
-    steps = (load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}
+    steps = kit_steps.registry(kit)
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
     texts = {f: src_of(kit, f) for f in tracked(kit) if f.endswith(('.py', '.js')) and (not f.startswith('kitlib/tests/') or f == 'kitlib/tests/kit_tests.py')}   # the runner reads kitTests.* (audit P7)
     code = '\n'.join(texts.values())

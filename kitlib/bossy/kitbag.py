@@ -4366,7 +4366,7 @@ def settings_explain(key, kit=None):
     kd = cfg_at(ex.get('_defaults') or {}, key) if kd is None else kd   # a null sample: its code default, as the catalog
     if kd is None or plugin('settings')._sample(ex, key, kd):   # a sample: the default lives in params / steps registry, or there is none
         ps = ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}).get(key)
-        kd = (((load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}).get(key) or {}).get('default') if ps is None else plugin('settings')._num(param_spec(ps).get('default'))
+        kd = (__import__('_kit.steps', fromlist=['registry']).registry(kit).get(key) or {}).get('default') if ps is None else plugin('settings')._num(param_spec(ps).get('default'))
     org = dict(layers)['org']
     lock = (org.get('_locks') or {}).get(key)
     rows = [('kit', kd)] + [(n, cfg_at(v, key)) for n, v in layers]
