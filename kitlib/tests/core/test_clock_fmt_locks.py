@@ -23,7 +23,7 @@ def test_clock_parse_now_minutes(monkeypatch):
     assert leases._now() == clock.now()   # parity: _kit.clock.now honours the fake clock in leases too
     from _kit import paths
     assert paths.kit_stamp() == clock.stored() == '2026-12-04T10:30:00.000Z' and clock.stamp('file') == '20261204-103000'
-    assert clock.stored(clock.epoch('2026-12-04T10:30:00.250Z')) == '2026-12-04T10:30:00.250Z'   # epoch seconds in
+    assert clock.stored(clock.epoch('2026-12-04T10:30:00.250Z')) == '2026-12-04T10:30:00.250Z' and clock.stored(0) == '1970-01-01T00:00:00.000Z'   # epoch seconds in
 
 
 def test_clock_since_ticks(monkeypatch):

@@ -55,7 +55,7 @@ def now(naive=False):
 def stamp(kind='stored', t=None):
     """A time (datetime or epoch seconds; default now()) as the stored stamp (UTC ISO ms 'Z'), a UTC file stamp, a UTC day stamp, or
     local 'YYYY-MM-DD HH:MM'."""
-    t = dt.datetime.fromtimestamp(t, UTC) if isinstance(t, (int, float)) and not isinstance(t, bool) and t else t or now()
+    t = dt.datetime.fromtimestamp(t, UTC) if isinstance(t, (int, float)) and not isinstance(t, bool) else t or now()
     if t.tzinfo is None:
         t = t.astimezone()
     u = t.astimezone(UTC)
