@@ -435,7 +435,7 @@ def test_observations_step_hours(module_kit, tmp_path):
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv('KIT_PARAM_GUARD_BASHPARSEMS', '1')
         mp.delenv('CLAUDE_RUNTIME', raising=False)
-        mp.setattr(_kit.paths, 'KIT_DIR', module_kit)   # in process, the params stream of the kit the checkpoints wrote
+        mp.setattr(_kit.paths, 'KIT_DIR', module_kit)
         try:
             _kit.config.reload()
             p8 = bash_parse('echo "x')
@@ -444,7 +444,7 @@ def test_observations_step_hours(module_kit, tmp_path):
             mp.undo()
             _kit.config.reload()
     obs = ','.join(f"{x['key']}={round(float(x['v']), 1):g}/{x['r']}" for x in rows if x.get('key') == 'budget.stepHours')
-    parse = [x['r'] for x in rows if x.get('key') == 'guard.bashParseMs']   # the checkpoints' own guard parses log ok rows too
+    parse = [x['r'] for x in rows if x.get('key') == 'guard.bashParseMs']
     assert obs == 'budget.stepHours=3/ok,budget.stepHours=3/timeout' and parse[-1:] == ['timeout'], (obs, parse, p8)
 
 
