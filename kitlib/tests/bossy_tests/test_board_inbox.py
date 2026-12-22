@@ -21,7 +21,8 @@ def test_inbox_all_lists_read_messages(run):
     assert run('bossy', 'board', 'msg', '-Agent', 'agent-b', 'agent-a', 'after', 'flag').returncode == 0   # words a scalar id flag joined
     assert 'after flag' in run('bossy', 'board', 'inbox', '-Agent', 'agent-a').stdout
     assert run('bossy', 'board', 'show', 'x').returncode == 2   # a stray word: usage
-    assert run('bossy', 'board', 'check', '-Session', 'x').returncode == 2   # cwd not in a linked kit worktree: no claim written
+    bc = run('bossy', 'board', 'check', '-Session', 'x')
+    assert bc.returncode == 2 and 'pass -Worktree <wt>' in bc.stdout + bc.stderr   # cwd not in a linked kit worktree: no claim written, the fix named
 
 
 def test_msg_to_a_left_agent_reaches_its_successor(kit_env):   # supervise_report.send_board_msg -> the resolved target; read_inbox_new

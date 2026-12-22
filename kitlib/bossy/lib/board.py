@@ -405,7 +405,7 @@ def _check(a, d, stale):
         gd, cd = (osp.normcase(osp.abspath(proc.git_out('', 'rev-parse', *o) or '')) for o in (('--absolute-git-dir',), ('--path-format=absolute', '--git-common-dir')))
         a['worktree'] = top if top and gd != cd and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
     if not a['worktree']:
-        raise cli.Stop('board check -Worktree <dir> -Session <token>: -Worktree missing (a CONTEXT-CHECK answer: -Decision)', usage=True)
+        raise cli.Stop('board check: -Worktree missing and the cwd is no linked kit worktree; run from one, or pass -Worktree <wt> -Session <token>; a CONTEXT-CHECK answer: -Decision continue|handoff -Reason <why> -Ctx <key>', usage=True)
     mine = norm(a['worktree'])
     others = [e for e in active(stale) if e.get('session') != a['session'] and mine in _claims(e.get('worktrees'))]
     if others:
