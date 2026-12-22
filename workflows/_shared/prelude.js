@@ -22,7 +22,7 @@ const TOOLS = '\nFiles: Read (offset, limit), Grep, Glob, never Bash cat, head, 
 const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output) with a Bash timeout of at most 120000 ms (moved to the background: never rerun it, wait ${BG_WAIT.slice(BG_WAIT.indexOf('with foreground'))})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
 const RETRO = 'one `learn -Source workflow` signal per notable event of the outcome JSON (failures, rounds, blocks, decisions, findings, deferrals, budget stops, handoffs, slow or unusually good); return the count'
-// step leaves resolved at launch (CONFIG steps: layers, org locks, run pins; usage.workflow_steps); a key CONFIG lacks: d
+// step leaves resolved at launch (CONFIG steps: layers, org locks, run pins; launch.workflow_steps); a key CONFIG lacks: d
 let STEPS = { _: {}, by: {} }
 const stepOf = (k, a, d) => { const b = (STEPS.by || {})[a && a.id] || {}; return k in b ? b[k] : k in (STEPS._ || {}) ? STEPS._[k] : d }
 const stepOn = (k, a, d) => !['off', 'none', '', 0, false, null, undefined].includes(stepOf(k, a, d))

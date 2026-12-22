@@ -184,7 +184,7 @@ def local_secret_name(name):
 
 def local_model_env(client, cfg, token, model):
     """Build environment variable overrides for running Claude CLI against configured local model endpoint."""
-    # budgets see the session as local (lib/usage.py model_tool); KIT_MODEL_MODE stays the config's: a workflow started inside keeps models.runOn
+    # budgets see the session as local (lib/budget.py model_tool); KIT_MODEL_MODE stays the config's: a workflow started inside keeps models.runOn
     ev = {'KIT_TOOL': 'local'}
     ev['ANTHROPIC_BASE_URL'] = cfg['baseUrl']
     ev['ANTHROPIC_AUTH_TOKEN'] = token or 'local'   # the client needs a non-empty key; a server without auth ignores it

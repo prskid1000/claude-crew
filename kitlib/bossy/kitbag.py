@@ -2914,7 +2914,7 @@ def leaves_lint(k, reg, steps, bad):
             if m.group(1) in steps:
                 bad('STEP-LEAF', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'raw read of {m.group(1)}: org locks, old names and run pins are lost -> _kit.steps step / step_on / step_gate')
         for m in LEAF_ARG.finditer(t if f.startswith('workflows/') else ''):
-            bad('STEP-LEAF', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'args.{m.group(1)} read as a switch: launch pins it into CONFIG steps (usage.workflow_steps); read stepOn(<key>)')
+            bad('STEP-LEAF', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'args.{m.group(1)} read as a switch: launch pins it into CONFIG steps (launch.workflow_steps); read stepOn(<key>)')
 
 
 def params_lint(k, bad):

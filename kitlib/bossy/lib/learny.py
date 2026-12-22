@@ -125,7 +125,7 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
         role = max(g['roles'], key=g['roles'].get)
         wf = {'test': 'workflows/testy.js', 'build': 'workflows/buildy.js', 'kit': 'workflows/learny.js'}.get(_s(r.get('kind')), 'its workflow')
         g['owner'] = 'faults' if _owned_class(cls, prev) and g['result'] != 'wait' else ''
-        if g['result'] == 'wait' and g['sig'].startswith('WAITING'):   # a kit wait slice (usage.py STEP_NOT_FAILED): the step runs it again
+        if g['result'] == 'wait' and g['sig'].startswith('WAITING'):   # a kit wait slice (outcomes.py STEP_NOT_FAILED): the step runs it again
             act = 'none: a wait slice, run again'
         elif g['result'] == 'wait':
             act = 'lesson: waits on an owner answer; the same ask 3+ times -> a standing rule (bossy.py decide rules)'

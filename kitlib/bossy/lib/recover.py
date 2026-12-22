@@ -214,7 +214,7 @@ def _recover_run(s, everyone, wf_dirs):
     if not a.get('runDir') and lr.get('runDir'):
         a['runDir'] = lr['runDir']
     out(f"== {s['leaf']} run {s.get('runId') or '<id unknown>'} ({s['run']}), launched {_local(s['at'], '%Y-%m-%d %H:%M')}")
-    from bossy.lib import supervise_resources, usage
+    from bossy.lib import supervise_resources
     if not s.get('paused') and util.holder_alive(s.get('record') or lr) is not True:
         for x in supervise_resources.stop_learn(s, 'recover') or []:
             out(f'  {x}')
@@ -292,7 +292,7 @@ def _recover_run(s, everyone, wf_dirs):
                'ci, merge, testing-doc, tracker; done: skipped, missing: run; unknown = a call failed: check it first.', '', '## State at recovery', ''] + brief
         jsonio.write_atomic(rf, '\n'.join(txt) + '\n')
         out(f'  resume brief: {rf}')
-    aj = usage.add_resume_config(aj, s['leaf'])   # today's tiers / models; the recorded args stay a byte-exact prefix
+    aj = lch.add_resume_config(aj, s['leaf'])   # today's tiers / models; the recorded args stay a byte-exact prefix
     sp = str(s.get('script') or '').replace('\\', '/')
     if s.get('runId'):
         ref = ' (refused: its session ended, use RELAUNCH)' if util.holder_alive(s.get('record') or lr) is False else ''
@@ -364,8 +364,8 @@ def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 
         for c in q.get('codes') or []:
             print(f"  python -X utf8 {pokey} finalize -RunDir '{q['dir']}' -Code {c}")
     util.emit(hooks.run('recover_lines'))   # env and phone leases with no live holder
-    from bossy.lib import usage
-    for b in usage.handoffs(hours) or []:
+    from bossy.lib import board as brd
+    for b in brd.handoffs(hours) or []:
         print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): a fresh {b.get('type') or 'agent'} with -Agent {b.get('agent')} -Run {b.get('run')} "
               f"continues from {b.get('handoffBrief')} (a workflow agent: its workflow starts it)")
     for ln in tracker.flush_outbox(dry_run=True) or []:

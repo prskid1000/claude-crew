@@ -468,11 +468,11 @@ def step_age_handoff(m, session):
 
 def instr_handoff(m, session, transcript, cache):
     """Emit HANDOFF/WATCH alert when kit instructions in context exceed configured caps."""
-    from bossy.lib import usage
-    budget = float(m['budget']) if m.get('budget') else float(usage.budget()['budget'])
-    ic = usage.instr_cap(budget)
+    from bossy.lib import budget as bud, usage_context
+    budget = float(m['budget']) if m.get('budget') else float(bud.budget()['budget'])
+    ic = bud.instr_cap(budget)
     try:
-        ki = usage.instr_live(transcript, cache)
+        ki = usage_context.instr_live(transcript, cache)
     except Exception:
         ki = 0   # a parse error never breaks a beat
     if ki > ic['cap']:

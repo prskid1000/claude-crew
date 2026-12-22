@@ -166,11 +166,11 @@ def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_pat
 
 def test_retro_counts_finished_runs_in_spaced_journals(kit_env, monkeypatch, tmp_path):
     """A journal json.dumps wrote ('"label": "build:') counts as a finished dev run; no model override adds no args text."""
-    from bossy.lib import outcomes, usage, supervise as sv
+    from bossy.lib import budget, outcomes, supervise as sv
     (tmp_path / 'journal.jsonl').write_text(json.dumps({'type': 'started', 'label': 'build:p1'}) + '\n', encoding='utf-8')
     monkeypatch.setattr(outcomes, 'retro_since', lambda: None)
     monkeypatch.setattr(outcomes, 'retro_due', lambda run_finished=False: '3 signal(s)' if run_finished else None)
-    monkeypatch.setattr(usage, 'model_arg', lambda: None)
+    monkeypatch.setattr(budget, 'model_arg', lambda: None)
     sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
     sw.wf_dirs = [str(tmp_path)]
     sv.sec_retro(sw)
@@ -421,7 +421,7 @@ def test_page_renderers_smoke(kit_env):
     assert 'All clear' in ss.flag_table(h, [], [], [])
     cpu = {'samples': [{'at': (now - datetime.timedelta(minutes=30)).isoformat(), 's': 300, 'all': 40, 'g': {'a · api': 10}, 'm': {'a · api': 1}}]}
     assert 'id=sec-res24' in ss.res_heat(h, cpu, [{'name': 'a · api', 'gb': 1, 'by': 'devy-1'}], [], 16, 8)
-    assert "title='it&#39;s'" in __import__('bossy.lib.usage', fromlist=['legend']).legend('k', "it's")   # WebUtility.HtmlEncode, not &#x27;
+    assert "title='it&#39;s'" in __import__('bossy.lib.usage_page', fromlist=['legend']).legend('k', "it's")   # WebUtility.HtmlEncode, not &#x27;
     assert ss.label_case('<span class=gn>agents failed</span>') == '<span class=gn>Agents failed</span>'
 
 

@@ -182,7 +182,7 @@ def test_modes_use_previous_passes_the_same_gates(modes):
 
 
 def test_modes_use_repins_a_live_run_for_inject(modes, tmp_path, monkeypatch):
-    import bossy.lib.usage as usage
+    import bossy.lib.launch as usage
     d = tmp_path / 'launches'
     d.mkdir()
     rec = {'run': 'r1', 'at': '2026-12-08T10:00', 'script': 'x/buildy.js', 'args': {}, 'steps': {'_': {'steps.dev.tests': 'after'}, 'by': {'a1': {'steps.dev.review': 'advisory'}}}}

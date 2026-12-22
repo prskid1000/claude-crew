@@ -160,7 +160,7 @@ function takeConfig(out) {
  hold(c.holdMerge)
  WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / PIPE_MIN); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300)); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
  if (Number.isFinite((c.maxHandoffs || {}).buildy)) HANDOFFS = Math.max(0, Math.round(c.maxHandoffs.buildy))
- LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.dev.learn', null, 'on')]   // args.learn: a run pin in CONFIG (usage.workflow_steps)
+ LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.dev.learn', null, 'on')]   // args.learn: a run pin in CONFIG (launch.workflow_steps)
 }
 // a mode use mid-run (LIVE line) re-pins the run's steps: reloaded once, when the first area reaches Review
 let RELOAD = null

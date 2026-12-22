@@ -1,6 +1,6 @@
 """steps.py: the one step resolver (owner 2026-12-16: every step one leaf, one key): registry, layers, org locks, kind / repo maps, run pins.
 Sections: L10-54 registry · L57-116 resolve · L119-154 read · L157-213 flow
-Usage: from _kit.steps import step, step_on, step_gate, off_under, flow_lines (no CLI: kitbag.py flow --steps); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
+Usage: from _kit.steps import step, step_on, step_gate, off_under, flow_lines (no CLI: kitbag.py flow --steps); workflows: prelude stepOn(k, a) over CONFIG steps (launch.workflow_steps).
 Inputs: kitlib/bossy/steps.registry.json; the settings layers (_kit.config.layers). Outputs: values only.
 Exit codes: none (library)."""
 import functools, json, re
