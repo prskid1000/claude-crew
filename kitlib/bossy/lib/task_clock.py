@@ -9,7 +9,7 @@ Sections: L19-153 clock · L156-204 flags · L207-236 page"""
 import datetime, html, re
 import os.path as osp
 
-from _kit import config, jsonio, log, paths
+from _kit import config, fmt, jsonio, log, paths
 from bossy.lib import util
 
 NEXT = {'investigate': 'investigate', 'code': 'code', 'build': 'code', 'lane': 'local', 'local': 'local', 'precheck': 'mr', 'mr': 'review',
@@ -199,9 +199,7 @@ def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None
                    'who': f"{c['agent']}, task {c['task']}", 'age': f"{int(c['min'])} min", 'problem': 'investigate past its time-box', 'action': mv['move']}
 
 
-def _n(x):
-    """A number as text (90 not 90.0)."""
-    return int(x) if float(x).is_integer() else x
+_n = fmt.ps_num   # a number, 90 not 90.0
 
 
 # ---- page: the clock on each task row of Delivery (outcomes: format_delivery_html passes its escape + bar helpers)
