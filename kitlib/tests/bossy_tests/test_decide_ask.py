@@ -3,7 +3,7 @@ standing_rule_answer): an option label keeps its commas, the refusal names the b
 by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
 scope word (item_keys) counts for its task id, branch and MR; buildy.js runs each debate turn itself and debate put
 (bossy/lib/bugbrief.py) builds the rows and verdict; bugbrief finds a failed task's run checks; list -Ask drops merge asks of done MRs; a repeat ask reuses the earlier record (_repeat);
-task_rollup find_parents skips QA [Bug] parents for delivery and refuses a missing -From.
+task_rollup find_parents skips QA [Bug] parents for delivery and refuses a missing -From; track links -Task writes only with -Apply.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import json
@@ -207,6 +207,10 @@ def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
     with pytest.raises(cli.Stop) as e:   # a missing -From file: refused, the sibling table never read
         task_rollup.task_rollup(task='P1', frm=str(tmp_path / 'missing.md'))
     assert e.value.code == 1 and 'not found' in str(e.value)
+    wrote = []   # track links -Task: a dry run unless -Apply (dec-kit-ask-2)
+    monkeypatch.setattr(task_rollup, 'update_task_mr_links', lambda t, dry_run=False: f'MRLINKS {t}: would link w!1' if dry_run else wrote.append(t) or f'MRLINKS {t}: w!1')
+    assert task_rollup.task_mr_links('T1')[-1] == 'track links: dry run; -Apply writes' and not wrote
+    assert task_rollup.task_mr_links('T1', apply=True) == ['MRLINKS T1: w!1'] and wrote == ['T1']
 
 
 def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):

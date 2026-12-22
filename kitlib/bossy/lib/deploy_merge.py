@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-146 helpers · L149-432 merge · L435-534 mr · L537-641 pick · L644-690 resume"""
+Sections: L19-156 helpers · L159-440 merge · L443-542 mr · L545-648 pick · L651-697 resume"""
 import datetime, glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
@@ -31,6 +31,16 @@ def decision_pin(id_):
         raise ValueError(f'decision {id_} not found: its pin cannot be checked')
     from crafty.lib import process_gates
     return process_gates.deploy_word_pin(d)
+
+
+def deploy_word(decision, env, agent='', use=False):
+    """'' when a person's word covers <env> (no -Decision: the standing deploy.triggers auto word, as deploy run), else why not (dec-kit-ask)."""
+    from bossy.lib import deploys
+    if not decision and not deploys.auto_word(env):
+        return f'no -Decision and no deploy.triggers auto word for {env}'
+    a = ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', env]
+    wd = ' '.join(util.kit_cmd('orch', a + (['-Use', '-Agent', agent] if use and decision and agent else [])).out.split())
+    return '' if wd.startswith('WORD ') else wd
 
 
 def subject(dep, from_, to, env):
@@ -261,12 +271,10 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         print(f"REFUSED deploy merge: word {decision} does not cover {', '.join(wo)} (its pin: {', '.join(pinned)}); nothing merged")
         return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
-    if decision:
-        w_env = str(dep.get('target') or to)
-        wd = util.kit_cmd('orch', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', w_env] + (['-Use', '-Agent', agent] if agent else [])).out.strip()
-        if not wd.startswith('WORD '):
-            print(f"REFUSED deploy merge -To {w_env}: no person's deploy word to use ({' '.join(wd.split())}); nothing merged")
-            return 1
+    w_env = str(dep.get('target') or to)
+    if wd := deploy_word(decision, w_env, agent, use=True):
+        print(f"REFUSED deploy merge -To {w_env}: no person's deploy word to use ({wd}); nothing merged")
+        return 1
     if direct:
         dmm = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
         c = dict(rc=rc, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text='a merge commit, squash off' if dmm == 'merge' else f'merge method {dmm}',
@@ -571,9 +579,8 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     if wo:
         print(f"REFUSED deploy pick: word {decision} does not cover {', '.join(wo)}; nothing picked")
         return 1
-    wd = util.kit_cmd('orch', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', env_name]).out.strip() if decision else 'WORD '
-    if not wd.startswith('WORD '):   # checked here, used by deploy_merge
-        print(f"REFUSED deploy pick -To {env_name}: no person's deploy word to use ({' '.join(wd.split())}); nothing picked")
+    if wd := deploy_word(decision, env_name):   # checked here, used by deploy_merge
+        print(f"REFUSED deploy pick -To {env_name}: no person's deploy word to use ({wd}); nothing picked")
         return 1
     if not _ok(util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)):
         print(f'fetch origin {from_} {tb} FAILED (offline or wrong -To): nothing picked')

@@ -4,15 +4,15 @@
   track run calls track_rollup_hook: every parent with a not-done tracked subtask or a stored triage
   bossy.py track rollup -Status (-Task <parent> | -All) [-Apply]   parent status = its least advanced open subtask (dry run unless -Apply)
   bossy.py track forget-item -Task <id> -Item <code>[,<code>]   items deleted on the tracker stay deleted (task state itemsDropped)
-  bossy.py track links -Task <id> | [-Since 7d] [-Apply]   a task's tracked MRs as one line of its description's links block
+  bossy.py track links [-Task <id> | -Since 7d] [-Apply]   a task's tracked MRs as one line of its description's links block (dry run unless -Apply)
   bossy.py track markers [-Task <id>] [-Apply]   old kit markers shown as text -> the tracker's hidden form
 Reads: task state, the git host (mr.get / mr.url; merged MRs cached for good), the deploy log, the tracker. Writes only on a diff:
 the parent description between <!-- kit:delivery --> / <!-- kit:triage --> markers, the parent's and each subtask's "Items"
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-653 items · L656-749 mrlinks ·
-  L752-790 markers · L793-981 close
+Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-653 items · L656-750 mrlinks ·
+  L753-791 markers · L794-982 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -687,9 +687,10 @@ def update_task_mr_links(task, dry_run=False):
 
 
 def task_mr_links(task='', since='7d', apply=False):
-    """Ensure tracked tasks have MR Links blocks synced (or dry-run check when not -Apply)."""
+    """Ensure tracked tasks have MR Links blocks synced (or dry-run check when not -Apply; -Task too: dec-kit-ask-2)."""
     if task:
-        return [update_task_mr_links(task)]
+        r = update_task_mr_links(task, dry_run=not apply)
+        return [r] + (['track links: dry run; -Apply writes'] if 'would link' in r else [])
     since = since or '7d'
     m = re.fullmatch(r'(?P<n>\d+)(?P<u>[hd])', since)
     if not m:

@@ -678,10 +678,10 @@ def track_now(tid):
 
 
 def link_mrs(tid):
-    """bossy.py track links -Task: the task's tracked MRs into its description's links block (any tracker; no MR tracked: nothing)."""
+    """bossy.py track links -Task -Apply: the task's tracked MRs into its description's links block (any tracker; no MR tracked: nothing)."""
     tid = tid[len(TAG):] if tid and TAG and tid.startswith(TAG) else tid   # tracking keys carry no tag
     if tid and ((read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs'):
-        if out := _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'track', 'links', '-Task', tid], write=True, sec=120):
+        if out := _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'track', 'links', '-Task', tid, '-Apply'], write=True, sec=120):
             print(out, file=sys.stderr)
 
 
