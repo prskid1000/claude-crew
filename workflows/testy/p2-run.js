@@ -105,7 +105,7 @@ function seatBlock(it, label0) {
  return `
 AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';
 SEAT, your FIRST command (pokey step 1; SEAT_USER: "Shared environment"): ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
- exit 4: run it again until 0. exit 5 "seat: PAUSE": ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Step seat -Next 'redo: seat', ${PY} ${ORCH} board leave -Status paused, then as below. exit 3 / "ALREADY" / exit 1 "FAILED memory gate" / exit 5: stop, return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
+ exit 4: run it again until 0. exit 5 "seat: PAUSE" (the run is paused; no board join, no checkpoint: a resume reruns this item) / exit 3 / "ALREADY" / exit 1 "FAILED memory gate": stop, return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
  LAST command (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const modelFor = (it) => ({ model: it.model || MODELS.test, ...(it.effort ? { effort: it.effort } : {}) })
@@ -355,11 +355,14 @@ async function runItem(it, idx, L) {
  let res = await agent(testPrompt(it, L), { ...tester('test'), agentType: 'checky' })
  const skipWhy = (r) => String((r && r.reason) || '').trim()
  if (res && res.skipped && !skipWhy(res)) { say(it, 'REFUSED skipped with no reason (the ALREADY line): one fresh tester'); res = await agent(testPrompt(it, L), { ...tester('test-retry'), agentType: 'checky' }) }
- if (res && res.skipped) { if (!skipWhy(res)) return { code: it.code, error: 'skipped twice with no reason: no ALREADY line' }; say(it, `skipped: ${skipWhy(res)}`); return { code: it.code, skipped: true, reason: skipWhy(res) } }
+ const paused = (r) => r && r.skipped && /\bPAUSE\b/.test(skipWhy(r))   // a later tester's seat PAUSE: the item stops unclosed, a resume reruns it
+ const stop = (r) => { say(it, `skipped: ${skipWhy(r)}`); return { code: it.code, skipped: true, reason: skipWhy(r) } }
+ if (res && res.skipped) { if (!skipWhy(res)) return { code: it.code, error: 'skipped twice with no reason: no ALREADY line' }; return stop(res) }
  let written = res && JSON.parse(JSON.stringify(res))   // what results.json holds (scoped testers write results-retry.json)
  for (let h = 0; res && res.handoff && h < 3; h++) {   // budget handoff -> a fresh tester
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
+  if (paused(more)) return stop(more)
   res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: mergeFindings(res, more) } : { ...res, handoff: '' }
  }
  if (RETEST && (!res || ntShare(res) > 0.25) && !(await late(phase))) {   // steps.test.retestUntested
@@ -368,6 +371,7 @@ async function runItem(it, idx, L) {
   const open = res ? retryIds(res) : [], full = !open.length   // no result or no checks: the whole guide again
   const prior = full ? '' : `\nA previous attempt left these NOT_TESTED — they MUST now be executed: ${open.join(', ')}. Reuse its valid evidence.`
   const again = await agent(testPrompt(full ? it : { ...it, only: open, scoped: true }, L) + prior, { ...tester('retest'), agentType: 'checky' })
+  if (paused(again)) return stop(again)
   if (again && !again.skipped && full) { written = JSON.parse(JSON.stringify(again)); res = again }   // an unscoped tester wrote results.json anew
   else if (again && !again.skipped && res) {
    for (const c2 of again.checks || []) {

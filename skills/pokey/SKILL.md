@@ -24,7 +24,7 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
    the run's `context` / `contextFiles`, source, a saved result) once: facts into notes, then ranges. Check SQL/MCP tools
    once; a tool down is never NOT_TESTED (read APIs). Only the run's target (run.json `target`, `alsoTargets`; `api`
    refuses others); load, stress and perf only on the local env, never on a shared one, even when a guide asks.
-1. **Seat + board:** `pokey.py seat acquire` (exit 4: rerun; 5: PAUSE, checkpoint and leave; 1: skip);
+1. **Seat + board:** `pokey.py seat acquire` (exit 4: rerun; 5: PAUSE, stop before the join, report the line; 1: skip);
    `bossy.py board join -Type checky -Run <run> -Area <CODE> -Claims <phone serial>`; CLAIM/DUPLICATE -> stop, report.
    Phones: `phoney.py acquire|release` (kept over waits < 30 min). Local env "pause": stop its checks; "deploy done": re-run.
 2. **Deployed?** Before any FAIL: `pokey.py deployed -Mrs <repo>!<iid>,...` per task repo; not deployed -> NOT_TESTED "not

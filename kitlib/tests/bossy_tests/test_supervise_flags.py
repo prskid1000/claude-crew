@@ -262,7 +262,8 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     from crafty.lib import process_gates as pg
     from _kit import tracker as T
     adapters.register('tracker', 'apifake', {'view': lambda a, v: {'id': a.get('id'), 'name': 'n'}, 'url': lambda a, v: 'u'})
-    monkeypatch.setattr(params, 'num', lambda k, d=None, c='': {'supervise.apiCallsPerBeat': 2, 'supervise.apiCacheMinutes': 25}.get(k, d))
+    cfg = {'supervise.apiCallsPerBeat': 2, 'supervise.apiCacheMinutes': 25}
+    monkeypatch.setattr(params, 'num', lambda k, d=None, c='': cfg.get(k, d))
     monkeypatch.setattr(params, 'add_obs', lambda *a, **k: None)
     for k in ('KIT_API_LEDGER', 'KIT_API_BEAT', 'KIT_API_WHO'):
         monkeypatch.delenv(k, raising=False)   # start_api_beat sets them: undone after the test
@@ -283,7 +284,8 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     pg.start_api_beat()
     assert pg.api_beat_flag() is None   # under the cap
     monkeypatch.setattr(T, '_ensure', lambda: 'apifake')   # a later beat reuses a view (supervise.apiCacheMinutes); a kit write, fresh or age refetch
-    monkeypatch.setattr(T, '_view', lambda x: adapters.invoke('tracker', 'apifake', 'view', {'id': x}))
+    racing = []   # a kit write that lands during the view: that view is not kept
+    monkeypatch.setattr(T, '_view', lambda x: (racing and (time.sleep(0.05), T.clear_memo(x), racing.pop()), adapters.invoke('tracker', 'apifake', 'view', {'id': x}))[-1])
 
     def beat(step=lambda: None, fresh=False):
         pg.start_api_beat(), T._MEMO.clear(), step(), T.get_task('P1', fresh=fresh)
@@ -292,6 +294,14 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
         return n
     old = lambda: [os.utime(f, (0, time.time() - 26 * 60)) for f in glob.glob(osp.join(paths.kit_path('cache'), 'api-memo', 'ttl', '*'))]
     assert [beat(), beat(), beat(lambda: T.clear_memo('P1')), beat(fresh=True), beat(old), beat()] == [1, 0, 1, 1, 1, 0]
+    assert [beat(lambda: (T.clear_memo('P1'), racing.append(1))), beat(), beat()] == [1, 1, 0]
+    cfg['supervise.apiCacheMinutes'] = 0   # off: every beat views again
+    assert [beat(), beat()] == [1, 1]
+    cfg['supervise.apiCacheMinutes'] = 25
+    beat(), T._MEMO.clear(), monkeypatch.setenv('KIT_API_LEDGER', ld)   # a child of an ended beat: no copy read
+    monkeypatch.setattr(adapters, 'invoke', lambda *a: racing.append('view') or {'id': 'P1', 'name': 'n'})
+    T.get_task('P1')
+    assert racing == ['view']
 
 
 def test_brief_names_every_group_to_account_for():   # crafty/lib/supervise_report.py format_supervise_out: the heartbeat reply covers each group

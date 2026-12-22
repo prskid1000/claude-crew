@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L36-85 hooks · L88-170 setup · L173-433 helpers · L436-630 reads · L633-1105 writes · L1108-1218 prior ·
-  L1221-1389 ask bugs
+Sections: L36-85 hooks · L88-170 setup · L173-441 helpers · L444-653 reads · L656-1128 writes · L1131-1241 prior ·
+  L1244-1412 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -423,6 +423,7 @@ def tr_a(verb, a=None):
     """__TrA: the configured tracker's verb; ids (kit keys) resolved to native ids; labels add / remove default []."""
     _ensure()
     a = dict(a or {})
+    ids = {str(a.get(x)) for x in ('id', 'parent') if a.get(x)}   # the caller's ids: get_task's memo keys
     if verb == 'labels':
         a.setdefault('add', [])
         a.setdefault('remove', [])
@@ -430,7 +431,14 @@ def tr_a(verb, a=None):
         a['id'] = hook('resolve_tracker_id')(str(a['id']), verb == 'url')
     if a.get('parent'):
         a['parent'] = hook('resolve_tracker_id')(str(a['parent']), False)
-    return adapters.invoke('tracker', TYPE, verb, a)
+    r = adapters.invoke('tracker', TYPE, verb, a)
+    if verb not in _READS:   # again once the write landed: a view in between kept pre-write data
+        for i in ids:
+            clear_memo(i)
+    return r
+
+
+_READS = ('view', 'url', 'statuses', 'comments', 'images', 'files', 'image', 'list', 'owner', 'dependencies', 'parseUrl', 'me', 'search')
 
 
 # ---- reads: url, task, tasks, comments, owner, mine
@@ -476,12 +484,13 @@ def get_task(task_id, fresh=False):
         if bf and osp.isfile(bf):
             with open(bf, encoding='utf-8') as h:
                 return json.load(h)
-    if not fresh and (o := adapters.ttl_get(_memo_name(k))):   # an earlier beat's view (supervise.apiCacheMinutes)
+    if not fresh and (o := adapters.ttl_get(_memo_name(k), _drop_at())):   # an earlier beat's view (supervise.apiCacheMinutes)
         return o
-    v = _view(task_id)
+    t0, v = time.time(), _view(task_id)
     if v and v.get('name'):
         _MEMO[k] = (time.time(), v)
-        adapters.ttl_put(_memo_name(k), v)
+        if t0 > _drop_at():   # a write landed during the view: not kept across beats
+            adapters.ttl_put(_memo_name(k), v)
         with contextlib.suppress(OSError, TypeError, ValueError):
             if bf:
                 os.makedirs(osp.dirname(bf), exist_ok=True)
@@ -496,9 +505,23 @@ def clear_memo(task_id=''):
     import glob
     k = f'{_ensure()}|{task_id}'
     _MEMO.pop(k, None)
+    with contextlib.suppress(OSError):   # a view begun before it is not kept across beats (get_task)
+        os.makedirs(osp.dirname(_drop_stamp()), exist_ok=True)
+        open(_drop_stamp(), 'w').close()
     for f in glob.glob(osp.join(glob.escape(kit_path('cache')), 'api-memo', '*', glob.escape(_memo_name(k)))):
         with contextlib.suppress(OSError):
             os.remove(f)
+
+
+def _drop_stamp():
+    return osp.join(kit_path('cache'), 'api-memo', 'tracker-writes.stamp')
+
+
+def _drop_at():
+    try:
+        return osp.getmtime(_drop_stamp())
+    except OSError:
+        return 0.0
 
 
 def _plain_markers(v):
