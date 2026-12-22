@@ -1,10 +1,11 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-56 small helpers · L59-177 _kit stand-ins · L180-602 train worker · L605-794 restore and record · L797-1137 entry"""
+Sections: L18-53 small helpers · L56-152 _kit stand-ins · L155-577 train worker · L580-769 restore and record · L772-1112 entry"""
 import datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
-from _kit import clock, config as kc, gate, jsonio, params, proc
+from _kit import clock, config as kc, gate, jsonio, params, proc, os_
+from _kit.fmt import first_line
 from envy.lib import config, state, code, db, procs, shared_builds, db_presets, lane_standard
 
 ENVY_DIR = osp.dirname(osp.dirname(osp.abspath(__file__)))   # $PSScriptRoot: workers start here
@@ -15,10 +16,6 @@ SAY_LOG = ''
 
 
 # ---- small helpers: state and timing accessors
-def _first(x):
-    return str(x).split('\n')[0]
-
-
 def _hms():
     return time.strftime('%H:%M:%S')
 
@@ -57,28 +54,6 @@ def _uniq(xs):
 
 
 # ---- _kit stand-ins: area core
-def _proc_snap():
-    """Return {procs: pid -> rss bytes, kids: ppid -> [pid], names: pid -> name} across live processes."""
-    import psutil
-    snap = {'procs': {}, 'kids': {}, 'names': {}}
-    for p in psutil.process_iter(['pid', 'ppid', 'name', 'memory_info']):
-        i = p.info
-        snap['procs'][i['pid']] = getattr(i.get('memory_info'), 'rss', 0) or 0
-        snap['names'][i['pid']] = i.get('name') or ''
-        snap['kids'].setdefault(i.get('ppid'), []).append(i['pid'])
-    return snap
-
-
-def _sys_mem():
-    """Return host memory stats in GB via psutil: {TotalGB, AvailGB, CacheGB, CommitGB}."""
-    import psutil
-    vm, sw = psutil.virtual_memory(), psutil.swap_memory()
-    g = 1024 ** 3
-    cache = float(getattr(vm, 'cached', 0) or 0) / g
-    return {'TotalGB': vm.total / g, 'AvailGB': vm.available / g, 'CacheGB': cache, 'CommitGB': (vm.used + sw.used) / g}
-
-
-
 def _wait_file_change(f, seconds):
     """Poll up to seconds, returning early (after >= 2s) if file f's mtime changes."""
     def mt():
@@ -471,7 +446,7 @@ def run_train():
                 else:
                     err = db.restore_db(e, rm, sch, rp)
             except Exception as ex:
-                err = _first(ex)
+                err = first_line(ex)
             notes.append(f"db restore to mark {rel_mark} FAILED, the DB keeps the migrations' changes: {err}" if err else
                          f'db restored to mark {rel_mark} (structure from its slices, rows by flashback)')
             flag['restored'] = True
@@ -507,21 +482,21 @@ def run_train():
                         state.update_state(e, ch)
                     procs.start_svc(e, s, int(p.get('release') or 0), art or '')
                 except Exception as ex:
-                    notes.append(f"rollback of {s['name']} failed too: {_first(ex)}")
+                    notes.append(f"rollback of {s['name']} failed too: {first_line(ex)}")
 
     if ok and (marks_on or mig_repos):
         phase('db up for the release marks and checks', block, affected)
         try:
             procs.ensure_db_up(e, new_n)
         except Exception as ex:
-            notes.append(f"db service did not start for the release's DB steps: {_first(ex)}")
+            notes.append(f"db service did not start for the release's DB steps: {first_line(ex)}")
     if ok and marks_on:   # the DB before this release's code first runs: restore -Release / a rollback come back here
         code_ = dict(_rel(st2).get('repos') or {})
         code_.update(repo_out)
         try:
             rel_mark = db.new_mark(e, f'release-{new_n}', 'release', code_, new_n)
         except Exception as ex:
-            notes.append(f'mark release-{new_n} failed (no restore point): {_first(ex)}')
+            notes.append(f'mark release-{new_n} failed (no restore point): {first_line(ex)}')
             rel_mark = None
         if rel_mark and mig_repos and code.test_mig_tool_rollback(e):   # opt-in tool rollback: its tag
             te = code.mig_tag_rollback(e, 'tag', f'release-{new_n}')
@@ -541,7 +516,7 @@ def run_train():
                 unk_t = f"; tables not found in {', '.join(unk)}: a restore past their DDL is refused (seed restores the data)" if unk else ''
                 notes.append(f"mark {rel_mark}: {len(list(sl.get('tables') or []))} touched table(s) sliced ({round(float(sl.get('bytes') or 0) / 1024)} KB; via {vias}){unk_t}")
             except Exception as ex:
-                notes.append(f"slices for {rel_mark} failed: a restore past this release's DDL is refused ({_first(ex)})")
+                notes.append(f"slices for {rel_mark} failed: a restore past this release's DDL is refused ({first_line(ex)})")
     mig_live = [x for x in ok if x in mig_repos]
     if mig_live:   # a layer's changeSet above the target's newest: a "latest changeSet" marker would skip it
         phase(f"migration checks before the switch-over ({', '.join(mig_live)})", block, affected)
@@ -549,7 +524,7 @@ def run_train():
         try:
             reset = list(code.reset_edited_checksums(e, env_repos, cur, sub) or [])
         except Exception as ex:
-            reset = [f'checksum reset failed: {_first(ex)}']
+            reset = [f'checksum reset failed: {first_line(ex)}']
         for n in reset + list(code.restore_after(e, f'release-{new_n}', migrations=True, purge=bool(rel_mark)) or []):
             notes.append(n)
             with open(config.log_file(e, 'migrations'), 'a', encoding='utf-8') as fh:
@@ -565,7 +540,7 @@ def run_train():
         try:
             procs.start_svc(e, s, new_n, artifacts.get(s['name']) or '')
         except Exception as ex:
-            sw = _first(ex)
+            sw = first_line(ex)
             if ': dependency down: ' not in sw:
                 rollback([rn], f"{s['name']} did not come up with it: {sw}")
                 continue
@@ -594,7 +569,7 @@ def run_train():
             if g.get('installed') or g.get('removed'):
                 notes.append(f"cascade guard after the migrations: {g.get('installed')} trigger(s) installed, {g.get('removed')} removed")
         except Exception as ex:
-            notes.append(f'cascade guard re-install failed (a restore past a cascading delete seeds the child tables): {_first(ex)}')
+            notes.append(f'cascade guard re-install failed (a restore past a cascading delete seeds the child tables): {first_line(ex)}')
     if flag['fallback']:
         fbn = db.restore_fallback(e)
         if fbn:
@@ -634,7 +609,7 @@ def run_restore(st, req, reqs=None):
         try:
             schemas = list(db.get_mark_scopes(e, m) or [])
         except Exception as ex:
-            refuse(_first(ex))
+            refuse(first_line(ex))
             return
         for w in list(getattr(db, 'SCOPE_WARN', []) or []):
             notes.append(w)
@@ -642,12 +617,12 @@ def run_restore(st, req, reqs=None):
     try:
         procs.ensure_db_up(e, int(_rel(st).get('n') or 0))
     except Exception as ex:
-        refuse(f'the db service did not start: {_first(ex)}')
+        refuse(f'the db service did not start: {first_line(ex)}')
         return
     try:
         plan = shared_builds.get_restore_plan(e, m, schemas, tag)
     except Exception as ex:
-        refuse(f'plan failed: {_first(ex)}')
+        refuse(f'plan failed: {first_line(ex)}')
         return
     if plan.get('refused'):
         refuse('; '.join(list(plan['refused'])[:3]))
@@ -684,7 +659,7 @@ def run_restore(st, req, reqs=None):
         procs.ensure_db_up(e, int(_rel(st).get('n') or 0))   # it may have gone down during the build
         p2 = shared_builds.get_restore_plan(e, m, schemas, tag)   # writers stopped: the end position is final
     except Exception as ex:
-        p2 = {'refused': [_first(ex)]}
+        p2 = {'refused': [first_line(ex)]}
     if p2.get('refused'):
         why = '; '.join(list(p2['refused'])[:3])
         err = f'plan after stopping the writers: {why}; the DB is unchanged by the kit'
@@ -693,7 +668,7 @@ def run_restore(st, req, reqs=None):
         try:
             err = db.restore_db(e, m, schemas, plan, use_tool=bool(req.get('useTool')))
         except Exception as ex:
-            err = f'restore crashed part way (the DB is half-restored): {_first(ex)}'
+            err = f'restore crashed part way (the DB is half-restored): {first_line(ex)}'
     if err and 'the DB is unchanged' in str(err):
         back()   # the live code runs on the unchanged DB again
 
@@ -707,7 +682,7 @@ def run_restore(st, req, reqs=None):
             rel = new_n if repo_out.get(config.repo_of(e, s)) else int(_sv(state.read_state(e), s['name']).get('release') or 0)
             procs.start_svc(e, s, rel, art or '')
         except Exception as ex:
-            notes.append(f"{s['name']} did not come up after the restore: {_first(ex)}")
+            notes.append(f"{s['name']} did not come up after the restore: {first_line(ex)}")
     sf = db.test_smoke(e) if stop and (config.get_env_cfg(e) or {}).get('smoke') else None
     if sf:
         notes.append(f'smoke check failed after the restore: {sf}')
@@ -842,7 +817,7 @@ def run_daemon(env, train='', start='', aot='', release=0, artifact=''):
         try:
             code.aot_train(e, config.svc(e, aot), artifact)
         except Exception as ex:
-            say(f'aot training of {aot} failed: {_first(ex)}')
+            say(f'aot training of {aot} failed: {first_line(ex)}')
         return
     if start:   # start worker: one service start (RAM wait, lock, health) off the loop
         _start_worker(e, start, release, artifact)
@@ -874,7 +849,7 @@ def _start_worker(e, name, release, artifact):
                 sys.stdout, sys.stderr = out, errs
                 sink.close()
     except Exception as ex:
-        why = _first(ex)
+        why = first_line(ex)
         say(f'start of {name} failed: {why}')
 
         def ch(z):
@@ -922,7 +897,7 @@ def _loop(e):
                 if beat:
                     beat_at = time.time()
                 if time.time() - ram_at >= 60:
-                    procs.add_ram_sample(gate.gate_avail_gb(_sys_mem()))
+                    procs.add_ram_sample(gate.gate_avail_gb(gate.sys_mem()))
                     ram_at = time.time()
                 st = state.read_state(e)
                 # ---- config or env scripts edited: between trains a fresh loop takes over (all else stays)
@@ -961,7 +936,7 @@ def _loop(e):
                     st = state.read_state(e)
 
                 # ---- demand; every 5th tick: client traffic, lease use, peak RAM, out-of-memory lines
-                snap = _proc_snap()
+                snap = os_.proc_snap()
                 env_pids = [p for s in config.env_services(e) for p in (procs.svc_pids(e, s, st, snap) or [])]
                 if tick % 5 == 1:
                     client_need, used = {}, {}
@@ -1112,7 +1087,7 @@ def _loop(e):
                     break
             except Exception as ex:
                 fails += 1
-                m = _first(ex)
+                m = first_line(ex)
                 if m != last_err:
                     say(f"tick {tick} failed ({fails} in a row, retrying): {ex} {traceback.format_exc().strip()}")
                     last_err = m

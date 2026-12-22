@@ -1,15 +1,15 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-241 base · L244-464 processes · L467-596 history and RAM · L599-947 starts"""
-import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
+Sections: L22-147 base · L150-363 processes · L366-494 history and RAM · L497-845 starts"""
+import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
-import urllib.error, urllib.request
 
-from _kit import config as kc, gate, jsonio, locks, params, paths, proc
+from _kit import config as kc, gate, jsonio, locks, params, paths, proc, clock, os_
 from _kit.fmt import num_text as _num
 from _kit.gate import gate_start_ok as _gate_start
+from _kit.fmt import first_line
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
-    tenant_models, tenant_schema
+    tenant_models, tenant_schema, kitlib
 
 IS_WIN = os.name == 'nt'
 GB = 1024 ** 3
@@ -45,26 +45,9 @@ def _match(text, pattern):
     return bool(_rx(pattern, flags=re.I).search(str(text or '')))
 
 
-def _first(ex):
-    """An error's first line (former-shell "$_".Split("`n")[0])."""
-    return str(ex).split('\n')[0]
-
-
 def _poll(sec):
     """Sleep sec seconds, or KIT_POLL_MS ms when overridden by tests."""
     time.sleep(int(os.environ['KIT_POLL_MS']) / 1000 if os.environ.get('KIT_POLL_MS') else sec)
-
-
-def _proc_snap():
-    """Return {procs: pid -> rss bytes, kids: ppid -> [pid], names: pid -> name} across live processes."""
-    import psutil
-    snap = {'procs': {}, 'kids': {}, 'names': {}}
-    for p in psutil.process_iter(['pid', 'ppid', 'name', 'memory_info']):
-        i = p.info
-        snap['procs'][i['pid']] = float(i['memory_info'].rss) if i.get('memory_info') else 0.0
-        snap['names'][i['pid']] = i.get('name')
-        snap['kids'].setdefault(i.get('ppid') or 0, []).append(i['pid'])
-    return snap
 
 
 def _cmdlines():
@@ -77,15 +60,6 @@ def _cmdlines():
         except Exception:
             pass
     return out
-
-
-def _stop_sys_process(pid):
-    """Kill process pid, ignoring missing or access errors."""
-    import psutil
-    try:
-        psutil.Process(int(pid)).kill()
-    except Exception:
-        pass
 
 
 def _procs_of(pids):
@@ -128,74 +102,6 @@ def _tcp_rows():
                      'RemotePort': c.raddr.port if c.raddr else 0, 'State': 'Listen' if c.status == psutil.CONN_LISTEN else str(c.status),
                      'OwningProcess': int(c.pid or 0)})
     return rows
-
-
-def _perf_win():
-    """Windows CacheBytes + CommittedBytes (PDH \\Memory\\Cache Bytes, GetPerformanceInfo) in GB."""
-    if os.name != 'nt': return 0.0, 0.0   # Win32 counters only
-    import ctypes
-    from ctypes import wintypes as w
-    cache = commit = 0.0
-
-    class PI(ctypes.Structure):
-        _fields_ = [('cb', w.DWORD)] + [(n, ctypes.c_size_t) for n in ('CommitTotal', 'CommitLimit', 'CommitPeak', 'PhysicalTotal', 'PhysicalAvailable',
-                    'SystemCache', 'KernelTotal', 'KernelPaged', 'KernelNonpaged', 'PageSize')] + [(n, w.DWORD) for n in ('HandleCount', 'ProcessCount', 'ThreadCount')]
-    pi = PI()
-    pi.cb = ctypes.sizeof(PI)
-    if ctypes.windll.kernel32.K32GetPerformanceInfo(ctypes.byref(pi), pi.cb):
-        commit = pi.CommitTotal * pi.PageSize / GB
-    try:
-        pdh = ctypes.windll.pdh
-        q, c = ctypes.c_void_p(), ctypes.c_void_p()
-
-        class FV(ctypes.Structure):
-            _fields_ = [('CStatus', w.DWORD), ('doubleValue', ctypes.c_double)]
-        if not pdh.PdhOpenQueryW(None, None, ctypes.byref(q)):
-            try:
-                v = FV()
-                if (not pdh.PdhAddEnglishCounterW(q, '\\Memory\\Cache Bytes', None, ctypes.byref(c)) and not pdh.PdhCollectQueryData(q)
-                        and not pdh.PdhGetFormattedCounterValue(c, 0x200, None, ctypes.byref(v))):   # PDH_FMT_DOUBLE
-                    cache = v.doubleValue / GB
-            finally:
-                pdh.PdhCloseQuery(q)
-    except Exception:
-        pass
-    return cache, commit
-
-
-def _sys_mem():
-    """Return host RAM stats in GB via psutil -> {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB}."""
-    import psutil
-    vm = psutil.virtual_memory()
-    cache = commit = 0.0
-    if os.name == 'nt':
-        cache, commit = _perf_win()
-    elif osp.exists('/proc/meminfo'):
-        with open('/proc/meminfo') as fh:
-            m = {a: float(b) for a, b in re.findall(r'^(\w+):\s+(\d+)', fh.read(), re.M)}
-        commit = m.get('Committed_AS', 0) / MB
-    return {'TotalGB': round(vm.total / GB, 1), 'AvailGB': round(vm.available / GB, 1), 'FreeGB': round((vm.available if IS_WIN else vm.free) / GB, 1),
-            'CacheGB': round(cache, 1), 'CommitGB': round(commit, 1)}
-
-
-def _new_kit_name(kind, topic=''):
-    """Allocate a formatted slug name via `kitbag.py naming next name <kind> <topic> --cap 12`."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', '12'], timeout=60)   # param-ok: hang bound
-    nid = (r.out.strip().splitlines() or [''])[-1].strip()
-    if r.code:
-        raise RuntimeError(f'kitbag.py naming next name {kind} {topic} --cap 12: {r.out} {r.err}'.strip())
-    if not re.match(rf'^{re.escape(kind)}(?:-[a-z0-9]+)*$', nid):
-        raise RuntimeError(f"kitbag.py naming next name {kind} gave '{nid}'")
-    return nid
-
-
-def _parse_dt(v):
-    """A stored stamp -> naive local datetime (None when unreadable)."""
-    try:
-        d = v if isinstance(v, datetime.datetime) else datetime.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
-        return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
-    except (ValueError, TypeError):
-        return None
 
 
 class _StartLock:
@@ -292,7 +198,7 @@ def test_port_listening(port):
 
 def tree_ids(root, snap=None):
     """TreeIds: root + its descendants from one process snapshot."""
-    snap = snap or _proc_snap()
+    snap = snap or os_.proc_snap()
     ids = [int(root)]
     i = 0
     while i < len(ids):
@@ -318,7 +224,7 @@ def tree_gb(ids, snap=None):
     """TreeGB: the working sets of ids in GB."""
     if not ids:
         return 0
-    snap = snap or _proc_snap()
+    snap = snap or os_.proc_snap()
     return round(sum(float(snap['procs'].get(i) or 0) for i in dict.fromkeys(ids)) / GB, 2)
 
 
@@ -411,14 +317,7 @@ def healthy(e, s):
     if s.get('health'):
         try:
             url = config.expand_placeholders(s['health'], e, s, config.svc_dir(e, s), '')
-            ctx = ssl.create_default_context()
-            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-            try:
-                with urllib.request.urlopen(url, timeout=10, context=ctx) as r:   # param-ok: hang bound
-                    code_ = r.status
-            except urllib.error.HTTPError as he:
-                code_ = he.code
-            return 0 < code_ < 500
+            return 0 < kitlib.http('GET', url, timeout=10, raise_errors=False)[0] < 500   # param-ok: hang bound
         except Exception:
             return False
     if s.get('port'):
@@ -440,12 +339,12 @@ def stop_svc(e, s, why='stopped'):
             proc.run_exe('taskkill', ['/PID', str(x['pid']), '/T', '/F'], timeout=60)   # param-ok: hang bound
         else:
             for i in reversed(tree_ids(int(x['pid']))):
-                _stop_sys_process(i)
+                os_.stop_process(i)
     if s.get('port'):
         for p in get_port_pids(int(s['port'])):
             if p > 4 and (p in mine or state.env_process(p, e)):
                 held += _procs_of([p])
-                _stop_sys_process(p)
+                os_.stop_process(p)
     _wait_gone(held)
     LISTEN_SNAP = None
     if x and x.get('peakGB'):   # learned need: its peak while running, not its start size (service and stack family)
@@ -475,8 +374,7 @@ def get_local_env_history():
 
 
 def _write_history(f, h):
-    with open(f, 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps(h, indent=2, ensure_ascii=False))
+    jsonio.write_atomic(f, json.dumps(h, indent=2, ensure_ascii=False))   # temp + replace: an unlocked reader never sees half a file
 
 
 def save_local_env_history(key, v):
@@ -556,7 +454,7 @@ def get_keep_free():
     if KEEP_FREE and time.time() - KEEP_FREE['at'] < 60:
         return KEEP_FREE
     xs = [float(x[1]) for x in (get_local_env_history().get('ram') or []) if x]
-    KEEP_FREE = dict(get_keep_free_from(xs, _sys_mem()['TotalGB']), at=time.time())
+    KEEP_FREE = dict(get_keep_free_from(xs, gate.sys_mem()['TotalGB']), at=time.time())
     return KEEP_FREE
 
 
@@ -566,7 +464,7 @@ def keep_free_gb():
 
 def pressure():
     """Pressure: why other envs' idle services should make room (None: no pressure)."""
-    if gate.gate_avail_gb(_sys_mem()) < keep_free_gb():
+    if gate.gate_avail_gb(gate.sys_mem()) < keep_free_gb():
         return 'RAM below the keep-free floor'
     w = 0
     for f in glob.glob(osp.join(paths.kit_path('build-gate'), 'queue', '*.json')):
@@ -592,7 +490,7 @@ def pressure():
 
 
 def test_room(e, s, waited_min):
-    m = _sys_mem()
+    m = gate.sys_mem()
     return _gate_start(gate.gate_avail_gb(m) - need_gb(e, s), keep_free_gb(), waited_min, float(m['TotalGB']))
 
 
@@ -774,7 +672,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
         lane_standard.assert_init_donor(e, s, copied=True, marker=config.expand_placeholders(str(ini.get('creates') or ''), e, s, d, ''))
         config.event(e, 'init', {'service': name, 'sec': int(time.time() - t0i)})
         if (db.db_svc(e) or {}).get('name') == name:
-            db.new_mark(e, _new_kit_name('baseline', e), 'baseline')
+            db.new_mark(e, lane_standard.new_kit_name('baseline', e), 'baseline')
     # RAM first, then the machine-wide start lock for launch + health only; RAM is checked again under the lock
     mx = _StartLock()
     got, tw, db_started = False, time.time(), False
@@ -856,7 +754,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
             time.sleep(1)   # poll-ok: bounded
             i += 1
         sec = int(time.time() - t0)
-        snap = _proc_snap()
+        snap = os_.proc_snap()
         gb = tree_gb(tree_ids(p, snap) + (get_port_pids(int(s['port'])) if s.get('port') else []), snap)
         save_local_env_history(f'{e}/{name}', gb)
         save_local_env_history(f'{e}/{name}/startSec', sec)
@@ -879,7 +777,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
                         x['pendingMarks'] = [y for y in (x.get('pendingMarks') or []) if y and y.get('name') != mn]
                     state.update_state(e, drop)
                 except Exception as ex:
-                    print(f"[{e}] mark {m['name']} still queued: {_first(ex)}")
+                    print(f"[{e}] mark {m['name']} still queued: {first_line(ex)}")
             db_started = True
         code.start_aot_train(e, s, artifact)
     finally:   # a claim never outlives its start
@@ -914,7 +812,7 @@ def db_chores(e, st, at):
                 out.append(k)
                 config.event(e, 'db-kill', {'by': 'watchdog', 'what': k})
         except Exception as ex:
-            out.append(f'db temp watchdog: {_first(ex)}')
+            out.append(f'db temp watchdog: {first_line(ex)}')
     if since('pool') >= 60 and pool:   # db_presets, db.bufferPool
         at['pool'] = nw
         try:
@@ -922,21 +820,21 @@ def db_chores(e, st, at):
                 out.append(k)
                 config.event(e, 'db-pool', {'what': k})
         except Exception as ex:
-            out.append(f'db pool: {_first(ex)}')
+            out.append(f'db pool: {first_line(ex)}')
     if db.marks_on(e) and since('base') / 60 >= 10:   # param-ok: fixed cadence (docstring)
         at['base'] = nw
         try:
             lane_standard.update_baseline(e, st)
         except Exception as ex:
-            out.append(f'baseline: {_first(ex)}')
+            out.append(f'baseline: {first_line(ex)}')
     bl = st.get('binlog') or {}
-    ck = _parse_dt(bl.get('checkedAt')) if bl else None
+    ck = clock.parse(bl.get('checkedAt'), naive=True) if bl else None
     if db.marks_on(e) and since('marks') >= 60 and (not bl or not ck or (nw - ck).total_seconds() / 3600 >= 24):
         at['marks'] = nw
         try:
             db.update_marks(e)
         except Exception as ex:
-            out.append(f'marks: {_first(ex)}')
+            out.append(f'marks: {first_line(ex)}')
     return out
 
 

@@ -1,11 +1,12 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L12-26 base · L29-115 helpers · L118-158 code · L161-163 migrations · L166-494 migration tool · L497-765 shared builds"""
+Sections: L13-27 base · L30-78 helpers · L81-121 code · L124-126 migrations · L129-457 migration tool · L460-728 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
 from _kit import adapters, config as kc, host, params, paths, proc
 from _kit.config import to_list as _arr
+from crafty.lib import process_gates
 from envy.lib import config, kitlib, state
 
 
@@ -64,44 +65,6 @@ def _add_tool_flags(cmd, flags):
     rx = (r'((?:^|&&|\|\||;|\||\()\s*(?:call\s+)?(?:cmd(?:\.exe)?\s+/[cs]\s+)?(?:"[^"]*[\\/]|"|[^\s"&|;()]*[\\/])?)'
           r'(mvnw|mvnd|mvn|gradlew|gradle)(\.cmd|\.bat)?"?(?=[\s)]|$)')
     return re.sub(rx, lambda m: f'{m.group(0)} {flags}', cmd)
-
-
-def _set_commit_env():
-    """Apply commit.env overrides and PRECOMMIT_STRICT env var, returning the prior env values for restore."""
-    vs = {str(k): str(v) for k, v in (kc.setting('commit.env', None) or {}).items()}
-    ps = kc.setting('commit.precommitStrict', None)
-    ps = ps if isinstance(ps, dict) else {}
-    miss = [n for n in (ps.get('needs') or []) if n and n.get('tool')
-            and proc.run_exe(n['tool'], [str(a).replace('{kit}', kc.conf().kit) for a in (n.get('args') or ['--version'])], 60).code]
-    if ps.get('on') is not False or miss:   # a missing tool: 0, the repo hook skips it (crafty process_gates.set_commit_env)
-        vs[str(ps.get('env') or 'PRECOMMIT_STRICT')] = '0' if miss else '1'
-    prev = {}
-    for k, v in vs.items():
-        prev[k] = os.environ.get(k)
-        os.environ[k] = v
-    return prev
-
-
-def _restore_commit_env(prev):
-    for k, v in prev.items():
-        config.set_env_var(k, v)
-
-
-def _merged_mrs(d, branch, target):
-    """List merged MRs for branch into target via the configured git host adapter (_kit.host)."""
-    url = _git(d, 'remote', 'get-url', 'origin', timeout=30).out.strip()   # param-ok: hang bound
-    m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<host>[^/]+)/|[^@]+@(?P<host2>[^:]+):)(?P<path>.+?)(?:\.git)?/?$', url)
-    if not m:
-        return []
-    hn = m.group('host') or m.group('host2')
-    pth = re.sub(r'^v3/', '', m.group('path').replace('/_git/', '/'))
-    typ = host.host_kind(hn)
-    if typ == 'gitlab':
-        os.environ['GITLAB_HOST'] = hn
-    q = {'repo': pth, 'type': typ, 'source_branch': branch, 'state': 'merged', 'per_page': 20}
-    if target:
-        q['target_branch'] = target
-    return [x for x in _arr(host.invoke('mr.list', q)) if x and (not target or x.get('target_branch') == target)]
 
 
 def _rebased_copy(d, sha, mr_sha):
@@ -420,7 +383,7 @@ def get_merged_why(d, branch, sha, target, tref, no_host=False):
             _git(d, 'fetch', '-q', 'origin', ms)
         return _git(d, 'merge-base', '--is-ancestor', sha, ms).code == 0 or _rebased_copy(d, sha, ms)
     try:
-        mr = next((m for m in _merged_mrs(d, branch, target) if hit(m)), None)
+        mr = next((m for m in host.merged_mrs(d, branch, target) if hit(m)), None)
     except Exception:
         mr = None
     return f"merged into {target} (MR {mr.get('iid')})" if mr else None
@@ -485,12 +448,12 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
             kitlib.warn(f"[{e}] {s['name']} prepare failed ({db.get_shell_why(c)}): {_shell_tail(2)}")
             continue
         if _lines(_git(d, 'status', '--porcelain', '--untracked-files=no').out):
-            cev = _set_commit_env()
+            cev = process_gates.set_commit_env()
             try:
                 g(d, '-c', f'core.hooksPath={nh}', '-c', 'user.name=localenv', '-c', 'user.email=localenv@localhost', 'commit', '-q', '-a', '-m',
                   f"localenv prepare {s['name']} (local only)")
             finally:
-                _restore_commit_env(cev)
+                process_gates.restore_commit_env(cev)
     return {'kept': kept, 'dropped': dropped, 'targetSha': base_sha, 'prepareFailed': pf}   # prepareFailed: lanes -Sync stores no sync key, so it runs again
 
 
@@ -623,7 +586,7 @@ def stage_artifacts(e, rn, tag):
             add_release_files(src, to)
             out[n] = to
         else:
-            excl = str(s['artifactExclude']) if s.get('artifactExclude') else 'original|sources|javadoc|plain'
+            excl = kitlib.artifact_exclude(s)
             cbf = cbuild.pop(n, None)   # a check's artifact is copied: its worktree keeps it
             if cbf and not (osp.exists(cbf['path']) and osp.getmtime(cbf['path']) == cbf.get('t')):
                 raise RuntimeError(f"[{e}] {n}: the check build {cbf['path']} is gone or rebuilt since the build step: deploy again (it builds then)")

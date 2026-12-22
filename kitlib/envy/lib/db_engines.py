@@ -3,9 +3,9 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
 verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L18-48 private stand-ins · L51-97 mysql / mariadb ·
-  L100-123 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L126-427 engines"""
-import glob, json, os, re, ssl, time, urllib.error, urllib.request
+Sections: L19-26 private stand-ins · L29-75 mysql / mariadb ·
+  L78-101 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L104-405 engines"""
+import glob, os, re, time
 import os.path as osp
 
 from _kit import adapters, proc, params
@@ -13,6 +13,7 @@ from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, sha
     tenant_models, tenant_schema, kitlib   # noqa: F401 (siblings called at run time)
 
 DB_ALIAS = {'postgresql': 'postgres', 'pg': 'postgres', 'mssql': 'sqlserver', 'mongo': 'mongodb'}
+SYSTEM_SCHEMAS = ('mysql', 'sys', 'information_schema', 'performance_schema')   # the server's own schemas: never a tenant or a data scope
 
 
 # ---- private stand-ins: _kit
@@ -23,29 +24,6 @@ def _ps_str(v):
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
     return str(v)
-
-
-def _http(method, url, body=None, timeout=30, headers=None, raise_errors=True):
-    """HTTP JSON/text helper with TLS verification disabled for local/test endpoints -> (status, parsed JSON or text)."""
-    data = None
-    h = dict(headers or {})
-    if body is not None:
-        data = (body if isinstance(body, str) else json.dumps(body, separators=(',', ':'))).encode('utf-8')
-        h.setdefault('Content-Type', 'application/json')
-    req = urllib.request.Request(url, data=data, method=method.upper(), headers=h)
-    ctx = ssl.create_default_context()
-    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-    try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-            status, text = r.status, r.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as ex:
-        if raise_errors:
-            raise
-        status, text = ex.code, ex.read().decode('utf-8', 'replace')
-    try:
-        return status, json.loads(text) if text.strip() else None
-    except ValueError:
-        return status, text
 
 
 # ---- mysql / mariadb: the mysql client; its quoting (tenant schema model, liquibase checksum resets: mysql-family paths only)
@@ -271,7 +249,7 @@ def _search_base(e):
 def _search_sizes(a):
     t0 = time.monotonic()
     try:
-        _, ixs = _http('GET', _search_base(a['e']) + '/_cat/indices?format=json&bytes=mb', timeout=float(params.param('localEnv.db.httpReadSec')))
+        _, ixs = kitlib.http('GET', _search_base(a['e']) + '/_cat/indices?format=json&bytes=mb', timeout=float(params.param('localEnv.db.httpReadSec')))
     except Exception:
         params.add_elapsed('localEnv.db.httpReadSec', time.monotonic() - t0, failed=True)
         raise
@@ -287,7 +265,7 @@ def _search_sql(a):
     u = _search_base(e) + ('/_plugins/_sql' if os_ else '/_sql?format=json')
     body, out, pg = {'query': _trim_sql(a.get('sql')), 'fetch_size': 1000}, [], 0
     while body and pg < 100:
-        _, r = _http('POST', u, body, timeout=a.get('sec') or 120)
+        _, r = kitlib.http('POST', u, body, timeout=a.get('sec') or 120)
         r = r if isinstance(r, dict) else {}
         for row in (r.get('datarows') if os_ else r.get('rows')) or []:
             if row is not None:
@@ -314,12 +292,12 @@ def _search_revert(a):
     base, t, sc = _search_base(e), str(a['pos']).split(':')[0], list(a.get('scopes') or [])
     snaps = (db_presets.db_snap_rest(e, 'Get', t) or {}).get('snapshots') or [{}]
     back = [x for x in (snaps[0].get('indices') or []) if not _ps_str(x).startswith('.')]
-    _, rows = _http('GET', base + '/_cat/indices?format=json&h=index', timeout=float(params.param('localEnv.db.httpReadSec')))
+    _, rows = kitlib.http('GET', base + '/_cat/indices?format=json&h=index', timeout=float(params.param('localEnv.db.httpReadSec')))
     now = [n for n in (_ps_str(x.get('index')) for x in (rows or [])) if not n.startswith('.') and (not sc or n in sc or n in back)]
     if now:
         t0 = time.monotonic()
         try:
-            _http('DELETE', base + '/' + ','.join(now), timeout=float(params.param('localEnv.db.httpDeleteSec')))
+            kitlib.http('DELETE', base + '/' + ','.join(now), timeout=float(params.param('localEnv.db.httpDeleteSec')))
         except Exception:
             params.add_elapsed('localEnv.db.httpDeleteSec', time.monotonic() - t0, failed=True)
             raise

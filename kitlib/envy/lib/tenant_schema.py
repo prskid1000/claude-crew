@@ -1,16 +1,16 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-77 small helpers · L80-392 tenants · L395-771 tenant import"""
+Sections: L18-48 small helpers · L51-363 tenants · L366-742 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import config as kc, log, params, paths, proc
+from _kit import config as kc, log, params, paths, proc, jsonio
 from _kit.config import to_list as _list
+from _kit.fmt import first_line, num_text
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
-_SYS = ('mysql', 'sys', 'information_schema', 'performance_schema')
 _FK_SQL = ('SELECT TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME, CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE '
            'WHERE TABLE_SCHEMA = {a} AND REFERENCED_TABLE_SCHEMA = {a} AND REFERENCED_TABLE_NAME IS NOT NULL')
 
@@ -24,37 +24,8 @@ def _ieq(a, b):
     return _lc(a) == _lc(b)
 
 
-def _ci_in(v, xs):
-    v = _lc(v)
-    return any(_lc(x) == v for x in (xs or []) if x is not None)
-
-
-def _member(o, k):
-    """Lookup dict key k in o (falling back to a case-insensitive match), or None."""
-    if not isinstance(o, dict):
-        return None
-    if k in o:
-        return o[k]
-    return next((v for x, v in o.items() if _ieq(x, k)), None)
-
-
 def _g(o, k):
     return o.get(k) if isinstance(o, dict) else getattr(o, k, None)
-
-
-def _n(x):
-    """"$x" of a former-shell number: 12.0 -> '12', 12.5 -> '12.5'."""
-    if isinstance(x, float) and x.is_integer():
-        return str(int(x))
-    return str(x)
-
-
-def _first_line(ex):
-    return str(ex).split('\n')[0]
-
-
-def _count(rows):
-    return int(rows[0][0]) if rows else 0
 
 
 def _sql(e, q, sec=None):
@@ -84,15 +55,15 @@ def tenant_cfg(e):
     r = t.get('registry') or t
     if not db_presets.test_db_marks(e) or not r.get('schema') or not r.get('table'):
         raise RuntimeError(f'[{e}] tenant needs db.engine mysql / mariadb and envs.{e}.tenants.registry {{ schema, table, key, name }} (envy SKILL.md)')
-    miss = [k for k in ('key', 'name') if not _member(r, k)]
+    miss = [k for k in ('key', 'name') if not jsonio.member(r, k)]
     if miss:
         raise RuntimeError(f"[{e}] tenants.registry needs {', '.join(miss)}: the registry's id and name columns (no defaults)")
     o = copy.deepcopy(t)
     for k in ('schema', 'table', 'key', 'name'):
-        v = _member(r, k)
+        v = jsonio.member(r, k)
         o[k] = '' if v is None else str(v)
     for k in ('idColumns', 'nameColumns'):
-        o[k] = [str(x) for x in _list(_member(r, k)) if x]
+        o[k] = [str(x) for x in _list(jsonio.member(r, k)) if x]
     return o
 
 
@@ -180,7 +151,7 @@ def get_tenant_plan(e, name, others, no_users=False):
         # an id column whose FK points at another table holds that table's ids, not registry ids: the FK walk reaches it
         other = [r[1] for r in fks if _ieq(r[0], tb) and not _ieq(r[2], t['table'])]
         tc = cols.get(_lc(tb)) or []
-        w = [x for x in [sql_in(c, ids) for c in tc if _ci_in(c, idc) and not _ci_in(c, other)] + [sql_in(c, [name]) for c in tc if _ci_in(c, nmc)]
+        w = [x for x in [sql_in(c, ids) for c in tc if kitlib.ci_in(c, idc) and not kitlib.ci_in(c, other)] + [sql_in(c, [name]) for c in tc if kitlib.ci_in(c, nmc)]
              if x != '1 = 0']
         if w:
             push(tb, ' OR '.join(w))
@@ -198,7 +169,7 @@ def get_tenant_plan(e, name, others, no_users=False):
             except Exception as ex:
                 if re.search(r'\b1146\b', str(ex)):   # 1146: no such table
                     return []
-                raise RuntimeError(f'[{e}] tenant: the users of {sc} are unreadable ({_first_line(ex)}): refused, a kept user could go')
+                raise RuntimeError(f'[{e}] tenant: the users of {sc} are unreadable ({first_line(ex)}): refused, a kept user could go')
         mine = has(name)
         kept = {_lc(x) for o in (others or []) for x in has(o)}
         push(u['table'], sql_in(uk, [x for x in mine if _lc(x) not in kept]))
@@ -215,7 +186,7 @@ def get_tenant_plan(e, name, others, no_users=False):
     if todo:   # a partial plan deletes with FK checks off: refuse it
         raise RuntimeError(f'[{e}] tenant {name}: the FK walk passed {i} steps with {len(todo)} left: refused, drop by hand')
     for s in [s for s in steps if not s.get('missing')]:
-        s['rows'] = _count(q(f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE {s['where']}"))
+        s['rows'] = kitlib.count(q(f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE {s['where']}"))
     mb = q(f'SELECT ROUND(IFNULL(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1), COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = {_q(name)}')[0]
     schema = bool(q(f'SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {_q(name)}'))
     return {'name': name, 'ids': ids, 'steps': steps, 'schema': schema, 'mb': float(mb[0]), 'tables': int(mb[1])}
@@ -240,7 +211,7 @@ def get_tenant_foreign(e, steps, all_):
             inn.append(f"COALESCE({c} IN (SELECT {_id(fk[3])} FROM {_id(adm)}.{_id(fk[2])} WHERE ({' OR '.join(pw)}) AND {_id(fk[3])} IS NOT NULL), 0)")
         if not inn:
             continue   # one FK to a planned row is enough (a link row of this tenant and a shared user stays deletable)
-        nf = _count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE ({s['where']}) AND ({' OR '.join(nn)}) AND NOT ({' OR '.join(inn)})", 600))
+        nf = kitlib.count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE ({s['where']}) AND ({' OR '.join(nn)}) AND NOT ({' OR '.join(inn)})", 600))
         if nf:
             out.append(f"{s['table']} {nf} ({', '.join(why)}: a row that stays)")
     return out
@@ -267,7 +238,7 @@ def get_tenant_list(e):
                 except Exception:
                     pass
     orph = [r[0] for r in _sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')
-            if not _ci_in(r[0], _SYS) and not _ci_in(r[0], mine) and not _ci_in(r[0], taken) and not _lc(r[0]).startswith('kit_')]
+            if not kitlib.ci_in(r[0], db_engines.SYSTEM_SCHEMAS) and not kitlib.ci_in(r[0], mine) and not kitlib.ci_in(r[0], taken) and not _lc(r[0]).startswith('kit_')]
     keep = get_tenant_keep(e, mine + orph)
     size = {}
     for r in _sql(e, 'SELECT TABLE_SCHEMA, ROUND(IFNULL(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1) FROM information_schema.TABLES GROUP BY TABLE_SCHEMA'):
@@ -306,7 +277,7 @@ def tenant_drop(e, names, dry_run=False):
     st = state.read_state(e)
     if not dry_run and (st.get('train') or st['leases'] or st['holds']):
         raise RuntimeError(f'[{e}] tenant drop refused: the env is in use ({_busy_why(st)}): run it with no lease, hold or train')
-    stay = [r['name'] for r in lst if not _ci_in(r['name'], names)]
+    stay = [r['name'] for r in lst if not kitlib.ci_in(r['name'], names)]
     plans = {n: get_tenant_plan(e, n, stay) for n in names}   # every plan before any delete: one blocked tenant stops them all
     all_ = [s for n in names for s in plans[n]['steps']]
     for n in names:   # rows of tenants dropped together are not foreign
@@ -315,7 +286,7 @@ def tenant_drop(e, names, dry_run=False):
         p = plans[n]
         dl = [s for s in p['steps'] if not s.get('missing')]
         miss = [s['table'] for s in p['steps'] if s.get('missing')]
-        yield (f"[{e}] tenant {n} : schema {f'{_n(p['mb'])} MB in {p['tables']} table(s)' if p['schema'] else 'gone'}; admin rows: "
+        yield (f"[{e}] tenant {n} : schema {f'{num_text(p['mb'])} MB in {p['tables']} table(s)' if p['schema'] else 'gone'}; admin rows: "
                f"{', '.join(f'{s['table']} {s['rows']}' for s in dl) if dl else 'none'}"
                f"{f'; not in {adm} : ' + ', '.join(miss) if miss else ''}"
                f"{'; BLOCKED, rows of staying tenants: ' + ', '.join(p['foreign']) if p['foreign'] else ''}")
@@ -337,12 +308,12 @@ def tenant_drop(e, names, dry_run=False):
         _sql(e, _delete_sql(adm, dl), 1800)   # one transaction: an error rolls it all back (the client exits before COMMIT)
         if p['schema']:
             _sql(e, f'DROP DATABASE IF EXISTS {_id(n)}', 1800)
-        left = [s['table'] for s in dl if _count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE {s['where']}"))]
+        left = [s['table'] for s in dl if kitlib.count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE {s['where']}"))]
         gone = not _sql(e, f'SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {_q(n)}')
         config.event(e, 'tenant-drop', {'tenant': n, 'mb': p['mb'], 'rows': [f"{s['table']}={s['rows']}" for s in dl], 'left': left, 'schemaGone': gone})
         if left or not gone:
             raise RuntimeError(f"[{e}] tenant {n} : references left in {', '.join(left)}{'' if gone else '; the schema is still there'}")
-        yield f"[{e}] tenant {n} dropped: {sum(s['rows'] for s in dl)} admin row(s), {_n(p['mb'])} MB; 0 references left"
+        yield f"[{e}] tenant {n} dropped: {sum(s['rows'] for s in dl)} admin row(s), {num_text(p['mb'])} MB; 0 references left"
     sf = db.test_smoke(e)
     if sf:
         raise RuntimeError(f'[{e}] tenant drop: smoke check failed after it: {sf}')
@@ -369,10 +340,10 @@ def clear_tenant_orphans(e, dry_run=False, no_mark=False):
         tt, _, tc = str(l.get('target') or '').partition('.')
         if not (l.get('table') and l.get('tenant') and l.get('column') and tt and tc):
             raise RuntimeError(f'[{e}] tenants.links needs {{ table, tenant, column, target: <table>.<column> }}')
-        for tn in [str(r[0]) for r in _sql(e, f"SELECT DISTINCT {_id(l['tenant'])} FROM {_id(adm)}.{_id(l['table'])}") if _ci_in(r[0], have)]:
+        for tn in [str(r[0]) for r in _sql(e, f"SELECT DISTINCT {_id(l['tenant'])} FROM {_id(adm)}.{_id(l['table'])}") if kitlib.ci_in(r[0], have)]:
             w = (f"{_id(l['tenant'])} = {_q(tn)} AND NOT EXISTS (SELECT 1 FROM {_id(tn)}.{_id(tt)} x WHERE x.{_id(tc)} = "
                  f"{_id(adm)}.{_id(l['table'])}.{_id(l['column'])})")
-            n = _count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(l['table'])} WHERE {w}"))
+            n = kitlib.count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(l['table'])} WHERE {w}"))
             if n:
                 plan.append({'table': str(l['table']), 'tenant': tn, 'rows': n, 'where': w})
     if not plan:
@@ -426,7 +397,7 @@ def _run_raw_cmd(cmdline, timeout):
 def get_import_source(e, frm):
     """Resolve non-production source DB credentials from tenants.import.sources (via creds command or host/port/user+passwordEnv)."""
     ic = get_import_cfg(e)
-    s = _member(ic['sources'], frm)
+    s = jsonio.member(ic['sources'], frm)
     pp = get_import_prod_re(ic)
     if not s:
         raise RuntimeError(f"[{e}] no import source '{frm}' (tenants.import.sources: {', '.join(ic['sources'] or {})})")
@@ -448,7 +419,7 @@ def get_import_source(e, frm):
         c['user'] = c['user'] or str(j.get('user') or j.get('username') or '')
         c['password'] = str(j['password'])
     elif s.get('passwordEnv'):
-        c['password'] = str(_member(config.env_vars(e, {}), str(s['passwordEnv'])) or '')
+        c['password'] = str(jsonio.member(config.env_vars(e, {}), str(s['passwordEnv'])) or '')
     if not c['port']:
         c['port'] = str(_g(db_presets.get_db_engine(e) or {}, 'defaultPort') or '')
     if not c['host'] or not c['user']:
@@ -480,7 +451,7 @@ def get_tenant_clone_sql(e, tpl, as_, set_):
     adm, nm = str(t['schema']), t['name']
     idc, nmc = t['idColumns'], t['nameColumns']
     skip = _list(ic.get('skipTables'))
-    steps = sorted([s for s in get_tenant_plan(e, tpl, [], no_users=True)['steps'] if not s.get('missing') and not _ci_in(s['table'], skip) and s.get('rows')],
+    steps = sorted([s for s in get_tenant_plan(e, tpl, [], no_users=True)['steps'] if not s.get('missing') and not kitlib.ci_in(s['table'], skip) and s.get('rows')],
                    key=lambda s: not _ieq(s['table'], t['table']))   # the tenant row first: a child's unique tenant FK gets the new id at insert
     fr = get_tenant_foreign(e, steps, steps)
     if fr:   # never copy another tenant's rows
@@ -502,7 +473,7 @@ def get_tenant_clone_sql(e, tpl, as_, set_):
         if len(rows) + len(old) > 200:   # param-ok: clone guard, its message names the fix
             raise RuntimeError(f"[{e}] tenant import: the template {tpl} has over 200 registry rows to clone ({s['table']}): add log / history tables to tenants.import.skipTables")
         refs = [[f[1], f[2]] for f in fks if _ieq(f[0], s['table'])]   # FK and idColumns values follow the cloned rows they point at
-        refs += [[p, str(t['table'])] for p in plain if _ci_in(p, idc) and not _ci_in(p, [r[0] for r in refs])]
+        refs += [[p, str(t['table'])] for p in plain if kitlib.ci_in(p, idc) and not kitlib.ci_in(p, [r[0] for r in refs])]
         for o in old:
             mk = f"{_lc(s['table'])}|{_lc(o)}"
             if mk in mp:   # a table reached twice (an FK and tenants.tables): each row once
@@ -514,12 +485,12 @@ def get_tenant_clone_sql(e, tpl, as_, set_):
             for pcol in plain:
                 ref = next((rf for rf in refs if _ieq(rf[0], pcol)), None)
                 to = [r for r in rows if _ieq(r['table'], ref[1])] if ref else []
-                if _ci_in(pcol, nmc) or (_ieq(s['table'], t['table']) and _ieq(pcol, nm)):
+                if kitlib.ci_in(pcol, nmc) or (_ieq(s['table'], t['table']) and _ieq(pcol, nm)):
                     sel.append(_q(as_))
                 elif to:   # at insert: a unique key on it never sees the template's id
                     seen[_lc(pcol)] = len(to)
                     sel.append(f"CASE {_id(pcol)} {' '.join(f'WHEN {_q(x['old'])} THEN {x['var']}' for x in to)} ELSE {_id(pcol)} END")
-                elif _ci_in(pcol, txt):
+                elif kitlib.ci_in(pcol, txt):
                     sel.append(f'IF({_id(pcol)} = {_q(tpl)}, {_q(as_)}, {_id(pcol)})')
                 else:
                     sel.append(_id(pcol))
@@ -577,7 +548,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     t = tenant_cfg(e)
     ic = get_import_cfg(e)
     adm, key, nm = str(t['schema']), t['key'], t['name']
-    prof = _member(ic.get('profiles'), mask)
+    prof = jsonio.member(ic.get('profiles'), mask)
     if not prof:
         if mask == 'personal':
             prof = {}
@@ -610,7 +581,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         raise RuntimeError(f"[{e}] tenant import: no schema {tenant} with tables on source '{frm}'")
     mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else float(params.param('localEnv.db.importMaxMB'))
     if float(sz[1]) > mx:
-        raise RuntimeError(f"[{e}] tenant import refused: {tenant} is {sz[1]} MB on '{frm}', over maxMB {_n(mx)} (a smaller tenant, or raise the source's maxMB)")
+        raise RuntimeError(f"[{e}] tenant import refused: {tenant} is {sz[1]} MB on '{frm}', over maxMB {num_text(mx)} (a smaller tenant, or raise the source's maxMB)")
     idc, nmc = t['idColumns'], t['nameColumns']
     set_ = {}
     src_adm = str(c['cfg']['adminSchema']) if c['cfg'].get('adminSchema') else adm
@@ -623,7 +594,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
                 w = f'{_id(nm)} = {_q(tenant)}'
             else:
                 sc = [r[0] for r in src_sql(c, e, f'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {_q(src_adm)} AND TABLE_NAME = {_q(tb)}')]
-                w = ' OR '.join(x for x in [sql_in(x, sid) for x in sc if _ci_in(x, idc)] + [sql_in(x, [tenant]) for x in sc if _ci_in(x, nmc)] if x != '1 = 0')
+                w = ' OR '.join(x for x in [sql_in(x, sid) for x in sc if kitlib.ci_in(x, idc)] + [sql_in(x, [tenant]) for x in sc if kitlib.ci_in(x, nmc)] if x != '1 = 0')
             got = src_sql(c, e, f'SELECT {_id(col)} FROM {_id(src_adm)}.{_id(tb)} WHERE {w} ORDER BY 1 DESC LIMIT 1') if w else []
             if not got:
                 raise RuntimeError(f"[{e}] tenants.import.set {pn}: no {src_adm}.{tb} row of {tenant} on '{frm}'")
@@ -646,7 +617,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         kitlib.warn(f'[{e}] tenant import: no kit.local.json masking.rules: only the generic column names (password, token, email, phone, name, address ...) '
                     "are masked; add the app's own (audit columns, name columns of exact tables) there (envy db.md)")
     pk['_salt'] = 'profile' if (prof or {}).get('salt') else 'machine-v1'   # the salt mode, never its value: old public-salt dumps get a new key
-    pj = kitlib.compress(pk)   # the cache key: source + tenant + the profile and masking config only
+    pj = jsonio.compact(pk)   # the cache key: source + tenant + the profile and masking config only
     ph = hashlib.sha256(pj.encode('utf-8')).hexdigest()[:8].lower()
     pre = f'{frm}-{tenant}-{mask}-'
     f = osp.join(d, f'{pre}{ph}.sql')
@@ -685,7 +656,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
                 except OSError:
                     pass
         sk = _list(m.get('skippedData'))
-        yield (f"[{e}] masked dump: {m.get('tables')} table(s), {m.get('rows')} row(s), {_n(round(float(m.get('bytes') or 0) / 1048576, 1))} MB; "
+        yield (f"[{e}] masked dump: {m.get('tables')} table(s), {m.get('rows')} row(s), {num_text(round(float(m.get('bytes') or 0) / 1048576, 1))} MB; "
                f"masked {len(m.get('masked') or {})} column(s), {m.get('emailsInText')} text value(s) with emails{'; data skipped: ' + ', '.join(map(str, sk)) if sk else ''}")
     want = int(sz[2])
     dbc = db_engines.db_conn(e)
@@ -713,11 +684,11 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
                                                  '-e', f"source {f.replace(chr(92), '/')}"], 7200)   # param-ok: hang bound
         if ld.code:
             raise RuntimeError(f"load failed: {([x for x in str(ld.err or '').split(chr(10)) if x] or [''])[-1]}")
-        have = _count(_sql(e, f"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = {_q(as_)} AND TABLE_TYPE = 'BASE TABLE'"))
+        have = kitlib.count(_sql(e, f"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = {_q(as_)} AND TABLE_TYPE = 'BASE TABLE'"))
         if have != want and (want >= 0 or not have):
             raise RuntimeError(f'load incomplete: {have} of {want} table(s)')
         if not osp.exists(f'{f}.meta.json'):   # the copy's table count, from a verified load
-            _write_text(f'{f}.meta.json', kitlib.compress({'tables': have}))
+            _write_text(f'{f}.meta.json', jsonio.compact({'tables': have}))
             want = have
         if reg_cmd:
             rc = db.run_shell(reg_cmd, config.log_file(e, 'tenant'), config.env_vars(e, {}), 600)   # param-ok: hang bound
@@ -729,7 +700,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         if len(nid) != 1:
             raise RuntimeError(f"registration: {len(nid)} {adm}.{t['table']} row(s) named {as_}")
     except Exception as ex:
-        why = _first_line(ex)
+        why = first_line(ex)
         left = 'its registry rows rolled back'
         try:   # registry rows that committed: only rows this import inserted (id above the max before it), never one another tenant has or points at
             if any(_ieq(r['name'], as_) for r in get_tenant_rows(e)):
@@ -738,7 +709,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
                 for s in [s for s in plan0 if top.get(_lc(s['table']))]:
                     tp = top[_lc(s['table'])]
                     w = f"({s['where']}) AND {_id(tp['pk'])} > {tp['max']}"
-                    dl.append({'table': s['table'], 'where': w, 'rows': _count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE {w}"))})
+                    dl.append({'table': s['table'], 'where': w, 'rows': kitlib.count(_sql(e, f"SELECT COUNT(*) FROM {_id(adm)}.{_id(s['table'])} WHERE {w}"))})
                 fr = get_tenant_foreign(e, dl, dl)
                 if fr:
                     raise RuntimeError(f"rows of staying tenants in its plan ({', '.join(fr)})")
@@ -747,7 +718,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
                 rest = [s['table'] for s in get_tenant_plan(e, as_, [], no_users=True)['steps'] if not s.get('missing') and s.get('rows')]
                 left = 'its registry rows deleted' + (f" but rows in {', '.join(rest)} (not inserted above the ids before it, or no auto-increment key): check them by hand" if rest else '')
         except Exception as ex2:
-            left = f'its registry rows are left: envy.py tenant drop -Env {e} -Name {as_} ({_first_line(ex2)})'
+            left = f'its registry rows are left: envy.py tenant drop -Env {e} -Name {as_} ({first_line(ex2)})'
         try:   # only the schema this import created
             _sql(e, f'DROP DATABASE IF EXISTS {_id(as_)}', 600)
         except Exception:
@@ -759,7 +730,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         for n in _list(db.reset_missing_routines(e, as_)):
             yield f'[{e}] {n}'
     except Exception as ex:
-        yield f'[{e}] missing routines of {as_} not checked: {_first_line(ex)} (seed -Check lists them)'
+        yield f'[{e}] missing routines of {as_} not checked: {first_line(ex)} (seed -Check lists them)'
     for n in _list(code.restore_after(e, f'tenant-import-{as_}', migrations=True, purge=bool(mk))):   # e.g. a migration skip marker the template's rows carried
         yield f'[{e}] {n}'
     if db_presets.test_cascade_guard(e):
@@ -767,5 +738,5 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
             g = db_presets.install_db_guard(e)
             yield f"[{e}] cascade guard: {_g(g, 'installed')} trigger(s) installed, {_g(g, 'kept')} kept"
         except Exception as ex:
-            yield f'[{e}] cascade guard not installed on {as_} : {_first_line(ex)}'
+            yield f'[{e}] cascade guard not installed on {as_} : {first_line(ex)}'
     yield f"[{e}] tenant {as_} imported: {want} table(s), registry {adm}.{t['table']} id {nid[0][0]} ({', '.join(plan['counts'])})"

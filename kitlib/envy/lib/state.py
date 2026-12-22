@@ -1,7 +1,7 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-24 base · L27-135 state · L138-285 layer drops · L288-514 leases"""
+Sections: L22-24 base · L27-135 state · L138-283 layer drops · L286-508 leases"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -208,10 +208,8 @@ def get_layer_drops(e):
                 rows.append(o)
     out = []
     for o in rows[-3:]:
-        try:
-            hm = datetime.datetime.fromisoformat(str(o['at']).replace('Z', '+00:00')).astimezone().strftime('%H:%M')
-        except (KeyError, ValueError):
-            hm = ''
+        t = clock.parse(o.get('at'))
+        hm = t.astimezone().strftime('%H:%M') if t else ''
         out.append(f"layer {o.get('reason', '')} ({o.get('agent', '')}, {hm})")
     return out
 
@@ -340,11 +338,7 @@ def train_quiet_min(t, e):
     d = paths.kit_path('localenv-logs', create=True)
     rx = re.compile(rf'^{re.escape(e)}-(train(-\w+)?|.+-build|migrations|smoke)\.log$')
     ts = [osp.getmtime(osp.join(d, n)) for n in os.listdir(d) if rx.match(n)]
-    for k in ('phaseAt', 'at'):
-        try:
-            ts.append(datetime.datetime.fromisoformat(str(t[k]).replace('Z', '+00:00')).timestamp())
-        except (KeyError, TypeError, ValueError):
-            pass
+    ts += [x for x in (clock.epoch(t.get(k)) for k in ('phaseAt', 'at')) if x]
     return int((time.time() - max(ts)) / 60) if ts else 0
 
 

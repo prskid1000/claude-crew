@@ -1,6 +1,6 @@
 """phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-40 helpers · L43-160 up"""
+Sections: L22-42 helpers · L45-162 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -10,10 +10,12 @@ from _kit.config import split_list
 from _kit.jsonio import dumps, read_text, write_atomic
 from _kit.locks import locked
 from _kit.paths import kit_path
+from _kit.os_ import stop_process
 from _kit.proc import pid_start
 
 from . import arrange as arrange_mod
-from .common import Throw, as_list, exe, gate, num, say, show_output as _show, start_detached, stop_proc, swarm, throws, wait_poll, warn
+from .common import (IS_WIN, Throw, as_list, created, exe, gate, now_s, num, say, show_output as _show, start_detached, swarm, throws,
+                     wait_poll, warn)
 from .config import PHONE_GB, avd_elsewhere, emu_procs, lane_avd, lane_cap, lane_up, resolve_lane, snapshot_flag, swarm_config
 
 
@@ -63,19 +65,19 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
         # leftover not 'device': < 8 min booting, older hung
         left = emu_procs(port)
         if left and not lane_up(l):
-            age = round(min((datetime.datetime.now() - p.Created).total_seconds() / 60 for p in left))
-            if age < 8 and any(p.Name.startswith('qemu-system') for p in left):
+            age = round(min((datetime.datetime.now() - created(p)).total_seconds() / 60 for p in left))
+            if age < 8 and any(p['Name'].startswith('qemu-system') for p in left):
                 say(f'{name} is already booting ({age} min) ...')
                 out.append({'lane': name, 'serial': serial, 'port': port})
                 continue
             warn(f"{name}: killing a dead/hung emulator on port {port} (adb not 'device' after {age} min)")
             for p in left:
-                stop_proc(p.Id)
+                stop_process(p['Id'])
             wait_poll(2)
         if not lane_up(l):
             ae = avd_elsewhere(l)
             if ae:
-                warn(f"{name} not started: AVD {lane_avd(l)} already runs outside the lane (pid {', '.join(str(p.Id) for p in ae)}): close that emulator first")
+                warn(f"{name} not started: AVD {lane_avd(l)} already runs outside the lane (pid {', '.join(str(p['Id']) for p in ae)}): close that emulator first")
                 continue
             # the GPU (gpu.exclusive): no boot while another GPU kind holds it, nor under minFreeMB free; the caller's queue retries
             if on_gpu and not kit_gate.use_gpu('emulator', name, wait_minutes=_turn_minutes(), min_free_mb=2048):
@@ -96,7 +98,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             a += snapshot_flag(c, avd_name, cold_boot)
             if headless or not _visible(c, l, show_all):
                 a.append('-no-window')
-            if os.name == 'nt':   # not our child (survives tool timeouts), no window
+            if IS_WIN:   # not our child (survives tool timeouts), no window
                 try:
                     start_detached(c['emulator'], a, osp.dirname(c['emulator']))
                 except OSError as e:
@@ -108,13 +110,13 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             say(f'{name} booting on {serial} ...')
             # gate ledger entry: the booting emulator's memory
             wait_poll(3)
-            qs = sorted(emu_procs(port), key=lambda p: p.Created, reverse=True)
+            qs = sorted(emu_procs(port), key=created, reverse=True)
             if qs and on_gpu:   # the running emulator holds the GPU until it exits
-                kit_gate.use_gpu('emulator', name, pid=qs[0].Id, wait_minutes=0)
+                kit_gate.use_gpu('emulator', name, pid=qs[0]['Id'], wait_minutes=0)
             if qs:
-                q = qs[0].Id
+                q = qs[0]['Id']
                 write_atomic(osp.join(ledger, f'{q}.json'), dumps({'pid': q, 'start': pid_start(q), 'need': PHONE_GB, 'kind': 'emulator', 'cmd': f'emulator {name}',
-                                                                  'dir': c['dir'], 'started': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}))
+                                                                  'dir': c['dir'], 'started': now_s()}))
         out.append({'lane': name, 'serial': serial, 'port': port})
     ready = []
     for o in out:
@@ -128,7 +130,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
         if not booted:
             warn(f"{o['lane']} did not finish booting in 6 min: killed (a hidden emulator keeps its RAM)")
             for p in emu_procs(o['port']):
-                stop_proc(p.Id)
+                stop_process(p['Id'])
             continue
         ready.append(o)
         if not any('slimmed' in x for x in exe(adb, ['-s', o['serial'], 'shell', 'cat /sdcard/.qa-slimmed 2>/dev/null'])):

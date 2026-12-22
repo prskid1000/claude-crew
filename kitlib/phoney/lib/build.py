@@ -1,16 +1,18 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-247 base"""
+Sections: L29-249 base"""
 import datetime, glob, os, re, time
 import os.path as osp
 
 from _kit import cli
 from _kit.jsonio import dumps, read_text, write_atomic
 from _kit.proc import git, git_out
+from _kit.net import split_command
+from _kit.os_ import copy_file, exe_name
 
 from .app_kinds import app_prebuild, lane_abis
-from .common import IS_MAC, IS_WIN, Throw, as_list, copy_file, exe_all, exe_name, gate, say, split_command, throws, warn
+from .common import IS_MAC, IS_WIN, Throw, as_list, exe_all, gate, now_s, say, throws, warn
 from .config import swarm_config
 
 _INIT = """allprojects {
@@ -207,7 +209,7 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
 def _publish(c, apk, app_dir, task, branch, commit, dirty, local, shared, t0d):
     """Copy the APK into apk/ (a peer with the same bytes: a link, not a second 100 MB write) and stamp it."""
     apk_dir, x = c['apkDir'], '.apk'
-    meta = {'branch': branch, 'commit': commit, 'appDir': app_dir, 'built': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}
+    meta = {'branch': branch, 'commit': commit, 'appDir': app_dir, 'built': now_s()}
     took = f'Done in {round((datetime.datetime.now() - t0d).total_seconds() / 60)} min:'
     peers = glob.glob(osp.join(apk_dir, '*.apk'))
     put = lambda to: copy_file(apk, osp.join(apk_dir, to), peers=[p for p in peers if osp.isfile(p)])

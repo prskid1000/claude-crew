@@ -1,20 +1,19 @@
-"""phoney shared helpers: processes, gate, scripts, files, the phone-lease mutex; leases, GPU and memory come from _kit.
-Modules referenced for full implementations: crafty/lib/android_sdk.py and _kit.config.bird_name.
+"""phoney shared helpers: verb errors, output, child verbs, the gate, detached starts, the phone-lease mutex; processes, files,
+names, leases, GPU and memory come from _kit (os_, config, net, clock) and crafty/lib/android_sdk.py.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-121 base · L124-154 processes · L157-175 kit scripts · L178-229 files · L232-235 mutex"""
-import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
+Sections: L20-96 base · L99-118 kit scripts · L121-135 detached starts · L138-141 mutex"""
+import datetime, os, subprocess, sys, time
 import os.path as osp
 
 from _kit import cli
-from _kit.config import setting, to_list as as_list
+from _kit.clock import parse
+from _kit.config import to_list as as_list   # noqa: F401 (phoney modules take as_list from here)
 from _kit.locks import machine_lock
 from _kit.paths import KIT_DIR, kit_path
 from _kit.proc import kit_cmd, run_exe
 
 IS_WIN, IS_MAC = os.name == 'nt', sys.platform == 'darwin'
 CRAFTY_PY = osp.join(KIT_DIR, 'kitlib', 'crafty', 'crafty.py')
-BIRDS = ['Falcon', 'Kestrel', 'Osprey', 'Heron', 'Merlin', 'Harrier', 'Kite', 'Swift', 'Raven', 'Wren', 'Egret', 'Ibis', 'Lark', 'Owl', 'Petrel',
-         'Robin', 'Shrike', 'Tern', 'Finch', 'Plover']
 LONG = 6 * 3600   # a child verb (up, build) may queue in the gate for hours
 
 
@@ -65,42 +64,13 @@ def now_s():
 
 
 def to_dt(v):
-    """Parse an ISO timestamp (with or without timezone) into naive local datetime, or None when invalid."""
-    try:
-        d = datetime.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
-    except (TypeError, ValueError):
-        return None
-    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
-
-
-def json_c(o):
-    """Serialize o as compact single-line UTF-8 JSON."""
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=str)
+    """A stamp as naive local time ('Z' and offsets converted; no zone = local), or None when unreadable."""
+    return parse(v, naive=True)
 
 
 def props(o):
     """Return (key, value) pairs if o is a dict, else []."""
     return list(o.items()) if isinstance(o, dict) else []
-
-
-def exe_name(n):
-    return n + '.exe' if IS_WIN else n
-
-
-def android_sdk():
-    """Locate the Android SDK root from ANDROID_HOME, ANDROID_SDK_ROOT, or OS default path."""
-    for e in (os.environ.get('ANDROID_HOME'), os.environ.get('ANDROID_SDK_ROOT')):
-        if e:
-            return e
-    if IS_WIN:
-        return osp.join(os.environ.get('LOCALAPPDATA', ''), 'Android', 'Sdk')
-    return osp.join(osp.expanduser('~'), 'Library/Android/sdk' if IS_MAC else 'Android/Sdk')
-
-
-def bird_name(n):
-    """Return the n-th 1-based pool name from pool.names (falling back to BIRDS, then Bird<n>)."""
-    b = as_list(setting('pool.names', BIRDS))
-    return str(b[n - 1]) if 1 <= n <= len(b) else f'Bird{n}'
 
 
 def wait_poll(sec):
@@ -118,40 +88,12 @@ def exe(path, args=(), timeout=120, cwd=None):
 def exe_all(path, args=(), timeout=120, cwd=None):
     """Run executable and return (stdout+stderr lines, exit code)."""
     r = run_exe(path, args, timeout=timeout, cwd=cwd)
-    return [x for x in (r.out + ('\n' if r.out and r.err else '') + r.err).splitlines()], r.code
+    return swarm_lines(r), r.code
 
 
-# ---- processes: OS process listing and termination
-class Proc:
-    """Lightweight process record returned by sys_procs."""
-
-    __slots__ = ('Id', 'Name', 'CommandLine', 'Created')
-
-    def __init__(self, i, n, c, t):
-        self.Id, self.Name, self.CommandLine, self.Created = i, n, c, t
-
-
-def sys_procs(name_rx=''):
-    """Return Proc entries for running processes, optionally filtered by regex on Name."""
-    import psutil
-    out = []
-    for p in psutil.process_iter(['pid', 'name', 'cmdline', 'create_time']):
-        n = p.info.get('name') or ''
-        if name_rx and not re.search(name_rx, n):
-            continue
-        cl = ' '.join(p.info.get('cmdline') or [])
-        ct = p.info.get('create_time')
-        out.append(Proc(p.info['pid'], n, cl, datetime.datetime.fromtimestamp(ct) if ct else datetime.datetime.now()))
-    return out
-
-
-def stop_proc(pid):
-    """Terminate process pid, ignoring missing or invalid process errors."""
-    import psutil
-    try:
-        psutil.Process(int(pid)).kill()
-    except (psutil.Error, ValueError):
-        pass
+def created(p):
+    """A sys_procs row's start time (now when the OS gave none)."""
+    return p.get('Created') or datetime.datetime.now()
 
 
 # ---- kit scripts: the phoney verbs (this entry), the crafty gate
@@ -161,7 +103,8 @@ def swarm(*args, timeout=LONG):
 
 
 def swarm_lines(r):
-    return [x for x in ((r.out or '') + ('\n' if r.out and r.err else '') + (r.err or '')).splitlines()]
+    """A run's out then err lines."""
+    return ((r.out or '') + ('\n' if r.out and r.err else '') + (r.err or '')).splitlines()
 
 
 def show_output(r):
@@ -175,50 +118,13 @@ def gate(*args, timeout=LONG):
     return run_exe(sys.executable, ['-X', 'utf8', CRAFTY_PY, 'gate', *[str(a) for a in args]], timeout=timeout)
 
 
-# ---- files: hashing, file copies, command splitting, and detached launch
-def _sha1(p):
-    h = hashlib.sha1()
-    with open(p, 'rb') as fh:
-        for b in iter(lambda: fh.read(1 << 20), b''):
-            h.update(b)
-    return h.hexdigest()
-
-
-def copy_file(src, dst, peers=()):
-    """Copy-KitFile: same bytes -> 'same'; a peer with the same bytes -> hard link; else a copy."""
-    ln, hs = osp.getsize(src), None
-    if osp.isfile(dst):
-        hs = _sha1(src)
-        if osp.getsize(dst) == ln and _sha1(dst) == hs:
-            return 'same'
-        os.remove(dst)
-    for p in peers:
-        if p and p != dst and osp.isfile(p) and osp.getsize(p) == ln:
-            hs = hs or _sha1(src)
-            if _sha1(p) == hs:
-                try:
-                    os.link(p, dst)
-                    return 'linked'
-                except OSError:
-                    pass
-    shutil.copy2(src, dst)
-    return 'copied'
-
-
-def split_command(line, a=None):
-    """Split-KitCommand: quotes group, {name} = a[name]."""
-    a = a or {}
-    out = []
-    for m in re.finditer(r'"([^"]*)"|\'([^\']*)\'|(\S+)', line):
-        out.append(re.sub(r'\{(\w+)\}', lambda x: str(a.get(x.group(1), '')), (m.group(1) or '') + (m.group(2) or '') + (m.group(3) or '')))
-    return out
-
-
+# ---- detached starts: a child that outlives this verb (stdout to a file, Windows job breakaway: _kit start_detached has neither)
 def start_detached(path, args, cwd, log_file=None, stdout=None):
-    """Spawn a detached windowless child process that survives caller exit, returning its pid."""
+    """Spawn a detached windowless child process that survives caller exit, returning its pid; output to stdout, else log_file."""
     from _kit.proc import spawn_hidden
     if IS_WIN:
-        kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stdout = stdout or (open(log_file, 'w') if log_file else subprocess.DEVNULL)
+        kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.STDOUT if log_file else subprocess.DEVNULL)
         try:
             p = spawn_hidden([path, *map(str, args)], extra=0x01000000, **kw)   # BREAKAWAY_FROM_JOB
         except OSError:

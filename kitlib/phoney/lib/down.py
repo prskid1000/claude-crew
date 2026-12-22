@@ -1,14 +1,15 @@
 """phoney down: stop running lanes, remove adb port reverses, and kill headless test browsers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-51 down"""
+Sections: L18-52 down"""
 import re
 
 from _kit import cli
 from _kit.config import split_list
 from _kit.gate import free_gb
 from _kit.leases import write_lease_log
+from _kit.os_ import stop_process, sys_procs
 
-from .common import as_list, exe, num, say, stop_proc, sys_procs, throws, wait_poll
+from .common import as_list, exe, num, say, throws, wait_poll
 from .config import emu_procs, lane_serial, resolve_lane, swarm_config
 
 _BROWSERS = r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|headless_shell|google chrome|microsoft edge|firefox|MiniBrowser|WebKitWebProcess)(\.exe)?$'
@@ -35,7 +36,7 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
                 i += 1
             if listed():
                 for p in emu_procs(l.get('port')):
-                    stop_proc(p.Id)
+                    stop_process(p['Id'])
                 wait_poll(3)
                 say(f"{name} ({serial}) did not stop on request: process killed{' - STILL LISTED, check by hand' if listed() else ''}")
             else:
@@ -44,8 +45,8 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
         else:
             say(f'{name} not running')
     if not keep_browsers:
-        hc = [p for p in sys_procs(_BROWSERS) if re.search(r'(?i)--?headless|-juggler', p.CommandLine or '') and re.search('(?i)chrome-profiles', p.CommandLine or '')]
+        hc = [p for p in sys_procs(_BROWSERS) if re.search(r'(?i)--?headless|-juggler', p['CommandLine'] or '') and re.search('(?i)chrome-profiles', p['CommandLine'] or '')]
         for p in hc:
-            stop_proc(p.Id)
+            stop_process(p['Id'])
         say(f'killed {len(hc)} headless test browser processes')
     say(f'free RAM now {num(free_gb())} GB')

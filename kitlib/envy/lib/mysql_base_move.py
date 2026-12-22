@@ -17,16 +17,16 @@ Never stops, starts or reconfigures the service: the last steps print for the co
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
 Sections: L34-162 small helpers standing in for former-shell built-ins · L165-167 names · L170-279 ini and config edit ·
-  L282-504 rename helpers · L507-827 sql"""
+  L282-504 rename helpers · L507-828 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
 if __name__ != '__main__':
     from _kit import cli, paths, proc
+    from _kit.config import BIRDS   # lane names when pool.names is unset (one list: lane 9 is Raven everywhere)
 
 IS_WIN = os.name == 'nt'
 SYS_DRIVE = re.escape(os.environ['SystemDrive']) if os.environ.get('SystemDrive') else '(?!)'   # search data moves off it (none on POSIX)
-DEFAULT_BIRDS = ['Falcon', 'Kestrel', 'Osprey', 'Heron', 'Merlin', 'Harrier', 'Kite', 'Swift']
 SYS_SCHEMAS = "'information_schema','performance_schema','mysql','sys','kit_journal'"
 COUNT_SQL = "SELECT table_schema, COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','performance_schema','mysql','sys') GROUP BY table_schema ORDER BY 1"
 
@@ -678,7 +678,7 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
         birds = _try_cfg(config_file, 'pool', 'names')
         birds = _as_list(birds) if birds else []
         if not birds or not birds[0]:
-            birds = list(DEFAULT_BIRDS)
+            birds = list(BIRDS)
     exe = '.exe' if IS_WIN else ''
     mysql, mysqld, mysqldump = (_join(bin, t) if bin else t for t in (f'mysql{exe}', f'mysqld{exe}', f'mysqldump{exe}'))
     bad, info = [], []
@@ -824,4 +824,5 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
 if __name__ == '__main__':
     sys.path[0] = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from _kit import cli, paths, proc
+    from _kit.config import BIRDS
     sys.exit(cli.run_verb('mysql-base-move.py', 'mysql-base-move', main, sys.argv[1:], __doc__))

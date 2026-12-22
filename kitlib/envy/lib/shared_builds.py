@@ -1,15 +1,16 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L26-95 small helpers · L98-162 private _kit stand-ins · L165-448 shared builds · L451-585 java incremental ·
-  L588-680 lane pick · L683-798 start room · L801-904 thin artifacts · L907-1029 lane priority · L1032-1069 static server ·
-  L1072-1167 restore plan"""
-import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
+Sections: L27-83 small helpers · L86 private _kit stand-ins · L87-370 shared builds · L373-507 java incremental ·
+  L510-602 lane pick · L605-720 start room · L723-826 thin artifacts · L829-951 lane priority · L954-991 static server ·
+  L994-1089 restore plan"""
+import datetime, glob, hashlib, importlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
-from _kit import adapters, gate, jsonio, leases, locks, log, params, paths, proc, status
+from _kit import adapters, gate, jsonio, leases, locks, log, params, paths, proc, status, os_
 from _kit.clock import parse as _dt
-from _kit.gate import gate_start_ok as _gate_start_ok
+from _kit.gate import gate_start_ok as _gate_start_ok, sys_mem
+from _kit.jsonio import compact
 from _kit.config import to_list as _list, uniq as _uniq
 from _kit.fmt import text_of as _s
 from _kit.params import _n as _num
@@ -37,21 +38,12 @@ def _mtime(f):
     return datetime.datetime.fromtimestamp(osp.getmtime(f), datetime.timezone.utc)
 
 
-def _ci_in(x, seq):
-    x = _s(x).lower()
-    return any(_s(y).lower() == x for y in seq)
-
-
 def _rel(base, p):
     """[IO.Path]::GetRelativePath with / (another drive: the path itself)."""
     try:
         return osp.relpath(p, base).replace('\\', '/')
     except ValueError:
         return str(p).replace('\\', '/')
-
-
-def _same(a, b):
-    return osp.normcase(osp.normpath(a)) == osp.normcase(osp.normpath(b))
 
 
 def _git(wt, *args):
@@ -67,10 +59,6 @@ def _git1(wt, *args):
 def _hash(text, alg='sha1'):
     """SHA-256 hex digest of UTF-8 text (callers lowercase as needed)."""
     return hashlib.new(alg, text.encode('utf-8')).hexdigest().upper()
-
-
-def _compress(o):
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=str)
 
 
 def _wt_of(e, s):
@@ -96,72 +84,6 @@ def _ct(fn):
 
 
 # ---- private _kit stand-ins: area core
-def _copy_file(src, dst, peers=()):
-    """Copy-KitFile: same -> 'same'; a hard link to a same-content peer -> 'linked'; else 'copied'."""
-    ln, memo = osp.getsize(src), {}
-
-    def sha(f):
-        h = hashlib.sha1()
-        with open(f, 'rb') as fh:
-            for b in iter(lambda: fh.read(1 << 20), b''):
-                h.update(b)
-        return h.hexdigest()
-
-    def eq(f):
-        if 'h' not in memo:
-            memo['h'] = sha(src)
-        return sha(f) == memo['h']
-    if osp.isfile(dst):
-        if osp.getsize(dst) == ln and eq(dst):
-            return 'same'
-        os.remove(dst)
-    for p in [p for p in peers if p and not _same(p, dst) and osp.isfile(p) and osp.getsize(p) == ln]:
-        if not eq(p):
-            continue
-        try:
-            os.link(p, dst)
-            return 'linked'
-        except OSError:
-            pass
-    shutil.copy2(src, dst)
-    return 'copied'
-
-
-def _sys_mem():
-    """Return {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB} (FreeGB uses free pages where known, else AvailGB)."""
-    import psutil
-    vm = psutil.virtual_memory()
-    total, avail, free = vm.total / GB, vm.available / GB, getattr(vm, 'free', vm.available) / GB
-    cache = commit = 0.0
-    if sys.platform == 'win32':
-        import ctypes
-        from ctypes import wintypes
-
-        class PI(ctypes.Structure):
-            _fields_ = [('cb', wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in ('CommitTotal', 'CommitLimit', 'CommitPeak', 'PhysicalTotal', 'PhysicalAvailable',
-                                                                                 'SystemCache', 'KernelTotal', 'KernelPaged', 'KernelNonpaged', 'PageSize')] + \
-                       [(n, wintypes.DWORD) for n in ('HandleCount', 'ProcessCount', 'ThreadCount')]
-        pi = PI()
-        pi.cb = ctypes.sizeof(PI)
-        if ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(pi), pi.cb):
-            cache, commit = pi.SystemCache * pi.PageSize / GB, pi.CommitTotal * pi.PageSize / GB
-    elif osp.exists('/proc/meminfo'):
-        with open('/proc/meminfo') as fh:
-            m = {k: float(v.split()[0]) for k, _, v in (l.partition(':') for l in fh) if v.strip()}
-        commit = m.get('Committed_AS', 0) / MB
-    return {'TotalGB': round(total, 1), 'AvailGB': round(avail, 1), 'FreeGB': round(free, 1), 'CacheGB': round(cache, 1), 'CommitGB': round(commit, 1)}
-
-
-def _sys_procs():
-    """Return running process summary dicts [{Name, WorkingSet}] without parsing full command lines."""
-    import psutil
-    out = []
-    for p in psutil.process_iter(['name', 'memory_info']):
-        mi = p.info.get('memory_info')
-        out.append({'Name': p.info.get('name') or '', 'WorkingSet': float(mi.rss) if mi else 0.0})
-    return out
-
-
 # ---- shared builds: shared builds
 BUILD_KEYS, SHARED_STAGE, CHECK_BUILD = {}, {}, {}
 
@@ -190,7 +112,7 @@ def find_check_build(e, s):
         return None
     if _flags(s.get('build')) != _flags(rec.get('cmd')):
         return None
-    excl = str(s['artifactExclude']) if s.get('artifactExclude') else 'original|sources|javadoc|plain'
+    excl = kitlib.artifact_exclude(s)
     fs = [f for f in glob.glob(osp.join(_s(rec.get('dir')), _s(s.get('artifact')))) if osp.isfile(f) and not re.search(excl, osp.basename(f), re.I)]
     if not fs:
         return None
@@ -222,7 +144,7 @@ def build_key(e, s):
         cfg['lane'] = e
     if s.get('classpathFile'):   # only when set: switched-off keys stay as they were
         cfg['classpathFile'] = _s(s['classpathFile'])
-    return _hash(_compress(cfg)).lower()
+    return _hash(compact(cfg)).lower()
 
 
 def get_svc_inputs(e, s):
@@ -312,7 +234,7 @@ def copy_staged_file(src, to):
     name = osp.basename(src)
     run = osp.join(paths.kit_path('localenv'), 'run')
     peers = [f for pat in (osp.join(run, '*', '*', '*', name), osp.join(run, '*', '*', '*', 'lib', name)) for f in glob.glob(pat) if osp.isfile(f)]
-    _copy_file(src, osp.join(to, name), peers)
+    os_.copy_file(src, osp.join(to, name), peers)
 
 
 def _pom_project(pom):
@@ -365,7 +287,7 @@ def get_reactor_modules(e, s):
     for d in [d for r in _list(s.get('reactor')) for d in _child_dirs(osp.join(wt, _s(r))) if osp.exists(osp.join(d, 'pom.xml'))]:
         rel = _rel(wt, osp.abspath(d))
         mp = (get_pom_parents(osp.join(d, 'pom.xml')) or [None])[0]
-        (use if mp and _ci_in(mp, chain) else skip).append(rel)
+        (use if mp and kitlib.ci_in(mp, chain) else skip).append(rel)
     return {'wt': wt, 'me': me, 'use': _uniq(use + [me], ci=True), 'skip': skip}
 
 
@@ -418,7 +340,7 @@ def get_layer_reactor_flags(e, s, cmd):
         mods = {}
         for d in _uniq(changed):
             md = find_marker_dir(wt, d, ['pom.xml'])
-            p = pom_info(osp.join(md, 'pom.xml')) if md and not _same(md, svc) else None
+            p = pom_info(osp.join(md, 'pom.xml')) if md and not paths.same(md, svc) else None
             if p:
                 mods[p['key']] = p
         al = _ct('reactor_poms')(svc)['all']
@@ -622,7 +544,7 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
     if action not in ('deploy', 'use', 'task') or (named and action != 'deploy'):   # use -Env rm-falcon: that lane, never a pick (kitty-envfix-8 2026-12-08)
         return pinned or e
     # owner 2026-11-17: a warm lane (services up or a train) first, even shared; a cold one only past the queue wait
-    room = gate.gate_avail_gb(_sys_mem()) - procs.keep_free_gb()
+    room = gate.gate_avail_gb(sys_mem()) - procs.keep_free_gb()
 
     def fits(n):
         return sum(float(procs.need_gb(n, s) or 0) for s in config.env_services(n) if config.managed(s)) <= room
@@ -714,7 +636,7 @@ def wait_room(e, s):
     pid = os.getpid()
     try:
         while True:   # write-ok: ticket and admit once; the service mark only when the reason changes
-            m = _sys_mem()
+            m = sys_mem()
             cpu = 0 if small else procs.get_sys_cpu()   # a small start (localEnv.cpuSmallStartSec) never waits for CPU
             avail = gate.gate_avail_gb(m)
             ram_ok = _gate_start_ok(avail - need, keep, (_now() - t0).total_seconds() / 60, m['TotalGB'])
@@ -734,7 +656,7 @@ def wait_room(e, s):
                 o['tk'] = None
             if o['cpu0'] and not o['tk']:
                 o['tk'] = osp.join(start_queue_dir(), f'{pid}-{name}.json')
-                jsonio.write_atomic(o['tk'], _compress({'pid': pid, 'pstart': _s(proc.pid_start(pid)), 'env': e, 'service': name, 'cost': cost,
+                jsonio.write_atomic(o['tk'], compact({'pid': pid, 'pstart': _s(proc.pid_start(pid)), 'env': e, 'service': name, 'cost': cost,
                                                         'high': test_lane_high(e), 'since': paths.kit_stamp('stored', o['cpu0'])}))
             head = get_start_queue_head() if o['tk'] else None
             mine = not head or (_s(head.get('pid')) == str(pid) and head.get('service') == name)
@@ -742,7 +664,7 @@ def wait_room(e, s):
             last = jsonio.read_json(last_f, None)
             spaced = not isinstance(last, dict) or (_now() - (_dt(last.get('at')) or t0)).total_seconds() >= min(60.0, float(last.get('cost') or 0))   # busy CPU: one big start at a time
             if o['cpu0'] and mine and spaced and (_now() - o['cpu0']).total_seconds() / 60 >= cpu_wait:
-                jsonio.write_atomic(last_f, _compress({'at': paths.kit_stamp(), 'cost': cost}))
+                jsonio.write_atomic(last_f, compact({'at': paths.kit_stamp(), 'cost': cost}))
                 params.add_obs('localEnv.cpuWaitMinutes', (_now() - o['cpu0']).total_seconds() / 60, '', 'timeout')
                 print(f"{_now().strftime('%H:%M:%S')} [{e}] CPU {_num(cpu)}% for {_num(cpu_wait)} min (localEnv.cpuWaitMinutes), first in the CPU queue "
                       f"(start ~{_round(cost)} s): starting {name} anyway")
@@ -756,7 +678,7 @@ def wait_room(e, s):
                 o['marked'] = fr
             if not ram_ok and _now() > until:
                 by = {}
-                for p in _sys_procs():
+                for p in os_.sys_procs(no_command_line=True):
                     by[p['Name']] = by.get(p['Name'], 0.0) + p['WorkingSet']
                 top = sorted(((n, round(v / GB, 1)) for n, v in by.items()), key=lambda x: -x[1])[:6]
                 state.update_state(e, lambda x: x['services'].setdefault(name, {}).update({'status': 'failed', 'why': 'no room to start'}))
@@ -940,7 +862,7 @@ def set_lane_priority(level, agents, run):
                 s['priorityRuns'][run] = until
             else:
                 s['priorityRuns'].pop(run, None)
-        jsonio.write_atomic(f, _compress(s))
+        jsonio.write_atomic(f, compact(s))
 
 
 def test_lane_high(e, train=False):
@@ -1126,7 +1048,7 @@ def get_restore_plan(e, m, schemas, tag=''):
         x = by_db(d)
         if x:
             d = x
-        mk = next((l for l in later if _ci_in(tb, _list(l['slices'].get('tables'))) and not _before(d.get('at'), l.get('pos'))), None)   # the oldest mark kept before that DDL
+        mk = next((l for l in later if kitlib.ci_in(tb, _list(l['slices'].get('tables'))) and not _before(d.get('at'), l.get('pos'))), None)   # the oldest mark kept before that DDL
         if mk:
             cover[k] = mk['name']
             continue
@@ -1141,7 +1063,7 @@ def get_restore_plan(e, m, schemas, tag=''):
     for mk in sorted(later, key=lambda l: _pos_key(l.get('pos')), reverse=True):   # newest first: each step = the structure at that mark
         tabs = []
         for k in sorted(cover, key=str.lower):
-            if not _ci_in(k.split('.', 1)[1], _list(mk['slices'].get('tables'))):
+            if not kitlib.ci_in(k.split('.', 1)[1], _list(mk['slices'].get('tables'))):
                 continue
             if [d for d in ddl if f"{d.get('schema')}.{d.get('table')}".lower() == k.lower() and not _before(d.get('at'), mk.get('pos'))]:
                 tabs.append(k)

@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-26 base · L29-78 models · L81-204 column · L207-222 instance · L225-325 envy.py tenant"""
+Sections: L14-16 base · L19-68 models · L71-194 column · L197-212 instance · L215-315 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -12,18 +12,8 @@ from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, sha
 
 
 # ---- base: shared helpers of this module
-def _ci_in(v, xs):
-    """Return True if string v matches any item in xs case-insensitively."""
-    v = str(v).lower()
-    return any(str(x).lower() == v for x in (xs or []) if x is not None)
-
-
 def _flag(a, *keys):
     return any(bool(a.get(k)) for k in keys)
-
-
-def _count(rows):
-    return int(rows[0][0]) if rows else 0
 
 
 # ---- models: the model lookup and each tenant-model registration
@@ -59,7 +49,7 @@ def _schema_scopes(a, verb=None):
     try:
         t = tenant_schema.tenant_cfg(e)
         have = [str(r[0]) for r in db_presets.db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]
-        return [x for x in [str(t['schema'])] + [str(r['name']) for r in tenant_schema.get_tenant_rows(e)] if _ci_in(x, have)]
+        return [x for x in [str(t['schema'])] + [str(r['name']) for r in tenant_schema.get_tenant_rows(e)] if kitlib.ci_in(x, have)]
     except Exception as ex:
         kitlib.warn(f'[{e}] tenant scopes: {ex} (db.name only)')
         return []
@@ -93,7 +83,7 @@ def _col_list(a, verb=None):
     if not c.get('table') or not c.get('column') or not re.match(r'^[\w.]+$', f"{c['table']}{c['column']}"):
         raise RuntimeError(f'[{e}] {_COL_NEED}')
     vals = [str(r[0]) for r in db_presets.db_sql(e, f"SELECT DISTINCT {c['column']} FROM {c['table']}")]
-    return [{'name': x, 'registry': True, 'keep': 'tenants.keep' if _ci_in(x, _list(t.get('keep'))) else None, 'mb': 0}
+    return [{'name': x, 'registry': True, 'keep': 'tenants.keep' if kitlib.ci_in(x, _list(t.get('keep'))) else None, 'mb': 0}
             for x in vals if x and x.lower() != 'null']
 
 
@@ -106,7 +96,7 @@ def _col_footprint(a, verb=None):
     n = str(a.get('name') or '')
     v = db_engines.sql_q(n) if db_presets.test_db_marks(e) else "'" + n.replace("'", "''") + "'"
     steps = [{'table': tb, 'where': f"{c['column']} = {v}",
-              'rows': _count(db_presets.db_sql(e, f"SELECT COUNT(*) FROM {tb} WHERE {c['column']} = {v}"))}
+              'rows': kitlib.count(db_presets.db_sql(e, f"SELECT COUNT(*) FROM {tb} WHERE {c['column']} = {v}"))}
              for tb in get_tenant_column_tables(e)]
     return {'steps': steps, 'schema': None, 'mb': 0}
 
@@ -117,7 +107,7 @@ def _col_drop(a, verb=None):
     t = config.get_env_cfg(e).get('tenants') or {}
     reg = str((t.get('column') or {}).get('table') or '').split('.')[-1].lower()
     for n in _list(a.get('names')):
-        if _ci_in(n, _list(t.get('keep'))):
+        if kitlib.ci_in(n, _list(t.get('keep'))):
             yield f'[{e}] tenant {n} kept (tenants.keep): not dropped'
             continue
         fp = tenant_model(e, 'footprint', {'name': n})
@@ -163,7 +153,7 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
     is_q = isinstance(live, str)
     inn = live if is_q else ', '.join(db_engines.sql_q(str(x)) for x in _list(live))
     # no live tenant at all = a broken registry or config, never "every row is an orphan"
-    if not inn or (is_q and not _count(db_presets.db_sql(e, f'SELECT COUNT(*) FROM ({live}) live_t'))):
+    if not inn or (is_q and not kitlib.count(db_presets.db_sql(e, f'SELECT COUNT(*) FROM ({live}) live_t'))):
         yield f'[{e}] tenant orphans: refused: no live tenant found (check the registry / tenants config)'
         return
     plan = []
@@ -171,7 +161,7 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
         if not re.match(r'^[\w.$]+$', f"{s.get('table')}{s.get('column')}"):
             continue
         w = f"{s['column']} IS NOT NULL AND {s['column']} NOT IN ({inn or 'NULL'})"
-        n = _count(db_presets.db_sql(e, f"SELECT COUNT(*) FROM {s['table']} WHERE {w}"))
+        n = kitlib.count(db_presets.db_sql(e, f"SELECT COUNT(*) FROM {s['table']} WHERE {w}"))
         if n:
             plan.append({'table': s['table'], 'rows': n, 'where': w})
     if not plan:
@@ -198,7 +188,7 @@ def get_tenant_column_tables(e):
     if tl:
         return [str(x) for x in tl if re.match(r'^[\w.$]+$', str(x))]
     sql = (f"SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.COLUMNS WHERE COLUMN_NAME = '{c.get('column') or ''}' AND TABLE_SCHEMA NOT IN "
-           "('information_schema', 'mysql', 'performance_schema', 'sys', 'pg_catalog')")
+           f"({', '.join(db_engines.sql_q(x) for x in (*db_engines.SYSTEM_SCHEMAS, 'pg_catalog'))})")
     if db_presets.test_db_marks(e):
         sql += f" AND TABLE_SCHEMA IN ({', '.join(db_engines.sql_q(x) for x in db.get_data_scopes(e))})"
     return [x for x in (f'{r[0]}.{r[1]}' for r in db_presets.db_sql(e, sql)) if re.match(r'^[\w.$]+$', x)]
@@ -207,7 +197,7 @@ def get_tenant_column_tables(e):
 # ---- instance: one server per tenant (tenants.instances [{ name, db }])
 def _inst_list(a, verb=None):
     t = config.get_env_cfg(a['e']).get('tenants') or {}
-    return [{'name': str(i['name']), 'registry': True, 'keep': 'tenants.keep' if _ci_in(i['name'], _list(t.get('keep'))) else None, 'mb': 0}
+    return [{'name': str(i['name']), 'registry': True, 'keep': 'tenants.keep' if kitlib.ci_in(i['name'], _list(t.get('keep'))) else None, 'mb': 0}
             for i in _list(t.get('instances')) if i and i.get('name')]
 
 

@@ -3,13 +3,13 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-101 base · L104-225 hooks · L228-484 marks · L487-622 seed"""
-import copy, datetime, json, os, re, subprocess, time
+Sections: L26-81 base · L84-205 hooks · L208-464 marks · L467-602 seed"""
+import copy, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import adapters, params, paths, proc
+from _kit import adapters, clock, params, paths, proc
 from _kit import config as kc
-from _kit.fmt import num_text as _num
+from _kit.fmt import first_line, num_text as _num
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib   # noqa: F401 (siblings called at run time)
 
@@ -42,10 +42,6 @@ def _ws():
     return kc.conf().workspace
 
 
-def _first_line(ex):
-    return str(ex).split('\n')[0]
-
-
 def _last(xs, n):
     """Return the last n items of xs (or [] when n <= 0)."""
     xs = list(xs)
@@ -76,25 +72,9 @@ def _shell_exe(cmd, timeout):
         return proc.ExeResult(-1, (out or '').rstrip('\r\n'), (err or '').rstrip('\r\n'), True)
 
 
-def _new_kit_name(kind, topic='', cap=12):
-    """Allocate a new formatted name via `kitbag.py naming next name <kind> <topic> --cap <cap>`."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', cap], 60)
-    o = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x.strip()]
-    if r.code:
-        raise RuntimeError(f"kitbag.py naming next name {kind} {topic} --cap {cap}: {' '.join(o)}")
-    nid = (o[-1] if o else '').strip()
-    if not re.match('^' + re.escape(kind) + r'(?:-[a-z0-9]+)*$', nid, re.I):
-        raise RuntimeError(f"kitbag.py naming next name {kind} gave '{nid}'")
-    return nid
-
-
 def _at_key(m):
-    """Sort-Object { [datetime]$_.at }."""
-    s = str(m.get('at') or '')
-    try:
-        return datetime.datetime.fromisoformat(s.replace('Z', '+00:00')).timestamp()
-    except ValueError:
-        return 0.0
+    """Sort-Object { [datetime]$_.at }: epoch seconds, 0.0 when unreadable."""
+    return clock.epoch(m.get('at'))
 
 
 def _x(v):
@@ -187,7 +167,7 @@ def test_smoke(e):
                 u = config.expand_placeholders(str(c['url']), e, _NONE, _ws(), '')
                 want = str(c['status']) if c.get('status') else r'^[23]\d\d$|^401$|^403$'
                 try:
-                    st, _ = db_engines._http('GET', u, timeout=30, raise_errors=False)   # param-ok: hang bound
+                    st, _ = kitlib.http('GET', u, timeout=30, raise_errors=False)   # param-ok: hang bound
                     why = None if re.search(want, str(st), re.I) else f'{u} returned {st}'
                 except Exception as ex:
                     why = f'{u} : {ex}'
@@ -197,13 +177,13 @@ def test_smoke(e):
                 body = {k: (_smoke_x(v, e, lv) if isinstance(v, str) else v) for k, v in (lg.get('body') or {}).items()}
                 u = _smoke_x(lg.get('url'), e, lv)
                 try:
-                    _, r = db_engines._http('POST', u, body, timeout=30)   # param-ok: hang bound
+                    _, r = kitlib.http('POST', u, body, timeout=30)   # param-ok: hang bound
                     r = r if isinstance(r, dict) else {}
                     cand = [r.get(lg['token'])] if lg.get('token') else [r.get('id_token'), r.get('access_token'), r.get('token')]
                     tok = next((x for x in cand if x), None)
                     why = f'{u} : login returned no token' if not tok else None
                     if tok and lg.get('get'):
-                        db_engines._http('GET', _smoke_x(lg['get'], e, lv), timeout=30, headers={'Authorization': f'Bearer {tok}'})   # param-ok: hang bound
+                        kitlib.http('GET', _smoke_x(lg['get'], e, lv), timeout=30, headers={'Authorization': f'Bearer {tok}'})   # param-ok: hang bound
                 except Exception as ex:
                     why = f'{u} : {ex}'
             elif c.get('cmd'):
@@ -327,7 +307,7 @@ def new_mark(e, name, kind, repos=None, release=-1):
             try:
                 db_presets.install_db_guard(e)
             except Exception as ex:
-                kitlib.warn(f'[{e}] mark {name}: cascade guard not reinstalled for the new scope(s): {_first_line(ex)}')
+                kitlib.warn(f'[{e}] mark {name}: cascade guard not reinstalled for the new scope(s): {first_line(ex)}')
     pos = db_presets.get_db_pos(e)
     if snap_on(e):
         db_presets.add_db_snap(e, pos, sch)
@@ -441,7 +421,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
             fb = db_presets.run_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True) or {}
         except Exception as x:
             no_rows = db_presets.get_db_pos(e) == pre_fb
-            return f'row flashback failed: {_first_line(x)}'
+            return f'row flashback failed: {first_line(x)}'
         RESTORE_FALLBACK += [f for f in _x(fb.get('fallback')) if f.get('table') not in ex]
         if _x(fb.get('refused')):
             return f"row flashback refused: {'; '.join(str(r) for r in _x(fb.get('refused'))[:3])}"
@@ -478,7 +458,7 @@ def restore_fallback(e):
     try:
         out = list(run_seed(e, tables=t))
     except Exception as ex:
-        out = [f'seed failed: {_first_line(ex)}']
+        out = [f'seed failed: {first_line(ex)}']
         SEED_BAD = True
     items = '; '.join(f"{f.get('table')} ({f.get('why')})" for f in RESTORE_FALLBACK)
     return f"fallback (not restored exactly, seeded): {items} -> seed {'NOT green' if SEED_BAD else 'green'}: {out[0] if out else ''}"
@@ -594,7 +574,7 @@ def run_seed(e, check=False, tables=None):
         except Exception as ex:
             res['routines'] = 'error'
             items.append({'name': 'routines'})
-            lines.append(f'  ERROR    routines - {_first_line(ex)}')
+            lines.append(f'  ERROR    routines - {first_line(ex)}')
             gs = []
         for g in gs:
             if not g.get('schema'):
@@ -614,7 +594,7 @@ def run_seed(e, check=False, tables=None):
     if skipped:
         out.append(f"[{e}] seed could not create {len(skipped)}: {'; '.join(skipped)}")
     if not bad and not check and not tables:
-        n = new_mark(e, _new_kit_name('baseline', e), 'baseline', None)
+        n = new_mark(e, lane_standard.new_kit_name('baseline', e), 'baseline', None)
         if n:
             out.append(f'[{e}] mark {n}: restore -Mark {n} brings the env back to this seed')
     if bad:

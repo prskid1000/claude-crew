@@ -1,16 +1,18 @@
 """phoney config: swarm.config.json loading with defaults, lane resolution helpers, and the lane AVD template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L60-193 base"""
+Sections: L62-195 base"""
 import os, platform, re
 import os.path as osp
 
-from _kit.config import setting
+from _kit.config import bird_name, setting
 from _kit.jsonio import read_json
+from _kit.os_ import exe_name, sys_procs
 from _kit.paths import SKILLS, kit_path
 from _kit.proc import run_exe
+from crafty.lib.android_sdk import android_sdk
 
 from . import app_kinds
-from .common import IS_WIN, Throw, as_list, bird_name, exe, exe_name, android_sdk, props, sys_procs
+from .common import IS_WIN, Throw, as_list, exe, props
 
 HERE = osp.join(SKILLS, 'phoney')   # skills/phoney: the machine file swarm.config.json stays there (code: kitlib/phoney)
 _CFG = None
@@ -140,7 +142,7 @@ def snapshot_flag(c, name, cold):
 
 
 def emu_procs(port):
-    return [p for p in sys_procs('^(emulator|qemu-system)') if re.search(rf'-port\s+{port}\b', p.CommandLine or '')]
+    return [p for p in sys_procs('^(emulator|qemu-system)') if re.search(rf'-port\s+{port}\b', p['CommandLine'] or '')]
 
 
 def lane_serial(l):
@@ -160,8 +162,8 @@ def lane_avd(l):
 def avd_elsewhere(l):
     """Emulators running this lane's AVD on another port (the owner's own window)."""
     n = re.escape(lane_avd(l))
-    return [p for p in sys_procs('^(emulator|qemu-system)') if re.search(rf'''(?:-avd[\s=]+|(?<=\s)@)["']?{n}["']?(?:\s|$)''', p.CommandLine or '')
-            and not re.search(rf"-ports?[\s=]+{l.get('port')}\b", p.CommandLine or '')]
+    return [p for p in sys_procs('^(emulator|qemu-system)') if re.search(rf'''(?:-avd[\s=]+|(?<=\s)@)["']?{n}["']?(?:\s|$)''', p['CommandLine'] or '')
+            and not re.search(rf"-ports?[\s=]+{l.get('port')}\b", p['CommandLine'] or '')]
 
 
 def lane_cap(l, cap):

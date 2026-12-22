@@ -37,7 +37,7 @@ def test_db_search_timeouts_learn(kit_env, monkeypatch, key, fn):
         if method == 'DELETE' and fail:
             raise OSError('refused')
         return 200, [{'index': 'orders'}]
-    monkeypatch.setattr(db_engines, '_http', http)
+    monkeypatch.setattr(db_engines.kitlib, 'http', http)
     a = {'e': 'shop', 'pos': 'm1:1', 'scopes': ['orders']}
     for fail in (False, True):
         if fn == '_search_revert' and fail:
@@ -65,7 +65,7 @@ def test_envy_stop_waits_for_exit(kit_env):
     child, live = (subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']) for _ in range(2))
     held = procs._procs_of([child.pid, child.pid, 0, 999999999])
     assert len(held) == 1
-    procs._stop_sys_process(child.pid)
+    procs.os_.stop_process(child.pid)
     procs._wait_gone(held, sec=20)
     assert not psutil.pid_exists(child.pid) or psutil.Process(child.pid).status() == psutil.STATUS_ZOMBIE
     stale = procs._procs_of([live.pid])[0]
@@ -95,7 +95,6 @@ def test_lane_priority_reaches_the_lease(kit_env, monkeypatch):
     shared_builds.set_lane_priority('high', ['hi-ag'], '')   # no memo reset: envy reads the priority fresh
     assert shared_builds.test_lane_high('shop') is True and shared_builds.test_lane_high('shop', train=True) is False
     assert daemon._ago(None) == float('inf') and 0 <= daemon._ago(paths.kit_stamp()) < 1
-    assert all({'Name', 'WorkingSet'} <= set(p) for p in shared_builds._sys_procs()[:5])
 
 
 def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):

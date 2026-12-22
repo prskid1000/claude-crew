@@ -1,11 +1,12 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-75 value helpers · L78-108 presets · L111-191 engine dispatch · L194-301 marks · L304-400 snapshot marks ·
-  L403-517 temp · L520-634 pool"""
-import ctypes, datetime, json, math, os, re, time, urllib.request, uuid
+Sections: L21-63 value helpers · L66-96 presets · L99-179 engine dispatch · L182-289 marks · L292-380 snapshot marks ·
+  L383-483 temp · L486-600 pool"""
+import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
-from _kit import adapters, config as kc, log, paths, proc, params
+from _kit import adapters, config as kc, log, paths, proc, params, gate, jsonio
+from _kit.fmt import first_line
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
@@ -52,19 +53,6 @@ def _l(v):
 
 def _ieq(a, b):
     return _s(a).lower() == _s(b).lower()
-
-
-def _first(ex):
-    return str(ex).split('\n')[0]
-
-
-def _ci_get(d, k):
-    """A former-shell member / hashtable lookup: case-insensitive key."""
-    if not isinstance(d, dict):
-        return None
-    if k in d:
-        return d[k]
-    return next((v for x, v in d.items() if str(x).lower() == str(k).lower()), None)
 
 
 def _db(e):
@@ -180,7 +168,7 @@ def db_query_verb(e, sql):
         return None
     except Exception as ex:
         db.HOOK_OUT = [str(ex)]
-        return f'db.query (engine sql) failed: {_first(ex)}'
+        return f'db.query (engine sql) failed: {first_line(ex)}'
 
 
 def get_db_pos(e):
@@ -275,7 +263,7 @@ def get_db_mark_doctor(e):
         for row in db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('log_bin', 'binlog_format', 'binlog_row_image', 'binlog_row_metadata', 'binlog_expire_logs_seconds')") or []:
             w[row[0]] = row[1]
     except Exception as ex:
-        return [_row('WARN', f'db marks: {_first(ex)}')]
+        return [_row('WARN', f'db marks: {first_line(ex)}')]
     if not _ieq(w.get('log_bin'), 'ON'):
         out.append(_row('WARN', 'db marks: log_bin is OFF: no marks or restores (enable log-bin in the server config, restart it)'))
     if not _ieq(w.get('binlog_format'), 'ROW'):
@@ -297,7 +285,7 @@ def get_db_mark_doctor(e):
         if g.get('installed') or g.get('removed'):
             out.append(_row('OK', f"cascade guard: {_s(g.get('installed'))} trigger(s) installed, {_s(g.get('removed'))} removed, {_s(g.get('kept'))} kept on {_s(g.get('parents'))} parent table(s)"))
     except Exception as ex:
-        out.append(_row('WARN', f'cascade guard not installed: a restore past a cascading delete seeds the child tables ({_first(ex)})'))
+        out.append(_row('WARN', f'cascade guard not installed: a restore past a cascading delete seeds the child tables ({first_line(ex)})'))
     return out
 
 
@@ -321,18 +309,10 @@ def db_snap_rest(e, method, path, body=None):
     """Call OpenSearch/Elasticsearch _snapshot/kit-marks REST API and parse JSON or raw response text."""
     c = db_engines.db_conn(e) or {}
     url = f"http://{_s(c.get('host'))}:{_s(c.get('port'))}/_snapshot/kit-marks/{path}"
-    data, hd = None, {}
-    if body is not None:
-        data, hd = json.dumps(body, separators=(',', ':')).encode('utf-8'), {'Content-Type': 'application/json'}
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hd, method=method), timeout=900) as r:   # param-ok: hang bound
-            t = r.read().decode('utf-8', 'replace')
+    try:   # JSON parsed, else the text
+        return kitlib.http(method, url, body, timeout=900)[1]   # param-ok: hang bound
     except Exception as ex:
-        raise RuntimeError(f'snapshot repository kit-marks: {_first(ex)} (register it: PUT _snapshot/kit-marks {{ type: fs, settings: {{ location }} }} under path.repo)')
-    try:   # Invoke-RestMethod parses JSON, else the text
-        return json.loads(t)
-    except ValueError:
-        return t
+        raise RuntimeError(f'snapshot repository kit-marks: {first_line(ex)} (register it: PUT _snapshot/kit-marks {{ type: fs, settings: {{ location }} }} under path.repo)')
 
 
 def add_db_snap(e, pos, scopes):
@@ -384,7 +364,7 @@ def snap_restore_db(e, m, schemas):
     try:
         r = db_engine(e, 'revert', {'pos': m.get('pos'), 'scopes': schemas}) or {}
     except Exception as ex:
-        return f'snapshot revert failed: {_first(ex)}'
+        return f'snapshot revert failed: {first_line(ex)}'
     db.RESTORE_FALLBACK = [x for x in (r.get('fallback') or []) if x]
     later = [x for x in (state.read_state(e).get('marks') or []) if x and test_db_pos_before(_s(m.get('pos')), _s(x.get('pos')))]
     for x in later:
@@ -418,7 +398,7 @@ def get_db_temp_use(e):
     except Exception as ex:
         if not re.search(r'Unknown column|does not exist|Invalid column|invalid identifier', str(ex), re.I):
             raise
-        DB_TEMP_OFF[e] = _first(ex)
+        DB_TEMP_OFF[e] = first_line(ex)
         kitlib.warn(f'[{e}] db temp: {DB_TEMP_OFF[e]}: no per-connection temp here')
         rows = []
     return [{'id': _s(r[0]).strip(), 'gb': _d(r[1]), 'secs': _l(r[2]), 'query': _s(r[3])} for r in rows]
@@ -444,20 +424,6 @@ def db_temp_watch(e):
     return f"killed db connection {top['id']}: {_n(top['gb'])} GB temp > db.tempMaxGB {_n(mx)}, {top['secs']} s: {log.mask(top['query'])}"
 
 
-def _total_gb():
-    """Return physical RAM size in GB."""
-    if os.name == 'nt':
-        class MS(ctypes.Structure):
-            _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong), ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
-                        ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong), ('ullTotalVirtual', ctypes.c_ulonglong),
-                        ('ullAvailVirtual', ctypes.c_ulonglong), ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
-        m = MS()
-        m.dwLength = ctypes.sizeof(MS)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-        return m.ullTotalPhys / GB
-    return os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') / GB
-
-
 def _gb(b):
     return round(_d(b) / GB, 2)
 
@@ -471,7 +437,7 @@ def get_db_temp_doctor(e):
         for row in db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('temptable_max_ram', 'temptable_max_mmap', 'innodb_temp_data_file_path', 'max_execution_time', 'slow_query_log', 'log_output', 'datadir')") or []:
             w[row[0]] = row[1]
     except Exception as ex:
-        return [_row('WARN', f'db temp: {_first(ex)}')]
+        return [_row('WARN', f'db temp: {first_line(ex)}')]
     mx = _temp_max(e)
     tp = _s(w.get('innodb_temp_data_file_path'))
     m = re.search(r':max:(\d+)([KMG])', tp, re.I)
@@ -484,7 +450,7 @@ def get_db_temp_doctor(e):
     if _gb(w.get('temptable_max_mmap')) > mx:
         bad.append(f"temptable_max_mmap {_n(_gb(w.get('temptable_max_mmap')))} GB > db.tempMaxGB {_n(mx)} (SET PERSIST temptable_max_mmap = {int(round(min(4, mx) * GB))})")
     try:
-        ram = float(_total_gb())   # param-ok: MySQL's 1/8-of-RAM rule
+        ram = float(gate.sys_mem()['TotalGB'])   # param-ok: MySQL's 1/8-of-RAM rule
     except Exception:
         ram = 0
     if ram and _gb(w.get('temptable_max_ram')) > ram / 8:
@@ -559,9 +525,9 @@ def run_db_pool(e, now=False):
     rs = {}
     for r in db_sql(e, "SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_resize_status%'") or []:
         rs[r[0]] = _s(r[1])
-    code_ = _ci_get(rs, 'Innodb_buffer_pool_resize_status_code')
+    code_ = jsonio.member(rs, 'Innodb_buffer_pool_resize_status_code')
     has_code = any(k.lower() == 'innodb_buffer_pool_resize_status_code' for k in rs)
-    st = _ci_get(rs, 'Innodb_buffer_pool_resize_status')
+    st = jsonio.member(rs, 'Innodb_buffer_pool_resize_status')
     if (code_ not in ('0', '') if has_code else (st and not re.match(r'^Completed', st, re.I))):
         return None
     db_sql(e, f'SET GLOBAL innodb_buffer_pool_size = {want}')
@@ -595,7 +561,7 @@ def get_db_pool_doctor(e):
     try:
         v = get_db_pool_vars(e)
     except Exception as ex:
-        return [_row('WARN', f'db pool: {_first(ex)}')]
+        return [_row('WARN', f'db pool: {first_line(ex)}')]
     b = b if isinstance(b, dict) else {}
     ws = _working_set_bytes('mysqld', 'mariadbd')
     ram = f'{_l(ws / MB)} MB' if ws else 'unknown (no local mysqld)'
@@ -616,7 +582,7 @@ def get_db_expect_doctor(e):
         for r in db_sql(e, f'SHOW GLOBAL VARIABLES WHERE Variable_name IN ({names})') or []:
             cur[_s(r[0]).lower()] = r[1]
     except Exception as ex:
-        return [_row('WARN', f'db.expect: {_first(ex)}')]
+        return [_row('WARN', f'db.expect: {first_line(ex)}')]
 
     def num(v):
         t = _s(v)

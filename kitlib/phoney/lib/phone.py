@@ -1,45 +1,29 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L24-180 helpers · L183-209 status · L212-380 acquire · L383-459 ensure / release · L462-476 verbs"""
+Sections: L23-164 helpers · L167-193 status · L196-364 acquire · L367-443 ensure / release · L446-460 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
 from _kit.config import setting, split_list
 from _kit.gate import sys_mem
-from _kit.jsonio import dumps, read_json, read_text, write_atomic
+from _kit.jsonio import compact, dumps, read_json, read_text, write_atomic
 from _kit.locks import locked
 from _kit.leases import format_lease_last, lease_last, new_lease, update_lease, write_lease_log
 from _kit.params import param
 from _kit.paths import kit_path, slug
 from _kit.proc import git, holder as kit_holder
 
-from .common import (Throw, as_list, exe, json_c, now_s, num, phone_mutex, say, swarm, swarm_lines, throws, to_dt, wait_poll, warn)
+from .common import Throw, as_list, exe, now_s, num, phone_mutex, say, swarm, swarm_lines, throws, to_dt, wait_poll, warn
 from .config import PHONE_GB, lane_cap, lane_limits, lane_serial, lane_up, lane_waiter, resolve_lane, simctl, swarm_config
 
-_ISO = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$')
 _STAMP_FILE = '/sdcard/.qa-apk-stamp'
 
 
 # ---- helpers: timestamps, stamps, APK checks, and child verb helpers
-def _ps_dt(v):
-    """Parse ISO JSON timestamp: Z keeps UTC, explicit offset converts to local, naive stays unchanged."""
-    s = str(v or '')
-    m = _ISO.match(s)
-    if not m:
-        return None
-    try:
-        d = datetime.datetime.fromisoformat(s.replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    if d.tzinfo and m.group(2) != 'Z':
-        return d.astimezone().replace(tzinfo=None)
-    return d.replace(tzinfo=None)
-
-
 def _ps_text(v):
-    """"$($x.since)": a JSON date renders as MM/dd/yyyy HH:mm:ss (invariant culture), any other value as is."""
-    d = _ps_dt(v)
+    """A stamp as local MM/dd/yyyy HH:mm:ss (a 'Z' stamp converted, like seen), any other value as is."""
+    d = to_dt(v)
     return d.strftime('%m/%d/%Y %H:%M:%S') if d else ('' if v is None else str(v))
 
 
@@ -177,7 +161,7 @@ def _reverse(c, serial, ports):
 def _lane_json(l, serial, extra):
     o = {'lane': l.get('name'), 'serial': serial, 'port': l.get('port'), 'user': l.get('user'), 'notes': l.get('notes')}
     o.update(extra)
-    return json_c(o)
+    return compact(o)
 
 
 # ---- status: status
@@ -189,7 +173,7 @@ def _status(c, d, wait_dir):
         up = lane_up(l)
         if ls:
             hold = f" (holder {ls['holder']})" if ls.get('holder') else ''
-            sd = _ps_dt(ls.get('seen')) or to_dt(ls.get('seen')) if ls.get('seen') else None
+            sd = to_dt(ls.get('seen'))
             seen = f", seen {sd.strftime('%H:%M')}" if sd else ''
             who = f"leased by {ls.get('agent') or ''}{hold} since {_ps_text(ls.get('since'))}{seen}"
         else:

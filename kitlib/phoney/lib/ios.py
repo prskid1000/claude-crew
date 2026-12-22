@@ -1,7 +1,7 @@
 """phoney iOS-Simulator variant: device lanes + the app under test when devices.type is ios (macOS hosts).
 Usage: phoney.py forwards here when devices.type is ios (main(argv)). Exit codes: 0 ok · 1 problem · 2 usage error.
-Sections: L83-240 build · L243-278 install · L281-306 launch · L309-408 avd · L411-529 up · L532-570 down · L573-597 slim ·
-  L600-667 arrange · L670-686 main"""
+Sections: L84-241 build · L244-279 install · L282-307 launch · L310-409 avd · L412-530 up · L533-571 down · L574-598 slim ·
+  L601-668 arrange · L671-687 main"""
 import datetime, glob, json, os, re, shutil, time
 import os.path as osp
 from typing import Literal
@@ -13,11 +13,12 @@ from _kit.jsonio import dumps, read_json, read_text, write_atomic
 from _kit.locks import locked
 from _kit.paths import kit_path
 from _kit.proc import git, git_out
+from _kit.os_ import copy_file, exe_name, stop_process, sys_procs
 
 from .app_kinds import app_prebuild
 from .build import _gate_run, _java_major, _update
-from .common import (IS_MAC, IS_WIN, Throw, as_list, copy_file, exe, exe_all, exe_name, gate, now_s, num, props, say, start_detached,
-                     stop_proc, swarm, swarm_lines, sys_procs, throws, warn)
+from .common import (IS_MAC, IS_WIN, Throw, as_list, created, exe, exe_all, gate, now_s, num, props, say, start_detached, swarm,
+                     swarm_lines, throws, wait_poll, warn)
 from .config import PHONE_GB, emu_procs, lane_names as _names, lane_serial, lane_up, simctl as _simctl, snapshot_flag, swarm_config
 from .phone import _child, _rm, acquire, ensure, release, status   # the one lease engine (kind ios inside)
 
@@ -335,9 +336,9 @@ def _stop_lane(l):
     # a hung emulator holds the AVD files: kill by port
     left = emu_procs(l.get('port'))
     for p in left:
-        stop_proc(p.Id)
+        stop_process(p['Id'])
     if left:
-        time.sleep(2)   # param-ok: settle pause
+        wait_poll(2)   # param-ok: settle pause
 
 
 @cli.aliases(lanes=['Lane'])
@@ -440,10 +441,10 @@ def _boot_emulator(c, l, name, serial, cold_boot, headless, show_all, ledger):
         raise Throw(f'could not start {name} ({e})') from None
     say(f'{name} booting on {serial} ...')
     # gate ledger entry: the booting emulator's memory
-    time.sleep(3)   # param-ok: settle pause
-    q = sorted(emu_procs(l.get('port')), key=lambda p: p.Created, reverse=True)[:1]
+    wait_poll(3)   # param-ok: settle pause
+    q = sorted(emu_procs(l.get('port')), key=created, reverse=True)[:1]
     if q:
-        write_atomic(osp.join(ledger, f'{q[0].Id}.json'), dumps({'pid': q[0].Id, 'need': PHONE_GB, 'kind': 'emulator', 'cmd': f'emulator {name}', 'dir': c['dir'], 'started': now_s()}))
+        write_atomic(osp.join(ledger, f'{q[0]["Id"]}.json'), dumps({'pid': q[0]['Id'], 'need': PHONE_GB, 'kind': 'emulator', 'cmd': f'emulator {name}', 'dir': c['dir'], 'started': now_s()}))
     return True
 
 
@@ -474,15 +475,15 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
         # leftover not 'device': < 8 min booting, older hung
         left = emu_procs(l.get('port'))
         if left and not lane_up(l):
-            age = round(min((datetime.datetime.now() - p.Created).total_seconds() / 60 for p in left))
-            if age < 8 and any(p.Name.lower().startswith('qemu-system') for p in left):
+            age = round(min((datetime.datetime.now() - created(p)).total_seconds() / 60 for p in left))
+            if age < 8 and any(p['Name'].lower().startswith('qemu-system') for p in left):
                 say(f'{name} is already booting ({age} min) ...')
                 out.append({'lane': name, 'serial': serial, 'port': l.get('port')})
                 continue
             warn(f"{name}: killing a dead/hung emulator on port {l.get('port')} (adb not 'device' after {age} min)")
             for p in left:
-                stop_proc(p.Id)
-            time.sleep(2)   # param-ok: settle pause
+                stop_process(p['Id'])
+            wait_poll(2)   # param-ok: settle pause
         if not lane_up(l) and not _boot_emulator(c, l, name, serial, cold_boot, headless, show_all, ledger):
             continue
         out.append({'lane': name, 'serial': serial, 'port': l.get('port')})
@@ -498,11 +499,11 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             if '1' in ''.join(exe(adb, ['-s', o['serial'], 'shell', 'getprop', 'sys.boot_completed'], timeout=30)):   # param-ok: hang bound
                 booted = True
                 break
-            time.sleep(3)   # param-ok: settle pause
+            wait_poll(3)   # param-ok: settle pause
         if not booted:
             warn(f"{o['lane']} did not finish booting in 6 min: killed (a hidden emulator keeps its RAM)")
             for p in emu_procs(o['port']):
-                stop_proc(p.Id)
+                stop_process(p['Id'])
             continue
         ready.append(o)
         if 'slimmed' not in ''.join(exe(adb, ['-s', o['serial'], 'shell', 'cat /sdcard/.qa-slimmed 2>/dev/null'])):
@@ -520,7 +521,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
         write_atomic(c['state'], dumps(prev + out))
     # poll-ok: three window arranges, no host call
     for _ in range(3):
-        time.sleep(4)   # param-ok: settle pause
+        wait_poll(4)   # param-ok: settle pause
         swarm('arrange')
     _child('arrange')
     if mode != 'None' and out:
@@ -550,11 +551,11 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
             for _ in range(45):
                 if not listed():
                     break
-                time.sleep(2)   # param-ok: settle pause
+                wait_poll(2)   # param-ok: settle pause
             if listed():
                 for p in emu_procs(l.get('port')):
-                    stop_proc(p.Id)
-                time.sleep(3)   # param-ok: settle pause
+                    stop_process(p['Id'])
+                wait_poll(3)   # param-ok: settle pause
                 say(f"{name} ({serial}) did not stop on request: process killed{' - STILL LISTED, check by hand' if listed() else ''}")
             else:
                 say(f'{name} ({serial}) stopped')
@@ -562,9 +563,9 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
             say(f'{name} not running')
     if not keep_browsers:
         hc = [p for p in sys_procs('(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|headless_shell|google chrome|microsoft edge|firefox|MiniBrowser|WebKitWebProcess)(\\.exe)?$')
-              if re.search('--?headless|-juggler', p.CommandLine or '', re.I) and re.search('chrome-profiles', p.CommandLine or '', re.I)]
+              if re.search('--?headless|-juggler', p['CommandLine'] or '', re.I) and re.search('chrome-profiles', p['CommandLine'] or '', re.I)]
         for p in hc:
-            stop_proc(p.Id)
+            stop_process(p['Id'])
         say(f'killed {len(hc)} headless test browser processes')
     say(f'free RAM now {num(free_gb())} GB')
     return 0

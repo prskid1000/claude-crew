@@ -2,12 +2,12 @@
 migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, refresh, teardown, restore, lanes, _exec)
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-42 base · L45-90 value formatting · L93-108 lane names in shown text · L111-153 process / lease / pool helpers ·
-  L156-440 verb helpers · L443-558 the verb · L561-789 verb bodies · L792-1224 service verb bodies · L1227-1247 entry verbs"""
+Sections: L15-42 base · L45-90 value formatting · L93-108 lane names in shown text · L111-141 process / lease / pool helpers ·
+  L144-428 verb helpers · L431-548 the verb · L551-779 verb bodies · L782-1214 service verb bodies · L1217-1237 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
-from _kit import adapters, cli, config as kc, log, paths, proc, clock, leases
+from _kit import adapters, cli, config as kc, log, paths, proc, clock, leases, os_, params
 from _kit.fmt import fmt_dt, json_text
 from envy.lib import config, kitlib, state
 
@@ -28,7 +28,7 @@ code, db, procs, daemon, cleanup, shared_builds, db_engines, db_presets, lane_st
 ENVY_VERBS = ['help', 'envs', 'status', 'doctor', 'deploy', 'wait', 'use', 'release', 'promote', 'task', 'logs', 'events', 'migrations', 'sql', 'dbtemp', 'mark',
               'marks', 'restore', 'seed', 'teardown', 'cleanup', 'up', 'unhold', 'restart', 'down', 'drop', 'refresh', 'lanes', '_exec']
 USAGE_RX = r'unknown env|-Env needed|No local environments configured|needs -|marks lists the marks'   # $KitVerbOnError: exit 2
-WAIT = 4.5          # $Wait of the running verb (minutes)
+WAIT = 4.5          # $Wait of the running verb (minutes); localenv sets it (default guard.warmSec / 60)
 JSON = False        # $Json of the running verb
 LANE_OUT = True     # ConvertTo-KitLaneOut: shown lane names in text output
 STATUS_SNAP = None  # $script:StatusSnap
@@ -109,18 +109,6 @@ def _say(x):
 
 
 # ---- process / lease / pool helpers: psutil snapshots, lease history, and pool dispatch
-def _proc_snap():
-    """Return {procs: pid -> rss bytes, kids: ppid -> [pid], names: pid -> name} across live processes."""
-    import psutil
-    snap = {'procs': {}, 'kids': {}, 'names': {}}
-    for p in psutil.process_iter(['pid', 'ppid', 'memory_info', 'name']):
-        i = p.info
-        snap['procs'][i['pid']] = i['memory_info'].rss if i.get('memory_info') else 0
-        snap['names'][i['pid']] = i.get('name')
-        snap['kids'].setdefault(i.get('ppid'), []).append(i['pid'])
-    return snap
-
-
 def _slot_foreign(d, agent):
     """Return pool slot owner mismatch reason from crafty.lib.wt_pool.slot_foreign, else ''."""
     try:
@@ -204,7 +192,7 @@ def wait_until(e, st_want, names, sec):
 
     def step():   # a service's start / stop writes the state file: its folder's change wakes it; port and process states: the backstop
         global STATUS_SNAP
-        STATUS_SNAP = _proc_snap()
+        STATUS_SNAP = os_.proc_snap()
         bad = [x for x in show_status(e, True)['services'] if x['service'] in want and not _s(x['state']).lower().startswith(st_want.lower())]
         why[0] = ', '.join(f"{x['service']} {_s(x['state'])}" for x in bad)
         return 'ok' if not bad else 'failed' if [x for x in bad if x['state'] == 'failed'] and st_want != 'failed' else None
@@ -289,7 +277,7 @@ def show_status(env1, json_=None):
         state.update_state(env1, lambda x: state.prune(x, env1))
     st = state.read_state(env1)
     state.prune(st, env1)
-    snap = STATUS_SNAP or _proc_snap()
+    snap = STATUS_SNAP or os_.proc_snap()
     svcs = []
     for s in config.env_services(env1):
         x = st['services'].get(s['name']) or {}
@@ -446,8 +434,8 @@ def localenv(action, op='', *, from_='', tenant='', as_='', mask='', env_name=''
              services: list = None, service='', task='', note='', id_='', session='', artifact='', query='', kill='', owner: bool = False, name='',
              mark='', release: int = -1, schemas: list = None, dry_run: bool = False, refresh: bool = False, stale: bool = False, migrate: bool = False,
              lanes_only: bool = False, sync: bool = False, quick: bool = False, check: bool = False, use_tool_rollback: bool = False, fix: bool = False,
-             minutes: int = 0, wait: float = 4.5, tail: int = 80, grep='', since: float = 0, json_: bool = False, lane: int = 0, until='',
-             timeout: int = 270, all_services: bool = False):
+             minutes: int = 0, wait: float = None, tail: int = 80, grep='', since: float = 0, json_: bool = False, lane: int = 0, until='',
+             timeout: int = None, all_services: bool = False):
     """Execute one envy verb (usage errors exit 2, unexpected errors exit 1)."""
     try:
         return _localenv(**{k: v for k, v in locals().items()})
@@ -469,6 +457,8 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
               owner, name, mark, release, schemas, dry_run, refresh, stale, migrate, lanes_only, sync, quick, check, use_tool_rollback, fix, minutes, wait,
               tail, grep, since, json_, lane, until, timeout, all_services):
     global WAIT, JSON, LANE_OUT, STATUS_SNAP
+    warm = float(params.param('guard.warmSec') or 270)   # -Wait / -Timeout unset: the longest wait an agent may sit in
+    wait, timeout = warm / 60 if wait is None else wait, int(warm) if timeout is None else timeout
     agent_given = agent is not None
     agent = agent if agent_given else (os.environ.get('CLAUDE_AGENT') or 'main')
     state.AGENT, WAIT, JSON = agent, wait, json_
@@ -583,7 +573,7 @@ def _v_status(p):
     if state.AGENT != 'main':
         for n in names:
             state.touch_lease(n, state.AGENT)
-    STATUS_SNAP = _proc_snap()
+    STATUS_SNAP = os_.proc_snap()
     out = [show_status(n) for n in names]
     if p['json_']:
         _json_out(out)

@@ -1,11 +1,12 @@
 """envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-359 small helpers · L362-438 lane standard · L441-797 lane worktrees · L800-937 doctor · L940-1074 baseline"""
+Sections: L17-340 small helpers · L343-419 lane standard · L422-778 lane worktrees · L781-918 doctor · L921-1055 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
 import os.path as osp
 
-from _kit import config as kc, log, paths, proc
+from _kit import config as kc, log, paths, proc, jsonio
 from _kit.config import to_list as _as_list
+from _kit.fmt import first_line
 from envy.lib import config, state, code, db, procs, shared_builds, db_presets, kitlib
 
 IS_WIN = os.name == 'nt'
@@ -16,18 +17,6 @@ resolve_env_alias = config.resolve_env_alias
 # ---- small helpers: git, path normalization, links, and naming helpers
 def _git(d, *args, timeout=300):
     return proc.git(d, *args, timeout=timeout)
-
-
-def _first_line(ex):
-    return str(ex).split('\n')[0]
-
-
-def _norm(p):
-    return osp.normcase(osp.abspath(str(p))).rstrip('\\/')
-
-
-def _same(a, b):
-    return bool(a) and bool(b) and _norm(a) == _norm(b)
 
 
 def _rooted(p):
@@ -49,24 +38,16 @@ def _lines(x):
     return [x] if isinstance(x, str) else [str(y) for y in x if y is not None]
 
 
-def _iget(d, k):   # former-shell hashtables look keys up case-insensitively
-    if not isinstance(d, dict):
-        return None
-    if k in d:
-        return d[k]
-    return next((v for n, v in d.items() if str(n).lower() == str(k).lower()), None)
-
-
 def _kitbag_naming(argv):
     """Run `kitbag.py naming <argv>` and return its trimmed last output line."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(kc.conf().kit, 'kitlib', 'bossy', 'kitbag.py'), 'naming', *argv], 60)
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', *argv], 60)
     o = [x for x in (r.out + '\n' + r.err).splitlines()]
     if r.code:
         raise RuntimeError(f"kitbag.py naming {' '.join(argv)}: {' '.join(o)}")
     return ([x for x in r.out.splitlines()] or [''])[-1].strip()
 
 
-def _new_kit_name(kind, topic='', cap=12):
+def new_kit_name(kind, topic='', cap=12):
     """Allocate a new slug name via `kitbag.py naming next name <kind>`."""
     nid = _kitbag_naming(['next', 'name', kind, topic, '--cap', str(cap)])
     if not re.match(f'^{re.escape(kind)}(?:-[a-z0-9]+)*$', nid, re.I):
@@ -466,7 +447,7 @@ def restart_tree_stopped(e, new_repos=(), new_release=0, keep=()):
         try:
             out += _lines(procs.start_svc(e, s, rel, None))
         except Exception as ex:
-            out.append(f'[{e}] {n} did not come back after the sync: {_first_line(ex)} (starts at its next lease)')
+            out.append(f'[{e}] {n} did not come back after the sync: {first_line(ex)} (starts at its next lease)')
     return out
 
 
@@ -474,9 +455,9 @@ def ensure_worktree(e, r):
     """Create or migrate env repo r's worktree to the current naming layout, moving dead folders aside."""
     co = (r.get('cfg') or {}).get('checkout', '')
     old = kitlib.lane_worktree(e, co, old=True)
-    if _same(r['wt'], old) and not osp.exists(osp.join(r['wt'], '.git')):   # lanes -Migrate moved it since EnvRepos
+    if paths.same(r['wt'], old) and not osp.exists(osp.join(r['wt'], '.git')):   # lanes -Migrate moved it since EnvRepos
         r['wt'] = kitlib.lane_worktree(e, co, new=True)
-    if osp.exists(osp.join(r['wt'], '.git')) and _same(r['wt'], old):   # old names: moved once the lane is idle (a service may run from it)
+    if osp.exists(osp.join(r['wt'], '.git')) and paths.same(r['wt'], old):   # old names: moved once the lane is idle (a service may run from it)
         up = len([v for v in state.read_state(e)['services'].values() if (v or {}).get('status') in ('up', 'starting')])
         mv = _move_lane_worktree(e, co, f'{up} service(s) up' if up else '')
         if str(mv or '').startswith('moved'):
@@ -499,7 +480,7 @@ def ensure_worktree(e, r):
     wb = r.get('branch') or kitlib.lane_branch(e)
     wn = r.get('wtName') or f'lane-{kitlib.lane_slug(e)}'
     env = dict(os.environ, KIT_NO_INBOX='1')
-    res = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(kc.conf().kit, 'kitlib', 'crafty', 'crafty.py'), 'wt', 'new', '-Repo', co, '-Branch', wb,
+    res = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'wt', 'new', '-Repo', co, '-Branch', wb,
                                 '-Target', r.get('target') or '', '-Name', wn], 3600, env=env)
     out = [x for x in (res.out + '\n' + res.err).splitlines() if x.strip()]
     for x in out:
@@ -514,7 +495,7 @@ def test_lane_worktree(d):
     if not d or not osp.isdir(d):
         return False
     top = _git(d, 'rev-parse', '--show-toplevel').out.strip()
-    return bool(top) and _same(top, d)
+    return bool(top) and paths.same(top, d)
 
 
 def resolve_lane_keep_both(e, r, d, files, hooks_dir):
@@ -537,7 +518,7 @@ def resolve_lane_keep_both(e, r, d, files, hooks_dir):
         if not ([g for g in globs if fnmatch.fnmatchcase(rel.lower(), g.replace('\\', '/').lower())]
                 or (code.test_mig_verb(tool, 'appendOnly') and code.mig_verb(tool, 'appendOnly', {'file': osp.join(d, f)}))):
             return False
-    kb = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(kc.conf().kit, 'kitlib', 'crafty', 'devtools.py'), 'keepboth', *[osp.join(d, f) for f in files]], 300)
+    kb = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'keepboth', *[osp.join(d, f) for f in files]], 300)
     if kb.code:
         return False
     for f in files:
@@ -584,7 +565,7 @@ def get_lane_worktree_rows(e, fix=False, repos=None):
         try:
             repos = list(config.env_repos(e).values())
         except Exception as ex:
-            return [{'level': 'FAIL', 'what': f'lane repos: {_first_line(ex)}'}]
+            return [{'level': 'FAIL', 'what': f'lane repos: {first_line(ex)}'}]
     for r in repos:
         ok = test_lane_worktree(r['wt'])
         miss = [m for m in get_lane_dep_sources(r) if not osp.exists(m)]
@@ -604,7 +585,7 @@ def get_lane_worktree_rows(e, fix=False, repos=None):
                     sync_dep_links(e, r)
                 out.append({'level': 'OK', 'what': f'fixed: {what}; made again'})
             except Exception as ex:
-                out.append({'level': 'FAIL', 'what': f'-Fix: {_first_line(ex)}'})
+                out.append({'level': 'FAIL', 'what': f'-Fix: {first_line(ex)}'})
             continue
         tail = 'the missing dependency source blocks remaking it' if miss else (f'-Fix waits: lane in use ({busy})' if busy else f'refresh or envy.py doctor -Env {e} -Fix remakes it')
         out.append({'level': 'WARN', 'what': f'{what}: {tail}'})
@@ -619,7 +600,7 @@ def sync_dep_links(e, r):
             kitlib.warn(f"[{e}] dependency source {s} for {r['name']} @ {r.get('target')} does not exist")
             return
     srcs, note = [osp.abspath(s) for s in srcs], ''
-    if not _same(srcs[0], (r.get('cfg') or {}).get('checkout')):   # stores only: the branch's lockfile picks one, not the target's name
+    if not paths.same(srcs[0], (r.get('cfg') or {}).get('checkout')):   # stores only: the branch's lockfile picks one, not the target's name
         srcs, note = kitlib.match_dep_store(r['wt'], srcs)
     if note:
         print(f"[{e}] {r['name']}: {note}")
@@ -854,7 +835,7 @@ def get_doctor(e, fix=False):
         try:
             d = config.svc_dir(e, s)
         except Exception as ex:
-            add('FAIL', f"{s.get('name')}: {_first_line(ex)}")
+            add('FAIL', f"{s.get('name')}: {first_line(ex)}")
             continue
         for k in ('start', 'build'):
             if s.get(k):
@@ -867,12 +848,12 @@ def get_doctor(e, fix=False):
         for rk in [x for x in _as_list(s.get('requiredEnv')) if x]:
             rn, _, rw = str(rk).partition('=')
             rw = rw if '=' in str(rk) else None
-            rg = str(_iget(v, rn) or '').strip()
+            rg = str(jsonio.member(v, rn) or '').strip()
             if not rg:
                 add('FAIL', f"{s.get('name')}: requiredEnv {rn} is not set (env file, envs.{e}.env or the service's env)")
             elif rw is not None and rg != rw:
                 add('FAIL', f"{s.get('name')}: requiredEnv {rn} must be '{rw}' (envs.{e}.env or localEnv.defaults.env)")
-        jh = _iget(v, 'JAVA_HOME') or (os.environ.get('JAVA_HOME') if re.search(r'\b(java|mvnw?|gradlew?)\b', f"{s.get('start') or ''} {s.get('build') or ''}", re.I) else None)
+        jh = jsonio.member(v, 'JAVA_HOME') or (os.environ.get('JAVA_HOME') if re.search(r'\b(java|mvnw?|gradlew?)\b', f"{s.get('start') or ''} {s.get('build') or ''}", re.I) else None)
         if jh and not osp.exists(osp.join(jh, 'bin')):
             add('FAIL', f"{s.get('name')}: JAVA_HOME {jh} has no bin folder")
         if s.get('reactor'):
@@ -954,9 +935,9 @@ def add_seed_baseline(e, by):
         db.run_seed(e, check=True)
         if db.SEED_BAD:
             return f'[{e}] no baseline mark: the seed check is not green (envy.py seed -Env {e})'
-        return f"[{e}] mark {db.new_mark(e, _new_kit_name('baseline', e), 'baseline')} (seed check green at the {by} start)"
+        return f"[{e}] mark {db.new_mark(e, new_kit_name('baseline', e), 'baseline')} (seed check green at the {by} start)"
     except Exception as ex:
-        return f'[{e}] no baseline mark: {_first_line(ex)}'
+        return f'[{e}] no baseline mark: {first_line(ex)}'
 
 
 def get_baseline_busy(e, donor=False):
@@ -1037,7 +1018,7 @@ def update_baseline(e, st, checked=False):
         try:
             why = get_baseline_block(e)
         except Exception as ex:
-            why = f'check failed: {_first_line(ex)}'
+            why = f'check failed: {first_line(ex)}'
     if why:
         if str(h.get('why') or '') != why or deep:
             hold = {'why': why, 'at': config.now(), 'deep': deep}
@@ -1048,7 +1029,7 @@ def update_baseline(e, st, checked=False):
     s2 = state.read_state(e)
     if get_baseline_busy(e) or int(s2['release'].get('n') or 0) != int(st['release'].get('n') or 0) or len(s2.get('marks') or []) != len(st.get('marks') or []):
         return None
-    n = db.new_mark(e, _new_kit_name('baseline', e), 'baseline')
+    n = db.new_mark(e, new_kit_name('baseline', e), 'baseline')
     state.update_state(e, lambda x: x.pop('baselineHold', None))
     config.event(e, 'baseline', {'name': n, 'from': b.get('name'), 'release': int(st['release'].get('n') or 0)})
     return f"mark {n}: clean on release {st['release'].get('n')} (no layer, lease or hold, seed and clean checks green, no unmerged migration): the new baseline (was {b.get('name')})"

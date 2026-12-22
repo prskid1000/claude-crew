@@ -100,7 +100,7 @@ def edited(envy_conf, monkeypatch):
     from envy.lib import mysql_base_move as m
     monkeypatch.setattr(m, 'SYS_DRIVE', 'C:')
     cfg = base_cfg()
-    changed = m.update_base_move_config(cfg, ['shop:3305', 'docs:3316'], 3306, 'D:/s/lanes', m.DEFAULT_BIRDS)
+    changed = m.update_base_move_config(cfg, ['shop:3305', 'docs:3316'], 3306, 'D:/s/lanes', m.BIRDS)
     cfg['localEnv']['baseMove'] = {'targets': ['shop:3305', 'docs:3316'], 'donorPort': 3306, 'verifyPort': 3399, 'service': 'MySQL80',
                                    'adminSchema': '{env}_admin', 'registryTable': 'reg', 'poolTable': 'db_pool'}
     return changed, cfg, envy_conf(cfg)
@@ -145,7 +145,7 @@ def moved(mk):
     saved = m.SYS_DRIVE
     m.SYS_DRIVE = 'C:'
     try:
-        m.update_base_move_config(cfg, ['shop:3305', 'docs:3316'], 3306, 'D:/s/lanes', m.DEFAULT_BIRDS)
+        m.update_base_move_config(cfg, ['shop:3305', 'docs:3316'], 3306, 'D:/s/lanes', m.BIRDS)
     finally:
         m.SYS_DRIVE = saved
     cfg['localEnv']['baseMove'] = {'targets': ['shop:3305', 'docs:3316'], 'donorPort': 3306, 'verifyPort': 3399, 'service': 'MySQL80',
@@ -521,7 +521,7 @@ def test_use_named_lane_wins_over_pick(monkeypatch):
     monkeypatch.setattr(config, 'lane_names', lambda e: names)
     monkeypatch.setattr(sb, 'get_lane_load', lambda n: loads[n])
     monkeypatch.setattr(sb.gate, 'high_agents', lambda fresh=False: [])
-    monkeypatch.setattr(sb, '_sys_mem', lambda: {})
+    monkeypatch.setattr(sb, 'sys_mem', lambda: {})
     monkeypatch.setattr(sb.gate, 'gate_avail_gb', lambda m: 64.0)
     monkeypatch.setattr(sb.procs, 'keep_free_gb', lambda: 0.0)
     monkeypatch.setattr(state, 'update_state', lambda *a, **k: None)

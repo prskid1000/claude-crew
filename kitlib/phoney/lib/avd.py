@@ -1,6 +1,6 @@
 """phoney avd: list, create, and reset Android emulator AVDs from the lane template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-68 helpers · L71-156 avd"""
+Sections: L19-69 helpers · L72-157 avd"""
 import os, re, shutil
 import os.path as osp
 from typing import Literal
@@ -10,8 +10,9 @@ from _kit.config import setting, split_list
 from _kit.jsonio import read_json
 from _kit.leases import write_lease_log
 from _kit.paths import kit_path
+from _kit.os_ import stop_process
 
-from .common import IS_WIN, Throw, as_list, phone_mutex, props, say, stop_proc, swarm, swarm_lines, throws, wait_poll, warn
+from .common import IS_WIN, Throw, as_list, phone_mutex, props, say, swarm, swarm_lines, throws, wait_poll, warn
 from .config import AVD_TEMPLATE, emu_procs, lane_avd, lane_cap, lane_names, lane_up, resolve_lane, swarm_config
 
 
@@ -64,7 +65,7 @@ def _stop_lane(l):
     left = emu_procs(l.get('port'))
     if left:
         for p in left:
-            stop_proc(p.Id)
+            stop_process(p['Id'])
         wait_poll(2)
 
 

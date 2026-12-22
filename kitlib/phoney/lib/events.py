@@ -1,13 +1,14 @@
 """phoney events: capture lane input taps and UI accessibility events for recording sidecars (swarm.config.json events: true).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-58 convert · L61-97 events"""
+Sections: L17-59 convert · L62-98 events"""
 import math, os, re, time
 import os.path as osp
 from typing import Literal
 
 from _kit.jsonio import dumps, read_json, read_text, write_atomic
+from _kit.os_ import stop_process
 
-from .common import Throw, as_list, exe, say, start_detached, stop_proc, throws
+from .common import Throw, as_list, exe, say, start_detached, throws
 from .config import swarm_config
 
 _UI_KINDS = {'TYPE_VIEW_CLICKED': 'click', 'TYPE_VIEW_LONG_CLICKED': 'click', 'TYPE_VIEW_TEXT_CHANGED': 'type', 'TYPE_WINDOW_STATE_CHANGED': 'screen'}
@@ -89,7 +90,7 @@ def events(action: Literal['start', 'stop'], *, serial, out=''):
     s0 = read_json(osp.join(st, 'state.json'))
     s0 = s0 if isinstance(s0, dict) else {}
     for pid in as_list(s0.get('pids')):
-        stop_proc(pid)
+        stop_process(pid)
     exe(adb, ['-s', serial, 'shell', 'settings', 'put', 'system', 'show_touches', '1' if str(s0.get('touch')) == '1' else '0'])
     lines = lambda n: (read_text(osp.join(st, n)) or '').splitlines()
     ev = convert_to_lane_events(lines('touch.txt'), lines('ui.txt'), float(s0.get('uptime') or 0), int(s0.get('at') or 0), s0.get('size'), s0.get('max'))

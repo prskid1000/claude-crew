@@ -53,7 +53,7 @@ Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
   `tenants.import` (`sources`, `template`, `skipTables`, `set`, `restart`, `prodPattern`, `cacheHours`, `profiles`) and
   top-level `masking` (the org's rules for every 'personal' profile).
 - Import refused: a prod source (marked or `prodPattern`), a writable one (`@@read_only` 0), over `maxMB`
-  (`db.importMaxMB` 500), a taken name, a live lease, hold or train.
+  (`localEnv.db.importMaxMB` 500), a taken name, a live lease, hold or train.
 - The schema streams through the mask and is never stored unmasked; registered by cloning the `template` tenant's rows;
   then `db.migrations.runAt`, `verify`, `seed -Check`. One masked copy per source + tenant + profile is reused until
   `-Refresh` or `cacheHours`. Lanes: import per lane (`-Env <env><k>`). A failed load deletes only the rows it inserted.
