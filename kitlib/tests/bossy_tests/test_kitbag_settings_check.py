@@ -138,6 +138,21 @@ def test_step_alias_per_layer(monkeypatch, kitbag):
         return [p[1] for p in out if p[0] == 'STEP-ALIAS']
     assert got([('org', al), ('user', new), ('machine', {})]) == []
     assert got([('org', {}), ('user', {}), ('machine', {'steps': {**al['steps'], **new['steps']}})]) == ['kit.local.json']
+    fixed = lambda modes: {'steps.x.fixed': {'class': 'c', 'default': 'on', 'modes': modes, 'reads': ['a.py'], 'group': 'g'}}
+    for modes, want in ((['on', 'off'], ['steps.x.fixed: class c (fixed) lists only its default in modes']), (['on'], [])):   # J19
+        monkeypatch.setattr('_kit.steps.registry', lambda _k, m=modes: fixed(m))
+        out = []
+        kitbag.steps_lint(k, lambda *p: out.append(p))
+        assert [p[2] for p in out if p[0] == 'STEP-REG'] == want
+
+
+def test_guard_deadline_under_hook_timeout(tmp_path, kitbag):
+    """H19: guard_client.py's deadline ends 500 ms before the settings.json guard hook timeout, else one problem."""
+    st = kitbag.plugin('settings')
+    for ms, n in ((29300, 0), (29900, 1)):
+        write_tree(tmp_path, {'kitlib/crafty/guard_client.py': f"DUE = int(os.environ.get('KIT_GUARD_TIMEOUT_MS') or 0) or {ms})\n",
+                              'settings.json': json.dumps({'hooks': {'PreToolUse': [{'hooks': [{'command': 'python guard_client.py', 'timeout': 30}]}]}})})
+        assert len(st.guard_deadline_problems(str(tmp_path))) == n
 
 
 def test_plugin_state_shared(monkeypatch, kitbag):
