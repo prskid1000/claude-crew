@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-774 base tools"""
+Sections: L16-54 edits · L57-775 base tools"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -494,6 +494,7 @@ def check_base_tools(a, verb=None):
         say('monitor', 'a poll loop (while / until + sleep) in the foreground', 'a bounded foreground slice',
             f"Bash timeout {_wf_wait()} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat")
     no_text = re.sub(r'(\s-(?:m|-message|Text|Body|Notes|Title|Why|Reason)\s+)("[^"]*"|\'[^\']*\')', r'\1""', body)   # message operands name no command
+    no_text = re.sub(r'(?<![-\w/]c\s)(?<!-Command\s)("[^"]*\s[^"]*"|\'[^\']*\s[^\']*\')', '""', no_text)   # quoted prose (a todo text) names no command; a -c script runs (12-23)
     if not bg and not wf and (long_ := re.search(_LONG_RX, no_text)) and not _short_call(no_text, ti, long_.start()):   # G2: a known long command
         say('monitor', f'{long_.group(0).strip()} runs for minutes in the foreground', 'one background command',
             'the same call with run_in_background true and no timeout, then end your turn: its exit wakes you (skills/crew/SKILL.md "Waits")')

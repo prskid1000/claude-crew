@@ -4,7 +4,7 @@ scan, token cost and releases.
   python -X utf8 kitlib/bossy/kitbag.py audit setup [--fix] | config [--fill] [--ack-caps] | recover [--fix] | scan [--kit <dir>] [--json <file>]
   python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--json] | --waits   # start tokens per agent type, workflow prompts; --waits: wait turns a day
   python -X utf8 kitlib/bossy/kitbag.py release [--tag] [--publish]        # next SemVer + notes from Conventional Commits
-  python -X utf8 kitlib/bossy/kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items
+  python -X utf8 kitlib/bossy/kitbag.py faults [next] [--n 3] [--days 7] [--all] [--json]   # agents' failed commands -> recurring script-fault items
   python -X utf8 kitlib/bossy/kitbag.py shape <file|-> [--depth 3] [--get <path>,...]   # a JSON file's type tree before code indexes it; --get: only those values
   python -X utf8 kitlib/bossy/kitbag.py rules [--json] | --write   # the effective rule set (kit < org < personal by rule id); --write: rules/org, rules/notes
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-659 recover · L662-711 release · L713-839 cost · L841-926 scan ·
-  L928-1274 faults · L1276-1395 popups · L1397-1430 characters · L1432-1583 tools · L1585-1680 org layer
+  L928-1277 faults · L1279-1398 popups · L1400-1433 characters · L1435-1586 tools · L1588-1683 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1164,7 +1164,7 @@ def fault_items(days=7):
     return sorted(out_l, key=lambda g: (not g['due'], not g['recurring'], -g['hits']))
 
 def cmd_faults(a):
-    """faults [scan] [--days 7] [--json] | faults next [--n 3]: capture new failed commands, then the recurring script-fault items."""
+    """faults [scan] [--days 7] [--all] [--json] | faults next [--n 3]: capture new failed commands, then the open and recurring script-fault items."""
     flags, rest = parse_opts(a, ('--n', '--days'))
     days = int(flags.get('--days') or 7)
     new = fault_scan(min(days, 2))   # transcripts written in the last 2 days (a byte cursor each); items: the whole window
@@ -1178,9 +1178,12 @@ def cmd_faults(a):
             print(f"{g['sig']} · {g['hits']} hit(s), {g['agents']} agent(s), {g['days']} day(s) · {'leak: ' + g['prevent'] if g['prevent'] else 'no prevention'}\n  e.g. {g['examples'][0]}")
         print(f'faults next: {len(op)} open script-fault(s) ({new} new failed call(s) captured)')
         return 0
-    for g in items[:40]:
-        print(f"{'OPEN' if g['due'] else 'rec ' if g['recurring'] else '    '} {g['hits']:>4} {g['agents']:>3}a {g['days']}d  {g['sig']}{'  [' + g['prevent'] + ']' if g['prevent'] else ''}")
-    print(f"faults: {len(items)} signature(s), {sum(g['recurring'] for g in items)} recurring, {sum(g['due'] for g in items)} open, {new} new call(s)")
+    full = '--all' in flags   # default: open + 10 recurring rows, the prevention's kind only (an 18k-char list per call, ctx round 7)
+    rows = items[:40] if full else [g for g in items if g['due']] + [g for g in items if g['recurring'] and not g['due']][:10]
+    for g in rows:
+        p = g['prevent'] if full else g['prevent'].split(':')[0].split(' (')[0]
+        print(f"{'OPEN' if g['due'] else 'rec ' if g['recurring'] else '    '} {g['hits']:>4} {g['agents']:>3}a {g['days']}d  {g['sig'] if full else g['sig'][:120]}{'  [' + p + ']' if p else ''}")
+    print(f"faults: {len(items)} signature(s), {sum(g['recurring'] for g in items)} recurring, {sum(g['due'] for g in items)} open, {new} new call(s)" + ('' if full else ' (every row, whole prevention: --all)'))
     return 0
 
 def json_shape(v, depth, pad=''):
@@ -1676,5 +1679,5 @@ AUDIT_VERBS = {'scan': lambda kit, flags: cmd_scan(kit), 'setup': lambda kit, fl
   'recover': lambda kit, flags: cmd_recover(kit, '--fix' in flags)}
 COMMANDS = {'cost': cmd_cost, 'release': cmd_release, 'faults': cmd_faults, 'shape': cmd_shape, 'popups': cmd_popups, 'tools': cmd_tools, 'rules': cmd_rules}
 ARGS = {'audit': ({'--fix', '--fill', '--ack-caps'}, {'--kit', '--json'}, False), 'cost': ({'--steps', '--json', '--waits'}, set(), True),
-  'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json'}, {'--n', '--days'}, False), 'shape': (set(), {'--depth', '--get'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
+  'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json', '--all'}, {'--n', '--days'}, False), 'shape': (set(), {'--depth', '--get'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
   'tools': ({'--json', '--write', '--deploy'}, {'--filter', '--file', '--days'}, False), 'rules': ({'--json', '--write'}, set(), False)}

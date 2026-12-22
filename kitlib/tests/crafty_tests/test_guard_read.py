@@ -44,7 +44,7 @@ def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # war
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     monkeypatch.setattr(guard_client, 'param', lambda k: 270 if k == 'guard.warmSec' else 120)
     monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: False)
-    for cmd in ('python bossy.py land status', "until grep -q EXIT= o.txt; do sleep 20; done", 'python crafty.py pipes -Mrs a!1'):
+    for cmd in ('python bossy.py land status', "until grep -q EXIT= o.txt; do sleep 20; done", 'python crafty.py pipes -Mrs a!1', 'python D:/k/phoney.py acquire -Lane a'):
         with pytest.raises(Denied, match='one-shot wait.*run_in_background true') as e:
             guard_client.warm_rule('Monitor', {'command': cmd, 'timeout_ms': 60000}, None)   # the coordinator too
         assert 're-arm' not in str(e.value)
@@ -69,7 +69,8 @@ def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # war
     assert bt("timeout 5 git fetch; bash -c 'until test -f x; do sleep 5; done'") and bt('timeout 5 git fetch && python kit_tests.py --area x')   # another statement's timeout
     assert not bt('git commit -m "while true; do sleep 5; done"') and not bt("timeout 3300 bash -c 'until test -f pipeline.log; do sleep 20; done'", run_in_background=True)
     assert 'run_in_background true' in bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'")
-    for c in ('python -X utf8 kitlib/tests/kit_tests.py --area x', './gradlew build', 'python crafty.py pipes -Mrs a!1 -MaxMinutes 55'):
+    assert not bt('python kitbag.py state todo add t.md G3 "wait with phoney.py acquire -Lane a"') and bt("bash -c 'python phoney.py acquire -Lane a'")   # quoted prose passes
+    for c in ('python -X utf8 kitlib/tests/kit_tests.py --area x', './gradlew build', 'python crafty.py pipes -Mrs a!1 -MaxMinutes 55', 'python phoney.py acquire -Lane a'):
         assert 'run_in_background true and no timeout' in bt(c) and not bt(c, run_in_background=True), c
     assert not bt('git commit -m "run kit_tests.py once"') and not bt('python kit_tests.py --help') and not bt('python kitbag.py flow --impact kitlib/tests/kit_tests.py')
     assert not bt('python kit_tests.py --ask-full') and not bt('python crafty.py check -h') and bt("bash -c 'python kit_tests.py --area x'") and not bt('python kit_tests.py --area x', timeout=20000)
