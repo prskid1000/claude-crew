@@ -11,10 +11,9 @@ export const meta = {
  ],
 }
 
-// Sections: L15-132 shared · L133-143 args · L144-173 ingest · L175-185 route · L187-240 judge · L242-276 land · L278-291 close
+// Sections: L15-131 shared · L132-142 args · L143-172 ingest · L174-184 route · L186-239 judge · L241-275 land · L277-290 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
-// Sections: L1-118 shared
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
 // launch record: bossy.py launch -Self checks the args file by FNV-1a (-Fnv) or by value (-Canon: same values, other bytes)
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }

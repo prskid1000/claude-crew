@@ -6,6 +6,7 @@ import re
 
 import pytest
 from helpers import node_js, run_workflow
+from pokey.lib.results import RESULTS
 
 ARGS = {'select': {'statuses': ['inTest']}, 'target': 'env-a', 'kitDir': '/ws/.claude', 'mandate': ['test the deployed tasks']}
 RUN_DIR = '/ws/runs/testy-env-a'
@@ -22,7 +23,7 @@ def fnv(s):
 
 def recorded(config=None, budget=None):
     """A launch -Self echo recOk() accepts: RECORDED, CONFIG (+ BUDGET), SUM over those lines."""
-    lines = ['CONFIG ' + json.dumps(config or {})] + ([f'BUDGET {budget}'] if budget else [])
+    lines = ['CONFIG ' + json.dumps({'results': list(RESULTS), **(config or {})})] +([f'BUDGET {budget}'] if budget else [])
     return {'ok': True, 'output': '\n'.join(['RECORDED testy-env-a', *lines, f'SUM {fnv(chr(10).join(lines))}'])}
 
 
@@ -164,6 +165,8 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
     assert out['result']['retroDue'] is True and out['result']['unpublished'] == (['F3'] if 'partial' in done else []), out   # a cut publish: finalize, no retest
     prompts = {c['label']: c['prompt'] for c in out['calls']}
+    enum = next(c['schema']['properties']['checks']['items']['properties']['result'].get('enum') for c in out['calls'] if c['label'].startswith('test:'))
+    assert enum == list(RESULTS), enum   # the result enum: launch CONFIG results (pokey RESULTS)
     testers = [p for k, p in prompts.items() if re.match(r'(test|retest|retest-strong|envfix-retest|handoff):', k)]   # a stopped run keeps each finished check
     assert testers and all('SAVE AS YOU GO' in p and 'to the LAST STEP file' in p for p in testers), testers[:1]
     assert all('exit 5 PAUSE (a resume reruns this item)' in p and 'stop (no board join, no checkpoint)' in p and p.index('seat acquire') < p.index('board join')
@@ -187,6 +190,8 @@ def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy ru
     assert by['close:F1']['agentType'] == 'steppy' and 'FIX:' not in by['close:F1']['prompt'] and 'finalize -RunDir' in by['close:F1']['prompt'], out
     assert 'Read (offset, limit)' in by['close:F1']['prompt']   # TOOLS from the prelude (learny-14)
     assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
+    bare = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, {**replies, 'record-args': recorded({'results': None}, '{}')})
+    assert 'CONFIG has no results' in bare.get('error', '') and not any(c['label'].startswith('test:') for c in bare['calls']), bare   # no enum, no testers
 
 
 @pytest.mark.real

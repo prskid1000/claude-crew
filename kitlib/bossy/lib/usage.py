@@ -8,7 +8,7 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L23-121 helpers · L124-428 usage · L431-667 runs · L670-1082 pass · L1085-1386 page · L1389-2033 context ·
   L2036-2273 context flags · L2276-2416 waste · L2419-2575 split · L2578-2780 budget · L2783-2886 handoffs · L2889-2932 limits ·
-  L2935-3055 workflow config · L3058-3068 dead runs · L3071-3188 reset
+  L2935-3058 workflow config · L3061-3071 dead runs · L3074-3191 reset
 """
 import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
@@ -3042,6 +3042,9 @@ def workflow_config(run_args, leaf=''):
           'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries')), 'maxHandoffs': {'buildy': _i(param('buildy.maxHandoffs')), 'testy': _i(param('qa.maxHandoffs'))}, 'retestShare': fparam('qa.retestShare'), 'brokenShare': fparam('qa.brokenShare'), 'intermittentAttempts': _i(param('qa.intermittentAttempts'))}
     if ro:
         wc['runOn'] = ro
+    if str(leaf).lower().startswith('testy'):   # launch.py's testy match
+        from pokey.lib.results import RESULTS
+        wc['results'] = list(RESULTS)   # the tester schema's result enum (one owner: pokey)
     if leaf:
         wc['steps'] = workflow_steps(run_args, leaf)
         lw = outcomes.local_waiver_rules() if leaf == 'buildy.js' else []

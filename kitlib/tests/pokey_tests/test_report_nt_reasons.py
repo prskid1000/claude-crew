@@ -1,5 +1,5 @@
 """pokey not-tested reasons: each NOT_TESTED check's exact blocker reaches the owner ask, keptOpen and the task comment; a vague one fails finalize -Check; Notes merge same-text note audits and an over-cap report names its largest parts. Usage: python -X utf8 kitlib/tests/kit_tests.py --area report-nt-reasons. Exit codes: pytest's (0 pass, 1 a test failed)."""
-from pokey.lib.report import nt_question, nt_reason, nt_reasons, nt_vague, pass_says_nt, report_data, report_html
+from pokey.lib.report import PALETTE, RESULTS, nt_question, nt_reason, nt_reasons, nt_vague, pass_says_nt, report_data, report_html
 
 J1 = {'id': 'J1', 'screen': 'holds / purge job', 'result': 'NOT_TESTED', 'cause': 'env-data',
       'env_fix': 'coordinator: a quote row unbooked and expired over 30 days, then run the purge job', 'observed': '[S1] 0 unbooked rows (full text: a.txt)'}
@@ -36,6 +36,7 @@ def test_reports_show_the_blocker():
     assert rd['verdict'] == 'Passed so far — other-lane checks pending' and f"<b>{rd['verdict']}</b>" in html and (rd['pass'], rd['pend']) == (1, 1)
     html = report_html('T', 'T10', {'title': 'T'}, res, {'files': {}, 'folderLink': "https://x/a'b", 'label': 'a&b'}, {}, 'qa', '2026-12-21', 'https://g/?a=1&b=2')
     assert "href='https://x/a&#39;b'>a&amp;b</a>" in html and "href='https://g/?a=1&amp;b=2'" in html   # a ' or & in a link keeps the attribute whole
+    assert set(PALETTE) == set(RESULTS)   # a colour per result name; pokey results.py RESULTS owns the names
 
 
 def test_vague_blocker_fails_the_check():

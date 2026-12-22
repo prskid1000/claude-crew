@@ -1,10 +1,11 @@
 """pokey report: the QA report as Markdown (formats/qa-report.json, tracker comments, report.md) and styled HTML for Google Docs import.
 Usage: import from pokey.lib.finalize (no CLI). Exit codes: none (library).
-Sections: L10-150 names · L153-352 markdown · L355-509 html"""
+Sections: L11-151 names · L154-353 markdown · L356-510 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
 from pokey.lib.common import num
+from pokey.lib.results import RESULTS
 
 
 # ---- names: evidence names, captions, verify text (SKILL.md "Evidence"; lib/browser.py compiles it)
@@ -226,7 +227,7 @@ def _peek(d, f, c, line=False):
     return '<br>'.join(_peek_span(x) for x in ln)
 
 
-LABEL = {'PASS': 'PASS', 'PASS_WITH_NOTE': 'PASS (note)', 'FAIL': '**FAIL**', 'NOT_TESTED': 'NOT TESTED', 'PENDING': 'PENDING', 'OUT_OF_SCOPE': 'OUT OF SCOPE'}
+LABEL = {k: {'PASS_WITH_NOTE': 'PASS (note)', 'FAIL': '**FAIL**'}.get(k, k.replace('_', ' ')) for k in RESULTS}
 
 
 def _checks(res):
@@ -379,7 +380,7 @@ def pal(r):
 
 
 def _chip(k, n):
-    p = PALETTE[k]
+    p = pal(k)
     return (f"<td style='background:{p['bg']};color:{p['fg']};padding:8px 14px;text-align:center;{FONT};border:1px solid #ffffff'><span style='font-size:18pt;"
             f"font-weight:bold'>{n}</span><br><span style='font-size:8pt;font-weight:bold'>{p['label']}</span></td>")
 
@@ -418,7 +419,7 @@ def report_html(title, code, item, res, map_, run, tester, date, guide_url, doc_
     a(f"<h1 style='font-size:20pt;margin:2px 0 4px 0;color:#111827'>{esc(title)} — {esc(code)}</h1>")
     a(f"<p style='font-size:12pt;margin:0 0 10px 0;color:{vd[0]}'><b>{vd[1]}</b></p>")
     a("<table style='border-collapse:collapse;margin:6px 0 12px 0'><tr>")
-    for k in ('PASS', 'PASS_WITH_NOTE', 'FAIL', 'NOT_TESTED', 'PENDING', 'OUT_OF_SCOPE'):
+    for k in RESULTS:
         if n[k] or k in ('PASS', 'FAIL'):
             a(_chip(k, n[k]))
     a('</tr></table>')

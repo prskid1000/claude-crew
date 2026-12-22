@@ -25,6 +25,8 @@ let QL = { web: { kind: 'web' } }   // parallel unset: the plan, else free RAM, 
 function takeConfig(out) {
  const c = jl('CONFIG', out); takeCommon(c, ARGS0.config || {})
  if (c.qaLanes && typeof c.qaLanes === 'object' && Object.keys(c.qaLanes).length) QL = c.qaLanes
+ if (Array.isArray(c.results) && c.results.length) CHECKS_SCHEMA.properties.checks.items.properties.result = { type: 'string', enum: c.results }
+ else throw new Error('testy.js: launch CONFIG has no results (pokey results.py RESULTS): not started')
  if (typeof c.intermittentRx === 'string' && c.intermittentRx) { try { INTERMITTENT = new RegExp(c.intermittentRx, 'i') } catch (e) { log(`WARNING: qa.intermittentRx is no regex (${e.message}): the default stays`) } }
  const n = (v, d, lo, hi = Infinity) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d)   // a CONFIG without the key keeps the default
  HANDOFFS = Math.round(n((c.maxHandoffs || {}).testy, HANDOFFS, 0)); RETEST_SHARE = n(c.retestShare, RETEST_SHARE, 0, 1); BROKEN_SHARE = n(c.brokenShare, BROKEN_SHARE, 0, 1); FLAKY_RUNS = Math.round(n(c.intermittentAttempts, FLAKY_RUNS, 1))
@@ -130,7 +132,7 @@ const CHECKS_SCHEMA = {
      case: dsc('variants of one guide row (V1, V2): that row id (pokey step 3)'),
      subtask_id: dsc('tracker id of the task this check belongs to'),
      screen: _S,
-     result: { type: 'string', enum: ['PASS', 'PASS_WITH_NOTE', 'FAIL', 'NOT_TESTED', 'OUT_OF_SCOPE', 'PENDING'] },
+     result: _S,   // enum: CONFIG results (takeConfig; pokey results.py RESULTS)
      defect: { type: 'string', enum: ['own', 'new', 'other'], description: 'FAIL only (pokey tester step 5)' },
      knownBug: dsc('FAIL only: the open task already tracking this defect (pokey step 5)'),
      signature: dsc('other: file:line, error or URL'),
