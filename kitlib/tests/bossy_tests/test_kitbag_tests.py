@@ -6,7 +6,7 @@ import datetime
 import importlib
 import json
 
-from helpers import kit_import_path
+from helpers import kit_import_path, save_git_repo, write_tree
 
 kit_import_path('bossy')
 import kitbag_tests as t  # noqa: E402
@@ -166,3 +166,24 @@ def test_gap_counts_a_function_a_tested_verb_runs_as_named(kitbag):
     assert kt.verb_runs(data, 0, 'r_body', src, run)   # a module-level RULES = [fn]: check reads RULES
     assert not kt.verb_runs(data, 0, 'gone', src, run)   # a comment naming it is no reference
     assert not kt.verb_runs(data, 0, 'targets', src, {'a': "sh('x.py other')"})
+
+
+def test_tests_audit_expects_duplicates_dead_refs(tmp_path, kitbag):
+    """tests audit: expects keeps asserts inside test functions only; duplicates pairs one long condition under like names (digits
+    ignored, a repeat in one test counts once); dead_refs lists SRC paths and kitfn functions the kit no longer has."""
+    kt = kitbag.plugin('tests')
+    cond = "out['state'] == 'merged' and out['by'] == 'bot'"
+    texts = {'a': ("assert False\n" f"def test_merge_1():\n    assert {cond}\n    assert {cond}\n"
+                   "def test_short():\n    assert ok\nx = 1\n    assert stray\n"),
+             'b': f"def test_merge_2():\n    t = '''\nrow\n'''\n    assert   {cond}\n",
+             'c': (f"def test_other():\n    assert {cond}\n"
+                   "P = osp.join(SRC, 'skills', 'zz', 'gone.py')\nQ = osp.join(SRC, 'skills', 'zz', 'here.py')\n"
+                   "R = osp.join(SRC, 'skills', 'zz', 'x.local.json')\n"
+                   "f = kitfn('zz', 'alive')\ng = kitfn('zz', 'deleted')\n")}
+    got = list(kt.expects(texts))
+    assert [(a, n, name) for a, n, name, _ in got if a == 'a'] == [('a', 3, 'test_merge_1'), ('a', 4, 'test_merge_1'), ('a', 6, 'test_short')], got
+    assert got[-1][3] == cond and ('b', 5, 'test_merge_2', cond) in got   # a column-0 string line stays in its test
+    assert kt.duplicates(texts) == [{'where': ['a:3', 'b:5'], 'name': 'test merge #', 'cond': cond}]
+    write_tree(tmp_path, {'skills/zz/here.py': "def alive():\n    pass\n"})
+    save_git_repo(tmp_path, 'seed')   # dead_refs lists the kit's tracked files
+    assert kt.dead_refs(str(tmp_path), texts) == {'c': {'paths': ['skills/zz/gone.py'], 'functions': ['zz.deleted']}}

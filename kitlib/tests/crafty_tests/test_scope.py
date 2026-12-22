@@ -1,14 +1,12 @@
-"""scope (crafty/lib/scope.py): area globs, the post-hoc WATCH, the -Mrs plan, the scope word, tracker statuses, spec merge.
+"""scope (crafty/lib/scope.py): area globs, the post-hoc WATCH, the -Mrs plan, the scope word (spec merge, tracker statuses: test_task_items.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area scope. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt, json, re
 import os.path as osp
 
 import pytest
 
-from helpers import _patch_all, kitfn
 
-
-# ---- area scope: globs, post-hoc WATCH, -Mrs plan, the scope word; tracker statuses; spec merge
+# ---- area scope: globs, post-hoc WATCH, -Mrs plan, the scope word
 @pytest.fixture
 def scope_env(kit_env, monkeypatch, capsys):
     from _kit import host as khost, log
@@ -72,30 +70,7 @@ def _scope_globs(e):
         ' '.join(so(['a/x.ts', 'a/b/x.ts', 'A/x.ts'], ['a/*.ts'])) == 'a/b/x.ts A/x.ts' and ' '.join(so(['s/a.ts', 's/b/c.html', 's/d.css'], ['s/**/*.{ts,html}'])) == 's/d.css'
 
 
-def _scope_spec(e):   # a spec merge leaves the stored spec as read, keeps entries without a key and merges docs by key
-    o0 = {'items': [{'code': 'A1', 'desc': 'old'}], 'docs': {'spec': 'https://d/s'}}
-    mg = kitfn('crafty.lib.task_items', 'merge_task_spec')(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
-    return o0['items'][0]['desc'] == 'old' and mg['items'][0]['desc'] == 'new' and len(mg['items']) == 2 and mg['items'][1]['desc'] == 'no code' and \
-        mg['docs'] == {'spec': 'https://d/s', 'testing-doc': 'https://d/t'} and o0['docs'] == {'spec': 'https://d/s'} and \
-        kitfn('crafty.lib.task_items', 'merge_task_spec')(mg, {'docs': {'spec': ''}})['docs'] == {'spec': '', 'testing-doc': 'https://d/t'}
-
-
-def _scope_statuses(e, monkeypatch=None):
-    import _kit.tracker
-
-    def get_task(i, fresh=False):
-        if i == 'b':
-            raise RuntimeError('down')
-        return {'status': f'st {i}'}
-    _patch_all(e['mp'], _kit.tracker, 'get_task', get_task)
-    import contextlib, io
-    with contextlib.redirect_stdout(io.StringIO()) as buf, contextlib.redirect_stderr(io.StringIO()):
-        kitfn('crafty.lib.tracker_verb', 'tracker_')('statuses', 'a,b,c')
-    lines = [re.sub(r' \d{4}-\d\d-\d\dT\S+ ', ' ', x) for x in buf.getvalue().splitlines()]
-    return '|'.join(lines) == 'a st a|c st c'
-
-
-SCOPE = {'globs': _scope_globs, 'spec': _scope_spec, 'flag': _scope_flag, 'reask': _scope_reask, 'statuses': _scope_statuses, 'plan': _scope_plan, 'word': _scope_word}
+SCOPE = {'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word}
 
 
 @pytest.mark.parametrize('check', list(SCOPE))

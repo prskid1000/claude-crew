@@ -1,0 +1,338 @@
+"""lint: kitbag.py lint checks and their hits (adapter parity, section and script maps, size caps, literal sites, root strays, org
+terms, refused shapes, clock parsing, hidden windows, layer imports, port, workflow TDZ, ampersand, practice lines, the per-code cap,
+poll writes, dangling refs). Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-lint. Exit codes: pytest's (0 pass, 1 a test failed).
+The parity cases read the adapters' source text."""
+import json, os
+
+import pytest
+
+from helpers import git, write_tree
+
+
+@pytest.fixture(scope='module')
+def mods(kitbag):
+    """kitbag.py and its admin plugin (the plugin shares kitbag's names)."""
+    return kitbag, kitbag.plugin('admin')
+
+
+def _par(kit, man, mods):
+    kt, _ = mods
+    probs = []
+    kt.adapter_lint(kit, man, lambda *x: probs.append(x[2]))
+    return probs
+
+
+@pytest.fixture(scope='module')
+def parity(mods):
+    kt, _ = mods
+    kp = kt.load(kt.KIT_DIR)
+    return kp, kt.manifest(kp.dir)
+
+
+@pytest.mark.real
+def test_parity_kit(mods, parity):
+    p0 = _par(*parity, mods)
+    assert not p0, p0[:3]
+
+
+@pytest.mark.real
+def test_parity_sibling(mods):
+    kt, _ = mods
+    kp = kt.load(kt.KIT_DIR)
+    man = kt.manifest(kp.dir)
+    gh = 'kitlib/_kit/vendors/host_github.py'
+    kp.texts[gh] = kp.texts[gh].replace("adapters.register('tracker', 'github', {", "adapters.register('tracker', 'github', {\n    'tag-add': lambda a, v: 'x',", 1)
+    p1 = _par(kp, man, mods)
+    fam = json.loads(json.dumps(man))
+    fam['adapters']['tracker']['caps'] += ' tagAdd'
+    p2 = _par(kp, fam, mods)
+    fam['adapters']['tracker']['fallback']['tagAdd'] = 'a Tags line'
+    p3 = _par(kp, fam, mods)
+    assert any('tracker/github: verb tag-add is in no family list' in x for x in p1)
+    assert sum('/tagAdd: an optional verb' in x for x in p2) == 8 and not any('tagAdd' in x for x in p3)
+
+
+@pytest.mark.real
+def test_parity_gaps(mods):
+    kt, _ = mods
+    kp = kt.load(kt.KIT_DIR)
+    fam = json.loads(json.dumps(kt.manifest(kp.dir)))
+    fam['adapters']['tracker']['caps'] += ' tagAdd'
+    fam['adapters']['tracker']['fallback']['tagAdd'] = 'a Tags line'
+    fam['adapters']['tracker']['gaps'] = {'clickup/view': 'x', 'nosuch/view': 'y'}
+    p3 = _par(kp, fam, mods)
+    assert any('clickup/view: declared gap' in x for x in p3) and any('nosuch/view' in x for x in p3)
+
+
+@pytest.mark.real
+def test_parity_nested(mods):
+    kt, _ = mods
+    kq = kt.load(kt.KIT_DIR)
+    ln = 'kitlib/_kit/vendors/tracker_linear.py'   # a verb renamed in the register table while other 'status' keys stay
+    kq.texts[ln] = kq.texts[ln].replace("'status': status,", "'status-x': status,", 1)
+    assert any('tracker/linear/status: a required verb' in x for x in _par(kq, kt.manifest(kq.dir), mods))
+
+
+def test_parity_strings(mods):
+    kt, _ = mods
+    rb = "Register-KitAdapter 'x' 'y' @{ list = { $a -match '@\\{' }   # it's\n  view = { <# it's { #> \"$(\"a}\" + 'b')\" }; edit = { 1 } }"
+    pb = "ADAPTERS['x']['y'] = {'list': lambda a: re.match('\\'{', a),  # don't\n 'view': lambda a: 1}"
+    assert sorted(kt._top_keys(kt._braced(rb, 0))) == ['edit', 'list', 'view']
+    assert sorted(kt._top_keys(kt._braced(pb, 0, True), True)) == ['list', 'view']
+
+
+@pytest.mark.real
+def test_parity_from_code(mods):
+    kt, _ = mods
+    kc = kt.load(kt.KIT_DIR)
+    man = kt.manifest(kc.dir)
+    tl = 'kitlib/_kit/vendors/tracker_local.py'   # an undeclared adapter, a stub verb, a new called verb
+    kc.texts[tl] += ("\nadapters.register('tracker', 'fakey', {'view': lambda a, v: 'x', 'url': lambda a, v: sys.exit('UNSUPPORTED tracker/fakey/url')})\n"
+                     "def get_frob():\n    t = ADAPTERS['tracker']['local']\n    return t['frobnicate']({}, 'frobnicate')\n")
+    pc = _par(kc, man, mods)
+    fb2 = json.loads(json.dumps(man))
+    fb2['adapters']['report']['fallback'] = {'publish': 'a kept file'}
+    pf = _par(kt.load(kt.KIT_DIR), fb2, mods)
+    assert any('tracker/fakey: registered in code' in x for x in pc)
+    assert any('tracker/fakey/url: a required verb' in x for x in pc)
+    assert any('tracker/fakey/status: a required verb' in x for x in pc)
+    assert any('tracker: verb frobnicate is called (kitlib/_kit/vendors/tracker_local.py:' in x for x in pc)
+    assert sum('/frobnicate: an optional verb' in x for x in pc) >= 8
+    assert any('fallback "publish" is used by no adapter' in x for x in pf)
+
+
+@pytest.mark.real
+def test_parity_next(mods):
+    kt, _ = mods
+    kn = kt.load(kt.KIT_DIR)
+    m0 = json.loads(json.dumps(kt.manifest(kn.dir)))
+    for a in m0['adapters'].values():   # the registry's own gaps and accepted cells out: every fallback cell open
+        if isinstance(a, dict):
+            a.pop('accepted', None)
+            a['gaps'] = {g: w for g, w in (a.get('gaps') or {}).items() if not g.endswith('/checklist')}
+    nx = kt.parity_next(kn, m0, {'tracker': {'type': 'linear'}})
+    cells = [(f, n, v) for _, f, n, v, s, _ in nx]
+    fn = json.loads(json.dumps(m0))
+    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'n/a: https://example.org/doc no checklist API'}
+    fn['adapters']['tracker']['accepted'] = {'youtrack/checklist': 'description markdown is its checklist'}
+    nf = [(f, n, v) for _, f, n, v, s, _ in kt.parity_next(kn, fn, {})]
+    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'n/a: no link', 'jira-server/checklist': 'not built yet', 'none/checklist': 'n/a: no tool'}
+    fn['adapters']['tracker']['accepted'] = {'clickup/checklist': 'x', 'linear/checklist': ' '}
+    p8 = _par(kn, fn, mods)
+    n_lin = sum(1 for f, n, v in cells if (f, n) == ('tracker', 'linear'))   # every org cell first (checklist, tagPrune), none later
+    assert n_lin > 0 and all(c[:2] == ('tracker', 'linear') for c in cells[:n_lin])
+    assert not [c for c in cells if c[1] == 'none'] and all(s in ('fallback', 'gap') for *_, s, _ in nx)
+    assert ('tracker', 'jira', 'checklist') in cells and ('tracker', 'jira', 'checklist') not in nf
+    assert ('tracker', 'youtrack', 'checklist') in cells and ('tracker', 'youtrack', 'checklist') not in nf and ('tracker', 'linear', 'checklist') in nf
+    assert any('gaps "jira/checklist" is n/a without the tool\'s doc link' in x for x in p8) and not any('"none/checklist"' in x for x in p8)
+    assert any('gaps "jira-server/checklist" is open' in x for x in p8)   # a gap without n/a counts (owner 2026-12-05)
+    assert any('accepted "clickup/checklist": clickup/checklist is native' in x for x in p8) and any('accepted "linear/checklist" has no reason' in x for x in p8)
+
+
+def test_doc_section_map_written_under_title(mods):
+    kt, _ = mods
+    pad = '\n'.join(['x'] * kt.SEC_LINES)
+    doc = '\r\n'.join(['# Title', 'x', '## Alpha (detail)', '```md', '## fenced', '```', '~~~', '# tilde', '~~~', '## Beta: more', '# Gamma', *['x'] * kt.SEC_LINES, ''])
+    probs, fixed = kt.sec_check('skills/s/references/r.md', doc)
+    assert [c for c, _, _ in probs] == ['SECTION-MAP'] and fixed.split('\r\n')[1:3] == ['Sections: L5-11 Alpha · L12 Beta · L13-93 Gamma', '']
+    assert kt.sec_check('skills/s/references/r.md', fixed) == ([], None) and '\n' not in fixed.replace('\r\n', '')   # CRLF kept, idempotent
+    assert kt.sec_files(['skills/s/SKILL.md', 'AGENTS.md', 'skills/s/references/r.md']) == ['skills/s/references/r.md']
+    assert kt.sec_check('r.md', '# T\n' + pad + '\n## A\n## B\n') == ([], None)   # under SEC_MD_MIN headings: no map
+    assert 'repeats' in kt.sec_check('r.md', '# T\n' + pad + '\n## E: a\n## E: b\n## C\n')[0][0][2]   # the real cause, not "--fix"
+    assert kt.sec_check('r.md', '---\nname: x\n---\n' + pad + '\n## A\n## B\n## C\n') == ([], None)   # front matter stays first
+
+
+def test_script_map_generated_per_type(mods):
+    """py: ast top-level defs (decorators, nested, async, class) into the docstring; js: column-0 functions after the top comments;
+    a start-only map stays valid; --fix twice: no change; a type with no generator: no map."""
+    kt, _ = mods
+    pad = ['# pad'] * kt.SEC_LINES
+    py = '\n'.join(['"""m: purpose.', 'Exit codes: 0."""', 'import os', '', '@dec', '@dec2(1)', 'def a():', '    def inner():',
+                    '        pass', '    return 1', '', 'async def b():', '    return 2', '', 'class C:', '    def m(self):', '        pass', *pad, ''])
+    fixed = kt.sec_check('kitlib/x/m.py', py)[1]
+    assert fixed.split('\n')[1:4] == ['Exit codes: 0.', '', 'Sections: L7-12 a · L14-15 b · L17-19 C"""']
+    assert kt.sec_check('kitlib/x/m.py', fixed) == ([], None)
+    one = kt.sec_check('kitlib/x/m.py', py.replace('"""m: purpose.\nExit codes: 0."""', '"""m: one line."""\n'))[1].split('\n')
+    assert one[:4] == ['"""m: one line.', '', 'Sections: L7-12 a · L14-15 b · L17-19 C"""', '']
+    js = '\n'.join(['#!/usr/bin/env node', '// j: purpose', 'function f() {', '}', 'const g = async (x) => x', *['//'] * kt.SEC_LINES, ''])
+    assert kt.sec_check('kitlib/x/j.js', js)[1].split('\n')[2] == '// Sections: L4-5 f · L6-86 g'
+    marked = '\n'.join(['"""m.', 'Sections: L4 one · L6 two"""', '', '# ---- one: a', 'x = 1', '# ---- two: b', *pad, ''])
+    assert kt.sec_check('kitlib/x/k.py', marked)[0] == [] and kt.sec_check('kitlib/x/k.py', marked)[1].split('\n')[1] == 'Sections: L4-5 one · L6-86 two"""'
+    assert kt.sec_check('kitlib/x/k.py', marked.replace('L6 two', 'L7 two'))[0][0][0] == 'SECTION-MAP'   # a wrong start: drift
+    assert kt.sec_check('kitlib/x/d.json', py) == ([], None) and not set(kt.SEC_GEN) & set(kt.SEC_SKIP)
+    assert kt.sec_check('kitlib/x/m.py', chr(0xFEFF) + py)[1] == chr(0xFEFF) + fixed   # a BOM stays first
+    many = '\n'.join(['"""m."""', *[f'def f{i}():\n    pass' for i in range(kt.SEC_DEFS_MAX + 1)], *pad, ''])
+    assert kt.sec_check('kitlib/x/m.py', many)[1] is None and f'(> {kt.SEC_DEFS_MAX})' in kt.sec_check('kitlib/x/m.py', many)[0][0][2]
+
+
+def test_size_tokens_drops_a_map_of_every_type(tmp_path, mods):
+    kt, _ = mods
+    q = '"""'
+    for name, text in {'r.md': '# T\nSections: L5 A · L6 B ·\n  L7 C\n\n## A\n## B\n## C\n', 's.md': '# T\n## A\n## B\n## C\n',   # the map and its blank line
+                       'a.py': q + 'm.\nSections: L4-5 a · L6-9 b' + q + '\nx = 1\n', 'b.py': q + 'm.\n' + q + '\nx = 1\n',
+                       'c.js': '// j\n// Sections: L3-4 f\nfunction f() {}\n', 'd.js': '// j\nfunction f() {}\n'}.items():
+        (tmp_path / name).write_text(text, encoding='utf-8')
+    size = lambda n: kt.size_tokens(str(tmp_path), n)
+    assert size('r.md') == size('s.md') and size('a.py') == size('b.py') and size('c.js') == size('d.js')
+    d, cap = tmp_path / 'kitlib' / 'bossy' / 'settings.desc.json', kt.BUDGETS['desc']   # WARN from 98% of the cap; over it BUDGET says it
+    d.parent.mkdir(parents=True)
+    for chars, codes in ((cap * 4 * 0.99, ['SETTINGS-DESC-NEAR']), (cap * 4 * 0.9, []), (cap * 4 + 8, [])):
+        d.write_text('x' * int(chars), encoding='utf-8')
+        assert [c for c, _, _ in kt.desc_near_warns(str(tmp_path))] == codes
+
+
+def test_literal_sites_lines_and_param_ok(mods):
+    """PARAM-LITERAL: a `param-ok: <why>` line passes; a JS hit keeps its real line past a multi-line template."""
+    kt, _ = mods
+    texts = {'a.py': 'import time\ntime.sleep(5)\ntime.sleep(5)   # param-ok: settle\nf(timeout=30)\ng(x,\n  timeout=30)   # param-ok: hang bound\n',
+             'b.js': 'const s = `x\n${`y\nz`}`\nsetTimeout(ok, 20000)\nsetTimeout(ok, 20000)   // param-ok: back-off\n'}
+    k = type('K', (), {'files': sorted(texts), 'texts': texts})()
+    assert kt.literal_sites(k) == {'a.py': [2, 4], 'b.js': [4]}
+
+
+@pytest.mark.real
+def test_root_stray_warns_outside_the_layers(tmp_path, mods):
+    """levels layout (owner 2026-12-04): generated output never at the kit root; layer files (.runtime, .state, org, *.local.*) pass."""
+    kt, _ = mods
+    git(tmp_path, 'init', '-q')
+    (tmp_path / '.gitignore').write_text('.state/\n*.lock\nsettings.local.json\n', encoding='utf-8')
+    for p in ('.state/x.json', 'org/a.md', 'settings.local.json', 'LESSONS.md.lock', 'shots/a.png', 'skills/s/new.md'):
+        (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / p).write_text('x', encoding='utf-8')
+    assert sorted(w for _, w, _ in kt.root_stray_warns(str(tmp_path))) == ['.gitignore', 'LESSONS.md.lock', 'shots/', 'skills/']
+
+
+def test_org_repo_names_are_org_terms(mods):
+    """repo_terms: org repo names (not short one-word ones) are org terms; org_term_rx matches them as whole words, also inside a branch name."""
+    kt, _ = mods
+    from _kit import notes
+    terms = notes.repo_terms({'repos': [{'name': 'shop-app'}, {'name': 'api'}, {'name': 'warehouse'}, 'x']})
+    assert terms == ['shop-app', 'warehouse']   # a short one-word name is too common a word
+    hit = lambda s: any(r.search(s) for r in kt.org_term_rx(terms))
+    assert hit('to=falcon-staging-shop-app') and hit('repo shop-app') and hit('warehouse')
+    assert not hit('shop-apps') and not hit('myshop-app2') and not hit('warehouses')
+
+
+def test_refused_shape_hits(mods):
+    """REFUSED-SHAPE: a bare 'REFUSED:' or lower-case 'refused:' message hits; REFUSED <verb>:, a regex and a comment miss."""
+    ls = ["print(f'REFUSED: no x')", "print('refused: y')", "print(f'REFUSED user create: z')", "rx = r'refused: \\d+'", "# 'REFUSED: old'",
+          "print(f'commit refused: w')", "print('refused: v')   # refused-ok: compare pins it"]
+    assert mods[0].refused_shape_hits(ls) == [1, 2]
+
+
+def test_clock_parse_hits(mods):
+    """CLOCK-PARSE: fromisoformat / strptime under the scope hit; clock.py, a comment, clock-ok, other areas and non-.py miss."""
+    ls = ['t = dt.datetime.fromisoformat(s)', '# fromisoformat(s)', 'd = datetime.strptime(s, f)   # clock-ok: git date', 'x = time.strptime(s)']
+    hits = mods[0].clock_parse_hits
+    assert hits('kitlib/_kit/log.py', ls) == [1, 4] and hits('kitlib/_kit/clock.py', ls) == [] and hits('kitlib/_kit/x.md', ls) == []
+    assert hits('kitlib/bossy/lib/storage.py', ls) == []   # outside the scope until its area moves
+
+
+def test_hidden_window_hits(mods):
+    """HIDDEN-WINDOW: a detached spawn, per-call window flags, os.system, a spawning file without _kit, a node child without
+    windowsHide hit; proc.spawn_hidden and a plain subprocess call under _kit miss (owner 2026-12-04/05 popups)."""
+    hits = lambda *ls, ext='.py', path='skills/x.py': [n for n, _ in mods[0].hidden_window_hits(ext, [*ls, 'from _kit import proc'], path)]
+    assert hits("p = subprocess.Popen(a, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)") == [1, 1]   # hidden-ok
+    assert hits("fl = 0x00000008 | 0x00000200   # x") == [1]   # hidden-ok
+    assert hits("p = Popen(a, creationflags=DETACHED_PROCESS)", path='kitlib/tests/t.py') == [1]   # hidden-ok
+    assert hits("p = subprocess.Popen(a,", "  creationflags=NO_WINDOW)") == [2]   # hidden-ok
+    assert hits("p = subprocess.Popen(a, start_new_session=True)") == [1]   # hidden-ok
+    assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='kitlib/tests/t.py') == []   # hidden-ok
+    assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='kitlib/_kit/proc.py') == []   # hidden-ok
+    assert hits("os.system('dir')") == [1] and hits("os.spawnv(os.P_NOWAIT, exe, [exe])") == [1]   # hidden-ok
+    assert hits("kw['creationflags'] = 0x08") == [1, 1] and hits("f = getattr(subprocess, 'DETACHED_PROCESS', 0)") == [1]   # hidden-ok
+    assert [n for n, _ in mods[0].hidden_window_hits('.py', ['import subprocess', '# _kit gap', 'subprocess.run(a)'], 'skills/x.py')] == [3]
+    assert hits("0x08: ('Param', ['2'])") == [] and hits("r = subprocess.run(['git', 'status'], capture_output=True)") == []
+    assert hits("proc.spawn_hidden([proc.python_exe(), 'a.py'], stdout=PIPE)", "# subprocess.DETACHED_PROCESS") == []   # hidden-ok
+    assert [n for n, _ in mods[0].hidden_window_hits('.py', ['import subprocess', 'subprocess.run(a)'], 'skills/x.py')] == [2]
+    js = lambda *ls: hits("import { spawn } from 'node:child_process'", *ls, ext='.mjs', path='skills/x.mjs')   # ref-ok: node test input
+    assert js("spawn('git', ['status'])") == [2] and js("spawn('git', ['status'], {", "  windowsHide: true })") == []
+    assert js("const m = /x/.exec(s)") == [] and js("cp.spawn(a, { detached: true, windowsHide: true })") == [2]   # hidden-ok
+    from _kit import proc
+    fl = proc.hidden_flags(extra=0x40)
+    assert fl == (0x08000000 | 0x200 | 0x40 if os.name == 'nt' else 0) and not fl & 0x08   # never DETACHED_PROCESS; hidden-ok
+
+
+def test_layer_hits_flag_app_imports(mods):
+    """ARCH-LAYER: from / import / import_module of an app module hit; _kit, relative, comment and docstring lines miss."""
+    kt = mods[0]
+    src = ['"""from bossy.lib import x"""', 'from . import paths', 'from _kit.proc import git', '    from bossy.lib.kit_admin import f',
+           'import kitbag   # docs plugin', "m = importlib.import_module('crafty.lib.wt_pool')", '# from crafty import y', 'import crafty_x']
+    assert kt.layer_hits(kt.arch_lines('kitlib/_kit/a.py', '\n'.join(src)), {'bossy', 'crafty', 'kitbag'}) == [(4, 'bossy'), (5, 'kitbag'), (6, 'crafty')]
+
+
+def test_port_lint_hit_and_miss(tmp_path, kitbag):
+    files = write_tree(tmp_path, {
+        'kitlib/zz/zz.py': "VERBS = {'go': 'pending:zz', 'ok': 'zz.lib:ok'}\n",
+        'skills/zz/run.js': "spawn('node', ['x.py'])\nspawn('node', ['x.py'])  // ref-ok: a fixture\n",
+        'workflows/w.js': "say('$env:X = 1')\nsay('Test-Path a (Bash: [ -f a ])')\n",
+        'kitlib/tests/t.js': "spawn('node', ['x.py'])\n"})
+    got = sorted((c, w) for c, w, _ in kitbag.plugin('scaffold').port_lint(str(tmp_path), files))
+    assert got == [('PORT-NODE-PY', 'skills/zz/run.js:1'), ('VERB-PENDING', 'kitlib/zz/zz.py'), ('WF-SHELL', 'workflows/w.js:1')], got
+
+
+def test_wf_tdz_hit_and_miss(kitbag):
+    """WF-TDZ: a const reached before its line in its own body (file, function, method, block), directly or through a callee;
+    locals, keys, strings, wrappers, sibling blocks and later calls miss."""
+    src = ("const agent1 = agent\nconst plain = (x) => `${x} LATE`\nfunction use(a) { const LOCAL = 1; return { LATE: 1, v: VERDICT, a, LOCAL } }\n"
+           "try { agent = async (p) => WRAP } catch { }\nconst A = plain(1)\nconst r = await use(1)\n"
+           "const q = String(r).replace(/[/'\"(]/gi, \"\") /* VERDICT */ // WRAP\nconst VERDICT = { type: 'object' }, WRAP = 1, gi = 2\n"
+           "const after = use(2) + agent('y')\nconst d = '4' / 2 + late()\nfunction late() { return LATE }\nconst LATE = 1\n")
+    assert kitbag.js_tdz(src) == [(8, 'VERDICT', 6), (12, 'LATE', 10)], kitbag.js_tdz(src)
+    # each body is its own: a nested function, a class method and an object method hit; sibling blocks, a template line and later uses miss
+    body = ("async function outer(a) {\n  helper()\n  const INNER = 1\n  function helper() { return INNER }\n"
+            "  if (a) { log(SAME) } else { const SAME = 2; log(SAME) }\n  const p = () => `\n${LATER}\n`\n  const LATER = 3\n}\n"
+            "class K {\n  run() {\n    say(CM)\n    const CM = 1\n  }\n  ok() { const OK = 1; return OK }\n}\n"
+            "const o = { m() { use(OM); const OM = 1 }, k: { x: 1 } }\nswitch (o) { case 1: {\n  use(CB)\n  const CB = 1\n} }\n")
+    assert kitbag.js_tdz(body) == [(3, 'INNER', 2), (14, 'CM', 13), (18, 'OM', 18), (21, 'CB', 20)], kitbag.js_tdz(body)
+
+
+def test_amp_lint_hit_and_miss(tmp_path, kitbag):
+    files = write_tree(tmp_path, {'kitlib/zz/hints.py': (
+        "a = f\"Do: & '{orch}' resume\"\n"
+        "b = 'run & x.py now'\n"
+        "c = f'cd android && {gw} assembleRelease'\n"
+        "d = f'python -X utf8 {orch} resume'\n"
+        "e = f'& \"{py}\"'   # ref-ok: a call-operator rewrite\n")})
+    got = [w for _, w, _ in kitbag.plugin('scaffold').amp_lint(str(tmp_path), files)]
+    assert sorted(got) == ['kitlib/zz/hints.py:1', 'kitlib/zz/hints.py:2'], got
+
+
+def test_practice_line_hit_and_miss(kitbag):
+    """PRACTICE-LINE: AGENTS.md names `-Kind observed` and learn's KINDS holds it; a kit with no AGENTS.md misses."""
+    kinds, line = "KINDS = 'friction | win | observed'\n", 'log signals (`bossy.py learn`; a habit only you saw: `-Kind observed`)\n'
+    assert kitbag.practice_line_gap(line, kinds) == '' and kitbag.practice_line_gap(None, '') == ''
+    assert 'no crew line' in kitbag.practice_line_gap('log signals (`bossy.py learn`)\n', kinds)
+    assert 'no -Kind observed' in kitbag.practice_line_gap(line, "KINDS = 'friction | win'\n")
+    assert kitbag.practice_line_gap('log signals (a habit only you saw: -Kind\n  observed)\n', '    KINDS = "friction|observed"\n') == ''   # wrapped, other quoting
+
+
+def test_lint_cap_keeps_eight_per_code(kitbag):
+    rows = [('A', f'f:{i}', 'm') for i in range(10)] + [('B', 'g', 'm')]
+    got = kitbag.lint_cap(rows)
+    assert [r[1] for r in got[:9]] == [f'f:{i}' for i in range(8)] + ['g'] and got[-1][2].startswith('  ... 2 more A')
+    assert kitbag.lint_cap(rows, every=True) == rows
+
+
+def test_lint_poll_write_flags_a_sleep_loop_that_writes_state(kitbag):   # owner 2026-12-09: writes only on a real change
+    src = ('while True:\n    write_state(f, x)\n    time.sleep(3)\n'
+           'for _ in range(9):   # write-ok: update_state skips unchanged\n    update_state(e, ch)\n    time.sleep(1)\n'
+           'while True:\n    time.sleep(1)\n'
+           'for x in rows:\n    jsonio.write_atomic(p, x)\n    time.sleep(1)\n')
+    assert kitbag.poll_write_hits(src) == [(1, 'write_state')]
+    txt = ('Re-arm the Monitor when it times out\npoll land status every minute\n- **Never:** a Monitor as a wait, polling the board\n'
+           'start a Monitor to wait for CI\nMonitor a log stream per line until it ends\nNo Monitor needed. Poll land status every minute\n')   # WAIT-WORDS
+    assert [n for n, _ in kitbag.wait_words_hits(txt)] == [1, 2, 4, 6]   # a negation counts in its own sentence only
+
+
+def test_ref_dangling_resolves_kit_paths_and_agents_parts(kitbag):
+    """REF-DANGLING in workflows: `${KIT}/x` and consts built on it (an alias, a chain) resolve to kit paths; local files and live paths miss;
+    an AGENTS.md "<part>" pointer names a heading (whole or up to ` (`) or bold label there, as whole words."""
+    src = ("const K0 = (R.kitDir || '.claude').replace(/x/, '')\nconst KIT = K0     // alias\nconst QA = `${KIT}/skills/pokey`\n"
+           "const Q = `${QA}/pokey.py`\nsay(`${PY} ${KIT}/kitlib/pokey/pokey.py run; ${QA}/SKILL.md; ${QA}/targets.local.json; ${X}/gone.py`)\n")
+    live = {'kitlib/pokey/pokey.py', 'skills/pokey/SKILL.md'}
+    assert kitbag.wf_dead_paths(src, live.__contains__) == [(4, 'skills/pokey/pokey.py')], kitbag.wf_dead_paths(src, live.__contains__)
+    agents = '## Agent contract (every agent)\n- **Decision pauses**: ask\n## Multi-agent work, builds\n'
+    text = ('AGENTS.md "Agent contract" Learn\n(AGENTS.md \\"Decision pauses\\")\nAGENTS.md "Multi-agent work"\nAGENTS.md "Parity"\nAGENTS.md "<part>"\n'   # ref-ok: fixture
+            'AGENTS.md "Agent contract (every agent)"\nAGENTS.md "Agen"\nAGENTS.md "Gone"  # ref-ok: quoted on purpose\n')   # ref-ok: fixture
+    assert kitbag.agents_ref_misses(agents, text) == [(4, 'Parity'), (7, 'Agen')]   # whole heading, bold label, escaped quote pass; placeholder, ref-ok skipped

@@ -268,3 +268,33 @@ def test_entry_runs_ported_and_pending(run, kit, capsys):
     assert r.returncode == 0 and r.stdout.strip() == osp.join(kit, '.runtime', 'work', 'agents', 'a-1', 'n.md')
     rc = cli.dispatch('x.py', {'board': 'pending:bossy'}, ['board', 'show'], 'usage')   # every shipped verb is ported: a stub entry
     assert rc == 2 and 'porter area bossy' in capsys.readouterr().err
+
+
+def test_skeleton_config_jsonio_paths(kit_env):
+    assert paths.fnv('abc é') == 'e7f29488' and paths.hash_text('x') == '2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881'
+    assert paths.task_id_ok('CU-1') and not paths.task_id_ok('--help') and not paths.task_id_ok(' x')
+    o = {}
+    config.set_cfg_at(o, 'a.b.c', 1)
+    assert config.cfg_at(o, 'a.b.c') == 1 and config.cfg_at(o, 'a.x.c') is None
+    config.set_cfg_at(o, 'a.b.c', None)
+    assert o == {'a': {'b': {}}} and config._empty('') and config._empty([]) and not config._empty(0) and not config._empty(False)
+    assert config.merge_config({'r': [{'name': 'x', 'a': 1}], 'k': 1}, {'r': [{'name': 'x', 'b': 2}, {'name': 'y'}]}) == {'r': [{'name': 'x', 'a': 1, 'b': 2}, {'name': 'y'}], 'k': 1}
+    assert config.resolve_config({'t': 1, '_locks': {'t': True}}, None, {'t': 2, 'u': 3}) == {'t': 1, '_locks': {'t': True}, 'u': 3}
+    with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'tracker': {'type': 'local'}, 'guard': {'envChangeCommands': ['kubectl apply']}}, fh)
+    config.reload()
+    assert dict(config.layers())['machine']['tracker']['type'] == 'local' and config.setting('tracker.type') == 'local'
+    assert isinstance(config.vocab(osp.dirname(osp.dirname(osp.dirname(osp.abspath(config.__file__))))), dict)
+    assert 'kubectl apply' in jsonio.env_change_rx()
+    f = osp.join(kit_env, 'x.json')
+    open(f, 'w').close()
+    assert jsonio.bak_name(f) == f + '.bak'
+    open(f + '.bak', 'w').close()
+    jsonio.bak_name(f)
+    assert osp.exists(f + '.bak.prev') and not osp.exists(f + '.bak')
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'mrs': ['r!1']}, 'T2': {}}))
+    jsonio.set_task_fields('T1', {'state': 'done'})
+    t = jsonio.read_tracking()
+    assert t['tasks']['T1'] == {'mrs': ['r!1'], 'state': 'done'} and 'T2' in t['tasks']
+    assert not jsonio.remove_gone_task('T2', 'timeout') and jsonio.remove_gone_task('T2', 'HTTP 404: task not found')
+    assert 'T2' not in jsonio.read_tracking()['tasks'] and jsonio.read_state(paths.task_file('T2'))['task'] == 'T2'   # docs stay

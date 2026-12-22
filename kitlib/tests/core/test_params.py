@@ -58,16 +58,14 @@ def _obs(e):
 
 def test_registry_defaults_and_pins(pk):
     """Registry defaults win over call-site literals; a call default covers only unregistered keys."""
-    assert pk.param('supervise.stuckMinutes') == 20
-    assert pk.param('logs.keepDays', None, 'signals') == 30
+    keys = ['supervise.stuckMinutes', 'supervise.ramCleanupPct', 'learny.windowDays', 'learny.judgeMinutes', 'storage.dbDownRetryMinutes',
+            'storage.dbFastMinutes', 'storage.dbSlowMinutes', 'storage.rescueEveryMinutes', 'storage.topCacheMinutes', 'gate.heapMinGB', 'flow.gitTimeoutSec']
+    assert [pk.param(k) for k in keys] == [pk.spec(k)['default'] for k in keys] and None not in [pk.spec(k).get('default') for k in keys]
+    assert pk.param('logs.keepDays', None, 'signals') == 30   # the pk fixture's layer pin
     assert pk.param('no.such.key') is None
     assert pk.spec('net.probePort')['how'] == 'config'
-    assert pk.param('supervise.ramCleanupPct') == 85
-    k99 = ['learny.windowDays', 'learny.judgeMinutes', 'storage.dbDownRetryMinutes', 'storage.dbFastMinutes',
-           'storage.dbSlowMinutes', 'storage.rescueEveryMinutes', 'storage.topCacheMinutes', 'gate.heapMinGB', 'flow.gitTimeoutSec']
-    assert [pk.param(k) for k in k99] == [14, 3, 5, 5, 15, 10, 5, 4, 20]
-    assert pk.param('similarity.wordOverlap', None, 'regression') == 0.4   # merged similarity key
-    assert pk.param('supervise.stuckMinutes', 0) == 20
+    assert pk.param(WO, None, 'regression') == pk.spec(WO)['default.regression'] != pk.spec(WO)['default']   # a context default of a merged key
+    assert pk.param('supervise.stuckMinutes', 0) == pk.spec('supervise.stuckMinutes')['default']
     assert pk.param('no.such.key', 7) == 7
 
 
@@ -385,21 +383,31 @@ def _migrated(tmp_path, kit_conf, layer):
     return moved
 
 
-def test_merge_wait_fresh(pk, tmp_path, kit_conf):
-    from bossy.lib import util
-    from _kit import params
-    assert (util.fparam('supervise.waitFreshMinutes'), params.num('supervise.waitFreshMinutes')) == (3, 3)   # pool / phone default 3
-    assert _migrated(tmp_path, kit_conf, {'pool': {'waitFreshMinutes': 7}}) == [('pool.waitFreshMinutes', 'supervise.waitFreshMinutes')]
-    assert (util.fparam('supervise.waitFreshMinutes'), params.num('supervise.waitFreshMinutes')) == (7, 7)
+WO = 'similarity.wordOverlap'
+MERGED = {   # case: (old layer, reads (reader f=util.fparam n=params.num p=pk.param, key, context), before (None: unchecked), after)
+    'wait-fresh': ({'pool': {'waitFreshMinutes': 7}}, [('f', 'supervise.waitFreshMinutes', ''), ('n', 'supervise.waitFreshMinutes', '')], [3, 3], [7, 7]),
+    'word-overlap': ({'decide': {'ruleMatch': 0.6, 'patternMin': 3}, 'tidy': {'groupSimilarity': 0.25}},   # the six old registry defaults, then decide.minMatches
+                     [('f', WO, u) for u in ('topic', 'sameChoice', 'ruleMatch', 'cause', 'group', 'regression')] + [('p', 'decide.minMatches', '')],
+                     [0.5, 0.8, 0.5, 0.3, 0.3, 0.4, None], [0.5, 0.8, 0.6, 0.3, 0.25, 0.4, 3]),
+    'deploy-keep-hours': ({'deploy': {'deployedKeepHours': 4, 'planKeepHours': 0.5}}, [('p', 'deploy.keepHours', 'deployed'), ('p', 'deploy.keepHours', 'plan')],
+                          [6, 0.25], [4, 0.5])}
 
 
-def test_merge_word_overlap(pk, tmp_path, kit_conf):
+@pytest.mark.parametrize('case', list(MERGED))
+def test_merge_renamed_keys(case, pk, tmp_path, kit_conf, monkeypatch):
+    """kitbag.py migrate renames each old key (rename_keys); every reader of the merged key keeps its value before and after."""
     from bossy.lib import util
-    old = {'topic': 0.5, 'sameChoice': 0.8, 'ruleMatch': 0.5, 'cause': 0.3, 'group': 0.3, 'regression': 0.4}   # the six old registry defaults
-    assert {u: util.fparam('similarity.wordOverlap', None, u) for u in old} == old
-    _migrated(tmp_path, kit_conf, {'decide': {'ruleMatch': 0.6, 'patternMin': 3}, 'tidy': {'groupSimilarity': 0.25}})
-    assert (util.fparam('similarity.wordOverlap', None, 'ruleMatch'), util.fparam('similarity.wordOverlap', None, 'group'),
-            util.fparam('similarity.wordOverlap', None, 'topic'), pk.param('decide.minMatches')) == (0.6, 0.25, 0.5, 3)
+    layer, reads, before, after = MERGED[case]
+    rd = {'f': util.fparam, 'n': pk.num, 'p': pk.param}
+    got = lambda: [rd[r](k, None, c) for r, k, c in reads]
+    assert [g if b is not None else None for g, b in zip(got(), before)] == before
+    moved = _migrated(tmp_path, kit_conf, layer)
+    assert got() == after
+    if case == 'wait-fresh':
+        assert moved == [('pool.waitFreshMinutes', 'supervise.waitFreshMinutes')]
+    if case == 'deploy-keep-hours':
+        monkeypatch.setenv('KIT_PARAM_DEPLOY_KEEPHOURS', '0.5')   # deploys.py plan run: the plan value for the DEPLOYED reader
+        assert pk.param('deploy.keepHours', None, 'deployed') == 0.5
 
 
 def test_renamed_learned_state(pk, monkeypatch, kit_conf):
@@ -411,11 +419,3 @@ def test_renamed_learned_state(pk, monkeypatch, kit_conf):
     assert (pk.param('usage.passSec'), pk.param('deploy.sshTimeoutSec')) == (360.0, 60)
     kit_conf({'retro': {'dueDenies': 7, 'dueSteps': 9}, 'learny': {'dueSteps': 4}})
     assert (pk.param('learny.dueDenies'), pk.param('learny.dueSteps')) == (7, 4)   # the new key wins over an old one
-
-
-def test_merge_deploy_keep_hours(pk, tmp_path, kit_conf, monkeypatch):
-    assert (pk.param('deploy.keepHours', None, 'deployed'), pk.param('deploy.keepHours', None, 'plan')) == (6, 0.25)
-    _migrated(tmp_path, kit_conf, {'deploy': {'deployedKeepHours': 4, 'planKeepHours': 0.5}})
-    assert (pk.param('deploy.keepHours', None, 'deployed'), pk.param('deploy.keepHours', None, 'plan')) == (4, 0.5)
-    monkeypatch.setenv('KIT_PARAM_DEPLOY_KEEPHOURS', '0.5')   # deploys.py plan run: the plan value for the DEPLOYED reader
-    assert pk.param('deploy.keepHours', None, 'deployed') == 0.5
