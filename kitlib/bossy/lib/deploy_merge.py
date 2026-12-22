@@ -40,7 +40,7 @@ def deploy_word(decision, env, agent='', use=False):
         return f'no -Decision and no deploy.triggers auto word for {env}'
     a = ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', env]
     wd = ' '.join(util.kit_cmd('orch', a + (['-Use', '-Agent', agent] if use and decision and agent else [])).out.split())
-    return '' if wd.startswith('WORD ') else wd
+    return '' if wd.startswith('WORD ') else (wd or f'decide check printed nothing for {env}')
 
 
 def subject(dep, from_, to, env):

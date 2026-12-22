@@ -873,7 +873,7 @@ class _CommandRules:
                     why = 'never force-push a shared branch; on yours: --force-with-lease after crafty.py wt sync'
                 elif deploy_hit:
                     why = (f'{deploy_hit} is a deploy branch (kit.local.json repos[].deploys): it changes only through a deploy MR, never a push: '
-                           'bossy.py deploy merge -Repo <checkout> -To <env> -Mr')
+                           'bossy.py deploy merge -Repo <checkout> -To <env> -Mr -Decision <id> (no id: the deploy.triggers auto word only)')
                 elif not in_kit and prot:
                     why = f'a protected branch ({prot}; protectedBranchesBase): merged MRs only; push your branch, open an MR'
             if why:
