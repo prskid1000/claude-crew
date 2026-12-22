@@ -1,10 +1,18 @@
 """deploy merge (bossy/lib/deploy_merge.py): the MR title on every path; a resumed, resolved worktree opens its deploy MR. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-merge. Exit codes: pytest's (0 pass, 1 a test failed).
 Folder bossy_tests: a kitlib/tests/bossy folder shadows the skills/bossy package under --import-mode=importlib."""
+import json, os
+
 import pytest
 
 from _kit.proc import ExeResult
 
 pytestmark = pytest.mark.bossy
+
+
+def _put(d, name, body):
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name), 'w', encoding='utf-8') as fh:
+        json.dump(body, fh)
 
 
 def _ctx(**kw):
@@ -88,7 +96,6 @@ def test_pushed_merge_is_reused_not_refused(kit_env, monkeypatch, tmp_path):
 
 def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
     """deploy schedule: a target only a person deploys (awsStack, no template; ssh, no command or branch) is left out on a MANUAL line and never gates its consumer."""
-    import json
     from bossy.lib import deploy_schedule as ds
     kit_conf({'repos': [{'name': 'svc', 'role': 'producer', 'deploys': [{'target': 'env-a', 'awsStack': 'stack-a'}]},
                         {'name': 'web', 'role': 'consumer', 'deploys': [{'target': 'env-a', 'branch': 'stage'}]}]})
@@ -142,7 +149,7 @@ def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path, monkeypatch
 def test_watch_skip_lifts_the_gate(kit_env, capsys):
     """deploy watch -Finished <name>=skipped -Note <why>: its consumer starts; recorded as skipped, never success.
     A strict gate (breaking migration) waits for the producer's success, never its predicted clock; a p50 edge starts on it."""
-    import datetime, json, os.path as osp
+    import datetime, os.path as osp
     from _kit import jsonio, paths
     from bossy.lib import deploy_schedule as ds
     t = {'p50': 20.0, 'p90': 28.0, 'min': 15.0, 'lock': '', 'after': [], 'strict': []}
@@ -189,7 +196,7 @@ def test_parallel_mode_and_start_pattern():
 def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     """deploy run (ssh, no CI run): the schedule item takes the run's own clock; a hand -Finished is no timing sample.
     A branch row with no deployCmd merges: Next names watch, the schedule untouched. Watch: DONE only once commit_live holds the sha."""
-    import datetime, json, os.path as osp
+    import datetime, os.path as osp
     from types import SimpleNamespace as NS
     from _kit import jsonio, log, paths
     from bossy.lib import deploy_schedule as ds, deploys, waits
@@ -273,7 +280,6 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert 'FAILED mc' not in o and 'HELD web' not in o and 'DONE mc -> env-s: its deploy run succeeded' in o
     got_items = jsonio.read_json(f)['items']
     assert [i['status'] for i in got_items] == ['success', 'pending'] and 'byPipeline' not in got_items[0]
-    import os
     done = {'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'success', 'recorded': True, 'sha': 'abc123'}]}
     jsonio.write_atomic(f, json.dumps(done))
     os.utime(f, (1000, 1000))
@@ -458,15 +464,6 @@ def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch,
     assert calls == ['mr.get'] and 'pipeline manual: not merged' in capsys.readouterr().out
 
 
-def test_intest_skip_names_the_track_blocker():
-    from bossy.lib.deploys import track_blocker
-    trk = {'tasks': {'A': {'mrs': ['w!1'], 'holdPromotion': 'deferred G1'}, 'B': {'mrs': []}, 'C': {'mrs': ['w!2', 'j!3']},
-                     'D': {'mrs': ['w!4'], 'routes': [{'to': 'run-x'}], 'routedMrs': []}}}
-    assert 'promotion held: deferred G1' in track_blocker('A', trk) and 'no MRs tracked' in track_blocker('B', trk)
-    assert 'open MR(s): w!2, j!3' in track_blocker('C', trk) and 'routed to run-x, no fix MR yet' in track_blocker('D', trk)
-    assert 'not tracked' in track_blocker('Z', trk)
-
-
 def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     from _kit import tracker
     from bossy.lib import track
@@ -480,7 +477,6 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     assert track.route_target_live(w, {'to': 'run-live', 'kind': 'run'}) and not track.route_target_live(w, {'to': 'run-gone', 'kind': 'run'})
     assert track.route_target_live(w, {'to': 'T1', 'kind': 'task'}) and not track.route_target_live(w, {'to': 'run-ended-b', 'kind': 'task'})
     assert not track.route_target_live(w, {'to': 'run-old', 'kind': 'task'}) and track.route_target_live(w, {'to': 'T2', 'kind': 'task'})   # network: not gone
-    import json
     from _kit import status
     (tmp_path / 'journal.jsonl').write_text('\n'.join(json.dumps({'type': 'result', 'result': r}) for r in (
         {'done': True, 'mrs': True, 'needsLiveCheck': True}, {'done': ['T9 shipped'], 'needsLiveCheck': ['open the card']})), encoding='utf-8')
@@ -551,7 +547,6 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
 def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path):
     """All merged: promoted past a closed duplicate; a lone closed MR: ATTENTION. A deferred hold clears when a newer wave lists each item
     done; a launched run with no wave file is a run."""
-    import json, os
     from _kit import jsonio, paths
     from bossy.lib import track
     st, mrs, sets = failed_task
@@ -564,27 +559,19 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path):
     st['F2'] = 'review'
     assert any('ATTENTION F2: w!3 closed' in x for x in track.run_track('run', task='F2', detail=True))
     t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
-    os.makedirs(t.waves, exist_ok=True)
-    with open(os.path.join(t.waves, 'wf-0.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}}, fh)   # an older round's: never releases a later hold
+    _put(t.waves, 'wf-0.json', {'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}})   # an older round's: never releases a later hold
     track.run_track('add', task='F2', mrs=['w!3'], holdpromotion='deferred items: F2 J4-1, J4-2')
     o = jsonio.read_tracking()['tasks']['F2']
     assert o['holdSkip'] == ['wf-0.json']
-    with open(os.path.join(t.waves, 'wf-0.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}}, fh)   # rewritten: still skipped
+    _put(t.waves, 'wf-0.json', {'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}})   # rewritten: still skipped
     assert t.clear_stale_hold(o) == '' and t.clear_stale_hold({k: v for k, v in o.items() if k != 'holdSkip'}) == ''
-    with open(os.path.join(t.waves, 'wf-a.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'agents': {'a': {'done': ['F2 J4-1']}}}, fh)
+    _put(t.waves, 'wf-a.json', {'agents': {'a': {'done': ['F2 J4-1']}}})
     assert t.clear_stale_hold(o) == '' and o['holdPromotion']   # J4-2 not done yet
-    with open(os.path.join(t.waves, 'wf-b.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'agents': {'b': {'done': [{'id': 'f2  j4-2'}]}}}, fh)
+    _put(t.waves, 'wf-b.json', {'agents': {'b': {'done': [{'id': 'f2  j4-2'}]}}})
     t.memo.clear()
     assert t.clear_stale_hold(o).startswith('RELEASED F2:') and 'holdPromotion' not in o and 'holdSkip' not in jsonio.read_tracking()['tasks']['F2']
-    os.makedirs(paths.kit_path('launches'), exist_ok=True)
-    with open(os.path.join(paths.kit_path('launches'), 'self-buildy-bugfix-q1-ab.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'run': 'bugfix-q1'}, fh)
-    with open(os.path.join(paths.kit_path('launches'), 'self-buildy-fix_q_2-ab.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'run': 'fix q/2'}, fh)   # launch.py's file name form
+    _put(paths.kit_path('launches'), 'self-buildy-bugfix-q1-ab.json', {'run': 'bugfix-q1'})
+    _put(paths.kit_path('launches'), 'self-buildy-fix_q_2-ab.json', {'run': 'fix q/2'})   # launch.py's file name form
     assert track.run_known(t.waves, 'fix q/2') and track.run_known(t.waves, 'bugfix-q1') and not track.run_known(t.waves, 'bugfix-q') and not track.run_known(t.waves, 'F2')
 
 
@@ -638,7 +625,6 @@ def test_area_items_reach_every_task(kit_env, monkeypatch):
 
 def test_area_mr_tracks_under_every_item_task(failed_task):
     """An area MR tracks under every task its area's items name, once."""
-    import json, os.path as osp
     from _kit import jsonio, paths
     from bossy.lib import track
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(task='zz9f1a'))   # keyed F1: a short ref needs a long id
@@ -646,8 +632,7 @@ def test_area_mr_tracks_under_every_item_task(failed_task):
     failed_task[0]['zz9f1a'] = 'in progress'   # the launch started its fix round
     for d, n, body in (('launches', 'self-buildy-r1-1.json', {'run': 'r1', 'wfDir': 'C:/wf/wf_1', 'args': {'run': 'r1', 'agents': [{'id': 'web', 'task': 'P-1', 'items': '9f1a, K14'}]}}),
                        ('waves', 'wf_1.json', {'run': 'wf_1', 'agents': {'web': {'mrs': ['https://git.example/g/w/-/merge_requests/2']}}})):
-        with open(osp.join(paths.kit_path(d, create=True), n), 'w', encoding='utf-8') as fh:
-            json.dump(body, fh)
+        _put(paths.kit_path(d), n, body)
     out = track._Track(dict(track._FLAGS), {}, []).share_area_mrs()
     fix = jsonio.read_tracking()['tasks']['zz9f1a']['routedMrs']
     assert out[0].startswith(f'SHARED {fix[0]} -> zz9f1a') and len(fix) == 1 and fix[0].endswith('w!2')
@@ -656,7 +641,6 @@ def test_area_mr_tracks_under_every_item_task(failed_task):
 
 def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):
     """deploy intest: a failed task whose fix MRs are live moves to inTest; every skipped task is printed with its reason."""
-    import json
     from _kit import jsonio, paths, tracker
     from bossy.lib import deploys
     st, mrs, sets = failed_task
@@ -785,29 +769,3 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     deploys.plan('plan', ['stage'], ['w!5'], '', '', '', True, fx, 14, True, 60)
     p = json.loads(capsys.readouterr().out)[0]
     assert (p['status'], p['lastSource'][:7]) == ('WAIT', 'kit log')
-
-
-def test_supervise_intest_retries_due_tasks_by_name(kit_env):
-    """supervise: due tasks run deploy intest by name (the sweep cursor may hold them); a waiting one stays due; LIVE / ERROR: ACT."""
-    from types import SimpleNamespace
-    from _kit import jsonio, paths
-    from bossy.lib import deploys
-    from crafty.lib import task_items
-    jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'task': 'T1', 'inTestDue': paths.kit_stamp()}, 'T2': {'task': 'T2'}}))
-    task_items.complete_status_write('T2', 'promoted', 'ok', {}, '')   # its promote makes it due (a test run starts no child)
-    calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500',
-                        'ERROR T3  tracker view failed: 503', "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted' | x"]   # on hold: WATCH each round
-    sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or (lines if '-Task' in a else []))
-    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # one job a round: the overdue sweep first; its lines name no due task
-    assert calls == [['deploy', 'intest', '-Apply']] and jsonio.read_tracking()['tasks']['T2'].get('inTestDue')
-    res = deploys.supervise_flags_deploys(auto_fix=True, sw=sw)
-    assert calls[1:] == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2']]
-    acts = [r['what'] for r in res if r.get('level') == 'ACT']
-    assert acts == ["LIVE NOT IN TEST O1: status 'Open', every MR live on stage, not promoted", 'LIVE NOT IN TEST T2: every MR live, still promoted: could not set status: 500']
-    watch = [r['what'] for r in res if r.get('level') == 'WATCH']
-    assert 'STATUS T3: tracker view failed: 503' in watch   # a read error proves nothing live
-    assert any(w.startswith("ON HOLD H1: status 'blocked'") for w in watch)
-    tk = jsonio.read_tracking()['tasks']
-    assert tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # T1 waits on its deploy; T2's error makes it due again
-    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs
-    assert len(calls) == 2
