@@ -64,7 +64,7 @@ def log_line(fields, stream='guard'):
 def _kc():
     """The sibling crafty/kit_config.py module; crafty.py and guard_server.py import this file with kitlib first, not this folder."""
     if HERE not in sys.path:
-        sys.path.append(HERE)   # appended: never shadows the crafty package
+        sys.path.append(HERE)   # appended: stdlib and kitlib win; in-process routes already imported `crafty` (fresh: crafty.py makes itself the package)
     import kit_config
     return kit_config
 
