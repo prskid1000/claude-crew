@@ -1,14 +1,14 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-479 file rules · L482-989 command rules"""
+Sections: L16-60 helpers · L63-479 file rules · L482-1003 command rules"""
 import os, re, time
 import os.path as osp
 
 from _kit import config, host, paths
 from _kit.log import write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
-    K, SEG_RX, _DOC_RX, _HD_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
+    C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
     _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
     strip_data, strip_docs)
 
@@ -124,7 +124,7 @@ class _FileRules:
         if login:
             for m in re.finditer(r'''(?i)(?:>>?|\btee(?:\s+-a)?|\b(?:Set-Content|Add-Content|Out-File)\b(?:\s+-(?:Path|FilePath|LiteralPath))?)\s*["']?([^\s"'`;|&<>()]+)''', self.cmd):
                 pth = m.group(1)
-                if self.here and not re.match(r'^([\\/]|[A-Za-z]:)', pth):
+                if self.here and not is_rooted(pth):
                     pth = _jp(self.here, pth)
                 pw = login(pth, self.cmd)
                 if pw:
@@ -178,7 +178,7 @@ class _FileRules:
     def check_deletes(self):
         """Deny destructive deletes against kit dirs, dependency stores, DB dirs, or protected files."""
         raw, end = self.raw, r'''['"]?(\s|;|\||\)|$)'''
-        cd_rx = r'^\s*(cd|Set-Location|sl|pushd|Push-Location)\s+(?P<to>.*?)\s*$'
+        cd_rx = rf'^\s*({CD_WORDS})\s+(?P<to>.*?)\s*$'
         seg_base = self.here
         if os.environ.get('KIT_ALLOW_RUNTIME_DELETE') != '1':
             del_word = r'(Remove-Item|(^|[\s;|&(`])(rm|rmdir|rd|del)(\s|$)|rimraf|shutil\.rmtree|Directory\]::Delete)'   # a command word only
@@ -344,7 +344,7 @@ class _FileRules:
             pre, rest, leaf = m.group(1), m.group(3), re.sub(r'^.*[\\/]', '', m.group(2).strip('\'"'))
             if re.match(r'^((ba|z|da)?sh|pwsh|powershell|cmd)(\.exe)?$', leaf, re.I):   # ref-ok: typed shell launchers
                 it = 'PowerShell' if re.match('^(pwsh|powershell)', leaf, re.I) else 'Bash'   # ref-ok: typed shell launchers
-                for im in re.finditer(r'''(?:^|\s)(?:-c|-Command|/c)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')''', rest):
+                for im in re.finditer(C_ARG, rest):
                     hit = self.find_msys((im.group(1) or '') + (im.group(2) or ''), it, depth + 1)
                     if hit:
                         return hit
@@ -394,14 +394,14 @@ class _FileRules:
                 continue
             rest = m.group(3)
             leaf = re.sub(r'\.(exe|cmd)$', '', re.sub(r'^.*[\\/]', '', m.group(2).strip('\'"')), flags=re.I).lower()
-            if re.match(r'^(cd|pushd|chdir|sl|set-location)$', leaf):
+            if re.match(rf'^({CD_WORDS})$', leaf, re.I):
                 ws = [x.strip('\'"') for x in re.findall(wrx, rest)]
                 ws = [x for x in ws if not x.startswith('-') and not (tool.lower() == 'cmd' and re.match(r'^/\w$', x))]
                 at_root = bool(re.match(root_rx, ws[0] if ws else '', re.I))
                 continue
             if re.match(r'^((ba|z|da)?sh|pwsh|powershell)$', leaf):   # ref-ok: typed shell launchers
                 it = 'PowerShell' if re.match('^(pwsh|powershell)', leaf) else 'Bash'   # ref-ok: typed shell launchers
-                for im in re.finditer(r'''(?:^|\s)(?:-c|-Command)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')''', rest):
+                for im in re.finditer(C_ARG, rest):
                     hit = self.find_drive_search((im.group(1) or '') + (im.group(2) or ''), it, depth + 1)
                     if hit:
                         return hit
@@ -487,28 +487,39 @@ class _CommandRules:
         raw, cmd = self.raw, self.cmd
         from crafty.lib import process_gates
         held = process_gates.mr_only()
+        hold_set = held or bool(process_gates.setting('holdMerge', None))   # holdMerge: true, a repo or a list (merge_held decides per repo)
         mr_only = ('kit guard: MR only (kit.local.json steps.dev.merge: mr-only): agents raise MRs and never merge them (CLI, REST or KIT_NO_TASK); leave the task '
                    'at review with the MR link commented, a person reviews and merges it (bossy.py track run then promotes the task).')
+
+        def hold_why(repo):
+            if held:
+                return mr_only
+            if not process_gates.merge_held(_s(repo)):
+                return None
+            return (f"kit guard: {_s(repo) or 'this repo'} is held (holdMerge): its merges need a person's yes (CLI, REST or KIT_NO_TASK); leave the MR "
+                    'open with its link on the task and ask through bossy.py decide ask.')
         # a REST merge (glab / gh api, curl) is a merge too; other HTTP clients are a known gap
         rm = re.search(r'''(?im)(?:^|[;&|({]|\$\()\s*(?:&\s*)?(?:\w+=\S*\s+)*(?:\S*[\\/])?(?:glab|gh|curl)(?:\.exe)?\s[^|;\n]*?(?:projects/(?P<p>[^/\s'"]+)/merge_requests|'''
-                       r'''repos/(?P<o>[^/\s'"]+)/(?P<r>[^/\s'"]+)/pulls|merge_requests|pulls)/[^/\s'"]+/merge(?![\w-])[^|;\n]*''', strip_docs(raw)) if held else None
+                       r'''repos/(?P<o>[^/\s'"]+)/(?P<r>[^/\s'"]+)/pulls|merge_requests|pulls)/[^/\s'"]+/merge(?![\w-])[^|;\n]*''', strip_docs(raw)) if hold_set else None
         if rm and not re.search(r'''(?i)(?:-X\s*|--method[\s=]+|--request[\s=]+)['"]?GET\b''', rm.group(0)):
-            self.deny(mr_only)
+            from urllib.parse import unquote
+            why = hold_why(unquote(rm.group('p') or '') or (f"{rm.group('o')}/{rm.group('r')}" if rm.group('o') else ''))
+            if why:
+                self.deny(why)
         if not self.hc_exe:
             return
         # raw MR create / merge skips track add (KIT_NO_TASK=<reason>)
         mr_rx = (r'''(?m)(?:^|[;&|({\n]|\$\()\s*(?:&\s*)?(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S*[\\/])?(?P<tool>''' + self.hc_exe +
                  r')(?:\.exe)?\s+(?:' + self.hc_noun + r')\s+(?P<verb>create|new|merge)\b')
         no_tr = _ieq(self.conf.tracker_type, 'none')   # no tracker: only the mr-only check runs
-        if not ((not no_tr or held) and re.search(mr_rx, cmd, re.I)):
+        if not ((not no_tr or hold_set) and re.search(mr_rx, cmd, re.I)):
             return
 
         def blank(m):
             return re.sub(r'[^\r\n]', ' ', m.group(0))
         mr_j = re.sub(r'[\\`](?=\r?\n)\r?\n', lambda m: ' ' * len(m.group(0)), raw)   # same-length copies: joined, data blanked
-        mr_m = re.sub(r'''(?ms)<<-?\s*(['"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$''', blank, mr_j)
-        mr_m = re.sub(r'''(?s)@'\r?\n.*?\r?\n'@|@"\r?\n.*?\r?\n"@''', blank, mr_m)
-        mr_m = re.sub(r'''"(?:[^"\\]|\\.)*"|'[^']*\'''', lambda m: m.group(0)[0] + ' ' * (len(m.group(0)) - 2) + m.group(0)[0], mr_m)
+        mr_m = re.sub(_HS_RX, blank, re.sub(_HD_RX, blank, mr_j))
+        mr_m = re.sub(QUOTED_RX, lambda m: m.group(0)[0] + ' ' * (len(m.group(0)) - 2) + m.group(0)[0], mr_m)
         no_task = os.environ.get('KIT_NO_TASK') or ''
         if not no_task:
             em = re.search(r'(?:^|[\s;(])(?:\$env:)?KIT_NO_TASK\s*=\s*', mr_m)
@@ -517,7 +528,7 @@ class _CommandRules:
                 no_task = (vm.group(1) or '') + (vm.group(2) or '') + (vm.group(3) or '')
         if no_task:
             write_log('guard', 'no-task', {'session': _s(self.in_.get('session_id')), 'reason': no_task, 'cmd': raw[:300]})
-        if no_task and not held:   # KIT_NO_TASK: only the mr-only check runs
+        if no_task and not hold_set:   # KIT_NO_TASK: only the merge-hold check runs
             return
         from _kit import tracker
         tag_rx = net_rx(tracker.task_tag_rx())
@@ -530,7 +541,7 @@ class _CommandRules:
         for mm in re.finditer(mr_rx, mr_m):
             ws, tool = _cli_words(mr_j, mm.end()), mm.group('tool')
             gd = self.here   # last cd before it, else the hook's cwd
-            for cm in re.finditer(r'''\b(?:cd|chdir|sl|Set-Location|pushd|Push-Location)\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))''', raw[:mm.start()]):
+            for cm in re.finditer(rf'''\b(?:{CD_WORDS})\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))''', raw[:mm.start()]):
                 cx = drive_path((cm.group(1) or '') + (cm.group(2) or '') + (cm.group(3) or ''))
                 gd = cx if is_rooted(cx) else (_jp(gd, cx) if gd else None)
             if mm.group('verb').lower() != 'merge':
@@ -567,14 +578,14 @@ class _CommandRules:
             else:
                 tm = re.match(r'^!?(\d+)$', _s(target))
                 n = tm.group(1) if tm else None
-            if not n and not no_task:
+            if not n and not no_task and not no_tr:
                 self.deny(f"kit guard: {tool} {_s(hc.get('noun'))} merge needs the MR number (merge <iid>), so the guard can check that a task tracks it; {esc}.")
             if not repo and gd:
                 om = re.match(r'^(?:\w+://(?:[^@/]+@)?[^/]+/|[^@]+@[^:]+:)(?P<p>.+?)(?:\.git)?/?$', _git_out('-C', gd, 'remote', 'get-url', 'origin'), re.I)
                 if om:
                     repo = re.sub('/_git/', '/', om.group('p'), flags=re.I)
-            if held:
-                self.deny(mr_only)
+            if hold_set and (why := hold_why(repo)):
+                self.deny(why)
             if no_task or no_tr:
                 continue
             if not host.mr_tracked(_s(repo), n):
@@ -593,9 +604,9 @@ class _CommandRules:
     # ---- open-file: a script / doc run directly opens its associated app
     def open_doc(self, text, tool):
         """Detect shell commands reading documentation or code files directly instead of scoped tools."""
-        de, se = 'md|txt|jsonl?|html?|log|csv|xml|ya?ml|png|jpe?g|gif|svg|pdf|docx?|xlsx?|pptx?', r'pyw?|[cm]?js|ts'
-        doc, scr = rf'\.({de})$', rf'\.({se})$'
-        gui = r'^(explorer|xdg-open|open|code|code-insiders|notepad|notepad\+\+|wordpad|mspaint|mmc|control|rundll32|mshta|wscript|Invoke-Item|ii)(\.exe)?$'
+        de, se = DOC_EXT, r'pyw?|[cm]?js|ts'
+        doc, scr = _DOC_RX, rf'\.({se})$'
+        gui = rf'^({GUI_EXE})(\.exe)?$'
         info = r'(^|\s)(--version|-v|--list-extensions|--help|-h|--status)(\s|$)'
         # a & <script> call: the rest is arguments
         text = re.sub(r'''(?m)(^|[;{]|&&)\s*&\s+('[^']+\.ps1'|"[^"]+\.ps1"|[^\s;'"]+\.ps1)(\s.*)?$''', r'\1', text)   # ref-ok: a typed & <script> call
@@ -648,7 +659,7 @@ class _CommandRules:
         if has(r'((&|\.)\s+)?[^\s;|&<>=]+\.(' + se + ')' + fe) or has(r'(start|Start-Process|saps|cmd(\.exe)?\s+[/-]+[ck](\s+start(\s+"")?)?)\s+[^\s;|&<>]+\.(' + se + ')' + fe):
             return 'script'
         if has(r'((&|\.)\s+)?[^\s;|&<>=]+\.(' + de + ')' + fe) or \
-                has(r'(\S*[\\/])?(explorer|xdg-open|open|code|code-insiders|notepad|notepad\+\+|wordpad|mspaint|mmc|control|rundll32|mshta|wscript|Invoke-Item|ii)(\.exe)?' + fe) or \
+                has(rf'(\S*[\\/])?({GUI_EXE})(\.exe)?' + fe) or \
                 has(r'(\S*[\\/])?cmd(\.exe)?\s+[/-]+[ck]\s+start' + fe) or (tool == 'Bash' and has('(start)' + fe)) or \
                 has(r'(Start-Process|start|saps)\s+(-\w+\s+)*([^\s;|&<>]+\.(' + de + r')|https?://\S+|\.{1,2}[\\/]?)' + fe):
             return 'doc'
@@ -658,7 +669,7 @@ class _CommandRules:
         """Each script in command position run through its interpreter ('' = none); the rest of the line stays."""
         rw_rx = (r'''(?m)(?P<lead>(?:^|&&|\|\||[;&|(])\s*(?:\w+=[^\s;&|]*\s+)*)(?:[&.]\s+)?(?P<q>['"]?)(?P<s>[^\s'";|&<>()]+\.(?P<x>ps1|py|m?js))(?P=q)'''
                  r'(?=[\s;|&)]|$)')
-        qs = list(re.finditer(r'''"(?:[^"\\]|\\.)*"|'[^']*\'''', text))
+        qs = list(re.finditer(QUOTED_RX, text))
 
         def rep(m):
             si = m.start('s')
@@ -716,7 +727,7 @@ class _CommandRules:
 
     def find_runs_file(self, text, tool, base):
         """Inspect command segments and invoked scripts to ensure script checks run safely."""
-        cd_rx = r'^(cd|pushd|Set-Location|Push-Location|sl|chdir)$'
+        cd_rx = rf'^({CD_WORDS})$'
         parsed = _ps_parse(text) if tool != 'Bash' else None
         if parsed is None:
             calls = re.sub(r'''\b(\w+)\(\s*(['"])[^'"\r\n;&|]*\2''', r'\1(_', re.sub(r'\\\r?\n', ' ', strip_docs(text)))   # open('x.json') in nested code: an argument (2026-12-08)
@@ -810,11 +821,11 @@ class _CommandRules:
     def check_push(self):
         """Enforce branch/push safety rules (direct push to main, missing worktree checks, force push)."""
         raw, kc = self.raw, self.kc
+        if not re.search(r'\bgit\b[^|;&]*\b(push|branch|update-ref)\b', self.cmd, re.I):
+            return
         deploy_br = sorted(_uniq([d.get('branch') for r in (kc.get('repos') or []) if isinstance(r, dict)
                                   for d in ((r.get('deploys') or []) if isinstance(r.get('deploys'), list) else [r.get('deploys')]) if isinstance(d, dict)
                                   if d.get('branch') and d.get('branch').lower() not in [x.lower() for x in host.main_lines(r.get('name'))]], ci=True))
-        if not re.search(r'\bgit\b[^|;&]*\b(push|branch|update-ref)\b', self.cmd, re.I):
-            return
         # one-word quotes are refs or dirs; other quoted text is data
         push_text = strip_data(re.sub(r'''"([^"\s;|&]*)"|'([^'\s;|&]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), strip_docs(raw)))
         kit_git = git_common(_parent(_parent(K)))
@@ -822,8 +833,8 @@ class _CommandRules:
         org_dir = self.conf.org_dir
         for gm in re.finditer(r'\bgit\b[^|;&\r\n]*?\s(?P<v>push|branch|update-ref)(?=\s|$)[^|;&\r\n]*', push_text):   # the verb as a word, not a path part
             gv, verb = gm.group(0), gm.group('v')
-            cd_to = list(re.finditer(r'\b(?:cd|chdir|sl|Set-Location|pushd|Push-Location)\s+(?:-(?:Literal)?Path\s+)?([^\s;|&]+)', push_text[:gm.start()]))
-            cm = re.search(r'''\s-C\s+("[^"]+"|'[^']+'|\S+)''', gv, re.I)
+            cd_to = list(re.finditer(rf'\b(?:{CD_WORDS})\s+(?:-(?:Literal)?Path\s+)?([^\s;|&]+)', push_text[:gm.start()], re.I))
+            cm = re.search(r'''\s-C\s+("[^"]+"|'[^']+'|\S+)''', gv)   # case-sensitive: git -c k=v is a setting
             git_dir = cm.group(1).strip('"\'') if cm else (cd_to[-1].group(1) if cd_to else self.here)
             git_dir = drive_path(git_dir)
             if not is_rooted(git_dir):
@@ -895,14 +906,17 @@ class _CommandRules:
                 tk = tk[1:]
                 w = tk[0]
             pa = [x for x in tk[1:] if not x.startswith('-')]
-            if re.match(r'^(cd|chdir|sl|Set-Location|pushd|Push-Location)$', w, re.I):
+            if re.match(rf'^({CD_WORDS})$', w, re.I):
                 cur = (pa[0] if is_rooted(pa[0]) else (_jp(cur, pa[0]) if cur and '$' not in pa[0] else None)) if pa else None
                 continue
             hits = [m.group(1) for m in re.finditer(r'(?<![\d&*=-])>>?\s*([^\s>&]+)', seg)]
             if re.search(r'(^|[\\/])git(\.exe)?$', w, re.I):
                 gd, i = cur, 1
                 while i < len(tk):
-                    if tk[i].lower() == '-c':   # case-insensitive: -C lands here too
+                    if tk[i] == '-c':   # git -c k=v: a setting, not a folder
+                        i += 2
+                        continue
+                    if tk[i] == '-C':
                         i += 1
                         x = tk[i] if i < len(tk) else ''
                         gd = x if is_rooted(x) else (_jp(gd, x) if gd else None)
@@ -940,7 +954,7 @@ class _CommandRules:
         cmd, raw, dev = self.cmd, self.raw, kit_cmd('dev')
         gated = re.search(r'''crafty\.py["']?\s+(gate|check)\b|phoney\.py["']?\s+build\b|gate\.ps1|check\.ps1|app-build\.ps1''', cmd, re.I)   # ref-ok: gated wrapper names an agent may type
         # pytest / docker at a command's start (a grep or a message is no run): quoted tool paths unwrapped, quotes emptied, wrappers skipped
-        hv = re.sub(r'''"(?:[^"\\]|\\.)*"|'[^']*\'''', '""', re.sub(r'"[^"]*[\\/]((?:python[\d.]*|py|pytest|docker(?:-compose)?)(?:\.exe)?)"', r'\1', strip_docs(raw)))
+        hv = re.sub(QUOTED_RX, '""', re.sub(r'"[^"]*[\\/]((?:python[\d.]*|py|pytest|docker(?:-compose)?)(?:\.exe)?)"', r'\1', strip_docs(raw)))
         at = r'(^|[;&|(\n]|\bthen\b|\bdo\b)\s*(&\s*)?((\w+=\S*|sudo|env|time|nohup|exec|setsid|timeout\s+\S+)\s+)*(\S*[\\/])?'
         heavy = re.search(r'''(^|[\s;&|('"])(\.[\\/])?(mvn|mvnd|mvnw(\.cmd)?)(\s[^|;&]*)?\s(compile|test|package|install|verify)\b''', cmd, re.I) or \
             re.search(r'gradlew(\.bat)?(\s[^|;&]*)?\s(assemble\w*|build|test\w*|bundle\w*|lint\w*)\b', cmd, re.I) or \

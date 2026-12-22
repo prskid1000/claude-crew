@@ -2,8 +2,8 @@
 The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L25-193 helpers · L196-246 shell parse · L249-452 ps parse · L455-917 guard state · L920-939 entry"""
-import copy, inspect, json, os, re, sys, time
+Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-897 guard state · L900-919 entry"""
+import copy, inspect, json, os, re, sys
 import os.path as osp
 
 from _kit import cli, config, host, paths, proc
@@ -19,7 +19,13 @@ SEG_RX = (r'''(?s)^\s*((?:(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*|do|then|else|elif|
           r'''("[^"]+"|'[^']+'|[^\s"']+)(.*)$''')
 _HD_RX = r'''(?ms)<<-?\s*(['"]?)(\w+)\1([^\n]*)\n(.*?)^\s*\2\s*$'''
 _SHELL_C = r'''\b(?:(?:ba|z|da)?sh|pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?:c|Command)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')'''   # ref-ok: a typed shell -c / -Command payload
-_DOC_RX = r'\.(md|txt|jsonl?|html?|log|csv|xml|ya?ml|ini|toml|cfg|conf|sql|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg)$'
+DOC_EXT = r'md|txt|jsonl?|html?|log|csv|xml|ya?ml|ini|toml|cfg|conf|sql|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg'   # data and doc files, never run
+_DOC_RX = rf'\.({DOC_EXT})$'
+_HS_RX = r'''(?s)@'\r?\n.*?\r?\n'@|@"\r?\n.*?\r?\n"@'''   # ref-ok: matches a typed here-string
+QUOTED_RX = r'''"(?:[^"\\]|\\.)*"|'[^']*\''''   # one quoted shell string
+C_ARG = r'''(?:^|\s)(?:-c|-Command|/c)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')'''   # a -c / -Command / /c payload after its shell word
+CD_WORDS = r'cd|chdir|sl|Set-Location|pushd|Push-Location'   # the commands that change the working folder
+GUI_EXE = r'explorer|xdg-open|open|code|code-insiders|notepad|notepad\+\+|wordpad|mspaint|mmc|control|rundll32|mshta|wscript|Invoke-Item|ii'   # ref-ok: opener commands
 
 
 # ---- helpers: OS, regex, Windows path semantics
@@ -199,13 +205,13 @@ def strip_docs(t):
     def hd(m):
         return m.group(0) if re.search(r'\b(ba|z|da)?sh\b|pwsh|powershell', m.group(1), re.I) else m.group(1) + '<<heredoc'   # ref-ok: a heredoc fed to a typed shell
     t = re.sub(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2[^\n]*\n.*?^\s*\3\s*$''', hd, t or '')
-    return re.sub(r'''(?s)@'\r?\n.*?\r?\n'@|@"\r?\n.*?\r?\n"@''', '""', t)
+    return re.sub(_HS_RX, '""', t)
 
 
 def strip_data(t, bash=False):
     """strip_docs, then every quoted string emptied; bash: an escaped char outside quotes ('\\'' idiom, \\\\) stays a literal (2026-12-08)."""
     esc = r'''\\[\\"']|''' if bash else ''
-    return re.sub(esc + r'''"(?:[^"\\]|\\.)*"|'[^']*\'''', lambda m: m.group(0) if m.group(0)[0] == '\\' else '""', strip_docs(t))
+    return re.sub(esc + QUOTED_RX, lambda m: m.group(0) if m.group(0)[0] == '\\' else '""', strip_docs(t))
 
 
 def split_command_segments(text, tool):
@@ -463,6 +469,24 @@ def _j(o):
     return json.dumps(o, ensure_ascii=False, separators=(',', ':'))
 
 
+def deny_hook(h, tool, why, raw):
+    """A deny of any kit guard rule (this guard, bossy guard-sendmessage): logged, counted (guard_client.repeat_why), the hook JSON."""
+    from crafty import guard_client as gc
+    if h.get('session_id'):   # test runs must not raise a guard WATCH
+        one = re.sub(r'[\r\n\t]+', ' // ', raw)
+        if len(one) > 2000:
+            one = one[:1000] + ' /*...*/ ' + one[-1000:]
+        write_log('guard', 'deny', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'tool': tool, 'why': why, 'cmd': one})
+        try:
+            why, alert, ref = gc.repeat_why(why, raw, _s(h.get('session_id')), _s(h.get('agent_id')), paths.kit_path('cache', create=True))
+            if alert:
+                from crafty.lib import supervise_report
+                supervise_report.send_board_msg('guard', 'coordinator', alert, 'rule', ref)
+        except Exception as e:   # the counter never blocks a deny
+            write_log('calls', 'error', {'error': f'guard repeat counter: {type(e).__name__}: {e}'})
+    return gc.deny_json(why)
+
+
 def _is_kit_repo(repo, kit=None):
     """True: -Repo names the kit (its path, or its folder name relative to wherever the command runs)."""
     kit = kit or config.conf().kit
@@ -524,51 +548,7 @@ class _Guard(_FileRules, _CommandRules):
     # ---- answers: deny, rewrite, notes
     def deny(self, why):
         """Record a guard deny event to audit log and print JSON deny payload to stdout."""
-        h = self.in_
-        raw = _s(self.raw)
-        if h.get('session_id'):   # test runs must not raise a guard WATCH
-            one = re.sub(r'[\r\n\t]+', ' // ', raw)
-            if len(one) > 2000:
-                one = one[:1000] + ' /*...*/ ' + one[-1000:]
-            write_log('guard', 'deny', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'tool': self.tool, 'why': why, 'cmd': one})
-            # the same call denied a 3rd time by one agent: a STOP line naming the allowed tool (tidy-12: 919 repeats in one session)
-            try:
-                rf = osp.join(paths.kit_path('cache', create=True), 'guard-repeats.txt')
-                rk = f"{_s(h.get('session_id'))}/{_s(h.get('agent_id'))}"
-                rh = paths.hash_text(f'{why}\n{raw}', 'MD5')[:12]
-                try:
-                    with open(rf, encoding='utf-8') as fh:
-                        old = fh.read().splitlines()
-                except OSError:
-                    old = []
-                mine = [x for x in old if x.startswith(f'{rk} ')]
-                mine = mine[-1] if mine else None
-                mf = mine.split(' ') if mine else []
-                rn = 1 + int(mf[2]) if mf and mf[1] == rh else 1
-                # the same rule back to back with reworded calls (tidy-19: 2446 denials in one session): STOP at the 3rd too
-                tag = re.search(r'\((base-tool|script-fault|rule) [\w-]+', why)
-                rule, now = paths.hash_text(tag.group(0) if tag else re.sub(r'\d+', 'N', why[:60]), 'MD5')[:8], int(time.time())
-                rr = 1 + int(mf[4]) if len(mf) > 5 and mf[3] == rule and now - int(mf[5]) < 300 else 1   # in a row, within 5 min
-                keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f'{rk} {rh} {rn} {rule} {rr} {now}']
-                with open(rf, 'w', encoding='utf-8', newline='') as fh:
-                    fh.write(''.join(x + os.linesep for x in keep))
-                # a repeat leads with the exact rewrite (tidy-24: 981 repeats in one session)
-                eg = re.search(r'\be\.g\.\s+(.+?)(?=\s+\((?:base-tool|script-fault|rule) [\w-]+)', why)
-                instead = f'send exactly this instead: {eg.group(1)}' if eg else ''
-                if rn >= 3 or rr >= 3:
-                    m = re.search(r'\buse (.+?), e\.g\.', why, re.I)
-                    use = m.group(1) if m else 'another tool or command (the reason below)'
-                    seen = f'this exact call was denied {rn} times' if rn >= 3 else f'this rule denied {rr} of your calls in a row within 5 min, reworded or not'
-                    why = f'kit guard STOP: {seen} and never passes: do not send another like it; {instead or f"use {use}"}. {why}'
-                elif instead and (rn >= 2 or rr >= 2):
-                    why = f'kit guard: denied again; {instead}. {why}'
-                if rr == 5 and _s(h.get('agent_id')):   # once per streak: the coordinator steps in (the main session is the coordinator)
-                    from crafty.lib import supervise_report
-                    supervise_report.send_board_msg('guard', 'coordinator', f"guard: agent {_s(h.get('agent_id')) or 'main'} (session {_s(h.get('session_id'))}) "
-                                                    f"sent 5 calls in a row that {tag.group(0)[1:] if tag else 'one rule'} denies; stop it or give it the rewrite: {why[:600]}", 'rule', f'guard-{rule}')
-            except Exception:
-                pass
-        raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', 'permissionDecisionReason': why}}))
+        raise _Done(deny_hook(self.in_, self.tool, why, _s(self.raw)))
 
     def set_rewrite(self, to, why):
         """A fix the guard knows exactly: the command runs rewritten (updatedInput); later rules still check the original."""
@@ -604,7 +584,7 @@ class _Guard(_FileRules, _CommandRules):
                 if any(not re.search(safe, x, re.I) for x in rest):
                     return False
                 continue
-            if re.match(r'^(cd|pushd|set-location)$', leaf):
+            if re.match(rf'^({CD_WORDS})$', leaf, re.I):
                 to = self.guard_path(rest[0].strip('\'"'), base) if rest else None
                 if to:
                     base = to

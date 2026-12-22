@@ -8,7 +8,7 @@ Wire: multiprocessing.connection (send_bytes / recv_bytes), one UTF-8 JSON messa
 address(name): the client's address for a pipe name (import this module, or the same rule).
 Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs) or the guard did not load.
 
-Sections: L20-25 address · L28-40 _changed · L43-50 _guard · L53-59 _noload_mark · L62-84 _call · L87-151 main"""
+Sections: L20-25 address · L28-40 _changed · L43-50 _guard · L53-55 noload_ms · L58-63 _noload_mark · L66-88 _call · L91-155 main"""
 import contextlib, io, json, os, sys, threading, time
 import os.path as osp
 
@@ -50,13 +50,17 @@ def _guard():
         return None
 
 
+def noload_ms():
+    """crafty.py + _kit/cli.py mtimes (ms): the .noload mark's content (guard_client.noload compares them)."""
+    return [int(os.stat(osp.join(SKILLS, *p)).st_mtime * 1000) for p in (('crafty', 'crafty.py'), ('_kit', 'cli.py'))]
+
+
 def _noload_mark(name):
-    """<cache>/<name>.noload = crafty.py + _kit/cli.py mtimes (ms): the client starts no server per call until either changes."""
+    """<cache>/<name>.noload = noload_ms(): the client starts no server per call until either file changes."""
     with contextlib.suppress(Exception):
         from _kit.paths import kit_path
-        ms = [str(int(os.stat(osp.join(SKILLS, *p)).st_mtime * 1000)) for p in (('crafty', 'crafty.py'), ('_kit', 'cli.py'))]
         with open(osp.join(kit_path('cache', create=True), f'{name}.noload'), 'w', encoding='utf-8', newline='') as fh:
-            fh.write(','.join(ms))
+            fh.write(','.join(str(x) for x in noload_ms()))
 
 
 def _call(cli, fn, req):

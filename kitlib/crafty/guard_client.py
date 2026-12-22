@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-116 crash · L119-202 plain · L205-271 warm · L274-786 context · L789-886 idle
+Sections: L25-116 crash · L119-202 plain · L205-270 warm · L273-839 context · L842-949 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -130,8 +130,8 @@ def noload():
             return False
         with open(mk, encoding='utf-8') as h:
             mark = [float(x) for x in h.read().strip().split(',')]
-        names = ['crafty.py', osp.join('..', '_kit', 'cli.py')]   # guard_server.py _noload_mark
-        return all(abs(os.stat(osp.join(HERE, f)).st_mtime * 1000 - mark[i]) <= 1 for i, f in enumerate(names))
+        from guard_server import noload_ms
+        return len(mark) == 2 and all(abs(a - b) <= 1 for a, b in zip(noload_ms(), mark))
     except (OSError, ValueError, IndexError, KeyError):
         return False
 
@@ -204,12 +204,11 @@ def plain(start):
 
 # ---- warm: ask the server pipe; busy, absent or odd -> the plain path
 def address():
-    """guard_server.py address(NAME): \\\\.\\pipe\\<name> on Windows, else <runtime>/<cache>/<name>.sock (same rule)."""
-    if os.name == 'nt':
-        return rf'\\.\pipe\{NAME}'
-    sys.path.append(osp.dirname(HERE))
-    from _kit.paths import kit_path
-    return osp.join(kit_path('cache', create=True), f'{NAME}.sock')
+    """guard_server.py address(NAME): its one rule (a sibling: stdlib at its top)."""
+    if osp.dirname(HERE) not in sys.path:
+        sys.path.append(osp.dirname(HERE))   # off Windows: _kit.paths for the socket
+    from guard_server import address as server_address
+    return server_address(NAME)
 
 
 def _talk(res):
@@ -274,8 +273,53 @@ def ask(tries):
 # ---- context: Read and SQL calls answered here (owner 2026-11-22: big whole-file Reads and wide SQL results filled agents' context):
 # a Read of a text file over guard.readMaxLines lines, guard.readMaxKB or usage.context.bigResultTokens, the usage.context.rereadWatch-th whole Read of one file; a SELECT * over 10 rows or a
 # row SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass; a LIMIT x columns past bigResultTokens / 8 cells: a hint). Pins: kit.local.json guard.<key>.
+def deny_json(why):
+    """The PreToolUse deny answer (every guard: crafty guard, this client, bossy guard-sendmessage)."""
+    return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', 'permissionDecisionReason': why}},
+                      ensure_ascii=False, separators=(',', ':'))
+
+
+def repeat_why(why, raw, session, agent, cache):
+    """The deny repeat counter of every guard (<cache>/guard-repeats.txt): the same call, or one rule 3 times in a row within 5 min,
+    leads with a STOP line (tidy-12: 919 repeats in one session); a repeat leads with the deny's e.g. rewrite (tidy-24).
+    Returns (why, alert, ref): alert = the coordinator's board text at the 5th call in a row by a subagent, else ''."""
+    rf = osp.join(cache, 'guard-repeats.txt')
+    rk = f'{session}/{agent}'
+    rh = hashlib.md5(f'{why}\n{raw}'.encode('utf-8')).hexdigest().upper()[:12]   # _kit.paths.hash_text's shape
+    try:
+        with open(rf, encoding='utf-8') as fh:
+            old = fh.read().splitlines()
+    except OSError:
+        old = []
+    mine = [x for x in old if x.startswith(f'{rk} ')]
+    mf = mine[-1].split(' ') if mine else []
+    rn = 1 + int(mf[2]) if mf and mf[1] == rh else 1
+    # the same rule back to back with reworded calls (tidy-19: 2446 denials in one session)
+    tag = re.search(r'\((base-tool|script-fault|rule) [\w-]+', why)
+    rule, now = hashlib.md5((tag.group(0) if tag else re.sub(r'\d+', 'N', why[:60])).encode('utf-8')).hexdigest().upper()[:8], int(time.time())
+    rr = 1 + int(mf[4]) if len(mf) > 5 and mf[3] == rule and now - int(mf[5]) < 300 else 1   # in a row, within 5 min
+    keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f'{rk} {rh} {rn} {rule} {rr} {now}']
+    os.makedirs(cache, exist_ok=True)
+    with open(rf, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(''.join(x + os.linesep for x in keep))
+    eg = re.search(r'\be\.g\.\s+(.+?)(?=\s+\((?:base-tool|script-fault|rule) [\w-]+)', why)
+    instead = f'send exactly this instead: {eg.group(1)}' if eg else ''
+    if rn >= 3 or rr >= 3:
+        m = re.search(r'\buse (.+?), e\.g\.', why, re.I)
+        use = m.group(1) if m else 'another tool or command (the reason below)'
+        seen = f'this exact call was denied {rn} times' if rn >= 3 else f'this rule denied {rr} of your calls in a row within 5 min, reworded or not'
+        why = f'kit guard STOP: {seen} and never passes: do not send another like it; {instead or f"use {use}"}. {why}'
+    elif instead and (rn >= 2 or rr >= 2):
+        why = f'kit guard: denied again; {instead}. {why}'
+    alert = ''
+    if rr == 5 and agent:   # once per streak: the coordinator steps in (the main session is the coordinator)
+        alert = (f"guard: agent {agent} (session {session}) sent 5 calls in a row that {tag.group(0)[1:] if tag else 'one rule'} denies; "
+                 f'stop it or give it the rewrite: {why[:600]}')
+    return why, alert, f'guard-{rule}'
+
+
 def deny(why):
-    """A deny here is logged like crafty guard's (bossy audit, supervise WATCH); test runs (no session_id) are not."""
+    """A deny here is logged and counted like crafty guard's (bossy audit, supervise WATCH, repeat STOP); test runs (no session_id) are not."""
     hi = HOOK if isinstance(HOOK, dict) else {}
     ti = hi.get('tool_input') or {}
     cmd = next((ti[k] for k in ('file_path', 'query', 'sql', 'statement', 'command', 'pattern') if ti.get(k) is not None), None)
@@ -284,7 +328,16 @@ def deny(why):
     cmd = re.sub(r'[\r\n\t]+', ' // ', str(cmd))[:2000]
     if hi.get('session_id'):
         log_line({'event': 'deny', 'session': str(hi['session_id']), 'agentId': str(hi.get('agent_id') or ''), 'tool': str(hi.get('tool_name') or ''), 'why': why, 'cmd': cmd})
-    _exit(0, json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', 'permissionDecisionReason': why}}, ensure_ascii=False, separators=(',', ':')) + '\n')
+        try:
+            cache = cache_dir()
+            why, alert, ref = repeat_why(why, cmd, str(hi['session_id']), str(hi.get('agent_id') or ''), cache) if cache else (why, '', '')
+            if alert:
+                import subprocess
+                kit_proc().spawn_hidden([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'bossy', 'bossy.py'), 'board', 'msg', '-From', 'guard', '-To', 'coordinator',
+                                         '-Kind', 'rule', '-Ref', ref, '-Text', alert], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:   # noqa: BLE001 - the counter never blocks a deny
+            pass
+    _exit(0, deny_json(why) + '\n')
 
 
 def cache_dir():
@@ -376,7 +429,7 @@ def image_rule(f, who, again=False):
 
 SECRET_WAYS = ("Instead: names + tenants: pokey.py user list -Target <t> · a call: pokey.py api -Target <t> -As <login> -Method GET -Path '/...' · "
                "a browser: b.session(target=..., as_=...) · an app: pokey.py ui login -Target <t> -As <login> · none fits: pokey.py user create -Target <t> "
-               "-Name <login> -Role <role> · keys: kitbag.py audit config")   # rule secrets: the same text as lib/guard_localenv.py
+               "-Name <login> -Role <role> · keys: kitbag.py audit config")   # rule secrets: lib/guard_localenv.py imports it
 
 
 def secret_paths():
@@ -597,8 +650,8 @@ def sql_rule(ti):
         if cap and int(lim.group(1)) * max(1, len(items)) > cap:
             return f'kit guard: LIMIT {lim.group(1)} x {len(items)} columns is ~{int(lim.group(1)) * len(items) * 8} tokens (usage.context.bigResultTokens): fewer columns or a smaller LIMIT, or aggregate'
         return None
-    if not sels:
-        return None   # no FROM: one row
+    if not sels or not mx:
+        return None   # no FROM: one row; guard.sqlMaxRows 0: no row cap
     agg = r'(?i)\b(count|sum|min|max|avg|group_concat|bit_and|bit_or|std|stddev\w*|variance|var_(pop|samp))\s*\('
     if all(re.search(agg, t) or (re.search(agg, x) and not re.search(r'(?i)\bselect\b', x)) for x, t in zip(items, tops)) and not re.search(r'(?i)\bgroup\s+by\b', q):
         return   # every item an aggregate and no GROUP BY: one row
@@ -787,23 +840,34 @@ def _runtime_hits(folder, tail, base, secs=1.5):   # the live runtime tree (220k
 
 
 # ---- idle: an idle wait over the 5 min prompt-cache life re-writes the whole context on the next call (owner 2026-11-27)
-def in_workflow(sub):
-    """A workflow step agent: its turn end is its final result, so a Monitor notice never reaches it (2026-12-03)."""
-    t = str((HOOK or {}).get('transcript_path') or '')
-    if not sub or not t:
+def in_workflow(sub, tp=None):
+    """A workflow step agent: its turn end is its final result, so a Monitor notice never reaches it (2026-12-03); its meta file
+    sits in subagents/workflows or one folder below (guard_scripts.in_workflow calls this)."""
+    tp = str((HOOK or {}).get('transcript_path') or '') if tp is None else tp
+    if not sub or not tp:
         return False
-    wd = osp.join(re.sub(r'\.jsonl$', '', re.sub(r'[\\/]subagents[\\/].*$', '', t)), 'subagents', 'workflows')
-    try:
-        for w in os.listdir(wd):
+    wd = osp.join(re.sub(r'\.jsonl$', '', re.sub(r'[\\/]subagents[\\/].*$', '', tp, flags=re.I), flags=re.I), 'subagents', 'workflows')
+    name = f'agent-{sub}.meta.json'.lower()
+
+    def ls(d):
+        try:
+            return list(os.scandir(d))
+        except OSError:
+            return []
+    for d in [wd] + [e.path for e in ls(wd) if e.is_dir()]:
+        for f in (e.path for e in ls(d) if e.name.lower() == name):
             try:
-                with open(osp.join(wd, w, f'agent-{sub}.meta.json'), encoding='utf-8') as h:
+                with open(f, encoding='utf-8-sig') as h:
                     if json.load(h).get('inWorkflowRun') is not False:
                         return True
             except (OSError, ValueError, AttributeError):
                 pass
-    except OSError:
-        pass
     return False
+
+
+def wf_wait_sec(fg_max):
+    """A workflow step's foreground wait slice: guard.fgTimeoutMaxSec less 30 s, at least 10 (both guards' deny texts)."""
+    return max(10, (fg_max or 120) - 30)
 
 
 def warm_rule(tn, ti, sub):
@@ -812,8 +876,7 @@ def warm_rule(tn, ti, sub):
     if not w:
         return
     w = _js(w)
-    fg = max(10, (param('guard.fgTimeoutMaxSec') or 120) - 30)
-    fg = _js(fg)
+    fg = _js(wf_wait_sec(param('guard.fgTimeoutMaxSec')))
     wf_how = (f"you run as a workflow step: ending your turn ends the step with your result as it stands, so a Monitor notice never reaches you. Wait in the "
               f"foreground: a kit wait (decide wait, envy wait), or Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read"
               f" the background command's output file; repeat "

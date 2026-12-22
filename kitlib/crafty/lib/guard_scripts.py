@@ -22,7 +22,7 @@ from _kit.config import setting
 from _kit.fmt import ps_num
 from _kit.params import num as pnum, param
 from _kit.proc import run_exe, which
-from crafty.lib.guard import drive_path, is_rooted, is_win
+from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HD_RX, _HS_RX, drive_path, is_rooted, is_win
 from crafty.lib.guard_localenv import _g
 
 
@@ -1031,15 +1031,29 @@ def _py_try_import(code):
                for t in ast.walk(tree) if isinstance(t, tries) for s in t.body for n in ast.walk(s))
 
 
+_OTHER_PY = re.compile(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d')   # another python than the guard's runs it
+
+
+def _is_std(top):
+    """A stdlib or builtin module name."""
+    import sys
+    return top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ())
+
+
+def _kitlib_of(p):
+    """The kitlib folder p lies in (or is), else ''."""
+    m = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/]|$)', p or '')
+    return m.group(1) if m else ''
+
+
 def _py_version_miss(code, names, raw, where):
     """<pkg>.__version__ / from <pkg> import __version__ of a package (first on where: the call's sys.path) whose __init__ defines none
     -> deny text (faults 2026-12-04..21: playwright.__version__ six times); another python (venv, uv run), a try, or names made at run time -> ''."""
     import importlib.machinery
-    import sys
-    if re.search(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d', raw) or re.search(r'\btry\s*:', code):
+    if _OTHER_PY.search(raw) or re.search(r'\btry\s*:', code):
         return ''
     for top in dict.fromkeys(n.split('.')[0] for n in names):
-        if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()):
+        if _is_std(top):
             continue
         if not re.search(rf'(?<![\w.]){re.escape(top)}\.__version__\b|\bfrom\s+{re.escape(top)}\s+import\s[^\n;]*\b__version__\b', code):
             continue
@@ -1108,7 +1122,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     pf, found = importlib.machinery.PathFinder, []
     for n in names:
         top = n.split('.')[0]
-        if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or re.search(rf'(>\s*|\btee\s+(-\S+\s+)*|\b(cp|mv|install|Copy-Item|Move-Item)\s+(-\S+\s+)*\S+\s+|\b(Set-Content|Out-File|Add-Content)\s+(-\w+\s+)*|open\(\s*[\'"])\S*\b{top}\.py\b', raw):
+        if _is_std(top) or re.search(rf'(>\s*|\btee\s+(-\S+\s+)*|\b(cp|mv|install|Copy-Item|Move-Item)\s+(-\S+\s+)*\S+\s+|\b(Set-Content|Out-File|Add-Content)\s+(-\w+\s+)*|open\(\s*[\'"])\S*\b{top}\.py\b', raw):
             continue   # the call writes it first (faults 2026-12-09: a bossy.py path in an argument skipped the check)
         spec = pf.find_spec(top, here)
         if spec and spec.origin in (None, 'namespace') and '.' in n and not pf.find_spec(n.split('.')[1], list(spec.submodule_search_locations or [])):
@@ -1132,15 +1146,13 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
         if (any(f.find_spec(top, None) for f in sys.meta_path if f is not pf and hasattr(f, 'find_spec'))
                 or pf.find_spec(top, env) or pf.find_spec(top, back)):
             continue
-        lib = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/]|$)', dir_)
-        lib = lib.group(1) if lib else kit_lib
-        lib = lib.replace('\\', '/')
+        lib = (_kitlib_of(dir_) or kit_lib).replace('\\', '/')
         at = ([f'sys.path.insert(0, {lib!r})'] if os.path.isdir(os.path.join(lib, top)) else
               [f'sys.path.insert(0, {lib!r}); from {d} import {top}' if os.path.isfile(os.path.join(lib, d, '__init__.py')) else f'sys.path.insert(0, {lib + "/" + d!r})'
                for d in _ls(lib, True) if os.path.isfile(os.path.join(lib, d, top + '.py'))
                and (what == 'python -c' or not os.path.isfile(os.path.join(lib, d, '__init__.py')))])   # a script's bare name (markdown): third-party, not _kit.markdown
         if not at:   # a third-party module: the command's python (venv, uv / poetry run, py -3.x) may differ from the guard's
-            if re.search(r'activate|VIRTUAL_ENV|\b(uv|poetry|pipenv|pdm|hatch|conda)\s+run\b|\bpy\s+-\d|python\d', raw):
+            if _OTHER_PY.search(raw):
                 return None
             venv, up = '', dir_
             for _ in range(8):   # the repo root is a few folders up
@@ -1157,9 +1169,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
 def _py_sets_path(src):
     """A module that edits sys.path before its first top-level kit import (faults 2026-12-11: a sys.path.append inside a later
     function of bossy/lib/usage.py runs only when called, its _kit import still failed)."""
-    import sys
-    std = set(sys.builtin_module_names) | set(getattr(sys, 'stdlib_module_names', ()))
-    first = next((m.start() for m in _PY_TOPIMP.finditer(src) if (m.group(1) or m.group(2)).split('.')[0] not in std), -1)
+    first = next((m.start() for m in _PY_TOPIMP.finditer(src) if not _is_std((m.group(1) or m.group(2)).split('.')[0])), -1)
     return any(m.start() < first for m in _PY_SETPATH.finditer(src))
 
 
@@ -1169,7 +1179,6 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
     loads: files run by spec_from_file_location outside a kitlib folder, checked against kit_lib even when they edit sys.path
     (a kit module copied to a work folder: its own setup finds no kit, faults 2026-12-09)."""
     import importlib.machinery
-    import sys
     pf, files = importlib.machinery.PathFinder, []
     for n, spec in found:
         if spec.origin and spec.origin.endswith('.py'):
@@ -1193,14 +1202,13 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
         except OSError:
             continue
     for n, f, src in srcs:
-        m = re.match(r'(?i)^(.*?[\\/]kitlib)(?=[\\/])', f)
-        lib = m.group(1) if m else kit_lib if f in loads else ''
+        lib = _kitlib_of(f) or (kit_lib if f in loads else '')
         if not lib:
             continue
         for a, b in _PY_TOPIMP.findall(src):
             dep = a or b
             top = dep.split('.')[0]
-            if top in sys.builtin_module_names or top in getattr(sys, 'stdlib_module_names', ()) or not pf.find_spec(top, [lib]):
+            if _is_std(top) or not pf.find_spec(top, [lib]):
                 continue   # not a kit module
             fd = os.path.dirname(f)   # a loaded file also finds its own folder and its literal inserts
             s = pf.find_spec(top, path + [fd] + [p if is_rooted(p) else _join_path(fd, p) for m in _PY_SYSPATH.finditer(src) for p in [m.group('p') or m.group('p2')] if p]
@@ -1569,11 +1577,10 @@ def script_edit(path, tool_input):
 
 
 # ---- commands: shim quotes, bash -n, shell -Command payloads, MSYS path conversion, case-clashing agent scripts
-_DOC_BODY = re.compile(r'(?ms)<<-?\s*([\'"]?)(\w+)\1([^\n]*)\n.*?^\s*\2\s*$')
+_DOC_BODY = re.compile(_HD_RX)   # groups: 3 the opener's rest of line, 4 the body
 _HD_PS1 = [re.compile(r'(?ms)(?<!>)>\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?\s*<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$'),   # ref-ok: a heredoc writing a PowerShell script
            re.compile(r'(?ms)<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)\s*(?<!>)>(?!>)\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$')]   # ref-ok: a heredoc writing a PowerShell script
 _HD_PY = [re.compile(rx.pattern.replace(r'\.ps1', r'\.py')) for rx in _HD_PS1]   # ref-ok: the same heredoc writing a Python script
-_HD_ANY = re.compile(r'(?ms)<<-?\s*([\'"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$')
 _AGENT_PS1 = re.compile(r'(?:-File\s+|(?:^|[;|&(\n]\s*)(?:[&.]\s+)?)[\'"]?(?P<p>[^\s\'"`;|&(){}]+[\\/]work[\\/]agents[\\/][^\s\'"`;|&(){}]+\.ps1)\b')   # ref-ok: an agent's own PowerShell script
 _MS_LEAF = re.compile(r'^(node|python[\d.]*|py|pwsh|powershell|java|javac|mvnw?|mvnd|gradlew?|npx|npm|yarn|pnpm|adb|dotnet|glab|gh|aws|docker|kubectl|curl|ffmpeg|git)$', re.I)   # ref-ok: Windows programs a typed command may start
 _MS_AT = r'(^|^[^=]*=|")/'
@@ -1788,7 +1795,7 @@ def check_script_faults(a, verb=None):
                     'looking for a matching quote; bash -n passes). Write file content with the Write tool (a heredoc body is file content), then run a '
                     'short command (script-fault sh-quote).')
         # \\ arrives as \: in a quoted heredoc, '...', outside quotes and \\\\ in "..."; a ' inside "..." is no quote (faults 2026-12-03)
-        halved = [m.group(3) for m in _HD_ANY.finditer(raw) if m.group(1) or re.search(r'\\\\[\\$`]', m.group(3))]
+        halved = [m.group(4) for m in _DOC_BODY.finditer(raw) if m.group(1) or re.search(r'\\\\[\\$`]', m.group(4))]
         for seg in segs:
             for sw in bash_words(seg, True):
                 no_dq = re.sub(r'"(?:\\.|[^"\\])*"', '', sw)
@@ -1810,7 +1817,7 @@ def check_script_faults(a, verb=None):
         ps_dir = cwd0
         for c in ps_cmds():
             fw = c['w']
-            if fw and re.match(r'^(Set-Location|cd|sl|chdir|Push-Location|pushd|Pop-Location|popd)$', fw[0], re.I):
+            if fw and re.match(rf'^({CD_WORDS}|Pop-Location|popd)$', fw[0], re.I):
                 to = fw[1] if len(fw) == 2 and not re.search('Pop', fw[0], re.I) else None   # follows a literal location
                 ps_dir = (None if not to or re.search(r'[$`~*?]', to) else to if is_rooted(to) else _join_path(ps_dir, to) if ps_dir else None)
                 continue
@@ -2073,7 +2080,7 @@ def check_script_faults(a, verb=None):
     if (is_bash and re.search(r'\bdecide\s+wait\b', raw, re.I) and re.search(r'(^|[;&|(]\s*)timeout\s+\S+\s', raw, re.I)
             and not re.search('-MaxMinutes', raw, re.I)):
         return ('kit guard: a shell timeout kills decide wait mid-poll and drops its answer: run decide wait -Id <id> -MaxMinutes <m> (PENDING + exit 1 '
-                'at the limit; default 4, inside the 5 min prompt cache) (script-fault decide-wait-timeout).')
+                'at the limit; its default stays inside the 5 min prompt cache) (script-fault decide-wait-timeout).')
     if win and is_bash and re.search(r'(^|[\s;&|(])(python[\d.]*|py|node)(\.exe)?\s', raw, re.I) and re.search(r'[(=,\[]\s*r?[\'"]/tmp/', raw, re.I):   # arch-ok: the rule detects /tmp
         return (r"kit guard: a /tmp path inside python or node code opens <drive>:\tmp, not Git Bash's /tmp (only a bare argument is converted): "   # arch-ok: deny text
                 f'put the file under {fix} <file> (script-fault posix-path).')   # arch-ok: matches agents' /tmp, writes none
@@ -2145,7 +2152,9 @@ def check_agent_id(a):
                 if not named and 'AGENT NAME: start every' in line and '"tool_result"' not in line and '"tool_use"' not in line:   # the prompt's own line (buildy.js AGENT_ENV, e.g. review-<id>), never quoted tool output
                     named.update(re.findall(r"AGENT NAME: start every shell command with\s+export CLAUDE_AGENT='([\w@:.-]+)'", line))
                 if not own and '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):
-                    for c in (json.loads(line).get('message') or {}).get('content') or []:
+                    j = json.loads(line)
+                    msg = j.get('message') if isinstance(j, dict) else None   # a non-dict line is no tool call
+                    for c in (msg.get('content') or [] if isinstance(msg, dict) else []):
                         if isinstance(c, dict) and c.get('type') == 'tool_use' and (m := _AGENT_SET.search(str((c.get('input') or {}).get('command') or ''))):
                             own = m.group(2)
                             break
@@ -2252,22 +2261,14 @@ def base_tool(tool):
 
 def in_workflow(hook):
     """Return True when agent session is running as a workflow step (cannot receive Monitor notifications)."""
-    sub, tp = str((hook or {}).get('agent_id') or ''), str((hook or {}).get('transcript_path') or '')
-    if not sub or not tp:
-        return False
-    wd = os.path.join(re.sub(r'\.jsonl$', '', re.sub(r'[\\/]subagents[\\/].*$', '', tp, flags=re.I), flags=re.I), 'subagents', 'workflows')
-    name = f'agent-{sub}.meta.json'.lower()
-    found = []
-    for d in [wd] + [os.path.join(wd, x) for x in _ls(wd, True)]:
-        found += [os.path.join(d, x) for x in _ls(d, False) if x.lower() == name]
-    for f in found:
-        try:
-            with open(f, encoding='utf-8-sig') as fh:
-                if json.load(fh).get('inWorkflowRun') is not False:
-                    return True
-        except (OSError, ValueError, AttributeError):
-            pass
-    return False
+    from crafty import guard_client
+    return guard_client.in_workflow(str((hook or {}).get('agent_id') or ''), str((hook or {}).get('transcript_path') or ''))
+
+
+def _wf_wait():
+    """A workflow step's foreground wait slice (guard_client.wf_wait_sec: one bound for both guards)."""
+    from crafty.guard_client import wf_wait_sec
+    return wf_wait_sec(_int('guard.fgTimeoutMaxSec'))
 
 
 def _dir_call():
@@ -2523,9 +2524,9 @@ _LIMIT = re.compile(r'^(head|tail|more|less|cat|nl|select-object|select|out-host
 _CODE_EXT = re.compile(r'\.(java|kt|kts|scala|ts|tsx|js|jsx|mjs|py|cs|go|rs|php|rb|swift|dart|vue)$', re.I)
 _STDIN_PROG = re.compile(r'(^|[\s;&|(])(python[\d.]*|py|node|deno|bun|pwsh|powershell|bash|sh|zsh|perl|ruby|php)(\.exe)?(\s+-[\w-]+(\s+utf8)?)*(\s+-)?\s*(<<|$)', re.I)   # ref-ok: interpreters a typed command may feed
 _HS_RUN = re.compile(r'\|\s*&?\s*(python[\d.]*|py|node|pwsh|powershell|bash|sh)\b|\b(Invoke-Expression|iex)\b|\[scriptblock\]::Create|-Command\s+\$', re.I)   # ref-ok: interpreters a typed command may feed
-_WRITE_RX = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]|\btee\b|\b(Set-Content|Add-Content|Out-File)\b|::(Write|Append)All', re.I)
 _TO_FILE = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]', re.I)
-_QUOTED = re.compile(r'"(?:\\.|[^"\\])*"|\'[^\']*\'')
+_WRITE_RX = re.compile(_TO_FILE.pattern + r'|\btee\b|\b(Set-Content|Add-Content|Out-File)\b|::(Write|Append)All', re.I)
+_QUOTED = re.compile(QUOTED_RX)
 _UNIT = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
 _TASK_OUT = re.compile(r'[\\/]tasks[\\/][\w-]+\.output$', re.I)   # the harness's background-command output
 _REDIR = re.compile(r'\d*(?:<<<|>>|>|<)\s*(?:&\d+|"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s;|&]+)')
@@ -2589,7 +2590,7 @@ def check_base_tools(a, verb=None):
         if cls == 'inline' and not agent_writes(hook.get('agent_type')):   # revy: "Write, then run the file" named a tool it lacks (tidy-22)
             use, eg = _NO_WRITE
         if cls == 'monitor' and in_workflow(hook):
-            fg = max(10, _int('guard.fgTimeoutMaxSec') - 30)
+            fg = _wf_wait()
             use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'
             eg = f"Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat"
         msg = f'kit guard: {what}: use {use}, e.g. {eg} (base-tool {cls}; skills/crew/SKILL.md "Base tools first")'
@@ -2621,10 +2622,11 @@ def check_base_tools(a, verb=None):
         elif _HS_RUN.search(raw) and n[0] > code_max:
             say('inline', f'a {n[0]}-line here-string program (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
                 'Write <file>.py, then python -X utf8 <file>')
-    body = re.sub(r'(?s)@([\'"])\r?\n.*?\r?\n\1@', '""', _DOC_BODY.sub(r'<<doc\3', raw))
+    body = re.sub(_HS_RX, '""', _DOC_BODY.sub(r'<<doc\3', raw))
     loop_txt = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', body))   # loop syntax only: comments and quoted text dropped
     if not bg and re.search(r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)', loop_txt):
-        say('monitor', 'a poll loop (while / until + sleep) in the foreground', base_tool('Monitor'), 'Monitor command "until <check>; do sleep 5; done" timeout_ms 270000')
+        say('monitor', 'a poll loop (while / until + sleep) in the foreground', base_tool('Monitor'),
+            f'Monitor command "until <check>; do sleep 5; done" timeout_ms {_int("guard.warmSec") * 1000}')
     sts = split_shell_statements(body, tool)
     seg_n, any_kit, slept = 0, False, 0.0
     kr = os.path.abspath(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
@@ -2670,7 +2672,7 @@ def check_base_tools(a, verb=None):
                 script0 = sm.group(2)
             # cd <dir> && python -X utf8 <rel kit script>: resolved from <dir>; a subshell's cd stays in it, popd goes back
             cd_arg = next((x for x in w[wi + 1:] if not x.startswith('-')), None)
-            if re.match(r'^(cd|pushd|set-location|sl|push-location)$', leaf) and cd_arg and not re.match(r'^\s*\(', st[0]):
+            if re.match(rf'^({CD_WORDS})$', leaf, re.I) and cd_arg and not re.match(r'^\s*\(', st[0]):
                 t = drive_path(_var_path(cd_arg, raw))
                 try:
                     cwd_b = os.path.abspath(t if is_rooted(t) else os.path.join(cwd_b, t))
@@ -2712,13 +2714,13 @@ def check_base_tools(a, verb=None):
                 elif lf == 'timeout' and (tm := re.search(r'/t\s+(\d+)', p['text'], re.I)):
                     sec = float(tm.group(1))
                 slept += sec or 0   # the call's total: one bounded wait
-                if sec is not None and sec > _int('guard.sleepMaxSec') and not (slept <= max(10, _int('guard.fgTimeoutMaxSec') - 30) and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
+                if sec is not None and sec > _int('guard.sleepMaxSec') and not (slept <= _wf_wait() and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
                     say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", base_tool('Monitor'),
                         'run_in_background, then Monitor with an until-loop and timeout_ms')
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec'):
                     say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
                         base_tool('Monitor'), f"timeout {_int('guard.fgTimeoutMaxSec')} (the cap, not a lower guess), or the same call with run_in_background "
-                        'true and no shell timeout, then Monitor (timeout_ms <= 270000, re-armed)')
+                        f"true and no shell timeout, then Monitor (timeout_ms <= {_int('guard.warmSec') * 1000}, re-armed)")
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
                         or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
                     say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
@@ -2851,8 +2853,8 @@ def check_base_tools(a, verb=None):
     tv = ti.get('timeout')
     if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit:
         say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', f"run_in_background + {base_tool('Monitor')}",
-            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms 270000, re-armed); a kit '
-            'wait (decide wait, envy.py wait) returns within 270 s: rerun it with no timeout')
+            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms {_int("guard.warmSec") * 1000}, re-armed); a kit '
+            f'wait (decide wait, envy.py wait) returns within {_int("guard.warmSec")} s: rerun it with no timeout')
     seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
     if seg_max and seg_n > seg_max:
         say('chain', f'{seg_n} commands that change something in one call (cap {seg_max}: guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, '

@@ -6,10 +6,10 @@ import json, os.path as osp, re, sys
 from _kit import adapters, cli, jsonio
 
 
-def _deny(why):
-    print(why, file=sys.stderr)
-    print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', 'permissionDecisionReason': why}},
-                     separators=(',', ':')))
+def _deny(inp, why):
+    """The guards' one deny (crafty.lib.guard.deny_hook): logged in the guard stream, repeat-counted, hook JSON on stdout."""
+    from crafty.lib.guard import deny_hook
+    print(deny_hook(inp, 'SendMessage', why, json.dumps(inp.get('tool_input') or {}, ensure_ascii=False)))
     return 0
 
 
@@ -23,7 +23,7 @@ def guard_sendmessage():
     to = str((inp.get('tool_input') or {}).get('to') or '').strip()
     # crew -> crew goes through the board so supervise and the dashboard see it; agent_id is set only inside a subagent
     if str(inp.get('agent_id') or '').strip():
-        return _deny(f"Blocked: crew agents never SendMessage ('{to}'). Use: bossy.py board msg -Agent <you> -To <agent> -Kind <kind> -Text '<message>' "
+        return _deny(inp, f"Blocked: crew agents never SendMessage ('{to}'). Use: bossy.py board msg -Agent <you> -To <agent> -Kind <kind> -Text '<message>' "
                      '(supervise and the dashboard see every board message); only the coordinator (main session) may SendMessage.')
     m = re.fullmatch(r'a[0-9a-f]{12,}', to)
     if not m:
@@ -36,6 +36,6 @@ def guard_sendmessage():
         return 0
     meta = str(meta)
     label = (jsonio.read_json(meta) or {}).get('description', '')
-    return _deny(f"Blocked: '{to}' ({label}) is an agent inside workflow {osp.basename(osp.dirname(meta))}. SendMessage would resume a SECOND copy "
+    return _deny(inp, f"Blocked: '{to}' ({label}) is an agent inside workflow {osp.basename(osp.dirname(meta))}. SendMessage would resume a SECOND copy "
                  "of it that writes the same worktree. Relay through the wave's <brief>.contracts.md (agents re-read it before every push) and, "
                  "if needed, let the running agent's report come back to you.")

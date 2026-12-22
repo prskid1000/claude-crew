@@ -3,7 +3,7 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command reads
 the secret store or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L17-26 helpers · L29-72 deployed-env · L74-147 large-writes · L149-267 secrets · L270-305 full-tests"""
+Sections: L17-26 helpers · L29-71 deployed-env · L73-145 large-writes · L147-269 secrets · L272-307 full-tests"""
 import os
 import re
 
@@ -28,7 +28,6 @@ def _int(v):
 
 # ---- deployed-env: hand changes of a deployed env (K56)
 _ENV_DOC = re.compile(r'["\'][^"\'\r\n]*[\\/]([\w.-]+)["\']')
-_ENV_C = re.compile(r'(?:^|\s)(?:-c|-Command|/c)\s+(?:"((?:[^"\\]|\\.)*)"|\'([^\']*)\')')
 _ENV_TGT = re.compile(r'--(?:environment-name|cluster|function-name|service|name|namespace|app)[ =](?P<t1>[^\s;&|"\']+)|\s-n\s+(?P<t2>[^\s;&|"\']+)', re.I)
 _ENV_DEC = re.compile(r'\bKIT_DECISION\s*=\s*[\'"]?(?P<d>dec(?:-[a-z0-9]+)*|d-\d{8,}-[\w-]+)\b', re.I)
 
@@ -41,7 +40,7 @@ def check_deployed_env(a, verb=None):
         return None
     raw = str(a.get('raw') or '')
     env_doc = _ENV_DOC.sub(r' \1', _g('strip_docs')(raw))
-    env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in _ENV_C.finditer(env_doc)]
+    env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
     rx = re.compile(env_chg)
     hit = None
     for et in env_txt:
@@ -75,7 +74,6 @@ adapters.register('guard', 'deployed-env', {'check': check_deployed_env})
 # owner 2026-11-18: a benchmark's 2.1M-row scratch schema on the shared DB wrote ~4 GB to C:; kit scripts run their own SQL
 _LW_TRIG = re.compile(r'create|generate_series|range|\bseq\b|executemany|recursive|infile|dump|\bcp\b|copy|robocopy|xcopy|archive|<|\.\.\d', re.I)
 _LW_ENVY = re.compile(r'^\s*(&\s*)?(pwsh\s+(-\S+\s+)*)?["\']?[^\s"\']*envy\.py', re.I)   # ref-ok: matches a typed shell launcher
-_LW_QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'')
 _LW_QEXE = re.compile(r'[\\/](mysql|mariadb|mysqlsh|mysqldump|psql|sqlcmd|mysqladmin)(\.exe)?["\']$', re.I)
 _LW_CLIENT = re.compile(r'(?:^|[;&|(]\s*|\n\s*)(?:&\s*)?(?:\w+=\S*\s+)*(mysql|mariadb|psql|sqlcmd|mysqladmin)(\.exe)?(\s|$)', re.I | re.M)
 _LW_PORT = re.compile(r'(?:\s-P\s*|--port[= ]|\bpsql\b[^|;&]*\s-p\s*|\bMYSQL_TCP_PORT=)(\d+)', re.I)
@@ -102,7 +100,7 @@ def check_large_writes(a, verb=None):
     def big(f):
         f = f.strip('"\'')
         return os.path.isfile(f) and os.path.getsize(f) > lw_mb * 1024 * 1024
-    lw_bare = _LW_QUOTED.sub(lambda q: (lambda m: m.group(1) if m else '""')(_LW_QEXE.search(q.group(0))), lw)
+    lw_bare = re.sub(_g('QUOTED_RX'), lambda q: (lambda m: m.group(1) if m else '""')(_LW_QEXE.search(q.group(0))), lw)
     m = _LW_PORT.search(lw)
     lw_port = int(m.group(1)) if m else 0
     shared = [3306, 5432, 1433]
@@ -200,26 +198,29 @@ _SQL_CLI = re.compile(r'(?:^|[;&|(`\n]\s*)(?:&\s*)?(?:' + _SQL_LAUNCH + r')*(?:\
 _SQL_PWVAR = r'\b(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)=(?!["\']{2}|\s|$)'   # an empty value is no password
 _SQL_PWSET = re.compile(r'(?:\bexport\s+|\$env:|\bset\s+)(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)\s*=\s*(?!["\']{2}|\s|$)', re.I)
 # case-sensitive: mysql -p and sqlcmd -P are passwords, mysql -P and psql -p ports, sqlcmd -h headers
-_SQL_PW = {'my': re.compile(r'\s(-p\S|--password=)|\w:[^@\s/]+@'), 'pg': re.compile(r'\w:[^@\s/]+@|\bpassword=\S'), 'ms': re.compile(r'\s-P\s*\S')}
+# mysql takes any unique option prefix: --ho=x is --host, --pass=x --password
+_SQL_PW = {'my': re.compile(r'\s(-p\S|--pas(?:s|sw|swo|swor|sword)?=)|\w:[^@\s/]+@'), 'pg': re.compile(r'\w:[^@\s/]+@|\bpassword=\S'), 'ms': re.compile(r'\s-P\s*\S')}
 # mysqlsh user@host (never @@var); sqlcmd -S tcp:host,port or host\instance; psql host= / a URI
-_SQL_HOST = {'my': re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
+_SQL_HOST = {'my': re.compile(r'\s(?:-h\s*|--ho(?:st?)?[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
              'pg': re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|\bhost=([^\s]+)|://(?:[^@/\s]*@)?([^/:\s?]+)')}
 _SQL_HOSTVAR = re.compile(r'\b(?:PGHOST|MYSQL_HOST)\s*=\s*([^\s;]+)', re.I)
+_SQL_LOGIN = re.compile(r'\s--login-p(?:a(?:th?)?)?[= ]\s*([^\s;&|]+)')   # a saved mysql login: its host and password are out of sight
 _SQL_PAYLOAD = re.compile(r'\b(?:(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?:c|Command)|ssh\b[^"\'\n;&|]*?)\s(["\'])(.*?)\1', re.I | re.S)   # ref-ok: matches typed shell launchers
 
 
 def _sql_cli(a, depth=0):
     """A SQL client with a password on its command line or a non-local host -> the deny text, else None."""
-    raw = re.sub(r'<<-?\s*([\'"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)|@([\'"])\r?\n[\s\S]*?\r?\n\3@', ' ', str(a.get('raw') or ''))   # here-doc bodies are data
+    raw = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), ' ', str(a.get('raw') or '')))   # here-doc bodies are data
     for p in _SQL_PAYLOAD.finditer(raw) if depth < 2 else ():   # bash -c "..." / ssh host "...": the payload is a command
         if why := _sql_cli({**a, 'raw': p.group(2)}, depth + 1):
             return why
     # a quoted word or key=value list is its text (-p'x', -h "db", "host=db password=x"); other quoted text is data (a message naming mysql)
-    bare = _LW_QUOTED.sub(lambda q: (m.group(1) if (m := _LW_QEXE.search(q.group(0))) else q.group(0)[1:-1]
+    bare = re.sub(_g('QUOTED_RX'), lambda q: (m.group(1) if (m := _LW_QEXE.search(q.group(0))) else q.group(0)[1:-1]
                                      if re.fullmatch(r'.(?:[^\s;&|]*|(?:\w+=[^\s;&|]*\s*)+).', q.group(0)) else '""'), raw)
     le = (a.get('config') or {}).get('localEnv') or {}
     envs = list((le.get('envs') or {}).values()) if isinstance(le.get('envs'), dict) else []
     local = {str(((ev or {}).get('db') or {}).get('host') or '').lower() for ev in envs + [le.get('defaults')] if isinstance(ev, dict)} - {''}
+    names = {str(k).lower() for k in le.get('envs') or {}} if isinstance(le.get('envs'), dict) else set()   # a saved login named after a local env
     for m in _SQL_CLI.finditer(bare):
         cli = m.group(1).lower()
         kind, args = 'ms' if cli == 'sqlcmd' else 'pg' if cli.startswith(('psql', 'pg_')) else 'my', ' ' + m.group(2)
@@ -228,6 +229,9 @@ def _sql_cli(a, depth=0):
             why = 'a password on the command line'
         else:
             hosts = [next(g for g in hm.groups() if g) for hm in _SQL_HOST[kind].finditer(args)] + _SQL_HOSTVAR.findall(m.group(0))
+            lp = _SQL_LOGIN.search(args) if kind == 'my' else None
+            if lp and not hosts and lp.group(1).lower() not in names:   # a typed host wins over the saved one
+                why = f'saved login --login-path={lp.group(1)} (its host is not on the line)'
             for h in hosts:
                 h = re.split(r'[\\,]', re.sub(r'^(?:tcp|np|lpc):', '', h.lower()))[0]   # sqlcmd tcp:host,port and host\instance
                 if not (re.fullmatch(r'localhost|127(\.\d+){3}|::1|\[::1\]|\.|\(local\)|\(localdb\)|host\.docker\.internal|/\S*', h) or h in local):   # /: a socket
@@ -257,10 +261,8 @@ def check_secrets(a, verb=None):
     for part in re.split(r'[;&|\r\n]+', sec_cmd):
         if sec_leaf.search(part) and (_SEC_READ.search(part) or (
                 re.search(r'\b(grep|egrep|rg|findstr|Select-String|sls)\b', part, re.I) and sec_path.search(part))):
-            return (f"kit guard: {', '.join(sp)} holds test logins and secrets (secrets.store): never read or print it." +
-                    " Instead: names + tenants: pokey.py user list -Target <t> · a call: pokey.py api -Target <t> -As <login> -Method GET -Path '/...'"
-                    " · a browser: b.session(target=..., as_=...) · an app: pokey.py ui login -Target <t> -As <login> · none fits: pokey.py user create"
-                    " -Target <t> -Name <login> -Role <role> · keys: kitbag.py audit config")
+            from crafty.guard_client import SECRET_WAYS   # one text for both guards (the client stays stdlib-only)
+            return f"kit guard: {', '.join(sp)} holds test logins and secrets (secrets.store): never read or print it. {SECRET_WAYS}"
     return None
 
 
