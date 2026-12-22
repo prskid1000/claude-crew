@@ -18,11 +18,14 @@ def test_plain_setup_not_a_clone(run, kit):
 
 
 @pytest.mark.real
-def test_write_local_and_quiet(run, kit):
+def test_write_local_and_quiet(run, kit, tmp_path):
+    (tmp_path / 'home' / 'org').mkdir(parents=True, exist_ok=True)   # the run fixture's KIT_ORG_DIR
+    (tmp_path / 'home' / 'org' / 'kit.org.json').write_text(json.dumps({'gitHost': 'git.org.example', 'configVersion': 5}), encoding='utf-8')
     r = run('bossy', 'setup', '-WriteLocal', '-Quiet')
     assert r.returncode == 0 and r.stdout == '', r.stdout + r.stderr
     cfg = json.loads(open(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), encoding='utf-8').read())
     assert '_manifest' not in cfg and 'localFiles' not in cfg and '_readme' not in cfg and 'commitStyle' not in cfg   # docs and null samples stay out
+    assert 'gitHost' not in cfg and cfg['configVersion'] == 5   # an org-set key is not copied; the file's version always is
     from bossy.lib.setup import prune   # a key the org layer sets is never copied: it would hide the org value
     ex = {'a': {'b': 1, 'c': 2, '_readme': 'x'}, 'd': [], 'e': {'f': None}, 'g': {}, 'h': None}
     assert prune(ex, {'a': {'b': 5}, 'd': ['o']}) == {'a': {'c': 2}, 'g': {}}

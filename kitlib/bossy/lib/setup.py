@@ -151,8 +151,8 @@ def prune(o, org, path=''):
     out = {}
     for k, v in o.items():
         key = f'{path}.{k}' if path else k
-        if k.startswith('_') or v is None or (config.cfg_at(org, key) is not None and not (isinstance(v, dict) and v)):
-            continue
+        if k.startswith('_') or v is None or (key != 'configVersion' and config.cfg_at(org, key) is not None and not (isinstance(v, dict) and v)):
+            continue   # configVersion: the file's own version (kitbag.py migrate), never an org value
         sub = prune(v, org, key) if isinstance(v, dict) else v
         if sub or not isinstance(v, dict) or not v:   # a map emptied by the prune goes; an empty sample map stays
             out[k] = sub

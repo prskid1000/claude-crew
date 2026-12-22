@@ -476,6 +476,8 @@ def test_noread_judgement_and_family_rows(tmp_path, kitbag):
     noread = lambda: sorted(w for c, w, _ in ks.settings_check(str(tmp_path), [])[0] if c == 'SET-NOREAD')
     assert noread() == ['docs.x.code', 'rd.z']
     assert {x: ks._catalog(str(tmp_path))['nul'][x] for x in ('base', 'default')} == {'base': 'number', 'default': 300}   # a null sample: its _defaults row
+    got = kitbag.settings_explain('nul', str(tmp_path))
+    assert (got['winner'], got['value']) == ('kit', 300), got   # explain shows the catalog's default
     (tmp_path / 'kitlib/bossy/settings.desc.json').write_text(json.dumps({'desc': {**desc, 'fam.*.k': 'x'}}), encoding='utf-8')
     assert noread() == ['docs.x.code', 'fam.a.k', 'fam.b.k', 'rd.z']
     meta = [p for p in ks.meta_problems(str(tmp_path)) if 'not a setting' in p]

@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
   L382-1071 load · L1073-1650 lint · L1652-1991 lint command · L1993-2123 audit · L2125-2157 registry · L2159-2216 runOn ·
   L2218-2304 tools · L2306-3071 parity · L3073-3351 arch lint · L3353-3482 prose · L3484-3681 code · L3683-3923 sections ·
-  L3925-3999 budget · L4001-4265 migrate · L4267-4407 plugins · L4409-4602 state lint · L4604-4671 main"""
+  L3925-3999 budget · L4001-4265 migrate · L4267-4408 plugins · L4410-4603 state lint · L4605-4672 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -4343,6 +4343,7 @@ def settings_explain(key, kit=None):
     layers = config_layers(kit)
     ex = load_json(osp.join(kit, 'kitlib', 'crafty', 'kit.example.json'))[0] or {}
     kd = smp = cfg_at(ex, key)
+    kd = cfg_at(ex.get('_defaults') or {}, key) if kd is None else kd   # a null sample: its code default, as the catalog
     if kd is None or plugin('settings')._sample(ex, key, kd):   # a sample: the default lives in params / steps registry, or there is none
         ps = ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}).get(key)
         kd = (((load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}).get(key) or {}).get('default') if ps is None else plugin('settings')._num(param_spec(ps).get('default'))
