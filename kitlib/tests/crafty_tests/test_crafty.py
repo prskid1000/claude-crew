@@ -447,6 +447,18 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr('crafty.lib.check.check_repo', lambda d: {'top': str(tmp_path), 'conf': {'name': 'docs', 'checks': 'none'}})
     assert ckf(dir=str(tmp_path), step='build') == 0 and 'no checks' in capsys.readouterr().out
     assert kitfn('crafty.lib.stack', 'stack', 'crafty')(dir=str(tmp_path)) == 0 and 'stack: none' in capsys.readouterr().out
+    gs, gm = kitfn('crafty.lib.stack', 'get_stack', 'crafty'), tmp_path / 'gomod'   # stack.presets: the allowed preset names
+    import crafty.lib.stack_presets   # noqa: F401  registers core + presets
+    gm.mkdir()
+    (gm / 'go.mod').write_text('module x\n', encoding='utf-8')
+    for on, want in ((['go'], 'go'), (['presets'], 'go'), (['rust'], None), (False, None)):
+        monkeypatch.setattr('crafty.lib.stack.setting', lambda k, d=None, on=on: on)
+        monkeypatch.setattr('crafty.lib.stack.effective', lambda on=on: {'stack': {'presets': on}})
+        if want:
+            assert gs(str(gm))['stack'] == want, on
+        else:
+            with pytest.raises(LookupError):   # a build file no allowed preset detects
+                gs(str(gm))
     ks = kitfn('crafty.lib.check', 'kit_stack', 'crafty')
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')
