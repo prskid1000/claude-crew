@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-128 refs · L131-1093 track · L1096-1140 rebuild · L1143-1157 verb"""
+Sections: L16-54 helpers · L57-128 refs · L131-1095 track · L1098-1142 rebuild · L1145-1159 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -129,7 +129,7 @@ class _Fail(Exception):
 
 
 # ---- track: the verb's body; returns its lines (Fail -> cli.Stop 'track: ...' exit 1)
-DONE_FIELDS = ('doneAt', 'liveOn', 'liveCheckedAt', 'qaCovered')
+DONE_FIELDS = ('doneAt', 'liveOn', 'liveCheckedAt', 'qaCovered', 'kept')
 _FLAGS = {'since': '', 'reason': '', 'from': '', 'to': '', 'item': [], 'rebuild': False, 'force': False, 'task': '', 'mrs': [], 'onmerged': 'promoted',
           'quiet': False, 'discover': False, 'mergeafter': [], 'wave': '', 'detail': False, 'holdpromotion': None, 'status': False, 'all': False,
           'apply': False, 'area': ''}
@@ -372,10 +372,10 @@ class _Track:
         return _uniq(norm_ref(x) for x in rr)
 
     # holds
-    def lag_live(self, o):
-        """Return True if a lagged task is still in an active tracker status."""
+    def lag_live(self, o, fresh=True):
+        """Return True if a lagged task is still in an active tracker status (fresh=False: an earlier beat's view will do)."""
         try:
-            lv = str((tracker.get_task(o['task'], fresh=True) or {}).get('status') or '')
+            lv = str((tracker.get_task(o['task'], fresh=fresh) or {}).get('status') or '')
         except Exception:
             lv = ''
         if not lv or tracker.status_is(lv, ['inProgress', 'open', 'review']) or (any(o.get('routedMrs') or []) and tracker.status_is(lv, 'failedTesting')):
@@ -580,7 +580,9 @@ class _Track:
         self.say(f"tracking {task} : {', '.join(s.get('mrs') or [])}" + (f" | fix MRs: {', '.join(s['routedMrs'])}" if any(s.get('routedMrs') or []) else '') + (' | merge-after: ' + ', '.join(s['mergeAfter']) if s.get('mergeAfter') else '')
                  + f" -> on all merged: {' -> '.join(s.get('onMerged') or [])}" + (f" (promotion HELD: {s['holdPromotion']})" if s.get('holdPromotion') else '')
                  + (' (no MR found yet: every run looks again)' if f['discover'] and not s.get('mrs') else ''))
-        if s.get('mrs') and all(self.mr_state(r) == 'merged' for r in s['mrs']):
+        if s.get('done'):   # the run skips a done record: its real outcome, never the plan above
+            self.say(f"KEPT {task}: {s['kept']}" if s.get('kept') else f"DONE {task}: all MRs merged earlier; status '{self.task_status(task)}'")
+        elif s.get('mrs') and all(self.mr_state(r) == 'merged' for r in s['mrs']):
             self.out.extend(run_track('run', task=task, detail=f['detail'], quiet=f['quiet']))
         if refs:
             with contextlib.suppress(NotImplementedError):
@@ -796,7 +798,7 @@ class _Track:
         tk = o['task']
         plan_held = bool(o['mrs']) and bool(self.planned(o))
         lag_min = util.fparam('track.lagRecheckMinutes', 30)
-        if o.get('lagLine') and not o.get('holdPromotion') and not plan_held and o.get('lagAt') and _mins(o['lagAt']) < lag_min and not quiet and self.lag_live(o):
+        if o.get('lagLine') and not o.get('holdPromotion') and not plan_held and o.get('lagAt') and _mins(o['lagAt']) < lag_min and not quiet and self.lag_live(o, fresh=False):   # a repeat of a line <= lagRecheckMinutes old: no fresh view per beat (API-1)
             self.say(o['lagLine'])
         if o['mrs'] and (not o.get('lagAt') or _mins(o['lagAt']) >= lag_min):
             o['lagAt'] = _stamp()
@@ -1022,7 +1024,7 @@ class _Track:
                 kept = sr[9:]
                 break
         if kept:
-            o['done'], o['doneAt'] = True, o.get('doneAt') or _stamp()   # no doneAt: no live check, no in-test sweep
+            o['done'], o['doneAt'], o['kept'] = True, o.get('doneAt') or _stamp(), kept   # no doneAt: no live check, no in-test sweep
             self.save(o, run=True)
             self.say(f'KEPT {tk}: {kept}')
             return

@@ -2,12 +2,12 @@
   deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · request -Mrs <refs> -Run <run> [-Note] [-Json] [-Quiet] · record -Env <t,..>
   [-Mrs] [-By] [-Note] · intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14] (-Env: + MRs that reached the env branches, deploy_compare.py) ·
   compare -Repo -From -To | -Env [-Since] [-Until] [-Json] (deploy_compare.py) · merge · pick -Repo -To -Mrs (one fix onto a deploy branch; deploy_merge.py) · run -To t [-Repo] [-Mrs]
-  [-Decision -Agent] · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent].
+  [-Decision -Agent] · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes] [-RecheckSeconds] [-Ungated] [-Agent].
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-285 helpers · L288-722 intest · L725-816 deploy · L819-1232 plan · L1235-1300 run · L1303-1397 restart ·
-  L1400-1852 supervise"""
+Sections: L21-285 helpers · L288-724 intest · L727-818 deploy · L821-1234 plan · L1237-1302 run · L1305-1401 restart ·
+  L1404-1856 supervise"""
 import base64, contextlib, datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -286,13 +286,15 @@ def _cursor_hash(s):
 
 
 # ---- intest: promoted tasks live on a test env -> inTest
-def track_blocker(task_id, trk=None, status=''):
-    """Why a tracked task is not promoted yet, as ' (<why>; track ...)' from its track record; '' when untracked."""
+def track_blocker(task_id, trk=None, status='', opn=()):
+    """Why a tracked task is not promoted yet, as ' (<why>; track ...)' from its track record and open subtasks; '' when untracked."""
     o = ((trk if trk is not None else jsonio.read_tracking()) or {}).get('tasks', {}).get(task_id)
     if not isinstance(o, dict):
         return ' (not tracked: bossy.py track add -Task ' + task_id + ')'
     mrs = [m for m in _ls(o.get('mrs')) if m]
-    why = (f"promotion held: {o['holdPromotion']}" if o.get('holdPromotion') else 'no MRs tracked (fix MRs: track add)' if not mrs
+    subs = ', '.join(f"{s.get('id')} '{s.get('status')}'" for s in opn)
+    why = (f"promotion held: {o['holdPromotion']}" if o.get('holdPromotion') else f'it follows its {len(opn)} open subtask(s): {subs}' if opn
+           else 'no MRs tracked (fix MRs: track add)' if not mrs
            else f'failed testing, no fix MR marked (track add -Task {task_id} -Mrs <fix MR>)' if tracker.status_is(status, 'failedTesting') and not any(_ls(o.get('routedMrs')))
            else str(o.get('lagLine') or '') or ('all MRs merged, promotion pending' if o.get('mergedSeenAt') else f"open MR(s): {', '.join(mrs)}"))
     rts = [str(x.get('to')) for x in _ls(o.get('routes')) if isinstance(x, dict) and x.get('to')]
@@ -493,10 +495,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if not fix and not held and not tracker.status_is(st, src_role):
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
             o = track.get(id_) or {}
-            opn = [s for s in _ls(info.get('subtasks')) if isinstance(s, dict) and not tracker.status_is(str(s.get('status') or ''), 'closed')]   # a parent follows its open subtasks
+            opn = [s for s in _ls(info.get('subtasks')) if isinstance(s, dict) and not tracker.status_is(str(s.get('status') or ''), 'closed', sc)]   # a parent follows its open subtasks
             on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not opn and not tracker.status_is(st, ['closed', 'inTest', 'failedTesting']) else []
             out(f"LIVE  {id_}  status '{st}', every MR live on {', '.join(on)}, not {src_role}{track_blocker(id_, {'tasks': track}, st)}" if on else
-                f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
+                f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st, opn) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
             continue
         name = info.get('name') or cand[id_]['name'] or ''
         short = name[:70]
@@ -726,7 +728,7 @@ def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
 @cli.aliases(task=['Item', 'Tasks'], timeout_sec=['TimeoutSeconds'])
 def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', note='', by='owner', json_=False, offline='', days: int = 14,
            repo: list = None, to='', from_='', commit='', branch='', check='', push=False, mr=False, decision='', wait_minutes: int = None,
-           history: int = 300, service='', recheck_seconds: int = 120, ungated=False, agent='', prose_ok='', after: list = None,
+           history: int = 300, service='', recheck_seconds: int = None, ungated=False, agent='', prose_ok='', after: list = None,
            strict: list = None, mode='', started: list = None, finished: list = None, apply=False, quiet=False, task: list = None,
            timeout_sec: int = None, since='', until=''):
     """Trigger or poll deployment (`bossy.py deploy`)."""
@@ -748,22 +750,22 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
                         wait_minutes if wait_minutes is not None else util.fparam('deploy.pipelineWaitMinutes'), json_, note)
     if action == 'restart':
         if not envs:
-            print('usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes 20] [-Ungated] [-Agent <ids>]')
+            print('usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes <deploy.restartWaitMinutes>] [-Ungated] [-Agent <ids>]')
             return 2
-        return deploy_restart(envs, service, wait_minutes if wait_minutes is not None else 20, recheck_seconds, ungated, agent)
+        return deploy_restart(envs, service, wait_minutes, recheck_seconds, ungated, agent)
     if action == 'merge':
         if not repo_s or not to:
             raise RuntimeError(f"deploy merge: -{'Repo' if not repo_s else 'To'} missing. Usage: bossy.py deploy merge -Repo <checkout> -To <env|deploy branch> [-Branch <its row's branch>] [-From <branch>] [-Commit <sha>] -Mr [-Mrs <refs>] [-Decision <id> -Agent <you>] [-ProseOk '<why>'] (tag deploys: -Push)")
         from bossy.lib.deploy_merge import deploy_merge
         return deploy_merge(repo=repo_s, to=to, branch=branch, from_=from_, commit=commit, check=check, push=push, mr=mr, mrs=mrs or [], decision=decision,
-                            wait_minutes=wait_minutes if wait_minutes is not None else 8, history=history, agent=agent, prose_ok=prose_ok)
+                            wait_minutes=wait_minutes, history=history, agent=agent, prose_ok=prose_ok)
     if action == 'pick':
         if not repo_s or not to:
             print('usage: deploy pick -Repo <checkout> -To <env> -Mrs <main-line MR refs> [-Branch <row branch>] [-From <branch>] [-Decision <id> -Agent <you>]')
             return 2
         from bossy.lib.deploy_merge import deploy_pick
         return deploy_pick(repo=repo_s, to=to, mrs=mrs_l, branch=branch, from_=from_, decision=decision, agent=agent,
-                           wait_minutes=wait_minutes if wait_minutes is not None else 8)
+                           wait_minutes=wait_minutes)
     if action == 'run':
         if not to:
             print('usage: deploy run -To <target> [-Repo <name>] [-Mrs <refs>] [-Decision <id> -Agent <you>]')
@@ -1301,7 +1303,7 @@ def deploy_run(to, repo, mrs, decision, agent):
 
 
 # ---- restart: an ssh deploy's services, gated by its busy check right before each restart
-def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, ungated=False, agent=''):
+def deploy_restart(targets, service='', wait_minutes=None, recheck_seconds=None, ungated=False, agent=''):
     """Restart deployed target service via command.restart, deploy-kind restart, or ssh config (raising if unconfigured)."""
     from pokey.lib import deployed
     for t in targets:
@@ -1336,8 +1338,10 @@ def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, un
         print(deploy_restart_ssh(t, d, service, wait_minutes, recheck_seconds, ungated))
 
 
-def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, ungated=False):
+def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None, ungated=False):
     """Restart target service over SSH returning serialized output lines (exit 1 refused / failed, 2 usage, 3 host busy)."""
+    wait_minutes = util.fparam('deploy.restartWaitMinutes') if wait_minutes is None else wait_minutes
+    recheck_seconds = int(util.fparam('deploy.restartRecheckSec')) if recheck_seconds is None else recheck_seconds
     s = d.get('ssh') or {}
     lines = []
 
@@ -1387,14 +1391,14 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
         live = ' | '.join(l[5:] for l in got if l.startswith('LIVE='))
         if time.time() + recheck_seconds > end_at:
             nd = ', '.join(v for v in svcs if v not in done)
-            end(f"NOT RUN deploy restart {t}: live work on {s.get('host')} after {wait_minutes} min ({live}); {f'restarted: {chr(44).join(done)}, not: ' if done else 'not restarted: '}{nd} (bossy.py decide ask)", 3)
+            end(f"NOT RUN deploy restart {t}: live work on {s.get('host')} after {wait_minutes:g} min ({live}); {f'restarted: {chr(44).join(done)}, not: ' if done else 'not restarted: '}{nd} (bossy.py decide ask)", 3)
         if live != busy_said:
             msg = f"BUSY {t}: live work on {s.get('host')} ({live}): re-check every {recheck_seconds} s (until {time.strftime('%H:%M', time.localtime(end_at))})"
             lines.append(msg)
             print(msg, file=sys.stderr)
         busy_said = live
         time.sleep(recheck_seconds)
-    end(f"NOT RUN deploy restart {t}: live work on {s.get('host')} after {wait_minutes} min; not restarted: {', '.join(v for v in svcs if v not in done)} (bossy.py decide ask)", 3)
+    end(f"NOT RUN deploy restart {t}: live work on {s.get('host')} after {wait_minutes:g} min; not restarted: {', '.join(v for v in svcs if v not in done)} (bossy.py decide ask)", 3)
 
 
 # ---- supervise: inTest moves, the cached plan, deploy words
@@ -1669,7 +1673,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             if any(after(str(x)) for x in _ls(o.get('qaCovered'))):
                 continue
             lc = util.parse_at(o.get('liveCheckedAt'))
-            if lc and (now - lc).total_seconds() / 60 < (60 if _ls(o.get('liveOn')) else 10):
+            if lc and (now - lc).total_seconds() / 60 < util.fparam('deploy.inTestSweepMinutes' if _ls(o.get('liveOn')) else 'deploy.inTestRetryMinutes'):   # live: the sweep's pace; pending: the retry's
                 continue
             if qa_by_task is None:
                 qa_by_task = {}
@@ -1801,7 +1805,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             cache['asked'] = asked
             jsonio.write_atomic(pc, json.dumps(cache, indent=2, ensure_ascii=False))
         ask_age = int(util.minutes_since(cache.get('at'), now) or 0) if cache else 0
-        ask_stale = f' (plan {ask_age} min old, refresh pending: plan again before asking)' if ask_age >= 60 else ''
+        ask_stale = f' (plan {ask_age} min old, refresh pending: plan again before asking)' if ask_age >= util.fparam('deploy.planCacheMinutes') else ''
         holds = deploy_holds(cache, pc, now, fold=auto_fix)
         for a in [a for a in _ls((cache or {}).get('ask')) if str(a).strip() and config.deploy_trigger(str(a).split(':', 1)[0].strip()) == 'ask']:
             h = holds.get(str(a).split(':', 1)[0].strip()) or {}
@@ -1840,7 +1844,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         holds = deploy_holds(pcd, pc, now)
     pcd = pcd or {}
     age = int(util.minutes_since(pcd.get('at'), now) or 0) if pcd.get('at') else 0
-    stale = f'; plan {age} min old, refresh pending' if age >= 60 else ''
+    stale = f'; plan {age} min old, refresh pending' if age >= util.fparam('deploy.planCacheMinutes') else ''
     oa = [x for x in _ls(pcd.get('outOfArea')) if x]
     if oa:
         res.append({'info': f"deploy batch has OUT-OF-AREA MR(s): {', '.join(oa)} (bossy.py deploy plan lists the files; tell the owner before any deploy <env>)"})

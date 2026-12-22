@@ -956,7 +956,7 @@ def track_rollup_hook(quiet=False):
                 o = f"ITEMS {x['task']} failed: {first_line(e)}"
             if o and not quiet:
                 out.append(o)
-    parents.update(find_parents(True, cap=10, open_only=True))
+    parents.update(find_parents(True, cap=int(util.fparam('track.parentLookups')), open_only=True))
     for p in list(parents):
         try:
             o = update_parent_rollup(p)

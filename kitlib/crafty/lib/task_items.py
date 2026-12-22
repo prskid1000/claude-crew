@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L21-61 helpers · L64-133 kinds · L136-221 the kit table (dec-60) · L224-421 naming (owner 2026-11-24) ·
-  L424-477 branches · L480-737 tags (kitbag.py naming tags) · L740-928 items · L931-1027 move · L1030-1468 status roles ·
-  L1471-1536 task text · L1539-1555 track lines · L1558-1592 task ids · L1595-1692 order · L1695-1856 files
+  L424-477 branches · L480-737 tags (kitbag.py naming tags) · L740-928 items · L931-1027 move · L1030-1469 status roles ·
+  L1472-1537 task text · L1540-1556 track lines · L1559-1593 task ids · L1596-1693 order · L1696-1857 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1293,7 +1293,8 @@ def status_write(id, status, back, was):
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
     opn = open_subtasks(was)
-    if status == 'failedTesting' or not opn:
+    reopen = bool(back) and STATUS_RANK.get(status, 9) < STATUS_RANK.get(cur, -1)   # a QA reopen (-Back) of a parent: its open subtasks never block it
+    if status == 'failedTesting' or reopen or not opn:
         return ''
     sy = sync_tracker_parent(parent_id=id)
     if _s(sy).endswith(f'-> {tracker.resolve_status(status)} (follows its open subtasks)'):

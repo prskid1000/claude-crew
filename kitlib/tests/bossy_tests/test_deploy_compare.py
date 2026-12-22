@@ -109,6 +109,7 @@ def test_intest_skip_names_the_track_blocker():
     assert 'promotion held: deferred G1' in track_blocker('A', trk) and 'no MRs tracked' in track_blocker('B', trk)
     assert 'open MR(s): w!2, j!3' in track_blocker('C', trk) and 'routed to run-x, no fix MR yet' in track_blocker('D', trk)
     assert 'not tracked' in track_blocker('Z', trk)
+    assert "it follows its 1 open subtask(s): S1 'open'" in track_blocker('C', trk, 'Open', [{'id': 'S1', 'status': 'open'}])   # not 'promotion pending'
 
 
 def test_supervise_intest_retries_due_tasks_by_name(kit_env):

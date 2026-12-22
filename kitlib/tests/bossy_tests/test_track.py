@@ -57,6 +57,10 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     track.run_track('run', task='F1', detail=True)   # all merged: promoted
     assert sets[-1][:2] == ('F1', 'promoted') and 'fixed by w!2' in sets[-1][2]
     assert jsonio.read_tracking()['tasks']['F1'].get('inTestDue')   # the promote's hook mark survives the run's save
+    seen = []   # a LAG line repeated inside track.lagRecheckMinutes: no fresh tracker view per beat
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: seen.append(fresh) or {'id': i, 'name': 'x', 'status': 'review'})
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(done=False, lagLine='LAG F1: all MRs merged at 10:00', lagAt=track._stamp()))
+    assert 'LAG F1: all MRs merged at 10:00' in track.run_track('run', task='F1', detail=True) and seen and True not in seen
 
 
 def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, monkeypatch):
@@ -77,6 +81,8 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, mon
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))
     track.run_track('run', task='F1', detail=True)
     assert sets[-1][:2] == ('F1', 'promoted') and jsonio.read_tracking()['tasks']['F1']['done']
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(kept='F1 not set to promoted: it follows its 1 open subtask(s)'))
+    assert any(x.startswith('KEPT F1: F1 not set') for x in track.run_track('add', task='F1', mrs=['w!1']))   # a done record re-added: its real outcome
     mrs['x!4'] = 'merged'   # a closed MR alone in its repo is no duplicate: ATTENTION
     jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3', 'x!4'], 'onMerged': ['promoted'], 'done': False}}))
     st['F2'] = 'review'
