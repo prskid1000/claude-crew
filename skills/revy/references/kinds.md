@@ -1,7 +1,7 @@
 # revy kinds (agents/revy.md "Steps": read only your kind's section)
 
 ## mr
-- Step 2 also: `devtools.py spec show <task> --rules` (area rules + OPEN decision ids), acceptance lines, your area's
+- Step 2 also: `devtools.py spec show <task> --rules --all` (area rules with acceptance + OPEN decision ids), your area's
   `<brief>.contracts.md` rows; a linked document: the range a rule names.
 - **Goals vs testing doc** (blocking): precheck PROOF 0; `cases render <task> goals`: every human doc check has a goal and a
   case, failure paths included; each impact map item touched by the diff or excluded with a reason (testing.md "Impact

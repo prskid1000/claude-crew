@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L51-94 config · L96-181 run · L184-387 tracker · L390-697 process · L700-768 git host · L771-890 scope · L893-1147 MR ·
-  L1150-1251 republish · L1254-1584 artefact verbs · L1587-1602 plugins · L1605-1746 CLI
+  L1150-1251 republish · L1254-1586 artefact verbs · L1589-1604 plugins · L1607-1748 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1428,7 +1428,7 @@ def cases_cmd(a):
 
 def spec_cmd(a):
     """spec write <task|subject> <spec.json> [--subject] [--by <who>] · questions <key> · link <task> <subject> [--ids S1,S2]
-    · trace <task> · show <task|subject> [--rules | --ids S1,S2 | --part <name> [--fields a,b] [--all]] · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
+    · trace <task> · show <task|subject> [--rules [--all] | --ids S1,S2 | --part <name> [--fields a,b] [--all]] · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
       spec write T1 spec-t1.json --by briefy-w2  (a task's spec: linked on T1 as its Spec line)
       spec questions T1 [--kind bug]  (open sections, parts, rule gaps: the interview; exit 1 when any)
       spec template bug  (the kind's sections; no kind: all three)
@@ -1484,13 +1484,15 @@ def spec_cmd(a):
             return 1
         if '--rules' in a or opt.get('ids'):   # the reviewer's read: this task's rules (or --ids S1,S2) + its open decision ids + the spec's other S-ids
             rl, want = {str(r['id']): r for r in rec['data'].get('rules') or []}, _as_list(opt.get('ids')) or spec_wanted(key)[0]
-            print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())} | {" ".join(str(rl[i].get("acceptance") or "").split())}' for i in want if i in rl))
+            full = opt.get('ids') or '--all' in a   # --rules alone: rule texts; acceptance and the sibling list on --all (562 tokens x 369 calls a day, ctx round 7)
+            print('\n'.join(f'{i} {" ".join(str(rl[i].get("text") or "").split())}' + (f' | {" ".join(str(rl[i].get("acceptance") or "").split())}' if full else '') for i in want if i in rl))
             if opt.get('ids'):   # one rule's whole read: its edges and tests too
                 print('\n'.join(f'  {k[:-1]} {i}: {json.dumps({x: y for x, y in e.items() if x != "rule"}, ensure_ascii=False)}' for k in ('edges', 'tests')
                                 for e in rec['data'].get(k) or [] if isinstance(e, dict) for i in [str(e.get('rule'))] if i in want))
             print('\n'.join(f'OPEN {g.split()[1]}' for g in spec_decision_gaps(key)))
             if not opt.get('ids') and (rest_ids := [i for i in rl if i not in want and rl[i].get('status') != 'removed']):   # never a silent drop
-                print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}')
+                print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}' if full else
+                      f'OTHER S-ids of the spec: {len(rest_ids)} (a sibling task\'s; acceptance and this list: --rules --all)')
             return 0
         if opt.get('part'):   # one section, one line per entry, capped: never the whole JSON (a 14k-token spec Read 12-17, a 6.9k --part rules 12-21)
             v, cap, fs = rec['data'].get(opt['part']), 40, _as_list(opt.get('fields'))
