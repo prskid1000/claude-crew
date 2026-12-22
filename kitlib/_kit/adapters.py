@@ -3,7 +3,7 @@ A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at impor
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L46-68 invoke · L71-77 add_api_call · L80-88 ttl_get ·
-  L91-109 ttl_put · L115-118 _ttl_file · L121-123 _ttl_min · L126-136 has_cap"""
+  L91-111 ttl_put · L117-120 _ttl_file · L123-125 _ttl_min · L128-138 has_cap"""
 import contextlib, importlib, json, logging, os, re, time
 
 from .config import setting
@@ -88,9 +88,9 @@ def ttl_get(name, after=0.0):
     return None
 
 
-def ttl_put(name, v):
+def ttl_put(name, v, at=None):
     """Keep a read for the next beats (ttl_get); never fails the call. A beat's first put drops expired copies (the folder stays
-    fresh while supervise runs, so the 1 h folder sweep never takes it)."""
+    fresh while supervise runs, so the 1 h folder sweep never takes it). at: its mtime (the read's start, ttl_get's after clock)."""
     f, tmp = _ttl_file(name), f'{_ttl_file(name)}.{os.getpid()}.tmp'
     try:
         if f and _ttl_min() > 0:
@@ -104,6 +104,8 @@ def ttl_put(name, v):
             with open(tmp, 'w', encoding='utf-8') as h:
                 json.dump(v, h, default=str)
             os.replace(tmp, f)
+            if at:
+                os.utime(f, (at, at))
     except (OSError, TypeError, ValueError):
         with contextlib.suppress(OSError):
             os.remove(tmp)

@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-604 verbs · L607-700 refs · L703-930 repos
+Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-606 verbs · L609-702 refs · L705-932 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -492,13 +492,14 @@ def invoke(verb, a=None, no_memo=False):
     elif v is not None:
         MEMO[mk] = {'at': time.time(), 'v': v}
         if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'merged' and t0 > _drop_at():
-            adapters.ttl_put(_memo_name(mk), v)
+            adapters.ttl_put(_memo_name(mk), v, t0)
         try:
             if bf and t0 > _drop_at():   # a list begun before a write elsewhere is not shared
                 os.makedirs(osp.dirname(bf), exist_ok=True)
                 with open(f'{bf}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
                     json.dump(v, h, default=str)
                 os.replace(f'{bf}.{os.getpid()}.tmp', bf)
+                os.utime(bf, (t0, t0))   # dated by its read's start, as _drop_at
         except (OSError, TypeError, ValueError):
             pass
     return v
@@ -536,6 +537,7 @@ def _beat_drop():
         os.makedirs(osp.join(paths.kit_path('cache'), 'api-memo'), exist_ok=True)
         with open(_drop_stamp(), 'w', encoding='utf-8'):
             pass
+        os.utime(_drop_stamp(), (time.time(),) * 2)   # the reads' clock: a file-time tick holds a write and the read after it
     except OSError:
         pass
     for f in glob.glob(osp.join(glob.escape(paths.kit_path('cache')), 'api-memo', '*', 'host-*.json')):

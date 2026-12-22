@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-83 files · L86-165 watch · L168-275 processes · L278-335 spend · L338-485 links · L488-541 tools · L544-580 env ·
-  L583-648 flagged
+Sections: L20-83 files · L86-167 watch · L170-277 processes · L280-337 spend · L340-487 links · L490-543 tools · L546-582 env ·
+  L585-650 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -121,6 +121,7 @@ class DirWatch:
         if not self.h:
             time.sleep(cap)
             return list(range(self.n))
+        t0 = time.time()
         r = self.k.WaitForMultipleObjects(self.n, self.arr, False, int(cap * 1000))
         if 0 <= r < self.n:
             if r < self.nd:
@@ -134,6 +135,7 @@ class DirWatch:
         if r != 0x102:   # WAIT_FAILED: timed waits from now on
             self.close()
             return list(range(self.n))
+        time.sleep(max(0.0, cap - (time.time() - t0)))   # the cut ms and a tick-early wake: caller's ready() would spin until its end
         return []
 
     def close(self):
