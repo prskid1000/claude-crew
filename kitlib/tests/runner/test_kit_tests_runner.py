@@ -109,12 +109,21 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
 
 
 def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
-    """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; it stops at the first red chunk."""
+    """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; it stops at the first red chunk; --no-reuse reuses no green area."""
     import types
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
-    calls, o = [], types.SimpleNamespace(slow=False, detail=True)
+    calls, o = [], types.SimpleNamespace(slow=False, detail=True, no_reuse=True)
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 0) == 0
-    assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', '--detail'], ['--area', 'c,d', '--smoke', '', '--detail'], ['--area', 'e', '--smoke', '', '--detail']]   # the pick's real smokes once
+    f = ['--detail', '--no-reuse']
+    assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', *f], ['--area', 'c,d', '--smoke', '', *f], ['--area', 'e', '--smoke', '', *f]]   # the pick's real smokes once
+    for name, fake in (('area_files', lambda: {'a': ['f']}), ('root_line', lambda: ''), ('work_tree', lambda: ('t', True)), ('head_line', lambda: ('main', 's')),
+                       ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: list(areas)),
+                       ('refuse_wide', lambda full, s, n, m, env=None: f'left {n}' if n else '')):   # stops right after the reuse step
+        monkeypatch.setattr(kt, name, fake)
+    for argv, want in ((['--area', 'a'], '0 failure(s) in 0 area(s), 1 reused'), (['--area', 'a', '--no-reuse'], 'left 1')):   # a flake proof reruns a green area
+        seen = []
+        kt.run(argv, out=seen.append)
+        assert want in seen, (argv, seen)
     calls.clear()
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or out('0 failure(s) in 0 area(s), 2 reused') or 0) == 0
     assert [c[3] for c in calls] == ['a,b,c,d,e'] * 3   # a chunk all reused meanwhile ran no smokes: the next one does
