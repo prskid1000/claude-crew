@@ -161,7 +161,7 @@ def area_overlap(typ, run, area, live):
         hit = sorted(m for m in mine for o in parts(e.get('area')) if e.get('type') == 'kitty' and str(e.get('run') or '') != run
                      and (m == o or m.startswith(o + '/') or o.startswith(m + '/')))
         if hit:
-            out.append(f"WATCH area overlap with {e.get('agent')} ({', '.join(hit)}): bossy.py board msg {e.get('agent')} to split the files before editing")
+            out.append(f"WATCH area overlap with {e.get('agent')} ({', '.join(hit)}): bossy.py board msg -To {e.get('agent')} -Text '<files>' to split the files before editing")
     return out
 
 

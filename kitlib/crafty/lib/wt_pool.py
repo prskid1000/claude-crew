@@ -1457,7 +1457,7 @@ def wt_lease(o):
     from crafty.lib import wt as W
     if not o.agent:
         o.agent = str((klog.who() or {}).get('agent') or '')
-    if str(o.branch or '').strip().lower() in ('unknown', 'none', 'null', '-'):   # a placeholder is no branch: the re-lease default or the missing-arg error follows
+    if str(o.branch or '').strip().lower() in ('unknown', 'none', 'null', '-', 'head'):   # a placeholder (HEAD too) is no branch: the current branch, the re-lease default or the missing-arg error follows
         o.branch = ''
     if not (o.repo and o.branch):
         here = o.dir or os.getcwd()
@@ -1595,7 +1595,7 @@ def wt_lease(o):
                 if lo and not lo.get('parked') and update_lease(lo):
                     if str(lo.get('agent')) == o.agent:
                         return pick   # moved to us just now (move_slot_lease)
-                    raise WtError(f"wt lease: {o.branch} is checked out in {pick['name']} ({pick['path']}), leased by {lo.get('agent')}: two agents never share a slot; board msg {lo.get('agent')} or wait for its release")
+                    raise WtError(f"wt lease: {o.branch} is checked out in {pick['name']} ({pick['path']}), leased by {lo.get('agent')}: two agents never share a slot; board msg -To {lo.get('agent')} -Text '<message>' or wait for its release")
             if not pick:
                 for s in ss:   # holder gone past the grace + clean: freed here
                     lo = ls[s['n']]
@@ -1819,7 +1819,7 @@ def wt_release(o):
     for f, x in held:
         hr = live_lease_row(x)
         if hr and not o.force and (str(hr.get('session') or '') != me if me else str(hr.get('agent') or '') != o.agent):   # no caller session: only the holder by name
-            print(f"KEPT {x['slot']}: leased by live session {hr.get('session')} ({hr.get('agent')}); its leave releases it (board msg {hr.get('agent')}; -Session <yours> when it is yours)")
+            print(f"KEPT {x['slot']}: leased by live session {hr.get('session')} ({hr.get('agent')}); its leave releases it (board msg -To {hr.get('agent')} -Text '<message>'; -Session <yours> when it is yours)")
             continue
         keep.append((f, x))
     why = o.reason or 'released'

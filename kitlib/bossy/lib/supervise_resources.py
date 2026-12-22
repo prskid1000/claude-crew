@@ -1448,7 +1448,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         elif owner_gone:
             nxt = f"the server's next sweep kills it; now: {tk}"
         elif o.get('live') or busy:
-            nxt = f"board msg {o['name']} to end it (live agent or busy tree: no kill)"
+            nxt = f"board msg -To {o['name']} -Text '<message>' to end it (live agent or busy tree: no kill)"
         else:
             nxt = f"{o['name']} ends it, else {tk}"
         rows.append({'pid': p['pid'], 'host': p['ppid'], 'short': short, 'cmd': cmd, 'owner': o['name'], 'age': round(age), 'state': sstate, 'next': nxt, 'dir': d,
