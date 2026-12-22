@@ -58,8 +58,9 @@ def test_kit_merge_and_tracker_write_land_in_the_ledger(kit_env, monkeypatch):
 
 
 def test_rotation_keeps_one_copy_and_read_spans_both(kit_env, monkeypatch):
+    from _kit import practice_ledger
     from bossy.lib import practice_capture as pc
-    monkeypatch.setattr(pc, 'CAP_BYTES', 400)
+    monkeypatch.setattr(practice_ledger, 'CAP_BYTES', 400)
     for i in range(30):
         pc.record_action('push', [f'b{i}'])
     f = pc._file('actions')
@@ -86,7 +87,7 @@ def test_world_poll_attributes_and_dedupes(kit_env, monkeypatch, tmp_path):
     from bossy.lib import practice_capture as pc
     for k in ('CLAUDECODE', 'CLAUDE_AGENT', 'KIT_AGENT', 'KIT_API_WHO', 'KIT_API_LEDGER'):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(pc, '_KNOWN', {})
+    pc._KNOWN.clear()   # one dict shared with _kit.practice_ledger: tap and poll read the same copy
     now, clk = time.time(), [-20]
     iso = lambda s: datetime.datetime.fromtimestamp(now + s, datetime.timezone.utc).isoformat()
     monkeypatch.setattr(paths, 'kit_stamp', lambda *a: iso(clk[0]))   # ledger and tap stamps on the test's clock

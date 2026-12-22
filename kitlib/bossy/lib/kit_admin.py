@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-60 helpers · L63-79 health · L82-152 mirrors · L155-323 org layer · L326-415 browser policy · L418-613 impact gate ·
-  L616-715 prepush · L718-864 land · L867-1527 land train · L1530-1648 weekly tests · L1651-1678 state lint ·
-  L1681-1734 precommit · L1737-1916 health verb"""
+  L616-699 prepush · L702-848 land · L851-1511 land train · L1514-1632 weekly tests · L1635-1662 state lint ·
+  L1665-1718 precommit · L1721-1900 health verb"""
 import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -689,7 +689,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
         other = [p for p in probs if p.get('code') != 'ORG-TERM']
         if other:
             print(f'pre-push: warning: kit-lint reports {len(other)} other problem(s) (python kitlib/bossy/kitbag.py lint)')
-        hits += commit_org_terms(revs, terms)
+        hits += notes.commit_org_terms(revs, terms)
     if hits:
         print(f'pre-push: BLOCKED - {len(hits)} problem(s):')
         for h in dict.fromkeys(hits):
@@ -697,22 +697,6 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
         print('Fix them (the kit is public and generic: org values belong in *.local.* files or localOnly paths), then push again.')
         return 1
     return 0
-
-
-def commit_org_terms(revs, terms, root=None):
-    """The pre-push 'ORG TERM commit <sha> adds' lines: an org term on an added line of any commit (prepush; land board refuses early)."""
-    rx, hits = [], []
-    for t in (t.strip() for t in terms if t.strip()):
-        stem = t.rstrip('*')
-        rx.append((t, re.compile(r'(?<![\w-])' + re.escape(stem) + ('' if t.endswith('*') else r'(?![\w-])'), 0 if stem != stem.lower() else re.I)))
-    for r0 in revs if rx else []:
-        for line in _git('show', '--format=', '--unified=0', '--no-color', r0, root=root)[1]:
-            if not line.startswith('+') or line.startswith('+++'):
-                continue
-            hit = next((t for t, x in rx if x.search(line)), None)
-            if hit:
-                hits.append(f'ORG TERM    commit {r0[:8]} adds "{hit}": {line[:120]}')
-    return hits
 
 
 # ---- land: one kit/* branch at a time rebases, tests and pushes main; FIFO lock entry with a board session (_kit.gate locks)
@@ -1027,7 +1011,7 @@ def land_board(agent, session, dir_, br, after, alone):
     print(land_wait_line(br), flush=True)
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
     terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(notes.org_terms())
-    org = commit_org_terms(_git('rev-list', f'{mb}..HEAD', root=dir_)[1] if mb else [], terms, root=dir_)
+    org = notes.commit_org_terms(_git('rev-list', f'{mb}..HEAD', root=dir_)[1] if mb else [], terms, root=dir_)
     if org:   # the train's push would refuse it (pre-push ORG TERM): refused here, before it boards
         print(f'LAND NOT READY {br}: {len(org)} org term(s) in its commits (the pre-push gate refuses them):', *org[:6], sep='\n  ')
         print('Remove them (reword or squash the commits), then land board again')

@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L18-64 verbs · L67-203 parse · L206-286 run · L289-316 dispatch"""
+Sections: L18-64 verbs · L67-203 parse · L206-315 run · L318-345 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -218,6 +218,35 @@ def pipe_closed(e):
     return True
 
 
+_PHASES = None
+
+
+def clock_phase(script, verb, named):
+    """'<script> <verb>[:<-Step>]' in crafty/vocab.json clockPhases -> {phase, task?} (bossy/lib/task_clock.py reads the rows); None = no clock row."""
+    global _PHASES
+    import os.path as osp, subprocess
+    from . import jsonio, paths, tracker
+    if _PHASES is None:
+        _PHASES = (jsonio.read_json(osp.join(paths.KITLIB, 'crafty', 'vocab.json'), {}) or {}).get('clockPhases') or {}
+    named = {k.lower().replace('_', ''): v for k, v in (named or {}).items()}
+    key, step = f'{script} {verb}', str(named.get('step') or '').lower()
+    ph = ((_PHASES.get(f'{key}:{step}') if step else None) or _PHASES.get(key)) if _PHASES else None
+    if not ph:
+        return None
+    tk, br = str(named.get('task') or ''), str(named.get('branch') or '')
+    d = str(named.get('dir') or named.get('worktree') or '')
+    if not tk and not br and d and osp.exists(d):
+        try:
+            br = subprocess.run(['git', '-C', d, 'branch', '--show-current'], capture_output=True, text=True, timeout=10).stdout.strip()   # param-ok: hang bound
+        except (OSError, subprocess.SubprocessError):
+            br = ''
+    rx = tracker.task_tag_rx() if not tk and br else ''
+    m = re.search(rx, br, re.I) if rx else None
+    if m:
+        tk = m.groupdict().get('id') or m.group(0)
+    return {'phase': str(ph), **({'task': tk} if tk else {})}
+
+
 def run_verb(script, verb, fn, tokens, usage=''):
     """Parse CLI tokens, log calls start/end events, execute verb handler fn, and return exit code."""
     tokens = list(tokens)
@@ -243,8 +272,8 @@ def run_verb(script, verb, fn, tokens, usage=''):
     clock = None
     if logon:
         log.write_log('calls', 'start', {'pid': os.getpid(), 'args': call_args(tokens[int(sub):])})
-        with contextlib.suppress(Exception):   # the task clock never fails a verb (bossy area: bossy/lib/task_clock.py)
-            clock = importlib.import_module('bossy.lib.task_clock').clock_phase(script, log.CALL['verb'], named)
+        with contextlib.suppress(Exception):   # the task clock never fails a verb
+            clock = clock_phase(script, log.CALL['verb'], named)
         if clock:
             log.write_log('clock', 'start', clock)
     try:

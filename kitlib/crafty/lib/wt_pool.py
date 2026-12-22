@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-77 slots · L80-128 worktrees · L131-450 lanes · L453-662 names · L665-752 helpers ·
-  L755-1210 branches · L1213-1243 sweep · L1246-1375 pool · L1378-1748 lease · L1751-1882 release · L1885-2125 sync ·
-  L2128-2241 pool verb · L2244-2476 sweep verb · L2479-2532 progress
+Sections: L19-26 git · L29-73 slots · L76-124 worktrees · L127-446 lanes · L449-658 names · L661-748 helpers ·
+  L751-1206 branches · L1209-1239 sweep · L1242-1325 pool · L1328-1698 lease · L1701-1832 release · L1835-2075 sync ·
+  L2078-2191 pool verb · L2194-2426 sweep verb · L2429-2482 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -11,6 +11,7 @@ import os.path as osp
 from _kit import clock, host, leases, os_, params, paths, status
 from _kit.config import BIRDS, bird_name   # noqa: F401  (envy kitlib re-exports both from here)
 from _kit.jsonio import read_json, read_state, write_atomic
+from _kit.leases import live_lease_row, slot_file
 from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 
@@ -26,11 +27,6 @@ def _last(r):
 
 
 # ---- slots: wt-slots/<leaf>.json leases; a slot = a worktree whose git dir holds claude-slot
-def slot_file(leaf):
-    """Return path to a slot's lease file."""
-    return osp.join(paths.kit_path('wt-slots', create=True), f'{leaf}.json')
-
-
 def read_slot_lease(f):
     """Read-KitSlotLease: the lease dict, None when missing or broken."""
     o = read_json(f) if osp.exists(f) else None
@@ -1318,37 +1314,6 @@ def pool_waiter_gone(agent, since):
     return not any(str(r.get('status') or '') != 'left' for r in rows) and any((clock.parse(r.get('beat'), naive=True) or s) >= s and r.get('beat') for r in rows)
 
 
-def move_slot_lease(l):
-    """Move-KitSlotLease: a dead holder's slot lease moves to the live agent whose board row lists the slot -> True."""
-    from _kit.leases import write_lease_log
-    from _kit.proc import pid_alive
-    from _kit.status import last_activity
-    if not (l.get('slot') and l.get('path')) or l.get('parked') or l.get('creating'):
-        return False
-    mp, now, beat = _full(l['path']), clock.now(naive=True), params.num('idle.beatMinutes')
-
-    def alive(r):
-        if r.get('pid') and pid_alive(int(r['pid']), r.get('pidStart')):
-            return True
-        a = last_activity(str(r.get('transcript') or ''), r, str(r.get('tool') or ''))
-        return bool(a and (now - a).total_seconds() / 60 < beat)
-    row = next((r for r in status.read_json_files(paths.kit_path('board')) if r.get('agent') and str(r.get('status') or '') != 'left'
-                and not (str(r.get('agent')) == str(l.get('agent') or '') and str(r.get('session') or '') == str(l.get('session') or ''))
-                and any(x and _same(x, mp) for x in r.get('worktrees') or []) and alive(r)), None)
-    if not row:
-        return False
-    write_lease_log('reclaim', 'slot', str(l['slot']), l, f"reclaim: moved to {row['agent']}, whose board row lists the slot ({l.get('agent')} has no live holder)")
-    l.update(agent=str(row['agent']), session=str(row.get('session') or ''), run=str(row.get('run') or ''))
-    for k in ('pid', 'pidStart', 'holderPid', 'holderStart', 'holder'):
-        l[k] = row.get(k)
-    l.update(at=paths.kit_stamp(), seen=paths.kit_stamp('stored', now), graceLeft=None, graceMin=None, released=None)
-    f = slot_file(osp.basename(mp))
-    if osp.exists(f):
-        write_atomic(f, json.dumps(l, indent=2, default=str))
-    write_lease_log('acquire', 'slot', str(l['slot']), l)
-    return True
-
-
 def lease_session(agent, verb):
     """Resolve-KitLeaseSession: the caller's board session, else the one live row named agent or <role>-agent."""
     rows = [r for r in status.read_json_files(paths.kit_path('board')) if str(r.get('status') or '') != 'left' and r.get('session')]
@@ -1358,21 +1323,6 @@ def lease_session(agent, verb):
             return str(s)
     by = [r for r in rows if agent and (str(r.get('agent')) == agent or str(r.get('agent')).endswith(f'-{agent}'))]
     return str(by[0]['session']) if len(by) == 1 else ''
-
-
-def live_lease_row(l):
-    """Look up live board row matching lease session ID, else None."""
-    if not str(l.get('session') or ''):
-        return None
-    r = read_json(osp.join(paths.kit_path('board'), f"{l['session']}.json"))
-    return r if isinstance(r, dict) and str(r.get('status') or '') != 'left' and not r.get('takenOverBy') and leases.holder_alive(r) is not False else None
-
-
-def slot_board_holder(l):
-    """Return live board row holding slot l within board.rowHours, else None."""
-    r = live_lease_row(l) if l.get('slot') else None
-    b = clock.parse((r or {}).get('beat') or (r or {}).get('joined'), naive=True)
-    return r if b and (clock.now(naive=True) - b).total_seconds() / 3600 < params.num('board.rowHours') else None
 
 
 # ---- lease: wt lease / pool slot allocation (o = parsed wt CLI namespace)

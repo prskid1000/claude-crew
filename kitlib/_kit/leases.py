@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L23-26 time · L29-73 holders · L76-362 leases
+Sections: L23-26 time · L29-73 holders · L76-403 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -235,8 +235,7 @@ def update_lease(l):
         l['graceMin'] = float(param('idle.graceMinutes'))   # read once: a running grace keeps its value
     left = float(l['graceMin']) - _minutes(now, _dt(l['seen']))
     if left <= 0 and l.get('slot'):   # past the grace: a live successor's board row lists the slot (crafty wt pool)
-        mv, hd = _slot_mover()
-        if mv and (mv(l) or hd(l)):   # moved to a successor, or its session's board row still beats: never re-leased
+        if move_slot_lease(l) or slot_board_holder(l):   # moved to a successor, or its session's board row still beats: never re-leased
             return True
     import math
     l['graceLeft'] = max(0, math.ceil(left))
@@ -246,13 +245,55 @@ def update_lease(l):
     return left > 0
 
 
-def _slot_mover():
-    """Return (move_slot_lease, slot_board_holder) helpers from crafty.lib.wt_pool, or (None, None) if unavailable."""
-    try:
-        from crafty.lib.wt_pool import move_slot_lease, slot_board_holder
-        return move_slot_lease, slot_board_holder
-    except ImportError:
-        return None, None
+def slot_file(leaf):
+    """Return path to a slot's lease file."""
+    return osp.join(paths.kit_path('wt-slots', create=True), f'{leaf}.json')
+
+
+def move_slot_lease(l):
+    """Move-KitSlotLease: a dead holder's slot lease moves to the live agent whose board row lists the slot -> True."""
+    from . import clock, params
+    from .status import last_activity
+    if not (l.get('slot') and l.get('path')) or l.get('parked') or l.get('creating'):
+        return False
+    mp, now, beat = paths.full(l['path']), clock.now(naive=True), params.num('idle.beatMinutes')
+
+    def alive(r):
+        if r.get('pid') and pid_alive(int(r['pid']), r.get('pidStart')):
+            return True
+        a = last_activity(str(r.get('transcript') or ''), r, str(r.get('tool') or ''))
+        return bool(a and (now - a).total_seconds() / 60 < beat)
+    row = next((r for r in read_json_files(paths.kit_path('board')) if r.get('agent') and str(r.get('status') or '') != 'left'
+                and not (str(r.get('agent')) == str(l.get('agent') or '') and str(r.get('session') or '') == str(l.get('session') or ''))
+                and any(x and paths.same(x, mp) for x in r.get('worktrees') or []) and alive(r)), None)
+    if not row:
+        return False
+    write_lease_log('reclaim', 'slot', str(l['slot']), l, f"reclaim: moved to {row['agent']}, whose board row lists the slot ({l.get('agent')} has no live holder)")
+    l.update(agent=str(row['agent']), session=str(row.get('session') or ''), run=str(row.get('run') or ''))
+    for k in ('pid', 'pidStart', 'holderPid', 'holderStart', 'holder'):
+        l[k] = row.get(k)
+    l.update(at=paths.kit_stamp(), seen=paths.kit_stamp('stored', now), graceLeft=None, graceMin=None, released=None)
+    f = slot_file(osp.basename(mp))
+    if osp.exists(f):
+        write_atomic(f, json.dumps(l, indent=2, default=str))
+    write_lease_log('acquire', 'slot', str(l['slot']), l)
+    return True
+
+
+def live_lease_row(l):
+    """Look up live board row matching lease session ID, else None."""
+    if not str(l.get('session') or ''):
+        return None
+    r = read_json(osp.join(paths.kit_path('board'), f"{l['session']}.json"))
+    return r if isinstance(r, dict) and str(r.get('status') or '') != 'left' and not r.get('takenOverBy') and holder_alive(r) is not False else None
+
+
+def slot_board_holder(l):
+    """Return live board row holding slot l within board.rowHours, else None."""
+    from . import clock, params
+    r = live_lease_row(l) if l.get('slot') else None
+    b = clock.parse((r or {}).get('beat') or (r or {}).get('joined'), naive=True)
+    return r if b and (clock.now(naive=True) - b).total_seconds() / 3600 < params.num('board.rowHours') else None
 
 
 def release_lease(agent, r):
