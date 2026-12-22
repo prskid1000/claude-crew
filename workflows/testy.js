@@ -321,7 +321,7 @@ const CHECK = (it, extra = '') => `${PY} '${Q}' finalize -RunDir '${R.runDir}' -
 const CHECK_FAILS ='EXIT=1 (+ a FAILED line: it crashed, read the error) = a problem it names (a doc row no check covers: give a check its row id or case; a doc check without a screenshot: capture it from the UI)'
 
 let PLANJ = null
-const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: NOT_TESTED with their cause, not running on.` : '' }
+const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: keep testing them (time is never a NOT_TESTED cause).` : '' }
 function testPrompt(it, L) {
  return `You are checky (role test, kind ${it.retest ? 'regression' : 'task'}). Test ONE tester guide on the test environment and return a verdict per check.
 

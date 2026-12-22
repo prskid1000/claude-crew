@@ -172,6 +172,14 @@ def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy ru
     assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
 
 
+def test_plan_past_p90_keeps_testing():   # dec-kit-ask-3: an item past its p90 keeps testing, never NOT_TESTED for time
+    rec = recorded(budget='{}')
+    rec = {**rec, 'output': rec['output'] + '\nPLAN ' + json.dumps({'tasks': [{'code': 'F1', 'p50': 10, 'p90': 20, 'checks': 4}], 'levers': ['api first'], 'order': ['F1']})}
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **RUNS[0][0]}, {**RUNS[0][1], 'record-args': rec})
+    test = next(c['prompt'] for c in out['calls'] if c['label'] == 'test:F1')
+    assert 'p90 20' in test and 'Past the p90 with checks left: keep testing them' in test and 'not running on' not in test, test
+
+
 def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps / runOf: envFixWaitMinutes N = N one-minute decide wait steps
     args, replies = RUNS[1][0], dict(RUNS[1][1])
     replies['envfix-wait:L1'] = [{'ok': False, 'output': 'PENDING envfix-abc'}] * 3
