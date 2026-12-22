@@ -2,7 +2,7 @@
 tracker retag, the secret store, deploy run kinds, data stores, transcripts, the device registry, browser engines, login surfaces,
 local-env caps off. Vendor CLIs faked (fake_exe); a missing function, verb or vendor fails.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area adapters. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, re, sys
+import inspect, json, os, re, sys
 import os.path as osp
 
 import pytest
@@ -10,6 +10,7 @@ import pytest
 from helpers import kitfn, set_json
 
 TI = 'crafty.lib.task_items'   # tags, kinds and task order
+FAKES = ('fk', 'fkt', 'fkl')   # trackers these tests register (the registry is per process)
 
 
 def _need(kind, name, mod=''):
@@ -96,7 +97,8 @@ def tags(kit_conf):
 
 
 def _tag_fallback(t):
-    t['set']('T1', ['key=SHOP-CAT-004', 'kind=Bug', 'wave=3'])
+    out = t['set']('T1', ['key=SHOP-CAT-004', 'kind=Bug', 'wave=3'])
+    assert '**Tags:**' in t['mem']['T1']['description'], (out, t['mem']['T1'])
     return bool(re.search(r'\*\*Tags:\*\* bug, catalogue, shop(\r?\n|$)', t['mem']['T1']['description'])) and ','.join(t['get']('T1')) == 'bug,catalogue,shop'
 
 
@@ -136,10 +138,10 @@ def _tag_names(t):
 
 
 TAGS = {
-    'trackers': lambda t: len([n for n in t['ad'].ADAPTERS['tracker'] if n not in ('fk', 'fkt')]) >= 10,
-    'trackerNative': lambda t: ' '.join(sorted(n for n in t['ad'].ADAPTERS['tracker'] if n not in ('fkt',) and t['ad'].has_cap('tracker', n, 'labels'))) == NAT_T,
-    'trackerRemove': lambda t: not [n for n in NAT_T.split() if n != 'jira-server' and 'remove' not in str(t['ad'].ADAPTERS['tracker'][n].get('labels'))],
-    'trackerFallback': lambda t: not [n for n, v in t['ad'].ADAPTERS['tracker'].items() if not t['ad'].has_cap('tracker', n, 'labels') and 'describe' not in v and '*' not in v],
+    'trackers': lambda t: len([n for n in t['ad'].ADAPTERS['tracker'] if n not in FAKES]) >= 10,
+    'trackerNative': lambda t: ' '.join(sorted(n for n in t['ad'].ADAPTERS['tracker'] if n not in FAKES and t['ad'].has_cap('tracker', n, 'labels'))) == NAT_T,
+    'trackerRemove': lambda t: not [n for n in NAT_T.split() if n != 'jira-server' and "'remove'" not in inspect.getsource(t['ad'].ADAPTERS['tracker'][n]['labels'])],
+    'trackerFallback': lambda t: not [n for n, v in t['ad'].ADAPTERS['tracker'].items() if n not in FAKES and not t['ad'].has_cap('tracker', n, 'labels') and 'describe' not in v and '*' not in v],
     'hostNative': lambda t: ' '.join(sorted(n for n, v in t['ad'].ADAPTERS['git-host'].items() if 'mr.labels' in v)) == NAT_H,
     'fallbackLine': _tag_fallback, 'noState': _tag_no_state, 'stateGone': _tag_state_gone, 'bugByTag': _tag_bug, 'bugGaps': lambda t: _tag_bug(t, gaps=True),
     'namingOffWave': _tag_naming_off_wave, 'names': _tag_names}
@@ -341,39 +343,38 @@ def test_deploy_run_ssh_and_no_row(deploy):
 # ---- data stores: redis and search engines answer schemaSizes rows from their own APIs (no SQL); SQL over REST; no marks / temp caps
 @pytest.fixture
 def ds(kit_conf, fake_exe, monkeypatch):
-    import _kit.net
     from _kit import adapters
+    from envy.lib import config as envy_config, kitlib as envy_kitlib
     kit_conf({})
     for e in ('redis', 'opensearch', 'elasticsearch'):
         _need('db-engine', e, 'envy.lib.db_engines')
     fake_exe('redis-cli', lambda a, i: 'used_memory:20971520\ndb0:keys=30,expires=0\ndb1:keys=10,expires=0')
     sql = []
 
-    def http(method, uri, body=None, headers=None):
+    def http(method, uri, body=None, timeout=30, headers=None, raise_errors=True):
         if method.lower() == 'post':
             b = body if isinstance(body, str) else json.dumps(body, separators=(',', ':'))
             sql.append(f'{uri} {b}')
             if '"cursor":"c1"' in b:
-                return {'rows': [['d', 4]]}
-            return {'columns': [{'name': 'org'}], 'rows': [['a', 1], ['b', 2]], 'cursor': 'c1', 'schema': [{'name': 'org'}], 'datarows': [['c', 3]]}
-        return [{'index': 'orders', 'docs.count': '12', 'store.size': '3'}, {'index': '.kibana', 'docs.count': '1', 'store.size': '1'}]
-    monkeypatch.setattr(_kit.net, 'http', http)
-    from envy.lib import config as envy_config
-    monkeypatch.setattr(envy_config, 'le', lambda: {'envs': {'x': {'db': {'host': 'h', 'port': 1}}}})   # local env x: its db row
-    env = {'e': 'x', 'env': {'REDISCLI_AUTH': 'x'}}
-    return {'ad': adapters.ADAPTERS['db-engine'], 'sql': sql, 'a': env}
+                return 200, {'rows': [['d', 4]]}
+            return 200, {'columns': [{'name': 'org'}], 'rows': [['a', 1], ['b', 2]], 'cursor': 'c1', 'schema': [{'name': 'org'}], 'datarows': [['c', 3]]}
+        return 200, [{'index': 'orders', 'docs.count': '12', 'store.size': '3'}, {'index': '.kibana', 'docs.count': '1', 'store.size': '1'}]
+    monkeypatch.setattr(envy_kitlib, 'http', http)
+    row = lambda eng: {'db': {'host': 'h', 'port': 1, 'engine': eng}}   # noqa: E731  a local env per engine: its db row
+    monkeypatch.setattr(envy_config, 'le', lambda: {'envs': {e: row(e) for e in ('redis', 'opensearch', 'elasticsearch')}})
+    return {'ad': adapters.ADAPTERS['db-engine'], 'sql': sql, 'a': {'env': {'REDISCLI_AUTH': 'x'}}}
 
 
 @pytest.mark.parametrize('check', ['redis', 'search', 'searchSql', 'nocaps'])
 def test_data_store(ds, check):
     d, a = ds['ad'], ds['a']
     if check == 'redis':
-        assert '|'.join(d['redis']['sizes'](a, 'sizes')) == 'db0\t30\t15|db1\t10\t5'
+        assert '|'.join(d['redis']['sizes']({**a, 'e': 'redis'}, 'sizes')) == 'db0\t30\t15|db1\t10\t5'
     elif check == 'search':
-        assert '|'.join(d['opensearch']['sizes'](a, 'sizes')) == 'orders\t12\t3'
+        assert '|'.join(d['opensearch']['sizes']({**a, 'e': 'opensearch'}, 'sizes')) == 'orders\t12\t3'
     elif check == 'searchSql':
-        es = ','.join(':'.join(map(str, r)) for r in d['elasticsearch']['sql']({**a, 'sql': 'SELECT org FROM orders;'}, 'sql'))
-        os_ = ','.join(':'.join(map(str, r)) for r in d['opensearch']['sql']({**a, 'sql': 'SELECT org FROM orders'}, 'sql'))
+        es = ','.join(':'.join(map(str, r)) for r in d['elasticsearch']['sql']({**a, 'e': 'elasticsearch', 'sql': 'SELECT org FROM orders;'}, 'sql'))
+        os_ = ','.join(':'.join(map(str, r)) for r in d['opensearch']['sql']({**a, 'e': 'opensearch', 'sql': 'SELECT org FROM orders'}, 'sql'))
         s = ds['sql']
         assert es == 'a:1,b:2,d:4' and os_ == 'c:3' and s[0].startswith('http://h:1/_sql?format=json ') and '"query":"SELECT org FROM orders"' in s[0]
         assert s[1] == 'http://h:1/_sql?format=json {"cursor":"c1"}' and s[2].startswith('http://h:1/_plugins/_sql ') and not d['redis'].get('sql')
