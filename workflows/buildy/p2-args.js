@@ -28,8 +28,7 @@ const RT = (A.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
 const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/"}, "durable": {}}
 const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
 const PATHS = (/^([A-Za-z]:|[\\/])/.test(KIT) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
- '\nKit commands run in Bash as written.' +
- '\nRelayed chat not about this run\'s items is the coordinator\'s: ignore it, do every step.'
+ '\nKit commands run in Bash as written.'   // relayed chat: AGENTS.md "Agent contract"
 if (!A.brief || !Array.isArray(A.agents) || !A.agents.length) throw new Error('args.brief and args.agents[] are required')
 const DEPS = Object.fromEntries(A.agents.map((a) => [a.id, ls(a.dependsOn)]))
 for (const [id, ps] of Object.entries(DEPS)) for (const p of ps) if (!(p in DEPS) || p === id) throw new Error(`agents[${id}].dependsOn: unknown or self area '${p}'`)
@@ -205,8 +204,9 @@ async function recordTasks(run, a, ph) {
 }
 // ---- budget: over the cap refused; at stopAt the rest -> next
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
-async function measure(phaseName) {
- const r = await runStep(`python -X utf8 ${ORCH} budget -Run '${RUN}' -Json`, 'budget', phaseName).catch(() => null)
+// pre: end commands first, same step (budget's line last)
+async function measure(phaseName, pre = []) {
+ const r = await runStep([...pre, `python -X utf8 ${ORCH} budget -Run '${RUN}' -Json`].join('; '), 'budget', phaseName).catch(() => null)
  try { BUD.spent = JSON.parse(r.output).spent; BUD.guess = 0 } catch {}
 }
 async function gate(phaseName) {

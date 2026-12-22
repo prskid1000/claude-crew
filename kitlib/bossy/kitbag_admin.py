@@ -747,7 +747,7 @@ function mock(label) {
   case 'close': case 'hold': case 'add-followups': return { ok: true, output: 'published' }
   case 'prepare': return { ok: true, output: 'RUN ' + JSON.stringify({ ...SAMPLE['testy'], left: [{ id: 't3', reason: 'not live' }] }) }
   case 'load-run': return { ok: true, output: 'RUN ' + JSON.stringify(SAMPLE['testy']) }
-  case 'prep': case 'prep-retry': return { ok: true, record: 'ok', prep: JSON.stringify({ work: 3, groups: 1, sec: 20, steps: ['signals'], digest: '/ws/.claude/<runtime>/logs/retros/digest.md', at: '2026-01-01T00:00:00', minutes: 30 }) }
+  case 'prep': case 'prep-retry': return { ok: true, record: 'ok', prep: JSON.stringify({ work: 3, groups: 1, sec: 20, steps: ['signals'], digest: '/ws/.claude/<runtime>/logs/retros/digest.md', at: '2026-01-01T00:00:00', minutes: 30 }), route: mock('route').output }
   case 'analyse': return { proposals: [{ file: `${kit}/skills/crafty/LESSONS.md`, change: 'add-lesson', text: 'x', evidence: '2 signals', occurrences: 2, confidence: 'high' }] }
   case 'route': return { ok: true, output: JSON.stringify({ digest: '/ws/.claude/<runtime>/logs/retros/digest-kit.md', kit: 3, areas: [{ area: 'bossy', digest: '/ws/.claude/<runtime>/logs/retros/digest-bossy.md', n: 2 }], judges: 2, booked: 4, pending: 1, dropped: 0, faults: 0, ask: '' }) }
   case 'judge': case 'land': return { applied: ['x'], proposedForApproval: ['fix y [g-00000001]'], rejected: [], report: 'r.md' }

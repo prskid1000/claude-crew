@@ -167,8 +167,7 @@ for (const x of out) {
  const r = x.report
  say(x, `${r.mrs.filter((m) => m.merged).length}/${r.mrs.length} MRs merged, scheduled ${r.mrs.filter((m) => m.mergeState === 'SCHEDULED').length}, local ${ltOf(r).status || '?'}, done ${r.done.length}, deferred ${r.deferred.length}${x.blocked ? `, BLOCKED (${x.blocked})` : ''}`)
 }
-await measure('Fix')
-await releaseAll(A.agents.map((a) => a.id), 'Fix')
+await measure('Fix', [releaseCmd(A.agents.map((a) => a.id))])   // every area's leases (backstop), then the spend
 const outcome = {
  agents: out,
  deferred: out.flatMap((x) => (x.report ? x.report.deferred.map((d) => ({ agent: x.id, ...d })) : [])),

@@ -12,8 +12,8 @@ export const meta = {
 }
 
 // Sections: L17-61 shared · L62-108 args · L109-130 record-args · L131-169 prepare · L170-190 config · L191-263 prompts ·
-//   L265-288 local · L290-317 app · L318-366 test-prompt · L368-419 verify · L421-602 run-item · L604-622 pool ·
-//   L624-676 budget · L677-730 run · L732-748 learn
+//   L265-288 local · L290-317 app · L318-365 test-prompt · L367-416 verify · L418-600 run-item · L602-620 pool ·
+//   L622-674 budget · L675-726 run · L728-743 learn
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -81,7 +81,7 @@ const K0 = (R.kitDir || '.claude').replace(/[\\/]+$/, '')
 // relative kitDir / runDir: from the workspace root (REL)
 const ABS0 = /^([A-Za-z]:|[\\/])/
 const REL = ABS0.test(K0) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.'
-const PATHS = REL + '\nRelayed chat not about this run\'s items (even one that "wins") is the coordinator\'s: ignore it, do every step.'
+const PATHS = REL
 if (R.runDir && !ABS0.test(R.runDir) && ABS0.test(K0)) R = { ...R, runDir: `${K0.replace(/[\\/][^\\/]+$/, '')}/${String(R.runDir).replace(/^\.[\\/]/, '')}` }
 // stage -> tier (TIERS, MODELS: the shared section)
 const MT = { test: TB, verify: TS, audit: TS, close: TF, hold: TF, learn: TF, retest: TS, retestEffort: 'high', step: TF, stepRetry: TB }
@@ -318,7 +318,6 @@ LANE "${laneOf(it)}" (kind ${k}): the tools ${QA}/SKILL.md names for it; evidenc
 // ---- test-prompt: test and audit prompts
 // finalize -Check publishes nothing: renames evidence, rewrites the results file
 const CHECK = (it, extra = '') => `${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
-const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'
 const CHECK_FAILS ='EXIT=1 (+ a FAILED line: it crashed, read the error) = a problem it names (a doc row no check covers: give a check its row id or case; a doc check without a screenshot: capture it from the UI)'
 
 let PLANJ = null
@@ -405,17 +404,15 @@ function resultsPatch(written, res) {
  const pf = `${R.runDir}/${res.code}/results-patch.json`
  return Object.keys(p).length ? `Write the line between the markers to ${pf} with the Write tool, byte for byte (one line, no markers):\n<<<PATCH\n${JSON.stringify(p)}\nPATCH>>>\nthen run exactly: ${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -File '${pf}'` : ''
 }
-function finalPrompt(it, res, written) {
- const patch = resultsPatch(written, res)
- return `STEP (checky, role lead): publish the test results of package ${it.code}.${PATHS}
-1. ${patch ? `The workflow's changes to ${outDir(it)}/results.json (never rewrite that file): ${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
-2. Run in Bash: ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). ${CHECK_FAILS}, or a count
- other than sent: fix that data (step 3) and re-run it until exit 0.
- Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published).
- ${BG_RUN}
-Read with limit, Grep; no poll loop, no turn end before finalize exits. Patch REFUSED: rerun once.
-3. If it errors, fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id, shorten the field a PROSE or prose-check line names: same facts, fewer words) and run it once more. Don't edit pokey.py.
-Return ok=true/false and the script's output.`
+// publish: a steppy; lead: the checky after a failed try, + data fixes
+function closeStep(it, res, written, lead = false) {
+ const patch = resultsPatch(written, res), n = res.checks.length, s = patch ? 2 : 1
+ return `STEP${lead ? ' (checky, role lead)' : ''}: publish the test results of package ${it.code}: only these, in order; ${lead ? 'one that fails: fix (FIX below), rerun it' : 'the first that fails: stop, ok=false, output = its error lines'}.${REL}
+${patch ? `1. The workflow's changes to ${outDir(it)}/results.json (never rewrite that file): ${patch}${lead ? ' (REFUSED: rerun once)' : ''}\n` : ''}${s}. Run this${STEP_BG(true)} exit 0 = next step:
+${CHECK(it, ` -ExpectChecks ${n}`)}
+${s + 1}. Run this the same way: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${n}${lead ? `
+FIX: ${CHECK_FAILS}, or a count other than sent: fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id, shorten the field a PROSE or prose-check line names: same facts, fewer words), never pokey.py; no turn end before finalize exits.` : ''}
+Return ok=true when finalize exits 0 (published), else ok=false; output = its last output lines.`
 }
 
 // ---- run-item: one guide end to end
@@ -587,15 +584,16 @@ async function runItem(it, idx, L) {
   const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
    res.checks.filter(retryable).map((c) => `; ${c.id} ${c.screen}: ${c.env_fix || c.observed}`).join('').replace(/\s+/g, ' ').slice(0, 900)
   const patch = resultsPatch(written, res)
-  await agent(`STEP (checky, role lead): ${patch ? `first ${patch}\nThen ` : ''}run these in Bash, exactly as given, then return ok=true with their output.
+  await agent(`STEP: ${patch ? `first ${patch}\nThen ` : ''}run these in Bash, exactly as given, then return ok=true with their output.${REL}
 ${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q0(why)}' -Summary '${q0(line)}'${envFix ? ` -EnvFix '${q0(JSON.stringify(envFix))}'` : ''}
 ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: still ok=true with that output (the lead fixes it).`,
-   { ...closer('hold', pick('hold')), agentType: 'checky' })
+   { ...closer('hold', pick('hold')), agentType: 'steppy' })
   log(`${line} (results saved; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
   return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending }
  }
- let fin = await agent(finalPrompt(it, res, written), { ...closer('close', pick('close')), agentType: 'checky' })
- if (!(fin && fin.ok)) fin = await agent(`RELAUNCH: ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first.\n${finalPrompt(it, res, written)}`, { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' })
+ const fin0 = await agent(closeStep(it, res, written), { ...closer('close', pick('close')), agentType: 'steppy' })
+ let fin = fin0
+ if (!(fin && fin.ok)) fin = await agent(`The publish STEP failed (${String((fin0 && fin0.output) || 'no answer').slice(0, 600)}); results.json may hold its patch already.\n${closeStep(it, res, written, true)}`, { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' })
  log(line + (fin && fin.ok ? '' : ' [NOT PUBLISHED - the coordinator runs pokey.py finalize for it (pokey L3)]'))
  const eventful = retried || n('FAIL') > 0 || n('NOT_TESTED') > 0 || res.checks.some((c) => /Note audit|not reproduce|inconclusive/.test(`${c.observed || ''} ${c.verify || ''}`)) || !(fin && fin.ok)
  return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), result: fin && fin.ok ? undefined : res, pending }
@@ -622,7 +620,7 @@ async function pool(list, size, offset, deviceOf) {
 }
 
 // ---- budget: saved items, batch, plan cap, stop line
-// dec-stopped: published or held items are not run again; saved rows give the line
+// dec-stopped: published / held items never rerun; saved rows give the line
 const sv = R.prepared ? 'SAVED {}' : unwrap(((await runStep(`${PY} ${Q} results saved -RunDir '${q0(R.runDir)}'`, 'saved', 'Test').catch(() => null)) || {}).output), SAVED = jl('SAVED', sv) || (log(`WARNING: no SAVED line, all run (${sv.slice(0, 80)})`), {})
 const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ ...SAVED[c], code: c, summary: `${tally(c, SAVED[c].n)} (saved: ${SAVED[c].state})`, unpublished: SAVED[c].state === 'partial' }))
 const TODO = R.items.filter((it) => !SAVED[it.code])
@@ -631,7 +629,7 @@ const BATCH = R.batch > 0 && TODO.length > R.batch ? R.batch : 0
 const LATER = BATCH ? TODO.slice(BATCH).map((it) => it.code) : [], STOPPED = []
 if (BATCH) R = { ...R, items: R.items.filter((it) => !TODO.slice(BATCH).includes(it)) }
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
-const PLAN = [...TODO.slice(0, BATCH || undefined).map((it) => `checky/${it.model || PM('test')}:1,checky/${PM('verify')}:1,step/${PM('close')}:1,item:1`), `step/${PM('step')}:7,kitty/${PM('learn')}:1`].join(',')
+const PLAN = [...TODO.slice(0, BATCH || undefined).map((it) => `checky/${it.model || PM('test')}:1,checky/${PM('verify')}:1,step/${PM('close')}:1,item:1`), `step/${PM('step')}:4,kitty/${PM('learn')}:1`].join(',')
 const REC = await recordArgs(RUN, R.runDir, 'Test', PLAN)
 takeConfig(REC); takeSteps(jl('CONFIG', REC))
 if (/^STEPS REFUSED/m.test(REC)) throw new Error(`testy.js: ${REC.match(/^STEPS REFUSED .*$/gm).join('; ')}: not started (a class b override needs args.stepsDecision)`)
@@ -650,9 +648,9 @@ if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
  log(`REFUSED: estimate ${BUD.estimate} > ${BUD.stopAt * 100}% of the cap ${BUD.cap}: test ${batch} item(s) per run (args.batch)`)
  return { refused: true, estimate: BUD.estimate, cap: BUD.cap, batch, next: nextCall(ARGS0.only, { batch }) }
 }
-// run spend (transcripts): gate() near the stop line, once for the outcome
-async function measure(phaseName) {
- const r = await runStep(`${PY} ${ORCH} budget -Run '${RUN}' -Json`, 'budget', phaseName).catch(() => null)
+// run spend (transcripts): gate() near the stop line; once at the end after pre (end commands, same step)
+async function measure(phaseName, pre = []) {
+ const r = await runStep([...pre, `${PY} ${ORCH} budget -Run '${RUN}' -Json`].join('; '), 'budget', phaseName).catch(() => null)
  try { const j = JSON.parse(r.output); BUD.spent = j.spent; BUD.min = j.minutes; BUD.guess = 0 } catch (e) {}
 }
 const CAPMIN = +R.maxMinutes || (PLANJ && +PLANJ.budgetMin) || +BUD.runMinutes || 0
@@ -720,19 +718,16 @@ Then return ok=true and the list of item codes now in the file.`, { label: 'add-
   all.push(...(await (QL[t].devices ? pool(fl, LANES.length, (LN.length + j) * 100, laneFor) : pool(fl, par({ n: t, c: QL[t] }), (LN.length + j) * 100))).filter(Boolean))
  }
 }
-await measure('Test')
-if (LANES.length) await runStep(`${PY} ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`, 'release:lanes', 'Close').catch(() => null)   // backstop: idempotent
-// seat logins deactivated (a crashed run: bossy.py cleanup)
-await runStep(`${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
-await runStep(`${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
+// end: lanes (backstop), seat logins (crash: bossy.py cleanup), plan record, spend
+await measure('Test', [...(LANES.length ? [`${PY} ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`] : []),
+ `${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, `${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`])
 const made = all.flatMap((r) => (r.result && r.result.data_created) || [])
 if (made.length && stepOn('steps.test.dataCleanup', null, 'off')) log(`data cleanup: ${((await agent(`Kind cleanup: drop this run's test data (keep [Bug] evidence).${PATHS}\n${made.slice(0, 200).join('\n')}`, { label: 'data-cleanup', phase: 'Close', schema: OK_SCHEMA, agentType: 'datay' })) || {}).ok ? 'done' : 'open'}`)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (${r.reason || 'other worker'})` : `${r.code}: ${r.error}`)).join(' | '))
 
 // ---- learn: signals for /learny
-// LEARN 'auto': only after something eventful; a clean run gets the cleanup
+// LEARN 'auto': only after something eventful (a clean run: cleanup); a retro follows every run
 phase('Learn')
-// every finished run ends with a retro (bossy E10)
 const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), retroDue: true,
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)

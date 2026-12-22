@@ -92,7 +92,7 @@ def test_prepstep_waiting_reruns_in_one_agent():   # slow is no break: WAITING r
 
 
 # ---- a whole run (runItem, pool, the prompt builders testPrompt / seatBlock / localBlock / appBlock / laneBlock / planBlock /
-# auditPrompt / verifyPrompt / finalPrompt / recordArgs) on canned checks: the step order and verdicts it reaches
+# auditPrompt / verifyPrompt / closeStep / recordArgs) on canned checks: the step order and verdicts it reaches
 def check(i, res, **k):
     return {'id': i, 'subtask_id': 'T-1', 'screen': 's', 'result': res, 'what_was_done': 'w', 'observed': 'o', 'evidence': [], 'attempts': 1, **k}
 
@@ -102,7 +102,7 @@ def checks(code, *rows):
 
 
 STEP = {'ok': True, 'output': 'EXIT=0'}
-TAIL = {'budget': [{'ok': True, 'output': '{"spent": 1, "minutes": 1}'}] * 3, 'seat-logins': STEP, 'plan-record': STEP, 'learn': {'signals': 1},
+TAIL = {'budget': [{'ok': True, 'output': '{"spent": 1, "minutes": 1}'}] * 3, 'learn': {'signals': 1},
         'saved': {'ok': True, 'output': 'SAVED {}'}}
 F12 = [{'code': c, 'title': c, 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]} for c in ('F1', 'F2', 'F3')]
 LANES = {'app': {'kind': 'app', 'devices': True, 'followUp': 'web'}, 'web': {'kind': 'web'}}
@@ -116,7 +116,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'retest-strong:F1': checks('F1', check('C4', 'PASS'), check('C2n', 'PASS')),
       'verify:F1': {'verdicts': [{'id': 'C3', 'outcome': 'refuted', 'attempts': 1, 'observed': 'fine', 'evidence': [], 'basis': 'a.js:3'}]},
       'close:F1': STEP},
-     ['saved', 'record-args', 'test:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     ['saved', 'record-args', 'test:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'learn'],
      'DONE: F1: pass 5/5, fail 0, not tested 0, out of scope 0, pending 0'),
     ({'localEnv': 'dev', 'lanes': [{'n': 1, 'name': 'p1', 'serial': 'emu-1'}],
       'items': [{'code': 'L1', 'title': 'Two', 'guideFile': 'g2.md', 'lane': 'app', 'localParts': ['!3'], 'subtasks': [{'id': 'T-2', 'name': 'n'}]}]},
@@ -126,7 +126,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'envfix-ask:L1': [{'ok': True, 'output': 'ASKED envfix-abc'}] * 2, 'envfix-wait:L1': [{'ok': True, 'output': 'ANSWERED seeded'}] * 2,
       'hold:L1': STEP, 'release:p1': STEP, 'add-followups': STEP, 'release:lanes': STEP, 'test:L1W': checks('L1W', check('C2', 'PASS')), 'close:L1W': STEP},
      ['saved', 'record-args', 'test:L1@p1', 'retest:L1@p1', 'retest-strong:L1@p1'] + ['envfix-ask:L1', 'envfix-wait:L1', 'envfix-retest:L1@p1'] * 2 +
-     ['hold:L1', 'release:p1', 'add-followups', 'test:L1W', 'close:L1W', 'budget', 'release:lanes', 'seat-logins', 'plan-record', 'learn'],
+     ['hold:L1', 'release:p1', 'add-followups', 'test:L1W', 'close:L1W', 'budget', 'learn'],
      'DONE: L1: pass 0/2, fail 0, not tested 1, out of scope 0, pending 1 | L1W: pass 1/1, fail 0, not tested 0, out of scope 0, pending 0'),
     ({'items': [{'code': 'F1', 'title': 'One', 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]}]},   # a retry's FAILs count
      {**TAIL, 'record-args': recorded(budget='{}'),
@@ -134,13 +134,13 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'retest-strong:F1': checks('F1', check('C4', 'PASS'), check('C1', 'FAIL', defect='own'), check('X1', 'FAIL', defect='new')),
       'verify:F1': {'verdicts': [{'id': i, 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'} for i in ('X1', 'X2')]},
       'close:F1': STEP},
-     ['saved', 'record-args', 'test:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     ['saved', 'record-args', 'test:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'learn'],
      'DONE: F1: pass 4/6, fail 2, not tested 0, out of scope 0, pending 0'),
     ({'items': F12},   # a resumed run (dec-stopped): F1 published by the stopped try is not run again, its saved rows give its line
      {**TAIL, 'record-args': recorded(budget='{}'), 'saved': {'ok': True, 'output': 'SAVED {"F1":{"state":"published","n":{"PASS":1,"FAIL":1}},"F3":{"state":"partial","n":{"PASS":2}}}'},
       'test:F2': checks('F2', check('C1', 'FAIL', defect='own')), 'close:F2': STEP,
       'verify:F2': {'verdicts': [{'id': 'C1', 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'}]}},
-     ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'seat-logins', 'plan-record', 'learn'],
+     ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'learn'],
      'DONE: F1: pass 1/2, fail 1, not tested 0, out of scope 0, pending 0 (saved: published) | F3: pass 2/2, fail 0, not tested 0, out of scope 0, pending 0 (saved: partial) | F2: pass 0/1, fail 1, not tested 0, out of scope 0, pending 0'),
 ]
 
@@ -160,6 +160,14 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert steps and all('timeout 90 bash -c "until grep -q EXIT=' in p and 'leave that line out' in p and 'never cat' in p and '600000' not in p for p in steps), steps[:1]
     fg = [p for p in steps if 'at most 120000 ms' in p]   # foreground: EXIT= proves the exit; a call moved to the background is waited on, never rerun
     assert fg and all('as `<command>; echo EXIT=$?`' in p and 'never rerun it' in p and 'the EXIT= line stays out of the output' in p for p in fg), fg[:1]
+
+
+def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy runs the commands; its failure: a checky lead with the FIX rule
+    args, replies = RUNS[0][0], {**RUNS[0][1], 'close:F1': {'ok': False, 'output': 'EXIT=1 FAILED C9 no row'}, 'close-retry:F1': STEP}
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
+    by = {c['label']: c for c in out['calls']}
+    assert by['close:F1']['agentType'] == 'steppy' and 'FIX:' not in by['close:F1']['prompt'] and 'finalize -RunDir' in by['close:F1']['prompt'], out
+    assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
 
 
 def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps / runOf: envFixWaitMinutes N = N one-minute decide wait steps
@@ -206,7 +214,7 @@ def test_learny_five_phases_land_only_fix_verdicts():
     calls = {c['label']: c for c in out['calls']}
     assert sorted(calls) == ['close', 'judge:bossy', 'judge:kit', 'land:bossy', 'land:bossy~ship', 'prep', 'review:bossy', 'route'] and calls['land:bossy']['phase'] == 'Land'   # no kit lander: no fix, no lesson
     assert calls['review:bossy']['agentType'] == 'revy' and 'abc1234' in calls['review:bossy']['prompt'] and 'land board' in calls['land:bossy~ship']['prompt']   # a workflow agent cannot start revy: its own step
-    assert "-Plan 'step/haiku:3,kitty/:1,revy/:1'" in calls['prep']['prompt'] and 'learny route -Run' in calls['route']['prompt']
+    assert "-Plan 'step/haiku:2,kitty/:1,revy/:1'" in calls['prep']['prompt'] and 'learny route -Run' in calls['route']['prompt']
     rj = re.search(r"-Judged '([^']*)'", calls['close']['prompt']).group(1).split(',')   # the kit judge's report first, then each area's
     assert [x.rsplit('/', 1)[-1] for x in rj] == ['learny-3.json', 'learny-3-bossy.json']
     assert 'wt new' not in calls['judge:kit']['prompt'] and 'wt new' in calls['land:bossy']['prompt']   # judges never edit; landers ship
@@ -214,6 +222,9 @@ def test_learny_five_phases_land_only_fix_verdicts():
     # a no-news prep: Route still sends the owner ask, nothing else runs
     out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': learny_prep(work=0, stamped=True), 'route': {'ok': True, 'output': json.dumps(dict(route, kit=0, areas=[], judges=0))}})
     assert [c['label'] for c in out['calls']] == ['prep', 'route'] and out['result']['stamped'] is True, out
+    # the prep step's route line (its step 4): no route step
+    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': dict(learny_prep(work=0, stamped=True), route=json.dumps(dict(route, kit=0, areas=[], judges=0)))})
+    assert [c['label'] for c in out['calls']] == ['prep'] and 'learny route -Run' in out['calls'][0]['prompt'] and out['result']['stamped'] is True, out
     # a lesson saved: the kit lander folds notes even without a fix verdict
     out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': learny_prep(), 'route': {'ok': True, 'output': json.dumps(dict(route, areas=[]))},
                                                               'judge:kit': verdicts(applied=['lesson']), 'land:kit': verdicts(), 'close': {'ok': True, 'output': 'ok'}})

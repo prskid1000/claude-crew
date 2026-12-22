@@ -60,7 +60,8 @@ function mergeReports(x, r2, note) {
 }
 const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); throw e } }
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
-const releaseAll = (ids, phaseName) => runStep(`python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`, `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0 ("no lease held" is ok: nothing to free)' })
+const releaseCmd = (ids) => `python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`
+const releaseAll = (ids, phaseName) => runStep(releaseCmd(ids), `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0 ("no lease held" is ok: nothing to free)' })
  .then((r) => { if (!r || (!r.ok && !/no lease held/.test(r.output || ''))) log(`WARNING release of ${ids} failed (${r ? r.output : 'no answer'}): the server's sweep reclaims after the grace`) }).catch(() => null)
 const releasing = async (a, phaseName, fn) => { try { return await fn() } finally { await releaseAll(a.id, phaseName) } }
 const decisions = []

@@ -11,7 +11,7 @@ export const meta = {
  ],
 }
 
-// Sections: L15-59 shared · L60-74 args · L75-102 ingest · L104-113 route · L115-162 judge · L164-198 land · L200-213 close
+// Sections: L15-59 shared · L60-74 args · L75-104 ingest · L106-116 route · L118-165 judge · L167-201 land · L203-216 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow defines RUN (its run name) before a step runs, MT (stage -> tier or model) if it calls tierModels(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -76,26 +76,28 @@ const rp = (n) => (n in KP.durable ? `${C}/.state/${KP.durable[n]}` : `${RT}/${K
 const PATHS = (/^([A-Za-z]:|[\\/])/.test(C) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
  '\nKit commands run in Bash as written.'
 const AJ = JSON.stringify(A), AF = `${rp('launches')}/args-learny.json`
-const STEP = { type: 'object', properties: { ok: { type: 'boolean' }, record: { type: 'string' }, prep: { type: 'string' }, run: { type: 'string' } }, required: ['ok', 'record', 'prep', 'run'] }
+const STEP = { type: 'object', properties: { ok: { type: 'boolean' }, record: { type: 'string' }, prep: { type: 'string' }, run: { type: 'string' }, route: { type: 'string' } }, required: ['ok', 'record', 'prep', 'run'] }
 MODELS.step = A.model || TIERS.fast   // a local runOn step (onLocal)
 const agentOn = async (p, o) => { const lr = await onLocal(p, o); return lr && typeof lr === 'object' ? lr : agent(lr ? `${lr}\n${p}` : p, o) }
 phase('Ingest')
-let P = null, RUN = 'learny'   // N3 run id from the prep step (an old tidy-<n> run resumes as is)
+let P = null, RUN = 'learny', RO = ''   // N3 run id from the prep step (an old tidy-<n> run resumes as is); RO: its route line
 for (const [label, model] of [['prep', A.model || 'haiku'], ['prep-retry', A.model || 'sonnet']]) {
  const r = await agent(`STEP: record this workflow's launch args, then run the script step. Do exactly this, nothing else:${PATHS}
 1. Write the line between the markers to ${AF} with the Write tool, byte for byte (one line of JSON; no markers, nothing added):
 <<<ARGS
 ${AJ}
 ARGS>>>
-2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:3,kitty/:1,revy/:1'
- (MISMATCH = the file differs: write it again once, re-run. LIVE = stop, skip step 3.) record = its full output.
+2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${A.model || 'haiku'}:2,kitty/:1,revy/:1'
+ (MISMATCH = the file differs: write it again once, re-run. LIVE = stop, skip steps 3-4.) record = its full output.
 3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
  prep = its last output line (one line of JSON), verbatim.
+4. Only when step 3 printed the JSON line, run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny route -Run '<run>' -Json
+ route = its JSON line, verbatim (failed: route = "").
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Ingest', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
  const lv = /^LIVE .*/m.exec(String((r && r.record) || ''))   // launch -Self: the live clone lags (or a pull changed workflows/): relaunch
  if (lv) return { applied: [], proposedForApproval: [], rejected: [], report: lv[0] }
- try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; STEPS = cf.steps || STEPS; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
+ try { P = JSON.parse((r && r.prep) || ''); RO = String(r.route || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; const cf = jl('CONFIG', r.record) || {}; RUNON = cf.runOn || RUNON; STEPS = cf.steps || STEPS; if (Number.isFinite(cf.relaunchTries)) RELAUNCH = Math.max(0, Math.min(5, Math.round(cf.relaunchTries))); break } catch (e) { P = null }
 }
 if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'learny prep failed twice: run bossy.py learny prep by hand' }
 log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ledger ${P.ledger || '-'}, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
@@ -103,11 +105,12 @@ const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script
 
 // ---- route: the one batched owner ask, SCRIPT-FAULTS, judge queues per kit area (ranked), kitties booked; runs on a no-news prep too (the ask)
 phase('Route')
-const RT1 = await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else:${PATHS}
+const line1 = (s) => { try { const j = JSON.parse(unwrap(s).split('\n').filter((l) => l.startsWith('{')).pop()); return j && typeof j === 'object' && 'kit' in j ? j : null } catch { return null } }
+// the prep step ran route (its step 4); no JSON line from it: route's own step
+const RT1 = line1(RO) ? { ok: true, output: RO } : await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else:${PATHS}
 python -X utf8 ${C}/kitlib/bossy/bossy.py learny route -Run '${RUN}' -Json
 Return ok=true when it printed one JSON line; output = that line, verbatim.`, { label: 'route', phase: 'Route', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch((e) => (log(`route: ${String(e.message || e).slice(0, 160)}`), null))
-let R = null
-try { R = JSON.parse(unwrap(RT1 && RT1.output).split('\n').filter((l) => l.startsWith('{')).pop()) } catch { }
+let R = line1(RT1 && RT1.output)
 if (!R) { log('route failed: the kit judge takes the whole digest'); R = { digest: P.digest, kit: 1, areas: [], judges: 1, faults: P.faults || 0, pending: P.pending || 0, ask: '' } }
 log(`route: kit ${R.kit || 0} line(s), areas ${[].concat(R.areas || []).map((a) => `${a.area} ${a.n}`).join(', ') || 'none'}, ${R.dropped || 0} already judged, ${R.faults || 0} fault step(s) to SCRIPT-FAULTS${R.ask ? `; ${R.ask}` : ''}`)
 if (!P.work) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: P.stamped }
