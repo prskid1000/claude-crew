@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
-  L414-1119 load · L1121-1700 lint · L1702-2041 lint command · L2043-2173 audit · L2175-2207 registry · L2209-2266 runOn ·
-  L2268-2354 tools · L2356-3129 parity · L3131-3412 arch lint · L3414-3556 prose · L3558-3755 code · L3757-3997 sections ·
-  L3999-4074 budget · L4076-4352 migrate · L4354-4496 plugins · L4498-4691 state lint · L4693-4760 main"""
+  L414-1119 load · L1121-1698 lint · L1700-2039 lint command · L2041-2171 audit · L2173-2205 registry · L2207-2264 runOn ·
+  L2266-2352 tools · L2354-3127 parity · L3129-3407 arch lint · L3409-3551 prose · L3553-3750 code · L3752-3992 sections ·
+  L3994-4069 budget · L4071-4347 migrate · L4349-4491 plugins · L4493-4686 state lint · L4688-4755 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1269,7 +1269,7 @@ HIDDEN_RX = {   # (hit, its pass from 2 lines above to 3 below, tests/ too); arc
     '.js': HIDDEN_JS, '.mjs': HIDDEN_JS, '.cjs': HIDDEN_JS}   # ref-ok: node file kinds
 
 def refused_shape_hits(ls):
-    """REFUSED-SHAPE: line numbers of a message literal that opens with a bare REFUSED: or a lower-case refused: (no verb; kit-admin.md "Shapes"); raw strings (regexes) and a '# refused-ok: <why>' line (a compare-pinned text) pass."""
+    """REFUSED-SHAPE: line numbers of a literal opening with a bare REFUSED: or refused: (no verb); raw strings and '# refused-ok: <why>' pass."""
     rx = re.compile(r'''(?<![rR\w])[fF]?['"](?:REFUSED|[Rr]efused):''')
     return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and 'refused-ok' not in line and rx.search(line)]
 
@@ -1556,18 +1556,16 @@ def lint(k, g=None, org_terms=None):
     for f in counted:
         if f.startswith('kitlib/') and f.endswith('.py') and not f.startswith('kitlib/tests/'):
             for ln in refused_shape_hits(k.texts.get(f, '').splitlines()):
-                bad('REFUSED-SHAPE', f'{f}:{ln}', 'a refusal without its verb: print REFUSED <verb>: <why>; <fix> and exit 1 (kit-admin.md "Shapes")')
+                bad('REFUSED-SHAPE', f'{f}:{ln}', 'print REFUSED <verb>: <why>; <fix> and exit 1')
     # ---- time text has one parser: _kit.clock (aware results, None on bad text)
     for f in counted:
         for ln in clock_parse_hits(f, k.texts.get(f, '').splitlines()):
-            bad('CLOCK-PARSE', f'{f}:{ln}', 'fromisoformat / strptime outside _kit/clock.py: use _kit.clock.parse (None on bad text) or clock.since (-Since text)')
+            bad('CLOCK-PARSE', f'{f}:{ln}', 'fromisoformat / strptime outside _kit/clock.py: use clock.parse or clock.since')
     # ---- a shell started without a hidden window opens a console on the owner's screen
-    # (Windows Terminal hosts every new visible console); a detached child, or a scheduled task's action, has no console to inherit
     for f in counted:
         for ln, why in hidden_window_hits(osp.splitext(f)[1], k.texts.get(f, '').splitlines(), f):
-            bad('HIDDEN-WINDOW', f'{f}:{ln}', f'{why}: a console window can open on the desktop (_kit/proc.py spawn_hidden; node: windowsHide: true; a scheduled task: conhost --headless)')   # arch-ok: message text
-    # ---- waste guards (2026-11-18 audit): a short fixed sleep in a loop that calls the host, ssh or re-reads files polls
-    # forever at full rate; a bossy -Recurse over the runtime trees walks ~140k files per sweep
+            bad('HIDDEN-WINDOW', f'{f}:{ln}', f'{why}: a console can open (proc.spawn_hidden; node: windowsHide; a task: conhost --headless)')   # arch-ok: message text
+    # ---- waste guards: a short fixed sleep in a host / ssh / file-read loop polls at full rate
     rx_call = r'host_verb|bounded_ssh|\bssh\b|\bglab\b|\bgh\b|json\.loads?\(|read_json\(|read_text\('
     for f in counted:
         if not f.endswith('.py') or f.startswith('kitlib/tests/'):
@@ -1821,7 +1819,7 @@ def root_stray_warns(kit):
 
 
 def desc_near_warns(kit):
-    """WARN SETTINGS-DESC-NEAR: settings.desc.json at >= 98% of its cap, so the next edit trims first (BUDGET is the error at 100%; tidy-24: 15 tokens of room)."""
+    """WARN SETTINGS-DESC-NEAR: settings.desc.json at >= 98% of its cap, so the next edit trims first (BUDGET errs at 100%)."""
     f = 'kitlib/bossy/settings.desc.json'
     n, cap = size_tokens(kit, f), BUDGETS['desc']
     return [('SETTINGS-DESC-NEAR', f, f'{n} tokens, {n * 100 // cap}% of the cap {cap}: trim a line before you add one')] if cap * 0.98 <= n <= cap else []
@@ -3198,7 +3196,7 @@ def wf_dead_paths(src, exists):
 
 
 def layer_hits(lines, apps):
-    """[(line no, app module)] of arch_lines rows importing an app module (import / from / import_module / __import__)."""
+    """[(line no, app module)] of arch_lines rows importing an app module."""
     alt = '|'.join(sorted(map(re.escape, apps), key=len, reverse=True)) or '(?!)'
     rx = re.compile(rf'''^\s*(?:from|import)\s+({alt})\b|(?:import_module|__import__)\(\s*f?['"]({alt})\b''')
     return [(n, m.group(1) or m.group(2)) for n, c, _ in lines if (m := rx.search(c))]
@@ -3310,7 +3308,7 @@ def arch_lint(k):
                 call = h.group(0).strip(' \t;|({=&\'"')[:40]
                 probs.append(('ARCH-VENDOR-API', f'{f}:{n}', f'vendor call "{call}": move it to an adapter verb '
                               '(kitlib/<skill>/adapters/<vendor>.py) and call the verb'))
-    # ARCH-PLATFORM: a Windows-only call needs a platform check on its line, an enclosing block header or an earlier early-exit
+    # ARCH-PLATFORM: a Windows-only call needs a platform check (its line, an enclosing block or an early exit)
     plat = voc.get('platform') or {}
     prx, grd = [re.compile(p, re.I) for p in plat.get('calls') or []], re.compile(plat.get('guard') or r'(?!)')
     trx = [re.compile(p, re.I) for p in plat.get('tests') or []]   # tests run on every OS too (a macOS run died on -WindowStyle); lint-* hold fixtures
@@ -3330,16 +3328,14 @@ def arch_lint(k):
         for n, c, _ in lines[f]:
             h = None if selftest.match(c) else next((m for r in trx if (m := r.search(c))), None) or (pyt.search(c) if f.endswith('.py') and not kb else None)
             if h:
-                probs.append(('ARCH-TEMP', f'{f}:{n}', f'OS temp "{h.group(0)[:30]}": _kit.paths tmp helpers, kitPath(\'tmp\') (node), '
-                              'import kitbag (python tempfile then lands in <runtime>/tmp); an external tool\'s own temp: `arch-ok: <why>` on the line'))
-    # ARCH-LAYER: _kit is the bottom layer; an app import there (bossy, crafty, kitbag ...) runs app code from every entry
+                probs.append(('ARCH-TEMP', f'{f}:{n}', f'OS temp "{h.group(0)[:30]}": _kit.paths tmp helpers, kitPath(\'tmp\') (node) '
+                              'or import kitbag; an external tool\'s own temp: `arch-ok: <why>`'))
+    # ARCH-LAYER: _kit is the bottom layer, no app imports
     apps = {p[1] if len(p) > 3 else osp.splitext(p[2])[0] for f in k.files if (p := f.split('/'))[0] == 'kitlib' and len(p) > 2
             and f.endswith('.py') and p[1] not in ('_kit', 'tests')}
     for f in [f for f in code if f.startswith('kitlib/_kit/') and f.endswith('.py')]:
-        for n, mod in layer_hits(lines[f], apps):
-            probs.append(('ARCH-LAYER', f'{f}:{n}', f'_kit imports app module {mod}: move the code into _kit, or the app registers a callback (as cli.ON_ERROR)'))
-    # ARCH-LESSON: tracked rules name a vendor or stack -> a rules/*.local.md; NOTE-ORG: <kit>/notes/ holds kit notes only:
-    # a vendor / stack / runner word, an org-shaped name (lessonOrg) or a kit.local.json orgTerm -> the org level (the private org repo)
+        probs += [('ARCH-LAYER', f'{f}:{n}', f'_kit imports app {mod}: move the code into _kit or register a callback') for n, mod in layer_hits(lines[f], apps)]
+    # ARCH-LESSON: a vendor or stack in tracked rules -> rules/*.local.md; NOTE-ORG: an org / vendor word in notes/ -> the org level
     lrx = word_rx([w for x in fams.values() if x.get('lesson') for w in x.get('words') or []])
     for f in [f for f in base if re.match(r'rules/[^/]+\.md$', f)]:
         for n, c, _ in arch_lines(f, k.texts.get(f) or ''):
@@ -3350,9 +3346,8 @@ def arch_lint(k):
     for f in sorted(x for x in k.repo_files if x.startswith('notes/') and x.endswith('.md')):
         body = re.sub(r'(?s)^---\n.*?\n---\n', '', read(osp.join(k.dir, f)))
         if hits := [r for r in orx if r and r.search(body)]:
-            probs.append(('NOTE-ORG', f, f'{len(hits)} org / vendor / stack pattern(s): a kit note is generic; this one goes to the org level '
-                          '(kitbag.py note save --level org, then note retire here; never quoted: an org term may be the hit)'))
-    # SERVE-SECTION (owner 2026-12-03, one code path): the local server reads no section source; bossy.py supervise -Collect builds each
+            probs.append(('NOTE-ORG', f, f'{len(hits)} org / vendor / stack pattern(s): note save --level org, then note retire here'))
+    # SERVE-SECTION (owner 2026-12-03): the server reads no section source; supervise -Collect builds each
     sv = 'kitlib/bossy/kitbag_serve.py'
     for n, c in enumerate((k.texts.get(sv) or read(osp.join(k.dir, sv)) or '').splitlines() if sv in code else [], 1):
         if m := SERVE_SOURCES.search(c):

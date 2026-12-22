@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L19-51 times · L54-170 workflows · L173-270 files · L273-413 transcripts · L416-518 cells
+Sections: L19-51 times · L54-170 workflows · L173-270 files · L273-411 transcripts · L414-516 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -349,9 +349,7 @@ def save_tail_cache():
         return
     old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
     for k in list(_TAILS['cache']):
-        seen = None
-        with contextlib.suppress(Exception):
-            seen = datetime.datetime.fromisoformat(str(_TAILS['cache'][k].get('seen')).replace('Z', '+00:00'))
+        seen = clock.parse(_TAILS['cache'][k].get('seen'))
         if not seen or seen < old or not osp.exists(k):
             _TAILS['cache'].pop(k)
     with contextlib.suppress(Exception):
