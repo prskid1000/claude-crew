@@ -42,6 +42,7 @@ def test_train_bisect_blames_only_the_culprit():
     assert ka.train_bisect(e, {'z'}, lambda x: x['areas'], retest) is None
 
 
+@pytest.mark.real
 def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     from bossy.lib import kit_admin as ka
     recs = [{'tree': 'T0', 'areas': {'a': 'pass', 'b': 'pass', 'c': 'fail'}}]
@@ -59,6 +60,11 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     hit = lambda f: ['a', 'x']   # the blast-radius pick of the unmapped file: only the areas it hits re-run, the rest are reused
     assert ka._red_areas(str(tmp_path), ['a', 'b'], {}, 'T1', recs=[{'tree': 'T0', 'areas': {'a': 'pass', 'b': 'pass'}}], diff=unmapped, strict=True, pick=hit) == ['a']
     assert ka._red_areas(str(tmp_path), ['b'], {}, 'T1', recs=[{'tree': 'T0', 'areas': {'b': 'pass'}}], diff=unmapped, strict=True, pick=lambda f: None) == ['b']   # a failed pick blocks
+    d = _repo(tmp_path, 'kit/c')[0]
+    trees = [git(d, 'rev-parse', f'{_commit(d, "x", **{"x.py": t})}^{{tree}}').stdout.strip() for t in
+             ('def f():\n    """doc"""\n    return 1\n', '# why\ndef f():\n    """doc, reworded"""\n    return 1  # one\n', 'def f():\n    return 2\n')]
+    for t, red in ((trees[1], []), (trees[2], ['b'])):   # code_changed / _py_code: a comment or docstring edit keeps the green run
+        assert ka._red_areas(str(d), ['b'], {'x.py': ['b']}, t, recs=[{'tree': trees[0], 'areas': {'b': 'pass'}}]) == red
 
 
 def test_reusable_areas_picks_unmapped_file(monkeypatch):
@@ -277,6 +283,20 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     (w / 'f.txt').write_text('b, redone\n')
     g(w, 'commit', '-qam', 'kit/b'), g(w, 'push', '-q', 'origin', 'redo:main'), g(w, 'fetch', '-q')
     assert ka.on_main(ents[1], str(w))   # re-made on a moved main (other patch): same subject and files
+    s0 = '"""m\nSections: L3 one · L5 two"""\n# ---- one: a\nA = 1\n# ---- two: b\nB = 2\n'
+    (w / 's.py').write_text(s0), g(w, 'add', '.'), g(w, 'commit', '-qm', 's'), g(w, 'push', '-q', 'origin', 'redo:main')
+    for b, steps in (('kit/m1', [('f.txt', 'm\n'), ('s.py', s0.replace('L5 two', 'L6 two').replace('A = 1\n', 'A = 1\nA2 = 1\n'))]),   # each moves a map line
+                     ('kit/m2', [('s.py', s0.replace('L5 two', 'L5-6 two') + 'B2 = 2\n')]),
+                     ('kit/n', [('f.txt', 'n\n'), ('f.txt', 'b, redone\n'), ('n.txt', 'n\n')])):   # an edit undone later: its net diff is n.txt
+        g(w, 'checkout', '-q', '-B', b, 'origin/main')
+        for f, txt in steps:
+            (w / f).write_text(txt)
+            g(w, 'add', '.'), g(w, 'commit', '-qm', f'{b} {f}')
+        heads[b] = g(w, 'rev-parse', 'HEAD')
+    net = [{'branch': b, 'head': heads[b]} for b in ('kit/m1', 'kit/m2', 'kit/n')]
+    assert ka.train_build(str(w), net) == [] and net[2]['files'] == ['n.txt'] and len(net[2]['commits']) == 1
+    s1 = g(w, 'show', 'HEAD~1:s.py')   # train_squash, _merge_maps / _map_blind: a map-only conflict merges (_fix_maps regenerates the numbers)
+    assert 'A2 = 1' in s1 and 'B2 = 2' in s1 and 'L0 two' in s1 and g(w, 'log', '-1', '--format=%s', 'HEAD~1') == 'kit/m2 s.py'
 
 
 def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, monkeypatch):
@@ -369,8 +389,13 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     monkeypatch.setattr(ka, 'train_test', lambda wt, areas: {'X'} & set(areas) if 'kit/a' in cur else set())
     monkeypatch.setattr(ka, '_notify', lambda e, t: sent.append(t.split(':')[0]))
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=push['code'], out='', err='rejected'))
+    synced = []
+    monkeypatch.setattr(ka, 'sync_mirrors', lambda kit=None: synced.append(kit) or [])
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents]))
-    assert ka.run_train([dict(e) for e in ents]) is True
+    assert ka.run_train([dict(e) for e in ents]) is True and synced   # every kit remote follows the landed main at once
+    with monkeypatch.context() as mp:   # kitMirrors unset: every remote but origin
+        mp.setattr(ka, '_git', lambda *a, **k: (0, ['origin', 'gitlab'] if a[0] == 'remote' else []))
+        assert [m['remote'] for m in ka.mirror_state('k')] == ['gitlab']
     assert sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'] and not ka.train_state()['boarded']   # a retried once, then blamed alone
     assert [x['result'] for x in ka.train_state()['trains'][-1]['branches']] == ['BOUNCED', 'LANDED']
     push['code'], sent[:] = 1, []

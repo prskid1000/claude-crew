@@ -5,10 +5,10 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L22-55 helpers · L58-74 health · L77-147 mirrors · L150-318 org layer · L321-410 browser policy · L413-602 impact gate ·
-  L605-689 prepush · L692-838 land · L841-1498 land train · L1501-1619 weekly tests · L1622-1649 state lint ·
-  L1652-1705 precommit · L1708-1902 health verb"""
-import datetime, glob, json, os, re, subprocess, sys, threading, time
+Sections: L22-55 helpers · L58-74 health · L77-148 mirrors · L151-319 org layer · L322-411 browser policy · L414-627 impact gate ·
+  L630-714 prepush · L717-863 land · L866-1590 land train · L1593-1711 weekly tests · L1714-1741 state lint ·
+  L1744-1801 precommit · L1804-1998 health verb"""
+import ast, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
 
@@ -81,8 +81,9 @@ def mirror_state(kit=None):
     o = _git1('rev-parse', '-q', '--verify', 'refs/remotes/origin/main', root=kit)
     if not o:
         return []
-    out = []
-    for m in dict.fromkeys(str(x) for x in (config.setting('kitMirrors', []) or []) if re.fullmatch(r'[A-Za-z0-9][\w.-]*', str(x)) and x != 'origin'):
+    out, ms = [], config.value('kitMirrors')
+    ms = _git('remote', root=kit)[1] if ms is None else ms if isinstance(ms, list) else []   # unset: every remote (KA9: an unlisted mirror fell 250 commits behind); []: none
+    for m in dict.fromkeys(str(x).strip() for x in ms if re.fullmatch(r'[A-Za-z0-9][\w.-]*', str(x).strip()) and str(x).strip() != 'origin'):
         r, lr = _git1('rev-parse', '-q', '--verify', f'refs/remotes/{m}/main', root=kit), [0, 0]
         if r and r != o:
             lr = [int(x) for x in (_git1('rev-list', '--left-right', '--count', f'{r}...{o}', root=kit) or '0 0').split()]
@@ -543,6 +544,20 @@ def head_passes(sha, branch, recs=None):
     return {a: at for a, (v, at) in last.items() if v == 'pass'}
 
 
+def _py_code(r):
+    """The ast of a git cat-file result without docstrings (comments never reach it); None: no blob or no parse."""
+    try:
+        t = ast.parse(r.out) if not r.code else None
+    except (SyntaxError, ValueError):
+        return None
+    for n in ast.walk(t) if t else []:
+        b = getattr(n, 'body', None)
+        if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and b and isinstance(b[0], ast.Expr) \
+                and isinstance(b[0].value, ast.Constant) and isinstance(b[0].value.value, str):
+            n.body = b[1:] or [ast.Pass()]
+    return ast.dump(t) if t else None
+
+
 def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
     recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own).
@@ -582,6 +597,16 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
             picked[f] = pick(f)
         return picked[f] is None or a in picked[f]
 
+    code_seen = {}
+
+    def code_changed(t, f):
+        """False: f differs between the trees in comments or docstrings only (LAND-COMMENT: the green run still holds)."""
+        if (t, f) not in code_seen:
+            same = f.endswith('.py') and all(re.fullmatch(r'[0-9a-f]{40}', x) for x in (t, tree)) and \
+                (p := _py_code(proc.git(root, 'cat-file', '-p', f'{t}:{f}'))) is not None and p == _py_code(proc.git(root, 'cat-file', '-p', f'{tree}:{f}'))
+            code_seen[t, f] = not same
+        return code_seen[t, f]
+
     def on_tree(r, a):
         t = str(r.get('tree') or '')
         if t == tree:
@@ -590,8 +615,8 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
             if t not in diffs:
                 c, o = diff(t, tree)
                 diffs[t] = ['?'] if c else o
-            tree_seen[t, a] = not any(f == '?' or f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)
-                                      or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f)) for f in diffs[t])   # strict: a kit file the pick never mapped
+            tree_seen[t, a] = not any(f == '?' or (f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)
+                                      or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f))) and code_changed(t, f) for f in diffs[t])   # strict: a kit file the pick never mapped
         return tree_seen[t, a]
     red = []
     for a in need:   # the newest real run on a matching tree decides (newest first: 500 records x every diff file hung land board)
@@ -1224,8 +1249,66 @@ def _train_wt():
     return d
 
 
+def _map_blind(path):
+    """Rewrite a file's Sections: map line numbers (first 40 lines) as L0: two maps then differ only where a section changed (LAND-SECT)."""
+    with open(path, 'rb') as fh:
+        lines, on = fh.read().decode('utf-8', 'surrogateescape').split('\n'), False
+    for i, ln in enumerate(lines[:40]):
+        on = 'Sections:' in ln or (on and (lines[i - 1].rstrip().endswith('·') or re.match(r'\s*(?:#|//)?\s*L\d', ln) is not None))
+        if on:
+            lines[i] = re.sub(r'\bL\d+(?:-\d+)?(?= )', 'L0', ln)
+    with open(path, 'wb') as fh:
+        fh.write('\n'.join(lines).encode('utf-8', 'surrogateescape'))
+
+
+def _merge_maps(wt):
+    """Resolve each conflicted file by a 3-way merge of its stages with map line numbers blinded; False: a conflict outside the maps."""
+    fs = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=U', root=wt)[1]
+    for f in fs:
+        tmp = (_git('checkout-index', '--stage=all', '--temp', '--', f, root=wt)[1] or ['.'])[0].split('\t')[0].split()
+        if len(tmp) != 3 or '.' in tmp:   # added or deleted on one side: no base to merge
+            return False
+        tmp = [osp.join(wt, x) for x in tmp]
+        try:
+            for x in tmp:
+                _map_blind(x)
+            if _git('merge-file', '-q', tmp[1], tmp[0], tmp[2], root=wt)[0]:   # ours <- base -> theirs, in place
+                return False
+            os.replace(tmp[1], osp.join(wt, f))
+        finally:
+            for x in tmp:
+                if osp.exists(x):
+                    os.remove(x)
+        _git('add', '--', f, root=wt)
+    return bool(fs)   # none: the merge failed for another reason
+
+
+def _fix_maps(wt, pre):
+    """Regenerate the Sections: maps of the files changed since pre with the train tree's kitbag (a clean merge can leave a map stale)."""
+    kb = osp.join(wt, 'kitlib', 'bossy', 'kitbag.py')
+    fs = [osp.join(wt, f) for f in _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=AM', pre, root=wt)[1] if re.search(r'\.(py|js|mjs|md)$', f)]
+    if fs and osp.isfile(kb):
+        proc.run_exe(proc.python_exe(), ['-X', 'utf8', kb, 'sections', '--fix', *fs], cwd=wt, timeout=300)   # param-ok: hang bound
+        _git('add', '-u', root=wt)
+
+
+def train_squash(wt, e, revs):
+    """Apply the entry's net diff as one commit (LAND-NET: an edit the branch undid later never conflicts), map conflicts merged blind,
+    maps regenerated; -> (code, git lines). Nothing left to apply (all on main already): no commit, code 0."""
+    pre = _git1('rev-parse', 'HEAD', root=wt)
+    c, o = _git('merge', '--squash', e['head'], root=wt, timeout=300)   # param-ok: hang bound
+    if c and not _merge_maps(wt):
+        return c, o
+    _fix_maps(wt, pre)
+    if not _git('diff', '--cached', '--quiet', root=wt)[0]:
+        return 0, []
+    msg = '\n\n'.join(dict.fromkeys(x.strip() for x in proc.git(wt, 'log', '--reverse', '--format=%B%x00', *revs[-1:], f'^{revs[0]}^').out.split('\0') if x.strip()))
+    return _git('commit', '-q', '--no-verify', f"--author={_git1('log', '-1', '--format=%an <%ae>', e['head'], root=wt)}", '-m', msg, root=wt)
+
+
 def train_build(wt, entries):
-    """Reset the train worktree to origin/main, cherry-pick each entry's commits in order; -> [(entry, why)] bounced (conflicts)."""
+    """Reset the train worktree to origin/main, cherry-pick each entry's commits in order, else apply its net diff (train_squash);
+    -> [(entry, why)] bounced (conflicts)."""
     _git('cherry-pick', '--abort', root=wt)
     _git('checkout', '-q', '-f', '-B', TRAIN_BRANCH, 'origin/main', root=wt)
     out, on = [], []
@@ -1240,7 +1323,14 @@ def train_build(wt, entries):
         c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300) if revs else (0, [])   # drop: a producer's commit already on main; param-ok: hang bound
         if c:
             _git('cherry-pick', '--abort', root=wt)   # back to the train before this branch
-            out.append((e, f"conflict cherry-picking onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
+            c, o = train_squash(wt, e, revs)
+        elif revs:
+            _fix_maps(wt, pre)
+            if _git('diff', '--cached', '--quiet', root=wt)[0]:
+                _git('commit', '-q', '--no-verify', '--amend', '--no-edit', root=wt)
+        if c:
+            _git('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
+            out.append((e, f"conflict applying its commits and its net diff onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
             continue
         on.append(e['head'])
         e['tip'] = _git1('rev-parse', 'HEAD', root=wt)
@@ -1488,6 +1578,8 @@ def run_train(train):
             record(e, result='LANDED', sha=e['tip'][:12], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
             _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}, report, board leave")
+        for x in sync_mirrors(main_root()):   # KA9: every kit remote follows main at once, not at the next server sweep
+            _say('mirror', x)
         try:   # the live clone follows main at once; held by a live run, supervise retries (upkeep.json 'not pulled')
             from bossy.lib import outcomes
             outcomes.upkeep(pull_only=True)
@@ -1698,6 +1790,10 @@ def precommit():
     probs = jsonio.read_json(out)
     probs = probs if isinstance(probs, list) else [probs] if probs else []
     os.remove(out)
+    mains = [p for p in probs if p.get('code') == 'BUDGET' and _git1('rev-parse', f":{p.get('where')}") == _git1('rev-parse', f"origin/main:{p.get('where')}") != '']
+    for p in mains:   # LRN15-P4: a file over its cap on origin/main as this commit leaves it is main's to trim, never every branch's block
+        print(f"pre-commit: warning: BUDGET {p.get('where')} is over its cap on origin/main too (this commit leaves it as is): {p.get('problem')}")
+    probs = [p for p in probs if p not in mains]
     if probs:
         print(f'pre-commit: BLOCKED - kit-lint: {len(probs)} problem(s):')
         util.emit([f"  {p.get('code')} {p.get('where')}: {p.get('problem')}" for p in probs[:25]])

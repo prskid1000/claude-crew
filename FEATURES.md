@@ -137,7 +137,7 @@ Sorted by area; in Values the default comes first.
 | `steps.watch.flags` | dashboard | on / info / off | user | supervise WATCH flags | lead | | |
 | `steps.watch.parity` | dashboard | off / on | org | an ACT for adapter parity gaps | lead | | |
 | `supervise.osTimer` | dashboard | unset / true / false | machine | the OS heartbeat timer | all | | |
-| `kitMirrors` | mirrors | unset / [remotes] | machine | remotes pushed fast-forward from origin/main | lead | | |
+| `kitMirrors` | mirrors | unset (every remote) / [remotes] / [] (none) | machine | remotes pushed fast-forward from origin/main after each land | lead | | |
 | `gitHostType` | adapters | unset / github / gitlab / bitbucket / azure / gitea / command | org | git host adapter | dev, ops, lead | | |
 | `ci.type` | adapters | host / jenkins / command | org | CI adapter | dev, ops, lead | | |
 | `tracker.type` | adapters | none / command / clickup / jira / linear / youtrack / azure / github / gitlab | org | tracker adapter | all | | |

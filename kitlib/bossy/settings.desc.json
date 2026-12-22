@@ -282,7 +282,7 @@
   "net.getRetrySec": "Wait before HTTP GET retries after error (2 retries); higher = gentler on struggling host",
   "net.pollMs": "Wait between checks while online test waits for git host connection (at least 10); higher = fewer checks",
   "net.probePort": "TCP port online test connects to on git host; it must be open there, else host is offline; 0 = no probe (port)",
-  "kitMirrors": "Kit clone remotes following origin/main; server's sweep fast-forwards behind one, health and supervise name drift; empty = none (list)",
+  "kitMirrors": "Kit clone remotes following origin/main; land train and server sweep fast-forward behind ones, health and supervise name drift; unset = every remote, [] = none (list)",
   "net.retryWindowMinutes": "Window over which network hang retries are capped at 10% of calls; higher = cap spans more calls",
   "net.timeoutSec": "Limit for one network CLI call (git host, tracker), learned per CLI; higher = slow calls finish",
   "orgTerms": "Org, product, host and tenant words kit push is blocked on (all layers merged); empty = no org-term scan (list)",

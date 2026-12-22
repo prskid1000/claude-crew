@@ -465,11 +465,15 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
         if 'lint' not in args:
             return _kit.proc.run_exe.kit_real(sys.executable, args, timeout=300)
         linted.append(args)
-        Path(args[args.index('--json') + 1]).write_text('[]', encoding='utf-8')   # no problems
+        Path(args[args.index('--json') + 1]).write_text(json.dumps(probs), encoding='utf-8')
         return 0, '', ''
     fake_exe(re.sub(r'(?i)\.exe$', '', osp.basename(_kit.proc.python_exe())), python)
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', kc)
+    git(kc, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    probs = [{'code': 'BUDGET', 'where': 'agents/revy.md', 'problem': 'over its cap'}]   # over on origin/main, left as is: a warning, never a block
     assert kit_admin.precommit() == 0 and linted and '--no-flow' in linted[0]
+    probs.append({'code': 'BUDGET', 'where': 'kitlib/crafty/kit.example.json', 'problem': 'over its cap'})   # this commit's file: blocked
+    assert kit_admin.precommit() == 1
     staged = git(kc, 'show', ':agents/devy.md').stdout
     assert any(ln.startswith('tools:') and 'NotebookEdit' in ln for ln in staged.splitlines())
     assert 'agents/revy.md' not in git(kc, 'diff', '--cached', '--name-only').stdout.split()
