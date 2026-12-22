@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1602 json walk · L1605-1643 edits · L1646-2193 commands · L2195-2252 agent id ·
-  L2254-2304 reads · L2306-2976 base tools"""
+Sections: L31-446 helpers · L449-1604 json walk · L1607-1645 edits · L1648-2195 commands · L2197-2254 agent id ·
+  L2256-2306 reads · L2308-2978 base tools"""
 import base64
 import fnmatch
 import glob
@@ -24,6 +24,8 @@ from _kit.params import num as pnum, param
 from _kit.proc import run_exe, which
 from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HD_RX, _HS_RX, drive_path, is_rooted, is_win
 from crafty.lib.guard_localenv import _g
+
+JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES = 4 << 20, 200000   # param-ok: a hook's parse cost bounds, not tunables
 
 
 # ---- helpers: guard scope, Windows paths, bash words, the python shim, Git Bash, parsers
@@ -1536,7 +1538,7 @@ def py_file_read(code, dir_, raw, args=()):
         return None
     f = save_f or (jl or jt).group('f')
     p = resolve(f)
-    if not save_doc and (not p or _named_twice(raw, _leaf_name(p), src) or not os.path.isfile(p) or os.path.getsize(p) > 4 * 1024 * 1024):   # cap up from 256 KB: big report files are walked too (fault 2026-12-18: a 1.7 MB report, an empty filtered list indexed [0]); the walk's budget still bounds the cost
+    if not save_doc and (not p or _named_twice(raw, _leaf_name(p), src) or not os.path.isfile(p) or os.path.getsize(p) > JSON_WALK_MAX_BYTES):   # cap up from 256 KB: big report files are walked too (fault 2026-12-18: a 1.7 MB report, an empty filtered list indexed [0]); the walk's budget still bounds the cost
         return None
     dv_rx = r'\b(\w+)\s*=\s*' + (r'json\.load\(\s*open\(' if cut is None else rf"json\.loads\(\s*{jt.group('v')}\b")   # cut set: jl is the text read jt
 
@@ -1616,7 +1618,7 @@ def script_edit(path, tool_input):
         return None
     old = ''
     try:
-        if os.path.isfile(path) and not (is_py and os.path.getsize(path) >= 200000):
+        if os.path.isfile(path) and not (is_py and os.path.getsize(path) >= SCRIPT_SCAN_MAX_BYTES):
             with open(path, encoding='utf-8-sig', errors='replace') as fh:
                 old = fh.read()
         elif os.path.isfile(path):
@@ -1741,7 +1743,7 @@ def _py_anchor_miss(code, dir_):
             kw = {k.arg: k.value.value for k in op.keywords} if known else {}
             mode = op.args[1].value if len(op.args) > 1 else kw.get('mode', 'r')
             p = f if not isinstance(f, str) or is_rooted(f) else _join_path(dir_, f) if dir_ else None
-            if known and isinstance(p, str) and rp(p) not in wrote and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= 4 * 1024 * 1024:
+            if known and isinstance(p, str) and rp(p) not in wrote and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= JSON_WALK_MAX_BYTES:
                 with open(p, 'rb') as fh:
                     b = fh.read()
                 if 'b' in mode:
@@ -2061,7 +2063,7 @@ def check_script_faults(a, verb=None):
                     kl_hit = [f'{kb[1]}/{c}/{_leaf_name(py_f)}' for c in _ls(kb[1], True) if os.path.isfile(os.path.join(kb[1], c, _leaf_name(py_f)))][:3]   # kitlib/devtools/devtools.py -> kitlib/crafty/devtools.py (learny-11: 8 lookups)
                     if kl_hit:
                         return f"kit guard: python script {py_arg} does not exist (it is at {' or '.join(kl_hit)}): run the real script (script-fault path-missing)."
-                if py_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < 200000:
+                if py_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < SCRIPT_SCAN_MAX_BYTES:
                     with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
                         py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None, words[words.index(py_arg) + 1:])
                     if py_miss:

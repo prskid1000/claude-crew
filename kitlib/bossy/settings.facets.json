@@ -36,7 +36,7 @@
    "deploy.planCacheMinutes", "deploy.schedule.historyDays", "deploy.schedule.historyRuns", "deploy.waitRetryMinutes", "deploy.waitWordHours", "deploy.wordsDays",
    "docs.*", "formats.*", "gate.*", "guard.*", "idle.*", "kitAudit.*", "kitTests.*", "launch.*", "learny.*", "lint.*", "merge.*", "migrations.changedSinceDays",
    "net.*", "notes.*", "outcomes.*", "params.*", "phone.*", "plan.*", "pool.parkedWatchHours", "prior.*", "proc.*", "qa.bugsOlderHours", "qa.bugsRecentDays", "qa.matrixRun.parallel", "qa.matrixRun.variantSec",
-   "qa.parentsKeepDays", "qa.questionWatchMinutes", "qa.untestedHours", "scope.*", "scriptFaults.*", "setup.*", "similarity.*", "storage.*", "supervise.*", "sync.*",
+   "qa.parentsKeepDays", "qa.questionWatchMinutes", "qa.untestedHours", "runtimeProbe.*", "scope.*", "scriptFaults.*", "setup.*", "similarity.*", "storage.*", "supervise.*", "sync.*",
    "testing.depth", "tests.*", "track.*", "tracker.duplicateScore", "tracker.statusCacheHours", "usage.context.actRuns", "usage.context.compactDrop", "usage.keepDays", "writes.*"],
   "setup": ["api.*", "browsers.*", "budget.agentCap", "budget.defaults", "budget.prices", "budget.runMinutes", "build.*", "buildy.*", "ci.*", "cleanup.idleDaemons",
    "commit.*", "commitStyle", "decide.neverAuto", "deploy.*", "docs.codeSink", "docs.diagram", "driveParent", "findings.*", "gate.cacheFlush", "githubHost", "gpu.*",

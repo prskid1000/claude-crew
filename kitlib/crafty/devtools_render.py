@@ -504,11 +504,11 @@ def order_tasks(s):
 
 
 def wave_brief_data(s):
-    """formats/wave-brief.json data from briefy's spec (templates.md "Wave brief"); wraps keep the 130ch prose cap."""
+    """formats/wave-brief.json data from briefy's spec (templates.md "Wave brief"); wraps keep the wave-brief line width."""
     s = wave_ids(s)
     yn = lambda v: f'yes: {v}' if isinstance(v, str) and v else ('yes' if v else 'no')
     rows = lambda keys, xs: [[str(x.get(k) or '') for k in keys] for x in xs]
-    wrap = lambda t: __import__('textwrap').wrap(t, 128, break_long_words=False, break_on_hyphens=False)   # the 130ch prose cap
+    wrap = lambda t: __import__('textwrap').wrap(t, prose_width('wave-brief') - 2, break_long_words=False, break_on_hyphens=False)
     specs = ' · '.join(f'{t} v{r.get("version")} {r.get("url")}' for t in s['specs'] if (r := spec_rec(t)).get('url') and not r.get('retired')) if s.get('specs') else None
     return {'name': s['name'], 'date': s.get('date') or time.strftime('%Y-%m-%d'), 'kitDir': s.get('kitDir') or '<kit>', 'today': wrap(f'**Today:** {s.get("today") or "—"}'),
             'items': str(s.get('items') or '—'), 'decisions': str(s.get('decisions') or 'none'), 'localEnv': str(s.get('localEnv') or 'none'), 'testEnv': str(s.get('testEnv') or '—'),
@@ -525,8 +525,8 @@ def wave_brief_data(s):
 
 def render_wave_brief(s):
     """The wave brief (formats/wave-brief.json); the contracts file and the /buildy args come from the same spec (wave_files)."""
-    tw = __import__('textwrap').fill   # 130ch cap
-    return '\n'.join(x if len(x) <= 130 or x[:1] == '|' else tw(x, 128, break_long_words=False, break_on_hyphens=False) for x in plugin('docs').render('wave-brief', wave_brief_data(s)).split('\n'))
+    tw, w = __import__('textwrap').fill, prose_width('wave-brief')
+    return '\n'.join(x if len(x) <= w or x[:1] == '|' else tw(x, w - 2, break_long_words=False, break_on_hyphens=False) for x in plugin('docs').render('wave-brief', wave_brief_data(s)).split('\n'))
 
 
 def contracts_data(s):

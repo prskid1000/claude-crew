@@ -5,7 +5,7 @@ Sections: L16-60 helpers · L63-479 file rules · L482-1012 command rules"""
 import os, re, time
 import os.path as osp
 
-from _kit import config, host, paths
+from _kit import config, host, params, paths
 from _kit.log import write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
@@ -146,7 +146,7 @@ class _FileRules:
         """work/ holds in-flight runs."""
         if os.environ.get('KIT_GUARD_SELFTEST_ACTIVE') == '1':
             return ['work/selftest']
-        out, cut = [], time.time() - 3 * 3600
+        out, cut = [], time.time() - params.num('guard.activeWorkHours') * 3600
         for nm in ('board', 'phones', 'waves', 'qa-runs', 'qa-seats'):
             try:
                 d = paths.kit_path(nm)
@@ -203,7 +203,7 @@ class _FileRules:
                         (in_rt and re.search(r'''\s['"]?(\.[\\/])?(work([\\/]+[\w.-]+)?|\*|\.)[\\/]*['"]?(\s|$)''', seg, re.I)):
                     act = self.active_work()
                     if act:
-                        self.deny(f"The runtime's work/ holds runs in progress ({', '.join(act)} written < 3 h ago): do not delete it. cache/ and logs/ may go; "
+                        self.deny(f"The runtime's work/ holds runs in progress ({', '.join(act)} written < {params.num('guard.activeWorkHours'):g} h ago): do not delete it. cache/ and logs/ may go; "
                                   'bossy.py cleanup prunes old work; a wipe is for the lead (coordinator).')
         seg_base = self.here
         for seg in self.delete_segments(raw):

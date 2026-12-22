@@ -666,7 +666,7 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         out.append(str(crafty(module_kit, 'wt', 'push', '-Dir', g).returncode))
     assert re.search('^1 .*BEHIND 1: .*wt sync -Dir', out[0], re.S) and out[1] == out[3] == '0' and out[2].startswith('1 ')
     assert git(g, 'rev-parse', 'origin/f').stdout == git(g, 'rev-parse', 'f').stdout
-    from types import SimpleNamespace as NS   # over SYNC_MAX_COMMITS: refused, at it: synced
+    from types import SimpleNamespace as NS   # over sync.maxCommits: refused, at it: synced
     from crafty.lib import wt as W
     (g / 'm9.txt').write_text('m\n')
     git(g, 'checkout', '-q', '-B', 'tmp', 'origin/main')
@@ -675,11 +675,11 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
     git(g, 'checkout', '-q', 'f')
     head0 = git(g, 'rev-parse', 'HEAD').stdout
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(W, 'SYNC_MAX_COMMITS', 0)
+        mp.setenv('KIT_PARAM_SYNC_MAXCOMMITS', '0')
         with pytest.raises(W.WtError, match=r'wt sync refused: 1 commits'):
             W._sync(NS(dir=str(g), agent='', mrs=''))
         assert git(g, 'rev-parse', 'HEAD').stdout == head0
-        mp.setattr(W, 'SYNC_MAX_COMMITS', 1)
+        mp.setenv('KIT_PARAM_SYNC_MAXCOMMITS', '1')
         (g / 'm0.txt').write_text('mine\n')   # a tracked edit rides along (patch, never stash): no WIP commit lint could refuse
         W._sync(NS(dir=str(g), agent='', mrs=''))
         assert git(g, 'rev-parse', 'HEAD').stdout != head0 and (g / 'm0.txt').read_text() == 'mine\n' and 'm0.txt' in git(g, 'diff', '--cached', '--name-only').stdout

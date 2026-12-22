@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L21-116 context · L119-143 changed · L146-270 tools · L273-341 main
+Sections: L21-116 context · L119-143 changed · L146-274 tools · L277-345 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -264,7 +264,11 @@ def lint(root, rels, base, hook):
     """Run eslint, prettier (in hook mode), and custom repos[].lint filtered to changed lines; hook: all within HOOK_SEC."""
     global DEADLINE
     DEADLINE = (DEADLINE or time.time() + HOOK_SEC) if hook else None
-    ms = HOOK_SEC * 1000 if hook else 300000
+    if hook:
+        ms = HOOK_SEC * 1000
+    else:
+        from _kit import params   # lazy: the hook path never loads it
+        ms = params.num('check.lintToolSec') * 1000
     row, changed = repo_row(root), changed_lines(root, base, rels)
     found = eslint(root, rels, ms) + (prettier(root, rels, ms) if hook else []) + custom(root, rels, row, ms)
     return [{**f, 'file': f['file'].replace('\\', '/')} for f in found if f.get('always') or on_changed(changed, f['file'], f['line'])]

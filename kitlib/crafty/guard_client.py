@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-841 context · L844-951 idle
+Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-843 context · L846-953 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -282,8 +282,8 @@ def deny_json(why):
 
 
 def repeat_why(why, raw, session, agent, cache):
-    """The deny repeat counter of every guard (<cache>/guard-repeats.txt): the same call, or one rule 3 times in a row within 5 min,
-    leads with a STOP line (tidy-12: 919 repeats in one session); a repeat leads with the deny's e.g. rewrite (tidy-24).
+    """The deny repeat counter of every guard (<cache>/guard-repeats.txt): the same call, or one rule guard.repeatStop times in a row
+    within guard.repeatWindowSec, leads with a STOP line (tidy-12: 919 repeats in one session); a repeat leads with the deny's e.g. rewrite (tidy-24).
     Returns (why, alert, ref): alert = the coordinator's board text at the 5th call in a row by a subagent, else ''."""
     rf = osp.join(cache, 'guard-repeats.txt')
     rk = f'{session}/{agent}'
@@ -299,17 +299,18 @@ def repeat_why(why, raw, session, agent, cache):
     # the same rule back to back with reworded calls (tidy-19: 2446 denials in one session)
     tag = re.search(r'\((base-tool|script-fault|rule) [\w-]+', why)
     rule, now = hashlib.md5((tag.group(0) if tag else re.sub(r'\d+', 'N', why[:60])).encode('utf-8')).hexdigest().upper()[:8], int(time.time())
-    rr = 1 + int(mf[4]) if len(mf) > 5 and mf[3] == rule and now - int(mf[5]) < 300 else 1   # in a row, within 5 min
+    stop, win = int(param('guard.repeatStop')), param('guard.repeatWindowSec')
+    rr = 1 + int(mf[4]) if len(mf) > 5 and mf[3] == rule and now - int(mf[5]) < win else 1   # in a row, within the window
     keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f'{rk} {rh} {rn} {rule} {rr} {now}']
     os.makedirs(cache, exist_ok=True)
     with open(rf, 'w', encoding='utf-8', newline='') as fh:
         fh.write(''.join(x + os.linesep for x in keep))
     eg = re.search(r'\be\.g\.\s+(.+?)(?=\s+\((?:base-tool|script-fault|rule) [\w-]+)', why)
     instead = f'send exactly this instead: {eg.group(1)}' if eg else ''
-    if rn >= 3 or rr >= 3:
+    if rn >= stop or rr >= stop:
         m = re.search(r'\buse (.+?), e\.g\.', why, re.I)
         use = m.group(1) if m else 'another tool or command (the reason below)'
-        seen = f'this exact call was denied {rn} times' if rn >= 3 else f'this rule denied {rr} of your calls in a row within 5 min, reworded or not'
+        seen = f'this exact call was denied {rn} times' if rn >= stop else f'this rule denied {rr} of your calls in a row within {win / 60:g} min, reworded or not'
         why = f'kit guard STOP: {seen} and never passes: do not send another like it; {instead or f"use {use}"}. {why}'
     elif instead and (rn >= 2 or rr >= 2):
         why = f'kit guard: denied again; {instead}. {why}'
@@ -601,9 +602,6 @@ def path_notes(f, who, agent_type):
         return ''
 
 
-SQL_STAR_ROWS = 10
-
-
 def _blank(t):
     """Paren bodies blanked (same length): the top level only (subqueries, CTE bodies return no rows to the agent)."""
     d, o = 0, []
@@ -635,8 +633,9 @@ def sql_rule(ti):
         m = _blank(base)
     q, mx = re.sub(r'\(\s*\)', '()', m), param('guard.sqlMaxRows')
     lim = re.search(r'(?i)\blimit\s+(?:\d+\s*,\s*)?(\d+)\s*(?:offset\s+\d+\s*)?(?:for\s+update\s*|lock\s+in\s+share\s+mode\s*)?;?\s*$', q)
-    if re.search(r'(?i)\bselect\s+(?:distinct\s+)?(?:[\w]+\.)?\*', q) and not (lim and int(lim.group(1)) <= SQL_STAR_ROWS):
-        deny(f'kit guard: SELECT * pulls every column into your context: name the columns you need (DESCRIBE <table> first), or look at a few rows with LIMIT <= {SQL_STAR_ROWS}')
+    star = int(param('guard.sqlStarRows'))
+    if re.search(r'(?i)\bselect\s+(?:distinct\s+)?(?:[\w]+\.)?\*', q) and not (lim and int(lim.group(1)) <= star):
+        deny(f'kit guard: SELECT * pulls every column into your context: name the columns you need (DESCRIBE <table> first), or look at a few rows with LIMIT <= {star}')
     sels = list(re.finditer(r'(?is)\bselect\s+(?:distinct\s+)?([\s\S]*?)\bfrom\b', m))
     s0, s1 = sels[-1].span(1) if sels else (0, -1)
     items, tops, at = [], [], s0
@@ -661,7 +660,7 @@ def sql_rule(ti):
 
 
 def glob_rule(ti, cwd=''):
-    """Deny a Glob matching GLOB_MAX_HITS+ runtime files (from the tree, inside it, or recursive from a folder above it): up to
+    """Deny a Glob matching guard.globMaxHits+ runtime files (from the tree, inside it, or recursive from a folder above it): up to
     100 long paths, 6-11k tokens a call (usage -Context 12-15..12-21); a small folder lists whole (guard log 12-21: 21 denied **/* of item folders)."""
     segs = str(ti.get('pattern') or '').replace('\\', '/').split('/')
     i = next((n for n, s in enumerate(segs) if re.search(r'[*?[{]', s)), len(segs))   # the literal folders before the first wildcard
@@ -690,22 +689,25 @@ def glob_rule(ti, cwd=''):
         rel = '' if rel == '.' else rel
         idx = None if rel.count('/') >= 2 else _runtime_index(rt[:-1], _index_stale(rt[:-1], rel))   # 3+ deep or no fresh index: the live walk
         bound = _index_bound(idx, rel, tail) if idx is not None else None   # an upper bound: index names its last part matches
-        if bound is not None and sum(bound.values()) < GLOB_MAX_HITS:
+        cap = glob_max_hits()
+        if bound is not None and sum(bound.values()) < cap:
             return None
         exact = bound is not None and re.fullmatch(r'(\*\*/)+[^/]+', tail) and not rel   # **/<name part> over the whole tree: the bound is the count
         hits = bound if exact else _runtime_hits(folder, tail, rt[:-1] if above else folder)
-        if hits is None or sum(hits.values()) >= GLOB_MAX_HITS:   # out of time with a 60+ bound: refused, never let through
+        if hits is None or sum(hits.values()) >= cap:   # out of time with a 60+ bound: refused, never let through
             src = hits if hits is not None else bound
             top = ', '.join(f'{k} ({n})' for k, n in src.most_common(3)) if src else 'a tree too big to count in time'
             nameless = not re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail.split('/')[-1]))
             fix = (f'that count is the overview: Glob one folder named there with a name part, e.g. Glob pattern "**/*<name>*.json" path {folder}/<folder>'
                    if nameless else 'narrow the folder (your own: crafty.py dir -Agent <id>) or the name part')
-            deny(f'kit guard: Glob {tail} over {folder} matches {"up to " if hits is None else ""}{GLOB_MAX_HITS}+ runtime files (most under {top}; ~8k tokens): {fix}')
+            deny(f'kit guard: Glob {tail} over {folder} matches {"up to " if hits is None else ""}{cap}+ runtime files (most under {top}; ~8k tokens): {fix}')
 
 
-GLOB_MAX_HITS = 60   # the Glob tool lists up to 100 paths: 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)
-GLOB_INDEX_SEC = 600   # the runtime name index: one ~1.4 s walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
-# Its gap: files added 5+ levels deep within 10 min (a folder 3+ deep walks live; _index_stale reads 3 levels).
+def glob_max_hits():
+    """guard.globMaxHits: the Glob tool lists up to 100 paths; 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)."""
+    return int(param('guard.globMaxHits'))
+# guard.globIndexSec: one ~1.4 s runtime name index walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
+# Its gap: files added 5+ levels deep within that age (a folder 3+ deep walks live; _index_stale reads 3 levels).
 
 
 def _child_repos(folder):
@@ -760,7 +762,7 @@ def _index_stale(rt, rel):
 
 def _runtime_index(rt, fresh=False):
     """{first three runtime folders ('.' = its top files; Windows: lowercase): {lowercase file name: count}}, rebuilt when older than
-    GLOB_INDEX_SEC or fresh (a folder on the Glob's path changed), one process at a time (lock); None: another process rebuilds it
+    guard.globIndexSec or fresh (a folder on the Glob's path changed), one process at a time (lock); None: another process rebuilds it
     and the old one is stale or missing (the caller walks live)."""
     cache = cache_dir()
     if not cache:
@@ -768,7 +770,7 @@ def _runtime_index(rt, fresh=False):
     f = osp.join(cache, 'glob-index.json')
     old = None
     try:
-        young = time.time() - osp.getmtime(f) < GLOB_INDEX_SEC and not fresh
+        young = time.time() - osp.getmtime(f) < param('guard.globIndexSec') and not fresh
         with open(f, encoding='utf-8') as h:
             old = json.load(h)
         if young:
@@ -818,14 +820,14 @@ def _index_bound(idx, rel, tail):
 
 
 def _runtime_hits(folder, tail, base, secs=1.5):   # the live runtime tree (220k files) walks in ~1.3 s
-    """Counter(first folder under base: files under base that Glob tail from folder matches), up to GLOB_MAX_HITS within secs;
+    """Counter(first folder under base: files under base that Glob tail from folder matches), up to guard.globMaxHits within secs;
     None: out of time or no translate (no guess)."""
     import glob
     from collections import Counter
     if not hasattr(glob, 'translate'):
         return None
     rx = [re.compile(glob.translate(a, recursive=True, include_hidden=True), re.I if os.name == 'nt' else 0) for a in set(_brace_alts(tail))]
-    deep, hits, t0 = '**' in tail, Counter(), time.monotonic()
+    deep, hits, t0, cap = '**' in tail, Counter(), time.monotonic(), glob_max_hits()
     for root, dirs, files in os.walk(base):
         if time.monotonic() - t0 > secs:
             return None
@@ -836,7 +838,7 @@ def _runtime_hits(folder, tail, base, secs=1.5):   # the live runtime tree (220k
         for f in files:
             if any(r.match(rel + f) for r in rx):
                 hits[osp.relpath(root, base).replace('\\', '/').split('/')[0]] += 1
-                if sum(hits.values()) >= GLOB_MAX_HITS:
+                if sum(hits.values()) >= cap:
                     return hits
     return hits
 

@@ -30,9 +30,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L52-95 config · L97-182 run · L185-382 tracker · L385-692 process · L695-763 git host · L766-885 scope · L888-1136 MR ·
-  L1139-1489 merge · L1493-1731 docs · L1734-2085 publish · L2088-2524 testing-doc quality (owner 2026-12-10) ·
-  L2527-2834 artefact verbs · L2837-2849 plugins · L2852-3210 selftest · L3213-3354 CLI
+Sections: L52-95 config · L97-182 run · L185-388 tracker · L391-698 process · L701-769 git host · L772-891 scope · L894-1142 MR ·
+  L1145-1495 merge · L1499-1737 docs · L1740-2091 publish · L2094-2530 testing-doc quality (owner 2026-12-10) ·
+  L2533-2840 artefact verbs · L2843-2855 plugins · L2858-3216 selftest · L3219-3360 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -338,6 +338,12 @@ def prose_limits(kind):
     except Exception:   # a broken standards table must not block a write that passes
         return ''
     return f'{kind}: {s.get("format") or "-"} · limits {s.get("limits") or "-"}' if s else ''
+
+
+def prose_width(kind):
+    """A kind's line width (`<N>ch`, templates.md "Writing standards"); 130 when the table names none."""
+    m = re.search(r'(?<![\w:])(\d+)ch\b', prose_limits(kind))
+    return int(m.group(1)) if m else 130
 
 
 def doc_section_gaps(kind, body):
@@ -809,7 +815,7 @@ def scope_refusal(files, globs, branch, ref='', what='mr'):
     # --scope-ok <id>, else a scope word recorded for this branch / MR
     orch = os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py')
     for k in [['-Item', branch]] + ([['-Mrs', ref]] if ref else []):
-        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', '720', *k], write=False)
+        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', f"{kit_param('decide.scopeWordHours'):g}", *k], write=False)
         if word.startswith('WORD '):
             kitlog('calls', 'scope-override', {'what': what, 'branch': branch, 'mr': ref, 'decision': SCOPE_OK or (word.split() + ['', ''])[1], 'outside': out[:20]})
             return ''
@@ -1335,7 +1341,7 @@ WAIVES_LOCAL = re.compile(r'(?i)\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-
 
 def _loop_waived(tid):
     """A proof word on the task (a standing-rule record too) whose question or answer waives the local loop: no repro row is due (tidy-23)."""
-    w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', '720'], write=False)
+    w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', f"{kit_param('decide.scopeWordHours'):g}"], write=False)
     m = re.match(r'^WORD \S+ \([^)]*\): "(.*)" by .*?\| question: (.*)$', w, re.S)
     refused = m and re.match(r'(?i)^\W*(?:B(?=\W|$)|(?:no|nope|nah|never|keep|run|hold|stop|not)\b)', m[1]) and \
         not re.match(r'(?i)^\W*no (problems?|worries|objections?|need to (test|run|wait))\b', m[1])   # buildy.js noneWordOk's refused
@@ -1468,19 +1474,19 @@ def _auto_merge(worktree, iid, max_wait):
             when = m.get('updated_at') or m.get('created_at') or ''
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(when.replace('Z', '+00:00'))).total_seconds() if when else 0
             none_yet, has = _no_ci()
-            waited, poll = 0, kit_param('merge.ciPollSec')
-            while none_yet and age + waited <= 300 and waited + poll <= max_wait:   # progress: a tool timeout kills a silent sleep
-                _progress(f'no pipeline on !{iid} yet; checking again in {poll:g} s ({int(300 - age - waited)} s until it counts as no CI)')
+            waited, poll, no_ci_after = 0, kit_param('merge.ciPollSec'), kit_param('merge.noCiAfterSec')
+            while none_yet and age + waited <= no_ci_after and waited + poll <= max_wait:   # progress: a tool timeout kills a silent sleep
+                _progress(f'no pipeline on !{iid} yet; checking again in {poll:g} s ({int(no_ci_after - age - waited)} s until it counts as no CI)')
                 time.sleep(poll)
                 waited += poll
                 none_yet, has = _no_ci()
             if has:
                 st = 'running'
-            if none_yet and age + waited > 300:   # never merge without CI
+            if none_yet and age + waited > no_ci_after:   # never merge without CI
                 return (f'no pipeline for the head of !{iid} although the repo has CI (skipped by rules or never started): '
                   f'run it, then merge again (or the coordinator merges by hand)\nNOT_MERGED')
             if not has:
-                return f'WAIT: no pipeline on !{iid} yet (a pipeline is still expected); run merge again in {int(max(30, 310 - age - waited)) if none_yet else 60} s\nWAIT'
+                return f'WAIT: no pipeline on !{iid} yet (a pipeline is still expected); run merge again in {int(max(30, no_ci_after + 10 - age - waited)) if none_yet else 60} s\nWAIT'
     if st in ('manual', 'skipped'):   # merge-when-green never fires
         return f'pipeline {st} on !{iid}: start its manual jobs (or ask the coordinator), then run merge again\nNOT_MERGED'
     if st == 'scheduled':

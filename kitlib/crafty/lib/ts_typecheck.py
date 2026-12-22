@@ -1,7 +1,7 @@
 """crafty check -Step typecheck for tsc: TS5103 (TypeScript newer than the tsconfig) -> one
-retry with a temp tsconfig (ignoreDeprecations); errors count only in changed files (+ config ones); > 200 baseline errors = UNRUN.
+retry with a temp tsconfig (ignoreDeprecations); errors count only in changed files (+ config ones); baseline errors over check.typecheckUnrunAbove = UNRUN.
 Usage: import from crafty.lib.check (no CLI). Exit codes: none (library); typecheck returns an exit code or 'unrun'.
-Sections: L16-99 typecheck · L102-142 split errors · L145-173 gate sample
+Sections: L14-97 typecheck · L100-141 split errors · L144-172 gate sample
 """
 import datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -9,8 +9,6 @@ from _kit import paths
 from _kit.jsonio import read_json, read_text
 from crafty.lib import check_stamps as cs
 from _kit import clock, params
-
-UNRUN_ABOVE = 200
 
 
 # ---- typecheck: tsc through the gate into its own log
@@ -57,7 +55,7 @@ def typecheck(tc_cmd, ck):
         out = (read_text(log) or '').splitlines()
         n_err = len([l for l in out if re.match(r'^(.+?\(\d+,\d+\): )?error TS\d+', l)])
         if not any('error TS5103' in l for l in out):
-            if rc and n_err > UNRUN_ABOVE:
+            if rc and n_err > params.num('check.typecheckUnrunAbove'):
                 return split_errors(out, rc, None, None, ck, log)
             for l in out:
                 print(l)
@@ -132,9 +130,10 @@ def split_errors(out2, rc, gate_cmd, since, ck, log):
         for l in out2[-30:]:
             print(l)
         return rc
-    if base_n > UNRUN_ABOVE:
+    unrun_above = params.num('check.typecheckUnrunAbove')
+    if base_n > unrun_above:
         tgt = wt_target(d) or '<target>'
-        print(f"[check] typecheck UNRUN: {base_n} baseline errors (> {UNRUN_ABOVE}): the linked node_modules do not match this branch, real errors hide there. "
+        print(f"[check] typecheck UNRUN: {base_n} baseline errors (> {unrun_above:g}): the linked node_modules do not match this branch, real errors hide there. "
               f"Say 'typecheck unrun' in the MR; the lead sets kit.local.json linkFromByTarget.{tgt} to a checkout with matching node_modules.")
         return 'unrun'
     if rc and gate_cmd:

@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-370 rules · L373-557 diff checks · L560-804 context · L807-879 verb · L882-1081 selftest · L1084-1209 areas"""
+Sections: L38-370 rules · L373-557 diff checks · L560-804 context · L807-879 verb · L882-1081 selftest · L1084-1210 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -433,7 +433,7 @@ def lint_facts(gdir, base, head, own=None):
         changed = git(gdir, 'diff', '--name-only', '--diff-filter=ACMR', f'{base}...{head}').splitlines()
         mine = [f for f in changed if not covered(own or {}, 'lint', f)]
         if mine:
-            r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, *mine], 900)
+            r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, *mine], DT.kit_param('check.lintSec'))
             out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ') and not ln.startswith('LINT SKIPPED')][:10] if r.returncode == 1 else []
             why += [r.stdout.strip()[-200:] or f'lint_changed.py exit {r.returncode}'] if r.returncode not in (0, 1, 4) else []
             for ln in (x for x in r.stdout.splitlines() if x.startswith('LINT SKIPPED')):
@@ -457,7 +457,7 @@ def lint_facts(gdir, base, head, own=None):
         for d in pk[:3]:
             k, res = f'{os.path.normcase(d)}|{state}', None
             if (res := memo.get(k)) != []:   # [] = a clean run at this state
-                r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], 3600)
+                r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], DT.kit_param('check.typecheckSec'))
                 errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)] or [r.stdout.strip()[-200:]]
                 res = errs[:5] if r.returncode and 'has no \'typecheck\' step' not in r.stdout else []
                 if not res:   # only a clean run is kept: a failure re-runs, so a deps fix (relinked node_modules) shows (agents dumped and hand-edited this file, 12-18)
@@ -1185,7 +1185,8 @@ def owner_summary(s, specs=None):
              for w, grp in waves for i in grp for a in s['agents'] if a['id'] == i]
     res = (f"**Result:** {s.get('mode') or 'feature'}, {len(s['agents'])} area(s), {len(decs)} decision(s), {len(new)} NEW (briefy decided, the owner has not seen)"
            + (f": {', '.join(new)}" if new else ''))
-    wrap = lambda x: __import__('textwrap').fill(x, 128, subsequent_indent='  ', break_long_words=False, break_on_hyphens=False)   # kit-report: 130ch
+    w = DT.prose_width('kit-report') - 2
+    wrap = lambda x: __import__('textwrap').fill(x, w, subsequent_indent='  ', break_long_words=False, break_on_hyphens=False)
     return '\n'.join(map(wrap, [f"# Plan {s.get('run') or s.get('name')}", '', res, '', '## Scope', *(scope or ['- n/a — no spec scope']), '',
                                 '## Areas (merge order)', *areas, '', '## Decisions', *(decs or ['- n/a — no spec decisions'])])) + '\n'
 

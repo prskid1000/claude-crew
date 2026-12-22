@@ -1,14 +1,14 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-568 verb · L571-691 remove
+Sections: L25-81 helpers · L84-127 deps · L130-566 verb · L569-689 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
 from types import SimpleNamespace
 from typing import Literal
 
-from _kit import cli, host, paths, status
+from _kit import cli, host, params, paths, status
 from _kit.proc import git, kit_cmd, python_exe, run_exe
 from crafty.lib import wt_pool as P
 from crafty.lib.wt_pool import WtError, g, git_dir, meta, set_meta
@@ -131,12 +131,12 @@ def set_wt_deps(path, rp, tg, from_):
 @cli.aliases(message=['Text'], mrs=['Mr'], task=['Item'])
 def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push'], *, repo='', branch='',
        target='', name='', link_from='', root='', dir='', message='', message_file='', spec='', force=False, no_stage=False, paths: list | None = None,
-       allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours=2.0, dry_run=False, json=False, agent='',
+       allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours: float = None, dry_run=False, json=False, agent='',
        session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts='', takeover=False):
     """Execute a `crafty wt <action>` worktree or pool management command."""
     o = SimpleNamespace(repo=repo, branch=branch, target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
-                        prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(idle_hours),
+                        prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(params.num('cleanup.worktreeIdleHours') if idle_hours is None else idle_hours),
                         dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync,
                         exact_pick=exact_pick, decision=decision, conflicts=conflicts, takeover=takeover)
     if action == 'help':
@@ -216,9 +216,6 @@ def _new(o):
         print(x)
 
 
-SYNC_MAX_COMMITS = 300
-
-
 def _sync(o):
     d = resolve_wt(o.dir)
     P.assert_slot_own(d, o.agent, 'wt sync')
@@ -245,8 +242,9 @@ def _sync(o):
             print(sk)
             return
     n = _out(git(d, 'rev-list', '--count', f'origin/{t}..HEAD'))   # a wrong target or a branch cut from another line replays thousands of commits
-    if n.isdigit() and int(n) > SYNC_MAX_COMMITS:
-        raise WtError(f'wt sync refused: {n} commits of {d} are not on origin/{t} (max {SYNC_MAX_COMMITS}): check the target (git -C {d} log --oneline origin/{t}..HEAD), fix it with wt lease -Target, or git rebase it by hand')
+    cap = int(params.num('sync.maxCommits'))
+    if n.isdigit() and int(n) > cap:
+        raise WtError(f'wt sync refused: {n} commits of {d} are not on origin/{t} (max {cap}, sync.maxCommits): check the target (git -C {d} log --oneline origin/{t}..HEAD), fix it with wt lease -Target, or git rebase it by hand')
     if dirty:   # uncommitted edits ride along as a patch, never git stash: a WIP commit lint refuses no longer deadlocks the sync (kitty-retro-32)
         if old := ''.join(meta(d, 'carry')).strip():
             raise WtError(f'wt sync refused: an earlier carry {old} is not restored: git -C {d} apply --index --3way {old}, then wt sync again')
@@ -464,7 +462,7 @@ def _commit(o):
         fs = (P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{at}...HEAD')) if at else []) + P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
         out = scope_outside(list(dict.fromkeys(fs)), area)
         if out:   # -ScopeOk <id>: that word, keyed by the branch or an item id (dec-52)
-            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', '720', timeout=120)   # param-ok: hang bound
+            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', f"{params.num('decide.scopeWordHours'):g}", timeout=120)   # param-ok: hang bound
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 why.append(f"{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
     if not is_merge and not wip and not src and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"

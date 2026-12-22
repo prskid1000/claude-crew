@@ -85,7 +85,7 @@ def stop_runtime(name, st):
     down = setting(f'runtimes.{name}.down', '')
     if not down:
         return f'runtime {name}: no lease left; no runtimes.{name}.down: left running'
-    r = runtime_cmd(down, 90)   # + isUp stays under the 130 s a waiting writer gives the lock
+    r = runtime_cmd(down, params.num('runtimeProbe.downSec'))   # + isUp stays under the 130 s a waiting writer gives the lock
     if r.code:
         st['emptySince'] = paths.kit_stamp()
         return f'runtime {name}: down failed (exit {r.code}): {_first_line(r)}'
@@ -125,7 +125,7 @@ def use_runtime(name, agent, session='', auto=False, no_wait=False):
         return f'runtime {name}: was not running: starting it ({line}){f"; waits for the owner: {click}" if click else ""}; leased by {agent}'
     if click:
         print(f'runtime {name}: waiting up to {_n(wait_min)} min for the owner: {click}')
-    wait_sec = 60 * wait_min if click else 120
+    wait_sec = 60 * wait_min if click else params.num('runtimeProbe.upSec')
     deadline = time.time() + wait_sec   # an owner step: one window for up + polls (up may block on the prompt)
     t0 = time.time()
     r = runtime_cmd(line, max(300, wait_sec))

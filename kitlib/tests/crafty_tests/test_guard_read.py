@@ -173,12 +173,12 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
     for ti in ({'pattern': '**/*bugs*.json', 'path': f'{rt}/work'}, {'pattern': '*', 'path': f'{rt}/work'}, {'pattern': '**/T2/**/*', 'path': rt},
                {'pattern': '**/*', 'path': str(tmp_path / 'src')}, {'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': 'rt/work/**/*.json'}):
         assert guard_client.glob_rule(ti, str(tmp_path)) is None   # a small folder lists whole, name-less too
-    for n in range(guard_client.GLOB_MAX_HITS):   # a named Glob still matching 60+ runtime files: in, at, or recursive from above the tree
+    for n in range(guard_client.glob_max_hits()):   # a named Glob still matching 60+ runtime files: in, at, or recursive from above the tree
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}').mkdir(parents=True, exist_ok=True)
         (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}' / f'mr-{n}.json').write_text('{}')
     (tmp_path / 'rt' / 'cache' / 'glob-index.json').unlink()   # the name index (10 min) was built empty above
     (tmp_path / 'rt' / 'work' / 'agents' / 'a1' / 'x' / 'y').mkdir(parents=True)   # 4 deep: walked live
-    for n in range(guard_client.GLOB_MAX_HITS):
+    for n in range(guard_client.glob_max_hits()):
         (tmp_path / 'rt' / 'work' / 'agents' / 'a1' / 'x' / 'y' / f'r{n}.txt').write_text('')
     for ti in ([{'pattern': '**/mr*.json', 'path': f'{rt}/work/agents'}, {'pattern': '**/mr-*.{json,md}'}, {'pattern': '*/*.json', 'path': f'{rt}/work/agents'},
                {'pattern': '**/{mr,xx}-*.{json,md}', 'path': f'{rt}/work/agents'}, {'pattern': '**/r*.txt', 'path': f'{rt}/work/agents/a1/x'}]
@@ -197,7 +197,7 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
     for new, name, ti in (('work/new-run', 'q', {'pattern': '*.json', 'path': f'{rt}/work/new-run'}), ('work/agents/a2', 'z', {'pattern': '**/z*.json', 'path': rt})):
         os.utime(idx_file, (old, old))
         (tmp_path / 'rt' / new).mkdir(exist_ok=True)
-        for n in range(guard_client.GLOB_MAX_HITS):
+        for n in range(guard_client.glob_max_hits()):
             (tmp_path / 'rt' / new / f'{name}{n}.json').write_text('{}')
         with pytest.raises(Denied, match=r'matches 60\+'):
             guard_client.glob_rule(ti, str(tmp_path))

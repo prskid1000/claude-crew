@@ -69,14 +69,14 @@ def _git(*a):
 
 @cli.aliases(mrs=['Mr'])
 def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = False, run='', repo='', branch='', sha='', findings: bool = False):
-    """Invoke-Pipes (max_minutes None = 8, a -Branch wait deploy.pipelineWaitMinutes)."""
+    """Invoke-Pipes (max_minutes None = ci.waitMinutes, a -Branch wait deploy.pipelineWaitMinutes)."""
     mrs = [x for x in (mrs or []) if x]
     if branch:   # retro 1508: opsy waits on a deploy branch
         if not repo:
             cli.stop('pipes: -Branch needs -Repo <repo> (a deploy branch: its newest pipeline)')
         mrs = [f'branch:{repo}@{branch}']
     if max_minutes is None:
-        max_minutes = int(params.num('deploy.pipelineWaitMinutes')) if branch else 8
+        max_minutes = int(params.num('deploy.pipelineWaitMinutes') if branch else params.num('ci.waitMinutes'))
     if not mrs:   # a wt worktree: its branch's open MRs; else the tracked tasks' (-Run: its)
         top = _git('rev-parse', '--show-toplevel')
         gd = _git('-C', top, 'rev-parse', '--absolute-git-dir') if top else ''

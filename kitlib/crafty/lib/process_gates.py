@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-458 api budget · L461-611 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-458 api budget · L461-608 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -549,17 +549,14 @@ def env_word_hint(answered, since):
     return [f'env word {words}: add -Item <env>'] if ew else []
 
 
-DEPLOY_SESSION_HOURS = 12   # a deploy word's session ends at deploy record, a rollback word or this age
-
-
 def deploy_session_open(d, items):
     """A used deploy word still serves its own deploy: the asked envs are the ones it was first used for (every target of
-    their schedule, any run id), with no deploy record or rollback word for them since and under DEPLOY_SESSION_HOURS."""
+    their schedule, any run id), with no deploy record or rollback word for them since and under deploy.sessionHours."""
     from _kit import log
     want = [str(x).lower() for x in items or [] if x]
     envs = [str(x).lower() for x in (d.get('usedFor') or rec_list(d)['list'])]
     at = clock.parse(d.get('usedAt'), naive=True) if d.get('usedAt') else None
-    if d.get('gate') != 'deploy' or not at or not want or [x for x in want if x not in envs] or (dt.datetime.now() - at).total_seconds() > DEPLOY_SESSION_HOURS * 3600:
+    if d.get('gate') != 'deploy' or not at or not want or [x for x in want if x not in envs] or (dt.datetime.now() - at).total_seconds() > params.num('deploy.sessionHours') * 3600:
         return False
     if [l for l in log.read_log(['deploy-log'], at) if l.get('event') == 'record' and str(l.get('target') or '').lower() in want]:
         return False

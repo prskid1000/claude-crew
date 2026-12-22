@@ -8,11 +8,11 @@ Exit codes: 0 ok (none set too) · 1 a blocking step failed · 2 usage.
 import os, os.path as osp, re, subprocess
 from typing import Literal
 
+from _kit import params
 from _kit.config import setting
 from _kit.log import write_log
 
 PHASES = ('code', 'local', 'review', 'merge')   # the phases buildy calls; deploy (opsy) and test (testy): next
-TIMEOUT_SEC = 600
 PLAIN = re.compile(r'[\w.:/\\-]*')   # a {task} / {dir} value safe as command text in sh and cmd.exe
 
 
@@ -42,11 +42,11 @@ def run_step(s, wd, task, runner=None):
         if ph in cmd and not PLAIN.fullmatch(val):
             return 'FAIL', f'{ph} {val!r} holds shell characters: use the env var {"KIT_TASK" if ph == "{task}" else "KIT_DIR"}'
         cmd = cmd.replace(ph, val)
-    env = {**os.environ, 'KIT_TASK': task, 'KIT_DIR': wd}
+    env, cap = {**os.environ, 'KIT_TASK': task, 'KIT_DIR': wd}, params.num('check.customStepSec')
     try:
-        r = (runner or subprocess.run)(cmd, shell=True, cwd=wd or None, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=TIMEOUT_SEC)
+        r = (runner or subprocess.run)(cmd, shell=True, cwd=wd or None, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=cap)
     except subprocess.TimeoutExpired:
-        return 'FAIL', f'timed out after {TIMEOUT_SEC} s'
+        return 'FAIL', f'timed out after {cap:g} s (check.customStepSec)'
     last = ((r.stdout or '') + (r.stderr or '')).strip().splitlines()[-1:] or ['']
     return ('PASS' if r.returncode == 0 else 'FAIL'), f'exit {r.returncode}: {last[0][:200]}'
 
