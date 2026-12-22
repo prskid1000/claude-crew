@@ -30,8 +30,19 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from helpers import rm_tree  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
-EXTENDED = ('devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-scaffold', 'liquibase', 'mysql-base-move', 'params', 'pipes',
-            'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock', 'usage')   # areas (test file names) not on each change: the essential set is every other area; lint NAME-TESTPREFIX refuses a stale one
+# Every area sits in exactly one set, a new one by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale EXTENDED name.
+EXTENDED = ('devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
+            'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
+            'task-items', 'usage')   # areas not on each change
+ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',
+             'config-lanes', 'container-tests', 'contracts', 'crafty', 'decide-ask', 'decide-rule-word', 'deploy-compare', 'deploy-merge',
+             'deploy-schedule', 'deploys', 'envy', 'events', 'gate-os-leases', 'guard-basetools', 'guard-pyread', 'guard-read', 'guard-server',
+             'helpers-workflow', 'host', 'kit-admin', 'kit-tests-runner', 'kitbag-budget', 'kitbag-flow', 'kitbag-modes', 'kitbag-serve-live',
+             'kitbag-settings-check', 'kitbag-tests', 'launch-done', 'learn-signals', 'lint-changed', 'local-model', 'mysqld', 'notes',
+             'orphans-pushed', 'outcomes-agent-perf', 'outcomes-step-failures', 'params-core', 'phase-steps', 'phone-ios-engine', 'phone-lease-live',
+             'practice', 'practice-capture', 'process-gates', 'recover', 'report-nt-reasons', 'results-patch', 'reversy', 'session-history',
+             'sessions', 'sessions-section', 'setup-plain', 'supervise-owner-of', 'supervise-stats', 'supervise-tick', 'supervise-verbs',
+             'task-rollup', 'track', 'tracker', 'ui-matrix', 'video-doc', 'waits', 'wt', 'wt-lease', 'wt-pool', 'wt-sync')   # --set essential
 AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
 FAIL_TEMP_HOURS = 24   # a failed run's pytest temp (0.2-0.6 GB) is kept this long for debugging
 def area_print(out_lines, area, cap=AREA_PRINT_LINES):
@@ -584,7 +595,7 @@ def _run(argv, out):
     if full:
         areas = sorted(have)
     elif o.set_:
-        areas = sorted(a for a in have if (a in EXTENDED) == (o.set_ == 'extended'))
+        areas = sorted(a for a in have if (a in EXTENDED) == (o.set_ == 'extended'))   # an unlisted area runs as essential
     elif named:
         areas = named
     elif markers:

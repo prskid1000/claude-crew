@@ -299,9 +299,7 @@ def test_import_misses(tmp_path):
     assert 'which imports kbx' in gs.py_file_read("import sys; sys.path.insert(0, '.'); import vmod", k + '/pokey', '')['deny']   # a line after the part runs too late
 
 
-@pytest.mark.real
 def test_guessed_module_names_and_cut_refs(tmp_path):
-    import subprocess
     gs = importlib.import_module('crafty.lib.guard_scripts')
     d = str(tmp_path)
     (tmp_path / 'hmod_x3.py').write_text('import os\nfrom json import loads as jl\ndef copy_tree(a):\n    pass\nTOP = 1\n', encoding='utf-8')
@@ -338,6 +336,11 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
                'exec("k=1"); print(k)', 'try:\n  import yaml\nexcept ImportError:\n  yaml = None\nprint(yaml, __name__)',
                'data=[1,2]\nr=[(y:=v) for v in data]\nprint(y)', 'x: int = 1\nprint(x)', 'def f(a: Foo): return a\nprint(f(1))'):
         assert gs.py_name_miss(ok) == ''
+
+
+def test_work_scripts_import_the_kitlib_layout(tmp_path):
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    d = str(tmp_path)
     (tmp_path / 'skills' / 'pokey').mkdir(parents=True)   # the old layout: a folder without __init__.py and no lib/ (faults 2026-12-07)
     wk = tmp_path / 'work' / 'qa-runs' / 'T1'
     wk.mkdir(parents=True)
@@ -365,25 +368,13 @@ def test_guessed_module_names_and_cut_refs(tmp_path):
         assert gs.py_script_miss(str(wk / 'q.py'), ok_code) is None   # through kitbag; an import line inside a string
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
-    ls_cmd = 'ls -d q q/*Codebase* 2>&1'
-    hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
-    assert '/2/' not in hint and '/q"' in hint and 'q/q' not in hint   # 2>&1 is no folder; no q/q
-    hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}   # tidy-19: the exact call, never '<regex> <dir>' (122 repeats)
-    names = gs.check_base_tools({'raw': 'ls q | grep -E fault', 'rw': '', 'hook': hook})
-    body = gs.check_base_tools({'raw': 'find q -name "*.py" | xargs grep -l fault', 'rw': '', 'hook': hook})
-    assert 'use Glob' in names and '*fault*' in names and 'q"' in names and 'Grep pattern "fault"' in body
-    inv = gs.check_base_tools({'raw': 'ls q | grep -v test | xargs rm', 'rw': '', 'hook': hook})   # -v: no literal glob; xargs rm is no content search
-    assert 'use Glob' in inv and '<name part>' in inv
-    dbl = gs.check_base_tools({'raw': 'python -X utf8 /d/Codebase/.claude/.claude/kitlib/bossy/bossy.py board show', 'rw': '', 'hook': hook})
-    assert 'D:/Codebase/.claude/kitlib/bossy/bossy.py' in dbl and 'doubles .claude' in dbl   # the corrected path is named
-    real = tmp_path / '.claude' / '.claude'
-    real.mkdir(parents=True)   # a doubled folder that exists is no typo
-    assert 'doubles .claude' not in (gs.check_base_tools({'raw': f'python -X utf8 {real.as_posix()}/x.py', 'rw': '', 'hook': hook}) or '')
-    lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3', 'git -C r log --oneline a..b')]   # a count or a cap passes
-    assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
-    gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in (
-        'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50')]
-    assert 'git -C r diff --stat origin/main...HEAD, then' in gd[0]['note'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['note'] and not any(gd[2:])   # a hint, never a deny
+
+
+@pytest.mark.real
+def test_rev_and_sha_misses_name_the_ref(tmp_path):
+    import subprocess
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    d = str(tmp_path)
     for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
         subprocess.run(['git', '-C', d, *c], check=True)
     assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])
@@ -536,15 +527,3 @@ def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
     assert 'STOP' not in got[1] and 'denied again; send exactly this instead: Glob pattern \\"**/*x*\\" path \\"d1\\".' in got[1]
     assert 'this rule denied 3 of your calls in a row' in got[2] and 'send exactly this instead: Glob pattern' in got[2]
     assert [(s[1], s[3]) for s in sent] == [('coordinator', 'rule')] and 'base-tool glob' in sent[0][2]   # once per streak
-
-
-def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
-    """The inline-script cap hint offers Write only to roles that have Write; others get crafty.py gate."""
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    assert gs.agent_writes(None) and gs.agent_writes('revy')   # revy writes repro scripts in its own dir
-    monkeypatch.setattr(importlib.import_module('crafty.lib.guard_basetools'), 'agent_writes', lambda t: t != 'reader')
-    raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
-    msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('reader', 'kitty')}
-    assert 'crafty.py gate' in msg['reader'] and 'Write, then run' not in msg['reader'] and 'Write, then run' in msg['kitty']
-
-

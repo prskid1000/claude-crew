@@ -27,6 +27,8 @@ def test_area_names_from_files_classnames_and_node_ids(kt, tmp_path):
     assert kt.area_files(str(tmp_path)) == {'crafty-check': ['kitlib/tests/crafty/test_crafty_check.py'], 'tools': ['kitlib/tests/refs/test_tools.py']}
     assert kt.area_of('tests.py.crafty.test_crafty_check') == 'crafty-check'
     assert kt.area_of('kitlib/tests/refs/test_tools.py::test_x[a]') == 'tools' and kt.area_of('tests.py.refs.test_tools.TestK') == 'tools'
+    have, ext, ess = set(kt.area_files()), set(kt.EXTENDED), set(kt.ESSENTIAL)   # each area is in exactly one set, each listed name has a test file
+    assert (sorted(have - ext - ess), sorted(ext & ess), sorted((ext | ess) - have)) == ([], [], [])
 
 
 def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path, monkeypatch):

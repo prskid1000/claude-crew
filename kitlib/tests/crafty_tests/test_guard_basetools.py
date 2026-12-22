@@ -1,0 +1,108 @@
+"""crafty lib/guard_basetools.py check_base_tools and base_mode: a shell command doing a base tool's job gets that tool's exact call (reads,
+searches, poll loops, long foreground runs, capped git diffs); base tools off on the desktop client; the inline-script cap names a tool the role has.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-basetools. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import importlib
+
+
+def test_poll_loops_and_long_commands_name_the_background_one_shot(monkeypatch, tmp_path):
+    from crafty.lib import guard_basetools as gb   # G1 poll loops, G2 long foreground commands (check_base_tools): the deny names the background one-shot
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: False)
+    bt = lambda c, **ti: (gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': str(tmp_path)}}) or '')
+    assert 'bossy.py land wait -Branch' in bt('until bossy.py land status | grep -q LANDED; do sleep 20; done')
+    assert 'bossy.py land wait' in bt("timeout 3300 bash -c 'until bossy.py land status | grep -q x; do sleep 20; done'", run_in_background=True)   # a verb exists
+    assert not bt("timeout 3300 bash -c 'until curl -sf h; do sleep 20; done'", run_in_background=True)   # no verb: the crew form
+    assert not bt("timeout 25 bash -c 'until curl -sf h; do sleep 1; done'") and not bt('until test -f o; do sleep 2; done', timeout=20000)   # <= guard.sleepMaxSec
+    assert bt("timeout 5 git fetch; bash -c 'until test -f x; do sleep 5; done'") and bt('timeout 5 git fetch && python kit_tests.py --area x')   # another statement's timeout
+    assert not bt('git commit -m "while true; do sleep 5; done"') and not bt("timeout 3300 bash -c 'until test -f pipeline.log; do sleep 20; done'", run_in_background=True)
+    assert 'run_in_background true' in bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'")
+    assert not bt('python kitbag.py state todo add t.md G3 "wait with phoney.py acquire -Lane a"') and bt("bash -c 'python phoney.py acquire -Lane a'")   # quoted prose passes
+    for c in ('python -X utf8 kitlib/tests/kit_tests.py --area x', './gradlew build', 'python crafty.py pipes -Mrs a!1 -MaxMinutes 55', 'python phoney.py acquire -Lane a',
+              'cd "D:/k" && python kit_tests.py --area x -k "a b"', '"C:/Program Files/py/python.exe" kit_tests.py --area x', 'cmd /C "python crafty.py check -Repo x"',
+              'pwsh -command "python crafty.py check -Repo x"', "bash -c  'python kit_tests.py --area x'", 'eval "python kit_tests.py --area x"',   # ref-ok: guard inputs
+              'OUT="$(python kit_tests.py --area x)"', 'echo "`./gradlew build`"'):   # a quoted command word, script or substitution still runs
+        assert 'run_in_background true and no timeout' in bt(c) and not bt(c, run_in_background=True), c
+    assert not bt('git commit -m "run kit_tests.py once"') and not bt('python kit_tests.py --help') and not bt('python kitbag.py flow --impact kitlib/tests/kit_tests.py')
+    assert not bt('git diff -- a.py kitlib/tests/kit_tests.py') and not bt('python -m py_compile a.py kitlib/tests/kit_tests.py')   # a path after another .py runs nothing
+    assert not bt('python kit_tests.py --ask-full') and not bt('python crafty.py check -h') and bt("bash -c 'python kit_tests.py --area x'") and not bt('python kit_tests.py --area x', timeout=20000)
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: foreground slices of the verb
+    assert not bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'") and not bt('python kit_tests.py --area x')
+
+
+def test_bash_hints_name_the_exact_call(tmp_path):
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    ls_cmd = 'ls -d q q/*Codebase* 2>&1'
+    hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
+    assert '/2/' not in hint and '/q"' in hint and 'q/q' not in hint   # 2>&1 is no folder; no q/q
+    hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}   # tidy-19: the exact call, never '<regex> <dir>' (122 repeats)
+    names = gs.check_base_tools({'raw': 'ls q | grep -E fault', 'rw': '', 'hook': hook})
+    body = gs.check_base_tools({'raw': 'find q -name "*.py" | xargs grep -l fault', 'rw': '', 'hook': hook})
+    assert 'use Glob' in names and '*fault*' in names and 'q"' in names and 'Grep pattern "fault"' in body
+    inv = gs.check_base_tools({'raw': 'ls q | grep -v test | xargs rm', 'rw': '', 'hook': hook})   # -v: no literal glob; xargs rm is no content search
+    assert 'use Glob' in inv and '<name part>' in inv
+    dbl = gs.check_base_tools({'raw': 'python -X utf8 /d/Codebase/.claude/.claude/kitlib/bossy/bossy.py board show', 'rw': '', 'hook': hook})
+    assert 'D:/Codebase/.claude/kitlib/bossy/bossy.py' in dbl and 'doubles .claude' in dbl   # the corrected path is named
+    real = tmp_path / '.claude' / '.claude'
+    real.mkdir(parents=True)   # a doubled folder that exists is no typo
+    assert 'doubles .claude' not in (gs.check_base_tools({'raw': f'python -X utf8 {real.as_posix()}/x.py', 'rw': '', 'hook': hook}) or '')
+    lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3', 'git -C r log --oneline a..b')]   # a count or a cap passes
+    assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
+    gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in (
+        'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50')]
+    assert 'git -C r diff --stat origin/main...HEAD, then' in gd[0]['note'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['note'] and not any(gd[2:])   # a hint, never a deny
+
+
+def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
+    from crafty.lib import guard_basetools as gb, guard_scripts as gs
+    rd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
+        "sed -n '3,5p;9,10p' q/a.py", "sed -n '/^R/,/^E/p' q/d.sh", 'cat 2>/dev/null q/x.md', 'cat > /dev/null <<< ""', 'S=$(sed -n 1p q/d.sh)', 'S=$(cat q/x.md); echo "$S"')]
+    assert 'q/a.py" offset 3 limit 3' in rd[0] and 'Grep pattern "^R"' in rd[1] and 'q/x.md"' in rd[2] and not rd[3] and not rd[4] and 'q/x.md"' in rd[5]   # a redirect, a capture: no read; a printed capture is one
+    vr = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
+        'W=D:/w; cat $W/a.py', 'W=D:/w; cd $W; cat a.py', 'for F in a b; do cat "$F"; done', 'git log --oneline origin/main..$S', "git log --format='%h..%s' -- a/../b",
+        "python - <<'E'\ns=open(p).read().replace('a','b')\n" + 'x=1\n' * 9 + "open(p,'w').write(s)\nE")]
+    assert 'Read file_path "D:/w/a.py"' in vr[0] and '"D:/w/a.py"' in vr[1] and 'file_path "$F"' in vr[2] and not vr[3] and 'a count or a range' in vr[4]   # $VAR set in the call: its value
+    assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
+    run = lambda c, mode='bypassPermissions': gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': mode}}) or ''
+    real_int = gs._int
+    monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
+    gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
+    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200' and 'first 200 lines shown' in gd[0]['why']   # the last statement only: capped
+    assert all('rewrite' not in x and 'note' in x for x in gd[1:])   # not last, a comment, a prompting mode: the hint alone
+    nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
+    assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 200' and 'sed -n 201,400p' in nf['why']
+    assert not run('git -C r diff a...b -- x.py', 'default')   # named files outside bypass mode: untouched
+    lim = [run('git diff a...b | ' + t) for t in ('head -n 50', 'tail -200', 'sed -n 1,200p', 'grep x', 'head -n 300', 'cat', 'tail -n +2', 'head -n -5')]
+    assert [bool(x) for x in lim] == [False] * 4 + [True] * 4, lim   # CTX-2: a limiter counts when it keeps <= the cap's lines
+    wp = run('git -C r show a -- x.py | sed -n 15,300p')   # a pipe past the cap: capped (revy 12-22: 5.6-7.1k-token results), a note outside bypass mode
+    assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
+    assert 'more than 200 lines' in run('git -C r diff a...b -- x.py | head -n 300', 'default')['note']
+    assert not any(run('git -C r diff a...b -- x.py ' + t) for t in ('| grep x', '| head -n 50', '--stat | cat', '| sed -n 1,200p'))   # harmless pipes: none
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: its wait slice, its sleeps within its own wait hint's bound
+    wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
+    wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
+                           f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]
+    assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file, too many lines: Read
+    sl = [run(c) for c in ('sleep 60', 'sleep 200', 'sleep 60; sleep 60')]
+    assert not sl[0] and 'base-tool monitor' in sl[1] and 'base-tool monitor' in sl[2]
+
+
+def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed
+    from crafty.lib import guard_basetools as gb, guard_scripts as gs
+    monkeypatch.delenv('KIT_GUARD_BASETOOLS', raising=False)
+    cfg = {}
+    monkeypatch.setattr(gb, 'setting', lambda k, d=None: cfg.get(k, d))
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'claude-desktop')
+    assert (gs.base_mode('grep'), gs.base_mode('glob'), gs.base_mode('read')) == ('off', 'off', 'on')
+    cfg['guard.baseTools.grep'] = 'on'
+    assert gs.base_mode('grep') == 'on'
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'cli')
+    assert gs.base_mode('glob') == 'on'
+
+
+def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
+    """The inline-script cap hint offers Write only to roles that have Write; others get crafty.py gate."""
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    assert gs.agent_writes(None) and gs.agent_writes('revy')   # revy writes repro scripts in its own dir
+    monkeypatch.setattr(importlib.import_module('crafty.lib.guard_basetools'), 'agent_writes', lambda t: t != 'reader')
+    raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
+    msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('reader', 'kitty')}
+    assert 'crafty.py gate' in msg['reader'] and 'Write, then run' not in msg['reader'] and 'Write, then run' in msg['kitty']

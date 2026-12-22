@@ -59,15 +59,6 @@ def test_patch_guards_text_and_evidence(tmp_path):
         mp.setattr('pokey.lib.targets.targets_file', lambda: str(tf))
         assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X5', 'result': 'FAIL', 'observed': 'Console shows NG05604 vs none.'}]}))
     assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'add': [{'id': 'X4', 'result': 'FAIL', 'observed': 'Save gives 500 vs saved; NG05604 kit-caused.'}]}))
-    from pokey.lib import browser   # browser.watch tags them at capture: kitCaused, out of failed / jsErrors; browser.diskCache on: real ones
-    on, msg = {}, lambda t: type('M', (), {'type': 'error', 'text': t})()
-    page = type('Page', (), {'url': 'u', 'on': lambda self, ev, fn: on.__setitem__(ev, fn)})()
-    for bo in ({}, {'diskCache': True}):
-        net = browser.watch(page, None, bo)
-        on['console'](msg('NG05604'))
-        on['console'](msg('TypeError: options.find'))
-        on['pageerror'](Exception('SecurityError: caching service worker is off in kit browsers'))
-        assert [c['kitCaused'] for c in net['console']] + [net['jsErrors']] == ([True, False, True, 0] if not bo else [False, False, 1])
     with pytest.raises(RuntimeError, match=r'over the prose limits.*data_created\[d1\]\.note'):   # a top note it brings in refuses as -Check does
         results('patch', run_dir=rd, code='T1', patch=json.dumps({'top': {'data_created': [{'id': 'd1', 'note': 'one row. ' * 45}]}}))
     was = (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8')
@@ -111,6 +102,18 @@ def test_patch_guards_text_and_evidence(tmp_path):
         assert saved()['T1']['state'] == 'published'   # a local item: remote deploys never age it
         (tmp_path / 'run.json').write_text(json.dumps({'target': 't', 'items': [{'code': 'T1', 'subtasks': [{'id': 'K-1', 'mrs': 'g/a!1'}]}]}), encoding='utf-8')
         assert already(rd, 'T1') == '' and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json'))   # that round archived: tests afresh
+
+
+def test_browser_watch_tags_kit_caused_console_errors():
+    from pokey.lib import browser   # browser.watch tags them at capture: kitCaused, out of failed / jsErrors; browser.diskCache on: real ones
+    on, msg = {}, lambda t: type('M', (), {'type': 'error', 'text': t})()
+    page = type('Page', (), {'url': 'u', 'on': lambda self, ev, fn: on.__setitem__(ev, fn)})()
+    for bo in ({}, {'diskCache': True}):
+        net = browser.watch(page, None, bo)
+        on['console'](msg('NG05604'))
+        on['console'](msg('TypeError: options.find'))
+        on['pageerror'](Exception('SecurityError: caching service worker is off in kit browsers'))
+        assert [c['kitCaused'] for c in net['console']] + [net['jsErrors']] == ([True, False, True, 0] if not bo else [False, False, 1])
 
 
 def test_seat_gate_failure_is_no_wait(tmp_path, monkeypatch, capsys):   # only the gate's wait (3, timeout -1) reruns; a crash: FAILED exit 1
