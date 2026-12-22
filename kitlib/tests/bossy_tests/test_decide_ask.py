@@ -57,6 +57,26 @@ def test_ask_and_answer_write_wake_rows(kit_env, capsys):   # the coordinator's 
     assert [(r['agent'], r['source']) for r in rows] == [('coordinator', 'decide-ask'), ('devy-1', 'decide-answer')]
 
 
+def test_ask_usage_gap_and_standing_rule_then_publish_and_watch(kit_env, monkeypatch, capsys):
+    """ask: no agent or question = usage 2; an ask_gap refusal = 1; a standing rule answers it at once (no wake row).
+    publish: no task = usage 2, SKIP / NONE = 1, else 0; watch prints process_gates.watch_decisions' lines."""
+    assert decide.decide('ask', question='q?') == 2 and capsys.readouterr().out.startswith('usage: decide ask')
+    monkeypatch.setattr(outcomes, 'ask_gap', lambda *a: ['REFUSED decide ask: no Today line'])
+    assert decide.decide('ask', agent='devy-1', item='i1', question='Merge now?') == 1 and 'no Today line' in capsys.readouterr().out
+    monkeypatch.setattr(outcomes, 'ask_gap', lambda *a: None)
+    monkeypatch.setattr(outcomes, 'standing_rule_answer', lambda o, rule, ctx: ('A: yes', 'rule-x'))
+    monkeypatch.setattr('_kit.wake.post', lambda *a: pytest.fail('a rule-answered ask wakes nobody'))
+    assert decide.decide('ask', agent='devy-1', item='i1', question='Waive the screen check?', options=['A: yes — x', 'B: no — y'], recommend='A') == 0
+    assert 'ANSWERED by standing rule rule-x: A: yes' in capsys.readouterr().out
+    assert decide.decide('publish') == 2 and capsys.readouterr().out.startswith('usage: decide publish')
+    for line, rc in (('SKIP T1: no decisions', 1), ('NONE T1', 1), ('SET T1: 2 decision(s)', 0)):
+        monkeypatch.setattr(outcomes, 'publish_decisions', lambda t, link, line=line: [line])
+        assert decide.decide('publish', task='86abc1234') == rc and line in capsys.readouterr().out
+    from crafty.lib import process_gates
+    monkeypatch.setattr(process_gates, 'watch_decisions', lambda d, m: [f'WATCH {m} min'])
+    assert not decide.decide('watch', max_minutes=5) and 'WATCH 5 min' in capsys.readouterr().out
+
+
 def test_option_label_keeps_its_comma():
     named = cli.parse(decide.decide, ['ask', '-Options', 'A: waive, merge on CI: yes — x', 'B: keep — y'], 'decide')[1]
     assert decide.option_parts(named['options']) == ['A: waive, merge on CI: yes — x', 'B: keep — y']

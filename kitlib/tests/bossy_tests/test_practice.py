@@ -66,6 +66,26 @@ def test_probe_sets_the_mode_only_when_no_target_agrees(monkeypatch):
     assert len(two) == 1 and 'setting' not in two[0] and 'Deploys to a start producer first' in two[0]['text'], two
 
 
+def test_prep_counts_candidates_and_probes_and_writes_only_when_not_dry(kit_env, monkeypatch):
+    """prep -> (count line, detail lines): a dry run mines and probes only; a real one backfills, applies, proposes and keeps the probes."""
+    import json, os
+    from bossy.lib import practice
+    cand = {'kind': 'chat', 'n': 3, 'days': 2, 'scope': 'user', 'roles': ['devy'], 'when': ['bug'], 'text': 'MR first'}
+    monkeypatch.setattr(practice, 'mine', lambda: [dict(cand)])
+    monkeypatch.setattr(practice, 'probes', lambda targets: [{'target': 'staging', 'state': 'agrees', 'line': 'PATTERN staging', 'extra': 1}])
+    monkeypatch.setattr(practice, 'probe_cands', lambda pr: [])
+    called = []
+    for fn, ret in (('backfill', 2), ('apply', ['pr-1: user/n1 (start)']), ('propose', (['c1'], ['pr-0']))):
+        monkeypatch.setattr(practice, fn, lambda *a, fn=fn, ret=ret: called.append(fn) or ret)
+    head, det = practice.prep(dry_run=True)
+    assert head.endswith('0 new to the ask, 0 proposed, 0 approved, 0 rejected; probes staging agrees') and not called
+    assert det == ['chat 3x/2d [user; devy; when bug] MR first', 'PATTERN staging'] and not os.path.exists(practice._probe_file())
+    head, det = practice.prep()
+    assert called == ['backfill', 'apply', 'propose'] and ' (2 backfilled)' in head and '1 new to the ask' in head
+    assert det[0].startswith('WATCH practice drift pr-0') and det[-1] == 'applied pr-1: user/n1 (start)'
+    assert json.load(open(practice._probe_file(), encoding='utf-8')) == [{'target': 'staging', 'state': 'agrees', 'seen': None, 'expect': None, 'mode': None, 'counts': None, 'offsets': None}]
+
+
 def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
     """At most ASK_MAX new a day, none again the same day; the owner's answer approves (with an edit) or rejects; approved -> a note the
     role loads at step 0; rejected -> never proposed again; an applied rule corrected twice later -> proposed again."""

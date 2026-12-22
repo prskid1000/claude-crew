@@ -1,5 +1,5 @@
 """Failed / stopped / waited workflow steps grouped by type for the learny prep digest (bossy/lib/outcomes.py step_failure_groups),
-and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok); QA days, crew -By, MR ref forms (outcomes.py).
+and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok); QA days, crew -By, MR ref forms, task outcome rows (outcomes.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-step-failures. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import re
 
@@ -146,3 +146,27 @@ def test_mr_refs_read_github_and_gitlab_forms(kit_env, fake_host, monkeypatch):
     monkeypatch.setattr(outcomes.jsonio, 'read_tracking', lambda strict=False: {'tasks': {'T1': {'task': 'T1', 'mrs': ['acme/api#7', 'https://github.com/acme/web/pull/3']}}})
     fl = outcomes.mr_spread_flags()
     assert len(fl) == 1 and 'MR-SPREAD T1' in fl[0]['what'] and '240 min' in fl[0]['what']
+
+
+def test_outcome_rows_stage_came_back_and_monotonic_sweep(kit_env, monkeypatch):
+    """task_outcome: stage from the last QA run, else live / done / MRs; came back = own QA fails, else reopened.
+    update_outcomes: a row is written only when its signature changes; counters never drop; a quiet stamp skips the read."""
+    ctx = {k: {} for k in ('bugs', 'startAt', 'agents', 'local', 'goals', 'review', 'decisions', 'spend')}
+    runs = [{'fail': 1, 'failIds': ['C1'], 'bug': 'B9', 'at': '2026-12-02T10:00:00Z'}, {'fail': 0, 'pass': 3, 'notTested': 0, 'at': '2026-12-03T10:00:00Z'}]
+    row = outcomes.task_outcome({'task': 'T1', 'envRuns': runs, 'track': {'created': '2026-12-01T10:00:00Z', 'done': True, 'doneAt': '2026-12-01T14:00:00Z'}}, ctx)
+    assert (row['stage'], row['qaRuns'], row['qaFirstPass'], row['qaFails'], row['bugs'], row['backWhy'], row['backChecks'], row['hPromoted']) == (
+        'passed', 2, False, 1, 1, 'qa', 'C1', 4.0)
+    stage = lambda tr, runs=(): outcomes.task_outcome({'task': 'T', 'envRuns': list(runs), 'track': tr}, ctx)
+    assert [stage(tr)['stage'] for tr in ({'liveOn': ['staging']}, {'done': True}, {'mrs': ['web!1']}, {})] == ['deployed', 'promoted', 'review', 'open']
+    assert stage({}, [{'pass': 0, 'at': '2026-12-02T10:00:00Z'}])['stage'] == 'untested' and stage({'reopenedAt': '2026-12-02T10:00:00Z'})['backWhy'] == 'reopened'
+    ix = {'T1': {'task': 'T1', 'track': {'mrs': ['web!1']}}}
+    monkeypatch.setattr(outcomes, 'outcome_context', lambda: dict(ctx, ix=ix))
+    ctx['spend']['T1'] = 900
+    assert outcomes.update_outcomes(all_=True) == 1 and outcomes.update_outcomes(all_=True) == 0
+    ctx['spend']['T1'] = 100   # a shorter read of the same task: spend stays 900, nothing new
+    assert outcomes.update_outcomes(all_=True) == 0
+    ix['T1']['track']['done'] = True
+    assert outcomes.update_outcomes(all_=True) == 1
+    assert [(r['stage'], r['spend']) for r in outcomes.read_outcome_rows()] == [('review', 900), ('promoted', 900)]
+    monkeypatch.setattr(outcomes, 'outcome_context', lambda: 1 / 0)   # nothing changed since the stamp: no read at all
+    assert outcomes.update_outcomes() == 0

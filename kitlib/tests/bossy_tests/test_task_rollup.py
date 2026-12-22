@@ -29,3 +29,30 @@ def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
     monkeypatch.setattr(task_rollup, 'update_task_mr_links', lambda t, dry_run=False: f'MRLINKS {t}: would link w!1' if dry_run else wrote.append(t) or f'MRLINKS {t}: w!1')
     assert task_rollup.task_mr_links('T1')[-1] == 'track links: dry run; -Apply writes' and not wrote
     assert task_rollup.task_mr_links('T1', apply=True) == ['MRLINKS T1: w!1'] and wrote == ['T1']
+
+
+def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_path):
+    """read_triage: the first .md table with ID + area columns (sev, decision, ports, title), agents from the .json files (one
+    per id, the one naming a task wins; a repo alias in the note); ';' merges sources. status_sweep: a dry run unless -Apply."""
+    from bossy.lib import task_rollup
+    b = tmp_path / 'brief'
+    b.mkdir()
+    (b / 'a.md').write_text('| Name | Why |\n|---|---|\n| n | w |\n\n| ID | Owner area | Sev | Decision | Ports | Title |\n|---|---|---|---|---|---|\n'
+                            '| K1 | web | high | defer | 2 | Fix \\| pipe |\n| | web | low | | | skipped |\n| K2 | api | | | | Plain |\n', encoding='utf-8')
+    (b / 'run.json').write_text('{"agents": [{"id": "devy-web", "area": "web for task 86ab12", "note": "in the front repo"}, {"id": "devy-api"}]}', encoding='utf-8')
+    (b / 'map.json').write_text('{"agents": [{"id": "devy-api", "task": "T9", "repo": "api"}]}', encoding='utf-8')
+    monkeypatch.setattr(task_rollup.config, 'value', lambda k, d=None: [{'name': 'shop-site', 'aliases': ['front']}] if k == 'repos' else d)
+    tri = task_rollup.read_triage(str(b))
+    assert tri['source'] == 'a.md' and [(r['id'], r['area'], r['sev'], r['decision'], r['title']) for r in tri['rows']] == [
+        ('K1', 'web', 'high', 'defer', 'Fix | pipe (ports 2)'), ('K2', 'api', '', 'fix', 'Plain')]
+    assert sorted((a['area'], a['task'], a['repo']) for a in tri['agents']) == [('devy-api', 'T9', 'api'), ('devy-web', '86ab12', 'shop-site')]
+    (tmp_path / 'more.md').write_text('| ID | Agent | Summary |\n|---|---|---|\n| M1 | devy-x | Other |\n', encoding='utf-8')
+    both = task_rollup.read_triage(f"{b / 'a.md'}; {tmp_path / 'more.md'}")
+    assert both['source'] == 'a.md + more.md' and [r['id'] for r in both['rows']] == ['K1', 'K2', 'M1']
+    from crafty.lib import task_items
+    synced = []
+    monkeypatch.setattr(task_items, 'sync_tracker_parent', lambda parent_id, reopen, dry_run: synced.append((parent_id, dry_run)) or (f'{parent_id} -> in progress' if parent_id == 'P1' else ''))
+    assert task_rollup.status_sweep(task='P1') == ['WOULD SET P1 -> in progress', 'track rollup -Status: 1 parent(s) read, 1 to change (dry run: add -Apply)']
+    assert task_rollup.status_sweep(task='P2', apply=True) == ['track rollup -Status: 1 parent(s) read, 0 changed'] and synced[-1] == ('P2', False)
+    with pytest.raises(cli.Stop):
+        task_rollup.status_sweep()

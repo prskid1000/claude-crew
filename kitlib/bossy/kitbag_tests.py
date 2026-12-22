@@ -17,7 +17,7 @@ picks it (a file it names still picks it); the weekly full run runs it; one fail
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
 Sections: L25-127 store · L129-328 stability · L330-420 record · L422-585 audit · L587-1031 policy ·
   L1033-1064 lint TEST-REAL (owner 2026-12-04) · L1066-1084 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1086-1197 lint NAME-TESTPREFIX (owner 2026-12-04)
+  L1086-1199 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
@@ -1094,6 +1094,8 @@ def prefix_problems(files, texts, runner_text=''):
     for f in files:
         p = f.split('/')
         if len(p) >= 3 and p[0] == 'kitlib' and f.endswith('.py') and (p[1] != 'tests' or len(p) == 3):
+            mods.setdefault(p[1], set()).add(p[-1][:-3])
+        elif len(p) == 4 and p[0] == 'skills' and p[2] == 'scripts' and f.endswith('.py'):   # skills/<s>/scripts -> <s>_tests (conftest.py AREAS)
             mods.setdefault(p[1], set()).add(p[-1][:-3])
     out, areas = [], set()
     for f in sorted(x for x in files if x.startswith('kitlib/tests/') and x.endswith('.py')):

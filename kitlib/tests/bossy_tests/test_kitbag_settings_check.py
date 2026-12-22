@@ -352,6 +352,29 @@ def test_prose_forget_hint_skips_value_flags(monkeypatch, kitbag):
     assert seen == ['f.md']
 
 
+def test_forget_cut_restore_and_purge_retention(monkeypatch, tmp_path, kitbag, capsys):
+    """forget: a cut keeps the file's CRLF and archives the span; --restore puts it back under its anchor and doubles the kind's
+    days; --purge drops archive days past retention (a dry run only lists) and halves days after a window with no restore."""
+    import time
+    fg, ad = kitbag.plugin('forget'), tmp_path / 'forgotten'
+    monkeypatch.setattr(fg, '_adir', lambda kind='': str(ad / kind) if kind else (ad.mkdir(exist_ok=True) or str(ad)))
+    monkeypatch.setattr(fg, 'next_name', lambda kind, words, *a, **k: f'{kind}-{words[:2]}')
+    monkeypatch.setattr(fg, 'kitlog', lambda *a: None)
+    f, now = tmp_path / 'doc.md', time.time()
+    f.write_bytes(b'A\r\nB\r\nC\r\nD\r\n')
+    raw = f.read_bytes().decode()
+    ids = fg._cut(dict(path=str(f), rel=str(f), kind='doc', lines=raw.replace('\r\n', '\n').split('\n'), raw=raw), [dict(start=1, end=3, text='B\nC', why='unused', label='bc')], now)
+    assert ids == ['doc-bc'] and f.read_bytes() == b'A\r\nD\r\n'
+    assert fg.restore('doc-bc', now) == 0 and f.read_bytes() == b'A\r\nB\r\nC\r\nD\r\n' and not list((ad / 'doc').iterdir())
+    days = fg._retention()['doc']['days']
+    assert days == 2 * fg.MIN_DAYS and fg.restore('doc-bc', now) == 1
+    (ad / 'doc' / '2020-01-01.md').write_text('old', encoding='utf-8')
+    fg._retention({'doc': {'days': days, 'restores': 1, 'since': now - (days + 1) * 86400}})
+    assert fg.purge(now, True) == 0 and 'would delete doc/2020-01-01.md' in capsys.readouterr().out and (ad / 'doc' / '2020-01-01.md').exists()
+    fg.purge(now, False)
+    assert not (ad / 'doc' / '2020-01-01.md').exists() and fg._retention()['doc']['days'] == max(fg.MIN_DAYS, days // 2)
+
+
 # ---- settings lifecycle (plan 5c): delete unread, merge near-duplicates, inline only over a full log window
 def test_lifecycle_pick(kitbag):
     import datetime as dt

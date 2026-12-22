@@ -63,3 +63,36 @@ def test_gone_removes_read_only_files(tmp_path):
     (tmp_path / 'pyc' / 'D').mkdir(parents=True)   # the bytecode folder: over its cap only past cleanup.pycMaxMB; 0 = no cap
     (tmp_path / 'pyc' / 'D' / 'a.pyc').write_bytes(b'x' * (2 ** 20 + 1))
     assert [cleanup.pyc_over(str(tmp_path / 'pyc'), mb) for mb in (1, 2, 0)] + [cleanup.pyc_over(str(tmp_path / 'none'), 1)] == [True, False, False, False]
+
+
+def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkeypatch, capsys):
+    """cleanup -DryRun: an orphan build cache, a stale pytest temp, the worktree sweep's actions listed, nothing removed, no
+    mark written; -IfDue within 20 h of the last real run does nothing."""
+    import json, os, types
+    old = 1_000_000_000
+    bd = cleanup.paths.kit_path('tmp') + '/build'
+    for rel in ('gone-repo/x.bin', 'live/pytest-of-me/t.txt'):
+        p = os.path.join(bd, rel)
+        os.makedirs(os.path.dirname(p))
+        with open(p, 'wb') as fh:
+            fh.write(b'x' * 10)
+        for q in (p, os.path.dirname(p), os.path.dirname(os.path.dirname(p))):
+            os.utime(q, (old, old))
+    sweep = []
+    monkeypatch.setattr(cleanup, '_live_builds', lambda dirs: {'live'})
+    monkeypatch.setattr(cleanup, 'root_strays', lambda kit, lo: [])
+    monkeypatch.setattr(cleanup.hooks, 'run', lambda *a, **k: [])
+    monkeypatch.setattr(cleanup.util, 'kit_cmd', lambda area, args: sweep.append(args) or types.SimpleNamespace(code=0, out=json.dumps(
+        {'actions': [{'bytes': 2 ** 20, 'why': 'idle worktree', 'path': 'W:/wt/a'}], 'kept': ['W:/wt/b'], 'notes': []})))
+    monkeypatch.setattr(cleanup.proc, 'run_exe', lambda exe, args, timeout=0: types.SimpleNamespace(code=0, out='would delete notes:n1\n'))
+    from bossy.lib import storage
+    monkeypatch.setattr(storage, 'log_caps', lambda actions, dry, gone, size: ([], 0))
+    assert cleanup.cleanup(dry_run=True, detail=True) == 0
+    out = capsys.readouterr().out
+    for why in ('build cache of a removed checkout > 2 h', 'pytest temp in a build cache > 2 h', 'idle worktree', 'forgotten items past retention'):
+        assert why in out
+    assert out.startswith('[dry run] would free') and '-DryRun' in sweep[0] and 'kept (1):' in out
+    assert os.path.isdir(os.path.join(bd, 'gone-repo')) and not os.path.exists(cleanup.paths.kit_path('last-cleanup'))
+    cleanup.jsonio.write_atomic(cleanup.paths.kit_path('last-cleanup'), cleanup.paths.kit_stamp('stored', cleanup.util.now()))
+    sweep.clear()
+    assert cleanup.cleanup(if_due=True) == 0 and not sweep

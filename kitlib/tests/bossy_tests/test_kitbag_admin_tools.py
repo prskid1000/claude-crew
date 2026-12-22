@@ -413,6 +413,45 @@ def test_config_tracker_type_names_a_vendor(tmp_path, mods, monkeypatch):
     assert pt.host_token_envs({'gitHostApi': {'tokenEnv': 'MY_TOK'}}, 'github') == []   # a CLI host: its own auth status
 
 
+def test_setup_lists_install_gaps_and_hook_faults(tmp_path, mods, monkeypatch):
+    """audit setup: no clone; hooksPath, localOnly vs exclude, a tracked file hidden, runtime folders, origin protection -> one
+    SETUP-INSTALL (FIX under --fix); a hook script missing or a SessionStart hook failing; tracker env vars unset."""
+    _, pt = mods
+    rows, kit = [], tmp_path / 'kit'
+    monkeypatch.setattr(pt, 'out', lambda *a: rows.append(a))
+    pt.cmd_setup(str(kit), False)
+    assert [r[1] for r in rows] == ['SETUP-CLONE']
+    (kit / '.git').mkdir(parents=True)
+    (kit / 'hook.py').write_text('', encoding='utf-8')
+    ex, rt = tmp_path / 'exclude', tmp_path / 'rt'
+    ex.write_text('# >>> kit localOnly\n/x.json\n# <<< kit localOnly\nhidden.txt\nstray/\n', encoding='utf-8')
+    (rt / 'work').mkdir(parents=True)
+    (rt / 'kit-protect').write_text('origin/main ok\norigin/dev bad\n', encoding='utf-8')
+    hook = lambda cmd, **kw: [{'hooks': [{'command': f'python {cmd}', **kw}]}]
+    (kit / 'settings.json').write_text(json.dumps({'hooks': {'PreToolUse': hook('.claude/gone.py'), 'SessionStart': hook('.claude/hook.py')}}), encoding='utf-8')
+    answers = {'config': '', 'rev-parse': str(ex), 'ls-files': ''}
+    monkeypatch.setattr(pt, 'git', lambda k, *a, **kw: (0, 'hidden.txt' if a[0] == 'ls-files' and a[-1].endswith('hidden.txt') else answers[a[0]], ''))
+    monkeypatch.setattr(pt, 'local_config', lambda k, f: {'localOnly': ['x.json', 'y.json'], 'tracker': {'type': 'jira'}})
+    monkeypatch.setattr(pt, 'kit_path', lambda n, kit=None: str(rt / n))
+    runs = []
+    monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: runs.append(a) or (1, '', 'boom'))
+    for v in ('KIT_TRACKER_TYPE', 'JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN'):
+        monkeypatch.delenv(v, raising=False)
+    rows[:] = []
+    pt.cmd_setup(str(kit), False)
+    got = {r[1]: r for r in rows}
+    need = got['SETUP-INSTALL'][3]
+    for gap in ('core.hooksPath', '1 localOnly path(s)', 'line hidden.txt hides tracked file(s) hidden.txt', 'cache/ missing', 'origin/dev bad'):
+        assert gap in need
+    assert 'work/' not in need and got['SETUP-EXCLUDE'][3].startswith('line stray/') and got['SETUP-INSTALL'][0] == 'ACT'
+    assert got['SETUP-HOOKS'][3] == 'gone.py does not exist' and 'exit 1: boom' in got['SETUP-HOOK-FAIL'][3]
+    assert sorted(r[2] for r in rows if r[1] == 'SETUP-AUTH') == ['JIRA_API_TOKEN', 'JIRA_BASE_URL', 'JIRA_EMAIL']
+    rows[:] = []
+    pt.cmd_setup(str(kit), True)   # --fix runs bossy.py setup once; its failure stays ACT with the reason
+    inst = [r for r in rows if r[1] == 'SETUP-INSTALL'][0]
+    assert inst[0] == 'ACT' and 'bossy.py setup failed: boom' in inst[3] and runs[-2][1:] == ('setup',)
+
+
 def test_org_repo_names_are_org_terms(mods):
     """repo_terms: org repo names (not short one-word ones) are org terms; org_term_rx matches them as whole words, also inside a branch name."""
     kt, _ = mods

@@ -102,3 +102,39 @@ def test_ide_ignore_missing():   # L3.ideIgnore: IDE diagnostics on agent files 
     assert len(ide_ignore_missing(None, '.claude')) == 3   # no file
     assert ide_ignore_missing('{\n // jsonc\n "python.analysis.ignore": ["**/.claude/.runtime/**", "**/.kit-worktrees/**", "**/.worktrees/**"]}', '.claude') == []
     assert ide_ignore_missing('{"python.analysis.ignore": ["**/.worktrees/**"], "x": ["**/.kit-worktrees/**"]}', '.claude') == ['**/.claude/.runtime/**', '**/.kit-worktrees/**']
+
+
+def test_template_blanks_secrets_rewrites_paths_and_drops_owner_keys():
+    """setup -Template: secret keys, Bearer values and user:pass URLs blanked (env: / secret: refs kept); repos root, worktree roots
+    and another user's home rewritten; a drive path left over is an ask; models.local dropped puts the models on cloud."""
+    from bossy.lib.setup_check import convert_template
+    t = {'reposRoot': 'D:/Old', 'worktreeRoots': ['D:/Old/wt'], 'gitHostApi': {'token': 'abc'}, 'hooks': {'header': 'Bearer xyz'},
+         'remote': 'https://u:p@h/x.git', 'ref': 'env:MY_TOKEN', 'path': 'D:\\Old\\repo\\a', 'home': 'C:/Users/alice/.ssh', 'other': 'E:/elsewhere',
+         'secrets': ['s1', 'env:S2'], 'orgTerms': ['tokenish'], 'models': {'local': {'port': 1}, 'runOn': {'chat': 'local'}, 'mode': 'local'}}
+    lg = convert_template(t, 'E:\\New\\', 'C:/Users/bob')
+    assert (lg['paths'], lg['ask'], lg['secrets']) == (4, ['other'], ['gitHostApi.token', 'hooks.header', 'remote', 'secrets.[0]'])
+    assert 'models.local' in lg['dropped'] and t['models'] == {'runOn': {'chat': 'cloud'}, 'mode': 'cloud'}
+    assert (t['reposRoot'], t['worktreeRoots'], t['path'], t['home'], t['ref'], t['secrets'], t['orgTerms']) == (
+        'E:/New', ['E:/New/wt'], 'E:/New/repo/a', 'C:/Users/bob/.ssh', 'env:MY_TOKEN', ['', 'env:S2'], ['tokenish'])
+
+
+def test_restore_keeps_newer_files_and_refuses_paths_outside_the_kit(tmp_path, monkeypatch):
+    import shutil, zipfile
+    from bossy.lib import setup_check
+    kit, src = tmp_path / 'kit', tmp_path / 'b.zip'
+    (kit / 'skills').mkdir(parents=True)
+    (kit / 'skills' / 'new.json').write_text('disk', encoding='utf-8')   # written now: newer than the 2020 backup entry
+    with zipfile.ZipFile(src, 'w') as z:
+        for name in ('skills/x.local.json', 'skills/new.json'):
+            z.writestr(zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0)), 'backup')
+    monkeypatch.setattr(setup_check, '_root', lambda: str(kit))
+    monkeypatch.setattr(setup_check.params, 'param', lambda k: None)
+    monkeypatch.setattr(setup_check, 'open_backup', lambda p: shutil.copyfile(p, tmp_path / 'open.zip'))
+    assert setup_check.restore_local(str(src)) == 1
+    assert (kit / 'skills' / 'x.local.json').read_text() == 'backup' and (kit / 'skills' / 'new.json').read_text() == 'disk'
+    assert setup_check.restore_local(str(src), force=True) == 0 and (kit / 'skills' / 'new.json').read_text() == 'backup'
+    with zipfile.ZipFile(src, 'w') as z:
+        z.writestr('../evil.txt', 'x')
+    with pytest.raises(ValueError, match='unsafe path in backup: ../evil.txt'):
+        setup_check.restore_local(str(src))
+    assert not (tmp_path / 'evil.txt').exists() and not (tmp_path / 'open.zip').exists()
