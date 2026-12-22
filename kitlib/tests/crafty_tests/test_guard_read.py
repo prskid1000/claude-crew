@@ -1,6 +1,6 @@
 """kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
 from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-every secret-store file and a SQL client with a typed password or a remote host denied; guard paths and row counts; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data; a held repo's raw merge; the client's repeat counter.
+every secret-store file and a SQL client with a typed password or a remote host denied; guard paths and row counts; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data; a held repo's raw merge; the client's repeat counter; a Markdown WebFetch: the file route once.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import json
@@ -245,6 +245,18 @@ def test_grep_content_cap(monkeypatch):   # ctxcut 12-22: content lines past 60 
     assert g({'pattern': 'x', 'output_mode': 'content', 'path': guard_client.osp.dirname(ws) + '/elsewhere'}) == ''   # outside: its prompt stays
     monkeypatch.setattr(guard_client, 'param', lambda k: 0)
     assert g({'pattern': 'x', 'output_mode': 'content'}) == ''   # guard.grepMaxLines 0: off
+
+
+def test_markdown_webfetch_file_route_once(tmp_path, monkeypatch):   # usage -Context 12-22: .md docs pages came back whole, 6-12k tokens, prompt ignored
+    monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    f = lambda url, at='', s='s1': guard_client.fetch_rule({'session_id': s, 'agent_type': at, 'tool_input': {'url': url, 'prompt': 'the hooks section'}})
+    with pytest.raises(Denied, match=r'curl -s https://d\.io/docs/en/hooks\.md -o <dir>/hooks\.md'):
+        f('https://d.io/docs/en/hooks.md')
+    assert f('https://d.io/docs/en/hooks.md') is None   # the same ask again passes
+    with pytest.raises(Denied):
+        f('https://d.io/llms.txt', 'rechy')   # a kit agent with Bash
+    assert not any(f(u, at) for u, at in (('https://d.io/docs/en/hooks', ''), ('https://d.io/x.md', 'claude-code-guide'), ('https://d.io/x.md', 'no/such')))   # HTML, no Bash, a bad type
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
