@@ -92,6 +92,7 @@ def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
     assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf']
 
 
+@pytest.mark.real
 def test_video_corpus_write_under_lock(kit, tmp_path):
     body = ("cf = os.path.join(TMP, 'corpus.json'); v.corpus_file = lambda: cf\nseen, real = [], v.os_lock\n"
             "v.os_lock = lambda p, w, say='': seen.append(os.path.basename(p)) or real(p, w, say)\n"
