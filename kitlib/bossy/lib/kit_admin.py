@@ -5,9 +5,9 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L22-55 helpers · L58-74 health · L77-148 mirrors · L151-319 org layer · L322-411 browser policy · L414-627 impact gate ·
-  L630-714 prepush · L717-863 land · L866-1590 land train · L1593-1711 weekly tests · L1714-1741 state lint ·
-  L1744-1801 precommit · L1804-1998 health verb"""
+Sections: L22-55 helpers · L58-74 health · L77-148 mirrors · L151-319 org layer · L322-411 browser policy · L414-622 impact gate ·
+  L625-709 prepush · L712-858 land · L861-1591 land train · L1594-1712 weekly tests · L1715-1742 state lint ·
+  L1745-1803 precommit · L1806-2000 health verb"""
 import ast, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -545,17 +545,12 @@ def head_passes(sha, branch, recs=None):
 
 
 def _py_code(r):
-    """The ast of a git cat-file result without docstrings (comments never reach it); None: no blob or no parse."""
+    """The ast dump of a git cat-file result, its Sections: map numbers blinded (comments never reach the ast; docstrings stay:
+    scripts print __doc__); None: no blob or no parse."""
     try:
-        t = ast.parse(r.out) if not r.code else None
+        return ast.dump(ast.parse(_map_blind(r.out))) if not r.code else None
     except (SyntaxError, ValueError):
         return None
-    for n in ast.walk(t) if t else []:
-        b = getattr(n, 'body', None)
-        if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and b and isinstance(b[0], ast.Expr) \
-                and isinstance(b[0].value, ast.Constant) and isinstance(b[0].value.value, str):
-            n.body = b[1:] or [ast.Pass()]
-    return ast.dump(t) if t else None
 
 
 def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
@@ -1249,16 +1244,15 @@ def _train_wt():
     return d
 
 
-def _map_blind(path):
-    """Rewrite a file's Sections: map line numbers (first 40 lines) as L0: two maps then differ only where a section changed (LAND-SECT)."""
-    with open(path, 'rb') as fh:
-        lines, on = fh.read().decode('utf-8', 'surrogateescape').split('\n'), False
+def _map_blind(text):
+    """text with its Sections: map line numbers (first 40 lines, the map line and its wraps only) as L0: two maps then differ only
+    where a section changed (LAND-SECT)."""
+    lines, on = text.split('\n'), False
     for i, ln in enumerate(lines[:40]):
-        on = 'Sections:' in ln or (on and (lines[i - 1].rstrip().endswith('·') or re.match(r'\s*(?:#|//)?\s*L\d', ln) is not None))
+        on = re.search(r'Sections:\s*L\d', ln) is not None or (on and lines[i - 1].rstrip().endswith('·') and re.match(r'\s*(?:#|//)?\s*L\d+(?:-\d+)? ', ln) is not None)
         if on:
             lines[i] = re.sub(r'\bL\d+(?:-\d+)?(?= )', 'L0', ln)
-    with open(path, 'wb') as fh:
-        fh.write('\n'.join(lines).encode('utf-8', 'surrogateescape'))
+    return '\n'.join(lines)
 
 
 def _merge_maps(wt):
@@ -1266,30 +1260,36 @@ def _merge_maps(wt):
     fs = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=U', root=wt)[1]
     for f in fs:
         tmp = (_git('checkout-index', '--stage=all', '--temp', '--', f, root=wt)[1] or ['.'])[0].split('\t')[0].split()
-        if len(tmp) != 3 or '.' in tmp:   # added or deleted on one side: no base to merge
-            return False
-        tmp = [osp.join(wt, x) for x in tmp]
+        tmp = [osp.join(wt, x) if x != '.' else '' for x in tmp]
         try:
+            if len(tmp) != 3 or '' in tmp:   # added or deleted on one side: no base to merge
+                return False
             for x in tmp:
-                _map_blind(x)
+                with open(x, 'rb') as fh:
+                    t = _map_blind(fh.read().decode('utf-8', 'surrogateescape'))
+                with open(x, 'wb') as fh:
+                    fh.write(t.encode('utf-8', 'surrogateescape'))
             if _git('merge-file', '-q', tmp[1], tmp[0], tmp[2], root=wt)[0]:   # ours <- base -> theirs, in place
                 return False
             os.replace(tmp[1], osp.join(wt, f))
         finally:
             for x in tmp:
-                if osp.exists(x):
+                if x and osp.exists(x):
                     os.remove(x)
         _git('add', '--', f, root=wt)
     return bool(fs)   # none: the merge failed for another reason
 
 
 def _fix_maps(wt, pre):
-    """Regenerate the Sections: maps of the files changed since pre with the train tree's kitbag (a clean merge can leave a map stale)."""
+    """Regenerate the Sections: maps of the files changed since pre with the train tree's kitbag (a clean merge can leave a map stale);
+    False: the fixer failed."""
     kb = osp.join(wt, 'kitlib', 'bossy', 'kitbag.py')
     fs = [osp.join(wt, f) for f in _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=AM', pre, root=wt)[1] if re.search(r'\.(py|js|mjs|md)$', f)]
-    if fs and osp.isfile(kb):
-        proc.run_exe(proc.python_exe(), ['-X', 'utf8', kb, 'sections', '--fix', *fs], cwd=wt, timeout=300)   # param-ok: hang bound
-        _git('add', '-u', root=wt)
+    if not fs or not osp.isfile(kb):
+        return True
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kb, 'sections', '--fix', *fs], cwd=wt, timeout=300)   # param-ok: hang bound
+    _git('add', '-u', root=wt)
+    return r.code in (0, 1)   # 1: problems the fixer cannot fix (lint names them); else it crashed or hung
 
 
 def train_squash(wt, e, revs):
@@ -1299,7 +1299,8 @@ def train_squash(wt, e, revs):
     c, o = _git('merge', '--squash', e['head'], root=wt, timeout=300)   # param-ok: hang bound
     if c and not _merge_maps(wt):
         return c, o
-    _fix_maps(wt, pre)
+    if not _fix_maps(wt, pre) and c:   # a blind map left as L0
+        return 1, ['kitbag.py sections --fix failed on the train tree']
     if not _git('diff', '--cached', '--quiet', root=wt)[0]:
         return 0, []
     msg = '\n\n'.join(dict.fromkeys(x.strip() for x in proc.git(wt, 'log', '--reverse', '--format=%B%x00', *revs[-1:], f'^{revs[0]}^').out.split('\0') if x.strip()))
@@ -1790,7 +1791,8 @@ def precommit():
     probs = jsonio.read_json(out)
     probs = probs if isinstance(probs, list) else [probs] if probs else []
     os.remove(out)
-    mains = [p for p in probs if p.get('code') == 'BUDGET' and _git1('rev-parse', f":{p.get('where')}") == _git1('rev-parse', f"origin/main:{p.get('where')}") != '']
+    caps = 'kitlib/bossy/kitbag.py' in stb   # a commit that moves the caps owns every BUDGET it makes
+    mains = [p for p in probs if p.get('code') == 'BUDGET' and not caps and _git1('rev-parse', f":{p.get('where')}") == _git1('rev-parse', f"origin/main:{p.get('where')}") != '']
     for p in mains:   # LRN15-P4: a file over its cap on origin/main as this commit leaves it is main's to trim, never every branch's block
         print(f"pre-commit: warning: BUDGET {p.get('where')} is over its cap on origin/main too (this commit leaves it as is): {p.get('problem')}")
     probs = [p for p in probs if p not in mains]
