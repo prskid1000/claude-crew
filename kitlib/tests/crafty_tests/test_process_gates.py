@@ -8,7 +8,11 @@ def test_process_gate_reads_steps_policy_gates(monkeypatch):
     ly = {'org': {'steps': {'policy': {'gates': {'merge': 'builtin:none-such'}}}, 'process': {'gates': {'merge': 'builtin:old'}}}, 'user': {}, 'machine': {}}
     monkeypatch.setattr(config, 'layers', lambda kit=None: list(ly.items()))
     monkeypatch.setattr(pg, 'get_step', lambda *a, **k: 'block')
-    assert pg.process_gate('merge')['how'] == 'builtin:none-such'
+    config.reload()   # effective() is cached per process: an earlier test's layers would win
+    try:
+        assert pg.process_gate('merge')['how'] == 'builtin:none-such'
+    finally:
+        config.reload()   # the faked layers never leak into the next test
 
 
 def test_wait_backoff_takes_a_datetime_end(monkeypatch):
