@@ -75,7 +75,7 @@ def test_reusable_areas_picks_unmapped_file(monkeypatch):
     hunks = {'kitlib/bossy/kitbag.py': ([], []), 'kitlib/bossy/kitbag_x.py': (['area-x'], [])}
     monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, f, mb, **k: hunks[f] if f in hunks else real(kit, data, texts, f, mb, **k))
     assert ka.reusable_areas(root, ['x'], 'T', 'kit/none') == ['x']
-    assert 'supervise-tick' in seen['a'] and seen['a'] == seen['b']   # the unmapped file's blast radius, from one loaded model
+    assert 'kit-admin' in seen['a'] and seen['a'] == seen['b']   # the unmapped file's blast radius, from one loaded model
     assert seen['hub'] is None and seen['edited'] == ['area-x']   # an unchanged hub picks no area (no hunk since the merge-base): unknown, blocks reuse
 
 
