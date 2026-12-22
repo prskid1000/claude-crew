@@ -8,7 +8,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-444 helpers · L447-1501 json walk · L1504-1542 edits · L1545-2079 commands · L2081-2136 agent id ·
-  L2138-2188 reads · L2190-2860 base tools"""
+  L2138-2188 reads · L2190-2862 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2216,8 +2216,10 @@ def base_tool(tool):
                     allow = ((json.load(fh) or {}).get('permissions') or {}).get('allow') or []
             except (OSError, ValueError, AttributeError):
                 continue
-            if hit := next((t for t in allow if isinstance(t, str) and re.fullmatch(r'mcp__[\w-]+__\w*(sql|query)\w*', t, re.I)), None):
-                return f'{hit} (project + env; read-only)'
+            names = [t for t in allow if isinstance(t, str) and re.fullmatch(r'mcp__[\w-]+__\w*(sql|query)\w*', t, re.I)
+                     and not re.search(r'(?i)write|exec|insert|update|delete', t)]   # a write tool never stands in for the read-only one
+            if names:
+                return f"{sorted(names, key=lambda t: not t.lower().endswith('sql'))[0]} (project + env; read-only)"
         return 'the read-only SQL MCP tool (ToolSearch query "sql")'
     return f'{tool} (not in your tools: ToolSearch select:{tool})' if tool.lower() in _DEFERRED else tool
 

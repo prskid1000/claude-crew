@@ -344,10 +344,13 @@ def test_guard_paths_and_row_counts(monkeypatch):
     assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
     sq = lambda c: gl.check_secrets({'raw': c, 'config': {'localEnv': {'envs': {'e': {'db': {'host': 'lane'}}}}}}) or ''
     for c in ("mysql -uro -p'pw' -e 'SELECT 1'", 'MYSQL_PWD=x mysql -h 127.0.0.1', 'cd x && "C:/My SQL/mysql.exe" -h db.prod.example.com',
-              'psql postgresql://u:pw@db/app', 'sqlcmd -S stage,1433 -U sa', 'timeout 30 mysqldump --host=10.1.2.3 app'):
+              'psql postgresql://u:pw@db/app', 'sqlcmd -S stage,1433 -U sa', 'timeout 30 mysqldump --host=10.1.2.3 app',
+              'winpty mysql -h db.prod', 'kubectl exec -it a -- mysql -pX', 'bash -c "cd x; mysql -h db.prod"', 'mariadb-dump -h db.prod app',
+              'psql "host=db.prod dbname=app"', 'PGHOST=db.prod psql', "$env:MYSQL_PWD='x'; mysql", 'mysqlsh --uri ro@db.prod:3306'):
         assert 'remote databases are queried only through' in sq(c), c
     for c in ('mysql -h 127.0.0.1 -P 3307 -u root -p', 'mysql -h lane', 'psql -h localhost -p5432 -U me', 'sqlcmd -S . -h -1',
-              'git commit -m "deny mysql -h prod -px"'):
+              'git commit -m "deny mysql -h prod -px"', "git commit -F - <<'EOF'\nmysql -h db.prod\nEOF", 'sqlcmd -S .\\SQLEXPRESS -E',
+              "mysql -h 127.0.0.1 -e 'SELECT@@version'", 'rg MYSQL_PWD= envy; mysql --version', 'MYSQL_PWD="" mysql -h ::1'):
         assert not sq(c), c
 
 

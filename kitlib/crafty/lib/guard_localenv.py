@@ -3,7 +3,7 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command reads
 the secret store or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L17-26 helpers · L29-72 deployed-env · L74-147 large-writes · L149-254 secrets · L257-292 full-tests"""
+Sections: L17-26 helpers · L29-72 deployed-env · L74-147 large-writes · L149-267 secrets · L270-305 full-tests"""
 import os
 import re
 
@@ -193,31 +193,44 @@ _SEC_MSG = [
 
 # owner 2026-12-22: staging / prod queries ran mysql -p<password> -h <remote>: a SQL client with a password on its command line or a
 # non-local host is denied; remote SQL goes through the read-only SQL MCP tool (envy and kit scripts pass MYSQL_PWD in the child env)
-_SQL_CLI = re.compile(r'(?:^|[;&|(\n]\s*)(?:&\s*)?(?:\w+=\S*\s+|(?:timeout\s+\S+|nohup|sudo|env|exec|command|time)\s+)*(?:\S*[\\/])?(mysql|mariadb|mysqlsh|mysqldump|psql|sqlcmd)(?:\.exe)?(?=\s|$)([^;&|\n]*)', re.I)
-_SQL_PWENV = re.compile(r'\b(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)\s*=\s*(?!["\']{2}|\s|$)', re.I)
-_SQL_PW = {'sqlcmd': re.compile(r'\s-P\s*\S'), 'psql': re.compile(r'\w:[^@\s/]+@')}   # case-sensitive: sqlcmd -P / mysql -p are passwords
-_SQL_PW_MY = re.compile(r'\s(-p\S|--password=)|\w:[^@\s/]+@')
-_SQL_HOST = {'sqlcmd': re.compile(r'\s-S\s*(?:tcp:)?([^\s,]+)')}
-_SQL_HOST_ANY = re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|@([\w.-]+)')
+_SQL_LAUNCH = (r'\w+=\S*\s+|(?:timeout\s+\S+|nohup|sudo|exec|command|time|winpty|wsl|start(?:-process)?|cmd(?:\.exe)?\s+/[ck]|(?:env|xargs)(?:\s+-\S+)*|'
+               r'ssh(?:\s+-\S+)*\s+\S+|docker\s+(?:exec|run)(?:\s+-\S+)*\s+\S+|kubectl\s+exec\s[^;&|\n]*?--)\s+')
+_SQL_CLI = re.compile(r'(?:^|[;&|(`\n]\s*)(?:&\s*)?(?:' + _SQL_LAUNCH + r')*(?:\S*[\\/])?(mysql\w*|mariadb(?:-\w+)?|psql|pg_dump(?:all)?|pg_restore|sqlcmd)'
+                      r'(?:\.exe)?(?=\s|$)([^;&|\n]*)', re.I)
+_SQL_PWVAR = r'\b(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)=(?!["\']{2}|\s|$)'   # an empty value is no password
+_SQL_PWSET = re.compile(r'(?:\bexport\s+|\$env:|\bset\s+)(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)\s*=\s*(?!["\']{2}|\s|$)', re.I)
+# case-sensitive: mysql -p and sqlcmd -P are passwords, mysql -P and psql -p ports, sqlcmd -h headers
+_SQL_PW = {'my': re.compile(r'\s(-p\S|--password=)|\w:[^@\s/]+@'), 'pg': re.compile(r'\w:[^@\s/]+@|\bpassword=\S'), 'ms': re.compile(r'\s-P\s*\S')}
+# mysqlsh user@host (never @@var); sqlcmd -S tcp:host,port or host\instance; psql host= / a URI
+_SQL_HOST = {'my': re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
+             'pg': re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|\bhost=([^\s]+)|://(?:[^@/\s]*@)?([^/:\s?]+)')}
+_SQL_HOSTVAR = re.compile(r'\b(?:PGHOST|MYSQL_HOST)\s*=\s*([^\s;]+)', re.I)
+_SQL_PAYLOAD = re.compile(r'\b(?:(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?:c|Command)|ssh\b[^"\'\n;&|]*?)\s(["\'])(.*?)\1', re.I | re.S)   # ref-ok: matches typed shell launchers
 
 
-def _sql_cli(a):
+def _sql_cli(a, depth=0):
     """A SQL client with a password on its command line or a non-local host -> the deny text, else None."""
-    raw = str(a.get('raw') or '')
-    # a short quoted word is its text (-p'x', -h "db"); longer quoted text is data (a message naming mysql)
-    bare = _LW_QUOTED.sub(lambda q: (m.group(1) if (m := _LW_QEXE.search(q.group(0))) else
-                                     q.group(0)[1:-1] if re.fullmatch(r'.[^\s;&|]*.', q.group(0)) else '""'), raw)
-    envs = ((a.get('config') or {}).get('localEnv') or {}).get('envs') or {}
-    local = {str(((ev or {}).get('db') or {}).get('host') or '').lower() for ev in (envs.values() if isinstance(envs, dict) else []) if isinstance(ev, dict)}
+    raw = re.sub(r'<<-?\s*([\'"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)|@([\'"])\r?\n[\s\S]*?\r?\n\3@', ' ', str(a.get('raw') or ''))   # here-doc bodies are data
+    for p in _SQL_PAYLOAD.finditer(raw) if depth < 2 else ():   # bash -c "..." / ssh host "...": the payload is a command
+        if why := _sql_cli({**a, 'raw': p.group(2)}, depth + 1):
+            return why
+    # a quoted word or key=value list is its text (-p'x', -h "db", "host=db password=x"); other quoted text is data (a message naming mysql)
+    bare = _LW_QUOTED.sub(lambda q: (m.group(1) if (m := _LW_QEXE.search(q.group(0))) else q.group(0)[1:-1]
+                                     if re.fullmatch(r'.(?:[^\s;&|]*|(?:\w+=[^\s;&|]*\s*)+).', q.group(0)) else '""'), raw)
+    le = (a.get('config') or {}).get('localEnv') or {}
+    envs = list((le.get('envs') or {}).values()) if isinstance(le.get('envs'), dict) else []
+    local = {str(((ev or {}).get('db') or {}).get('host') or '').lower() for ev in envs + [le.get('defaults')] if isinstance(ev, dict)} - {''}
     for m in _SQL_CLI.finditer(bare):
-        cli, args = m.group(1).lower(), ' ' + m.group(2)
+        cli = m.group(1).lower()
+        kind, args = 'ms' if cli == 'sqlcmd' else 'pg' if cli.startswith(('psql', 'pg_')) else 'my', ' ' + m.group(2)
         why = None
-        if _SQL_PWENV.search(raw) or (_SQL_PW.get(cli) or _SQL_PW_MY).search(args):
+        if re.search(_SQL_PWVAR, m.group(0), re.I) or _SQL_PWSET.search(raw) or _SQL_PW[kind].search(args):
             why = 'a password on the command line'
         else:
-            for hm in (_SQL_HOST.get(cli) or _SQL_HOST_ANY).finditer(args):
-                h = (hm.group(1) or hm.group(len(hm.groups()))).lower()
-                if not (re.fullmatch(r'localhost|127(\.\d+){3}|::1|\[::1\]|\.|\(local\)', h) or h in local):
+            hosts = [next(g for g in hm.groups() if g) for hm in _SQL_HOST[kind].finditer(args)] + _SQL_HOSTVAR.findall(m.group(0))
+            for h in hosts:
+                h = re.split(r'[\\,]', re.sub(r'^(?:tcp|np|lpc):', '', h.lower()))[0]   # sqlcmd tcp:host,port and host\instance
+                if not (re.fullmatch(r'localhost|127(\.\d+){3}|::1|\[::1\]|\.|\(local\)|\(localdb\)|host\.docker\.internal|/\S*', h) or h in local):   # /: a socket
                     why = f'host {h} (not the local env)'
                     break
         if why:
