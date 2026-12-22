@@ -117,8 +117,9 @@ def test_seat_gate_failure_is_no_wait(tmp_path, monkeypatch, capsys):   # only t
     import contextlib
     from pokey.lib import seat
     sx = type('Sx', (), {'seats': str(tmp_path), 'dir': str(tmp_path), 'list': lambda self: [], 'locked': lambda self: contextlib.nullcontext()})()
-    for rc, want, line in ((3, 4, 'STILL WAITING'), (-1, 4, 'STILL WAITING'), (2, 1, 'FAILED memory gate exit 2: Traceback boom')):
-        monkeypatch.setattr(seat, 'kit_cmd', lambda *a, rc=rc, **k: (rc, ['queued for memory', 'Traceback boom']))
+    for rc, want, line, said in ((3, 4, 'STILL WAITING', []), (-1, 4, 'STILL WAITING', []), (2, 1, 'FAILED memory gate exit 2: Traceback boom', []),
+                                 (3, 4, 'seat: PAUSE (r): not started', ['[gate] PAUSE (r): not started; checkpoint and leave'])):   # a PAUSE: leave, never "run again"
+        monkeypatch.setattr(seat, 'kit_cmd', lambda *a, rc=rc, said=said, **k: (rc, ['queued for memory', 'Traceback boom'] + said))
         assert seat._acquire(sx, 'test:T1@r', 'web', {}, '', '', 'w1', 1, 0, '', '', 'r', 1.0, 'T1') == want and line in capsys.readouterr().out
 
 
@@ -262,6 +263,9 @@ def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):
     for empty in ([], [''], ' '):   # a select with no id never becomes a status sweep
         with pytest.raises(RuntimeError, match='tasks names no task id'):
             list(_prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': empty}), False, ''))
+    with monkeypatch.context() as mp, pytest.raises(RuntimeError, match='Missing .*nosuch.json - run bossy.py setup -WriteLocal'):   # no logins file: refused
+        mp.setattr('pokey.lib.targets.targets_file', lambda: str(tmp_path / 'nosuch.json'))
+        list(_prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': ['t1']}), False, ''))
     assert not (tmp_path / 'testy-x').exists()
     from _kit import cli
     from pokey.lib.finalize import finalize

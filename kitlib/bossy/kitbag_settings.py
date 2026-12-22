@@ -6,7 +6,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings stale [--json]   # kit-tuned keys untouched 30+ d by cause (learny prep: one digest line + sidecar)
   python -X utf8 kitlib/bossy/kitbag.py settings audit [--json] [--days N] [--at <iso>] [--dry-run]   # class A / B / C / D per key + drift (learny prep, weekly: ledger rows)
   python -X utf8 kitlib/bossy/kitbag.py settings lifecycle [--json]   # delete / merge / inline candidates over the window (plan 5c)
-  python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
+  python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json | --full]   # each layer's value (cut at 300 chars) and the winner
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--level user|machine|org|project|kit] [--why "<text>"]
@@ -34,7 +34,7 @@ edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L52-430 catalog · L433-554 audit · L557-681 features · L684-750 naming · L753-908 noread ·
   L911-1084 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1087-1144 drift · L1147-1305 rows ·
-  L1308-1374 check · L1377-1560 write · L1563-1874 edits
+  L1308-1374 check · L1377-1560 write · L1563-1875 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -1753,15 +1753,16 @@ def deploy_trigger_clash(key):
             for k, v in sorted(each.items())]
 
 
-def explain_text(key, kind=None, repos=()):
-    """Render human-readable explanation block for a config or parameter key."""
+def explain_text(key, kind=None, repos=(), full=False):
+    """Render human-readable explanation block for a config or parameter key; a value over 300 chars is cut (full=True: whole)."""
     if is_secret(key, catalog().get(key)):
         return f'{key}: a secret: never shown here'
     if key not in steps_registry():
         r = settings_explain(key, KIT_DIR)
-        return '\n'.join([f"{key}: {json.dumps(r['value'])} from {r['winner']}" + (f" (org lock: {r['locked']})" if r['locked'] else '')] +
-                         [f"  {x['layer']}: {'-' if x['value'] is None else json.dumps(x['value'])}" for x in r['layers']] +
-                         ([f"  example (kit.example.json, not a default): {json.dumps(r['example'])}"] if r.get('example') is not None else []) +
+        cut = lambda v: s if len(s := json.dumps(v)) <= 300 or full else f'{s[:300]}... (+{len(s) - 300} chars, more: --full)'   # repos printed 18k chars (12-21)
+        return '\n'.join([f"{key}: {cut(r['value'])} from {r['winner']}" + (f" (org lock: {r['locked']})" if r['locked'] else '')] +
+                         [f"  {x['layer']}: {'-' if x['value'] is None else cut(x['value'])}" for x in r['layers']] +
+                         ([f"  example (kit.example.json, not a default): {cut(r['example'])}"] if r.get('example') is not None else []) +
                          deploy_trigger_clash(key))
     r = resolve(key, kind, repos)
     return '\n'.join([f'{key} (class {r["class"]}): {json.dumps(r["value"])} from {r["source"]}', f'  default: {json.dumps(steps_registry()[key].get("default"))}'] +
@@ -1775,7 +1776,7 @@ def cmd_settings(argv):
     opt = lambda n, d=None: rest[rest.index(n) + 1] if n in rest and rest.index(n) + 1 < len(rest) else d
     many = lambda n: [rest[i + 1] for i, x in enumerate(rest) if x == n and i + 1 < len(rest)]
     repos = many('--repo')
-    pos = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or not rest[i - 1].startswith('--') or rest[i - 1] in ('--changed', '--json'))]
+    pos = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or not rest[i - 1].startswith('--') or rest[i - 1] in ('--changed', '--json', '--full'))]
     if verb == 'list':
         want = {'q': many('--q')}
         for w in many('--where'):
@@ -1845,7 +1846,7 @@ def cmd_settings(argv):
         if '--json' in rest and pos[0] not in steps_registry():
             print(json.dumps(settings_explain(pos[0], KIT_DIR), indent=1))
             return 0
-        print(explain_text(pos[0], opt('--kind'), repos))
+        print(explain_text(pos[0], opt('--kind'), repos, '--full' in rest))
         return 0
     if verb in ('set', 'reset') and pos and (verb == 'reset' or len(pos) > 1):
         rc, msg, _ = set_setting(pos[0], None if verb == 'reset' else loads_or_text(pos[1]), opt('--kind'), repos[0] if repos else None, opt('--level'),
@@ -1871,4 +1872,4 @@ def cmd_settings(argv):
 
 
 COMMANDS = {'settings': cmd_settings}
-ARGS = {'settings': ({'--changed', '--json', '--dry-run'},{'--group', '--kind', '--repo', '--level', '--decision', '--why', '--where', '--q', '--days', '--at'}, False)}
+ARGS = {'settings': ({'--changed', '--json', '--dry-run', '--full'},{'--group', '--kind', '--repo', '--level', '--decision', '--why', '--where', '--q', '--days', '--at'}, False)}

@@ -165,3 +165,8 @@ def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, m
     t = {'defaultTenant': 'd', 'created': {'a': {'tenant': 'c'}}, 'userAuth': {'a': {'tenant': 'u'}}, 'profiles': {'p': {'fields': {'tenant': 'f'}}}}
     assert [targets.login_tenant(t, 'a', 'g'), targets.login_tenant(t, 'a'), targets.login_tenant({**t, 'userAuth': {}}, 'a'),
             targets.login_tenant(t, 'p'), targets.login_tenant(t, 'x')] == ['g', 'u', 'c', 'f', 'd']
+    typed = []   # ui login types the same chain's tenant: given, else the login's own (KA8-03u)
+    monkeypatch.setattr(users, 'pokey_targets', lambda: {'file': '', 'data': {'targets': {'t': {**t, 'users': {'a': ['a', 'pw']}}}}})
+    monkeypatch.setattr(users, 'user_recipe', lambda target: {'app': {'steps': [{'into': 'ten', 'text': '{tenant}'}]}})
+    monkeypatch.setattr('pokey.lib.ui.ui_call', lambda verb, *a: typed.append(a[0]) if verb == 'type' else [])
+    assert users.ui_login('t', 'a') == 0 == users.ui_login('t', 'a', tenant='g') and typed == ['u', 'g'], typed

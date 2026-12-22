@@ -29,8 +29,8 @@
 A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A task: the step's prompt, its tool calls with output (cut),
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
-Sections: L58-124 store · L127-261 runon · L264-298 reply parsing · L301-467 outcome · L470-630 build · L633-704 contract ·
-  L707-926 curate · L929-1402 run
+Sections: L58-124 store · L127-261 runon · L264-298 reply parsing · L301-467 outcome · L470-631 build · L634-705 contract ·
+  L708-927 curate · L930-1403 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 import os.path as osp
@@ -41,7 +41,7 @@ from _kit.locks import locked  # noqa: E402
 from _kit.proc import kill_tree, spawn_hidden  # noqa: E402
 
 CUT_RES, CUT_CMD, CUT_ALL = 2500, 1500, 60000
-DEFAULT_ROLES = ['steppy', 'checky:close', 'kitty:learn', 'kitty:track', 'devy:track', 'devy:followups', 'checky:audit',
+DEFAULT_ROLES = ['steppy:', 'checky:close', 'kitty:learn', 'kitty:track', 'devy:track', 'devy:followups', 'checky:audit',
                  'checky:verify', 'checky:test', 'devy:build', 'devy:fix', 'watchy', 'vidy', 'revy', 'briefy', 'rechy', 'opsy', 'checky@lead', 'kitty@']
 PREFIX = ('SHADOW TASK. No tools exist in this session: never call a tool, never search for one; every command below has already run.\n'
           'Below: the instructions a workflow step gave an agent, then every tool call that agent made, in order, with its output '
@@ -568,11 +568,12 @@ def cmd_build(a):
         print(refused(a, a.set)); return 1
     if not osp.isdir(root):
         print(f'build: no transcripts at {root} (-Transcripts <dir>)'); return 1
-    want = list(a.roles or ([u for u, e in runon_units().items() if not e['boot'] and ('@' in u or ':' in u)] if a.add else DEFAULT_ROLES))   # -Add: every run unit
+    units, have, used = runon_units(), {}, set()   # -Add: tasks per unit already in the set; transcripts any set holds
+    want = list(a.roles or ([u for u, e in units.items() if not e['boot'] and ('@' in u or ':' in u)] if a.add else DEFAULT_ROLES))   # -Add: every run unit
+    want = [w for r in want for w in ([u for u, e in units.items() if u.startswith(r) and not e['boot']] if r.endswith(':') else [r])]   # 'steppy:' = its non-boot steps, never a bare type
     since = datetime.datetime.strptime(a.since, '%Y-%m-%d').timestamp() if a.since else time.time() - 14 * 86400
     sd, made, seen = bench_dir(a.set, create=True), {}, set()
     old = osp.join(sd, 'tasks')
-    units, have, used = runon_units(), {}, set()   # -Add: tasks per unit already in the set; transcripts any set holds
     if a.add:
         for s in set_names(argparse.Namespace(sets=[])):
             sd2 = osp.join(bench_dir(s), 'tasks')

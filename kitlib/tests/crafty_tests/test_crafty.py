@@ -817,6 +817,14 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     assert sorted(get_json(mine)) == ['t3', 'tx'] and get_json(mine)['t3']['schemaSent'] is True
     av = argvs[0]
     assert av[av.index('-SchemaFile') + 1].endswith(osp.join('t3', 'schema.json'))   # the schema rides the request (StructuredOutput), not only the prompt
+    tr, made = tmp_path / 'tr' / 'workflows', []   # build's default roles: 'steppy:' = its non-boot steps, never a boot one (KA8-lb44)
+    for n in ('release', 'prep'):
+        set_json(str(tr / f'{n}.meta.json'), {'agentType': 'steppy', 'description': f'{n} step'})
+        (tr / f'{n}.jsonl').write_text('{}\n', encoding='utf-8')
+    monkeypatch.setattr(lb, 'runon_units', lambda: {'steppy:release': {'boot': False}, 'steppy:prep': {'boot': True}})
+    monkeypatch.setattr(lb, 'read_transcript', lambda js: (f'prompt {js}', [1], {'ok': 1}, 'm'))
+    monkeypatch.setattr(lb, 'write_task', lambda td, *x: made.append(osp.basename(td)))
+    assert lb.cmd_build(argparse.Namespace(transcripts=str(tmp_path / 'tr'), set='b', roles=None, add=False, since=None, n=4, force=False)) == 0 and made == ['steppy-release-1'], made
     assert open(av[av.index('--append-system-prompt-file') + 1], encoding='utf-8').read() == lb.SO_NOTE
     assert lb.tasks_of(argparse.Namespace(set='s', ids=['t', 't2'], roles=[]))[1] == ['t2']   # -Ids: exact ids, never a substring
     for m, s in (('a', {'schemaSent': True}), ('b', {})):   # schema sent vs prompt only: never one diff
