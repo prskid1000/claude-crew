@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L51-94 config · L96-181 run · L184-387 tracker · L390-697 process · L700-768 git host · L771-890 scope · L893-1147 MR ·
-  L1150-1251 republish · L1254-1586 artefact verbs · L1589-1604 plugins · L1607-1748 CLI
+  L1150-1251 republish · L1254-1587 artefact verbs · L1590-1605 plugins · L1608-1749 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1490,9 +1490,10 @@ def spec_cmd(a):
                 print('\n'.join(f'  {k[:-1]} {i}: {json.dumps({x: y for x, y in e.items() if x != "rule"}, ensure_ascii=False)}' for k in ('edges', 'tests')
                                 for e in rec['data'].get(k) or [] if isinstance(e, dict) for i in [str(e.get('rule'))] if i in want))
             print('\n'.join(f'OPEN {g.split()[1]}' for g in spec_decision_gaps(key)))
-            if not opt.get('ids') and (rest_ids := [i for i in rl if i not in want and rl[i].get('status') != 'removed']):   # never a silent drop
+            rest_ids = [] if opt.get('ids') else [i for i in rl if i not in want and rl[i].get('status') != 'removed']
+            if rest_ids or not full:   # never a silent drop: the head always names --all
                 print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}' if full else
-                      f'OTHER S-ids of the spec: {len(rest_ids)} (a sibling task\'s; acceptance and this list: --rules --all)')
+                      f'OTHER S-ids of the spec: {len(rest_ids)} (acceptance and this list: --rules --all; one rule whole: --ids S1)')
             return 0
         if opt.get('part'):   # one section, one line per entry, capped: never the whole JSON (a 14k-token spec Read 12-17, a 6.9k --part rules 12-21)
             v, cap, fs = rec['data'].get(opt['part']), 40, _as_list(opt.get('fields'))

@@ -702,7 +702,7 @@ def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, 
     assert e.value.code == 2   # no list anywhere: a mistyped path never passes every file
 
 
-def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
+def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     from helpers import kit_import_path
     kit_import_path('bossy')
     import kitbag
@@ -720,6 +720,15 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
                            for a, c, m in (('a1', 'python -c "import fitz;print(1)"', 'fitz'), ('a2', 'python -c "import pokey.lib;print(1)"', 'pokey.lib'))), encoding='utf-8')
     monkeypatch.setattr(adm, 'log_file', lambda s, day=None, create=False: str(log) if day == dt.date.today() else str(tmp_path / 'none.jsonl'))
     assert sorted(g['cls'] for g in adm.fault_items(2)) == ['py-import', 'py-probe']
+    row = lambda n, due, rec: {'sig': f'c{n} ' + 'x' * 200, 'cls': 'c', 'hits': 3, 'agents': 2, 'days': 2, 'due': due, 'recurring': rec, 'prevent': 'guard script-faults: x (y)'}
+    monkeypatch.setattr(adm, 'fault_scan', lambda days=1: 0)   # default: open + 10 recurring rows, the prevention's kind; --all: every row whole
+    monkeypatch.setattr(adm, 'fault_items', lambda days=7: [row(i, i < 2, True) for i in range(14)] + [row(14, False, False)])
+    capsys.readouterr()
+    adm.cmd_faults([])
+    out_l = capsys.readouterr().out.splitlines()
+    assert len(out_l) == 13 and 'c14 ' not in '\n'.join(out_l) and all('[guard script-faults]' in x and len(x) < 170 for x in out_l[:-1]) and out_l[-1].endswith('--all)')
+    adm.cmd_faults(['--all'])
+    assert sum('[guard script-faults: x (y)]' in x for x in capsys.readouterr().out.splitlines()) == 15
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -m pytest t.py; cd D:/k/rt/work/agents/a && ls', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # faults 2026-12-09
     assert fc('r/.venv/Scripts/python.exe -X utf8 -c "import pokey.lib"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # python -c: the guard's
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -c "from services import sd"', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # third-party

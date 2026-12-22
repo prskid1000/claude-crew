@@ -29,7 +29,7 @@ wins). Task images and evidence links: testing.md "Impact map".
   assertion, or special-case a test input; a test that looks wrong -> `decide ask` (unless the brief allows it by name).
 - The local env is ours: never stop for an env reason (envy "Unblock yourself"); ENV-FIX and decision pauses: crafty D2 / D1
   (limits: testing.md "Local loop"); in a /buildy wave, low confidence between 2 paths no test settles -> report `debate`.
-- **Spec** (`devtools.py spec show <task> [--rules | --ids S1 | --part design]`, never its JSON): build to its S-ids; each
+- **Spec** (`devtools.py spec show <task> [--rules [--all] | --ids S1 | --part design]`, never its JSON): build to its S-ids; each
   check / case cites one; a spec gap, or an assumption a user sees -> `decide ask` (before the merge); `specIds`,
   `specRules`, answered decisions: templates.md "Spec".
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a

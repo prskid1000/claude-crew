@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-376 selftest · L379-1005 selftest helpers
+# Sections: L6-379 selftest · L382-1008 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -162,20 +162,23 @@ def selftest():
     expect('spec setup --help: that verb\'s usage and exit 0, no install', hrc2 == 0 and 'spec setup' in hp2.getvalue() and 'spec write' not in hp2.getvalue())
     sg, sv = globals(), {}
     for n_, f_ in (('spec_rec', lambda k: {'data': {'rules': [{'id': 'S1', 'text': 'one'}, {'id': 'S2', 'text': 'two'}, {'id': 'S3', 'status': 'removed'}]}}),
-                   ('spec_wanted', lambda k: (['S1'] if k == 'T1' else ['S2'], {})), ('spec_decision_gaps', lambda k: []), ('state_read', lambda f: {}), ('task_file', lambda k: k)):
+                   ('spec_wanted', lambda k: (['S1'] if k == 'T1' else ['S1', 'S2'] if k == 'T3' else ['S2'], {})), ('spec_decision_gaps', lambda k: []), ('state_read', lambda f: {}), ('task_file', lambda k: k)):
         sv[n_], sg[n_] = sg.get(n_), f_
     try:
         with _c.redirect_stdout(io.StringIO()) as rp:
             spec_cmd(['show', 'T1', '--rules', '--all'])
         with _c.redirect_stdout(io.StringIO()) as rp_head:
             spec_cmd(['show', 'T1', '--rules'])
+        with _c.redirect_stdout(io.StringIO()) as rp_own:   # no sibling rule: the head still names --all
+            spec_cmd(['show', 'T3', '--rules'])
         with _c.redirect_stdout(io.StringIO()) as rp_id:
             spec_cmd(['show', 'T1', '--ids', 'S2'])
     finally:
         sg.update(sv)
     expect('spec show --rules --all: this task\'s rules, the spec\'s other S-ids on the OTHER line, never a removed rule; --rules: texts + the OTHER count; --ids: those rules only',
            'S1 one |' in rp.getvalue() and 'OTHER S-ids' in rp.getvalue() and rp.getvalue().rstrip().endswith('S2') and 'S3' not in rp.getvalue()
-           and rp_head.getvalue().splitlines()[0] == 'S1 one' and 'OTHER S-ids of the spec: 1 ' in rp_head.getvalue() and rp_id.getvalue().strip() == 'S2 two |')
+           and rp_head.getvalue().splitlines()[0] == 'S1 one' and 'OTHER S-ids of the spec: 1 ' in rp_head.getvalue() and rp_id.getvalue().strip() == 'S2 two |'
+           and 'OTHER S-ids of the spec: 0 (acceptance and this list: --rules --all' in rp_own.getvalue())
     bd = tempfile.mkdtemp(); bf = os.path.join(bd, 'b.md')
     open(bf, 'w', encoding='utf-8').write('# W\n## Repos\n| Repo | X |\n|---|---|\n| r1 | a |\n| r2 | b |\n## Agents\n| Agent | Items | Repos |\n|---|---|---|\n'
                                           '| A | T1 | r1 |\n| B | T2 | r1 |\n## Rule changes\n- T2 only\n')
