@@ -10,7 +10,7 @@ import contextlib, io, os, os.path as osp, re, sys
 from _kit import tracker
 from _kit.config import conf, setting, split_list
 from _kit.fmt import text_of as _s
-from _kit.jsonio import bak_name  # noqa: F401  Get-KitBakName, re-exported
+from _kit.jsonio import bak_name  # noqa: F401  re-exported
 from _kit.jsonio import read_state, update_task_index, write_state
 from _kit.locks import locked
 from _kit.paths import KITLIB, kit_path, task_file
@@ -95,7 +95,7 @@ def name_kind(name):
 
 
 def bug_name(name):
-    """Format-KitBugName: a typed [Bug] / [Kind] prefix swapped for tracker.kindPrefixes.bug."""
+    """a typed [Bug] / [Kind] prefix swapped for tracker.kindPrefixes.bug."""
     bp = kind_prefix('bug')
     ky = (name_key(name) + ' ').lstrip()
     n = remove_name_key(name).strip()
@@ -231,7 +231,7 @@ def new_name(kind, topic='', dir='', cap=12):
 
 
 def register_shown_names(rows):
-    """Register-KitShownNames: one batch for a page's rows [kind, name, topic, role] -> memo (no python: the name as given)."""
+    """one batch for a page's rows [kind, name, topic, role] -> memo (no python: the name as given)."""
     rows = list(rows or [])
     if rows and isinstance(rows[0], str):
         rows = [rows]
@@ -292,7 +292,7 @@ def new_agent_id(type_, legacy='', area='', items=(), subject=''):
 
 
 def resolve_agent_alias(aid):
-    """Resolve-KitAgentAlias."""
+    """the agent id an old alias names (naming state aliases), else aid."""
     a = _d(read_state(kit_path('naming'))).get('aliases')
     return _s(a[aid]) if isinstance(a, dict) and a.get(aid) else aid
 
@@ -309,7 +309,7 @@ def new_id(kind, dir='', number=False):
 
 
 def resolve_id_alias(id, dir):
-    """Resolve-KitIdAlias: dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in dir; none: id as given."""
+    """dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in dir; none: id as given."""
     def has(c):
         return any(osp.exists(osp.join(dir, x)) for x in (c, c + '.json', c + '.md'))
     m = re.match(r'^(?P<k>[a-z]+(?:-[a-z]+)*)-0*(?P<n>\d+)$', _s(id), re.I) if id and dir else None
@@ -320,7 +320,7 @@ def resolve_id_alias(id, dir):
 
 
 def rename_name(id, name):
-    """Resolve-KitRenameName (Set-TrackerName, dec-60): the new name plain; a typed or old-title key moves to the kit table first."""
+    """the new name plain; a typed or old-title key moves to the kit table first."""
     if not naming_on():
         return name
     t = _d(tracker.get_task(id))
@@ -364,7 +364,7 @@ def new_task_key(name, parent='', area='', no_allocate=False):
 
 
 def format_keyed_name(name, key):
-    """Format-KitKeyedName: the plain <outcome> (kitbag.py naming make title); a re-format keeps kind and key."""
+    """the plain <outcome> (kitbag.py naming make title); a re-format keeps kind and key."""
     if not key:
         return name
     bare = remove_name_key(name).strip()
@@ -390,12 +390,12 @@ def kept_name(task, spec, rendered, key=''):
 
 
 def save_keyed_task(file, key, id):
-    """Save-KitKeyedTask."""
+    """record key -> task id with the task's live name."""
     write_state(file, {'key': key, 'id': id, 'name': _s(_d(tracker.get_task(id)).get('name'))})
 
 
 def update_keyed_task(file, old, live, name, key):
-    """Update-KitKeyedTask: renamed while it holds the recorded name; an older record only learns the live name."""
+    """renamed while it holds the recorded name; an older record only learns the live name."""
     old = _d(old)
     if old.get('name') and live == _s(old['name']):
         tracker.set_name(old.get('id'), name)
@@ -404,7 +404,7 @@ def update_keyed_task(file, old, live, name, key):
 
 
 def resolve_task_name(name, parent='', area='', no_allocate=False):
-    """Resolve-KitTaskName: naming off -> the name as given; else keyed (name_meta() / name_tags() then hold its rows)."""
+    """naming off -> the name as given; else keyed (name_meta() / name_tags() then hold its rows)."""
     _S['name_tags'], _S['name_meta'] = [], None
     if not naming_on():
         return name
@@ -532,7 +532,7 @@ def set_task_tags(task, parts, soft=False):
 
 
 def write_task_tags(task, t, j):
-    """Write-KitTaskTags: {tags, add, remove} onto the task: the labels verb, else its description line; the task index keeps the set."""
+    """{tags, add, remove} onto the task: the labels verb, else its description line; the task index keeps the set."""
     if not (len(j.get('add') or []) + len(j.get('remove') or [])):
         return
     if tracker.tr_can('labels'):
@@ -819,7 +819,7 @@ def item_holds(task, items, tracking=None):
             else:
                 free.append(p)
     try:
-        from bossy.lib.outcomes import planned_areas   # Get-KitPlannedAreas (bossy port), when present
+        from bossy.lib.outcomes import planned_areas   # in-function: outcomes imports this module
         pl = planned_areas(task, _d(tracking.get(task)).get('planReleased')) if task in tracking else []
     except ImportError:
         pl = []
@@ -856,14 +856,14 @@ def held_note(holds):
 
 
 def spec_items(spec, task=''):
-    """ConvertTo-KitSpecItems."""
+    """the spec's coded items as [{id, desc, text, done}], with holds when task is set."""
     its = [{'id': _s(i.get('code')), 'desc': _s(i.get('desc')), 'text': tracker.item_text(_s(i.get('code')), _s(i.get('desc')), list(i.get('mrs') or [])),
             'done': bool(i.get('done'))} for i in (_d(spec).get('items') or []) if _d(i).get('code')]
     return set_item_holds(its, item_holds(task, its)) if task and its else its
 
 
 def update_parent_items(parent, pt=None, code_of=None):
-    """Update-KitParentItems: spec items + one line per subtask, ticked once closed and not held -> 'parent items ...' or None."""
+    """spec items + one line per subtask, ticked once closed and not held -> 'parent items ...' or None."""
     from _kit.markdown import letters
     code_of = code_of or {}
     if not pt:
@@ -892,7 +892,7 @@ def update_parent_items(parent, pt=None, code_of=None):
 
 
 def update_parent_meta(parent, pt=None):
-    """Update-KitParentMeta: a keyed parent's Children count and shape follow its subtasks."""
+    """a keyed parent's Children count and shape follow its subtasks."""
     if not pt:
         tracker.clear_memo(parent)
         pt = tracker.get_task(parent)
@@ -906,7 +906,7 @@ def update_parent_meta(parent, pt=None):
 
 
 def merge_task_spec(old, new):
-    """Merge-KitTaskSpec: items / subtasks by code, decisions by id, docs by doc key; any other field replaces; an entry without its key is kept."""
+    """items / subtasks by code, decisions by id, docs by doc key; any other field replaces; an entry without its key is kept."""
     m = dict(old or {})
     for k, v in (new or {}).items():
         key = {'items': 'code', 'subtasks': 'code', 'decisions': 'id'}.get(k)
@@ -930,7 +930,7 @@ def merge_task_spec(old, new):
 
 # ---- move: tracker move and group
 def move_task(id, parent='', list_='', top=False, dry_run=False):
-    """Move-KitTask (K54): the adapter's move, then the task state and both parents' Items and tags."""
+    """the adapter's move, then the task state and both parents' Items and tags."""
     from _kit.paths import kit_stamp
     frm = _s(_d(tracker.get_task(id)).get('parent'))
     out = tracker.move_task(id, parent, list_, top)
@@ -1042,7 +1042,7 @@ def status_edge(frm, to):
 
 
 def status_word(name):
-    """ConvertTo-KitStatusWord."""
+    """a status name lowercased with no punctuation or spaces, for matching."""
     return re.sub(r'[\W_]', '', _s(name)).lower()
 
 
@@ -1088,7 +1088,7 @@ def scope_roles(scope, refresh=False):
 
 
 def to_scope_roles(scope, live):
-    """ConvertTo-KitScopeRoles: an override, else the role's default names found live, else (open, closed) the tracker's own type."""
+    """an override, else the role's default names found live, else (open, closed) the tracker's own type."""
     from _kit.config import vocab
     ov = _d(_d(setting('tracker.statusMap', None)).get(scope))
     st = tracker.statuses()
@@ -1141,7 +1141,7 @@ def tracked_scopes():
 
 
 def show_scope_roles(scope):
-    """Show-KitScopeRoles: tracker roles [<scope>] (read live; none: every tracked list) -> lines; unmapped names exit 1."""
+    """tracker roles [<scope>] (read live; none: every tracked list) -> lines; unmapped names exit 1."""
     scopes = [scope] if scope else tracked_scopes()
     if not scopes:
         print('tracker: usage: tracker roles [<scope: list / project / team id, repo>] (none: tracker.list + trackerLists)')
@@ -1175,7 +1175,7 @@ def scope_watch():
 
 
 def failed_live(ids, trk, cache):
-    """Select-KitFailedLive: ids still back in the dev flow (a cached view -> the live role decides; the live view renews the cache)."""
+    """ids still back in the dev flow (a cached view -> the live role decides; the live view renews the cache)."""
     from _kit.paths import kit_stamp
 
     def bk(i, st, sc=''):
@@ -1302,7 +1302,7 @@ def status_write(id, status, back, was):
 
 
 def in_test_write(id, raw, status, proof, scope, say=True):
-    """Resolve-KitInTestWrite: an inTest alias is refused without a deploy proof ('deploy-intest' or a deploy-log record listing its MRs)."""
+    """an inTest alias is refused without a deploy proof ('deploy-intest' or a deploy-log record listing its MRs)."""
     import datetime as dt
     from _kit.host import mr_keys
     from _kit.jsonio import read_tracking
@@ -1329,7 +1329,7 @@ def in_test_write(id, raw, status, proof, scope, say=True):
 
 
 def send_queued_status(id, status):
-    """Send-KitQueuedStatus: a queued status checked again when sent."""
+    """a queued status checked again when sent."""
     try:
         tracker.clear_memo(id)
         w = tracker.get_task(id)
@@ -1342,7 +1342,7 @@ def send_queued_status(id, status):
 
 
 def complete_status_write(id, status, r, was, back):
-    """Complete-KitStatusWrite: this process's memo, the round's owner, inTestAt, then the parent follows its children."""
+    """this process's memo, the round's owner, inTestAt, then the parent follows its children."""
     from _kit.paths import kit_stamp
     if re.match(r'^QUEUED', _s(r)) or tracker.DRY:
         return
@@ -1416,7 +1416,7 @@ def parent_status_target(parent_key, child_keys, new_child=False, reopen=False):
 
 
 def tracker_key(id):
-    """ConvertTo-KitTrackerKey: '...#id' and the branch tag cut -> the bare id."""
+    """'...#id' and the branch tag cut -> the bare id."""
     v = re.sub(r'^.*#', '', _s(id).strip())
     tag = conf().tracker_tag
     return re.sub('^' + re.escape(tag), '', v, flags=re.I) if tag else v
@@ -1517,7 +1517,7 @@ def legacy_fill(text, gaps):
 
 
 def resolve_legacy_gap(id, t, gap, file=''):
-    """Resolve-KitLegacyGap -> {Line, Gap, T}: the derived sections appended (file set: a dry run)."""
+    """-> {Line, Gap, T}: the derived sections appended (file set: a dry run)."""
     t = _d(t)
     no = {'Line': [], 'Gap': list(gap or []), 'T': t}
     lg = legacy_fill(_s(t.get('description')), gap or [])
@@ -1681,7 +1681,7 @@ def task_order(parent):
 
 
 def format_task_order(order):
-    """Format-KitTaskOrder: one row per wave (its tasks run in parallel), then the flags -> lines."""
+    """one row per wave (its tasks run in parallel), then the flags -> lines."""
     from _kit.markdown import md_table
     groups = {}
     for t in order.get('tasks') or []:
@@ -1702,7 +1702,7 @@ def code_ok(why):
 
 
 def assert_code(kind, text, ref='', target='tracker'):
-    """Assert-KitCode: docs.<kind>.code on a tracker text (code lives in the repo or a linked file); raises on code."""
+    """docs.<kind>.code on a tracker text (code lives in the repo or a linked file); raises on code."""
     from _kit.log import write_log
     from _kit.os_ import prose_check
     if not _s(text).strip():
@@ -1723,7 +1723,7 @@ def assert_code(kind, text, ref='', target='tracker'):
 
 
 def send_code_file(id, file, text=''):
-    """Send-KitCodeFile: tracker attach <task> <file>: docs.codeSink attach | drive | none (Drive only per reports.share domain:<d>)."""
+    """tracker attach <task> <file>: docs.codeSink attach | drive | none (Drive only per reports.share domain:<d>)."""
     import json
     from _kit.proc import python_exe, run_exe
     if not osp.isfile(file):

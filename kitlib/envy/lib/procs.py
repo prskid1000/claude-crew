@@ -502,7 +502,7 @@ def start_pwsh(a, d, match='', lg=''):
     if os.name == 'nt':   # a hidden console the service's children inherit (no window per child)
         return proc.spawn_hidden(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True).pid
     if not lg:
-        lg = osp.join(paths.kit_path('tmp', create=True), f'kit-bg-envy-{os.getpid()}.log')   # Start-Detached's default (Get-KitTemp)
+        lg = osp.join(paths.kit_path('tmp', create=True), f'kit-bg-envy-{os.getpid()}.log')   # the kit tmp folder
     with open(lg, 'w') as out:   # POSIX: own session, no console window
         p = proc.spawn_hidden(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True)
     return p.pid

@@ -19,18 +19,18 @@ def s_(v):
 
 
 def md_link(url, text='open'):
-    """Format-KitMdLink: a web link as [text](url); anything else as is."""
+    """a web link as [text](url); anything else as is."""
     return f'[{text}]({url})' if re.match(r'^https?://\S+$', s_(url), re.I) else s_(url)
 
 
 def md_to_plain(text):
-    """ConvertTo-KitPlainText: for tracker fields that show text as typed."""
+    """for tracker fields that show text as typed."""
     t = re.sub(r'\[([^\]\n]+)\]\((https?://[^)\s]+)\)', lambda m: m.group(2) if m.group(1) == m.group(2) else f'{m.group(1)} ({m.group(2)})', s_(text))
     return re.sub(r'`([^`\n]+)`', r'\1', re.sub(r'\*\*([^*\n]+)\*\*', r'\1', t, flags=re.I))
 
 
 def from_markdown(text):
-    """ConvertFrom-KitMarkdown: blocks for rich-text trackers: {type: table, rows} (only with a |---| rule) | item | para."""
+    """blocks for rich-text trackers: {type: table, rows} (only with a |---| rule) | item | para."""
     lines, out, i = s_(text).replace('\r', '').split('\n'), [], 0
     while i < len(lines):
         t = lines[i].strip()
@@ -54,7 +54,7 @@ def from_markdown(text):
 
 
 def md_inline(text):
-    """ConvertFrom-KitMdInline: runs {text, mark: '' | bold | code | link (+url) | br}, adjacent plain text joined."""
+    """runs {text, mark: '' | bold | code | link (+url) | br}, adjacent plain text joined."""
     runs = []
     for m in re.finditer(r'\*\*(?P<b>[^*\n]+)\*\*|`(?P<c>[^`\n]+)`|\[(?P<lt>[^\]\n]+)\]\((?P<lu>https?://[^)\s]+)\)|(?P<br><br\s*/?>)|(?P<t>[^*`\[<]+|.)', s_(text)):
         if m.group('b') is not None:
@@ -75,7 +75,7 @@ def md_inline(text):
 
 
 def md_table(head, rows):
-    """Format-KitMdTable: head + rule + one line per row (rows: lists of cells), lines joined by newline."""
+    """head + rule + one line per row (rows: lists of cells), lines joined by newline."""
     out = [f"| {' | '.join(s_(h) for h in head)} |", '|' + '---|' * len(head)]
     for r in rows or []:
         out.append(f"| {' | '.join(md_cell(c) for c in (r if isinstance(r, (list, tuple)) else [r]))} |")
@@ -88,7 +88,7 @@ def md_cell(text):
 
 
 def letters(text):
-    """ConvertTo-KitLetters: letters and digits only, lower case (trackers re-render markdown)."""
+    """letters and digits only, lower case (trackers re-render markdown)."""
     return ''.join(c for c in s_(text) if c.isalnum()).lower()
 
 

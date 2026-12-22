@@ -249,7 +249,7 @@ def http(method, uri, body=None, headers=None):
 
 
 def split_command(line, a):
-    """Split-KitCommand: a config command line -> argv; quotes group, {name} = a[name]."""
+    """a config command line -> argv; quotes group, {name} = a[name]."""
     a = a or {}
     return [re.sub(r'\{(\w+)\}', lambda x: '' if a.get(x.group(1)) is None else str(a.get(x.group(1))), m.group(1) or m.group(2) or m.group(3) or '')
             for m in re.finditer(r'"([^"]*)"|\'([^\']*)\'|(\S+)', '' if line is None else str(line))]

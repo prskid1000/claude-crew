@@ -102,7 +102,7 @@ def keys(learned=False):
 
 # ---- read: state, hot file, resolve
 def read_params(strict=False):
-    """Read-KitParams: the param state; strict (writers): a broken file raises, never overwritten."""
+    """the param state; strict (writers): a broken file raises, never overwritten."""
     f = paths.kit_path('param-state')
     if strict and not osp.exists(f):
         return {}
@@ -116,7 +116,7 @@ def read_params(strict=False):
 
 
 def resolve(key, default=None, context='', st=None, kit=None):
-    """Resolve-KitParam, the one resolver (stdlib + config only): KIT_PARAM_<KEY> (0 too) > config <key>[.<context>] (then a _renamed
+    """the one resolver (stdlib + config only): KIT_PARAM_<KEY> (0 too) > config <key>[.<context>] (then a _renamed
     old key) > pin > learned (params.learning on) > default -> (value, source); kit: another kit's layers (kit_config.kit_param)."""
     st = st or {}
     ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
@@ -143,7 +143,7 @@ def resolve(key, default=None, context='', st=None, kit=None):
 
 
 def hot():
-    """Read-KitParamHot: <cache>/params-hot.json (pins, learned values, wakeAt, priority), rebuilt when param-state changed;
+    """<cache>/params-hot.json (pins, learned values, wakeAt, priority), rebuilt when param-state changed;
     src = its write time in .NET ticks + size."""
     f = paths.kit_path('param-state')
     try:
@@ -327,7 +327,7 @@ def sketch_value(i):
 
 
 def update_window(e, now_, new):
-    """Update-KitParamWindow: raw obs kept 14 d and at most 50; older ok ones roll into hourly sketches (kept 90 d)."""
+    """raw obs kept 14 d and at most 50; older ok ones roll into hourly sketches (kept 90 d)."""
     if not isinstance(e.get('hr'), dict):
         e['hr'] = {}
 
@@ -440,7 +440,7 @@ def rec(spec_, obs, cur, now_, since=None):
 
 # ---- learn: changes, the learn pass, sweeps' observations
 def write_change(key, ctx, from_, to, why, data=None, who='learner'):
-    """Write-KitParamChange: append-only params-changes (learned, pinned, approved, reset) with host + load bucket; who: learner | the verb's caller."""
+    """append-only params-changes (learned, pinned, approved, reset) with host + load bucket; who: learner | the verb's caller."""
     o = {'at': paths.kit_stamp('stored', now()), 'key': key, 'ctx': ctx, 'from': from_, 'to': to, 'why': why, 'who': who, 'host': _host(), 'lb': load_tags().get('lb')}
     if data:
         o['data'] = data

@@ -87,7 +87,7 @@ def _warn(m):
 
 # ---- setup: type, statuses, vendors
 def init(type_='', dry_run=False):
-    """Initialize-KitTracker: tracker type (arg, KIT_TRACKER_TYPE, tracker.type) and dry run; loads tracker_local + its vendor."""
+    """tracker type (arg, KIT_TRACKER_TYPE, tracker.type) and dry run; loads tracker_local + its vendor."""
     global TYPE, DRY
     TYPE = str(type_ or tracker_type()).lower()
     DRY = bool(dry_run or os.environ.get('KIT_TRACKER_DRYRUN') == '1')
@@ -965,7 +965,7 @@ def new_task(list_id='', name='', description='', parent='', assignee='', priori
 
 
 def priority_(p):
-    """ConvertTo-KitPriority: a word -> 1 (urgent) .. 4 (low); '' and 1-4 as given."""
+    """a word -> 1 (urgent) .. 4 (low); '' and 1-4 as given."""
     p = str(p or '').strip()
     if not p or re.match(r'^[1-4]$', p):
         return p
@@ -1020,7 +1020,7 @@ def set_description(task_id, text, resolved=False):
 
 
 def from_markers(text):
-    """ConvertFrom-KitTrackerMarkers: zero-width link markers and escaped \\<!-- back to <!-- kit:x -->."""
+    """zero-width link markers and escaped \\<!-- back to <!-- kit:x -->."""
     if not text:
         return text
     t = re.sub(MARK_LINK_RX, lambda m: f'<!-- {unquote(m.group(1))} -->', text)
@@ -1028,7 +1028,7 @@ def from_markers(text):
 
 
 def to_markers(text):
-    """ConvertTo-KitTrackerMarkers: a tracker with caps linkMarkers stores each marker as a zero-width link."""
+    """a tracker with caps linkMarkers stores each marker as a zero-width link."""
     if not text or not adapters.has_cap('tracker', _ensure(), 'linkMarkers'):
         return text
     return re.sub(r'(?i)<!-- (/?kit:[^\r\n]*?) -->', lambda m: f'[\u200b](https://kit.invalid/m/{quote(m.group(1), safe="-_.~")})', from_markers(text))
@@ -1057,12 +1057,12 @@ def set_desc_section(desc, name, body, after=''):
 
 
 def one_line(text):
-    """ConvertTo-KitOneLine: one line, '|' -> '/', never cut."""
+    """one line, '|' -> '/', never cut."""
     return re.sub(r'\s+', ' ', str(text or '')).replace('|', '/').strip()
 
 
 def item_text(task_id, desc, urls=()):
-    """Format-KitItemText: '<id> · <plain words> · <URLs>' (links, MR refs and a status suffix out of the words)."""
+    """'<id> · <plain words> · <URLs>' (links, MR refs and a status suffix out of the words)."""
     d = str(desc or '').replace('`', '')
     d = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', d)
     d = re.sub(r'(?i)https?://\S+', '', d)
@@ -1133,7 +1133,7 @@ def title_words(text):
 
 
 def similar_tasks(name, list_id='', parent='', related=(), skip=()):
-    """Find-KitSimilarTasks: score = 2 x shared key words (2+) / both titles' words, over tracker.duplicateScore -> [{id, name, score, status, assignees}]."""
+    """score = 2 x shared key words (2+) / both titles' words, over tracker.duplicateScore -> [{id, name, score, status, assignees}]."""
     from .params import param
     mine = title_words(name)
     if not mine:
@@ -1199,7 +1199,7 @@ def sibling_tasks(task_id):
 
 
 def assert_prior(task_id, repo='', what='', override='', reuse=''):
-    """Assert-KitPrior: the prior-work gate (crafty.py prior first); own / sibling refs of a wave are INFO; override logged."""
+    """the prior-work gate (crafty.py prior first); own / sibling refs of a wave are INFO; override logged."""
     from .params import param
     from .paths import task_file
     if not task_id:
@@ -1237,7 +1237,7 @@ def assert_prior(task_id, repo='', what='', override='', reuse=''):
 
 # ---- ask bugs: ONE open QA collector [Bug] per ask; a "[kit:bug:<key>]" section per source
 def bug_norm(text):
-    """ConvertTo-KitBugNorm: unescaped, /<digits> -> /{id}, spaces folded, lower case."""
+    """unescaped, /<digits> -> /{id}, spaces folded, lower case."""
     t = re.sub(r'\\(.)', r'\1', str(text or ''))
     t = re.sub(r'/\d+(?=/|\b)', '/{id}', t)
     return re.sub(r'\s+', ' ', t).lower().strip()

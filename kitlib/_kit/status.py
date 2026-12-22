@@ -13,7 +13,7 @@ from .markdown import s_
 from .os_ import memo
 
 _JSON_MEMO = None   # $script:KitJsonMemo: on during one sweep (sweep_memo)
-_LIVE = {}          # Get-KitLiveCached: 15 s per key
+_LIVE = {}          # 15 s per key
 
 
 # ---- times: datetime reads
@@ -172,7 +172,7 @@ def claude_starts():
 
 # ---- files: JSON folders, sweep memo, journals
 def read_json_files(d, filter_='*.json', max_age_hours=0):
-    """Read-KitJsonFiles: each file's JSON (a broken one skipped) with 'file' = its path; max_age_hours: written within it.
+    """each file's JSON (a broken one skipped) with 'file' = its path; max_age_hours: written within it.
     During a sweep (sweep_memo) a file is parsed again only when its time or size changed; callers get copies."""
     if not d or not osp.isdir(d):
         return []
@@ -272,7 +272,7 @@ def label_names(l):
 
 # ---- transcripts: tails, liveness (adapters: vendors/transcript_*.py)
 def transcript_tail(file, want, each=None):
-    """Read-KitTranscriptTail: the last 512 KB, newest line first; each(o, s) returns True when done -> s (None: no file)."""
+    """the last 512 KB, newest line first; each(o, s) returns True when done -> s (None: no file)."""
     if not file or not osp.isfile(file):
         return None
     fp = osp.abspath(file)
@@ -296,7 +296,7 @@ def transcript_tail(file, want, each=None):
 
 
 def session_start_text(text, hook=None, context=''):
-    """Format-KitSessionStart: SessionStart hook JSON (additionalContext; systemMessage = text); context first; None when empty."""
+    """SessionStart hook JSON (additionalContext; systemMessage = text); context first; None when empty."""
     al = '\n\n'.join(x for x in (context, text) if x)
     if not al:
         return None
@@ -344,7 +344,7 @@ def tail_cached(kind, f):
 
 
 def save_tail_cache():
-    """Save-KitTailCache: a day unseen or a gone file dropped; written only when changed."""
+    """a day unseen or a gone file dropped; written only when changed."""
     if not _TAILS['dirty'] or _TAILS['cache'] is None:
         return
     old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
@@ -426,7 +426,7 @@ def _hi(ch):
 
 
 def cell(text, max_=12, exact=False):
-    """Format-KitCell: words over max_ chars split at - _ . : , ; / \\ = or camelCase, then hard; pipes escaped."""
+    """words over max_ chars split at - _ . : , ; / \\ = or camelCase, then hard; pipes escaped."""
     t = re.sub(r'[\r\n]+', ' ', s_(text))
     if not exact:
         t = re.sub(r'\b20\d\d-\d\d-\d\d-(?=\S)', '', re.sub(r'\bwf_([0-9a-f]{8})[0-9a-f-]*', r'\1', t, flags=re.I))
@@ -456,13 +456,13 @@ def cell(text, max_=12, exact=False):
 
 
 def limit_words(text, max_, tail='…'):
-    """Limit-KitWords: at most max_ words; cut: the first max_-1 words + tail."""
+    """at most max_ words; cut: the first max_-1 words + tail."""
     ws = [w for w in re.split(r'\s+', s_(text)) if w]
     return ' '.join(ws) if len(ws) <= max_ else f"{' '.join(ws[:max(0, max_ - 1)])} {tail}"
 
 
 def limit_cell(text, max_=80):
-    """Limit-KitCell: a cell over max_ chars cut at a clause end, else a word + ' …'; a kit script by its name."""
+    """a cell over max_ chars cut at a clause end, else a word + ' …'; a kit script by its name."""
     t = re.sub(r'(?:&\s*|\bpython3?(?:\.exe)?\s+-X\s+utf8\s+)\S*[\\/](\w+\.py)\b', r'\1', re.sub(r'\s+', ' ', s_(text)), flags=re.I).strip()
     t16 = _to16(t)
     if max_ <= 0 or len(t16) <= max_:
@@ -479,7 +479,7 @@ def limit_cell(text, max_=80):
 
 
 def status_table(rows, now=None, versions=None, cap=0):
-    """Format-KitStatusTable: the markdown table, worst states first (lines joined by newline)."""
+    """the markdown table, worst states first (lines joined by newline)."""
     out = ['| Agent | Task / run | State | Since | Last progress | Next |', '|---|---|---|---|---|---|']
     out += [f"| {c['agent']} | {c['task']} | {c['state']} | {c['since']} | {c['last']} | {c['next']} |" for c in status_cells(rows, now, cap)]
     if versions:

@@ -499,7 +499,7 @@ def java_inc_record_sums(wt, dirty):
 
 
 def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
-    """Get-KitJavaIncPlan: {mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
+    """{mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
     rec = rec or {}
     rel = osp.relpath(d, wt).replace('\\', '/')
     src = 'src/main/java' if rel == '.' else f'{rel}/src/main/java'

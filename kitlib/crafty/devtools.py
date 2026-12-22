@@ -630,7 +630,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
     guide_url = _doc_url(tid, 'testing-doc', guide) if guide else ''
     md = t.get('description') or ''
     new = links_block(md, {**spec_link(tid), 'testing-doc': guide_url, 'testing-ai': ai_url})   # the Spec line stays
-    given = {k: u for k, u in (('testing-doc', guide_url), ('testing-ai', ai_url)) if u}   # by doc key (crafty.py Get-KitSpecDocUrl)
+    given = {k: u for k, u in (('testing-doc', guide_url), ('testing-ai', ai_url)) if u}   # by doc key
     web, po = {k: u for k, u in given.items() if re.match(r'https?://', u)}, ({'proseOk': PROSE_OK} if PROSE_OK else {})
     spec_docs = lambda i: _tracker('update', i, '-Spec', json.dumps({'docs': web, **po}) + '\n') if web else None   # \n: via a file, quotes kept
     # failed lookup: describing would wipe the description

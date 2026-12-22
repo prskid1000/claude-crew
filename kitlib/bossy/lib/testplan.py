@@ -39,7 +39,7 @@ def plan_guide(file, lane=''):
 
 
 def find_guide(id_):
-    """Find-KitPlanGuide: the newest qa-run guide whose Tasks row names the task id."""
+    """the newest qa-run guide whose Tasks row names the task id."""
     root = paths.kit_path('qa-runs')
     gs = sorted(glob.glob(osp.join(root, '*', 'guides', '*.md')), key=osp.getmtime, reverse=True)
     rx = re.compile(rf'(?m)^\|\s*Tasks\s*\|.*\b{re.escape(id_)}\b')

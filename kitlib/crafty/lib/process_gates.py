@@ -43,7 +43,7 @@ def merge_held(repo, cfg=None):
 
 # ---- gate: process gates, a bounded stdin command
 def assert_merge_allowed(a):
-    """Assert-KitMergeAllowed: mr.merge under mr-only raises, except a deploy MR (branches read from the host)."""
+    """mr.merge under mr-only raises, except a deploy MR (branches read from the host)."""
     dm = a.pop('deployMr', None)
     if not mr_only():
         return
@@ -385,7 +385,7 @@ def qa_bug_subtasks(parent, wait_sec=20):
         return None
 
 
-format_doc = markdown.format_doc   # Format-KitDoc as tracker.hook('format_doc') (add_ask_bug: tracker bug, pokey QA bugs)
+format_doc = markdown.format_doc   # as tracker.hook('format_doc') (add_ask_bug: tracker bug, pokey QA bugs)
 
 
 # ---- waits: poll backoff, file-change wake, kit log lines
@@ -474,7 +474,7 @@ def used_words(since=None):
 
 
 def pin_ref(r):
-    """ConvertTo-KitPinRef: an MR ref, URL or group/repo!n -> repo!n."""
+    """an MR ref, URL or group/repo!n -> repo!n."""
     with contextlib.suppress(Exception):
         from bossy.lib.util import mr_ref
         return mr_ref(r)
@@ -512,7 +512,7 @@ def deploy_word_pin(d):
 
 
 def watch_decisions(d, max_minutes):
-    """Watch-KitDecisions -> lines: an ACT per new blocking ask / ENV-FIX (from 30 min back) until min(max, 29) min."""
+    """lines: an ACT per new blocking ask / ENV-FIX (from 30 min back) until min(max, 29) min."""
     from _kit.os_ import wait_change
     seen, frm, out = set(), time.time() - 1800, []
 
@@ -586,7 +586,7 @@ def word_block(d, want_mrs, commit, since, agent, items=None):
 
 
 def format_word_pin(d):
-    """Format-KitWordPin: the WORD line's pin part."""
+    """the WORD line's pin part."""
     pn = deploy_word_pin(d)
     if pn['pinned']:
         nt = f"; not {', '.join(pn['not'])}" if pn['not'] else ''

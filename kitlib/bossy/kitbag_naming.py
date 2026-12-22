@@ -454,7 +454,7 @@ def plan_rows(plan, cfg):
                 bad.append(f'naming.titleStrip {rx!r}: {e}')
         title = make('title', {'key': key, 'type': ty, 'outcome': re.sub(r'\s{2,}', ' ', outcome)}, cfg) + (' ' + tail.strip() if tail.strip() else '')
         bad += [f'new title {w}' for w in [name_problem('title', title, cfg, key)] if w]
-        meta = {'key': key, 'area': tag_value('area', key.split('-')[1], cfg), 'product': tag_value('product', key.split('-')[0], cfg)}   # lib/task_items.py New-KitKeyMeta
+        meta = {'key': key, 'area': tag_value('area', key.split('-')[1], cfg), 'product': tag_value('product', key.split('-')[0], cfg)}   # as lib/task_items.py key_meta
         wave = next((m[1] for h in live if (m := re.match(r'(?i)wave\b.*?(\d+)\s*$', str(h)))), '') or it.get('wave') or ''   # a live label, else the kit's order record
         try:
             tg = tags({'key': key, 'kind': ty, **({'level': it['level']} if it.get('level') else {})}, live, cfg)
@@ -504,7 +504,7 @@ def cmd_naming(rest):
             return 1
         print(n)
         return 0
-    if verb == 'tags':   # JSON for the adapters (lib/task_items.py Set-KitTaskTags, devtools.py doc / MR labels)
+    if verb == 'tags':   # JSON for the adapters (lib/task_items.py set_task_tags, devtools.py doc / MR labels)
         hv = rest[rest.index('--have') + 1] if '--have' in rest and rest.index('--have') + 1 < len(rest) else ''
         try:
             print(json.dumps(tags(dict(x.split('=', 1) for x in a[1:] if '=' in x), [h for h in hv.split(',') if h.strip()], cfg), ensure_ascii=False))

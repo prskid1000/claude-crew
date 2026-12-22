@@ -53,7 +53,7 @@ def names(prefix=''):
 
 
 def resolve_ref(v):
-    """Resolve-KitSecretRef: 'secret:<name>' -> the value; else v."""
+    """'secret:<name>' -> the value; else v."""
     m = re.match(r'^secret:(.+)$', _s(v))
     return get(m.group(1)) if m else v
 

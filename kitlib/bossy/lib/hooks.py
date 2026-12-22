@@ -1,4 +1,4 @@
-"""Hook points (bossy.py Invoke-KitHooks): a verb calls run(point, **kw); each target 'module:function' adds its lines or flags.
+"""Hook points: a verb calls run(point, **kw); each target 'module:function' adds its lines or flags.
 The targets are listed here (no discovery by name), so a verb imports only
 the modules of its own hook point. Append-only table: each porter adds its own targets to a point (never reorders others').
 A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>' (as a broken adapter did).
@@ -9,26 +9,26 @@ import contextlib, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
 HOOKS = {
-    'board_lines': [            # Get-KitBoardLines*: extra lines after board beat
+    'board_lines': [            # extra lines after board beat
         'bossy.lib.supervise_resources:board_lines_resources',
     ],
-    'recover_lines': [          # Get-KitRecoverLines*
+    'recover_lines': [
         'bossy.lib.supervise_resources:recover_lines_resources',
     ],
-    'close_finished_runs': [    # Close-KitFinishedRuns*
+    'close_finished_runs': [
         'bossy.lib.supervise_resources:close_finished_runs',
         'bossy.lib.outcomes:close_finished_runs_rows',
     ],
-    'track_rollup': [           # Invoke-KitTrackRollup*
+    'track_rollup': [
         'bossy.lib.task_rollup:track_rollup_hook',
     ],
-    'supervise_prefetch': [     # Start-KitSupervisePrefetch*
+    'supervise_prefetch': [
         'bossy.lib.kit_admin:supervise_prefetch_state_lint',
         'bossy.lib.localenv_supervise:supervise_prefetch_local_env',
         'bossy.lib.storage:supervise_prefetch_proc_starts',
         'crafty.lib.process_gates:start_supervise_prefetch_qa_bugs',
     ],
-    'supervise_guard': [        # Get-KitSuperviseGuard*: resource rows
+    'supervise_guard': [        # resource rows
         '_kit.gate:supervise_guard_gpu',
         'bossy.lib.localenv_supervise:supervise_guard_local_env',
         'crafty.lib.video:supervise_guard_local_ai',
@@ -36,7 +36,7 @@ HOOKS = {
         'crafty.lib.runtimes:supervise_guard_runtimes',
         'bossy.lib.supervise_resources:supervise_guard_shells',
     ],
-    'supervise_flags': [        # Get-KitSuperviseFlags*: ACT / WATCH / INFO flags
+    'supervise_flags': [        # ACT / WATCH / INFO flags
         'bossy.lib.outcomes:supervise_flags_area_tasks',
         'bossy.lib.usage:supervise_flags_context',
         'bossy.lib.supervise_resources:supervise_flags_dash',
@@ -61,7 +61,7 @@ HOOKS = {
         'bossy.lib.waits:supervise_flags_waits',
         'bossy.lib.supervise_stats:supervise_flags_writes',
     ],
-    'health_lines': [           # Get-KitHealthLines*: SessionStart health lines
+    'health_lines': [           # SessionStart health lines
         'bossy.lib.kit_admin:health_lines_audit',
         'bossy.lib.supervise_resources:health_lines_dash',
         'bossy.lib.kit_admin:health_lines_full_tests',
@@ -71,7 +71,7 @@ HOOKS = {
         'crafty.lib.process_gates:health_lines_precommit_strict',
         'bossy.lib.setup_check:health_lines_setup',
     ],
-    'cleanup': [                # Invoke-KitCleanup*
+    'cleanup': [
         'bossy.lib.supervise_resources:cleanup_agent_dirs',
         'bossy.lib.supervise_resources:cleanup_locks',
         'bossy.lib.supervise_resources:cleanup_resources',
@@ -79,17 +79,17 @@ HOOKS = {
         'bossy.lib.storage:cleanup_seat_logins',
         'bossy.lib.supervise_resources:cleanup_task_files',
     ],
-    'setup_lines': [            # Get-KitSetupLines*
+    'setup_lines': [
         'bossy.lib.kit_admin:setup_lines_browser',
         'bossy.lib.kit_admin:setup_lines_org',
     ],
-    'register_session': ['bossy.lib.sessions:register_session'],          # Register-KitSession
-    'sessions_line': ['bossy.lib.sessions:format_sessions_line'],         # Format-KitSessionsLine
-    'os_beat_health': ['bossy.lib.os_timer:os_beat_health'],              # Get-KitOsBeatHealth
-    'pause': ['bossy.lib.localenv_supervise:pause_local_env'],            # Invoke-KitPause*
-    'cpu_groups': ['bossy.lib.localenv_supervise:cpu_groups_local_env'],  # Get-KitCpuGroups*
-    'status_waits': ['bossy.lib.localenv_supervise:status_wait_local_env'],  # Get-KitStatusWait*: [{agent, why, at, next}]
-    'disk_writer': [],                                                    # Stop-KitDiskWriter* (none today)
+    'register_session': ['bossy.lib.sessions:register_session'],
+    'sessions_line': ['bossy.lib.sessions:format_sessions_line'],
+    'os_beat_health': ['bossy.lib.os_timer:os_beat_health'],
+    'pause': ['bossy.lib.localenv_supervise:pause_local_env'],
+    'cpu_groups': ['bossy.lib.localenv_supervise:cpu_groups_local_env'],
+    'status_waits': ['bossy.lib.localenv_supervise:status_wait_local_env'],  # [{agent, why, at, next}]
+    'disk_writer': [],                                                    # none today
 }
 
 
@@ -109,7 +109,7 @@ def targets(point):
 
 
 def run(point, sweep=None, **kw):
-    """Invoke-KitHooks: every target of point with kw (a target takes only the keywords it declares); results in order."""
+    """every target of point with kw (a target takes only the keywords it declares); results in order."""
     import inspect
     res = []
     for t, fn in targets(point):

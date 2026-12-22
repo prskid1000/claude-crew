@@ -189,7 +189,7 @@ def gpu_state():
 
 
 def save_gpu_state(file, st):
-    """Save-KitGpuState: write it; log the dropped leases (holder process ended)."""
+    """write it; log the dropped leases (holder process ended)."""
     write_atomic(file, dumps(st))
     for d in _GPU['dropped']:
         write_lease_log('release', 'gpu', d.get('kind'), {'agent': d.get('holder'), 'at': d.get('at')}, 'holder process ended')
@@ -264,7 +264,7 @@ def gpu_busy(kind, min_free_mb=0):
 
 
 def use_gpu(kind, holder, pid=None, wait_minutes=30, min_free_mb=0):
-    """Use-KitGpu: take the GPU for kind (one lease per kind + holder), waiting up to wait_minutes -> True; refused -> False
+    """take the GPU for kind (one lease per kind + holder), waiting up to wait_minutes -> True; refused -> False
     (GPU_REFUSED = the holder). min_free_mb: the default for gpu.exclusive.<kind>.minFreeMB, waited on even for unlisted kinds."""
     global GPU_REFUSED
     from .net import poll_wait
@@ -357,7 +357,7 @@ def lock_holder_ok(h):
 
 
 def dir_tests_running(d, h=None):
-    """Test-KitDirTestsRunning: a live python process runs worktree d's kit_tests.py; h (a lock holder): seen now, grace cleared."""
+    """a live python process runs worktree d's kit_tests.py; h (a lock holder): seen now, grace cleared."""
     if not d or not osp.isdir(d):
         return False
     want = osp.normcase(osp.abspath(osp.join(d, 'kitlib', 'tests', 'kit_tests.py')))
@@ -393,7 +393,7 @@ def lock_state():
 
 
 def save_lock_state(st):
-    """Save-KitLockState: write it; log the dropped holders (holder process ended)."""
+    """write it; log the dropped holders (holder process ended)."""
     write_atomic(lock_file(), dumps(st))
     for d in _LOCK['dropped']:
         write_lease_log('release', 'lock', d.get('lock'), {'agent': d.get('holder'), 'at': d.get('at')}, 'holder process ended')

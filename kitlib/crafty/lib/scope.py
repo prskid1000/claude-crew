@@ -104,7 +104,7 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         if not c.get('outside') or (ma and (now - ma).days > days) or lifted(c):
             continue
         hits.append(f"{c['mr']} ({len(c['outside'])} file(s) outside {', '.join(c.get('globs') or [])}: {', '.join(c['outside'][:4])})")
-    if n_probe:   # Add-KitParamElapsed: the host probes' time
+    if n_probe:   # the host probes' time
         params.add_obs('scope.probeBudgetSec', time.time() - t0)
     probed = {k: v for k, v in probed.items() if (now - (clock.parse(v, naive=True) or now)).days < 1}
     write_atomic(pf, json.dumps(probed, separators=(',', ':')))

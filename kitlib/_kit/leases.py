@@ -215,7 +215,7 @@ def _fmt(x):
 
 
 def update_lease(l):
-    """Update-KitLease: live -> seen refreshed (once a minute), grace cleared, True; dead -> grace counts down from the first
+    """live -> seen refreshed (once a minute), grace cleared, True; dead -> grace counts down from the first
     dead sighting; past it the agent's lease is released by grace (params released.<agent>) -> False."""
     from .params import add_obs, now as kit_now, param
     now = _now()
@@ -251,7 +251,7 @@ def slot_file(leaf):
 
 
 def move_slot_lease(l):
-    """Move-KitSlotLease: a dead holder's slot lease moves to the live agent whose board row lists the slot -> True."""
+    """a dead holder's slot lease moves to the live agent whose board row lists the slot -> True."""
     from . import clock, params
     from .status import last_activity
     if not (l.get('slot') and l.get('path')) or l.get('parked') or l.get('creating'):
@@ -332,7 +332,7 @@ def lease_back(agent):
 
 
 def write_lease_log(event, kind, name, lease=None, reason=''):
-    """Write-KitLeaseLog: one leases-stream line {kind, name, branch, agent, session, holder, run, since, seen, reason, by} (empty
+    """one leases-stream line {kind, name, branch, agent, session, holder, run, since, seen, reason, by} (empty
     fields dropped); a 'reclaim*' release logs as reclaim; the file is halved past 1 MB."""
     lease = lease or {}
     reason = reason or os.environ.get('KIT_LEASE_REASON', '')
@@ -394,7 +394,7 @@ def lease_last():
 
 
 def format_lease_last(o):
-    """Format-KitLeaseLast: 'MM-dd HH:mm by <agent> (<event>: <reason>)' | 'never'."""
+    """'MM-dd HH:mm by <agent> (<event>: <reason>)' | 'never'."""
     if not o:
         return 'never'
     at = _dt(o.get('at'))

@@ -110,7 +110,7 @@ def mr_ref(m):
 
 
 def id_alias(i, d):
-    """Resolve-KitIdAlias (crafty task-items): dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in d; else i."""
+    """dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in d; else i."""
     from crafty.lib import task_items
     return task_items.resolve_id_alias(i, d)
 

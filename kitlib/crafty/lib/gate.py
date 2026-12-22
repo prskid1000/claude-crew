@@ -84,7 +84,7 @@ def container_gb():
 
 # ---- helpers: pause, history, queue, state
 def pause_for(agent, d):
-    """Get-KitPauseFor: the open pause of a live board agent (by name or a worktree holding d) in a paused or listed run."""
+    """the open pause of a live board agent (by name or a worktree holding d) in a paused or listed run."""
     from _kit import leases
     ps = [p for p in status.read_json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed']
     if not ps:
@@ -106,7 +106,7 @@ def hist_cmd(cmd, d):
 
 
 def add_mem_sample(free):
-    """Add-KitMemSample: one line a minute at most."""
+    """one line a minute at most."""
     with contextlib.suppress(Exception):
         f = paths.kit_path('mem-samples', create=True)
         if not osp.exists(f) or time.time() - osp.getmtime(f) >= 60:

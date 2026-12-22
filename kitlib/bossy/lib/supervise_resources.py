@@ -227,7 +227,7 @@ def builds_over(ends, mx):
 
 
 def send_builds_rule(owner, n, mx, now):
-    """Send-KitBuildsRule: over gate.buildsPerHour: the batching rule to that owner's inbox, once per gate.ruleEveryMinutes."""
+    """over gate.buildsPerHour: the batching rule to that owner's inbox, once per gate.ruleEveryMinutes."""
     from crafty.lib import supervise_report
     if not supervise_report.board_agent(owner):
         return None
@@ -1201,7 +1201,7 @@ def _transcript_root(kind):
 
 
 def find_shell_transcripts(want):
-    """Find-KitShellTranscripts: per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start."""
+    """per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start."""
     out, frags, seen = {}, {}, {}
     for k, w in want.items():
         fs = sorted(re.findall(r'[^"\\\r\n\t]{8,}', w['cmd']), key=len, reverse=True)
@@ -3071,7 +3071,7 @@ def journal_finished(d, leaf, quiet_min=2.0):
 
 
 def close_finished_runs(hours=168):
-    """Close-KitFinishedRuns (hook close_finished_runs): open launch records whose journal finished -> completed."""
+    """open launch records whose journal finished -> completed."""
     from _kit import status
     wfs = list(status.workflow_dirs())
     now = stored()
@@ -3109,7 +3109,7 @@ def pause_job(pf):
 
 
 def close_stale_pauses(hours=24):
-    """Close-KitStalePauses: an open pause nobody needs -> resumed (old, no run to resume, session and finisher gone). An agent
+    """an open pause nobody needs -> resumed (old, no run to resume, session and finisher gone). An agent
     joining under a pause never ends it (kitty-faults-10: two owner pauses closed that way); only bossy.py resume does."""
     now = util.now()
     out = []
@@ -3239,7 +3239,7 @@ def complete_pause(pf, wait):
 
 
 def show_pause():
-    """Show-KitPause: the newest open pause: who still works, safe to power off -> (lines, exit code 0 safe | 1 not yet)."""
+    """the newest open pause: who still works, safe to power off -> (lines, exit code 0 safe | 1 not yet)."""
     out = close_stale_pauses()
     ps = sorted((p for p in _json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed'), key=lambda p: _dt(p.get('at')) or util.now())
     if not ps:

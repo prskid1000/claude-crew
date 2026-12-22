@@ -146,7 +146,7 @@ def main_lines(repo):
 
 
 def resolve_target(repo, paths_=()):
-    """Resolve-KitTarget: the main line for the paths a change touches (unmatched paths do not vote; two lines raise)."""
+    """the main line for the paths a change touches (unmatched paths do not vote; two lines raise)."""
     ts = repo_conf(repo, 'targets', []) or []
     ts = ts if isinstance(ts, list) else [ts]
     d = _s(repo_conf(repo, 'target', ''))
@@ -374,7 +374,7 @@ def gh_mr(p):
 
 
 def ci_state(word):
-    """ConvertTo-KitCiState: a CI word -> running | success | failed | canceled | pending | none."""
+    """a CI word -> running | success | failed | canceled | pending | none."""
     if not _s(word).strip():
         return 'none'
     w = ci_word(word)
@@ -606,7 +606,7 @@ def api(path, method='GET', fields=None, no_memo=False):
 
 # ---- refs: MR refs, links, keys, CLIs
 def parse_mr_ref(ref):
-    """ConvertFrom-KitMrRef: an MR URL or [<group>/]<repo>!<n> (or #n) -> {repo, n, type} | None (an alias names its repo)."""
+    """an MR URL or [<group>/]<repo>!<n> (or #n) -> {repo, n, type} | None (an alias names its repo)."""
     r = _s(ref).strip()
     u = mr_url_parts(r)
     if u:
@@ -635,7 +635,7 @@ def mr_of_commit(subject, body='', type_=None):
 
 
 def short_ref(a, pattern, type_):
-    """ConvertFrom-KitMrShortRef: a vendor's short MR ref (pattern with a (?P<n>) group, e.g. GitLab !7) in a['repo']."""
+    """a vendor's short MR ref (pattern with a (?P<n>) group, e.g. GitLab !7) in a['repo']."""
     r = _s(a.get('ref')).strip()
     m = re.search(pattern.replace('(?<n>', '(?P<n>'), r, re.I)
     if not m:
@@ -654,7 +654,7 @@ def _mr_url(p):
 
 
 def format_mr_link(ref):
-    """Format-KitMrLink: mr_link as markdown: [text](full URL), a ref keeps its own text; no URL: the ref as is."""
+    """mr_link as markdown: [text](full URL), a ref keeps its own text; no URL: the ref as is."""
     r = _s(ref).strip()
     lk = mr_link(r)
     return f"[{lk['text'] if re.match(r'^https?://', r, re.I) else r}]({lk['url']})" if lk['url'] else r
@@ -685,7 +685,7 @@ def task_link(task_id):
 
 
 def mr_keys(mrs):
-    """ConvertTo-KitMrKeys: refs / URLs (lists or comma / space joined) -> ['repo!iid'] lower case, repos by their repos[] name."""
+    """refs / URLs (lists or comma / space joined) -> ['repo!iid'] lower case, repos by their repos[] name."""
     out = []
     for x in [y for m in (mrs if isinstance(mrs, (list, tuple)) else [mrs]) for y in re.split(r'[,;\s]+', _s(m)) if y]:
         u = mr_url_parts(x)
@@ -795,7 +795,7 @@ def secret_named(leaf, words=True):
 
 
 def wip_snapshot(d, why='checkpoint'):
-    """Push-KitWipSnapshot (owner 2026-12-03): the worktree (no secret-named file) as a commit on HEAD via a temp index ->
+    """the worktree (no secret-named file) as a commit on HEAD via a temp index ->
     origin wip/<branch>; returns its one 'wip: ...' line."""
     from . import params
     from .proc import run_exe

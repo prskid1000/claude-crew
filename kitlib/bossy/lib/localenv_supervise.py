@@ -295,7 +295,7 @@ def env_status_err(le):
 
 
 def env_status_key():
-    """Get-KitEnvStatusKey: status -Json runs again only when what it reads changed (state files minus clocks, live pids, config)."""
+    """status -Json runs again only when what it reads changed (state files minus clocks, live pids, config)."""
     import psutil
     ids = set(psutil.pids())
     parts = []
@@ -328,7 +328,7 @@ def _status_args():
 
 
 def supervise_prefetch_local_env():
-    """Start-KitSupervisePrefetchLocalEnv: the cached answer, or the child started now (read by the guard hook)."""
+    """the cached answer, or the child started now (read by the guard hook)."""
     global _RUN
     _RUN = None
     if not _has_local():
@@ -349,7 +349,7 @@ def supervise_prefetch_local_env():
 
 
 def read_env_status(sw=None):
-    """Read-KitEnvStatus -> proc.ExeResult; no prefetch (tests, a guard hook run alone): inline, uncached."""
+    """envy status -> proc.ExeResult; no prefetch (tests, a guard hook run alone): inline, uncached."""
     global _RUN
     r, _RUN = _RUN, None
     if r and r.get('out'):
@@ -370,7 +370,7 @@ def read_env_status(sw=None):
 
 
 def supervise_guard_local_env(auto_fix=False, sw=None):
-    """Get-KitSuperviseGuardLocalEnv: the env rows early, among the machine guards (a sweep out of budget later still lists RAM)."""
+    """the env rows early, among the machine guards (a sweep out of budget later still lists RAM)."""
     global _STATUS, _STATUS_ERR
     if not _has_local():
         return None
@@ -397,7 +397,7 @@ def dep_source_flags():
 
 
 def _background(name, skill, a):
-    """Invoke-KitBackground (crafty supervise-report): the last finished run's lines, a fresh run behind; [] until it is ported."""
+    """the last finished run's lines, a fresh run behind; [] before the first run."""
     from crafty.lib import supervise_report
     return [str(x) for x in (supervise_report.background_call(name, proc.kit_entry(skill), a) or [])]
 

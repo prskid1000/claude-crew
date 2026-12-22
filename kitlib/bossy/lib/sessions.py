@@ -167,7 +167,7 @@ def coordinator_beat():
 
 
 def register_session(hook=None, beat=False):
-    """Register-KitSession: one row per session process (SessionStart health, each heartbeat); never raises."""
+    """one row per session process (SessionStart health, each heartbeat); never raises."""
     try:
         m = me()
         if not m.get('holderPid'):

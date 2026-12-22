@@ -38,7 +38,7 @@ def runtime_state(name):
 
 
 def update_runtime_state(name, change):
-    """Update-KitRuntimeState: one writer at a time, so a use never races a stop."""
+    """one writer at a time, so a use never races a stop."""
     f = runtime_file(name)
     with locked(f):
         st = runtime_state(name)
@@ -96,7 +96,7 @@ def stop_runtime(name, st):
 
 
 def use_runtime(name, agent, session='', auto=False, no_wait=False):
-    """Use-KitRuntime: lease; down -> start it (no_wait: detached, for the guard hook). Raises RuntimeError when it never answers."""
+    """lease; down -> start it (no_wait: detached, for the guard hook). Raises RuntimeError when it never answers."""
     box = {}
 
     def change(st):
@@ -145,7 +145,7 @@ def use_runtime(name, agent, session='', auto=False, no_wait=False):
 
 
 def runtime_owner_notice(name, agent, no_wait=False):
-    """Send-KitRuntimeOwnerNotice: a start that waits on a person -> one hold msg to the coordinator per start window; returns the step ('' none)."""
+    """a start that waits on a person -> one hold msg to the coordinator per start window; returns the step ('' none)."""
     need = setting(f'runtimes.{name}.needsOwnerClick', False)
     if not need:
         return ''
@@ -237,7 +237,7 @@ def _state_word(running):
 
 # ---- guard: a command matching runtimes.<n>.match from an agent without a lease -> an auto lease (started if down), one line
 def guard_check(a):
-    """Register-KitAdapter guard runtimes check."""
+    """the guard's runtimes check (the section header above)."""
     raw, rts = str(a.get('raw') or ''), runtime_names()
     if not rts or re.search(r'''crafty\.py["']?\s+runtime\b''', raw, re.I):
         return None

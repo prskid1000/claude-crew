@@ -46,7 +46,7 @@ def mask(s):
 
 
 def split_hours(h0, s, e, add):
-    """Split-KitHours: minutes of [s, e] spread over the 24 clock hours from h0 -> add(hour index, minutes)."""
+    """minutes of [s, e] spread over the 24 clock hours from h0 -> add(hour index, minutes)."""
     for hi in range(max(0, int((s - h0).total_seconds() // 3600)), min(23, int((e - h0).total_seconds() // 3600)) + 1):
         hs = h0 + _TD(hours=hi)
         ov = (min(e, hs + _TD(hours=1)) - max(s, hs)).total_seconds() / 60
@@ -1012,7 +1012,7 @@ def add_write_hours(samples, into):
 
 
 def write_row(at, bucket, top=6, day=False):
-    """ConvertTo-KitWriteRow: {at, d?, m, k, o: top owners (10 MB+)}."""
+    """{at, d?, m, k, o: top owners (10 MB+)}."""
     o = {}
     for nm in sorted((k for k in bucket['o'] if num(bucket['o'][k]) >= 0.01), key=lambda k: -num(bucket['o'][k]))[:top]:
         o[nm] = round(num(bucket['o'][nm]), 2)
@@ -1024,7 +1024,7 @@ def write_row(at, bucket, top=6, day=False):
 
 
 def compress_write_rows(rows, now):
-    """Compress-KitWriteRows: hour rows of the last statsDays kept, older ones one day row per date (top 8), over writes.keepDays dropped."""
+    """hour rows of the last statsDays kept, older ones one day row per date (top 8), over writes.keepDays dropped."""
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     cut, drop = today - _TD(days=param('supervise.statsDays')), today - _TD(days=param('writes.keepDays'))
     days, keep = {}, []
@@ -1229,7 +1229,7 @@ def holder_task(holder):
 
 
 def split_holder(by):
-    """Split-KitHolder: a lease holder text -> {h: holder(s), b: branch, g: ' (grace ..)'}."""
+    """a lease holder text -> {h: holder(s), b: branch, g: ' (grace ..)'}."""
     by0, br, gr = str(by or '').strip(), '', ''
     m = re.match(r'^(?P<r>.*?)\s*(?P<g>\(grace [^()]*\))$', by0)
     if m:
@@ -1380,7 +1380,7 @@ def read_file_tail(path, n):
 
 
 def find_shell_output_path(text, tool_use_id):
-    """Find-KitShellOutputPath: 'Output is being written to: <path>' in the tool_result line of that tool_use id."""
+    """'Output is being written to: <path>' in the tool_result line of that tool_use id."""
     if not tool_use_id or not text:
         return ''
     i = text.find(f'"tool_use_id":"{tool_use_id}"')
@@ -1450,7 +1450,7 @@ def proc_sample(ids, ps_lines=None):
 
 
 def tree_delta(trees, sampler, gap_seconds):
-    """Measure-KitTreeDelta: CPU + IO growth of each tree between two samples gap_seconds apart -> {key: {cpu, io, ioTotal, pct}}."""
+    """CPU + IO growth of each tree between two samples gap_seconds apart -> {key: {cpu, io, ioTotal, pct}}."""
     res = {}
     ids = [int(i) for v in trees.values() for i in fmt.as_list(v)]
     if not ids:
@@ -2083,7 +2083,7 @@ def _max0(vs):
 
 
 def lane_id(name):
-    """ConvertTo-KitLaneId (crafty wt-pool): an old lane id -> today's."""
+    """an old lane id -> today's."""
     from crafty.lib import wt_pool
     return wt_pool.lane_id(name)
 
@@ -2123,7 +2123,7 @@ _LC = r"\bclass=(?:'[^']*\b(?:gn0?|chip|hk|hc|k|tgn|bl|gcn|fsm|kleg|bdg|rk|knr)\
 
 
 def label_case(page):
-    """ConvertTo-KitLabelCase: label elements' first text node in sentence case; ids (translate=no), values, cells, tooltips stay."""
+    """label elements' first text node in sentence case; ids (translate=no), values, cells, tooltips stay."""
     def one(m):
         tg, at = m.group('tag'), m.group('at')
         if re.search(r'\btranslate=no\b', at, re.I):

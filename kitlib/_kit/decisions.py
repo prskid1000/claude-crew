@@ -11,7 +11,7 @@ from .markdown import letters, md_cell, s_
 
 # ---- texts: choices, request and list texts
 def _doc(kind, data):
-    """Format-KitDoc (crafty lib/process_gates.py): one formats/<kind>.json text."""
+    """one formats/<kind>.json text."""
     from .docs import render
     return render(kind, data, 'markdown')
 
@@ -37,7 +37,7 @@ def order(d):
 
 
 def decision_text(d):
-    """Format-KitDecision: formats/decision-request.json (contracts note, the fallback for a CLI with no question tool)."""
+    """formats/decision-request.json (contracts note, the fallback for a CLI with no question tool)."""
     return _doc('decision-request', request_data(d))
 
 
@@ -46,7 +46,7 @@ def _false(b):
 
 
 def request_data(d):
-    """ConvertTo-KitDecisionRequestData."""
+    """the data formats/decision-request.json renders for one ask."""
     return {'id': s_(d.get('id')), 'agent': s_(d.get('agent')), 'item': s_(d.get('item')), 'task': s_(d.get('task')),
             'mrs': [s_(x) for x in (d.get('mrs') if isinstance(d.get('mrs'), list) else [d.get('mrs')]) if x], 'question': s_(d.get('question')),
             'fyi': _false(d.get('blocking')), 'recommend': s_(d.get('recommend')),
@@ -55,17 +55,17 @@ def request_data(d):
 
 
 def fyi_list(decisions):
-    """Format-KitFyiList: numbered so the owner answers "1 A, 2 B"; None when empty."""
+    """numbered so the owner answers "1 A, 2 B"; None when empty."""
     return decision_list(decisions, 'fyi') if decisions else None
 
 
 def decision_list(decisions, style=''):
-    """Format-KitDecisionList: decide list (log) and the FYI list (formats/decision-list.json)."""
+    """decide list (log) and the FYI list (formats/decision-list.json)."""
     return _doc('decision-list', decision_list_data(decisions, style))
 
 
 def decision_list_data(decisions, style=''):
-    """ConvertTo-KitDecisionListData."""
+    """the data formats/decision-list.json renders: one numbered row per decision."""
     out = []
     for n, d in enumerate(decisions or [], 1):
         out.append({'n': n, 'state': s_(d.get('status')).upper(), **{k: s_(d.get(k)) for k in ('id', 'run', 'agent', 'item', 'task', 'question', 'recommend', 'answer', 'rationale')},
@@ -97,7 +97,7 @@ def task_rows(task):
 
 
 def decision_items(rows, link='', task=''):
-    """Format-KitDecisionItems: [{text, done}] (formats/decision-item.json); None when there are none."""
+    """[{text, done}] (formats/decision-item.json); None when there are none."""
     its = decision_data(rows, link, task)
     if not its:
         return None
@@ -105,7 +105,7 @@ def decision_items(rows, link='', task=''):
 
 
 def decision_data(rows, link='', task=''):
-    """ConvertTo-KitDecisionData: templates.md decisions items (open | answered | superseded by an answer to the same question)."""
+    """templates.md decisions items (open | answered | superseded by an answer to the same question)."""
     rows = rows or []
     ans = [r for r in rows if r.get('status') == 'answered' and r.get('answer')]
     tk, sup = {s_(r.get('id')): net_ticks(r.get('at')) for r in ans}, {}
@@ -153,7 +153,7 @@ def decision_data(rows, link='', task=''):
 
 
 def ask_payload(decisions, max_=4):
-    """ConvertTo-KitAskPayload: blocking decisions as ONE native question call (4 questions, 2-4 options, header <= 12 chars)."""
+    """blocking decisions as ONE native question call (4 questions, 2-4 options, header <= 12 chars)."""
     ds = [d for d in decisions or [] if len(order(d)) >= 2][:max_]
     qs = []
     for d in ds:

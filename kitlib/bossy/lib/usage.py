@@ -244,7 +244,7 @@ def usage_copy_ids(path, cache):
 
 
 def step_usage_time(rec, ln, ts):
-    """Step-KitUsageTime: tm = seconds [model, build, ci, browser, other tool, waiting]; tmd the same per day."""
+    """tm = seconds [model, build, ci, browser, other tool, waiting]; tmd the same per day."""
     if '"type":"api-request' in ln:
         return
     is_a, is_r = '"role":"assistant"' in ln, '"tool_result"' in ln
@@ -345,7 +345,7 @@ def usage_cost(tok, model):
 
 
 def show_usage(seconds, json_=False):
-    """Show-KitUsage (budget -Usage): the one summary line, or the result JSON."""
+    """the one summary line, or the result JSON."""
     u = get_usage(seconds=seconds) or {}
     if json_:
         print(_dump(u))
@@ -1464,7 +1464,7 @@ def context_cmd_cat(c):
 
 
 def context_tok(c):
-    """Measure-KitContextTok: text bytes / 4, an image usage.context.imageTokens."""
+    """text bytes / 4, an image usage.context.imageTokens."""
     if c is None:
         return 0.0
     if isinstance(c, str):
@@ -1638,7 +1638,7 @@ def context_segments(ln, id_key):
 
 
 def step_context_line(cx, ln):
-    """Step-KitContextLine: one Claude Code transcript line."""
+    """one Claude Code transcript line."""
     if len(ln) < 20 or '"type":"api-request' in ln:
         return
     ti = ln.find('"timestamp":"')
@@ -1857,7 +1857,7 @@ def context_summary(cx, day_keys=()):
 
 
 def join_context(lst):
-    """Join-KitContext: summaries added up (sums, highest peak and reread, the 3 largest results; s0 averaged)."""
+    """summaries added up (sums, highest peak and reread, the 3 largest results; s0 averaged)."""
     ls = [x for x in lst or [] if x and _i(x.get('n'))]
     if not ls:
         return None
@@ -2028,7 +2028,7 @@ def supervise_flags_context(auto_fix: bool = False, sw=None):
 
 
 def _resolve_learned(p, role):
-    """Resolve-KitParam p for a role: the value only when learned or pinned (never the default)."""
+    """params.resolve p for a role: the value only when learned or pinned (never the default)."""
     try:
         rv = params.resolve(p, None, role, params.state())
     except Exception:
@@ -2366,7 +2366,7 @@ def add_waste_signals(items):
 
 
 def group_waste_items(items):
-    """Group-KitWasteItems: one item per role + kind (its most urgent tag, its runs, tokens summed)."""
+    """one item per role + kind (its most urgent tag, its runs, tokens summed)."""
     rk = {'fixable': 0, 'open': 1, 'fixed': 2, 'ignored': 3}
     g = {}
     for i in (i for i in items if i):
@@ -2583,7 +2583,7 @@ def update_board_spend(active, board):
 
 
 def show_board_rows(act):
-    """Show-KitBoardRows: board show / join lines per run (returns the lines)."""
+    """board show / join lines per run (returns the lines)."""
     if not act:
         return ['board: no other active agents']
     out = ['board (active agents):']
@@ -3146,7 +3146,7 @@ def stats(action: Literal['show', 'reset'] = 'show', *, reset: bool = False, dry
 
 
 def usage_since(u, stats_from):
-    """Select-KitUsageSince: a usage result without what came before stats_from (runs, days, MRs; rates recounted)."""
+    """a usage result without what came before stats_from (runs, days, MRs; rates recounted)."""
     if not u or stats_from == datetime.datetime.min.replace(tzinfo=datetime.timezone.utc):
         return u
     cut_day = stats_from.astimezone().strftime('%Y-%m-%d')

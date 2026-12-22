@@ -92,7 +92,7 @@ OUTCOME_KEYS = ['kind', 'parent', 'area', 'agents', 'stage', 'mrs', 'qaRuns', 'q
 
 
 def outcome_iso(at):
-    """ConvertTo-KitOutcomeIso: UTC text 'yyyy-MM-ddTHH:mm:ssZ' (sorts and compares as a string); None when empty or bad."""
+    """UTC text 'yyyy-MM-ddTHH:mm:ssZ' (sorts and compares as a string); None when empty or bad."""
     t = _at(at)
     return t.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ') if t else None
 
@@ -939,7 +939,7 @@ def choice_words(answer):
 
 
 def to_word_set(words):
-    """ConvertTo-KitWordSet."""
+    """words as a set of strings (a lone value: one word)."""
     return {str(x) for x in _list(words)}
 
 
@@ -1039,13 +1039,13 @@ def local_waiver_rules():
 
 
 def standing_rules_data(ok):
-    """ConvertTo-KitStandingRulesData."""
+    """the data formats/standing-rules.json renders for the approved rules."""
     return {'rules': [{'id': _s(r.get('id')), 'text': _s(r.get('text')), 'question': _s(r.get('question')), 'answer': _s(r.get('answer')), 'guidance': not r.get('auto'),
                        'pick': _s(r.get('pick')), 'evidence': [_s(x) for x in _list(r.get('evidence'))], 'approved': _s(r.get('approvedAt'))[:10], 'by': _s(r.get('approvedBy'))} for r in ok]}
 
 
 def save_standing_rules(rules):
-    """Save-KitStandingRules: the state file + rules/standing-rules.local.md (approved rules of this person only)."""
+    """the state file + rules/standing-rules.local.md (approved rules of this person only)."""
     jsonio.write_state(paths.kit_path('standing-rules', create=True), {'rules': list(rules)}, 1)
     me = person_id()
     md = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
@@ -1060,7 +1060,7 @@ def save_standing_rules(rules):
 
 
 def find_standing_rule(rules, gate, words, min_=None):
-    """Find-KitStandingRule."""
+    """the gate's rule whose words overlap words most (at least min_), else None."""
     min_ = util.fparam('similarity.wordOverlap', None, 'ruleMatch') if min_ is None else min_
     sc = [(r, overlap(to_word_set(r.get('words')), words)) for r in rules if _s(r.get('gate')) == gate]
     sc = sorted([x for x in sc if x[1] >= min_], key=lambda x: -x[1])
@@ -1763,7 +1763,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     part('Runs since', [f"{r.get('run')} ({osp.basename(_s(r.get('script')))}) spent {_int(r.get('spent'))} of {_int(r.get('cap'))}" for r in reversed(runs)]
          + [f"{r.get('run')} ({r.get('kind')}, {_s(r.get('agents'))} agent(s), no workflow) spent {_s(r.get('spend'))}" for r in reversed(b_runs)]
          + [f"QA {osp.basename(x)}{_s(process_gates.qa_run_gap(x))}" for x in reversed(qa)], 40)
-    audit = _list(kit_admin.health_lines_audit())   # Get-KitHealthLinesAudit only (area bossy)
+    audit = _list(kit_admin.health_lines_audit())   # the audit lines only (area bossy)
     lint_l = f"lint (supervise sweep, {_s(uk.get('at'))}): {_cut(' | '.join(_list(uk.get('lint'))), 400)}" if uk else 'lint: not run yet (the supervise sweep runs it every lint.sweepHours)'
     try:
         stale = stale_line(stl, file[:-3] + '-stale.tsv', dry_run, py)
@@ -2179,7 +2179,7 @@ def area_key(label):
 
 
 def select_open_collisions(collisions, delivered_at):
-    """Select-KitOpenCollisions: no later run (created after) delivered MRs for that area."""
+    """no later run (created after) delivered MRs for that area."""
     return [c for c in collisions if not (delivered_at.get(area_key(c.get('label'))) and _at(delivered_at[area_key(c.get('label'))]) and _at(c.get('created'))
                                           and _at(delivered_at[area_key(c.get('label'))]) > _at(c.get('created')))]
 
@@ -2302,7 +2302,7 @@ def _launch_run_name(a):
 
 
 def close_run_rows(files, rows=False, by='launch -Done'):
-    """Close-KitRunRows: the rows of a closed run's names are left and, without rows, their leases released -> lines."""
+    """the rows of a closed run's names are left and, without rows, their leases released -> lines."""
     from _kit import status
     recs = []
     for lf in [f for f in files if f and osp.exists(f)]:
@@ -2363,7 +2363,7 @@ def close_run_rows(files, rows=False, by='launch -Done'):
 
 
 def close_finished_runs_rows():
-    """Close-KitFinishedRunsRows (hook close_finished_runs): rows of runs completed in the last 2 h; rows only, no output."""
+    """rows of runs completed in the last 2 h; rows only, no output."""
     try:
         since = util.now() - datetime.timedelta(hours=2)   # param-ok: recent-finish sweep, runs every tick
         close_run_rows([l['_file'] for l in _json_files('launches') if l.get('script') and l.get('completed') and (_at(l['completed']) or MIN) > since], rows=True, by='run finished')
@@ -2940,7 +2940,7 @@ def area_mrs(area):
 
 
 def find_area_task(pt, id_, title):
-    """Find-KitAreaTask: an existing area subtask of pt (or its own parent) for area id_: a stored task file with spec.code id_, else a
+    """an existing area subtask of pt (or its own parent) for area id_: a stored task file with spec.code id_, else a
     subtask named exactly title or carrying the area marker "— <id> " with "Area <id> of" in its text."""
     from _kit import tracker
     par = [x for x in (_s(pt.get('id')), _s(pt.get('parent'))) if x and x != '-']
@@ -3175,7 +3175,7 @@ def ci_task_job(ci, mrs):
 
 
 def close_ci_task(task, ci, mrs):
-    """Close-KitCiTask: its job passed: closed + ONE QA comment (qa-result, edited in place) linking the passing job."""
+    """its job passed: closed + ONE QA comment (qa-result, edited in place) linking the passing job."""
     from _kit import host, tracker
     cj = ci_task_job(ci, mrs)
     if cj['state'] != 'pass':

@@ -28,7 +28,7 @@ def _last(r):
 
 # ---- slots: wt-slots/<leaf>.json leases; a slot = a worktree whose git dir holds claude-slot
 def read_slot_lease(f):
-    """Read-KitSlotLease: the lease dict, None when missing or broken."""
+    """the lease dict, None when missing or broken."""
     o = read_json(f) if osp.exists(f) else None
     return o if isinstance(o, dict) else None
 
@@ -66,7 +66,7 @@ def slot_foreign(d, agent=''):
 
 
 def assert_slot_own(d, agent, verb):
-    """Assert-KitSlotOwn: a foreign slot -> '<verb> refused: <why>' on stderr, exit 1."""
+    """a foreign slot -> '<verb> refused: <why>' on stderr, exit 1."""
     why = slot_foreign(d, agent)
     if why:
         print(f'{verb} refused: {why}', file=sys.stderr)
@@ -108,7 +108,7 @@ def wt_held_test():
 
 
 def save_branch_backup(repo, branch, dry_run=False):
-    """Save-KitBranchBackup: commits on no remote kept as tag backup/<branch>-<sha> -> {n, tag, err}."""
+    """commits on no remote kept as tag backup/<branch>-<sha> -> {n, tag, err}."""
     c = git(repo, 'rev-list', '--count', f'refs/heads/{branch}', '--not', '--remotes')
     if c.code or not c.out.strip():
         return {'n': 0, 'tag': '', 'err': 'rev-list failed: commits unknown'}
@@ -595,7 +595,7 @@ def lane_alias_build():
 
 
 def lane_id(name):
-    """ConvertTo-KitLaneId: a record's resource name (<lane> · <service>, lane <lane>, <lane>) with an old lane id -> today's id."""
+    """a record's resource name (<lane> · <service>, lane <lane>, <lane>) with an old lane id -> today's id."""
     al = {k.lower(): v for k, v in lane_alias().items()}   # a PS hashtable: keys case-insensitive
     m = re.match(r'^(?P<pre>lane )?(?P<id>[^\s·]+)(?P<rest> · .*)?$', str(name or ''), re.I)
     if al and m and m.group('id').lower() in al:
@@ -607,7 +607,7 @@ _LANE_RX = {}
 
 
 def lane_text(text):
-    """ConvertTo-KitLaneText: shown text with pool labels for lane ids (<env><k> as a word; a base env or lane-<nn> before ' · ' or after
+    """shown text with pool labels for lane ids (<env><k> as a word; a base env or lane-<nn> before ' · ' or after
     'env ' / 'lane '); state and logs keep the ids. kitbag.py ui-check LANE-ID."""
     if not text:
         return text
@@ -635,7 +635,7 @@ def lane_text(text):
 
 
 def from_lane_label(name):
-    """ConvertFrom-KitLaneLabel: a shown lane name (shop·Kestrel, shop-kestrel, any case) or an older id (nn: shop2, shop-kestrel) -> its id."""
+    """a shown lane name (shop·Kestrel, shop-kestrel, any case) or an older id (nn: shop2, shop-kestrel) -> its id."""
     n = str(name or '').lower()
     for l in lane_names():
         if n in (pool_label('env', l).lower(), lane_slug(l).lower()):
@@ -1068,7 +1068,7 @@ def dep_stores_unnamed():
 
 
 def format_dep_store(s):
-    """Format-KitDepStore: one line per store."""
+    """one line per store."""
     ls = s['links']
     return (f"{s['path']}: " + ('' if s['exists'] else 'MISSING on disk; ') + (f"named by {', '.join(s['refs'])}" if s['refs'] else 'no repos[].linkFrom / linkFromByTarget names it')
             + f'; {len(ls)} worktree link(s) into it' + (f" ({', '.join(ls[:2])}{', ...' if len(ls) > 2 else ''})" if ls else '')
@@ -1282,7 +1282,7 @@ def _lease_alive(o):
 
 
 def use_pool_total(repo, reserve):
-    """Use-KitPoolTotal: pool.total room -> reserve() under the total.pool lock, ''; else the wait reason."""
+    """pool.total room -> reserve() under the total.pool lock, ''; else the wait reason."""
     t = int(params.num('pool.total'))
     if t < 1:
         reserve()
@@ -1320,7 +1320,7 @@ def pool_waiter_gone(agent, since):
 
 
 def lease_session(agent, verb):
-    """Resolve-KitLeaseSession: the caller's board session, else the one live row named agent or <role>-agent."""
+    """the caller's board session, else the one live row named agent or <role>-agent."""
     rows = [r for r in status.read_json_files(paths.kit_path('board')) if str(r.get('status') or '') != 'left' and r.get('session')]
     with contextlib.suppress(Exception):
         s = importlib.import_module('crafty.lib.supervise_report').find_caller_session(verb, rows)
@@ -1386,7 +1386,7 @@ def _dump(o):
 
 
 def _prior_gate(o, repo, what, claim_it=True):
-    """wt new / lease's prior-work gate + the task index claim (Assert-KitPrior, Update-KitTaskIndex)."""
+    """wt new / lease's prior-work gate + the task index claim (tracker.assert_prior, jsonio.update_task_index)."""
     from _kit.jsonio import update_task_index
     from _kit.tracker import assert_prior, task_tag_rx
     tx = task_tag_rx()
@@ -1845,7 +1845,7 @@ def wt_release(o):
 # ---- sync: every pooled repo (wt pool; supervise every sync.everyMinutes): fetch, fast-forward branches strictly behind, prune lane
 # branches no worktree holds and gone-upstream merged ones; diverged or dirty: listed only; free clean slots detached at origin/<target>
 def pool_usage(repo, size, default, slot_list, now=None, shrunk=False):
-    """Update-KitPoolUsage (K40, rule-data-driven): warm = p90 of pool.sampleDays + 1 (under a day: the most held, <= default); slots unleased over pool.shrinkWindowMonths
+    """warm = p90 of pool.sampleDays + 1 (under a day: the most held, <= default); slots unleased over pool.shrinkWindowMonths
     beyond that window's peak + warm -> drop (one a day) -> {warm, target, drop[, held]}."""
     import datetime as dt
     from _kit.jsonio import write_state
@@ -1902,7 +1902,7 @@ def _wt_remove_cli(d):
 
 
 def sync_repo(repo, dry_run=False):
-    """Sync-KitRepo -> {repo, at, ff, diverged, dirty, pruned, warmed, maint, err[, warm, shrunk, maintLock]}; written to wt-slots/sync/<repo>.json."""
+    """-> {repo, at, ff, diverged, dirty, pruned, warmed, maint, err[, warm, shrunk, maintLock]}; written to wt-slots/sync/<repo>.json."""
     import time
     from _kit.leases import new_lease
     from _kit.proc import pid_start

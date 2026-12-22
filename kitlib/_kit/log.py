@@ -76,7 +76,7 @@ def who(named=None):
 
 
 def write_log(stream, event='', fields=None, who_=None):
-    """Write-KitLog: {at, run?, agent?, task?, script, verb, event?, **fields} compact, appended (retried); never raises."""
+    """{at, run?, agent?, task?, script, verb, event?, **fields} compact, appended (retried); never raises."""
     try:
         f = mask(fields) if isinstance(fields, dict) else {'data': mask(fields)} if fields else {}   # never a lost line
         w = who_ or CALL.get('who') or who()
@@ -136,7 +136,7 @@ def append_line(p, data, tries=40):
 
 
 def read_log(streams=None, since=None):
-    """Read-KitLog: dicts with 'stream' added, at >= since (default 24 h ago; ALL: every row); bad lines skipped."""
+    """dicts with 'stream' added, at >= since (default 24 h ago; ALL: every row); bad lines skipped."""
     from .jsonio import read_jsonl
     since = since or datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
     if since.tzinfo is None:

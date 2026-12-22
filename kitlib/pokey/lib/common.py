@@ -39,7 +39,7 @@ def secret_op(verb, name, value=None):
 
 
 def resolve_secret_ref(v):
-    """Resolve-KitSecretRef: 'secret:<name>' -> the stored value, anything else as is."""
+    """'secret:<name>' -> the stored value, anything else as is."""
     m = re.match(r'^secret:(.+)$', str(v)) if isinstance(v, str) else None
     return secret_op('get', m.group(1)) if m else v
 

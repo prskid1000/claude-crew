@@ -179,7 +179,7 @@ def _has_tests_run(log):
 
 
 def save_main_key(ck=None, rc=0, log=''):
-    """Save-KitMainKey: a run that compiled main records key + mark; edits during a skipped step drop it."""
+    """a run that compiled main records key + mark; edits during a skipped step drop it."""
     st = (ck or {}).setdefault('state', {}) if ck is not None else {}
     m, ji = st.get('main_skip'), st.get('java_inc')
     st['main_skip'] = st['java_inc'] = None
@@ -273,7 +273,7 @@ def java_inc_check(d, cmd, force=False, ck=None):
 
 
 def save_java_inc(p, rc, log, good):
-    """Save-KitJavaInc: a good compile is the next baseline; a failed incremental one says the way out."""
+    """a good compile is the next baseline; a failed incremental one says the way out."""
     from crafty.lib import container_tests as ct
     if rc and p.get('mode') != 'full' and log:
         m = re.search(r'COMPILATION ERROR|(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|IncompatibleClassChangeError|AbstractMethodError)', read_text(log) or '')
@@ -297,7 +297,7 @@ def save_java_inc(p, rc, log, good):
 
 # ---- ci runs: tests.ciRuns = "<repo>/<module>" globs whose MR pipeline runs the full build + suite
 def exit_ci_runs(ck, step, touched=False):
-    """Exit-KitCiRuns: the step left to CI -> SystemExit(0)."""
+    """the step left to CI -> SystemExit(0)."""
     from _kit.config import setting
     if ck.get('force') or ck.get('show') or not (step == 'build' or (step == 'test' and ck.get('all_tests') and not ck.get('tests') and not touched)):
         return
@@ -326,7 +326,7 @@ def _cut(x):
 
 
 def run_digest(path, code):
-    """Write-KitRunDigest -> lines: a short log whole; else (failed) the failing tests / errors and the first error with context, the last 10, the path; the error block fits check.printLines (none when no room)."""
+    """digest lines: a short log whole; else (failed) the failing tests / errors and the first error with context, the last 10, the path; the error block fits check.printLines (none when no room)."""
     ls = (read_text(path) or '').splitlines()
     cap = int(params.num('check.printLines'))
     if len(ls) <= min(cap, int(params.num('check.wholeLines'))):
@@ -349,7 +349,7 @@ def run_digest(path, code):
 
 
 def write_run_digest(path, code):
-    """Write-KitRunDigest: prints run_digest."""
+    """prints run_digest."""
     for l in run_digest(path, code):
         print(l, flush=True)
 

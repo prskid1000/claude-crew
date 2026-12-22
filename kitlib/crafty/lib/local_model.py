@@ -49,7 +49,7 @@ def run_on_map(asked=False):
 
 
 def resolve_run_on(unit):
-    """Resolve-KitRunOn: models.mode cloud | local forces it, mixed follows models.runOn; an unknown unit runs on the cloud."""
+    """models.mode cloud | local forces it, mixed follows models.runOn; an unknown unit runs on the cloud."""
     mo, mp = model_mode(), run_on_map()
     if mo != 'mixed':
         on, why = mo, f'models.mode {mo}'
@@ -184,7 +184,7 @@ def local_secret_name(name):
 
 def local_model_env(client, cfg, token, model):
     """Build environment variable overrides for running Claude CLI against configured local model endpoint."""
-    # budgets see the session as local (lib/usage.py Get-KitTool); KIT_MODEL_MODE stays the config's: a workflow started inside keeps models.runOn
+    # budgets see the session as local (lib/usage.py model_tool); KIT_MODEL_MODE stays the config's: a workflow started inside keeps models.runOn
     ev = {'KIT_TOOL': 'local'}
     ev['ANTHROPIC_BASE_URL'] = cfg['baseUrl']
     ev['ANTHROPIC_AUTH_TOKEN'] = token or 'local'   # the client needs a non-empty key; a server without auth ignores it
@@ -236,7 +236,7 @@ def local_model_ids(env_map, rest, model):
 
 
 def format_token_ref(ref):
-    """Format-KitLocalTokenRef: a value put there by mistake is never shown."""
+    """a value put there by mistake is never shown."""
     return ref if re.match(r'^(env|secret):\w', ref or '', re.I) else '<a value, ignored: use env:<VAR> | secret:<name>>' if ref else ''
 
 
@@ -287,7 +287,7 @@ def local_model_args(client, cfg, model, unsafe, prompt_file, schema_file, agent
 
 
 def resolve_local_model_exe(client, cfg):
-    """Resolve-KitLocalModelExe: commands.<client> (first one found); desktop: the Claude Desktop app install."""
+    """commands.<client> (first one found); desktop: the Claude Desktop app install."""
     for cn in cfg['commands'].get(client) or []:
         gc = shutil.which(cn)
         if gc:
@@ -436,7 +436,7 @@ def local_model_seats():
 
 
 def format_local_env(env_map, token):
-    """Format-KitLocalEnv: secret-named values redacted."""
+    """secret-named values redacted."""
     return {k: (v if not local_secret_name(k) else '<redacted>' if token else '<placeholder: no token>') for k, v in env_map.items()}
 
 

@@ -10,7 +10,7 @@ from .paths import kit_stamp, task_file
 # ---- io: text, JSON, JSON lines, atomic writes
 
 def read_text(path):
-    """Read-KitText: the text, None when missing; a file that is not UTF-8 is read with replacement chars (never raises)."""
+    """the text, None when missing; a file that is not UTF-8 is read with replacement chars (never raises)."""
     try:
         with open(path, encoding='utf-8-sig') as fh:
             return fh.read()
@@ -92,7 +92,7 @@ def read_jsonl(path, contains=None, since=None):
 
 
 def write_atomic(path, text, volatile=None):
-    """Write-KitAtomic: temp + replace in one folder; same text: no write (an old file's time is touched after 5 min);
+    """temp + replace in one folder; same text: no write (an old file's time is touched after 5 min);
     volatile=<regex>: only that part changed -> only the file time moves."""
     import re
     p = osp.abspath(path)
@@ -179,7 +179,7 @@ def schema_errors(obj, sch, where='$'):
 
 # ---- state: state files, task index
 def read_state(path):
-    """Read-KitState: a state file's dict; None when missing or not an object (never raises; a bad file logs calls state-bad)."""
+    """a state file's dict; None when missing or not an object (never raises; a bad file logs calls state-bad)."""
     t = read_text(path) if path else None
     if t is None or not t.strip():
         return None
@@ -193,7 +193,7 @@ def read_state(path):
 
 
 def write_state(path, data, version=1):
-    """Write-KitState: schemaVersion, updated, holder {agent (the running verb's who), session, pid, pidStart, holderPid,
+    """schemaVersion, updated, holder {agent (the running verb's who), session, pid, pidStart, holderPid,
     holderStart}; atomic. Only the stamp and holder would change: no write (a beat, check or join that changed nothing; owner 2026-12-09)."""
     from .log import CALL
     from .proc import holder, pid_start
@@ -209,7 +209,7 @@ def write_state(path, data, version=1):
 
 
 def update_task_index(task, change, folder=None):
-    """Update-KitTaskIndex: change(x) on .state/tasks/<id>.json under its lock; docs / comments dicts and envRuns list ensured;
+    """change(x) on .state/tasks/<id>.json under its lock; docs / comments dicts and envRuns list ensured;
     folder: another tasks/ dir."""
     if not task or task.startswith('-') or task[0].isspace():
         raise ValueError(f"not a task id: '{task}' (a flag where the task id goes?)")
@@ -234,7 +234,7 @@ def bak_name(file):
 
 
 def read_tracking(strict=False):
-    """Read-KitTracking: {tasks: {id: track}, automerge: {ref: ...}} from .state/tasks/*.json + automerge.json; a legacy
+    """{tasks: {id: track}, automerge: {ref: ...}} from .state/tasks/*.json + automerge.json; a legacy
     tracking.json is read until the first write migrates it. strict: an unreadable file is copied aside (tracking.json: raises)."""
     import glob, logging, shutil
     from .paths import kit_path
@@ -265,7 +265,7 @@ def read_tracking(strict=False):
 
 
 def update_tracking(change):
-    """Update-KitTracking: change(t) on read_tracking() under one lock; changed tracks go to each task's index file, removed
+    """change(t) on read_tracking() under one lock; changed tracks go to each task's index file, removed
     ones drop their 'track' (docs and comments stay); automerge.json rewritten when changed; a legacy tracking.json is deleted."""
     from .paths import kit_path
     lk, f = osp.join(kit_path('tasks', create=True), '_tracking'), kit_path('tracking')

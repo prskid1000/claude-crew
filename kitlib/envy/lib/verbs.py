@@ -30,7 +30,7 @@ ENVY_VERBS = ['help', 'envs', 'status', 'doctor', 'deploy', 'wait', 'use', 'rele
 USAGE_RX = r'unknown env|-Env needed|No local environments configured|needs -|marks lists the marks'   # $KitVerbOnError: exit 2
 WAIT = 4.5          # $Wait of the running verb (minutes); localenv sets it (default guard.warmSec / 60)
 JSON = False        # $Json of the running verb
-LANE_OUT = True     # ConvertTo-KitLaneOut: shown lane names in text output
+LANE_OUT = True     # shown lane names in text output
 STATUS_SNAP = None  # $script:StatusSnap
 
 

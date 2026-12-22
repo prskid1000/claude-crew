@@ -56,7 +56,7 @@ def kit_path(name, create=False, kit=None):
 
 # ---- names: slugs, hashes, mtime ticks
 def slug(text):
-    """ConvertTo-KitSlug: kit-made names (dir, briefs, checkpoints)."""
+    """kit-made names (dir, briefs, checkpoints)."""
     return re.sub(r'[^a-z0-9.]+', '-', str(text or '').lower()).strip('-.')
 
 

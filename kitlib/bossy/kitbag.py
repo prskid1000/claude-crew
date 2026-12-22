@@ -98,7 +98,7 @@ def _counter(group):
         return x[group]
 
 def next_id(kind):
-    """<kind>-<n>, unpadded (owner 2026-11-24: a number only where no word names it; old <kind>-<nnnn> ids resolve, Resolve-KitIdAlias)."""
+    """<kind>-<n>, unpadded (owner 2026-11-24: a number only where no word names it; old <kind>-<nnnn> ids resolve)."""
     if not re.match(r'^[a-z]+(?:-[a-z]+)*$', kind):
         raise SystemExit(f'naming next id: kind {kind!r}: lowercase words joined by -')
     live = board_live('run')
@@ -860,7 +860,7 @@ def load(kit):
         k.local_only = [p.replace('\\', '/').rstrip('/') for p in cfg.get('localOnly', [])]
     except ValueError:
         k.local_only = []
-    osk = osp.join(org_dir(k.dir), 'skills')   # org skills: linked into skills/ by setup (lib/kit_admin.py Update-KitOrgSkills), never published
+    osk = osp.join(org_dir(k.dir), 'skills')   # org skills: linked into skills/ by setup (lib/kit_admin.py update_org_skills), never published
     k.org_skills = sorted(n for n in (os.listdir(osk) if osp.isdir(osk) else []) if osp.isfile(osp.join(osk, n, 'SKILL.md')))
     tracked = git(k.dir, 'ls-files', '--', *[f'skills/{n}' for n in k.org_skills], timeout=20)[1].splitlines() if k.org_skills else []   # param-ok: hang bound
     k.local_only += [f'skills/{n}' for n in k.org_skills if f'skills/{n}' not in k.local_only and not any(t.startswith(f'skills/{n}/') for t in tracked)]   # a kit-tracked skill of that name stays public
@@ -2310,7 +2310,7 @@ AD_KEY = re.compile(r"""(['"]?)([\w.*-]+)\1\s*(=(?!=)|:)""")   # a key of an ada
 AD_DELEGATE = re.compile(r"""\$KitAdapters(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])""")   # '*' = another adapter's verbs
 ktext = lambda k, rel: k.texts.get(rel) or read(osp.join(k.dir, rel))   # settings.json: not in every k.texts
 AD_EXT, AD_COMMENT = ('.py',), r'(?m)^[ \t]*(#|//).*$'   # adapters.register(kind, name, {...}) or ADAPTERS['<kind>']['<name>'] = {...} (lib/browser.py)
-kebab = lambda v: re.sub('([A-Z])', r'-\1', v).lower()   # Test-KitCap: cap commentEdit = verb comment-edit
+kebab = lambda v: re.sub('([A-Z])', r'-\1', v).lower()   # cap commentEdit = verb comment-edit
 # a verb whose whole body only refuses: { [param(..)] throw 'UNSUPPORTED ..' | '..not supported' } (ps1), lambda ..: sys.exit / raise (py)
 AD_STUB = re.compile(r"""(?:\{\s*(?:param\([^)]*\)\s*;?\s*)?throw|lambda[^:\n]*:\s*(?:sys\.exit|raise\s+\w+)\()\s*\(?\s*[f$]?['"][^'"\n]*(?:UNSUPPORTED|not supported)[^\n]*""", re.I)
 AD_ROUTERS = {'Invoke-HostVerb': ('git-host', {'ci.': 'ci'})}   # a dispatcher whose family is computed, not literal: (family, {verb prefix: family})
@@ -4351,7 +4351,7 @@ def settings_explain(key, kit=None):
     lock = (org.get('_locks') or {}).get(key)
     rows = [('kit', kd)] + [(n, cfg_at(v, key)) for n, v in layers]
     won = 'org (locked)' if lock is not None and cfg_at(org, key) is not None else next((n for n, v in reversed(rows) if v is not None), 'none')
-    if won in ('kit', 'none') and key in ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}):   # a learned key: what Get-KitParam reads
+    if won in ('kit', 'none') and key in ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}):   # a learned key: what params.resolve reads
         lv, lw = plugin('settings')._learned_now(key, kd, load_json(kit_path('param-state', kit=kit))[0] or {}, str(cfg_at(resolve_config(layers), 'params.learning') or 'on') == 'on')
         if lw != 'default':
             rows, won, kd = rows + [(lw, lv)], lw, lv
