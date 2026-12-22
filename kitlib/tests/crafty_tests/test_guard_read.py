@@ -216,7 +216,7 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
-    from crafty.lib import guard_scripts as gs
+    from crafty.lib import guard_basetools as gb, guard_scripts as gs
     rd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
         "sed -n '3,5p;9,10p' q/a.py", "sed -n '/^R/,/^E/p' q/d.sh", 'cat 2>/dev/null q/x.md', 'cat > /dev/null <<< ""', 'S=$(sed -n 1p q/d.sh)', 'S=$(cat q/x.md); echo "$S"')]
     assert 'q/a.py" offset 3 limit 3' in rd[0] and 'Grep pattern "^R"' in rd[1] and 'q/x.md"' in rd[2] and not rd[3] and not rd[4] and 'q/x.md"' in rd[5]   # a redirect, a capture: no read; a printed capture is one
@@ -227,7 +227,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
     run = lambda c, mode='bypassPermissions': gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': mode}}) or ''
     real_int = gs._int
-    monkeypatch.setattr(gs, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
+    monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
     gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
     assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200' and 'first 200 lines shown' in gd[0]['why']   # the last statement only: capped
     assert all('rewrite' not in x and 'note' in x for x in gd[1:])   # not last, a comment, a prompting mode: the hint alone
@@ -242,7 +242,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
                            f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]
     assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file, too many lines: Read
-    monkeypatch.setattr(gs, 'in_workflow', lambda hook: True)   # a workflow step's sleeps within its own wait hint's bound
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step's sleeps within its own wait hint's bound
     sl = [run(c) for c in ('sleep 60', 'sleep 200', 'sleep 60; sleep 60')]
     assert not sl[0] and 'base-tool monitor' in sl[1] and 'base-tool monitor' in sl[2]
 
@@ -314,10 +314,10 @@ def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed
-    from crafty.lib import guard_scripts as gs
+    from crafty.lib import guard_basetools as gb, guard_scripts as gs
     monkeypatch.delenv('KIT_GUARD_BASETOOLS', raising=False)
     cfg = {}
-    monkeypatch.setattr(gs, 'setting', lambda k, d=None: cfg.get(k, d))
+    monkeypatch.setattr(gb, 'setting', lambda k, d=None: cfg.get(k, d))
     monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'claude-desktop')
     assert (gs.base_mode('grep'), gs.base_mode('glob'), gs.base_mode('read')) == ('off', 'off', 'on')
     cfg['guard.baseTools.grep'] = 'on'

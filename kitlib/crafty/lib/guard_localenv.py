@@ -238,7 +238,7 @@ def _sql_cli(a, depth=0):
                     why = f'host {h} (not the local env)'
                     break
         if why:
-            from crafty.lib.guard_scripts import base_tool   # lazy: guard_scripts imports this module
+            from crafty.lib.guard_basetools import base_tool   # lazy: guard_scripts imports this module
             return (f'kit guard: {cli} with {why}: staging, production and other remote databases are queried only through {base_tool("SQL")}; '
                     'the local env: that tool\'s local target, or envy.py sql -Fix for one lane DML (coordinator, kitty, datay). Never type a DB password.')
     return None
