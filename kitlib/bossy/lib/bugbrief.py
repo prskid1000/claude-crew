@@ -4,7 +4,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-219 bugbrief · L222-347 debate"""
+Sections: L16-221 bugbrief · L224-349 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -19,12 +19,14 @@ def _repo_of(repos, r):
 
 
 def _area_paths(orig):
-    """The fix's area globs: each folder the task's and its parent's MRs changed (`<dir>/**`); none: precheck borrowed another brief's area (SCOPE NO-WORD)."""
+    """The fix's area globs: each folder the task's and its parent's MRs changed (`<dir>/**`) and its `/test/` twin of a `/main/` folder
+    (the fix adds its case to the feature's test); none: precheck borrowed another brief's area (SCOPE NO-WORD)."""
     from crafty.lib.scope import _files_of
     out = []
     for o in orig:
         try:
-            out += [f'{osp.dirname(f)}/**' if osp.dirname(f) else f for f in _files_of(o['ref'])]
+            for d, f in ((osp.dirname(f), f) for f in _files_of(o['ref'])):
+                out += [f'{d}/**', *([f"{f'/{d}/'.replace('/main/', '/test/', 1).strip('/')}/**"] if '/main/' in f'/{d}/' else [])] if d else [f]
         except Exception:   # an unreadable MR: no globs from it
             pass
     return list(dict.fromkeys(out))

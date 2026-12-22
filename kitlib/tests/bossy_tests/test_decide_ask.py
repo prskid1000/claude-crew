@@ -153,13 +153,13 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
     txt = open(osp.join(it, 'wave-1.md'), encoding='utf-8').read()
     assert '<!-- section B-X2 (X2) -->' in txt and 'brief of X1' in txt
     from crafty.lib import process_gates, scope   # area paths: the folders the task's and parent's MRs changed (precheck SCOPE had none)
-    files = {'web!1': ['src/menu/a.ts', 'src/menu/b.ts', 'README.md'], 'api!2': ['svc/x/Y.java']}
+    files = {'web!1': ['src/menu/a.ts', 'src/menu/b.ts', 'README.md'], 'api!2': ['svc/main/x/Y.java']}
     scope_of, scope._files_of = scope._files_of, lambda m: files[m] if m in files else 1 / 0
     try:
         ps = bugbrief._area_paths([{'ref': 'web!1'}, {'ref': 'api!2'}, {'ref': 'gone!3'}])
     finally:
         scope._files_of = scope_of
-    assert ps == ['src/menu/**', 'README.md', 'svc/x/**'] and process_gates.bug_wf_args('b', 'r', 'B-1', 'i', 'a', ['m'], False, 'k', ps)['agents'][0]['paths'] == ps
+    assert ps == ['src/menu/**', 'README.md', 'svc/main/x/**', 'svc/test/x/**'] and process_gates.bug_wf_args('b', 'r', 'B-1', 'i', 'a', ['m'], False, 'k', ps)['agents'][0]['paths'] == ps
     assert 'paths' not in process_gates.bug_wf_args('b', 'r', 'B-1', 'i', 'a', ['m'], False, 'k')['agents'][0]
     # the bug's checks become the parent's item table (/buildy refuses a parent with no delivery section); a parent that has one is left alone
     from bossy.lib import task_rollup

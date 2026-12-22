@@ -3,13 +3,13 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-132 refs · L135-1070 track · L1073-1117 rebuild · L1120-1134 verb"""
+Sections: L16-54 helpers · L57-138 refs · L141-1085 track · L1088-1132 rebuild · L1135-1149 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
 
 from _kit import cli, config, host, jsonio, log, markdown, os_, paths, proc, tracker
-from _kit.clock import stored as _stamp
+from _kit.clock import parse as parse_stamp, stored as _stamp
 from bossy.lib import util
 
 
@@ -89,7 +89,8 @@ def run_known(waves, to):
     if osp.exists(osp.join(waves, f'{to}.json')):
         return True
     d = paths.kit_path('launches')
-    return bool(to) and any((jsonio.read_json(f) or {}).get('run') == to for f in glob.glob(osp.join(glob.escape(d), f'*{glob.escape(to)}*.json')))
+    leaf = re.sub(r'[^\w.-]', '_', str(to))   # launch.py self_launch_file's name form
+    return bool(to) and any((jsonio.read_json(f) or {}).get('run') == to for f in glob.glob(osp.join(glob.escape(d), f'*{glob.escape(leaf)}*.json')))
 
 
 def route_target_live(waves, rt):
@@ -121,6 +122,11 @@ def task_of_mr(ref):
         if hit:
             return util.norm_task(hit.group('id'))
     return ''
+
+
+def _at_epoch(v):
+    t = parse_stamp(v)
+    return t.timestamp() if t else 0
 
 
 def _mins(v):
@@ -402,37 +408,42 @@ class _Track:
         self.save(o, run=True)
         return f"DONE {o['task']}: status '{hs}' already past promoted; hold dropped ({o.get('holdPromotion') or 'planned areas'})" if past else ''
 
-    def wave_done(self):
-        """Every wave agent's done entries ('<task> <item>' or '<task>'), lower case, one space: a deferred item a later wave did."""
-        if 'waveDone' not in self.memo:
-            self.memo['waveDone'] = {' '.join(str(x).lower().split()) for fp in self.wave_files() for av in ((jsonio.read_json(fp) or {}).get('agents') or {}).values()
-                                     if isinstance(av, dict) for x in av.get('done') or [] if isinstance(av.get('done'), list)}
-        return self.memo['waveDone']
+    def wave_done(self, since):
+        """Done entries ('<task> <item>' or '<task>', lower case, one space) of every wave written after since (epoch s): a deferred item a later wave did."""
+        k = f'waveDone{since}'
+        if k not in self.memo:
+            self.memo[k] = {' '.join(str(x.get('id') if isinstance(x, dict) else x).lower().split()) for fp in self.wave_files() if osp.getmtime(fp) > since
+                            for av in ((jsonio.read_json(fp) or {}).get('agents') or {}).values() if isinstance(av, dict) and isinstance(av.get('done'), list) for x in av['done']}
+        return self.memo[k]
 
     def clear_stale_hold(self, o):
-        """Drop a deferred-items hold once each item is done: its task tracked done, or any wave lists '<task> <item>' done."""
+        """Drop a deferred-items hold once each item is done: its task tracked done, or a wave written after the hold (holdAt) lists it done."""
         hp = str(o.get('holdPromotion') or '')
         m = re.fullmatch(r'deferred items:\s*(?P<l>.+)', hp.strip())
         if not m:
             return ''
         items = _uniq(' '.join(x.lower().split()) for x in re.split(r',(?![^()]*\))', m['l']) if x.strip())
         al, tk = {str(k).lower(): v for k, v in jsonio.read_tracking()['tasks'].items()}, str(o['task']).lower()
+        at = _at_epoch(o.get('holdAt'))
+        wd = self.wave_done(at) if at else set()   # an unstamped hold: an older round's done entry would release a re-failed item
 
         def done(x):   # '<task> <item>', '<other task>[: why]' or a bare item of this task
             t = re.split(r'[\s:]', x, maxsplit=1)[0]
             if t == tk:
-                return x in self.wave_done()
+                return x in wd
             if t in al:
-                return bool(al[t].get('done')) or x in self.wave_done() or t in self.wave_done()
-            return f'{tk} {x}' in self.wave_done()
+                return bool(al[t].get('done')) or x in wd or t in wd
+            return f'{tk} {x}' in wd
         if not items or not all(done(x) for x in items):
             return ''
 
         def change(t):
             if t['tasks'].get(o['task']):
                 t['tasks'][o['task']].pop('holdPromotion', None)
+                t['tasks'][o['task']].pop('holdAt', None)
         jsonio.update_tracking(change)
         o.pop('holdPromotion', None)
+        o.pop('holdAt', None)
         return f"RELEASED {o['task']}: hold '{hp}' dropped: its {len(items)} item(s) done (tracked task or a wave's done list)"
 
     # verbs
@@ -533,9 +544,10 @@ class _Track:
             o['wave'] = f['wave']
         if 'HoldPromotion' in b:
             if f['holdpromotion']:
-                o['holdPromotion'] = f['holdpromotion']
+                o['holdPromotion'], o['holdAt'] = f['holdpromotion'], _stamp()   # holdAt: only waves after it release the hold
             else:
                 o.pop('holdPromotion', None)
+                o.pop('holdAt', None)
                 o['planReleased'] = _stamp()
         ma = [x for x in re.split(r'\s*,\s*', ','.join(f['mergeafter'] or [])) if x]
         if ma:
@@ -610,7 +622,7 @@ class _Track:
         if kind == 'task':
             to = util.norm_task(to)
             if not to or to == frm:
-                raise _Fail(f"route: -To {f['to']} is neither a run (no waves/{f['to']}.json) nor another task id")
+                raise _Fail(f"route: -To {f['to']} is neither a run (no waves/{f['to']}.json or launch record) nor another task id")
             if not route_target_live(self.waves, {'to': to, 'kind': kind}):   # an ended run's name stored as a task held its source forever
                 raise _Fail(f"route: -To {to}: no run (waves/{to}.json) and no tracker task by that id: nothing routed (a live run or task id)")
         given = _uniq(norm_ref(x) for x in config.split_list(f['mrs']))
@@ -742,9 +754,12 @@ class _Track:
         return list(outcomes.planned_areas(o['task'], o.get('planReleased'), merged=True) or [])
 
     def closed_dropped(self, o, ig):
-        """ig + the task's closed (never merged) MRs while another of its MRs is open or merged: a closed duplicate never blocks 'all merged'."""
-        cl = [r for r in o['mrs'] if self.task_mr_state(o, r) == 'closed']
-        return _uniq(list(ig) + cl) if cl and len(cl) < len(o['mrs']) else ig
+        """ig + the task's closed (never merged) MRs whose repo has another of its MRs open or merged: a closed duplicate never blocks
+        'all merged'; a closed MR alone in its repo still does (ATTENTION)."""
+        st = {r: self.task_mr_state(o, r) for r in o['mrs']}
+        live = {str(r).split('!')[0] for r, v in st.items() if v != 'closed'}
+        cl = [r for r, v in st.items() if v == 'closed' and str(r).split('!')[0] in live]
+        return _uniq(list(ig) + cl) if cl else ig
 
     def run_one(self, i, ig):
         """Evaluate MR states, holds, and routes for a single tracked task."""

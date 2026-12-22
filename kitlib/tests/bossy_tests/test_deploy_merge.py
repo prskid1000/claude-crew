@@ -554,23 +554,30 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path):
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))
     track.run_track('run', task='F1', detail=True)
     assert sets[-1][:2] == ('F1', 'promoted') and jsonio.read_tracking()['tasks']['F1']['done']
-    jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3'], 'onMerged': ['promoted'], 'done': False}}))
+    mrs['x!4'] = 'merged'   # a closed MR alone in its repo is no duplicate: ATTENTION
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3', 'x!4'], 'onMerged': ['promoted'], 'done': False}}))
     st['F2'] = 'review'
     assert any('ATTENTION F2: w!3 closed' in x for x in track.run_track('run', task='F2', detail=True))
     t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
-    o = {'task': 'F2', 'holdPromotion': 'deferred items: F2 J4-1, J4-2'}
     os.makedirs(t.waves, exist_ok=True)
+    with open(os.path.join(t.waves, 'wf-0.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}}, fh)   # an older round's: never releases a later hold
+    os.utime(os.path.join(t.waves, 'wf-0.json'), (1, 1))
+    o = {'task': 'F2', 'holdPromotion': 'deferred items: F2 J4-1, J4-2', 'holdAt': '2001-01-01T00:00:00Z'}
+    assert t.clear_stale_hold(o) == '' and t.clear_stale_hold({**o, 'holdAt': ''}) == ''
     with open(os.path.join(t.waves, 'wf-a.json'), 'w', encoding='utf-8') as fh:
         json.dump({'agents': {'a': {'done': ['F2 J4-1']}}}, fh)
     assert t.clear_stale_hold(o) == '' and o['holdPromotion']   # J4-2 not done yet
     with open(os.path.join(t.waves, 'wf-b.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'agents': {'b': {'done': ['f2  j4-2']}}}, fh)
+        json.dump({'agents': {'b': {'done': [{'id': 'f2  j4-2'}]}}}, fh)
     t.memo.clear()
     assert t.clear_stale_hold(o).startswith('RELEASED F2:') and 'holdPromotion' not in o
     os.makedirs(paths.kit_path('launches'), exist_ok=True)
     with open(os.path.join(paths.kit_path('launches'), 'self-buildy-bugfix-q1-ab.json'), 'w', encoding='utf-8') as fh:
         json.dump({'run': 'bugfix-q1'}, fh)
-    assert track.run_known(t.waves, 'bugfix-q1') and not track.run_known(t.waves, 'bugfix-q') and not track.run_known(t.waves, 'F2')
+    with open(os.path.join(paths.kit_path('launches'), 'self-buildy-fix_q_2-ab.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'run': 'fix q/2'}, fh)   # launch.py writes the name with [^\w.-] as _
+    assert track.run_known(t.waves, 'fix q/2') and track.run_known(t.waves, 'bugfix-q1') and not track.run_known(t.waves, 'bugfix-q') and not track.run_known(t.waves, 'F2')
 
 
 def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
