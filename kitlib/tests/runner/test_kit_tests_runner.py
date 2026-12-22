@@ -45,6 +45,14 @@ def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
     assert kt.smoke_areas(['kitlib/tests/core/test_b.py::test_w'], ['a', 'd'], have) == ['a']   # a red core smoke fails core's picked areas only
 
 
+def test_run_restores_kit_tests_slow_after_a_slow_run(kt, monkeypatch):   # an in-process caller must not leak --slow
+    monkeypatch.delenv('KIT_TESTS_SLOW', raising=False)
+    monkeypatch.setattr(kt, '_run', lambda argv, out: os.environ.__setitem__('KIT_TESTS_SLOW', '1') or 0)
+    assert kt.run(['--slow'], out=lambda s: None) == 0 and 'KIT_TESTS_SLOW' not in os.environ
+    monkeypatch.setenv('KIT_TESTS_SLOW', '0')
+    assert kt.run(['--slow'], out=lambda s: None) == 0 and os.environ['KIT_TESTS_SLOW'] == '0'
+
+
 def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
     """rule-full-near (owner 2026-12-01): --full, --set, a marker run and an area list over kitTests.maxAreas need KIT_TESTS_WIDE=1 (an agent: and KIT_DECISION)."""
     from _kit import paths

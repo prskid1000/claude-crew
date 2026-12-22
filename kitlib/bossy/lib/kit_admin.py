@@ -1048,7 +1048,7 @@ def land_board(agent, session, dir_, br, after, alone):
         return 3
     print(f'LAND BOARDED #{pos} {br} {head[:8]}{started}: the train lands it; leave this worktree as is. End your turn or keep working elsewhere:'
           ' a board msg brings LANDED <sha> (then crafty.py wt remove -Session <yours>) or BOUNCED <why> (fix, test, land board again); land status shows the train')
-    print(f'  to be woken on it: arm a Monitor (timeout_ms <= guard.warmSec) on `python -X utf8 <kit>/kitlib/bossy/bossy.py board inbox -Agent {agent}` before ending your turn')
+    print('  a board msg wakes you (ctx_hook inbox push); no Monitor or poll needed')
     return 0
 
 

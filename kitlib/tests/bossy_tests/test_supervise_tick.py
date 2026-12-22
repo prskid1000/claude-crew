@@ -496,6 +496,14 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     capsys.readouterr()
     assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 1 and 'org term' in capsys.readouterr().out   # refused before it boards
     assert 'kit/o' not in {e['branch'] for e in ka.train_state()['boarded']}
+    with monkeypatch.context() as mp:   # boarded: the wake-up line names the inbox push, never a Monitor
+        mp.setenv('KIT_ORG_TERMS', 'zzqq')
+        mp.setattr(ka, 'lander_red', lambda *a: ([], [])), mp.setattr(ka, 'ensure_conductor', lambda: '')
+        capsys.readouterr()
+        assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 0
+        out = capsys.readouterr().out
+        assert 'LAND BOARDED' in out and 'a board msg wakes you' in out and 'Monitor or poll needed' in out and 'arm a Monitor' not in out
+        ka.train_state(lambda s: s.update(boarded=[x for x in s['boarded'] if x['branch'] != 'kit/o']))
     spawned = []   # land conduct by hand: the stop clears, the detached conductor starts (never in the caller's shell)
     monkeypatch.delenv(ka.CONDUCTOR_ENV, raising=False)
     monkeypatch.setattr(ka, 'ensure_conductor', lambda: spawned.append(1) or ' (conductor started)')
