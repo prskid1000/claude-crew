@@ -2,7 +2,7 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-52 local settings · L55-91 allow-list · L94-139 exclude · L142-201 setup"""
+Sections: L12-52 local settings · L55-91 allow-list · L94-145 exclude · L148-207 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -119,9 +119,15 @@ def update_exclude(kit):
             old = fh.read()
     rest = re.sub(r'(?s)\r?\n?# >>> kit localOnly[^\n]*.*?' + re.escape(_END) + r'\r?\n?', '\n', old).rstrip()
     dropped, keep = [], []
+    batches = [[]]   # under the Windows command-line cap; a ! line alone hides nothing
+    for p in [f'--exclude={x.strip()}' for x in re.split(r'\r?\n', rest) if x.strip() and not x.strip().startswith(('#', '!'))]:
+        if batches[-1] and sum(len(b) + 1 for b in batches[-1]) + len(p) > 6000:
+            batches.append([])
+        batches[-1].append(p)
+    hit = any(b and proc.git_out(kit, 'ls-files', '-c', '-i', *b) for b in batches)   # per-line calls only when a batch hides a tracked file
     for ln in re.split(r'\r?\n', rest):   # a line outside the block hiding a tracked file blocks pushes (pre-push LOCAL FILE)
         t = ln.strip()
-        if t and not t.startswith('#') and proc.git_out(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
+        if hit and t and not t.startswith('#') and proc.git_out(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
             dropped.append(t)
         else:
             keep.append(ln)

@@ -14,6 +14,7 @@ def test_owner_turn_tagged_scrubbed_and_agents_skipped(kit_env, monkeypatch):
     pc.hook({'prompt': 'progress?'})
     pc.hook({'prompt': 'Progress?'})   # the same text again
     pc.hook({'prompt': 'agent turn', 'agent_id': 'a1'})
+    pc.hook({'prompt': 'STEP: a local --agent job', 'agent_type': 'steppy'})   # a --agent session (local or headless crew run)
     monkeypatch.setenv('KIT_AGENT', 'devy-1')
     pc.hook({'prompt': 'launched agent prompt'})
     ev = pc.read('events')

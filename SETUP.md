@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
 Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-123 Layers ·
-  L125-137 Wiring · L139-158 Presets · L160-174 Services inventory · L176-191 Org layer · L193-197 Backup and restore of layer 0
+  L125-140 Wiring · L142-161 Presets · L163-177 Services inventory · L179-194 Org layer · L196-200 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -132,6 +132,9 @@ builds, context handoffs); change them only in a kit worktree.
 | UserPromptSubmit | async `practice_capture.py hook` |
 | PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Monitor, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
 | PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
+
+Each hook carries a `statusMessage` label (`kit: ...`). A `--agent` session (a local or headless crew run) gets no router, status
+or owner-turn line from SessionStart; its step 0 loads its notes.
 
 The guard client hands each call to a warm `guard_server.py`; env flags `KIT_GUARD_BYPASS`, `KIT_GUARD_WARM`: FEATURES.md
 "Switches outside the settings catalog". Plugin jdtls-lsp stays off (~11 GB/week).

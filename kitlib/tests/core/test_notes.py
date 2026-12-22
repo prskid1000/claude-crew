@@ -4,6 +4,7 @@ tidy merges and expires but never an owner-bound note; a retired text saved agai
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area notes. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os
 import os.path as osp
+import pytest
 
 
 def _note(nid, body, level='kit', **kw):
@@ -251,6 +252,16 @@ def test_fit_status_keeps_whole_lines_action_first():
     assert kit_admin.fit_status([other, beat], 2000) == f'{other} | {beat} (bossy Events)'
     out = kit_admin.fit_status([other, beat], 500)
     assert out == f'{beat} (bossy Events; 1 more: bossy.py health)'   # whole lines only, the heartbeat first
+
+
+@pytest.mark.real
+def test_session_start_of_an_agent_session_skips_router_and_status(run):
+    """A --agent session (a local or headless crew run): health adds no router or status line."""
+    import json
+    hk = lambda src: json.dumps({'hook_event_name': 'SessionStart', 'source': src, 'session_id': 's9', 'agent_type': 'steppy'})
+    assert run('bossy', 'health', stdin=hk('startup')).stdout.strip() == ''
+    out = run('bossy', 'health', stdin=hk('compact')).stdout   # after a compaction: its roles' rules only
+    assert '# Router' not in out and 'bossy Events' not in out
 
 
 def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch, kitbag):
