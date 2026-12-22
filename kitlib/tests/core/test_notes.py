@@ -76,6 +76,10 @@ def test_protected_rule_cut_is_reported(kit_conf):
     assert notes.protected_cut(['devy']) == []   # the default cap holds all three
     kit_conf({'notes': {'cap': {'start': 12}}})   # room for one line: the second rule and the lesson are cut
     assert [n['id'] for n in notes.protected_cut(['devy'])] == ['bind-b']   # lint START-BUDGET fails on it; the lesson cut is fine
+    _note('own', 'nu xi omicron pi', protect=True, source='owner')   # owner-protected: past the token cap and the count cap, never cut
+    lines, cut = notes.start(['devy'])
+    assert '- [own] nu xi omicron pi' in lines and [n['id'] for n in cut] == ['bind-b', 'tip']
+    assert [x.split(']')[0][3:] for x in notes.start(['devy'], cap=10_000, max_=1)[0]] == ['bind-a', 'own']
     assert notes.protected_cut(['revy']) == []   # another role's rules never count
     for typo in ('12k', 0, True):   # a non-number or <= 0 falls back to the default, step 0 never crashes
         kit_conf({'notes': {'cap': {'start': typo}}})
@@ -122,9 +126,13 @@ def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf, kitbag):
     _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])   # devy's skill, not the agent id
     _note('bind-b', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'])
     _note('lone', 'iota kappa lambda mu', kind='rule', protect=True, roles=['nobody'])   # no agent loads it: never a finding
+    _note('main-a', 'nu xi omicron pi', kind='rule', protect=True, roles=['bossy'])   # the main session's step 0 counts too
+    _note('main-b', 'rho sigma tau upsilon', kind='rule', protect=True, roles=['bossy'])
     kb.protected_start_lint(k, lambda code, where, msg: found.append((code, where, msg)))
     devy = [f for f in found if f[1] == 'agents/devy.md']
     assert devy and all(f[0] == 'START-BUDGET' and 'bind-b' in f[2] for f in devy) and not any('lone' in f[2] for f in found)
+    main = [f for f in found if f[1] == 'ROUTER.md']
+    assert len(main) == 1 and main[0][2].startswith('main session: 1 protected') and 'main-b' in main[0][2], found
 
 
 def test_lint_measures_each_mode_and_checks_when_tags(kit_conf, kitbag):

@@ -444,14 +444,14 @@ def step0_roles(k, agent, skill):
     return {agent, skill}
 
 def protected_start_lint(k, bad, over=None, mode=''):
-    """lint START-BUDGET: a protected note the step-0 cap cuts, per manifest agent and devy phase (never cut silently; over: one mode's values)."""
+    """lint START-BUDGET: a protected note the step-0 cap cuts, per manifest agent, devy phase and the main session (never cut silently; over: one mode's values)."""
     from _kit import notes
-    for agent, m in (manifest(k.dir).get('agents') or {}).items():
-        roles = sorted(r for r in step0_roles(k, agent, m.get('skill') or '') if r)
+    runs = [(agent, f'agents/{agent}.md', sorted(r for r in step0_roles(k, agent, m.get('skill') or '') if r)) for agent, m in (manifest(k.dir).get('agents') or {}).items()]
+    for agent, where, roles in runs + [('main session', 'ROUTER.md', notes.agent_roles('', k.dir))]:
         for ph in [''] + list(PHASES.get(agent, {})):
             cut = notes.protected_cut(roles, ph, kit=k.dir, over=over)
             if cut:
-                bad('START-BUDGET', f'agents/{agent}.md', f"{agent}{':' + ph if ph else ''}{' in mode ' + mode if mode else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
+                bad('START-BUDGET', where, f"{agent}{':' + ph if ph else ''}{' in mode ' + mode if mode else ''}: {len(cut)} protected note(s) cut by the step-0 cap "
                     f"(notes.cap.start {notes.start_cap(k.dir)} tokens, notes.START_MAX {notes.START_MAX} notes): {', '.join(n['level'] + '/' + n['id'] for n in cut[:5])}: "
                     'narrow their roles / phases, merge them, or raise the cap')
 
