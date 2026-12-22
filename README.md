@@ -66,7 +66,7 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 | `agents/*.md` | one file per crew agent |
 | `skills/<skill>/` | a skill: `SKILL.md` and its reference docs |
 | `kitlib/` | the scripts: `_kit/` shared library, one folder per skill (`<skill>.py`, `lib/`, `adapters/`), `tests/` |
-| `workflows/*.js` | `/buildy`, `/testy`, `/learny` (`tidy.js`: its old name) |
+| `workflows/*.js` | `/buildy`, `/testy`, `/learny` |
 | `settings.json`, `.githooks/` | Claude Code hooks; git hooks |
 | `notes/` | kit notes, one fact per file |
 | `SETUP.md`, `FEATURES.md` | machine and org setup; every on/off switch by area |
@@ -92,21 +92,20 @@ Skills: `bossy` (coordinate), `crafty` (build and ship), `crew` (every crew agen
 `phoney` (phones), `pokey` (test), `reversy` (reverse engineering).
 
 ## How it runs
-- **Router:** the coordinator matches each request to the first `ROUTER.md` row that fits: big work to `/buildy`, one small
-  fix done directly, QA to `/testy`, kit work to `kitty`.
+- **Router:** the first `ROUTER.md` row that fits wins: big work to `/buildy`, a small fix directly, QA to `/testy`.
 - **Flows:** the dev and test step order comes from settings (`kitbag.py flow --steps dev|test`); deploys start only on a
   person's word (`deploy.trigger`, [FEATURES.md](FEATURES.md)).
 - **Events:** the coordinator handles runs, flags, decisions, deploys and failures by `skills/bossy/SKILL.md` "Events".
-- **Hooks:** `settings.json` (guard, health, context check, pause) and git hooks (pre-commit lint, pre-push org-term and
-  local-file checks): SETUP.md "Wiring".
+- **Hooks:** Claude Code hooks (guard, health, context check) and git hooks (lint, pre-push org-term checks): SETUP.md
+  "Wiring".
 - **Polling:** while a run is live a session cron runs `bossy.py supervise -Brief`; opt-in OS timer: `bossy.py heartbeat
   install`.
 - **Dashboard:** `http://127.0.0.1:<dashboard.port>/`; without a browser: `bossy.py status -Watch`.
 
 ## Contributing
-- Change the kit through `kitty`, or by hand in a kit worktree (`crafty.py wt new -Repo <kit> -Branch kit/<name> -Target main`), never in
-  the live clone runs execute. Rules, part shapes and lint codes: `skills/kitty/references/kit-admin.md`.
-- Before a push: `python -X utf8 kitlib/bossy/kitbag.py lint` = 0, `kitlib/tests/kit_tests.py` (the areas the change touches),
-  a `revy` review; Conventional Commits; `main` takes fast-forward pushes only.
+- Change the kit through `kitty`, or by hand in a kit worktree (`crafty.py wt new`), never in the live clone runs execute.
+  Rules, part shapes and lint codes: `skills/kitty/references/kit-admin.md`.
+- Before a push: `kitbag.py lint` = 0, `kitlib/tests/kit_tests.py`, a `revy` review; Conventional Commits; `main` takes
+  fast-forward pushes only.
 - Keep it generic: no org, product, host or person names (pre-push blocks `orgTerms`); org values go to the org layer.
 - Update an install with `git pull` when nothing runs. The kit sends no telemetry. License: MIT.

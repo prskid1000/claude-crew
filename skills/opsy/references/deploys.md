@@ -54,7 +54,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
    No -Mrs / -Env: every promoted task, whoever deployed it (the dashboard sweep runs it while no opsy is live). `PAGE` ->
    the same command again. `-Env` without -Mrs also takes every MR that reached the env's deploy branches in `-Since`, a
    person's deploy outside the kit included. `tracker.mineOnly` does not apply here. Every MR live but not moved:
-   `LIVE NOT IN TEST` ACT.
+   `LIVE NOT IN TEST` ACT. A task promoted after its MRs went live: `-Task <id>` (a parent brings its promoted subtasks).
 5. What differs between two branches or envs: `bossy.py deploy compare -Repo <name> -From <a> -To <b> [-Env <target>]
    [-Json]`.
 

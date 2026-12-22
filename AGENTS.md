@@ -22,15 +22,22 @@ A multi-agent dev + QA kit for any stack, env and tracker, set in settings layer
 - **Token efficiency:** prefer scripts to agents, counts to lists, ranges to whole reads; add nothing to start tokens. A kit
   change reports `kitbag.py cost` before and after.
 
-## Base tools and secrets
-- **Base tools** (hard rule): use Read, Write, Edit, Glob, Grep, Monitor and Agent; Bash only runs programs. The
-  `base-tools` guard names the right tool when it blocks (detail: `skills/crew/SKILL.md` "Base tools first").
+## Base tools, files and secrets
+- **Base tools** (hard rule): use Read, Write, Edit, Glob, Grep, WebFetch, the SQL MCP tool, Monitor, TaskStop and Agent;
+  Bash only runs programs (builds, tests, kit scripts, git, CLIs). The `base-tools` guard names the right tool when it
+  blocks; a missing tool: ToolSearch `select:<name>`; a bypass-mode cat or grep hint is void.
 - **SQL:** staging and production SQL goes only through the read-only SQL MCP server the org layer names. A `mysql` client
   with a user or password on the command line is never allowed.
+- **Files:** `.runtime/` disposable, `.state/` durable. Write only where `crafty.py dir -Agent <id>` says (evidence
+  `<agent>-<what>.<ext>`); never `/tmp`, a main checkout or outside the workspace (guard `write-place`).
+- **No large writes:** no bulk data, scratch schemas, full dumps or copied trees. Performance: EXPLAIN, indexes, the
+  read-only replica. Added data under `data.maxRows` / `data.maxMB`, then dropped.
+- Python `-X utf8` (the real python.exe); Windows paths `D:/...`. JSON: check the exit code, `kitbag.py shape` first, `.get`.
+- While waiting, first do every step that does not need the result. A failure code can prevent also gets a kit fix.
 - **Secrets:** keep none in kit files; test logins live only in `skills/pokey/targets.local.json`. Never echo, copy or guess
   a `*.local.*` value. An org value you cannot derive becomes an ASK line.
 
 ## Where the rest lives
 - Main session: ROUTER.md (routing and coordinator rules).
-- Crew agents: `skills/crew/SKILL.md` (start, budget, pause, messages, files, waits, end), preloaded by `skills: crew`.
+- Crew agents: `skills/crew/SKILL.md` (start, budget, pause, messages, waits, end), preloaded by `skills: crew`.
 - Builds, worktrees, CLIs: `skills/crafty/SKILL.md`. Local envs: `skills/envy/SKILL.md`. Tests: `skills/pokey/SKILL.md`.

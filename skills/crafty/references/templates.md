@@ -1,6 +1,6 @@
 # Templates (crafty)
-Sections: L7-57 Writing standards · L58-79 Wave brief · L81-87 Spec · L89-99 Bug-fix brief · L101-104 Resume brief ·
-  L106-113 Test cases · L115-120 MR spec · L122-124 Decision request · L126-143 Final reports
+Sections: L7-57 Writing standards · L58-81 Wave brief · L83-89 Spec · L91-101 Bug-fix brief · L103-106 Resume brief ·
+  L108-115 Test cases · L117-122 MR spec · L124-126 Decision request · L128-145 Final reports
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
@@ -61,7 +61,9 @@ Fill `wave-brief` (`doc schema wave-brief`), then `devtools.py render wave-brief
 **Areas**: split a task only into parts with disjoint files that truly run in parallel; else one item,
 one MR per repo per task. Group by disjoint screens / packages / files; a shared one-line hook -> one owner plus its glob
 in `overlaps`; consumers wait on producers' `dependsOn`; migration ranges never overlap. Render refuses two areas sharing a
-glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. `buildy.grouping`: `area` (default): tasks on one repo and paths share an agent, an MR per repo; `task` or `shipAlone` keeps them apart.
+glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task.
+`buildy.grouping`: `area` (default): tasks on one repo and paths share an agent, an MR per repo; `task` or `shipAlone` keeps
+them apart.
 - `id`: what the area covers (<= 12 chars; render refuses `area-<AREA>-<n>`).
 - `paths`: repo-relative globs (`wt commit`, `devtools.py mr / merge` refuse other files) = the full file set from the
   impact check (mappers, DTOs, tests); a test- or spec-only area: only its test / spec globs.

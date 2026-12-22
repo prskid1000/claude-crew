@@ -1,6 +1,6 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Sections: L27-41 Lead notes file and human testing · L43-58 Note audit · L60-71 Verify verdicts · L73-83 Stronger retry ·
-  L85-102 testy.js args
+Sections: L35-49 Lead notes file and human testing · L51-66 Note audit · L68-79 Verify verdicts · L81-91 Stronger retry ·
+  L93-110 testy.js args
 
 Readers: the `checky` lead, the coordinator (L1 Selection, "testy.js args") and a person testing by hand (H0-H3). Testers
 read only the sections their prompt names.
@@ -15,7 +15,15 @@ read only the sections their prompt names.
   from `tracker list` per list and status (`mine` keeps the login user's tasks; `tasks`, `lists`, `assignee` or `mine:
   false` widen it), each task's MRs and "Testing doc (human):" link (missing either: left out; a shared doc: one item),
   target from `target` or the first `qa.targets.<group>` rule, live by `pokey.py deployed` (a NO-TARGET MR beside a live
-  one: `localParts`). Writes `run.json` and `lead-notes.md`, every left-out task with its reason. By hand: the same.
+  one: `localParts`). Writes `run.json` and `lead-notes.md`, every left-out task with its reason. By hand, the same steps:
+  1. Folder `runFolder` (one with files: refused; an empty one: reused). Candidates: `crafty.py tracker list <container>
+     <status>` per `lists` (empty: `trackerLists`) x `statuses`; `tasks` given: only those + their subtasks; minus `exclude`.
+  2. Per task: MRs `<repo>!<iid>` (`track.mrs`, else the task's MR links) and the human doc -> `<run>/guides/<code>.md`.
+  3. Target: `target` (a `targets.local.json` entry), else the first `qa.targets.<target>` rule `[{ lists?, repos?,
+     nameRegex?, pathRegex?, target, localEnv? }]` that matches; none: left out.
+  4. Live: `pokey.py deployed -Mrs <MRs> -Target <t>` DEPLOYED or N/A; all N/A: left out (other product); `localEnv`:
+     in after `envy.py status -Env <env>`.
+  5. `run.json` = `{ title, target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }`.
 - L2. Before launch, run `bossy.py plan -Workflow testy -RunDir <run>` (or `-Tasks <ids> -Target <env>`): it gives minutes,
   pool, order, wall p50 / p90 and budget. Never set a fixed "cap N minutes" or `maxMinutes`. For a task that `needs phone`
   when RAM allows a lane (`devices.phoneGB`), boot a lane first with `phoney.py acquire`; NOT_TESTED `phone-only` comes only

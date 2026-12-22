@@ -82,7 +82,8 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
    all but NOT_TESTED); each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`; limits:
    templates.md "Writing standards" `result-note`, `qa-report`. Run `pokey.py finalize -RunDir <run> -Code <CODE> -Check
    -FixNames` (scoped: `-Results <that file>`; `run_in_background`, then a <= 90 s `until` loop on its last line `EXIT=<n>`)
-   until exit 0. Then skills/crew/SKILL.md "End", release seat / phone, close your tab (`s.done()`, never `kill_session`);
+   until exit 0 (missing evidence: save it or drop the name; duplicate ids: one each). Then skills/crew/SKILL.md "End",
+   release seat / phone, close your tab (`s.done()`, never `kill_session`);
    return the results.
 
 **Result rule** (finalize applies it per task; same for agents and people):

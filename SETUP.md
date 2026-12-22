@@ -1,23 +1,21 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-11 Basics · L13-25 Steps · L27-41 Interview · L43-46 Summary · L48-98 Setup groups · L100-125 Layers ·
-  L127-139 Wiring · L141-160 Presets · L162-176 Services inventory · L178-193 Org layer · L195-199 Backup and restore of layer 0
+Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-123 Layers ·
+  L125-137 Wiring · L139-158 Presets · L160-174 Services inventory · L176-191 Org layer · L193-197 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
 
 ## Basics
-- Secrets only in `*.local.*` files ("Org layer"); settings layers and locks: "Org layer"; every switch: FEATURES.md.
-- Owner choices wait in `bossy.py decide ask`; standing rules: FEATURES.md "Coordination"; deploy words:
-  `skills/opsy/references/deploys.md`.
+Secrets only in `*.local.*` files; layers and locks: "Org layer"; every switch: FEATURES.md; standing rules: FEATURES.md
+"Coordination"; deploy words: `skills/opsy/references/deploys.md`.
 
 ## Steps
 1. Install git, Python 3.8+ and Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`.
 2. A new org: `bossy.py setup -WriteLocal`, fill `kit.local.json` (repos, git host, tracker), create the org repo ("Org
    layer"). Joining one: get the owner's `kit.local.json` or an encrypted backup ("Backup and restore of layer 0"; never a
    login file), then:
-   `python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
-   = `-WriteLocal` + `-FromTemplate -Apply` (org config kept, paths and counts for this machine,
-   owner-only items dropped and listed, secrets blanked, a login stub with names only) + `-Check`.
+   `bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]` (org config kept, paths and
+   counts for this machine, owner-only items and secrets dropped, a login stub with names only).
 3. By hand: `<host CLI> auth login`, `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, the repo clones, a UAC
    click if the container engine is stopped, `setup -Services -Apply`, the tenant restore (`skills/envy/SKILL.md`).
 4. `setup -Check` until MISSING is 0 (`kitty` kinds setup / recover work the missing layers and ask only for MANUAL rows).
@@ -165,11 +163,11 @@ listening ports, Windows services, `docker ps`, WSL distros, versions read witho
 
 | Decision | When | Effect |
 |---|---|---|
-| reuse | a service of that kind runs and its version fits | `-Apply` sets that port (a container's published one) in the lane's `services[].port`; nothing of yours is changed |
-| kit | the service has a `start` command and its port is free | the kit starts it on lease, no container |
-| running | an instance of that kind already listens on the port | used as is |
-| docker | none found, or a version the lane cannot use | the kit's own container on its port |
-| conflict | the port belongs to another program | the next free port (not another lane's, not a kind's default) goes into `services[].port` on `-Apply` |
+| reuse | one of that kind runs, version fits | `-Apply` sets its port in `services[].port` |
+| kit | a `start` command and a free port | started on lease, no container |
+| running | that kind already listens on the port | used as is |
+| docker | none found, or a version the lane cannot use | the kit's own container |
+| conflict | another program holds the port | the next free port into `services[].port` on `-Apply` |
 
 Your services are never stopped, reconfigured or deleted; a lane writes only its own new schema. `-Apply` records the
 decisions in `.state/setup-services.json`, writes the ports into `kit.local.json` (backup `.bak`) and runs `envy.py doctor`
