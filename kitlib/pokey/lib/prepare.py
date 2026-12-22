@@ -255,7 +255,7 @@ def _prepare(job, job_file, job_base):
     from _kit.status import limit_words
     from _kit.markdown import format_doc
     from pokey.lib.common import kit_cmd, naming_next
-    from pokey.lib.targets import resolve_target, target_local_env, targets_file
+    from pokey.lib.targets import pokey_targets, resolve_target, target_local_env
     jb = json.loads(read_text(job) if job_file else job)
     PROBE.clear()
     DEPLOYS.clear()
@@ -272,7 +272,7 @@ def _prepare(job, job_file, job_base):
         raise RuntimeError(f"prepare: none of the named tasks {', '.join(map(str, nz(jb['tasks'])))} is readable in the tracker: nothing selected, nothing created")
     new_run_id = lambda kind: naming_next(kind, str(jb.get('name') or ''))
     target = str(jb['target'])
-    tlist, by_deploy = (read_json(targets_file(), {}) or {}).get('targets') or {}, []
+    tlist, by_deploy = pokey_targets()['data'].get('targets') or {}, []   # a missing logins file: refused here, nothing created
     if not setting(f'qa.targets.{target}', None) and not resolve_target(tlist, target):   # testy-17: group 'test' made every MR NO-TARGET
         by_deploy = [t for t in tlist if deploy_group(target) and resolve_target(tlist, t) and not target_local_env(t)]
         if not by_deploy:

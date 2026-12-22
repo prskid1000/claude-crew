@@ -7,8 +7,8 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L23-111 helpers · L114-401 usage · L404-640 runs · L643-1062 pass · L1065-1366 page · L1369-2016 context ·
-  L2019-2254 context flags · L2257-2407 waste · L2410-2566 split · L2569-2771 budget · L2774-2877 handoffs · L2880-2923 limits ·
-  L2926-3046 workflow config · L3049-3059 dead runs · L3062-3181 reset
+  L2019-2256 context flags · L2259-2409 waste · L2412-2568 split · L2571-2773 budget · L2776-2879 handoffs · L2882-2925 limits ·
+  L2928-3048 workflow config · L3051-3061 dead runs · L3064-3183 reset
 """
 import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
@@ -2146,6 +2146,8 @@ def context_flags(steps, now, observe=False):
             if _f(p[0]) <= big:
                 continue
             hd = ' '.join(re.sub(r'^(\S+)\s+(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:export\s+)?(?:\w+=\S*\s+)*(?:cd\s+\S+\s*(?:&&|;)\s*)?', r'\1 ', p[2]).split()[:2])   # export A=x; git ..: the tool is git
+            if hd.split()[-1].lower().startswith(('python', 'node')) and (sc := re.search(r'([\w.-]+\.(?:py|js|mjs))\b', p[2])):
+                hd = f'{hd.split()[0]} {sc.group(1)}'   # the script, not 'python': an agent's own res.py read as a kit command (12-21)
             grp_by.setdefault(f'{p[1]}|{hd}', {})[who(s)] = str(s.get('role') or '')
     cg = {}
     for gk in (k for k in grp_by if len(grp_by[k]) >= n_act):

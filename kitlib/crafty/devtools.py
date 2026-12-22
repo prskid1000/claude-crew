@@ -32,7 +32,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L50-93 config · L95-180 run · L183-375 tracker · L378-685 process · L688-758 git host · L761-880 scope · L883-1132 MR ·
   L1135-1485 merge · L1489-1727 docs · L1730-2081 publish · L2084-2520 testing-doc quality (owner 2026-12-10) ·
-  L2523-2825 artefact verbs · L2828-2840 plugins · L2843-3201 selftest · L3204-3345 CLI
+  L2523-2830 artefact verbs · L2833-2845 plugins · L2848-3206 selftest · L3209-3350 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2697,7 +2697,7 @@ def cases_cmd(a):
 
 def spec_cmd(a):
     """spec write <task|subject> <spec.json> [--subject] [--by <who>] · questions <key> · link <task> <subject> [--ids S1,S2]
-    · trace <task> · show <task|subject> [--rules | --ids S1,S2 | --part <name>] · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
+    · trace <task> · show <task|subject> [--rules | --ids S1,S2 | --part <name> [--all]] · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
       spec write T1 spec-t1.json --by briefy-w2  (a task's spec: linked on T1 as its Spec line)
       spec questions T1 [--kind bug]  (open sections, parts, rule gaps: the interview; exit 1 when any)
       spec template bug  (the kind's sections; no kind: all three)
@@ -2758,8 +2758,13 @@ def spec_cmd(a):
             if not opt.get('ids') and (rest_ids := [i for i in rl if i not in want and rl[i].get('status') != 'removed']):   # never a silent drop
                 print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}')
             return 0
-        if opt.get('part'):   # one section, never the whole JSON (a 14k-token spec Read, 12-17)
-            print(json.dumps(rec['data'].get(opt['part']), ensure_ascii=False, indent=1))
+        if opt.get('part'):   # one section, one line per entry, capped: never the whole JSON (a 14k-token spec Read 12-17, a 6.9k --part rules 12-21)
+            v, cap = rec['data'].get(opt['part']), 40
+            rows = ([f'{r.get("id")} {" ".join(str(r.get("text") or "").split())} | {" ".join(str(r.get("acceptance") or "").split())}' for r in v if isinstance(r, dict) and r.get('status') != 'removed']
+                    if opt['part'] == 'rules' and isinstance(v, list) else [json.dumps(x, ensure_ascii=False) for x in v] if isinstance(v, list)
+                    else json.dumps(v, ensure_ascii=False, indent=1).splitlines())
+            more = '' if '--all' in a or len(rows) <= cap else f'\n+{len(rows) - cap} more: --all' + (' (one rule whole: --ids S1)' if opt['part'] == 'rules' else '')
+            print('\n'.join(rows if '--all' in a else rows[:cap]) + more)
             return 0
         print(f'{rec["key"]} v{rec.get("version")} {"retired: " + rec["retired"].get("reason", "") if rec.get("retired") else "ready" if rec.get("ready") else "draft"} {rec.get("url")} · S-ids '
               + ', '.join(str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed')

@@ -220,6 +220,8 @@ def test_settings_explain(module_kit):
     bad, ok, step = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size', 'steps.dev.precheck.SECRET'))
     assert bad.returncode == 2 and 'pool.sizee: not a setting, nearest: pool.size' in bad.out and ok.returncode == 0
     assert step.returncode == 0 and 'a secret' not in step.out   # a step named SECRET is a check, not a secret
+    cut, whole = (entry(module_kit, 'bossy', 'settings', 'explain', 'repos', *f, script='kitbag.py') for f in ([], ['--full']))
+    assert 'chars, more: --full)' in cut.out and 'more: --full' not in whole.out and len(whole.out) > len(cut.out), cut.out   # a long value: cut at 300 chars
 
 
 # ---- S2 + handoff points: launch -Check writes a live override into the args; a local model's own budget row

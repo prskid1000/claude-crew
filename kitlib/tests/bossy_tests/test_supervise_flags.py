@@ -613,6 +613,9 @@ def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25:
     for status, seen in (('active', True), ('left', False)):
         monkeypatch.setattr(usage, 'read_json_files', lambda *a, s=status: [{'transcript': 'D:\\t\\agent-1.jsonl', 'status': s}])
         assert any('devy-1' in f['what'] for f in usage.context_flags([dict(st)], now)) is seen, status
+    big = [{**st, 'label': f'devy-{i}', 'tf': f'D:/t/agent-{i}.jsonl', 'cx': {**st['cx'], 'top': ['90000|5|Bash cd D:/k && python -X utf8 D:/k/w/res.py report']}} for i in range(5)]
+    act = ' '.join(f['action'] for f in usage.context_flags(big, now) if 'results over' in f['what'])
+    assert 'top: Bash res.py 5' in act, act   # the oversized command named by its script, not 'python'
 
 
 def test_reread_meter_counts_unchanged_results_only(kit_env):
