@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L19-82 kinds · L85-201 helpers · L204-480 run
+Sections: L19-82 kinds · L85-201 helpers · L204-479 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -211,9 +211,8 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     if wait_learned:
         wait_minutes = params.num('gate.waitMinutes')
     keep_cfg = keep_free_gb < 0
-    from crafty.lib.process_gates import keep_free_gb as _keep
     if keep_cfg:
-        keep_free_gb = _keep()
+        keep_free_gb = G.keep_free_gb()
     os.environ['DOTNET_CLI_TELEMETRY_OPTOUT'] = '1'
     if not os.environ.get('CYPRESS_coverage') and re.search(r'\bcypress\b', cmd) and not re.search(r'nyc|check-coverage|coverage:', cmd):
         os.environ['CYPRESS_coverage'] = 'false'   # owner 2026-12-01: agents' Cypress runs write no coverage/
@@ -339,7 +338,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                     continue
                 s = get_state()
                 if keep_cfg:
-                    keep_free_gb = _keep()
+                    keep_free_gb = G.keep_free_gb()
                 queue = get_queue()
                 if heap_base > 0 and need_gb <= 0 and len(queue) >= 2:
                     share = math.floor((s['avail'] - s['promised'] - keep_free_gb) / len(queue) - 0.5)

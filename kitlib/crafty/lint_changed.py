@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L19-134 context · L137-161 changed · L164-288 tools · L291-359 main
+Sections: L21-116 context · L119-143 changed · L146-270 tools · L273-341 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -15,6 +15,8 @@ import os.path as osp
 import kit_config
 sys.path.append(osp.dirname(osp.dirname(osp.abspath(__file__))))   # <kit>/skills
 import _kit   # noqa: E402,F401  (its import hides every child's window)
+from _kit.jsonio import read_json   # noqa: E402
+from _kit.paths import glob_rx as _glob_rx, is_kit_tree, walk_up   # noqa: E402
 
 # ---- context: the kit, its config, the worktree of a file
 KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -37,14 +39,6 @@ def chunks(xs):
     return [xs[i:i + CHUNK] for i in range(0, len(xs), CHUNK)]
 
 
-def _read_json(f):
-    try:
-        with open(f, encoding='utf-8-sig') as h:
-            return json.load(h)
-    except (OSError, ValueError):
-        return None
-
-
 def key(p):
     return (p.lower() if WIN else p).replace('\\', '/')
 
@@ -63,21 +57,15 @@ def git(d, args):
 
 def top_of(d):
     """{root, linked}: a worktree's .git file points into .../worktrees/<name> (a submodule's main checkout: .../modules/<name>)."""
-    while True:
-        g = osp.join(d, '.git')
+    for x in walk_up(d):
+        g = osp.join(x, '.git')
         if osp.exists(g):
             linked = False
             if osp.isfile(g):
                 with open(g, encoding='utf-8', errors='replace') as h:
                     linked = bool(re.search(r'[\\/]worktrees[\\/]', h.read()))
-            return {'root': d, 'linked': linked}
-        if osp.dirname(d) == d:
-            return None
-        d = osp.dirname(d)
-
-
-def is_kit(root):
-    return any(osp.exists(osp.join(root, r, 'bossy', 'kitbag.py')) for r in ('kitlib', 'skills'))   # before or after the kitlib split
+            return {'root': x, 'linked': linked}
+    return None
 
 
 def _mem_gb():
@@ -104,9 +92,9 @@ def _mem_gb():
 
 
 def roomy():
+    from _kit.gate import keep_free_gb   # lazy: kit and main-checkout edits never load it
     free, total = _mem_gb()
-    keep = (CFG.get('gate') or {}).get('keepFreeGB')
-    return free >= (keep if isinstance(keep, (int, float)) and not isinstance(keep, bool) else max(6, total * 0.15)) + 1
+    return free >= keep_free_gb({'TotalGB': total}) + 1
 
 
 def repo_row(root):
@@ -124,14 +112,8 @@ def repo_row(root):
 
 
 def glob_rx(g):
-    """A repos[].lint glob: the brief-area matcher (crafty lib/scope.py: ** * ? {a,b}), imported only when a lint glob is read."""
-    import importlib.util   # by path: run as a script, the name crafty is kitlib/crafty/crafty.py, not the package
-    m = sys.modules.get('kit_area_scope')
-    if not m:
-        sp = importlib.util.spec_from_file_location('kit_area_scope', osp.join(osp.dirname(osp.abspath(__file__)), 'lib', 'scope.py'))
-        m = sys.modules['kit_area_scope'] = importlib.util.module_from_spec(sp)
-        sp.loader.exec_module(m)
-    return re.compile(m.glob_rx(g))
+    """A repos[].lint glob: the brief-area matcher (_kit.paths: ** * ? {a,b})."""
+    return re.compile(_glob_rx(g))
 
 
 # ---- changed: line numbers each file adds or changes vs base, as the file is on disk ('all': a new untracked file)
@@ -166,7 +148,7 @@ def pkg_bin(frm, root, pkg, name=None):
     """Walk upward from frm to root to locate node_modules/<pkg> binary entry and package cwd."""
     d = frm
     while True:
-        j = _read_json(osp.join(d, 'node_modules', pkg, 'package.json'))
+        j = read_json(osp.join(d, 'node_modules', pkg, 'package.json'))
         b = j and (j.get('bin') if isinstance(j.get('bin'), str) else (j.get('bin') or {}).get(name or pkg))
         if b:
             return {'bin': osp.join(d, 'node_modules', pkg, b), 'cwd': d}
@@ -333,7 +315,7 @@ def main(argv):
         return 0
     file = osp.normpath(osp.join(j.get('cwd') or os.getcwd(), fp))
     top = top_of(osp.dirname(file)) if osp.exists(file) else None
-    if not top or not top['linked'] or is_kit(top['root']) or not roomy():
+    if not top or not top['linked'] or is_kit_tree(top['root']) or not roomy():
         return 0
     if not JS.search(file) and not PRETTY.search(file) and not any(isinstance(r, dict) and r.get('lint') for r in CFG.get('repos') or []):
         return 0

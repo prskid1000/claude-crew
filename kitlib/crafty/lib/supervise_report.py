@@ -1,13 +1,14 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L20-50 helpers · L53-121 report · L124-280 flags · L283-389 board messages · L392-401 inbox · L404-478 supervise out ·
-  L481-586 transcripts · L589-631 doing · L634-704 sweep · L707-1014 status rows
+Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-378 board messages · L381-390 inbox · L393-467 supervise out ·
+  L470-575 transcripts · L578-620 doing · L623-693 sweep · L696-1003 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
 from _kit import config, paths
 from _kit import status as kst
+from _kit.fmt import as_list
 from _kit.jsonio import read_json, read_state, read_tracking, write_atomic, write_state
 from _kit.locks import locked
 from _kit.leases import msg_key
@@ -27,10 +28,6 @@ def num_text(v):
 
 def _n1(x):
     return num_text(round(float(x or 0), 1))
-
-
-def _l(v):
-    return v if isinstance(v, list) else [] if v is None else [v]
 
 
 def _mins(now, v):
@@ -226,7 +223,7 @@ def ack_ref(reason):
     if not named:
         return False
     tasks = ((read_tracking() or {}).get('tasks') or {}).values()
-    return any(mr and s_(mr).split('/')[-1] in named for t in tasks if isinstance(t, dict) for mr in _l(t.get('mrs')))
+    return any(mr and s_(mr).split('/')[-1] in named for t in tasks if isinstance(t, dict) for mr in as_list(t.get('mrs')))
 
 
 def select_flags(flags, acks, now):
@@ -261,7 +258,7 @@ def add_flag_ack(ack, reason=''):
         s0 = s0 if isinstance(s0, dict) else {}
         s0['acks'] = s0.get('acks') or {}
         hit = [f for f in s0.get('lastFlags') or [] if isinstance(f, dict) and acked(f, [k0])]
-        refs = [r for f in hit for r in _l(f.get('refs')) if r]
+        refs = [r for f in hit for r in as_list(f.get('refs')) if r]
         need = [f for f in hit if f.get('ackNeeds')]
         if need and not ack_ref(reason):
             return (f"REFUSED supervise -Ack: no fix MR linked ({' · '.join(cut90(f) for f in need)}); link it (the flag's track route / track add), or -Reason naming "
@@ -270,7 +267,7 @@ def add_flag_ack(ack, reason=''):
             s0['known'] = s0.get('known') or {}
             for r in refs:
                 s0['known'][r] = paths.kit_stamp()
-        if not hit or any(not [x for x in _l(f.get('refs')) if x] for f in hit):
+        if not hit or any(not [x for x in as_list(f.get('refs')) if x] for f in hit):
             s0['acks'][k0] = {'at': paths.kit_stamp(), 'reason': reason}
         write_atomic(sf0, json.dumps(s0, indent=2, ensure_ascii=False))
     head = (f"known from now on (they no longer flag; a new one does): {' · '.join(refs[:5])}{f' +{len(refs) - 5}' if len(refs) > 5 else ''}" if refs
@@ -287,15 +284,7 @@ def inbox_file(agent):
 
 
 def _board_rows(days):
-    d, cut = paths.kit_path('board'), dt.datetime.now().timestamp() - days * 86400
-    out = []
-    for n in os.listdir(d) if osp.isdir(d) else []:
-        f = osp.join(d, n)
-        if n.lower().endswith('.json') and osp.isfile(f) and osp.getmtime(f) > cut:
-            o = read_json(f)
-            if isinstance(o, dict):
-                out.append(o)
-    return out
+    return [o for o in kst.read_json_files(paths.kit_path('board'), '*.json', days * 24) if isinstance(o, dict)]
 
 
 def msg_target(to):
@@ -601,7 +590,7 @@ def checkpoint_now(agent, run=''):
     c = None
     with contextlib.suppress(Exception):
         c = read_state(paths.checkpoint_file(agent, run))
-    steps = _l((c or {}).get('steps'))
+    steps = as_list((c or {}).get('steps'))
     if not c or not steps or (run and s_(c.get('run')) != run) or c.get('done'):
         return None
     last = steps[-1]
@@ -751,7 +740,7 @@ def status_rows(now=None, session=''):
         e = d.get('kind') == 'envfix'
         put(f"{s_(d.get('run'))}/{s_(d.get('agent'))}", f"{'env fix' if e else 'decision'} {s_(d.get('id'))}", d.get('at'),
             f"{'coordinator fixes the env' if e else 'owner answers'}, then decide answer -Id {s_(d.get('id'))}")
-    for g in _l((gpu_state() or {}).get('waiting')):
+    for g in as_list((gpu_state() or {}).get('waiting')):
         put(f"/{s_(g.get('holder'))}", f"GPU, held by {s_(g.get('heldBy'))}", g.get('at'), 'the GPU frees')
     for w in hooks.run('status_waits'):   # adapter waits (local env queue / train): WAITING, not STUCK
         put(f"/{s_(w.get('agent'))}", w.get('why'), w.get('at'), w.get('next'))
@@ -943,7 +932,7 @@ def status_rows(now=None, session=''):
             o = trk.get(i) if i and trk else None
             if o and not o.get('done'):
                 held = f" (held: {o['holdPromotion']})" if o.get('holdPromotion') else ''
-                tn = f"track {i}: {len(_l(o.get('mrs')))} MR(s) until promoted{held}"
+                tn = f"track {i}: {len(as_list(o.get('mrs')))} MR(s) until promoted{held}"
                 break
         ck = checkpoint_now(agent, s_(run)) if not left else None
         ph = st['phase'] if on else ''

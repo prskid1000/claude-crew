@@ -30,9 +30,9 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L50-93 config · L95-180 run · L183-375 tracker · L378-685 process · L688-758 git host · L761-880 scope · L883-1132 MR ·
-  L1135-1485 merge · L1489-1727 docs · L1730-2081 publish · L2084-2520 testing-doc quality (owner 2026-12-10) ·
-  L2523-2830 artefact verbs · L2833-2845 plugins · L2848-3206 selftest · L3209-3350 CLI
+Sections: L52-95 config · L97-182 run · L185-382 tracker · L385-692 process · L695-763 git host · L766-885 scope · L888-1136 MR ·
+  L1139-1489 merge · L1493-1731 docs · L1734-2085 publish · L2088-2524 testing-doc quality (owner 2026-12-10) ·
+  L2527-2834 artefact verbs · L2837-2849 plugins · L2852-3210 selftest · L3213-3354 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -45,6 +45,8 @@ os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # probes never rewrite the index
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 from _kit.steps import off_under, step_on   # noqa: E402  (kitbag put kitlib on the path)
+from _kit import host as khost   # noqa: E402
+from _kit.paths import glob_rx as _glob_rx   # noqa: E402
 
 
 # ---- config: the settings layers (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -259,6 +261,11 @@ def vendor():
 TAG = cfg('tracker.branchTag') or vendor().get('branchTag') or ''
 
 
+def untag(tid):
+    """A task id without the branch tag: state, tracking and rendered file keys carry none."""
+    return tid[len(TAG):] if tid and TAG and tid.startswith(TAG) else tid
+
+
 def branch_rx():
     """_kit.tracker.task_tag_rx: tracker.branchRx, else branchTag, else the vendor's branchRx / idPattern ('' = none); group id."""
     v = vendor()
@@ -280,7 +287,7 @@ def prior_gate(task, repo, what):
     nothing for this repo (or a duplicate task); the task's own tagged work (wave branches, commits, MRs): INFO; --override passes, logged."""
     if not task:
         return
-    p = (state_read(os.path.join(kit_path('tasks'), re.sub(r'[^\w.-]', '_', task) + '.json')) or {}).get('prior') or {}
+    p = (state_read(task_file(task)) or {}).get('prior') or {}
     try:   # validUntil: crafty.py prior stores it (prior.validHours)
         fresh = datetime.now().astimezone() < datetime.fromisoformat(p['validUntil']).astimezone()
     except (KeyError, TypeError, ValueError):
@@ -555,7 +562,7 @@ def area_docs(tid, t, ts, ai, guide):
     par = str(t.get('parent') or '')
     if (ts.get('cases') or {}).get('checks') or not par:
         return ai, guide, ts
-    sd, pk = (ts.get('spec') or {}).get('docs') or {}, par[len(TAG):] if TAG and par.startswith(TAG) else par
+    sd, pk = (ts.get('spec') or {}).get('docs') or {}, untag(par)
     ai = ai or sd.get('testing-ai') or sd.get('ai') or _pub_read(f'{pk}:testing-ai').get('url')
     guide = guide or sd.get('testing-doc') or sd.get('human') or _pub_read(f'{pk}:testing-doc').get('url')
     pc = (state_read(task_file(pk)) or {}).get('cases') or {}
@@ -565,7 +572,7 @@ def area_docs(tid, t, ts, ai, guide):
 def _newest_doc(tid, kind, ck, doc):
     """finish: the task's own published doc named by URL (or by default) while its cases spec renders a different text -> the
     rendered file (the newest round), not the stale published one; any other doc, no spec or a spec gap -> doc as given."""
-    sk = tid[len(TAG):] if TAG and tid.startswith(TAG) else tid   # state and rendered files carry no tag
+    sk = untag(tid)   # state and rendered files carry no tag
     if not doc or os.path.isfile(doc) or not (state_read(task_file(sk)) or {}).get('cases') \
             or _pub_read(f'{tid}:{kind}').get('url') != doc or kind not in {d['key'] for d in docs()}:
         return doc
@@ -593,7 +600,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
     """The docs given (human, AI; steps.policy.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, status (never backwards). guide '-' = none."""
     ai_src, ai = ai_src or ai, ai or _pub_read(f'{tid}:testing-ai').get('url')
-    t, ts = task(tid), state_read(task_file(tid[len(TAG):] if TAG and tid.startswith(TAG) else tid)) or {}   # state keys carry no tag
+    t, ts = task(tid), state_read(task_file(untag(tid))) or {}   # state keys carry no tag
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
     ai, guide, ts = area_docs(tid, t, ts, ai, guide)   # '-' stays none: an area subtask's '-' takes no parent doc
@@ -667,7 +674,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
             if 'SKIPPED' not in str(e):
                 raise
             print(f'[finish] {tid}: status kept: {str(e).split("SKIPPED:", 1)[1].strip().splitlines()[0]}', file=sys.stderr)
-    tid = tid[len(TAG):] if TAG and tid.startswith(TAG) else tid   # tracking keys carry no tag
+    tid = untag(tid)   # tracking keys carry no tag
     track_now(tid)   # merged MRs waited on these links
 
 
@@ -679,7 +686,7 @@ def track_now(tid):
 
 def link_mrs(tid):
     """bossy.py track links -Task -Apply: the task's tracked MRs into its description's links block (any tracker; no MR tracked: nothing)."""
-    tid = tid[len(TAG):] if tid and TAG and tid.startswith(TAG) else tid   # tracking keys carry no tag
+    tid = untag(tid)   # tracking keys carry no tag
     if tid and ((read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs'):
         if out := _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'track', 'links', '-Task', tid, '-Apply'], write=True, sec=120):
             print(out, file=sys.stderr)
@@ -710,9 +717,7 @@ def host_kind(host):
         return CFG['gitHostType']
     if host == GITHUB_HOST:
         return 'github'
-    # registry: git-host adapters: _kit.host (same detection)
-    return next((k for k, rx in (('github', 'github'), ('bitbucket', 'bitbucket'), ('azure', r'dev\.azure\.com|visualstudio\.com'),
-                  ('gitea', 'gitea|forgejo|codeberg'), ('gitlab', 'gitlab')) if re.search(rx, host or '')), '')   # unknown: '' (no vendor guess)
+    return khost.host_kind(host)   # unknown: '' (no vendor guess)
 
 
 def remote(worktree):
@@ -760,13 +765,8 @@ def wt_record(worktree, key):
 
 # ---- scope: an area's path globs (brief agents[].paths); a diff outside them is refused (crafty lib/scope.py: same rule)
 def glob_rx(g):
-    """A repo-relative area glob as a regex: ** any folders, * and ? within one name, {a,b} either, a trailing / = everything below;
-    case-sensitive like git paths (crafty ConvertTo-KitGlobRx: the same rule)."""
-    g = re.sub(r'^\./', '', g.strip().replace('\\', '/'))
-    g = g + '**' if g.endswith('/') else g
-    part = lambda s: ''.join({'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]'}.get(p, re.escape(p)) for p in re.split(r'(\*\*/?|\*|\?)', s))
-    return re.compile(''.join('(?:' + '|'.join(part(x.strip()) for x in p[1:-1].split(',')) + ')' if p.startswith('{') and p.endswith('}') else part(p)
-                              for p in re.split(r'(\{[^{}]*\})', g)) + r'\Z')
+    """A repo-relative area glob compiled (_kit.paths.glob_rx; case-sensitive like git paths)."""
+    return re.compile(_glob_rx(g))
 
 
 def scope_outside(files, globs):
@@ -820,7 +820,7 @@ def scope_refusal(files, globs, branch, ref='', what='mr'):
 
 def scope_note(url, globs, branch):
     """The MR's area in the durable scope log: deploy plan and supervise compare its merged diff with it."""
-    m = re.search(r'([^/]+)/(?:-/)?(?:merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', url or '')
+    m = re.search(rf'([^/]+)/{khost.MR_SEG_RX}/(\d+)', url or '')
     if globs and m:
         kitlog('scope-log', 'area', {'mr': f'{m.group(1)}!{m.group(2)}', 'url': url, 'branch': branch, 'globs': globs})
 
@@ -835,10 +835,15 @@ def mr_scope_ok(worktree):
         raise SystemExit(f'mr --scope-ok: no open MR from {src}: devtools.py mr {worktree} --spec <mr.json> --scope-ok {SCOPE_OK}')
     tgt = old.get('target_branch') or target_of(worktree) or 'main'
     globs = scope_of(worktree, SCOPE, f'{proj.rsplit("/", 1)[-1]}!{old.get("iid") or old.get("number") or ""}')
-    if globs and (no := scope_refusal(_run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{tgt}...HEAD']).splitlines(), globs, src)):
+    if globs and (no := scope_refusal(changed_files(worktree, tgt), globs, src)):
         raise SystemExit(no)
     scope_note(old['web_url'], globs, src)
     return f'{old["web_url"]}: scope ok ({SCOPE_OK}; area {", ".join(globs) or "none recorded"})'
+
+
+def changed_files(worktree, base):
+    """The branch's changed paths since it left origin/<base> (unquoted: a non-ASCII name stays as written)."""
+    return _run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{base}...HEAD']).splitlines()
 
 
 def resolve_target(r, paths):
@@ -869,7 +874,7 @@ def target_of(worktree):
         same = bool(co and main and os.path.normcase(os.path.abspath(co)) == main)
         names = [str(n).lower() for n in [r.get('name') or ''] + list(r.get('aliases') or []) if n]
         if same or (name and name in names):
-            fs = [_run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{b}...HEAD']).splitlines() for b in [r['target']] + [t['branch'] for t in r.get('targets') or []]]
+            fs = [changed_files(worktree, b) for b in [r['target']] + [t['branch'] for t in r.get('targets') or []]]
             tg = resolve_target(r, min(fs, key=len))   # the line the branch was cut from has the fewest changed files
             print(f"[mr] target {tg} (no wt record; repos[].target(s) of {r.get('name') or co})", file=sys.stderr)
             return tg
@@ -904,8 +909,7 @@ def _ui_line_missing(worktree, tgt, body_md):
     """Changed UI files vs origin/<target> when the body has no 'UI:' line, else []."""
     if re.search(r'(?im)^\s*[-*|]?\s*(\*\*)?UI(\*\*)?\s*[:|]', body_md) or not tgt:
         return []
-    out = _run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{tgt}...HEAD'])
-    return [f for f in out.splitlines() if UI_FILES.search(f.strip())]
+    return [f for f in changed_files(worktree, tgt) if UI_FILES.search(f.strip())]
 
 
 def task_link():
@@ -1012,9 +1016,9 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
         raise SystemExit('no target: no wt record, repos[].target or origin/HEAD: pass it as the 4th argument')
     for r in CFG.get('repos') or []:   # two main lines of one repo: refused
         if isinstance(r, dict) and r.get('targets') and r.get('name', '').lower() == remote(worktree)[1].rsplit('/', 1)[-1].lower():
-            resolve_target(r, _run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{tgt}...HEAD']).splitlines())
+            resolve_target(r, changed_files(worktree, tgt))
     globs = scope_of(worktree, SCOPE)
-    if globs and (no := scope_refusal(_run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{tgt}...HEAD']).splitlines(), globs, src)):
+    if globs and (no := scope_refusal(changed_files(worktree, tgt), globs, src)):
         raise SystemExit(no)
     ui = _ui_line_missing(worktree, tgt, body_md)
     if ui:
@@ -1103,7 +1107,7 @@ def followups(findings, url):
 
 def _mr_read(url, verb):
     """An MR / PR URL, <repo>!<iid> or <group>/<repo>!<iid> -> (host, project, iid, the MR via mr.get); unreadable -> exit."""
-    m, r = re.match(r'^\w+://([^/]+)/(.+?)/(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', str(url)), _norm_ref(url)
+    m, r = re.match(rf'^\w+://([^/]+)/(.+?)/{khost.MR_SEG_RX}/(\d+)', str(url)), _norm_ref(url)
     if m and not re.search(r'(^|/)(-|api/v\d+/projects)(/|$)', m.group(2)):   # a URL without its group (host/<repo>/-/merge_requests/<n>: a 404) takes the configured path as <repo>!<n> does
         host, proj, iid = host_kind(m.group(1)), m.group(2).replace('/_git/', '/'), m.group(3)
         proj = _ref_path(host, proj)
@@ -1212,7 +1216,7 @@ def _norm_ref(ref):
     """'web!12', quoted ref, MR/PR URL or alias -> (repo, iid) as bossy.py track stores them."""
     r = str(ref or '').strip().strip('\'"')
     group = host_group()
-    m = re.search(r'://[^/]+/(?P<p>[\w./-]+?)/(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<i>\d+)', r)
+    m = re.search(rf'://[^/]+/(?P<p>[\w./-]+?)/{khost.MR_SEG_RX}/(?P<i>\d+)', r)
     if m and not re.search(r'(^|/)(-|api/v\d+/projects)(/|$)', m.group('p')):   # .../-/project/<id>/...: no repo path
         p = m.group('p').replace('/_git/', '/')
         if group and p.lower().startswith(group.lower() + '/'):

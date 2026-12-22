@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz-<version>.js, one per group, loaded on first open: lazy_split, lz_shards, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15-86 collect · L89-169 json · L172-439 files · L442-496 rows · L499-545 live
+Sections: L15-85 collect · L88-168 json · L171-438 files · L441-495 rows · L498-544 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -47,9 +47,8 @@ def collect(sections='', out=''):
         print(us)
         return 3 if str(us).startswith('SKIP') else 0
     pressure = os.environ.get('KIT_COLLECT_PRESSURE') == '1'
-    from crafty.lib import process_gates
     if not pressure:
-        pressure = _avail_gb() < float(process_gates.keep_free_gb())
+        pressure = _avail_gb() < gate.keep_free_gb()
     if pressure:
         print('SKIP: memory pressure (under the gate floor)')
         return 3

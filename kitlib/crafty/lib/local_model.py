@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] [-DeadlineSec s] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · smoke · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, prompt over the context, client missing), smoke failed · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · 124 no answer in time (client ended) · else the client's (its 1-3 as 11-13).
-Sections: L22-306 config · L309-445 checks · L448-802 verb
+Sections: L21-305 config · L308-444 checks · L447-800 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -12,7 +12,6 @@ from _kit.fmt import num_text as _n
 from _kit.jsonio import read_json, schema_errors, write_atomic
 from _kit.locks import locked
 from _kit.proc import kill_tree, kit_cmd, pid_start, run_exe, spawn_hidden
-from crafty.lib.process_gates import keep_free_gb
 from crafty.lib.video import local_ai_state, remove_local_ai, update_local_ai, use_local_ai
 
 LIB_DIR = osp.join(paths.KITLIB, 'crafty')   # $KitLibDir
@@ -381,7 +380,7 @@ def local_model_resident(cfg, token, model):
 def local_model_ram(cfg, token='', model=''):
     """Return local model memory readiness check {ok, resident, availGB, needGB, keepFreeGB}."""
     avl = gate.gate_avail_gb(gate.sys_mem())
-    flo = keep_free_gb()
+    flo = gate.keep_free_gb()
     ok, res = avl - cfg['needGB'] >= flo, False
     if not ok:
         res = local_model_resident(cfg, token, model)
@@ -516,13 +515,12 @@ def _run_job(job_file, fnv, deadline_sec, agent, routed=True):
     rs = resolve_run_on(unit) if routed else {'on': 'local'}
     if rs['on'] != 'local':
         fall(f"is cloud ({rs['why']})")
-    if not (isinstance(job.get('schema'), dict) and job['schema']) or len(raw) > local_model_config()['maxJobChars']:
+    no_schema, too_long = not (isinstance(job.get('schema'), dict) and job['schema']), len(raw) > local_model_config()['maxJobChars']
+    if no_schema or too_long:   # routing, not a failure (onLocal skips these): no log
         with contextlib.suppress(OSError):
             os.remove(job_file)
-    if not (isinstance(job.get('schema'), dict) and job['schema']):   # routing, not a failure (onLocal skips these): no log
-        cli.stop(f'FALLBACK cloud: {unit} has no schema (a local step answers through StructuredOutput: agent(..., {{ schema }}))', 3)
-    if len(raw) > local_model_config()['maxJobChars']:   # routing (onLocal skips these too): no log
-        cli.stop(f'FALLBACK cloud: {unit} job of {len(raw)} chars over models.local.maxJobChars', 3)
+        cli.stop(f'FALLBACK cloud: {unit} has no schema (a local step answers through StructuredOutput: agent(..., {{ schema }}))' if no_schema
+                 else f'FALLBACK cloud: {unit} job of {len(raw)} chars over models.local.maxJobChars', 3)
     stem = re.sub(r'(?i)\.json$', '', job_file)
     pf, sf = f'{stem}.prompt.md', f'{stem}.schema.json'
     with open(pf, 'w', encoding='utf-8', newline='') as h:
