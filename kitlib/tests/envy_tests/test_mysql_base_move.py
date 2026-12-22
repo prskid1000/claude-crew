@@ -97,7 +97,7 @@ def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(m, '_tree_write_mb', lambda pid: 0)
     (tmp_path / 'from.ini').write_text('\n'.join(TPL), encoding='utf-8')
     m._apply_copy(plan=[{'dir': lane_dir, 'ini': str(tmp_path / 'lane1.ini'), 'port': 3318, 'env': 'shop', 'keep': ['shop', 'gone']}], ini_from=str(tmp_path / 'from.ini'),
-                  mysql='mysql', mysqld='mysqld', mysqldump='mysqldump', bin=str(tmp_path), donor_port=3306, verify_port=3399, admin_schema='{env}', pool_table='')
+                  mysql='mysql', mysqld='mysqld', mysqldump='mysqldump', bin=str(tmp_path), donor_port='3306', verify_port='3399', admin_schema='{env}', pool_table='')
     init, serve, dump, load = argvs
     assert '--initialize-insecure' in init and {'--skip-log-bin', '--innodb-file-per-table=ON'} <= set(serve) and load[0] == 'mysql'
     assert {'--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events'} <= set(dump) and dump[-2:] == ['--databases', 'shop']
