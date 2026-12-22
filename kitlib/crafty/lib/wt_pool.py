@@ -1902,7 +1902,7 @@ def _wt_remove_cli(d):
 
 
 def sync_repo(repo, dry_run=False):
-    """-> {repo, at, ff, diverged, dirty, pruned, warmed, maint, err[, warm, shrunk, maintLock]}; written to wt-slots/sync/<repo>.json."""
+    """one repo's pool sync -> {repo, at, ff, diverged, dirty, pruned, warmed, maint, err[, warm, shrunk, maintLock]}; written to wt-slots/sync/<repo>.json."""
     import time
     from _kit.leases import new_lease
     from _kit.proc import pid_start

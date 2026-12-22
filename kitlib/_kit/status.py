@@ -12,8 +12,8 @@ from .jsonio import read_json, write_atomic
 from .markdown import s_
 from .os_ import memo
 
-_JSON_MEMO = None   # $script:KitJsonMemo: on during one sweep (sweep_memo)
-_LIVE = {}          # 15 s per key
+_JSON_MEMO = None   # on during one sweep (sweep_memo)
+_LIVE = {}          # _live_cached: 15 s per key
 
 
 # ---- times: datetime reads

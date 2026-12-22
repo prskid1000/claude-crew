@@ -819,7 +819,7 @@ def item_holds(task, items, tracking=None):
             else:
                 free.append(p)
     try:
-        from bossy.lib.outcomes import planned_areas   # in-function: outcomes imports this module
+        from bossy.lib.outcomes import planned_areas   # bossy may be absent: ImportError -> no planned areas
         pl = planned_areas(task, _d(tracking.get(task)).get('planReleased')) if task in tracking else []
     except ImportError:
         pl = []

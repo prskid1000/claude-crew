@@ -397,7 +397,7 @@ def dep_source_flags():
 
 
 def _background(name, skill, a):
-    """the last finished run's lines, a fresh run behind; [] before the first run."""
+    """the last finished run's lines, a fresh run behind; [] while a run is still going."""
     from crafty.lib import supervise_report
     return [str(x) for x in (supervise_report.background_call(name, proc.kit_entry(skill), a) or [])]
 

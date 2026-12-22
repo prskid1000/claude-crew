@@ -189,7 +189,7 @@ def gpu_state():
 
 
 def save_gpu_state(file, st):
-    """write it; log the dropped leases (holder process ended)."""
+    """write the GPU state; log the dropped leases (holder process ended)."""
     write_atomic(file, dumps(st))
     for d in _GPU['dropped']:
         write_lease_log('release', 'gpu', d.get('kind'), {'agent': d.get('holder'), 'at': d.get('at')}, 'holder process ended')
@@ -393,7 +393,7 @@ def lock_state():
 
 
 def save_lock_state(st):
-    """write it; log the dropped holders (holder process ended)."""
+    """write the lock state; log the dropped holders (holder process ended)."""
     write_atomic(lock_file(), dumps(st))
     for d in _LOCK['dropped']:
         write_lease_log('release', 'lock', d.get('lock'), {'agent': d.get('holder'), 'at': d.get('at')}, 'holder process ended')

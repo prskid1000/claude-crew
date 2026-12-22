@@ -236,7 +236,7 @@ def local_model_ids(env_map, rest, model):
 
 
 def format_token_ref(ref):
-    """a value put there by mistake is never shown."""
+    """an env:<VAR> | secret:<name> ref as is; a value put there by mistake is never shown."""
     return ref if re.match(r'^(env|secret):\w', ref or '', re.I) else '<a value, ignored: use env:<VAR> | secret:<name>>' if ref else ''
 
 
@@ -436,7 +436,7 @@ def local_model_seats():
 
 
 def format_local_env(env_map, token):
-    """secret-named values redacted."""
+    """env_map for display: secret-named values redacted."""
     return {k: (v if not local_secret_name(k) else '<redacted>' if token else '<placeholder: no token>') for k, v in env_map.items()}
 
 

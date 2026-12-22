@@ -24,7 +24,7 @@ def md_link(url, text='open'):
 
 
 def md_to_plain(text):
-    """for tracker fields that show text as typed."""
+    """markdown links, bold and code marks as plain text, for tracker fields that show text as typed."""
     t = re.sub(r'\[([^\]\n]+)\]\((https?://[^)\s]+)\)', lambda m: m.group(2) if m.group(1) == m.group(2) else f'{m.group(1)} ({m.group(2)})', s_(text))
     return re.sub(r'`([^`\n]+)`', r'\1', re.sub(r'\*\*([^*\n]+)\*\*', r'\1', t, flags=re.I))
 
