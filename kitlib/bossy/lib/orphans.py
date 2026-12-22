@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-121 helpers · L124-238 work · L241-260 slot · L263-327 records · L330-359 flags · L362-394 status agents ·
-  L397-419 verb"""
+Sections: L30-121 helpers · L124-239 work · L242-261 slot · L264-328 records · L331-360 flags · L363-395 status agents ·
+  L398-420 verb"""
 import datetime, json, os, re, time
 import os.path as osp
 from typing import Literal
@@ -166,7 +166,8 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         if mins < grace:
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
-        fix, pf = bool(auto_fix and ts and mins >= rescue and (may_rescue is None or may_rescue())), ''
+        held = any(_holder_state(r) is True for r in all_ if orphan_live(p, b, [r]))   # a claiming row's session process lives (a sweep may have marked it left): never touched
+        fix, pf = bool(auto_fix and ts and mins >= rescue and not held and (may_rescue is None or may_rescue())), ''
         sec = [x for x in dirty if x.startswith('??') and host.secret_named(osp.basename(x[3:].strip('"')))]
         gd = _g1(p, 'rev-parse', '--absolute-git-dir')
         add = [_path_of(x) for x in dirty if x not in sec]
@@ -328,7 +329,7 @@ def orphan_records(kit=None, dropped=None):
 
 
 # ---- flags: supervise and SessionStart
-RESCUE_SEC = 60   # a rescue starts with its commit's timeout left (the pre-commit lint hit it 12-22); later ones wait a beat
+RESCUE_SEC = 180   # one rescue's worst case: commit (60 s, the pre-commit lint hit it 12-22) + push (120 s); else it waits a beat
 
 
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):

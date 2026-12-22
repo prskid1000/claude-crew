@@ -636,7 +636,8 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     assert got == [('web-1', 'devy-1', 'parked'), ('web-1', 'devy-2', 'parked')]
     assert [r['state'] for r in rows] == ['WAITING', 'WAITING', 'STUCK'] and not list(sr.stuck_flags(rows[:2], datetime.datetime.now(), 30))
     tx = lambda n: f'C:/p/s/subagents/agent-{n}.jsonl'   # a turn end quiet past idle.beatMinutes: returned, unless its own background shell runs
-    shells = {'1@a': {'tx': tx('w'), 'bg': True}, '2@a': {'tx': tx('e'), 'bg': True, 'ended': True}, '3@a': {'tx': tx('f'), 'bg': False}}
+    shells = {f'{os.getpid()}@a': {'tx': tx('w'), 'bg': True}, '2@a': {'tx': tx('e'), 'bg': True, 'ended': True}, '3@a': {'tx': tx('f'), 'bg': False},
+              f'{2 ** 22 + 7}@a': {'tx': tx('f'), 'bg': True}}   # f: its shell's process is gone since the last sweep
     sw = sv.Sweep(datetime.datetime.now().timestamp(), {'shells': shells}, True, 'server')
     sw.entries = [{'session': n, 'agent': n} for n in 'wefx']
     at = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).isoformat()
@@ -644,12 +645,23 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     assert [e['agent'] for e in sv.returned(sw, rows)] == ['e', 'f']
     bd = paths.kit_path('board', create=True)   # sec_board: a quiet row whose run's other agents all left (12-22: kitties left while waiting)
     for n, run, j, st in (('k1', 'r1', 1, 'working'), ('v1', 'r1', .9, 'left'), ('p2', 'r2', 1, 'left'), ('s2', 'r2', .8, 'working'),
-                          ('w', 'r3', .8, 'working'), ('v3', 'r3', 1, 'left')):   # quiet 48-60 min: stale, short of the 120 min rule
+                          ('w', 'r3', .8, 'working'), ('v3', 'r3', 1, 'left'),   # quiet 48-60 min: stale, short of the 120 min rule
+                          ('k4-old', 'r4', 1, 'left'), ('v4', 'r4', .95, 'left'), ('k4', 'r4', .9, 'working')):   # k4 re-joined after its reviewer
         with open(osp.join(bd, f'{n}.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'agent': n, 'session': n, 'run': run, 'status': st, 'joined': at(j), 'beat': at(j), 'transcript': tx(n)}, fh)
+            json.dump({'agent': n.split('-')[0], 'session': n, 'run': run, 'status': st, 'joined': at(j), 'beat': at(j), 'transcript': tx(n)}, fh)
     sv.sec_board(sw)
-    left = sorted(n for n in ('k1', 's2', 'w') if json.load(open(osp.join(bd, f'{n}.json'), encoding='utf-8'))['status'] == 'left')
-    assert left == ['s2']   # k1 owns its run (its reviewer joined later); w waits on its own background shell
+    left = sorted(n for n in ('k1', 's2', 'w', 'k4') if json.load(open(osp.join(bd, f'{n}.json'), encoding='utf-8'))['status'] == 'left')
+    assert left == ['s2']   # k1 owns its run (its reviewer joined later); k4 keeps its first join; w waits on its own background shell
+
+
+def test_sweep_phase_times_each_flags_hook(monkeypatch):   # Sweep.phase: the calls log's seconds per flags hook
+    from bossy.lib import supervise as sv
+    sw = sv.Sweep(1000.0, {})
+    ticks = iter([10.0, 13.5, 14.0])
+    monkeypatch.setattr(sv.time, 'time', lambda: next(ticks))
+    for t in ('bossy.lib.orphans:supervise_flags_orphans', 'bossy.lib.waits:supervise_flags_waits', ''):
+        sw.phase(t)
+    assert sw.hook_secs == {'supervise_flags_orphans': 3.5, 'supervise_flags_waits': 0.5}
 
 
 def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing

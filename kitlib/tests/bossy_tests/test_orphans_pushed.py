@@ -35,6 +35,9 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch, or
     tx.write_text('{}', encoding='utf-8')
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[{'agent': 'k', 'run': 'ck2', 'status': 'left', 'transcript': str(tx)}], grace_min=10, rescue_min=10)
     assert git(c2, 'diff', '--cached', '--name-only').stdout.split() == ['n.txt'] and not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'ck2-.claude.json'))
+    orphans.orphan_work(auto_fix=True, kit=str(kc), board=[{'agent': 'k', 'run': 'ck2', 'status': 'left', 'holderPid': os.getpid(), 'beat': '2026-01-01T00:00:00Z'}],
+                        grace_min=10, rescue_min=10)   # marked left, its session process lives: recorded, never committed or reset
+    assert git(c2, 'diff', '--cached', '--name-only').stdout.split() == ['n.txt'] and not git(org, 'branch', '--list', 'kit/ck2').stdout.strip()
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10, may_rescue=lambda: False)   # the sweep's time is up
     assert not git(org, 'branch', '--list', 'kit/ck2').stdout.strip()   # recorded only: rescued next beat
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10)
@@ -138,7 +141,7 @@ def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch)
     assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'slot-t1.json'))
     got = []   # the sweep's deadline gates a rescue: under RESCUE_SEC left, recorded only
     monkeypatch.setattr(orphans, 'orphan_work', lambda **k: got.append(k['may_rescue']()))
-    for left in (30, 300):
+    for left in (150, 300):
         orphans.supervise_flags_orphans(kit=str(tmp_path), board=[], sw=type('S', (), {'deadline': orphans.time.time() + left})())
     assert got == [False, True]
 

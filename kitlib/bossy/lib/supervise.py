@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-147 context · L150-277 workflows · L280-398 board · L401-509 status · L512-638 tracker ·
-  L641-776 QA · L779-816 decisions · L819-872 retro · L875-909 anomalies · L912-1056 sweep · L1059-1096 server ·
-  L1099-1259 heartbeat
+Sections: L27-30 helpers · L33-147 context · L150-277 workflows · L280-398 board · L401-511 status · L514-640 tracker ·
+  L643-778 QA · L781-818 decisions · L821-874 retro · L877-911 anomalies · L914-1058 sweep · L1061-1098 server ·
+  L1101-1261 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -424,8 +424,10 @@ def _norm_tx(f):
 
 
 def waiting_tx(sw):
-    """Transcripts with a live background shell or Monitor of their own: a quiet agent waiting for that notice, never finished."""
-    return {_norm_tx(s['tx']) for s in (sw.state.get('shells') or {}).values() if isinstance(s, dict) and s.get('tx') and s.get('bg') and not s.get('ended') and not s.get('killed')}
+    """Transcripts with a live background shell or Monitor of their own: a quiet agent waiting for that notice, never finished.
+    The last sweep's shells (guards runs later), each still alive now; one started since wrote its transcript: not quiet."""
+    return {_norm_tx(s['tx']) for k, s in (sw.state.get('shells') or {}).items() if isinstance(s, dict) and s.get('tx') and s.get('bg') and not s.get('ended')
+            and not s.get('killed') and str(k).split('@')[0].isdigit() and proc.pid_alive(int(str(k).split('@')[0]))}
 
 
 def returned(sw, rows):
