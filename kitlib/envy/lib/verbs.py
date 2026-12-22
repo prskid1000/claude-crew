@@ -2,8 +2,8 @@
 migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, refresh, teardown, restore, lanes, _exec)
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-42 base · L45-90 value formatting · L93-108 lane names in shown text · L111-141 process / lease / pool helpers ·
-  L144-428 verb helpers · L431-548 the verb · L551-779 verb bodies · L782-1214 service verb bodies · L1217-1237 entry verbs"""
+Sections: L15-33 base · L36-81 value formatting · L84-99 lane names in shown text · L102-132 process / lease / pool helpers ·
+  L135-419 verb helpers · L422-539 the verb · L542-770 verb bodies · L773-1205 service verb bodies · L1208-1228 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -13,17 +13,8 @@ from envy.lib import config, kitlib, state
 
 
 # ---- base: shared helpers of this module
-class _Lazy:
-    """A sibling module imported on first use: siblings are written in parallel and import this one back."""
-    def __init__(self, n):
-        self._n = n
-
-    def __getattr__(self, a):
-        return getattr(importlib.import_module('envy.lib.' + self._n), a)
-
-
 code, db, procs, daemon, cleanup, shared_builds, db_engines, db_presets, lane_standard, tenant_models, tenant_schema = (
-    _Lazy(n) for n in ('code', 'db', 'procs', 'daemon', 'cleanup', 'shared_builds', 'db_engines', 'db_presets', 'lane_standard', 'tenant_models', 'tenant_schema'))
+    kitlib.Lazy(n) for n in ('code', 'db', 'procs', 'daemon', 'cleanup', 'shared_builds', 'db_engines', 'db_presets', 'lane_standard', 'tenant_models', 'tenant_schema'))
 
 ENVY_VERBS = ['help', 'envs', 'status', 'doctor', 'deploy', 'wait', 'use', 'release', 'promote', 'task', 'logs', 'events', 'migrations', 'sql', 'dbtemp', 'mark',
               'marks', 'restore', 'seed', 'teardown', 'cleanup', 'up', 'unhold', 'restart', 'down', 'drop', 'refresh', 'lanes', '_exec']

@@ -151,7 +151,7 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
     app_dir_given = app_dir is not None
     app_dir = app_dir or str(app.get('appDir') or '')
     task = task or str(app.get('buildTask') or '')
-    gw = 'gradlew.bat' if os.name == 'nt' else 'gradlew'   # the gate runs .\gradlew.bat or ./gradlew
+    gw = 'gradlew.bat' if IS_WIN else 'gradlew'   # the gate runs .\gradlew.bat or ./gradlew
     cmd = str(app.get('buildCmd') or '')   # a non-Gradle kind or a custom command: no Gradle / Java steps
     if build_args is None:   # -BuildArgs given (install's all-ABI fallback): as passed
         build_args = str(app.get('buildArgs') or '')

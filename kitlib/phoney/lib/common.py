@@ -1,8 +1,8 @@
-"""phoney shared helpers: verb errors, output, child verbs, the gate, detached starts, the phone-lease mutex; processes, files,
+"""phoney shared helpers: verb errors, output, child verbs, the gate, the phone-lease mutex; processes, detached starts, files,
 names, leases, GPU and memory come from _kit (os_, config, net, clock) and crafty/lib/android_sdk.py.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-96 base · L99-118 kit scripts · L121-135 detached starts · L138-141 mutex"""
-import datetime, os, subprocess, sys, time
+Sections: L20-96 base · L99-118 kit scripts · L121-124 mutex"""
+import datetime, os, sys, time
 import os.path as osp
 
 from _kit import cli
@@ -116,23 +116,6 @@ def show_output(r):
 def gate(*args, timeout=LONG):
     """Run crafty.py gate (memory gate) -> ExeResult."""
     return run_exe(sys.executable, ['-X', 'utf8', CRAFTY_PY, 'gate', *[str(a) for a in args]], timeout=timeout)
-
-
-# ---- detached starts: a child that outlives this verb (stdout to a file, Windows job breakaway: _kit start_detached has neither)
-def start_detached(path, args, cwd, log_file=None, stdout=None):
-    """Spawn a detached windowless child process that survives caller exit, returning its pid; output to stdout, else log_file."""
-    from _kit.proc import spawn_hidden
-    if IS_WIN:
-        stdout = stdout or (open(log_file, 'w') if log_file else subprocess.DEVNULL)
-        kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.STDOUT if log_file else subprocess.DEVNULL)
-        try:
-            p = spawn_hidden([path, *map(str, args)], extra=0x01000000, **kw)   # BREAKAWAY_FROM_JOB
-        except OSError:
-            p = spawn_hidden([path, *map(str, args)], **kw)   # a job without breakaway rights
-        return p.pid
-    out = stdout or open(log_file or os.devnull, 'w')   # POSIX: own session, no console window
-    p = spawn_hidden([path, *map(str, args)], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
-    return p.pid
 
 
 # ---- mutex: the phone-lease mutex, the same named one phoney.py takes

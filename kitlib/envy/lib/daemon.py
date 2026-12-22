@@ -1,12 +1,12 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-152 _kit stand-ins · L155-577 train worker · L580-769 restore and record · L772-1112 entry"""
-import datetime, json, math, os, sys, time, traceback, uuid
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-538 train worker · L541-730 restore and record · L733-1075 entry"""
+import contextlib, datetime, json, math, os, sys, time, traceback, uuid
 import os.path as osp
 
-from _kit import clock, config as kc, gate, jsonio, params, proc, os_
+from _kit import clock, config as kc, gate, jsonio, params, paths, proc, os_
 from _kit.fmt import first_line
-from envy.lib import config, state, code, db, procs, shared_builds, db_presets, lane_standard
+from envy.lib import config, state, code, db, procs, shared_builds, db_presets, lane_standard, kitlib
 
 ENVY_DIR = osp.dirname(osp.dirname(osp.abspath(__file__)))   # $PSScriptRoot: workers start here
 E = ''
@@ -66,45 +66,6 @@ def _wait_file_change(f, seconds):
         time.sleep(1)
         if i >= 2 and mt() != t0:
             return
-
-
-class _Mutex:
-    """[Threading.Mutex] Global\\kit-localenv-loop-<e> (Windows: same name as the old script loop's); POSIX: a flock."""
-    def __init__(self, name):
-        self.name, self.h, self.fh = name, None, None
-
-    def acquire(self):
-        if os.name == 'nt':
-            import ctypes
-            from ctypes import wintypes
-            k = ctypes.WinDLL('kernel32', use_last_error=True)
-            k.CreateMutexW.restype = wintypes.HANDLE
-            k.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
-            k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-            k.WaitForSingleObject.restype = wintypes.DWORD
-            self.k = k
-            self.h = k.CreateMutexW(None, False, 'Global\\' + self.name)
-            if not self.h:
-                return False
-            return k.WaitForSingleObject(self.h, 0) in (0, 0x80)   # 0x80: abandoned counts as owned
-        import fcntl
-        from _kit import paths
-        self.fh = open(osp.join(paths.kit_path('tmp', create=True), self.name + '.lock'), 'w')
-        try:
-            fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return True
-        except OSError:
-            return False
-
-    def release(self):
-        try:
-            if self.h:
-                self.k.ReleaseMutex(self.h)
-                self.k.CloseHandle(self.h)
-            if self.fh:
-                self.fh.close()
-        except Exception:
-            pass
 
 
 class _Tee:
@@ -871,7 +832,7 @@ def _cfg_readable():
 
 # ==== env loop
 def _loop(e):
-    mx = _Mutex(f'kit-localenv-loop-{e}')
+    mx = kitlib.NamedLock(f'kit-localenv-loop-{e}', osp.join(paths.kit_path('tmp', create=True), f'kit-localenv-loop-{e}.lock'))
     if not mx.acquire():
         return
     pid = os.getpid()
@@ -1107,6 +1068,8 @@ def _loop(e):
         try:
             state.update_state(e, ch)
         finally:
-            mx.release()
+            with contextlib.suppress(Exception):
+                mx.release()
+                mx.close()
             if reload:   # after the mutex: the new loop owns it
                 procs.start_pwsh(['_daemon', '-Env', e], ENVY_DIR, f'_daemon -Env {e}', config.log_file(e, 'loop'))

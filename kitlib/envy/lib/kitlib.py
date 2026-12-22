@@ -1,7 +1,8 @@
-"""envy lane names (wt_pool adapters), the helpers several envy modules share (values, local HTTP, warnings); the rest comes from _kit.
+"""envy lane names (wt_pool adapters), the helpers several envy modules share (values, local HTTP, warnings, sibling imports, the
+machine-wide named lock); the rest comes from _kit.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L10-23 lanes · L26-40 values · L43-62 http · L65-69 output"""
-import json, ssl, urllib.error, urllib.request
+Sections: L11-24 lanes · L27-41 values · L44-63 http · L66-70 output · L73-124 siblings and locks"""
+import importlib, json, os, ssl, time, urllib.error, urllib.request
 import os.path as osp
 
 from _kit import config
@@ -67,3 +68,57 @@ def warn(msg):
     """Print 'WARNING: <msg>' to stderr."""
     import sys
     print(f'WARNING: {msg}', file=sys.stderr)
+
+
+# ---- siblings and locks: a sibling module imported on first use, the machine-wide named lock
+class Lazy:
+    """A sibling module imported on first use: siblings import each other back."""
+    def __init__(self, n):
+        self._n = n
+
+    def __getattr__(self, a):
+        return getattr(importlib.import_module('envy.lib.' + self._n), a)
+
+
+class NamedLock:
+    """A machine-wide lock: Windows the named mutex Global\\<name> (the old scripts took the same one); POSIX a flock on path."""
+    def __init__(self, name, path):
+        self.h = self.fh = None
+        if os.name == 'nt':
+            import ctypes
+            k = ctypes.windll.kernel32
+            k.CreateMutexW.restype = ctypes.c_void_p
+            k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+            k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+            k.ReleaseMutex.argtypes = k.CloseHandle.argtypes = [ctypes.c_void_p]
+            self.k, self.h = k, k.CreateMutexW(None, 0, 'Global\\' + name)
+        else:
+            self.fh = open(path, 'a+')
+
+    def acquire(self, sec=0):
+        """Take it within sec seconds (0: one try) -> True when held."""
+        if os.name == 'nt':
+            return bool(self.h) and self.k.WaitForSingleObject(self.h, int(sec * 1000)) in (0, 0x80)   # 0x80 abandoned: ours now
+        import fcntl
+        until = time.time() + sec
+        while True:
+            try:
+                fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except OSError:
+                if time.time() >= until:
+                    return False
+                time.sleep(0.2)
+
+    def release(self):
+        if os.name == 'nt':
+            self.k.ReleaseMutex(self.h)
+        else:
+            import fcntl
+            fcntl.flock(self.fh, fcntl.LOCK_UN)
+
+    def close(self):
+        if os.name == 'nt':
+            self.k.CloseHandle(self.h)
+        else:
+            self.fh.close()

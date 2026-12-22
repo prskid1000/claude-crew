@@ -2,10 +2,10 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-83 files · L86-167 watch · L170-277 processes · L280-337 spend · L340-487 links · L490-543 tools · L546-582 env ·
-  L585-650 flagged
+Sections: L20-83 files · L86-167 watch · L170-277 processes · L280-337 spend · L340-487 links · L490-551 tools · L554-590 env ·
+  L593-658 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import base64, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
+import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
 from . import paths
@@ -529,12 +529,20 @@ def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=Fa
     return found
 
 
-def start_detached(file_path, args=(), cwd=None, log=''):
-    """Start a detached background process surviving caller exit -> pid."""
-    cwd = cwd or os.getcwd()
-    if os.name == 'nt':
-        return spawn_hidden([file_path, *map(str, args)], cwd=cwd, close_fds=True,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+def start_detached(file_path, args=(), cwd=None, log='', stdout=None, breakaway=False):
+    """Start a detached background process surviving caller exit -> pid. Output: stdout (an open file or DEVNULL), else log
+    (stderr too), else none on Windows and a temp log on POSIX; breakaway: leave the caller's Windows job when it allows."""
+    cwd, argv = cwd or os.getcwd(), [file_path, *map(str, args)]
+    if os.name == 'nt' or stdout is not None:
+        out = subprocess.DEVNULL if stdout is None and not log else stdout or open(log, 'w')
+        err = subprocess.STDOUT if log or os.name != 'nt' else subprocess.DEVNULL
+
+        def go(extra=0):
+            return spawn_hidden(argv, extra=extra, cwd=cwd, close_fds=True, stdin=subprocess.DEVNULL, stdout=out, stderr=err).pid
+        if breakaway:
+            with contextlib.suppress(OSError):
+                return go(0x01000000)   # CREATE_BREAKAWAY_FROM_JOB; a job without breakaway rights refuses it
+        return go()
     if not log:
         log = osp.join(temp_dir(), f'kit-bg-{osp.splitext(osp.basename(file_path))[0]}-{os.getpid()}.log')
     script = 'cd "$1" || exit 1; log=$2; shift 2; s=; command -v setsid >/dev/null 2>&1 && s=setsid; $s nohup "$@" >"$log" 2>&1 </dev/null &'

@@ -10,12 +10,12 @@ from _kit.config import split_list
 from _kit.jsonio import dumps, read_text, write_atomic
 from _kit.locks import locked
 from _kit.paths import kit_path
-from _kit.os_ import stop_process
+from _kit.os_ import start_detached, stop_process
 from _kit.params import num as pnum
 from _kit.proc import pid_start
 
 from . import arrange as arrange_mod
-from .common import (IS_WIN, Throw, as_list, created, exe, gate, now_s, num, say, show_output as _show, start_detached, swarm, throws,
+from .common import (IS_WIN, Throw, as_list, created, exe, gate, now_s, num, say, show_output as _show, swarm, throws,
                      wait_poll, warn)
 from .config import PHONE_GB, avd_elsewhere, emu_procs, lane_avd, lane_cap, lane_up, resolve_lane, snapshot_flag, swarm_config
 
@@ -111,13 +111,13 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
                 a.append('-no-window')
             if IS_WIN:   # not our child (survives tool timeouts), no window
                 try:
-                    start_detached(c['emulator'], a, osp.dirname(c['emulator']))
+                    start_detached(c['emulator'], a, osp.dirname(c['emulator']), breakaway=True)
                 except OSError as e:
                     raise Throw(f'could not start {name} ({e})') from None
             else:
                 if not osp.exists(c['emulator']):
                     raise Throw(f"no emulator at {c['emulator']} - set ANDROID_HOME (or ANDROID_SDK_ROOT)")
-                start_detached(c['emulator'], a, osp.dirname(c['emulator']), log_file=osp.join(c['out'], f'emulator-{name}.log'))
+                start_detached(c['emulator'], a, osp.dirname(c['emulator']), log=osp.join(c['out'], f'emulator-{name}.log'))
             say(f'{name} booting on {serial} ...')
             # gate ledger entry: the booting emulator's memory
             wait_poll(3)

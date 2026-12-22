@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-16 base · L19-68 models · L71-194 column · L197-212 instance · L215-315 envy.py tenant"""
+Sections: L14-16 base · L19-68 models · L71-200 column · L203-218 instance · L221-321 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -163,12 +163,18 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
         w = f"{s['column']} IS NOT NULL AND {s['column']} NOT IN ({inn or 'NULL'})"
         n = kitlib.count(db_presets.db_sql(e, f"SELECT COUNT(*) FROM {s['table']} WHERE {w}"))
         if n:
-            plan.append({'table': s['table'], 'rows': n, 'where': w})
+            plan.append({'line': f"{s['table']} {n} row(s) of no live tenant", 'target': s['table'], 'where': w, 'event': {'table': s['table'], 'rows': n}})
+    yield from apply_orphan_plan(e, plan, dry_run, no_mark)
+
+
+def apply_orphan_plan(e, plan, dry_run, no_mark, run=None):
+    """Orphan rows of each model: a line per plan row ({line, target, where, event}), a restore mark first, the deletes (run(e, sql, sec):
+    the model's SQL call, default db_sql), the total."""
     if not plan:
         yield f'[{e}] tenant orphans: none'
         return
     for p in plan:
-        yield f"[{e}] tenant orphans: {p['table']} {p['rows']} row(s) of no live tenant{' (dry run)' if dry_run else ''}"
+        yield f"[{e}] tenant orphans: {p['line']}{' (dry run)' if dry_run else ''}"
     if dry_run:
         return
     if not no_mark:
@@ -176,9 +182,9 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
         if mk:
             yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings them back'
     for p in plan:
-        db_presets.db_sql(e, f"DELETE FROM {p['table']} WHERE {p['where']}", 600)
-        config.event(e, 'tenant-orphans', {'table': p['table'], 'rows': p['rows']})
-    yield f"[{e}] tenant orphans deleted: {sum(p['rows'] for p in plan)} row(s)"
+        (run or db_presets.db_sql)(e, f"DELETE FROM {p['target']} WHERE {p['where']}", 600)
+        config.event(e, 'tenant-orphans', p['event'])
+    yield f"[{e}] tenant orphans deleted: {sum(p['event']['rows'] for p in plan)} row(s)"
 
 
 def get_tenant_column_tables(e):

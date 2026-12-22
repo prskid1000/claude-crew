@@ -3,8 +3,8 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
 verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L19-26 private stand-ins · L29-75 mysql / mariadb ·
-  L78-101 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L104-405 engines"""
+Sections: L19-26 private stand-ins · L29-81 mysql / mariadb ·
+  L84-107 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L110-411 engines"""
 import glob, os, re, time
 import os.path as osp
 
@@ -53,26 +53,32 @@ def db_conn(e):
             'mysqldump': osp.join(b, 'mysqldump') if b else 'mysqldump'}
 
 
+def mysql_lines(exe, argv, sql, sec, env):
+    """One statement + an end marker on stdin (never -e: a long statement overflows the command line) -> (run, its output lines;
+    None when it exited 0 without the marker). The Windows client under CPU load exited 0 and lost buffered output: --unbuffered."""
+    with config.with_env(env):
+        r = proc.run_exe(exe, [*argv, '-N', '-B', '--unbuffered'], sec, stdin=f"{sql.rstrip().rstrip(';')};\nSELECT '__kit_rows_end__';\n")
+    lines = [x for x in re.split(r'\r?\n', r.out or '') if x]
+    return r, lines[:-1] if lines and lines[-1] == '__kit_rows_end__' else None
+
+
 def mysql_statement(e, sql, sec=120):
     """One statement through the mysql client (MYSQL_PWD from the env file) -> rows of fields; raises on failure.
-    The Windows client under CPU load exited 0 and lost buffered output: --unbuffered + an end marker (a read retries, a write raises)."""
-    c, end_mark = db_conn(e), '__kit_rows_end__'
+    A lost end marker: a read retries, a write raises."""
+    c = db_conn(e)
     read = bool(re.match(r'^\s*(SELECT|SHOW|WITH)\b', sql, re.I)) and not re.search(
         r'(?i)\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|TRUNCATE|CALL|KILL|SET|OUTFILE|DUMPFILE)\b|;\s*\S', sql)
     t = 1
     while True:
-        with config.with_env(config.env_vars(e, {})):   # stdin, never -e: a long statement overflows the command line
-            r = proc.run_exe(c['mysql'], ['-h', c['host'], '-P', c['port'], *c['userArgs'], '-N', '-B', '--unbuffered'], sec,
-                             stdin=f"{sql.rstrip().rstrip(';')};\nSELECT '{end_mark}';\n")
+        r, lines = mysql_lines(c['mysql'], ['-h', c['host'], '-P', c['port'], *c['userArgs']], sql, sec, config.env_vars(e, {}))
         if r.code:
             raise RuntimeError(f"mysql: {r.err if r.err else r.out}")
-        lines = [x for x in re.split(r'\r?\n', r.out or '') if x]
-        if lines and lines[-1] == end_mark:
+        if lines is not None:
             break
         if not read or t >= 3:
             raise RuntimeError(f"mysql: exit 0 without the end marker ({'3 tries' if read else 'a write: not retried, it may have run'}): {sql[:80]}")
         t += 1
-    return [x.split('\t') for x in lines[:-1]]
+    return [x.split('\t') for x in lines]
 
 
 # ---- other clients (postgres, sqlserver, sqlite, oracle, mongodb): the statement on stdin (None = argv only), rows = output lines
