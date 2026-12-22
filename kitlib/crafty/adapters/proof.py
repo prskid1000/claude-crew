@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-220 gaps · L223-334 wraps · L337-432 matrix scope · L435-661 preflight · L664-982 verb"""
+Sections: L16-220 gaps · L223-334 wraps · L337-432 matrix scope · L435-661 preflight · L664-984 verb"""
 import json, os, re, sys
 
 DT = None
@@ -671,6 +671,8 @@ def proof_cmd(argv):
     if not (tid or br) or argv[:1] in (['-h'], ['--help']):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    if tid and not on() and '--impact' not in argv and '--preflight' not in argv:
+        print(f'proof {tid}: no cases (steps.docs off): nothing ran')   # learny-14: a silent exit 0 read as proven; the exit stays 0 for the merge gates
     if not tid or not on() or (DT.step('steps.dev.impactMap', DT.CFG) == 'off' if '--impact' in argv else '--preflight' not in argv and proof_mode() == 'off'):
         return 0   # no task branch, no testing-docs flow, or its leaf off (steps.dev.impactMap / steps.dev.proof): nothing to prove
     if '--preflight' in argv:

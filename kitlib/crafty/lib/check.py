@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L21-69 lock · L72-163 repo · L166-223 python env · L226-325 e2e lanes · L328-524 e2e · L527-555 migrations ·
-  L558-797 steps
+  L558-805 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -605,6 +605,14 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     st = st or (kit_stack(dd) if step == 'test' else None)   # other kit steps: refused, never an empty pass
     if st and st['stack'] == 'kit' and (all_tests or not tests):
         cli.fail('Check', 'a kit checkout: -Step test needs -Tests <files>; the whole suite runs only through kitlib/tests/kit_tests.py (rule-full-near)')
+    if st and st['stack'] == 'kit':   # learny-14: -Tests paths resolve against the checkout root, else name the kitlib/tests path
+        fix = []
+        for t in [x for x in re.split(r'[,\s]+', tests) if x]:
+            c = [p for p in (osp.join(st['dir'], t), osp.join(st['dir'], 'kitlib', 'tests', osp.basename(t))) if osp.isfile(p)]
+            if not c:
+                cli.fail('Check', f'-Tests {t}: no such file under {st["dir"]}; kit tests live in kitlib/tests/ (e.g. kitlib/tests/{osp.basename(t)})')
+            fix.append(c[0])
+        tests = ' '.join(f'"{p}"' if ' ' in p else p for p in fix)
     if not st:
         cli.fail('Check', f'No known stack under {dd} (up to the git root): add a .claude-stack.json')
         raise SystemExit(1)   # fail exits; keeps st non-None below

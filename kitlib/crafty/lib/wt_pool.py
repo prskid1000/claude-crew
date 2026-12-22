@@ -2,8 +2,8 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-77 slots · L80-128 worktrees · L131-450 lanes · L453-662 names · L665-752 helpers ·
-  L755-1210 branches · L1213-1243 sweep · L1246-1375 pool · L1378-1748 lease · L1751-1882 release · L1885-2125 sync ·
-  L2128-2241 pool verb · L2244-2476 sweep verb · L2479-2532 progress
+  L755-1210 branches · L1213-1243 sweep · L1246-1375 pool · L1378-1753 lease · L1756-1887 release · L1890-2130 sync ·
+  L2133-2246 pool verb · L2249-2481 sweep verb · L2484-2537 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -1528,7 +1528,12 @@ def wt_lease(o):
             remote_branch = git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
             local_branch = git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
         if bad:
+            try:
+                good = ti.task_branch(o.task) if o.task else ''   # learny-14: the error names a valid branch for the item
+            except Exception:
+                good = ''
             raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
+                          + (f"valid name: {good}; " if good else '')
                           + (f"here {o.branch} is a task id: wt lease -Task {o.branch} (no -Branch) makes the standard name; " if _is_task_id(o.branch) else '')
                           + "a branch outside it on purpose: -Override '<why>'")
         try:
