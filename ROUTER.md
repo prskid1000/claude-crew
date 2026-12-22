@@ -17,7 +17,7 @@ for R6.
 | R8 | Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents | `/testy` |
 | R18 | A question, explanation, analysis, plan, or how the kit fits (README); no code change | direct |
 
-<!-- at start: - **R9-R21** (before R18): a person tests by hand, one check, local env, phones, a review, module audit, data, env watch, research, video, reverse-engineering, set me up / my role, mode or a switch; approvals: Read ROUTER.md "More rows". -->
+<!-- at start: - **R9-R21** (before R18): hand tests, one check, local env, phones, a review, module audit, data, env watch, research, docs, video, reverse-engineering, set me up / my role, mode or a switch; approvals: Read ROUTER.md "More rows". -->
 ### More rows (checked before R18; outside the SessionStart context)
 
 | # | Conditions (all hold) | Target |
@@ -30,7 +30,7 @@ for R6.
 | R14 | Static audit of one module (bugs, performance, tech debt) | `revy` agent (kind module) |
 | R15 | Data: test data cleanup, a build or test failing on setup data, migration data, local DB mark / restore / seed, backfill, data check | `datay` agent |
 | R16 | Watch a deployed env: errors, logs, monitoring after a deploy, nightly sweep, an owner's error report or screenshot | `watchy` agent |
-| R17 | Research before building or deciding (options, library, licence, how X works) | `rechy` agent |
+| R17 | Research before building or deciding (options, library, licence, how X works), Claude Code or Claude API docs | `rechy` agent (never `claude-code-guide`: it reads whole pages; rechy curls `code.claude.com/docs/en/<page>.md` and greps one section) |
 | R19 | Understand a video, recording or screenshot | `vidy` agent |
 | R20 | Reverse-engineer a shipped app or binary without source (exe, APK, JS bundle, wasm, firmware, a capture) | `reversy` skill |
 | R22 | Never routed: every crew agent preloads it (`skills: crew` in agents/*.md) | `crew` skill |
