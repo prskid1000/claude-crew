@@ -121,7 +121,7 @@ class DirWatch:
         if not self.h:
             time.sleep(cap)
             return list(range(self.n))
-        t0 = time.time()
+        t0 = time.perf_counter()
         r = self.k.WaitForMultipleObjects(self.n, self.arr, False, int(cap * 1000))
         if 0 <= r < self.n:
             if r < self.nd:
@@ -135,7 +135,7 @@ class DirWatch:
         if r != 0x102:   # WAIT_FAILED: timed waits from now on
             self.close()
             return list(range(self.n))
-        time.sleep(max(0.0, cap - (time.time() - t0)))   # the cut ms and a tick-early wake: caller's ready() would spin until its end
+        time.sleep(max(0.0, cap - (time.perf_counter() - t0)))   # the cut ms and a tick-early wake: caller's ready() would spin until its end
         return []
 
     def close(self):
