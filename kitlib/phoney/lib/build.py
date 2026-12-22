@@ -1,8 +1,8 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
-Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets): its app.artifact.
+Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L29-249 base"""
-import datetime, glob, os, re, time
+Sections: L29-258 base"""
+import datetime, glob, os, re, shutil, time
 import os.path as osp
 
 from _kit import cli
@@ -34,8 +34,9 @@ def _gate_run(d, cmd):
     return r.code
 
 
-def _newest(paths, since=None):
-    fs = [p for p in paths if osp.isfile(p) and (since is None or osp.getmtime(p) >= since)]
+def _newest(paths, since=None, dirs=False):
+    """Newest file (dirs: or folder, a .app bundle) written since t0."""
+    fs = [p for p in paths if (osp.exists(p) if dirs else osp.isfile(p)) and (since is None or osp.getmtime(p) >= since)]
     return max(fs, key=osp.getmtime) if fs else None
 
 
@@ -193,11 +194,12 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
             if not str(app.get('localBuildCmd') or '').strip():
                 raise Throw(f"build -Local: app.kind {app.get('kind')} / app.buildCmd builds without the cleartext overlay: set swarm.config.json app.localBuildCmd (a build that allows http to the local env)")
             cmd = str(app['localBuildCmd'])
-        rc = _gate_run(app_dir, f"{cmd.replace('{gw}', gw if IS_WIN else './' + gw)} {build_args} > \"{log}\" 2>&1")
+        line = cmd.replace('{gw}', gw if IS_WIN else './' + gw).replace('{scheme}', str(app.get('scheme') or ''))   # {scheme}: the ios preset
+        rc = _gate_run(app_dir, f'{line} {build_args} > "{log}" 2>&1')
         if rc:
             say(*(read_text(log) or '').splitlines()[-15:])
             raise Throw(f'build failed (exit {rc}) - see {log}')
-        apk = _newest(glob.glob(osp.join(app_dir, str(app.get('artifact') or ''))), t0)
+        apk = _newest(glob.glob(osp.join(app_dir, str(app.get('artifact') or ''))), t0, dirs=True)
         if not apk:
             raise Throw(f"this build left no app.artifact {app.get('artifact')} under {app_dir}")
     else:
@@ -207,14 +209,21 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
 
 
 def _publish(c, apk, app_dir, task, branch, commit, dirty, local, shared, t0d):
-    """Copy the APK into apk/ (a peer with the same bytes: a link, not a second 100 MB write) and stamp it."""
-    apk_dir, x = c['apkDir'], '.apk'
+    """Copy the APK (ios: the .app folder) into apk/ (a peer with the same bytes: a link, not a second 100 MB write) and stamp it."""
+    apk_dir, x = c['apkDir'], osp.splitext(c['appFile'])[1]
     meta = {'branch': branch, 'commit': commit, 'appDir': app_dir, 'built': now_s()}
     took = f'Done in {round((datetime.datetime.now() - t0d).total_seconds() / 60)} min:'
-    peers = glob.glob(osp.join(apk_dir, '*.apk'))
-    put = lambda to: copy_file(apk, osp.join(apk_dir, to), peers=[p for p in peers if osp.isfile(p)])
+    peers = [p for p in glob.glob(osp.join(apk_dir, f'*{x}')) if osp.isfile(p)]
+
+    def put(to):
+        dst = osp.join(apk_dir, to)
+        if osp.isdir(apk):   # a .app bundle: replaced by a copy
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(apk, dst, symlinks=True)
+        else:
+            copy_file(apk, dst, peers=peers)
     safe = re.sub(r'[^\w.-]', '_', branch)
-    mb = round(osp.getsize(apk) / (1 << 20))
+    mb = round(osp.getsize(apk) / (1 << 20)) if osp.isfile(apk) else 0
     if local:   # never the shared APK; app-local.apk only from the env's code: origin/<app.branch> or a lane branch
         own = f'app-local-{safe}-{commit}{x}'
         put(own)

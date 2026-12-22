@@ -51,6 +51,24 @@ def test_lane_up_needs_a_udid_and_turn_minutes_default(kit_env, monkeypatch, tmp
         assert up._turn_minutes() == want, v
 
 
+def test_ios_up_down_take_lane_numbers_and_skip_arrange(kit_env, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from phoney.lib import ios
+    _ios(monkeypatch, tmp_path, False)
+    ios.swarm_config()['state'] = str(tmp_path / 'swarm.json')
+    calls, kids = [], []
+    monkeypatch.setattr(ios, 'simctl', lambda *a, **k: calls.append(a) or SimpleNamespace(out='', err='', code=0))
+    monkeypatch.setattr(ios, 'swarm', lambda *a, **k: kids.append(a) or SimpleNamespace(out='', err='', code=0))
+    monkeypatch.setattr(ios, 'turn', lambda *a: True)
+    monkeypatch.setattr(ios, 'lane_up', lambda l: False)
+    ios.up(lanes=['lane-01'], mode='None')
+    assert ('boot', 'U-1') in calls and kids == []   # no arrange child on ios
+    assert json.loads(read_text(tmp_path / 'swarm.json')) == [{'lane': 'L1', 'serial': 'U-1', 'ios': True}]
+    monkeypatch.setattr(ios, 'lane_up', lambda l: True)
+    ios.down(lanes=['lane-01'], keep_browsers=True)
+    assert ('shutdown', 'U-1') in calls
+
+
 def test_status_drops_a_dead_waiter_file_and_keeps_a_recent_one(kit_env, monkeypatch, tmp_path, capsys):
     phone, (d, wait_dir) = _ios(monkeypatch, tmp_path, False)
     dead, live = osp.join(wait_dir, 'test-t2.json'), osp.join(wait_dir, 'test-t3.json')

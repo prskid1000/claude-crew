@@ -1,6 +1,6 @@
 """phoney down: stop running lanes, remove adb port reverses, and kill headless test browsers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-52 down"""
+Sections: L18-57 down"""
 import re
 
 from _kit import cli
@@ -45,8 +45,13 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
         else:
             say(f'{name} not running')
     if not keep_browsers:
-        hc = [p for p in sys_procs(_BROWSERS) if re.search(r'(?i)--?headless|-juggler', p['CommandLine'] or '') and re.search('(?i)chrome-profiles', p['CommandLine'] or '')]
-        for p in hc:
-            stop_process(p['Id'])
-        say(f'killed {len(hc)} headless test browser processes')
+        kill_test_browsers()
     say(f'free RAM now {num(free_gb())} GB')
+
+
+def kill_test_browsers():
+    """Kill the headless test browsers (lib/browser.py profiles); ios.py down uses it too."""
+    hc = [p for p in sys_procs(_BROWSERS) if re.search(r'(?i)--?headless|-juggler', p['CommandLine'] or '') and re.search('(?i)chrome-profiles', p['CommandLine'] or '')]
+    for p in hc:
+        stop_process(p['Id'])
+    say(f'killed {len(hc)} headless test browser processes')

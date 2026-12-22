@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-164 helpers · L167-193 status · L196-364 acquire · L367-443 ensure / release · L446-460 verbs"""
+Sections: L23-164 helpers · L167-193 status · L196-382 acquire · L385-461 ensure / release · L464-478 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -249,6 +249,14 @@ def _take(c, d, wait_dir, wf, lanes, agent, holder, since, wait_rec, state):
 
 
 def _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk, reverse, cap):
+    """Queue for a lane, boot it, then install and report: three steps."""
+    got, lanes, wf, deadline, had = _queue(c, d, wait_dir, agent, lane, wait_minutes, holder, cap)
+    got = _bring_up(d, got, lanes, wf, deadline, had, agent, holder)
+    _ready(c, d, got, apk, no_install, reverse)
+
+
+def _queue(c, d, wait_dir, agent, lane, wait_minutes, holder, cap):
+    """The lanes that fit -Lane / -Cap, then the fair queue until one is leased -> (lane, lanes, wait file, deadline, held before)."""
     if not agent:
         raise Throw('acquire needs -Agent')
     lane = resolve_lane(lane)
@@ -280,7 +288,12 @@ def _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk,
                 say(f"all {lane + ' is' if lane else 'lanes are'} leased; waiting for a release or memory (fair queue) ...")
                 told = True
             wait_poll(20)
-    had, mem_queued = state['had'], False
+    return got, lanes, wf, deadline, state['had']
+
+
+def _bring_up(d, got, lanes, wf, deadline, had, agent, holder):
+    """Boot the leased lane in memory turns (a free running lane wins); a failed boot frees a fresh lease -> the lane."""
+    mem_queued = False
     try:
         if not lane_up(got):
             # wait for RAM in 1-min gate turns, still a waiter; a lane that frees up wins, this boot is dropped
@@ -331,6 +344,11 @@ def _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk,
         if mem_queued:
             raise Throw(f"{got.get('name')}: no memory turn within -WaitMinutes; lease released (acquire later)")
         raise Throw(f"{got.get('name')} did not boot (emulator problem); lease released")
+    return got
+
+
+def _ready(c, d, got, apk, no_install, reverse):
+    """Side APK or the shared app (by stamp), adb reverses, then the lane JSON line."""
     serial, installed, ios = lane_serial(got), 'kept', c['kind'] == 'ios'   # Simulators share the host network: no reverses
     if apk:   # side APK: stamp removed
         ap = osp.join(c['apkDir'], 'app-local' + osp.splitext(c['appFile'])[1]) if apk == 'local' else apk

@@ -1,6 +1,6 @@
 """phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-42 helpers · L45-162 up"""
+Sections: L22-52 helpers · L55-166 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -19,7 +19,7 @@ from .common import (IS_WIN, Throw, as_list, created, exe, gate, now_s, num, say
 from .config import PHONE_GB, avd_elsewhere, emu_procs, lane_avd, lane_cap, lane_up, resolve_lane, snapshot_flag, swarm_config
 
 
-# ---- helpers: the gate turn, the window rule, a child verb's output
+# ---- helpers: the gate turn, the window rule, the swarm.json merge
 def _turn_minutes():
     """KIT_SWARM_TURN_MIN (phone.py's RAM queue sets 1), else 30; empty or not a number: 30."""
     try:
@@ -28,8 +28,8 @@ def _turn_minutes():
         return 30
 
 
-def _turn(c, what, name, gb):
-    """Fair turn + memory: crafty gate; False = no turn (a warning)."""
+def turn(c, what, name, gb):
+    """Fair turn + memory: crafty gate; False = no turn (a warning). ios.py boots Simulators through it too."""
     r = gate('-Dir', c['dir'], '-Cmd', f'exit 0 #{what} {name}', '-NeedGB', num(gb), '-WaitMinutes', _turn_minutes())
     say(*(r.out or '').splitlines()[-1:])
     if r.code:
@@ -40,6 +40,16 @@ def _turn(c, what, name, gb):
 def _visible(c, l, show_all):
     """A window only with -ShowAll or headless: false (lane, else swarm.config.json)."""
     return bool(show_all or l.get('headless') is False or (l.get('headless') is None and c.get('headless') is False))
+
+
+def save_state(c, lanes, out):
+    """swarm.json: these lanes' rows replace their old ones (empty / corrupt file = none)."""
+    with locked(c['state']):
+        try:
+            prev = [x for x in as_list(json.loads(read_text(c['state']) or 'null')) if isinstance(x, dict) and x.get('lane') and x['lane'] not in lanes]
+        except ValueError:
+            prev = []
+        write_atomic(c['state'], dumps(prev + out))
 
 
 # ---- up: boot (gate + GPU turn), wait, slim, settings, swarm.json, arrange, install
@@ -84,7 +94,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
                 refused = kit_gate.GPU_REFUSED or {}
                 warn(f"lane {name}: {refused.get('holder')}; not started: no memory turn" if refused.get('vram') else f'{name} not started: no memory turn (waiting for GPU)')
                 continue
-            if not _turn(c, 'emulator', name, PHONE_GB):
+            if not turn(c, 'emulator', name, PHONE_GB):
                 continue
             avd_name = lane_avd(l)
             ini = osp.join(c['avdDir'], f'{avd_name}.avd', 'emulator-user.ini')
@@ -142,13 +152,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
             say(*exe(adb, ['-s', o['serial'], 'shell', 'settings', 'put', 'global', k, '0']))
         say(f"{o['lane']} ready: {o['serial']}")
     out = ready
-    # merge by lane (empty/corrupt file = none)
-    with locked(c['state']):
-        try:
-            prev = [x for x in as_list(json.loads(read_text(c['state']) or 'null')) if isinstance(x, dict) and x.get('lane') and x['lane'] not in lanes]
-        except ValueError:
-            prev = []
-        write_atomic(c['state'], dumps(prev + out))
+    save_state(c, lanes, out)
     if not headless and any(l.get('name') in lanes and _visible(c, l, show_all) for l in alls):   # windows appear late
         # poll-ok: three window arranges, no host call
         import contextlib, io
