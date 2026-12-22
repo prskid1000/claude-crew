@@ -677,6 +677,8 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
     tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 4}).split('\n')
     lines = tip[tip.index('carried (re-sent each call) · added:') + 1:][:7]
     assert lines[0].startswith('kit instructions 1.3B (') and all(row.match(x) for x in lines), lines
+    tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
+    assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')   # a stat tile keeps the B in its value
 
 
 def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
