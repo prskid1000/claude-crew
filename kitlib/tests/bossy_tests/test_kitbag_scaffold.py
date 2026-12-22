@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, copy_kit
-from helpers import git, kit_import_path, save_git_repo
+from helpers import git, save_git_repo, write_tree
 
 
 @pytest.fixture(scope='module')
@@ -16,15 +16,15 @@ def kc(tmp_path_factory):
     base = tmp_path_factory.mktemp('scaffold') / '.claude'
     copy_kit(str(base))   # copies, never store links: rename rewrites kit .py files
     git(base, 'init', '-q', '-b', 'main')
-    objects = subprocess.run(['git', '-C', SRC, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True, check=True).stdout.strip()
+    objects = git(SRC, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip()
     with open(osp.join(base, '.git', 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:   # add writes only blobs the source lacks
         fh.write(osp.join(objects, 'objects').replace('\\', '/') + '\n')
-    for a in (['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base']):
+    for a in (['add', '-A'], ['commit', '-q', '-m', 'feat: base']):
         git(base, *a)
     return str(base)
 
 
-def kb(kc, *args):
+def kb(kc, *args):   # the caller's env, not entry's clean one: L120 needs this run's CLAUDE_RUNTIME and KIT_FLOW_CACHE_RO
     return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kc, 'kitlib', 'bossy', 'kitbag.py'), *args], capture_output=True, text=True, encoding='utf-8', cwd=kc)
 
 
@@ -36,21 +36,15 @@ def text(kc, rel):
     return Path(kc, rel).read_text(encoding='utf-8')
 
 
-def kitbag_mod():
-    import importlib
-    kit_import_path('bossy')
-    return importlib.import_module('kitbag')
-
-
-def test_table_rows_skips_each_tables_header():
+def test_table_rows_skips_each_tables_header(kitbag):
     two = '| # | C | T |\n|---|---|---|\n| R1 | a | b |\n\n### More\n\n| # | C | T |\n|---|---|---|\n| R9 | c | d |\n'
-    assert [r[0] for r in kitbag_mod().table_rows(two)] == ['R1', 'R9']   # the second header and separator skipped
+    assert [r[0] for r in kitbag.table_rows(two)] == ['R1', 'R9']   # the second header and separator skipped
 
 
-def test_agent_new_rename_remove(kc):
+def test_agent_new_rename_remove(kc, kitbag):
     """One lifecycle: new (kit_tests.py still compiles; lint TODO-STUB holds the stub), rename (every reference), remove."""
     kb(kc, 'new', 'agent', 'zappy', '--skill', 'crafty')
-    k, found = kitbag_mod(), []
+    k, found = kitbag, []
     compile(text(kc, 'kitlib/tests/kit_tests.py'), 'kit_tests.py', 'exec')
     k.registry_lint(k.load(kc), lambda code, where, msg: found.append(code))   # lint's TODO-STUB rule in-process (a whole lint run: test_bundle)
     assert osp.isfile(osp.join(kc, 'agents', 'zappy.md')) and manifest(kc)['agents'].get('zappy')
@@ -68,19 +62,19 @@ def test_agent_new_rename_remove(kc):
     assert not osp.exists(osp.join(kc, 'agents', 'zippy.md')) and not manifest(kc)['agents'].get('zippy') and 'zippy' not in text(kc, 'ROUTER.md')
 
 
-def test_config_key_new_rename_remove(kc):
+def test_config_key_new_rename_remove(kc, kitbag):
     """config-key edits are span edits (the example's layout stays byte for byte); rename also moves the key in the layer file that holds it."""
     ex, loc = Path(kc, 'kitlib', 'crafty', 'kit.example.json'), Path(kc, 'skills', 'crafty', 'kit.local.json')
     before = ex.read_bytes()
     assert kb(kc, 'new', 'config-key', 'zeta.zapKey').returncode == 0
-    assert json.loads(ex.read_text(encoding='utf-8'))['zeta'] == {'zapKey': kitbag_mod().TODO + ': the default'}
+    assert json.loads(ex.read_text(encoding='utf-8'))['zeta'] == {'zapKey': kitbag.TODO + ': the default'}
     loc.write_text(json.dumps({'gitHost': 'git.test', 'zeta': {'zapKey': 5}}, indent=2), encoding='utf-8')
     r = kb(kc, 'rename', 'config-key', 'zeta.zapKey', 'zeta.zipKey')
     assert json.loads(loc.read_text(encoding='utf-8'))['zeta'] == {'zipKey': 5} and 'migrated skills' in r.stdout, r.stdout + r.stderr
     assert json.loads(text(kc, 'kitlib/bossy/params.registry.json'))['_renamed']['zeta.zapKey'] == 'zeta.zipKey'   # settings migrate: other clones
     kb(kc, 'remove', 'config-key', 'zeta')
     assert ex.read_bytes() == before and kb(kc, 'remove', 'config-key', 'zeta').returncode != 0
-    sc, f = kitbag_mod().plugin('scaffold'), Path(kc, 'skills', 'crafty', 'kit.personal.local.json')   # in process: BOM, CRLF, a brace in a string
+    sc, f = kitbag.plugin('scaffold'), Path(kc, 'skills', 'crafty', 'kit.personal.local.json')   # in process: BOM, CRLF, a brace in a string
     f.write_bytes('\ufeff{\r\n  "a": { "x": 1, "y": [1, {"z": "}"}] },\r\n  "n": null,\r\n  "_manifest": {"k": 1}\r\n}\r\n'.encode('utf-8'))
     assert str(f) in sc._layer_files(kc) and sc._edit_key(str(f), 'a.q.r', 'add', 3) and sc._edit_key(str(f), 'top', 'add', 0)
     assert not sc._edit_key(str(f), 'a.x.w', 'add', 0) and sc._edit_key(str(f), 'a.q', 'rename', new='p') and sc._edit_key(str(f), 'a.x', 'remove')
@@ -160,11 +154,9 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
     assert text(kc, 'workflows/learny.js') == one and 'STALE workflows/_shared/prelude.js: holds 2' in kb(kc, 'bundle', '--check').stdout
 
 
-def test_port_target_names_a_missing_function(tmp_path):
+def test_port_target_names_a_missing_function(tmp_path, kitbag):
     """PORT-TARGET: a 'pkg.mod:fn' lookup (literal or f'{CONST}:fn') the module does not define; ref-ok lines skip."""
-    import importlib
-    kit_import_path('bossy')
-    sc = importlib.import_module('kitbag').plugin('scaffold')
+    sc = kitbag.plugin('scaffold')
     Path(tmp_path, 'kitlib', 'bossy', 'lib').mkdir(parents=True)
     Path(tmp_path, 'kitlib', 'bossy', 'lib', 'usage.py').write_text('X = 1\ndef model_note():\n    pass\n', encoding='utf-8')
     src = "US = 'bossy.lib.usage'   # a comment\na = need(f'{US}:get_model_note')\nb = need('bossy.lib.usage:model_note')\nc = 'bossy.lib.usage:gone'  # ref-ok: x\n"
@@ -176,11 +168,9 @@ def test_port_target_names_a_missing_function(tmp_path):
     assert [p[1] for p in sc.port_targets(str(tmp_path), 'skills/x.py', src)] == ['skills/x.py:3', 'skills/x.py:6', 'skills/x.py:7']
 
 
-def test_refs_rewrite_keeps_ref_ok_lines(tmp_path):
+def test_refs_rewrite_keeps_ref_ok_lines(tmp_path, kitbag):
     """refs --apply: a line carrying ref-ok: is never rewritten (spec.py names spec.mjs on purpose)."""
-    import importlib
-    kit_import_path('bossy')
-    sc = importlib.import_module('kitbag').plugin('scaffold')
+    sc = kitbag.plugin('scaffold')
     rules = ([(re.compile(r'x\.mjs'), 'x.py', None)], [], [], None, None, [])   # ref-ok: test vector
     new, _ = sc.ref_rewrite(str(tmp_path), {}, 'a.md', 'run x.mjs\r\nkeep x.mjs # ref-ok: js\r\nrun x.mjs\r\n', rules)
     assert new == 'run x.py\r\nkeep x.mjs # ref-ok: js\r\nrun x.py\r\n'
@@ -191,52 +181,35 @@ def test_refs_rewrite_keeps_ref_ok_lines(tmp_path):
     for d in (tmp_path, tmp_path / 'org'):   # local=True: git-ignored files and a nested repo's (the org layer), never runtime output
         d.mkdir(exist_ok=True)
         subprocess.run(['git', 'init', '-q', str(d)], check=True)
-    for rel, body in (('.gitignore', '*.local.*\n/org/\n/.state/\n'), ('a.md', 'a'), ('b.local.md', 'b'), ('.state/c.md', 'c'), ('org/r.md', 'r')):
-        Path(tmp_path, rel).parent.mkdir(exist_ok=True)
-        Path(tmp_path, rel).write_text(body, encoding='utf-8')
-    subprocess.run(['git', '-C', str(tmp_path), 'add', '.gitignore', 'a.md'], check=True)
-    subprocess.run(['git', '-C', str(tmp_path / 'org'), 'add', 'r.md'], check=True)
+    write_tree(tmp_path, {'.gitignore': '*.local.*\n/org/\n/.state/\n', 'a.md': 'a', 'b.local.md': 'b', '.state/c.md': 'c', 'org/r.md': 'r'})
+    git(tmp_path, 'add', '.gitignore', 'a.md')
+    git(tmp_path / 'org', 'add', 'r.md')
     assert sc.ref_files(str(tmp_path), {}) == ['.gitignore', 'a.md']
     assert sorted(sc.ref_files(str(tmp_path), {}, True)) == ['.gitignore', 'a.md', 'b.local.md', 'org/r.md']
 
 
-def _plugin(name):
-    kit_import_path('bossy')
-    import kitbag
-    return kitbag.plugin(name)
-
-
-def _write(root, files):
-    for rel, text in files.items():
-        os.makedirs(osp.dirname(osp.join(root, rel)), exist_ok=True)
-        Path(root, rel).write_text(text, encoding='utf-8')
-    return list(files)
-
-
-def test_entry_verbs_forms():
+def test_entry_verbs_forms(kitbag):
     """_entry_verbs: every VERBS form (literal, update(), subscript, dict comprehension) in statement order; a later one wins."""
     text = ("VERBS = {'a': 'x:a', 'b': 'pending:core'}\nVERBS.update({'c': 'x:c'}, d='x:d')\nVERBS['b'] = 'x:b'\n"
             "OTHER = {'z': 'pending:no'}\nOTHER['y'] = 'pending:no'\n")
-    ev = _plugin('scaffold')._entry_verbs
+    ev = kitbag.plugin('scaffold')._entry_verbs
     assert ev(text) == {'a': 'x:a', 'b': 'x:b', 'c': 'x:c', 'd': 'x:d'}, ev(text)
     assert ev("VERBS = {v: 'pending:env' for v in ('e', 'f')}\n") == {'e': 'pending:env', 'f': 'pending:env'}
 
 
-def test_port_lint_hit_and_miss(tmp_path):
-    files = _write(tmp_path, {
+def test_port_lint_hit_and_miss(tmp_path, kitbag):
+    files = write_tree(tmp_path, {
         'kitlib/zz/zz.py': "VERBS = {'go': 'pending:zz', 'ok': 'zz.lib:ok'}\n",
         'skills/zz/run.js': "spawn('node', ['x.py'])\nspawn('node', ['x.py'])  // ref-ok: a fixture\n",
         'workflows/w.js': "say('$env:X = 1')\nsay('Test-Path a (Bash: [ -f a ])')\n",
         'kitlib/tests/t.js': "spawn('node', ['x.py'])\n"})
-    got = sorted((c, w) for c, w, _ in _plugin('scaffold').port_lint(str(tmp_path), files))
+    got = sorted((c, w) for c, w, _ in kitbag.plugin('scaffold').port_lint(str(tmp_path), files))
     assert got == [('PORT-NODE-PY', 'skills/zz/run.js:1'), ('VERB-PENDING', 'kitlib/zz/zz.py'), ('WF-SHELL', 'workflows/w.js:1')], got
 
 
-def test_wf_tdz_hit_and_miss():
+def test_wf_tdz_hit_and_miss(kitbag):
     """WF-TDZ: a const reached before its line in its own body (file, function, method, block), directly or through a callee;
     locals, keys, strings, wrappers, sibling blocks and later calls miss."""
-    kit_import_path('bossy')
-    import kitbag
     src = ("const agent1 = agent\nconst plain = (x) => `${x} LATE`\nfunction use(a) { const LOCAL = 1; return { LATE: 1, v: VERDICT, a, LOCAL } }\n"
            "try { agent = async (p) => WRAP } catch { }\nconst A = plain(1)\nconst r = await use(1)\n"
            "const q = String(r).replace(/[/'\"(]/gi, \"\") /* VERDICT */ // WRAP\nconst VERDICT = { type: 'object' }, WRAP = 1, gi = 2\n"
@@ -250,21 +223,19 @@ def test_wf_tdz_hit_and_miss():
     assert kitbag.js_tdz(body) == [(3, 'INNER', 2), (14, 'CM', 13), (18, 'OM', 18), (21, 'CB', 20)], kitbag.js_tdz(body)
 
 
-def test_amp_lint_hit_and_miss(tmp_path):
-    files = _write(tmp_path, {'kitlib/zz/hints.py': (
+def test_amp_lint_hit_and_miss(tmp_path, kitbag):
+    files = write_tree(tmp_path, {'kitlib/zz/hints.py': (
         "a = f\"Do: & '{orch}' resume\"\n"
         "b = 'run & x.py now'\n"
         "c = f'cd android && {gw} assembleRelease'\n"
         "d = f'python -X utf8 {orch} resume'\n"
         "e = f'& \"{py}\"'   # ref-ok: a call-operator rewrite\n")})
-    got = [w for _, w, _ in _plugin('scaffold').amp_lint(str(tmp_path), files)]
+    got = [w for _, w, _ in kitbag.plugin('scaffold').amp_lint(str(tmp_path), files)]
     assert sorted(got) == ['kitlib/zz/hints.py:1', 'kitlib/zz/hints.py:2'], got
 
 
-def test_practice_line_hit_and_miss():
+def test_practice_line_hit_and_miss(kitbag):
     """PRACTICE-LINE: AGENTS.md names `-Kind observed` and learn's KINDS holds it; a kit with no AGENTS.md misses."""
-    kit_import_path('bossy')
-    import kitbag
     kinds, line = "KINDS = 'friction | win | observed'\n", 'log signals (`bossy.py learn`; a habit only you saw: `-Kind observed`)\n'
     assert kitbag.practice_line_gap(line, kinds) == '' and kitbag.practice_line_gap(None, '') == ''
     assert 'no crew line' in kitbag.practice_line_gap('log signals (`bossy.py learn`)\n', kinds)
@@ -272,18 +243,14 @@ def test_practice_line_hit_and_miss():
     assert kitbag.practice_line_gap('log signals (a habit only you saw: -Kind\n  observed)\n', '    KINDS = "friction|observed"\n') == ''   # wrapped, other quoting
 
 
-def test_lint_cap_keeps_eight_per_code():
-    kit_import_path('bossy')
-    import kitbag
+def test_lint_cap_keeps_eight_per_code(kitbag):
     rows = [('A', f'f:{i}', 'm') for i in range(10)] + [('B', 'g', 'm')]
     got = kitbag.lint_cap(rows)
     assert [r[1] for r in got[:9]] == [f'f:{i}' for i in range(8)] + ['g'] and got[-1][2].startswith('  ... 2 more A')
     assert kitbag.lint_cap(rows, every=True) == rows
 
 
-def test_lint_poll_write_flags_a_sleep_loop_that_writes_state():   # owner 2026-12-09: writes only on a real change
-    kit_import_path('bossy')
-    import kitbag
+def test_lint_poll_write_flags_a_sleep_loop_that_writes_state(kitbag):   # owner 2026-12-09: writes only on a real change
     src = ('while True:\n    write_state(f, x)\n    time.sleep(3)\n'
            'for _ in range(9):   # write-ok: update_state skips unchanged\n    update_state(e, ch)\n    time.sleep(1)\n'
            'while True:\n    time.sleep(1)\n'
@@ -291,11 +258,9 @@ def test_lint_poll_write_flags_a_sleep_loop_that_writes_state():   # owner 2026-
     assert kitbag.poll_write_hits(src) == [(1, 'write_state')]
 
 
-def test_ref_dangling_resolves_kit_paths_and_agents_parts():
+def test_ref_dangling_resolves_kit_paths_and_agents_parts(kitbag):
     """REF-DANGLING in workflows: `${KIT}/x` and consts built on it (an alias, a chain) resolve to kit paths; local files and live paths miss;
     an AGENTS.md "<part>" pointer names a heading (whole or up to ` (`) or bold label there, as whole words."""
-    kit_import_path('bossy')
-    import kitbag
     src = ("const K0 = (R.kitDir || '.claude').replace(/x/, '')\nconst KIT = K0     // alias\nconst QA = `${KIT}/skills/pokey`\n"
            "const Q = `${QA}/pokey.py`\nsay(`${PY} ${KIT}/kitlib/pokey/pokey.py run; ${QA}/SKILL.md; ${QA}/targets.local.json; ${X}/gone.py`)\n")
     live = {'kitlib/pokey/pokey.py', 'skills/pokey/SKILL.md'}
@@ -306,10 +271,10 @@ def test_ref_dangling_resolves_kit_paths_and_agents_parts():
     assert kitbag.agents_ref_misses(agents, text) == [(4, 'Parity'), (7, 'Agen')]   # whole heading, bold label, escaped quote pass; placeholder, ref-ok skipped
 
 
-def test_tests_audit_expects_duplicates_dead_refs(tmp_path):
+def test_tests_audit_expects_duplicates_dead_refs(tmp_path, kitbag):
     """tests audit: expects keeps asserts inside test functions only; duplicates pairs one long condition under like names (digits
     ignored, a repeat in one test counts once); dead_refs lists SRC paths and kitfn functions the kit no longer has."""
-    kt = _plugin('tests')
+    kt = kitbag.plugin('tests')
     cond = "out['state'] == 'merged' and out['by'] == 'bot'"
     texts = {'a': ("assert False\n" f"def test_merge_1():\n    assert {cond}\n    assert {cond}\n"
                    "def test_short():\n    assert ok\nx = 1\n    assert stray\n"),
@@ -322,6 +287,6 @@ def test_tests_audit_expects_duplicates_dead_refs(tmp_path):
     assert [(a, n, name) for a, n, name, _ in got if a == 'a'] == [('a', 3, 'test_merge_1'), ('a', 4, 'test_merge_1'), ('a', 6, 'test_short')], got
     assert got[-1][3] == cond and ('b', 5, 'test_merge_2', cond) in got   # a column-0 string line stays in its test
     assert kt.duplicates(texts) == [{'where': ['a:3', 'b:5'], 'name': 'test merge #', 'cond': cond}]
-    _write(tmp_path, {'skills/zz/here.py': "def alive():\n    pass\n"})
+    write_tree(tmp_path, {'skills/zz/here.py': "def alive():\n    pass\n"})
     save_git_repo(tmp_path, 'seed')   # dead_refs lists the kit's tracked files
     assert kt.dead_refs(str(tmp_path), texts) == {'c': {'paths': ['skills/zz/gone.py'], 'functions': ['zz.deleted']}}

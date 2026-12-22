@@ -1,31 +1,20 @@
 """tools: crew tool allowlists, the kittools git filter, MCP lines, Character blocks (kitbag.py tools), adapter parity.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-admin-tools. Exit codes: pytest's (0 pass, 1 a test failed).
 The parity cases read the adapters' source text (today the old script adapters; area refs re-aims kitbag's adapter_lint to the .py ones)."""
-import hashlib, importlib.util, io, json, os, re, subprocess, sys
+import hashlib, io, json, os, re, subprocess, sys
 import os.path as osp
 from pathlib import Path
 
 import pytest
 
 from conftest import SRC, clean_agent_text, copy_kit
-from helpers import git, kit_import_path
-
-
-def _load(name, path, shared=None):
-    spec = importlib.util.spec_from_file_location(name, path)
-    m = importlib.util.module_from_spec(spec)
-    m.__dict__.update(shared or {})
-    spec.loader.exec_module(m)
-    return m
+from helpers import entry, git, kit_import_path
 
 
 @pytest.fixture(scope='module')
-def mods():
-    """kitbag.py and kitbag_admin.py loaded together (the admin module shares kitbag's names)."""
-    kit_import_path('bossy')
-    kt = _load('kitbag_t', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'))
-    pt = _load('kitbag_admin_t', osp.join(SRC, 'kitlib', 'bossy', 'kitbag_admin.py'), {n: v for n, v in vars(kt).items() if not n.startswith('__')})
-    return kt, pt
+def mods(kitbag):
+    """kitbag.py and its admin plugin (the plugin shares kitbag's names)."""
+    return kitbag, kitbag.plugin('admin')
 
 
 class Pipe:
@@ -429,7 +418,7 @@ def test_org_repo_names_are_org_terms(mods):
 
 
 def _kitbag(kit, *args):
-    return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'kitbag.py'), *args], capture_output=True, text=True, encoding='utf-8', cwd=kit)
+    return entry(kit, 'bossy', *args, cwd=kit, script='kitbag.py')
 
 
 def test_tools_write_idempotent(kit):
@@ -437,9 +426,8 @@ def test_tools_write_idempotent(kit):
     ag = osp.join(kit, 'agents', 'revy.md')
     before = Path(ag).read_bytes().decode('utf-8')
     r = _kitbag(kit, 'tools', '--write')
-    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.returncode == 0, r.out
     assert Path(ag).read_bytes().decode('utf-8') == before
-    import re
     Path(ag).write_bytes(re.sub(r'\*\*Character:\*\* traits: [^·]+', '**Character:** traits: drifted ', before).encode('utf-8'))
     _kitbag(kit, 'tools', '--write')
     assert Path(ag).read_bytes().decode('utf-8') == before
@@ -496,7 +484,7 @@ def test_kittools_filter_in_a_repo(tmp_path):
     (tg / '.gitignore').write_text('\n'.join(['*.local.*', '.' + 'runtime/', '.state/', '__pycache__/', '']))
     git(tg, 'init', '-q', '-b', 'main')
     git(tg, 'add', '-A')
-    git(tg, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init')
+    git(tg, 'commit', '-qm', 'init')
     (tg / 'skills' / 'crafty' / 'kit.local.json').write_text('{"tools": {"roles": {"devy": ["mcp__db"]}}}')
     _kitbag(str(tg), 'tools', '--deploy')
     line = lambda text: next(ln for ln in text.splitlines() if ln.startswith('tools:'))
@@ -515,14 +503,13 @@ def test_kittools_filter_in_a_repo(tmp_path):
     (old / 'agents' / 'devy.md').write_text('---\nname: devy\n---\nb\n', encoding='utf-8')
     (old / '.gitattributes').write_text('agents/*.md filter=kittools\n')
     git(old, 'add', '-A')
-    assert 'filter' not in git(old, 'status', '--porcelain').stderr.lower() and not git(old, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'o').returncode
+    assert 'filter' not in git(old, 'status', '--porcelain').stderr.lower() and not git(old, 'commit', '-qm', 'o').returncode
     assert not git(old, 'status', '--porcelain').stdout.strip()
     assert rendered.endswith(', mcp__db') and out == rendered and 'mcp__db' not in committed and not status
 
 
 def test_copy_source_drops_rendered_grants():
     """conftest.copy_kit applies clean_agent_text: a live clone's rendered grants (kittools smudge) never reach a test copy."""
-    from conftest import clean_agent_text
     src = '---\r\ntools: Read, Bash, mcp__db, mcp__x-y\r\nmodel: opus\r\n---\r\n'
     assert clean_agent_text(src) == '---\r\ntools: Read, Bash\r\nmodel: opus\r\n---\r\n'
 

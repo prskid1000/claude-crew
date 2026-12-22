@@ -29,6 +29,7 @@ import xml.etree.ElementTree as ET
 KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
+from helpers import rm_tree  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 EXTENDED = ('host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-scaffold', 'liquibase', 'mysql-base-move', 'params', 'supervise-flags',
             'task-clock')   # areas (test file names) not on each change: the essential set is every other area; lint NAME-TESTPREFIX refuses a stale one
 AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
@@ -39,9 +40,6 @@ def area_print(out_lines, area, cap=AREA_PRINT_LINES):
     if cap is None or len(shown) <= cap:
         return shown
     return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: the failed-area log under kit-tests-fail/ or kit-tests-last.txt (read a range)']
-
-
-MARKERS = ('core', 'bossy', 'crafty', 'envy', 'phoney', 'pokey', 'runner')   # the folder markers (conftest.py AREAS)
 
 
 # ---- areas and pick
@@ -191,7 +189,7 @@ class Slots:
 
     def take(self, say=print):
         from _kit import test_slots
-        branch = subprocess.run(['git', '-C', KIT, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        branch = head_line()[0]
         kind = 'train' if branch == 'kit/train' else 'wide' if self.wide else 'agent'
         self.par = test_slots.count()
         w = os.environ.get('KIT_TESTS_WORKERS', '')
@@ -301,17 +299,6 @@ def run_alive(pid, stamp):
         return False
 
 
-def rm_tree(path):
-    """Remove a run temp, read-only files too (git objects, the kit template's .py): ignore_errors alone left 1.5 GB behind."""
-    import shutil
-
-    def again(fn, p, _e):
-        with contextlib.suppress(OSError):   # a file a live process holds stays: the next prune takes it
-            os.chmod(p, 0o666)
-            fn(p)
-    shutil.rmtree(path, onexc=again)
-
-
 def prune_fail_logs(directory, keep=20):
     files = sorted((osp.join(directory, f) for f in os.listdir(directory) if osp.isfile(osp.join(directory, f))), key=osp.getmtime, reverse=True)
     for old in files[keep:]:
@@ -361,8 +348,7 @@ def reusable(tree, areas, kit=KIT):
     """The areas green on this tree or a tree no change of theirs touches (bossy kit_admin.reusable_areas, the push gate's rule); [] when unknown."""
     try:
         from bossy.lib import kit_admin
-        br = subprocess.run(['git', '-C', kit, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        return kit_admin.reusable_areas(kit, areas, tree, br) if tree else []
+        return kit_admin.reusable_areas(kit, areas, tree, head_line(kit)[0]) if tree else []
     except Exception:   # no receipts or no bossy lib: every area runs
         return []
 
@@ -569,9 +555,10 @@ def run(argv=None, out=print):
     full = o.full or 'all' in o.area or o.set_ == 'all' or (bool(os.environ.get('KIT_TESTS_FULL')) and not o.area and not o.set_ and not o.marker)
     named = [a for x in o.area for a in x.split(',') if a]
     markers = [m for x in o.marker for m in x.split(',') if m]
-    unknown_marker = [m for m in markers if m not in MARKERS]
+    from conftest import AREAS   # the folder markers
+    unknown_marker = [m for m in markers if m not in AREAS]
     if unknown_marker:
-        out(f'kit_tests.py: unknown marker(s) {", ".join(unknown_marker)}; known: {", ".join(MARKERS)}')
+        out(f'kit_tests.py: unknown marker(s) {", ".join(unknown_marker)}; known: {", ".join(AREAS)}')
         return 2
     if o.set_ and named:
         out('kit_tests.py: --set and --area are exclusive')

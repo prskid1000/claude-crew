@@ -107,8 +107,8 @@ def test_ref_name_clash_parent_and_child():
 def test_new_branch_clash_reads_a_real_repo(tmp_path):
     import subprocess
     r = str(tmp_path)
-    for a in (['init', '-q', '-b', 'main'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'], ['branch', 'fix/14z-x']):
-        subprocess.run(['git', '-C', r, *a], check=True, capture_output=True)   # no origin: its ls-remote adds nothing
+    for a in (['init', '-q', '-b', 'main'], ['commit', '-q', '--allow-empty', '-m', 'i'], ['branch', 'fix/14z-x']):
+        git(r, *a)   # no origin: its ls-remote adds nothing
     assert P.new_branch_clash(r, 'fix') == 'fix/14z-x' and P.new_branch_clash(r, 'fix/other') == ''
     # branch_line: an existing branch's own line wins over the repo default (learny-11: an HM branch on main leased against rm/x)
     o = str(tmp_path / 'o')

@@ -1,5 +1,5 @@
 """Test helpers shared by every test file (fixtures: conftest.py): kitfn (a verb another porter has not landed), JSON + git + import-path
-helpers, the GitLab-path host shim. A helper two test files need lives here, never as a per-file copy.
+helpers, file trees (write_tree, rm_tree), the node harnesses (run_workflow, node_js), the GitLab-path host shim. A helper two test files need lives here, never as a per-file copy.
 Usage: `from helpers import kitfn, set_json, save_git_repo` in a kitlib/tests/<folder>/test_*.py (pytest.ini puts kitlib/tests on the path).
 Exit codes: none (functions only)."""
 import json, os, subprocess, time
@@ -69,9 +69,12 @@ def get_json(path, retries=20):
             time.sleep(0.1)
 
 
+AUTHOR = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
+
+
 def git(repo, *args, check=True, env=None):
-    """One git call in a test repo (author + template come from clean_env / the test process env; env: extra vars) -> CompletedProcess."""
-    r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, encoding='utf-8', env={**os.environ, **env} if env else None)
+    """One git call in a test repo (author t unless the process env or env names one; env: extra vars) -> CompletedProcess."""
+    r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, encoding='utf-8', env={**AUTHOR, **os.environ, **(env or {})})
     if check and r.returncode:
         raise RuntimeError(f'git {" ".join(args)}: {r.stderr.strip()}')
     return r
@@ -82,22 +85,28 @@ def save_git_repo(repo, message):
     if not osp.isdir(osp.join(str(repo), '.git')):
         git(repo, 'init', '-q', '-b', 'main')
     git(repo, 'add', '-A')
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', message)
+    git(repo, 'commit', '-q', '-m', message)
 
 
-def add_deploy_record(kit, target='test', mrs=None):
-    """Add-TestDeployRecord: a recorded deploy (of mrs) in a test kit, the proof `tracker status <id> inTest -Deployed test` needs."""
-    from datetime import datetime
-    p = osp.join(str(kit), '.state', 'deploys.jsonl')
-    os.makedirs(osp.dirname(p), exist_ok=True)
-    with open(p, 'a', encoding='utf-8', newline='\n') as fh:
-        fh.write(json.dumps({'at': datetime.now().isoformat(timespec='seconds'), 'event': 'record', 'target': target, **({'mrs': mrs} if mrs is not None else {})}) + '\n')
+def write_tree(root, files):
+    """files {relative path: text} under root (parents made, utf-8) -> the relative paths."""
+    for rel, body in files.items():
+        p = osp.join(str(root), rel)
+        os.makedirs(osp.dirname(p), exist_ok=True)
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write(body)
+    return list(files)
 
 
-def file_lock_held(path):
-    """Test-FileLockHeld: <file>.lock beside the file held by a process now (a direct try_hold, e.g. net_count)."""
-    from _kit import locks
-    return locks.held_file(str(path) + '.lock')
+def rm_tree(path):
+    """Remove a tree, read-only files too (git objects, the kit template's .py); a file a live process holds stays (the next prune takes it)."""
+    import contextlib, shutil
+
+    def again(fn, p, _e):
+        with contextlib.suppress(OSError):
+            os.chmod(p, 0o666)
+            fn(p)
+    shutil.rmtree(path, onexc=again)
 
 
 # ---- workflow harness: workflows/*.js under node on canned step outputs
@@ -137,6 +146,15 @@ def run_workflow(script, args, replies, timeout=60):
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+def node_js(js, *args, timeout=60):
+    """node runs the harness js (on stdin) with args (a `*.js` arg = that file under workflows/) -> its stdout as JSON; a failed run fails the test."""
+    from conftest import SRC
+    r = subprocess.run(['node', '-', *[osp.join(SRC, 'workflows', a) if a.endswith('.js') else a for a in args]], input=js, capture_output=True,
+                       text=True, encoding='utf-8', timeout=timeout)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
 # ---- py/conftest.py: GitLab-path mocks behind host verbs
 def gitlab_path(verb, a):
     """The GitLab API path a host verb maps to (the keys canned answers use); None for an unmapped verb."""
@@ -168,8 +186,6 @@ def gitlab_path(verb, a):
         return f'{p}/pipelines/{a.get("id")}/jobs?per_page=100'
     if verb == 'ci.log':
         return f'{p}/jobs/{a.get("id")}/trace'
-    if verb == 'mr.url':
-        return None
     return None
 
 

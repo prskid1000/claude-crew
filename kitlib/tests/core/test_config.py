@@ -75,12 +75,9 @@ def test_deploy_trigger_target_key_beats_global(kit_env):
     assert got == {'py-staging': 'auto', 'mc-prod': 'auto', 'solo': 'auto', 'shared': 'ask', 'rm-staging': 'ask', 'mc-staging': 'ask'}, got
 
 
-def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch, tmp_path):
-    import importlib
+def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch, tmp_path, kitbag):
     from _kit import steps
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    kb, lay = importlib.import_module('kitbag'), tmp_path / 'layer.json'
+    kb, lay = kitbag, tmp_path / 'layer.json'
 
     def migrated(layer):   # kitbag.py migrate: an old name -> its leaf; an aliasMap / several leaves -> each leaf's mapped value
         lay.write_text(json.dumps(layer), encoding='utf-8')

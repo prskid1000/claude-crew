@@ -26,7 +26,7 @@ class Server:
     holder: str
     _lock: object = None
 
-    def sql(self, q, read_only=True):
+    def sql(self, q):
         """One statement through the mysql client: stdout lines (-N -B); a failure raises."""
         r = subprocess.run(['mysql', '-h', '127.0.0.1', '-P', str(self.port), '-u', 'root', '--default-character-set=utf8mb4', '-N', '-B', '-e', q],
                            capture_output=True, text=True, encoding='utf-8', env={**os.environ, 'MYSQL_PWD': ''})

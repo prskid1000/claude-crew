@@ -9,13 +9,17 @@ Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without
 (kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test; kit_tests.py leases each xdist worker a test slot (_kit/test_slots.py): its kit copies and git_kit checkout live there across runs (slot_git). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import contextlib, functools, hashlib, json, os, re, shutil, subprocess, sys
+import functools, hashlib, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
 import pytest
 
+from helpers import AUTHOR, git, rm_tree
+
 SRC = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # the kit under test
-AREAS = {'core', 'bossy', 'crafty', 'envy', 'phoney', 'pokey', 'runner'}   # the folder markers (pytest.ini)
+AREAS = {'core': 'kitlib/_kit (folder core)', 'bossy': 'kitlib/bossy: bossy.py, kitbag*.py, lib (folder bossy_tests)',
+         'crafty': 'kitlib/crafty (folder crafty_tests)', 'envy': 'kitlib/envy (folder envy_tests)', 'phoney': 'kitlib/phoney (folder phoney_tests)',
+         'pokey': 'kitlib/pokey (folder pokey_tests)', 'runner': 'kitlib/tests itself: kit_tests.py, mysqld.py, contracts.py (folder runner)'}   # the folder markers (kit_tests.py --marker reads them)
 KEEP_ENV = ('SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMFILES',
             'PROGRAMDATA', 'PSMODULEPATH', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'LANG', 'PYTHONPATH')
 
@@ -24,6 +28,8 @@ def pytest_configure(config):
     """No test writes into the caller's runtime: CLAUDE_RUNTIME = a session temp folder (fixtures leaked [null] status caches into the live one)."""
     import tempfile
     from _kit import paths
+    for area, what in AREAS.items():
+        config.addinivalue_line('markers', f'{area}: {what}')
     # flow parses read the source kit's cache, never write one: a git test kit is "live" and wrote 13 MB per run (kitbag_flow page_data)
     os.environ.setdefault('KIT_FLOW_CACHE_RO', paths.kit_path('kit-flow-cache', kit=paths.main_clone(SRC)))
     config._kit_runtime = os.environ['CLAUDE_RUNTIME'] = tempfile.mkdtemp(prefix='kit-tests-rt-')
@@ -510,21 +516,20 @@ def fake_host(kit_env, monkeypatch):
 
 # ---- the tests area (py/conftest.py helpers in Python): git kit copy, GitLab-path host, the one test mysqld, linked kit, local test API
 _GIT_TEMPLATES = {}
-SLOT_COMMIT_ENV = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t',
-                   'GIT_AUTHOR_DATE': '2026-01-01T00:00:00+0000', 'GIT_COMMITTER_DATE': '2026-01-01T00:00:00+0000'}   # one sha per tree: no new object per reset
+SLOT_COMMIT_ENV = {**AUTHOR, 'GIT_AUTHOR_DATE': '2026-01-01T00:00:00+0000', 'GIT_COMMITTER_DATE': '2026-01-01T00:00:00+0000'}   # one sha per tree: no new object per reset
 SLOT_PRISTINE = ('config', 'info/exclude')   # saved as <name>.slot at build, copied back per reset
 SLOT_TRANSIENT = ('index.lock', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_LOG', 'BISECT_START', 'BISECT_TERMS', 'MERGE_HEAD',
                   'MERGE_MSG', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'info/attributes', 'info/sparse-checkout', 'shallow')   # a test's leftovers
 
 
 def _git(kc, *a, env=None):
-    return subprocess.run(['git', '-C', kc, *a], check=True, capture_output=True, text=True, encoding='utf-8', env=env).stdout.strip()
+    return git(kc, *a, env=env).stdout.strip()
 
 
 def _git_build(base, push, src=SRC):
     """base/.claude (one commit on main) + the bare base/origin.git (pushed when push): a run's own template outside kit_tests.py."""
     kc = copy_kit(osp.join(base, '.claude'), src=src)
-    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base'],
+    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'feat: base'],
               ['repack', '-adq']):   # one pack, not ~560 loose objects in every git_kit copy
         _git(kc, *a)
     subprocess.run(['git', 'init', '-q', '--bare', osp.join(base, 'origin.git')], check=True, capture_output=True)
@@ -534,17 +539,10 @@ def _git_build(base, push, src=SRC):
         _git(kc, 'fetch', '-q', 'origin')
 
 
-def _rm_tree(p):
-    try:
-        shutil.rmtree(p, onexc=lambda fn, x, _e: (os.chmod(x, 0o666), fn(x)))
-    except OSError:
-        pass   # a file still held (antivirus, a child): the next build removes it
-
-
 def _slot_git_build(base, objects):
     """<slot>/git: .claude (git init, src's object store as its alternate: no object copied) + the bare origin.git (alternates: both
     stores, a push copies nothing); the pristine config kept as .git/config.slot (written last: its presence = built)."""
-    _rm_tree(base)
+    rm_tree(base)
     kc, og = osp.join(base, '.claude'), osp.join(base, 'origin.git')
     subprocess.run(['git', 'init', '-q', '-b', 'main', kc], check=True, capture_output=True)
     subprocess.run(['git', 'init', '-q', '--bare', og], check=True, capture_output=True)
@@ -569,7 +567,7 @@ def _slot_git_state(gd):
     for f in SLOT_TRANSIENT + tuple(osp.join('hooks', h) for h in os.listdir(osp.join(gd, 'hooks')) if not h.endswith('.sample')):
         p = osp.join(gd, f)
         if osp.isdir(p):
-            _rm_tree(p)
+            rm_tree(p)
         elif osp.lexists(p):
             _force_remove(p)
     with open(osp.join(gd, 'HEAD'), 'w', encoding='utf-8', newline='\n') as fh:
@@ -589,10 +587,10 @@ def slot_git(slot, tree, push=False, src=SRC):
     for gd in (osp.join(kc, '.git'), og):
         _slot_git_state(gd)
     try:
-        sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env={**os.environ, **SLOT_COMMIT_ENV})
-    except subprocess.CalledProcessError:   # a broken slot (its alternate moved, a torn build): built again once
+        sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env=SLOT_COMMIT_ENV)
+    except RuntimeError:   # a broken slot (its alternate moved, a torn build): built again once
         _slot_git_build(base, osp.join(common, 'objects'))
-        sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env={**os.environ, **SLOT_COMMIT_ENV})
+        sha = _git(kc, 'commit-tree', tree, '-m', 'feat: base', env=SLOT_COMMIT_ENV)
     _git(kc, 'checkout', '-q', '-f', '-B', 'main', sha)
     for w in _git(kc, 'worktree', 'list', '--porcelain').split('\n\n')[1:]:
         p = w.splitlines()[0][len('worktree '):] if w.strip() else ''
@@ -660,7 +658,7 @@ def git_kit(tmp_path, tmp_path_factory):
             _git(lw, 'checkout', '-q', '-f', '-B', 'lw', head)
             _git(lw, 'clean', '-ffdxq')
         else:
-            _rm_tree(osp.dirname(lw))
+            rm_tree(osp.dirname(lw))
             _git(main, 'worktree', 'add', '-q', '-B', 'lw', lw, head)
         return lw
     make.linked = linked
@@ -762,3 +760,30 @@ def kit_conf(kit_env):
         _kit.config.reload()
         return kit_env
     return put
+
+
+@pytest.fixture(scope='session')
+def kitbag():
+    """kitlib/bossy/kitbag.py imported in-process (its plugins: kitbag.plugin('<name>'))."""
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    import kitbag as kb
+    return kb
+
+
+@pytest.fixture
+def origin_clone(tmp_path):
+    """origin_clone(seed=False) -> (tmp_path/origin.git, tmp_path/kit): a bare origin on main and its clone (author t in its config: the
+    code under test commits too); seed: one empty commit pushed and origin/HEAD set."""
+    def make(seed=False):
+        org, kc = tmp_path / 'origin.git', tmp_path / 'kit'
+        git(tmp_path, 'init', '-q', '--bare', '-b', 'main', str(org))
+        git(tmp_path, 'clone', '-q', str(org), str(kc))
+        for k, v in (('user.name', 't'), ('user.email', 't@t')):
+            git(kc, 'config', k, v)
+        if seed:
+            git(kc, 'commit', '-q', '--allow-empty', '-m', 'init')
+            git(kc, 'push', '-q', 'origin', 'main')
+            git(kc, 'remote', 'set-head', 'origin', 'main')
+        return org, kc
+    return make

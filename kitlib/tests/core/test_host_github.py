@@ -1,12 +1,21 @@
 """The github host + ci vendor on recorded gh answers (gh faked behind _kit.proc.run_exe), the github
 tracker, inTest only after a recorded deploy (CLI + Set-TrackerStatus), MR keys.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area host-github. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, re
+import json, os, re
 import os.path as osp
 
 import pytest
 
-from helpers import add_deploy_record, kitfn
+from helpers import kitfn
+
+
+def add_deploy_record(kit, target='test', mrs=None):
+    """A recorded deploy (of mrs) in a test kit, the proof `tracker status <id> inTest -Deployed test` needs."""
+    from datetime import datetime
+    p = osp.join(str(kit), '.state', 'deploys.jsonl')
+    os.makedirs(osp.dirname(p), exist_ok=True)
+    with open(p, 'a', encoding='utf-8', newline='\n') as fh:
+        fh.write(json.dumps({'at': datetime.now().isoformat(timespec='seconds'), 'event': 'record', 'target': target, **({'mrs': mrs} if mrs is not None else {})}) + '\n')
 
 HOST_ANSWERS = [   # (regex on gh's 2nd arg, stdout); the old script's switch -Regex order
     (r'pulls/7/files', '[{"filename":"a.txt"},{"filename":"b.txt","previous_filename":"old.txt"}]'),

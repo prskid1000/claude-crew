@@ -4,7 +4,7 @@ on every fake answer each pass (conftest Fake: fake_tracker, fake_host, gitlab_h
 (runner/test_contracts.py): a field that differs fails loudly with its path. recorded.json: real gh outputs (pruned to the contract, free
 text redacted), each with its source and recorded date; the fake side replays them through the real github adapter.
 Usage: python -X utf8 kitlib/tests/contracts.py --record   (read-only gh api calls on the kit's own GitHub origin; gh logged in)
-Exit codes: 0 recorded · 1 a gh call failed or broke its contract · 2 usage (origin not on GitHub, gh missing)."""
+Exit codes: 0 recorded · 1 a gh call failed or broke its contract (nothing written) · 2 usage (origin not on GitHub, gh missing)."""
 import datetime, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
@@ -151,7 +151,7 @@ def real_calls(slug):
 
 
 def record(argv=None):
-    """--record: every real_calls answer checked, pruned and written to recorded.json with its source and date."""
+    """--record: every real_calls answer checked, pruned and written to recorded.json with its source and date (any break: none written)."""
     if (argv or sys.argv[1:]) != ['--record']:
         print(__doc__.split('\n')[5])
         return 2
@@ -166,11 +166,14 @@ def record(argv=None):
         rec[name] = {'source': f"gh api {path.replace(slug, '<kit origin>')} (github.com, the kit's own repo)", 'recorded': day, 'value': val}
     for b in bad:
         print(f'CONTRACT {b}')
+    if bad:   # a contract-breaking answer would become the fakes' truth: the old file stays
+        print(f'contracts.py: {len(bad)} contract break(s): {RECORDED} left unchanged')
+        return 1
     with open(RECORDED, 'w', encoding='utf-8', newline='\n') as fh:
         json.dump(rec, fh, indent=1, ensure_ascii=False)
         fh.write('\n')
-    print(f'contracts.py: {len(rec)} recorded into {RECORDED}, {len(bad)} contract break(s)')
-    return 1 if bad else 0
+    print(f'contracts.py: {len(rec)} recorded into {RECORDED}')
+    return 0
 
 
 if __name__ == '__main__':

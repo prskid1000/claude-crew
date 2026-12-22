@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, clean_env
-from helpers import kit_import_path
+from helpers import git
 
 
 @pytest.fixture(scope='module')
@@ -70,7 +70,7 @@ def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's
 
 
-def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch):
+def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kitbag):
     """tests.policy.kit: a wide run (or KIT_TESTS_COVERAGE=1) captures each check's kit functions; the map replaces the areas run and drops checks whose code is gone."""
     assert [kt.cov_wanted(k, e) for k, e in (('full', {}), ('set', {}), ('pick', {}), ('pick', {'KIT_TESTS_COVERAGE': '1'}), ('full', {'KIT_TESTS_COVERAGE': '0'}),
                                               ('full', {'KIT_COV_DIR': 'x'}))] == [True, True, False, True, False, False]   # the last: a nested run
@@ -88,8 +88,6 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch):
                     (str(tmp_path / 'copy' / 'kitlib' / 'tests' / 'core' / 'test_a_area.py'), 't')})
     cp.pytest_runtest_logfinish(nid, None)
     assert [ln.split('\t')[2] for ln in Path(raw, f'py-w{os.getpid()}.tsv').read_text(encoding='utf-8').splitlines()] == ['f']   # stdlib and test code: not written
-    kit_import_path('bossy')
-    import kitbag
     ktb = kitbag.plugin('tests')
     mp = tmp_path / 'map.json'
     mp.write_text(json.dumps({'units': ['kitlib/gone.py#F', 'kitlib/bossy/a.py#old'], 'tests': {'o1': [0], 'o2': [1], 'o3': []},
@@ -353,15 +351,14 @@ def test_store_link_writes_a_py_version_once(tmp_path):
 
 def _git_src(tmp_path):
     """A tiny kit source repo (files staged, nothing committed) and a git runner -> (src, git, tree)."""
-    import subprocess
     src = tmp_path / 'src'
     (src / 'kitlib').mkdir(parents=True)
     for f, t in (('a.md', 'a'), ('gone.md', 'x'), ('kitlib/b.json', '{}')):
         (src / f).write_text(t, encoding='utf-8')
-    git = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], check=True, capture_output=True, text=True).stdout.strip()
-    git(src, 'init', '-q')
-    git(src, 'add', '-A')
-    return src, git, git(src, 'write-tree')
+    g = lambda d, *a: git(d, *a).stdout.strip()
+    g(src, 'init', '-q')
+    g(src, 'add', '-A')
+    return src, g, g(src, 'write-tree')
 
 
 @pytest.mark.real   # real git
@@ -508,8 +505,8 @@ def mini_kit(tmp_path_factory):
     (base / 'kitlib' / 'tests' / 'crafty').mkdir()
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_g.py').write_text('def test_ok():\n    assert True\n', encoding='utf-8')
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_c.py').write_text('def test_boom():\n    assert False, "boom"\n', encoding='utf-8')
-    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'base']):
-        subprocess.run(['git', '-C', str(base), *a], check=True, capture_output=True)
+    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base']):
+        git(base, *a)
     return str(base)
 
 
@@ -545,18 +542,16 @@ def test_end_to_end_wide_refused_exit_2(mini_kit, tmp_path):
     assert r.returncode == 2 and 'refused (rule-full-near)' in r.stdout
 
 
-def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path):
+def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path, kitbag):
     """kitbag_flow diff_u0: a renamed file, or one copied behind a forwarder at its old path, changes only its edited lines."""
-    kit_import_path('bossy')
-    import kitbag
     fl, r = kitbag.plugin('flow'), str(tmp_path)
-    g = lambda *a: subprocess.run(['git', '-C', r, *a], capture_output=True, text=True, check=True).stdout
+    g = lambda *a: git(r, *a).stdout
     body = ''.join(f'line {i} of a body long enough to stay similar\n' for i in range(40))
     for n in ('a.py', 'b.py'):
         (tmp_path / n).write_text(body, encoding='utf-8')
     g('init', '-q')
     g('add', '-A')
-    g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
+    g('commit', '-qm', 'base')
     mb = g('rev-parse', 'HEAD').strip()
     (tmp_path / 'lib').mkdir()
     g('mv', 'a.py', 'lib/a.py')
@@ -567,10 +562,8 @@ def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path):
     assert fl.renamed_from(r, mb, 'lib/b.py') == 'b.py' and fl.hunk_lines(r, mb, 'lib/b.py') == [8]
 
 
-def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch):
+def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch, kitbag):
     """A change to the shared prelude picks the areas of every workflow that bundles it."""
-    kit_import_path('bossy')
-    import kitbag
     fl, sc = kitbag.plugin('flow'), kitbag.plugin('scaffold')
     monkeypatch.setattr(sc, 'bundle_sources', lambda kit, files=None: {'workflows/b.js': ['workflows/b/p1-m.js'], 'workflows/t.js': []})
     orig, by = fl.pick_areas, {'workflows/b.js': ['buildy', 'shared'], 'workflows/t.js': ['tidy']}
@@ -580,11 +573,9 @@ def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch):
     assert areas == ['buildy', 'shared', 'tidy'] and why[0] == f'{sc.SHARED}: shared by 2 workflow(s)'
 
 
-def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch):
+def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch, kitbag):
     """pick_areas over kitTests.maxAreas: a changed line names its outermost function, never a nested helper; a name under 5
     characters counts only when no other changed part names an area."""
-    kit_import_path('bossy')
-    import kitbag
     fl, f = kitbag.plugin('flow'), 'kitlib/x/js_tdz.py'
     monkeypatch.setattr(fl, 'kit_param', lambda k: 2)
     monkeypatch.setattr(fl, 'pointer_edit', lambda *a: None)
@@ -597,18 +588,16 @@ def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch)
     assert pick(t('walk(x)\n', 'run(y)\n', "[py, 'js_tdz.py', 'selftest']\n")) == ['beta', 'gamma']   # the file's own selftest rides any change
 
 
-def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
+def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path, kitbag):
     """kitbag_flow diff_renames / rename_lines: a def renamed with the same signature and its call sites are rename lines (no new
     test asked); a line that also changes logic, or a def whose signature changed, is not."""
-    kit_import_path('bossy')
-    import kitbag
     fl, r = kitbag.plugin('flow'), str(tmp_path)
-    g = lambda *a: subprocess.run(['git', '-C', r, *a], capture_output=True, text=True, check=True).stdout
+    g = lambda *a: git(r, *a).stdout
     (tmp_path / 'm.py').write_text('def invoke_shell(cmd, log=None):\n    return cmd\n\n\ndef keep(a):\n    return a\n', encoding='utf-8')
     (tmp_path / 'c.py').write_text('import m\nx = m.invoke_shell("a")\ny = m.invoke_shell("b") + 1\nz = "m:invoke_shell_x"\n', encoding='utf-8')
     g('init', '-q')
     g('add', '-A')
-    g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
+    g('commit', '-qm', 'base')
     mb = g('rev-parse', 'HEAD').strip()
     (tmp_path / 'm.py').write_text('def run_shell(cmd, log=None):\n    return cmd\n\n\ndef kept(a, b=0):\n    return a\n', encoding='utf-8')
     (tmp_path / 'c.py').write_text('import m\nx = m.run_shell("a")\ny = m.run_shell("b") + 2\nz = "m:invoke_shell_x"\n', encoding='utf-8')
@@ -626,10 +615,8 @@ def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
     assert fl.ps_snake('Get-KitPauseFlags') == 'get_pause_flags'
 
 
-def test_gap_skips_docstring_and_comment_lines():
+def test_gap_skips_docstring_and_comment_lines(kitbag):
     """kitbag_tests doc_lines / doc_skip: docstring/comment edits are no code lines; deleted/commented-out code and multi-line strings stay code."""
-    kit_import_path('bossy')
-    import kitbag
     kt = kitbag.plugin('tests')
     doc_lines, doc_skip = kt.doc_lines, kt.doc_skip
     src = '"""Mod.\nSections: L4 a"""\nimport os\n# ---- a\ndef f(x):\n    """Why,\n    two lines."""\n    return x  # tail\ndef g(): """same line"""; return 1\n'
@@ -647,10 +634,8 @@ def test_gap_skips_docstring_and_comment_lines():
     assert doc_skip('def f():\n    return 1\n', 'def f():\n    """Old."""\n    return 1\n', '@@ -2 +1,0 @@\n-    """Old."""\n') == {1}
 
 
-def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path):
+def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path, kitbag):
     """kitbag_tests moved_unit: a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
-    kit_import_path('bossy')
-    import kitbag
     kt = kitbag.plugin('tests')
     old = 'import os\ndef f(x):\n    return x + 1\n'
     monkeypatch.setattr(kitbag.plugin('flow'), 'git', lambda kit, *a: (0, old) if a[-1] == 'mb:a.py' else (1, ''))
@@ -667,10 +652,8 @@ def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path)
     assert not kt.moved_as_is(str(tmp_path), 'mb', ['a.py', 'b.py'], 'b.py', 'f', old, {})   # still defined in a.py: a copy
 
 
-def test_gap_counts_a_function_a_tested_verb_runs_as_named():
+def test_gap_counts_a_function_a_tested_verb_runs_as_named(kitbag):
     """kitbag_tests verb_runs: a verb a test runs in a subprocess reaches fn through calls / impl, or a function naming fn as a value."""
-    kit_import_path('bossy')
-    import kitbag
     kt = kitbag.plugin('tests')
     nodes = [['x.py check', 'cmd', 0, 1, 0, '', 0], ['check()', 'fn', 0, 1, 0, '', 6], ['r_title()', 'fn', 0, 8, 0, '', 9], ['targets()', 'fn', 0, 11, 0, '', 12],
              ['r_body()', 'fn', 0, 14, 0, '', 15], ['idle()', 'fn', 0, 18, 0, '', 19], ['gone()', 'fn', 0, 21, 0, '', 22]]

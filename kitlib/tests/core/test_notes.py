@@ -98,11 +98,8 @@ def test_when_edit_validates_and_clears(kit_conf):
     assert notes.edit('owner-rule', when=['steps.dev.merge=auto'])[0] == 1   # a when on owner words: the owner only
 
 
-def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf):
-    import importlib
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    kb, found = importlib.import_module('kitbag'), []
+def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf, kitbag):
+    kb, found = kitbag, []
     kit = kit_conf({'notes': {'cap': {'start': 12}}})
     k = type('K', (), {'dir': str(kit), 'texts': {}})()   # no agent file text: step 0 roles = agent + skill
     _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])   # devy's skill, not the agent id
@@ -113,11 +110,8 @@ def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf):
     assert devy and all(f[0] == 'START-BUDGET' and 'bind-b' in f[2] for f in devy) and not any('lone' in f[2] for f in found)
 
 
-def test_lint_measures_each_mode_and_checks_when_tags(kit_conf):
-    import importlib
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    kb, found = importlib.import_module('kitbag'), []
+def test_lint_measures_each_mode_and_checks_when_tags(kit_conf, kitbag):
+    kb, found = kitbag, []
     kit = kit_conf({'notes': {'cap': {'start': 12}}, 'steps': {'dev': {'tests': 'after'}}})
     k = type('K', (), {'dir': str(kit), 'texts': {}})()
     _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])
@@ -186,11 +180,8 @@ def test_flow_line_renders_the_settings_at_step_0(kit_conf):
     assert notes.start_context('# R', ['bossy']).split('\n\n')[0].split('\n')[0].startswith('FLOW dev: ')   # no mark: before ROUTER.md
 
 
-def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch):
-    import importlib
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    kb = importlib.import_module('kitbag')
+def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch, kitbag):
+    kb = kitbag
     k = type('K', (), {'dir': str(kit_conf({})), 'texts': {}, 'files': []})()
     monkeypatch.setattr(kb, 'mode_overlays', lambda k: {'tdd': {'steps.dev.tests': 'test-first'}})
     monkeypatch.setattr(kb, 'start_rows', lambda k, ov=None: [('devy', 100, 50 if ov else 40)])
@@ -262,11 +253,8 @@ def test_fit_status_keeps_whole_lines_action_first():
     assert out == f'{beat} (bossy Events; 1 more: bossy.py health)'   # whole lines only, the heartbeat first
 
 
-def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
-    import importlib
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    kb = importlib.import_module('kitbag')
+def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch, kitbag):
+    kb = kitbag
     texts = {'agents/steppy.md': '---\nname: steppy\nomitClaudeMd: true\n---\n', 'agents/devy.md': '---\nname: devy\n---\n',
              'skills/crafty/SKILL.md': '---\nname: crafty\ndescription: ' + 'x' * 40 + '\n---\n'}
     k = type('K', (), {'dir': 'kit', 'files': [], 'texts': texts, 'skills': ['crafty']})()
@@ -292,12 +280,9 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch):
     assert kb.start_kit_rows(k)['devy'] == 218 and kb.start_growth(k) == []
 
 
-def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypatch):
+def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypatch, kitbag):
     """In a worktree, start_local counts the main clone's local rules and notes; standing rules count apart."""
-    import importlib
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    kb = importlib.import_module('kitbag')
+    kb = kitbag
     live, wt = tmp_path / 'live', tmp_path / 'wt'
     (live / 'rules' / 'notes').mkdir(parents=True)
     wt.mkdir()
@@ -309,11 +294,8 @@ def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypat
     assert kb.start_local(k) == (0, 110) and kb.start_standing(k) == 20
 
 
-def test_skill_start_counts_the_named_parts(monkeypatch):
-    import importlib
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    kb = importlib.import_module('kitbag')
+def test_skill_start_counts_the_named_parts(monkeypatch, kitbag):
+    kb = kitbag
     skill = '\n' * 39 + '1. early\n## Steps\n1. a\n2. b\n3. c\n## Events\n| E5 | ee |\n| E6 | ff |\n**Rule** rr\n\nmore\n**Next** ' + 'z' * 400
     monkeypatch.setattr(kb, 'read', lambda p: skill)
     k = lambda line: type('K', (), {'dir': 'kit', 'texts': {'agents/x.md': line}})()
@@ -324,11 +306,9 @@ def test_skill_start_counts_the_named_parts(monkeypatch):
     assert part == (len('\n' * 39 + '1. early\n1. a\n2. b\n| E5 | ee |\n**Rule** rr\n\nmore') + 3) // 4   # top 40 lines + each part (steps under ## Steps)
 
 
-def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys):
-    import importlib, json
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    ad = importlib.import_module('kitbag').plugin('admin')
+def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):
+    import json
+    ad = kitbag.plugin('admin')
     monkeypatch.setattr(ad, 'start_rows', lambda k: [('devy', 210, 1), ('steppy', 10, 1)])
     monkeypatch.setattr(ad, 'load', lambda kit: None)
     monkeypatch.setattr(ad, 'preload_tokens', lambda k: {'devy': 40})   # devy's `skills: crew` loads whole per step; steppy preloads none
@@ -408,7 +388,7 @@ def test_new_never_beats_ok(kit_env):
     assert [x.split(']')[0][3:] for x in lines] == ['same', 'plain', 'fresh'] and 'reviewed kit text' in lines[0]
 
 
-def test_workspace_notes_load_only_in_their_folder(kit_env):
+def test_workspace_notes_load_only_in_their_folder(kit_env, kitbag):
     from _kit import notes
     home, away = notes.kit_ws(), notes.ws_norm(osp.join(notes.kit_ws(), '..', 'elsewhere-ws'))
     _note('here-tip', 'a kit tip for devy')
@@ -420,10 +400,7 @@ def test_workspace_notes_load_only_in_their_folder(kit_env):
     _note('here-tip', 'the same id for the other folder', level='user', roles=[], workspace=away)
     assert ids(home) == ['here-tip', 'mine'] and 'a kit tip' in notes.inject_start(['devy'])   # another folder's note never hides this one's
     assert not notes.ws_ok({'workspace': home, 'roles': []}, home + '2', home) and notes.ws_ok({'workspace': home, 'roles': []}, notes.ws_norm(home + '/x'), home)
-    import importlib
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    cmd_note = importlib.import_module('kitbag').plugin('note').cmd_note
+    cmd_note = kitbag.plugin('note').cmd_note
     assert cmd_note(['edit', 'mine', '--level', 'user', '--role', 'kitty', '--workspace', away]) == 0   # dec-agents-see: its folder, plus kitty in the kit
     assert 'mine' in ids(away) and 'a person fact' in notes.inject_start(['kitty']) and 'a person fact' not in notes.inject_start(['devy'])
 

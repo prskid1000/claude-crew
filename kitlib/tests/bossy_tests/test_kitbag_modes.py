@@ -6,14 +6,12 @@ import os.path as osp
 
 import pytest
 
-from helpers import kit_import_path, set_json
+from helpers import set_json
 
 
 @pytest.fixture
-def modes(tmp_path, monkeypatch):
-    kit_import_path('bossy')
-    kb = importlib.import_module('kitbag')
-    st, md = kb.plugin('settings'), kb.plugin('modes')
+def modes(tmp_path, monkeypatch, kitbag):
+    st, md = kitbag.plugin('settings'), kitbag.plugin('modes')
     files = {n: str(tmp_path / f'{n}.json') for n in ('user', 'machine', 'org')}
     for f in files.values():
         set_json(f, {})
@@ -96,9 +94,8 @@ def test_settings_level_kit_refused(levels, monkeypatch):
     assert rc == 1 and 'live clone' in msg
 
 
-def test_settings_owner_exact_then_longest_glob():
-    kit_import_path('bossy')
-    st = importlib.import_module('kitbag').plugin('settings')
+def test_settings_owner_exact_then_longest_glob(kitbag):
+    st = kitbag.plugin('settings')
     fr = {'owners': {'fixed': ['a.*', 'a.b.c'], 'setup': ['a.b.*']}}
     own = lambda k, lr=False: st.owner_of({'key': k, 'learned': lr}, fr)
     assert [own('a.x'), own('a.b.x'), own('a.b.c'), own('a.b.c', True), own('z')] == ['fixed', 'setup', 'fixed', 'learned', '']
@@ -414,10 +411,7 @@ def test_setup_cli_and_the_session_start_line(setup_md, capsys, monkeypatch):
     assert setup_md.cmd_mode(['interview', '--answers', '{"who": "teammate", "roles": ["ops"], "mode": "semi-auto"}', '--plan']) == 0
     assert capsys.readouterr().out.startswith('SETUP PLAN · who teammate · roles ops')
     assert setup_md.cmd_mode(['interview', '--answers', 'not json', '--apply']) == 2
-    try:
-        sc = importlib.import_module('bossy.lib.setup_check')
-    except ImportError:   # kitlib/bossy first on the path: `bossy` is bossy.py
-        sc = importlib.import_module('lib.setup_check')
+    sc = importlib.import_module('bossy.lib.setup_check')   # kit_import_path imported the bossy package first
     monkeypatch.setattr(sc, 'setup_items', lambda *a, **k: [])
     monkeypatch.setattr(sc.config, 'setting', lambda key, default=None, kit=None: {'active': 'manual', 'roles': ['dev', 'test']} if key == 'workModes' else default)
     assert sc.health_lines_setup() == ['you: mode manual · roles dev, test']
@@ -433,8 +427,8 @@ def test_router_routes_a_persons_own_setup_change(setup_md):
     assert 'R9-R21' in text and 'Interview' in open(osp.join(setup_md.st.KIT_DIR, 'SETUP.md'), encoding='utf-8').read()
 
 
-def test_write_keys_missing_parent_removal_writes_nothing(modes):
-    st = importlib.import_module('kitbag').plugin('settings')
+def test_write_keys_missing_parent_removal_writes_nothing(modes, kitbag):
+    st = kitbag.plugin('settings')
     f = modes.files['machine']
     before = open(f, encoding='utf-8').read()
     olds = st.write_keys(f, {'a.b.c': st.REMOVE})
