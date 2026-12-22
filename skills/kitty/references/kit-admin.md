@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7-21 Parts · L23-43 Hard rules · L45-67 Shapes · L69-76 Before every push · L78-83 Dashboard · L85-94 kitty steps 1-3 ·
-  L96-103 kitty steps 5-6 · L105-111 Flows to trace · L113-125 Audit report
+Sections: L7-21 Parts · L23-43 Hard rules · L45-66 Shapes · L68-75 Before every push · L77-82 Dashboard · L84-89 kitty steps 1-3 ·
+  L91-93 Kind env · L95-99 kitty step 7 · L101-106 kitty steps 5-6 · L108-114 Flows to trace · L116-128 Audit report
 
 Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: its lint code.
 
@@ -58,9 +58,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   `tools` = `_manifest` allowlist; body = the `new agent` stub; the shared rest: skills/crew/SKILL.md (`skills: crew`).
   Start docs [FLOW-LITERAL, DUP-FACT]: no flow chain or key value, a fact in one file.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF, WF-TDZ]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
-  plan + config `budget` gate; ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models
-  (`MODELS`; `agents[].model`, `items[].model` win): build, fix, docs, test, debate, complex sonnet;
-  review, verify, audit, spike, a stronger retry opus; steps haiku.
+  plan + config `budget` gate; ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models:
+  the workflow's `MODELS` (`agents[].model`, `items[].model` win).
 - **Rule**: always-loaded only if a short hard rule; else `paths:` front matter (configuration.md "Rule examples").
 - **Text** [PROSE]: a row in templates.md "Writing standards" per artefact type.
 - **Config key** [CONFIG-UNDOC]: optional, a crafty `configuration.md` row, a `kit.example.json` sample.
@@ -82,25 +81,29 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - Layout: each fact once, no empty group, in the owner's action order; flags one table, ACT first; short
   items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
 
-## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/kitlib/bossy/kitbag.py audit`)
-1. **Setup:** `setup -Check` first (SETUP.md; a new check: an id in lib/setup_check.py and SETUP.md). `$A setup` (clone,
-   git hooks, `localOnly` excludes, runtime + state folders, clean fast hooks, CLIs and auth: check only). `$A setup --fix`
+## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/kitlib/bossy/kitbag.py audit`; kinds setup / recover: `SETUP.md` first)
+1. **Setup:** `bossy.py setup -Check` first: the MISSING layers in order, safe ones run, the owner asked only for MANUAL
+   rows (a new check: an id in lib/setup_check.py and SETUP.md). `$A setup` (CLIs and auth: check only); `$A setup --fix`
    runs `bossy.py setup` (idempotent).
-2. **Missing config:** `$A config` (local files vs `kit.example.json`, the documented keys and the keys scripts read).
-   `--fill` rewrites legacy calls (never copies defaults). Org values (hosts, ids, credentials, `orgTerms`) =
-   ASK lines `<file> <key>: why` (AGENTS.md "Secrets").
-3. **Recover:** `$A recover` (uncommitted changes, behind/ahead, kit worktrees, merged kit branches, tracked local files,
-   launch records of dead runs, stale board entries, orphan worktrees, cleanup dry run, runtime size). `--fix` only when
-   nothing runs; unmerged work: listed with its exact command, never deleted.
+2. **Missing config:** `$A config`; `--fill` rewrites legacy calls (never copies defaults). Org values = ASK lines `<file> <key>: why` (AGENTS.md "Secrets"), never guessed.
+3. **Recover:** `$A recover`; `--fix` only when nothing runs; unmerged work: listed with its exact command, never deleted.
+
+## Kind env
+`<kit>/skills/envy/SKILL.md` Rules (owner verbs), `skills/envy/references/reference.md` (Config, Lanes); phone lanes:
+`skills/phoney/SKILL.md` L2-L4.
+
+## kitty step 7 (audit)
+`$O learn -Stats`, `-Show -Last 300`, `kitbag.py note list --retired`, the newest `<runtime>/logs/retros/*.md`,
+`bossy.py audit -Since 7d`, `kitbag.py faults`; a retired note seen again = a regression finding. Each pattern -> a kit fix
+when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed '<signal>' -Ref <sha>`, `note retire <id>
+--why "fixed in kit <sha>"`), else `note save` with the reason.
 
 ## kitty steps 5-6 (audit; build / fix / docs: on what you change)
-5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; no hard-coded
-   product, tenant, status, list id, host, path, stack, DB; each such value -> config key with default, org value in report
-   additions.
+5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; each hard-coded org
+   value ("Generic" above) -> config key with default, org value in report additions.
 6. **Consistency:** Files indexes vs disk; documented config keys vs script keys; manifest vs agents, skills, workflows,
    Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py budget`), script headers, parity
-   (`kitbag.py parity`). Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts
-   (MR bodies, comments, briefs, testing docs, QA reports).
+   (`kitbag.py parity`). Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts.
 
 ## Flows to trace (kitty step 4)
 | Flow | Hops |

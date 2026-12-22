@@ -1,12 +1,12 @@
 """guard_client.py: the PreToolUse hook (settings.json): hands the hook input to the warm guard server over a
 named pipe (~0.1 s, no interpreter start); no server, busy, a reload or any error -> this call runs the plain guard (crafty.py guard;
-same answer), and a server is started for the next call. Read (+ its path notes), Glob, SQL (mcp__*) and idle-wait rules are
+same answer), and a server is started for the next call. Read (+ its path notes), Glob, Grep, SQL (mcp__*) and idle-wait rules are
 answered here. Usage: python -X utf8 <kit>/kitlib/crafty/guard_client.py < hook input.
 Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout) = 2, fail-closed (K67),
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-843 context · L846-975 idle
+Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-856 context · L859-990 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -706,6 +706,19 @@ def glob_rule(ti, cwd=''):
 def glob_max_hits():
     """guard.globMaxHits: the Glob tool lists up to 100 paths; 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)."""
     return int(param('guard.globMaxHits'))
+
+
+def grep_rule(j):
+    """A content Grep with no head_limit runs capped at guard.grepMaxLines (the tool's own default is 250; the tool prints its pagination line
+    when cut). Lines past 60 were 18M token-calls in 2 days; capped calls paged again in 1% of cases (kitty-ctxcut-4). head_limit 0: all lines."""
+    ti = j.get('tool_input') or {}
+    if ti.get('output_mode') != 'content' or ti.get('head_limit') is not None:
+        return ''
+    cap = int(param('guard.grepMaxLines'))
+    if cap <= 0:
+        return ''
+    return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': f'guard.grepMaxLines {cap}',
+                                              'updatedInput': dict(ti, head_limit=cap)}}, ensure_ascii=False, separators=(',', ':')) + '\n'
 # guard.globIndexSec: one ~1.4 s runtime name index walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
 # Its gap: files added 5+ levels deep within that age (a folder 3+ deep walks live; _index_stale reads 3 levels).
 
@@ -935,7 +948,7 @@ def warm_rule(tn, ti, sub):
 
 # ---- main
 def main():
-    """PreToolUse hook entry point routing Read, Glob, Monitor, SQL, and warm/plain guard checks."""
+    """PreToolUse hook entry point routing Read, Glob, Grep, Monitor, SQL, and warm/plain guard checks."""
     global INPUT, HOOK
     try:
         INPUT = sys.stdin.buffer.read().decode('utf-8')
@@ -955,6 +968,8 @@ def main():
         _exit(0, read_out(j, note))
     if tn == 'Glob':
         _exit(0, glob_rule(j.get('tool_input') or {}, str(j.get('cwd') or '')) or '')
+    if tn == 'Grep':
+        _exit(0, grep_rule(j))
     warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':
         _exit(0)

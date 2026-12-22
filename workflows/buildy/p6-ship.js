@@ -223,7 +223,7 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  if (CLEAN) await runStep(`python -X utf8 ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn'); else log('cleanup: off (steps.dev.cleanup)')
  return retroDue(outcome)
 }
-const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other), as your agent definition says${CLEAN ? `; cleanup: python -X utf8 ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed)` : ''}.${PATHS}
+const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other): ${RETRO}${CLEAN ? `; cleanup: python -X utf8 ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed)` : ''}.${PATHS}
 Outcome (JSON):
 ${JSON.stringify(outcome).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)

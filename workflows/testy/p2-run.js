@@ -108,7 +108,7 @@ function seatBlock(it, label0) {
  return `
 AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';
 SEAT, your FIRST command (pokey step 1; SEAT_USER: "Shared environment"): ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
- exit 4: run it again until 0. exit 5 "seat: PAUSE" (the run is paused; no board join, no checkpoint: a resume reruns this item) / exit 3 / "ALREADY" / exit 1 "FAILED memory gate": stop, return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
+ exit 4: rerun until 0. exit 5 PAUSE / 3 / ALREADY / 1 FAILED memory gate: stop (no board join, no checkpoint), return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
  LAST command (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const modelFor = (it) => ({ model: it.model || MODELS.test, ...(it.effort ? { effort: it.effort } : {}) })
@@ -188,7 +188,7 @@ TARGET "${tgt(it) || '(default)'}" only${(R.alsoTargets || []).length ? ' (and '
 LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: a "local run" (pokey step 5); their checks only:${PY} '${KIT}/kitlib/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>, release right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}).` : ''}
 ${R.context || ''}
 ${(R.contextFiles || []).length ? `- Read these first: ${R.contextFiles.join(' , ')}` : ''}${localBlock(it)}
-LEAD NOTES ${R.runDir}/lead-notes.md: before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; ask: ${PY} ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; answers come between beats: never wait, decide within your TARGET and guide, note it.
+LEAD NOTES, before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; a question: the same with add -Text '<question>'; answers come between beats: never wait, decide within your TARGET and guide, note it.
 TOOLS: ${PY} '${Q}' api -Target ${tgt(it) || '<target>'} ...; tracker: ${PY} '${KIT}/kitlib/crafty/crafty.py' tracker view|comments <id>.`
 const WEB = (it) => `
 BROWSER (web): ${KIT}/kitlib/pokey/lib/browser.py (its header: the verbs); scripts in <outDir>/scripts, run with ${PY} <script>:
@@ -632,7 +632,7 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  log(`learn: skipped (${LEARN === false ? 'steps.test.learn off' : 'auto: clean run'}); cleanup ${CLEAN ? 'ran' : 'off (steps.test.cleanup)'}`)
  return retroDue(all)
 }
-const learned = await agent(`Kind retro (learn step, your agent file) for this /testy run: -Skill pokey unless another skill's; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"${CLEAN ? `; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed` : ''}.${PATHS}
+const learned = await agent(`Kind retro (learn step) for this /testy run: -Skill pokey unless another skill's; ${RETRO}; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"${CLEAN ? `; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed` : ''}.${PATHS}
 Outcome (JSON):
 ${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)
