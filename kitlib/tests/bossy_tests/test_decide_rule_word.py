@@ -103,7 +103,7 @@ def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
 # ---- workflows/buildy.js: noneIds / holdsMerge / ruleWaiver / mergeHeld run on stubs (the lines between two markers of the bundle)
 HARNESS = r'''
 const fs = require('fs'), src = fs.readFileSync(process.argv[2], 'utf8')
-const a = src.indexOf('// BLOCKED, a FAIL beyond env gaps'), b = src.indexOf("// a fix round's local loop"), d = /^const DEC_ID = .*$/m.exec(src)[0]
+const a = src.indexOf('// BLOCKED, a FAIL beyond env gaps'), b = src.indexOf("// a fix round's local loop"), d = /^const DEC_ID = .*$/m.exec(src)[0] + '\n' + /^const NO_CODE_KINDS = .*$/m.exec(src)[0]
 const cases = JSON.parse(process.argv[3]), res = []
 const run = async (c) => {
   const steps = []

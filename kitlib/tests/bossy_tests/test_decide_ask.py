@@ -17,7 +17,7 @@ from bossy.lib import decide, launch, outcomes
 # buildy.js runStep: a step holding an unfilled <...> id is refused; tid fills the order step's -Task
 STEP_JS = r'''
 const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
-const run = new Function('agent', 'PATHS', 'SO', `${seg('const BG_WAIT', '\n')}\n${seg('const STEP_BG', '\n')}\n${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\nconst WHY')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), '', () => ({}))
+const run = new Function('agent', 'KITP', 'SO', `${seg('const BG_WAIT', '\n')}\n${seg('const STEP_BG', '\n')}\n${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\n// launch -Self')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), { paths: '' }, () => ({}))
 const tid = new Function('a', 'A', 'AREA_TASK', 'ls', `${seg('const tid = ', '\n')}\nreturn tid`), ls = (x) => [].concat(x || [])
 ;(async () => console.log(JSON.stringify([(await run("bossy.py track add -Task '<task id: x>' -Mrs u", 'order:a')).output, (await run("bossy.py track add -Task 'T-1' -Mrs u", 'order:a')).output,
   tid({ id: 'a', tasks: ['T-1'] }, {}, { a: 'S-2' }, ls), tid({ id: 'a' }, {}, { a: 'S-2' }, ls), tid({ id: 'a', branch: "fix/x'" }, {}, {}, ls), tid({ id: 'a' }, {}, {}, ls)])))()
@@ -69,7 +69,7 @@ WAIT_JS = r'''
 const fs = require('fs'), src = fs.readFileSync(process.argv[2], 'utf8'), seg = (a, b, s = src) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)))
 const cfg = fs.readFileSync(process.argv[3] || process.argv[2], 'utf8'), slices = new Function('stepOf', `let ASK_SLICES; ${seg('ASK_SLICES = Math.ceil', ';', cfg)}; return ASK_SLICES`)(() => 3)
 const run = (script) => { const calls = [], q = [...script], runStep = async (c, l, p, o) => { calls.push([c, o]); return q.shift() }
-  return new Function('runStep', 'ORCH', `${seg('const WAIT_STOP', '\nfunction mergeReports')}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, 'b.py').concat([calls]) }
+  return new Function('runStep', 'KITP', `${seg('const WAIT_STOP', '\n}\n')}\n}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, { orch: 'python -X utf8 b.py' }).concat([calls]) }
 const P = { ok: false, output: 'PENDING d (no answer within 1 min; wait again)' }, F = { ok: false, output: 'No output yet' }, A = { ok: true, output: 'ANSWERED d: B' }
 ;(async () => { const o = []
   for (const [s, n] of [[[F, F, A], 5], [[F, F, F, A], 5], [[F, P, F, F, A], 5], [[P, P], 2], [[{ ok: false, output: 'no decision d' }], 5]]) { const [w, stop, calls] = run(s); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
@@ -77,7 +77,7 @@ const P = { ok: false, output: 'PENDING d (no answer within 1 min; wait again)' 
 '''
 
 
-@pytest.mark.parametrize('files', [['buildy.js'], ['buildy/p4-plan.js', 'buildy/p2-args.js']])   # the built workflow and its parts
+@pytest.mark.parametrize('files', [['buildy.js'], ['_shared/prelude.js', 'buildy/p2-args.js']])   # the built workflow and its parts
 def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
     import os.path as osp
     import subprocess
