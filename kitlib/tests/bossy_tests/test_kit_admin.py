@@ -1,4 +1,4 @@
-"""kit admin (bossy/lib/kit_admin.py): the land train (order, bisect, area reuse, push retries, bounces, wait not step time, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""kit admin (bossy/lib/kit_admin.py): the land train (order, bisect, area reuse, push retries, bounces, a hung chunk, phase age, wait not step time, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys
 import os.path as osp
 
@@ -306,7 +306,7 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
     from types import SimpleNamespace as NS
     from bossy.lib import kit_admin as ka
     seen = []
-    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: seen.append(args[2]) or NS(code=2, out='', err="python: can't open file 'x'"))
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: seen.append(args[2]) or NS(code=2, out='', err="python: can't open file 'x'", timed_out=False))
     with pytest.raises(ka.TrainStop, match="can't open file"):
         ka.train_test(str(tmp_path), ['a'])
     assert seen == [osp.join(str(tmp_path), 'kitlib', 'tests', 'kit_tests.py')]
@@ -314,8 +314,26 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
     os.makedirs(osp.dirname(lf), exist_ok=True)
     with open(lf, 'w', encoding='utf-8') as fh:
         fh.write(json.dumps({'branch': ka.TRAIN_BRANCH, 'areas': {'a': 'pass', 'b': 'fail'}}) + '\n{"branch": "kit/x", "are\n')
-    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: NS(code=1, out='', err=''))
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: NS(code=1, out='', err='', timed_out=False))
     assert ka.train_test(str(tmp_path), ['a', 'b']) == {'b'}
+    caps, told = [], []   # a hung chunk: tree killed past kitTests.trainChunkMinutes + the queue wait, run once more, then a stop; the coordinator told
+    monkeypatch.setattr(ka, '_notify', lambda e, t: told.append((e.get('agent'), t)))
+    codes = iter([3, 3, -1, -1])   # queued twice, then two hangs: the queue tries never use up the hang rerun
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: caps.append(k['timeout']) or (lambda c: NS(code=c, out='', err='', timed_out=c == -1))(next(codes)))
+    with pytest.raises(ka.TrainStop, match='hung past kitTests.trainChunkMinutes') as x:
+        ka.train_test(str(tmp_path), ['a'])
+    assert x.value.transient and caps == [(ka.util.fparam('kitTests.trainChunkMinutes') + 60) * 60] * 4 and [t for _, t in told if 'once more' in t] and told[0][0] == 'coordinator'
+    codes = iter([-1, -1])   # the next hang stop in a row needs a person
+    with pytest.raises(ka.TrainStop) as x:
+        ka.train_test(str(tmp_path), ['a'])
+    assert not x.value.transient
+    ka.train_state(lambda s: s.update(run={'pid': os.getpid(), 'start': ka.proc.pid_start(os.getpid()), 'at': '2026-12-04T10:00:00Z', 'branches': ['kit/a', 'kit/b']}))
+    monkeypatch.setenv('KIT_NOW', '2026-12-04T10:00:00Z')
+    ka._phase('test a')
+    monkeypatch.setenv('KIT_NOW', '2026-12-04T10:10:00Z')
+    ka._phase('test a')   # the same phase again (the kit-land poll) keeps its age
+    ka.train_record('t1', ka.util.now(), {'branch': 'kit/b', 'head': 'h'}, result='BOUNCED', why='conflict')   # a bounced branch leaves the running list
+    assert any(ln.startswith('TRAIN running since') and ': test a (10 min): kit/a' in ln for ln in ka.train_lines()), ka.train_lines()
 
 
 def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, monkeypatch):
