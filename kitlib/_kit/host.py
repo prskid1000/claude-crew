@@ -70,15 +70,18 @@ def host_kind(hostname=''):
 
 
 def origin(d):
-    """Checkout d's origin -> {host, path, name}: https, ssh:// and scp forms (Azure's ssh. host, v3/ and /_git/ dropped); a local
-    path origin: host ''; no origin -> None."""
+    """Checkout d's origin -> {host, port, path, name}: https, ssh:// and scp forms (Azure's ssh. host, v3/ and /_git/ dropped; port:
+    an http(s) URL's ':<n>'); a local path or file:// origin: host ''; no origin -> None."""
     r = _git_timed('flow.gitTimeoutSec', ['-C', d, 'remote', 'get-url', 'origin'])
     url = r.out.strip() if not r.code else ''
     if not url:
         return None
-    m = re.match(r'^(?:(?P<s>[\w+.-]+)://(?:[^@/]+@)?|[^@/:\\]+@)(?:ssh\.)?(?P<h>[^/:]+)(?(s)(?::\d+)?|)[:/](?P<p>.+?)(?:\.git)?/*$', url)
+    m = re.match(r'^(?:(?P<s>[\w+.-]+)://(?:[^@/]+@)?|[^@/:\\]+@|(?=[^@/:\\]{2,}:(?![/\\])))(?:ssh\.)?(?P<h>[^/:]+)(?(s)(?P<port>:\d+)?|)[:/](?P<p>.+?)(?:\.git)?/*$', url)
+    if m and (m['s'] or '').lower() == 'file':
+        m = None
     path = re.sub(r'^v3/', '', re.sub('/_git/', '/', m['p'], flags=re.I), flags=re.I) if m else re.sub(r'(?:\.git)?[/\\]*$', '', url)
-    return {'host': m['h'] if m else '', 'path': path, 'name': re.split(r'[/\\]', path)[-1]}
+    port = (m['port'] or '') if m and re.fullmatch(r'https?', m['s'] or '', re.I) else ''
+    return {'host': m['h'] if m else '', 'port': port, 'path': path, 'name': re.split(r'[/\\]', path)[-1]}
 
 
 def _ctx():
@@ -607,15 +610,17 @@ def parse_mr_ref(ref):
     return None
 
 
-MR_MSG_RX = (r'See merge request \S*?!(\d+)', r"^Merge pull request (?:#|'.*' \(#)(\d+)", r'^Merged PR (\d+)', r'\(pull request #(\d+)\)')   # GitLab body, GitHub / Gitea merge, Azure, Bitbucket
+MR_MSG_RX = {'gitlab': r'See merge request \S*?!(\d+)', 'github': r'^Merge pull request #(\d+)', 'gitea': r"^Merge pull request '.*' \(#(\d+)\)",
+             'azure': r'^Merged PR (\d+)', 'bitbucket': r'\(pull request #(\d+)\)'}   # each host's merge text (mirrored history: another host's text is no MR)
 MR_SQUASH_RX = r'\(#(\d+)\)\s*$'   # a GitHub / Gitea squash subject; on other hosts '(#n)' is an issue
 
 
 def mr_of_commit(subject, body='', type_=None):
-    """The MR number a merge or squash commit names (the host's merge text, else a GitHub / Gitea squash subject), else ''."""
-    txt = f'{_s(subject)}\n{_s(body)}'
-    n = next((m[1] for rx in MR_MSG_RX for m in [re.search(rx, txt, re.M)] if m), '')
-    if n or (type_ if type_ is not None else host_type()) not in ('github', 'gitea'):
+    """The MR number a merge or squash commit names (the host's merge text, any host's when the type is unknown; else a GitHub /
+    Gitea squash subject), else ''."""
+    txt, t = f'{_s(subject)}\n{_s(body)}', type_ if type_ is not None else host_type()
+    n = next((m[1] for rx in ([MR_MSG_RX[t]] if t in MR_MSG_RX else MR_MSG_RX.values()) for m in [re.search(rx, txt, re.M)] if m), '')
+    if n or t not in ('github', 'gitea'):
         return n
     m = re.search(MR_SQUASH_RX, _s(subject).split('\n')[0])
     return m[1] if m else ''
@@ -694,7 +699,7 @@ def merged_mrs(d, branch='', target='', state='merged', iid=''):
     o = origin(d)
     if not o or not o['host']:
         return []
-    hn, path = o['host'], o['path']
+    hn, path = o['host'] + o['port'], o['path']
     type_ = host_type() if hn == git_host() else host_kind(hn)
     if type_ == 'gitlab':
         os.environ['GITLAB_HOST'] = hn

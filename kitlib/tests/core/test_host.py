@@ -102,19 +102,24 @@ def test_refs_links_keys(hst, monkeypatch):
     assert 'main' in hst.protected_branches() and '|' in hst.protected_branches(rx=True)
     assert hst.format_mr_link('https://github.com/a/b/pull/7') == '[b#7](https://github.com/a/b/pull/7)' and hst.mr_url_parts('https://gitea.io/a/b/pulls/3')['type'] == 'gitea'
     msgs = (('Merge branch f', 'See merge request g/web!12', 'gitlab'), ('Merge pull request #7 from u/f', '', 'github'), ("Merge pull request 'Fix' (#8) from f into main", '', 'gitea'),
-            ('Merged PR 9: fix', '', 'azure'), ('Merged in f (pull request #10)', '', 'bitbucket'), ('fix (#11)', '', 'gitea'), ('fix (#11)', '', 'gitlab'))
-    assert [hst.mr_of_commit(*m) for m in msgs] == ['12', '7', '8', '9', '10', '11', '']   # GitLab '(#n)' is an issue
-    urls = {'git@ssh.dev.azure.com:v3/o/p/r': ('dev.azure.com', 'o/p/r', 'r'), 'ssh://git@h.io:2222/g/web.git': ('h.io', 'g/web', 'web'),
-            'https://u:t@gitlab.com/g/s/api.git/': ('gitlab.com', 'g/s/api', 'api'), 'git@h.io:12/web.git': ('h.io', '12/web', 'web'), 'D:/repos/web.git': ('', 'D:/repos/web', 'web')}
+            ('Merged PR 9: fix', '', 'azure'), ('Merged in f (pull request #10)', '', 'bitbucket'), ('fix (#11)', '', 'gitea'), ('fix (#11)', '', 'gitlab'),
+            ('Merge branch f', 'Merge pull request #99', 'gitlab'))
+    assert [hst.mr_of_commit(*m) for m in msgs] == ['12', '7', '8', '9', '10', '11', '', '']   # on GitLab '(#n)' is an issue, a GitHub text mirrored history
+    urls = {'git@ssh.dev.azure.com:v3/o/p/r': 'dev.azure.com o/p/r r', 'ssh://git@h.io:2222/g/web.git': 'h.io g/web web', 'https://u:t@h.io:8443/g/s/api.git/': 'h.io:8443 g/s/api api',
+            'git@h.io:12/web.git': 'h.io 12/web web', 'h.io:g/web.git': 'h.io g/web web', 'D:/repos/web.git': ' D:/repos/web web', 'file://srv/s/x.git': ' file://srv/s/x x'}
     for u, want in urls.items():
         monkeypatch.setattr(hst, '_git_timed', lambda k, a, u=u: proc.ExeResult(0, u + '\n', ''))
-        assert tuple(hst.origin('d').values()) == want, u
+        o = hst.origin('d')
+        assert f"{o['host']}{o['port']} {o['path']} {o['name']}" == want, u
     monkeypatch.setattr(hst, '_git_timed', lambda k, a: proc.ExeResult(2, '', 'no remote'))
     assert hst.origin('d') is None and hst.merged_mrs('d') == []
     assert hst.job_like('Deploy-Prod', 'deploy-*') and not hst.job_like('deploy', '')
     calls = []
     monkeypatch.setattr(hst, 'invoke', lambda v, a: calls.append(a['page']) or [{'iid': i} for i in range(100)])   # no paging: page 1 again
     assert len(hst.merged_since('g/web', '2026-01-01')) == 100 and calls == [1, 2]
+    assert len(hst.merged_since('g/web', 'x', enough=lambda g: True)) == 100 and hst.merged_since('g/web', 'x', deadline=1) == {} and calls == [1, 2, 1]
+    monkeypatch.setattr(hst, 'invoke', lambda v, a: calls.append(a['page']) or [{'iid': 1}])
+    assert list(hst.merged_since('g/web', 'x')) == ['1'] and calls == [1, 2, 1, 1]   # a short page ends it
 
 
 def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):

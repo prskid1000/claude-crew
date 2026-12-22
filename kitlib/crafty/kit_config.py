@@ -4,7 +4,7 @@ kit_config(kit) = org (person-keyed settings dropped) < personal < machine, org 
 kit_param(kit, key) = _kit.params.param without context (_kit.params.resolve: KIT_PARAM_<KEY>, a layer pin, a param pin, learned, else the registry default).
 Light imports only (hooks run it on every tool call). Exit codes: none (a module).
 
-Sections: L20-22 kit_config · L25-34 test_mark · L37-44 param_hot · L50-53 _once · L56-87 kit_param"""
+Sections: L20-22 kit_config · L25-34 test_mark · L37-44 param_hot · L50-53 _once · L56-86 kit_param"""
 import json, os, re, sys
 import os.path as osp
 
@@ -80,8 +80,7 @@ def kit_param(kit, key):
     rf = osp.join(kit, 'kitlib', 'bossy', 'params.registry.json')
     m = re.search(r'default=(\d+(?:\.\d+)?)', str((_once(rf, lambda: read_json(rf, {})).get('params') or {}).get(key) or ''))
     d = (float(m[1]) if '.' in m[1] else int(m[1])) if m else 0
-    try:
-        v = _params.resolve(key, d, '', st, osp.normpath(kit))[0]
-    except ValueError:   # a KIT_PARAM_<KEY> that is no number
+    v = _params.resolve(key, d, '', st, osp.normpath(kit))[0]
+    if not isinstance(v, (int, float)) or isinstance(v, bool):   # a string / null pin: the registry default
         v = d
     return int(v) if isinstance(v, float) and v.is_integer() else v

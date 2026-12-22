@@ -120,8 +120,11 @@ def resolve(key, default=None, context='', st=None, kit=None):
     old key) > pin > learned (params.learning on) > default -> (value, source); kit: another kit's layers (kit_config.kit_param)."""
     st = st or {}
     ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
-    if ev:
-        return float(ev), 'env'
+    try:
+        if ev:
+            return float(ev), 'env'
+    except ValueError:   # a non-numeric env: the next layers decide
+        pass
     olds = [o for o, n in _RENAMED.items() if n == key]   # a layer migrate has not moved yet: its old key still sets it
     for p in [key] + ([f'{key}.{context}'] if context else []) + olds:
         c = setting(p, None, kit)

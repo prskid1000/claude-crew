@@ -366,7 +366,13 @@ def test_param_hot(pk, tmp_path, monkeypatch):
         kit_config._MEMO.clear()
         config.reload()
         got.append(kit_config.kit_param(str(tmp_path), 'gate.heapMinGB'))
-    assert got == [6, 5, 7]
+    monkeypatch.setenv('KIT_PARAM_GATE_HEAPMINGB', 'abc')   # a non-numeric env: the layers decide
+    got.append(kit_config.kit_param(str(tmp_path), 'gate.heapMinGB'))
+    (tmp_path / 'skills' / 'crafty' / 'kit.local.json').write_text('{"gate": {"heapMinGB": "ten"}}', encoding='utf-8')
+    config.reload()
+    got.append(kit_config.kit_param(str(tmp_path), 'gate.heapMinGB'))   # a string pin: the registry default
+    monkeypatch.delenv('KIT_PARAM_GATE_HEAPMINGB')
+    assert got == [6, 5, 7, 7, 4]
     kit_import_path('bossy')   # PARAM-DEFAULT: a literal off the registry default is counted; one equal to it a WARN (drop it)
     import kitbag
     from types import SimpleNamespace

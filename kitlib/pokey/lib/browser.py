@@ -396,7 +396,7 @@ def _pages(browser):
 def sweep(browser, key, agent=''):
     """Close tabs idle past idle.graceMinutes (tabs lock); unregistered: from first sight; agent: its tabs go now (bossy release)."""
     from _kit import params
-    grace = 60000 * params.num('idle.graceMinutes')
+    grace = 60000 * (params.num('idle.graceMinutes') or float((params.spec('idle.graceMinutes') or {}).get('default') or 0))   # a 0 / typo pin never closes live tabs
     f = _tabs_file(key)
     reg, keep, now = _read_json(f, {}) or {}, {'_key': key}, int(time.time() * 1000)   # _key: file names lose '__' vs '|'
     live = closed = 0
