@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L41-137 config · L139-408 fetchers · L410-428 probe · L430-436 parts · L438-562 transcribe · L564-667 vision ·
-  L669-795 index · L797-876 read · L878-1010 verbs · L1012-1161 cli
+Sections: L41-138 config · L140-409 fetchers · L411-429 probe · L431-437 parts · L439-563 transcribe · L565-668 vision ·
+  L670-796 index · L798-877 read · L879-1011 verbs · L1013-1162 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -103,7 +103,8 @@ def ix_dir(key):
     f = load_json(osp.join(key_dir(key), 'fetch.json'))
     if not f or not f.get('sha'):
         return None
-    st = {k: {x: y for x, y in CFG[k].items() if x not in ('baseUrl', 'ramGB', 'maxConcurrent', 'timeoutSec')} for k in ('detect', 'chunk', 'stt')}
+    st = {k: {x: y for x, y in CFG[k].items() if x not in ('baseUrl', 'ramGB', 'maxConcurrent', 'timeoutSec')
+              and not (x in ('silenceDb', 'mutedDb') and y == DEFAULTS['stt'][x])} for k in ('detect', 'chunk', 'stt')}   # at default: the old index keys
     st['vidy'] = {'segmentSec': CFG['vidy']['segmentSec']}   # vidy's model and batch never re-index
     return osp.join(key_dir(key), f"v{PIPE}-{f['sha'][:12]}-{hashlib.sha1(json.dumps(st, sort_keys=True).encode()).hexdigest()[:6]}")
 

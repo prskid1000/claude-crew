@@ -457,7 +457,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
               owner, name, mark, release, schemas, dry_run, refresh, stale, migrate, lanes_only, sync, quick, check, use_tool_rollback, fix, minutes, wait,
               tail, grep, since, json_, lane, until, timeout, all_services):
     global WAIT, JSON, LANE_OUT, STATUS_SNAP
-    warm = params.num('guard.warmSec')   # -Wait / -Timeout unset: the longest wait an agent may sit in
+    warm = float(params.param('guard.warmSec') or 270)   # -Wait / -Timeout unset: the longest wait an agent may sit in
     wait, timeout = warm / 60 if wait is None else wait, int(warm) if timeout is None else timeout
     agent_given = agent is not None
     agent = agent if agent_given else (os.environ.get('CLAUDE_AGENT') or 'main')

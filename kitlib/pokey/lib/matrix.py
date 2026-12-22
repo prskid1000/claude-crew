@@ -48,7 +48,7 @@ def main(argv):
         if arg(argv, 'path'):
             b.go(s.page, arg(argv, 'path'))
         rows = ui.matrix(s, lambda v: mod.main({**v, 'b': b, 'ui': ui, 'out': out, 'case': case}), sc['matrix'],
-                         parallel=int(arg(argv, 'parallel') or 0) or int(run.get('parallel') or 4), variant_sec=int(params.num('qa.matrixRun.variantSec')))
+                         parallel=int(arg(argv, 'parallel') or 0) or int(run.get('parallel') or 4), variant_sec=int(params.num('qa.matrixRun.variantSec') or params.spec('qa.matrixRun.variantSec')['default']))   # 0: the default
     finally:
         s.done()
     line, fails = ui.matrix_line(rows, sc), [x for x in rows if not ui.passed(x['result'])]
