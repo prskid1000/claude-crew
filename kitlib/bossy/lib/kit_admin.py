@@ -1801,7 +1801,6 @@ def health(*, flow=False, fetch=False, checks=False):
             except Exception as e:
                 print(f'health: wake check: {e}', file=sys.stderr)
         return 0
-    msgs = _health_kit_lines(kit)
     hook = None
     if sys.stdin is not None and not sys.stdin.isatty():   # workflows die with their session
         box = []
@@ -1820,6 +1819,12 @@ def health(*, flow=False, fetch=False, checks=False):
             notes.reset_seen(f"{hook['session_id']}-{hook.get('agent_id') or 'main'}")
     except Exception as e:
         print(f'health: notes: {e}', file=sys.stderr)
+    at = str(hook.get('agent_type') or '') if isinstance(hook, dict) else ''
+    if at:   # a --agent session (a local or headless crew run): step 0 loads its notes; after a compaction its roles' rules; router, status and upkeep are the coordinator's
+        from _kit import notes, status
+        util.emit(status.session_start_text('', hook, notes.start_context('', notes.agent_roles(at)) if hook.get('source') == 'compact' else ''))
+        return 0
+    msgs = _health_kit_lines(kit)
     stopped = []
     if not isinstance(hook, dict) or hook.get('source') != 'compact':
         from bossy.lib import board, launch

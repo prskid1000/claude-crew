@@ -48,6 +48,12 @@ def test_exclude_block(run, kit):
     ex = open(osp.join(kit, '.git', 'info', 'exclude'), encoding='utf-8').read()
     assert '/skills/secret\n/rules/x.md\n# <<< kit localOnly' in ex
     assert 'excluded' not in run('bossy', 'setup', '-Exclude').stdout   # second run: same file
+    subprocess.run(['git', '-C', kit, 'add', 'AGENTS.md'], check=True, capture_output=True)   # a line hiding a tracked file is dropped, the rest kept
+    with open(osp.join(kit, '.git', 'info', 'exclude'), 'w', encoding='utf-8') as fh:
+        fh.write('*.tmp\n' + ''.join(f'/gone{i}\n' for i in range(400)) + '!AGENTS.md\nAGENTS.md\n')
+    assert 'dropped .git/info/exclude line(s) hiding tracked files: AGENTS.md' in run('bossy', 'setup', '-Exclude').stdout
+    ex = open(osp.join(kit, '.git', 'info', 'exclude'), encoding='utf-8').read()
+    assert '\nAGENTS.md\n' not in ex and '!AGENTS.md\n' in ex and '/gone399\n' in ex
 
 
 def test_real_python(tmp_path):

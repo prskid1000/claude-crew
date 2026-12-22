@@ -119,9 +119,13 @@ def update_exclude(kit):
             old = fh.read()
     rest = re.sub(r'(?s)\r?\n?# >>> kit localOnly[^\n]*.*?' + re.escape(_END) + r'\r?\n?', '\n', old).rstrip()
     dropped, keep = [], []
+    pats, hit = [f'--exclude={x.strip()}' for x in re.split(r'\r?\n', rest) if x.strip() and not x.strip().startswith(('#', '!'))], False
+    while pats and not hit:   # batches under the Windows command-line cap; per-line calls only when a batch hides a tracked file (a ! line alone hides none)
+        n = next((i for i in range(len(pats)) if sum(len(p) + 1 for p in pats[:i + 1]) > 6000), len(pats)) or 1
+        hit, pats = bool(proc.git_out(kit, 'ls-files', '-c', '-i', *pats[:n])), pats[n:]
     for ln in re.split(r'\r?\n', rest):   # a line outside the block hiding a tracked file blocks pushes (pre-push LOCAL FILE)
         t = ln.strip()
-        if t and not t.startswith('#') and proc.git_out(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
+        if hit and t and not t.startswith('#') and proc.git_out(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
             dropped.append(t)
         else:
             keep.append(ln)

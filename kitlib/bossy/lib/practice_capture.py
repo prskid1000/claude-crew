@@ -137,7 +137,7 @@ def poll(now=None):
 # ---- hook: UserPromptSubmit -> one event (owner sessions only: no agent id, no agent env)
 def hook(j):
     text = str(j.get('prompt') or '')
-    if not text.strip() or j.get('agent_id') or agent() or os.environ.get('KIT_RUN') or re.search(SKIP, text):
+    if not text.strip() or j.get('agent_id') or j.get('agent_type') or agent() or os.environ.get('KIT_RUN') or re.search(SKIP, text):
         return
     f, prior = _file('events'), []
     if osp.exists(f):
@@ -165,7 +165,8 @@ def unrecorded_line():
 
 if __name__ == '__main__' and sys.argv[1:] == ['notice']:   # SessionStart hook (startup, compact): one JSON line, its context reaches the coordinator
     try:
-        nl = unrecorded_line()
+        sj = json.loads((sys.stdin.buffer.read().decode('utf-8', 'replace') if sys.stdin and not sys.stdin.isatty() else '') or '{}')
+        nl = '' if isinstance(sj, dict) and sj.get('agent_type') else unrecorded_line()   # a --agent session (local or headless crew run): no coordinator line
         print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': nl}}, ensure_ascii=False) if nl else '', end='')
     except Exception as err:   # noqa: BLE001 (fails open: logged)
         fault(err)
