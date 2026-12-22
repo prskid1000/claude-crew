@@ -1,16 +1,16 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L19-26 git · L29-73 slots · L76-124 worktrees · L127-446 lanes · L449-658 names · L661-748 helpers ·
-  L751-1206 branches · L1209-1239 sweep · L1242-1325 pool · L1328-1703 lease · L1706-1837 release · L1840-2080 sync ·
-  L2083-2196 pool verb · L2199-2431 sweep verb · L2434-2487 progress
+Sections: L19-26 git · L29-73 slots · L76-124 worktrees · L127-446 lanes · L449-657 names · L660-753 helpers ·
+  L756-1211 branches · L1214-1244 sweep · L1247-1330 pool · L1333-1708 lease · L1711-1842 release · L1845-2085 sync ·
+  L2088-2201 pool verb · L2204-2436 sweep verb · L2439-2492 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
 
 from _kit import clock, host, leases, os_, params, paths, status
-from _kit.config import BIRDS, bird_name   # noqa: F401  (envy kitlib re-exports both from here)
-from _kit.jsonio import read_json, read_state, write_atomic
+from _kit.config import BIRDS, bird_name, setting   # noqa: F401  (envy kitlib re-exports BIRDS and bird_name from here)
+from _kit.jsonio import read_json, read_state, read_text, write_atomic
 from _kit.leases import live_lease_row, slot_file
 from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
@@ -450,8 +450,7 @@ def lane_resync(dry_run=False):
 
 
 def _nn():
-    from _kit.config import setting
-    return str(setting('localEnv.laneIds', '') or '') == 'nn'
+    return _lane_scheme() == 'nn'
 
 
 def _nn2(n):
@@ -470,12 +469,10 @@ def slot_name(n, rl):
 
 
 def _envs():
-    from _kit.config import setting
     return setting('localEnv.envs', None) or None
 
 
 def _lane_scheme():
-    from _kit.config import setting
     return str(setting('localEnv.laneIds', '') or '')
 
 
@@ -483,8 +480,13 @@ def _birds_lower():
     return [bird_name(i).lower() for i in range(1, 41)]
 
 
+def _bird_index(b):
+    """Lane number of a bird name (case ignored); 0 for none."""
+    return next((i for i, x in enumerate(_birds_lower(), 1) if x == b.lower()), 0)
+
+
 def _lanes_max(envs, n):
-    from _kit.config import lanes_max, setting
+    from _kit.config import lanes_max
     return lanes_max(envs, n, setting('localEnv.defaults', None), unset=0)   # extends and defaults, as envy's le() resolves them
 
 
@@ -502,7 +504,7 @@ def lane_map():
     big = [e for e in base if mx[e] > 9]
     if len(base) > 1 and big:   # lane-<10i+k> would repeat the next base env's ids
         raise ValueError(f'localEnv.envs.{big[0]}.lanes.max is {mx[big[0]]}: with laneIds nn and several base envs each takes at most 9')
-    return [{'id': 'lane-%02d' % ((10 * i if len(base) > 1 else 0) + k), 'env': e, 'k': k, 'old': f'{e}{k}' if k > 1 else e, 'bird': f'{e}-{bn[k - 1]}'}
+    return [{'id': 'lane-%02d' % ((10 * i if len(base) > 1 else 0) + k), 'env': e, 'k': k, 'old': f'{e}{k}' if k > 1 else e, 'bird': f'{e}-{bird_name(k).lower()}'}
             for i, e in enumerate(base) for k in range(1, mx[e] + 1)]
 
 
@@ -520,9 +522,8 @@ def pool_label(kind, name):
         return f"{lr['env']}·{bird_name(lr['k'])}"
     m = re.match(r'^(?P<p>.+)-(?P<b>[a-z]+)$', name)
     if _lane_scheme() == 'bird' and m:
-        for i in range(1, 41):
-            if bird_name(i).lower() == m.group('b').lower():
-                return f"{m.group('p')}·{bird_name(i)}"
+        if i := _bird_index(m.group('b')):
+            return f"{m.group('p')}·{bird_name(i)}"
     for e in sorted(_envs() or [], key=len):
         m = re.match(f'^{re.escape(e)}(?P<k>\\d*)$', name)
         if m:
@@ -556,7 +557,7 @@ def lane_names():
             if m and m.group('b') in envs and int(n[len(m.group('b')):]) <= max(1, _lanes_max(envs, m.group('b'))):
                 continue   # <base><k> is a lane only within its base's lanes.max (envy le())
             m2 = re.match(r'^.+-(?P<b>[a-z]+)$', n)
-            out += [n] if m2 and m2.group('b') in bn else [f'{n}-{bn[i - 1]}' for i in range(1, max(1, _lanes_max(envs, n)) + 1)]
+            out += [n] if m2 and m2.group('b') in bn else [f'{n}-{bird_name(i).lower()}' for i in range(1, max(1, _lanes_max(envs, n)) + 1)]
     else:
         for n in envs:
             m = re.match(r'^(?P<b>.+?)\d+$', n)
@@ -571,7 +572,6 @@ _LANE_AL = {}
 
 def lane_alias():
     """Normalize legacy lane aliases (<env>, <env><k>, <env>-<bird>) to the current lane naming scheme."""
-    from _kit.config import setting
     key = json.dumps([_lane_scheme(), _envs(), setting('pool.names', None)], default=str)   # unsorted: env order sets lane-<nn> ids
     if key not in _LANE_AL:   # one build per config: a dashboard render calls lane_id ~3,600 times (was ~1 s)
         _LANE_AL.clear()
@@ -589,8 +589,7 @@ def lane_alias_build():
     for l in lane_names():
         m = re.match(r'^(?P<p>.+)-(?P<b>[a-z]+)$', l)
         if m:
-            i = next((i for i in range(1, 41) if bird_name(i).lower() == m.group('b').lower()), 0)
-            if i:
+            if i := _bird_index(m.group('b')):
                 al[f"{m.group('p')}{i}" if i > 1 else m.group('p')] = l
     return al
 
@@ -709,6 +708,17 @@ def set_meta(d, k, v):
     write_atomic(osp.join(git_dir(d), f'claude-{k}'), f'{v}\n')
 
 
+def del_meta(d, k):
+    """Drop <git dir>/claude-<k> (missing: nothing to do)."""
+    with contextlib.suppress(OSError):
+        os.remove(osp.join(git_dir(d), f'claude-{k}'))
+
+
+def rebase_stopped(gd):
+    """True while a rebase (merge or apply backend) is stopped in git dir gd."""
+    return any(osp.exists(osp.join(gd, x)) for x in ('rebase-merge', 'rebase-apply'))
+
+
 def _full(p):
     return osp.abspath(str(p)).rstrip('\\/')
 
@@ -724,11 +734,6 @@ def _origin_name(d):
 
 def _warn(msg):
     print(f'WARNING: {msg}', file=sys.stderr)
-
-
-def _setting(k, d=None):
-    from _kit.config import setting
-    return setting(k, d)
 
 
 def _repos():
@@ -762,7 +767,7 @@ def sync_generated(d, t, head0, mrs=''):
     def like(f, p):
         return fnmatch.fnmatch(f, str(p))
     for _ in range(1000):   # one round per rebased commit; the same commit twice stops it (sig)
-        if not (osp.exists(osp.join(gd, 'rebase-merge')) or osp.exists(osp.join(gd, 'rebase-apply'))):
+        if not rebase_stopped(gd):
             break
         u = _lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=U'))
         other = [f for f in u if not any(like(f, x.get('path')) for x in gen)]
@@ -845,7 +850,7 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
         tg = host.repo_conf(_origin_name(repo), 'target', '')
         bs = [git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip(), f'origin/{tg}' if tg else '']
         ctx['bases'] = list(dict.fromkeys(b for b in bs if b and git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/{b}').out.strip()))
-    if re.search(ctx['keep'], branch):
+    if re.search(ctx['keep'], branch, re.I):   # case ignored, as the sweep and pool checks of keep_branch_rx
         return v(False, 'protected (default, target or deploy branch)')
     if not ignore_checkout and ctx['out'].get(branch):
         return v(False, f"checked out in {ctx['out'][branch]}")
@@ -911,7 +916,7 @@ def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
 def _exclude_add(common, rels):
     ex = osp.join(common, 'info', 'exclude')
     os.makedirs(osp.dirname(ex), exist_ok=True)
-    have = open(ex, encoding='utf-8', errors='replace').read().splitlines() if osp.exists(ex) else []
+    have = (read_text(ex) or '').splitlines()
     add = [r for r in rels if r not in have]
     if add:
         with open(ex, 'a', encoding='utf-8') as h:
@@ -1044,7 +1049,7 @@ def dep_stores(links=False):
             wd = osp.join(gd, 'worktrees')
             lfs = [osp.join(wd, n, 'claude-links') for n in (os.listdir(wd) if osp.isdir(wd) else [])] + [osp.join(gd, 'claude-links')]
             for lf in [x for x in lfs if osp.exists(x)]:
-                for l in [x for x in open(lf, encoding='utf-8', errors='replace').read().splitlines() if x]:
+                for l in [x for x in (read_text(lf) or '').splitlines() if x]:
                     if not osp.lexists(l):
                         continue
                     if _is_link(l):
@@ -1151,7 +1156,7 @@ def stale_deps_note(nm):
 
 def dep_link_defaults():
     """Get-DepLinkDefaults: linkDefaults [{markers, dir}]; unset = node_modules + .venv ([] = link nothing)."""
-    l = _setting('linkDefaults', None)
+    l = setting('linkDefaults', None)
     if isinstance(l, list):
         return [x for x in l if isinstance(x, dict) and x.get('dir') and x.get('markers')]
     return [{'markers': ['package.json'], 'dir': 'node_modules'}, {'markers': ['pyproject.toml', 'requirements.txt'], 'dir': '.venv'}]
@@ -1198,7 +1203,7 @@ def wt_dirty(d):
     """Get-WtDirty: porcelain status minus the worktree's own links and untracked test-run output."""
     from crafty.lib.stack_presets import test_runners
     mine = [osp.relpath(x, d).replace('\\', '/') for x in meta(d, 'links') if x]
-    ig = _setting('commit.ignore', None)
+    ig = setting('commit.ignore', None)
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     spec = [f':(glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
     out_u = _lines(git(d, 'ls-files', '-o', '--exclude-standard', '--', *spec)) if spec else []
@@ -1641,7 +1646,7 @@ def wt_lease(o):
                 sg, cg = git_dir(p), git(p, 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip()
                 import glob as _glob
                 op = any(osp.exists(osp.join(sg, x)) for x in ('MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'BISECT_LOG')) or any(
-                    open(f, encoding='utf-8', errors='replace').read().strip() == f'refs/heads/{o.branch}'
+                    (read_text(f) or '').strip() == f'refs/heads/{o.branch}'
                     for f in _glob.glob(osp.join(cg, 'rebase-*', 'head-name')) + _glob.glob(osp.join(cg, 'worktrees', '*', 'rebase-*', 'head-name')))
                 if not op:
                     at = git(p, 'for-each-ref', '--format=%(objectname) %(worktreepath)', f'refs/heads/{o.branch}').out.strip()
@@ -1778,7 +1783,7 @@ def wt_release(o):
             continue
         keep.append((f, x))
     why = o.reason or 'released'
-    restore = [str(p).lower() for p in (_setting('pool.wipRestore', []) or []) if p]
+    restore = [str(p).lower() for p in (setting('pool.wipRestore', []) or []) if p]
     sk = str(klog.LOG.get('secretKey') or '')
     for lf, x in keep:
         p, slot = str(x.get('path') or ''), str(x['slot'])
@@ -2102,7 +2107,7 @@ def wt_pool(o):
     from crafty.lib import wt as W
     repos = [resolve_wt_repo(o.repo)] if o.repo else [d for d in repo_dirs() if pool_size(d) > 0]
     if o.migrate:
-        held_by = wt_held_test()
+        holder_of = wt_held_test()
         for rp in repos:
             bctx, keep_rx = {}, keep_branch_rx(rp)
             for w in worktrees(rp)[1:]:   # the first is the main checkout
@@ -2116,7 +2121,7 @@ def wt_pool(o):
                 if dedicated:
                     print(f'dedicated  {label}: {dedicated}')
                     continue
-                who = held_by(d.replace('/', '\\'))
+                who = holder_of(d.replace('/', '\\'))
                 if who:
                     print(f'keep  {label}: held by {who}')
                     continue
@@ -2290,7 +2295,7 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
 
     def cat(w):   # one action group per reason
         return re.sub(r'^merged into \S+', 'merged', re.sub(r' \(.*$', '', re.sub(r'^(upstream) \S+ (gone).*', r'\1 \2, tip on the host', w)))
-    held_by = wt_held_test()
+    holder_of = wt_held_test()
     ctx, reg = {}, {}
 
     def add_repo(rp):
@@ -2330,7 +2335,7 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
             newest = max((ftime(f) for f in nf), default=None)
             idle_h = (now - (newest or ftime(d))).total_seconds() / 3600   # no file (a skeleton): the folder's own time
             old = idle_h >= 24 * wt_days
-            who = held_by(d)
+            who = holder_of(d)
             if who:
                 keep(d, f'held by {who}')
                 continue

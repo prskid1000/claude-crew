@@ -2,8 +2,8 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L21-69 lock · L72-163 repo · L166-223 python env · L226-325 e2e lanes · L328-524 e2e · L527-555 migrations ·
-  L558-810 steps
+Sections: L21-69 lock · L72-163 repo · L166-223 python env · L226-324 e2e lanes · L327-516 e2e · L519-547 migrations ·
+  L550-802 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -289,8 +289,7 @@ def e2e_runs(d, runs, port_files, fix):
 
 def branch_lane(lane, branch):
     """Resolve -Lane or find the local-env lane matching branch -> {env, why, ports, map}."""
-    import json
-    from _kit.proc import python_exe, run_exe
+    from _kit.proc import run_exe
     why = 'named -Lane'
     if not lane:
         ld = paths.kit_path('localenv')
@@ -331,21 +330,14 @@ GENERIC = {'src', 'app', 'apps', 'lib', 'libs', 'components', 'component', 'shar
            'environments', 'ui', 'web', 'client', 'index', 'main', 'private', 'cypress', 'e2e', 'e2e-tests', 'integration', 'tests', 'test', 'specs',
            'spec', 'support', 'fixtures'}
 _GRX = {}
-
-
-def glob_rx(g):
-    """ConvertTo-GlobRx: case-insensitive, anchored; ** any folders, * ? in one name, {a,b}."""
-    x = re.escape(g.replace('\\', '/').lstrip('/'))
-    x = x.replace(r'\*\*/', '(.*/)?').replace(r'\*\*', '.*').replace(r'\*', '[^/]*').replace(r'\?', '[^/]')
-    x = re.sub(r'\\\{(.*?)\\\}', lambda m: '(' + re.sub(r'(?:\\ )*,(?:\\ )*', '|', m.group(1)) + ')', x)
-    return f'(?i)^{x}$'
+JVM_STACK = 'maven|gradle|android|kotlin|java'   # stacks whose tests are named <Class>Test / IT and selected by class name
 
 
 def test_glob(p, globs):
-    """Test-Glob: the first glob p matches."""
+    """Test-Glob: the first glob p matches (case ignored, a leading / dropped)."""
     for g in [g for g in (globs if isinstance(globs, list) else [globs]) if g]:
         if g not in _GRX:
-            _GRX[g] = re.compile(glob_rx(g))
+            _GRX[g] = re.compile(paths.glob_rx(g.replace('\\', '/').lstrip('/'), ci=True))
         if _GRX[g].search(p):
             return g
     return None
@@ -649,7 +641,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             pat = (lay or {}).get('testFor') if isinstance(lay, dict) else None
             if pat:
                 pat = pat if isinstance(pat, list) else [pat]
-            elif re.search(r'maven|gradle|android|kotlin|java', st['stack'], re.I):
+            elif re.search(JVM_STACK, st['stack'], re.I):
                 pat = ['{name}Test', '{name}Tests', '{name}IT']
             elif re.search(r'dotnet|msbuild', st['stack'], re.I):
                 pat = ['{name}Tests', '{name}Test']
@@ -669,7 +661,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 for p in pat:
                     w = p.replace('{name}', n).lower()
                     found += [osp.join(d, x) for x in tracked if osp.basename(x).lower().startswith(w + '.')]
-            by_name = re.search(r'maven|gradle|android|kotlin|java|dotnet|msbuild', st['stack'], re.I)
+            by_name = re.search(JVM_STACK + '|dotnet|msbuild', st['stack'], re.I)
             sel = list(dict.fromkeys(osp.splitext(osp.basename(f))[0] if by_name else osp.relpath(f, d).replace('\\', '/') for f in found if f))
             print(f"[check] -Touched: {len(sel)} test(s) for {len(chg)} changed file(s){': ' + cs._cut(', '.join(sel)) if sel else ''}")
             if sel:
@@ -711,7 +703,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 for a, b in ((r' --tests\s*(?=\s|$)', ''), (r' -Dtest=\s', ' '), (r' --include\s*(?=\s|$)', ''), (r' -run ""', ''), (r' --filter ""', '')):
                     cmd = re.sub(a, b, cmd)
         if s == 'test' and re.search(r'maven|gradle|java|kotlin', st['stack'], re.I):
-            rc = ct.jvm_test_prep(ck)
+            rc = ct.test_docker_for_container_tests(ck)
             if rc and not show:
                 return rc
         if s != 'lint':

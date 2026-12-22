@@ -2,13 +2,13 @@
 presets (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make; stack.presets names which run). detect(a): a = {dir, commands
 (filled in place), deps} -> the stack name or None. A local module registers more with adapters.register('stack', <name>, {'detect': fn}).
 Usage: import from crafty.lib.stack (no CLI). Exit codes: none (library).
-Sections: L18-136 helpers · L139-262 core · L265-341 presets"""
+Sections: L18-130 helpers · L133-256 core · L259-335 presets"""
 import fnmatch, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
 from _kit import adapters
 from _kit.config import setting, vocab
-from _kit.paths import KIT_DIR, KITLIB
+from _kit.paths import KIT_DIR, KITLIB, walk_up
 from _kit.jsonio import read_json
 from _kit.proc import python_exe
 
@@ -72,21 +72,15 @@ def node_pm(d):
     """Detect package manager command ('npm', 'yarn', 'pnpm', or 'bun') for JS project directory d."""
     from _kit.proc import run_exe
     top = run_exe('git', ['-C', d, 'rev-parse', '--show-toplevel'], timeout=20).out.strip()   # param-ok: hang bound
-    top = osp.normcase(osp.abspath(top)) if top else ''
-    x = d
-    while x:
+    for x in walk_up(d, top or d):   # no git root: d alone
         if osp.exists(osp.join(x, 'pnpm-lock.yaml')):
             return 'pnpm'
         if osp.exists(osp.join(x, 'yarn.lock')):
             return 'yarn'
         if osp.exists(osp.join(x, 'bun.lockb')) or osp.exists(osp.join(x, 'bun.lock')):
             return 'bun'
-        if osp.exists(osp.join(x, 'package-lock.json')) or not top or osp.normcase(x) == top:
+        if osp.exists(osp.join(x, 'package-lock.json')):
             break
-        p = osp.dirname(x)
-        if not p or p == x:
-            break
-        x = p
     return 'npm'
 
 

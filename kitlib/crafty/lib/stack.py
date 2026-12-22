@@ -2,13 +2,14 @@
 .claude-stack.json overrides (stack, commands, deps). Presets: crafty.lib.stack_presets (core first, then stack.presets).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok, a FAILED stop = 1.
 
-Sections: L19-52 get_stack · L55-74 find_stack · L77-97 stack"""
+Sections: L20-53 get_stack · L56-70 find_stack · L73-93 stack"""
 import json, os
 import os.path as osp
 
 from _kit import adapters
 from _kit.config import effective
 from _kit.jsonio import read_json
+from _kit.paths import walk_up
 from _kit.proc import run_exe
 from _kit import cli
 from crafty.lib.stack_presets import has
@@ -61,16 +62,11 @@ def find_stack(d):
     if not osp.exists(d):
         raise FileNotFoundError(f"Cannot find path '{d}' because it does not exist.")
     top = run_exe('git', ['-C', d, 'rev-parse', '--show-toplevel'], timeout=20).out.strip()   # param-ok: hang bound
-    top = osp.normcase(osp.abspath(top)) if top else ''
-    x, hit = d, None
-    while x:
+    hit = None
+    for x in walk_up(d, top or d):   # no git root: d alone
         hit = get_stack(x)
-        if hit or not top or osp.normcase(x) == top:
+        if hit:
             break
-        p = osp.dirname(x)
-        if not p or p == x:
-            break
-        x = p
     return hit, d
 
 

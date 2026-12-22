@@ -2,7 +2,7 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L15-45 check builds · L48-130 check stamps · L133-208 main skip · L211-294 java incremental · L297-313 ci runs ·
+Sections: L15-45 check builds · L48-130 check stamps · L133-210 main skip · L213-295 java incremental · L298-313 ci runs ·
   L316-361 run digest
 """
 import contextlib, json, os, os.path as osp, re
@@ -25,7 +25,7 @@ def _top(d):
 
 def hash12(s):
     """Hash12: MD5 upper hex, 12 chars."""
-    return paths.hash_text(s, 'MD5')[:12]
+    return paths.hash_text(s, 'MD5', 12)
 
 
 def save_check_build(d, cmd, start, ck=None):
@@ -42,7 +42,7 @@ def save_check_build(d, cmd, start, ck=None):
 
 def check_log(d, step):
     """Get-CheckLog: a step's log per dir, step and run."""
-    return osp.join(paths.kit_path('check-logs', create=True), f'{paths.hash_text(d.lower(), "MD5")[:12]}-{step}-{os.getpid()}.log')
+    return osp.join(paths.kit_path('check-logs', create=True), f'{hash12(d.lower())}-{step}-{os.getpid()}.log')
 
 
 # ---- check stamps: per module dir, step + command -> the source key of its last run
@@ -133,12 +133,14 @@ def save_stamp(d, slot, rc=0, log='', sums=(), ck=None):
 # ---- main skip: -Dmaven.main.skip=true when target/classes was compiled from these non-test inputs
 MAIN_TEST_RX = r'(^|/)src/(test|it|integration-test)/|^(?!(.*/)?src/main/)(.*/)?(cypress|e2e)/'
 JAVA_INC_FLAG = '-Dmaven.compiler.useIncrementalCompilation=false'
+MVN_GOALS = 'compile|test-compile|test|package|integration-test|verify|install|deploy'   # goals that compile main
+MVN_OWN_SET = r'(^|\s)(-pl|--projects|-f|--file|clean)(\s|=|$)'   # the command picks its own modules or cleans: no skip
 
 
 def main_mark(d):
     """Return comma-joined Windows file-time mtimes for maven-compiler-plugin inputFiles/createdFiles lists."""
     b = osp.join(d, 'target/maven-status/maven-compiler-plugin/compile/default-compile')
-    return ','.join(str(int(osp.getmtime(f) * 10 ** 7) + 621355968000000000) for f in (osp.join(b, x) for x in ('inputFiles.lst', 'createdFiles.lst')) if osp.exists(f))
+    return ','.join(str(paths.file_ticks(f)) for f in (osp.join(b, x) for x in ('inputFiles.lst', 'createdFiles.lst')) if osp.exists(f))
 
 
 def main_skip(d, cmd, force=False, ck=None):
@@ -148,7 +150,7 @@ def main_skip(d, cmd, force=False, ck=None):
     st['main_skip'] = None
     if not re.search(r'\b(mvn|mvnw|mvnd)(\.cmd)?\b', cmd) or not osp.exists(osp.join(d, 'pom.xml')):
         return ''
-    if not re.search(r'(^|\s)(compile|test-compile|test|package|integration-test|verify|install|deploy|clean)(\s|$)', cmd):
+    if not re.search(rf'(^|\s)({MVN_GOALS}|clean)(\s|$)', cmd):
         return ''
     f = osp.join(d, 'target/kit-main.key')
 
@@ -156,7 +158,7 @@ def main_skip(d, cmd, force=False, ck=None):
         with contextlib.suppress(OSError):
             os.remove(f)
         return ''
-    if re.search(r'(^|\s)(-pl|--projects|-f|--file|clean)(\s|=|$)|maven\.main\.skip', cmd):
+    if re.search(rf'{MVN_OWN_SET}|maven\.main\.skip', cmd):
         return drop()
     key = source_key(d, MAIN_TEST_RX)
     if not key:
@@ -225,14 +227,13 @@ def java_inc_deps(d):
     rp, mine = ct.reactor_poms(d), ct.pom_info(osp.join(d, 'pom.xml'))
     if not rp.get('root') or not mine:
         return ''
-    repo = os.environ.get('MAVEN_REPO_LOCAL') or osp.join(osp.expanduser('~'), '.m2/repository')
     needs = ct.reactor_needs(mine, rp['all'])
     rows = []
     for n in sorted((needs.values() if isinstance(needs, dict) else needs), key=lambda x: x['key']):
         if not n.get('v') or '$' in n['v']:
             continue
-        f = osp.join(repo, n['g'].replace('.', '/'), n['a'], n['v'], f"{n['a']}-{n['v']}.jar")
-        rows.append(f"{n['a']}|" + (f'{osp.getsize(f)}|{int(osp.getmtime(f) * 10 ** 7) + 621355968000000000}' if osp.exists(f) else ''))
+        f = ct.m2_artifact(n, 'jar')
+        rows.append(f"{n['a']}|" + (f'{osp.getsize(f)}|{paths.file_ticks(f)}' if osp.exists(f) else ''))
     return paths.hash_text('\n'.join(rows), 'MD5') if rows else ''
 
 
@@ -242,8 +243,8 @@ def java_inc_check(d, cmd, force=False, ck=None):
     ck = ck if ck is not None else {}
     st = ck.setdefault('state', {})
     st['java_inc'] = None
-    if (not re.search(r'(^|\s)(compile|test-compile|test|package|integration-test|verify|install|deploy)(\s|$)', cmd)
-            or re.search(r'(^|\s)(-pl|--projects|-f|--file|clean)(\s|=|$)|maven\.(main\.skip|compiler\.useIncremental)', cmd)):
+    if (not re.search(rf'(^|\s)({MVN_GOALS})(\s|$)', cmd)
+            or re.search(rf'{MVN_OWN_SET}|maven\.(main\.skip|compiler\.useIncremental)', cmd)):
         return cmd
     jc = java_inc_conf(d, ck)
     if not jc:
@@ -298,7 +299,6 @@ def save_java_inc(p, rc, log, good):
 def exit_ci_runs(ck, step, touched=False):
     """Exit-KitCiRuns: the step left to CI -> SystemExit(0)."""
     from _kit.config import setting
-    from crafty.lib.scope import glob_rx
     if ck.get('force') or ck.get('show') or not (step == 'build' or (step == 'test' and ck.get('all_tests') and not ck.get('tests') and not touched)):
         return
     repo = ck['repo']() if callable(ck.get('repo')) else (ck.get('repo') or {})
@@ -308,7 +308,7 @@ def exit_ci_runs(ck, step, touched=False):
     name = (repo.get('conf') or {}).get('name') or osp.basename(str(top))
     key = f"{name}/{osp.relpath(ck['dir'], top).replace(chr(92), '/')}".rstrip('/.')
     for g in [x for x in setting('tests.ciRuns', []) or [] if x]:
-        if re.search(glob_rx(g), key):
+        if re.search(paths.glob_rx(g), key):
             print(f"[check] {step} left to CI: {key} matches tests.ciRuns '{g}'; before a push: check + -Step test -Tests <names> -Touched; -Force runs it here")
             raise SystemExit(0)
 

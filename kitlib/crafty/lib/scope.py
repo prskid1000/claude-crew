@@ -58,7 +58,7 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
     if mrs:   # each MR's source / test files and area (the deploy plan shows them)
         rows = []
         for m in split_list(mrs):
-            u = re.search(r'([^/]+)/(?:-/)?(?:merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', m)
+            u = re.search(rf'([^/]+)/{khost.MR_SEG_RX}/(\d+)', m)
             k = f'{u.group(1)}!{u.group(2)}' if u else re.sub(r'^.*/', '', m)
             f, a = _files_of(k), areas.get(k)
             rows.append({'mr': k, 'files': len(f), 'source': [x for x in f if not TEST_PATH_RX.search(x)], 'test': len([x for x in f if TEST_PATH_RX.search(x)]),

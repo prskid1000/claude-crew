@@ -902,3 +902,10 @@ def test_spec_shim_self_check():
     mjs = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'crafty', 'spec.mjs')   # ref-ok: node runs the .mjs
     r =subprocess.run([shutil.which('node'), mjs, '--self-check'], capture_output=True, text=True, encoding='utf-8', timeout=60)   # param-ok: hang bound
     assert r.returncode == 0 and 'self-check: 4 passed, 0 failed' in r.stdout, r.stdout + r.stderr
+
+
+def test_area_globs_one_matcher():
+    """check -Touched test globs use the one area matcher (_kit.paths.glob_rx): case ignored, a leading / dropped, a trailing / all below."""
+    from crafty.lib import check
+    assert check.test_glob('Src/App/x.TS', ['/src/**/*.ts']) == '/src/**/*.ts' and check.test_glob('web/a/b.js', ['web/']) == 'web/'
+    assert check.test_glob('x/b.js', ['x/{a, b}.js']) and check.test_glob('x/c.js', ['x/{a,b}.js']) is None

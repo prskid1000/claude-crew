@@ -1,7 +1,7 @@
 """crafty check -Step typecheck for tsc: TS5103 (TypeScript newer than the tsconfig) -> one
 retry with a temp tsconfig (ignoreDeprecations); errors count only in changed files (+ config ones); > 200 baseline errors = UNRUN.
 Usage: import from crafty.lib.check (no CLI). Exit codes: none (library); typecheck returns an exit code or 'unrun'.
-Sections: L16-107 typecheck · L110-150 split errors · L153-181 gate sample
+Sections: L16-99 typecheck · L102-142 split errors · L145-173 gate sample
 """
 import datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -38,16 +38,8 @@ def typecheck(tc_cmd, ck):
             os.remove(f)
     m = re.search(r'\s-p\s+"?([^"\s]+)"?', tc_cmd)
     base = osp.abspath(osp.join(d, m.group(1) if m else 'tsconfig.json'))
-    binp, x = None, d
-    while x:
-        p = osp.join(x, 'node_modules', '.bin', 'tsc.cmd' if os.name == 'nt' else 'tsc')
-        if osp.exists(p):
-            binp = p
-            break
-        par = osp.dirname(x)
-        if not top or osp.normcase(x) == osp.normcase(top) or not par or par == x:
-            break
-        x = par
+    tsc = 'tsc.cmd' if os.name == 'nt' else 'tsc'
+    binp = next((p for x in paths.walk_up(d, top or d) if osp.exists(p := osp.join(x, 'node_modules', '.bin', tsc))), None)   # no git root: d alone
     ver, ts_ver = '5.0', ''
     if binp:
         ts_ver = str((read_json(osp.join(osp.dirname(osp.dirname(binp)), 'typescript', 'package.json')) or {}).get('version') or '')

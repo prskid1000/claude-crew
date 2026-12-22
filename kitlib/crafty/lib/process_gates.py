@@ -3,9 +3,9 @@ devtools.py process_gate is the python twin of process_gate. steps.policy.gates.
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L17-46 steps · L49-242 gate · L245-405 process docs · L408-428 waits · L431-481 api budget · L484-634 deploy words
+Sections: L17-42 steps · L45-227 gate · L230-389 process docs · L392-406 waits · L409-459 api budget · L462-612 deploy words
 """
-import contextlib, datetime as dt, glob, json, os, os.path as osp, re, subprocess, time
+import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
 from _kit import paths
 from _kit.config import setting, vocab
@@ -15,10 +15,6 @@ from _kit import clock, host, markdown, params, status, steps
 
 
 # ---- steps: step / policy switches (kitlib/bossy/steps.registry.json through _kit/steps.py)
-def step_registry():
-    return steps.registry()
-
-
 def get_step(key, kind='', repos=(), run=None, info=False):
     """A step key's value (_kit.steps.step); info=True: {value, source, class, refused, replacement}."""
     return steps.step(key, kind, repos, run, info=info)
@@ -63,19 +59,6 @@ def assert_merge_allowed(a):
         raise RuntimeError(f"githost: {a.get('repo')}!{a.get('n')} not merged: MR only (steps.dev.merge), a person merges it")
 
 
-def stdin_exe(exe, args, text, timeout_sec=120):
-    """Execute exe feeding stdin text and returning {code, out, err} (127 missing, -1 timeout)."""
-    from _kit.proc import which
-    p = which(exe)
-    if not p:
-        return {'code': 127, 'out': '', 'err': f'{exe} is not on PATH'}
-    try:
-        r = subprocess.run([p, *map(str, args)], input=text, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout_sec)
-    except subprocess.TimeoutExpired:
-        return {'code': -1, 'out': '', 'err': f'{exe} timed out after {timeout_sec} s'}
-    return {'code': r.returncode, 'out': r.stdout.rstrip(), 'err': r.stderr.rstrip()}
-
-
 def _checkout_name(repo):
     return re.split(r'[\\/]', str(repo).rstrip('\\/'))[-1]
 
@@ -111,7 +94,8 @@ def commit_marker(repo, d, code):
     mk = str(host.repo_conf(_checkout_name(repo), 'commitMarker', '') or '')
     if code or not mk:
         return code
-    msg = subprocess.run(['git', '-C', d, 'log', '-1', '--format=%B'], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
+    from _kit.proc import git
+    msg = git(d, 'log', '-1', '--format=%B').out
     if mk in msg:
         return 0
     print(f"commit made, but its message lacks repos[].commitMarker '{mk}': the repo's commit hook did not run or add it, and CI fails a head without it. "
@@ -219,9 +203,10 @@ def _process_gate_run(gate, payload):
         r = ad[gate](payload, gate)
         return res(r.get('ok'), r.get('why'))
     from _kit.net import split_command
+    from _kit.proc import run_exe
     t = list(split_command(how, {}))
-    r = stdin_exe(t[0], t[1:], json.dumps({**payload, 'gate': gate}, separators=(',', ':'), default=str))
-    return res(r['code'] == 0, r['out'] if r['out'].strip() or r['code'] == 0 else f"steps.policy.gates.{gate} hook exit {r['code']}: {r['err']}")
+    r = run_exe(t[0], t[1:], timeout=120, stdin=json.dumps({**payload, 'gate': gate}, separators=(',', ':'), default=str))   # param-ok: hang bound
+    return res(r.code == 0, r.out if r.out.strip() or r.code == 0 else f"steps.policy.gates.{gate} hook exit {r.code}: {r.err}")
 
 
 def _testing_docs_promote(a, _verb=None):
@@ -335,7 +320,6 @@ QA_BUGS = {}   # supervise reads it (sec_qa_bugs)
 
 def start_supervise_prefetch_qa_bugs():
     """Start background prefetch of active QA parent tasks and their subtasks for qa_bug_subtasks."""
-    from _kit import net
     from_now = clock.now(naive=True)
     q_recent, q_older = params.num('qa.bugsRecentDays'), params.num('qa.bugsOlderHours')
     recent = []
@@ -405,13 +389,7 @@ def qa_bug_subtasks(parent, wait_sec=20):
 format_doc = markdown.format_doc   # Format-KitDoc as tracker.hook('format_doc') (add_ask_bug: tracker bug, pokey QA bugs)
 
 
-# ---- waits: poll backoff, file-change wake, kit log lines, the memory floor
-def keep_free_gb():
-    """Return gate keep-free RAM floor in GB (shared by crafty gate and pokey seat capacity)."""
-    if os.environ.get('CLAUDE_GATE_KEEP_FREE_GB'):
-        return float(os.environ['CLAUDE_GATE_KEEP_FREE_GB'])
-    from _kit import gate
-    return float(setting('gate.keepFreeGB', max(6, round(float((gate.sys_mem() or {}).get('TotalGB') or 0) * 0.15))))
+# ---- waits: poll backoff, file-change wake, kit log lines
 
 
 def wait_backoff(state, seen, base, end):

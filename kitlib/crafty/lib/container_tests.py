@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L15-154 poms · L157-214 reactor · L217-316 engine · L319-622 java incremental
+Sections: L15-158 poms · L161-218 reactor · L221-315 engine · L318-621 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
@@ -122,15 +122,19 @@ def _mtime(f):
     return None
 
 
+def m2_artifact(p, ext):
+    """A pom_info module's artefact file in the local Maven repo (MAVEN_REPO_LOCAL, else ~/.m2/repository)."""
+    repo = os.environ.get('MAVEN_REPO_LOCAL') or osp.join(osp.expanduser('~'), '.m2', 'repository')
+    return osp.join(repo, *p['g'].split('.'), p['a'], p['v'], f"{p['a']}-{p['v']}.{ext}")
+
+
 def reactor_stale(need, wt=''):
     """Identify need modules with no local-repo artifact or newer pom/src/main files than their artifact."""
-    repo = os.environ.get('MAVEN_REPO_LOCAL') or osp.join(osp.expanduser('~'), '.m2', 'repository')
     stale = {}
     for p in need.values():
         if not p['v'] or '$' in p['v']:
             continue   # a ${revision} version: its artefact path is unknown here
-        art = osp.join(repo, f"{p['g'].replace('.', '/')}/{p['a']}/{p['v']}/{p['a']}-{p['v']}.{'pom' if p['pk'] == 'pom' else 'jar'}")
-        jar = _mtime(art)
+        jar = _mtime(m2_artifact(p, 'pom' if p['pk'] == 'pom' else 'jar'))
         if wt:
             ct = run_exe('git', ['-C', wt, 'log', '-1', '--format=%ct', '--', p['dir']]).out.strip()
             src = float(ct) if ct.isdigit() else None
@@ -215,15 +219,10 @@ def add_reactor_test_flags(cmd, ck):
 
 
 # ---- engine: a container engine answers before Testcontainers tests (a configured runtime is leased)
-def jvm_test_prep(ck):
-    """Prepare container runtime if required before Testcontainers JVM tests run."""
-    return test_docker_for_container_tests(ck)
-
-
 def exit_container_local(only_container, ck):
     """Skip container-dependent module step with exit 0 when changed files match no tests.containerWhen globs."""
     from _kit.config import setting
-    from crafty.lib.scope import glob_rx
+    from _kit.paths import glob_rx
     cw = setting('tests.containerWhen', None)
     if ck.get('force') or ck.get('show') or not cw:
         return

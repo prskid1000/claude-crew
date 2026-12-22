@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-569 verb · L572-692 remove
+Sections: L25-81 helpers · L84-127 deps · L130-568 verb · L571-691 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -71,8 +71,7 @@ def resolve_wt(d):
 
 def wt_rebasing(d):
     """Test-WtRebasing."""
-    gd = git_dir(d)
-    return osp.exists(osp.join(gd, 'rebase-merge')) or osp.exists(osp.join(gd, 'rebase-apply'))
+    return P.rebase_stopped(git_dir(d))
 
 
 def exclude_links(path, links):
@@ -276,7 +275,7 @@ def _carry_back(d):
     pf = ''.join(meta(d, 'carry')).strip()
     if not pf:
         return None
-    os.remove(osp.join(git_dir(d), 'claude-carry'))
+    P.del_meta(d, 'carry')
     r = git(d, 'apply', '--index', '--3way', pf)
     if r.code:
         print(f"CARRY CONFLICT: your uncommitted edits clash with origin: fix the marked files, git add them (patch kept: {pf}). {' '.join((r.err or r.out or '').split())[:300]}")
@@ -290,7 +289,7 @@ def _push(o):
     """wt push: refuses BEHIND before git push (tidy-24: precheck BEHIND repeated across fix rounds); a kit worktree: the land train pushes."""
     d = resolve_wt(o.dir)
     P.assert_slot_own(d, o.agent, 'wt push')
-    if osp.exists(osp.join(d, 'kitlib', 'bossy', 'kitbag.py')):
+    if paths.is_kit_tree(d):
         _err(f'wt push refused: {d} is a kit worktree: commit, kit-tests, bossy.py land board (the land train pushes it)', 2)
     t, br = ''.join(meta(d, 'target')).strip(), _out(git(d, 'branch', '--show-current'))
     if not (t and br):
@@ -454,7 +453,7 @@ def _commit(o):
         git(d, 'add', '-A', '--', '.', *skip)
     is_merge = bool(_out(git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
     wip = re.match(r'^(wip|chore\(wip\))[:(]', msg)
-    is_kit = osp.exists(osp.join(d, 'kitlib', 'crafty', 'crafty.py')) or osp.exists(osp.join(d, 'skills', 'crafty', 'crafty.py'))
+    is_kit = paths.is_kit_tree(d)
     kit_br = is_kit and not is_merge and not wip and _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD')).startswith('kit/')
     if kit_br:
         kit_prep(d)
