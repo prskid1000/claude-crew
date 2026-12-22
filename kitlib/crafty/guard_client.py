@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-116 crash · L119-202 plain · L205-270 warm · L273-839 context · L842-949 idle
+Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-841 context · L844-951 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -132,7 +132,7 @@ def noload():
             mark = [float(x) for x in h.read().strip().split(',')]
         from guard_server import noload_ms
         return len(mark) == 2 and all(abs(a - b) <= 1 for a, b in zip(noload_ms(), mark))
-    except (OSError, ValueError, IndexError, KeyError):
+    except (OSError, ValueError, IndexError, KeyError, ImportError):
         return False
 
 
@@ -204,7 +204,9 @@ def plain(start):
 
 # ---- warm: ask the server pipe; busy, absent or odd -> the plain path
 def address():
-    """guard_server.py address(NAME): its one rule (a sibling: stdlib at its top)."""
+    """guard_server.py address(NAME): its one rule (a sibling: stdlib at its top); Windows: the pipe name, no import on the hot path."""
+    if os.name == 'nt':
+        return rf'\\.\pipe\{NAME}'
     if osp.dirname(HERE) not in sys.path:
         sys.path.append(osp.dirname(HERE))   # off Windows: _kit.paths for the socket
     from guard_server import address as server_address

@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-479 file rules · L482-1003 command rules"""
+Sections: L16-60 helpers · L63-479 file rules · L482-1012 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -494,7 +494,15 @@ class _CommandRules:
         def hold_why(repo):
             if held:
                 return mr_only
-            if not process_gates.merge_held(_s(repo)):
+            repo = _s(repo)
+            if not repo or re.match(r'^(?::\w+|\{\w+\}(?:/\{\w+\})?|\d+)$', repo):   # a placeholder or numeric id: the cwd's repo
+                om = re.match(r'^(?:\w+://(?:[^@/]+@)?[^/]+/|[^@]+@[^:]+:)(?P<p>.+?)(?:\.git)?/?$', _git_out('-C', self.here, 'remote', 'get-url', 'origin'),
+                              re.I) if self.here else None
+                repo = om.group('p') if om else ''
+            if not repo and isinstance(process_gates.setting('holdMerge', None), list):
+                return ('kit guard: this merge names no repo the guard can read while holdMerge holds some: name it (-R <group/repo>) or ask '
+                        'through bossy.py decide ask.')
+            if not process_gates.merge_held(repo):
                 return None
             return (f"kit guard: {_s(repo) or 'this repo'} is held (holdMerge): its merges need a person's yes (CLI, REST or KIT_NO_TASK); leave the MR "
                     'open with its link on the task and ask through bossy.py decide ask.')
@@ -605,6 +613,7 @@ class _CommandRules:
     def open_doc(self, text, tool):
         """Detect shell commands reading documentation or code files directly instead of scoped tools."""
         de, se = DOC_EXT, r'pyw?|[cm]?js|ts'
+        de_run = 'md|txt|jsonl?|html?|log|csv|xml|ya?ml|png|jpe?g|gif|svg|pdf|docx?|xlsx?|pptx?'   # a sourced .conf / .ini / .sql runs, not opens
         doc, scr = _DOC_RX, rf'\.({se})$'
         gui = rf'^({GUI_EXE})(\.exe)?$'
         info = r'(^|\s)(--version|-v|--list-extensions|--help|-h|--status)(\s|$)'
@@ -658,7 +667,7 @@ class _CommandRules:
             return re.search(sep + p, t, re.I)
         if has(r'((&|\.)\s+)?[^\s;|&<>=]+\.(' + se + ')' + fe) or has(r'(start|Start-Process|saps|cmd(\.exe)?\s+[/-]+[ck](\s+start(\s+"")?)?)\s+[^\s;|&<>]+\.(' + se + ')' + fe):
             return 'script'
-        if has(r'((&|\.)\s+)?[^\s;|&<>=]+\.(' + de + ')' + fe) or \
+        if has(r'((&|\.)\s+)?[^\s;|&<>=]+\.(' + de_run + ')' + fe) or \
                 has(rf'(\S*[\\/])?({GUI_EXE})(\.exe)?' + fe) or \
                 has(r'(\S*[\\/])?cmd(\.exe)?\s+[/-]+[ck]\s+start' + fe) or (tool == 'Bash' and has('(start)' + fe)) or \
                 has(r'(Start-Process|start|saps)\s+(-\w+\s+)*([^\s;|&<>]+\.(' + de + r')|https?://\S+|\.{1,2}[\\/]?)' + fe):

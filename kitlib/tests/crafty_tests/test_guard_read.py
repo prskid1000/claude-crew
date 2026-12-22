@@ -328,6 +328,7 @@ def test_open_file_skips_quoted_data_in_a_python_call():
         assert g.open_doc(c, 'Bash') is None and g.find_runs_file(c, 'Bash', '.') is None, c
     for c in ('grep -n "open(" a.py ; notes/a.md "x"', 'grep "f(" a && notes/a.md "x"'):   # an argument never spans a command separator
         assert g.find_runs_file(c, 'Bash', '.') == 'notes/a.md', c
+    assert g.open_doc('. ./build.conf && make', 'Bash') is None   # a sourced config runs, it opens no app
     assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
     assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
@@ -374,7 +375,8 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
         except gd._Done as e:
             return str(e.out)
         return ''
-    for c in ('glab mr merge 12 -R grp/web', 'KIT_NO_TASK=x glab mr merge 12 -R grp/web', 'glab api -X PUT projects/grp%2Fweb/merge_requests/12/merge'):
+    for c in ('glab mr merge 12 -R grp/web', 'KIT_NO_TASK=x glab mr merge 12 -R grp/web', 'glab api -X PUT projects/grp%2Fweb/merge_requests/12/merge',
+              'glab mr merge 12', 'glab api -X PUT projects/:id/merge_requests/12/merge', 'gh api -X PUT repos/{owner}/{repo}/pulls/12/merge'):   # no readable repo: held too
         assert 'holdMerge' in why(c), c
     for c in ('glab mr merge 12 -R grp/api', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
         assert why(c) == '', c

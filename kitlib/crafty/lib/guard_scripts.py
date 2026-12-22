@@ -2626,7 +2626,7 @@ def check_base_tools(a, verb=None):
     loop_txt = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', body))   # loop syntax only: comments and quoted text dropped
     if not bg and re.search(r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)', loop_txt):
         say('monitor', 'a poll loop (while / until + sleep) in the foreground', base_tool('Monitor'),
-            f'Monitor command "until <check>; do sleep 5; done" timeout_ms {_int("guard.warmSec") * 1000}')
+            f'Monitor command "until <check>; do sleep 5; done" timeout_ms {(_int("guard.warmSec") or 270) * 1000}')
     sts = split_shell_statements(body, tool)
     seg_n, any_kit, slept = 0, False, 0.0
     kr = os.path.abspath(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
@@ -2720,7 +2720,7 @@ def check_base_tools(a, verb=None):
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec'):
                     say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
                         base_tool('Monitor'), f"timeout {_int('guard.fgTimeoutMaxSec')} (the cap, not a lower guess), or the same call with run_in_background "
-                        f"true and no shell timeout, then Monitor (timeout_ms <= {_int('guard.warmSec') * 1000}, re-armed)")
+                        f"true and no shell timeout, then Monitor (timeout_ms <= {(_int('guard.warmSec') or 270) * 1000}, re-armed)")
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
                         or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
                     say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
@@ -2853,8 +2853,8 @@ def check_base_tools(a, verb=None):
     tv = ti.get('timeout')
     if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit:
         say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', f"run_in_background + {base_tool('Monitor')}",
-            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms {_int("guard.warmSec") * 1000}, re-armed); a kit '
-            f'wait (decide wait, envy.py wait) returns within {_int("guard.warmSec")} s: rerun it with no timeout')
+            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms {(_int("guard.warmSec") or 270) * 1000}, re-armed); a kit '
+            f'wait (decide wait, envy.py wait) returns within {(_int("guard.warmSec") or 270)} s: rerun it with no timeout')
     seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
     if seg_max and seg_n > seg_max:
         say('chain', f'{seg_n} commands that change something in one call (cap {seg_max}: guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, '
