@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-860 context · L863-994 idle
+Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-867 context · L870-1001 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -61,16 +61,23 @@ def log_line(fields, stream='guard'):
         pass
 
 
+def _kc():
+    """The sibling crafty/kit_config.py module; crafty.py and guard_server.py import this file with kitlib first, not this folder."""
+    if HERE not in sys.path:
+        sys.path.append(HERE)   # appended: never shadows the crafty package
+    import kit_config
+    return kit_config
+
+
 def param(key):
     """A learned / pinned / default param (crafty/kit_config.py)."""
-    from kit_config import kit_param   # a sibling (sys.path[0] = this folder)
-    return kit_param(KIT, key)
+    return _kc().kit_param(KIT, key)
 
 
 def param_obs(key, v, r):
     """kitbag.py param_obs's line (_kit.params.add_obs): learned keys only, none under params.learning off; never throws."""
     try:
-        from kit_config import kit_config   # first: it puts kitlib (_kit) on sys.path
+        kit_config = _kc().kit_config   # first: it puts kitlib (_kit) on sys.path
         from _kit import params as _params
         sp = _params.spec(key) or {'how': 'config'}
         if sp['how'] == 'config' or str((kit_config(KIT).get('params') or {}).get('learning', 'on')) == 'off':
@@ -440,8 +447,8 @@ def secret_paths():
     lowercase '/' paths (a relative one: also under the kit, and any folder's tail); unreadable settings: targets.local.json alone."""
     ps = ['skills/pokey/targets.local.json']
     try:
-        from kit_config import kit_config, cfg_at
-        cfg = kit_config(KIT)
+        kc = _kc()
+        cfg_at, cfg = kc.cfg_at, kc.kit_config(KIT)
         more = cfg_at(cfg, f"secrets.{str(cfg_at(cfg, 'secrets.store') or 'file').lower()}.paths") or []
         ps += [more] if isinstance(more, str) else list(more)
     except Exception:   # noqa: BLE001 - the default file stays denied

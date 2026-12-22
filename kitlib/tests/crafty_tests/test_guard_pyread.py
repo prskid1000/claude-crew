@@ -503,6 +503,8 @@ def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
     from crafty.lib import supervise_report
     sent = []
     monkeypatch.setattr(supervise_report, 'send_board_msg', lambda *a: sent.append(a))
+    monkeypatch.setattr(sys, 'path', [p for p in sys.path if not p.replace('\\', '/').rstrip('/').endswith('kitlib/crafty')])   # as crafty.py guard
+    monkeypatch.delitem(sys.modules, 'kit_config', raising=False)   # FLAKY-2: the counter's param import failed unless an earlier test added it
     got = []
     for i in range(6):
         g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': f'ls d{i} | grep x'}, 'cwd': '.', 'session_id': 's-1', 'agent_id': 'a-1'})
