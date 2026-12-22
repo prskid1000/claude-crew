@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-240 read
+Sections: L13-113 layers · L116-256 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -170,6 +170,22 @@ def as_list(name, default=None, kit=None):
 def to_list(v):
     """A value as a new list: None -> [], a list or tuple copied, any other value -> [v]."""
     return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
+
+
+def lanes_max(envs, n, defaults=None, unset=1):
+    """lanes.max of localEnv env n as envy resolves it: its own, its extends chain, localEnv.defaults, else unset (3.0 / '3' read as 3)."""
+    def num(v):
+        try:
+            return int(float(str(v)))
+        except (TypeError, ValueError):
+            return 0
+    envs, seen = envs if isinstance(envs, dict) else {}, set()
+    while isinstance(envs.get(n), dict) and n not in seen:
+        seen.add(n)
+        if num((envs[n].get('lanes') or {}).get('max')):
+            return num(envs[n]['lanes']['max'])
+        n = envs[n].get('extends')
+    return num(((defaults or {}).get('lanes') or {}).get('max')) or unset
 
 
 def split_list(values, sep=r'[\s,]+'):

@@ -131,6 +131,18 @@ def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
     monkeypatch.setattr(db_presets, 'run_db_pool', lambda e: 'db pool: 256 -> 2048 MB')
     monkeypatch.setattr(procs.config, 'event', lambda e, k, d: ev.append(k))
     assert procs.db_chores('shop', {}, {}) == ['killed db connection 7', 'db pool: 256 -> 2048 MB'] and ev == ['db-kill', 'db-pool']
+    assert 'db_flashback.py=' in procs.get_loop_stamp()   # adapters restart the loop too
+    from envy.lib import lane_standard, verbs
+    mark = tmp_path / 'lane-ready.txt'
+    mark.write_text('x')
+    monkeypatch.setattr(lane_standard, 'get_baseline_block', lambda d, donor=False: 'a lease')
+    with pytest.raises(RuntimeError, match='was used during the copy'):
+        lane_standard.assert_init_donor('shop', {'name': 'db', 'init': {'donor': 'base'}}, copied=True, marker=str(mark))
+    assert not mark.exists()
+    monkeypatch.setattr(db, 'marks_on', lambda e: True)   # a snapshot engine: marks, no cascade guard
+    monkeypatch.setattr(db_presets, 'test_db_marks', lambda e: False)
+    with pytest.raises(RuntimeError, match='no cascade guard'):
+        verbs._v_teardown({'e': 'shop'})
     res = {}
     shared_builds.set_killed_build('killed', [], lambda l: False, [{'id': 'q1', 'kind': 'drop', 'branch': 'b1'}], {'r': [{'branch': 'b1'}]}, 'r', res)
     assert res['q1']['outcome'] == 'failed'

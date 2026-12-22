@@ -211,7 +211,7 @@ def test_lane_ids_bird(envy_conf, capsys):
     assert rows('shop-falcon')[0].startswith('lane standard: old lane id envs.shop2')
 
 
-def test_lane_ids_nn(envy_conf, capsys):
+def test_lane_ids_nn(envy_conf, capsys, tmp_path):
     ec = envy_conf({'localEnv': {'laneIds': 'nn', 'envs': {'shop': {'lanes': {'max': 3}, 'services': [{'name': 'api', 'port': 8443}]},
                                                            'shop-kestrel': {'env': {'BK': 'yes'}}, 'desk': {'services': [{'name': 'api', 'port': 9443}]}}}})
     ids = ec.env_names()
@@ -228,6 +228,9 @@ def test_lane_ids_nn(envy_conf, capsys):
     assert m.lane_ids(envs, {'lanes': {'max': 3}}) == ['shop', 'shop2', 'base', 'base2', 'desk', 'desk2', 'desk3']
     with pytest.raises(m.cli.Stop, match='at most 9'):   # lane-<10i+k> would repeat across base envs
         m.nn_pairs({'shop': {'lanes': {'max': 10}}, 'desk': {}}, ['falcon'])
+    assert m._free_mb(str(tmp_path / 'not' / 'yet')) > 0   # the nearest existing folder's disk
+    with pytest.raises(m.cli.Stop, match='non-ASCII'):   # lane inis are written ascii
+        m.main(lanes=str(tmp_path / 'lanes-ü'), targets=['x'])
 
 
 def test_no_old_lane_ids():
@@ -598,6 +601,11 @@ def test_tenant_plan_clone_and_drop(monkeypatch):
         list(ts.tenant_drop('shop', ['ACME', 'nope', 'kept']))
     out = list(ts.tenant_drop('shop', ['ACME']))
     assert gone == ['DROP DATABASE IF EXISTS `Acme`'] and out[-1].startswith('[shop] tenant Acme dropped'), out
+    from envy.lib import tenant_models as tm   # the column model's live tenants skip NULL (NOT IN with a NULL matches nothing)
+    monkeypatch.setattr(tm, '_col_cfg', lambda e: {'table': 'adm.tenants', 'column': 'tenant'})
+    monkeypatch.setattr(tm, 'get_tenant_column_tables', lambda e: ['orders'])
+    monkeypatch.setattr(tm, 'clear_tenant_key_orphans', lambda e, steps, live, dry_run=False: live)
+    assert tm._col_orphans({'e': 'shop'}).endswith('WHERE tenant IS NOT NULL')
     fks[:] = [[f't{i + 1}', 'pid', f't{i}', 'id', f'fk{i}'] for i in range(600)]
     cfg['table'] = 't0'
     with pytest.raises(RuntimeError, match='FK walk passed 500 steps'):

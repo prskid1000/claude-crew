@@ -10,8 +10,8 @@ from crafty.lib import wt_pool as P
 from helpers import git, set_json
 
 
-def _cfg(monkeypatch, scheme, envs):
-    vals = {'localEnv.laneIds': scheme, 'localEnv.envs': envs}
+def _cfg(monkeypatch, scheme, envs, defaults=None):
+    vals = {'localEnv.laneIds': scheme, 'localEnv.envs': envs, 'localEnv.defaults': defaults}
     real = config.setting
     monkeypatch.setattr(config, 'setting', lambda k, d=None: vals[k] if k in vals else real(k, d))
     P._LANE_RX.clear()
@@ -22,8 +22,14 @@ def nn(monkeypatch):
     _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 2}}, 'crm': {}})
 
 
-def test_nn_map_alias_id(nn):
+def test_nn_map_alias_id(nn, monkeypatch):
     assert [r['id'] for r in P.lane_map()] == ['lane-01', 'lane-02', 'lane-11']
+    _cfg(monkeypatch, 'nn', {'shop': {}, 'crm': {'extends': 'shop'}}, {'lanes': {'max': 2}})   # lanes.max as envy resolves it
+    assert [r['id'] for r in P.lane_map()] == ['lane-01', 'lane-02', 'lane-11', 'lane-12']
+    _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 10}}, 'crm': {}})
+    with pytest.raises(ValueError, match='> 9'):
+        P.lane_map()
+    _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 2}}, 'crm': {}})
     assert P.lane_names() == ['lane-01', 'lane-02', 'lane-11']
     al = P.lane_alias()
     assert al['shop2'] == 'lane-02' and al['shop-kestrel'] == 'lane-02' and al['crm'] == 'lane-11'

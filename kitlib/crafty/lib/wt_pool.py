@@ -1,9 +1,9 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-656 names · L659-746 helpers ·
-  L749-1204 branches · L1207-1237 sweep · L1240-1369 pool · L1372-1742 lease · L1745-1876 release · L1879-2119 sync ·
-  L2122-2235 pool verb · L2238-2470 sweep verb · L2473-2526 progress
+Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-657 names · L660-747 helpers ·
+  L750-1205 branches · L1208-1238 sweep · L1241-1370 pool · L1373-1743 lease · L1746-1877 release · L1880-2120 sync ·
+  L2123-2236 pool verb · L2239-2471 sweep verb · L2474-2527 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
@@ -486,11 +486,9 @@ def _birds_lower():
     return [bird_name(i).lower() for i in range(1, 41)]
 
 
-def _lanes_max(v):
-    try:
-        return int(float(str(((v or {}).get('lanes') or {}).get('max') or 0))) if isinstance(v, dict) else 0   # 3.0 / '3.0' as envy's le() reads it
-    except (TypeError, ValueError):
-        return 0
+def _lanes_max(envs, n):
+    from _kit.config import lanes_max, setting
+    return lanes_max(envs, n, setting('localEnv.defaults', None), unset=0)   # extends and defaults, as envy's le() resolves them
 
 
 def lane_map():
@@ -503,8 +501,11 @@ def lane_map():
         m, m2 = re.match(r'^(?P<b>.+?)\d+$', n), re.match(r'^(?P<b>.+)-(?P<d>[a-z]+)$', n)
         return bool((m and m.group('b') in names) or (m2 and m2.group('d') in bn and m2.group('b') in names) or re.match(r'^lane-\d{2,}$', n))
     base = [n for n in names if not derived(n)]
+    mx = {e: max(1, _lanes_max(envs, e)) for e in base}
+    if len(base) > 1 and max(mx.values()) > 9:   # lane-<10i+k> would repeat the next base env's ids
+        raise ValueError(f"localEnv.laneIds nn: lanes.max {max(mx.values())} > 9 with several base envs")
     return [{'id': 'lane-%02d' % ((10 * i if len(base) > 1 else 0) + k), 'env': e, 'k': k, 'old': f'{e}{k}' if k > 1 else e, 'bird': f'{e}-{bn[k - 1]}'}
-            for i, e in enumerate(base) for k in range(1, max(1, _lanes_max(envs.get(e))) + 1)]
+            for i, e in enumerate(base) for k in range(1, mx[e] + 1)]
 
 
 def lane_row(lane):
@@ -552,15 +553,15 @@ def lane_names():
     out = []
     if _lane_scheme() == 'bird':
         bn = _birds_lower()
-        for n, v in envs.items():
+        for n in envs:
             m = re.match(r'^(?P<b>.+?)\d+$', n)
-            if m and m.group('b') in envs and int(n[len(m.group('b')):]) <= max(1, _lanes_max(envs.get(m.group('b')))):
+            if m and m.group('b') in envs and int(n[len(m.group('b')):]) <= max(1, _lanes_max(envs, m.group('b'))):
                 continue   # <base><k> is a lane only within its base's lanes.max (envy le())
             m2 = re.match(r'^.+-(?P<b>[a-z]+)$', n)
-            out += [n] if m2 and m2.group('b') in bn else [f'{n}-{bn[i - 1]}' for i in range(1, max(1, _lanes_max(v)) + 1)]
+            out += [n] if m2 and m2.group('b') in bn else [f'{n}-{bn[i - 1]}' for i in range(1, max(1, _lanes_max(envs, n)) + 1)]
     else:
-        for n, v in envs.items():
-            out += [n] + [f'{n}{i}' for i in range(2, _lanes_max(v) + 1)]
+        for n in envs:
+            out += [n] + [f'{n}{i}' for i in range(2, _lanes_max(envs, n) + 1)]
     return list(dict.fromkeys(out))
 
 

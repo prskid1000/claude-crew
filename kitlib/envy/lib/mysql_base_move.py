@@ -17,7 +17,7 @@ Never stops, starts or reconfigures the service: the last steps print for the co
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
 Sections: L34-158 small helpers standing in for former-shell built-ins · L161-163 names · L166-275 ini and config edit ·
-  L278-505 rename helpers · L508-825 sql"""
+  L278-500 rename helpers · L503-823 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -277,15 +277,8 @@ def update_base_move_config(cfg, spec, donor, lanes_dir, birds):
 
 # ---- rename helpers: lane ids, slugs, nn pairs
 def _lanes_max(envs, n, defaults=None, unset=1):
-    """lanes.max of env n as envy resolves it: its own, else its extends chain, else localEnv.defaults, else unset."""
-    seen = set()
-    while isinstance(envs.get(n), dict) and n not in seen:
-        seen.add(n)
-        mx = (envs[n].get('lanes') or {}).get('max')
-        if mx:
-            return int(mx)
-        n = envs[n].get('extends')
-    return int(((defaults or {}).get('lanes') or {}).get('max') or unset)
+    from _kit.config import lanes_max   # the file's own config, resolved as envy and the lane map do
+    return lanes_max(envs, n, defaults, unset)
 
 
 def lane_ids(envs, defaults=None):
@@ -433,6 +426,8 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
                     bad.append(f"{i} mysql :{ms['port']} is up: envy down -Env {i}")
                 if _mysqld_running_on(old):
                     bad.append(f'{i} has a mysqld running on {old}')
+                if _exists(f'{old}.ini') and not _get_raw(f'{old}.ini').isascii():   # rewritten ascii below
+                    bad.append(f'{old}.ini has non-ASCII text')
                 mysql_moves.append({'env': i, 'oldDir': old, 'newDir': new, 'oldIni': f'{old}.ini', 'newIni': f'{new}.ini', 'iniBackup': f'{bak}/mysql-{i}.ini'})
     # pokey targets: an explicit lane key (local-docs2) -> <base>-<bird> (the derived <target><k> names need no key; pokey accepts the old ones)
     tg_keys, pk = [], None
@@ -523,6 +518,9 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
     """An empty datadir with the lane ini, the donor's accounts, only the kept schemas (mysqldump | mysql), verify, point the pool."""
     with open(ini_from, encoding='utf-8-sig') as f:
         tmpl = f.read().splitlines()
+    odd = [l for l in tmpl if not l.isascii()]
+    if odd:   # lane inis are written ascii: refuse before any datadir is removed
+        _fail(f'REFUSED mysql-base-move: {ini_from} has non-ASCII lines ({odd[0][:60]}); lane inis are written ascii')
     exe = '.exe' if IS_WIN else ''
     want = _sql(mysql, donor_port, COUNT_SQL)
     want_names = [w.split('\t')[0].lower() for w in want]
