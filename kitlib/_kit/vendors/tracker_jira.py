@@ -1,6 +1,6 @@
 """tracker-jira (_kit/vendors/tracker_jira.py): Jira Cloud (tracker.type jira: REST v3, ADF texts, JIRA_BASE_URL + JIRA_EMAIL +
 JIRA_API_TOKEN) and Jira Server / Data Center (jira-server: REST v2, wiki texts, JIRA_TOKEN bearer or email + token).
-Sections: L14-115 texts · L118-138 rest · L141-328 tracker
+Sections: L14-115 texts · L118-138 rest · L141-333 tracker
 Usage: imported by _kit.tracker.init when tracker.type is jira | jira-server (registers both). Exit codes: none (library)."""
 import base64, os, re
 from urllib.parse import quote, urlparse
@@ -181,9 +181,14 @@ def comment(a, v=''):
 
 
 def comments(a, v=''):
-    r = jira('GET', f"issue/{a['id']}/comment?maxResults=200") or {}
-    return [T.tr_comment((c.get('author') or {}).get('displayName'), c.get('created'), adf_text(c.get('body')).strip(), c.get('id'))
-            for c in (r.get('comments') or [] if isinstance(r, dict) else []) if c]
+    cs = []
+    for _ in range(50):   # param-ok: page bound (50 x 100 comments); a long thread keeps its newest
+        r = jira('GET', f"issue/{a['id']}/comment?startAt={len(cs)}&maxResults=100") or {}
+        pg = [c for c in (r.get('comments') or [] if isinstance(r, dict) else []) if c]
+        cs += pg
+        if not pg or len(cs) >= int(r.get('total') or 0):
+            break
+    return [T.tr_comment((c.get('author') or {}).get('displayName'), c.get('created'), adf_text(c.get('body')).strip(), c.get('id')) for c in cs]
 
 
 def comment_edit(a, v=''):
@@ -325,4 +330,4 @@ VERBS = {
     'images': images, 'files': files, 'image': image, 'list': list_, 'dependencies': dependencies, 'labels': labels, 'owner': owner,
 }
 adapters.register('tracker', 'jira', VERBS)
-adapters.register('tracker', 'jira-server', dict(VERBS, caps={'linkMarkers': True, 'image': True, 'images': True}))   # REST v2; labels a cap (tags native)
+adapters.register('tracker', 'jira-server', dict(VERBS, caps={'linkMarkers': True, 'image': True, 'images': True}))   # REST v2; caps add image / images (labels are native tags)

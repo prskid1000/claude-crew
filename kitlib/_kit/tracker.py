@@ -353,10 +353,10 @@ def tr_is_closed(name):
 
 
 def tr_issue(num, name, st, u, who, repo, body, sub):
-    """__TrIssue: an issue -> tr_task; parent from 'Part of #n', subtasks from '- [ ] #n' lines (sub(n) -> row)."""
+    """__TrIssue: an issue -> tr_task; parent from 'Part of #n', subtasks from '- [ ] #n' / '- [ ] <repo>#n' lines (sub('n' | '<repo>#n') -> row)."""
     body = str(body or '')
     p = re.search(r'(?m)^Part of #(\d+)', body)
-    subs = list(dict.fromkeys(re.findall(r'(?m)^\s*[-*] \[[ xX]\] #(\d+)', body)))
+    subs = list(dict.fromkeys(s.lstrip('#') for s in re.findall(r'(?m)^\s*[-*] \[[ xX]\] ([^#\s]*#\d+)\b', body)))
     return tr_task(str(num), name, st, u, p.group(1) if p else None, who, repo, [sub(s) for s in subs], body)
 
 

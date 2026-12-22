@@ -652,10 +652,13 @@ def test_new_task_key_product_name(kit_env):
 
 
 def test_tracker_flags(kit_env, capsys):
-    """tracker flags: an unknown one -> the refusal line + exit 2; one token per valued flag."""
+    """tracker flags: an unknown one -> the refusal (stderr via cli.stop) + exit 2, listing every flag; one token per valued flag."""
+    from _kit.cli import Stop
     from crafty.lib import tracker_verb
-    assert tracker_verb._tracker(['view', '86x', '-Bogus']) == 2
-    assert capsys.readouterr().out.startswith('tracker: unknown option -Bogus (options: -Spec -Area -Product ')
+    for argv, want in ((['view', '86x', '-Bogus'], 'tracker: unknown option -Bogus (options: -Type -List '), (['view', '-Text'], 'tracker: -Text needs a value')):
+        with pytest.raises(Stop) as e:
+            tracker_verb._tracker(argv)
+        assert e.value.code == 2 and e.value.msg.startswith(want), e.value.msg
     assert tracker_verb._tracker(['find', 'x']) == 2 and '`list' in capsys.readouterr().out   # a guessed search verb names list
     assert tracker_verb._parse(['view', '-Type', 'jira', '86x', '-DryRun']) == (['view', '86x'], {'Type': 'jira', 'DryRun': True}, '')
     assert tracker_verb._parse(['view', '-Text'])[2] == '-Text'   # a valued flag without a value is refused

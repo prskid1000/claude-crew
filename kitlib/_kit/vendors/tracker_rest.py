@@ -1,7 +1,8 @@
-"""Shared helpers of the REST tracker vendors (tracker_jira, tracker_azure, tracker_linear, tracker_youtrack). Not an adapter: registers nothing.
+"""Shared helpers of the REST tracker vendors (tracker_jira, tracker_azure, tracker_linear, tracker_youtrack; tag_prune_rows: every tag-prune
+tracker, clickup and the github / gitlab issues too). Not an adapter: registers nothing.
 Usage: imported by the tracker vendors. Exit codes: none (library).
 
-Sections: L11-14 base · L17-20 prio_name · L23-36 http · L39-62 _raw · L65-96 tag_prune_rows · L99-104 image_file"""
+Sections: L12-15 base · L18-21 prio_name · L24-37 http · L40-63 _raw · L66-95 tag_prune_rows · L98-103 image_file"""
 import json, mimetypes, os, uuid
 import os.path as osp
 
@@ -63,10 +64,7 @@ def _raw(method, uri, body, hd, file, ctype, timeout):
 
 
 def tag_prune_rows(space, have, names, count, delete, keep=''):
-    """Evaluate non-status tag prune candidates per tag -> [{space, tag, uses, result}] (skips in-use or status tags)."""
-    f = T.hook('tag_prune_rows')
-    if f:
-        return f(space, have, names, count, delete, keep)
+    """Evaluate non-status tag prune candidates per tag -> [{space, tag, uses, result}] (skips in-use or status tags); every tracker's one copy."""
     rows = []
     for t0 in (names or have or []):
         t = next((h for h in have or [] if str(h).lower() == str(t0).lower()), None)
@@ -76,12 +74,13 @@ def tag_prune_rows(space, have, names, count, delete, keep=''):
         if keep and str(t).lower().startswith(keep.lower()):
             rows.append({'space': space, 'tag': t, 'uses': 0, 'result': 'skipped (status label)'})
             continue
+        why = ''
         try:
             n = count(t)
-        except Exception:
-            n = None
+        except Exception as e:
+            n, why = None, str(e)
         if n is None:
-            res = 'skipped (count failed)'
+            res = f"skipped (count failed{': ' + why if why else ''})"
         elif int(n):
             res = 'skipped (in use)'
         elif T.DRY:

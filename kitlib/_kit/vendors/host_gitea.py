@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-112 git-host · L115-160 ci
+Sections: L12-125 git-host · L128-180 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re
@@ -23,13 +23,21 @@ def _when(s):
 
 def _mr_list(a, v):
     st = {'opened': 'open', 'merged': 'closed', 'closed': 'closed'}.get(_s(a.get('state')), 'all')
-    out = []
-    for m in (host.gh_mr(p) for p in _list(gt(f"repos/{a.get('repo')}/pulls?state={st}&limit=50"))):
+    sb, tb = _s(a.get('source_branch')), _s(a.get('target_branch'))
+    prs = []   # a branch or text filter pages on (MAX_RESPONSE_ITEMS 50): a client filter on one page missed older PRs
+    for pg in range(1, 21 if sb or a.get('search') else 2):   # param-ok: page bound (20 x 50 PRs)
+        pl = [p for p in _list(gt(f"repos/{a.get('repo')}/pulls?state={st}&limit=50{f'&page={pg}' if pg > 1 else ''}")) if p]
+        prs += pl
+        if len(pl) < 50:
+            break
+    sin, out = 'source_branch' in _s(a.get('searchIn')), []
+    for m in (host.gh_mr(p) for p in prs):
         if not m or (a.get('state') in ('merged', 'closed') and m['state'] != a['state']):
             continue
-        if (a.get('source_branch') and m['source_branch'] != a['source_branch']) or (a.get('target_branch') and m['target_branch'] != a['target_branch']):
+        if (sb and m['source_branch'] != sb) or (tb and m['target_branch'] != tb):
             continue
-        if a.get('search') and _s(a['search']).lower() not in _s(m['title']).lower():
+        q = _s(a.get('search')).lower()
+        if q and q not in _s(m['title']).lower() and not (sin and q in _s(m['source_branch']).lower()):
             continue
         if a.get('updated_after') and not (m.get('updated_at') and _when(m['updated_at']) >= _when(a['updated_after'])):
             continue
@@ -43,6 +51,8 @@ def _merge(a, v):
     gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'POST', {'Do': a['method'] if a.get('method') in ('merge', 'rebase') else 'squash',
                                                                   'delete_branch_after_merge': host.delete_branch(a), 'head_commit_id': _s(a.get('sha')),
                                                                   'merge_when_checks_succeed': bool(a.get('auto'))})
+    if host.LAST_FAILED:   # a refused merge: None (net.http set LAST_FAILED / LAST_ERROR), never the open PR
+        return None
     m = host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
     if m and a.get('auto') and m['state'] == 'opened':
         m['merge_when_pipeline_succeeds'] = True
@@ -67,6 +77,9 @@ def _base(a, v):
     c = gt(f"repos/{a.get('repo')}/compare/{enc(a.get('b'))}...{enc(a.get('a'))}")
     if c is None:
         return None
+    mb = _s((c.get('merge_base_commit') or {}).get('sha'))
+    if mb:   # a server that names it (GitHub-shaped compare); else the oldest commit's parent (linear history)
+        return host.commit_obj(mb)
     if not c.get('total_commits'):
         return host.commit_obj(a.get('a'))
     first = sorted(_list(c.get('commits')), key=lambda x: _s(x.get('created')))[0]
@@ -125,6 +138,12 @@ def _failure(a, v):
                                'failure_reason': _s(t.get('status')), 'reason': 'canceled' if t.get('status') == 'cancelled' else 'script'})
 
 
+def _log(a, v):
+    """No job log API: the run page, by the task's run_number (the runs URL takes it, not the task id)."""
+    t = next((x for x in _tasks(a.get('repo')) if _s(x.get('id')) == _s(a.get('id'))), None)
+    return f"no log API on Gitea: see https://{host.git_host()}/{a.get('repo')}/actions/runs/{t.get('run_number') if t else a.get('id')}"
+
+
 def _parse_url(a, v):
     m = re.search(r'(?P<url>https?://[^\s)\]]+?/(?P<repo>[^/\s]+/[^/\s]+)/actions/runs/(?P<n>\d+)(?:/jobs/(?P<j>\d+))?)', _s(a.get('text')))
     if not m:
@@ -151,8 +170,9 @@ def _config(a, v):
 adapters.register('ci', 'gitea', {
     'runs': lambda a, v: [host.ci_run(x.get('id'), x.get('head_sha'), host.ci_word(x.get('status')), x.get('created_at'), x.get('updated_at'), x.get('url'))
                           for x in _tasks(a.get('repo')) if x.get('head_branch') == a.get('ref') and (not a.get('sha') or x.get('head_sha') == a['sha'])],
-    'jobs': lambda a, v: [host.ci_job(x.get('id'), x.get('name'), host.ci_word(x.get('status')), x.get('updated_at')) for x in _tasks(a.get('repo')) if _s(x.get('id')) == _s(a.get('id'))],
-    'log': lambda a, v: f"no log API on Gitea: see https://{host.git_host()}/{a.get('repo')}/actions/runs/{a.get('id')}",
+    'jobs': lambda a, v: [host.ci_job(x.get('id'), x.get('name'), host.ci_word(x.get('status')), x.get('updated_at'), {'failure': 'script', 'cancelled': 'canceled'}.get(_s(x.get('status')), ''))
+                          for x in _tasks(a.get('repo')) if _s(x.get('id')) == _s(a.get('id'))],
+    'log': _log,
     'failure': _failure,
     'parseUrl': _parse_url,
     'status': _status,

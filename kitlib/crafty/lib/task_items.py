@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L20-60 helpers · L63-129 kinds · L132-217 the kit table (dec-60) · L220-417 naming (owner 2026-11-24) ·
-  L420-473 branches · L476-758 tags (kitbag.py naming tags) · L761-949 items · L952-1048 move · L1051-1489 status roles ·
-  L1492-1557 task text · L1560-1576 track lines · L1579-1640 task ids · L1643-1740 order · L1743-1904 files
+Sections: L20-60 helpers · L63-132 kinds · L135-220 the kit table (dec-60) · L223-420 naming (owner 2026-11-24) ·
+  L423-476 branches · L479-736 tags (kitbag.py naming tags) · L739-927 items · L930-1026 move · L1029-1467 status roles ·
+  L1470-1535 task text · L1538-1554 track lines · L1557-1591 task ids · L1594-1691 order · L1694-1855 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -61,6 +61,9 @@ def naming_on():
 
 
 # ---- kinds: prefixes and the task template (tracker.kindPrefixes, taskTemplate)
+BASE_KINDS = ('Feature', 'Bug', 'Chore', 'Spike')   # = kitbag_naming.TITLE_TYPES (not imported: kitbag is heavy); kindPrefixes adds more
+
+
 def kind_prefix(kind):
     """Return title prefix for issue kind: tracker.kindPrefixes.<kind>, else [Kind] (e.g. '[Feature]', '[Bug]')."""
     kp = _d(setting('tracker.kindPrefixes', None))
@@ -73,7 +76,7 @@ def kind_prefix(kind):
 def is_kind_name(name):
     """Return True if name starts with a configured non-bug kind prefix."""
     kp = _d(setting('tracker.kindPrefixes', None))
-    ks = [k for k in dict.fromkeys(['feature', 'chore'] + list(kp)) if k.lower() != 'bug']
+    ks = [k for k in dict.fromkeys(list(BASE_KINDS) + list(kp)) if k.lower() != 'bug']
     n = _s(name).lstrip()
     return any(n.lower().startswith(kind_prefix(k).lower()) for k in ks)
 
@@ -82,7 +85,7 @@ def name_kind(name):
     """Extract {kind, rest} from a configured or '[Kind]' title prefix (skipping leading kit key), defaulting to Feature."""
     kp = _d(setting('tracker.kindPrefixes', None))
     n = remove_name_key(name)
-    for k in dict.fromkeys(list(kp) + ['Feature', 'Bug', 'Chore']):
+    for k in dict.fromkeys(list(kp) + list(BASE_KINDS)):
         p = kind_prefix(k)
         if p and n.lower().startswith(p.lower()):
             return {'kind': k, 'rest': n[len(p):].strip()}
@@ -98,7 +101,7 @@ def bug_name(name):
     if n.lower().startswith(bp.lower()):
         return ky + n
     nk = name_kind(n)
-    known = [x.lower() for x in ['Feature', 'Bug', 'Chore'] + list(_d(setting('tracker.kindPrefixes', None)))]
+    known = [x.lower() for x in list(BASE_KINDS) + list(_d(setting('tracker.kindPrefixes', None)))]
     return f"{ky}{bp} {nk['rest'] if nk['rest'].lower() != n.lower() and _s(nk['kind']).lower() in known else n}".strip()
 
 
@@ -276,7 +279,7 @@ def new_agent_id(type_, legacy='', area='', items=(), subject=''):
         x = read_state(f)
         x = x if isinstance(x, dict) else {}
         k, aid = f'agent:{role}', named
-        while not aid or (aid in live and not named and int(x.get(k) or 0) < 999):
+        while not aid or (aid in live and int(x.get(k) or 0) < 999):   # a named id a live agent holds falls back to <role>-<n>
             x[k] = 1 + int(x.get(k) or 0)
             aid = f'{role}-{x[k]}'
         if legacy:
@@ -367,7 +370,7 @@ def format_keyed_name(name, key):
     nk = name_kind(bare)
     if nk['rest'] != bare:
         ty = _title(_s(nk['kind']).lower())
-        ty = ty if ty in ('Feature', 'Bug', 'Chore', 'Spike') else 'Feature'
+        ty = ty if ty in BASE_KINDS else 'Feature'
     else:
         ty = _S['title_kind'].get(bare.lower()) or 'Feature'
     nm = naming(['make', 'title', f'key={key}', f'type={ty}', f"outcome={nk['rest']}"]).strip()
@@ -589,8 +592,6 @@ def new_task_tags(task, parent=''):
 
 def tag_verb(verb, id, rest, opt=None):
     """Execute `tracker tags ... | tags prune | retag ...` subcommands and return output lines."""
-    import json
-    from _kit.jsonio import write_atomic
     opt = opt or {}
     if verb == 'tags' and id == 'prune':
         return tag_prune(_s(opt.get('Name')).split(','), _s(opt.get('List')), bool(opt.get('Unused')), bool(opt.get('Json')))
@@ -604,6 +605,16 @@ def tag_verb(verb, id, rest, opt=None):
         sys.exit(2)
     out_f = osp.join(kit_path('cache', create=True), f"retag-{re.sub(r'[^\w.-]', '_', split_list(id)[0])}.md")
     dry, tracker.DRY = tracker.DRY, False   # the reads run for real; the writes below only without -DryRun
+    try:
+        return _retag(id, out_f, dry)
+    finally:
+        tracker.DRY = dry
+
+
+def _retag(id, out_f, dry):
+    """`tracker retag` body: plan every keyed task under the parents, then apply unless dry (tag_verb restores tracker.DRY)."""
+    import json
+    from _kit.jsonio import write_atomic
     seen, todo, items = {}, list(split_list(id)), []
     while todo:
         k = todo.pop(0)
@@ -662,8 +673,7 @@ def tag_verb(verb, id, rest, opt=None):
     n_done = len([r for r in ok if done.get(r['id']) == sig(r)])
     lines += md
     if dry:
-        tracker.DRY = dry
-        return lines + [f"DRY RUN: {len(rows)} keyed task(s){f', {n_done} done by an earlier apply (skipped)' if n_done else ''}, nothing changed; table: {out_f}; texts before / after: {re.sub(r'.md$', '-texts.md', out_f)}"]
+        return lines + [f"DRY RUN: {len(rows)} keyed task(s){f', {n_done} done by an earlier apply (skipped)' if n_done else ''}, nothing changed; table: {out_f}; texts before / after: {re.sub(r'\.md$', '-texts.md', out_f)}"]
     for r in ok:
         if done.get(r['id']) == sig(r):
             lines.append(f"DONE {r['id']}: an earlier apply")
@@ -706,14 +716,13 @@ def _naming_lines(argv):
 def tag_prune(names, list_='', unused=False, json_=False):
     """Prune unused non-status tracker tags (`tracker tags prune -Unused`) and return report lines."""
     import json
-    from _kit.config import value
     if not unused:
         print('usage: tracker tags prune -Unused [-Name <tag,tag>] [-List <id>] [-DryRun] [-Json] (deletes only tags no task carries)')
         sys.exit(2)
     if not tracker.tr_can('tagPrune'):
         print(f'UNSUPPORTED tracker ({tracker.TYPE}) tags prune: no tag catalogue verb; delete the unused tags in the tool\'s label settings by hand (parity.json fallback tagPrune)')
         sys.exit(1)
-    ls = list(dict.fromkeys(x for x in ([list_] if list_ else [setting('tracker.list', '')] + list(value('trackerLists', []) or [])) if x))
+    ls = [list_] if list_ else tracked_scopes()
     rows = list(tracker.tr_a('tag-prune', {'names': [n.strip() for n in names or [] if _s(n).strip()], 'lists': ls}) or [])
     if json_:
         lines = [json.dumps(rows, indent=1)]
@@ -725,37 +734,6 @@ def tag_prune(names, list_='', unused=False, json_=False):
         print('\n'.join(lines))
         sys.exit(1)
     return lines
-
-
-def tag_prune_rows(space, have, names, count, delete, keep=''):
-    """Collect per-tag prune eligibility rows {space, tag, uses, result} skipping status and used tags."""
-    rows = []
-    for t0 in (names if names else have) or []:
-        t = next((h for h in have or [] if _s(h).lower() == _s(t0).lower()), None)
-        if not t:
-            rows.append({'space': space, 'tag': _s(t0), 'uses': 0, 'result': 'not in catalogue'})
-            continue
-        if keep and _s(t).lower().startswith(keep.lower()):
-            rows.append({'space': space, 'tag': t, 'uses': 0, 'result': 'skipped (status label)'})
-            continue
-        try:
-            n = count(t)
-        except Exception:
-            n = None
-        if n is None:
-            res = 'skipped (count failed)'
-        elif int(n):
-            res = 'skipped (in use)'
-        elif tracker.DRY:
-            res = 'would delete'
-        else:
-            try:
-                delete(t)
-                res = 'deleted'
-            except Exception as e:
-                res = f'failed: {e}'
-        rows.append({'space': space, 'tag': t, 'uses': int(n or 0), 'result': res})
-    return rows
 
 
 # ---- items: checklists, holds, the parent's Items
@@ -1611,33 +1589,6 @@ def save_tracker_key(task):
                 write_state(f, m)
     except Exception as e:
         write_log('calls', 'task-keys', {'key': ky, 'error': str(e)})
-
-
-def clock_phase(script, verb, named=None):
-    """Map verb name in vocab.json clockPhases -> {phase, task?} ('<script> <verb>:<step>' checked first)."""
-    import subprocess
-    from _kit.config import vocab
-    named = named or {}
-    mp = _d(vocab().get('clockPhases'))
-    if not mp:
-        return None
-    key, step = f'{script} {verb}', _s(named.get('Step')).lower()
-    ph = (mp.get(f'{key}:{step}') if step else None) or mp.get(key)
-    if not ph:
-        return None
-    tk, br = _s(named.get('Task')), _s(named.get('Branch'))
-    d = next((_s(x) for x in (named.get('Dir'), named.get('Worktree')) if x), '')
-    if not tk and not br and d and osp.exists(d):
-        br = subprocess.run(['git', '-C', d, 'branch', '--show-current'], capture_output=True, text=True).stdout.strip()
-    rx = tracker.task_tag_rx()
-    if not tk and br and rx:
-        m = re.search(rx, br)
-        if m:
-            tk = (m.groupdict().get('id') if 'id' in m.groupdict() else None) or m.group(0)
-    o = {'phase': _s(ph)}
-    if tk:
-        o['task'] = tk
-    return o
 
 
 # ---- order: waits-on links and wave tags (owner 2026-11-23)

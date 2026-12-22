@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-671 the verb
+Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-663 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -65,11 +65,11 @@ def spec_name(spec):
     return re.sub(r'\s{2,}', ' ', f).strip()
 
 
-def _doc_url(spec, doc, at):
-    """Resolve spec document URL for doc key (falling back to legacy docs.human / docs.ai)."""
+def _doc_url(spec, doc):
+    """Resolve spec document URL for doc key (testing-doc / testing-ai fall back to legacy docs.human / docs.ai)."""
     docs = _d(spec.get('docs'))
     u = docs.get(_s(doc['key']))
-    o = {'testing-doc': 'human', 'testing-ai': 'ai'}.get(_s(doc['key'])) if _s(doc['key']).startswith('testing-') else (['human', 'ai'][at] if at < 2 else None)
+    o = {'testing-doc': 'human', 'testing-ai': 'ai'}.get(_s(doc['key']))
     if not u and o:
         u = docs.get(o)
     return _s(u)
@@ -79,7 +79,7 @@ def task_data(spec):
     """ConvertTo-KitTaskData (formats/task.json): doc links (process.docs, once they exist), then the tracker.taskTemplate sections."""
     from crafty.lib.process_gates import process_docs
     dk = process_docs(with_off=True)   # a link set by hand shows even when its steps.docs switch is off
-    docs = [{'label': _s(d['label']), 'url': u} for i, d in enumerate(dk) for u in [_doc_url(spec, d, i)] if u]
+    docs = [{'label': _s(d['label']), 'url': u} for d in dk for u in [_doc_url(spec, d)] if u]
     links = [f"[{x.get('text') or x.get('url')}]({x.get('url')})" if isinstance(x, dict) else _s(x) for x in _l(spec.get('links')) if x]
     return {'docs': docs, 'labels': {_s(s.get('key')): _s(s.get('label')) for s in ti.task_template()},
             'problem': _s(spec.get('problem')).strip(), 'goal': _s(spec.get('goal')).strip() if spec.get('goal') else '',
@@ -283,7 +283,7 @@ SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'Al
 VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority', 'Text', 'File', 'Kind', 'ProseOk', 'CodeOk', 'Key', 'NewTask',
           'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply')
 USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|'
-         'group|order|tags|retag|attach|images|list <id> ... [-Type <backend>] [-DryRun]\n'
+         'group|order|tags|retag|attach|images|files|roles|list <id> ... [-Type <backend>] [-DryRun]\n'
          '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper\n'
          '  view <id> / comments <id>: a summary by default (keys, counts, description head); -Full prints the whole payload')
 
@@ -374,10 +374,9 @@ def tracker_(*argv):
 def _tracker(argv):
     pos, opt, bad = _parse(argv)
     if bad:
-        print(f'tracker: unknown option {bad} (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent '
-              '-Assignee -Priority -Type -Kind -ProseOk -CodeOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent '
-              '-ReplaceItems -Force -Unused -All -DryRun -Json -Full -Save)')
-        return 2
+        if bad[1:].lower() in (k.lower() for k in VALUED):
+            cli.stop(f'tracker: {bad} needs a value', 2)
+        cli.stop(f"tracker: unknown option {bad} (options: {' '.join('-' + k for k in VALUED + SWITCHES)})", 2)
     sp = None
     if opt.get('Spec'):   # crafty.py "task spec": a file or inline JSON
         sv = opt['Spec']
@@ -386,13 +385,11 @@ def _tracker(argv):
         elif osp.isfile(sv):
             sj = read_text(sv)
         else:
-            print(f"tracker: no such spec file {sv} (pass a file path or inline JSON '{{...}}')")
-            return 2
+            cli.stop(f"tracker: no such spec file {sv} (pass a file path or inline JSON '{{...}}')", 2)
         try:
             sp = json.loads(sj)
         except ValueError as e:
-            print(f'tracker: -Spec is not valid JSON: {e}')
-            return 2
+            cli.stop(f'tracker: -Spec is not valid JSON: {e}', 2)
     if opt.get('File'):
         if not osp.isfile(opt['File']):
             print(f"tracker: no such file {opt['File']}")
@@ -426,8 +423,7 @@ def _tracker(argv):
         _say(ti.show_scope_roles(tid))
     elif v == 'status':
         if not tid or not x:
-            print('tracker: usage: tracker status <id> <status> [-Back <why>] [-Deployed <record>: inTest] (read it: tracker view <id>)')
-            return 2
+            cli.stop('tracker: usage: tracker status <id> <status> [-Back <why>] [-Deployed <record>: inTest] (read it: tracker view <id>)', 2)
         sr = tracker.set_status(tid, x, g('Back', ''), '' if _s(g('Deployed')).lower() == 'deploy-intest' else g('Deployed', ''))
         _say(sr)
         if _s(sr).startswith('SKIPPED') and not re.search(r'has no \w+ status', _s(sr)):
@@ -435,8 +431,7 @@ def _tracker(argv):
     elif v == 'comment':   # -Kind required; over prose limits = refused
         ct, k = tracker.tr_text(x if x else g('Text')), _s(g('Kind'))
         if not _s(ct).strip():
-            print('tracker comment refused: no text: pass <text>, -Text or -File')
-            return 2
+            cli.stop('tracker comment refused: no text: pass <text>, -Text or -File', 2)
         from _kit.markdown import head_text
         if k.startswith('mrs-') or head_text(ct, tracker.MRS_HEADING):
             print(f"tracker comment refused: no MRs comment: MR links live in the task's Items checklist (bossy.py track add -Task {tid} -Mrs <repo>!<n>[,...] writes them)")
@@ -446,8 +441,7 @@ def _tracker(argv):
                   f'ask|record|answer (it republishes), or decide publish -Task {tid} [-Link <plan url>]')
             return 1
         if not k:
-            print('tracker comment refused: -Kind required (templates.md "Writing standards"): qa-result | watch-<env> edit their one comment in place; the rest append')
-            return 2
+            cli.stop('tracker comment refused: -Kind required (templates.md "Writing standards"): qa-result | watch-<env> edit their one comment in place; the rest append', 2)
         if not g('ProseOk'):
             from _kit.os_ import prose_check
             pf = [f for f in prose_check(k, text=ct) or [] if not g('CodeOk') or not _s(f).startswith('code ')]
@@ -484,13 +478,11 @@ def _tracker(argv):
         print(f'deleted comment {x} on {tid}: {head}')
     elif v == 'render':
         if not sp:
-            print('usage: tracker render -Spec <json>')
-            return 2
+            cli.stop('usage: tracker render -Spec <json>', 2)
         _out(publish_task_spec(sp, dry_run=True))
     elif v == 'update':
         if not (tid and (sp or g('Assignee'))):
-            print('usage: tracker update <id> [-Spec <json> [-ReplaceItems [-Force]]] [-Assignee <who>] (the spec is merged by key into the stored spec; -ReplaceItems: its items are the whole list)')
-            return 2
+            cli.stop('usage: tracker update <id> [-Spec <json> [-ReplaceItems [-Force]]] [-Assignee <who>] (the spec is merged by key into the stored spec; -ReplaceItems: its items are the whole list)', 2)
         if g('Assignee'):
             _say(tracker.set_assignee(tid, g('Assignee')))
         if not sp:

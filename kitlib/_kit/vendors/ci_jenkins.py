@@ -2,8 +2,8 @@
 path, default "job/{repo}"; env ci.tokenEnv = JENKINS_TOKEN "user:api-token"); run id = <branch>#<build>. Registers ci/jenkins.
 Usage: import _kit.vendors.ci_jenkins (no CLI). Exit codes: none (library).
 
-Sections: L16-21 jk · L24-26 _iso · L29-33 jk_run · L36-39 _runs · L42-44 _split · L47-50 _jobs · L53-69 _failure ·
-  L72-77 _parse_url · L80-84 _status"""
+Sections: L16-21 jk · L24-28 _iso · L31-36 jk_run · L39-42 _runs · L45-47 _split · L50-55 _reason · L58-62 _jobs ·
+  L65-81 _failure · L84-89 _parse_url · L92-96 _status"""
 import datetime as dt
 import re
 import urllib.parse
@@ -22,15 +22,18 @@ def jk(repo, ref, tail):
 
 
 def _iso(ms):
-    """[DateTimeOffset]::FromUnixTimeMilliseconds(ms).UtcDateTime.ToString('o')."""
+    """[DateTimeOffset]::FromUnixTimeMilliseconds(ms).UtcDateTime.ToString('o'); no stamp: None (never 1970)."""
+    if not int(ms or 0):
+        return None
     return dt.datetime.fromtimestamp(int(ms or 0) / 1000, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f') + '0Z'
 
 
 def jk_run(b, ref):
     """__JkRun: a build -> ci_run (id <ref>#<n>)."""
     sha = next((x.get('lastBuiltRevision', {}).get('SHA1') for x in _list(b.get('actions')) if isinstance(x, dict) and (x.get('lastBuiltRevision') or {}).get('SHA1')), None)
-    return host.ci_run(f"{ref}#{b.get('number')}", sha, 'running' if b.get('building') else host.ci_word(b.get('result')), _iso(b.get('timestamp')),
-                       _iso(int(b.get('timestamp') or 0) + int(b.get('duration') or 0)))
+    ts = int(b.get('timestamp') or 0)
+    return host.ci_run(f"{ref}#{b.get('number')}", sha, 'running' if b.get('building') else host.ci_word(b.get('result')), _iso(ts),
+                       _iso(ts and ts + int(b.get('duration') or 0)))
 
 
 def _runs(a, v):
@@ -44,9 +47,18 @@ def _split(a):
     return r, n
 
 
+def _reason(s):
+    """A stage's failure word: FAILED -> timeout | script (its error), ABORTED -> canceled, else ''."""
+    st, err = _s(s.get('status')), s.get('error') or {}
+    if st == 'ABORTED':
+        return 'canceled'
+    return ('timeout' if re.search('timeout', f"{_s(err.get('message'))} {_s(err.get('type'))}", re.I) else 'script') if st == 'FAILED' else ''
+
+
 def _jobs(a, v):
     r, n = _split(a)
-    return [host.ci_job(f"{a.get('id')}/{s.get('id')}", s.get('name'), host.ci_word(s.get('status')), _iso(int(s.get('startTimeMillis') or 0) + int(s.get('durationMillis') or 0)))
+    return [host.ci_job(f"{a.get('id')}/{s.get('id')}", s.get('name'), host.ci_word(s.get('status')),
+                        _iso(int(s.get('startTimeMillis') or 0) and int(s.get('startTimeMillis')) + int(s.get('durationMillis') or 0)), _reason(s))
             for s in _list((jk(a.get('repo'), r, f'{n}/wfapi/describe') or {}).get('stages')) if s]
 
 
@@ -63,7 +75,7 @@ def _failure(a, v):
     err = s.get('error') or {}
     em = _s(err.get('message'))
     f = host.ci_failure(a, {'id': f"{a.get('id')}{('/' + _s(s['id'])) if s.get('id') else ''}", 'name': s.get('name'), 'failure_reason': _s(err.get('type')),
-                            'reason': 'timeout' if re.search('timeout', f"{em} {_s(err.get('type'))}", re.I) else 'script'})
+                            'reason': _reason(dict(s, status='FAILED'))})
     if f and em:
         f['excerpt'] = f"{em}\n{f['excerpt']}".strip()
     return f

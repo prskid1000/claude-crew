@@ -1,6 +1,6 @@
 """tracker-linear (_kit/vendors/tracker_linear.py): Linear through GraphQL (tracker.type linear; LINEAR_API_KEY); ids =
 identifiers (ENG-12), list = team key, status = workflow state name; texts are Markdown as is.
-Sections: L13-63 graphql · L66-244 tracker
+Sections: L13-63 graphql · L66-252 tracker
 Usage: imported by _kit.tracker.init when tracker.type is linear (registers itself). Exit codes: none (library)."""
 import os, re
 
@@ -116,10 +116,10 @@ def status(a, v=''):
 
 
 def statuses(a, v=''):
-    """A team's workflow states (scope = team key) by position; backlog / unstarted -> open, completed -> closed, else the type."""
+    """A team's workflow states (scope = team key) by position; backlog / unstarted -> open, completed / canceled -> closed, else custom."""
     teams = _g(lin('query($k: String!) { teams(filter: { key: { eq: $k } }) { nodes { states { nodes { name type position } } } } }', {'k': a.get('scope')}), 'teams', 'nodes') or []
     sts = sorted([s for s in (_g(teams[0], 'states', 'nodes') if teams else []) or [] if s.get('name')], key=lambda s: float(s.get('position') or 0))
-    return [{'name': s['name'], 'type': {'backlog': 'open', 'unstarted': 'open', 'completed': 'closed'}.get(str(s.get('type') or ''), str(s.get('type') or ''))} for s in sts]
+    return [{'name': s['name'], 'type': {'backlog': 'open', 'unstarted': 'open', 'completed': 'closed', 'canceled': 'closed'}.get(str(s.get('type') or ''), 'custom')} for s in sts]
 
 
 def comment(a, v=''):
@@ -128,8 +128,16 @@ def comment(a, v=''):
 
 
 def comments(a, v=''):
-    q = 'query($id: String!) { issue(id: $id) { comments(first: 200) { nodes { id body createdAt user { name } } } } }'
-    return [T.tr_comment(_g(c, 'user', 'name'), c.get('createdAt'), c.get('body'), c.get('id')) for c in _g(lin(q, {'id': a['id']}), 'issue', 'comments', 'nodes') or [] if c]
+    q = ('query($id: String!, $after: String) { issue(id: $id) { comments(first: 100, after: $after) { nodes { id body createdAt user { name } } '
+         'pageInfo { hasNextPage endCursor } } } }')
+    cs, cur = [], None
+    for _ in range(50):   # param-ok: page bound (50 x 100 comments); a long thread keeps its newest
+        r = _g(lin(q, {'id': a['id'], 'after': cur}), 'issue', 'comments') or {}
+        cs += [c for c in r.get('nodes') or [] if c]
+        cur = _g(r, 'pageInfo', 'endCursor')
+        if not (_g(r, 'pageInfo', 'hasNextPage') and cur):
+            break
+    return [T.tr_comment(_g(c, 'user', 'name'), c.get('createdAt'), c.get('body'), c.get('id')) for c in cs]
 
 
 def comment_edit(a, v=''):
@@ -146,7 +154,7 @@ def create(a, v=''):
     """Create a new Linear issue (with optional parent/priority/assignee) and return identifier/URL."""
     inp = {'teamId': _team_id(a.get('list')), 'title': a.get('name'), 'description': a.get('description')}
     if a.get('parent'):
-        inp['parentId'] = _g(lin('query($id: String!) { issue(id: $id) { id } }', {'id': a['parent']}), 'issue', 'id')
+        inp['parentId'] = lin_id(a['parent'])   # an unknown parent raises, never a silent top-level issue
     if a.get('assignee'):
         inp['assigneeId'] = a['assignee'] if re.fullmatch(r'[0-9a-f-]{36}', str(a['assignee'])) else lin_user(a['assignee'])
     if re.fullmatch(r'[1-4]', str(a.get('priority') or '')):
@@ -179,7 +187,7 @@ def move(a, v=''):
     if a.get('top'):
         inp['parentId'] = None
     elif a.get('parent'):
-        inp['parentId'] = _g(lin('query($id: String!) { issue(id: $id) { id } }', {'id': a['parent']}), 'issue', 'id')
+        inp['parentId'] = lin_id(a['parent'])
     lin_set(a['id'], inp)
     return f"moved {a['id']}{' to team ' + a['list'] if a.get('list') else ''}{': top-level' if a.get('top') else (' under ' + str(a['parent'])) if a.get('parent') else ''}"
 
@@ -218,7 +226,7 @@ def tag_prune(a, v=''):
 
 
 def owner(a, v=''):
-    """Assign (or unassign) Linear issue owner by matching user display name."""
+    """Look up the user id for a['name'] (name, display name or email; no name or no match: the token user's id); assigns nothing."""
     u = lin_user(a['name']) if a.get('name') else None
     if u:
         return u
@@ -236,7 +244,7 @@ def image(a, v=''):
 
 
 adapters.register('tracker', 'linear', {
-    'caps': {'linkMarkers': True},   # owner 2026-12-03: hidden HTML comments never proven live; the zero-width link is
+    'caps': {'linkMarkers': True},   # owner 2026-12-03: hidden HTML comments never proven live; the zero-width link is hidden in every renderer
     'url': lambda a, v='': f"https://linear.app/{setting('tracker.org', '<tracker.org>')}/issue/{a['id']}",
     'view': view, 'dependencies': dependencies, 'labels': labels, 'status': status, 'statuses': statuses, 'comment': comment, 'comments': comments,
     'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'move': move,

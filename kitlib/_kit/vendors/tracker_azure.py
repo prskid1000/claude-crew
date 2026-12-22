@@ -270,7 +270,7 @@ def tag_prune(a, v=''):
     have = [t['name'] for t in ((az('GET', 'wit/tags') or {}).get('value') or []) if t.get('name') and not str(t['name']).startswith('kit-checklist')]
 
     def count(t):
-        w = az('POST', 'wit/wiql?$top=1', {'query': f"SELECT [System.Id] FROM workitems WHERE [System.TeamProject] = @project AND [System.Tags] CONTAINS '{_q(t)}'"})
+        w = az('POST', 'wit/wiql', {'query': f"SELECT [System.Id] FROM workitems WHERE [System.TeamProject] = @project AND [System.Tags] CONTAINS '{_q(t)}'"})
         return len(w['workItems']) if isinstance(w, dict) and w.get('workItems') is not None else None
     return R.tag_prune_rows(pj, have, a.get('names') or [], count, lambda t: az('DELETE', f'wit/tags/{quote(t, safe="")}'))
 

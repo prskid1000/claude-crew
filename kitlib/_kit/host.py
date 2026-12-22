@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-60 basics · L63-171 kinds · L174-389 helpers · L392-577 verbs · L580-663 refs · L666-877 repos
+Sections: L29-60 basics · L63-171 kinds · L174-391 helpers · L394-579 verbs · L582-665 refs · L668-879 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -312,11 +312,13 @@ def ci_run(id_, sha, status, created_at=None, updated_at=None, url=None):
     return o
 
 
-def ci_job(id_, name, status, finished_at=None):
-    """__CiJob."""
+def ci_job(id_, name, status, finished_at=None, reason=''):
+    """__CiJob; reason: a failed job's word (script | timeout | infra | canceled | unknown), as gl_reason (devtools infra retry)."""
     o = {'id': id_, 'name': name, 'status': status}
     if finished_at:
         o['finished_at'] = finished_at
+    if reason:
+        o['reason'] = reason
     return o
 
 

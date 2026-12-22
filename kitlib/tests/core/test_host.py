@@ -178,6 +178,18 @@ def test_rest_vendors_bitbucket_gitea_azure(hst, web, monkeypatch):
     assert host_bitbucket.bb_run({'uuid': 'u', 'state': {'stage': {'name': 'PAUSED'}}, 'created_on': 'c'})['status'] == 'manual'
     web.answer = {'id': 31}   # mr.note: a native comment on each REST host
     assert hst.invoke('mr.note', {'repo': 'w/r', 'n': 4, 'body': 'Doc: u'}) == {'note': 31} and web.calls[-1][:2] == ('POST', 'https://api.bitbucket.org/2.0/repositories/w/r/pullrequests/4/comments')
+    web.answer = {'values': []}   # BBQL: a quote escaped; searchIn source_branch matches the branch too
+    hst.invoke('mr.list', {'repo': 'w/r', 'search': 'a"b', 'searchIn': 'title,source_branch'})
+    assert 'title~%22a%5C%22b%22%20OR%20source.branch.name~%22a%5C%22b%22' in web.calls[-1][1]
+    rc = [{'id': 'j', 'type': 'Job', 'result': 'failed', 'name': 'build'}, {'parentId': 'j', 'issues': [{'type': 'error', 'message': 'lost communication with the agent'}]}]
+    assert host_bitbucket._bq('a\\"') == 'a\\\\\\"'
+    web.answer = {'values': [{'build_number': 12, 'uuid': '{u12}'}]}   # ci.status gives a build number: jobs and log take its uuid
+    assert (host_bitbucket._pid('w/r', '12'), host_bitbucket._pid('w/r', '{u9}'), host_bitbucket._run_uuid('w/r', 13)) == ('{u12}', '{u9}', '13')
+    web.answer = {'value': [{'pullRequestId': 9, 'status': 'active', 'title': 'x', 'sourceRefName': 'refs/heads/fix-1', 'targetRefName': 'refs/heads/main',
+                             'repository': {'webUrl': 'https://dev.azure.com/o/p/_git/r'}}]}
+    assert [m['iid'] for m in host_azure._mr_list({'repo': 'o/p/r', 'search': 'fix', 'searchIn': 'title,source_branch'}, 'mr.list')] == [9]
+    assert host_azure._mr_list({'repo': 'o/p/r', 'search': 'fix'}, 'mr.list') == []
+    assert host_azure._why(rc, rc[0]) == (['lost communication with the agent'], 'infra') and host_azure._why(rc, {'result': 'succeeded'}) == ([], '')
     monkeypatch.setitem(hst._ST, 'ctx', ('git.example.org', 'gitea'))
     assert hst.invoke('mr.note', {'repo': 'o/r', 'n': 1, 'body': 'Doc: u'}) == {'note': 31} and web.calls[-1][:2] == ('POST', 'https://git.example.org/api/v1/repos/o/r/issues/1/comments')
     web.answer = [{'number': 1, 'state': 'open', 'title': 'Fix Login', 'head': {'ref': 'a'}, 'base': {'ref': 'main'}},
@@ -198,14 +210,17 @@ def test_rest_vendors_bitbucket_gitea_azure(hst, web, monkeypatch):
 def test_jenkins_runs_failure_parse(hst, web, monkeypatch):
     from _kit.vendors import ci_jenkins
     monkeypatch.setattr(ci_jenkins, 'setting', lambda k, d=None: {'ci.url': 'https://ci.x/', 'ci.job': 'job/{repo}'}.get(k, d))
-    web.answer = {'builds': [{'number': 3, 'result': 'SUCCESS', 'building': False, 'timestamp': 0, 'duration': 1000,
+    web.answer = {'builds': [{'number': 3, 'result': 'SUCCESS', 'building': False, 'timestamp': 1000, 'duration': 1000,
                               'actions': [{}, {'lastBuiltRevision': {'SHA1': 'abc'}}]}]}
     r = adapters.invoke('ci', 'jenkins', 'runs', {'repo': 'g/web', 'ref': 'feat/x'})
-    assert r == [{'id': 'feat/x#3', 'sha': 'abc', 'created_at': '1970-01-01T00:00:00.0000000Z', 'updated_at': '1970-01-01T00:00:01.0000000Z', 'status': 'success'}]
+    assert r == [{'id': 'feat/x#3', 'sha': 'abc', 'created_at': '1970-01-01T00:00:01.0000000Z', 'updated_at': '1970-01-01T00:00:02.0000000Z', 'status': 'success'}]
+    assert ci_jenkins.jk_run({'number': 4, 'timestamp': 0, 'building': True}, 'f')['created_at'] is None   # no stamp: None, never 1970
     assert web.calls[-1][1].startswith('https://ci.x/job/web/job/feat%252Fx/api/json?tree=builds')
     assert ci_jenkins._parse_url({'text': 'at https://ci.x/job/web/job/feat%252Fx/3/execution/node/12 x'}, 'parseUrl') == \
         {'url': 'https://ci.x/job/web/job/feat%252Fx/3/execution/node/12', 'run': 'feat/x#3', 'job': 'feat/x#3/12'}
     assert ci_jenkins._status({'ref': '', 'sha': 's'}, 'status') is None
+    web.answer = {'stages': [{'id': 1, 'name': 'unit', 'status': 'FAILED', 'error': {'message': 'Timeout hit'}}, {'id': 2, 'name': 'e2e', 'status': 'ABORTED'}]}
+    assert [j.get('reason') for j in ci_jenkins._jobs({'repo': 'g/web', 'id': 'feat/x#3'}, 'jobs')] == ['timeout', 'canceled']   # ci_job reason on every host
 
 
 def test_git_fetch_memo(hst, monkeypatch, tmp_path):

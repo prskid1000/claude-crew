@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14-176 git-host · L179-247 ci
+Sections: L14-177 git-host · L180-259 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import json, re
@@ -63,7 +63,8 @@ def _mr_list(a, v):
     for m in (az_mr(x) for x in _list((az(a.get('repo'), f'git/repositories/{{repo}}/pullrequests?{q}') or {}).get('value'))):
         if not m:
             continue
-        if a.get('search') and _s(a['search']).lower() not in _s(m['title']).lower():
+        q = _s(a.get('search')).lower()   # searchIn title,source_branch: the branch name matches too
+        if q and q not in _s(m['title']).lower() and not ('source_branch' in _s(a.get('searchIn')) and q in _s(m['source_branch']).lower()):
             continue
         if a.get('updated_after') and not (m.get('updated_at') and _when(m['updated_at']) >= _when(a['updated_after'])):
             continue
@@ -192,15 +193,27 @@ def _timeline(repo, b):
     return [x for x in _list((az(repo, f'build/builds/{b}/timeline') or {}).get('records')) if x]
 
 
+def _why(rc, j):
+    """A failed Job's error issues (its own and its tasks') -> (messages, reason timeout | infra | script); not failed: ([], '' or canceled)."""
+    if j.get('result') != 'failed':
+        return [], 'canceled' if j.get('result') == 'canceled' else ''
+    er = [_s(i.get('message')) for x in rc if x.get('id') == j.get('id') or x.get('parentId') == j.get('id') for i in _list(x.get('issues')) if isinstance(i, dict) and i.get('type') == 'error']
+    t = ' '.join(er)
+    return er, 'timeout' if re.search(r'ran longer than the maximum time|timed out|timeout', t, re.I) else ('infra' if re.search(r'lost communication|no agent|agent.*(offline|request)', t, re.I) else 'script')
+
+
+def _jobs(a, v):
+    rc = _timeline(a.get('repo'), a.get('id'))
+    return [host.ci_job(f"{a.get('id')}/{_g(x, 'log', 'id')}", x.get('name'), _word(x, 'result', 'state'), x.get('finishTime'), _why(rc, x)[1]) for x in rc if x.get('type') == 'Job']
+
+
 def _failure(a, v):
     """The timeline's failed Job and the error issues of it and its tasks: reason from them, excerpt = the issues, else the log."""
     rc = _timeline(a.get('repo'), a.get('id'))
     j = next((x for x in rc if x.get('type') == 'Job' and x.get('result') == 'failed'), None)
     if not j:
         return None
-    er = [_s(i.get('message')) for x in rc if x.get('id') == j.get('id') or x.get('parentId') == j.get('id') for i in _list(x.get('issues')) if isinstance(i, dict) and i.get('type') == 'error']
-    t = ' '.join(er)
-    why = 'timeout' if re.search(r'ran longer than the maximum time|timed out|timeout', t, re.I) else ('infra' if re.search(r'lost communication|no agent|agent.*(offline|request)', t, re.I) else 'script')
+    er, why = _why(rc, j)
     lg = next((_g(x, 'log', 'id') for x in [j] + [y for y in rc if y.get('parentId') == j.get('id') and y.get('result') == 'failed'] if _g(x, 'log', 'id')), None)   # no job log: its failed task's
     jb = {'id': f"{a.get('id')}/{_s(lg)}", 'name': j.get('name'), 'failure_reason': _s(j.get('result')), 'reason': why}
     f = host.ci_failure(a, jb) if lg else {'job': j.get('name'), 'id': _s(a.get('id')), 'url': '', 'reason': why, 'raw': _s(j.get('result')), 'excerpt': ''}
@@ -237,8 +250,7 @@ def _config(a, v):
 
 adapters.register('ci', 'azure', {
     'runs': _runs,
-    'jobs': lambda a, v: [host.ci_job(f"{a.get('id')}/{_g(x, 'log', 'id')}", x.get('name'), _word(x, 'result', 'state'), x.get('finishTime'))
-                          for x in _timeline(a.get('repo'), a.get('id')) if x.get('type') == 'Job'],
+    'jobs': _jobs,
     'log': lambda a, v: (lambda b, l: az(a.get('repo'), f'build/builds/{b}/logs/{l}'))(*(_s(a.get('id')).split('/', 1) + [''])[:2]),
     'failure': _failure,
     'parseUrl': _parse_url,

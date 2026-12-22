@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-151 helpers · L154-481 tracker
+Sections: L18-151 helpers · L154-468 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -182,35 +182,22 @@ def tag_prune(a, v=''):
     sps = list(dict.fromkeys(x for x in (str(((net.http('GET', f'{API}/list/{l}', None, au) or {}).get('space') or {}).get('id') or '') for l in a.get('lists') or []) if x))
     if not sps:
         raise RuntimeError('tracker (clickup) tags prune: no space (tracker.list, trackerLists or -List)')
+    from .tracker_rest import tag_prune_rows
     out = []
     for sp in sps:
         have = [str(t.get('name')) for t in ((net.http('GET', f'{API}/space/{sp}/tag', None, au) or {}).get('tags') or [])]
-        for t0 in (a.get('names') or have):
-            t = next((h for h in have if h.lower() == str(t0).lower()), None)
-            if not t:
-                out.append({'space': sp, 'tag': str(t0), 'uses': 0, 'result': 'not in space'})
-                continue
-            n, err = 0, ''
+
+        def count(t, sp=sp):
+            n = 0
             for ar in ('false', 'true'):
                 host.LAST_ERROR = ''
                 r = net.http('GET', f"{API}/team/{ws}/task?space_ids%5B%5D={sp}&tags%5B%5D={quote(t.lower(), safe='-_.~')}&include_closed=true&subtasks=true&archived={ar}&page=0", None, au)
                 if r is None or r.get('tasks') is None:
-                    err = f'count failed: {host.LAST_ERROR}'.strip()
-                    break
+                    raise RuntimeError(host.LAST_ERROR or 'no tasks field')
                 n += len(r['tasks'])
-            if err:
-                res = f'skipped ({err})'
-            elif n:
-                res = 'skipped (in use)'
-            elif T.DRY:
-                res = 'would delete'
-            else:
-                try:
-                    rest('DELETE', f"{API}/space/{sp}/tag/{quote(t, safe='-_.~')}", {'tag': {'name': t}}, 'tag delete')
-                    res = 'deleted'
-                except RuntimeError as e:
-                    res = f'failed ({e})'
-            out.append({'space': sp, 'tag': t, 'uses': n, 'result': res})
+            return n
+        out += tag_prune_rows(sp, have, a.get('names') or [], count,
+                              lambda t, sp=sp: rest('DELETE', f"{API}/space/{sp}/tag/{quote(t, safe='-_.~')}", {'tag': {'name': t}}, 'tag delete'))
     return out
 
 

@@ -1,7 +1,7 @@
 """bitbucket: Bitbucket Cloud git host + Bitbucket Pipelines CI (port of kitlib/_kit/vendors/host_bitbucket.py): REST 2.0, env
 BITBUCKET_TOKEN ('user:app-password' = basic, else bearer); no native merge-when-green (the kit's automerge list).
 Registers git-host/bitbucket, ci/bitbucket at import.
-Sections: L14-131 git-host · L134-202 ci
+Sections: L14-137 git-host · L140-219 ci
 Usage: import _kit.vendors.host_bitbucket (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import re
@@ -45,15 +45,21 @@ def _pr(a, tail=''):
     return f"repositories/{a.get('repo')}/pullrequests/{a.get('n')}{tail}"
 
 
+def _bq(x):
+    """A BBQL string value: backslash and double quote escaped."""
+    return _s(x).replace('\\', '\\\\').replace('"', '\\"')
+
+
 def _mr_list(a, v):
     st = {'opened': ['OPEN'], 'merged': ['MERGED'], 'closed': ['DECLINED', 'SUPERSEDED']}.get(_s(a.get('state'))) or ['OPEN', 'MERGED', 'DECLINED']
     q = []
     if a.get('source_branch'):
-        q.append(f'source.branch.name="{a["source_branch"]}"')
+        q.append(f'source.branch.name="{_bq(a["source_branch"])}"')
     if a.get('target_branch'):
-        q.append(f'destination.branch.name="{a["target_branch"]}"')
-    if a.get('search'):
-        q.append(f'title~"{a["search"]}"')
+        q.append(f'destination.branch.name="{_bq(a["target_branch"])}"')
+    if a.get('search'):   # searchIn title,source_branch: the branch name matches too
+        sq = f'title~"{_bq(a["search"])}"'
+        q.append(f'({sq} OR source.branch.name~"{_bq(a["search"])}")' if 'source_branch' in _s(a.get('searchIn')) else sq)
     if a.get('updated_after'):
         q.append(f"updated_on>{a['updated_after']}")
     p = bb(f"repositories/{a.get('repo')}/pullrequests?pagelen=50{''.join(f'&state={s}' for s in st)}{('&q=' + enc(' AND '.join(q))) if q else ''}") or {}
@@ -143,8 +149,13 @@ def bb_run(p):
     return host.ci_run(p.get('uuid'), _g(p, 'target', 'commit', 'hash'), st, p.get('created_on'), p.get('completed_on') or p.get('created_on'))
 
 
+def _pid(repo, p):
+    """A pipeline id as the API takes it: a build number (ci.status) -> its uuid."""
+    return _run_uuid(repo, p) if _s(p).isdigit() else _s(p)
+
+
 def _steps(a):
-    return [x for x in _list((bb(f"repositories/{a.get('repo')}/pipelines/{enc(a.get('id'))}/steps?pagelen=100") or {}).get('values')) if x]
+    return [x for x in _list((bb(f"repositories/{a.get('repo')}/pipelines/{enc(_pid(a.get('repo'), a.get('id')))}/steps?pagelen=100") or {}).get('values')) if x]
 
 
 def _runs(a, v):
@@ -155,7 +166,7 @@ def _runs(a, v):
 
 def _log(a, v):
     p, _, s = _s(a.get('id')).partition('/')
-    return bb(f"repositories/{a.get('repo')}/pipelines/{enc(p)}/steps/{enc(s)}/log")
+    return bb(f"repositories/{a.get('repo')}/pipelines/{enc(_pid(a.get('repo'), p))}/steps/{enc(s)}/log")
 
 
 def _failure(a, v):
@@ -171,12 +182,17 @@ def _failure(a, v):
     return f
 
 
+def _run_uuid(repo, n):
+    """A pipeline build number -> its uuid (jobs and log need it); not found: the number."""
+    pl = next((x for x in _list((bb(f"repositories/{repo}/pipelines?sort=-created_on&pagelen=100") or {}).get('values')) if _s(x.get('build_number')) == _s(n)), None)
+    return _s(pl['uuid']) if pl and pl.get('uuid') else _s(n)
+
+
 def _parse_url(a, v):
     m = re.search(r'(?P<url>https?://[^\s)\]]+?/(?P<repo>[^/\s]+/[^/\s]+)/pipelines/results/(?P<n>\d+)(?:/steps/(?:%7B|\{)?(?P<s>[0-9a-fA-F-]{36})(?:%7D|\})?)?)', _s(a.get('text')))
     if not m:
         return {}
-    pl = next((x for x in _list((bb(f"repositories/{m['repo']}/pipelines?sort=-created_on&pagelen=100") or {}).get('values')) if _s(x.get('build_number')) == m['n']), None)
-    run = _s(pl['uuid']) if pl and pl.get('uuid') else m['n']
+    run = _run_uuid(m['repo'], m['n'])
     return {'url': m['url'], 'run': run, 'job': f"{run}/{{{m['s']}}}" if m['s'] else ''}
 
 
@@ -188,12 +204,13 @@ def _status(a, v):
     if not st:
         return None
     ids = [m.group(1) for m in (re.search(r'/pipelines/results/(\d+)', _s(x.get('url'))) for x in vals) if m]
-    return host.ci_stat(ids[0] if ids else None, st)
+    return host.ci_stat(ids[0] if ids else None, st)   # a build number: _steps / _log map it to the uuid
 
 
 adapters.register('ci', 'bitbucket', {
     'runs': _runs,
-    'jobs': lambda a, v: [host.ci_job(f"{a.get('id')}/{x.get('uuid')}", x.get('name'), bb_run(x)['status'], x.get('completed_on')) for x in _steps(a)],
+    'jobs': lambda a, v: [host.ci_job(f"{a.get('id')}/{x.get('uuid')}", x.get('name'), bb_run(x)['status'], x.get('completed_on'),
+                                      {'ERROR': 'infra', 'FAILED': 'script'}.get(_s(_g(x, 'state', 'result', 'name')), '')) for x in _steps(a)],
     'log': _log,
     'failure': _failure,
     'parseUrl': _parse_url,

@@ -1,6 +1,6 @@
 """tracker-youtrack (_kit/vendors/tracker_youtrack.py): YouTrack REST /api (tracker.type youtrack; YOUTRACK_URL +
 YOUTRACK_TOKEN); fields State / Assignee; changes by commands; list = project short name.
-Sections: L17-51 rest · L54-235 tracker
+Sections: L17-51 rest · L54-240 tracker
 Usage: imported by _kit.tracker.init when tracker.type is youtrack (registers itself). Exit codes: none (library)."""
 import os, re, time
 from urllib.parse import quote
@@ -113,7 +113,12 @@ def comment(a, v=''):
 
 
 def comments(a, v=''):
-    rows = yt('GET', f"issues/{a['id']}/comments?fields=id,text,created,author(login)&$top=200") or []
+    rows = []
+    for _ in range(50):   # param-ok: page bound (50 x 100 comments); a long thread keeps its newest
+        pg = [c for c in yt('GET', f"issues/{a['id']}/comments?fields=id,text,created,author(login)&$skip={len(rows)}&$top=100") or [] if isinstance(c, dict)]
+        rows += pg
+        if len(pg) < 100:
+            break
     return [T.tr_comment((c.get('author') or {}).get('login'), c.get('created'), c.get('text'), c.get('id')) for c in rows if c]
 
 
@@ -206,7 +211,7 @@ def tag_prune(a, v=''):
 
 
 def owner(a, v=''):
-    """Update YouTrack Assignee field on issue a['id']."""
+    """Look up the login whose full name is a['name'] (no name or no match: the token user's login); assigns nothing."""
     m = None
     if a.get('name'):
         m = next((x for x in yt('GET', f"users?query={quote(a['name'], safe='')}&fields=login,fullName") or [] if isinstance(x, dict) and x.get('fullName') == a['name']), None)
@@ -227,7 +232,7 @@ def image(a, v=''):
 
 
 adapters.register('tracker', 'youtrack', {
-    'caps': {'linkMarkers': True},   # owner 2026-12-03: hidden HTML comments never proven live; the zero-width link is
+    'caps': {'linkMarkers': True},   # owner 2026-12-03: hidden HTML comments never proven live; the zero-width link is hidden in every renderer
     'url': lambda a, v='': f"{R.base('YOUTRACK_URL')}/issue/{a['id']}",
     'view': view, 'status': status, 'statuses': statuses, 'dependencies': dependencies, 'labels': labels, 'comment': comment, 'comments': comments,
     'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'move': move,

@@ -2,8 +2,8 @@
 (a local store .state/tracker-none + log); always loaded by tracker.init. Mine-only selection: _kit/tracker.py (me, select_mine).
 Usage: imported by _kit.tracker (registers itself). Exit codes: none (library).
 
-Sections: L19-21 _commands · L24-26 _cmd_caps · L29-37 _cmd · L43-44 _url · L47-52 _view · L55-57 _set · L60-71 _create ·
-  L74-77 _edit_comment · L80-82 _labels · L85-91 _move · L94-96 _list"""
+Sections: L19-21 _commands · L24-26 _cmd_caps · L29-37 _cmd · L43-44 _url · L47-52 _view · L55-57 _set · L60-73 _create ·
+  L76-79 _edit_comment · L82-84 _labels · L87-93 _move · L96-98 _list"""
 import json, os, re
 import os.path as osp
 
@@ -58,16 +58,18 @@ def _set(i, what, fn, say):
 
 
 def _create(a, v=''):
+    from ..locks import locked
     d = kit_path('tracker-none', create=True)
     os.makedirs(d, exist_ok=True)
-    n = 1 + len([x for x in os.listdir(d) if re.match(r'(?i)^LOCAL-.*\.json$', x)])
-    while osp.exists(osp.join(d, f'LOCAL-{n}.json')):
-        n += 1
 
     def ch(o):
         o.update(name=a.get('name'), status=(T.statuses().get('open') or [None])[0], parent=a.get('parent'), list=a.get('list'),
                  assignees=[x for x in [a.get('assignee')] if x], description=a.get('description'))
-    T.tr_none(f'LOCAL-{n}', f"create {a.get('name')}", ch)
+    with locked(osp.join(d, 'LOCAL-next')):   # two creates at once never share a LOCAL-<n>
+        n = 1 + len([x for x in os.listdir(d) if re.match(r'(?i)^LOCAL-.*\.json$', x)])
+        while osp.exists(osp.join(d, f'LOCAL-{n}.json')):
+            n += 1
+        T.tr_none(f'LOCAL-{n}', f"create {a.get('name')}", ch)
     return {'id': f'LOCAL-{n}', 'url': T.url(f'LOCAL-{n}')}
 
 

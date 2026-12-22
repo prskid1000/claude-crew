@@ -35,7 +35,7 @@ def tr(kit_env, monkeypatch):
     T._ST.update(statuses=None, init=False)
 
 
-def test_tracker_pure_and_local_flow(tr, monkeypatch):
+def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     tr('none')
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
@@ -57,6 +57,15 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch):
     assert ti.open_subtasks({'subtasks': [{'id': 'a', 'status': 'blocked'}, {'id': 'b', 'status': 'in test'}]}) == []   # a held subtask: the parent sets its own
     monkeypatch.setattr(ti, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
     assert ti.scopes_check(['L9', 'L2']) == ([('L9', ['odd'])], ['L2'])   # the setup -Check row: unmapped names, lists not read
+    with monkeypatch.context() as mp:   # retag -DryRun whose naming plan is no JSON: the error, and the tracker stays dry
+        mp.setattr(T, 'DRY', True)
+        mp.setattr(T, 'get_task', lambda *a, **k: {})
+        mp.setattr(ti, '_naming_lines', lambda argv: ['not json'])
+        with pytest.raises(ValueError):
+            ti.tag_verb('retag', 'P1', [], {})
+        assert T.DRY is True
+        mp.setattr(ti, '_naming_lines', lambda argv: ['[]'])   # an empty plan: _retag's dry answer, nothing written to the tracker
+        assert ti._retag('P1', str(tmp_path / 'retag-P1.md'), True)[-1].startswith('DRY RUN: 0 keyed task(s)')
     T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}
     assert (T.priority_('1'), T.priority_('High')) == ('1', '2') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
     page = 'API error (HTTP 400): <!DOCTYPE HTML><html><head><style>p{x}</style><title>400 Bad Request</title></head><body><h1>Request Header Too Large</h1></body></html>'
@@ -66,6 +75,8 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch):
     assert 'body 1' in d and 'intro' in d and 'body 2' in T.set_desc_section(d, 'kit:items', 'body 2') and 'body 1' not in T.set_desc_section(d, 'kit:items', 'body 2')
     assert T.from_markers(T.to_markers(d)) == d
     assert T.title_words('Fix the CSV export bug') and T.item_text('t1', 'desc', []) and T.status_off('inTest') is False
+    sub_ids = [s['id'] for s in T.tr_issue(5, 'n', 'open', 'u', [], 'o/r', 'Part of #1\n- [ ] #6\n- [x] o/r2#7\n- [ ] 8 apples', lambda s: {'id': s})['subtasks']]
+    assert sub_ids == ['6', 'o/r2#7']   # a cross-repo subtask line (the move writer's '<repo>#<n>') reads back; a plain item is none
     assert T.tr_json('noise {"a": 1}') == {'a': 1} and T.tr_ref('o/r#5') == ['o/r', '5'] and T.tr_date('1700000000000') == '2023-11-14T22:13:20'
     assert T.tr_comment('u', '', 't', 1)['id'] == '1' and T.tr_who(1, 'n') == {'id': '1', 'username': 'n'}
     i = T.new_task('L1', 'First task', 'some text')['id']   # New-TrackerTask returns the vendor's {id, url}

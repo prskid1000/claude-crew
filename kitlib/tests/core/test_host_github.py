@@ -29,6 +29,8 @@ HOST_ANSWERS = [   # (regex on gh's 2nd arg, stdout); the old script's switch -R
 def _gh_host(args, stdin):
     if '-X PUT' in ' '.join(args):
         return '{}'
+    if args[:3] == ['pr', 'merge', '13']:
+        return (1, '', 'GraphQL: Pull request is not mergeable')
     p = args[1] if len(args) > 1 else ''
     m = re.search(r'branches/(new|locked)/protection', p)
     if m:
@@ -56,7 +58,10 @@ def _host_checks(calls):
     s = verb('ci.status', {'repo': 'o/r', 'sha': 'zzz'}, no_memo=True)
     pr = {br: verb('branch.protect', {'repo': 'o/r', 'branch': br}, no_memo=True) for br in ('main', 'release', 'new', 'locked')}
     verb('mr.merge', {'repo': 'o/r', 'n': 7, 'method': 'merge'})
+    bad = verb('mr.merge', {'repo': 'o/r', 'n': 13, 'method': 'merge'})
+    from _kit import host
     return {
+        'gh-merge-refused': bad is None and host.LAST_FAILED and 'not mergeable' in host.LAST_ERROR,   # never the open PR
         'gh-mr': m['iid'] == 7 and m['state'] == 'opened' and m['source_branch'] == 'f/x' and bool(m['has_conflicts'])
         and m['head_pipeline']['status'] == 'failed' and str(m['head_pipeline']['id']) == '11',
         'gh-merged': m8['state'] == 'merged' and m8['merge_commit_sha'] == 'm8',
@@ -64,7 +69,7 @@ def _host_checks(calls):
         'gh-base': b['id'] == 'base1',
         'gh-runs': bool(p and j) and p[0]['sha'] == 'm8' and j[0]['name'] == 'deploy-staging' and j[0]['status'] == 'success',
         'gh-auto': calls.count('gh pr merge 7 -R o/r --squash --delete-branch --auto') == 1,
-        'gh-list-head': len(lst) == 1 and lst[0]['iid'] == 9,
+        'gh-list-head': len(lst) == 1 and lst[0]['iid'] == 9 and any('pulls?state=open' in x and '&head=o%3Af%2Fz' in x for x in calls),   # the server filters: no page-1 miss
         'gh-status-external': s['status'] == 'pending',
         'gh-protect': pr['main'] == 'ok' and str(pr['release']).startswith('failed: protected but force push') and pr['new'] == 'set'
         and str(pr['locked']).startswith('skip: no admin rights') and any(re.search('PUT repos/o/r/branches/new/protection', x) for x in calls),
@@ -73,7 +78,7 @@ def _host_checks(calls):
 
 
 @pytest.mark.parametrize('check', ['gh-mr', 'gh-merged', 'gh-changes', 'gh-base', 'gh-runs', 'gh-auto', 'gh-list-head', 'gh-status-external',
-                                   'gh-protect', 'gh-deploy-merge'])
+                                   'gh-protect', 'gh-deploy-merge', 'gh-merge-refused'])
 def test_github_host(gh_host, check):
     assert _host_checks(gh_host)[check]
 
@@ -135,6 +140,10 @@ def test_github_tracker_comment_ids_edit_delete_and_move(kit_conf, fake_exe):
     with pytest.raises(Exception, match='task-list line on its parent'):
         move('o/r#8', top=True)
     assert m1 == 'moved #8 under #5' and len([x for x in log if x.startswith('issue edit 5')]) == 1 and m2 == 'moved #6 under #5' and m3.startswith('moved #8 to o/r2')
+    fx.clear()   # waits on other/repo#6: that repo's issue id, never this repo's #6
+    fx.update({'^api repos/o/r/issues/5/dependencies/blocked_by$': '[]', '^api repos/o/r2/issues/6 --jq .id$': '4242',
+               '^api -X POST repos/o/r/issues/5/dependencies/blocked_by -F issue_id=4242$': '{}'})
+    assert invoke('tracker', 'github', 'dependencies', {'id': 'o/r#5', 'on': ['o/r2#6']}) == ['o/r2#6']
 
 
 @pytest.mark.real

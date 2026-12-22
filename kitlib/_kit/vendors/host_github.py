@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-57 gh · L60-281 tracker · L284-388 git-host · L391-463 ci
+Sections: L16-57 gh · L60-289 tracker · L292-401 git-host · L404-477 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import html, os, re
@@ -93,9 +93,10 @@ def _view(a, v):
     if not j.get('number'):
         return None
 
-    def sub(x):
-        s = tracker.tr_json(gh_cli(['issue', 'view', x, '-R', r, '--json', 'number,title,state,labels'])) or {}
-        return tracker.tr_tags(tracker.tr_sub(str(x), s.get('title'), tracker.tr_label_status(_names(s.get('labels')), s.get('state') == 'CLOSED'), tracker.url(f'{r}#{x}')), _names(s.get('labels')))
+    def sub(x):   # x: '<n>' (this repo) or '<repo>#<n>'
+        sr, sn = tracker.tr_ref(x) if '#' in x else (r, x)
+        s = tracker.tr_json(gh_cli(['issue', 'view', sn, '-R', sr, '--json', 'number,title,state,labels'])) or {}
+        return tracker.tr_tags(tracker.tr_sub(str(x), s.get('title'), tracker.tr_label_status(_names(s.get('labels')), s.get('state') == 'CLOSED'), tracker.url(f'{sr}#{sn}')), _names(s.get('labels')))
     return tracker.tr_tags(tracker.tr_issue(j['number'], j.get('title'), tracker.tr_label_status(_names(j.get('labels')), j.get('state') == 'CLOSED'), j.get('url'),
                                             [x.get('login') for x in j.get('assignees') or []], r, _s(j.get('body')), sub), _names(j.get('labels')))
 
@@ -220,14 +221,20 @@ def _list_issues(a, v):
 
 
 def _deps(a, v):
-    """waits on = issue dependencies 'blocked by' (REST; the blocker by its issue id) -> the numbers it waits on."""
+    """waits on = issue dependencies 'blocked by' (REST; the blocker by its issue id) -> what it waits on ('<n>' here, '<repo>#<n>' elsewhere)."""
     r, n = tracker.tr_ref(a['id'])
-    have = [str(x['number']) for x in _list(tracker.tr_json(gh_cli(['api', f'repos/{r}/issues/{n}/dependencies/blocked_by']))) if isinstance(x, dict) and x.get('number')]
-    for on in [re.sub(r'^.*#', '', _s(x)) for x in _list(a.get('on'))]:
-        if on and on not in have:
-            iid = _s(gh_cli(['api', f'repos/{r}/issues/{on}', '--jq', '.id'])).strip()
+
+    def key(rp, num):
+        return str(num) if rp.lower() == r.lower() else f'{rp}#{num}'
+    have = [key(re.sub(r'^.*/repos/', '', _s(x.get('repository_url'))) or r, x['number'])
+            for x in _list(tracker.tr_json(gh_cli(['api', f'repos/{r}/issues/{n}/dependencies/blocked_by']))) if isinstance(x, dict) and x.get('number')]
+    for x in _list(a.get('on')):
+        m = re.match(r'^(?P<r>[^#\s]+)#(?P<n>\d+)$', _s(x))   # other/repo#5: that repo's issue
+        orp, on = (m['r'], m['n']) if m else (r, re.sub(r'^.*#', '', _s(x)))
+        if on and key(orp, on) not in have:
+            iid = _s(gh_cli(['api', f'repos/{orp}/issues/{on}', '--jq', '.id'])).strip()
             gh_cli(['api', '-X', 'POST', f'repos/{r}/issues/{n}/dependencies/blocked_by', '-F', f'issue_id={iid}'])
-            have.append(on)
+            have.append(key(orp, on))
     return have
 
 
@@ -251,7 +258,8 @@ def _tag_prune(a, v):
     def count(t):
         sq = urllib.parse.quote(f'repo:{r} label:"{t}"', safe='')
         return (tracker.tr_json(gh_cli(['api', f'search/issues?q={sq}&per_page=1'])) or {}).get('total_count')
-    return _need('tag_prune_rows')(r, have, _list(a.get('names')), count, lambda t: gh_cli(['label', 'delete', t, '-R', r, '--yes']), _lp())
+    from .tracker_rest import tag_prune_rows
+    return tag_prune_rows(r, have, _list(a.get('names')), count, lambda t: gh_cli(['label', 'delete', t, '-R', r, '--yes']), _lp())
 
 
 adapters.register('tracker', 'github', {
@@ -290,12 +298,16 @@ def gh_pr(a):
 def _mr_list(a, v):
     stt = {'opened': 'open', 'merged': 'closed', 'closed': 'closed'}.get(_s(a.get('state')), 'all')
     if a.get('search'):
-        q = f"repo:{a.get('repo')} is:pr {a['search']} in:title{' is:merged' if a.get('state') == 'merged' else (' is:open' if a.get('state') == 'opened' else '')}"
-        prs = [gh_api(f"repos/{a.get('repo')}/pulls/{x.get('number')}") for x in _list((gh_api(f'search/issues?q={enc(q)}&per_page=50') or {}).get('items'))]
+        st = ' is:merged' if a.get('state') == 'merged' else (' is:open' if a.get('state') == 'opened' else '')
+        qs = [f"repo:{a.get('repo')} is:pr {a['search']} in:title{st}"] + ([f"repo:{a.get('repo')} is:pr head:{a['search']}{st}"] if 'source_branch' in _s(a.get('searchIn')) else [])
+        nums = list(dict.fromkeys(x.get('number') for q in qs for x in _list((gh_api(f'search/issues?q={enc(q)}&per_page=50') or {}).get('items')) if x.get('number')))
+        prs = [gh_api(f"repos/{a.get('repo')}/pulls/{n}") for n in nums]
     else:
         sb = _s(a.get('source_branch'))
+        if sb and ':' not in sb:   # head=<owner>:<branch>: the server filters (a client filter missed PRs past the first page)
+            sb = f"{_s(a.get('repo')).split('/')[0]}:{sb}"
         prs = _list(gh_api(f"repos/{a.get('repo')}/pulls?state={stt}&per_page={a.get('per_page') or 100}"
-                           f"{('&base=' + enc(a['target_branch'])) if a.get('target_branch') else ''}{('&head=' + enc(sb)) if ':' in sb else ''}"))
+                           f"{('&base=' + enc(a['target_branch'])) if a.get('target_branch') else ''}{('&head=' + enc(sb)) if sb else ''}"))
     out, ua = [], _when(a.get('updated_after')) if a.get('updated_after') else None
     for m in (host.gh_mr(p) for p in prs):
         if not m or (a.get('state') == 'merged' and m['state'] != 'merged'):
@@ -314,12 +326,13 @@ def _mr_merge(a, v):
         x.append('--delete-branch')
     if a.get('sha'):
         x += ['--match-head-commit', a['sha']]
-    if not a.get('auto'):
-        gh(x)
-    elif re.search('clean status', _s(gh(x + ['--auto']).err), re.I):
+    r = gh(x + (['--auto'] if a.get('auto') else []))
+    if a.get('auto') and re.search('clean status', _s(r.err), re.I):   # already mergeable: no auto-merge to queue; merge now when green
         sha = a.get('sha') or (gh_pr(a) or {}).get('sha')
-        if (host.invoke('ci.status', {'repo': a.get('repo'), 'sha': sha}, no_memo=True) or {}).get('status') == 'success':
-            gh(x)
+        r = gh(x) if (host.invoke('ci.status', {'repo': a.get('repo'), 'sha': sha}, no_memo=True) or {}).get('status') == 'success' else None
+    if r is not None and r.code:   # a refused merge: None + LAST_FAILED, as the other git hosts
+        host._fail(f"gh pr merge {a.get('n')}: {_s(r.err).strip()}")
+        return None
     return gh_pr(a)
 
 
@@ -400,7 +413,8 @@ def _runs(a, v):
 
 def _jobs(a, v):
     p = gh_api(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs?per_page=100") or {}
-    return [host.ci_job(x.get('id'), x.get('name'), _cw(x), x.get('completed_at')) for x in _list(p.get('jobs')) if x]
+    return [host.ci_job(x.get('id'), x.get('name'), _cw(x), x.get('completed_at'), {'failure': 'script', 'timed_out': 'timeout', 'cancelled': 'canceled'}.get(_s(x.get('conclusion')), ''))
+            for x in _list(p.get('jobs')) if x]
 
 
 def _failure(a, v):
@@ -427,7 +441,7 @@ def _parse_url(a, v):
     if m:
         return {'url': m['url'], 'job': m['id'], 'run': m['run']}
     r = re.search(r'/actions/runs/(\d+)', t)
-    return {'url': '', 'job': '', 'run': r.group(1) if r else ''}
+    return {'url': '', 'job': '', 'run': r.group(1)} if r else {}   # no match: {} as every ci adapter
 
 
 def _status(a, v):

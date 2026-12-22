@@ -1,7 +1,7 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-175 ci · L178-395 tracker
+Sections: L13-37 glab · L40-110 git-host · L113-179 ci · L182-411 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
@@ -141,10 +141,14 @@ def _parse_url(a, v):
     t = _s(a.get('text'))
     j = re.search(r'(?P<url>https?://[^\s)\]]+?/jobs/(?P<id>\d+))', t)
     p = re.search(r'/pipelines/(?P<id>\d+)', t)
+    if not (j or p):
+        return {}   # no match: {} as every ci adapter
     return {'url': j['url'] if j else '', 'job': j['id'] if j else '', 'run': p['id'] if p else ''}
 
 
 def _status(a, v):
+    if not a.get('sha'):
+        return None   # no sha: never the project's newest pipeline (as the other hosts)
     p = (_list(gp(a, f"/pipelines?sha={_s(a.get('sha'))}&per_page=1")) or [None])[0]
     return host.ci_stat(p['id'], p.get('status')) if isinstance(p, dict) and p.get('id') else None
 
@@ -217,8 +221,8 @@ def _view(a, v):
     if not j.get('iid'):
         return None
 
-    def sub(n):
-        s = tr_gl('GET', tr_gl_path(n)) or {}
+    def sub(n):   # n: '<iid>' (this project) or '<project>#<iid>'
+        s = tr_gl('GET', tr_gl_path(n if '#' in n else f"{tracker.tr_ref(a['id'])[0]}#{n}")) or {}
         return tracker.tr_tags(tracker.tr_sub(str(n), s.get('title'), tracker.tr_label_status(s.get('labels') or [], s.get('state') == 'closed'), s.get('web_url')), s.get('labels') or [])
     return tracker.tr_tags(tracker.tr_issue(j['iid'], j.get('title'), tracker.tr_label_status(j.get('labels') or [], j.get('state') == 'closed'), j.get('web_url'),
                                             [x.get('username') for x in j.get('assignees') or []], tracker.tr_ref(a['id'])[0], _s(j.get('description')), sub), j.get('labels') or [])
@@ -247,8 +251,13 @@ def _comment(a, v):
 
 
 def _comments(a, v):
-    return [tracker.tr_comment((c.get('author') or {}).get('username'), c.get('created_at'), c.get('body'), c.get('id'))
-            for c in _list(tr_gl('GET', tr_gl_path(a['id'], '/notes?sort=asc&per_page=100'))) if c and not c.get('system')]
+    cs = []
+    for pg in range(1, 51):   # param-ok: page bound (50 x 100 notes); a long thread keeps its newest
+        pl = [c for c in _list(tr_gl('GET', tr_gl_path(a['id'], f'/notes?sort=asc&per_page=100&page={pg}'))) if c]
+        cs += pl
+        if len(pl) < 100:
+            break
+    return [tracker.tr_comment((c.get('author') or {}).get('username'), c.get('created_at'), c.get('body'), c.get('id')) for c in cs if not c.get('system')]
 
 
 def _create(a, v):
@@ -334,11 +343,17 @@ def _list_issues(a, v):
 def _deps(a, v):
     """waits on = an is_blocked_by issue link (GitLab Premium; refused on Free -> the description line)."""
     r, n = tracker.tr_ref(a['id'])
-    have = [str(x.get('iid')) for x in _list(tr_gl('GET', tr_gl_path(a['id'], '/links'))) if x and _s(x.get('link_type')) == 'is_blocked_by']
-    for on in [re.sub(r'^.*#', '', _s(x)) for x in _list(a.get('on'))]:
-        if on and on not in have:
-            tr_gl('POST', tr_gl_path(a['id'], '/links'), {'target_project_id': r, 'target_issue_iid': on, 'link_type': 'is_blocked_by'})
-            have.append(on)
+
+    def key(rp, iid):
+        return str(iid) if rp.lower() == r.lower() else f'{rp}#{iid}'
+    have = [key(re.sub(r'#\d+$', '', _s((x.get('references') or {}).get('full'))) or r, x.get('iid'))
+            for x in _list(tr_gl('GET', tr_gl_path(a['id'], '/links'))) if x and _s(x.get('link_type')) == 'is_blocked_by']
+    for x in _list(a.get('on')):
+        m = re.match(r'^(?P<r>[^#\s]+)#(?P<n>\d+)$', _s(x))   # other/project#5: that project's issue
+        orp, on = (m['r'], m['n']) if m else (r, re.sub(r'^.*#', '', _s(x)))
+        if on and key(orp, on) not in have:
+            tr_gl('POST', tr_gl_path(a['id'], '/links'), {'target_project_id': orp, 'target_issue_iid': on, 'link_type': 'is_blocked_by'})
+            have.append(key(orp, on))
     return have
 
 
@@ -365,7 +380,8 @@ def _tag_prune(a, v):
         if l.get('open_issues_count') is not None:
             return int(l['open_issues_count']) + int(l.get('closed_issues_count') or 0) + int(l.get('open_merge_requests_count') or 0)
         return None
-    return _need('tag_prune_rows')(r, have, _list(a.get('names')), count, lambda t: tr_gl('DELETE', f'{p}/{urllib.parse.quote(t, safe="")}'), _lp())
+    from .tracker_rest import tag_prune_rows
+    return tag_prune_rows(r, have, _list(a.get('names')), count, lambda t: tr_gl('DELETE', f'{p}/{urllib.parse.quote(t, safe="")}'), _lp())
 
 
 adapters.register('tracker', 'gitlab', {
