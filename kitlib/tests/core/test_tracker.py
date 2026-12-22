@@ -1,5 +1,5 @@
 """_kit.tracker + tracker vendors (_kit "tracker"; tracker vendors): pure helpers, the local store flow, and the
-request each REST vendor builds (net.http recorded, no network).
+request each REST vendor builds (net.http recorded, no network); the tracker outbox on any adapter.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area tracker. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import contextlib
 import importlib

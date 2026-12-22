@@ -1,5 +1,5 @@
 """launch -Done (bossy/lib/outcomes.py complete_launch_done): workflows.relaunchTries is observed once per run, never for a record
-already completed; every record file gets its completed stamp. launch -Self (lib/launch.py): -Canon records re-encoded args.
+already completed; every record file gets its completed stamp. launch -Self (lib/launch.py): -Canon records re-encoded args. A closed run's rows release their agents.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area launch-done. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os.path as osp

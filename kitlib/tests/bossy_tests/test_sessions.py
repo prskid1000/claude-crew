@@ -1,6 +1,6 @@
 """Sessions from the OS process list (bossy/lib/sessions.py process_sessions, owner 2026-12-04): this kit's claude processes joined to
 their live-sessions rows; only hook-registered rows listed; claude outside the kit apart; the desktop app and gone rows dropped;
-one row per process when the hook id and CLAUDE_CODE_SESSION_ID differ.
+one row per process when the hook id and CLAUDE_CODE_SESSION_ID differ; caller_sessions.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area sessions. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime
 import json

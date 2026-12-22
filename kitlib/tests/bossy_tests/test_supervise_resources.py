@@ -1,4 +1,4 @@
-"""supervise resources (bossy/lib/supervise_resources.py): the untracked-MR WATCH (CI-only MRs need no task, failed changes re-asked, answers kept), the prior's foreign tag.
+"""supervise resources (bossy/lib/supervise_resources.py): the untracked-MR WATCH (CI-only MRs need no task, failed changes re-asked, answers kept), the prior's foreign tag, no_mrs.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-resources. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt, re
 

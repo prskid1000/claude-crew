@@ -1,4 +1,4 @@
-"""kit admin (bossy/lib/kit_admin.py): the land train (order, bisect, area reuse, push retries, bounces, wait not step time, hold cap) and the weekly full run. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""kit admin (bossy/lib/kit_admin.py): the land train (order, bisect, area reuse, push retries, bounces, wait not step time, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys
 import os.path as osp
 

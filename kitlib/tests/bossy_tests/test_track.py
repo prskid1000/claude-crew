@@ -1,4 +1,4 @@
-"""track (bossy/lib/track.py): task refs, fix MRs, promotion past duplicates and on subtask docs, area MRs per item task. Usage: python -X utf8 kitlib/tests/kit_tests.py --area track. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""track (bossy/lib/track.py): task refs, fix MRs, promotion past duplicates and on subtask docs, area MRs per item task, a dead workflow's hold, the pending ask by task or MR. Usage: python -X utf8 kitlib/tests/kit_tests.py --area track. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 
 

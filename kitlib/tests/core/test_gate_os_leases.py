@@ -1,5 +1,5 @@
 """_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases) + the skeleton's config / jsonio / paths helpers;
-crafty local run's seat lease and its cloud fallback; _kit.test_slots (the train first, grant order, a dead runner freed, prune).
+_kit.test_slots (the train first, grant order, a dead runner freed, prune).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area gate-os-leases. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json

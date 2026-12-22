@@ -1,4 +1,4 @@
-"""kitlib/_kit shared core: config layers, paths, state io, kitlog, the CLI flag parser, adapters.
+"""kitlib/_kit shared core: config layers, paths, state io, kitlog, the CLI flag parser.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area config. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 import os.path as osp

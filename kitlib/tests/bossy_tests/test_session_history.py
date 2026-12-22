@@ -1,6 +1,6 @@
 """Session history (owner 2026-12-04): 2 fake transcripts, one resumed (a CLI version change), one compacted; the second read
 parses only new lines; a workflow step session, a hidden one, context per call, unpriced tokens; the Trends coordinator-hours row
-(coordinator + interactive sessions only).
+(coordinator + interactive sessions only); command labels (cmd_label).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area session-history. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
 DAY = '2026-12-04'   # history(NOW) prunes on NOW, never the real clock
