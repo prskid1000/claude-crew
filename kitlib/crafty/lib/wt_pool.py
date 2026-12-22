@@ -1530,7 +1530,7 @@ def wt_lease(o):
         if bad:
             try:
                 good = ti.task_branch(o.task) if o.task else ''   # learny-14: the error names a valid branch for the item
-            except Exception:
+            except (RuntimeError, OSError, LookupError):   # a tracker or auth failure: no hint; a coding error still surfaces
                 good = ''
             raise WtError(f"wt lease: new branch '{o.branch}' is off the naming standard ({bad}): -Task <id> names it, no -Branch re-leases your last one; "
                           + (f"valid name: {good}; " if good else '')

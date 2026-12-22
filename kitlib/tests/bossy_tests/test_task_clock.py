@@ -28,7 +28,9 @@ def test_clock_phase():
 def test_clock_rows(module_kit, monkeypatch):
     set_json(osp.join(module_kit, '.state', 'tasks', 'T7.json'), {'task': 'T7', 'schemaVersion': 1})
     for a in (['proof', 'T7'], ['docgaps'], ['mr', 'T7', '--check']):
-        _py(module_kit, 'kitlib/crafty/devtools.py', *a)
+        out = _py(module_kit, 'kitlib/crafty/devtools.py', *a).stdout
+        if a[0] == 'proof':   # learny-14: an off proof says so, never a silent exit 0
+            assert 'proof T7:' in out and ('nothing ran' in out or 'gap(s)' in out), out
     import _kit.config, _kit.log, _kit.paths
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', module_kit)
     _kit.config.reload()

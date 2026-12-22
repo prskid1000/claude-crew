@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L21-69 lock · L72-163 repo · L166-223 python env · L226-325 e2e lanes · L328-524 e2e · L527-555 migrations ·
-  L558-805 steps
+  L558-810 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -608,11 +608,14 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     if st and st['stack'] == 'kit':   # learny-14: -Tests paths resolve against the checkout root, else name the kitlib/tests path
         fix = []
         for t in [x for x in re.split(r'[,\s]+', tests) if x]:
-            c = [p for p in (osp.join(st['dir'], t), osp.join(st['dir'], 'kitlib', 'tests', osp.basename(t))) if osp.isfile(p)]
+            f, _, node = t.partition('::')   # a pytest node id keeps its ::name; a folder is accepted
+            kt = osp.join(st['dir'], 'kitlib', 'tests')
+            c = [p for p in (osp.join(st['dir'], f), osp.join(dd, f), osp.join(kt, f), osp.join(kt, osp.basename(f))) if osp.exists(p)]
             if not c:
-                cli.fail('Check', f'-Tests {t}: no such file under {st["dir"]}; kit tests live in kitlib/tests/ (e.g. kitlib/tests/{osp.basename(t)})')
-            fix.append(c[0])
-        tests = ' '.join(f'"{p}"' if ' ' in p else p for p in fix)
+                hit = [osp.relpath(osp.join(r, n), st['dir']).replace('\\', '/') for r, _, ns in os.walk(kt) for n in ns if n == osp.basename(f)]
+                cli.fail('Check', f'-Tests {t}: no such path under {st["dir"]}' + (f'; did you mean {hit[0]}' if hit else '; kit tests live in kitlib/tests/<area>_tests/'))
+            fix.append(osp.relpath(c[0], st['dir']).replace('\\', '/') + ('::' + node if node else ''))   # relative, unquoted: the splits below stay whole
+        tests = ','.join(fix)
     if not st:
         cli.fail('Check', f'No known stack under {dd} (up to the git root): add a .claude-stack.json')
         raise SystemExit(1)   # fail exits; keeps st non-None below
@@ -682,6 +685,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             here = osp.abspath(dir or os.getcwd())   # a path relative to -Dir below the stack root ran as 'file not found' (exit 4)
             tl = [osp.relpath(osp.join(here, t.split('::')[0]), d).replace('\\', '/') + t[len(t.split('::')[0]):]   # a pytest node id (path::name) keeps its ::name
                   if not osp.isabs(t) and not osp.exists(osp.join(d, t.split('::')[0])) and osp.exists(osp.join(here, t.split('::')[0])) else t for t in tl]
+            if st['stack'] == 'kit':
+                tl = [f'"{x}"' if ' ' in x else x for x in tl]   # quote a spaced path at fill time
             m = re.match(r'^(?P<py>.+?)\s+-m\s+(pytest|unittest)\b', cmd) if st['stack'] == 'python' else None
             py_run = m.group('py') if m else None
             if py_run:   # plain test_*.py scripts (no test cases): run below (0 tests found = exit 5); a folder with cases: the runner's

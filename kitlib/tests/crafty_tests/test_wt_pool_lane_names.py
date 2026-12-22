@@ -151,6 +151,34 @@ def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
     assert o.branch == 'f/x-y'
 
 
+def test_lease_off_standard_branch_hint(monkeypatch, tmp_path):
+    """A branch off the naming standard errors with the tracker's valid name; a tracker failure drops the hint, a coding error surfaces."""
+    import subprocess
+    from types import SimpleNamespace
+    r, kit = str(tmp_path / 'repo'), tmp_path / 'kit'
+    for a in (['init', '-q', '-b', 'main', r], ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'],
+              ['-C', r, 'remote', 'add', 'origin', r]):
+        subprocess.run(['git', *a], check=True, capture_output=True)
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: str(kit / name))
+    monkeypatch.setattr(P, 'resolve_wt_repo', lambda x: x)
+    monkeypatch.setattr(P, 'pool_size', lambda x: 2)
+    state = {'tb': lambda t: 'f/t1-slug'}
+    ti = SimpleNamespace(naming_on=lambda: True, test_task_branch=lambda t, b: None, task_branch=lambda t: state['tb'](t),
+                         _kb=lambda: SimpleNamespace(plugin=lambda n: SimpleNamespace(name_problem=lambda k, b: 'bad shape')))
+    monkeypatch.setattr(P, '_task_items', lambda: ti)
+    o = SimpleNamespace(agent='devy-x', repo=r, branch='Weird', dir='', task='T1', session='s1', target='main', paths=[], override='', root='',
+                        wait_minutes=0, scope='', link_from='', dry_run=True)
+    with pytest.raises(P.WtError, match='valid name: f/t1-slug'):
+        P.wt_lease(o)
+    state['tb'] = lambda t: (_ for _ in ()).throw(OSError('offline'))
+    with pytest.raises(P.WtError) as e:
+        P.wt_lease(o)
+    assert 'valid name' not in str(e.value)
+    state['tb'] = lambda t: (_ for _ in ()).throw(TypeError('bug'))
+    with pytest.raises(TypeError):
+        P.wt_lease(o)
+
+
 def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
     """wt list -Repo <name> resolves the name under reposRoot, as wt new does."""
     import subprocess

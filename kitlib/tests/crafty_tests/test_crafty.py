@@ -473,6 +473,21 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
     (tmp_path / 'kitlib' / 'tests' / 'pytest.ini').write_text('[pytest]\n')
     hit = ks(str(tmp_path / 'kitlib'))
     assert hit['stack'] == 'kit' and hit['dir'] == str(tmp_path) and '-m pytest' in hit['commands']['test']
+    sub = tmp_path / 'kitlib' / 'tests' / 'crafty_tests'   # learny-14: -Tests takes a file, a ::node id, a folder; a wrong path fails
+    sub.mkdir()
+    (sub / 'test_a.py').write_text('def test_x():\n    pass\n')
+    ran = []
+    monkeypatch.setattr('crafty.lib.check.check_repo', lambda d: {'top': str(tmp_path), 'conf': {'name': 'kit'}})
+    monkeypatch.setattr('crafty.lib.gate.gate', lambda cmd, dir, log: ran.append(cmd) or 0)   # the runner is not under test: the filled command is
+    want = {'kitlib/tests/crafty_tests/test_a.py': 'kitlib/tests/crafty_tests/test_a.py', 'kitlib/tests/crafty_tests/test_a.py::test_x': 'test_a.py::test_x',
+            'kitlib/tests/crafty_tests': 'kitlib/tests/crafty_tests', 'crafty_tests/test_a.py': 'kitlib/tests/crafty_tests/test_a.py'}
+    for t, w in want.items():
+        ran.clear()
+        ckf(dir=str(tmp_path / 'kitlib'), step='test', tests=t, force=True)
+        assert ran and ran[0].rstrip().endswith(w), (t, ran)
+    from _kit import cli
+    with pytest.raises(cli.Stop, match='no such path'):
+        ckf(dir=str(tmp_path / 'kitlib'), step='test', tests='kitlib/nope/test_zz.py')
     pb = kitfn('crafty.lib.check', 'path_builds', 'crafty')   # repos[].builds: a run joins -Step build when its glob matches a change
     conf = {'builds': [{'glob': 'ui/projects/site-*/**', 'run': 'yarn build-site'}, {'glob': 'api/**', 'run': 'mvn x'}]}
     ck = lambda *fs: {'repo': lambda: {'top': str(tmp_path), 'conf': conf}, 'changed': lambda: [str(tmp_path / f) for f in fs]}
