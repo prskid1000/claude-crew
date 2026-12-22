@@ -28,7 +28,7 @@ const RT = (A.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
 const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/"}, "durable": {}}
 const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
 const PATHS = (/^([A-Za-z]:|[\\/])/.test(KIT) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
- '\nKit commands run in Bash as written.'   // relayed chat: AGENTS.md "Agent contract"
+ '\nKit commands run in Bash as written.'   // relayed chat: skills/crew/SKILL.md "Working with others"
 if (!A.brief || !Array.isArray(A.agents) || !A.agents.length) throw new Error('args.brief and args.agents[] are required')
 const DEPS = Object.fromEntries(A.agents.map((a) => [a.id, ls(a.dependsOn)]))
 for (const [id, ps] of Object.entries(DEPS)) for (const p of ps) if (!(p in DEPS) || p === id) throw new Error(`agents[${id}].dependsOn: unknown or self area '${p}'`)
