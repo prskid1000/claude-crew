@@ -35,7 +35,7 @@ function takeSteps() {   // after takeConfig (STEPS)
 }
 // ---- record-args: the launch record (recordArgs: the shared section); runDir rides along once known
 const RUN = (R.runDir ? String(R.runDir).split(/[\\/]/).filter(Boolean).pop() : String(R.name || R.target || 'run').replace(/^(?!testy-)/, 'testy-')) + (R.instance ? `-${R.instance}` : '')
-const recordTesty = (runDir, phaseName, plan = '') => recordArgs('testy', RUN, ARGS0, phaseName, plan, runDir ? `-RunDir '${runDir}' ` : '')
+const recordTesty = (runDir, phaseName, plan = '') => recordArgs('testy', RUN, ARGS0, phaseName, plan, runDir ? `-RunDir '${runDir}' ` : '', false)   // recorded twice (runDir, plan): no -Verify pass
 if (!Array.isArray(R.items)) await recordTesty(R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
 // ---- prepare: pokey.py prepare builds (select) or names (runDir) the run
 const q0 = (s) => String(s).replace(/'/g, "'\\''"), PREP = `${PY} ${K0}/kitlib/pokey/pokey.py prepare`, PREP_RUNS = 10

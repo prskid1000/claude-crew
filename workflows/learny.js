@@ -11,10 +11,10 @@ export const meta = {
  ],
 }
 
-// Sections: L15-127 shared · L128-138 args · L139-168 ingest · L170-180 route · L182-233 judge · L235-269 land · L271-284 close
+// Sections: L15-128 shared · L129-139 args · L140-169 ingest · L171-181 route · L183-234 judge · L236-270 land · L272-285 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
-// Sections: L1-113 shared
+// Sections: L1-114 shared
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
 // launch record: bossy.py launch -Self checks the args file by FNV-1a (-Fnv) or by value (-Canon: same values, other bytes)
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
@@ -74,8 +74,9 @@ const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whol
  agent(`STEP: run exactly this in Bash${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else.${again}${KITP.paths}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
 // launch -Self's echo: RECORDED, CONFIG (+ BUDGET with a plan), SUM (outcomes.launch_sum)
 const recOk = (s, plan = true) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
-// the launch record (a resume needs it byte-exact): a.argsFile is the record, else the args go to <launches>/args-<wf>-<run>.json; ex: more flags
-async function recordArgs(wf, run, a, phaseName, plan0 = '', ex = '') {
+// the launch record (a resume needs it byte-exact): a.argsFile is the record, else the args go to <launches>/args-<wf>-<run>.json; ex: more flags;
+// verify off: a re-record (new runDir / plan) never passes on -Verify, which checks only that the record exists
+async function recordArgs(wf, run, a, phaseName, plan0 = '', ex = '', verify = true) {
  const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
  const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${KITP.paths}
 ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
@@ -84,7 +85,7 @@ ${json}
 ARGS>>>
 `}${w ? 1 : 2}. Run in Bash, as one call: ${KITP.orch} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? '-NoTasks ' : `-Fnv ${fnv(json)} `}-Canon ${fnv(canon(a).sort().join('\n'))} ${ex}${vf}${plan ? `-Plan '${plan}'` : ''}
 Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG JSON lines too: SUM checks them) ${w ? '' : '(MISMATCH: write the file again once, re-run).'} (LIVE: stop, no re-run.)`
- for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ['record-args-verify', '-Verify ']]) {
+ for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ...(verify ? [['record-args-verify', '-Verify ']] : [])]) {
   const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' }), out = unwrap(r && r.output)
   const lv = /^LIVE .*/m.exec(out)   // the live clone lags: a retry would record on the old script
   if (lv) throw new Error(`${lv[0]} (not started)`)

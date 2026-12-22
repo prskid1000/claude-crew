@@ -43,9 +43,10 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
     rel = run_workflow('testy.js', {**ARGS, 'kitDir': '.claude'}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
     assert 'error' not in rel and ' .claude/kitlib/pokey/pokey.py prepare' in rel['calls'][1]['prompt'], rel   # a relative kitDir runs, as buildy and learny
     assert all('relative to the workspace root' in c['prompt'] for c in rel['calls'][:2]) and 'relative to' not in out['calls'][0]['prompt'], rel
-    worded = {'ok': True, 'output': 'RECORDED testy-env-a'}   # no CONFIG / SUM: the shared launch record tries twice more, the last with -Verify
-    ver = run_workflow('testy.js', ARGS, {'record-args': worded, 'record-args-retry': worded, 'record-args-verify': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
-    assert [c['label'] for c in ver['calls']][:4] == ['record-args', 'record-args-retry', 'record-args-verify', 'prepare'] and ' -Verify ' in ver['calls'][2]['prompt'], ver
+    worded = {'ok': True, 'output': 'RECORDED testy-env-a'}   # no CONFIG / SUM: retried once; testy records twice, so no -Verify pass (it checks only that a record exists)
+    ver = run_workflow('testy.js', ARGS, {'record-args': worded, 'record-args-retry': [worded, recorded()], 'record-args-verify': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
+    assert [c['label'] for c in ver['calls']][:2] == ['record-args', 'record-args-retry'] and 'record-args-verify' not in [c['label'] for c in ver['calls']], ver
+    assert 'not started' in ver.get('error', '') and not any(' -Verify ' in c['prompt'] for c in ver['calls']), ver
 
 
 def test_prepstep_cut_run_line_reloads_run_json():
