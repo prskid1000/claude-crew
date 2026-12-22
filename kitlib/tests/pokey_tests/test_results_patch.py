@@ -118,7 +118,7 @@ def test_seat_gate_failure_is_no_wait(tmp_path, monkeypatch, capsys):   # only t
     from pokey.lib import seat
     sx = type('Sx', (), {'seats': str(tmp_path), 'dir': str(tmp_path), 'list': lambda self: [], 'locked': lambda self: contextlib.nullcontext()})()
     for rc, want, line, said in ((3, 4, 'STILL WAITING', []), (-1, 4, 'STILL WAITING', []), (2, 1, 'FAILED memory gate exit 2: Traceback boom', []),
-                                 (3, 4, 'seat: PAUSE (r): not started', ['[gate] PAUSE (r): not started; checkpoint and leave'])):   # a PAUSE: leave, never "run again"
+                                 (3, 5, 'seat: PAUSE (r): not started', ['[gate] PAUSE (r): not started; checkpoint and leave'])):   # a PAUSE: leave, never "run again"
         monkeypatch.setattr(seat, 'kit_cmd', lambda *a, rc=rc, said=said, **k: (rc, ['queued for memory', 'Traceback boom'] + said))
         assert seat._acquire(sx, 'test:T1@r', 'web', {}, '', '', 'w1', 1, 0, '', '', 'r', 1.0, 'T1') == want and line in capsys.readouterr().out
 
@@ -252,6 +252,8 @@ def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):
     out = json.loads(capsys.readouterr().out.strip().removeprefix('RUN '))
     assert out == {'runDir': str(tmp_path), 'file': f"{tmp_path.as_posix()}/run.json", 'itemCount': 1, 'leftOut': 2}
     monkeypatch.setattr(tracker, 'get_task', lambda t: {'name': 'one'} if t == 't1' else None)
+    (tf := tmp_path / 'targets.local.json').write_text('{"targets": {}}', encoding='utf-8')   # never the main checkout's logins file
+    monkeypatch.setattr('pokey.lib.targets.targets_file', lambda: str(tf))
     job = json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'no-such-group-zz', 'tasks': ['t1']})
     with pytest.raises(RuntimeError, match='no qa.targets.no-such-group-zz group'):
         list(_prepare(job, False, ''))
@@ -339,6 +341,8 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, 'get_task', lambda t: {'name': 'one', 'description': 'x'})
     monkeypatch.setattr(targets, 'resolve_target', lambda tl, t: {'name': t})
     monkeypatch.setattr(targets, 'target_local_env', lambda t: '')
+    (tf := tmp_path / 'targets.local.json').write_text('{"targets": {}}', encoding='utf-8')   # never the main checkout's logins file
+    monkeypatch.setattr(targets, 'targets_file', lambda: str(tf))
     for k, v in {'task_mrs': lambda d, t: ['a!1'], 'guide_doc_spec': lambda: None, 'waits_on_not_live': lambda *a: [],
                  'deploy_records': lambda: [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]}.items():
         monkeypatch.setattr(prepare, k, v)

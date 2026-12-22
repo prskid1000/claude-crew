@@ -29,8 +29,8 @@
 A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A task: the step's prompt, its tool calls with output (cut),
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
-Sections: L58-124 store · L127-261 runon · L264-298 reply parsing · L301-467 outcome · L470-631 build · L634-705 contract ·
-  L708-927 curate · L930-1403 run
+Sections: L58-124 store · L127-261 runon · L264-298 reply parsing · L301-467 outcome · L470-632 build · L635-706 contract ·
+  L709-928 curate · L931-1404 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 import os.path as osp
@@ -570,7 +570,7 @@ def cmd_build(a):
         print(f'build: no transcripts at {root} (-Transcripts <dir>)'); return 1
     units, have, used = runon_units(), {}, set()   # -Add: tasks per unit already in the set; transcripts any set holds
     want = list(a.roles or ([u for u, e in units.items() if not e['boot'] and ('@' in u or ':' in u)] if a.add else DEFAULT_ROLES))   # -Add: every run unit
-    want = [w for r in want for w in ([u for u, e in units.items() if u.startswith(r) and not e['boot']] if r.endswith(':') else [r])]   # 'steppy:' = its non-boot steps, never a bare type
+    want = [w for r in want for w in (([u for u, e in units.items() if u.startswith(r) and not e['boot']] or [r]) if r.endswith(':') else [r])]   # 'steppy:' = its non-boot steps; none: kept, so 'no history' names it
     since = datetime.datetime.strptime(a.since, '%Y-%m-%d').timestamp() if a.since else time.time() - 14 * 86400
     sd, made, seen = bench_dir(a.set, create=True), {}, set()
     old = osp.join(sd, 'tasks')
@@ -627,7 +627,8 @@ def tasks_of(a):
             print(f'run: unknown ids {", ".join(sorted(set(a.ids) - set(ids)))} (not in set {a.set})', file=sys.stderr)
         ids = [i for i in ids if i in a.ids]
     if a.roles:
-        ids = [i for i in ids if (read_json(osp.join(td, i, 'meta.json'), {}) or {}).get('role') in a.roles]
+        ids = [i for i in ids if (rl := str((read_json(osp.join(td, i, 'meta.json'), {}) or {}).get('role'))) in a.roles
+               or any(r.endswith(':') and rl.startswith(r) for r in a.roles)]   # 'steppy:': every steppy step
     return td, ids
 
 
