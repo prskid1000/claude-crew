@@ -20,7 +20,7 @@ skip). Facets: audience and kind (settings.facets.json rules, lint STEP-META), l
 week, locked, unused, duplicate, secret, learned, collecting: no measurement yet or under 5 observations; a learned key's doc: rule,
 source, window, clamp); a control per type (control_of; an entry's own `control` must fit its type).
 set / reset validate (modes, type, range, port, URL, a machine-layer path exists) and refuse class c, an org-locked key and a
-secret; a class b key off and a fixed key (settings.desc.json owners) need --decision <id> (the owner's own dashboard edit is the owner's
+secret; a class b key off and a fixed key (settings.facets.json owners) need --decision <id> (the owner's own dashboard edit is the owner's
 word, who owner-ui); a personal value looser than a team policy key needs one on every route; an orgOnly key: --level org. Levels: user
 (kit.personal.local.json; the default) | machine (kit.local.json; the default for machine keys and where a key already lives) |
 org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused) |
@@ -32,9 +32,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-464 catalog · L467-588 audit · L591-715 features · L718-784 naming · L787-942 noread ·
-  L945-1111 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1114-1171 drift · L1174-1328 rows ·
-  L1331-1397 check · L1400-1590 write · L1593-1903 edits
+Sections: L54-481 catalog · L484-605 audit · L608-732 features · L735-801 naming · L804-959 noread ·
+  L962-1128 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1131-1188 drift · L1191-1345 rows ·
+  L1348-1414 check · L1417-1607 write · L1610-1920 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -67,7 +67,7 @@ DURATION = {'ms': 0.001, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}
 CONTROLS = {'boolean': {'toggle'}, 'modes': {'toggle', 'segmented', 'dropdown'}, 'number': {'slider', 'number', 'duration', 'port'},
             'list': {'chips', 'order', 'range', 'json'}, 'map': {'map', 'json'}, 'string': {'text', 'template', 'path', 'url'}, 'any': {'json'}}
 FACETS = ('audience', 'kind', 'layer', 'class', 'owner', 'state')
-OWNERS = ('learned', 'derived', 'fixed', 'setup')   # who sets a key (settings.desc.json owners; owner 2026-12-15 dec-settings)
+OWNERS = ('learned', 'derived', 'fixed', 'setup')   # who sets a key (settings.facets.json owners; owner 2026-12-15 dec-settings)
 WRITE_LEVELS = ('user', 'machine', 'org', 'project', 'kit')   # notes' level words (notes-design.md section 1); project = org byRepo
 SHARED_LEVELS = ('org', 'project', 'kit')   # committed files: no person-keyed key
 UNLOCKED_LEVELS = ('org', 'kit')   # an org lock binds the rest (step_resolve drops byRepo values under a lock)
@@ -194,10 +194,12 @@ def _catalog(kit):
                             'entry': {}, 'needs': [], 'reads': [], 'desc': (out.get(key) or {}).get('desc') or doc or pdesc.get(key, ''),
                             **{x: out[key][x] for x in ('spec', 'learned') if x in (out.get(key) or {})}}   # a map over a param keeps its learning
     walk(ex, '', '')
+    fam = family_rows(pdesc, {k for k, c in out.items() if c['base'] == 'map'})
     for c in out.values():   # the desc file wins (written from the code that reads it); else a step's doc
-        c['desc'] = pdesc.get(c['key']) or c.get('desc') or c['entry'].get('desc') or c['doc']
-        c['desc_own'] = bool(pdesc.get(c['key']) or c['entry'].get('desc'))   # a doc fallback is no description (lint)
-        c['owner'] = owner_of(c, dj)
+        own = desc_line(pdesc, c['key'], fam)
+        c['desc'] = own or c.get('desc') or c['entry'].get('desc') or c['doc']
+        c['desc_own'] = bool(own or c['entry'].get('desc'))   # a doc fallback is no description (lint)
+        c['owner'] = owner_of(c, fr)
         if c['base'] == 'map':
             c['desc_entry'] = pdesc.get(c['key'] + '.*', '')
     return out
@@ -226,12 +228,26 @@ def facets_of(c, fr):
     return e.get('audience') or (hit[1] if hit else ''), kind
 
 
-def owner_of(c, dj):
-    """learned (a learning spec) | derived | fixed | setup: the exact key in settings.desc.json owners, else its longest glob; '' = none (STEP-META)."""
+def family_rows(pdesc, maps):
+    """The desc file's family rows (docs.*.code): a key with * that is no <map>.* entry line; longest first."""
+    return sorted((g for g in pdesc if '*' in g and not (g.endswith('.*') and g[:-2] in maps)), key=len, reverse=True)
+
+
+def desc_line(pdesc, key, fam):
+    """A key's own desc line, else its longest family row with {entry} = the part the * stands for; '' = none."""
+    if pdesc.get(key):
+        return pdesc[key]
+    g = next((g for g in fam if fnmatchcase(key, g)), '')
+    head, _, tail = g.partition('*')
+    return pdesc[g].replace('{entry}', key[len(head):len(key) - len(tail)]) if g else ''
+
+
+def owner_of(c, fr):
+    """learned (a learning spec) | derived | fixed | setup: the exact key in settings.facets.json owners, else its longest glob; '' = none (STEP-META)."""
     if c.get('learned'):
         return 'learned'
     key, best = c['key'], ('', -1)
-    for o, globs in (dj.get('owners') or {}).items():
+    for o, globs in (fr.get('owners') or {}).items():
         for g in globs if isinstance(globs, list) else []:
             n = 999 if g == key else len(g) if fnmatchcase(key, g) else -1
             best = (o, n) if n > best[1] else best
@@ -243,10 +259,10 @@ def _team_match(key, globs):
 
 
 def team_rules(kit=None):
-    """settings.desc.json team: {policy: [globs], orgOnly: [globs]} (read once per kit: setup asks it per option key)."""
+    """settings.facets.json team: {policy: [globs], orgOnly: [globs]} (read once per kit: setup asks it per option key)."""
     k = kit or KIT_DIR
     if k not in _TEAM:
-        _TEAM[k] = (load_json(osp.join(k, DESC_JSON))[0] or {}).get('team') or {}
+        _TEAM[k] = facet_rules(k).get('team') or {}
     return _TEAM[k]
 
 
@@ -374,8 +390,8 @@ def meta_problems(kit):
     for r in fr.get('rules') or []:
         if len(r) != 3 or r[1] not in aud or (r[2] and r[2] not in kinds):
             out.append(f'_facets rule {json.dumps(r)}: [glob, audience, kind or ""] from audiences / kinds')
-    out += [f'{DESC_JSON} owners "{o}": one of {", ".join(OWNERS[1:])} (learned comes from a params.registry.json spec)'
-            for o in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('owners') or {} if o not in OWNERS[1:]]
+    out += [f'{FACETS_JSON} owners "{o}": one of {", ".join(OWNERS[1:])} (learned comes from a params.registry.json spec)'
+            for o in fr.get('owners') or {} if o not in OWNERS[1:]]
     for name, v in (fr.get('views') or {}).items():
         if set(v) - set(FACETS) - {'q'}:
             out.append(f'_facets view "{name}": facets are {", ".join(FACETS)}, q')
@@ -388,12 +404,13 @@ def meta_problems(kit):
         if k not in kinds:
             out.append(f'{c["key"]}: kind "{k}" is not one of _facets kinds')
         if not c['owner']:
-            out.append(f'{c["key"]}: no owner ({" | ".join(OWNERS[1:])}): add it to {DESC_JSON} owners (nobody edits settings files)')
+            out.append(f'{c["key"]}: no owner ({" | ".join(OWNERS[1:])}): add it to {FACETS_JSON} owners (nobody edits settings files)')
         ctl = (c.get('entry') or {}).get('control')
         if ctl and ctl not in CONTROLS.get(c['base'], set()):
             out.append(f'{c["key"]}: control {ctl} does not fit its type {c["base"]} ({", ".join(sorted(CONTROLS.get(c["base"], [])))})')
-    out += [f'{DESC_JSON} desc.{x}: not a setting (or <map>.* of a map)' for x in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
-            if x not in cat and not (x.endswith('.*') and (cat.get(x[:-2]) or {}).get('base') == 'map')]
+    out += [f'{DESC_JSON} desc.{x}: not a setting (or <map>.* of a map, or a family row a key matches)' for x in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
+            if x not in cat and not (x.endswith('.*') and (cat.get(x[:-2]) or {}).get('base') == 'map')
+            and not ('*' in x and any(fnmatchcase(k, x) for k in cat))]
     return out
 
 

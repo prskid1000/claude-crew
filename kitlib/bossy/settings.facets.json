@@ -1,5 +1,5 @@
 {
- "_readme": "Settings facets (owner 2026-12-01; kitbag.py settings, dashboard): each registry / kit.example.json key: audience + kind from its entry, else the first rule [glob, audience, kind] ('' kind: by unit, key word, type); lint STEP-META. maps: key -> value; ordered: drag-sorted lists; skip: hidden; views: saved filters.",
+ "_readme": "Settings facets (owner 2026-12-01; kitbag.py settings, dashboard): each registry / kit.example.json key: audience + kind from its entry, else the first rule [glob, audience, kind] ('' kind: by unit, key word, type); lint STEP-META. maps: key -> value; ordered: drag-sorted lists; skip: hidden; views: saved filters. undeclared, unitSpellings, legacyNames, dupHelpers: lint baselines (SET-UNDECLARED, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER: a count over one fails; lower it as you fix). owners (dec-settings: nobody edits settings files): learned (params.registry.json spec; wins), derived (setup, detect or a script), fixed (kit default: set needs --decision), setup (interview or settings set); exact key beats the longest glob; STEP-META: a key with none. team: policy = a personal value looser than the team's (org, else default) needs --decision (dec-may-personal); orgOnly = --level org while an org layer exists; supervise: kitbag_settings.py drift.",
  "audiences": ["dev", "qa", "ops", "data", "kit", "tracker", "docs", "models", "machine"],
  "kinds": ["step", "policy", "format", "limit", "timeout", "path", "model", "tag", "flag"],
  "rules": [
@@ -12,7 +12,7 @@
   ["trackerLists", "tracker", ""], ["naming.*", "tracker", "tag"],
   ["gitHostType", "dev", "policy"], ["gitHost*", "dev", "path"], ["githubHost", "dev", "path"], ["ci.*", "dev", "policy"], ["repos", "dev", "policy"], ["repoAliases", "dev", "policy"],
   ["reposRoot", "machine", "path"], ["worktreeRoots", "machine", "path"], ["protectedBranches", "dev", "policy"], ["holdMerge", "dev", "policy"], ["productTargets", "qa", "policy"],
-  ["trackerRepos", "tracker", "policy"], ["tests.maven.*", "dev", "format"], ["build.*", "dev", ""], ["commit.*", "dev", "policy"], ["reverse.*", "dev", "path"],
+  ["trackerRepos", "tracker", "policy"], ["tests.maven.*", "dev", "format"], ["build.*", "dev", ""], ["commit.*", "dev", "policy"], ["commitStyle", "dev", "policy"], ["findings.*", "dev", "policy"], ["reverse.*", "dev", "path"],
   ["plan.*", "dev", ""], ["scope.*", "dev", ""], ["prior.*", "dev", ""], ["merge.*", "dev", ""], ["check.*", "dev", ""], ["sync.*", "dev", ""],
   ["gate.*", "machine", ""], ["localEnv.*", "machine", ""], ["pool.*", "machine", ""], ["writes.*", "machine", ""], ["storage.*", "machine", ""], ["cleanup.*", "machine", ""],
   ["net.*", "machine", ""], ["idle.*", "machine", ""], ["proc.*", "machine", ""], ["runtimeProbe.*", "machine", ""],
@@ -28,6 +28,24 @@
   "setup", "budget.agentCap", "budget.prices", "budget.estimate", "budget.defaults", "models.tiers", "models.runOn", "tools.roles", "commit.precommitStrict", "steps.custom", "steps.policy.gates"],
  "ordered": ["worktreeRoots", "tests.maven.testFor"], "board": { "hidden": ["deploy.schedule.maxParallel", "deploy.schedule.mode"] },
  "skip": ["configVersion", "localFiles", "workModes"], "undeclared": 0, "unitSpellings": 0, "legacyNames": 1490, "dupHelpers": 28,
+ "owners": {
+  "derived": ["cleanup.maxBrowserProfiles", "devices.*", "gate.keepFreeGB", "gate.labels", "gitHost", "gitHostApi.*", "gitHostGroup", "gitHostType", "kitTests.slotRoot",
+   "localEnv.*", "models.mode", "models.runOn", "models.tiers", "pool.*", "reposRoot", "storage.toolCaches", "storage.trendScans", "supervise.minDiskFreeGB", "worktreeRoots", "writes.tracer"],
+  "fixed": ["ask.*", "board.*", "budget.*", "check.*", "cleanup.*", "dashboard.*", "data.*", "decide.*", "deploy.autoDueMinutes", "deploy.doneLookbackDays",
+   "deploy.inTestRetryMinutes", "deploy.inTestSweepMinutes", "deploy.keepHours", "deploy.mergePollSec", "deploy.minIntervalHours", "deploy.opsyBeatMinutes",
+   "deploy.planCacheMinutes", "deploy.schedule.historyDays", "deploy.schedule.historyRuns", "deploy.waitRetryMinutes", "deploy.waitWordHours", "deploy.wordsDays",
+   "docs.*", "formats.*", "gate.*", "guard.*", "idle.*", "kitAudit.*", "kitTests.*", "launch.*", "learny.*", "lint.*", "merge.*", "migrations.changedSinceDays",
+   "net.*", "notes.*", "outcomes.*", "params.*", "phone.*", "plan.*", "pool.parkedWatchHours", "prior.*", "proc.*", "qa.bugsOlderHours", "qa.bugsRecentDays", "qa.matrixRun.parallel", "qa.matrixRun.variantSec",
+   "qa.parentsKeepDays", "qa.questionWatchMinutes", "qa.untestedHours", "scope.*", "scriptFaults.*", "setup.*", "similarity.*", "storage.*", "supervise.*", "sync.*",
+   "testing.depth", "tests.*", "track.*", "tracker.duplicateScore", "tracker.statusCacheHours", "usage.context.actRuns", "usage.context.compactDrop", "usage.keepDays", "writes.*"],
+  "setup": ["api.*", "browsers.*", "budget.agentCap", "budget.defaults", "budget.prices", "budget.runMinutes", "build.*", "buildy.*", "ci.*", "cleanup.idleDaemons",
+   "commit.*", "commitStyle", "decide.neverAuto", "deploy.*", "docs.codeSink", "docs.diagram", "driveParent", "findings.*", "gate.cacheFlush", "githubHost", "gpu.*",
+   "guard.e2ePatterns", "guard.envChangeCommands", "guard.heavyPatterns", "guard.layout", "guard.writeRoots", "holdMerge", "kitMirrors", "lint.refLegacy", "localOnly",
+   "locale.*", "media.*", "memory.*", "migrations.*", "models.*", "mr.*", "naming.*", "org.*", "orgTerms", "params.learning", "process.*", "productTargets",
+   "protectedBranches", "qa.*", "repoAliases", "reports.*", "repos", "reverse.*", "secrets.*", "setup", "stack.*", "steps.*", "storage.db.kill", "storage.db.maxGB", "storage.db.use",
+   "storage.watch", "supervise.osTimer", "supervise.ramActPct", "testTraffic.*", "testing.*", "tests.policy.kit.on", "tools.*", "tracker.*", "trackerLists",
+   "trackerRepos", "usage.*", "writes.drives", "writes.hardGBPerHour", "writes.tracerCsv"] },
+ "team": { "policy": ["steps.dev.local", "steps.dev.gate.merge", "steps.dev.merge", "commit.precommitStrict"], "orgOnly": ["holdMerge", "deploy.*"] },
  "views": { "QA on this machine": { "audience": ["qa"], "layer": ["machine"] }, "org-locked": { "state": ["locked"] }, "changed this week": { "state": ["week"] },
   "dev steps": { "audience": ["dev"], "kind": ["step", "policy"] }, "machine resources": { "audience": ["machine"] } }
  }

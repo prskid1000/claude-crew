@@ -99,6 +99,9 @@ def test_settings_owner_exact_then_longest_glob(kitbag):
     fr = {'owners': {'fixed': ['a.*', 'a.b.c'], 'setup': ['a.b.*']}}
     own = lambda k, lr=False: st.owner_of({'key': k, 'learned': lr}, fr)
     assert [own('a.x'), own('a.b.x'), own('a.b.c'), own('a.b.c', True), own('z')] == ['fixed', 'setup', 'fixed', 'learned', '']
+    pd = {'d.*.c': 'Code in {entry}', 'd.x.c': 'own', 'm': 'map', 'm.*': 'entry {entry}'}   # a family row fills keys without their own; a map's .* is no family
+    fam = st.family_rows(pd, {'m'})
+    assert [st.desc_line(pd, k, fam) for k in ('d.mr-body.c', 'd.x.c', 'm.k', 'z')] == ['Code in mr-body', 'own', '', '']
     cat, sc = st.catalog(), importlib.import_module('bossy.lib.setup_check')   # a size preset pins no learned key but the pool's seed size
     assert {k for p in sc.PRESETS.values() for k in p['set'] if (cat.get(k) or {}).get('owner') == 'learned'} == {'pool.size'}
 

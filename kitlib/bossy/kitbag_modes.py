@@ -386,7 +386,7 @@ def _detail_label(r, text):
 
 
 def _org_only(key):
-    """Merge and deploy gates (settings.desc.json team orgOnly): a group sets them only at a person's own org layer."""
+    """Merge and deploy gates (settings.facets.json team orgOnly): a group sets them only at a person's own org layer."""
     return _st()._team_match(key, _st().team_rules().get('orgOnly'))
 
 
