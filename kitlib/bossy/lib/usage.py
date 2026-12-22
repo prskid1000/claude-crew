@@ -1462,7 +1462,7 @@ def context_cmd_cat(c):
         if not re.search(r'(?i)^(cd|cat|head|tail|sed|awk|grep|rg|wc|nl|less|ls|echo|printf|find|git|glab|gh|Get-Content|Select-String)\b|^$|^\w+=\S*\s*$', s):
             segs.append(s)
     run = ' ; '.join(segs)
-    if re.search(r'(?i)crafty\.py\S*\s+check\b|\bpy(thon[\d.]*)?(\.exe)?["\']?(\s+-[\w.]+(\s+\w+)?)*\s+("[^"]*|\'[^\']*|\S*)kit_tests\.py|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|kitbag\.py\S*\s+(lint|ui-check|port)\b', run) or any(re.search('(?i)' + _TOOL_RX, s) for s in segs):
+    if re.search(r'(?i)crafty\.py\S*\s+check\b|(?<!\.)\bpy(thon[\d.]*)?(\.exe)?["\']?(\s+-[\w.]+(\s+\w+)?)*\s+("[^"]*|\'[^\']*|\S*)kit_tests\.py|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|kitbag\.py\S*\s+(lint|ui-check|port)\b', run) or any(re.search('(?i)' + _TOOL_RX, s) for s in segs):
         return 4
     inst = r'(?i)note\s+inject|\b(SKILL|kit-admin|templates|AGENTS|CLAUDE)\.md'
     if re.search(inst, c):   # a chained call: its other steps decide (CTX-2: board join after note inject counted as instructions)
