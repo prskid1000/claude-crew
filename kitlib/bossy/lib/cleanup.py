@@ -1,12 +1,12 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-225 context"""
+Sections: L13-258 context"""
 import json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
 
-from _kit import config, gate, jsonio, log, paths, proc
+from _kit import config, gate, jsonio, log, params, paths, proc
 from bossy.lib import hooks, util
 
 
@@ -96,6 +96,29 @@ def _ls(d):
     return [osp.join(d, n) for n in os.listdir(d)] if osp.isdir(d) else []
 
 
+MEDIA = ('shots', 'evidence', 'scripts')
+
+
+def live_text():
+    """Live board rows and open launch records as one lower-case text: a run folder named in it is live run state or evidence in use."""
+    rows = [r for r in (jsonio.read_json(f) for f in _ls(paths.kit_path('board')) if f.endswith('.json')) if isinstance(r, dict) and r.get('status') != 'left']
+    rows += [r for r in (jsonio.read_json(f) for f in _ls(paths.kit_path('launches')) if f.endswith('.json')) if isinstance(r, dict) and not r.get('completed')]
+    return json.dumps(rows, default=str).replace('\\\\', '/').lower()
+
+
+def qa_runs_over_cap(runs, cap_bytes, live, is_idle):
+    """Runs whose media go so the QA run folders fit cap_bytes: oldest first, idle (is_idle) and not named in live.
+    runs = [(path, mtime, bytes, media bytes)]."""
+    total, out = sum(r[2] for r in runs), []
+    for p, _, _, media in sorted(runs, key=lambda r: r[1]):
+        if total <= cap_bytes:
+            break
+        if media and osp.basename(p).lower() not in live and is_idle(p):
+            total -= media
+            out.append(p)
+    return out
+
+
 # ---- verb
 def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, worktree_root: Optional[list] = None, worktree_idle_hours: float = 2,
             detail=False):
@@ -139,9 +162,19 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
             all_ = old(r, 720)
             for root, dirs, _ in os.walk(r):
-                for sd in [d for d in dirs if d in ('shots', 'evidence', 'scripts')]:
+                for sd in [d for d in dirs if d in MEDIA]:
                     if all_ or osp.exists(osp.join(root, 'report.md')):
                         gone(osp.join(root, sd), 'QA run media (7 d published / 30 d)')
+        cap = float(params.num('cleanup.qaRunsMaxMB') or 0) * 2 ** 20
+        if cap:   # the folder still over its cap: the oldest idle runs no live board row or open launch names lose their media
+            runs = []
+            for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p)):
+                media = [osp.join(root, d) for root, dirs, _ in os.walk(r) for d in dirs if d in MEDIA]
+                runs.append((r, osp.getmtime(r), _size(r), sum(_size(m) for m in media)))
+            for r in qa_runs_over_cap(runs, cap, live_text(), lambda p: old(p, 24)):
+                for root, dirs, _ in os.walk(r):
+                    for sd in [d for d in dirs if d in MEDIA]:
+                        gone(osp.join(root, sd), f'QA run media over cleanup.qaRunsMaxMB ({int(cap / 2 ** 20)} MB)')
         known = set()   # unnamed: root 72 h, work/ 168 h, cache/ logs/ 720 h; durable listed only
         for rel in (pm.get('runtime') or {}).values():
             s = str(rel).rstrip('/').split('/')

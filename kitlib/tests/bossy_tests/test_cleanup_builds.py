@@ -15,6 +15,9 @@ def test_live_names_come_from_checkout_folders(tmp_path):
 def test_orphan_needs_no_checkout_and_idle():
     idle = {'live-idle': True, 'gone-idle': True, 'gone-fresh': False}
     assert cleanup.orphan_builds(list(idle), {'live-idle'}, idle.get) == ['gone-idle']
+    runs = [('r/old-live', 1, 50, 40), ('r/old', 2, 50, 40), ('r/fresh', 3, 50, 40), ('r/mid', 4, 50, 40), ('r/new', 5, 50, 40)]
+    got = cleanup.qa_runs_over_cap(runs, 170, '[{"rundir": "d:/x/old-live"}]', lambda p: p != 'r/fresh')
+    assert got == ['r/old', 'r/mid']   # over the cap: oldest idle runs first; a live row's run and a fresh one stay; stops under the cap
 
 
 def test_scratch_trees_are_kit_copies_and_test_temps_only(tmp_path):
