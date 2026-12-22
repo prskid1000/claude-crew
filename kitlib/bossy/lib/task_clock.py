@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-153 clock · L156-204 flags · L207-236 page"""
+Sections: L19-153 clock · L156-202 flags · L205-234 page"""
 import datetime, html, re
 import os.path as osp
 
