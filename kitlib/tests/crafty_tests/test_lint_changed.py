@@ -57,3 +57,19 @@ def test_custom_chunks_and_unlinted_names_code_without_a_linter(tmp_path, monkey
     out = L.custom(str(tmp_path), rels, row, 1000)
     assert runs == [] and len(out) == 2 and all(f['crash'] and 'deadline' in f['msg'] for f in out)
     assert L.run(['node', 'x'], str(tmp_path), 1000)[0] is None and L.git(str(tmp_path), ['status']) == ''
+
+
+def test_hook_warn_mode_sends_context_not_a_block(tmp_path, monkeypatch, capsys):
+    import io, json, sys
+    from _kit import steps
+    (tmp_path / 'a.ts').write_text('x', encoding='utf-8')
+    monkeypatch.setattr(steps, 'step', lambda k, *a, **kw: 'warn')
+    monkeypatch.setattr(L, 'top_of', lambda d: {'root': str(tmp_path), 'linked': True})
+    monkeypatch.setattr(L, 'roomy', lambda: True)
+    monkeypatch.setattr(L, 'DEADLINE', None)   # main sets it: restored after
+    monkeypatch.setattr(L, 'lint', lambda *a: [{'file': 'a.ts', 'line': 1, 'msg': 'error x'}])
+    hook = {'tool_name': 'Edit', 'cwd': str(tmp_path), 'tool_input': {'file_path': 'a.ts'}}
+    monkeypatch.setattr(sys, 'stdin', type('S', (), {'buffer': io.BytesIO(json.dumps(hook).encode())})())
+    assert L.main([]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert 'decision' not in out and 'a.ts:1 error x' in out['hookSpecificOutput']['additionalContext']

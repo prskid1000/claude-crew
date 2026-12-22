@@ -2,7 +2,7 @@
 presets (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make; stack.presets names which run). detect(a): a = {dir, commands
 (filled in place), deps} -> the stack name or None. A local module registers more with adapters.register('stack', <name>, {'detect': fn}).
 Usage: import from crafty.lib.stack (no CLI). Exit codes: none (library).
-Sections: L17-135 helpers · L138-261 core · L264-340 presets"""
+Sections: L18-136 helpers · L139-262 core · L265-341 presets"""
 import fnmatch, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
@@ -10,6 +10,7 @@ from _kit import adapters
 from _kit.config import setting, vocab
 from _kit.paths import KIT_DIR, KITLIB
 from _kit.jsonio import read_json
+from _kit.proc import python_exe
 
 WIN = sys.platform == 'win32'
 
@@ -110,7 +111,7 @@ def node_spec_cmd():
     f = str(setting('tests.fallbackRunner', '') or '').strip()
     if not f or f == 'none':
         return None
-    return f'python -X utf8 "{osp.join(KIT_DIR, "kitlib", "crafty", "spec.py")}" {{tests}}' if f == 'spec' else f
+    return f'"{python_exe()}" -X utf8 "{osp.join(KIT_DIR, "kitlib", "crafty", "spec.py")}" {{tests}}' if f == 'spec' else f   # never a python.bat shim
 
 
 def test_runners():

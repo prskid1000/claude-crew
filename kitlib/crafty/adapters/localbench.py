@@ -30,7 +30,7 @@ A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A tas
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
 Sections: L58-124 store · L127-261 runon · L264-298 reply parsing · L301-467 outcome · L470-630 build · L633-704 contract ·
-  L707-920 curate · L923-1396 run
+  L707-926 curate · L929-1402 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 import os.path as osp
@@ -913,8 +913,14 @@ def curate_into(a, sd, nd, units, strata, q, target):
     gaps = [f'{u} {made.get(u, 0)}' for u in units if made.get(u, 0) < 3]
     wjson(osp.join(nd, 'set.json'), {'frozen': True, 'built': datetime.datetime.now().isoformat(timespec='seconds'), 'target': a.curate, 'tasks': n, 'keep': a.keep,
                                      'tiers': per_tier, 'tierTarget': target, 'units': made})
-    shutil.rmtree(sd)   # tasks and every model's runs and scores: ids are reused
-    os.replace(nd, sd)
+    old = f'{sd}.old.{os.getpid()}'
+    os.replace(sd, old)   # Windows: an open file under sd refuses this rename; sd stays whole
+    try:
+        os.replace(nd, sd)
+    except OSError:
+        os.replace(old, sd)   # the old set back
+        raise
+    shutil.rmtree(old, ignore_errors=True)   # tasks and every model's runs and scores: ids are reused
     print(f'build {a.set}: {n} task(s) over {len(made)} unit(s), frozen ({sd}); per tier: '
           + ', '.join(f'{t} {v} (target {target.get(t)})' for t, v in sorted(per_tier.items())) + f'; under 3 (history has fewer): {", ".join(gaps) or "none"}')
     return 0

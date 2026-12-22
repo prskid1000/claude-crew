@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L19-134 context · L137-161 changed · L164-288 tools · L291-357 main
+Sections: L19-134 context · L137-161 changed · L164-288 tools · L291-359 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -281,7 +281,7 @@ def unlinted(root, rels, row):
 def lint(root, rels, base, hook):
     """Run eslint, prettier (in hook mode), and custom repos[].lint filtered to changed lines; hook: all within HOOK_SEC."""
     global DEADLINE
-    DEADLINE = time.time() + HOOK_SEC if hook else None
+    DEADLINE = (DEADLINE or time.time() + HOOK_SEC) if hook else None
     ms = HOOK_SEC * 1000 if hook else 300000
     row, changed = repo_row(root), changed_lines(root, base, rels)
     found = eslint(root, rels, ms) + (prettier(root, rels, ms) if hook else []) + custom(root, rels, row, ms)
@@ -325,6 +325,8 @@ def main(argv):
         j = json.loads(sys.stdin.buffer.read().decode('utf-8') or '{}')
     except ValueError:
         return 0
+    global DEADLINE
+    DEADLINE = time.time() + HOOK_SEC   # the hook's one deadline: top_of's git counts too
     ti = j.get('tool_input') or {}
     fp = ti.get('file_path') or ti.get('notebook_path')
     if not re.fullmatch(r'Edit|Write|MultiEdit', str(j.get('tool_name') or '')) or not fp:
