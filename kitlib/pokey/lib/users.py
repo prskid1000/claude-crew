@@ -1,12 +1,13 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L16-64 steps · L67-295 user · L298-344 ui login"""
+Sections: L17-65 steps · L68-296 user · L299-345 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
 from _kit.host import _list
-from _kit.jsonio import locked, read_json
+from _kit.jsonio import read_json
+from _kit.locks import locked
 from pokey.lib import api as api_mod
 from pokey.lib.common import secret_op, secret_store
 from pokey.lib.targets import (USER_STEP_KEYS, dotted, env_target, expand, lane_base, login_pair, login_tenant, new_test_password, pokey_targets,

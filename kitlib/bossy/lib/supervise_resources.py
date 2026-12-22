@@ -2926,7 +2926,7 @@ def update_self_holder(d, run_id, script):
         if so.get('completed') or not mine(so):
             continue
         f = so['_file']
-        with jsonio.locked(f):
+        with locks.locked(f):
             x = jsonio.read_json(f) or {}
             x.update(proc.holder())
             x.pop('crashed', None)
@@ -2960,7 +2960,7 @@ def stop_learn(s, by):
 def _stop_claim(rid, drop=False):
     """Claim (or drop) a workflow run id in cache/stop-learned.txt under its lock; -> False when another stop claimed it first."""
     f = osp.join(paths.kit_path('cache', create=True), 'stop-learned.txt')
-    with jsonio.locked(f):
+    with locks.locked(f):
         seen = (jsonio.read_text(f) or '').split()
         if not drop and rid in seen:
             return False
@@ -3078,7 +3078,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
         rec['runs'].append({'run': s.get('run'), 'leaf': s.get('leaf'), 'runId': s.get('runId'), 'file': s.get('file'), 'selfFile': s.get('selfFile'), 'at': _stamp(_dt(s.get('at'))) if s.get('at') else None,
                             'launch': jsonio.read_json(s['file']) if s.get('file') else None, 'self': jsonio.read_json(s['selfFile']) if s.get('selfFile') else None})
     rec['agents'] = [{'agent': b.get('agent'), 'run': b.get('run'), 'session': b.get('session'), 'board': b['_file'], 'confirmed': False} for b in live]
-    with jsonio.locked(pf):
+    with locks.locked(pf):
         if (jsonio.read_json(pf) or {}).get('state') != 'resumed':   # a relaunch meanwhile released it
             jsonio.write_state(pf, rec)
     out = list(closed)
@@ -3175,7 +3175,7 @@ def close_stale_pauses(hours=24):
         if not why:
             continue
         f = p['_file']
-        with jsonio.locked(f):
+        with locks.locked(f):
             j = jsonio.read_json(f) or {}
             if j.get('state') in ('paused', 'pausing'):
                 j['state'], j['resumedAt'] = 'resumed', _stamp()
@@ -3268,7 +3268,7 @@ def complete_pause(pf, wait):
     hk = [str(x) for x in hooks.run('pause')]   # localenv_supervise: stops unheld services
     if resumed():
         out.append('resumed while the local env stopped: start what the run needs again (envy.py up)')
-    with jsonio.locked(pf):   # only this finisher's fields onto the current record
+    with locks.locked(pf):   # only this finisher's fields onto the current record
         cur = jsonio.read_json(pf) or {}
         if cur.get('state') != 'resumed':
             cur.update(state='paused', finishedAt=_stamp(), notes=hk, agents=rec.get('agents') or [])

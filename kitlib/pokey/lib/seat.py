@@ -1,12 +1,13 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15-99 records · L102-171 logins · L174-349 verb"""
+Sections: L16-100 records · L103-172 logins · L175-350 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
 from _kit import cli, clock, params, paths, status
 from _kit.config import dig as mem_, setting
-from _kit.jsonio import locked, read_json, write_atomic
+from _kit.jsonio import read_json, write_atomic
+from _kit.locks import locked
 from _kit.proc import holder
 from pokey.lib.common import free_gb, keep_free_gb, kit_cmd, num, update_lease
 from pokey.lib.targets import expand, pokey_targets, production_target, qa_lanes, resolve_qa_lane, user_recipe

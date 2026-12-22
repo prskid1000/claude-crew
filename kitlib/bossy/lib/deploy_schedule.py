@@ -5,7 +5,7 @@ Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / wa
 Sections: L13-98 timing · L101-197 shape · L200-254 migrations · L257-309 pattern · L312-461 schedule · L464-693 watch"""
 import datetime, fnmatch, glob, json, os.path as osp, re, sys, time
 
-from _kit import config, host, jsonio, log, params, paths, proc
+from _kit import config, host, jsonio, locks, log, params, paths, proc
 from bossy.lib import util
 from bossy.lib.deploys import _c, _ls, _repos
 
@@ -486,7 +486,7 @@ def mark_run(target, repo, started, ok):
     t0 = util.parse_at(started)
     near = lambda i: bool(t0 and util.parse_at(i.get('finishedAt')) and abs((util.parse_at(i['finishedAt']) - t0).total_seconds()) < 6 * 3600)   # this run's pipeline row, never an old one
     for f in fs:   # one plan owns this run: a running item, else a pending one of the newest plan (an old plan never flips)
-        with jsonio.locked(f):
+        with locks.locked(f):
             doc = jsonio.read_json(f) or {}
             its = [i for i in _ls(doc.get('items')) if i.get('target') == target and i.get('repo') == repo
                    and (i.get('status') == 'running' or (i.get('status') == 'pending' and f == fs[0]) or (i.get('byPipeline') and i.get('status') in ('success', 'failed') and near(i)))
@@ -661,7 +661,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         via = f"merged to {i['branch']}: deploy watch -Started {i['name']}=<merge sha> polls its pipeline; " if i.get('branch') else ''
         out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): {via}bossy.py deploy run marks it done with its own clock; deployed another way: deploy watch -Finished {i['name']}=success|failed (no timing sample)")
     rank = {'pending': 0, 'running': 1, 'success': 2, 'failed': 2, 'held': 2, 'skipped': 2}
-    with jsonio.locked(f):
+    with locks.locked(f):
         disk = jsonio.read_json(f) or {}
         for d in _ls(disk.get('items')):
             mine = by.get(d.get('name'))

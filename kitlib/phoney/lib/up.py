@@ -1,13 +1,14 @@
 """phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-39 helpers · L42-159 up"""
+Sections: L20-40 helpers · L43-160 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
 
 from _kit import cli, gate as kit_gate
 from _kit.config import split_list
-from _kit.jsonio import dumps, locked, read_text, write_atomic
+from _kit.jsonio import dumps, read_text, write_atomic
+from _kit.locks import locked
 from _kit.paths import kit_path
 from _kit.proc import pid_start
 

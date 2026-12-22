@@ -8,7 +8,7 @@ import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, leases, paths, proc
+from _kit import cli, config, jsonio, leases, locks, paths, proc
 from bossy.lib import hooks, sessions, util
 
 MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')   # $script:KitMsgKinds (lib/supervise_resources.py)
@@ -166,7 +166,7 @@ def area_overlap(typ, run, area, live):
 
 
 def _join(a, d, stale):
-    with jsonio.locked(osp.join(d, 'join')):   # one join at a time picks its id: parallel spawns of one run saw no peer, all took kitty-78 (learny-5)
+    with locks.locked(osp.join(d, 'join')):   # one join at a time picks its id: parallel spawns of one run saw no peer, all took kitty-78 (learny-5)
         return _join_locked(a, d, stale)
 
 
@@ -266,7 +266,7 @@ def _join_locked(a, d, stale):
     bg = usage.budget(tool=a['tool'], model=a['model'], role=me['type']) or {}
     me.update(tool=bg.get('tool'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'), spend=None)
     mf = osp.join(d, f'{tok}.json')
-    with jsonio.locked(mf):
+    with locks.locked(mf):
         jsonio.write_state(mf, me)
     lin, heir = usage.run_lineage, usage.area_heir
     hos = [h for h in (usage.handoffs(1e6, tok) or [])
@@ -525,7 +525,7 @@ def _leave(a, d, stale):
         params.add_spend_obs(left, 'short' if handoff else 'ok')
     if not paused and not handoff and osp.exists(cf):   # next join starts fresh
         try:
-            with jsonio.locked(cf):
+            with locks.locked(cf):
                 c = jsonio.read_json(cf)
                 if isinstance(c, dict) and (not c.get('run') or str(c['run']) == lr):
                     c['done'] = True

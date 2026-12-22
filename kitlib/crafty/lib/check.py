@@ -25,7 +25,7 @@ REFUSED = {}
 def use_lock(name, holder, d='', wait_minutes=-1.0, pid=None):
     """Acquire named machine-wide gate lock; returns True when held, False after wait cap (setting REFUSED['by'])."""
     from _kit import gate as G, params
-    from _kit.jsonio import locked
+    from _kit.locks import locked
     from _kit.leases import write_lease_log
     from _kit.proc import pid_start
     pid, ctx = pid or os.getpid(), f'lock:{name}'

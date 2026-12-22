@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L20-60 helpers · L63-132 kinds · L135-220 the kit table (dec-60) · L223-420 naming (owner 2026-11-24) ·
-  L423-476 branches · L479-736 tags (kitbag.py naming tags) · L739-927 items · L930-1026 move · L1029-1467 status roles ·
-  L1470-1535 task text · L1538-1554 track lines · L1557-1591 task ids · L1594-1691 order · L1694-1855 files
+Sections: L21-61 helpers · L64-133 kinds · L136-221 the kit table (dec-60) · L224-421 naming (owner 2026-11-24) ·
+  L424-477 branches · L480-737 tags (kitbag.py naming tags) · L740-928 items · L931-1027 move · L1030-1468 status roles ·
+  L1471-1536 task text · L1539-1555 track lines · L1558-1592 task ids · L1595-1692 order · L1695-1856 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -11,7 +11,8 @@ from _kit import tracker
 from _kit.config import conf, setting, split_list
 from _kit.fmt import text_of as _s
 from _kit.jsonio import bak_name  # noqa: F401  Get-KitBakName, re-exported
-from _kit.jsonio import locked, read_state, update_task_index, write_state
+from _kit.jsonio import read_state, update_task_index, write_state
+from _kit.locks import locked
 from _kit.paths import KITLIB, kit_path, task_file
 
 _S = {'title_kind': {}, 'title_key': {}, 'name_tags': [], 'name_meta': None, 'shown': {}}   # $script:KitTitleKind / Key / NameTags / NameMeta / Shown

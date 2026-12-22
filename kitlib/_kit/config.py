@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-258 read
+Sections: L13-113 layers · L116-329 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -123,9 +123,8 @@ def effective(kit=None):
 
 
 def reload():
-    effective.cache_clear()
-    conf.cache_clear()
-    vocab.cache_clear()
+    for f in (effective, conf, vocab, crew_rx, kit_branch):
+        f.cache_clear()
 
 
 def _empty(v):
@@ -226,6 +225,81 @@ def vocab(kit=None):
     return read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'vocab.json'), {}) or {}
 
 
+def example(kit=None):
+    """kitlib/crafty/kit.example.json (the kit's sample values, `_manifest`, `_paths`); {} when missing or not an object."""
+    ex = read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json'), {})
+    return ex if isinstance(ex, dict) else {}
+
+
+def manifest(kit=None):
+    """kit.example.json `_manifest` (agents, skills); {} when missing."""
+    m = example(kit).get('_manifest')
+    return m if isinstance(m, dict) else {}
+
+
+@functools.lru_cache(maxsize=8)
+def crew_rx(rule=False, kit=None):
+    """A crew agent's name or id (`_manifest.agents` + coordinator; `devy-api`, `devy_b` yes, `vidya` no), any case; rule: a
+    `standing rule` answer too."""
+    ag = manifest(kit).get('agents') or {}
+    return rf"(?i)^({'|'.join(re.escape(str(n)) for n in ['standing rule'] * rule + ['coordinator', *ag])})(?![a-z0-9])"
+
+
+def repos(kit=None):
+    """The repos[] rows that are objects."""
+    return [r for r in to_list(value('repos', [], kit)) if isinstance(r, dict)]
+
+
+def repo_row(key, kit=None):
+    """The repos[] row a name, alias (repos[].aliases, then repoAliases) or checkout folder (or an absolute path inside it) names, any
+    case; None when none does."""
+    k, rows, idx = str(key or '').strip(), repos(kit), {}
+    for r in rows:
+        idx.setdefault(str(r.get('name') or '').lower(), r)
+    for r in rows:
+        for a in to_list(r.get('aliases')):
+            idx.setdefault(str(a).lower(), r)
+    al = value('repoAliases', None, kit)
+    for a, v in (al.items() if isinstance(al, dict) else []):
+        idx.setdefault(str(a).lower(), idx.get(str(v).lower()))
+    hit = idx.get(k.lower()) if k else None
+    if hit or not osp.isabs(k):
+        return hit
+    p = osp.normcase(osp.abspath(k)).rstrip('\\/')
+    for r in rows:
+        co = osp.normcase(osp.abspath(str(r['checkout']))).rstrip('\\/') if r.get('checkout') else ''
+        if co and (p == co or p.startswith(co + os.sep)):
+            return r
+    return None
+
+
+@functools.lru_cache(maxsize=4)
+def kit_branch(kit=None):
+    """The kit origin's main branch: kitBranch, else origin/HEAD's branch, else main."""
+    kb = str(setting('kitBranch', '', kit) or '').strip()
+    if kb:
+        return kb
+    from .proc import git
+    r = git(kit or paths.KIT_DIR, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD', timeout=30)
+    return re.sub(r'^origin/', '', str(r.out or '').strip()) or 'main'
+
+
+def tracker_type(kit=None):
+    """The tracker adapter's name, lower case: KIT_TRACKER_TYPE, else tracker.type, else none."""
+    return (os.environ.get('KIT_TRACKER_TYPE') or str(setting('tracker.type', 'none', kit))).lower()
+
+
+def report_type(kit=None):
+    """The report adapter's name, lower case: KIT_REPORT_TYPE, else reports.type, else markdown."""
+    return (os.environ.get('KIT_REPORT_TYPE') or str(setting('reports.type', 'markdown', kit))).lower()
+
+
+def claude_project_dir(kit=None):
+    """Claude Code's transcript folder for the kit's workspace: ~/.claude/projects/<workspace path, each non-alphanumeric char a dash>."""
+    ws = osp.dirname(kit or paths.KIT_DIR)
+    return osp.join(osp.expanduser('~'), '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', ws))
+
+
 class KitConf(types.SimpleNamespace):
     """The kit's resolved config ($KitConf), field names snake_case (no dataclasses: hooks import this on every tool call)."""
     def __init__(self, kit, workspace, runtime, config_file, org_dir, repos_root, worktree_roots=None, git_host='', git_host_group='',
@@ -241,18 +315,15 @@ class KitConf(types.SimpleNamespace):
 def conf(kit=None):
     """Build and cache KitConf summary of resolved kit settings, paths, tracker, and host options."""
     k = kit or paths.KIT_DIR
-    ws = osp.dirname(k)
-    vocab = read_json(osp.join(k, 'kitlib', 'crafty', 'vocab.json'), {}) or {}
-    tt = (os.environ.get('KIT_TRACKER_TYPE') or str(setting('tracker.type', 'none', kit))).lower()
-    repos = value('reposRoot', ws, kit)
+    ws, tt = osp.dirname(k), tracker_type(kit)
+    rr = value('reposRoot', ws, kit)
     wk = paths.wt_kit_root(k)
-    roots = [os.environ.get('CLAUDE_WT_ROOT')] + as_list('worktreeRoots', [f'{repos}-wt'], kit) + ([wk] if osp.isdir(wk) else [])
+    roots = [os.environ.get('CLAUDE_WT_ROOT')] + as_list('worktreeRoots', [f'{rr}-wt'], kit) + ([wk] if osp.isdir(wk) else [])
     grp = str(value('gitHostGroup', '', kit))
-    return KitConf(kit=k, workspace=ws, runtime=paths.runtime_dir(k), config_file=config_file(k), org_dir=org_dir(k), repos_root=repos,
+    return KitConf(kit=k, workspace=ws, runtime=paths.runtime_dir(k), config_file=config_file(k), org_dir=org_dir(k), repos_root=rr,
                    worktree_roots=list(dict.fromkeys(r for r in roots if r)), git_host=str(value('gitHost', '', kit)), git_host_group=grp,
                    tracker_repos=as_list('trackerRepos', [], kit), repo_aliases=value('repoAliases', None, kit),
                    protected_branches=as_list('protectedBranches', [], kit), tracker_type=tt,
-                   tracker_tag=str(setting('tracker.branchTag', ((vocab.get('trackers') or {}).get(tt) or {}).get('branchTag') or '', kit)),
-                   report_type=(os.environ.get('KIT_REPORT_TYPE') or str(setting('reports.type', 'markdown', kit))).lower(),
-                   max_browser_profiles=int(setting('cleanup.maxBrowserProfiles', 4, kit)),
-                   claude_project_dir=osp.join(osp.expanduser('~'), '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', ws)))
+                   tracker_tag=str(setting('tracker.branchTag', ((vocab(kit).get('trackers') or {}).get(tt) or {}).get('branchTag') or '', kit)),
+                   report_type=report_type(kit), max_browser_profiles=int(setting('cleanup.maxBrowserProfiles', 4, kit)),
+                   claude_project_dir=claude_project_dir(k))

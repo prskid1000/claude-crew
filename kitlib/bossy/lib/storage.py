@@ -144,7 +144,7 @@ def storage_state():
 def set_storage_state(change):
     """Read-modify-write persistent storage state under lock using change(s)."""
     f = _state_file()
-    with jsonio.locked(f):
+    with locks.locked(f):
         s = storage_state()
         r = change(s)
         jsonio.write_atomic(f, json.dumps(s, indent=2, ensure_ascii=False))
@@ -294,7 +294,7 @@ def storage_tick(force=False):
     global _DB_Q
     c, now = storage_conf(), epoch()
     sf = osp.join(paths.kit_path('storage', create=True), 'last-sample.txt')
-    with jsonio.locked(sf):
+    with locks.locked(sf):
         last = (jsonio.read_text(sf) or '').strip() if osp.exists(sf) else ''
         go = force or not re.fullmatch(r'\d+', last) or now - int(last) >= float(c['sampleSec'])
         if go:
@@ -305,7 +305,7 @@ def storage_tick(force=False):
     out, st = [], storage_state()
     for d in drives():
         f = storage_file(d['name'])
-        with jsonio.locked(f):
+        with locks.locked(f):
             with open(f, 'a', encoding='utf-8') as fh:
                 fh.write(json.dumps({'t': now, 'free': d['free'], 'size': d['size']}, separators=(',', ':')) + '\n')
         nm = (st.get('normal') or {}).get(d['name']) or 0.1
@@ -590,7 +590,7 @@ def storage_round():
         for v in vs:
             f = storage_file(v['drive'])
             nm[v['drive']] = disk_normal(storage_samples(v['drive'], 20160))
-            with jsonio.locked(f):
+            with locks.locked(f):
                 with open(f, encoding='utf-8', errors='replace') as fh:
                     ls = fh.read().splitlines()
                 keep = [ln for ln in ls if (mm := re.search(r'"t":(\d+)', ln)) and int(mm.group(1)) >= cut]
@@ -935,7 +935,7 @@ def log_trim(dry_run=False, now=None):
         by = LOG_TRIM[sn]
         cut = now - datetime.timedelta(days=util.fparam('logs.keepDays', None, sn))
         old, keep = [], []
-        with jsonio.locked(f):
+        with locks.locked(f):
             with open(f, 'rb') as fh:
                 raw = fh.read()
             n0 = len(raw)
@@ -1004,7 +1004,7 @@ def limit_log_file(file, ctx, dry_run=False):
         return None
     if dry_run:
         return round((ln - cap / 2) / MB, 1)
-    with jsonio.locked(file):
+    with locks.locked(file):
         try:   # a live writer holding it: next cleanup
             fh = open(file, 'r+b')
         except OSError:

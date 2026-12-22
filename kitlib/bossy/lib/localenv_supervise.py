@@ -10,7 +10,7 @@ Sections: L21-60 helpers · L63-139 logs · L142-195 rows · L198-212 pause · L
 import datetime, json, os, re, socket, subprocess, time
 import os.path as osp
 
-from _kit import config, jsonio, log, paths, proc
+from _kit import config, jsonio, locks, log, paths, proc
 from bossy.lib import util
 from bossy.lib.storage import stamp
 from bossy.lib.util import fparam
@@ -216,7 +216,7 @@ def pause_local_env():
 def retry_due(key):
     """True once per localEnv.retryEveryMinutes per key, the try stamped in localenv-retries.json (an auto restart's window)."""
     rf, every = osp.join(paths.kit_path('cache', create=True), 'localenv-retries.json'), fparam('localEnv.retryEveryMinutes', 60)
-    with jsonio.locked(rf):
+    with locks.locked(rf):
         tried = jsonio.read_json(rf)
         tried = {k: v for k, v in (tried.items() if isinstance(tried, dict) else ()) if _at(v) and (util.now() - _at(v)).total_seconds() / 60 < every}
         if key in tried:
@@ -603,7 +603,7 @@ def status_wait_local_env():
         if not re.fullmatch(r'[^.]+\.json', f):   # <env>.json, not <env>.seed.json
             continue
         p = osp.join(d, f)
-        with jsonio.locked(p):
+        with locks.locked(p):
             st = jsonio.read_json(p)
         if not isinstance(st, dict):
             continue

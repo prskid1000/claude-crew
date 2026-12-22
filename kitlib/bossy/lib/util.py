@@ -5,7 +5,7 @@ Sections: L19-28 time · L31-59 files · L62-84 params · L87-166 tasks"""
 import datetime, json, os, re
 import os.path as osp
 
-from _kit import clock, config, jsonio, paths, proc
+from _kit import clock, config, jsonio, locks, paths, proc
 from _kit.fmt import ps_num as _num   # noqa: F401  (value form: 90 not 90.0)
 from _kit.leases import holder_alive, pause_covers   # noqa: F401
 from _kit.params import param   # noqa: F401
@@ -41,7 +41,7 @@ def write_state(path, data):
 
 def update_entry(path, change):
     """Update-BoardEntry: locked read -> change(entry) -> written unless change returns None. Returns the written entry or None."""
-    with jsonio.locked(path):
+    with locks.locked(path):
         if not osp.exists(path):
             return None
         e0 = jsonio.read_json(path)

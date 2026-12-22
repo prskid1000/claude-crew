@@ -5,7 +5,7 @@ import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
 
-from _kit import config as kc, gate, jsonio, params, paths, proc
+from _kit import config as kc, gate, jsonio, locks, params, paths, proc
 from _kit.fmt import num_text as _num
 from _kit.gate import gate_start_ok as _gate_start
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
@@ -484,7 +484,7 @@ def save_local_env_history(key, v):
     if v <= 0:
         return
     f = paths.kit_path('localenv-history', create=True)
-    with jsonio.locked(f):
+    with locks.locked(f):
         h = get_local_env_history()
         h[key] = ([x for x in (h.get(key) or []) if x] + [v])[-5:]
         _write_history(f, h)
@@ -522,7 +522,7 @@ def grace_min(e, s):
 def add_ram_sample(gb):
     """Record a free-RAM sample (throttled to ~1/min, 24 h retention) in localenv-history."""
     f = paths.kit_path('localenv-history', create=True)
-    with jsonio.locked(f):
+    with locks.locked(f):
         h = get_local_env_history()
         now = int(time.time())
         xs = [x for x in (h.get('ram') or []) if x and now - int(x[0]) < 86400]

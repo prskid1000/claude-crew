@@ -14,7 +14,7 @@ Sections: L23-97 helpers · L100-391 outcomes · L394-916 summary · L919-1031 p
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
 
-from _kit import cli, config, host, jsonio, log, markdown, notes, os_, params, paths, proc
+from _kit import cli, config, host, jsonio, locks, log, markdown, notes, os_, params, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
@@ -308,7 +308,7 @@ def update_outcomes(all_=False):
             return 0
     ctx = outcome_context()
     n = 0
-    with jsonio.locked(paths.kit_path('outcomes', create=True)):   # supervise and learny prep: one sweep at a time, else duplicate rows
+    with locks.locked(paths.kit_path('outcomes', create=True)):   # supervise and learny prep: one sweep at a time, else duplicate rows
         prev = {str(r['task']): r for r in read_outcome_rows() if r.get('task')}
         for ix in ctx['ix'].values():
             row = task_outcome(ix, ctx)
@@ -1102,7 +1102,7 @@ def set_standing_rule_answer(ask_id, answer, by):
     """Apply standing rule approval ('A'/'all' approves every rule; named ids approve those and reject the rest; `<id> = "<words>"` approves
     it with the owner's words); approved practice rules are then applied (practice.apply: a note or setting) -> its lines."""
     f = paths.kit_path('standing-rules', create=True)
-    with jsonio.locked(f):
+    with locks.locked(f):
         rules = read_standing_rules()
         mine = [r for r in rules if r.get('askId') == ask_id and r.get('status') == 'proposed']
         if not mine:
@@ -1227,7 +1227,7 @@ def standing_rule_answer(ask, rule_id='', context=''):
     else:
         _warn(f"standing rules match but none picks an option: {', '.join(miss)} (the coordinator sets one: decide rules -Rule <id> -PickRx '<regex of the wanted option label>')")
         return None
-    with jsonio.locked(paths.kit_path('standing-rules')):
+    with locks.locked(paths.kit_path('standing-rules')):
         rules = read_standing_rules()
         for x in rules:
             if x.get('id') == r['id']:
@@ -1279,7 +1279,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         if _crew(by):
             print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
             return 1
-        with jsonio.locked(f):
+        with locks.locked(f):
             rules = read_standing_rules()
             tr = {'id': _new_name('rule', text, 20), 'status': 'approved', 'gate': '', 'question': '', 'answer': '', 'text': text, 'evidence': [], 'words': [], 'auto': False,
                   'approvedAt': _stamp(), 'approvedBy': by}
@@ -1296,7 +1296,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         except re.error:
             print(f'{pick} is no regex')
             return 2
-        with jsonio.locked(f):
+        with locks.locked(f):
             rules = read_standing_rules()
             hit = [r for r in rules if r.get('id') == rule]
             for r in hit:
@@ -1310,7 +1310,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         return 0
     if revoke or approve:
         ids = config.split_list([x for x in (revoke, approve) if x])
-        with jsonio.locked(f):
+        with locks.locked(f):
             rules = read_standing_rules()
             hit = [r for r in rules if r.get('id') in ids or (approve == 'all' and r.get('status') == 'proposed')]
             for r in hit:
@@ -1329,7 +1329,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
             _out(practice.apply())
         return 0
     if propose:
-        with jsonio.locked(f):
+        with locks.locked(f):
             rules, added = read_standing_rules(), []
             for p in decision_patterns():
                 have = find_standing_rule(rules, p['gate'], to_word_set(p['words']))
@@ -1354,7 +1354,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
             m = re.search(r'DECISION (\S+)', ' '.join(ask))
             ask_id = m.group(1) if m else ''
             if ask_id:
-                with jsonio.locked(f):
+                with locks.locked(f):
                     rules = read_standing_rules()
                     for r in rules:
                         if r.get('id') in [o['id'] for o in open_ if f"{o['id']}:" in q]:   # an 'also <id>' tail item was never shown: the next ask
@@ -2461,7 +2461,7 @@ def complete_launch_done(hit, files):
     for rid in _uniq([_s(h.get('runId')) for h in hit if not h.get('completed') and h.get('runId')]):   # once per run
         add_relaunch_obs(rid)
     for x in files:
-        with jsonio.locked(x):
+        with locks.locked(x):
             r = jsonio.read_json(x) or {}
             r['completed'] = _stamp()
             jsonio.write_state(x, r)
@@ -3117,7 +3117,7 @@ def param_verb(action, key='', value='', context='', json_=False):
         return 'ERROR param pin <key> <number> [-Context <ctx>]'
     file = paths.kit_path('param-state', create=True)
     ck, cx = f'{key}|{context}', context or '_'
-    with jsonio.locked(file):
+    with locks.locked(file):
         s = params.read_params(strict=True)
         for n in ('byKey', 'pins', 'approved'):
             if not s.get(n):

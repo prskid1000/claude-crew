@@ -1,13 +1,14 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-179 helpers · L182-208 status · L211-379 acquire · L382-458 ensure / release · L461-475 verbs"""
+Sections: L24-180 helpers · L183-209 status · L212-380 acquire · L383-459 ensure / release · L462-476 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
 from _kit.config import setting, split_list
 from _kit.gate import sys_mem
-from _kit.jsonio import dumps, locked, read_json, read_text, write_atomic
+from _kit.jsonio import dumps, read_json, read_text, write_atomic
+from _kit.locks import locked
 from _kit.leases import format_lease_last, lease_last, new_lease, update_lease, write_lease_log
 from _kit.params import param
 from _kit.paths import kit_path, slug

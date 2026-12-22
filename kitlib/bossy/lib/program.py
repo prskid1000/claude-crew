@@ -6,7 +6,7 @@ import glob, json
 import os.path as osp
 from typing import Literal
 
-from _kit import jsonio, paths
+from _kit import jsonio, locks, paths
 
 
 # ---- program: coordinator state per program, read after a restart
@@ -33,7 +33,7 @@ def program(action: Literal['set', 'get', 'list'] = 'list', *, program='', key='
             v = json.loads(value)
         except ValueError:
             v = value
-        with jsonio.locked(f):
+        with locks.locked(f):
             p = read()
             p[key] = v
             p.pop('_updated', None)

@@ -7,12 +7,12 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L17-155 model · L158-399 select · L402-573 hook · L576-885 write · L888-1019 tidy · L1022-1323 migrate ·
-  L1326-1441 render"""
+Sections: L17-155 model · L158-398 select · L401-571 hook · L574-876 write · L879-1010 tidy · L1013-1314 migrate ·
+  L1317-1432 render"""
 import json, os, re, time
 import os.path as osp
 
-from _kit import config, fmt, jsonio, log, net, paths, proc
+from _kit import config, fmt, jsonio, locks, log, net, paths, proc
 
 # ---- model: files, levels, front matter, hits
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
@@ -182,10 +182,9 @@ def when_parse(c):
 
 def _defaults(kit=None):
     """(registry steps, kit.example.json): where a `when` key's default comes from when no layer sets it."""
-    k = kit or paths.KIT_DIR
-    reg, ex = (jsonio.read_json(osp.join(k, 'kitlib', *p), {}) for p in (('bossy', 'steps.registry.json'), ('crafty', 'kit.example.json')))
+    reg = jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'bossy', 'steps.registry.json'), {})
     reg = reg.get('steps') if isinstance(reg, dict) else None
-    return (reg if isinstance(reg, dict) else {}), (ex if isinstance(ex, dict) else {})
+    return (reg if isinstance(reg, dict) else {}), config.example(kit)
 
 
 def when_value(key, kit=None, over=None):
@@ -334,7 +333,7 @@ def flow_text(roles, kit=None, over=None, repos=(), flows=None):
     """The rendered FLOW lines (_kit/steps.py flow_lines) for the roles' skills (a role is a skill or a manifest agent); '' on none or an error."""
     try:
         if flows is None:
-            man = ((jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}).get('agents') or {}
+            man = config.manifest(kit).get('agents') or {}
             skills = [r if r in FLOW_SKILLS else ((man.get(r) or {}).get('skill') or '') for r in roles or []]
             flows = [f for f in ('dev', 'test') if any(f in FLOW_SKILLS.get(s, ()) for s in skills)]
         from .steps import flow_lines
@@ -455,8 +454,7 @@ def agent_roles(agent_type, kit=None):
     got = re.findall(r'note inject (?:--event start )?--role ([\w,.-]+)', jsonio.read_text(osp.join(k, 'agents', f'{agent_type}.md')) or '')
     if got:
         return sorted({r for g in got for r in g.split(',') if r})
-    man = (jsonio.read_json(osp.join(k, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}
-    return [agent_type] + [s for s in [((man.get('agents') or {}).get(agent_type) or {}).get('skill')] if s]
+    return [agent_type] + [s for s in [((config.manifest(k).get('agents') or {}).get(agent_type) or {}).get('skill')] if s]
 
 
 def _seen_file(who, kit=None, ext='.notes.txt'):
@@ -486,7 +484,7 @@ def mark_shown(ids, kit=None):
     f = use_file(kit)
     try:
         os.makedirs(osp.dirname(f), exist_ok=True)
-        with jsonio.locked(f):
+        with locks.locked(f):
             u = use(kit)
             u.setdefault('_shown_since', d)   # expiry waits a whole window after it
             for i in ids:
@@ -657,7 +655,7 @@ def bump(nid, kit=None):
         return 0
     f = use_file(kit)
     os.makedirs(osp.dirname(f), exist_ok=True)
-    with jsonio.locked(f):
+    with locks.locked(f):
         u = use(kit)
         h = hits(n, u) + 1
         u[nid] = dict(u.get(nid) or {}, hits=h, last=today())
@@ -687,8 +685,8 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if load == 'start' and not roles:
         ses = re.sub(r'[^\w.-]', '_', session)   # the caller's live board row type = its skill, when a crew skill
         row = jsonio.read_json(osp.join(paths.kit_path('board', kit=kit), ses + '.json')) or {} if ses else {}
-        man = (jsonio.read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('_manifest') or {}
-        crew = set(man.get('agents') or {}) | {(a or {}).get('skill') for a in (man.get('agents') or {}).values()}
+        ag = config.manifest(kit).get('agents') or {}
+        crew = set(ag) | {(a or {}).get('skill') for a in ag.values()}
         roles = [row['type']] if row.get('status') != 'left' and row.get('type') in crew else []
     if load == 'start' and not roles:
         return 2, 'note save: a start note needs --role <a,b> (who loads it at step 0; none defaulted: no board session)'
@@ -812,7 +810,7 @@ def retire(nid, why, level='', kit=None, by='agent'):
 def _signal(row, kit=None):
     """One row of the signals log (a worktree's own .state is lost with it: the main clone's)."""
     f = paths.kit_path('signals', create=True, kit=paths.main_clone(kit or paths.KIT_DIR))
-    with jsonio.locked(f), open(f, 'a', encoding='utf-8', newline='\n') as fh:
+    with locks.locked(f), open(f, 'a', encoding='utf-8', newline='\n') as fh:
         fh.write(json.dumps(dict({'at': log.kit_stamp()}, **row, source='note'), ensure_ascii=False) + '\n')
 
 
@@ -869,15 +867,8 @@ def why(nid='', roles=(), phase='', projects=(), kit=None):
 
 def retired_rows(kit=None):
     """The 'retired' rows of the signals log, oldest first."""
-    out = []
-    for ln in (jsonio.read_text(paths.kit_path('signals', kit=paths.main_clone(kit or paths.KIT_DIR))) or '').split('\n'):
-        try:
-            x = json.loads(ln) if ln.strip() else {}
-        except ValueError:
-            continue
-        if isinstance(x, dict) and x.get('kind') == 'retired':
-            out.append(x)
-    return out
+    f = paths.kit_path('signals', kit=paths.main_clone(kit or paths.KIT_DIR))
+    return [x for x in jsonio.read_jsonl(f, contains='retired') if x.get('kind') == 'retired']
 
 
 def retired(kit=None):

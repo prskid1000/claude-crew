@@ -1,14 +1,15 @@
 """pokey evidence: the video flow passthrough to kitlib/pokey/video.py plus the local STT server lease (port of crafty/lib/video.py).
 Usage: pokey evidence <verb> [args] -> python video.py <verb> [args] · evidence stt <key> [-WaitMinutes 30] [-Agent a] [-Refresh] (JSON)
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L17-162 lease · L165-198 stt · L201-221 verb
+Sections: L18-163 lease · L166-199 stt · L202-222 verb
 """
 import contextlib, json, math, os, os.path as osp, subprocess, sys, time
 
 from _kit import clock, leases, net, params, paths
 from _kit.config import conf, setting
 from _kit.fmt import num_text as _n
-from _kit.jsonio import dumps, locked, read_json, write_atomic
+from _kit.jsonio import dumps, read_json, write_atomic
+from _kit.locks import locked
 from _kit.proc import kit_cmd, pid_alive, pid_start, python_exe, run_exe
 
 _DROPPED = []   # $script:KitAiDropped: leases of ended jobs, logged by update_local_ai

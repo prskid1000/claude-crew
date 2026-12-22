@@ -1,7 +1,7 @@
 """crafty runtime: leases on machine runtimes agents start (container engine, WSL distro, VM); the kit stops only what it started (port of lib/runtimes.py).
 Usage: crafty runtime use -Name <runtime> [-Agent a] [-Session s] · release [-Name n] [-Agent a] [-Session s] · status [-Name n] [-Json]
 Exit codes: 0 ok · 1 problem (not configured, up or down failed) · 2 usage.
-Sections: L18-78 state · L81-190 leases · L193-234 verb · L237-271 guard · L274-326 supervise
+Sections: L19-79 state · L82-191 leases · L194-235 verb · L238-272 guard · L275-327 supervise
 """
 import base64, contextlib, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -9,7 +9,8 @@ from typing import Literal
 from _kit import adapters, cli, leases, net, params, paths
 from _kit.config import conf, setting
 from _kit.fmt import num_text as _n
-from _kit.jsonio import dumps, lock_held, locked, read_json, write_atomic
+from _kit.jsonio import dumps, read_json, write_atomic
+from _kit.locks import lock_held, locked
 from _kit.os_ import start_detached
 from _kit.proc import run_exe
 from _kit import clock

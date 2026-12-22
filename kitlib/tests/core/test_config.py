@@ -6,7 +6,7 @@ from typing import Literal
 
 import pytest
 
-from _kit import adapters, cli, config, jsonio, log, paths
+from _kit import adapters, cli, config, jsonio, locks, log, paths
 
 
 def test_merge_named_lists_and_locks(kit_env, tmp_path):
@@ -19,6 +19,26 @@ def test_merge_named_lists_and_locks(kit_env, tmp_path):
     assert config.value('repos') == [{'name': 'r1', 'ci': 'gl', 'dir': 'd'}, {'name': 'r2'}]
     assert config.setting('tracker.owner', 'none') == 'none'   # person-keyed: never from the org layer
     assert config.setting('missing.key', 5) == 5 and config.conf().tracker_type == 'none'
+
+
+def test_config_accessors_over_layers(kit_env, tmp_path, monkeypatch):
+    os.makedirs(tmp_path / 'org')
+    co = str(tmp_path / 'web')
+    (tmp_path / 'org' / 'kit.org.json').write_text(json.dumps({'repos': [{'name': 'web', 'aliases': ['front'], 'checkout': co}],
+                                                               'tracker': {'type': 'Jira'}}), encoding='utf-8')
+    with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'repos': [{'name': 'api'}, {'name': 'front'}], 'repoAliases': {'ui': 'web'}, 'kitBranch': 'trunk', 'reports': {'type': 'HTML'}}))
+    config.reload()
+    assert [r['name'] for r in config.repos()] == ['web', 'api', 'front'] and config.repo_row('FRONT')['name'] == 'front'   # a name beats an alias
+    assert config.repo_row('ui')['name'] == 'web' and config.repo_row(osp.join(co, 'src', 'a.js'))['name'] == 'web' and config.repo_row(co + '2') is None
+    assert config.repo_row('') is None and config.repo_row('nope') is None
+    assert config.kit_branch() == 'trunk' and config.tracker_type() == 'jira' and config.report_type() == 'html' == config.conf().report_type
+    monkeypatch.setenv('KIT_TRACKER_TYPE', 'Linear')
+    assert config.tracker_type() == 'linear' and config.claude_project_dir() == config.conf().claude_project_dir
+    assert config.example()['_manifest'] == config.manifest() and 'devy' in config.manifest()['agents']
+    import re
+    assert re.match(config.crew_rx(), 'Devy-B-168') and not re.match(config.crew_rx(), 'devyani') and not re.match(config.crew_rx(), 'standing rule x')
+    assert re.match(config.crew_rx(rule=True), 'standing rule x') and config.example(str(tmp_path / 'none')) == {}
 
 
 def test_setting_empty_values_give_default(kit_env):
@@ -173,9 +193,9 @@ def test_state_roundtrip_and_lock(kit_env):
     os.utime(f, (1, 1))
     assert jsonio.write_state(f, dict(jsonio.read_state(f), updated='later'))['updated'] == first['updated'] and os.stat(f).st_mtime == 1
     assert jsonio.write_state(f, {'k': 2})['k'] == 2 and jsonio.read_state(f)['k'] == 2 and os.stat(f).st_mtime > 1
-    with jsonio.locked(f):
-        assert jsonio.lock_held(f) is True
-    assert jsonio.lock_held(f) is False
+    with locks.locked(f):
+        assert locks.lock_held(f) is True
+    assert locks.lock_held(f) is False
     x = jsonio.update_task_index('T-1', lambda x: x.update(track={'mrs': ['r!1']}))
     assert x['track'] == {'mrs': ['r!1']} and x['docs'] == {} and jsonio.read_state(paths.task_file('T-1'))['task'] == 'T-1'
     with pytest.raises(ValueError):
@@ -214,6 +234,18 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     [t.start() for t in ts] + [t.join() for t in ts]
     with open(f, encoding='utf-8') as fh:
         assert len([json.loads(ln) for ln in fh]) == 900
+
+
+def test_read_jsonl_member_compact(kit_env):
+    import datetime
+    f = osp.join(str(kit_env), 'j.jsonl')
+    with open(f, 'w', encoding='utf-8') as fh:   # a torn line, a list, an old row, a row without at
+        fh.write('{"at":"2026-12-01T00:00:00Z","k":"old"}\n{"at":"2026-12-09T08:00:00.1234567Z","k":"new"}\n{"at":"2026-12-0\n[1]\n{"k":"no at"}\n')
+    assert [o['k'] for o in jsonio.read_jsonl(f)] == ['old', 'new', 'no at'] and list(jsonio.read_jsonl(f + '.none')) == []
+    assert [o['k'] for o in jsonio.read_jsonl(f, since=datetime.datetime(2026, 12, 5, tzinfo=datetime.timezone.utc))] == ['new']
+    assert [o['k'] for o in jsonio.read_jsonl(f, contains='old', since=log.ALL)] == ['old']
+    assert jsonio.member({'Name': 1}, 'name') == 1 and jsonio.member({'a': 1, 'A': 2}, 'A') == 2 and jsonio.member(None, 'x', 0) == 0
+    assert jsonio.compact({'a': [1, 'é'], 't': datetime.date(2026, 1, 2)}) == '{"a":[1,"é"],"t":"2026-01-02"}'
 
 
 def _verb(sub: Literal['join', 'show'] = 'show', *, agent='', run='', claims: bool = False, mrs: list = None, n: int = 1, run_dir=''):

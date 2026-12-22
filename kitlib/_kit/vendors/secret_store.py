@@ -100,7 +100,7 @@ def _file_get(a, v):
 
 
 def _file_set(a, v):
-    from ..jsonio import locked
+    from ..locks import locked
     m, f = _file_name(a.get('name')), secret_file()
     with locked(f):
         d = _read(f) if osp.exists(f) else {}
@@ -115,7 +115,7 @@ def _file_set(a, v):
 
 
 def _file_delete(a, v):
-    from ..jsonio import locked
+    from ..locks import locked
     m, f = _file_name(a.get('name')), secret_file()
     if not osp.exists(f):
         return

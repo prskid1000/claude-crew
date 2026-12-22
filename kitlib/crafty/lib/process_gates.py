@@ -3,13 +3,14 @@ devtools.py process_gate is the python twin of process_gate. steps.policy.gates.
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-45 steps · L48-241 gate · L244-404 process docs · L407-427 waits · L430-480 api budget · L483-633 deploy words
+Sections: L17-46 steps · L49-242 gate · L245-405 process docs · L408-428 waits · L431-481 api budget · L484-634 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, subprocess, time
 
 from _kit import paths
 from _kit.config import setting, vocab
-from _kit.jsonio import locked, read_json, write_atomic
+from _kit.jsonio import read_json, write_atomic
+from _kit.locks import locked
 from _kit import clock, host, markdown, params, status, steps
 
 

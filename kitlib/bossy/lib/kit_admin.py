@@ -12,7 +12,7 @@ import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, net, notes, paths, proc
+from _kit import cli, config, jsonio, locks, net, notes, paths, proc
 from bossy.lib import practice_capture, util
 
 LAND = 'kit-land'
@@ -765,7 +765,7 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
         return x.get('session') == session if session else x.get('agent') == agent
 
     def body():
-        with jsonio.locked(gate.lock_file()):
+        with locks.locked(gate.lock_file()):
             gate.LAND_SWEEP = True   # only here: a land entry past its grace is dropped
             try:
                 st = gate.lock_state()
@@ -902,7 +902,7 @@ def train_state(fn=None):
     if fn is None:
         s = jsonio.read_json(f) if osp.exists(f) else None
         return s if isinstance(s, dict) else {}
-    with jsonio.locked(f):
+    with locks.locked(f):
         s = jsonio.read_json(f) if osp.exists(f) else None
         s = s if isinstance(s, dict) else {}
         r = fn(s)

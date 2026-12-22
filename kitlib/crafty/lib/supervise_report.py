@@ -1,14 +1,15 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L19-49 helpers · L52-120 report · L123-279 flags · L282-388 board messages · L391-400 inbox · L403-477 supervise out ·
-  L480-503 tool what · L506-555 tails · L558-663 transcripts · L666-708 doing · L711-781 sweep · L784-1097 status rows
+Sections: L20-50 helpers · L53-121 report · L124-280 flags · L283-389 board messages · L392-401 inbox · L404-478 supervise out ·
+  L481-504 tool what · L507-556 tails · L559-664 transcripts · L667-709 doing · L712-782 sweep · L785-1098 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
 from _kit import config, paths
 from _kit import status as kst
-from _kit.jsonio import locked, read_json, read_state, read_tracking, write_atomic, write_state
+from _kit.jsonio import read_json, read_state, read_tracking, write_atomic, write_state
+from _kit.locks import locked
 from _kit.leases import msg_key
 from _kit.markdown import format_doc, md_cell, s_
 from _kit.params import add_obs as param_obs, num as pnum

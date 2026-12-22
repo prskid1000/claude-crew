@@ -5,7 +5,7 @@ Sections: L22-24 base · L27-135 state · L138-285 layer drops · L288-514 lease
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
-from _kit import jsonio, log, paths, proc, clock, leases, params, status
+from _kit import clock, jsonio, leases, locks, log, params, paths, proc, status
 from envy.lib import config, kitlib
 
 ENV_LEASE_WHY = {}   # Prune's reason per 'leases|<key>' / 'holds|<key>' (leases.jsonl)
@@ -37,7 +37,7 @@ def read_state(e):
             if _STATE_LOCKED:
                 st = json.loads(jsonio.read_text(f) or 'null')
             else:
-                with jsonio.locked(f):
+                with locks.locked(f):
                     st = json.loads(jsonio.read_text(f) or 'null')
         except (ValueError, OSError, TimeoutError) as ex:
             kitlib.warn(f'localenv: {f} unreadable, starting a fresh state ({ex})')
@@ -65,7 +65,7 @@ def update_state(e, change):
     """Update env state under lock cleanly (no write if unchanged) and emit acquire/release entries to leases.jsonl."""
     global _STATE_LOCKED, ENV_LEASE_WHY
     f = state_file(e)
-    with jsonio.locked(f):
+    with locks.locked(f):
         _STATE_LOCKED = True
         try:
             st = read_state(e)

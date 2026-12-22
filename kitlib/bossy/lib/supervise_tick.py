@@ -8,7 +8,7 @@ Sections: L18-29 keys · L32-72 acts · L75-94 wake file · L97-130 waiter
 import datetime, json, os, re
 import os.path as osp
 
-from _kit import jsonio, paths, proc
+from _kit import jsonio, locks, paths, proc
 from _kit.clock import epoch as _ts
 
 OWNER_KINDS = ('DECISION', 'DEPLOY ASK')   # the owner answers these: re-raised every supervise.ownerRecheckHours, never red
@@ -82,7 +82,7 @@ def write_wake(lines, now=None):
     if not lines:
         return None
     f = wake_file()
-    with jsonio.locked(f):
+    with locks.locked(f):
         o = jsonio.read_json(f, {}) or {}
         o = {'seq': int(o.get('seq') or 0) + 1, 'at': paths.kit_stamp(), 'lines': list(lines)}
         jsonio.write_atomic(f, json.dumps(o, indent=1))
@@ -103,7 +103,7 @@ def wait(poll=2.0, max_seconds=12 * 3600, since=None, out=print):
     """Blocks until the tick writes a wake past `since` (default: the seq at start), prints its lines, returns 0.
     Another live waiter -> 'WAITER live pid <n>' and 0 at once (the 60-min cron re-arm is idempotent). Expiry -> 'WAITER expired' and 0."""
     wf = waiter_file()
-    with jsonio.locked(wf):   # check and claim as one step: two waiters started together, one runs
+    with locks.locked(wf):   # check and claim as one step: two waiters started together, one runs
         other = jsonio.read_json(wf, {}) or {}
         if other.get('pid') and other.get('pid') != os.getpid() and proc.pid_alive(other.get('pid'), other.get('start')):
             out(f"WAITER live pid {other['pid']}")

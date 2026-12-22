@@ -1,12 +1,13 @@
-"""JSON + state io (locked state read/write, atomic writes, and task index updates).
-Sections: L9-135 io · L138-182 state · L185-271 tracking
+"""JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
+Sections: L10-169 io · L172-216 state · L219-305 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
 import os.path as osp
 
+from .locks import locked
 from .paths import kit_stamp, task_file
 
-# ---- io: text, JSON, atomic writes, locks
+# ---- io: text, JSON, JSON lines, atomic writes
 
 def read_text(path):
     """Read-KitText: the text, None when missing; a file that is not UTF-8 is read with replacement chars (never raises)."""
@@ -50,6 +51,42 @@ def json_default(o):
 def dumps(data):
     """The kit's file JSON: indent 2, UTF-8 kept (ConvertTo-Json -Depth 32 layout differs; readers parse, never diff)."""
     return json.dumps(data, indent=2, ensure_ascii=False, default=json_default)
+
+
+def compact(o):
+    """One-line JSON (log lines, JSONL rows, page data): no spaces, UTF-8 kept, dates as ISO text."""
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=json_default)
+
+
+def member(d, k, default=None):
+    """d[k], the key matched case-insensitively when not exact (a former-shell member lookup); default when d is no dict or has no k."""
+    if not isinstance(d, dict):
+        return default
+    if k in d:
+        return d[k]
+    return next((v for x, v in d.items() if str(x).lower() == str(k).lower()), default)
+
+
+def read_jsonl(path, contains=None, since=None):
+    """The object rows of a JSON-lines file, streamed (none when missing); a torn, non-JSON or non-object line skipped. contains: only lines
+    holding that text (checked before parsing); since: rows whose `at` is at or after it (naive = local time; no readable `at`: skipped)."""
+    if since is not None:
+        from .clock import parse
+        since = parse(since)
+    try:
+        fh = open(path, encoding='utf-8-sig', errors='replace')
+    except (OSError, TypeError):
+        return
+    with fh:
+        for line in fh:
+            if contains and contains not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and (since is None or ((at := parse(o.get('at'))) is not None and at >= since)):
+                yield o
 
 
 def write_atomic(path, text, volatile=None):
@@ -130,9 +167,6 @@ def schema_errors(obj, sch, where='$'):
         if 'maxLength' in sch and len(obj) > sch['maxLength']:
             out.append(f'{where}: {len(obj)} chars (max {sch["maxLength"]})')
     return out
-
-
-from .locks import _lock_byte, lock_held, locked   # noqa: F401  (moved to locks.py; old names kept)
 
 
 # ---- state: state files, task index

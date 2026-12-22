@@ -82,14 +82,14 @@ def decision_list_data(decisions, style=''):
 def task_rows(task):
     """Collect live and logged decision rows for task_id (newest state wins)."""
     from .jsonio import read_state
-    from .log import read_log
+    from .log import ALL, read_log
     from .paths import kit_path, kit_stamp, task_file
     from .status import read_json_files
     rows, files = {}, read_json_files(kit_path('decisions'))
     for r in (((read_state(task_file(task)) or {}).get('decisions') or {}).get('rows') or []):
         if isinstance(r, dict) and r.get('id'):
             rows[s_(r['id'])] = r
-    for d in list(read_log(['decisions-log'], datetime.datetime(2000, 1, 1))) + files:
+    for d in list(read_log(['decisions-log'], ALL)) + files:
         if not (d.get('id') and d.get('question')) or d.get('kind') == 'envfix' or (s_(d.get('task')).lower() != s_(task).lower() and s_(d.get('item')).lower() != s_(task).lower()):
             continue
         at = d.get('answeredAt') or d.get('at')

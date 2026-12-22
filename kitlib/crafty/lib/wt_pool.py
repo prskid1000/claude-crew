@@ -1,16 +1,17 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L17-24 git · L27-76 slots · L79-127 worktrees · L130-449 lanes · L452-661 names · L664-751 helpers ·
-  L754-1209 branches · L1212-1242 sweep · L1245-1374 pool · L1377-1747 lease · L1750-1881 release · L1884-2124 sync ·
-  L2127-2240 pool verb · L2243-2475 sweep verb · L2478-2531 progress
+Sections: L18-25 git · L28-77 slots · L80-128 worktrees · L131-450 lanes · L453-662 names · L665-752 helpers ·
+  L755-1210 branches · L1213-1243 sweep · L1246-1375 pool · L1378-1748 lease · L1751-1882 release · L1885-2125 sync ·
+  L2128-2241 pool verb · L2244-2476 sweep verb · L2479-2532 progress
 """
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
 
 from _kit import clock, host, leases, os_, params, paths, status
 from _kit.config import BIRDS, bird_name   # noqa: F401  (envy kitlib re-exports both from here)
-from _kit.jsonio import locked, read_json, read_state, write_atomic
+from _kit.jsonio import read_json, read_state, write_atomic
+from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 
 

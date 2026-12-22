@@ -5,7 +5,7 @@ import datetime as dt, os.path as osp, re
 from typing import Literal
 
 from _kit.cli import aliases
-from _kit.jsonio import locked
+from _kit.locks import locked
 
 
 # ---- lead-notes: one line each under "## Answers (newest last)"

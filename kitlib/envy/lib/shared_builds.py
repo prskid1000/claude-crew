@@ -7,7 +7,7 @@ import datetime, glob, hashlib, importlib, json, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
-from _kit import adapters, jsonio, log, paths, proc, leases, params, status, gate
+from _kit import adapters, gate, jsonio, leases, locks, log, params, paths, proc, status
 from _kit.clock import parse as _dt
 from _kit.gate import gate_start_ok as _gate_start_ok
 from _kit.config import to_list as _list, uniq as _uniq
@@ -917,7 +917,7 @@ def set_lane_priority(level, agents, run):
     """Persist high-priority agent/run overrides in params.json (72 h TTL)."""
     f = paths.kit_path('param-state', create=True)
     now = _now()
-    with jsonio.locked(f):
+    with locks.locked(f):
         s = params.read_params(strict=True)
         if not isinstance(s.get('priority'), dict):
             s['priority'] = {}

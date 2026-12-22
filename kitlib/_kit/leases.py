@@ -1,14 +1,15 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L20-23 time · L26-71 holders · L74-370 leases
+Sections: L21-24 time · L27-72 holders · L75-371 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
 
 from . import paths
 from .clock import now as _now, parse as _dt
-from .jsonio import locked, read_json, write_atomic
+from .jsonio import read_json, write_atomic
+from .locks import locked
 from .log import CALL, log_file, write_log
 from .proc import holder, pid_alive, pid_start
 

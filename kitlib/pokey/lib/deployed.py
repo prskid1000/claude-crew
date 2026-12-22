@@ -2,14 +2,15 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L19-82 helpers · L85-231 probe · L234-631 kinds · L634-1032 deployed"""
+Sections: L20-83 helpers · L86-232 probe · L235-632 kinds · L635-1033 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
 from _kit import adapters, host
 from _kit.config import setting, split_list, value
 from _kit.fmt import text_of as _s
-from _kit.jsonio import locked, read_json, read_text, write_atomic
+from _kit.jsonio import read_json, read_text, write_atomic
+from _kit.locks import locked
 from _kit.params import add_elapsed, param
 from _kit.paths import KIT_DIR, kit_path, kit_stamp, slug
 from _kit.proc import git, run_exe, which

@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L19-281 helpers · L284-331 evidence · L334-524 guards · L527-751 check · L754-860 entry · L863-1266 publish"""
+Sections: L19-281 helpers · L284-331 evidence · L334-524 guards · L527-751 check · L754-860 entry · L863-1267 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, paths
@@ -256,7 +256,7 @@ def take_lock(name, key):
         else:
             k32.CloseHandle(wintypes.HANDLE(h))
     else:
-        from _kit.jsonio import locked
+        from _kit.locks import locked
         cm = locked(osp.join(paths.kit_path('cache', create=True), name), stale=max(sec - 10, 1))
         with contextlib.suppress(TimeoutError):
             cm.__enter__()
@@ -864,7 +864,8 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
 def _publish(x, files, v_changed, tr, no_tracker, force):
     from _kit import tracker
     from _kit.config import conf, setting, vocab
-    from _kit.jsonio import locked, read_state, update_task_index, write_state
+    from _kit.jsonio import read_state, update_task_index, write_state
+    from _kit.locks import locked
     from _kit.markdown import md_link
     from _kit.os_ import new_temp_file
     from _kit.markdown import format_doc

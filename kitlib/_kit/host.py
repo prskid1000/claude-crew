@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-170 kinds · L173-390 helpers · L393-578 verbs · L581-664 refs · L667-878 repos
+Sections: L30-59 basics · L62-170 kinds · L173-390 helpers · L393-578 verbs · L581-664 refs · L667-879 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -690,7 +690,8 @@ def merged_mrs(d, branch='', target='', state='merged', iid=''):
 def mr_ignore(mrs, reason):
     """Manage untracked-MR ignore entries (`bossy track ignore`) and return formatted status lines."""
     from .cli import stop
-    from .jsonio import locked, read_state, write_state
+    from .jsonio import read_state, write_state
+    from .locks import locked
     mrs = list(mrs or []) if isinstance(mrs, (list, tuple)) else [mrs]
     if not (mrs and reason):
         stop("usage: bossy.py track ignore -Mrs '<repo>!<iid>' -Reason '<why>'")

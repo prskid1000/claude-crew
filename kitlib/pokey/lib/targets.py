@@ -49,7 +49,7 @@ def pokey_targets():
 
 
 def save_targets(f, data):
-    """Write the logins file whole (callers hold jsonio.locked(f))."""
+    """Write the logins file whole (callers hold locks.locked(f))."""
     write_atomic(f, json.dumps(data, indent=2, ensure_ascii=False))
 
 

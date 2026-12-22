@@ -1,17 +1,17 @@
-"""kitlog (mask, log_file, who, write_log, read_log): write/read masked structured JSON lines without raising.
+"""kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Sections: L17-29 mask · L32-41 log_file · L44-75 who · L78-93 write_log · L99-119 _append_nt · L122-135 append_line ·
-  L138-162 read_log"""
+  L138-154 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 
-from .clock import parse
 from .paths import MAP, kit_path, kit_stamp, main_clone
 
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r)) for p, r in LOG['mask']]   # .NET -replace: case-insensitive
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
+ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
 
 def mask(v, d=0):
@@ -86,8 +86,8 @@ def write_log(stream, event='', fields=None, who_=None):
         if event:
             o['event'] = event
         o.update(f)
-        from .jsonio import json_default
-        line = (json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=json_default) + '\n').encode('utf-8')
+        from .jsonio import compact
+        line = (compact(o) + '\n').encode('utf-8')
         append_line(log_file(stream, create=True), line)
     except Exception:
         pass
@@ -136,7 +136,8 @@ def append_line(p, data, tries=40):
 
 
 def read_log(streams=None, since=None):
-    """Read-KitLog: dicts with 'stream' added, at >= since (default 24 h ago); bad lines skipped."""
+    """Read-KitLog: dicts with 'stream' added, at >= since (default 24 h ago; ALL: every row); bad lines skipped."""
+    from .jsonio import read_jsonl
     since = since or datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
     if since.tzinfo is None:
         since = since.astimezone()
@@ -148,15 +149,6 @@ def read_log(streams=None, since=None):
             day = since.astimezone().date().isoformat()
             files = [osp.join(ad, x, s + '.jsonl') for x in sorted(os.listdir(ad)) if x >= day] if osp.isdir(ad) else []
         for f in files:
-            if not osp.isfile(f):
-                continue
-            with open(f, encoding='utf-8', errors='replace') as fh:
-                for line in fh:
-                    try:
-                        o = json.loads(line)
-                        at = parse(o['at'])
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    if at is not None and at >= since:
-                        o['stream'] = s
-                        yield o
+            for o in read_jsonl(f, since=since):
+                o['stream'] = s
+                yield o

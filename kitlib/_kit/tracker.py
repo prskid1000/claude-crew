@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-439 helpers · L442-632 reads · L635-1107 writes · L1110-1224 prior ·
-  L1227-1395 ask bugs
+Sections: L36-85 hooks · L88-170 setup · L173-440 helpers · L443-633 reads · L636-1108 writes · L1111-1225 prior ·
+  L1228-1396 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -16,8 +16,9 @@ from urllib.parse import quote, unquote
 
 from . import adapters
 from .clock import minutes_since, parse
-from .config import conf, setting, value, vocab
-from .jsonio import locked, read_state, read_text, update_task_index, write_atomic
+from .config import conf, setting, tracker_type, value, vocab
+from .jsonio import read_state, read_text, update_task_index, write_atomic
+from .locks import locked
 from .log import write_log
 from .markdown import format_doc
 from .paths import hash_text, kit_path, kit_stamp
@@ -88,7 +89,7 @@ def _warn(m):
 def init(type_='', dry_run=False):
     """Initialize-KitTracker: tracker type (arg, KIT_TRACKER_TYPE, tracker.type) and dry run; loads tracker_local + its vendor."""
     global TYPE, DRY
-    TYPE = str(type_ or os.environ.get('KIT_TRACKER_TYPE') or conf().tracker_type or 'none').lower()
+    TYPE = str(type_ or tracker_type()).lower()
     DRY = bool(dry_run or os.environ.get('KIT_TRACKER_DRYRUN') == '1')
     _ST['init'] = True
     for m in dict.fromkeys(['tracker_local', VENDOR_OF.get(TYPE, f'tracker_{re.sub(r"[^a-z0-9]", "_", TYPE)}')]):

@@ -2,9 +2,11 @@
 
 Modules (import what you use; nothing loads at import time beyond kit.example.json _paths):
   paths.py    kit_path, runtime_dir, kit_stamp, slug, task_file, checkpoint_file, common_dir, main_clone
-  jsonio.py   read_text, read_json, write_atomic, locked, lock_held, read_state, write_state, update_task_index
-  config.py   merge_config, cfg_at, set_cfg_at, layers, resolve_config, setting, value, conf, split_list
-  log.py      mask, log_file, who, write_log, read_log
+  jsonio.py   read_text, read_json, read_jsonl, compact, member, write_atomic, read_state, write_state, update_task_index
+  locks.py    locked, lock_held
+  config.py   merge_config, cfg_at, set_cfg_at, layers, resolve_config, setting, value, conf, split_list, example, manifest,
+              crew_rx, repos, repo_row, kit_branch, tracker_type, report_type, claude_project_dir
+  log.py      mask, log_file, who, write_log, read_log, ALL
   cli.py      dispatch, run_verb, stop (CLI flag parser and runner; exit codes: 0 ok / 1 crash / 2 usage)
   proc.py     run_exe, which, python_exe, pid_start, holder, pid_alive, kill_tree
   adapters.py register, invoke, has_cap (kind -> name -> verb)

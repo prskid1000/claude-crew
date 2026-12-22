@@ -15,7 +15,7 @@ Sections: L26-44 helpers · L47-154 context · L157-284 workflows · L287-402 bo
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
 
-from _kit import config, jsonio, log, paths, proc
+from _kit import config, jsonio, locks, log, paths, proc
 from _kit.status import label_names
 from bossy.lib import hooks, util
 from bossy.lib import supervise_resources as sr
@@ -1028,7 +1028,7 @@ def _finish(sw, state, now, write):
     if write:   # the collector's gather is not a sweep
         log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5},
                                          'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out)})
-        with jsonio.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
+        with locks.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
             _keep_others(state, jsonio.read_json(state_file(), {}) or {}, time.time())
             jsonio.write_atomic(state_file(), jsonio.dumps(state))
         tk.write_wake(sw.wake)
@@ -1147,7 +1147,7 @@ def heartbeat(brief=False, json_=False):
         sessions.coordinator_beat()
     except Exception:
         pass
-    with jsonio.locked(state_file()):
+    with locks.locked(state_file()):
         st = jsonio.read_json(state_file(), {}) or {}
         st['coordAt'] = paths.kit_stamp()
         jsonio.write_atomic(state_file(), jsonio.dumps(st))

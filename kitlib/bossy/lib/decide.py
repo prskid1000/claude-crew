@@ -7,7 +7,7 @@ import os, re, sys
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, decisions, jsonio, log, paths
+from _kit import cli, config, decisions, jsonio, locks, log, paths
 from bossy.lib import util
 
 GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'plan', 'other')
@@ -34,7 +34,7 @@ def _save(d, o):
     from bossy.lib import outcomes
     outcomes.add_scope_keys(o)
     f = osp.join(d, f"{o['id']}.json")
-    with jsonio.locked(f):
+    with locks.locked(f):
         jsonio.write_state(f, o, 2)
     log.write_log('decisions-log', o.get('status', ''), {k: v for k, v in o.items() if k not in ('at', 'schemaVersion', 'updated', 'holder')})
 
@@ -450,7 +450,7 @@ def _withdraw(d, a, crew):
     if not osp.isfile(f):
         print(f"decide withdraw: no decision {a['id']}")
         return 1
-    with jsonio.locked(f):
+    with locks.locked(f):
         o = jsonio.read_json(f) or {}
         was = o.get('status')
         o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy=a['by'], withdrawnWhy=a['rationale'], statusBefore=was)
@@ -466,7 +466,7 @@ def _nospec(d, a):
     if not (a['id'] and a['rationale']) or not osp.isfile(f):
         print('usage: decide nospec -Id <decision id> -Rationale <why the spec stays as it is>')
         return 2
-    with jsonio.locked(f):
+    with locks.locked(f):
         o = jsonio.read_json(f) or {}
         o['noSpecChange'] = a['rationale']
         jsonio.write_state(f, o, 2)
@@ -670,7 +670,7 @@ def _check(d, a, crew):
             continue
         if a['use']:   # under the record's lock: two agents never both use one word
             df, used_by = osp.join(d, f"{dd['id']}.json"), agent or 'unknown'
-            with jsonio.locked(df):
+            with locks.locked(df):
                 cur = jsonio.read_json(df) or {}
                 won = cur if cur.get('usedAt') else None
                 if not won:

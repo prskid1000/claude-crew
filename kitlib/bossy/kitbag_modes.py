@@ -193,7 +193,7 @@ def run_over(spec):
 def repin_live():
     """After a mode use: each live run (board) re-resolves its pinned steps from the new layers -> LIVE lines (owner decision 2 = A:
     agents spawned from now get them, a running agent keeps its own; buildy's gates reload once, at its first Review)."""
-    from _kit import jsonio
+    from _kit import jsonio, locks
     from bossy.lib.usage import workflow_steps
     out = []
     for run in sorted(board_live('run')):
@@ -206,7 +206,7 @@ def repin_live():
             moved = sorted(k for k in set(new['_']) | set(old.get('_') or {}) if new['_'].get(k) != (old.get('_') or {}).get(k))
             if not moved and new.get('by') == old.get('by'):
                 continue
-            with jsonio.locked(f):   # launch -Done stamps completed under the same lock
+            with locks.locked(f):   # launch -Done stamps completed under the same lock
                 cur = jsonio.read_json(f) or {}
                 if cur.get('completed'):
                     continue

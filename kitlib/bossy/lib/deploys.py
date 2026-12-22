@@ -11,7 +11,7 @@ Sections: L21-310 helpers · L313-747 intest · L750-842 deploy · L845-1258 pla
 import base64, contextlib, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
-from _kit import adapters, cli, config, host, jsonio, log, markdown, params, paths, proc, tracker
+from _kit import adapters, cli, config, host, jsonio, locks, log, markdown, params, paths, proc, tracker
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -805,7 +805,7 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
 def _record_env_change(odd, envs, decision, by, note):
     """deploy record of an env outside repos[].deploys: only with an answered deploy word naming that env and a -Note of the change."""
     df = osp.join(paths.kit_path('decisions'), f'{util.id_alias(decision, paths.kit_path("decisions"))}.json')
-    with jsonio.locked(df):
+    with locks.locked(df):
         w = jsonio.read_json(df) or {}
         named = {x.strip().lower() for x in str(w.get('item') or '').split(',')}
         bad = [e for e in odd if e.lower() not in named]
@@ -826,7 +826,7 @@ def _record_env_change(odd, envs, decision, by, note):
 
 
 def _pend_edit(pf, change):
-    with jsonio.locked(pf):
+    with locks.locked(pf):
         p = jsonio.read_json(pf) if osp.exists(pf) else None
         p = p if isinstance(p, dict) else {'requests': []}
         change(p)

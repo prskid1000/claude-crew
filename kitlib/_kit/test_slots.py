@@ -8,12 +8,13 @@ Order (one pool.lock holder decides): 1. the train (kind train; a land conductor
 free for the train, so it never waits behind them; a train waits only for its own earlier run). A wide run (idle) also waits for no
 other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L23-50 pool · L53-185 lease · L188-251 show and prune"""
+Sections: L24-51 pool · L54-186 lease · L189-252 show and prune"""
 import contextlib, json, os, re, time
 import os.path as osp
 
 from . import leases, paths
-from .jsonio import locked, read_json, write_atomic
+from .jsonio import read_json, write_atomic
+from .locks import locked
 from .proc import pid_alive, pid_start
 
 SLOT_GB = 0.5   # an xdist worker with its kit children, for the build gate's promise

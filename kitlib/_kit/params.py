@@ -2,14 +2,15 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L24-99 values · L102-205 read · L208-294 observe · L297-433 math · L436-727 learn
+Sections: L25-100 values · L103-206 read · L209-295 observe · L298-434 math · L437-728 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt, json, math, os, re, socket
 import os.path as osp
 
 from . import clock, paths
 from .config import setting
-from .jsonio import locked, read_json, read_text, write_atomic
+from .jsonio import read_json, read_text, write_atomic
+from .locks import locked
 from .log import read_log, write_log
 
 _REG_ALL = read_json(osp.join(paths.KITLIB, 'bossy', 'params.registry.json'), {}) or {}

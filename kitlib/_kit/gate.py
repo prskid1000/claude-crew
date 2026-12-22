@@ -1,13 +1,14 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L21-159 memory · L162-326 gpu · L329-395 locks
+Sections: L22-160 memory · L163-327 gpu · L330-396 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
 
 from . import paths
 from .config import setting
-from .jsonio import dumps, locked, read_json, read_text, write_atomic
+from .jsonio import dumps, read_json, read_text, write_atomic
+from .locks import locked
 from .leases import _dt, _now, write_lease_log
 from .locks import machine_lock
 from .proc import pid_alive, pid_start, run_exe

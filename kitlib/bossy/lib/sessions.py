@@ -5,7 +5,7 @@ Sections: L12-83 heartbeat · L86-256 sessions · L259-438 claude processes · L
 import os, re, sys
 import os.path as osp
 
-from _kit import config, jsonio, log, paths, proc
+from _kit import config, jsonio, locks, log, paths, proc
 from bossy.lib import util
 
 
@@ -199,7 +199,7 @@ def register_session(hook=None, beat=False):
                'beat': paths.kit_stamp() if beat else old.get('beat'), 'tool': 'claude' if hook else str(old.get('tool') or ''),
                'cwd': str(hook.get('cwd') or old.get('cwd') or ''), **m}
         f = osp.join(d, re.sub(r'[^\w.-]', '_', sid) + '.json')
-        with jsonio.locked(f):
+        with locks.locked(f):
             jsonio.write_state(f, row)
     except Exception:
         pass

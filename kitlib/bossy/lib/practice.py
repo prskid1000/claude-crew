@@ -244,12 +244,12 @@ def drift(rules, now=None, topic=None):
 def propose(cands, now=None, topic=None):
     """-> (ids added, ids re-opened): unknown candidates (any status: a rejected one never comes back) become proposed rules, none when
     a practice rule was proposed today, at most ASK_MAX; drifting applied rules go back to proposed ("still right?")."""
-    from _kit import jsonio, paths
+    from _kit import locks, paths
     from bossy.lib import outcomes, util
     topic = util.fparam('similarity.wordOverlap', None, 'topic') if topic is None else topic
     today = time.strftime('%Y-%m-%d', time.localtime(now or time.time()))
     f = paths.kit_path('standing-rules', create=True)
-    with jsonio.locked(f):
+    with locks.locked(f):
         rules = outcomes.read_standing_rules()
         prac = [r for r in rules if r.get('gate') == 'practice']
         back = drift(rules, now, topic)
@@ -323,11 +323,11 @@ def apply_one(r):
 def apply():
     """Applies every approved practice rule not yet applied and retires the note of one the owner rejected on a recheck or revoked
     -> lines; each is claimed under the store lock first (a decide answer and a prep never both apply it); a failed one retries next prep."""
-    from _kit import jsonio, notes, paths
+    from _kit import locks, notes, paths
     from bossy.lib import outcomes
     f, now = paths.kit_path('standing-rules', create=True), time.time()
     gone = lambda r: r.get('status') in ('rejected', 'revoked') and re.match(r'\w+/[\w-]+ ', str(r.get('applied') or ''))
-    with jsonio.locked(f):
+    with locks.locked(f):
         rules = outcomes.read_standing_rules()
         todo = [r for r in rules if r.get('gate') == 'practice' and ((r.get('status') == 'approved' and not r.get('applied')) or gone(r))
                 and now - _t(r.get('applying')) > CLAIM_SEC]
@@ -345,7 +345,7 @@ def apply():
         ref, ok = apply_one(r)
         done[r['id']] = {'applying': ''} if ref.startswith(('note failed', 'setting failed')) else {'applied': ref, 'loaded': ok, 'appliedAt': _stamp(), 'drift': 0}
     if todo:
-        with jsonio.locked(f):
+        with locks.locked(f):
             rules = outcomes.read_standing_rules()
             for r in rules:
                 if r.get('id') in done:
