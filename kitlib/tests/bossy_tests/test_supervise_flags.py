@@ -458,6 +458,7 @@ def test_write_history_error_is_a_watch(kit_env, monkeypatch):
     ss.jsonio.write_atomic(ss.osp.join(ss.paths.kit_path('cache', create=True), 'supervise-writes.json'), '{"samples":[{"at":"x","s":60}]}')
     fl = ss.supervise_flags_writes()   # a cached sample's bad `at` is skipped, the history error is a WATCH
     assert [(f['level'], f['what']) for f in fl] == [('WATCH', 'disk writes write history: ZeroDivisionError: division by zero')]
+    assert ss.dt('12/04/2026 10:30:00') == datetime.datetime(2026, 12, 4, 10, 30) and ss.dt('x') is None   # clock.parse: a ps1 stamp reads
 
 
 def test_tracer_share_keeps_ntfs_metadata_writes_in_one_row():

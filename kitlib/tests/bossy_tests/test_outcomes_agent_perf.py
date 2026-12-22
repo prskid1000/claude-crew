@@ -2,6 +2,7 @@
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-agent-perf. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime
 
+from _kit import fmt
 from bossy.lib import outcomes
 
 D = datetime.date(2026, 12, 5)
@@ -9,7 +10,7 @@ D = datetime.date(2026, 12, 5)
 
 def test_perf_value_rollups():
     assert outcomes.perf_value('pct', [True, False, True, True]) == 75
-    assert outcomes.perf_value('median', [3, 1, 2, 4]) == outcomes._lower_median([1.0, 2.0, 3.0, 4.0])
+    assert outcomes.perf_value('median', [3, 1, 2, 4]) == fmt.lower_median([1.0, 2.0, 3.0, 4.0]) == 2.0
     assert outcomes.perf_value('mean', [10, 20]) == 15.0
     assert outcomes.perf_value('ratio', [(3, 2), (1, 2)]) == 1.0
     assert outcomes.perf_value('count', [1, 1, 1], 3) == 1.0

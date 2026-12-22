@@ -27,7 +27,7 @@ IS_WIN = os.name == 'nt'
 
 # ---- helpers: time, params, cross-area calls, kit commands, process snapshot
 UTC = datetime.timezone.utc
-DISK_RX = re.compile(r'^\s*disk (\S+): ([\d.,]+) GB free, (?:filling )?\+?(-?[\d.,]+) GB/h(?:.*full in ([\d.,]+) h)?')   # a sweep's disk line
+DISK_RX = re.compile(r'^\s*disk (\S+): ([\d.]+) GB free, (?:filling )?\+?(-?[\d.]+) GB/h(?:.*full in ([\d.]+) h)?')   # a sweep's disk line
 
 
 def _now(sw=None):
@@ -1648,7 +1648,7 @@ def supervise_series(lines, prev):
             ago = [s for s in sm if sm[-1]['t'] - 5400 <= s['t'] <= sm[-1]['t'] - 3600]
             if ago:
                 h1 = round(sm[-1]['free'] - ago[-1]['free'], 1)
-        disks.append({'drive': dv, 'at': stored(), 'free': float(m[2].replace(',', '.')), 'rate': float(m[3].replace(',', '.')), 'h1': h1, 'total': tot, 'series': thin(s['free'] for s in sm)})
+        disks.append({'drive': dv, 'at': stored(), 'free': float(m[2]), 'rate': float(m[3]), 'h1': h1, 'total': tot, 'series': thin(s['free'] for s in sm)})
     if not disks:
         hb = 2 * _p('supervise.heartbeatMinutes')
         disks = [d for d in ((prev or {}).get('disks') or []) if d and d.get('at') and _min(util.now(), _dt(d['at'])) <= hb]
