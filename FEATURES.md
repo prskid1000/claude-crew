@@ -30,8 +30,8 @@ questions; lint `SET-FEATURE` keeps rows and settings in step.
 Gates and prechecks: `warn` prints, `block` stops. Who may start a deploy: `skills/opsy/references/deploys.md`.
 
 ## Guard
-`guard_client.py` (a PreToolUse hook; SETUP.md "Wiring") checks every Bash, PowerShell, Edit, Write, Read, Glob, Monitor
-and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed-env and large-writes are fixed on.
+`guard_client.py` (a PreToolUse hook; SETUP.md "Wiring") checks every Bash, PowerShell, Edit, Write, Read, Glob, Grep, WebFetch,
+Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed-env and large-writes are fixed on.
 - **Base tools** (`guard.baseTools.<class>`): a shell command doing a base tool's job is denied (`on`), noted (`warn`) or
   passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch, webfetch,
   notebook, timeout, chain, bigout, bigdiff. Default `on`; lsp and bigdiff default to `warn`; grep and glob are `off` in the

@@ -1,12 +1,12 @@
 """guard_client.py: the PreToolUse hook (settings.json): hands the hook input to the warm guard server over a
 named pipe (~0.1 s, no interpreter start); no server, busy, a reload or any error -> this call runs the plain guard (crafty.py guard;
-same answer), and a server is started for the next call. Read (+ its path notes), Glob, Grep, SQL (mcp__*) and idle-wait rules are
+same answer), and a server is started for the next call. Read (+ its path notes), Glob, Grep, WebFetch, SQL (mcp__*) and idle-wait rules are
 answered here. Usage: python -X utf8 <kit>/kitlib/crafty/guard_client.py < hook input.
 Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout) = 2, fail-closed (K67),
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-867 context · L870-1001 idle
+Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-890 context · L893-1027 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -730,6 +730,29 @@ def grep_rule(j):
         return ''
     return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': f'guard.grepMaxLines {cap}',
                                               'updatedInput': dict(ti, head_limit=cap)}}, ensure_ascii=False, separators=(',', ':')) + '\n'
+
+
+def fetch_rule(j):
+    """A WebFetch of a Markdown or text page (.md, .mdx, .txt) comes back whole, its prompt not applied (docs pages: 6-12k tokens, usage -Context 12-22):
+    the first ask per url by an agent with Bash is denied with the file route (curl -o, Grep the headings, Read the range); the same ask again passes."""
+    url = str((j.get('tool_input') or {}).get('url') or '')
+    m = re.match(r'(?i)^https?://[^?#\s]*/([^/?#\s]+\.(?:md|mdx|txt))(?:[?#]|$)', url)
+    at = str(j.get('agent_type') or '')
+    if not m or not j.get('session_id') or not re.fullmatch(r'[\w-]*', at):
+        return
+    if at:   # a built-in agent without a kit file, or a kit agent without Bash: nothing cheaper to offer
+        try:
+            with open(osp.join(KIT, 'agents', f'{at}.md'), encoding='utf-8') as h:
+                if not re.search(r'(?m)^tools:.*\bBash\b', h.read(2000)):
+                    return
+        except OSError:
+            return
+    who = f"{j['session_id']}-{j.get('agent_id') or 'main'}"
+    if seen_lines(who, '.fetch.txt', url, url):
+        return
+    deny(f'kit guard: {url} is a Markdown / text page: WebFetch returns it whole and ignores your prompt (docs pages 6-12k tokens). Read only the section: '
+         f'curl -s {url} -o <dir>/{m.group(1)} (<dir>: crafty.py dir -Agent <your RUN-ID>), Grep pattern "^#" -n on that file for its headings, then Read '
+         'that heading\'s range (offset / limit). Asking the same WebFetch again passes')
 # guard.globIndexSec: one ~1.4 s runtime name index walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
 # Its gap: files added 5+ levels deep within that age (a folder 3+ deep walks live; _index_stale reads 3 levels).
 
@@ -959,7 +982,7 @@ def warm_rule(tn, ti, sub):
 
 # ---- main
 def main():
-    """PreToolUse hook entry point routing Read, Glob, Grep, Monitor, SQL, and warm/plain guard checks."""
+    """PreToolUse hook entry point routing Read, Glob, Grep, WebFetch, Monitor, SQL, and warm/plain guard checks."""
     global INPUT, HOOK
     try:
         INPUT = sys.stdin.buffer.read().decode('utf-8')
@@ -981,6 +1004,9 @@ def main():
         _exit(0, glob_rule(j.get('tool_input') or {}, str(j.get('cwd') or '')) or '')
     if tn == 'Grep':
         _exit(0, grep_rule(j))
+    if tn == 'WebFetch':
+        fetch_rule(j)
+        _exit(0)
     warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':
         _exit(0)
