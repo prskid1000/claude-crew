@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L17-155 model · L158-403 select · L406-576 hook · L579-897 write · L900-1031 tidy · L1034-1335 migrate ·
-  L1338-1453 render"""
+Sections: L17-155 model · L158-415 select · L418-588 hook · L591-909 write · L912-1043 tidy · L1046-1347 migrate ·
+  L1350-1465 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -291,7 +291,19 @@ def start_cap(kit=None):
     return v if v > 0 else START_CAP
 
 
-WHY_CUT = re.compile(r'\s+(?:\*\*(?:Why|How to apply|History|Why it still matters)\b[^*]*:\*\*|Related: \[\[)')   # a note's reasons, not its rule
+WHY_PART = re.compile(r'\s+(?=\*\*(?:Why|How to apply|History|Why it still matters)\b[^*]*:\*\*|Related: \[\[)')   # a note's labelled parts
+REASON = re.compile(r'\*\*(?:Why|History)\b|Related: \[\[')   # parts that give reasons, not the rule
+
+
+def rule_part(text):
+    """The rule with its How to apply parts; its Why / History / Related parts dropped."""
+    parts = WHY_PART.split(text)
+    return ' '.join(p for i, p in enumerate(parts) if i == 0 or not REASON.match(p)).rstrip()
+
+
+def owner_text(n):
+    """The owner's own words (owner source or the user's level): any part can hold a rule, so step 0 prints it whole."""
+    return str(n.get('source')).split(':')[0] == 'owner' or n['level'] == 'user'
 
 
 def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='', over=None):
@@ -306,10 +318,10 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
     out, used = [], 0
     for i, n in enumerate(cand):
         miss = chk.get(n['id'], (True, []))[1]
-        bd = n['body'].strip()   # a lesson: line 1, a protected rule: whole; both up to their why / how / history part, the rest behind a pointer
-        one = WHY_CUT.split(bd if n.get('protect') else bd.split('\n')[0], 1)[0].rstrip()   # (270-token notes 12-22; why-lines at every step 0, ctxcut-5)
+        bd = n['body'].strip()   # a lesson: line 1 up to its first part; a protected rule: whole minus its reasons; protected owner words: whole
+        one = (bd if owner_text(n) else rule_part(bd)) if n.get('protect') else WHY_PART.split(bd.split('\n')[0], 1)[0].rstrip()   # (ctxcut-5, revy-2318)
         ptr = f" (more: kitbag.py note show {n['id']})"
-        if one != bd and (not n.get('protect') or len(one) + len(ptr) < len(bd)):   # a protected rule: only when the pointer costs less
+        if one.split() != bd.split() and (not n.get('protect') or len(one) + len(ptr) < len(bd)):   # a protected rule: only when the pointer costs less
             n = dict(n, body=one + ptr)
         ln = line(n, u) + (f" · when: unreadable {', '.join(miss)}, loaded" if miss else '')
         if len(out) >= max_ or used + fmt.tokens(ln) > cap:

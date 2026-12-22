@@ -52,6 +52,19 @@ def test_rank_then_cap_cut(kit_env):
     lines = notes.start(['devy'], cap=10_000)[0]
     assert '- [long] first line rule (more: kitbag.py note show long)' in lines and '- [kept] owner rule rule two' in lines
     assert any(x.startswith('- [why] owner rule three (more: kitbag.py note show why)') for x in lines), lines
+    story = ' and a long story of the case' * 4
+    _note('how', f'rule four **Why:** said so{story} **How to apply:** run the check first', protect=True)   # How to apply after Why stays
+    _note('hist', f'rule five\n**History:** moved twice{story}\nRelated: [[other-note]]{story}', protect=True)
+    _note('short', 'rule six **Why:** brief', protect=True)   # dropping the why saves less than the pointer costs: whole
+    _note('inline', 'lesson one **Why:** inline reason\nline two')   # unprotected: line 1 up to its first part
+    _note('crlf', f'rule seven\r\n**Why:** said so{story}\r\n**How to apply:** step one', protect=True)
+    _note('own', f'owner rule eight **Why:** a broad yes covered that session only, never later loads{story}', protect=True, source='owner')
+    lines = notes.start(['devy'], cap=10_000)[0]
+    for want in ('- [how] rule four **How to apply:** run the check first (more: kitbag.py note show how)', '- [hist] rule five (more: kitbag.py note show hist)',
+                 '- [short] rule six **Why:** brief', '- [inline] lesson one (more: kitbag.py note show inline)',
+                 '- [crlf] rule seven **How to apply:** step one (more: kitbag.py note show crlf)',
+                 f"- [own] owner rule eight **Why:** a broad yes covered that session only, never later loads{story}"):   # owner words: whole, Why too
+        assert want in lines, (want, lines)
 
 
 def test_protected_rule_cut_is_reported(kit_conf):
