@@ -357,7 +357,8 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
     assert run(None, jb=[1]) == (3, 'FALLBACK cloud: ? the job file is no JSON object') and not osp.exists(jf)   # a bad job file: cloud, removed
     with pytest.raises(cli.Stop) as gone:
         lm._run_job(str(tmp_path / 'none.json'), '', 0, 'a1')
-    assert gone.value.code == 3 and gone.value.msg.startswith('FALLBACK cloud: ?')
+    assert gone.value.code == 3 and gone.value.msg.startswith('FALLBACK cloud: ?') and len(logged) == 2
+    logged.clear()   # the launcher cases below count their own fallbacks
     down = run(ExeResult(1, 'REFUSED local claude: no local model server at http://localhost:1 (refused)', ''))
     assert down[0] == 3 and down[1].startswith('FALLBACK cloud: steppy:ci launcher exit 1')
     assert run(ExeResult(3, 'OVERFLOW cloud: local model seats full (1/1: b) -> run this step on the cloud', ''))[1].startswith('FALLBACK cloud: ')
