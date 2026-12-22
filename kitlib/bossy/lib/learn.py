@@ -2,7 +2,7 @@
 -Show; kitty's tools -Stats and -Fixed <text> -Ref <sha>: the one open signal with that exact text (or the only one holding it) is fixed in kit.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha> | -Fixed <g-id> -Ref <sha> (a learny ledger group).
 Exit codes: 0 ok · 1 -Fixed matched no open signal or more than one (listed) · 2 usage.
-Sections: L13-31 record · L34-77 admin · L80-109 verb"""
+Sections: L13-32 record · L35-78 admin · L81-111 verb"""
 import json, re
 import os.path as osp
 
@@ -12,6 +12,7 @@ from bossy.lib import util
 
 # ---- record: signal lines
 KINDS = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win | cost | observed'   # cost: a token / time waste with its size; observed: a person's habit -> the practice store (practice.mine evidence)
+KIND_FOR = {'surprise': 'friction', 'time-sink': 'friction', 'slow': 'cost', 'waste': 'cost', 'error': 'failure', 'bug': 'failure', 'success': 'win', 'lesson': 'idea'}   # words agents guessed (crew "Learn" names events)
 
 
 def _signals(f):
@@ -92,7 +93,8 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
     if show:
         return _show(last)
     if kind and kind not in KINDS.split(' | '):
-        print(f"learn: -Kind {KINDS} (not '{kind}')")
+        near = KIND_FOR.get(kind.lower())
+        print(f"learn: -Kind '{kind}' is not a kind{f' (a {kind.lower()}: -Kind {near})' if near else ''}; kinds: {KINDS}")
         return 2
     if not (skill and kind and text):
         print(f'need -Skill -Kind -Text (Kind: {KINDS}; or -Show; kit-admin: -Stats, -Fixed -Ref; lessons: kitbag.py note)')

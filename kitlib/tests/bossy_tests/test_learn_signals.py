@@ -2,8 +2,9 @@
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area learn-signals. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 
-def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch):
+def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, capsys):
     from bossy.lib import learn, outcomes
+    assert learn.learn(skill='watchy', kind='surprise', text='x') == 2 and '-Kind friction' in capsys.readouterr().out   # a guessed kind names the real one
     tick = iter(range(1, 1000))   # distinct stamps: wall-clock signals can land in one millisecond
     monkeypatch.setattr(learn.log, 'kit_stamp', lambda *a, **k: f'2026-12-05T10:00:00.{next(tick):03d}Z')
     f = learn.paths.kit_path('signals', create=True)

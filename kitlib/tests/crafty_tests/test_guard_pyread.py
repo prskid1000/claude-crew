@@ -464,6 +464,10 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
                f'git -C $C status; C={gone}', f'echo "use C={gone} later"; git -C $C status', f'C={gone} true; git -C $C status'):
         assert run(ok) is None, ok
     assert run(f'git worktree add {gone} x; git -C {gone} status') is None   # made in the same call
+    (tmp_path / 'work' / 'agents' / 'k').mkdir(parents=True)   # faults 2026-12-22: os.chdir() before open(sys.argv[2], 'w') wrote it elsewhere
+    (tmp_path / 'work' / 'agents' / 'k' / 'dump.py').write_text("import os, sys\nout = sys.argv[2]\nos.chdir(sys.argv[1])\nopen(out, 'w')\n", encoding='utf-8')
+    dump = f'cd {tmp_path.as_posix()}/work/agents/k && python -X utf8 dump.py {tmp_path.as_posix()} '
+    assert f'pass {tmp_path.as_posix()}/work/agents/k/o.json' in run(dump + 'o.json') and run(dump + f'{tmp_path.as_posix()}/o.json') is None
     op = "python -X utf8 -c \"print(open('sub/miss.py').read())\""   # python -c opening a missing literal file
     for named in (op, f'git ls-files | grep -i "miss.py"; {op}', f'ls sub/miss.py; {op}'):   # a read of the name writes nothing
         assert 'script-fault path-missing' in str(run(named)), named

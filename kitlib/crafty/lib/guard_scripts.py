@@ -1,14 +1,14 @@
 """Guard rules script-faults, agent-id, file-dumps, base-tools.
 script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
 failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
-under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key or importing a
+under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, a work/ script opening a relative argv path after os.chdir, python -c opening a missing file or key or importing a
 module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref, git of a commit the repo lacks, open(p, 'wb').write(<expr>) emptying p first,
 s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1575 json walk · L1578-1616 edits · L1619-2152 commands · L2154-2211 agent id ·
-  L2213-2263 reads · L2265-2935 base tools"""
+Sections: L29-444 helpers · L447-1591 json walk · L1594-1632 edits · L1635-2173 commands · L2175-2232 agent id ·
+  L2234-2284 reads · L2286-2956 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1019,6 +1019,22 @@ def py_script_miss(path, code, raw='', cwd=None, args=()):
     return deny if 'script-fault py-import)' in deny else None   # the attr / importlib rules read prose in a whole file: python -c only
 
 
+def py_chdir_arg(path, code, args, cwd):
+    """An agent's own script that runs os.chdir() before it opens sys.argv[N] (or a name set from it), given a relative path there
+    -> the deny text (faults 2026-12-22: cat-dump.py changed to the kit root, wrote old-cat.json there, the next step read it from cwd)."""
+    cd = re.search(r'\bos\.chdir\(([^)\n]*)', code)
+    if not cd or not cwd or ('__file__' in cd.group(1) and os.path.normcase(os.path.dirname(path)) == os.path.normcase(os.path.normpath(cwd))):
+        return None   # back to its own folder, which is the cwd: the same place
+    names = {m.group(1): m.group(2) for m in re.finditer(r'^\s*(\w+)\s*=\s*sys\.argv\[\s*(\d+)\s*\]\s*$', code, re.M)}
+    for m in re.finditer(r'\bopen\(\s*(?:sys\.argv\[\s*(\d+)\s*\]|(\w+)\s*[,)])', code[cd.end():]):
+        n = int(m.group(1) or names.get(m.group(2)) or 0)
+        a = args[n - 1] if 0 < n <= len(args) else ''
+        if a and a[:1] != '-' and not re.search(r'[$`~*?]', a) and not is_rooted(a) and not re.match(r'^[A-Za-z]:', a):
+            return (f"kit guard: {_leaf_name(path)} runs os.chdir() before it opens sys.argv[{n}] ({a}, a relative path), so the file is "
+                    f"opened in the folder it changes to, not {cwd}: pass {_join_path(cwd, a).replace(chr(92), '/')} (script-fault path-missing).")
+    return None
+
+
 def _py_try_import(code):
     """An import (statement, import_module, __import__) inside a try body: the code handles its own miss -> True."""
     import ast
@@ -2001,6 +2017,11 @@ def check_script_faults(a, verb=None):
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
             py_f = drive_path(py_arg.replace('\\', '/'))
+            ch_abs = (py_f if re.match(r'^[A-Za-z]:|^/', py_f) else _join_path(cwd, py_f) if cwd else '') if py_f.lower().endswith('.py') else ''
+            if ch_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', ch_abs, re.I) and os.path.isfile(ch_abs) and os.path.getsize(ch_abs) < 200000:
+                with open(ch_abs, encoding='utf-8-sig', errors='replace') as ch_fh:   # a bare name runs from the tracked cwd too
+                    if ch_deny := py_chdir_arg(ch_abs, ch_fh.read(), words[words.index(py_arg) + 1:], cwd):
+                        return ch_deny
             if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
                     and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
                 py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not is_rooted(py_f) else '')
