@@ -144,6 +144,10 @@ def test_reads_run_on_the_real_document(tmp_path):
         assert (bad in hit['deny']) if bad else hit is None, code
     code = "import json,glob\nfor f in glob.glob('D:/x/ev/agents*'):\n    d=json.load(open(f,encoding='utf-8'))\n    for a in d: print(f, a.get('id'))"   # a loop over the glob (faults 2026-12-21)
     assert "a.get('id')" in gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))['deny']
+    code = "import json,glob\nf=glob.glob('D:/x/ev/agents*')[0]\nd=json.load(open(f))\nfor a in d: print(a['id'])"   # v = glob(p)[0]; open(v) (faults 2026-12-22)
+    assert "a['id']" in gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))['deny']
+    doc = glob_save.replace('-c "{}"', "- <<'E'\n{}\nE").format(code)   # python - <<'E': its body is the code
+    assert "a['id']" in gs.check_script_faults({'raw': doc, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
     (tmp_path / 'other.json').write_text('[{"id": 1}]', encoding='utf-8')
     for pat in ('*.json', '*'):   # a wide glob, or a file there now: no layout guess
         code = f"import json,glob\nf=glob.glob('{tmp_path.as_posix()}/{pat}')\nd=json.load(open(f[0],encoding='utf-8'))\nfor a in d: print(a['id'])"
@@ -421,6 +425,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None
     nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
     assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None and 'nearest' in run('cd . 2>&1 && ' + nm)   # a missing folder on the way; an earlier step may make it
+    nl = f"cd {sub.as_posix()} && python -c \"\nimport glob\nprint(glob.glob('nm/p*'))\nprint(open('nm/p.json').read())\n\""   # code on a new line; a printed glob (faults 2026-12-22)
+    assert 'nearest' in run(nl) and run(nl.replace('print(glob', 'g=(glob')) is None
     assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20
     (tmp_path / 'b').mkdir()
     (tmp_path / 'b' / 'real.py').write_text('', encoding='utf-8')

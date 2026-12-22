@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L31-446 helpers · L449-1604 json walk · L1607-1645 edits · L1648-2195 commands · L2197-2254 agent id ·
-  L2256-2306 reads · L2308-2978 base tools"""
+Sections: L31-446 helpers · L449-1609 json walk · L1612-1650 edits · L1653-2202 commands · L2204-2261 agent id ·
+  L2263-2313 reads · L2315-2985 base tools"""
 import base64
 import fnmatch
 import glob
@@ -828,6 +828,7 @@ _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(
                          r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"]\s*,?)*)\]')
 _PY_GLOB = re.compile(r'(?:^|[;\n])\s*(?P<v>\w+)\s*=\s*(?P<e>[^;\n]*?\bglob\.glob\(\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]+)(?P=q)\s*\)[^;\n]*)')
 _PY_GLOB_PICK = re.compile(r'(?P<s>sorted\(\s*)?glob\.glob\([^)]*\)(?(s)\s*\))\s*\[\s*(?P<i>0|-1)\s*\]')
+_PY_PRINT_GLOB = re.compile(r'(?m)^[ \t]*print\((?:glob\.)?glob\([^\n]*$')   # print(glob.glob(p)): a look, no check
 _PY_GLOB_ONLY = re.compile(r'(sorted\(\s*)?glob\.glob\([^)]*\)(?(1)\s*\))|\[\s*(\w+)\s+for\s+\2\s+in\s+glob\.glob\([^)]*\)\s*\]')   # v = glob(p) / sorted(...) / [x for x in ...]
 
 
@@ -1391,7 +1392,9 @@ def py_save_open(code, raw, at, dir_=''):
     fg = None if g or not one else re.search(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]+glob\.glob\(\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]+)(?P=q)\s*\)[ \t]*:', code)   # for f in glob(p): open(f) (faults 2026-12-21)
     gp = (g or fg).group('p') if g or fg else ''
     leaf = _leaf_name(gp).lower()
-    ok = (g and re.fullmatch(r'glob\.glob\([^)]*\)', g.group('e').strip()) and re.search(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", code)
+    pick = g and _PY_GLOB_PICK.fullmatch(g.group('e').strip()) and len(re.findall(rf"\bopen\(\s*{g.group('v')}\s*[,)]", code)) == 1 \
+        and len(re.findall(rf"\b{g.group('v')}\s*=(?!=)", code)) == 1   # v = glob(p)[0]; open(v) (faults 2026-12-22)
+    ok = (pick or g and re.fullmatch(r'glob\.glob\([^)]*\)', g.group('e').strip()) and re.search(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", code)
           or fg and len(re.findall(rf"\bopen\(\s*{fg.group('v')}\s*[,)]", code)) == 1 and not re.search(rf"\b{fg.group('v')}\s*=(?!=)", code))
     if ok and any(n.lower() in leaf and fnmatch.fnmatch(n.lower() + '.json', leaf) for n in names) \
             and not re.search(r'[*?\[]', re.sub(r'[^\\/]*$', '', gp)) \
@@ -1399,8 +1402,8 @@ def py_save_open(code, raw, at, dir_=''):
         if fg:
             out = code[:fg.start()] + f"{fg.group('ind')}{fg.group('v')} = {_SAVE_LIT!r}\n{fg.group('ind')}if 1:" + code[fg.end():]
             return re.sub(rf"\bopen\(\s*{fg.group('v')}(?=\s*[,)])", lambda _m: f'open({_SAVE_LIT!r}', out), _save_doc(), gp
-        out = code[:g.start('e')] + f'[{_SAVE_LIT!r}]' + code[g.end('e'):]
-        out = re.sub(rf"\bopen\(\s*{re.escape(g.group('v'))}\[\s*(0|-1)\s*\]", lambda _m: f'open({_SAVE_LIT!r}', out)
+        out = code[:g.start('e')] + (repr(_SAVE_LIT) if pick else f'[{_SAVE_LIT!r}]') + code[g.end('e'):]
+        out = re.sub(rf"\bopen\(\s*{re.escape(g.group('v'))}" + (r'(?=\s*[,)])' if pick else r'\[\s*(0|-1)\s*\]'), lambda _m: f'open({_SAVE_LIT!r}', out)
         return out, _save_doc(), g.group('p')
     if not m or re.sub(r'\.json$', '', _leaf_name(m.group('f'))) not in names:
         return code, None, ''
@@ -1418,7 +1421,7 @@ def _save_doc():
 
 def _alone(raw, at):
     """Only cd / export / VAR= run before raw[at:] (steps split on && || ; | & newline): no earlier step writes what it reads."""
-    return at >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|\n]|(?<![<>])&(?!>)', raw[:at])[:-1])   # 2>&1 / &> are redirects
+    return at >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|\n]|(?<![<>])&(?!>)', raw[:at].rstrip())[:-1])   # 2>&1 / &> are redirects; rstrip: code opening on a new line (faults 2026-12-22)
 
 
 def py_glob_one(code, dir_, raw='', at=None):
@@ -1459,8 +1462,10 @@ def py_file_read(code, dir_, raw, args=()):
         return im
     at0, src = raw.find(code.strip()[:40]) if raw else 0, code.strip()
     code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_const_open(py_shell_expand(code, raw)), args), dir_, raw, at0), raw, at0, dir_)
-    if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
+    if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', _PY_PRINT_GLOB.sub('', code), re.I):
         return None   # the code checks or lists itself
+    src_n = _PY_PRINT_GLOB.sub('', src)   # a printed glob guards no open and names no file twice (faults 2026-12-22)
+    raw_n = raw.replace(src, src_n) if src in raw else raw
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
              if not re.search(r'^\s*,\s*[\'"][^\'"]*[wax+]|\bmode\s*=\s*[\'"][^\'"]*[wax+]', m.group('rest'), re.I)]   # a write mode: made here
     loops = []
@@ -1482,7 +1487,7 @@ def py_file_read(code, dir_, raw, args=()):
         if not p or os.path.isfile(p):
             continue
         leaf = _leaf_name(p)
-        if _named_twice(raw, leaf, src):
+        if _named_twice(raw_n, leaf, src_n):
             continue   # named twice: an earlier step may write it (a grep / ls / git ls-files of it writes nothing: faults 2026-12-11)
         up = _split_path(p)
         if not up or not _split_path(up):
@@ -1491,7 +1496,7 @@ def py_file_read(code, dir_, raw, args=()):
             have, miss = up, ''
             while have and _split_path(have) and not os.path.isdir(have):
                 have, miss = _split_path(have), _leaf_name(have)
-            if have and _split_path(have) and _alone(raw, at0) and not _named_twice(raw, miss, src):   # an earlier step (npm ci, clone, unzip) may make it
+            if have and _split_path(have) and _alone(raw, at0) and not _named_twice(raw_n, miss, src_n):   # an earlier step (npm ci, clone, unzip) may make it
                 return {'deny': f'kit guard: the python code opens {f}, but the folder {up} does not exist (nearest existing: {have}): Glob the real file there first (script-fault path-missing).'}
             continue
         stem = leaf[:6]
@@ -1882,6 +1887,7 @@ def check_script_faults(a, verb=None):
                     '(script-fault sh-quote).')
     ms_ins, ms_from, ms_why = [], 0, None   # msys rewrite: each bad segment's place in the command (in order)
     py_notes = []   # py_file_read notes (keys a .get never finds)
+    py_docs = (m.group(3) for m in _PY_DOC.finditer(raw))   # python - <<'E' bodies, in command order
     if tool == 'PowerShell':   # ref-ok: the tool name
         ps_dir = cwd0
         for c in ps_cmds():
@@ -2097,7 +2103,8 @@ def check_script_faults(a, verb=None):
                             f'drop the word, or skip it in the loop ([ -e "${lv.group(1)}" ] || continue) (script-fault path-missing).')
         if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
             return nm
-        if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw, pa or ())):
+        pd = next(py_docs, None) if is_bash and re.match(r'py(thon[\d.]*)?$', leaf) and '<<doc' in seg else None   # its body is the code (faults 2026-12-22)
+        if is_bash and (pc := py_code(words) or pd) and (fr := py_file_read(pc, cwd, raw, pa or ())):
             if fr.get('deny'):
                 return fr['deny']
             py_notes.append(fr['note'])
