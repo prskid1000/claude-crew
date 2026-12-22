@@ -284,6 +284,8 @@ def test_import_misses(tmp_path):
     assert part and 'vmod_d.py, which imports kbx' in part['deny']   # a part's import its module's own inserts miss (faults 2026-12-22)
     (lib / 'pokey' / 'vmod.py').write_text("import sys\ndef cfg():\n    sys.path.insert(0, osp.join(K, 'kitlib', 'bossy'))\n_part('d')\n", encoding='utf-8')
     assert gs.py_file_read("import sys; sys.path.insert(0, '.'); import vmod", k + '/pokey', '') is None   # a line names its folder
+    (lib / 'pokey' / 'vmod.py').write_text("import sys\n_part('d')\ndef cfg():\n    sys.path.insert(0, osp.join(K, 'kitlib', 'bossy'))\n", encoding='utf-8')
+    assert 'which imports kbx' in gs.py_file_read("import sys; sys.path.insert(0, '.'); import vmod", k + '/pokey', '')['deny']   # a line after the part runs too late
 
 
 def test_devtools_loads_under_a_free_name():

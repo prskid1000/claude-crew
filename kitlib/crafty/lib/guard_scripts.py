@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1570 json walk · L1573-1611 edits · L1614-2147 commands · L2149-2206 agent id ·
-  L2208-2258 reads · L2260-2925 base tools"""
+Sections: L29-444 helpers · L447-1575 json walk · L1578-1616 edits · L1619-2152 commands · L2154-2211 agent id ·
+  L2213-2263 reads · L2265-2930 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1236,8 +1236,13 @@ def _py_part_miss(n, f, src, path):
     if not lib:
         return None
     fd, stem = os.path.dirname(f), os.path.basename(f)[:-3]
-    sets = ' '.join(re.findall(r'(?m)^.*\bsys\.path\b.*$', src)).replace('"', "'")
-    for x in dict.fromkeys(_PY_PART.findall(src)):
+    seen = set()
+    for m in _PY_PART.finditer(src):
+        x, before = m.group(1), src[:m.start()]   # only lines above this _part ran before it (a later function's insert is too late)
+        if x in seen:
+            continue
+        seen.add(x)
+        sets = ' '.join(re.findall(r'(?m)^.*\bsys\.path\b.*$', before)).replace('"', "'")
         try:
             with open(os.path.join(fd, f'{stem}_{x}.py'), encoding='utf-8', errors='replace') as fh:
                 part = fh.read()
@@ -1245,14 +1250,14 @@ def _py_part_miss(n, f, src, path):
             continue
         for a, b in _PY_TOPIMP.findall(part):
             top = (a or b).split('.')[0]
-            if _is_std(top) or re.search(rf'(?m)^(from|import)\s+{re.escape(top)}\b', src):
+            if _is_std(top) or re.search(rf'(?m)^(from|import)\s+{re.escape(top)}\b', before):
                 continue   # stdlib, or already in sys.modules
             home = next((d for d in [lib] + [os.path.join(lib, s) for s in _ls(lib, True)] if pf.find_spec(top, [d])), '')
-            if not home or pf.find_spec(top, path + [fd]) or f"'{os.path.basename(home)}'" in sets:
+            if not home or pf.find_spec(top, path + [fd]) or re.search(rf"[/\\']{re.escape(os.path.basename(home))}'", sets):
                 continue
             kl = home.replace('\\', '/')
             return {'deny': f'kit guard: {n} ({f}) runs its part {stem}_{x}.py, which imports {top} at load, but no sys.path line of {stem}.py '
-                            f'puts {kl} on it (ModuleNotFoundError): add it beside {stem}.py\'s top-level sys.path edit (script-fault py-import).'}
+                            f'above _part({x!r}) puts {kl} on it (ModuleNotFoundError): add it beside {stem}.py\'s top-level sys.path edit (script-fault py-import).'}
     return None
 
 
