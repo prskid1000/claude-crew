@@ -682,8 +682,9 @@ def test_tracker_flags(kit_env, capsys):
             tracker_verb._tracker(argv)
         assert e.value.code == 2 and e.value.msg.startswith(want), e.value.msg
     assert tracker_verb._tracker(['find', 'x']) == 2 and '`list' in capsys.readouterr().out   # a guessed search verb names list
-    for h in ('-h', '--help'):   # help prints the usage line, exit 0 (g-97a1fead)
+    for h in ('-h', '--help', '-help', '-?'):   # help prints the usage line, exit 0 (g-97a1fead)
         assert tracker_verb._tracker(['comment', h]) == 0 and capsys.readouterr().out.startswith('usage: crafty.py tracker')
+    assert tracker_verb._parse(['comment', '1', '-Text', '-h'])[1] == {'Text': '-h'}   # a flag value -h is text, not help
     assert tracker_verb._parse(['view', '-Type', 'jira', '86x', '-DryRun']) == (['view', '86x'], {'Type': 'jira', 'DryRun': True}, '')
     assert tracker_verb._parse(['view', '-Text'])[2] == '-Text'   # a valued flag without a value is refused
     assert tracker_verb._tracker(['bug', '-Parent', 'p1', '-Key', 'qa-x', '-Name', 'n']) == 2   # a missing -Text: usage

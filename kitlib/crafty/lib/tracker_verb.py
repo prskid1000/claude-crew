@@ -372,10 +372,10 @@ def tracker_(*argv):
 
 
 def _tracker(argv):
-    if any(a in ('-h', '--help', '-help', '-?') for a in argv):   # g-97a1fead: help is usage, not an unknown option
+    pos, opt, bad = _parse(argv)
+    if bad.lower() in ('-h', '-help') or '--help' in pos or '-?' in pos:   # g-97a1fead: help is usage, not an unknown option
         print(USAGE)
         return 0
-    pos, opt, bad = _parse(argv)
     if bad:
         if bad[1:].lower() in (k.lower() for k in VALUED):
             cli.stop(f'tracker: {bad} needs a value', 2)
