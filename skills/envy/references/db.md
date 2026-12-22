@@ -2,10 +2,10 @@
 Sections: L11-19 Migration tool · L21-61 DB marks, restore, seed · L63-65 Test data · L67-71 DB temp · L73-76 DB buffer pool ·
   L78-117 Tenants
 
-Read by: datay, devy (test data, migrations), the coordinator (owner verbs), kitty.
-- `db.engine` = a `lib/db_engines.py` adapter (kind db-engine; missing verb refuses). Cascade guard and schema tenants need
-  mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver, sqlite, oracle, search engines) revert
-  the scopes whole.
+Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
+- `db.engine`: a `lib/db_engines.py` adapter (kind db-engine; a missing verb refuses). The cascade guard and schema tenants
+  need mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver, sqlite, oracle, search
+  engines) revert the scopes whole.
 - Scopes: `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
 
 ## Migration tool (kind migration)
@@ -19,8 +19,8 @@ Read by: datay, devy (test data, migrations), the coordinator (owner verbs), kit
   start) | cmd (`db.migrations.cmd`, {tenant}) | none.
 
 ## DB marks, restore, seed
-- Mark = binlog position (or snapshot) + the code live then: `mark -Name <n>` by hand, `release-<n>` before each release's
-  code first runs, `use-<agent>` at each new lease.
+- A mark is a binlog position (or snapshot) plus the code live then: `mark -Name <n>` by hand, `release-<n>` before each
+  release's code first runs, `use-<agent>` at each new lease.
 - Baseline (`baseline-<nnnn>`, 2 kept): an init's copy, a green `seed`, a DB start with none; then in place when clean after
   a release or lease: no train, layer, lease or hold; seed and the seed file's `clean` [ { name, sql, expect `^0$` } ] green
   (none: never); tool verb `unmerged` empty.
@@ -84,7 +84,7 @@ Read by: datay, devy (test data, migrations), the coordinator (owner verbs), kit
   verify }).
 - `tenant orphans [-DryRun]` (also `restore.after`), after a mark, drops: `links` [{ table, tenant, column, target
   `<table>.<column>` }] rows of no target; column: rows no registry row names; instance: `links` of no instance.
-- Kept = `keep` or a name in `keepFrom` (default none; files, { file, keys }, `builtin:kit-config` / `builtin:targets` /
+- Kept: tenants `keep` or `keepFrom` names (default none; files, { file, keys }, `builtin:kit-config` / `builtin:targets` /
   `builtin:seed`); no keep source refuses. Drop takes a mark first.
 - Drop: refused while a lease, hold or train is on; per tenant one transaction (registry row, its FK children, `tables` rows
   by id / name column (an id column with an FK to another table: only through that FK), users no staying tenant has), then
