@@ -336,6 +336,11 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     runs[0].update(pending=0, notTested=1)
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None   # an incomplete result
     runs[0]['notTested'] = 0   # a selection of that task: left out with the run that tested it
+    from pokey.lib import common   # crafty's task_waits_on gives {waitsOn, wave}: a prerequisite not live holds the task
+    with monkeypatch.context() as mp:
+        mp.setattr(common, '_hook', lambda n: lambda tid, tk: {'waitsOn': ['p1'], 'wave': ''})
+        mp.setattr(prepare, 'read_state', lambda f: {'track': {'mrs': ['b!2']}})
+        assert prepare.waits_on_not_live('t1', {}, 'hm-st', lambda mrs, t: [{'mr': 'b!2', 'state': 'NOT-DEPLOYED'}]) == ['p1']
     from _kit import tracker
     from pokey.lib import targets
     monkeypatch.setattr(tracker, 'get_task', lambda t: {'name': 'one', 'description': 'x'})

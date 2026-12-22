@@ -42,7 +42,7 @@ class Seats:
 
     def locked(self):
         """The seats store's machine-wide lock (Windows: the named mutex; elsewhere the seats.lock file); a dead holder hands it over."""
-        return machine_lock('Global\\claude-qa-seats', path=self.lock)
+        return machine_lock('Global\\claude-qa-seats', timeout=None if os.name == 'nt' else 120, path=self.lock)   # POSIX: a hung holder fails after 130 s
 
     def lease_live(self, o, f):
         """Return True if seat lease is live (6 h limit without holderPid, else checks holder PID and run liveness)."""

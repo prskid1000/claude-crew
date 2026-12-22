@@ -29,7 +29,7 @@ import os.path as osp
 PIPE = 4   # bump when a stage's output changes: old indexes are rebuilt
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
-sys.path[:0] = [p for p in (osp.join(KIT, 'kitlib'),) if p not in sys.path]   # run as a script: kitlib/pokey only
+sys.path[:0] = [p for p in (osp.join(KIT, 'kitlib'), osp.join(KIT, 'kitlib', 'bossy')) if p not in sys.path]   # a script has kitlib/pokey only; the parts import kitbag
 from _kit import locks   # noqa: E402
 from _kit.config import effective, merge_config as merge   # noqa: E402
 from _kit.jsonio import read_json as load_json, write_atomic   # noqa: E402

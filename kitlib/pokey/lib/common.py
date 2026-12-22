@@ -1,6 +1,6 @@
 """pokey shared helpers: member access, number text, secrets, kit commands and the crafty task-items / process-gates hooks.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L10-16 values · L19-44 secrets · L47-52 kit commands · L55-106 crafty hooks"""
+Sections: L10-16 values · L19-44 secrets · L47-52 kit commands · L55-107 crafty hooks"""
 import contextlib, importlib, re, sys
 
 from _kit.config import BIRDS, bird_name   # noqa: F401  (pokey targets imports bird_name from here)
@@ -95,7 +95,8 @@ def task_key(task_id):
 
 def task_waits_on(tid, tk=None):
     """Task ids this task waits on (task index order.waitsOn and the kit:order block)."""
-    return _hook('task_waits_on')(tid, tk)
+    r = _hook('task_waits_on')(tid, tk)
+    return list((r.get('waitsOn') if isinstance(r, dict) else r) or [])   # crafty returns {waitsOn, wave}
 
 
 def say(*lines):
