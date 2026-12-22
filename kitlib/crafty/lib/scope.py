@@ -2,7 +2,7 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-33 glob_rx · L36-41 scope_outside · L44-48 _mr_call · L51-57 _files_of · L60-133 scope"""
+Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-115 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
@@ -10,27 +10,9 @@ from _kit import cli, clock, host as khost, params, status
 from _kit.config import split_list
 from _kit.jsonio import read_json, write_atomic
 from _kit.log import read_log, write_log
-from _kit.paths import kit_path, kit_stamp
+from _kit.paths import glob_rx, kit_path, kit_stamp
 
 TEST_PATH_RX = re.compile(r'(?i)(^|/)(tests?|__tests__|specs?|cypress|e2e|fixtures?)/|[._-](test|spec|cy)\.\w+$|Tests?\.\w+$|(^|/)test_[^/]+\.py$')
-
-
-def glob_rx(g):
-    """** any folders, * ? in one name, {a,b} (spaces after a comma ignored), a trailing / all below -> an anchored regex."""
-    g = re.sub(r'^\./', '', g.strip().replace('\\', '/'))
-    if g.endswith('/'):
-        g += '**'
-
-    def part(s):
-        out = []
-        for t in re.split(r'(\*\*/?|\*|\?)', s):
-            out.append({'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]'}.get(t, re.escape(t)))
-        return ''.join(out)
-    bits = []
-    for b in re.split(r'(\{[^{}]*\})', g):
-        m = re.fullmatch(r'\{(.*)\}', b)
-        bits.append('(?:' + '|'.join(part(x.strip()) for x in m.group(1).split(',')) + ')' if m else part(b))
-    return '^' + ''.join(bits) + r'\Z'
 
 
 def scope_outside(files, globs):

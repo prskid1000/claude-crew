@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29-60 basics · L63-171 kinds · L174-391 helpers · L394-579 verbs · L582-665 refs · L668-879 repos
+Sections: L30-59 basics · L62-170 kinds · L173-390 helpers · L393-578 verbs · L581-664 refs · L667-878 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -10,6 +10,7 @@ import urllib.parse
 
 from . import adapters, paths
 from .config import conf, setting, split_list, value
+from .fmt import as_list
 
 LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
 LAST_ERROR = ''       # $global:KitHostError
@@ -40,9 +41,7 @@ def _s(v):
     return str(v)
 
 
-def _list(x):
-    """A value as a list: None -> [], a list as it is, any other value -> [value] (an API field that is one item or many)."""
-    return [] if x is None else (x if isinstance(x, list) else [x])
+_list = as_list   # an API field that is one item or many (vendors import it)
 
 
 def _fail(msg):
@@ -807,7 +806,7 @@ def wip_refusal(d, sha, br, main, head):
         return f'{br} shares no history with {main}: start a fresh branch off {main} and carry the work over'
     fp = g('merge-base', '--fork-point', main, sha).out.strip()   # the reflog keeps main's pre-rewrite tips
     old = fp if fp and g('merge-base', '--is-ancestor', fp, main).code else ''
-    kit = osp.exists(osp.join(d, 'kitlib', 'bossy', 'kitbag.py'))   # the kit: one fast-forward line, and public
+    kit = paths.is_kit_tree(d)   # the kit: one fast-forward line, and public
     if kit and not old:   # no usable fork point: a branch commit twins a tree main gained after the shared base
         trees = set(g('log', '--format=%T', '-n', '3000', main, '--not', g('merge-base', sha, main).out.strip()).out.split())
         old = next((p[0] for p in (ln.split() for ln in g('log', '--format=%H %T', '-n', '3000', f'{main}..{head}').out.splitlines()) if len(p) == 2 and p[1] in trees), '')

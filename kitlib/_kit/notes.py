@@ -7,12 +7,12 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L17-159 model · L162-403 select · L406-578 hook · L581-890 write · L893-1024 tidy · L1027-1328 migrate ·
-  L1331-1446 render"""
+Sections: L17-155 model · L158-399 select · L402-573 hook · L576-885 write · L888-1019 tidy · L1022-1323 migrate ·
+  L1326-1441 render"""
 import json, os, re, time
 import os.path as osp
 
-from _kit import config, jsonio, log, net, paths, proc
+from _kit import config, fmt, jsonio, log, net, paths, proc
 
 # ---- model: files, levels, front matter, hits
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
@@ -29,10 +29,6 @@ STOP = frozenset('a an the and or of to in on for with is are be it its this tha
 
 def today():
     return time.strftime('%Y-%m-%d')
-
-
-def tok(s):
-    return (len(s.encode('utf-8')) + 3) // 4
 
 
 def is_worktree(kit=None):
@@ -312,10 +308,10 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
         if not n.get('protect') and any(x.strip() for x in b[1:]):
             n = dict(n, body=b[0] + f" (more: kitbag.py note show {n['id']})")
         ln = line(n, u) + (f" · when: unreadable {', '.join(miss)}, loaded" if miss else '')
-        if len(out) >= max_ or used + tok(ln) > cap:
+        if len(out) >= max_ or used + fmt.tokens(ln) > cap:
             return out, cand[i:]
         out.append(ln)
-        used += tok(ln)
+        used += fmt.tokens(ln)
     return out, []
 
 
@@ -414,9 +410,8 @@ def globs(n):
 
 
 def glob_re(g):
-    """A ** glob -> a case-insensitive regex on a '/' path."""
-    out = re.sub(r'\\\*\\\*/|\\\*\\\*|\\\*|\\\?', lambda m: {'\\*\\*/': '(?:.*/)?', '\\*\\*': '.*', '\\*': '[^/]*', '\\?': '[^/]'}[m.group(0)], re.escape(g))
-    return re.compile('^' + out + '$', re.I)   # the whole path: never a suffix of a folder name
+    """A ** glob -> a case-insensitive regex on a '/' path (the whole path: never a suffix of a folder name)."""
+    return re.compile(paths.glob_rx(g, ci=True))
 
 
 def _mt(f):
@@ -443,7 +438,7 @@ def index(kit=None):
     if isinstance(old, dict) and old.get('dirs') == ds and max(map(_mt, ds), default=0) < old.get('built', 0):
         return old
     u = use(kit)
-    ent = lambda n: dict(id=n['id'], roles=n['roles'], line=line(n, u), tok=tok(line(n, u)), at=_mt(n['path']), day=n['created'])
+    ent = lambda n: dict(id=n['id'], roles=n['roles'], line=line(n, u), tok=fmt.tokens(line(n, u)), at=_mt(n['path']), day=n['created'])
     top = sorted((n for n in live_notes(kit) if n['body']), key=lambda n: rank(n, u))   # the hooks run in the kit's workspace
     idx = {'dirs': ds, 'built': t0, 'path': [dict(ent(n), globs=globs(n)) for n in top if n['load'] == 'path' and n['kind'] != 'rule' and globs(n)],
            'live': [ent(n) for n in top if n['load'] in ('always', 'start') and not n['repos']]}   # a repo's always notes: its generated CLAUDE.md

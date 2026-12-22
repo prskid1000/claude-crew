@@ -7,15 +7,15 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-443 helpers · L446-636 reads · L639-1111 writes · L1114-1228 prior ·
-  L1231-1399 ask bugs
+Sections: L35-84 hooks · L87-169 setup · L172-439 helpers · L442-632 reads · L635-1107 writes · L1110-1224 prior ·
+  L1227-1395 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
 from urllib.parse import quote, unquote
 
 from . import adapters
-from .clock import minutes_since
+from .clock import minutes_since, parse
 from .config import conf, setting, value, vocab
 from .jsonio import locked, read_state, read_text, update_task_index, write_atomic
 from .log import write_log
@@ -267,12 +267,8 @@ def tr_date(d):
         return ''
     if re.match(r'^\d{10,}$', str(d)):
         return dt.datetime.fromtimestamp(int(d) / 1000, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
-    try:
-        t = dt.datetime.fromisoformat(str(d).replace('Z', '+00:00'))
-        t = t.astimezone(dt.timezone.utc) if t.tzinfo else t.astimezone().astimezone(dt.timezone.utc)
-        return t.strftime('%Y-%m-%dT%H:%M:%S')
-    except ValueError:
-        return str(d)
+    t = parse(d)
+    return t.astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S') if t else str(d)
 
 
 def tr_prio(p):

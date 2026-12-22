@@ -553,6 +553,14 @@ def test_refused_shape_hits(mods):
     assert mods[0].refused_shape_hits(ls) == [1, 2]
 
 
+def test_clock_parse_hits(mods):
+    """CLOCK-PARSE: fromisoformat / strptime under the scope hit; clock.py, a comment, clock-ok, other areas and non-.py miss."""
+    ls = ['t = dt.datetime.fromisoformat(s)', '# fromisoformat(s)', 'd = datetime.strptime(s, f)   # clock-ok: git date', 'x = time.strptime(s)']
+    hits = mods[0].clock_parse_hits
+    assert hits('kitlib/_kit/log.py', ls) == [1, 4] and hits('kitlib/_kit/clock.py', ls) == [] and hits('kitlib/_kit/x.md', ls) == []
+    assert hits('kitlib/bossy/lib/storage.py', ls) == []   # outside the scope until its area moves
+
+
 def test_hidden_window_hits(mods):
     """HIDDEN-WINDOW: a detached spawn, per-call window flags, os.system, a spawning file without _kit, a node child without
     windowsHide hit; proc.spawn_hidden and a plain subprocess call under _kit miss (owner 2026-12-04/05 popups)."""

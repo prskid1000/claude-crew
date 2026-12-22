@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
-  L414-1118 load · L1120-1684 lint · L1686-2025 lint command · L2027-2157 audit · L2159-2190 registry · L2192-2249 runOn ·
-  L2251-2337 tools · L2339-3107 parity · L3109-3377 arch lint · L3379-3521 prose · L3523-3720 code · L3722-3962 sections ·
-  L3964-4039 budget · L4041-4317 migrate · L4319-4461 plugins · L4463-4656 state lint · L4658-4725 main"""
+  L414-1118 load · L1120-1699 lint · L1701-2040 lint command · L2042-2172 audit · L2174-2205 registry · L2207-2264 runOn ·
+  L2266-2352 tools · L2354-3122 parity · L3124-3392 arch lint · L3394-3536 prose · L3538-3735 code · L3737-3977 sections ·
+  L3979-4054 budget · L4056-4332 migrate · L4334-4476 plugins · L4478-4671 state lint · L4673-4740 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1273,6 +1273,17 @@ def refused_shape_hits(ls):
     return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and 'refused-ok' not in line and rx.search(line)]
 
 
+CLOCK_PARSE_SCOPE = ('kitlib/_kit/',)   # each area joins once its copies move onto _kit.clock
+
+
+def clock_parse_hits(path, ls):
+    """CLOCK-PARSE: line numbers of a fromisoformat / strptime call in a .py file under CLOCK_PARSE_SCOPE, outside _kit/clock.py;
+    a comment and a '# clock-ok: <why>' line pass."""
+    if not (path.endswith('.py') and path.startswith(CLOCK_PARSE_SCOPE)) or path.endswith('_kit/clock.py'):
+        return []
+    return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and 'clock-ok' not in line and re.search(r'\b(?:fromisoformat|strptime)\(', line)]
+
+
 def hidden_window_hits(ext, ls, path=''):
     """HIDDEN-WINDOW: (line no, why) of each start of a program that can put a console window on the desktop (path: kit-relative)."""
     out, text, test = [], '\n'.join(ls), path.replace('\\', '/').startswith(('tests/', 'kitlib/tests/'))
@@ -1545,6 +1556,10 @@ def lint(k, g=None, org_terms=None):
         if f.startswith('kitlib/') and f.endswith('.py') and not f.startswith('kitlib/tests/'):
             for ln in refused_shape_hits(k.texts.get(f, '').splitlines()):
                 bad('REFUSED-SHAPE', f'{f}:{ln}', 'a refusal without its verb: print REFUSED <verb>: <why>; <fix> and exit 1 (kit-admin.md "Shapes")')
+    # ---- time text has one parser: _kit.clock (aware results, None on bad text)
+    for f in counted:
+        for ln in clock_parse_hits(f, k.texts.get(f, '').splitlines()):
+            bad('CLOCK-PARSE', f'{f}:{ln}', 'fromisoformat / strptime outside _kit/clock.py: use _kit.clock.parse (None on bad text) or clock.since (-Since text)')
     # ---- a shell started without a hidden window opens a console on the owner's screen
     # (Windows Terminal hosts every new visible console); a detached child, or a scheduled task's action, has no console to inherit
     for f in counted:

@@ -1,12 +1,12 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14-177 git-host · L180-259 ci
+Sections: L14-172 git-host · L175-254 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
-import datetime as dt
 import json, re
 
 from .. import adapters, host
+from ..clock import MIN, parse
 from ..config import dig as _g, value
 from ..host import _list, _s, enc
 
@@ -22,11 +22,6 @@ def az(repo, path, method='GET', body=None):
     o, p, r = _parts(repo)
     u = f"{o}/{'' if path.startswith('/') else p + '/'}_apis/{path.lstrip('/').replace('{repo}', enc(r))}"
     return host.rest('https://dev.azure.com', 'AZURE_DEVOPS_EXT_PAT', 'basic', method, f"{u}{'&' if '?' in u else '?'}api-version=7.1", body)
-
-
-def _when(s):
-    t = dt.datetime.fromisoformat(_s(s).replace('Z', '+00:00'))
-    return t if t.tzinfo else t.astimezone()
 
 
 def az_sha(repo, ref):
@@ -66,7 +61,7 @@ def _mr_list(a, v):
         q = _s(a.get('search')).lower()   # searchIn title,source_branch: the branch name matches too
         if q and q not in _s(m['title']).lower() and not ('source_branch' in _s(a.get('searchIn')) and q in _s(m['source_branch']).lower()):
             continue
-        if a.get('updated_after') and not (m.get('updated_at') and _when(m['updated_at']) >= _when(a['updated_after'])):
+        if a.get('updated_after') and not (m.get('updated_at') and (parse(m['updated_at']) or MIN) >= (parse(a['updated_after']) or MIN)):
             continue
         if a.get('author_username') and m.get('author') != a['author_username']:
             continue

@@ -101,7 +101,7 @@ def net_count(retry=False, check=False):
     from .locks import _lock_byte, try_hold
     from .paths import kit_path
     f = kit_path('net-budget', create=True)
-    lock, now = f + '.lock', datetime.datetime.now()
+    lock, now = f + '.lock', datetime.datetime.now()   # a rate window: the wall clock, never the KIT_NOW test clock
     m, ok, fd = now.strftime('%Y%m%d%H%M'), True, None
     for _ in range(20):
         fd = try_hold(lock)

@@ -1,11 +1,11 @@
 """Paths (kitbag.py kit_path): every runtime / durable path by name from kit.example.json _paths.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L24-32 kit_stamp · L35-46 runtime_dir · L49-64 kit_path · L67-69 slug · L72-77 fnv · L80-83 hash_text ·
-  L86-88 task_id_ok · L91-93 task_file · L96-106 checkpoint_file · L109-123 common_dir · L126-130 main_clone ·
-  L133-135 wt_kit_root"""
-import datetime, json, os, re
+Sections: L24-54 places · L57-83 names · L86-107 files · L110-181 trees"""
+import json, os, re
 import os.path as osp
+
+from .clock import EPOCH_TICKS, stamp as kit_stamp   # noqa: F401  (stored times: one writer, _kit.clock)
 
 KIT_DIR = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # kitlib/_kit/ -> <kit>
 SKILLS = osp.join(KIT_DIR, 'skills')   # skill docs + machine files (kit.local.json, targets.local.json)
@@ -21,17 +21,7 @@ if not os.environ.get('GIT_HTTP_LOW_SPEED_LIMIT'):   # < 1 KB/s for 30 s = abort
 os.environ.setdefault('GIT_SSH_COMMAND', 'ssh -o BatchMode=yes -o ConnectTimeout=15')
 
 
-def kit_stamp(kind='stored', t=None):
-    """Format timestamp as stored UTC ISO ms ('Z'), UTC filename stamp, day stamp, or local HH:MM display."""
-    t = t or datetime.datetime.now(datetime.timezone.utc)
-    if t.tzinfo is None:
-        t = t.astimezone()
-    u = t.astimezone(datetime.timezone.utc)
-    if kind == 'stored':
-        return u.strftime('%Y-%m-%dT%H:%M:%S.') + f'{u.microsecond // 1000:03d}Z'
-    return {'file': u.strftime('%Y%m%d-%H%M%S'), 'day': u.strftime('%Y%m%d'), 'display': t.astimezone().strftime('%Y-%m-%d %H:%M')}[kind]
-
-
+# ---- places: runtime and durable kit paths by name
 def runtime_dir(kit=None):
     """Resolve kit runtime directory (CLAUDE_RUNTIME env override, else <kit>/<runtimeDir>)."""
     k = osp.normpath(kit or KIT_DIR)
@@ -64,6 +54,7 @@ def kit_path(name, create=False, kit=None):
     return p
 
 
+# ---- names: slugs, hashes, mtime ticks
 def slug(text):
     """ConvertTo-KitSlug: kit-made names (dir, briefs, checkpoints)."""
     return re.sub(r'[^a-z0-9.]+', '-', str(text or '').lower()).strip('-.')
@@ -77,12 +68,22 @@ def fnv(s):
     return f'{h:08x}'
 
 
-def hash_text(text, algorithm='SHA256'):
-    """Compute uppercase hex digest (MD5 | SHA1 | SHA256) of UTF-8 text."""
+def hash_text(text, algorithm='SHA256', n=0):
+    """Compute uppercase hex digest (MD5 | SHA1 | SHA256) of UTF-8 text; n > 0: its first n characters (a short id)."""
     import hashlib
-    return hashlib.new(algorithm.lower(), str(text or '').encode('utf-8')).hexdigest().upper()
+    h = hashlib.new(algorithm.lower(), str(text or '').encode('utf-8')).hexdigest().upper()
+    return h[:n] if n > 0 else h
 
 
+def file_ticks(path):
+    """A file's mtime as .NET UTC ticks (exact, from st_mtime_ns); None when it is missing."""
+    try:
+        return os.stat(path).st_mtime_ns // 100 + EPOCH_TICKS
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+# ---- files: task and checkpoint files
 def task_id_ok(task):
     """Return True if value looks like a task ID rather than a flag name or blank string."""
     return bool(re.match(r'^[^-\s]', str(task or '')))
@@ -106,6 +107,7 @@ def checkpoint_file(agent, run='', write=False):
     return (files + [osp.join(d, 'resume.json')])[0]
 
 
+# ---- trees: git dirs, kit clones, path compare, globs
 def common_dir(d):
     """Resolve git common directory for a checkout from `.git` without spawning git (None if not a repo)."""
     dot = osp.join(d, '.git')
@@ -133,3 +135,47 @@ def main_clone(kit=None):
 def wt_kit_root(kit=None):
     """Return `<workspace>/.kit-worktrees` root for kit worktrees."""
     return osp.join(osp.dirname(main_clone(kit)), '.kit-worktrees')
+
+
+def full(p):
+    """A path to compare: absolute, no trailing slash ('' for none); same() adds the case rule."""
+    if p is None or p == '':
+        return ''
+    return osp.abspath(str(p)).rstrip('\\/')
+
+
+def same(a, b):
+    """True when a and b name one place (absolute, trailing slash and, on Windows, case ignored); False when either is empty."""
+    return bool(a) and bool(b) and osp.normcase(full(a)) == osp.normcase(full(b))
+
+
+def walk_up(d, stop=None):
+    """d and each parent folder, nearest first, up to stop (included; same() compare) or the drive root."""
+    x = full(d)
+    while x:
+        yield x
+        up = osp.dirname(x)
+        if (stop and same(x, stop)) or not up or up == x:
+            return
+        x = up
+
+
+def is_kit_tree(d):
+    """True when d is a kit checkout (main clone or worktree): it holds kitlib/bossy/kitbag.py."""
+    return bool(d) and osp.isfile(osp.join(d, 'kitlib', 'bossy', 'kitbag.py'))
+
+
+def glob_rx(g, ci=False):
+    """** any folders, * ? in one name, {a,b} (spaces after a comma ignored), a trailing / all below -> an anchored regex text;
+    ci: case ignored (a '(?i)' prefix)."""
+    g = re.sub(r'^\./', '', str(g).strip().replace('\\', '/'))
+    if g.endswith('/'):
+        g += '**'
+
+    def part(s):
+        return ''.join({'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]'}.get(t, re.escape(t)) for t in re.split(r'(\*\*/?|\*|\?)', s))
+    bits = []
+    for b in re.split(r'(\{[^{}]*\})', g):
+        m = re.fullmatch(r'\{(.*)\}', b)
+        bits.append('(?:' + '|'.join(part(x.strip()) for x in m.group(1).split(',')) + ')' if m else part(b))
+    return ('(?i)' if ci else '') + '^' + ''.join(bits) + r'\Z'

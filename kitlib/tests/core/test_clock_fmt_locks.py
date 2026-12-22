@@ -19,7 +19,44 @@ def test_clock_parse_now_minutes(monkeypatch):
     monkeypatch.setenv('KIT_NOW', '2026-12-04T10:30:00Z')
     assert clock.now() == z.replace(microsecond=0) + dt.timedelta(minutes=30) and clock.now(naive=True).tzinfo is None
     assert round(clock.minutes_since('2026-12-04T10:00:00Z')) == 30 and clock.minutes_since(None) is None
+    assert clock.minutes_since('junk', missing=float('inf')) == float('inf')
     assert leases._now() == clock.now()   # parity: _kit.clock.now honours the fake clock in leases too
+    from _kit import paths
+    assert paths.kit_stamp() == clock.stored() == '2026-12-04T10:30:00.000Z' and clock.stamp('file') == '20261204-103000'
+
+
+def test_clock_since_ticks(monkeypatch):
+    monkeypatch.setenv('KIT_NOW', '2026-12-04T10:30:00Z')
+    at = clock.now()
+    assert clock.since('90m') == at - dt.timedelta(minutes=90) and clock.since('2h') == at - dt.timedelta(hours=2)
+    assert clock.since('3') == clock.since('3d') == at - dt.timedelta(days=3) and clock.since('') is None
+    assert clock.since('2026-12-01T00:00:00Z') == clock.parse('2026-12-01T00:00:00Z') and clock.since('2026-12-01').tzinfo
+    for bad in ('5w', 'yesterday', '-2h'):
+        with pytest.raises(ValueError):
+            clock.since(bad)
+    assert clock.net_ticks('1970-01-01T00:00:00Z') == clock.EPOCH_TICKS and clock.net_ticks(1.5) == clock.EPOCH_TICKS + 15000000
+    assert clock.net_ticks('0001-01-01T00:00:00Z') == 0 and clock.net_ticks(None) == clock.net_ticks('junk') == 0
+    assert clock.MIN < clock.parse('1900-01-01T00:00:00Z')
+
+
+def test_paths_glob_tree(tmp_path):
+    from _kit import paths
+    import re
+    m = lambda g, p, ci=False: bool(re.match(paths.glob_rx(g, ci), p))
+    assert m('src/**/*.py', 'src/a/b/c.py') and m('src/**/*.py', 'src/c.py') and not m('src/*.py', 'src/a/c.py')
+    assert m('docs/', 'docs/a/b.md') and m('./x/{a, b}.js', 'x/b.js') and not m('x/{a,b}.js', 'x/c.js')
+    assert not m('SRC/*.PY', 'src/a.py') and m('SRC/*.PY', 'src/a.py', ci=True) and not m('a?c', 'a/c')
+    f = tmp_path / 'k' / 'kitlib' / 'bossy' / 'kitbag.py'
+    f.parent.mkdir(parents=True)
+    f.write_text('')
+    k = str(tmp_path / 'k')
+    assert paths.is_kit_tree(k) and not paths.is_kit_tree(str(tmp_path)) and not paths.is_kit_tree('')
+    assert paths.same(k + os.sep, k.upper() if os.name == 'nt' else k) and not paths.same(k, '') and paths.full(None) == ''
+    assert list(paths.walk_up(str(f.parent), k)) == [paths.full(f.parent), paths.full(f.parent.parent), paths.full(k)]
+    assert list(paths.walk_up(k))[-1] == osp.dirname(list(paths.walk_up(k))[-1])   # no stop: up to the drive root
+    os.utime(str(f), ns=(0, 1_500_000_000))
+    assert paths.file_ticks(str(f)) == clock.EPOCH_TICKS + 15_000_000 and paths.file_ticks(str(tmp_path / 'none')) is None
+    assert paths.hash_text('a', 'MD5', 12) == paths.hash_text('a', 'MD5')[:12] == '0CC175B9C0F1'
 
 
 def test_clock_epoch_fmt_num_text():
@@ -29,6 +66,12 @@ def test_clock_epoch_fmt_num_text():
     assert num_text(12.0) == '12' and num_text(1.5) == '1.5' and num_text(None) == 'None' and num_text('12.0') == '12.0'
     assert text_of(None) == '' and text_of(2.0) == '2.0' and text_of(False) == 'False'
     assert value_text(None) == '' and value_text([2.0, True, (1.5, None)]) == '2 True 1.5 ' and value_text(1e20) == str(10 ** 20)
+    assert fmt.tokens('') == 0 and fmt.tokens('abcde') == 2 and fmt.tokens('é') == 1 and fmt.tokens(None) == 0   # bytes, rounded up
+    assert fmt.first_line(ValueError('a\r\nb')) == 'a' and fmt.first_line(None) == ''
+    assert fmt.as_list(None) == [] and fmt.as_list((1, 2)) == [1, 2] and fmt.as_list('x') == ['x'] and fmt.as_dict([1]) == {}
+    from _kit import status   # pre-1970 naive stamps stay readable (Windows astimezone() raises there)
+    assert fmt.json_date('0001-01-01T00:00:00') == '0001-01-01T00:00:00' and status._dt('1969-07-20T20:17:00') == dt.datetime(1969, 7, 20, 20, 17)
+    assert fmt.fmt_dt('2026-12-04T10:00:00Z').tzinfo is dt.timezone.utc and fmt.fmt_dt('2026-12-04T10:00:00+05:00').tzinfo is None
 
 
 def test_proc_hidden_flags(monkeypatch):

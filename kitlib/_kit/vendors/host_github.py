@@ -1,12 +1,12 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-57 gh · L60-289 tracker · L292-405 git-host · L408-481 ci
+Sections: L16-49 gh · L52-281 tracker · L284-397 git-host · L400-473 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
-import datetime as dt
 import html, os, re
 
 from .. import adapters, host, tracker
+from ..clock import MIN, parse
 from ..config import value
 from ..host import _list, _s, enc
 
@@ -47,14 +47,6 @@ def gh(args):
     if r.code:
         host._warn(f"githost: gh {' '.join(str(x) for x in args[:2])} failed: {r.err}")
     return r
-
-
-def _when(s):
-    try:
-        t = dt.datetime.fromisoformat(_s(s).replace('Z', '+00:00'))
-        return t if t.tzinfo else t.astimezone()
-    except ValueError:
-        return None
 
 
 # ---- tracker: GitHub issues
@@ -312,13 +304,13 @@ def _mr_list(a, v):
         prs = _list(gh_api(base + (f'&head={enc(own)}' if own else '')))
         if not prs and own != sb:   # a fork's PR (head owner = the fork): the unfiltered page, filtered below
             prs = _list(gh_api(base))
-    out, ua = [], _when(a.get('updated_after')) if a.get('updated_after') else None
+    out, ua = [], parse(a.get('updated_after'))
     for m in (host.gh_mr(p) for p in prs):
         if not m or (a.get('state') == 'merged' and m['state'] != 'merged'):
             continue
         if a.get('source_branch') and ':' not in _s(a['source_branch']) and m['source_branch'] != a['source_branch']:
             continue
-        if ua and not (m.get('updated_at') and _when(m['updated_at']) and _when(m['updated_at']) >= ua):
+        if ua and not ((parse(m.get('updated_at')) or MIN) >= ua):
             continue
         out.append(m)
     return out

@@ -145,7 +145,7 @@ def hot():
         s0 = os.stat(f)
     except OSError:
         return {}
-    src = f'{s0.st_mtime_ns // 100 + 621355968000000000}|{s0.st_size}'
+    src = f'{paths.file_ticks(f)}|{s0.st_size}'
     h = osp.join(paths.kit_path('cache'), 'params-hot.json')
     o = read_json(h)
     if isinstance(o, dict) and o.get('src') == src:
@@ -666,7 +666,7 @@ def learn(due=False, deadline=None, max_rows=1500):
             _learn_obs(st, o, now_, enq, respec)
         ev_dl = max(dl, dt.datetime.now().astimezone()) + dt.timedelta(seconds=num('params.evalGraceSec')) if dl else None
         kcs = [(k, c, st['byKey'][k][c].get('evalAt')) for k in st['byKey'] for c in st['byKey'][k]]
-        for key, ctx, _at in sorted(kcs, key=lambda x: (1, _dt(x[2])) if x[2] else (0, dt.datetime.min.replace(tzinfo=dt.timezone.utc))):   # oldest first
+        for key, ctx, _at in sorted(kcs, key=lambda x: (1, _dt(x[2])) if x[2] else (0, clock.MIN)):   # oldest first
             if ev_dl and dt.datetime.now().astimezone() > ev_dl:
                 break
             sp = spec(key)

@@ -1,10 +1,12 @@
-"""Values as the legacy shell kit printed them: "$x" of a number or value, ConvertTo-Json (the legacy layout).
+"""Values as text and shapes: num_text, first_line, as_dict, as_list, tokens; "$x" as the legacy shell kit printed it, ConvertTo-Json (its layout).
 Flavours stay per caller until a golden run shows what the legacy script printed (0.1+0.2: digits=15 -> 0.3, repr -> 0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L10-21 ps_num · L24-26 num_text · L29-31 text_of · L34-44 value_text · L47-62 ps_str · L68-83 fmt_dt ·
-  L86-101 json_str · L104-117 json_date · L120-146 json_text"""
+Sections: L12-23 ps_num · L26-28 num_text · L31-33 text_of · L36-38 first_line · L41-43 as_dict · L46-50 as_list · L53-55 tokens ·
+  L58-68 value_text · L71-86 ps_str · L92-100 fmt_dt · L103-118 json_str · L121-134 json_date · L137-163 json_text"""
 import datetime, re
+
+from . import clock
 
 
 def ps_num(x, text=False, digits=0):
@@ -29,6 +31,28 @@ def num_text(v):
 def text_of(v):
     """A value as text: None '', else str(v) (True 'True', 2.0 '2.0')."""
     return '' if v is None else str(v)
+
+
+def first_line(v):
+    """The first line of a value's text (an exception's message head); None ''."""
+    return '' if v is None else str(v).partition('\n')[0].rstrip('\r')
+
+
+def as_dict(v):
+    """A value as a dict: a dict as it is, anything else {} (a JSON field read before .get)."""
+    return v if isinstance(v, dict) else {}
+
+
+def as_list(v):
+    """A value as a list: None [], a list as it is, a tuple as a list, any other value [value] (a field that is one item or many)."""
+    if v is None:
+        return []
+    return v if isinstance(v, list) else list(v) if isinstance(v, tuple) else [v]
+
+
+def tokens(text):
+    """Token estimate of a text: (UTF-8 bytes + 3) // 4, rounded up (the budget's unit)."""
+    return (len(str(text or '').encode('utf-8')) + 3) // 4
 
 
 def value_text(v):
@@ -66,21 +90,14 @@ _ISO = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)?$
 
 
 def fmt_dt(v):
-    """[datetime] of a value ConvertFrom-Json parsed: 'Z' stays UTC (shown as UTC), an offset becomes naive local time."""
+    """[datetime] of a value ConvertFrom-Json parsed: 'Z' stays UTC (shown as UTC), an offset becomes naive local time, no zone stays naive."""
     if isinstance(v, datetime.datetime):
         return v
     m = _ISO.match(str(v or ''))
-    if not m:
-        try:
-            return datetime.datetime.fromisoformat(str(v))
-        except (TypeError, ValueError):
-            return None
-    t = datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or '')[:7])
-    if m.group(3) == 'Z':
-        return t.replace(tzinfo=datetime.timezone.utc)
-    if m.group(3):
-        return datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or '')[:7] + m.group(3)).astimezone().replace(tzinfo=None)
-    return t
+    if m and m.group(3) == 'Z':
+        t = clock.parse(v)
+        return t and t.astimezone(datetime.timezone.utc)
+    return clock.parse(v, naive=True)
 
 
 def json_str(s):

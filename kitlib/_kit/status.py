@@ -2,12 +2,12 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L17-60 times · L63-179 workflows · L182-272 files · L275-375 transcripts · L378-480 cells
+Sections: L17-52 times · L55-171 workflows · L174-264 files · L267-367 transcripts · L370-472 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
 
-from . import adapters
+from . import adapters, clock
 from .markdown import s_
 
 _JSON_MEMO = None   # $script:KitJsonMemo: on during one sweep (sweep_memo)
@@ -17,21 +17,13 @@ _LIVE = {}          # Get-KitLiveCached: 15 s per key
 # ---- times: datetime reads
 def _dt(v):
     """[datetime]$v as a naive local datetime; None when empty or unreadable."""
-    if v is None or v == '':
-        return None
-    if isinstance(v, datetime.datetime):
-        return v.astimezone().replace(tzinfo=None) if v.tzinfo else v
     if isinstance(v, (int, float)):
         return datetime.datetime.fromtimestamp(v)
-    try:
-        t = datetime.datetime.fromisoformat(str(v).strip().replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    return t.astimezone().replace(tzinfo=None) if t.tzinfo else t
+    return clock.parse(v, naive=True)
 
 
 def _now(now=None):
-    return _dt(now) or datetime.datetime.now()
+    return _dt(now) or clock.now(naive=True)
 
 
 def _ctime(p):
@@ -126,7 +118,7 @@ def workflow_last_write(d):
 def recent_workflow_dirs(session='', hours=48, max_=12):
     """Return workflow run folders written within the trailing hours window (newest last)."""
     from .params import num
-    cut, slack = datetime.datetime.now() - datetime.timedelta(hours=hours), datetime.timedelta(days=num('supervise.workflowDirSlackDays'))
+    cut, slack = _now() - datetime.timedelta(hours=hours), datetime.timedelta(days=num('supervise.workflowDirSlackDays'))
     got = []
     for d in workflow_dirs(session):
         if (_mtime(d) or cut) > cut - slack:   # a folder's mtime lags its newest log append
@@ -356,7 +348,7 @@ def live_transcripts(now=None, minutes=0, kind='claude'):
     c = c if isinstance(c, dict) else {}
     hit = c.get(r['dir'])
     at = _dt(hit.get('at')) if isinstance(hit, dict) else None
-    if at and (datetime.datetime.now() - at).total_seconds() < 60:
+    if at and 0 <= (_now() - at).total_seconds() < 60:
         dirs = list(hit.get('dirs') or [])
     else:
         dirs = [p for p in glob.glob(osp.join(glob.escape(r['dir']), r.get('sub') or osp.join('*', 'subagents'))) if osp.isdir(p)]

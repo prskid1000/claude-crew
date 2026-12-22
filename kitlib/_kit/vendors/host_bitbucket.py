@@ -3,10 +3,10 @@ BITBUCKET_TOKEN ('user:app-password' = basic, else bearer); no native merge-when
 Registers git-host/bitbucket, ci/bitbucket at import.
 Sections: L14-137 git-host · L140-219 ci
 Usage: import _kit.vendors.host_bitbucket (no CLI). Exit codes: none (library)."""
-import datetime as dt
 import re
 
 from .. import adapters, host
+from ..clock import now
 from ..config import dig as _g
 from ..host import _list, _s, enc
 
@@ -26,7 +26,7 @@ def kit_auto(repo, n, drop=False):
         if drop:
             t['automerge'].pop(f'{repo}!{n}', None)
         else:
-            t['automerge'][f'{repo}!{n}'] = dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
+            t['automerge'][f'{repo}!{n}'] = now(naive=True).strftime('%Y-%m-%dT%H:%M:%S')
     update_tracking(ch)
 
 

@@ -1,11 +1,11 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-125 git-host · L128-180 ci
+Sections: L12-120 git-host · L123-175 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
-import datetime as dt
 import re
 
 from .. import adapters, host
+from ..clock import MIN, parse
 from ..host import _list, _s, enc
 
 
@@ -14,11 +14,6 @@ from ..host import _list, _s, enc
 def gt(path, method='GET', body=None, probe=False):
     """__Gt: a Gitea REST call."""
     return host.rest(f'https://{host.git_host()}/api/v1', 'GITEA_TOKEN', 'token', method, path, body, probe)
-
-
-def _when(s):
-    t = dt.datetime.fromisoformat(_s(s).replace('Z', '+00:00'))
-    return t if t.tzinfo else t.astimezone()
 
 
 def _mr_list(a, v):
@@ -39,7 +34,7 @@ def _mr_list(a, v):
         q = _s(a.get('search')).lower()
         if q and q not in _s(m['title']).lower() and not (sin and q in _s(m['source_branch']).lower()):
             continue
-        if a.get('updated_after') and not (m.get('updated_at') and _when(m['updated_at']) >= _when(a['updated_after'])):
+        if a.get('updated_after') and not (m.get('updated_at') and (parse(m['updated_at']) or MIN) >= (parse(a['updated_after']) or MIN)):
             continue
         if a.get('author_username') and m.get('author') != a['author_username']:
             continue

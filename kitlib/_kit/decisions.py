@@ -1,10 +1,11 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (kitlib/bossy/kitbag_docs.py render, in process; _kit.decisions._doc ran `kitbag.py doc batch`).
 Each def names its old function.
-Sections: L11-77 texts · L80-188 rows
+Sections: L12-78 texts · L81-169 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
+from .clock import net_ticks, parse
 from .markdown import letters, md_cell, s_
 
 
@@ -97,25 +98,7 @@ def task_rows(task):
         rows[s_(d['id'])] = {'id': s_(d['id']), 'at': s_(at), 'question': s_(d.get('ask') or d.get('question')), 'answer': s_(d.get('answer')),
                              'by': s_(d.get('by')), 'status': s_(d.get('status')), 'supersedes': [x for x in (d.get('supersedes') or []) if x]}
     live = {s_(f.get('id')).lower() for f in files}   # a pending row whose record expired unanswered is no open question
-    return sorted((r for r in rows.values() if r.get('status') != 'pending' or s_(r.get('id')).lower() in live), key=lambda r: utc_ticks(r.get('at')))
-
-
-def _dto(at):
-    """[datetimeoffset]"$At": aware datetime (no offset: local)."""
-    if isinstance(at, datetime.datetime):
-        return at if at.tzinfo else at.astimezone()
-    t = datetime.datetime.fromisoformat(s_(at).strip().replace('Z', '+00:00'))
-    return t if t.tzinfo else t.astimezone()
-
-
-def utc_ticks(at):
-    """Convert timestamp string to .NET UTC ticks integer (0 when unreadable)."""
-    try:
-        t = _dto(at).astimezone(datetime.timezone.utc).replace(tzinfo=None)
-        dl = t - datetime.datetime(1, 1, 1)
-        return (dl.days * 86400 + dl.seconds) * 10 ** 7 + dl.microseconds * 10
-    except (ValueError, TypeError, OverflowError):
-        return 0
+    return sorted((r for r in rows.values() if r.get('status') != 'pending' or s_(r.get('id')).lower() in live), key=lambda r: net_ticks(r.get('at')))
 
 
 def decision_items(rows, link='', task=''):
@@ -130,7 +113,7 @@ def decision_data(rows, link='', task=''):
     """ConvertTo-KitDecisionData: templates.md decisions items (open | answered | superseded by an answer to the same question)."""
     rows = rows or []
     ans = [r for r in rows if r.get('status') == 'answered' and r.get('answer')]
-    tk, sup = {s_(r.get('id')): utc_ticks(r.get('at')) for r in ans}, {}
+    tk, sup = {s_(r.get('id')): net_ticks(r.get('at')) for r in ans}, {}
     for r in ans:
         ids = {s_(x).lower() for x in (r.get('supersedes') or [])}
         ids |= {m.group(1).lower() for m in re.finditer(r'(?i)\bsupersedes\s+((?:dec|envfix)-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)', s_(r.get('answer')))}
@@ -148,10 +131,8 @@ def decision_data(rows, link='', task=''):
         return '-'.join(p[-2:]) if p[-1].lower() in dup else p[-1]
 
     def day(r):
-        try:
-            return _dto(r.get('at')).strftime('%m-%d')
-        except (ValueError, TypeError):
-            return ''
+        t = parse(r.get('at'))
+        return t.strftime('%m-%d') if t else ''
 
     def q(r):
         t = re.sub(r'\s*\(' + re.escape(s_(task)) + r'\)', '', s_(r.get('question')), flags=re.I).strip()

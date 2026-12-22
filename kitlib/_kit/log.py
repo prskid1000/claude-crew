@@ -1,11 +1,12 @@
 """kitlog (mask, log_file, who, write_log, read_log): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-28 mask · L31-40 log_file · L43-74 who · L77-92 write_log · L98-118 _append_nt · L121-134 append_line ·
-  L137-161 read_log"""
+Sections: L17-29 mask · L32-41 log_file · L44-75 who · L78-93 write_log · L99-119 _append_nt · L122-135 append_line ·
+  L138-162 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 
+from .clock import parse
 from .paths import MAP, kit_path, kit_stamp, main_clone
 
 LOG = MAP['log']
@@ -153,9 +154,9 @@ def read_log(streams=None, since=None):
                 for line in fh:
                     try:
                         o = json.loads(line)
-                        at = datetime.datetime.fromisoformat(str(o['at']).replace('Z', '+00:00'))
+                        at = parse(o['at'])
                     except (ValueError, KeyError, TypeError):
                         continue
-                    if (at if at.tzinfo else at.astimezone()) >= since:
+                    if at is not None and at >= since:
                         o['stream'] = s
                         yield o

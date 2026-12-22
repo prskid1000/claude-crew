@@ -1,11 +1,15 @@
-"""Time (_kit.clock.now, parse, kit_stamp): canonical clock, parser, and timestamp formatter.
+"""Time (_kit.clock): the one clock (now, KIT_NOW), parser, stored stamps, -Since text, ages and .NET ticks.
 Aware local datetimes; naive=True gives the naive local form (the legacy scripts' [datetime]) for callers that compare naive values.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+Sections: L16-46 parse · L49-52 now · L55-63 stamp · L66-68 stored · L71-74 epoch · L77-80 minutes_since · L83-95 since ·
+  L98-107 net_ticks"""
 import datetime as dt
 import os, re
 
-from .paths import kit_stamp as stamp   # noqa: F401  (the one writer of stored times)
-
+UTC = dt.timezone.utc
+MIN = dt.datetime.min.replace(tzinfo=UTC)   # the sort key of a missing time: compares with every parse() result
+EPOCH_TICKS = 621355968000000000   # .NET ticks at 1970-01-01 UTC
 _FORMS = ('%m/%d/%Y %H:%M:%S', '%m/%d/%Y %I:%M:%S %p', '%Y-%m-%d %H:%M')   # ps1 culture text, display stamps
 
 
@@ -32,22 +36,14 @@ def parse(v, naive=False):
                     pass
             if t is None:
                 return None
-    t = t if t.tzinfo else t.astimezone()
+    if t.tzinfo is None:
+        if naive:
+            return t   # already local: no round trip (Windows astimezone() raises OSError before 1970)
+        try:
+            t = t.astimezone()
+        except (OSError, OverflowError):
+            t = t.replace(tzinfo=dt.datetime.now().astimezone().tzinfo)
     return t.astimezone().replace(tzinfo=None) if naive else t
-
-
-def stored(t=None):
-    """A time (default now) as the stored stamp: UTC ISO with ms and 'Z'."""
-    return stamp('stored', t)
-
-
-def epoch(s):
-    """A stored stamp (ISO, Z or offset) -> epoch seconds; 0.0 when unreadable."""
-    try:
-        d = dt.datetime.fromisoformat(str(s).replace('Z', '+00:00'))
-        return (d if d.tzinfo else d.astimezone()).timestamp()
-    except ValueError:
-        return 0.0
 
 
 def now(naive=False):
@@ -56,7 +52,56 @@ def now(naive=False):
     return t.astimezone().replace(tzinfo=None) if naive else t
 
 
-def minutes_since(v, at=None):
-    """Minutes from v to at (default now); None when v is empty or unparsable."""
+def stamp(kind='stored', t=None):
+    """A time (default now()) as the stored stamp (UTC ISO ms 'Z'), a UTC file stamp, a UTC day stamp, or local 'YYYY-MM-DD HH:MM'."""
+    t = t or now()
+    if t.tzinfo is None:
+        t = t.astimezone()
+    u = t.astimezone(UTC)
+    if kind == 'stored':
+        return u.strftime('%Y-%m-%dT%H:%M:%S.') + f'{u.microsecond // 1000:03d}Z'
+    return {'file': u.strftime('%Y%m%d-%H%M%S'), 'day': u.strftime('%Y%m%d'), 'display': t.astimezone().strftime('%Y-%m-%d %H:%M')}[kind]
+
+
+def stored(t=None):
+    """A time (default now()) as the stored stamp: UTC ISO with ms and 'Z'."""
+    return stamp('stored', t)
+
+
+def epoch(s):
+    """A stored stamp (ISO, Z or offset) -> epoch seconds; 0.0 when unreadable."""
+    t = parse(s)
+    return t.timestamp() if t else 0.0
+
+
+def minutes_since(v, at=None, missing=None):
+    """Minutes from v to at (default now); missing (None, or inf for 'treat as very old') when v is empty or unparsable."""
     t = parse(v)
-    return None if t is None else ((at or now()) - t).total_seconds() / 60
+    return missing if t is None else ((at or now()) - t).total_seconds() / 60
+
+
+def since(text, at=None):
+    """-Since text -> aware cutoff: '<n>' days, '<n>m' / '<n>h' / '<n>d' back from at (default now()), else a date or time;
+    '' -> None; anything else raises ValueError (the verb exits 2)."""
+    s = str(text or '').strip()
+    if not s:
+        return None
+    m = re.fullmatch(r'(\d+)([mhd]?)', s)
+    if m:
+        return (at or now()) - dt.timedelta(minutes=int(m[1]) * {'m': 1, 'h': 60}.get(m[2], 1440))
+    t = parse(s)
+    if t is None:
+        raise ValueError(f"-Since {s!r}: <n>m, <n>h, <n>d or a date")
+    return t
+
+
+def net_ticks(v):
+    """A time (datetime, stamp text or epoch seconds) as .NET UTC ticks (100 ns since 0001-01-01); 0 when empty or unreadable."""
+    try:
+        t = dt.datetime.fromtimestamp(v, UTC) if isinstance(v, (int, float)) and not isinstance(v, bool) else parse(v)
+        if t is None:
+            return 0
+        d = t.astimezone(UTC) - dt.datetime(1, 1, 1, tzinfo=UTC)
+        return (d.days * 86400 + d.seconds) * 10 ** 7 + d.microseconds * 10
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0
