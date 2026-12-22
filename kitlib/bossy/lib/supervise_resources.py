@@ -3097,7 +3097,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
 
 def journal_finished(d, leaf, quiet_min=2.0):
     """Return True if a workflow journal ended or its final step returned with no active steps."""
-    from _kit import status
+    from crafty.lib import supervise_report
     j = osp.join(str(d or ''), 'journal.jsonl')
     if not d or not osp.isfile(j) or (time.time() - osp.getmtime(j)) / 60 < quiet_min:
         return False
@@ -3112,7 +3112,7 @@ def journal_finished(d, leaf, quiet_min=2.0):
     st = [e for e in ev if e.get('type') == 'started']
     res = [e.get('agentId') for e in ev if e.get('type') == 'result']
     wf = osp.join(paths.KIT_DIR, 'workflows', str(leaf or ''))
-    if not st or not leaf or not osp.isfile(wf) or st[-1].get('agentId') not in res or list(status.journal_running(st, res) or []):
+    if not st or not leaf or not osp.isfile(wf) or st[-1].get('agentId') not in res or list(supervise_report.running_now(st, res) or []):
         return False
     phases = re.findall(r"phase\('(\w+)'\)", jsonio.read_text(wf) or '')
     return bool(phases) and str(st[-1].get('phase')) == phases[-1]

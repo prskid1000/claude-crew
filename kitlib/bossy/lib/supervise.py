@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L26-44 helpers · L47-154 context · L157-283 workflows · L286-401 board · L404-505 status · L508-634 tracker ·
-  L637-772 QA · L775-811 decisions · L814-867 retro · L870-904 anomalies · L907-1051 sweep · L1054-1091 server ·
-  L1094-1254 heartbeat
+Sections: L26-44 helpers · L47-154 context · L157-284 workflows · L287-402 board · L405-506 status · L509-635 tracker ·
+  L638-773 QA · L776-812 decisions · L815-868 retro · L871-905 anomalies · L908-1052 sweep · L1055-1092 server ·
+  L1095-1255 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -160,6 +160,7 @@ def sec_workflows(sw):
     from _kit import status as kstatus
     from bossy.lib import outcomes
     from bossy.lib import supervise_stats as sstats
+    from crafty.lib import supervise_report as srep
     st = sw.state
     st.setdefault('quietRuns', {})
     st.setdefault('closedRuns', {})
@@ -222,13 +223,13 @@ def sec_workflows(sw):
                 sw.flag(srun['flag']['level'], srun['flag']['what'], srun['flag']['action'])
             if srun.get('skip'):
                 continue
-        lb = {s.get('agentId'): re.sub(r'~retry\d+$|-retry(?=:|$)|@redo\d*$', '', str(s.get('label') or '')) for s in started}
+        lb = {s.get('agentId'): re.sub(srep.RETRY_RX, '', str(s.get('label') or '')) for s in started}
         ok_s = {lb.get(k) for k in res}
         for fs in (e for e in ev if e.get('type') == 'failed'):
             fl = lb.get(fs.get('agentId'))
             if fl and fl not in ok_s:
                 sw.flag('ACT', f'step failed: run {name} step {fl}', f'Redo: bossy.py report -Run {name}')
-        running = list(kstatus.running_steps(started, list(res), wrec) or [])
+        running = list(srep.running_now(started, list(res), wrec) or [])
         if not done:
             sw.wf_open += 1
             for pf in outcomes.plan_flags(wrec):

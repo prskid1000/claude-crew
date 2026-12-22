@@ -199,6 +199,10 @@ def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_pat
     sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
     sv.sec_workflows(sw)
     assert [f['what'] for f in sw.flags if 'LOOP' in f['what']] == ['DECISION LOOP wf_open']
+    from crafty.lib.supervise_report import running_now
+    st = [{'agentId': a, 'label': l} for a, l in (('v0', 'verify:T1'), ('v1', 'verify:T1~retry1'), ('c0', 'close:T1'), ('c1', 'close-retry:T1'),
+                                                   ('v2', 'verify:T1'), ('v3', 'verify:T2~retry1'), ('v4', 'verify:T2~retry2'))]
+    assert [s['agentId'] for s in running_now(st, ['v2', 'c1'])] == ['v4']   # a superseded retry is no running step: never STUCK
 
 
 def test_retro_counts_finished_runs_in_spaced_journals(kit_env, monkeypatch, tmp_path):

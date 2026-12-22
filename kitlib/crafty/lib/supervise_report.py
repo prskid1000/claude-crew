@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L19-49 helpers · L52-120 report · L123-279 flags · L282-388 board messages · L391-400 inbox · L403-477 supervise out ·
-  L480-503 tool what · L506-555 tails · L558-663 transcripts · L666-708 doing · L711-781 sweep · L784-1087 status rows
+  L480-503 tool what · L506-555 tails · L558-663 transcripts · L666-708 doing · L711-781 sweep · L784-1097 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -805,6 +805,16 @@ def _meta_type(tf):
     return s_(o.get('agentType')) if isinstance(o, dict) else ''
 
 
+RETRY_RX = r'~retry\d+$|-retry(?=:|$)|@redo\d*$'   # a step's later attempt: verify:T1~retry2, close-retry:T1, ship:A1@redo2
+
+
+def running_now(started, done_ids, records=None):
+    """kst.running_steps without attempts a later one of the same step superseded: a finished run with retries lists none."""
+    base = [dict(s, label=re.sub(RETRY_RX, '', s_(s.get('label')))) for s in started or []]
+    ids = {s_(x.get('agentId')) for x in kst.journal_running(base, done_ids)}
+    return [s for s in kst.running_steps(started, done_ids, records) if s_(s.get('agentId')) in ids]
+
+
 def status_rows(now=None, session=''):
     """Collect dashboard status rows from board entries, workflow runs (2 h idle / 48 h unfinished), and uncovered running steps."""
     from _kit.gate import gpu_state
@@ -866,7 +876,7 @@ def status_rows(now=None, session=''):
         lr = [x for x in rec if x.get('runId') or x.get('wfDir')]
         started = [x for x in ev if x.get('type') == 'started']
         res = {x.get('agentId'): x for x in ev if x.get('type') == 'result'}
-        running = kst.running_steps(started, list(res), rec)
+        running = running_now(started, list(res), rec)
         seen = [jt]
         paused = any(x.get('paused') and not x.get('completed') for x in rec)
         idle = _mins(now, jt) or 0
