@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L31-446 helpers · L449-1609 json walk · L1612-1650 edits · L1653-2202 commands · L2204-2261 agent id ·
-  L2263-2313 reads · L2315-2985 base tools"""
+Sections: L31-446 helpers · L449-1609 json walk · L1612-1650 edits · L1653-2205 commands · L2207-2264 agent id ·
+  L2266-2316 reads · L2318-2988 base tools"""
 import base64
 import fnmatch
 import glob
@@ -828,7 +828,7 @@ _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(
                          r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"]\s*,?)*)\]')
 _PY_GLOB = re.compile(r'(?:^|[;\n])\s*(?P<v>\w+)\s*=\s*(?P<e>[^;\n]*?\bglob\.glob\(\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]+)(?P=q)\s*\)[^;\n]*)')
 _PY_GLOB_PICK = re.compile(r'(?P<s>sorted\(\s*)?glob\.glob\([^)]*\)(?(s)\s*\))\s*\[\s*(?P<i>0|-1)\s*\]')
-_PY_PRINT_GLOB = re.compile(r'(?m)^[ \t]*print\((?:glob\.)?glob\([^\n]*$')   # print(glob.glob(p)): a look, no check
+_PY_PRINT_GLOB = re.compile(r'(?m)^[ \t]*print\(\s*(sorted\(\s*)?(?:glob\.)?glob\([^()\n]*\)\s*(?(1)\))\s*\)[ \t]*$')   # a line holding only print(glob(p)): a look, no check
 _PY_GLOB_ONLY = re.compile(r'(sorted\(\s*)?glob\.glob\([^)]*\)(?(1)\s*\))|\[\s*(\w+)\s+for\s+\2\s+in\s+glob\.glob\([^)]*\)\s*\]')   # v = glob(p) / sorted(...) / [x for x in ...]
 
 
@@ -1887,7 +1887,7 @@ def check_script_faults(a, verb=None):
                     '(script-fault sh-quote).')
     ms_ins, ms_from, ms_why = [], 0, None   # msys rewrite: each bad segment's place in the command (in order)
     py_notes = []   # py_file_read notes (keys a .get never finds)
-    py_docs = (m.group(3) for m in _PY_DOC.finditer(raw))   # python - <<'E' bodies, in command order
+    hd_bodies = iter(m.group(4) for m in _DOC_BODY.finditer(raw))   # one per <<doc marker in body, same order
     if tool == 'PowerShell':   # ref-ok: the tool name
         ps_dir = cwd0
         for c in ps_cmds():
@@ -1919,6 +1919,7 @@ def check_script_faults(a, verb=None):
         if s_at >= 0:
             ms_from = s_at + len(st)
         words = bash_words(seg)
+        seg_docs = [next(hd_bodies, None) for _ in range(seg.count('<<doc'))]   # each <<doc marker takes its own body, whatever the segment
         if not words:
             continue
         wi = 0
@@ -2101,9 +2102,11 @@ def check_script_faults(a, verb=None):
                 if not re.search(r'[$`~{]', fw) and not glob.glob(fp if is_rooted(fp) else _join_path(cwd, fp)):
                     return (f'kit guard: for {lv.group(1)} in ...: {fw} names no file, so bash passes it as typed and open(sys.argv[{j + 1}]) fails: '
                             f'drop the word, or skip it in the loop ([ -e "${lv.group(1)}" ] || continue) (script-fault path-missing).')
-        if is_bash and (pc := py_code(words)) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
+        pargs = re.sub(r'(^|\s)-[XW]\s+\S+', ' ', ' '.join(bash_words(re.sub(r'<<doc[^\n]*', '', seg))[wi + 1:])).split() if seg_docs else []
+        pd = (seg_docs[0] if is_bash and seg_docs and re.match(r'python[\d.]*$', leaf) and all(w.startswith('-') for w in pargs)
+              else None)   # python [-flags] [-] <<E: its body is the code; a script's stdin is data (faults 2026-12-22)
+        if is_bash and (pc := py_code(words) or pd) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
             return nm
-        pd = next(py_docs, None) if is_bash and re.match(r'py(thon[\d.]*)?$', leaf) and '<<doc' in seg else None   # its body is the code (faults 2026-12-22)
         if is_bash and (pc := py_code(words) or pd) and (fr := py_file_read(pc, cwd, raw, pa or ())):
             if fr.get('deny'):
                 return fr['deny']

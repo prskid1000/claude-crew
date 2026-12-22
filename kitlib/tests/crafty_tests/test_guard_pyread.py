@@ -147,7 +147,11 @@ def test_reads_run_on_the_real_document(tmp_path):
     code = "import json,glob\nf=glob.glob('D:/x/ev/agents*')[0]\nd=json.load(open(f))\nfor a in d: print(a['id'])"   # v = glob(p)[0]; open(v) (faults 2026-12-22)
     assert "a['id']" in gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))['deny']
     doc = glob_save.replace('-c "{}"', "- <<'E'\n{}\nE").format(code)   # python - <<'E': its body is the code
-    assert "a['id']" in gs.check_script_faults({'raw': doc, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
+    sf = lambda raw: gs.check_script_faults({'raw': raw, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
+    assert "a['id']" in sf(doc) and "a['id']" in sf("py - <<'A'\nprint(1)\nA\n" + doc)   # each body with its own segment
+    assert gs.py_file_read(code.replace('d=json.load', 'f=f\nd=json.load'), tmp_path.as_posix(), glob_save.format(code)) is None   # f set twice: no layout guess
+    (tmp_path / 'x.py').write_text('', encoding='utf-8')
+    assert sf("python x.py <<'E'\nprint(open('nm/p.json').read())\nE") is None   # a script's stdin is data
     (tmp_path / 'other.json').write_text('[{"id": 1}]', encoding='utf-8')
     for pat in ('*.json', '*'):   # a wide glob, or a file there now: no layout guess
         code = f"import json,glob\nf=glob.glob('{tmp_path.as_posix()}/{pat}')\nd=json.load(open(f[0],encoding='utf-8'))\nfor a in d: print(a['id'])"
