@@ -36,7 +36,7 @@ def repo(kit_env, tmp_path, monkeypatch):
     _git(d, 'cherry-pick', fix, at='2026-12-14T11:00:00+00:00')
     hot = _commit(d, 'hot', '2026-12-14T12:00:00+00:00', 'hotfix CU-zz9 on staging')
     _git(d, 'checkout', '-q', 'main')
-    monkeypatch.setattr(dc, '_repos', lambda: [{'name': 'w', 'checkout': str(d), 'target': 'main', 'deploys': [{'target': 'stage', 'branch': 'staging'}]}])
+    monkeypatch.setattr(dc.config, 'repos', lambda kit=None: [{'name': 'w', 'checkout': str(d), 'target': 'main', 'deploys': [{'target': 'stage', 'branch': 'staging'}]}])
     monkeypatch.setattr(dc.host, 'git_fetch', lambda *a, **k: True)
     monkeypatch.setattr(dc.tracker, 'task_tag_rx', lambda: r'CU-(?P<id>[a-z0-9]+)')
     monkeypatch.setattr(dc.tracker, 'get_task', lambda i, fresh=False: {'status': {'abc': 'promoted'}.get(i, 'open')})

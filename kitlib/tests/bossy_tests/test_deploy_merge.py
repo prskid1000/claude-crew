@@ -746,7 +746,7 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     o = capsys.readouterr().out
     assert 'MAP' not in o and 'task(s) checked (' in o and 'promoted by the kit in 14 d' in o   # the full sweep, never only the older record's MRs
     # deploy record without -Mrs records the pending requests it clears as its batch: -Env checks their tasks, not the full sweep
-    monkeypatch.setattr(deploys, '_repos', lambda: [{'name': 'w', 'deploys': [{'target': 'stage'}]}])
+    monkeypatch.setattr(deploys.config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage'}]}])
     deploys.plan('request', [], ['w!5'], 'r1', '', '', False, None, 14, True, 60)
     deploys.plan('record', ['stage'], [], '', '', '', False, None, 14, True, 60)
     deploys.mark_in_test(env=['stage'])
