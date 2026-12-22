@@ -424,7 +424,7 @@ def test_wt_usage_pipes_checkpoint(module_kit, outer, tmp_path):
 def test_observations_step_hours(module_kit, tmp_path):
     bash_parse = kitfn('crafty.lib.guard_scripts', 'bash_parse')
     s8 = datetime.datetime(2026, 12, 3, 10, 0, 0).astimezone()
-    b8 = osp.join(module_kit, '.state', 'board', 'c8.json')
+    b8 = osp.join(module_kit, '.runtime', 'work', 'board', 'c8.json')
     set_json(b8, {'agent': 'c8', 'joined': (s8 - datetime.timedelta(hours=3)).isoformat(), 'beat': s8.isoformat(), 'status': 'working'})
     for h, step, brief in ((0, 'commit', ''), (3, 'mr', str(tmp_path / 'h8.md')), (4, 'ci', '')):
         if h == 4:
@@ -443,8 +443,9 @@ def test_observations_step_hours(module_kit, tmp_path):
         finally:
             mp.undo()
             _kit.config.reload()
-    obs = ','.join(f"{x['key']}={round(float(x['v']), 1):g}/{x['r']}" for x in rows if x.get('key') in ('budget.stepHours', 'guard.bashParseMs'))
-    assert re.fullmatch(r'budget\.stepHours=3/ok,budget\.stepHours=3/timeout,guard\.bashParseMs=[\d.]+/timeout', obs) and not p8, obs
+    obs = ','.join(f"{x['key']}={round(float(x['v']), 1):g}/{x['r']}" for x in rows if x.get('key') == 'budget.stepHours')
+    parse = [x['r'] for x in rows if x.get('key') == 'guard.bashParseMs']   # the checkpoints' own guard parses log ok rows too
+    assert obs == 'budget.stepHours=3/ok,budget.stepHours=3/timeout' and parse[-1:] == ['timeout'] and not p8, (obs, parse)
 
 
 # ---- gate / check
