@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-258 context"""
+Sections: L13-259 context"""
 import json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
@@ -113,7 +113,8 @@ def qa_runs_over_cap(runs, cap_bytes, live, is_idle):
     for p, _, _, media in sorted(runs, key=lambda r: r[1]):
         if total <= cap_bytes:
             break
-        if media and osp.basename(p).lower() not in live and is_idle(p):
+        named = re.search(r'(?<![\w.-])' + re.escape(osp.basename(p).lower()) + r'(?![\w.-])', live)   # the whole name: run-4 is not run-45
+        if media and not named and is_idle(p):
             total -= media
             out.append(p)
     return out
