@@ -119,7 +119,8 @@ def test_lane_priority_reaches_the_lease(kit_env, monkeypatch):
 
 
 def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
-    """procs db_chores returns the watchdog / pool lines (a str result is one line); a killed build fails a drop of a branch in the
+    """procs db_chores returns the watchdog / pool lines (a str result is one line); teardown and sql -Fix refuse engines without
+    binlog marks; a killed build fails a drop of a branch in the
     repo's layer list; cleanup matches a lane worktree under a root spelled with other slashes, an unknown lane stays an orphan."""
     import types
     from envy.lib import cleanup, db, db_presets, procs, shared_builds
@@ -143,6 +144,13 @@ def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
     monkeypatch.setattr(db_presets, 'test_db_marks', lambda e: False)
     with pytest.raises(RuntimeError, match='no cascade guard'):
         verbs._v_teardown({'e': 'shop'})
+    monkeypatch.setattr(db_presets.config, 'get_env_cfg', lambda e: {'lane': 1, 'db': {'port': 3399, 'engine': 'sqlite'}})
+    monkeypatch.setattr(db_presets.config, 'env_names', lambda: ['shop'])
+    monkeypatch.setattr(db_presets.config, 'env_services', lambda e: [{'name': 'db', 'port': 3399}])
+    monkeypatch.setattr(db, 'get_data_scopes', lambda e: ['app'])
+    monkeypatch.setattr(db, 'new_mark', lambda *a: pytest.fail('marked before the engine check'))
+    with pytest.raises(RuntimeError, match='mysql / mariadb only'):   # sql -Fix: ROW_COUNT() is MySQL's
+        db_presets.db_sql_fix('shop', 'UPDATE app.t SET a = 1 WHERE id = 1', 'kitty')
     res = {}
     shared_builds.set_killed_build('killed', [], lambda l: False, [{'id': 'q1', 'kind': 'drop', 'branch': 'b1'}], {'r': [{'branch': 'b1'}]}, 'r', res)
     assert res['q1']['outcome'] == 'failed'

@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-75 value helpers · L78-108 presets · L111-189 engine dispatch · L192-299 marks · L302-398 snapshot marks ·
-  L401-515 temp · L518-632 pool"""
+Sections: L20-75 value helpers · L78-108 presets · L111-191 engine dispatch · L194-301 marks · L304-400 snapshot marks ·
+  L403-517 temp · L520-634 pool"""
 import ctypes, datetime, json, math, os, re, time, urllib.request, uuid
 import os.path as osp
 
@@ -160,6 +160,8 @@ def db_sql_fix(e, q, who):
         out = [m.group(1) for m in re.finditer(r'\b(?:from|update|into|join)\s+`?(\w+)`?\.', q, re.I) if m.group(1).lower() not in [x.lower() for x in scopes]]
         if out:
             why = f"schema {', '.join(out)} is outside the mark's scopes ({', '.join(scopes)}): a restore could not undo it"
+    if not why and not test_db_marks(e):   # ROW_COUNT() is MySQL's: a snapshot engine would run the DML, then fail
+        why = f'[{e}] db.engine {_s(_db(e).get("engine"))} has no affected-row count here (mysql / mariadb only)'
     if why:
         raise RuntimeError(f'sql -Fix refused: {why}')
     mk = db.new_mark(e, 'before-sql-fix', 'owner')

@@ -638,6 +638,14 @@ def test_structure_compare_skips_the_system_tablespace():
     assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_file_per_table` */')) != old and norm_create(t.format('').replace(' NOT NULL', '')) != old
 
 
+def test_mask_salt(tmp_path, monkeypatch):
+    """db_flashback mask: with no profile salt every run on a machine uses one random salt from the state folder; a profile salt wins."""
+    from envy.adapters import db_flashback as fb
+    monkeypatch.setattr(fb, 'kit_path', lambda name, create=False: str(tmp_path))
+    a = fb.machine_salt()
+    assert len(a) == 32 and fb.machine_salt() == a and fb.Masker({}).salt == a and fb.Masker({'salt': 'org'}).salt == b'org'
+
+
 def test_flashback_slices_and_inverse(tmp_path):
     """touched slices a renamed and a nested dropColumn column (XML, YAML); a COMMENT ')' does not end the column list; a renamed
     column goes back by CHANGE, a pair no slice proves is a fallback; CREATE DATABASE .. CHARACTER SET (mysqldump form too) names
