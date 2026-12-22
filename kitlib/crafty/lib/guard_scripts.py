@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L29-444 helpers · L447-1535 json walk · L1538-1576 edits · L1579-2112 commands · L2114-2171 agent id ·
-  L2173-2223 reads · L2225-2890 base tools"""
+Sections: L29-444 helpers · L447-1570 json walk · L1573-1611 edits · L1614-2147 commands · L2149-2206 agent id ·
+  L2208-2258 reads · L2260-2925 base tools"""
 import base64
 import fnmatch
 import glob
@@ -1193,6 +1193,9 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
                 srcs.append((n, f, fh.read()))
         except OSError:
             continue
+    for n, f, src in srcs:
+        if (part := _py_part_miss(n, f, src, path)):
+            return part   # checked before the own-path skip: the module's own inserts may miss its parts' folders
     if any(_py_sets_path(s) for _, _, s in srcs):
         srcs = []   # it puts its own folders on sys.path
     for f in loads:
@@ -1218,6 +1221,38 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
             kl = lib.replace('\\', '/')
             return {'deny': f'kit guard: {n} ({f}) imports {dep}, which its sys.path does not hold as a package: put {kl} first: '
                             f'sys.path.insert(0, {kl!r}), then import it by its full name (script-fault py-import).'}
+    return None
+
+
+_PY_PART = re.compile(r'(?m)^_part\(\s*[\'"](\w+)[\'"]')   # a column-0 _part('x'): <stem>_x.py runs in the module's namespace
+
+
+def _py_part_miss(n, f, src, path):
+    """A kit module's part (_part('x') -> <stem>_x.py, exec'd in its namespace) whose top-level kit import neither the call's sys.path,
+    a top-level import of the module nor any sys.path line of the module names -> {'deny'} (faults 2026-12-22: video_detect.py import
+    kitbag after a video.py edit put only kitlib on sys.path)."""
+    import importlib.machinery
+    pf, lib = importlib.machinery.PathFinder, _kitlib_of(f)
+    if not lib:
+        return None
+    fd, stem = os.path.dirname(f), os.path.basename(f)[:-3]
+    sets = ' '.join(re.findall(r'(?m)^.*\bsys\.path\b.*$', src)).replace('"', "'")
+    for x in dict.fromkeys(_PY_PART.findall(src)):
+        try:
+            with open(os.path.join(fd, f'{stem}_{x}.py'), encoding='utf-8', errors='replace') as fh:
+                part = fh.read()
+        except OSError:
+            continue
+        for a, b in _PY_TOPIMP.findall(part):
+            top = (a or b).split('.')[0]
+            if _is_std(top) or re.search(rf'(?m)^(from|import)\s+{re.escape(top)}\b', src):
+                continue   # stdlib, or already in sys.modules
+            home = next((d for d in [lib] + [os.path.join(lib, s) for s in _ls(lib, True)] if pf.find_spec(top, [d])), '')
+            if not home or pf.find_spec(top, path + [fd]) or f"'{os.path.basename(home)}'" in sets:
+                continue
+            kl = home.replace('\\', '/')
+            return {'deny': f'kit guard: {n} ({f}) runs its part {stem}_{x}.py, which imports {top} at load, but no sys.path line of {stem}.py '
+                            f'puts {kl} on it (ModuleNotFoundError): add it beside {stem}.py\'s top-level sys.path edit (script-fault py-import).'}
     return None
 
 

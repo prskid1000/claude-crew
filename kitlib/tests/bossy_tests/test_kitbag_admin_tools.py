@@ -1,4 +1,4 @@
-"""tools: crew tool allowlists, the kittools git filter, MCP lines, Character blocks (kitbag.py tools), adapter parity.
+"""tools: crew tool allowlists, the kittools git filter, MCP lines, Character blocks (kitbag.py tools), adapter parity, script-fault classes (kitbag.py faults).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-admin-tools. Exit codes: pytest's (0 pass, 1 a test failed).
 The parity cases read the adapters' source text (today the old script adapters; area refs re-aims kitbag's adapter_lint to the .py ones)."""
 import hashlib, io, json, os, re, subprocess, sys
@@ -625,3 +625,87 @@ def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, 
     with pytest.raises(SystemExit) as e:
         kt.org_terms_of(absent)
     assert e.value.code == 2   # no list anywhere: a mistyped path never passes every file
+
+
+def test_fault_classes_name_the_guards(tmp_path, monkeypatch):
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    import kitbag
+    fc = kitbag.plugin('admin').fault_class
+    assert fc('cd x/kitlib && python -X utf8 -c "from bossy.lib import o"', "ModuleNotFoundError: No module named 'bossy.lib'; 'bossy' is not a package")[0] == 'py-import'
+    assert fc('python -X utf8 kitlib/crafty/crafty.py check -Repo x', "ModuleNotFoundError: No module named 'jinja2'")[0] != 'py-import'   # not python -c
+    assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
+    assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
+    assert [fc(c, "ModuleNotFoundError: No module named 'fitz'")[0] for c in ('python -X utf8 -c "import fitz;print(\'fitz\')" 2>&1 | tail -1', 'python -c "import fitz, a as b; from x import y; print(1)"',
+                                                                               'python -c "import fitz;fitz.open(1);print(1)"', 'python -X utf8 -c "import fitz" 2>&1 | tail -1', 'cd D:/k/work/x && python -c "import fitz"', 'python -c "import fitz"; python s1.py')] == ['py-probe', 'py-probe', 'py-import', 'py-probe', 'py-import', 'py-import']   # imports + at most one print, no work/ path or script: a probe
+    assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
+    import datetime as dt, json as js
+    adm, log = kitbag.plugin('admin'), tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read
+    log.write_text(''.join(js.dumps({'at': f'{dt.date.today()}T01:00', 'agent': a, 'cls': 'py-import', 'sig': 'py-import x', 'cmd': c, 'line': f"ModuleNotFoundError: No module named '{m}'"}) + '\n'
+                           for a, c, m in (('a1', 'python -c "import fitz;print(1)"', 'fitz'), ('a2', 'python -c "import pokey.lib;print(1)"', 'pokey.lib'))), encoding='utf-8')
+    monkeypatch.setattr(adm, 'log_file', lambda s, day=None, create=False: str(log) if day == dt.date.today() else str(tmp_path / 'none.jsonl'))
+    assert sorted(g['cls'] for g in adm.fault_items(2)) == ['py-import', 'py-probe']
+    assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -m pytest t.py; cd D:/k/rt/work/agents/a && ls', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # faults 2026-12-09
+    assert fc('r/.venv/Scripts/python.exe -X utf8 -c "import pokey.lib"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # python -c: the guard's
+    assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -c "from services import sd"', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # third-party
+    assert fc('cd D:/k/rt/work/evidence/t && "C:/u/mdb/.venv/Scripts/python.exe" -X utf8 dump.py', "ModuleNotFoundError: No module named 'openpyxl'")[0] == 'repo-venv'   # a quoted venv python
+    assert fc('r/.venv/Scripts/python.exe -c "from lib import guard"', "ModuleNotFoundError: No module named 'lib'")[0] == 'py-import'   # a kit name
+    assert kitbag.plugin('admin').fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
+    assert not kitbag.plugin('admin').fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
+    assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
+    assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
+    assert fc('python -X utf8 -c "import os"', "NameError: name 'load_json' is not defined")[0] == 'py-name'
+    assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
+    assert fc('cd r && git rev-parse --short origin/rm/x', 'fatal: Needed a single revision')[0] == 'ref-missing'
+    assert fc('cd r && git cat-file -t 707bfbeeb0', 'fatal: Not a valid object name 707bfbeeb0')[0] == 'sha-missing'
+    assert fc('git show --stat ed4006ca1', "fatal: ambiguous argument 'ed4006ca1': unknown revision or path not in the working tree.")[0] == 'sha-missing'
+    pend, long_cmd = {}, 'python -c "' + 'x=1;' * 1100 + '"; pokey.py api -Path /a | python -c "import sys,json; json.load(sys.stdin)"'
+    list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': long_cmd}}]}}, pend))
+    got = list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'Exit code 1\njson.decoder.JSONDecodeError: Expecting value'}]}}, pend))
+    assert fc(got[0][1], 'json.decoder.JSONDecodeError: Expecting value: line 1')[0] == 'json-pokey-pipe'   # the cue past 4000 chars is kept
+    assert fc(adm.fault_mask(got[0][1], 200, 300), 'json.decoder.JSONDecodeError: Expecting value')[0] == 'json-pokey-pipe'   # the stored record: relabel reads its tail
+    cut = adm.fault_mask('pokey.py api -Body ' + 'y' * 300 + ' ; ' + 'z' * 900 + ' --password hunter2 | python -c x', 200, 300)
+    assert fc(cut, 'json.decoder.JSONDecodeError: Expecting value')[0] != 'json-pokey-pipe' and 'hunter2' not in cut   # no match across the cut; masked before it
+    assert fc("python -c \"import json;d=json.load(open('a.json'))\"", "TypeError: string indices must be integers, not 'str'")[0] == 'data-shape'
+    assert fc('python pokey.py api -Path /x | python -X utf8 -c "import sys,json"', "KeyError: 'items'")[0] == 'data-live'   # no shape before the run
+    assert fc('cd scripts; python -X utf8 mk.py probe', "AttributeError: 'int' object has no attribute 'items'")[0] == 'data-live'
+    assert fc("S=D:/r/work/qa-runs/t/scripts/setup.py; python -X utf8 $S get 'x'", "AttributeError: 'str' object has no attribute 'get'")[0] == 'data-live'   # its script in a variable
+    assert fc('P=D:/k/kitlib/pokey/pokey.py; python -X utf8 $P api -Target x', "KeyError: 'code'")[0] == 'data-shape'   # a kit script in a variable stays open
+    assert fc("python -X utf8 pokey.py api -Path /x -Save s -OutDir e >/dev/null; python -X utf8 -c \"import json;json.load(open('e/s.json'))['response']['body'][0]['k']\"", "KeyError: 'k'")[0] == 'data-live'   # its items come from the call's own -Save
+    assert fc('python -X utf8 kitlib/pokey/pokey.py api -Target x -Path /x -Save s', "KeyError: 'token'")[0] == 'data-shape'   # a kit crash stays open
+    assert fc("python -X utf8 pokey.py api -Path /x -Save s >/dev/null; python -X utf8 -c \"import json;json.load(open('o.json'))['k']\"", "KeyError: 'k'")[0] == 'data-shape'   # another file
+    assert fc('cd T8/scripts; python -X utf8 -c " from h import * j=jbody(api(u))"', "AttributeError: 'str' object has no attribute 'get'")[0] == 'data-live'   # its own API helper
+    assert [fc(f'python -c "import {i} ;...; {m}.call(1)"', "KeyError: 'c'")[0] for i, m in (('h,json', 'h'), ('json', 'json'), ('json, yaml', 'yaml'))] == ['data-live', 'data-shape', 'data-shape']
+    assert fc('python -c "from bossy.lib import decide; decide._list([])"', "KeyError: 'c'")[0] == 'data-shape'   # a kit module: open
+    for std in ('json', 'pprint'):
+        assert fc(f'python -X utf8 -c "from {std} import *"', "KeyError: 'items'")[0] == 'data-shape'   # a stdlib star import: no live call
+    jde = 'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'
+    assert fc('x --json 2>&1 | python -X utf8 -c "import sys,json"', jde)[0] == 'json-stderr'
+    assert fc('curl -o j.json u; python -c "json.load(open(\'j.json\'))"', jde)[0] == 'json-fetch'
+    assert fc('x --json > c.json 2>&1; python -X utf8 -c "import json"', jde)[0] == 'json-stderr'   # into the file read next
+    assert fc('glab mr view 1 -F json 2>/dev/null | python -X utf8 -c "import sys,json"', jde)[0] == 'data-live'   # an empty live answer
+    assert fc('python -X utf8 -c "import urllib.request,json;print(json.load(urllib.request.urlopen(u)))"', jde)[0] == 'data-live'   # its own HTTP read
+    assert fc("python -c \"import json;json.load(open('a.json'))\"", jde)[0] == 'data-shape'
+    assert fc('python -X utf8 kitlib/crafty/crafty.py check', "KeyError: 'repo'")[0] == 'data-shape'   # a kit script's own crash stays open
+    assert [fc('python -X utf8 q.py "SELECT 1"', t)[0] for t in ('"errorClass": "INVALID_INPUT",', '{"errorClass":"INVALID_INPUT"}', '"message": "NRQL Syntax Error: Error at line 1",')] == ['query-refused'] * 3   # the caller's own query
+    assert fc('python -X utf8 -c "import re"', "AttributeError: 'NoneType' object has no attribute 'group'")[0] == 'own-value'
+    assert [fc(c, 'ValueError: substring not found')[0] for c in ('python -c "1"', 'python w.py')] == ['py-anchor', 'own-anchor']
+    assert fc('pwsh -NoProfile -File x/probe.ps1', "The argument 'x/probe.ps1' is not recognized as the name of a script file.")[0] == 'path-missing'   # ref-ok: a past command
+    assert fc('cd D:/k/rt/work/qa-runs/t/T2/scripts && python -X utf8 web1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
+    assert fc('cd w; python -X utf8 -c " import sys,types sys.path.insert(0,\'.\')"', "ModuleNotFoundError: No module named 'secrets_manager'")[0] == 'py-foreign'   # stubs a foreign tree; faults 2026-12-14
+    assert fc('python -c "import types, gone_mod"', "ModuleNotFoundError: No module named 'gone_mod'")[0] == 'py-probe'   # types alone is no stub: a bare import probe
+    assert fc('python -c "import pokey.lib, types"',"ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module stays the guard's
+    assert fc('python -X utf8 crafty.py tracker find "x"', 'usage: crafty.py tracker view|statuses')[0] == 'tracker-verb'
+    assert fc('python -X utf8 s.py', 'playwright._impl._errors.TimeoutError: Locator.click: Timeout 20000ms exceeded.')[0] == 'ui-timeout'
+    assert fc('cd s; python -X utf8 setup_roles.py','FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
+    nf = "FileNotFoundError: [Errno 2] No such file or directory: 'e/T2-x.json'"
+    assert fc('cd s; NN0=40 python -X utf8 verify_t2.py c9', nf)[0] == 'own-file'   # a name its own run built
+    for lit in ("python -X utf8 -c \"open('e/T2-x.json')\"", "python -X utf8 work/mk.py && python -X utf8 -c \"open('e/T2-x.json')\""):
+        assert fc(lit, nf)[0] == 'path-missing', lit   # a literal in python -c: the guard's
+    for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
+                 'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):   # a cd or a variable first, an unbuffered python poll
+        assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait
+    assert fc('PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'   # no poll: a hang, even unbuffered
+    assert fc('timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
+    assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'   # python only
+    assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
