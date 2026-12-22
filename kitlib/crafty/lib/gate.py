@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L19-82 kinds · L85-201 helpers · L204-479 run
+Sections: L19-82 kinds · L85-203 helpers · L206-481 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -126,14 +126,16 @@ def small_build(need, med):
 def need_estimate(default, peaks, total_gb):
     if len(peaks) < 2:
         return default
-    return round(min(total_gb * 0.6, max(0.75, max(peaks[-5:]) * 1.15)), 1)
+    from _kit.params import num
+    return round(min(total_gb * num('gate.needMaxShare'), max(num('gate.needMinGB'), max(peaks[-5:]) * num('gate.needMargin'))), 1)
 
 
 def backfill_mode(head_need, head_waited, need, room, small, small_running):
-    """Get-BackfillMode: '' | 'backfill' (head does not fit yet) | 'small' (head waited 20+ min: one small build at a time)."""
+    """Get-BackfillMode: '' | 'backfill' (head does not fit yet) | 'small' (head waited gate.longWaitMinutes: one small build at a time)."""
     if head_need <= room or need > room:
         return ''
-    if head_waited < 20:
+    from _kit.params import num
+    if head_waited < num('gate.longWaitMinutes'):
         return 'backfill'
     return 'small' if small and small_running == 0 else ''
 
@@ -256,7 +258,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     med = median_sec(kind_secs)
     total = float((G.sys_mem() or {}).get('TotalGB') or 0)
     estimate = need_estimate(default, peaks, total)
-    need = need_gb if need_gb > 0 else min(total * 0.6, params.num('gate.needGB', estimate, hist_key))
+    need = need_gb if need_gb > 0 else min(total * params.num('gate.needMaxShare'), params.num('gate.needGB', estimate, hist_key))
 
     heap = heap_floor = 0
     heap_tool = None

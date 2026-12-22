@@ -32,9 +32,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-487 catalog · L490-610 audit · L613-737 features · L740-806 naming · L809-964 noread ·
-  L967-1131 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1134-1191 drift · L1194-1348 rows ·
-  L1351-1417 check · L1420-1610 write · L1613-1923 edits
+Sections: L54-498 catalog · L501-621 audit · L624-748 features · L751-817 naming · L820-975 noread ·
+  L978-1142 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1145-1202 drift · L1205-1359 rows ·
+  L1362-1428 check · L1431-1621 write · L1624-1934 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
 
 from _kit import clock
-from _kit.jsonio import loads_or_text, write_atomic
+from _kit.jsonio import loads_or_text, read_text, write_atomic
 from _kit.params import clamp as param_range
 from _kit.proc import run_exe
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
@@ -417,7 +417,18 @@ def meta_problems(kit):
     out += [f'{DESC_JSON} desc.{x}: not a setting (or <map>.* of a map, or a family row with one * a key matches)' for x in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
             if x not in cat and not (x.endswith('.*') and (cat.get(x[:-2]) or {}).get('base') == 'map')
             and not (x.count('*') == 1 and any(fnmatchcase(k, x) for k in cat))]   # {entry} is the one * part
-    return out
+    return out + guard_deadline_problems(kit)
+
+
+def guard_deadline_problems(kit):
+    """The guard client's own deadline (guard_client.py DUE ms) ends before settings.json's hook timeout for it (KA5 H19)."""
+    txt = read_text(osp.join(kit, 'kitlib', 'crafty', 'guard_client.py')) or ''
+    ms = re.search(r"KIT_GUARD_TIMEOUT_MS'\) or 0\) or (\d+)\)", txt)
+    hooks = [h for v in ((load_json(osp.join(kit, 'settings.json'))[0] or {}).get('hooks') or {}).values() for g in v or [] for h in g.get('hooks') or []]
+    sec = next((h.get('timeout') for h in hooks if 'guard_client.py' in json.dumps(h)), None)
+    if not ms or not sec:
+        return ['settings.json / guard_client.py: no guard hook timeout or client deadline found (KIT_GUARD_TIMEOUT_MS default)'] if txt else []
+    return [] if int(ms.group(1)) < float(sec) * 1000 else [f'kitlib/crafty/guard_client.py: deadline {ms.group(1)} ms is not under the settings.json guard hook timeout {sec} s: lower it']
 
 
 def lint_hook(k, problems, flags):

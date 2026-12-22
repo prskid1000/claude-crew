@@ -87,6 +87,9 @@ def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch, tmp_
     assert migrated({'docs': {'testingDocs': 'none'}})[1] == {'steps': {'docs': {'testing-doc': 'off', 'testing-ai': 'off', 'goals': 'off'}}}
     tags = {'naming': {'tags': {'kind': ['feature', 'bug'], 'repo': {'api-code': 'api'}}}}
     assert migrated(tags) == ([], tags)   # an old name that also holds data (a tag list, a repo map): never moved
+    (tmp_path / 'kitlib' / 'bossy').mkdir(parents=True, exist_ok=True)   # a family row (one *, kinds {default: [names]}): one leaf per name
+    (tmp_path / 'kitlib' / 'bossy' / 'steps.registry.json').write_text(json.dumps({'steps': {'docs.*.code': {'kinds': {'none': ['task'], 'block': ['spec']}, 'class': 'a'}}}), encoding='utf-8')
+    assert steps.registry(str(tmp_path)) == {'docs.task.code': {'class': 'a', 'default': 'none'}, 'docs.spec.code': {'class': 'a', 'default': 'block'}}
     from bossy.lib import usage   # a legacy launch arg is a run pin: class b off needs args.stepsDecision
     w, wd = usage.workflow_steps({'verify': False}, 'testy.js'), usage.workflow_steps({'verify': False, 'stepsDecision': 'd1'}, 'testy.js')
     assert w['refused'] and w['_']['steps.test.verify'] == 'on' and wd['_']['steps.test.verify'] == 'off', (w, wd)

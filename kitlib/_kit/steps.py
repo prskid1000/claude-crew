@@ -1,5 +1,5 @@
 """steps.py: the one step resolver (owner 2026-12-16: every step one leaf, one key): registry, layers, org locks, kind / repo maps, run pins.
-Sections: L10-46 registry · L49-108 resolve · L111-145 read · L148-204 flow
+Sections: L10-54 registry · L57-116 resolve · L119-154 read · L157-213 flow
 Usage: from _kit.steps import step, step_on, step_gate, off_under, flow_lines (no CLI: kitbag.py flow --steps); workflows: prelude stepOn(k, a) over CONFIG steps (usage.workflow_steps).
 Inputs: kitlib/bossy/steps.registry.json; the settings layers (_kit.config.layers). Outputs: values only.
 Exit codes: none (library)."""
@@ -21,9 +21,17 @@ def _file(kit=None):
         return {}
 
 
+@functools.lru_cache(maxsize=4)
 def registry(kit=None):
-    """{key: entry} of every registered step (steps.registry.json steps)."""
-    return _file(kit).get('steps') or {}
+    """{key: entry} of every registered step (steps.registry.json steps); a family row (one * in its key, kinds {default: [names]})
+    becomes one leaf per name with that default."""
+    out = {}
+    for k, e in (_file(kit).get('steps') or {}).items():
+        if '*' in k and isinstance(e.get('kinds'), dict):
+            out.update({k.replace('*', n): dict({x: v for x, v in e.items() if x != 'kinds'}, default=d) for d, ns in e['kinds'].items() for n in ns})
+        else:
+            out[k] = e
+    return out
 
 
 def renames(kit=None):
@@ -143,6 +151,7 @@ def off_under(family, **ctx):
 
 def reload():
     _file.cache_clear()
+    registry.cache_clear()
 
 
 # ---- flow: the dev / test sequence rendered from the stage leaves' values (kitbag.py flow --steps, note inject, start_context)
