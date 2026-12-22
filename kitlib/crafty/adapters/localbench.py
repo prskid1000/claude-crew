@@ -41,7 +41,7 @@ from _kit.locks import locked  # noqa: E402
 from _kit.proc import kill_tree, spawn_hidden  # noqa: E402
 
 CUT_RES, CUT_CMD, CUT_ALL = 2500, 1500, 60000
-DEFAULT_ROLES = ['steppy', 'checky:close', 'checky:hold', 'kitty:learn', 'kitty:track', 'devy:track', 'devy:followups', 'checky:audit',
+DEFAULT_ROLES = ['steppy', 'checky:close', 'kitty:learn', 'kitty:track', 'devy:track', 'devy:followups', 'checky:audit',
                  'checky:verify', 'checky:test', 'devy:build', 'devy:fix', 'watchy', 'vidy', 'revy', 'briefy', 'rechy', 'opsy', 'checky@lead', 'kitty@']
 PREFIX = ('SHADOW TASK. No tools exist in this session: never call a tool, never search for one; every command below has already run.\n'
           'Below: the instructions a workflow step gave an agent, then every tool call that agent made, in order, with its output '

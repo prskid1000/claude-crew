@@ -124,7 +124,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
       'test:L1@p1': checks('L1', check('C1', 'NOT_TESTED', cause='env-data', env_fix='seed'), check('C2', 'PENDING')),
       'retest:L1@p1': STILL, 'retest-strong:L1@p1': STILL, 'envfix-retest:L1@p1': [STILL] * 2,
       'envfix-ask:L1': [{'ok': True, 'output': 'ASKED envfix-abc'}] * 2, 'envfix-wait:L1': [{'ok': True, 'output': 'ANSWERED seeded'}] * 2,
-      'hold:L1': STEP, 'release:p1': STEP, 'add-followups': STEP, 'release:lanes': STEP, 'test:L1W': checks('L1W', check('C2', 'PASS')), 'close:L1W': STEP},
+      'hold:L1': STEP, 'release:p1': STEP, 'add-followups': STEP, 'test:L1W': checks('L1W', check('C2', 'PASS')), 'close:L1W': STEP},
      ['saved', 'record-args', 'test:L1@p1', 'retest:L1@p1', 'retest-strong:L1@p1'] + ['envfix-ask:L1', 'envfix-wait:L1', 'envfix-retest:L1@p1'] * 2 +
      ['hold:L1', 'release:p1', 'add-followups', 'test:L1W', 'close:L1W', 'budget', 'learn'],
      'DONE: L1: pass 0/2, fail 0, not tested 1, out of scope 0, pending 1 | L1W: pass 1/1, fail 0, not tested 0, out of scope 0, pending 0'),
@@ -155,6 +155,8 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert testers and all('SAVE AS YOU GO' in p and 'to the LAST STEP file' in p for p in testers), testers[:1]
     patched = [p for k, p in prompts.items() if k.split(':')[0] in ('close', 'hold') and '<<<PATCH' in p]
     assert (patched or done.startswith('DONE: L1:')) and all("-File '/ws/runs/testy-env-a/" in p and '-Patch' not in p for p in patched), patched   # a long patch never inline
+    end = [c['prompt'] for c in out['calls'] if c['label'] == 'budget'][-1]   # lanes, seat logins, plan record, then the spend: one step
+    assert end.index('seat cleanup -RunDir') < end.index('plan -Record -RunDir') < end.index('budget -Run') and ('lanes' not in args or end.index('release -Agent') < end.index('seat cleanup')), end
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole
     steps = [p for p in prompts.values() if p.startswith('STEP: run exactly this')]   # step prompts: 90 s until-loops, no 600 s timeout
     assert steps and all('timeout 90 bash -c "until grep -q EXIT=' in p and 'leave that line out' in p and 'never cat' in p and '600000' not in p for p in steps), steps[:1]
@@ -190,7 +192,7 @@ def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt go
                        {'record-args': rec, 'build:a': {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'NONE'}}, 'budget@redo': {'ok': True, 'output': '{"spent": 1}'}})
     redo = next((c for c in out['calls'] if c['label'] == 'budget@redo'), {})
     assert redo.get('agentType') == 'steppy' and redo['prompt'].startswith('STEP: RELAUNCH 1 of 2: no report came back; rerun the same command.'), ([c['label'] for c in out['calls']], out.get('error'), out['logs'])
-    assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt']
+    assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt'] and redo['prompt'].index("release -Agent 'devy-a'") < redo['prompt'].index('budget -Run')   # the end release rides in the budget step
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)

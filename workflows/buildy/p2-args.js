@@ -204,10 +204,12 @@ async function recordTasks(run, a, ph) {
 }
 // ---- budget: over the cap refused; at stopAt the rest -> next
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
-// pre: end commands first, same step (budget's line last)
+// pre: end commands first, same step (whole output: budget's JSON line + their lines, returned)
 async function measure(phaseName, pre = []) {
- const r = await runStep([...pre, `python -X utf8 ${ORCH} budget -Run '${RUN}' -Json`].join('; '), 'budget', phaseName).catch(() => null)
- try { BUD.spent = JSON.parse(r.output).spent; BUD.guess = 0 } catch {}
+ const r = await runStep([...pre, `python -X utf8 ${ORCH} budget -Run '${RUN}' -Json`].join('; '), 'budget', phaseName, { whole: pre.length > 0 }).catch(() => null)
+ const out = unwrap(r && r.output).split('\n'), j = out.filter((l) => l.startsWith('{')).pop()
+ try { BUD.spent = JSON.parse(j).spent; BUD.guess = 0 } catch {}
+ return out.filter((l) => l.trim() && l !== j)
 }
 async function gate(phaseName) {
  if (BUD.stop || !BUD.cap) return !BUD.stop
