@@ -1,0 +1,115 @@
+"""wt_lease: wt lease / release (kitlib/crafty/lib/wt_lease.py): branch-name clashes, the dry run, the off-standard name hint, a shared-name release.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area wt-lease. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import pytest
+from crafty.lib import wt_lease as L, wt_pool as P
+from helpers import git
+
+
+def test_ref_name_clash_parent_and_child():
+    refs = ['refs/heads/fix/14z-x', 'refs/remotes/origin/f/a', 'refs/heads/main']
+    assert P.ref_name_clash('fix', refs) == 'fix/14z-x'   # `fix` cannot sit beside `fix/...`
+    assert P.ref_name_clash('f/a/b', refs) == 'f/a'
+    assert P.ref_name_clash('fix/other', refs) == '' and P.ref_name_clash('feature', refs) == ''
+    # wt lease: an off-standard name cut off from one existing branch leases that branch; a stub (no whole task tag), none or two -> ''
+    assert P.ref_name_prefix('fix/14z-', refs) == 'fix/14z-x' and P.ref_name_prefix('f/', refs) == ''
+    assert P.ref_name_prefix('f/CU-1', ['refs/heads/f/CU-14z-a']) == '' and P.ref_name_prefix('f/CU-14z-', ['refs/heads/f/CU-14z-a']) == 'f/CU-14z-a'
+    assert P.ref_name_prefix('fix', refs) == '' and P.ref_name_prefix('f/a', refs) == '' and P.ref_name_prefix('', refs) == ''
+    # the lease hint names a bare task id only: a slashless non-id name gets none
+    from _kit import tracker
+    import re
+    rx = tracker.task_tag_rx()
+    if rx:
+        m = re.search(rx.replace('(?<id>', '(?P<id>'), 'hotfix-login')
+        assert not P._is_task_id('hotfix-login') and not P._is_task_id('fix/a') and (not m or m.group(0) != 'hotfix-login')
+
+
+@pytest.mark.real
+def test_new_branch_clash_reads_a_real_repo(tmp_path):
+    import subprocess
+    r = str(tmp_path)
+    for a in (['init', '-q', '-b', 'main'], ['commit', '-q', '--allow-empty', '-m', 'i'], ['branch', 'fix/14z-x']):
+        git(r, *a)   # no origin: its ls-remote adds nothing
+    assert P.new_branch_clash(r, 'fix') == 'fix/14z-x' and P.new_branch_clash(r, 'fix/other') == ''
+    # branch_line: an existing branch's own line wins over the repo default (learny-11: an HM branch on main leased against rm/x)
+    o = str(tmp_path / 'o')
+    for a in (['clone', '-q', r, o], ['-C', o, 'checkout', '-q', '-b', 'rm/x'], ['-C', o, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'rm'],
+              ['-C', o, 'push', '-q', 'origin', 'rm/x'], ['-C', o, 'checkout', '-q', '-b', 'fix/hm', 'origin/main'],
+              ['-C', o, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'hm']):
+        subprocess.run(['git', *a], check=True, capture_output=True)
+    assert P.branch_line(o, 'fix/hm', ['main', 'rm/x']) == 'main' and P.branch_line(o, 'fix/new', ['main', 'rm/x']) == ''
+
+
+@pytest.mark.real
+def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
+    """wt lease -DryRun previews: no wait file, slot lease, task claim or branch."""
+    import subprocess
+    from types import SimpleNamespace
+    r, kit = str(tmp_path / 'repo'), tmp_path / 'kit'
+    for a in (['init', '-q', '-b', 'main', r], ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'],
+              ['-C', r, 'remote', 'add', 'origin', r]):
+        subprocess.run(['git', *a], check=True, capture_output=True)
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: str(kit / name))
+    monkeypatch.setattr(L, 'resolve_wt_repo', lambda x: x)
+    monkeypatch.setattr(L, 'pool_size', lambda x: 2)
+    monkeypatch.setattr(L, '_task_items', lambda: SimpleNamespace(naming_on=lambda: False))
+    gate = []
+    monkeypatch.setattr(L, '_prior_gate', lambda o, repo, what, claim_it=True: gate.append(claim_it))
+    o = SimpleNamespace(agent='devy-x', repo=r, branch='f/x-y', dir='', task='', session='s1', target='main', paths=[], override='', root='',
+                        wait_minutes=0, scope='', link_from='', dry_run=True)
+    P.wt_lease(o)
+    assert capsys.readouterr().out.startswith('dry run:  would lease f/x-y (new, from origin/main)') and gate == [False]
+    assert not list(kit.rglob('*.json')) and not (kit / 'wt-slots' / 'wait').exists() and subprocess.run(['git', '-C', r, 'show-ref', '--verify', '--quiet', 'refs/heads/f/x-y']).returncode != 0
+    wtd = str(tmp_path / 'linked')   # a placeholder -Branch falls back to the linked worktree's branch, a real one is kept
+    subprocess.run(['git', '-C', r, 'worktree', 'add', '-q', '-b', 'f/linked', wtd], check=True, capture_output=True)
+    o.dir, o.branch = wtd, 'Unknown'
+    P.wt_lease(o)
+    assert o.branch == 'f/linked'
+    o.dir, o.branch = wtd, 'HEAD'
+    P.wt_lease(o)
+    assert o.branch == 'f/linked'
+    o.branch = 'f/x-y'
+    P.wt_lease(o)
+    assert o.branch == 'f/x-y'
+
+
+@pytest.mark.real
+def test_lease_off_standard_branch_hint(monkeypatch, tmp_path):
+    """A branch off the naming standard errors with the tracker's valid name; a tracker failure drops the hint, a coding error surfaces."""
+    import subprocess
+    from types import SimpleNamespace
+    r, kit = str(tmp_path / 'repo'), tmp_path / 'kit'
+    for a in (['init', '-q', '-b', 'main', r], ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'],
+              ['-C', r, 'remote', 'add', 'origin', r]):
+        subprocess.run(['git', *a], check=True, capture_output=True)
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: str(kit / name))
+    monkeypatch.setattr(L, 'resolve_wt_repo', lambda x: x)
+    monkeypatch.setattr(L, 'pool_size', lambda x: 2)
+    state = {'tb': lambda t: 'f/t1-slug'}
+    ti = SimpleNamespace(naming_on=lambda: True, test_task_branch=lambda t, b: None, task_branch=lambda t: state['tb'](t),
+                         _kb=lambda: SimpleNamespace(plugin=lambda n: SimpleNamespace(name_problem=lambda k, b: 'bad shape')))
+    monkeypatch.setattr(L, '_task_items', lambda: ti)
+    o = SimpleNamespace(agent='devy-x', repo=r, branch='Weird', dir='', task='T1', session='s1', target='main', paths=[], override='', root='',
+                        wait_minutes=0, scope='', link_from='', dry_run=True)
+    with pytest.raises(P.WtError, match='valid name: f/t1-slug'):
+        P.wt_lease(o)
+    state['tb'] = lambda t: (_ for _ in ()).throw(OSError('offline'))
+    with pytest.raises(P.WtError) as e:
+        P.wt_lease(o)
+    assert 'valid name' not in str(e.value)
+    state['tb'] = lambda t: (_ for _ in ()).throw(TypeError('bug'))
+    with pytest.raises(TypeError):
+        P.wt_lease(o)
+
+
+def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_path):
+    """wt release -Agent <id> with 2+ slots and no session refuses and asks for -Dir; nothing is freed."""
+    import json
+    from types import SimpleNamespace
+    for n, repo in (('falcon-py.json', 'D:/r/svc-api'), ('heron-py.json', 'D:/r/svc-api')):
+        (tmp_path / n).write_text(json.dumps({'slot': n[:-5], 'agent': 'devy-x', 'repo': repo, 'path': str(tmp_path / 'gone')}), encoding='utf-8')
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
+    monkeypatch.setattr(L, 'lease_session', lambda *a: '')
+    for rp in ('', 'D:/r/svc-api'):
+        with pytest.raises(P.WtError, match='-Dir'):
+            P.wt_release(SimpleNamespace(agent='devy-x', dir='', repo=rp, session='', force=False, reason=''))
+    assert len(list(tmp_path.glob('*.json'))) == 2

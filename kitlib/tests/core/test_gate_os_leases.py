@@ -1,5 +1,4 @@
-"""_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases) + the skeleton's config / jsonio / paths helpers;
-_kit.test_slots (the train first, grant order, a dead runner freed, prune).
+"""_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases); _kit.test_slots (the train first, grant order, a dead runner freed, prune).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area gate-os-leases. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json
@@ -10,7 +9,7 @@ import time
 
 import pytest
 
-from _kit import config, gate, jsonio, leases, os_, paths
+from _kit import gate, jsonio, leases, os_, paths
 from conftest import SRC
 
 DEAD = 2 ** 22 + 7   # a pid no process holds here
@@ -43,6 +42,16 @@ def test_gate_pure_and_tickets(monkeypatch):
     assert gate.keep_free_gb({'TotalGB': 64}) == 0.0
     monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', '3.5')
     assert gate.keep_free_gb({'TotalGB': 64}) == 3.5
+
+
+@pytest.mark.parametrize('case', ['cache', 'commit'])
+def test_gate_avail_gb(case):
+    av = gate.gate_avail_gb
+    if case == 'cache':
+        assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 0}) == pytest.approx(24.1)   # sys_mem() always has all four keys
+    else:   # commit over gate.commitRatio (0.95) x RAM counts as used
+        assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 70.8}) == pytest.approx(14.1)
+        assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 40}) == pytest.approx(24.1)
 
 
 @pytest.mark.smoke
@@ -293,39 +302,6 @@ def test_slot_kept_while_its_board_row_beats(kit_env):
     assert leases.update_lease(slot()) is False   # last beat older than board.rowHours
     jsonio.write_atomic(rf, json.dumps(dict(row, status='left')))
     assert leases.update_lease(slot()) is False
-
-
-def test_skeleton_config_jsonio_paths(kit_env):
-    assert paths.fnv('abc é') == 'e7f29488' and paths.hash_text('x') == '2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881'
-    assert paths.task_id_ok('CU-1') and not paths.task_id_ok('--help') and not paths.task_id_ok(' x')
-    o = {}
-    config.set_cfg_at(o, 'a.b.c', 1)
-    assert config.cfg_at(o, 'a.b.c') == 1 and config.cfg_at(o, 'a.x.c') is None
-    config.set_cfg_at(o, 'a.b.c', None)
-    assert o == {'a': {'b': {}}} and config._empty('') and config._empty([]) and not config._empty(0) and not config._empty(False)
-    assert config.merge_config({'r': [{'name': 'x', 'a': 1}], 'k': 1}, {'r': [{'name': 'x', 'b': 2}, {'name': 'y'}]}) == {'r': [{'name': 'x', 'a': 1, 'b': 2}, {'name': 'y'}], 'k': 1}
-    assert config.resolve_config({'t': 1, '_locks': {'t': True}}, None, {'t': 2, 'u': 3}) == {'t': 1, '_locks': {'t': True}, 'u': 3}
-    assert config.split_list(["'a b', 'c'", 'd,e']) == ['a b', 'c', 'd', 'e']
-    with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'tracker': {'type': 'local'}, 'guard': {'envChangeCommands': ['kubectl apply']}}, fh)
-    config.reload()
-    assert dict(config.layers())['machine']['tracker']['type'] == 'local' and config.setting('tracker.type') == 'local'
-    assert isinstance(config.vocab(osp.dirname(osp.dirname(osp.dirname(osp.abspath(config.__file__))))), dict)
-    assert 'kubectl apply' in jsonio.env_change_rx()
-    f = osp.join(kit_env, 'x.json')
-    open(f, 'w').close()
-    assert jsonio.bak_name(f) == f + '.bak'
-    open(f + '.bak', 'w').close()
-    jsonio.bak_name(f)
-    assert osp.exists(f + '.bak.prev') and not osp.exists(f + '.bak')
-    jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'mrs': ['r!1']}, 'T2': {}}))
-    jsonio.set_task_fields('T1', {'state': 'done'})
-    t = jsonio.read_tracking()
-    assert t['tasks']['T1'] == {'mrs': ['r!1'], 'state': 'done'} and 'T2' in t['tasks']
-    assert not jsonio.remove_gone_task('T2', 'timeout') and jsonio.remove_gone_task('T2', 'HTTP 404: task not found')
-    assert 'T2' not in jsonio.read_tracking()['tasks'] and jsonio.read_state(paths.task_file('T2'))['task'] == 'T2'   # docs stay
-    with pytest.raises(ValueError):
-        jsonio.update_task_index('-x', lambda x: None)
 
 
 def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):

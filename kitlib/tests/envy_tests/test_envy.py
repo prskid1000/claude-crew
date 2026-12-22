@@ -266,6 +266,30 @@ def test_run_restore_order_and_failures(monkeypatch, case):
     assert out['r1']['outcome'] == want[0] and want[1] in out['r1']['message'], out
 
 
+def test_restore_plan_steps_drops_objects_and_fallbacks(monkeypatch):
+    """get_restore_plan: a change after a later mark goes back to that mark's slice; a table or object created after the mark is
+    dropped; a rename is renamed back; a change no mark kept falls back to the seed; a snapshot env uses the snapshot plan."""
+    from envy.lib import shared_builds as sb
+    m2 = {'name': 'm2', 'pos': 'b.1:500', 'slices': {'tables': ['kept'], 'objects': True, 'dir': 'd2', 'bytes': 7}}
+    ren = {'kind': 'rename', 'schema': 's', 'table': 'r1', 'to': 's.r1', 'at': 'b.1:260'}
+    ddl = [{'kind': 'object', 'object': 'VIEW', 'schema': 's', 'table': 'v1', 'op': 'ALTER', 'at': 'b.1:600'},
+           {'kind': 'object', 'object': 'VIEW', 'schema': 's', 'table': 'v2', 'op': 'CREATE', 'sql': 'CREATE VIEW v2', 'at': 'b.1:200'},
+           {'kind': 'alter', 'schema': 's', 'table': 'kept', 'at': 'b.1:700'}, {'kind': 'create', 'schema': 's', 'table': 'newt', 'at': 'b.1:300'},
+           {'kind': 'alter', 'schema': 's', 'table': 'old', 'at': 'b.1:250'}, ren]
+    snap = {'on': False}
+    monkeypatch.setattr(sb.db, 'snap_on', lambda e: snap['on'])
+    monkeypatch.setattr(sb.db_presets, 'get_snap_restore_plan', lambda e, m, schemas: {'snapshot': 'snap-1'})
+    monkeypatch.setattr(sb.state, 'read_state', lambda e: {'marks': [m2], 'undone': []})
+    monkeypatch.setattr(sb.db_presets, 'get_db_pos', lambda e: 'b.1:900')
+    monkeypatch.setattr(sb.db_presets, 'run_db_flashback', lambda e, frm, to, schemas, undone: {'ddl': ddl, 'statements': 3})
+    p = sb.get_restore_plan('shop', {'name': 'm1', 'pos': 'b.1:100'}, ['s'])
+    assert p['to'] == 'b.1:900' and p['renames'] == [ren] and p['drops'] == ['s.newt'] and p['bytes'] == 7
+    assert p['objects'] == [{'mark': 'm2', 'dir': 'd2', 'names': ['VIEW:s.v1']}] and p['objectDrops'] == ['VIEW:s.v2']
+    assert p['steps'] == [{'mark': 'm2', 'dir': 'd2', 'tables': ['s.kept']}] and [f['table'] for f in p['fallback']] == ['s.old']
+    snap['on'] = True
+    assert sb.get_restore_plan('shop', {'name': 'm1', 'pos': 'b.1:100'}, ['s']) == {'snapshot': 'snap-1'}
+
+
 def test_restore_after_runs_the_tenant_orphans(monkeypatch):
     """restore.after with tenants.links: the orphan rows are deleted and each line is a note; purge False only lists them."""
     from envy.lib import code, config, tenant_schema as ts

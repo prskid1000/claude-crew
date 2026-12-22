@@ -1,0 +1,41 @@
+"""task_items and tracker_verb (kitlib/crafty/lib/task_items.py, tracker_verb.py): the task spec merge, new task keys by product name, tracker statuses.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-items. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import contextlib, io, re
+
+import pytest
+
+from helpers import _patch_all, kitfn
+
+
+def test_task_spec_merge():
+    """A spec merge leaves the stored spec as read, keeps entries without a key and merges docs by key."""
+    merge = kitfn('crafty.lib.task_items', 'merge_task_spec')
+    o0 = {'items': [{'code': 'A1', 'desc': 'old'}], 'docs': {'spec': 'https://d/s'}}
+    mg = merge(o0, {'items': [{'code': 'A1', 'desc': 'new'}, {'desc': 'no code'}], 'docs': {'testing-doc': 'https://d/t'}})
+    assert o0['items'][0]['desc'] == 'old' and mg['items'][0]['desc'] == 'new' and len(mg['items']) == 2 and mg['items'][1]['desc'] == 'no code'
+    assert mg['docs'] == {'spec': 'https://d/s', 'testing-doc': 'https://d/t'} and o0['docs'] == {'spec': 'https://d/s'}
+    assert merge(mg, {'docs': {'spec': ''}})['docs'] == {'spec': '', 'testing-doc': 'https://d/t'}
+
+
+def test_tracker_statuses(kit_env, monkeypatch):
+    """tracker statuses a,b,c: one line per task read; a task the tracker fails on is left out."""
+    import _kit.tracker
+    monkeypatch.setenv('KIT_TRACKER_TYPE', 'none')
+
+    def get_task(i, fresh=False):
+        if i == 'b':
+            raise RuntimeError('down')
+        return {'status': f'st {i}'}
+    _patch_all(monkeypatch, _kit.tracker, 'get_task', get_task)
+    with contextlib.redirect_stdout(io.StringIO()) as buf, contextlib.redirect_stderr(io.StringIO()):
+        kitfn('crafty.lib.tracker_verb', 'tracker_')('statuses', 'a,b,c')
+    assert [re.sub(r' \d{4}-\d\d-\d\dT\S+ ', ' ', x) for x in buf.getvalue().splitlines()] == ['a st a', 'c st c']
+
+
+def test_new_task_key_product_name(kit_env):
+    """A product given by name (-Product shop) maps to its naming.products code; a code stays as is."""
+    from crafty.lib import task_items as ti
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ti, 'setting', lambda k, d=None: {'WS': 'Web Shop', 'BL': 'Blog'} if k == 'naming.products' else d)
+        assert ti.new_task_key('x', '', 'web shop-PRC', True) == 'WS-PRC-000'
+        assert ti.new_task_key('x', '', 'BL-PRC', True) == 'BL-PRC-000'

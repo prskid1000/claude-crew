@@ -70,175 +70,7 @@ def test_guard_reviewer_impact_no_receipt(module_kit):
     assert '--no-receipt' not in crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'kitty'})).out
 
 
-# ---- wt commit / remove / sync (CLAUDE_WT_ROOT = <tmp>/git/wt)
-@pytest.fixture(scope='module')
-def outer(tmp_path_factory):
-    r = tmp_path_factory.mktemp('git')
-    (r / 'outer' / 'inner').mkdir(parents=True)
-    git(r / 'outer', 'init', '-q', '-b', 'main')
-    git(r / 'outer', 'commit', '-q', '--allow-empty', '-m', 'init')
-    (r / 'outer' / 'stray.txt').write_text('x\n')
-    (r / 'outer' / 'inner' / 'a.txt').write_text('y\n')
-    return r
-
-
-def wt(module_kit, r, *a, **kw):
-    return crafty(module_kit, 'wt', *a, env={'CLAUDE_WT_ROOT': str(r / 'wt')}, **kw)
-
-
-@pytest.mark.real
-def test_wt_commit_subfolder(module_kit, outer):
-    p = wt(module_kit, outer, 'commit', '-Dir', outer / 'outer' / 'inner', '-Message', 'm')
-    assert p.returncode != 0 and 'not the top of a git worktree' in re.sub(r'\s+', ' ', p.out)
-    assert not git(outer / 'outer', 'diff', '--cached', '--name-only').stdout.strip()
-
-
-@pytest.mark.real
-def test_wt_commit_message_file(module_kit, outer):
-    (outer / 'msg.txt').write_text('feat: from file\n')
-    p = wt(module_kit, outer, 'commit', '-MessageFile', outer / 'msg.txt', cwd=outer / 'outer')
-    assert p.returncode == 0 and git(outer / 'outer', 'log', '-1', '--format=%s').stdout.strip() == 'feat: from file'
-
-
-@pytest.mark.real
-def test_wt_commit_prose(module_kit, outer):
-    o = outer / 'outer'
-    (o / 'z.txt').write_text('z\n')
-    lm = 'feat: ' + 'long subject ' * 8
-    p = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', lm)
-    subj = git(o, 'log', '-1', '--format=%s').stdout.strip()
-    pk = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', lm, '-ProseOk', 'test').returncode
-    (o / 'w.txt').write_text('w\n')
-    pk += wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'wip: ' + 'pause ' * 20).returncode
-    pk += wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: deploy marker', '-AllowEmpty').returncode
-    assert p.returncode == 1 and re.search(r'(?s)commit refused: \d+ prose.*line 1 is \d+ chars', p.stderr) and subj == 'feat: from file' and pk == 0
-    assert git(o, 'log', '-3', '--format=%s').stdout.splitlines()[2] == lm.strip()
-
-
-@pytest.mark.real
-def test_wt_commit_kit_prep(tmp_path):
-    """A kit/* commit regenerates what the hook would (Sections maps) on fully staged files only, then writes the impact receipt."""
-    import importlib
-    wt = importlib.import_module('crafty.lib.wt')
-    d = tmp_path / 'kit'
-    (d / 'kitlib' / 'bossy').mkdir(parents=True)
-    (d / 'kitlib' / 'bossy' / 'kitbag.py').write_text("import sys\nif sys.argv[1] == 'sections':\n    [open(f, 'a').write('# map\\n') for f in sys.argv[3:]]\n"
-                                                     "else:\n    open('ran.txt', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
-    git(d, 'init', '-q', '-b', 'kit/x')
-    (d / 'a.py').write_text('a = 1\n')
-    (d / 'b.py').write_text('b = 1\n')
-    git(d, 'add', 'a.py', 'b.py')
-    (d / 'b.py').write_text('b = 1\nb = 2\n')   # b: staged in part
-    wt.kit_prep(str(d))
-    staged = git(d, 'diff', '--cached', '--name-only').stdout.split()
-    assert git(d, 'show', ':a.py').stdout.endswith('# map\n') and git(d, 'show', ':b.py').stdout == 'b = 1\n' and 'a.py' in staged
-    assert 'flow --impact-diff' in (d / 'ran.txt').read_text()
-
-
-@pytest.mark.real
-def test_wt_commit_paths(module_kit, outer):
-    o = outer / 'outer'
-    (o / 'g1.txt').write_text('g1\n')
-    (o / 'g2.txt').write_text('g2\n')
-    g1 = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: group one', '-Paths', 'g1.txt')
-    gc = g1.returncode
-    assert re.search(r'new file\(s\) left unstaged: .*g2\.txt', g1.stderr)
-    assert gc == 0 and git(o, 'show', '--name-only', '--format=', 'HEAD').stdout.strip() == 'g1.txt'
-    assert re.search(r'\?\? g2\.txt', git(o, 'status', '--porcelain', 'g2.txt').stdout)
-    wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: group two', '-Paths', 'g2.txt')
-    (o / 'g1.txt').write_text('g1  \n')
-    (o / 'g2.txt').write_text('g2 \n')
-    fmt = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: reformat', '-Paths', 'g1.txt,g2.txt')   # a formatter's whole-file hunks warn
-    assert fmt.returncode == 0 and '2 whitespace-only hunk(s) outnumber the 0 real one(s)' in fmt.stderr
-
-
-@pytest.mark.smoke
-@pytest.mark.real
-def test_wt_commit_exact_pick(module_kit, outer, tmp_path):
-    """-ExactPick: no -Decision, no word or a word for another item refused; a staged patch unlike the source's (text, binary) refused; a
-    -Conflicts file passes only on the same added lines, none removed; a pick is re-committed (amend) or made fresh with hooks off, the
-    source's message + trailer, the -U0 patch-id equal."""
-    p = tmp_path / 'pk'
-    git(tmp_path, 'init', '-q', '-b', 'main', str(p))
-    (p / 'a.txt').write_text('a\n', newline='\n')
-    (p / 'm.xml').write_text('<m>\n</m>\n', newline='\n')
-    (p / 'm.sql').write_text('-- note\nx\n', newline='\n')
-    save_git_repo(p, 'chore: base')
-    git(p, 'checkout', '-q', '-b', 'src')
-    (p / 'a.txt').write_text('a\nwhen(x).thenReturn(true);\n', newline='\n')
-    (p / 'm.xml').write_text('<m>\n<s1/>\n<s2/>\n</m>\n', newline='\n')
-    (p / 'm.sql').write_text('-- note\nx\ny\n', newline='\n')
-    (p / 'b.bin').write_bytes(b'\x00\x01')
-    save_git_repo(p, 'fix: the source\n✅marker')
-    s = git(p, 'rev-parse', 'HEAD').stdout.strip()
-    git(p, 'checkout', '-q', '-b', 'pick', 'main')
-    (p / 'a.txt').write_text('a\nwhen(x).thenReturn(\n  true\n);\n', newline='\n')   # a formatter hook's rewrap
-    (p / 'm.xml').write_text('<m>\n<s2/>\n<s1/>\n</m>\n', newline='\n')   # conflict resolved, lines swapped
-    (p / 'm.sql').write_text('x\ny\n', newline='\n')   # conflict resolved, a '-- ' line dropped
-    (p / 'b.bin').write_bytes(b'\x00\x02')
-    save_git_repo(p, f'fix: the source\n\n(cherry picked from commit {s})\n\nmarker again')
-    hk = tmp_path / 'hk'
-    hk.mkdir()
-    (hk / 'pre-commit').write_text('#!/bin/sh\nexit 1\n', newline='\n')
-    git(p, 'config', 'core.hooksPath', str(hk))
-    word = lambda item: re.search(r'RECORDED (\S+)', entry(module_kit, 'bossy', 'decide', 'record', '-Gate', 'other', '-Item', item, '-Question', 'skip hooks once?',
-                                                              '-Answer', 'yes, once', '-Source', 'askuser', '-By', 'owner').out)[1]
-    did = word('pick')
-    run = lambda *a: wt(module_kit, outer, 'commit', '-Dir', p, '-ExactPick', s, *a)
-    nod, noword = run(), run('-Decision', 'dec-none-1')
-    bad = run('-Decision', did)
-    git(p, 'checkout', '-q', s, '--', 'a.txt', 'b.bin')
-    noconf, sqlrm = run('-Decision', did), run('-Decision', did, '-Conflicts', 'm.xml,m.sql')
-    git(p, 'checkout', '-q', s, '--', 'm.sql')
-    ok = run('-Decision', did, '-Conflicts', 'm.xml')
-    pid = lambda c: subprocess.run(['git', '-C', str(p), 'patch-id', '--stable'], input=git(p, 'show', '-U0', '--format=', c).stdout,
-                                   capture_output=True, text=True).stdout.split()[:1]
-    assert nod.returncode and '-Decision' in nod.out and noword.returncode and 'is no owner word' in noword.out
-    assert bad.returncode and re.search(r'4 file\(s\) differ .*a\.txt, b\.bin, m\.sql, m\.xml', bad.out)
-    assert noconf.returncode and 'differ from the source\'s -U0 patch: m.sql, m.xml.' in noconf.out and sqlrm.returncode and 'patch: m.sql.' in sqlrm.out
-    assert ok.returncode == 0, ok.out
-    assert git(p, 'rev-list', '--count', 'main..pick').stdout.strip() == '1'
-    assert git(p, 'log', '-1', '--format=%B').stdout.strip() == f'fix: the source\n✅marker\n\n(cherry picked from commit {s})'
-    git(p, 'checkout', '-q', s, '--', 'm.xml')
-    assert run('-Decision', did).returncode == 0 and pid('HEAD') == pid(s)
-    git(p, 'checkout', '-q', '-b', 'pick2', 'main')   # a fresh pick: a new commit, the word must name it
-    git(p, 'cherry-pick', '--no-commit', s)
-    other = run('-Decision', did)
-    local_cfg(module_kit, {'repos': [{'name': 'pk', 'checkout': str(p), 'commitStyle': '^api: .{20,}'}]})   # the source's own subject passes, a new one is checked
-    try:
-        did2 = word(s)
-        restyled = run('-Decision', did2, '-Message', 'fix: a new subject')
-        fresh = run('-Decision', did2)
-    finally:
-        local_cfg(module_kit, None)
-    assert restyled.returncode and 'misses repos[].commitStyle' in restyled.out
-    assert other.returncode and 'is no owner word for pick2' in other.out and fresh.returncode == 0, fresh.out
-    assert git(p, 'rev-list', '--count', 'main..pick2').stdout.strip() == '1' and pid('pick2') == pid(s)
-
-
-@pytest.mark.real
-def test_wt_commit_secret_and_env(module_kit, outer):
-    o = outer / 'outer'
-    (o / 'sk.txt').write_text('aws = ' + 'AKIA' + 'ABCDEFGHIJKLMNOP\n')   # split: the kit's own secret scan reads this file
-    s = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: add the aws settings', '-Paths', 'sk.txt')
-    os.remove(o / 'sk.txt')
-    git(o, 'reset', '-q', '--', 'sk.txt', check=False)
-    hk = o / '.git' / 'hooks' / 'pre-commit'
-    hk.parent.mkdir(parents=True, exist_ok=True)
-    hk.write_text(f'#!/bin/sh\necho "$KIT_T_STRICT" > \'{outer.as_posix()}/strict.txt\'', newline='\n')
-    local_cfg(module_kit, {'commit': {'env': {'KIT_T_STRICT': '1'}}})
-    (o / 'e.txt').write_text('e\n')
-    try:
-        ec = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: env for the hooks', '-Paths', 'e.txt').returncode
-    finally:
-        local_cfg(module_kit, None)
-        os.remove(hk)
-    so = ' '.join(s.out.split())
-    assert s.returncode == 1 and re.search(r'SECRET: 1 added line.*sk\.txt:1 (AWS key|gitleaks aws)', so) and 'AKIAABCD' not in so
-    assert git(o, 'log', '-1', '--format=%s').stdout.strip() == 'chore: env for the hooks' and ec == 0
-    assert (outer / 'strict.txt').read_text().strip() == '1'
-
-
+# ---- commit gates and settings (wt commit / remove / sync / push: test_wt.py)
 def test_commitlint_module_prefix(tmp_path):
     """commitlint_why returns the repo commitlint's rejection for a subject without an allowed module prefix, '' for an accepted one."""
     why = kitfn('crafty.lib.process_gates', 'commitlint_why')
@@ -256,32 +88,6 @@ def test_commitlint_module_prefix(tmp_path):
     assert "rejects the subject's type (✖ type must be one of [a/b] [type-enum])" in got[0] and got[1:] == ['', '']
 
 
-@pytest.mark.real
-def test_precommit_strict(module_kit, outer, monkeypatch):
-    line = kitfn('crafty.lib.process_gates', 'precommit_strict_line')
-    flag = kitfn('crafty.lib.process_gates', 'supervise_flags_precommit_strict')
-    o = outer / 'outer'
-    hk = o / '.git' / 'hooks' / 'pre-commit'
-    hk.write_text(f'#!/bin/sh\necho "[$KIT_T_PS]" >> \'{outer.as_posix()}/ps.txt\'', newline='\n')
-    import _kit.config, _kit.paths
-    psl = []
-    monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(module_kit))   # the in-process line / flag read the test kit's config and cache
-    try:
-        for pt in ('kit-no-such-tool-9', 'git'):
-            local_cfg(module_kit, {'commit': {'precommitStrict': {'env': 'KIT_T_PS', 'needs': [{'tool': pt, 'install': 'get it'}]}}})
-            _kit.config.reload()
-            psl.append(f"{line() or ''} {(list(flag()) or [{}])[0].get('level', '')}")
-            (o / 'p.txt').write_text(f'p{pt}\n')
-            wt(module_kit, outer, 'commit', '-Dir', o, '-Message', f'chore: strict gate {pt}', '-Paths', 'p.txt')
-    finally:
-        local_cfg(module_kit, None)
-        _kit.config.reload()
-        os.remove(hk)
-    pss = (outer / 'ps.txt').read_text().splitlines()
-    assert re.search('PRECOMMIT-STRICT off: kit-no-such-tool-9 does not run.*install: get it', psl[0]) and psl[0].endswith('ACT')
-    assert psl[1].strip() == '' and pss[:2] == ['[0]', '[1]']   # a missing tool: 0, the hook skips it
-
-
 @pytest.mark.smoke
 @pytest.mark.real
 def test_settings_precommit_strict(module_kit):
@@ -293,133 +99,6 @@ def test_settings_precommit_strict(module_kit):
     with open(osp.join(module_kit, 'kitlib', 'crafty', 'kit.example.json'), encoding='utf-8') as fh:
         keys = ','.join(json.load(fh)['commit']['precommitStrict'])
     assert a.returncode == 0 and '{"on": false} from user' in ' '.join(e.out.split()) and b.returncode != 0 and r.returncode == 0 and keys == 'env', (a.out, e.out, b.out, r.out)
-
-
-@pytest.fixture(scope='module')
-def worktrees(module_kit, outer):
-    """a, ab, c-1, c-2 worktrees of outer under <git>/wt, branched from a commit that tracks stray.txt (alone or after the commit checks)."""
-    git(outer / 'outer', 'add', '-A')
-    git(outer / 'outer', 'commit', '-q', '--allow-empty', '-m', 'worktrees base')
-    for n in ('a', 'ab', 'c-1', 'c-2'):
-        git(outer / 'outer', 'worktree', 'add', '-q', '-b', n, str(outer / 'wt' / f'{n}-outer'), check=False)
-    return outer
-
-
-@pytest.mark.real
-def test_wt_remove_name(module_kit, worktrees, monkeypatch):
-    r = worktrees
-    bad = [wt(module_kit, r, 'remove', *a, '-Force', cwd=r / 'outer').returncode for a in ([], ['-Dir', r / 'outer'], ['-Name', 'zz'], ['-Name', 'c'])]
-    code = wt(module_kit, r, 'remove', '-Name', 'a', cwd=r / 'outer').returncode
-    assert 0 not in bad and code == 0 and not (r / 'wt' / 'a-outer').exists()
-    assert all((r / 'wt' / f'{n}-outer').exists() for n in ('ab', 'c-1', 'c-2')) and (r / 'outer' / '.git').exists()
-    from _kit import paths
-    monkeypatch.delenv('CLAUDE_RUNTIME', raising=False)   # the child's runtime: <kit>/.runtime
-    beat = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')   # _remove: a live_claims row refuses all but its own session
-    set_json(osp.join(paths.kit_path('board', create=True, kit=str(module_kit)), 'k9-s.json'),
-             {'agent': 'k9', 'session': 'k9-s', 'run': 'kitty-9', 'status': 'working', 'beat': beat, 'joined': beat, 'worktrees': [str(r / 'wt' / 'c-2-outer')]})
-    other, own = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'c-2-outer', *a, cwd=r / 'outer') for a in ([], ['-Session', 'k9-s']))
-    assert other.returncode and 'claimed by live board agent k9' in ' '.join(other.out.split()) and own.returncode == 0 and not (r / 'wt' / 'c-2-outer').exists(), (other.out, own.out)
-    from _kit.proc import holder   # a shared host process: -Session only
-    hp = holder()
-    for n in ('h1', 'h2'):
-        git(r / 'outer', 'worktree', 'add', '-q', '-b', n, str(r / 'wt' / n), check=False)
-    bd = paths.kit_path('board', kit=str(module_kit))
-    set_json(osp.join(bd, 'k9-s.json'), dict(hp, agent='k9', session='k9-s', status='working', beat=beat, joined=beat, worktrees=[str(r / 'wt' / 'h1')]))
-    solo = wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'h1', cwd=r / 'outer')
-    set_json(osp.join(bd, 'k8-s.json'), dict(hp, agent='k8', session='k8-s', status='working', beat=beat, joined=beat, worktrees=[str(r / 'wt' / 'h2')]))
-    set_json(osp.join(bd, 'k9-s.json'), dict(hp, agent='k9', session='k9-s', status='working', beat=beat, joined=beat, worktrees=[]))
-    shared, take = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'h2', *a, cwd=r / 'outer') for a in ([], ['-Takeover']))
-    assert (solo.returncode == 0) == bool(hp['holderPid']) and shared.returncode and 'agent k8' in ' '.join(shared.out.split()) and take.returncode == 0, (solo.out, shared.out, take.out)
-
-
-@pytest.mark.real
-def test_wt_remove_unexpanded(module_kit, worktrees):
-    p = wt(module_kit, worktrees, 'remove', '-Dir', f'{worktrees}/$n')
-    assert p.returncode and re.search(r'unexpanded variable \(\$n\)', p.out)
-
-
-def _git_dir(w):
-    return git(w, 'rev-parse', '--absolute-git-dir').stdout.strip()
-
-
-@pytest.mark.real
-def test_wt_remove_corrupt_index(module_kit, worktrees):
-    r = worktrees
-    for n in ('ci', 'cu'):
-        w = r / 'wt' / n
-        git(r / 'outer', 'worktree', 'add', '-q', '-b', n, str(w), check=False)
-        with open(osp.join(_git_dir(w), 'index'), 'wb') as fh:
-            fh.write(bytes(64))
-    (r / 'wt' / 'cu' / 'u.txt').write_text('u\n')
-    ci, cu = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / n) for n in ('ci', 'cu'))
-    assert 'rebuilt the corrupt index' in ci.out and ci.returncode == 0 and not (r / 'wt' / 'ci').exists()
-    assert 'u.txt' in cu.out and cu.returncode >= 1 and (r / 'wt' / 'cu' / 'u.txt').exists()
-
-
-@pytest.mark.real
-def test_wt_remove_why_sync(module_kit, worktrees):
-    r = worktrees
-    w = r / 'wt' / 'ab-outer'
-    git(r / 'outer', 'worktree', 'lock', str(r / 'wt' / 'c-1-outer'))
-    with open(osp.join(_git_dir(w), 'claude-target'), 'w') as fh:
-        fh.write('main\n')
-    (w / 'stray.txt').write_text('y\n')
-    ws = ' '.join(wt(module_kit, r, *a).out for a in (['remove', '-Dir', r / 'wt' / 'c-1-outer', '-Force'], ['sync', '-Dir', w], ['sync', '-Dir', r / 'wt']))
-    ws = re.sub(r'\s*\r?\n\s*\|?\s*', ' ', ws)
-    assert re.search('remove failed.*locked', ws) and re.search('ab-outer fetch', ws) and re.search('holds worktrees.*-outer', ws), ws   # edits never stop a sync: they ride the rebase
-
-
-@pytest.mark.real
-def test_wt_sync_regenerate(module_kit, tmp_path):
-    g, bare = tmp_path / 'gen', tmp_path / 'fix.git'
-    git(tmp_path, 'init', '-q', '--bare', str(bare))
-    git(tmp_path, 'clone', '-q', str(bare), str(g), check=False)
-    (g / '.gitattributes').write_text('gen.bin binary\n')
-    (g / 'gen.bin').write_text('base\n')
-    save_git_repo(g, 'base')
-    git(g, 'push', '-q', 'origin', 'HEAD:main')
-    git(g, 'checkout', '-q', '-b', 'f')
-    (g / 'gen.bin').write_text('mine\n')
-    (g / 'a.txt').write_text('a\n')
-    save_git_repo(g, 'mine')
-    (g / 'gen.bin').write_text('m2\n')
-    save_git_repo(g, 'stamp')
-    git(g, 'push', '-q', 'origin', 'f')
-    git(g, 'checkout', '-q', 'main')
-    (g / 'gen.bin').write_text('theirs\n')
-    save_git_repo(g, 'theirs')
-    git(g, 'push', '-q', 'origin', 'main')
-    git(g, 'checkout', '-q', 'f')
-    (g / '.git' / 'claude-target').write_text('main\n')
-    sy = []
-    try:
-        for cmd in ('node -e process.exit(3)', 'node -e "require(\'fs\').writeFileSync(\'gen.bin\', \'regen {mr} {target}\')"'):
-            local_cfg(module_kit, {'repos': [{'name': 'fix', 'regenerate': [{'path': '*.bin', 'run': cmd}]}]})
-            p = crafty(module_kit, 'wt', 'sync', '-Dir', g, '-Mrs', '!7')   # kitlib/crafty/lib/wt.py _sync hands -Mrs to sync_generated
-            sy.append(f"{p.out} rc={p.returncode} mid={(g / '.git' / 'rebase-merge').exists()}")
-            git(g, 'rebase', '--abort', check=False)
-    finally:
-        local_cfg(module_kit, None)
-    assert re.search('(?s)regenerate failed.*REBASE CONFLICT.*rc=1 mid=True', sy[0]) and re.search(r'(?s)regenerated gen\.bin.*pushed f.*rc=0', sy[1])
-    assert (g / 'gen.bin').read_text().strip() == 'regen 7 main' and git(g, 'rev-list', '--count', 'origin/main..origin/f').stdout.strip() == '1'
-    assert 'a.txt' in git(g, 'show', '--stat', '--format=', 'origin/f').stdout
-
-
-@pytest.mark.real
-def test_wt_usage_pipes_checkpoint(module_kit, outer, tmp_path):
-    wm = wt(module_kit, outer, 'commit', '-Dir', outer / 'outer').out
-    local_cfg(module_kit, {'repos': [{'name': 'shop', 'checkout': str(outer / 'outer')}]})
-    try:
-        wn = [wt(module_kit, outer, 'new', '-Repo', rn, '-Branch', 'b9', '-Target', 'main', '-Name', 'n9').out for rn in ('nosuch', 'shop')]
-    finally:
-        local_cfg(module_kit, None)
-    pu = crafty(module_kit, 'pipes', cwd=tmp_path, env={'GIT_CEILING_DIRECTORIES': str(tmp_path.parent)})   # a temp dir inside a wt worktree would find its branch
-    crafty(module_kit, 'checkpoint', '-Agent', 'c9', '-Step', 'build')
-    cr = get_json(osp.join(module_kit, '.runtime', 'work', 'agents', 'c9', 'resume-adhoc-c9.json'))
-    from pathlib import Path   # calls is a dated audit stream: <state>/audit/<day>/calls.jsonl
-    calls = [json.loads(x) for f in sorted(Path(module_kit, '.state', 'audit').glob('*/calls.jsonl')) for x in open(f, encoding='utf-8') if '"pipes"' in x]
-    assert '-MessageFile <file>' in wm and 'no repo nosuch' in wn[0] and 'no repo' not in wn[1]
-    assert pu.returncode == 2 and 'Usage: pipes -Mrs' in pu.out and 'Usage: pipes' in str(calls[-1].get('error')) and cr['run'] == 'adhoc-c9'
 
 
 @pytest.mark.real
@@ -578,7 +257,7 @@ def test_check_exclusive_tests(module_kit, tmp_path):
         local_cfg(module_kit, None)
 
 
-@pytest.mark.parametrize('case', ['cache', 'commit', 'kinds', 'histcmd', 'pkgkind', 'ctrgb'])
+@pytest.mark.parametrize('case', ['kinds', 'histcmd', 'pkgkind', 'ctrgb'])
 def test_gate_helpers(case, tmp_path, fake_exe):
     """The old Expect-Each 'gate: #'; crafty.lib.gate on wip/kit/py-port-crafty."""
     if case == 'kinds':
@@ -599,16 +278,9 @@ def test_gate_helpers(case, tmp_path, fake_exe):
         gb = kitfn('crafty.lib.gate', 'container_gb')
         fake_exe('docker', lambda a, i: '1.5GiB / 15GiB\n512MiB / 15GiB\n0B / 0B')
         assert gb() == 2
-    elif case == 'histcmd':
+    else:
         hc = kitfn('crafty.lib.gate', 'hist_cmd')
         assert hc(r'mvn -f C:\w\a\p.xml', 'C:/W/a') == r'mvn -f .\p.xml' and len(hc('x' * 200, r'C:\w')) == 120
-    else:
-        av = kitfn('_kit.gate', 'gate_avail_gb')
-        if case == 'cache':
-            assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 0}) == pytest.approx(24.1)   # sys_mem() always has all four keys
-        else:   # commit over gate.commitRatio (0.95) x RAM counts as used
-            assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 70.8}) == pytest.approx(14.1)
-            assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 40}) == pytest.approx(24.1)
 
 
 @pytest.mark.smoke
@@ -642,63 +314,6 @@ def test_lib_linked_worktree(git_kit, monkeypatch):
         assert fetch(str(lw), timeout=20) is False   # no reachable origin: a warning, False
     finally:
         _kit.config.reload()
-
-
-@pytest.mark.real
-def test_wt_push_refuses_behind(module_kit, tmp_path):
-    """wt push (kitlib/crafty/lib/wt.py _push): BEHIND n until wt sync; a branch rebased after its first push goes with --force-with-lease."""
-    g, bare = tmp_path / 'p', tmp_path / 'p.git'
-    git(tmp_path, 'init', '-q', '--bare', str(bare))
-    git(tmp_path, 'clone', '-q', str(bare), str(g), check=False)
-    (g / 'a.txt').write_text('a\n')
-    save_git_repo(g, 'base')
-    git(g, 'push', '-q', 'origin', 'HEAD:main')
-    git(g, 'checkout', '-q', '-b', 'f')
-    (g / 'f.txt').write_text('f\n')
-    save_git_repo(g, 'mine')
-    (g / '.git' / 'claude-target').write_text('main\n')
-    out = []
-    for n in range(2):
-        git(g, 'checkout', '-q', '-B', 'tmp', 'origin/main')
-        (g / f'm{n}.txt').write_text('m\n')
-        save_git_repo(g, f'theirs {n}')
-        git(g, 'push', '-q', 'origin', 'HEAD:main')
-        git(g, 'checkout', '-q', 'f')
-        p = crafty(module_kit, 'wt', 'push', '-Dir', g)
-        out.append(f'{p.returncode} {p.out}')
-        crafty(module_kit, 'wt', 'sync', '-Dir', g)
-        out.append(str(crafty(module_kit, 'wt', 'push', '-Dir', g).returncode))
-    assert re.search('^1 .*BEHIND 1: .*wt sync -Dir', out[0], re.S) and out[1] == out[3] == '0' and out[2].startswith('1 ')
-    assert git(g, 'rev-parse', 'origin/f').stdout == git(g, 'rev-parse', 'f').stdout
-    from types import SimpleNamespace as NS   # over sync.maxCommits: refused, at it: synced
-    from crafty.lib import wt as W
-    (g / 'm9.txt').write_text('m\n')
-    git(g, 'checkout', '-q', '-B', 'tmp', 'origin/main')
-    save_git_repo(g, 'theirs 9')
-    git(g, 'push', '-q', 'origin', 'HEAD:main')
-    git(g, 'checkout', '-q', 'f')
-    head0 = git(g, 'rev-parse', 'HEAD').stdout
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv('KIT_PARAM_SYNC_MAXCOMMITS', '0')
-        with pytest.raises(W.WtError, match=r'wt sync refused: 1 commits'):
-            W._sync(NS(dir=str(g), agent='', mrs=''))
-        assert git(g, 'rev-parse', 'HEAD').stdout == head0
-        mp.setenv('KIT_PARAM_SYNC_MAXCOMMITS', '1')
-        (g / 'm0.txt').write_text('mine\n')   # a tracked edit rides along (patch, never stash): no WIP commit lint could refuse
-        W._sync(NS(dir=str(g), agent='', mrs=''))
-        assert git(g, 'rev-parse', 'HEAD').stdout != head0 and (g / 'm0.txt').read_text() == 'mine\n' and 'm0.txt' in git(g, 'diff', '--cached', '--name-only').stdout
-        W.set_meta(str(g), 'carry', 'old.patch')
-        with pytest.raises(W.WtError, match='earlier carry old.patch'):   # a carry not restored is never overwritten
-            W._sync(NS(dir=str(g), agent='', mrs=''))
-
-
-def test_new_task_key_product_name(kit_env):
-    """A product given by name (-Product shop) maps to its naming.products code; a code stays as is."""
-    from crafty.lib import task_items as ti
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(ti, 'setting', lambda k, d=None: {'WS': 'Web Shop', 'BL': 'Blog'} if k == 'naming.products' else d)
-        assert ti.new_task_key('x', '', 'web shop-PRC', True) == 'WS-PRC-000'
-        assert ti.new_task_key('x', '', 'BL-PRC', True) == 'BL-PRC-000'
 
 
 def test_tracker_flags(kit_env, capsys):

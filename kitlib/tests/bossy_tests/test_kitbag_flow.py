@@ -62,15 +62,17 @@ def _linked(fl, texts, parts, refs):
 
 
 def test_flow_issue_codes_from_linked_parts(kitbag):
-    """link: NO-BOUND (a loop with no bound), UNHANDLED (an outcome nothing branches on; a `== 'v'` anywhere handles it), DEAD-END (a
+    """link: NO-BOUND (a loop with no bound), UNRESOLVED (a state store, command or step the kit lacks), UNHANDLED (an outcome nothing branches on; a `== 'v'` anywhere handles it), DEAD-END (a
     workflow decision whose outcomes all lead nowhere), GAP (a named cycle's missing hop), a parser problem passed through; a
     `flow: <reason>` marker at the source line makes one deliberate (listed, not counted)."""
     fl, a, w = kitbag.plugin('flow'), 'kitlib/x/a.py', 'workflows/w.js'
     texts = {a: "def go():\n    while True:   # flow: polls until killed\n        pass\ndef seen(v):\n    return v == 'kept'\n", w: 'x\n'}
     parts = {a: [(f'{a}#go', 'go()', 'fn', 1, ''), (f'{a}#chk', 'check', 'decision', 4, '')], w: [(f'{w}#ask', 'ask', 'decision', 1, '')]}
-    refs = {a: [('nobound', f'{a}#go', 'go()', f'{a}:2'), ('enum', f'{a}#chk', ['zork', 'kept'])], w: [('enum', f'{w}#ask', ['lost'])]}
+    refs = {a: [('nobound', f'{a}#go', 'go()', f'{a}:2'), ('enum', f'{a}#chk', ['zork', 'kept']), ('state', f'{a}#chk', 'no-such-store', 'r', 5)],
+            w: [('enum', f'{w}#ask', ['lost'])]}
     d = _linked(fl, texts, parts, refs)
     got = [(i['code'], i['text']) for i in d['issues']]
+    assert ('UNRESOLVED', f'state no-such-store: no such command/step ({a}:5)') in got   # a store name the kit does not know
     assert ('UNHANDLED', f'check outcome zork: nothing branches on it ({a}:4)') in got and not [t for c, t in got if 'kept' in t]
     assert ('DEAD-END', f'ask: outcomes lost lead nowhere ({w}:1)') in got and ('FLOW-MODEL', f'{a}: parse failed') in got
     assert any(c == 'GAP' and 'cycle "heartbeat"' in t for c, t in got)
