@@ -1,6 +1,6 @@
 # Templates (crafty)
-Sections: L7-57 Writing standards · L58-82 Wave brief · L84-90 Spec · L92-102 Bug-fix brief · L104-107 Resume brief ·
-  L109-116 Test cases · L118-123 MR spec · L125-127 Decision request · L129-146 Final reports
+Sections: L7-57 Writing standards · L58-79 Wave brief · L81-87 Spec · L89-99 Bug-fix brief · L101-104 Resume brief ·
+  L106-113 Test cases · L115-120 MR spec · L122-124 Decision request · L126-143 Final reports
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
@@ -61,8 +61,7 @@ Fill `wave-brief` (`doc schema wave-brief`), then `devtools.py render wave-brief
 **Areas**: split a task only into parts with disjoint files that truly run in parallel; else one item,
 one MR per repo per task. Group by disjoint screens / packages / files; a shared one-line hook -> one owner plus its glob
 in `overlaps`; consumers wait on producers' `dependsOn`; migration ranges never overlap. Render refuses two areas sharing a
-glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. `buildy.grouping`: `area` (default, owner
-2026-12-01): tasks on one repo and paths share an agent, an MR per repo; `task` or `shipAlone` keeps them apart.
+glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. `buildy.grouping`: `area` (default): tasks on one repo and paths share an agent, an MR per repo; `task` or `shipAlone` keeps them apart.
 - `id`: what the area covers (<= 12 chars; render refuses `area-<AREA>-<n>`).
 - `paths`: repo-relative globs (`wt commit`, `devtools.py mr / merge` refuse other files) = the full file set from the
   impact check (mappers, DTOs, tests); a test- or spec-only area: only its test / spec globs.
@@ -71,12 +70,10 @@ glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task.
 **Debate** (launch arg `agents[].debate: { item, question, options: ["A: ..", "B: .."] }`, one per run; `owner: true` only
 when the owner asked for it): 2 valid designs differing in user-visible behaviour, cost or risk, or a risky change
 (migration, money, auth, a cross-repo contract) with a real choice; a test can answer it -> a goal, no debate.
-**Tasks** (new ones only): `crafty.py tracker create -Spec <json>` each (`kitbag.py doc fill task`; items = its item
-table rows, `desc` = Title plus ports; links = full URLs, never a local path); 2+ related: the parent first, the rest with
-its `parent` (another list: an Items link); flat ones: `tracker group -Parent <p> -Tasks <ids>`; the item table
-`items.md` (`ID | Area | Title`, Sev, Ports optional) beside the brief with `{ agents: [{ id: <Area>, task }] }` in a
-`.json`, then `bossy.py track rollup -Task <parent> -From <brief dir>` and `crafty.py tracker order <parent> -Apply
-<brief>.order.json` (waits-on links + wave-<n> tags).
+**Tasks** (new ones only): `crafty.py tracker create -Spec <json>` each (`kitbag.py doc fill task`; links = full URLs,
+never a local path); 2+ related: the parent first, the rest with its `parent`; flat ones: `tracker group -Parent <p>
+-Tasks <ids>`. Then `bossy.py track rollup -Task <parent> -From <brief dir>` (reads `items.md` `ID | Area | Title` and
+the brief `.json`) and `crafty.py tracker order <parent> -Apply <brief>.order.json`.
 **Data `task`** = the tracker task the areas build (`agents[].task` when they differ): 2+ areas on one task get a subtask each
 at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the task itself, no subtask (`tracker create` answers
 `reused`; `-Force` only for a split the owner asked for).

@@ -11,7 +11,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Registry** [MANIFEST, OLD-NAME]: `_manifest` holds every agent, skill, workflow, Router / Events row and cap; doc tables,
   Character blocks and tools lines are generated from it; `renamed` lists old names (owner-kept: `aliases`). New step label / kind
   [RUNON]: `workflows.<w>.units`.
-- **Parity** [PARITY] (owner 2026-11-24; Claude Code only, 2026-11-27): a kit feature works on every adapter of its family
+- **Parity** [PARITY] (Claude Code only): a kit feature works on every adapter of its family
   (native, or a documented fallback, same outcome); done once `kitbag.py parity` passes. `parity.json`: new verb in
   `verbs` / `fallback`; gaps only `n/a: <doc link> <why>`. `kitbag.py new adapter <kind> <name>` (`command`: a CLI per verb).
 - **Renames**: no forwarders or old-name stand-ins; outside callers of a renamed path or name (settings, scheduled tasks,
@@ -38,9 +38,9 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   rules, roles, org and project notes -> the org layer (SETUP.md "Org layer") [NOTE-ORG]; a person's -> `*.local.*`, user notes.
 - **Neutral** [ARCH-*, `lint-vocab.json`]: defaults off / none; vendor calls in `adapters/`; Windows calls checked. A changed
   default = a `kitbag.py migrate` LEGACY_DEFAULTS row.
-- **Tests** (rule-tests-only, owner 2026-12-01): one behaviour, one case; code-level logic only (a page: `ui-check`);
-  `--set essential` = safety gates + core flows; policy: crafty testing.md "Test policy". A prose rule gets a check (owner
-  2026-12-03; crafty ship.md "Checks").
+- **Tests** (note rule-tests-only): one behaviour, one case; code-level logic only (a page: `ui-check`);
+  `--set essential` = safety gates + core flows; policy: crafty testing.md "Test policy". A checkable prose rule gets its
+  check (crafty ship.md "Checks").
 
 ## Shapes
 - **Script** [SCRIPT-HEADER, PS-VERSION, RUNTIME-RAW, RUNTIME-MAP, DESKTOP-OPEN, SECTION-MAP, SECTION-UNMAPPED, REFUSED-SHAPE]: one entry
@@ -58,8 +58,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   `tools` = `_manifest` allowlist; body = the `new agent` stub; the shared rest: skills/crew/SKILL.md (`skills: crew`).
   Start docs [FLOW-LITERAL, DUP-FACT]: no flow chain or key value, a fact in one file.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF, WF-TDZ]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
-  plan + config `budget` gate; ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models (owner 2026-11-26;
-  `MODELS`; `agents[].model`, `items[].model` win): build, fix, docs, test, debate, complex sonnet;
+  plan + config `budget` gate; ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models
+  (`MODELS`; `agents[].model`, `items[].model` win): build, fix, docs, test, debate, complex sonnet;
   review, verify, audit, spike, a stronger retry opus; steps haiku.
 - **Rule**: always-loaded only if a short hard rule; else `paths:` front matter (configuration.md "Rule examples").
 - **Text** [PROSE]: a row in templates.md "Writing standards" per artefact type.
@@ -76,10 +76,10 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
-- Served at `127.0.0.1:<dashboard.port>`, always up (only `tick.py` stops it; owner 2026-12-03); a changing POST is signed;
+- Served at `127.0.0.1:<dashboard.port>`, always up (only `tick.py` stops it); a changing POST is signed;
   no section value computed in the server [SERVE-SECTION]; files written only when their bytes change.
-- Live (owner 2026-12-04): a tab holds `GET /events` (SSE, ping `dashboard.keepAliveSec`).
-- Owner layout rules (to 12-05): each fact once, no empty group, in the owner's action order; flags one table, ACT first; short
+- Live: a tab holds `GET /events` (SSE, ping `dashboard.keepAliveSec`).
+- Layout: each fact once, no empty group, in the owner's action order; flags one table, ACT first; short
   items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/kitlib/bossy/kitbag.py audit`)

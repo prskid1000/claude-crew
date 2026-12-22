@@ -29,7 +29,8 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   child) or a step back (new code round: `-Back`); review -> failedReview (rejected); failedReview, failedTesting ->
   inProgress; `onHold` is never set: a held task moves only to inTest, once every MR and open subtask is live (`deploy
   intest` HELD). The script refuses other moves, a sibling's write while the round owner is live and stale QA results;
-  live names per scope: `crafty.py tracker roles <scope>`.
+  live names per scope: `crafty.py tracker roles <scope>`. Own tasks only (`tracker.mineOnly`): the login user's, unless
+  one is named.
 - **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (dated section per round);
   comments: `tracker comment -Kind <kind>` (edits the last kit one; decisions: `decide` only); `mr` edits the open MR.
 - **Dev-env change**: product-repo change serving only the dev env (lane settings, defaults unchanged)
@@ -54,7 +55,3 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT, no
   rerun. Others: say why.
 - `GROUPED TASKS`: one MR per repo; finish each.
-
-<!-- moved-in from AGENTS.md / ROUTER.md: Own tasks only (owner correction 2026-12-22: tracker.mineOnly enforces it; fold into Tracker) -->
-- **Own tasks only** (`tracker.mineOnly`, enforced by the tracker adapter): work only on tasks of the tracker's login user,
-  unless one is named.

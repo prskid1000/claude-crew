@@ -1,12 +1,12 @@
 # Tests (crafty Rules > Tests)
-Sections: L25-31 Test policy · L33-46 Impact map · L48-65 Preflight · L67-81 Proof · L83-94 Local loop · L96-111 Test cases
+Sections: L25-31 Test policy · L33-46 Impact map · L48-61 Preflight · L63-77 Proof · L79-90 Local loop · L92-107 Test cases
 
 Readers: devy steps 2, 4-5; revy kinds mr, kit, config.
 
-- **Ship:** unit tests for new/changed code-level logic; a fixed logic bug adds its missing case to the feature's test, never
-  a test per bug (red before, green after; owner 2026-12-09); integration/API tests for endpoints touched; no new tests for
-  UI-only changes, prose, config, docs or wiring (their proof: build, lint, screenshots, the local loop).
-  Never weaken, skip or delete a test to pass.
+- **Ship:** unit tests for new or changed code-level logic; a fixed logic bug adds its missing case (red before, green
+  after) to the feature's test, never a test per bug; integration / API tests for endpoints touched; no new tests for
+  UI-only changes, prose, config, docs or wiring (proof: build, lint, screenshots, the local loop). Never weaken, skip or
+  delete a test to pass.
 - **Shape:** arrange / act / assert; one behaviour per test; names `should_<behaviour>_when_<condition>` (or the repo's
   style); fixed clock, no sleeps; no shared mutable state; deterministic builders / fixtures; mocks only at boundaries; no
   network unless tagged integration. Every assertion runs (a list non-empty before looping it; a success test never
@@ -54,15 +54,11 @@ you know:
 - each web call (`<METHOD> <path>`) with the roles that may make it (every `qa.preflight.roles` role checked against `allow`).
 - A later `cases add` joins the lists (`"_del": true` removes an entry, `--replace` too); a task open when
   `qa.preflight` is first set declares it too.
-1. `devtools.py proof <task> --preflight`: the checks to run (EXPLAIN + row count per query, a NULL and a value scan per
-   field, each env key by name, each call x role; `--json`: the result skeleton).
-2. Run each read-only on `qa.preflight.env` with `.tool`, largest tenant (`.tenantSql`); save `{"env", "tenant", "results":
-   {"<id>": <rows> | {present, source} | {status} | {allowed, source} | {error}}}` in your evidence folder. Never a write,
-   a secret's value or rows copied out.
-3. `devtools.py proof <task> --preflight <results.json>`: checks the file, records the run. Gaps: a missing, failed or
-   unreadable check; a status not 2xx / 401 / 403; a full scan of a table over `.maxScanRows` (`scanOk: <why>`); NULL rows
-   (`nullOk: <case id>`); a value `values` lacks; an env key not set; a role allowed or denied against `allow`. A changed
-   `preflight` needs a new run (merge: `--override "<why>"`, logged).
+1. `devtools.py proof <task> --preflight [--json]`: the checks to run and the result skeleton.
+2. Run each read-only on `qa.preflight.env` with `.tool`, largest tenant (`.tenantSql`); save the filled skeleton in your
+   evidence folder. Never a write, a secret's value or rows copied out.
+3. `devtools.py proof <task> --preflight <results.json>` records the run and prints each gap (accept one with `scanOk` /
+   `nullOk: <case id>`). A changed `preflight` needs a new run (merge: `--override "<why>"`, logged).
 
 ## Proof (`devtools.py proof <task>`; finish and a non-Draft `mr` refuse a gap)
 Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `job` (no UI trigger) · `ai` (model output).
@@ -73,8 +69,8 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   `repos=<a>,<b>`. API JSON, a stub or NOT_TESTED_LOCAL proves no ui goal; not runnable locally:
   `preverify` = staging run's evidence link, or `waiver` = owner's decision id.
 - **ai:** a deterministic guard in code (validates output or plan: create-only plans, a cancel needs a reason, ids owned),
-  its unit test in `guard`, plus the goal's `passRate` (`"4/5"`: k of n real model runs on a lane pass before merge; owner
-  2026-11-26, dec-came-back C): `cases result <task> <id> PASS runs=<passed>/<runs>` (runs >= n, share >= k/n).
+  its unit test in `guard`, plus the goal's `passRate` (`"4/5"`: k of n real model runs on a lane pass before merge;
+  dec-came-back C): `cases result <task> <id> PASS runs=<passed>/<runs>` (runs >= n, share >= k/n).
   `qa.aiWaiver` (owner's decision id) waives the runs while the doc's `env` runs no `services[].aiStack` service; then due.
 - **Failure paths:** >= 1 negative or edge case (invalid input, a denial, empty data); not runnable locally: case `waiver`
   = owner's decision id (doc prints "waived by <id>"). `testing.missingValueCase: on`: one run case has

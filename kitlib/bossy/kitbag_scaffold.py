@@ -174,7 +174,7 @@ skills: crew
 1. **{TODO}:** action -> result.
 
 ## Rules
-- {TODO}: only what binds this role and no other; an owner date or the check that enforces it.
+- {TODO}: only what binds this role and no other; the check that enforces it, if any (its origin lives in decisions, not here).
 
 **Finish:** the `{name}` JSON (templates.md "Final reports").
 ''')

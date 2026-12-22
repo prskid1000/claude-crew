@@ -72,10 +72,10 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   prints). Fix round, resume, handoff: lease the same branch again (never shared). `wt new` only for env, deploy merge,
   kit. Deps-differ warning -> `-LinkFrom <target checkout>`. Worktrees link the `repos[].linkFromByTarget` stores, never
   copy or install (configuration.md "Dependency stores").
-- **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal; run it in the background (bounded, no stdin
-  read, killed before `leave`), then Read its output; while it queues: skills/crew/SKILL.md "Waits" (other items' code, testing
-  docs, MR text, tracker, review fixes). Still queued when you must stop: push, Draft MR `Not run: <gate>`, report
-  NOT_MERGED. No dev servers by hand; at most one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name
+- **Gate:** every build and test runs through `crafty.py check` (or `gate -Cmd "<cmd>"`, the memory gate); waits and kills
+  are normal; run it in the background (bounded, no stdin read), then Read its output; while it queues, do other work.
+  Still queued when you must stop: push, Draft MR `Not run: <gate>`, report NOT_MERGED.
+  No dev servers by hand; at most one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name
   <r>` first, `release` when done.
 - **Builds** (75-450 MB each; WATCH past `gate.buildsPerHour`): changed module and named tests only (`-Tests`, `-Touched`);
   no `-Step build` (the env builds its own); review fixes in one rebuild; a flaky test rerun alone; docs and MR text need
@@ -100,18 +100,15 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
 - **Text files:** pass file paths (MR, commit, test docs: specs).
 - **Migrations** (any tool): only your assigned range; never edit a merged migration; a down / rollback per change;
   append-only changelog conflicts: `python devtools.py keepboth <file>`; before every push `check -Step migrations` = exit 0
-  (exit 5 = UNRUN: say so in the MR). Local DB drift (leftover table, missing user): report it, never "fix" the shared DB.
+  (exit 5 = UNRUN: say so in the MR). Local DB drift: an ENV-FIX (envy Rules).
 - **Evidence:** pokey SKILL.md "Evidence"; never production; 404/405 on an endpoint that exists on the target branch =
   stale deploy, not a code bug.
 - **Ship, Tracker, Publish:** ship.md; read `<brief>.contracts.md` and the brief from your last line seen (offset)
   before the local loop and every push.
 
-A guard hook block names the right command.
+- **Git:** `wt sync` before edits, push and merge; no `git stash`, `--no-verify` or installs into linked `node_modules` /
+  `.venv`; merge on green, producers first.
+- **CLIs:** check auth first, never log in headlessly (`glab auth status` / `gh auth status`; tracker: only `crafty.py
+  tracker`, check with `tracker view <id>`); Windows shims via `shutil.which()`. More: SETUP.md "Org layer".
 
-<!-- moved-in from AGENTS.md: Multi-agent work (builds) and CLIs -->
-- Builds and tests through `crafty.py check` (memory gate); parallel work in `crafty.py wt` worktrees, `wt commit`, `wt sync`
-  before edit, push, merge; no `git stash`, `--no-verify`, installs into linked `node_modules` / `.venv`; merge on green,
-  producers first.
-- **CLIs:** check auth first (never log in headlessly); Windows: resolve shims with `shutil.which()`. `glab` / `gh`: MRs/PRs,
-  pipelines (`_kit.host`; `glab auth status` / `gh auth status`); tracker: only through `crafty.py tracker` (`tracker.type`;
-  check `crafty.py tracker view <id>`). More CLIs and org rules: SETUP.md "Org layer".
+A guard hook block names the right command.

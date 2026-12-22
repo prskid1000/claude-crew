@@ -1,6 +1,6 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Sections: L40-56 Lead notes file and human testing · L58-73 Note audit · L75-86 Verify verdicts · L88-98 Stronger retry ·
-  L100-117 testy.js args
+Sections: L27-41 Lead notes file and human testing · L43-58 Note audit · L60-71 Verify verdicts · L73-83 Stronger retry ·
+  L85-102 testy.js args
 
 Readers: the `checky` lead, the coordinator (L1 Selection, "testy.js args") and a person testing by hand (H0-H3). Testers
 read only the sections their prompt names.
@@ -11,24 +11,11 @@ read only the sections their prompt names.
   doc) and the guides exported to text. `lead-notes.md` holds the MANUAL deploy state and each guide's prerequisites:
   flags, accounts, roles, data by id (local env: `seed -Check`), reindex and server config. A blocker the lead cannot clear
   gets `skip` with its reason.
-  **Selection:** `pokey.py prepare -Job <job JSON>` runs steps 1-5 (the workflow's Prepare step); by hand, do the same.
-  1. The folder is `runFolder`; `<testy-id>` gives the run name `testy-<name words>`. A folder with files is refused; an
-     empty one is reused. Candidates come from `crafty.py tracker list <container> <status>` for each of `lists` (empty:
-     `trackerLists`, else `tracker.list` / `tracker.repo`) and each of `statuses` (logical names map through
-     `tracker.statuses`, `in test` = `inTest`, other names pass through). With `tasks` given, only those and their subtasks
-     in `statuses` count (none readable: refused). `exclude` removes tasks. `mine` keeps only the tracker login user's tasks
-     (`tracker.mineOnly`); `tasks`, `lists`, `assignee: <person>` or `mine: false` widen it.
-  2. Per task, find its MRs `<repo>!<iid>` (`tracking` `<id>.json` `track.mrs`, else the task's MR links) and its "Testing
-     doc (human):" link, saved as `<run>/guides/<code>.md` (the kept copy, else the link). A task missing either is left
-     out. Tasks that share a doc form one item.
-  3. Target: when `target` names a `targets.local.json` entry, every item gets it. Otherwise `kit.local.json`
-     `qa.targets.<target>` holds rules `[{ lists?, repos?, nameRegex?, pathRegex?, target, localEnv? }]`; the first match sets
-     `item.target` (and `item.localEnv`). No match: left out.
-  4. Live check on a test env: `pokey.py deployed -Mrs <MRs> -Target <t>`. DEPLOYED or N/A (MANUAL resolved) is in; a
-     NO-TARGET MR next to a live one becomes `localParts` on the local env. All N/A for the target means another product:
-     left out. A `localEnv` item is in after `envy.py status -Env <env>`. Anything else is left out with its state.
-  5. Write `run.json` = `{ title, target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }`
-     plus `runSettings`, then `lead-notes.md`. Return `{ runDir, items, left, summary }`.
+  **Selection:** `pokey.py prepare -Job <job JSON>` (the workflow's Prepare step): candidates
+  from `tracker list` per list and status (`mine` keeps the login user's tasks; `tasks`, `lists`, `assignee` or `mine:
+  false` widen it), each task's MRs and "Testing doc (human):" link (missing either: left out; a shared doc: one item),
+  target from `target` or the first `qa.targets.<group>` rule, live by `pokey.py deployed` (a NO-TARGET MR beside a live
+  one: `localParts`). Writes `run.json` and `lead-notes.md`, every left-out task with its reason. By hand: the same.
 - L2. Before launch, run `bossy.py plan -Workflow testy -RunDir <run>` (or `-Tasks <ids> -Target <env>`): it gives minutes,
   pool, order, wall p50 / p90 and budget. Never set a fixed "cap N minutes" or `maxMinutes`. For a task that `needs phone`
   when RAM allows a lane (`devices.phoneGB`), boot a lane first with `phoney.py acquire`; NOT_TESTED `phone-only` comes only
@@ -38,10 +25,8 @@ read only the sections their prompt names.
   that went live and needs a retest: `pokey.py retest -RunDir <run> -Task <id> -Code <code>R -Mrs <refs>`.
 
 ## Lead notes file and human testing (pokey)
-`pokey.py prepare` writes `lead-notes.md`: `# Lead notes: <run>`, `**Result:** <n> in, <n> left out · target <env>`, then
-`## Prerequisites` (table: Item, Flags / accounts / data ids, State), `## Left out` (Task, Reason) and `## Answers (newest
-last)`. `pokey.py lead-notes add` appends answers as `- <time> <code>: <question> -> <answer>`; decision and ENV-FIX notes
-append below.
+`pokey.py prepare` writes `lead-notes.md` (Prerequisites, Left out, Answers newest last); `pokey.py lead-notes add` appends
+an answer; decision and ENV-FIX notes append below.
 
 **Human testing doc** (a person tests by hand):
 - H0. Run `kitbag.py note inject --role pokey` and open the task's testing doc (templates.md "Test cases"). If it is missing
