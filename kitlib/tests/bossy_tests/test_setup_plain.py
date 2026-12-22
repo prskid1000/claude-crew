@@ -56,6 +56,27 @@ def test_exclude_block(run, kit):
     assert '\nAGENTS.md\n' not in ex and '!AGENTS.md\n' in ex and '/gone399\n' in ex
 
 
+def test_check_reads_every_layer(tmp_path, monkeypatch):
+    from _kit import config, paths
+    from bossy.lib.setup_check import _cfg_merged
+    sc = tmp_path / 'skills' / 'crafty'
+    sc.mkdir(parents=True)
+    (sc / 'kit.local.json').write_text(json.dumps({'a': 1}), encoding='utf-8')
+    (sc / 'kit.personal.local.json').write_text(json.dumps({'b': 2}), encoding='utf-8')
+    (tmp_path / 'org').mkdir()
+    (tmp_path / 'org' / 'kit.org.json').write_text(json.dumps({'a': 0, 'c': 3, '_locks': {'a': 1}}), encoding='utf-8')
+    monkeypatch.setattr(paths, 'KIT_DIR', str(tmp_path))
+    monkeypatch.delenv('KIT_ORG_DIR', raising=False)
+    config.reload()
+    try:
+        cfg = _cfg_merged(str(tmp_path))
+        assert (cfg['a'], cfg['b'], cfg['c']) == (0, 2, 3)   # personal layer read, the org lock wins
+        (sc / 'kit.local.json').write_text('{}', encoding='utf-8')
+        assert not _cfg_merged(str(tmp_path))   # no machine config: L0.config MISSING
+    finally:
+        config.reload()
+
+
 def test_real_python(tmp_path):
     from bossy.lib.setup_check import real_python
     store = tmp_path / 'WindowsApps'

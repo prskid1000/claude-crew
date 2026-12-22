@@ -2,11 +2,11 @@
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18-175 area · L178-378 recover · L381-400 pause · L403-546 resume"""
+Sections: L18-175 area · L178-374 recover · L377-396 pause · L399-541 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
-from _kit import cli, config, jsonio, paths, steps as kit_steps
+from _kit import cli, config, jsonio, paths, proc, steps as kit_steps
 from bossy.lib import launch as lch, util
 
 _STATES = ['unknown', 'start', 'build', 'open', 'merged', 'done']
@@ -129,7 +129,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
     def nr(r):   # track add's ref form; tracked = tracker step done
         x = re.sub(r'^.*/', '', str(r))
         m = re.match(r'^(?P<r>[\w.-]+)!(?P<n>\d+)$', x)
-        al = lch._member(config.conf().repo_aliases, m.group('r')) if m else None
+        al = jsonio.member(config.conf().repo_aliases, m.group('r')) if m else None
         return f"{al}!{m.group('n')}" if al else x
     hit = lambda m, t: bool(t) and bool(re.search(rf'(?i)(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])', m['text']))
     loose = [m for m in mrs if not [i for i in its if hit(m, i['task'])]]
@@ -180,10 +180,6 @@ def _local(t, f):
     return t.astimezone().strftime(f) if t else ''
 
 
-def _git1(d, *a):
-    return (util.git(*a, cwd=d).out or '').strip()
-
-
 def _area_dirs(ag, board, ck, ours):
     """An agent's linked worktrees (under a worktree root) whose branch names one of its tasks."""
     roots = [str(r).replace('\\', '/').rstrip('/') for r in config.conf().worktree_roots]
@@ -198,7 +194,7 @@ def _area_dirs(ag, board, ck, ours):
             ds.setdefault(full.lower(), full)
     out = []
     for k in sorted(ds):
-        b = _git1(ds[k], 'branch', '--show-current')
+        b = proc.git_out(ds[k], 'branch', '--show-current')
         if b and (not at or [t for t in at if re.search(rf'(?i)(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])', b)]):
             out.append({'dir': ds[k], 'branch': b})
     return out
@@ -246,20 +242,20 @@ def _recover_run(s, everyone, wf_dirs):
         ck = next((c for c in (util.checkpoint(ag.get('id'), str(r)) for r in lin['runs']) if c and c.get('run') in lin['runs']), None) or util.checkpoint(ag.get('id')) or {}
         cks[ix], ours[ix] = ck, bool(ck) and (not ck.get('run') or ck.get('run') in lin['runs'])
         own[ix] = [x.get('evidence') for x in (ck.get('steps') or []) if x.get('step') == 'mr' and x.get('evidence')] if ours[ix] else []
-        rep[ix] = [u for w in waves for m in ((lch._member(w, ag.get('id')) or {}).get('mrs') or []) for u in [m.get('url') if isinstance(m, dict) else None] if u]
+        rep[ix] = [u for w in waves for m in ((jsonio.member(w, ag.get('id')) or {}).get('mrs') or []) for u in [m.get('url') if isinstance(m, dict) else None] if u]
         dirs[ix] = _area_dirs(ag, board, ck, ours[ix])
         sib[ix] = [w['branch'] for w in dirs[ix]]
     for ix, ag in enumerate(agents):
         mine, ck = [], cks[ix]
         for w in dirs[ix]:
             d, br = w['dir'], w['branch']
-            gd = _git1(d, 'rev-parse', '--absolute-git-dir')
+            gd = proc.git_out(d, 'rev-parse', '--absolute-git-dir')
             tf = osp.join(gd, 'claude-target') if gd else ''
             tg = _read1(tf) if tf and osp.exists(tf) else ''
             dirty = len([x for x in (util.git('status', '--porcelain', cwd=d).out or '').splitlines() if x])
-            ahead = _git1(d, 'rev-list', '--count', f'origin/{tg}..HEAD') if tg else '?'
-            up = _git1(d, 'rev-list', '--count', '@{u}..HEAD') or ahead   # no upstream: every commit unpushed
-            last = _git1(d, 'log', '-1', '--format=%h %cr %s')
+            ahead = proc.git_out(d, 'rev-list', '--count', f'origin/{tg}..HEAD') if tg else '?'
+            up = proc.git_out(d, 'rev-list', '--count', '@{u}..HEAD') or ahead   # no upstream: every commit unpushed
+            last = proc.git_out(d, 'log', '-1', '--format=%h %cr %s')
             line = f"{ag.get('id')} {d}: branch {br} (target {tg or '?'}), {ahead} commit(s) not on the target, {dirty} uncommitted file(s); last: {last}"
             out(f'  worktree: {line}')
             brief.append(f'- {line}')
@@ -383,7 +379,7 @@ def wt_state(d):
     """Inspect git worktree state (branch, dirty/ahead counts, latest commit)."""
     if not osp.exists(d):
         return {'dir': d, 'gone': True, 'dirty': []}
-    return {'dir': d, 'branch': _git1(d, 'branch', '--show-current'), 'head': _git1(d, 'rev-parse', '--short', 'HEAD'),
+    return {'dir': d, 'branch': proc.git_out(d, 'branch', '--show-current'), 'head': proc.git_out(d, 'rev-parse', '--short', 'HEAD'),
             'dirty': [x[3:] for x in (util.git('status', '--porcelain', cwd=d).out or '').splitlines() if x]}
 
 
@@ -456,9 +452,8 @@ def _resume_run(s):
     lr = jsonio.read_json(s.get('selfFile') or s['file']) or {}
     wf = next((d for d in status.workflow_dirs() if s.get('runId') and lch._leaf(d) == s['runId']), None)
     jl = []
-    if wf and osp.exists(osp.join(wf, 'journal.jsonl')):
-        with open(osp.join(wf, 'journal.jsonl'), encoding='utf-8', errors='replace') as fh:
-            jl = [x for x in (_try(lambda: json.loads(line)) for line in fh) if isinstance(x, dict)]
+    if wf:
+        jl = list(jsonio.read_jsonl(osp.join(wf, 'journal.jsonl')))
     res = {x.get('agentId') for x in jl if x.get('type') == 'result'}
     steps = [{'who': re.sub(r'@.*$', '', str(x.get('label') or '').split(':', 1)[-1]), 'done': x.get('agentId') in res} for x in jl if x.get('type') == 'started']
     mrs, no_mr = [], 0

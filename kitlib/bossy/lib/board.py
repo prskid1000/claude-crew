@@ -3,12 +3,12 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-390 helpers · L393-603 check · L606-686 verbs"""
-import datetime, glob, json, os, re, sys, time, uuid
+Sections: L17-389 helpers · L392-602 check · L605-682 verbs"""
+import glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, leases, locks, paths, proc
+from _kit import cli, clock, config, jsonio, leases, locks, paths, proc
 from bossy.lib import hooks, sessions, util
 
 MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')   # $script:KitMsgKinds (lib/supervise_resources.py)
@@ -17,8 +17,7 @@ MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')  
 # ---- helpers: rows, claims, warnings
 def _age(e, at=None):
     """Minutes since the row's beat (no beat: very old)."""
-    m = util.minutes_since((e or {}).get('beat'), at)
-    return 1e9 if m is None else m
+    return util.minutes_since((e or {}).get('beat'), at, 1e9)
 
 
 def _hm(v):
@@ -652,10 +651,7 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
 
 def _at(st):
     """A checkpoint step's `at` as an instant (mixed Z and +05:30 stamps); unreadable = oldest."""
-    try:
-        return datetime.datetime.fromisoformat(str(st.get('at', '')).replace('Z', '+00:00')).astimezone()
-    except ValueError:
-        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    return clock.parse(st.get('at')) or clock.MIN
 
 
 def mid_loop(a):

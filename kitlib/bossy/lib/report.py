@@ -2,8 +2,8 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
-Sections: L13-189 report · L192-308 audit"""
-import json, re
+Sections: L13-181 report · L184-300 audit"""
+import re
 import os.path as osp
 
 from _kit import adapters, cli, host, jsonio, log, paths, status
@@ -12,15 +12,7 @@ from bossy.lib import util
 
 # ---- report: a run from its journal (notifications truncate)
 def _journal(d):
-    out = []
-    for line in (jsonio.read_text(osp.join(d, 'journal.jsonl')) or '').splitlines():
-        try:
-            x = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(x, dict):
-            out.append(x)
-    return out
+    return list(jsonio.read_jsonl(osp.join(d, 'journal.jsonl')))
 
 
 def _nu(u):

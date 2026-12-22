@@ -3,11 +3,11 @@ the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L14-35 helpers · L38-95 budget · L98-236 names · L239-372 stopped · L375-415 run id · L418-657 launch"""
+Sections: L14-31 helpers · L34-91 budget · L94-232 names · L235-368 stopped · L371-411 run id · L414-653 launch"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
-from _kit import cli, config, jsonio, paths
+from _kit import cli, clock, config, jsonio, paths
 from bossy.lib import util
 
 
@@ -16,11 +16,7 @@ def _leaf(p):
     return re.split(r'[\\/]', str(p or ''))[-1]
 
 
-def _member(d, k):
-    """Case-insensitive dict attribute lookup (returns default when missing)."""
-    if not isinstance(d, dict):
-        return None
-    return d[k] if k in d else next((v for x, v in d.items() if str(x).lower() == str(k).lower()), None)
+_member = jsonio.member
 
 
 def _at(o, key='at'):
@@ -38,7 +34,7 @@ def _launches(create=True):
 # ---- budget: agent budget (tool compaction point), plan run cap, run spend
 def plan_cap(plan, tool=''):
     """Parse `-PlanCap` role/model budget spec ('role/model:n,...' or '/@phase=default')."""
-    ex = (jsonio.read_json(osp.join(paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('budget') or {}
+    ex = config.example().get('budget') or {}
     cap, est, memo = 0, 0.0, {}
     rx = r'^\s*([\w-]+)(?:/([^:]*))?:(\d+)\s*$'
     from bossy.lib import usage
@@ -259,7 +255,7 @@ def stopped_runs(hours=24, all_=False, raw=False):
     by = {}
     for s in runs:
         by.setdefault(f"{s['leaf']}|{s['run']}", []).append(s)
-    runs = [sorted(g, key=lambda s: s['last'])[-1] for g in by.values()]
+    runs = [sorted(g, key=lambda s: s['last'] or clock.MIN)[-1] for g in by.values()]
     views = []   # superseded: relaunched, or a later run of the same agents and tasks
     for v in selfs + [r for r in records if isinstance(r.get('args'), dict) and (r['args'].get('agents') or r['args'].get('brief'))]:
         t = _at(v)
@@ -287,7 +283,7 @@ def _group_last(runs):
     by = {}
     for s in [s for s in runs if s.get('runId')]:
         by.setdefault(s['runId'], []).append(s)
-    return [s for s in runs if not s.get('runId')] + [sorted(g, key=lambda s: s['at'])[-1] for g in by.values()]
+    return [s for s in runs if not s.get('runId')] + [sorted(g, key=lambda s: s['at'] or clock.MIN)[-1] for g in by.values()]
 
 
 def stopped_runs_of(records, selfs, since, all_):
@@ -561,7 +557,7 @@ def learn_pending(hits, wf_dirs, now=None):
     that has not returned and whose journal has not ended: -Done would drop the agents' lessons (lesson testy-run-ends-via-launch)."""
     from bossy.lib import supervise_resources
     sm = util.fparam('supervise.stuckMinutes', None)
-    q, out = (now or datetime.datetime.now().timestamp()) - 60 * float(sm), []
+    q, out = (now or util.now().timestamp()) - 60 * float(sm), []
     for h in hits:
         wf = osp.join(paths.KIT_DIR, 'workflows', str(h.get('leaf') or ''))
         rid = h.get('runId') or resolve_run_id(h, wf_dirs)

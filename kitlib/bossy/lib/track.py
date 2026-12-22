@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-133 refs · L136-1096 track · L1099-1143 rebuild · L1146-1160 verb"""
+Sections: L16-54 helpers · L57-128 refs · L131-1091 track · L1094-1138 rebuild · L1141-1155 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -59,11 +59,7 @@ def _uniq(xs):
     return list(dict.fromkeys(x for x in xs if x))
 
 
-def _member(d, k):
-    """Get a dictionary value by key case-insensitively."""
-    if not isinstance(d, dict):
-        return None
-    return next((v for kk, v in d.items() if str(kk).lower() == str(k).lower()), None)
+_member = jsonio.member
 
 
 def norm_ref(r):
@@ -125,8 +121,7 @@ def task_of_mr(ref):
 
 
 def _mins(v):
-    m = util.minutes_since(v)
-    return 1e9 if m is None else m
+    return util.minutes_since(v, missing=1e9)
 
 
 class _Fail(Exception):
@@ -155,7 +150,7 @@ def run_track(action='show', **kw):
     bound = {}
     for k, v in kw.items():
         n = k.replace('_', '').replace('-', '').lower()
-        n = {'frm': 'from', 'all_': 'all', 'items': 'item', 'mr': 'mrs'}.get(n, n)
+        n = {'frm': 'from', 'items': 'item', 'mr': 'mrs'}.get(n, n)
         if n in f:
             if n in ('item', 'mrs', 'mergeafter') and not isinstance(v, (list, tuple)):
                 v = [v] if v else []

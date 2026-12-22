@@ -4,11 +4,11 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-501 check · L504-766 services · L769-963 template · L966-1064 backup"""
-import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
+Sections: L17-263 machine+presets · L266-494 check · L497-757 services · L760-953 template · L956-1058 backup"""
+import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
-from _kit import config, host, jsonio, log, os_, params, paths, proc
+from _kit import clock, config, host, jsonio, log, os_, params, paths, proc
 from _kit.config import dig as _get
 from _kit.fmt import value_text as _s
 from _kit.jsonio import read_json as _read
@@ -189,8 +189,7 @@ def write_cfg_file(file, cfg):
     """Back up the existing config file to <file>.bak and write the new JSON."""
     if osp.exists(file):
         shutil.copyfile(file, jsonio.bak_name(file))
-    with open(file, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(json.dumps(cfg, indent=2, ensure_ascii=False))
+    jsonio.write_atomic(file, json.dumps(cfg, indent=2, ensure_ascii=False))
 
 
 def set_size_plan(cfg, plan, live):
@@ -269,16 +268,10 @@ LAYERS = {0: 'local files', 1: 'base tools', 2: 'CLIs and logins', 3: 'Claude Co
           7: 'optional services', 8: 'verify'}
 
 
-def _git1(root, *args):
-    r = proc.run_exe('git', ['-C', root, *args], 15)
-    return r.out.strip() if r.code == 0 else ''
-
-
 def _cfg_merged(kit):
-    """The machine config with the org layer under it (repos, git host: the org layer's)."""
-    cfg = _read(config.conf().config_file) if osp.exists(config.conf().config_file) else None
-    org = config.read_org_config(config.conf().org_dir)
-    return config.merge_config(org, cfg) if cfg and org else cfg
+    """The effective config (org < personal < machine, org _locks kept); the machine file's value when it is missing or empty."""
+    cfg = _read(config.config_file())
+    return config.effective() if cfg else cfg
 
 
 def _http_up(url):
@@ -318,7 +311,7 @@ def setup_items(layer=(), quick=False):
     # L0 local files: not in git; restore-local brings them back
     rest = 'restore-local -In <backup>, or setup -WriteLocal for a stub'
     add(0, 'L0.config', pf(cfg), 'skills/crafty/kit.local.json', f'bossy.py {rest}')
-    ex = _read(osp.join(kit, 'kitlib', 'crafty', 'kit.example.json'))
+    ex = config.example(kit)
     for n, _ in _props(_get(ex, 'localFiles')):
         if not n.startswith('_'):
             add(0, 'L0.localfile', pf(osp.exists(osp.join(kit, n))), n, f'bossy.py {rest}; logins are per person, never copied')
@@ -370,7 +363,7 @@ def setup_items(layer=(), quick=False):
             'crafty.py tracker roles, then tracker.statuses.<role> (org layer) or tracker.statusMap.<list>.<role>')
     # L3 Claude Code wiring
     if on(3):
-        add(3, 'L3.hooks', pf(_git1(kit, 'config', 'core.hooksPath') == '.githooks'), 'git hooks (core.hooksPath .githooks)', 'python -X utf8 kitlib/bossy/bossy.py setup')
+        add(3, 'L3.hooks', pf(proc.git_out(kit, 'config', 'core.hooksPath', timeout=15) == '.githooks'), 'git hooks (core.hooksPath .githooks)', 'python -X utf8 kitlib/bossy/bossy.py setup')
         sj = _read(osp.join(kit, 'settings.json'))
         add(3, 'L3.settings', pf(_get(sj, 'hooks', 'PreToolUse') and _get(sj, 'hooks', 'SessionStart')), 'settings.json hooks (PreToolUse guard, SessionStart health)',
             'git -C <kit> checkout settings.json')
@@ -734,9 +727,7 @@ def setup_services(apply=False, detect='', json_=False):
         print('dry run: add -Apply to write the chosen ports into the lane config (backup next to it) and check them with envy.py doctor')
         return 0
     f = osp.join(_root(), '.state', 'setup-services.json')
-    os.makedirs(osp.dirname(f), exist_ok=True)
-    with open(f, 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps({'at': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'), 'rows': rows}, indent=2))
+    jsonio.write_atomic(f, json.dumps({'at': clock.now().strftime('%Y-%m-%dT%H:%M:%S'), 'rows': rows}, indent=2))
     print(f'recorded: {f} (setup -Check flags a reused service that moved or went)')
     out = set_service_cfg(cfg, rows)
     for x in out:
@@ -920,8 +911,7 @@ def setup_template(from_template, root='', preset='', machine='', apply=False):
     print(f'written: {file}')
     stub = jsonio.read_text(stub_src) if stub_src else stub_json
     if stub and not osp.exists(tgt):
-        with open(tgt, 'w', encoding='utf-8') as fh:
-            fh.write(json.dumps(to_stub(json.loads(stub)), indent=2, ensure_ascii=False))
+        jsonio.write_atomic(tgt, json.dumps(to_stub(json.loads(stub)), indent=2, ensure_ascii=False))
         print(f'written: {tgt} (names only: fill your own logins)')
     return 0
 
@@ -967,14 +957,14 @@ def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, ap
 def backup_files(full=False):
     """List relative paths of local untracked config files, localOnly trees, and state files for backup."""
     kit = _root()
-    cfg, ex = _read(config.conf().config_file), _read(osp.join(kit, 'kitlib', 'crafty', 'kit.example.json'))
+    cfg, ex = _read(config.conf().config_file), config.example(kit)
     rd = osp.join(kit, 'rules')
     names = [x for x in list(_get(cfg, 'localOnly') or []) + ['skills/crafty/kit.local.json', 'settings.local.json']
              + [n for n, _ in _props(_get(ex, 'localFiles')) if not n.startswith('_')]
              + [f'rules/{f}' for f in (os.listdir(rd) if osp.isdir(rd) else []) if '.local.' in f and osp.isfile(osp.join(rd, f))] if x]
     clean = [n.replace('\\', '/').strip('/') for n in names]
     files = []
-    r = proc.run_exe('git', ['-C', kit, 'ls-files', '--others', '--ignored', '--exclude-standard'], 60)
+    r = proc.git(kit, 'ls-files', '--others', '--ignored', '--exclude-standard', timeout=60)
     for f in (r.out.splitlines() if r.code == 0 else []):
         f = f.replace('\\', '/')
         if re.search(r'^(\.runtime|\.state|node_modules)/|/node_modules/|__pycache__|\.lock$|\.bak', f, re.I):
@@ -990,7 +980,11 @@ def backup_files(full=False):
                 for n in fs:
                     a = osp.join(dp, n)
                     rel = osp.relpath(a, kit).replace('\\', '/')
-                    if not re.search(r'(?i)node_modules|__pycache__', a) and osp.getsize(a) < 20 * 2 ** 20 and rel not in files:
+                    try:
+                        small = osp.getsize(a) < 20 * 2 ** 20
+                    except OSError:   # a dangling link: skipped, the backup goes on
+                        continue
+                    if not re.search(r'(?i)node_modules|__pycache__', a) and small and rel not in files:
                         files.append(rel)
     skip = () if full else ('local-bench', 'media', 'runtimes', 'kit-tests', 'backups', 'forgotten', 'published', 'desc-backups', 'storage', 'audit')
     sd, cap = osp.join(kit, '.state'), float('inf') if full else 20 * 2 ** 20

@@ -13,15 +13,7 @@ from bossy.lib import util
 
 
 # ---- collect: one code path for the sweep and the server's refresh
-def _js(o):
-    """ConvertTo-Json -Compress (one JSON form for the files); a datetime or date a source hands over is its ISO text."""
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=_iso)
-
-
-def _iso(v):
-    if hasattr(v, 'isoformat'):   # datetime, date, time: the page's Date() reads ISO
-        return v.isoformat()
-    raise TypeError(f'Object of type {type(v).__name__} is not JSON serializable')
+_js = jsonio.compact   # ConvertTo-Json -Compress (one JSON form for the files); a date a source hands over is its ISO text
 
 
 def dash_live():
@@ -95,17 +87,7 @@ def dash_roll_paths():
 
 def read_dash_roll(d, name):
     """Read rolling dashboard rollup JSONL entries from d/name."""
-    out = []
-    f = osp.join(d, f'supervise-{name}.jsonl')
-    if osp.exists(f):
-        for ln in open(f, encoding='utf-8', errors='replace'):
-            ln = ln.strip()
-            if ln:
-                try:
-                    out.append(json.loads(ln))
-                except ValueError:
-                    pass
-    return out
+    return list(jsonio.read_jsonl(osp.join(d, f'supervise-{name}.jsonl')))
 
 
 def write_dash_roll(d, name, items):

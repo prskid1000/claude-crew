@@ -4,12 +4,12 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-42 helpers · L45-651 storage · L654-710 verb · L713-843 orphans · L846-899 starts · L902-1081 logs
+Sections: L22-36 helpers · L39-645 storage · L648-704 verb · L707-837 orphans · L840-893 starts · L896-1070 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
 
-from _kit import config, jsonio, locks, log, os_, params, paths, proc
+from _kit import config, fmt, jsonio, locks, log, os_, params, paths, proc
 from _kit.clock import stored as stamp
 from _kit.leases import beat_minutes
 from bossy.lib import util
@@ -28,14 +28,8 @@ def obs(key, value, context=''):
         pass
 
 
-def mins_since(v):
-    t = util.parse_at(v)
-    return (util.now() - t).total_seconds() / 60 if t else None
-
-
-def n(x):
-    """A number as text, whole floats without '.0' (50, 12.5)."""
-    return util._num(x)
+mins_since = util.minutes_since
+n = fmt.ps_num   # a number as text, whole floats without '.0' (50, 12.5)
 
 
 def epoch():
@@ -919,13 +913,8 @@ def log_trim(dry_run=False, now=None):
             obs('logs.keepDays', (now - t).total_seconds() / 86400, 'signals')
     sum_f = paths.kit_path('logs-summary', create=True)
     seen = set()
-    if osp.exists(sum_f):
-        for ln in open(sum_f, encoding='utf-8', errors='replace'):
-            try:
-                o = json.loads(ln)
-                seen.add(f"{o.get('stream')}|{o.get('period')}|{o.get('from')}|{o.get('to')}|{o.get('n')}")
-            except ValueError:
-                pass
+    for o in jsonio.read_jsonl(sum_f):
+        seen.add(f"{o.get('stream')}|{o.get('period')}|{o.get('from')}|{o.get('to')}|{o.get('n')}")
     for sn in sorted(LOG_TRIM):
         f = paths.kit_path(sn)
         if not osp.exists(f):

@@ -11,32 +11,21 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L27-68 helpers · L71-146 triage · L149-273 render · L276-527 rollup · L530-653 items · L656-750 mrlinks ·
-  L753-791 markers · L794-982 close
+Sections: L28-57 helpers · L60-135 triage · L138-262 render · L265-511 rollup · L514-637 items · L640-734 mrlinks ·
+  L737-775 markers · L778-966 close
 """
 import datetime, json, os, re
 import os.path as osp
 
 from _kit import adapters, cli, config, host, jsonio, markdown, paths, tracker
-from _kit.fmt import text_of as _ps
+from _kit.fmt import first_line, text_of as _ps
 from bossy.lib import util
+from bossy.lib.track import proj_path
 
 ITEMS_SIG_V = 'prune1'   # crafty task-items $KitItemsSigV: in every Items signature
 
 
 # ---- helpers: other areas' functions, refs, hashes
-def _first_line(e):
-    return str(e).split('\n')[0]
-
-
-def proj_path(repo):
-    """Return `'group/repo'` for a host API call, or None when no git host group is configured."""
-    if '/' in str(repo):
-        return repo
-    g = config.conf().git_host_group
-    return f'{g}/{repo}' if g else None
-
-
 def track_refs(mrs):
     """Extract canonical MR ref strings tracked on a task."""
     from bossy.lib import track
@@ -277,16 +266,11 @@ def format_doc(kind=None, data=None, many=None):
 def deploy_index():
     """Build MR ref -> [{env, at}] index from deploy audit log record events."""
     ix, f = {}, paths.kit_path('deploy-log')
-    if osp.exists(f):
-        for ln in open(f, encoding='utf-8', errors='replace'):
-            try:
-                d = json.loads(ln)
-            except ValueError:
-                continue
-            if not isinstance(d, dict) or d.get('event') != 'record' or not d.get('target'):
-                continue
-            for ref in d.get('mrs') or []:
-                ix.setdefault(str(ref), []).append({'env': str(d['target']), 'at': when(d.get('at'))})
+    for d in jsonio.read_jsonl(f):
+        if d.get('event') != 'record' or not d.get('target'):
+            continue
+        for ref in d.get('mrs') or []:
+            ix.setdefault(str(ref), []).append({'env': str(d['target']), 'at': when(d.get('at'))})
     return ix
 
 
@@ -346,7 +330,7 @@ def update_parent_rollup(parent, force=False):
             try:
                 pio = task_items.update_parent_items(parent, pt, co)
             except Exception as e:
-                pio = f'parent items FAILED: {_first_line(e)}'
+                pio = f'parent items FAILED: {first_line(e)}'
             return f'ROLLUP {parent}: {pio}' if pio else None
     elif ro.get('parentClosed'):   # a person reopened it: never re-closed until a subtask reopens
         jsonio.update_task_index(parent, lambda x: _rollup(x).update(parentClosed=False, closeHold='reopened'))
@@ -441,7 +425,7 @@ def update_parent_rollup(parent, force=False):
                     jsonio.update_task_index(sb['id'], lambda x: x.update(itemsSig=isig, itemsFrom='triage', heldNote=hn))
                     did.append(f"items {sb['id']}")
                 except Exception as e:
-                    did.append(f"items {sb['id']} FAILED: {_first_line(e)}")
+                    did.append(f"items {sb['id']} FAILED: {first_line(e)}")
         rows.append({'id': sb['id'], 'name': sb.get('name'), 'url': sb.get('url'), 'status': sb.get('status'), 'area': str(ag.get('area') or ''),
                      'order': int(ag['order']) if ag else 999, 'repo': ag.get('repo') or (mrs[0]['repo'] if mrs else 'other'), 'mrs': mrs, 'merged': merged,
                      'envs': envs, 'items': items, 'inTest': tracker.status_is(sb.get('status'), 'inTest'), 'closed': tracker.status_is(sb.get('status'), 'closed')})
@@ -492,7 +476,7 @@ def update_parent_rollup(parent, force=False):
             tracker.set_description(parent, nd)
             did.append(f"description ({', '.join(changed)})")
         except Exception as e:
-            did.append(f'description FAILED: {_first_line(e)}')
+            did.append(f'description FAILED: {first_line(e)}')
             for k in changed:
                 sec.pop(k, None)
     if leaf:
@@ -502,7 +486,7 @@ def update_parent_rollup(parent, force=False):
     try:
         pio = task_items.update_parent_items(parent, pt, code_of)
     except Exception as e:
-        pio = f'parent items FAILED: {_first_line(e)}'
+        pio = f'parent items FAILED: {first_line(e)}'
     if pio:
         did.append(str(pio))
     for k in new:
@@ -511,7 +495,7 @@ def update_parent_rollup(parent, force=False):
             ms.append(k)
             did.append(f'milestone {k}')
         except Exception as e:
-            did.append(f'milestone {k} FAILED: {_first_line(e)}')
+            did.append(f'milestone {k} FAILED: {first_line(e)}')
     sub_ids = [s['id'] for s in subs]
 
     def fin(x):
@@ -683,7 +667,7 @@ def update_task_mr_links(task, dry_run=False):
         tracker.set_description(task, nd, resolved=True)
         return f"MRLINKS {task}: {', '.join(refs)}"
     except Exception as e:
-        return f'MRLINKS {task}: FAILED {_first_line(e)}'
+        return f'MRLINKS {task}: FAILED {first_line(e)}'
 
 
 def task_mr_links(task='', since='7d', apply=False):
@@ -745,7 +729,7 @@ def parent_doc_links(task):
     try:
         tracker.set_description(task, nd, resolved=True)
     except Exception as e:
-        return f'DOCLINKS {task}: FAILED {_first_line(e)}'
+        return f'DOCLINKS {task}: FAILED {first_line(e)}'
     tracker.clear_memo(task)
     return f"DOCLINKS {task}: its MRs are on subtasks with testing docs: linked {', '.join(used)}"
 
@@ -772,7 +756,7 @@ def update_task_markers(task, dry_run=False):
         adapters.invoke('tracker', tt, 'describe', {'id': task, 'text': tracker.to_markers(raw)})   # the stored text, markers swapped
         return f'MARKERS {task}: rewritten'
     except Exception as e:
-        return f'MARKERS {task}: FAILED {_first_line(e)}'
+        return f'MARKERS {task}: FAILED {first_line(e)}'
 
 
 def task_markers(task='', apply=False):
@@ -810,7 +794,7 @@ def parent_close(parent, pt, rows, ro):
     try:
         sr = tracker.set_status(parent, 'closed')
     except Exception as e:
-        return {'note': 'parent: close failed, retried next run', 'did': f'parent close FAILED: {_first_line(e)}'}
+        return {'note': 'parent: close failed, retried next run', 'did': f'parent close FAILED: {first_line(e)}'}
     sk = [s for s in (sr if isinstance(sr, list) else [sr]) if str(s).startswith('SKIPPED')]
     if sk:
         return {'note': 'parent: close skipped, retried next run', 'did': f'parent close {sk[0]}'}
@@ -968,7 +952,7 @@ def track_rollup_hook(quiet=False):
             try:
                 o = update_task_items(str(x['task']))
             except Exception as e:
-                o = f"ITEMS {x['task']} failed: {_first_line(e)}"
+                o = f"ITEMS {x['task']} failed: {first_line(e)}"
             if o and not quiet:
                 out.append(o)
     parents.update(find_parents(True, cap=10, open_only=True))
@@ -976,7 +960,7 @@ def track_rollup_hook(quiet=False):
         try:
             o = update_parent_rollup(p)
         except Exception as e:
-            o = f'ROLLUP {p} failed: {_first_line(e)}'
+            o = f'ROLLUP {p} failed: {first_line(e)}'
         if o and not quiet:
             out.append(o)
     return out

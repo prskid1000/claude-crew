@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-119 helpers · L122-235 work · L238-257 slot · L260-324 records · L327-351 flags · L354-386 status agents ·
-  L389-411 verb"""
+Sections: L30-118 helpers · L121-234 work · L237-256 slot · L259-323 records · L326-350 flags · L353-385 status agents ·
+  L388-410 verb"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -30,7 +30,7 @@ from bossy.lib import util
 # ---- helpers: git, live rows, records
 def _g(d, *a, timeout=60):
     """git -C d ...: (code, lines); lines keep their leading spaces (porcelain)."""
-    r = proc.run_exe('git', ['-C', d, *a], timeout=timeout)
+    r = proc.git(d, *a, timeout=timeout)
     return r.code, [x for x in str(r.out or '').splitlines() if x.strip()]
 
 
@@ -71,8 +71,7 @@ def _train():
 
 def orphan_base(kit):
     """Resolve base branch for orphan comparison (kitBranch, origin/HEAD branch, or main)."""
-    kb = str(config.setting('kitBranch', '') or '').strip() or re.sub(r'^origin/', '', _g1(kit, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'))
-    return kb or 'main'
+    return config.kit_branch(kit)
 
 
 def orphan_live(path, branch, rows):
