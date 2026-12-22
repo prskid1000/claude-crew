@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L19-51 times · L54-170 workflows · L173-266 files · L269-409 transcripts · L412-514 cells
+Sections: L19-51 times · L54-170 workflows · L173-270 files · L273-413 transcripts · L416-518 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -229,19 +229,23 @@ def end_sweep_memo():
     os_.PROC_MEMO = None
 
 
+RETRY_RX = r'~retry\d+$|-retry(?=:|$)|@redo\d*$'   # a step's later attempt: verify:T1~retry2, close-retry:T1, ship:A1@redo2
+
+
 def journal_running(started, done_ids):
-    """Get-JournalRunning: started steps with no result and no later start of the same item or label."""
+    """Get-JournalRunning: started steps with no result and no later start of the same item or label (a retry is the same step)."""
     done = {s_(x).lower() for x in done_ids or []}
+    base = lambda l: re.sub(RETRY_RX, '', s_(l))
 
     def item(label):
-        return s_(label).split(':', 1)[-1].split('@')[0].lower()
+        return base(label).split(':', 1)[-1].split('@')[0].lower()
     last_done, last_start = {}, {}
     for i, s in enumerate(started or []):
         if s_(s.get('agentId')).lower() in done:
             last_done[item(s.get('label'))] = i
-        last_start[s_(s.get('label')).lower()] = i
+        last_start[base(s.get('label')).lower()] = i
     return [s for i, s in enumerate(started or []) if s_(s.get('agentId')).lower() not in done and not (last_done.get(item(s.get('label')), -1) > i)
-            and last_start.get(s_(s.get('label')).lower()) == i]
+            and last_start.get(base(s.get('label')).lower()) == i]
 
 
 def step_mark(records, step, d=''):

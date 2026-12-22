@@ -202,9 +202,10 @@ def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_pat
     from crafty.lib.supervise_report import running_now
     st = [{'agentId': a, 'label': l} for a, l in (('v0', 'verify:T1'), ('v1', 'verify:T1~retry1'), ('c0', 'close:T1'), ('c1', 'close-retry:T1'),
                                                    ('v2', 'verify:T1'), ('v3', 'verify:T2~retry1'), ('v4', 'verify:T2~retry2'))]
-    assert [s['agentId'] for s in running_now(st, ['v2', 'c1'])] == ['v4']   # a superseded retry is no running step: never STUCK
+    from _kit import status as kst   # run_state / run_closeable count through journal_running
+    assert [s['agentId'] for s in running_now(st, ['v2', 'c1'])] == ['v4'] == [s['agentId'] for s in kst.journal_running(st, ['v2', 'c1'])]   # a superseded retry is no running step: never STUCK
     st = [{'agentId': a, 'label': l} for a, l in (('s0', 'ship:A1'), ('s1', 'ship:A1@redo'), ('s2', 'ship:A1@redo2'))]
-    assert [s['agentId'] for s in running_now(st, ['s0'])] == ['s2']   # a live run's newest redo stays running
+    assert [s['agentId'] for s in running_now(st, ['s0'])] == ['s2'] == [s['agentId'] for s in kst.journal_running(st, ['s0'])]   # a live run's newest redo stays running
 
 
 def test_retro_counts_finished_runs_in_spaced_journals(kit_env, monkeypatch, tmp_path):

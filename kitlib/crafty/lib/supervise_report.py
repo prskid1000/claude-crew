@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L20-50 helpers · L53-121 report · L124-280 flags · L283-389 board messages · L392-401 inbox · L404-478 supervise out ·
-  L481-586 transcripts · L589-631 doing · L634-704 sweep · L707-1020 status rows
+  L481-586 transcripts · L589-631 doing · L634-704 sweep · L707-1014 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -728,14 +728,8 @@ def _meta_type(tf):
     return s_(o.get('agentType')) if isinstance(o, dict) else ''
 
 
-RETRY_RX = r'~retry\d+$|-retry(?=:|$)|@redo\d*$'   # a step's later attempt: verify:T1~retry2, close-retry:T1, ship:A1@redo2
-
-
-def running_now(started, done_ids, records=None):
-    """kst.running_steps without attempts a later one of the same step superseded: a finished run with retries lists none."""
-    base = [dict(s, label=re.sub(RETRY_RX, '', s_(s.get('label')))) for s in started or []]
-    ids = {s_(x.get('agentId')) for x in kst.journal_running(base, done_ids)}
-    return [s for s in kst.running_steps(started, done_ids, records) if s_(s.get('agentId')) in ids]
+RETRY_RX = kst.RETRY_RX   # outcomes / supervise read it here
+running_now = kst.running_steps   # a superseded retry is no running step (kst.journal_running)
 
 
 def status_rows(now=None, session=''):
