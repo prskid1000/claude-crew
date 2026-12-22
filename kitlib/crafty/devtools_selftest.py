@@ -1,7 +1,365 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-632 selftest helpers
+# Sections: L6-361 selftest · L364-990 selftest helpers
+
+# ---- selftest: offline checks
+def selftest():
+    """Offline checks (missing body file refused; mergeAfter finds producers, warns on an unmatched repo name; merge_word).
+    Exit 0 = all pass."""
+    import contextlib as _c, io
+    fails = 0
+    CFG.pop('holdMerge', None); CFG.pop('steps', None)
+    from _kit.config import effective as _eff   # process_gates reads the cached effective config: same object, cleaned in place
+    for lay in (CFG, _eff()):
+        lay.pop('process', None); lay.pop('naming', None)
+        if isinstance(lay.get('docs'), dict): lay['docs'] = {k: v for k, v in lay['docs'].items() if k != 'testingDocs'}
+    globals().update(TRACKER_TYPE='none', TAG='')   # a person's tracker.type never steers the selftest (cases set their own)
+    os.environ['KIT_ORG_DIR'] = os.path.join(KIT_DIR, '.runtime', 'selftest-no-org')   # nor an org lock (_kit.steps reads it for a passed config)
+    import kitbag as _kb   # the person's org / personal layers never steer the selftest's gates (a personal LOOP off failed 4 cases; docs.testingDocs / process 24)
+    globals()['step'] = lambda k, conf=None, kind=None, repos=(), run=None: _kb.step_resolve(
+        k, _kb.steps_registry(), CFG if conf is None else conf, {'kind': kind, 'repos': list(repos or []), 'run': run})['value']
+
+    def expect(what, cond):
+        nonlocal fails
+        print(('PASS ' if cond else 'FAIL ') + what)
+        fails += 0 if cond else 1
+
+    def refused(what, fn, text):
+        try:
+            fn(); expect(what, False)
+        except SystemExit as e:
+            expect(what, text in str(e))
+    g0 = globals()   # the legacy steps.policy.gates / mr.footer rows; neutral checks below
+    LEGACY_GATES = {'promote': 'builtin:testingDocs', 'merge': 'builtin:testingDocs', 'finish': 'builtin:testingDocs', 'mrBody': 'builtin:testingDocs', 'bugFix': 'builtin:reproRow'}
+    CFG['steps'] = {'policy': {'gates': dict(LEGACY_GATES)}}; g0['FOOTER'] = '\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)'
+    refused('a missing body file is refused', lambda: _body('no-such-body.md'), 'file not found')
+    expect('multi-line body text passes', _body('a\nb') == 'a\nb')
+    refused('merge: a repo name instead of a worktree folder is refused', lambda: remote('no-such-checkout-x1'), 'not a folder')
+    page = md_to_html('![shot 1](https://x/a.png "260") [link](https://y)\n![b](c.png)')
+    expect('md_to_html: images with width (default 600) and captions, links stay links', '<img src="https://x/a.png" width="260"><br><i>shot 1</i>' in page
+           and '<img src="c.png" width="600">' in page and '<a href="https://y" target="_blank" rel="noopener">link</a>' in page)
+    spec_only = ['svc/api/cypress/**', 'svc/api/package.json']   # incident 2026-11-14: a spec-only area's MR changed product files
+    diff = ['svc/api/cypress/e2e/inv.cy.js', 'svc/api/package.json', 'svc/api/src/main/java/InventoryService.java', 'svc/api/cypress.config.js']
+    expect('scope: files outside the area globs are named (** any depth, an exact file, a sibling is outside)',
+           scope_outside(diff, spec_only) == diff[2:] and scope_outside(diff, []) == [] and scope_outside(['a/b/c.ts'], ['a/']) == []
+           and scope_outside(['a/x.ts', 'a/b/x.ts'], ['a/*.ts']) == ['a/b/x.ts'] and scope_outside(['x/test/y.ts', 'test/z.ts'], ['**/test/**']) == []
+           and scope_outside(['s/a.ts', 's/b/c.html', 's/d.css', 'S/a.ts'], ['s/**/*.{ts,html}']) == ['s/d.css', 'S/a.ts'])   # {a,b}, case kept
+    expect('scope: {a, b} with a space matches; merge --scope widens the STEP\'s area, never narrows it',
+           scope_outside(['p/b/x', 'p/c/x'], ['p/{a, b}/*']) == ['p/c/x'] and merge_scope('ai/**', ['db/**', 'ai/**']) == ['ai/**', 'db/**']
+           and merge_scope('', ['db/**']) == ['db/**'])
+    no = scope_refusal(diff, spec_only, 'f/t1-specs', what='merge')
+    expect('scope: the refusal names the files, the area and the decision path', 'merge refused: 2 file(s)' in no and 'InventoryService.java' in no
+           and '-Gate scope -Item f/t1-specs' in no and scope_refusal(diff[:2], spec_only, 'b') == '')
+    td = tempfile.mkdtemp(); lg = os.path.join(td, 'scopes.jsonl')
+    with open(lg, 'w', encoding='utf-8') as fh:
+        fh.write(''.join(json.dumps({'event': 'area', 'mr': 'api!5', 'globs': g}) + '\n' for g in (['old/**'], spec_only)) + '{"event": "area", "mr": "api!55", "globs": ["x"]}\n{"event": "area", "mr": "api!5", "glo\n')
+    expect('scope: a deferred merge (no record, no --scope) takes the MR\'s last logged area, a torn line skipped', scope_of(td, '', 'api!5', lg) == spec_only
+           and scope_of(td, '', 'api!6', lg) == [] and scope_of(td, 'a/**, b/', 'api!5', lg) == ['a/**', 'b/'])
+    for c in (['init', '-q', '-b', 'f/area-m'], ['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'x']):
+        subprocess.run(['git', '-C', td, *c], capture_output=True)
+    with open(os.path.join(td, '.git', 'claude-scope'), 'w', encoding='utf-8') as fh:
+        fh.write('web/site/**\n')   # incident 2026-11-21: a re-leased slot refused another branch's MR
+    expect('scope: merge reads the worktree record only when the slot is on the MR\'s branch, else the MR\'s logged area',
+           scope_of(td, '', 'api!5', lg, branch='f/area-m') == ['web/site/**'] and scope_of(td, '', 'api!5', lg, branch='fix/other') == spec_only
+           and scope_of(td, '', 'api!6', lg, branch='fix/other') == [])
+    shutil.rmtree(td, ignore_errors=True)
+    wb = {'name': 'w', 'today': 'specs live in specs/', 'mandate': ['m'], 'agents': [{'id': 'W2c', 'items': 'A1', 'area': 'specs', 'paths': spec_only}]}
+    expect('wave brief: an area\'s paths are in the brief and the /buildy args', 'svc/api/cypress/**' in render_wave_brief(wb)
+           and json.loads(wave_files(wb, 'b.md')['b.args.json'])['agents'][0]['paths'] == spec_only)
+    wm = {**wb, 'agents': [{**wb['agents'][0], 'migrationRange': '20261203640000-099'}]}
+    expect('wave brief: an area\'s migrationRange reaches the /buildy args as migrations (datay review)',
+           json.loads(wave_files(wm, 'b.md')['b.args.json'])['agents'][0].get('migrations') == '20261203640000-099' and 'migrationRange' not in json.loads(wave_files(wm, 'b.md')['b.args.json'])['agents'][0])
+    w2 = {**wb, 'agents': [{**wb['agents'][0], 'id': 'a1', 'startAfter': 'migration 0640 merged'}, {**wb['agents'][0], 'id': 'a2', 'startAfter': ['a1']}]}
+    sa_ags = json.loads(wave_files(w2, 'b.md')['b.args.json'])['agents']
+    expect('wave brief: startAfter (no buildy key) -> dependsOn for an area id, else the note; never a refused args key',
+           sa_ags[1].get('dependsOn') == ['a1'] and 'start after: migration 0640 merged' in sa_ags[0].get('note', '') and not any('startAfter' in a for a in sa_ags))
+    bad_mode = ''
+    try:
+        wave_mode('hotfix')
+    except ValueError as x:
+        bad_mode = str(x)
+    expect('wave brief: mode fix -> bugfix, build -> feature, none -> feature, an unknown one refused',
+           json.loads(wave_files({**wb, 'mode': 'fix'}, 'b.md')['b.args.json'])['mode'] == 'bugfix' and wave_mode('build') == 'feature'
+           and wave_mode(None) == 'feature' and 'not a /buildy mode' in bad_mode)
+    expect('wave brief: the MR title and body limits from "Writing standards" (retro 2026-11-22)', ' '.join(f'; {prose_limits("mr-body") or "mr-body"}'.split()) in ' '.join(render_wave_brief(wb).split())
+           and (not os.path.exists(os.path.join(KIT_DIR, 'skills/crafty/references/templates.md')) or ' limits ' in prose_limits('mr-body')))   # a test kit may lack templates.md
+    td = tempfile.mkdtemp(); wsp, wbp = os.path.join(td, 'w.json'), os.path.join(td, 'wave-x.md')
+    with open(wsp, 'w', encoding='utf-8') as fh:
+        json.dump(wb, fh)
+    with contextlib.redirect_stdout(io.StringIO()):
+        render_cmd(['wave-brief', wsp, wbp])
+    expect('wave brief: names the contracts file it writes (<brief stem>.contracts.md)', '`wave-x.contracts.md`' in open(wbp, encoding='utf-8').read() and os.path.isfile(os.path.join(td, 'wave-x.contracts.md')))
+    with open(wbp, encoding='utf-8') as fh:
+        wb_txt = re.sub(r'(?m)^(#+ Findings \(rechy\)[^\n]*\n)', r'\1- F1 spike says yes\n', fh.read(), count=1)
+    with open(wbp, 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(wb_txt)
+    with contextlib.redirect_stdout(io.StringIO()):
+        render_cmd(['wave-brief', wsp, wbp])
+    expect('wave brief: a re-render keeps the Findings (rechy) section; args.brief is absolute (tidy-27)', '- F1 spike says yes' in open(wbp, encoding='utf-8').read()
+           and os.path.isabs(json.loads(wave_files(wb, 'b.md')['b.args.json'])['brief']))
+    shutil.rmtree(td, ignore_errors=True)
+    # order (owner 2026-11-23): dependsOn + producers -> waves
+    wo = {'name': 'v2', 'agents': [{'id': 'A', 'task': 't1'}, {'id': 'B', 'task': 't2', 'dependsOn': ['A']}, {'id': 'C', 'task': 't3'}, {'id': 'D', 'task': 't4'}, {'id': 'E', 'task': 't4'}],
+          'contracts': [{'producer': 'B', 'consumers': 'C, D'}]}
+    ot = order_tasks(wo); cy = wave_order({'agents': [{'id': 'X', 'dependsOn': ['Y']}, {'id': 'Y', 'dependsOn': ['X']}, {'id': 'Z'}]})[0]
+    expect('wave order: A, B (dependsOn), C (consumer); D / E share t4 (skipped); labels "<name> wave <n>" (naming: wave-<n>); a cycle: own row',
+           wave_order(wo)[0] == [(1, ['A', 'E']), (2, ['B']), (3, ['C', 'D'])] and [(t['task'], t['wave'], t['waitsOn']) for t in ot['tasks']] == [('t1', 'v2 wave 1', []), ('t2', 'v2 wave 2', ['t1']), ('t3', 'v2 wave 3', ['t2'])]
+           and cy == [(1, ['Z']), ('cycle', ['X', 'Y'])] and '| 2 | B | t2 | A |' in render_wave_brief(wo) and 'b.order.json' in wave_files({**wo, 'mandate': ['m']}, 'b.md'))
+    agent_env = {n: os.environ.pop(n, None) for n in ('CLAUDE_AGENT', 'KIT_AGENT')}
+    try:
+        own_spec({'by': 'AA', 'checks': [{'id': 'S2', 'by': 'BB'}]}, {'checks': [{'id': 'S3'}]})
+        anon = ''
+    except SystemExit as e:
+        anon = str(e)
+    finally:
+        os.environ.update({n: v for n, v in agent_env.items() if v})
+    expect('cases add: no CLAUDE_AGENT on a spec holding agents\' rows is refused', 'holds rows of AA, BB: set CLAUDE_AGENT' in anon)
+    oa_real, agent_env = globals()['owner_active'], {n: os.environ.get(n) for n in ('CLAUDE_AGENT', 'KIT_AGENT')}
+    globals()['owner_active'], os.environ['CLAUDE_AGENT'] = (lambda a: a == 'BB'), 'CC'
+    own_old = {'by': 'AA', 'title': 'AA title', 'checks': [{'id': 'S2', 'by': 'BB'}, {'id': 'S4', 'by': 'DD'}]}
+    def own_try(new, rep):
+        try:
+            with _c.redirect_stderr(io.StringIO()):
+                own_spec(own_old, new, rep)
+            return new
+        except SystemExit as e:
+            return str(e)
+    try:
+        own_gone, own_plain, own_live = own_try({'checks': [{'id': 'S4'}], 'title': 'CC title'}, True), own_try({'checks': [{'id': 'S4'}]}, False), own_try({'checks': [{'id': 'S2'}]}, True)
+    finally:
+        globals()['owner_active'] = oa_real
+        for n, v in agent_env.items():
+            os.environ.pop(n, None) if v is None else os.environ.__setitem__(n, v)
+    expect('cases add --replace: a row of an agent that left the board is taken over (by = caller), the first adder\'s title kept; without --replace, or a live owner\'s row, refused',
+           isinstance(own_gone, dict) and own_gone['checks'][0]['by'] == 'CC' and 'title' not in own_gone and 'S4 (DD)' in str(own_plain) and 'S2 (BB)' in str(own_live))
+    fc = {'checks': [{'id': 'T1'}], 'qualities': [{'id': 'Q1'}], 'cases': [{'id': 'A1', 'check': 'T1', 'result': 'NOT_TESTED_LOCAL'}, {'id': 'A2', 'steps': 'open Help', 'expected': 'Help shows', 'result': 'NOT_TESTED_LOCAL: stub'},
+                                              {'id': 'A3', 'result': 'PASS'}, {'id': 'A4', 'check': 'Q1', 'result': 'NOT_TESTED_LOCAL'}, {'id': 'A5', 'steps': 'POST /api/x', 'result': 'NOT_TESTED_LOCAL'}]}
+    expect('finish: an uncarried NOT_TESTED_LOCAL case gets a human check (free T id, its steps, API case noUi); carried or PASS: none',
+           cases_fill_checks(fc) == ['A2 -> T3', 'A5 -> T4'] and fc['cases'][1]['check'] == 'T3' and fc['checks'][1]['steps'] == 'open Help' and fc['checks'][2].get('noUi')
+           and not [g for g in cases_gaps(fc) if g.startswith('check ')] and not cases_fill_checks(fc))
+    ng, nv = globals(), {}
+    nd = tempfile.mkdtemp()
+    nf = os.path.join(nd, 'T9-ai.md')
+    open(nf, 'w', encoding='utf-8').write('new round')
+    for n_, f_ in (('state_read', lambda f: {'cases': {'checks': [1]}}), ('task_file', lambda k: os.path.join(nd, 'none.json')), ('cases_file', lambda t, k: nf),
+                   ('docs', lambda: [{'key': 'testing-ai'}]), ('kit_path', lambda n, **k: nd),
+                   ('_pub_read', lambda k: {'url': 'https://d/1', 'rounds': [{'body': 'old round', 'seq': 1, 'src': os.path.normcase(os.path.abspath(nf))}]})):
+        nv[n_], ng[n_] = ng.get(n_), f_
+    try:
+        newest = (_newest_doc('T9', 'testing-ai', 'ai', 'https://d/1'), _newest_doc('T9', 'testing-ai', 'ai', 'https://d/other'), _newest_doc('T9', 'testing-ai', 'ai', None))
+        ng['_pub_read'] = lambda k: {'url': 'https://d/1', 'rounds': [{'body': 'hand written', 'seq': 1, 'src': 'x.md'}]}
+        hand = _newest_doc('T9', 'testing-ai', 'ai', 'https://d/1')
+    finally:
+        ng.update(nv); shutil.rmtree(nd, ignore_errors=True)
+    expect('finish: the task\'s own published doc by URL while its cases spec renders another text -> the rendered file (newest round); another URL, none or a hand-written round: as given',
+           newest == (nf, 'https://d/other', None) and hand == 'https://d/1')
+    with _c.redirect_stdout(io.StringIO()) as hp:
+        hrc = spec_cmd(['write', 'T1', 'nofile.json', '--help'])   # usage, exit 0, nothing published
+    expect('spec write ... --help: usage and exit 0 before anything is written', hrc == 0 and 'spec write' in hp.getvalue())
+    with _c.redirect_stdout(io.StringIO()) as hp2:
+        hrc2 = spec_cmd(['setup', '--help'])   # usage too: mmdc is not installed
+    expect('spec setup --help: usage and exit 0, no install', hrc2 == 0 and 'spec write' in hp2.getvalue())
+    sg, sv = globals(), {}
+    for n_, f_ in (('spec_rec', lambda k: {'data': {'rules': [{'id': 'S1', 'text': 'one'}, {'id': 'S2', 'text': 'two'}, {'id': 'S3', 'status': 'removed'}]}}),
+                   ('spec_wanted', lambda k: (['S1'] if k == 'T1' else ['S2'], {})), ('spec_decision_gaps', lambda k: []), ('state_read', lambda f: {}), ('task_file', lambda k: k)):
+        sv[n_], sg[n_] = sg.get(n_), f_
+    try:
+        with _c.redirect_stdout(io.StringIO()) as rp:
+            spec_cmd(['show', 'T1', '--rules'])
+        with _c.redirect_stdout(io.StringIO()) as rp_id:
+            spec_cmd(['show', 'T1', '--ids', 'S2'])
+    finally:
+        sg.update(sv)
+    expect('spec show --rules: this task\'s rules, the spec\'s other S-ids on the OTHER line, never a removed rule; --ids: those rules only',
+           'S1 one' in rp.getvalue() and 'OTHER S-ids' in rp.getvalue() and rp.getvalue().rstrip().endswith('S2') and 'S3' not in rp.getvalue()
+           and rp_id.getvalue().strip() == 'S2 two |')
+    bd = tempfile.mkdtemp(); bf = os.path.join(bd, 'b.md')
+    open(bf, 'w', encoding='utf-8').write('# W\n## Repos\n| Repo | X |\n|---|---|\n| r1 | a |\n| r2 | b |\n## Agents\n| Agent | Items | Repos |\n|---|---|---|\n'
+                                          '| A | T1 | r1 |\n| B | T2 | r1 |\n## Rule changes\n- T2 only\n')
+    with _c.redirect_stdout(io.StringIO()) as bp:
+        brief_cmd([bf, 'A'])
+    shutil.rmtree(bd, ignore_errors=True)
+    expect('brief <file> <agent>: the Sections map, its own Agents row, the Repos rows it names, every prose line',
+           bp.getvalue().startswith('Sections: L2-6 Repos · L7-11 Agents') and '| A | T1 |' in bp.getvalue() and '| B |' not in bp.getvalue()
+           and '| r1 |' in bp.getvalue() and '| r2 |' not in bp.getvalue() and '- T2 only' in bp.getvalue())
+    expect('mr-title refusal: a filled example of the format', _title_example() and '{' not in _title_example())
+
+    fd, path = tempfile.mkstemp(suffix='.json')
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump({'tasks': {'T1': {'mergeAfter': ['web!5>api!3', 'other!5>api!4']}}}, f)
+    err = io.StringIO()
+    with _c.redirect_stderr(err):
+        out = unmerged_producers('group/web', '5', lambda r, i: 'opened', tracking=path)
+    os.remove(path)
+    expect('the open producer is found', out == [('api!3', 'opened', 'T1')])
+    expect('a pair naming another repo is reported', 'names repo other' in err.getvalue())
+    expect('merge_word reads the last line', merge_word('x\nWAIT') == 'WAIT' and merge_word('x') == 'NOT_MERGED')
+    # merge gate over the adapter verbs (_host faked)
+    g = globals()
+    saved = {k: g[k] for k in ('_host', 'remote', 'unmerged_producers', '_progress', 'kit_path', 'merge_loop_gap') if k in g}
+    old = '2020-01-01T00:00:00Z'
+    calls = []
+
+    def fake(runs=(), cfg=True, hp=None, put=None):
+        st = {'merged': False}
+
+        def h(verb, **a):
+            calls.append((verb, a))
+            if verb == 'mr.merge':
+                st['merged'] = put is None and not a.get('auto')
+                return put or {}
+            if verb == 'mr.get':
+                return {'state': 'merged'} if st['merged'] else {'state': 'opened', 'sha': 'abc', 'source_branch': 'f/x', 'target_branch': 'main', 'updated_at': old, 'head_pipeline': hp}
+            return {'ci.runs': list(runs) if isinstance(runs, tuple) else runs, 'ci.config': cfg}.get(verb, {})
+        return h
+    merged = lambda: [a for v, a in calls if v == 'mr.merge']
+    sleep0, time.sleep = time.sleep, lambda s: None   # fake clock: re-read waits cost nothing
+    mt = tempfile.mkdtemp()
+    try:
+        g['remote'] = lambda wt: ('gitlab', 'g/r'); g['unmerged_producers'] = lambda *a, **k: []; g['_progress'] = lambda m: None
+        g['kit_path'] = lambda n, **k: os.path.join(tempfile.mkdtemp(dir=mt), 'tracking.json')   # a fresh tracking file per call
+        g['merge_loop_gap'], g['_host'] = lambda *a: '', fake()
+        expect('CI, no head pipeline after 5 min: NOT_MERGED, no merge', merge_word(auto_merge('.', '7', max_wait=0)) == 'NOT_MERGED' and not merged())
+        calls.clear(); g['_host'] = fake(runs={'raw': 'error: 500'})
+        expect('a failed pipeline query is WAIT, no merge call', merge_word(auto_merge('.', '7', max_wait=0)) == 'WAIT' and not merged())
+        calls.clear(); g['_host'] = lambda verb, **a: calls.append((verb, a)) or {'raw': 'null'}
+        res = auto_merge('.', '7', max_wait=0)
+        expect('no MR state: mr.get retried once, WAIT names the project and the reply', merge_word(res) == 'WAIT' and 'g/r' in res
+               and "'raw': 'null'" in res and [v for v, _ in calls] == ['mr.get', 'mr.get'])
+        def nd(body):   # a fake per case: merged state carries from mr.merge to the re-read
+            f = fake(cfg=False)
+            return lambda v, **a: dict(f(v, **a), description=body) if v == 'mr.get' else f(v, **a)
+        ok = [merge_word(auto_merge('.', '7')) for g['_host'] in (nd('Testing doc:\n\nNone of the old steps'), nd('- Testing doc: none yet, link below'))]
+        calls.clear(); g['_host'] = nd('Fix x\n- Testing doc: none · Sibling MRs: -')
+        r = auto_merge('.', '7'); none_merged = not merged()
+        calls.clear(); g['_host'] = nd('- Testing doc: https://doc/1 (none of the old steps)')
+        expect('MR body "Testing doc: none": NOT_MERGED, no merge call; a linked doc merges', merge_word(r) == 'NOT_MERGED' and 'Testing doc: none' in r
+               and none_merged and merge_word(auto_merge('.', '7')) == 'MERGED' and ok == ['MERGED', 'MERGED'])
+        tt0 = g['TRACKER_TYPE']; g['TRACKER_TYPE'] = 'clickup'
+        calls.clear(); g['_host'] = nd('https://app.clickup.com/t/9\n- Testing doc: pending'); rp = auto_merge('.', '7'); pend = not merged()
+        g['OVERRIDE'] = 'owner: waive the local loop'; calls.clear(); g['_host'] = nd('https://app.clickup.com/t/9\n- Testing doc: pending')
+        ro = merge_word(auto_merge('.', '7')); g['OVERRIDE'] = ''
+        expect('merge --override (a loop / repro waiver) still needs the task\'s testing docs: NOT_MERGED', ro == 'NOT_MERGED' and not merged())
+        calls.clear(); g['_host'] = nd('https://app.clickup.com/t/9\n- Testing doc: [d](https://doc/1)\n- Testing doc (AI): https://doc/2'); g['TRACKER_TYPE'] = tt0
+        expect('MR with a task link: "Testing doc: pending" NOT_MERGED, a linked doc merges', merge_word(rp) == 'NOT_MERGED' and pend and merge_word(auto_merge('.', '7')) == 'MERGED')
+        kl0, logged = g['kitlog'], []; g['kitlog'] = lambda *a: logged.append(a); g['TRACKER_TYPE'] = 'clickup'; g['NO_DOCS'] = 'foundation area M'
+        try:
+            calls.clear(); g['_host'] = nd('https://app.clickup.com/t/9\n- Testing doc: none'); rx = merge_word(auto_merge('.', '7'))
+        finally:
+            g['kitlog'], g['NO_DOCS'], g['TRACKER_TYPE'] = kl0, '', tt0
+        expect('merge --no-docs: a foundation area\'s task MR with no / "none" doc lines merges, the exemption logged with its reason',
+               rx == 'MERGED' and [x[1] for x in logged if x[1] == 'docs-exempt'] and any(x[2].get('reason') == 'foundation area M' for x in logged if x[1] == 'docs-exempt'))
+        pr0, tag0 = g['_pub_read'], g['TAG']; g['TAG'] = 'CU-'; g['TRACKER_TYPE'] = 'clickup'
+        g['_pub_read'] = lambda key: {'url': f'https://d/{key.split(":")[1]}'} if key.startswith('T7:') and not key.endswith(g.get('_nodoc', '-')) else {}
+        tb = lambda body: (lambda f: lambda v, **a: dict(f(v, **a), source_branch='f/CU-T7-x') if v == 'mr.get' else f(v, **a))(nd(body))
+        lb = 'https://app.clickup.com/t/T7\n## Links\n- Testing doc: pending\n\n' + FOOTER
+        calls.clear(); g['_host'] = tb(lb); rf = merge_word(auto_merge('.', '7')); up = [a.get('body', '') for v, a in calls if v == 'mr.update']
+        g['kitlog'], g['NO_DOCS'] = (lambda *a: None), 'foundation area M'
+        calls.clear(); g['_host'] = tb(lb); rnd = merge_word(auto_merge('.', '7')); upn = [a.get('body', '') for v, a in calls if v == 'mr.update']
+        g['kitlog'], g['NO_DOCS'] = kl0, ''
+        expect('merge --no-docs never drops a task\'s published docs: it merges and still writes their lines (a waiver changes when, not what)',
+               rnd == 'MERGED' and any('https://d/testing-doc' in b for b in upn))
+        g['_host'] = tb(lb.replace('pending', 'none')); rnone = merge_word(auto_merge('.', '7')); rt0, ups = g['read_tracking'], []
+        g['read_tracking'] = lambda *a: {'tasks': {'T7': {'mrs': ['o/web!5', 'web!6']}}}
+        g['_host'] = lambda v, **a: (ups.append(a) or {}) if v == 'mr.update' else ({'state': 'opened', 'title': 't', 'description': 'x'} if a.get('repo') == 'o/web' else {})
+        cfg0 = g['CFG']; g['CFG'] = {}   # hermetic: a live repos[] entry 'web' would rewrite o/web!5
+        with _c.redirect_stderr(io.StringIO()):
+            rr = refresh_mr_docs('T7', 'github', states=(rst := []))
+        g['read_tracking'], g['CFG'] = rt0, cfg0; rfin = rr == ['o/web!5'] and rst == [('o/web!5', 'opened', True), ('web!6', 'unreadable', False)] and 'Testing doc (AI): https://d/testing-ai' in ups[0]['body'] and rnone == 'MERGED'
+        g['_nodoc'] = 'testing-ai'; calls.clear(); g['_host'] = tb(lb); rn = auto_merge('.', '7'); nm = not merged()
+        wl, miss = with_doc_lines(lb, 'T7'); wm = with_doc_lines(lb.replace('- Testing doc: pending', '- Testing doc: https://d/T8-doc\n- Testing doc: pending'), 'T7')[0]; g.pop('_nodoc')
+        g['_pub_read'] = lambda key: {'rounds': [{'body': g['_aib']}]} if key == 'T7:testing-ai' else {}
+        fb = lambda: (lambda f: lambda v, **a: dict(f(v, **a), source_branch='fix/CU-T7-x') if v == 'mr.get' else f(v, **a))(nd('x'))
+        lw0, g['_loop_waived'] = g['_loop_waived'], lambda tid: False   # hermetic: no decide check child
+        g['_aib'] = '| A1 | regression | s | ok | PASS | [j](https://j) |'; calls.clear(); g['_host'] = fb(); rb = auto_merge('.', '7'); bnm = not merged()
+        g['_aib'] += '\n| A0 | repro | the bug, then the fix | 500, then 200 | PASS | [j](https://j) |'; calls.clear(); g['_host'] = fb()
+        expect('merge: a bug fix (branch fix/) whose AI doc has no repro row: NOT_MERGED, no merge call; with one: MERGED',
+               merge_word(rb) == 'NOT_MERGED' and 'no local reproduction' in rb and bnm and merge_word(auto_merge('.', '7')) == 'MERGED')
+        g['_loop_waived'] = lw0
+        g['_pub_read'], g['TAG'], g['TRACKER_TYPE'] = pr0, tag0, tt0
+        expect(f'merge: a task MR without doc lines (or "none") gets them from the published docs and merges; finish writes them into tracked open MRs; a doc not published: NOT_MERGED naming it ({rf}, {miss})',
+               rf == 'MERGED' and rfin and up and '## Links\n- Testing doc: https://d/testing-doc\n- Testing doc (AI): https://d/testing-ai\n' in up[0] and 'pending' not in up[0]
+               and merge_word(rn) == 'NOT_MERGED' and 'testing-ai' in rn and nm and miss == ['testing-ai'] and 'Testing doc: https://d/testing-doc' in wl and 'pending' not in wl and '- Testing doc: https://d/T8-doc' in wm and 'pending' not in wm)   # several tasks: lines merged
+        # neutral: no steps.policy.gates -> no doc lines or refusals
+        g['CFG']['steps'] = {}; g['TRACKER_TYPE'] = 'clickup'; g['TAG'] = 'CU-'
+        g['_pub_read'] = lambda key: {}
+        calls.clear(); g['_host'] = tb('https://app.clickup.com/t/T7\n- Testing doc: none'); n1 = merge_word(auto_merge('.', '7')); n1u = [v for v, _ in calls if v == 'mr.update']
+        calls.clear(); g['_host'] = fb(); n2 = merge_word(auto_merge('.', '7'))
+        hk = os.path.join(tempfile.mkdtemp(), 'gate.py')
+        with open(hk, 'w', encoding='utf-8') as fh:
+            fh.write('import json, sys\np = json.load(sys.stdin)\nprint(p["gate"] + " says no to " + p["mr"])\nsys.exit(0 if p["branch"].startswith("ok/") else 1)\n')
+        g['CFG']['steps'] = {'policy': {'gates': {'merge': f'"{sys.executable}" "{hk}"'}}}
+        calls.clear(); g['_host'] = tb('x'); n3 = auto_merge('.', '7'); n3m = not merged()
+        hok = process_gate('merge', {'mr': 'g/r!7', 'branch': 'ok/x'})
+        shutil.rmtree(os.path.dirname(hk), ignore_errors=True)
+        g['CFG']['steps'] = {'policy': {'gates': dict(LEGACY_GATES)}}
+        g['_pub_read'], g['TAG'], g['TRACKER_TYPE'] = pr0, tag0, tt0
+        expect(f'steps.policy.gates unset: a task MR with no / "none" doc lines and a bug fix with no repro row merge, no body rewrite; a hook gate refuses with its stdout, exit 0 passes ({n1}, {n2}, {n3!r})',
+               n1 == 'MERGED' and not n1u and n2 == 'MERGED' and merge_word(n3) == 'NOT_MERGED' and 'merge says no to g/r!7' in n3 and n3m and hok[0] and hok[2].endswith(f'"{hk}"'))
+        calls.clear(); g['_host'] = fake(cfg=False)
+        expect('no CI config: merged at once, not merge-when-green', merge_word(auto_merge('.', '7')) == 'MERGED' and merged() and not merged()[0]['auto'])
+        repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': False}}]
+        try:
+            calls.clear(); g['_host'] = fake()
+            expect('repos[].ci.mrPipelines false: no pipeline wait, merged at once', merge_word(auto_merge('.', '7', max_wait=0)) == 'MERGED'
+                   and merged() and not merged()[0]['auto'] and not [v for v, _ in calls if v.startswith('ci.')])
+        finally:
+            CFG.pop('repos') if repos0 is None else CFG.update(repos=repos0)
+        calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'state': 'opened'})
+        expect('running checks, nothing scheduled: WAIT', merge_word(auto_merge('.', '7')) == 'WAIT' and merged()[0]['auto'])
+        calls.clear(); g['_host'] = lambda v, **a: [{'status': 'failed', 'failure_reason': 'ci_quota_exceeded'}] if v == 'ci.jobs' else fake(hp={'status': 'failed', 'id': 9})(v, **a)
+        r = auto_merge('.', '7')
+        expect('infra-only job failures: INFRA retry, no merge', r.startswith('INFRA ci_quota_exceeded') and merge_word(r) == 'PIPELINE_FAILED' and not merged())
+        calls.clear(); g['_host'] = lambda v, **a: [{'status': 'failed', 'failure_reason': 'script_failure'}] if v == 'ci.jobs' else fake(hp={'status': 'failed', 'id': 9})(v, **a)
+        expect('a script failure: fix it', 'fix it' in auto_merge('.', '7'))
+        calls.clear(); g['_host'] = lambda v, **a: [{'status': 'failed', 'failure_reason': 'stuck_or_timeout_failure'}] if v == 'ci.jobs' else fake(hp={'status': 'failed', 'id': 9})(v, **a)
+        r = auto_merge('.', '7')
+        expect('a timeout: fix it, not INFRA', 'INFRA' not in r and 'fix it' in r)
+        calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'auto_merge': 'kit'})
+        expect('kit-emulated merge-when-green: SCHEDULED', merge_word(auto_merge('.', '7')) == 'SCHEDULED')
+    finally:
+        g.update(saved); time.sleep = sleep0; shutil.rmtree(mt, ignore_errors=True)
+    # holdMerge, unreadable tracking, lost intent
+    saved = {k: g[k] for k in ('_run', 'remote', 'unmerged_producers', 'kit_path')}
+    cfg0, puts = dict(CFG), []
+    try:
+        g['remote'] = lambda wt: ('gitlab', 'g/web'); g['_run'] = lambda *a, **k: puts.append('called') or '{}'
+        hm = [merge_word(auto_merge('.', '7')) for CFG['holdMerge'], CFG['steps'] in ((['web'], 0), (True, 0), ('web', 0), ([], {'buildy': {'merge': 'mr-only'}}))]
+        expect('holdMerge list / true / str, mr-only: NOT_MERGED, no host call', hm == ['NOT_MERGED'] * 4 and not puts)
+        CFG.pop('holdMerge'); CFG['steps'] = {'policy': {'gates': dict(LEGACY_GATES)}}
+        fd, bad = tempfile.mkstemp(suffix='.json'); os.write(fd, b'{broken'); os.close(fd)
+        w = saved['unmerged_producers']('g/web', '7', lambda r, i: 'merged', tracking=bad); os.remove(bad)
+        expect('an unreadable tracking file is a wait', len(w) == 1 and 'unreadable' in w[0][0])
+        g['unmerged_producers'] = lambda *a, **k: []
+        g['kit_path'] = lambda n: os.path.join(tempfile.gettempdir(), 'no-such-dir-kit', 'x', 'tracking.json')
+        err = io.StringIO()
+        with _c.redirect_stderr(err):
+            _remember_automerge('web!7')
+        expect('a lost merge-when-green intent is reported', 'could not record' in err.getvalue())
+    finally:
+        g.update(saved); CFG.clear(); CFG.update(cfg0)
+    sent, run0 = [], g['_run']
+    g['_run'] = lambda argv, **k: sent.append(argv[-1]) or sent.append(open(argv[-1], encoding='utf-8').read()) or ''
+    try:
+        _tracker('comment', '1', 'x' * 300)
+    finally:
+        g['_run'] = run0
+    expect('a 300-char tracker text goes via a temp file, then is removed', sent[1:] == ['x' * 300] and not os.path.exists(sent[0]))
+    mrt = with_doc_lines(render_mr_body({'type': 'feat', 'change': 'x', 'summary': 'y', 'localEnv': 'none'}), '')[0] + '- Testing doc: https://d/1\n'
+    expect('MR body: the rendered How tested is a table, all sections in order, a doc link the merge gate reads; a bullet list is flagged',
+           _how_tested_table(mrt) and not _how_tested_table('## How tested\n- tests pass\n') and all(h in mrt for h in MR_SECTIONS) and doc_link_rx(docs()[0]).search(mrt))
+    cfg0 = dict(CFG); CFG.clear(); CFG['gitHostType'] = 'github'
+    expect('gitHostType, no gitHost: any origin', host_kind('git.corp.example') == 'github')
+    expect('mr_word: PR on a GitHub host', mr_word('git.corp.example') == 'PR')
+    CFG.clear(); expect('mr_word: GitLab MR, unknown host MR', (mr_word('gitlab.example.com'), mr_word('x.example')) == ('MR', 'MR')); CFG.update(cfg0)
+    _process_selftest(expect, LEGACY_GATES)
+    _report_selftest(expect)
+    _precheck_selftest(expect)
+    _publish_selftest(expect, refused)
+    print(f'{fails} failure(s)')
+    return 1 if fails else 0
+
 
 # ---- selftest helpers: process gates, publish rounds, report adapters (offline)
 def _process_selftest(expect, legacy):
