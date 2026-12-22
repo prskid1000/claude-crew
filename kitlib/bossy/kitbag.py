@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
   L382-1071 load · L1073-1650 lint · L1652-1991 lint command · L1993-2123 audit · L2125-2157 registry · L2159-2216 runOn ·
   L2218-2304 tools · L2306-3071 parity · L3073-3351 arch lint · L3353-3495 prose · L3497-3694 code · L3696-3936 sections ·
-  L3938-4012 budget · L4014-4278 migrate · L4280-4409 plugins · L4411-4604 state lint · L4606-4673 main"""
+  L3938-4012 budget · L4014-4278 migrate · L4280-4420 plugins · L4422-4615 state lint · L4617-4684 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -65,7 +65,7 @@ if osp.join(KIT_DIR, 'kitlib') not in sys.path:
     sys.path.insert(0, osp.join(KIT_DIR, 'kitlib'))
 from _kit.locks import _lock_byte, locked   # noqa: E402,F401  (devtools.py imports locked from here)
 from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
-from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir, read_org_config   # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
+from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir  # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
 from _kit import jsonio   # noqa: E402
 from _kit.jsonio import bak_name   # noqa: E402,F401
 from _kit.log import LOG, append_line, log_file, mask   # noqa: E402,F401
@@ -4308,7 +4308,18 @@ def local_config_path(kit, fname):
 
 def org_config(kit=KIT_DIR):
     """org/kit.org.json without the person-keyed settings; {} when there is no org layer."""
-    return read_org_config(org_dir(kit)) or {}
+    p = osp.join(org_dir(kit), 'kit.org.json')
+    oc = (load_json(p)[0] or {}) if osp.isfile(p) else {}
+    for key in ORG_PERSONAL:
+        *head, last = key.split('.')
+        node = oc
+        for h in head:
+            node = node.get(h) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            node.pop(last, None)
+        if isinstance(oc.get('_locks'), dict):
+            oc['_locks'].pop(key, None)
+    return oc
 
 def config_layers(kit):
     """[(layer, values)], last wins (_kit.config.resolve_config): org < user (kit.personal.local.json) < machine (kit.local.json)."""

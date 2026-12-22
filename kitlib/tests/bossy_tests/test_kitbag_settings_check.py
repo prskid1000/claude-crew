@@ -140,6 +140,7 @@ def test_plugin_state_shared(monkeypatch, kitbag):
         monkeypatch.setattr(kitbag, n, dict(getattr(kitbag, n)))
     for n in ('LINT_HOOKS', 'WARN_HOOKS'):
         monkeypatch.setattr(kitbag, n, [])
+    monkeypatch.setattr(kitbag, '_PLUGIN_MODS', {})   # modules built here hold the patched dicts: dropped after the test
     kitbag.load_plugins()
     assert kitbag.PLUGINS['settings'].__globals__ is vars(kitbag.plugin('settings'))
 
