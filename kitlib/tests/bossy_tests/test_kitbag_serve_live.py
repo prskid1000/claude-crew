@@ -33,7 +33,8 @@ def test_sweep_stale_osnext_and_checked(sv, kitbag):
     assert lv['checked']['head'] == lv['sweep']['at']
 
 
-def test_dash_files_take_a_datetime_as_iso(tmp_path, kitbag):
+@pytest.mark.usefixtures('kitbag')
+def test_dash_files_take_a_datetime_as_iso(tmp_path):
     """write_supervise_html's data (dash_live _js, every section file): a datetime a source hands over is ISO, never a crash."""
     import datetime
     from bossy.lib.dash_live import _js, _iso
@@ -44,7 +45,8 @@ def test_dash_files_take_a_datetime_as_iso(tmp_path, kitbag):
         _js({'x': object()})
 
 
-def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch, kitbag):
+@pytest.mark.usefixtures('kitbag')
+def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):
     """write_supervise_html: a page library that fails to import becomes a flag, never a crash."""
     import bossy.lib
     from bossy.lib import supervise_resources as sr
@@ -171,7 +173,8 @@ def test_settings_post_checks_signing_expiry_and_replay(kit_env, tmp_path, monke
     assert 'old' not in st._edits_state()['ids'] and 'e1' in st._edits_state()['ids']   # an expired id goes, a live one stays
 
 
-def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch, kitbag):
+@pytest.mark.usefixtures('kitbag')
+def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):
     from bossy.lib import dash_live, usage
     monkeypatch.setattr(usage, 'board_live', lambda: [{'agent': 'a-1', 'run': 'r', 'beat': 'b', 'secret': 'x'}])
     monkeypatch.setattr(usage, 'read_usage_result', lambda: {'days': [1, 2]})

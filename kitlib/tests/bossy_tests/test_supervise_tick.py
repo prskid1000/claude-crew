@@ -438,7 +438,7 @@ def test_push_gate_areas_bisect_to_the_culprit(kit_env):
     assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), red) is b
 
 
-def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch, capsys, origin_clone):
+def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys, origin_clone):
     from bossy.lib import kit_admin as ka
     g = lambda d, *a: git(d, *a).stdout.strip()
     _, w = origin_clone()
