@@ -9,7 +9,7 @@ import json
 import pytest
 
 from _kit import cli, decisions
-from bossy.lib import decide, launch, outcomes
+from bossy.lib import decide, decide_rules, launch, outcomes
 
 
 def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
@@ -130,9 +130,9 @@ def test_rule_that_cannot_pick_passes_to_the_next(kit_env, monkeypatch):
     rules = [{'id': 'r-best', 'status': 'approved', 'auto': True, 'gate': 'proof', 'words': words, 'question': q, 'answer': 'Yes, waive all'},
              {'id': 'r-pick', 'status': 'approved', 'auto': True, 'gate': 'proof', 'words': words[:-1], 'question': q, 'answer': 'yes',
               'pick': '(?i)^(yes|waive|A:)'}]
-    monkeypatch.setattr(outcomes, 'read_standing_rules', lambda: [dict(r) for r in rules])
-    monkeypatch.setattr(outcomes, 'save_standing_rules', lambda r: None)
-    monkeypatch.setattr(outcomes, 'person_id', lambda: '')
+    monkeypatch.setattr(decide_rules, 'read_standing_rules', lambda: [dict(r) for r in rules])
+    monkeypatch.setattr(decide_rules, 'save_standing_rules', lambda r: None)
+    monkeypatch.setattr(decide_rules, 'person_id', lambda: '')
     ask = {'kind': 'decision', 'gate': 'proof', 'question': q,
            'options': decisions.choices(['A: waive per standing rule — merge on unit proof', 'B: keep the local screen checks — merge waits'], 'A')}
     assert outcomes.standing_rule_answer(ask) == ('A: waive per standing rule (standing rule r-pick)', 'r-pick')

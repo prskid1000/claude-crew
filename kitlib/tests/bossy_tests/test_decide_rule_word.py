@@ -82,7 +82,7 @@ def test_rule_answer_to_a_plain_ask_is_a_proof_word(waiver, kit):   # dec-local-
 
 
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
-    from bossy.lib import decide, outcomes, usage
+    from bossy.lib import decide, decide_rules, outcomes, usage
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})
     assert usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in usage.workflow_config({}, 'testy.js')
     assert [usage.workflow_config({}, 'testy.js')[k] for k in ('prepareWaitSec', 'prepareRuns')] == [600, 10]   # qa.prepare* defaults
@@ -95,8 +95,8 @@ def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
              {'id': 'rule-prod', 'status': 'approved', 'auto': True, 'question': 'Waive the local loop?', 'answer': 'yes, also on prod'},
              {'id': 'rule-scope', 'status': 'approved', 'auto': True, 'gate': 'scope', 'question': 'Allow a local helper file outside the area?', 'answer': 'yes, waive it'},
              {'id': 'rule-other', 'status': 'approved', 'auto': True, 'person': 'someone@x', 'question': 'Waive the local loop?', 'answer': 'yes'}]
-    monkeypatch.setattr(outcomes, 'read_standing_rules', lambda: rules)
-    monkeypatch.setattr(outcomes, 'person_id', lambda: 'owner')
+    monkeypatch.setattr(decide_rules, 'read_standing_rules', lambda: rules)
+    monkeypatch.setattr(decide_rules, 'person_id', lambda: 'owner')
     kit_conf({})
     assert outcomes.local_waiver_rules() == ['rule-env'] and usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-env'
     rec = lambda rid: decide._rule_fill({'rule': rid, 'gate': '', 'item': 'B-T1', 'question': ''})

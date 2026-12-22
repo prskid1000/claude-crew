@@ -1,0 +1,461 @@
+"""Decide rules: owner decision patterns -> standing rule proposals, the owner's approval (one decide ask),
+rules/standing-rules.local.md and its auto-answers (never deploy, data, prod or customer-visible)
+(moved from outcomes.py; outcomes re-exports the names).
+Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
+set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
+Sections: L21-123 patterns · L126-461 rules
+"""
+import getpass, json, os, re
+import os.path as osp
+
+from _kit import config, jsonio, locks, markdown, paths, proc
+from _kit.clock import stored as _stamp
+from _kit.config import uniq as _uniq
+from _kit.fmt import value_text as _s
+from bossy.lib import util
+from bossy.lib.outcomes import (
+    MIN, _at, _crew, _cut, _int, _json_files, _list, _out, _warn, overlap, owner_answers, word_set,
+)
+
+
+# ---- patterns: one topic, the same owner choice 3+ times, no contrary answer -> a standing rule proposal
+RULE_NEVER_GATES = ['deploy', 'rollback', 'secret', 'data', 'close', 'merge', 'premerge', 'plan']
+_NEVER_RX = None
+
+
+def rule_never_rx():
+    """$KitRuleNeverRx: words a question never gets a standing rule for (the kit's hard rule) + decide.neverAuto (an org's regex words)."""
+    global _NEVER_RX
+    if _NEVER_RX is None:
+        extra = []
+        for x in _list(config.setting('decide.neverAuto', [])):
+            try:
+                re.compile(x)
+                extra.append(x)
+            except re.error:
+                _warn(f"decide.neverAuto '{x}' is no regex: skipped")
+        words = ['prod(?!uct)\\w*', 'deploy\\w*', 'release', 'rollback', 'secret\\w*', 'credential\\w*', 'customer\\w*', 'client[- ]facing', '\\w+[- ](visible|facing)',
+                 'tenant\\w*', 'migrat\\w*', 'backfill\\w*', 'delete\\w*', 'drop', 'truncate', 'purge', 'data'] + extra
+        _NEVER_RX = re.compile(r'(?i)\b(' + '|'.join(words) + r')\b')
+    return _NEVER_RX
+
+
+def topic_words(question):
+    """Extract salient topic words from text."""
+    q = re.sub(r'\([^)]*\)', ' ', _s(question))
+    q = re.sub(r'\b[A-Za-z]+-\d+[a-z]?\b', ' ', q)
+    q = re.sub(r'\b[0-9a-z_]*\d[0-9a-z_]*\b', ' ', q)
+    return word_set(q)
+
+
+def choice_words(answer):
+    """Extract choice words, keeping short polarity terms (no, keep, all)."""
+    s = _s(answer).lower()
+    s = re.sub(r'\(recommended\)', ' ', s)
+    s = re.sub(r'\((owner|by|via|standing)[^)]*\)', ' ', s)
+    s = re.sub(r'^\s*[a-z0-9]{1,2}\s*[:.)]\s+', '', s)
+    s = re.sub(r'\b(?:[de]-\d{14}\S*|(?:dec|envfix|debate)-[a-z0-9]+(?:-[a-z0-9]+)*)', ' ', s)
+    s = re.sub(r"\b(don|doesn|didn|won|can|shouldn|wouldn|isn|aren|couldn)['’]?t\b|\bcannot\b", ' not ', s)
+    stop = {'the', 'an', 'of', 'to', 'on', 'in', 'for', 'and', 'or', 'as', 'is', 'it', 'be', 'by', 'at', 'its'}
+    return {m for m in re.findall(r'[a-z][a-z0-9-]+', s) if m not in stop}
+
+
+def to_word_set(words):
+    """words as a set of strings (a lone value: one word)."""
+    return {str(x) for x in _list(words)}
+
+
+def same_choice(a, b, min_=None):
+    """Return True when the shorter answer's words lie in the longer one with matching polarity."""
+    min_ = util.fparam('similarity.wordOverlap', None, 'sameChoice') if min_ is None else min_
+    if not a or not b:
+        return False
+    neg = lambda s: any(x in ('no', 'not', 'never', 'none', 'without', 'dont', 'cant', 'wont', 'nothing', 'neither', 'skip') for x in s)
+    if neg(a) != neg(b):
+        return False
+    return len([x for x in a if x in b]) / min(len(a), len(b)) >= min_
+
+
+def rule_never_word(text):
+    """The first never word of text, '' when none; 'tenant' / 'data' right after 'local' (the agent's own disposable env) is none."""
+    t = _s(text)
+    return next((m.group(0) for m in rule_never_rx().finditer(t)
+                 if not (re.fullmatch(r'(?i)tenant\w*|data', m.group(0)) and re.search(r'(?i)(?<![\w-])local\s+$', t[:m.start()]))), '')
+
+
+def rule_sensitive(gate, question):
+    """Return True if text represents a rule-sensitive decision."""
+    return gate in RULE_NEVER_GATES or bool(rule_never_word(question))
+
+
+def _q(d):
+    return _s(d.get('ask') or d.get('question'))
+
+
+def decision_patterns(min_=None, topic=None, same=None):
+    """Extract recurring decision patterns across logged answers."""
+    min_ = int(util.fparam('decide.minMatches')) if min_ is None else min_
+    topic = util.fparam('similarity.wordOverlap', None, 'topic') if topic is None else topic
+    same = util.fparam('similarity.wordOverlap', None, 'sameChoice') if same is None else same
+    groups = []
+    for d in sorted(owner_answers(), key=lambda d: _at(d.get('at')) or MIN):
+        w = topic_words(_q(d))   # ask: the bare question (no plain-words context)
+        if len(w) < 2:
+            continue
+        hit = next((g for g in groups if g['gate'] == _s(d.get('gate')) and any(overlap(x, w) >= topic for x in g['words'])), None)
+        if hit:
+            hit['items'].append(d)
+            hit['words'].append(w)
+        else:
+            groups.append({'gate': _s(d.get('gate')), 'items': [d], 'words': [w]})
+    out = []
+    for g in groups:
+        if len(g['items']) < min_:
+            continue
+        ref = g['items'][-1]
+        rw = choice_words(ref.get('answer'))
+        agree = [x for x in g['items'] if same_choice(choice_words(x.get('answer')), rw, same)]
+        if len(agree) < min_ or len(agree) != len(g['items']):   # one contrary answer: no pattern
+            continue
+        rq = _q(ref)
+        out.append({'gate': g['gate'], 'question': rq, 'answer': _s(ref.get('answer')), 'evidence': [x.get('id') for x in g['items']], 'words': sorted(topic_words(rq)),
+                    'auto': not any(rule_sensitive(_s(x.get('gate')), _q(x)) for x in g['items'])})
+    return out
+
+
+# ---- rules: proposals, the owner's approval (one decide ask), rules/standing-rules.local.md, auto-answers
+def read_standing_rules():
+    """Read standing approval rules from state."""
+    return [r for r in ((jsonio.read_state(paths.kit_path('standing-rules')) or {}).get('rules') or []) if r]
+
+
+def person_id():
+    """The person id: tracker.owner (any settings layer), git user.email, or the OS user; one home (kitbag migrate stamps rules with it)."""
+    p = _s(config.setting('tracker.owner', ''))
+    if not p:
+        try:
+            p = (proc.run_exe('git', ['-C', paths.KIT_DIR, 'config', 'user.email'], timeout=20).out or '').strip()   # param-ok: hang bound
+        except Exception:
+            p = ''
+    if not p:
+        p = getpass.getuser()
+    return p.lower()
+
+
+LOCAL_WAIVER_RX = r'(?i)\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only'   # buildy.js noneWordOk's waiver question
+
+
+def local_waiver_rules():
+    """Standing rule ids that waive a local proof: steps.dev.localWaiverRule (an id or comma list), else your approved auto rules whose
+    question or answer waives the local proof, with no deploy / prod / data / customer word (2026-12-09: the key was unset, website items held)."""
+    from _kit import steps
+    named = [x.strip() for x in re.split(r'[,\s]+', _s(steps.step('steps.dev.localWaiverRule') or '')) if x.strip()]
+    if named:
+        return named
+    from bossy.lib import deploys
+    me = person_id()
+    return [_s(r.get('id')) for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r['person']) == me)
+            and _s(r.get('gate')) in ('', 'proof', 'other') and any(re.search(LOCAL_WAIVER_RX, _s(r.get(k))) for k in ('question', 'answer'))
+            and not (re.match(r"(?i)^\W*(B:|(no|nope|nah|never|stop|hold|cancel(l?ed)?|not now)\b)", _s(r.get('answer'))) and not deploys.proceed_word(_s(r.get('answer')), _s(r.get('question'))))   # an owner 'no' (decide.NEG_RX; "don't test", "no need" waive)
+            and not rule_sensitive(_s(r.get('gate')), _s(r.get('question'))) and not rule_never_word(_s(r.get('answer')))]
+
+
+def standing_rules_data(ok):
+    """the data formats/standing-rules.json renders for the approved rules."""
+    return {'rules': [{'id': _s(r.get('id')), 'text': _s(r.get('text')), 'question': _s(r.get('question')), 'answer': _s(r.get('answer')), 'guidance': not r.get('auto'),
+                       'pick': _s(r.get('pick')), 'evidence': [_s(x) for x in _list(r.get('evidence'))], 'approved': _s(r.get('approvedAt'))[:10], 'by': _s(r.get('approvedBy'))} for r in ok]}
+
+
+def save_standing_rules(rules):
+    """the state file + rules/standing-rules.local.md (approved rules of this person only)."""
+    jsonio.write_state(paths.kit_path('standing-rules', create=True), {'rules': list(rules)}, 1)
+    me = person_id()
+    md = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
+    ok = [r for r in rules if r.get('status') == 'approved' and r.get('gate') != 'practice' and (not r.get('person') or _s(r.get('person')) == me)]   # practice rules: notes (practice.apply)
+    if not ok:
+        if osp.exists(md):
+            os.remove(md)
+        return
+    os.makedirs(osp.dirname(md), exist_ok=True)
+    with open(md, 'w', encoding='utf-8', newline='') as fh:   # formats/standing-rules.json
+        fh.write(markdown.format_doc('standing-rules', standing_rules_data(ok)))
+
+
+def find_standing_rule(rules, gate, words, min_=None):
+    """the gate's rule whose words overlap words most (at least min_), else None."""
+    min_ = util.fparam('similarity.wordOverlap', None, 'ruleMatch') if min_ is None else min_
+    sc = [(r, overlap(to_word_set(r.get('words')), words)) for r in rules if _s(r.get('gate')) == gate]
+    sc = sorted([x for x in sc if x[1] >= min_], key=lambda x: -x[1])
+    return sc[0][0] if sc else None
+
+
+def set_standing_rule_answer(ask_id, answer, by):
+    """Apply standing rule approval ('A'/'all' approves every rule; named ids approve those and reject the rest; `<id> = "<words>"` approves
+    it with the owner's words); approved practice rules are then applied (practice.apply: a note or setting) -> its lines."""
+    f = paths.kit_path('standing-rules', create=True)
+    with locks.locked(f):
+        rules = read_standing_rules()
+        mine = [r for r in rules if r.get('askId') == ask_id and r.get('status') == 'proposed']
+        if not mine:
+            return
+        named = [r['id'] for r in mine if re.search(rf"(?<![\w-]){re.escape(_s(r.get('id')))}(?![\w-])", _s(answer))]
+        if re.search(r'(?i)\b(except|but not|excluding)\b', _s(answer)):   # unclear pick: the next prep asks again
+            for r in mine:
+                r['askId'] = ''
+            save_standing_rules(rules)
+            return
+        all_ = not named and re.search(r'(?i)^\s*(a\s*([:.)]|$)|approve all\b|all\b|yes\b)', _s(answer))
+        for r in mine:
+            if all_ or r['id'] in named:
+                ed = re.search(rf'(?<![\w-]){re.escape(r["id"])}\s*=\s*["“\']([^"”\']+)["”\']', _s(answer))
+                edit = {}
+                if ed:   # the owner's words: a practice rule's note text; a decision rule's answer (guidance until re-proposed)
+                    edit = {'text': ed.group(1).strip()} if r.get('gate') == 'practice' else {'answer': ed.group(1).strip(), 'auto': False, 'pick': ''}
+                r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id(), **edit)
+            else:
+                r['status'] = 'rejected'
+        save_standing_rules(rules)
+    if any(r.get('gate') == 'practice' for r in mine):
+        from bossy.lib import practice
+        return practice.apply()
+
+
+def env_blame_gap(text, diagnostic, d):
+    """Return refusal text if an ask blames a lane or the environment, else ''."""
+    env_word = r'(?:lanes?|emulators?|simulators?|avds?|local env(?:ironment)?)'
+    cant = r"(?:can(?:no|['’])?t|can not|unable to|does(?: not|n['’]t) (?:support|work)|not supported|unsupported|not possible|impossible|no way to|could(?: not|n['’]t)|won['’]t|will not|fails? to|failed to|not able to|not available)"
+    m = re.search(rf'(?i)\b{env_word}(?:\s+[\w-]+){{0,3}}?\s+{cant}\b|\b{cant}\b[^.;:]{{0,60}}\b(?:on|in|by|with) (?:the |a |an |this |our |any )?(?:[\w-]+ )?{env_word}\b(?=\s*(?:[,.:;?!)]|$))', _s(text))
+    if not m:   # "in the lane list" is product talk
+        return ''
+    blame = m.group(0)
+    fix_ids = [x.lower() for x in re.findall(r'(?i)\benvfix-[a-z0-9-]+', _s(diagnostic)) if osp.exists(osp.join(d, f'{x.lower()}.json'))]
+    if len(_s(diagnostic).split()) >= 6 and fix_ids:
+        return ''
+    return (f'REFUSED decide ask: it blames the env ("{blame}"). An env failure is an ENV-FIX first, never a waiver: 1. check it (phoney.py status: caps and play on / off, '
+            'the package state, the config, the device log); 2. bossy.py decide ask -Kind envfix -Question "<what fails + what you checked>" (kitty fixes it); 3. still a limit: '
+            'ask again with -Diagnostic "<what was checked and found>; <that ENV-FIX id>". Not about the env: reword the question. Nothing was asked.')
+
+
+def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d):
+    """Return decide ask refusal text if today/why, option effects, or a pick is missing, else ''."""
+    if kind != 'decision':
+        return ''
+    opts = _list(opts)
+    miss = []
+    if not context and len(_s(question).split(' ')) < 15:
+        miss.append('-Context "today: <what happens now, a short example>; why it comes up"')
+    if len(opts) < 2:
+        miss.append('two or more -Options')
+    bad = [o for o in opts if not o.get('description') and len(_s(o.get('label')).split()) < 6]
+    if bad:
+        miss.append('each option "<key>: <label> — <its effect on users / business / cost / risk, plain words>" (a label under 6 words needs its effect: '
+                    + '; '.join(f'"{_s(o.get("key")) + ": " if o.get("key") else ""}{_s(o.get("label"))} — <its effect>"' for o in bad) + ')')
+    if not recommend:
+        miss.append('-Recommend <key> (the default when the owner is not sure)')
+    if miss:
+        return f"REFUSED decide ask: missing {'; '.join(miss)}. Plain words; a technical term gets a one-line explanation. Nothing was asked."
+    return env_blame_gap(f'{context} {question} {option_text}', diagnostic, d)
+
+
+def standing_rule_answer(ask, rule_id='', context=''):
+    """Return `(answer text, rule id)` when a pending ask matches an approved auto rule, else None."""
+    if ask.get('kind') != 'decision' or ask.get('item') == 'standing-rules':
+        return None
+    qc = f"{_s(ask.get('question'))} {context}"
+    if rule_sensitive(_s(ask.get('gate')), qc):   # a named rule that stays silent says why
+        if rule_id:
+            sw = f"gate {ask.get('gate')}" if _s(ask.get('gate')) in RULE_NEVER_GATES else f"the word '{rule_never_word(qc)}'"
+            _warn(f'-Rule {rule_id}: {sw} makes this a deploy / prod / data / customer-visible ask, never answered by a rule: asking the owner')
+        return None
+    me = person_id()
+    auto = [r for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r.get('person')) == me)
+            and not rule_sensitive(_s(r.get('gate')), _s(r.get('question')))]   # another person's rule never answers here
+    if rule_id and not any(r.get('id') == rule_id for r in auto):
+        _warn(f'-Rule {rule_id} is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)')
+        return None
+    aw = topic_words(ask.get('question'))
+    mn = util.fparam('similarity.wordOverlap', None, 'ruleMatch')
+    neg = r'(?i)\b(not|never|stop|don.?t|no longer)\b'
+    cands = []
+    for r in auto:
+        if rule_id and r.get('id') != rule_id or (_s(ask.get('gate')) and _s(r.get('gate')) != _s(ask.get('gate'))):
+            continue
+        rw = to_word_set(r.get('words'))
+        inn = len([w for w in rw if w in aw])
+        cov = inn / len(rw) if len(rw) >= 5 else 0
+        ov = overlap(rw, aw)
+        ng = bool(re.search(neg, _s(ask.get('question')))) and not re.search(neg, _s(r.get('question')))
+        if ng:
+            cov = ov = 0
+        sg = bool(_s(r.get('gate'))) and _s(ask.get('gate')) == _s(r.get('gate'))
+        ok = (cov >= 0.5 or ov >= mn or (sg and bool(_s(r.get('pick'))) and not ng and bool(_list(ask.get('options'))))) if rule_id else False
+        sc = max(ov, cov)
+        if sc >= mn or ok:
+            cands.append((r, sc))
+    cands.sort(key=lambda x: -x[1])
+    if not cands:
+        if rule_id:
+            rg = _s(next((r for r in auto if r.get('id') == rule_id), {}).get('gate'))
+            _warn(f"-Rule {rule_id}: the question shares too few words with the rule's (decide rules shows it){f'; an ask of its gate passes -Gate {rg}' if rg and _s(ask.get('gate')) != rg else ''}; asking the owner")
+        return None
+    opts = _list(ask.get('options'))
+    if not opts:
+        r = cands[0][0]
+        return f"{_s(r.get('answer'))} (standing rule {r['id']})", r['id']
+    miss = []
+    for r, _sc in cands:   # best match first; one that cannot pick an option passes to the next
+        rw, fit = choice_words(r.get('answer')), []
+        for o in opts:
+            hd = re.split(r' - | — |;', _s(o.get('label')))[0]
+            ow = choice_words(hd)
+            ok = (bool(re.search(r['pick'], hd)) and not re.search(r'(?i)^\W*(no|not|never|don.?t|skip|cancel)', hd)) if r.get('pick') else same_choice(ow, rw)
+            if ok:
+                fit.append((o, overlap(ow, rw)))
+        fit.sort(key=lambda x: -x[1])
+        if fit and (len(fit) == 1 or fit[0][1] > fit[1][1]):
+            break
+        miss.append(f"{r['id']} ({'two options fit' if fit else 'no option makes its choice'})")
+    else:
+        _warn(f"standing rules match but none picks an option: {', '.join(miss)} (the coordinator sets one: decide rules -Rule <id> -PickRx '<regex of the wanted option label>')")
+        return None
+    with locks.locked(paths.kit_path('standing-rules')):
+        rules = read_standing_rules()
+        for x in rules:
+            if x.get('id') == r['id']:
+                x['used'] = _int(x.get('used')) + 1
+        save_standing_rules(rules)
+    return f"{_s(fit[0][0].get('key'))}: {_s(fit[0][0].get('label'))} (standing rule {r['id']})", r['id']
+
+
+def format_rules_ask(open_, max_words=70):
+    """Format rule-approval ask questions within the decision-request cap (trimming quotes and listing trailing ids)."""
+    cut = lambda s, n: _cut(s, n, words=True)
+    each = [f"{r['id']}: \"{cut(r.get('text'), 30)}\" ({_s(r.get('scope'))}, {_s(r.get('n'))}x/{_s(r.get('days'))}d)" if r.get('gate') == 'practice' else
+            f"{r['id']}: \"{cut(r.get('question'), 10)}\" -> \"{cut(r.get('answer'), 6)}\"{'' if r.get('auto') else ' [guidance]'} ({len(_list(r.get('evidence')))}x)" for r in open_]
+    q = ''
+    for n in range(len(each), 0, -1):
+        rest = [r['id'] for r in open_[n:]]
+        q = ('Approve (revocable; a rule answers matching asks, a practice item becomes a note): ' + ' · '.join(each[:n])
+             + (f" · next ask: {', '.join(rest)}" if rest else ''))   # a practice item is shown whole or waits (its note is its text)
+        if len(q.split()) <= max_words:
+            break
+    return q
+
+
+def _new_name(kind, text, cap=20):
+    """Generate a unique name for a task or log entry (crafty task_items)."""
+    from crafty.lib import task_items
+    return task_items.new_name(kind, text, cap=cap)
+
+
+def _decide_ask(args):
+    """Run `bossy.py decide ask` in a child process and return its stdout lines."""
+    r = proc.kit_cmd('orch', 'decide', 'ask', *args, timeout=120)   # param-ok: hang bound
+    return (r.out or '').splitlines()
+
+
+def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
+    """Run `bossy.py decide rules`, print its lines, and return the exit code."""
+    f = paths.kit_path('standing-rules', create=True)
+    show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
+    if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
+        if _crew(by):
+            print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
+            return 1
+        with locks.locked(f):
+            rules = read_standing_rules()
+            tr = {'id': _new_name('rule', text, 20), 'status': 'approved', 'gate': '', 'question': '', 'answer': '', 'text': text, 'evidence': [], 'words': [], 'auto': False,
+                  'approvedAt': _stamp(), 'approvedBy': by}
+            rules.append(tr)
+            save_standing_rules(rules)
+        print(f"APPROVED {tr['id']}: {show(tr)} (revoke: decide rules -Revoke {tr['id']})")
+        return 0
+    if rule and pick:   # the regex an option label must match for this rule's choice
+        if _crew(by):
+            print("REFUSED decide rules: a pick is the owner's (or the coordinator relaying one); use -By owner")
+            return 1
+        try:
+            re.compile(pick)
+        except re.error:
+            print(f'{pick} is no regex')
+            return 2
+        with locks.locked(f):
+            rules = read_standing_rules()
+            hit = [r for r in rules if r.get('id') == rule]
+            for r in hit:
+                r['pick'] = pick
+            if hit:
+                save_standing_rules(rules)
+        if not hit:
+            print(f'no standing rule {rule}')
+            return 1
+        print(f'PICK {rule}: {pick}')
+        return 0
+    if revoke or approve:
+        ids = config.split_list([x for x in (revoke, approve) if x])
+        with locks.locked(f):
+            rules = read_standing_rules()
+            hit = [r for r in rules if r.get('id') in ids or (approve == 'all' and r.get('status') == 'proposed')]
+            for r in hit:
+                if revoke:
+                    r.update(status='revoked', revokedAt=_stamp())
+                else:
+                    r.update(status='approved', approvedAt=_stamp(), approvedBy=by)
+            if hit:
+                save_standing_rules(rules)
+        if not hit:
+            print(f"no standing rule {', '.join(ids)}")
+            return 1
+        _out([f"{r['status'].upper()} {r['id']}: {show(r)}" for r in hit])
+        if any(r.get('gate') == 'practice' for r in hit):   # approved: its note now; revoked: its note goes now
+            from bossy.lib import practice
+            _out(practice.apply())
+        return 0
+    if propose:
+        with locks.locked(f):
+            rules, added = read_standing_rules(), []
+            for p in decision_patterns():
+                have = find_standing_rule(rules, p['gate'], to_word_set(p['words']))
+                if have:   # rejected / revoked stay so: the owner re-opens with -Approve
+                    have['evidence'] = _uniq(_list(have.get('evidence')) + _list(p['evidence']))
+                    continue
+                r = {'id': _new_name('rule', p['question'], 20), 'status': 'proposed', 'gate': p['gate'], 'question': p['question'], 'answer': p['answer'],
+                     'evidence': list(p['evidence']), 'words': list(p['words']), 'auto': p['auto'], 'proposedAt': _stamp(), 'askId': ''}
+                rules.append(r)
+                added.append(r)
+            save_standing_rules(rules)
+        from bossy.lib import practice
+        open_ = [r for r in read_standing_rules() if r.get('status') == 'proposed' and not r.get('askId')][:practice.ASK_MAX]   # the rest join the next ask
+        today = util.now().astimezone().strftime('%Y-%m-%d')
+        asks = [d for d in _json_files('decisions') if d.get('item') == 'standing-rules']
+        if open_ and not [d for d in asks if d.get('status') == 'pending' or ((_at(d.get('at')) or MIN).astimezone().strftime('%Y-%m-%d') == today)]:   # one ask a day
+            q = format_rules_ask(open_)
+            ask = _decide_ask(['-Run', 'learny', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times, or worked this way on 2+ days', '-Question', q,
+                               '-Options', 'A: approve all — each answers its future matches or loads as a note', 'B: approve none — all rejected, never asked again',
+                               'C: approve only the ids I name (<id> = "<words>" puts it in my words) — the rest are rejected, never asked again',
+                               '-Recommend', 'A', '-NoPublish'])
+            m = re.search(r'DECISION (\S+)', ' '.join(ask))
+            ask_id = m.group(1) if m else ''
+            if ask_id:
+                with locks.locked(f):
+                    rules = read_standing_rules()
+                    for r in rules:
+                        if r.get('id') in [o['id'] for o in open_ if f"{o['id']}:" in q]:   # an 'also <id>' tail item was never shown: the next ask
+                            r['askId'] = ask_id
+                    save_standing_rules(rules)
+            print(f"PROPOSED {len(open_)} standing rule(s) ({', '.join(o['id'] for o in open_)}): ask {ask_id}")
+        elif added:
+            print(f'PROPOSED {len(added)} standing rule(s): they join the next ask (one is pending)')
+        return 0
+    all_ = read_standing_rules()
+    if json_:
+        print(json.dumps(all_, ensure_ascii=False, indent=2))
+        return 0
+    if not all_:
+        print('no standing rules (decide rules -Propose finds patterns)')
+        return 0
+    for r in all_:
+        gate = f" [{r['gate']}]" if r.get('gate') else ''
+        used = f" | used {r['used']}x" if r.get('used') else ''
+        print(f"{_s(r.get('status')).upper()} {r.get('id')}{gate}: {show(r)}{'' if r.get('auto') else ' (guidance)'} | evidence {', '.join(_s(x) for x in _list(r.get('evidence')))}{used}")
+    return 0
