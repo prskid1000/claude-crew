@@ -654,13 +654,13 @@
   "writes.tracer": "File write tracer CSV path and columns, replacing per-process estimates",
   "writes.tracer.*": "{entry} = csv path; other fields name each value's CSV column",
   "localEnv.keepFreeGB": "Fixed free-RAM floor local env service starts keep; unset = gate.keepFreeGB, else learned from 24 h of free RAM; higher = fewer starts fit, lower = OOM",
-  "storage.db.maxGB": "Temp space one database query may hold before the watchdog kills it (storage.db.kill); higher = bigger queries live; 0 = no cap",
+  "storage.db.maxGB": "Temp space one database query may hold before the watchdog kills it (storage.db.kill); higher = bigger queries live; unset or 0 = no cap",
   "findings.required": "Fields every module-audit finding must fill; unset = root_cause, why_today, why_not_prod, db_migration, code_location (list)",
-  "commitStyle": "Commit subject rule (kit.local.json): conventional = Conventional Commits; free = any subject; else a regex subjects must match (text)",
+  "commitStyle": "Commit subject rule (kit.local.json): conventional (unset) = Conventional Commits; free = any subject; else a regex subjects must match (text)",
   "locale.proseTerms": "Required-word regexes prose checks use for non-English texts (expected, recommended, ...); unset = English words (map)",
   "locale.proseTerms.*": "Regex standing for the required word {entry} in prose checks (text)",
   "naming.titleStrip": "Regexes tracker retag cuts from task titles (old codes), old title kept in the description; empty = titles untouched (list)",
-  "qa.matrixRun.variantSec": "Limit for one UI matrix variant before it FAILs as timed out; higher = slow variants pass",
+  "qa.matrixRun.variantSec": "Limit for one UI matrix variant before it FAILs as timed out; unset = 300; higher = slow variants pass",
   "writes.tracerCsv": "Older tracer CSV path key, read only without writes.tracer csv"
  }
 }
