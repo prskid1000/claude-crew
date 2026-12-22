@@ -5,7 +5,7 @@ Sections: L12-83 heartbeat · L86-256 sessions · L259-438 claude processes · L
 import os, re, sys
 import os.path as osp
 
-from _kit import config, jsonio, locks, log, paths, proc
+from _kit import clock, config, jsonio, locks, log, paths, proc
 from bossy.lib import util
 
 
@@ -23,7 +23,7 @@ def _supervise_state():
 def beat_arm_line(at=None, arm=False):
     """Build coordinator beat-arm reminder line indicating whether heartbeat cron is already active."""
     at = at or util.now()
-    bmin = util.fparam('supervise.heartbeatMinutes', 15)
+    bmin = util.fparam('supervise.heartbeatMinutes')
     hb = beat_holder()
     if hb:
         return f"heartbeat held by live session {hb['name']} (last beat {util.hhmm(hb.get('beat'))}): this session coordinates nothing, so it creates and deletes no heartbeat cron"
@@ -64,7 +64,7 @@ def beat_overdue(at=None):
     if not last:
         return None
     import datetime
-    due = last + datetime.timedelta(minutes=util.fparam('supervise.heartbeatMinutes', 15))
+    due = last + datetime.timedelta(minutes=util.fparam('supervise.heartbeatMinutes'))
     late = int((at - due).total_seconds() / 60)
     bm, rh = util.fparam('idle.beatMinutes'), util.fparam('board.rowHours')
     live = []
@@ -160,7 +160,7 @@ def coordinator_beat():
     for e in util.read_json_files(paths.kit_path('board')):
         if e.get('type') == 'coordinator' and e.get('status') != 'left' and e.get('holderPid') and str(e['holderPid']) == hp:
             try:
-                util.update_entry(e['_file'], lambda x: {**x, 'beat': paths.kit_stamp()})
+                util.update_entry(e['_file'], lambda x: {**x, 'beat': clock.stored()})
             except Exception:
                 pass
     register_session(beat=True)
@@ -195,8 +195,8 @@ def register_session(hook=None, beat=False):
             tail = sid[:2] if re.match(r'^[0-9a-f]{8}-', sid) else sid
             n = f'{leaf}-{tail}'
             name = f'{leaf}-{sid[:min(6, len(sid))]}' if any(o.get('name') == n and o.get('session') != sid for o in rows) else n
-        row = {'session': sid, 'name': name, 'started': old.get('started') or paths.kit_stamp(), 'seen': paths.kit_stamp(),
-               'beat': paths.kit_stamp() if beat else old.get('beat'), 'tool': 'claude' if hook else str(old.get('tool') or ''),
+        row = {'session': sid, 'name': name, 'started': old.get('started') or clock.stored(), 'seen': clock.stored(),
+               'beat': clock.stored() if beat else old.get('beat'), 'tool': 'claude' if hook else str(old.get('tool') or ''),
                'cwd': str(hook.get('cwd') or old.get('cwd') or ''), **m}
         f = osp.join(d, re.sub(r'[^\w.-]', '_', sid) + '.json')
         with locks.locked(f):
@@ -419,7 +419,7 @@ def beat_holder(late=False):
     if not hs:
         return None
     h = hs[0]
-    fresh = _mins(h.get('beat')) <= 3 * util.fparam('supervise.heartbeatMinutes', 15)
+    fresh = _mins(h.get('beat')) <= 3 * util.fparam('supervise.heartbeatMinutes')
     return h if fresh != bool(late) else None
 
 

@@ -4,13 +4,13 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers live in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-128 helpers · L131-239 gate · L242-327 waits · L330-450 cpu · L453-1356 writes (owner 2026-11-18 ·
-  L1359-1412 flags · L1415-1568 shells · L1571-1653 parity + faults · L1656-3565 cards · L3568-3828 page assets
+Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1310 writes (owner 2026-11-18 ·
+  L1313-1366 flags · L1369-1512 shells · L1515-1597 parity + faults · L1600-3509 cards · L3512-3772 page assets
 """
 import datetime, html, itertools, json, os, re, sys, time
 import os.path as osp
 
-from _kit import config, fmt, jsonio, log, paths, proc
+from _kit import clock, config, fmt, jsonio, log, markdown, paths, proc
 from _kit.clock import stored as stamp
 from _kit.config import uniq as _uniq
 from bossy.lib.util import fparam as param   # a numeric param (registry default, else default or 0)
@@ -24,15 +24,7 @@ _TD = datetime.timedelta
 # ---- helpers: params, times, process snapshot
 def dt(v):
     """A stored stamp / datetime -> naive local datetime, None when unparsable."""
-    if v is None or v == '':
-        return None
-    if isinstance(v, _D):
-        return v.astimezone().replace(tzinfo=None) if v.tzinfo else v
-    try:
-        d = _D.fromisoformat(str(v).strip().replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+    return clock.parse(v, naive=True)
 
 
 def hour0(now):
@@ -87,15 +79,6 @@ def agent_cli(p):
     """Return True if a process record is an agent CLI process (claude or node running claude-code)."""
     n, c = str(p.get('Name') or ''), str(p.get('CommandLine') or '')
     return bool(re.match(r'(?i)^claude(\.exe(\.old\.\d+\.\d+)?)?$', n) or (re.match(r'(?i)^node(\.exe)?$', n) and re.search(r'(?i)claude-code|@anthropic-ai[\\/]claude|[\\/]claude(\.exe|\.js|\.mjs)?(\s|"|$)', c)))   # ref-ok: the agent CLI's own file names
-
-
-def stats_cutoff():
-    """Return the statistics reset timestamp from usage.py, or datetime.min when unset."""
-    try:
-        from bossy.lib import usage
-        return dt(usage.stats_cutoff()) or _D.min
-    except Exception:
-        return _D.min
 
 
 def kit_dirs():
@@ -242,21 +225,7 @@ def gate_stats(now=None, resources=(), stats_from=None):
 # ---- waits: minutes agents waited for a lease, per resource and clock hour (24 h); waits under 30 s are no wait
 def _grep_json(file, pat, h0):
     """The lines of file holding pat, parsed, at >= h0 (only the lines that matter are parsed)."""
-    out = []
-    if not osp.isfile(file):
-        return out
-    with open(file, encoding='utf-8', errors='replace') as fh:
-        for ln in fh:
-            if pat not in ln:
-                continue
-            try:
-                o = json.loads(ln)
-            except ValueError:
-                continue
-            t = dt(o.get('at'))
-            if t and t >= h0:
-                out.append(o)
-    return out
+    return [o for o in jsonio.read_jsonl(file, contains=pat) if (t := dt(o.get('at'))) and t >= h0]
 
 
 def lease_waits(now=None, stats_from=None):
@@ -349,8 +318,8 @@ def update_cpu_stats(prior, now=None, shells=(), resources=(), dirs=None):
     span = (now - prev_at).total_seconds() if prev_at else 0
     groups = cpu_groups()   # pid 0: configured, not running
     svc = [str(g['name']) for g in groups if g.get('name')]
-    groups += [{'name': str(r['name']), 'pid': [int(p) for p in _list(r.get('pid')) if int(num(p)) > 0]} for r in resources
-               if r and r.get('name') and any(int(num(p)) > 0 for p in _list(r.get('pid'))) and str(r['name']) not in svc]
+    groups += [{'name': str(r['name']), 'pid': [int(num(p)) for p in fmt.as_list(r.get('pid')) if int(num(p)) > 0]} for r in resources
+               if r and r.get('name') and any(int(num(p)) > 0 for p in fmt.as_list(r.get('pid'))) and str(r['name']) not in svc]
     if 60 <= span <= 7200:   # an older snapshot gives a long average: no sample
         cores = max(1, os.cpu_count() or 1)
         pa = prior.get('acc') or {}
@@ -377,7 +346,7 @@ def update_cpu_stats(prior, now=None, shells=(), resources=(), dirs=None):
         in_g, g, m = set(), {}, {}
         for gr in (x for x in groups if x.get('name') and x.get('pid')):
             ids = set()
-            for gp in _list(gr['pid']):
+            for gp in fmt.as_list(gr['pid']):
                 ids |= tree(int(num(gp)))
             in_g |= ids
             g[str(gr['name'])] = round(sum(pct.get(i, 0) for i in ids), 1)
@@ -444,10 +413,6 @@ def update_cpu_stats(prior, now=None, shells=(), resources=(), dirs=None):
             smp['u'] = round(max(0.0, al - tot), 1)
         samples.append(smp)
     return {'at': stamp(now), 'acc': acc, 'samples': samples, 'svc': list(dict.fromkeys(svc))}
-
-
-def _list(v):
-    return [] if v is None else list(v) if isinstance(v, (list, tuple, set)) else [v]
 
 
 # ---- writes (owner 2026-11-18: no work that writes huge data): bytes written per process since the last beat, per owner over the
@@ -543,7 +508,7 @@ def read_write_tracer(conf, now, since=None):
         if lo <= since:
             break
         end -= 250
-    if newest < now - _TD(minutes=param('writes.tracerFreshMinutes', 20)):
+    if newest < now - _TD(minutes=param('writes.tracerFreshMinutes')):
         return None
     return {'oldest': oldest, 'newest': newest, 'rows': rows, 'flushes': sorted(fl)}
 
@@ -710,7 +675,7 @@ def write_rows(s):
                 n0, a0 = m3.group('r'), m3.group('a').split(',')[0].strip()
             else:
                 n0 = 'kit resources'   # several holders in one label: the old join bug
-        out.append({'n': n0, 'a': a0, 'g': num(w.get('g')), 'c': str(w.get('c') or ''), 'k': k0, 'f': [x for x in _list(w.get('f')) if x]})
+        out.append({'n': n0, 'a': a0, 'g': num(w.get('g')), 'c': str(w.get('c') or ''), 'k': k0, 'f': [x for x in fmt.as_list(w.get('f')) if x]})
     return out
 
 
@@ -721,7 +686,7 @@ def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dir
 
     def key(p):
         c = p.get('Created')
-        return f"{p['Id']}|{int((c.astimezone().timestamp() + 62135596800) * 1e7) if c else ''}"   # .NET UTC ticks
+        return f"{p['Id']}|{clock.net_ticks(c) if c else ''}"   # .NET UTC ticks
     by_id, acc = {}, {}
     for p in procs:
         if p and p.get('Write') is not None:
@@ -805,7 +770,7 @@ def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dir
         t_new = tracer['newest'] if len(t_rows) == len(tracer.get('rows') or []) else max([r['t'] for r in t_rows], default=_D.min)
         ft = sorted({_sec0(t) for t in list(tracer.get('flushes') or []) + [r['t'] for r in t_rows] if t and t <= cut})
         gaps = sorted((ft[i] - ft[i - 1]).total_seconds() for i in range(1, len(ft)))
-        gap = gaps[(len(gaps) - 1) // 2] if gaps else 0.0   # the median
+        gap = fmt.lower_median(gaps) or 0.0
         part, meta, cover = {}, {}, set()
         groups = {}
         for r in t_rows:
@@ -956,16 +921,16 @@ def write_owners(res, shells=()):
                 lsn[str(c.get('LocalPort', c.get('port')))] = int(c.get('OwningProcess', c.get('pid')))
     out = []
     for r in rs:
-        for p in (_list(r.get('pid')) if r.get('pid') else [lsn.get(str(x)) for x in _list(r.get('port'))]):
+        for p in (fmt.as_list(r.get('pid')) if r.get('pid') else [lsn.get(str(x)) for x in fmt.as_list(r.get('port'))]):
             if p:
                 by = str(r.get('by') or '')
-                out.append({'pid': int(p), 'label': str(r.get('name')), 'tag': re.sub(r'\s*\(.*$', '', by).strip() if not re.match(r'^(no lease|free|parked)', by) else None})
+                out.append({'pid': int(num(p)), 'label': str(r.get('name')), 'tag': re.sub(r'\s*\(.*$', '', by).strip() if not re.match(r'^(no lease|free|parked)', by) else None})
     for r in shells:
-        for p in _list(r.get('pid')) if r and r.get('pid') else []:
-            out.append({'pid': int(p), 'label': str(r.get('owner') or 'unknown agent'), 'tag': 'shell'})
+        for p in fmt.as_list(r.get('pid')) if r and r.get('pid') else []:
+            out.append({'pid': int(num(p)), 'label': str(r.get('owner') or 'unknown agent'), 'tag': 'shell'})
     for r in cpu_groups():
-        for p in _list(r.get('pid')) if r.get('pid') else []:
-            out.append({'pid': int(p), 'label': f"lane {r.get('name')}", 'tag': ''})
+        for p in fmt.as_list(r.get('pid')) if r.get('pid') else []:
+            out.append({'pid': int(num(p)), 'label': f"lane {r.get('name')}", 'tag': ''})
     return out
 
 
@@ -981,7 +946,7 @@ def supervise_flags_writes(auto_fix=False, sw=None):
     st = getattr(sw, 'state', None) or {}
     owners = write_owners(list(getattr(sw, 'res', None) or st.get('_res') or []), list(getattr(sw, 'shells', None) or []))
     now = _D.now()
-    cands = [dt(s['at']) - _TD(seconds=num(s.get('s'))) for s in ((prior or {}).get('samples') or []) if s.get('at') and int(num(s.get('t'))) < 2 and not s.get('x')]
+    cands = [t - _TD(seconds=num(s.get('s'))) for s in ((prior or {}).get('samples') or []) if (t := dt(s.get('at'))) and int(num(s.get('t'))) < 2 and not s.get('x')]
     cands.append(dt((prior or {}).get('at')) or now - _TD(hours=1))
     since = sorted(c for c in cands if c)[0]
     try:
@@ -990,28 +955,17 @@ def supervise_flags_writes(auto_fix=False, sw=None):
         trc = None   # a locked or odd file: no tracer this beat
     w = update_write_stats(prior, now, write_procs(), owners, disk_written(), trc, kit_dirs())
     jsonio.write_atomic(cf, json.dumps({'at': w['at'], 'acc': w['acc'], 'samples': w['samples'], 'hour': w['hour']}, ensure_ascii=False, separators=(',', ':'), default=str))
+    err = []
     try:
         update_write_history(paths.kit_path('disk-writes'), w['samples'], now, w['redo'])   # the card's 7 / 30 days
-    except Exception:
-        pass
+    except Exception as e:
+        err.append(f'write history: {type(e).__name__}: {e}')
     try:
-        bf = write_budget_flag(write_view(w['samples'], read_jsonl(paths.kit_path('disk-writes')), now))
-    except Exception:
+        bf = write_budget_flag(write_view(w['samples'], list(jsonio.read_jsonl(paths.kit_path('disk-writes'))), now))
+    except Exception as e:
         bf = None
-    return list(w['flags']) + ([bf] if bf else [])
-
-
-def read_jsonl(f):
-    """Read valid JSON objects from each line of a `.jsonl` file."""
-    out = []
-    if osp.isfile(f):
-        with open(f, encoding='utf-8', errors='replace') as fh:
-            for ln in fh:
-                try:
-                    out.append(json.loads(ln))
-                except ValueError:
-                    pass
-    return out
+        err.append(f'budget flag: {type(e).__name__}: {e}')
+    return list(w['flags']) + ([bf] if bf else []) + [{'level': 'WATCH', 'kind': 'WRITES', 'what': f'disk writes {x}', 'action': 'Fix kitlib/bossy/lib/supervise_stats.py (supervise_flags_writes).'} for x in err]
 
 
 def write_budget_flag(view):
@@ -1072,7 +1026,7 @@ def write_row(at, bucket, top=6, day=False):
 def compress_write_rows(rows, now):
     """Compress-KitWriteRows: hour rows of the last statsDays kept, older ones one day row per date (top 8), over writes.keepDays dropped."""
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    cut, drop = today - _TD(days=param('supervise.statsDays', 7)), today - _TD(days=param('writes.keepDays', 35))
+    cut, drop = today - _TD(days=param('supervise.statsDays')), today - _TD(days=param('writes.keepDays'))
     days, keep = {}, []
     for r in sorted((r for r in rows if r and r.get('at') and dt(r['at'])), key=lambda r: dt(r['at'])):
         t = dt(r['at'])
@@ -1091,7 +1045,7 @@ def compress_write_rows(rows, now):
 
 def update_write_history(file, samples, now, redo=()):
     """Append closed clock hours since the last write-history row and compact new days."""
-    hist = read_jsonl(file)
+    hist = list(jsonio.read_jsonl(file))
     last = hist[-1] if hist else None
     last_at = dt((last or {}).get('at')) or _D.min
     cur = now.replace(minute=0, second=0, microsecond=0)
@@ -1120,7 +1074,7 @@ def update_write_history(file, samples, now, redo=()):
     def line(r):
         return json.dumps(r, ensure_ascii=False, separators=(',', ':'))
     if again or (last and last_at.date() != now.date()):
-        keep = [r for r in hist if r.get('d') or _hk(dt(r['at'])) not in again]
+        keep = [r for r in hist if r.get('d') or not (t := dt(r.get('at'))) or _hk(t) not in again]
         rows = compress_write_rows(keep + [write_row(h_at(k), hs[k]) for k in sorted(again)] + new, now)
         jsonio.write_atomic(file, '\n'.join(line(r) for r in rows) + '\n')
     else:
@@ -1178,7 +1132,7 @@ def write_view(samples, hist, now, top=8):
     def sum_d(nm, n):
         return sum(val(dm.get((today - _TD(days=i)).strftime('%Y-%m-%d')), nm) for i in range(n))
     kit_n = {r['n'] for s in samples if s for r in write_rows(s) if r['k']} | {n for d in dm.values() for n in d['o'] if n.startswith('kit files')}
-    sd = param('supervise.statsDays', 7)
+    sd = param('supervise.statsDays')
     names = list(dict.fromkeys(nm for d in dm if _D.strptime(d, '%Y-%m-%d') > today - _TD(days=sd) for nm in dm[d]['o']))
     names = [n for n in names if n in kit_n or sum_d(n, 7) >= 0.05]
     tops = sorted(names, key=lambda n: (-sum_d(n, 7), n))[:top]
@@ -1307,7 +1261,7 @@ def param_days(now, days=7, top=16):
     group carry their days (the tile's table), the rest their last change only."""
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     frm = today - _TD(days=days - 1)
-    rs = [r for r in read_jsonl(log.log_file('params-changes'))[-5000:] if r.get('key') and dt(r.get('at')) and frm <= dt(r['at']) <= now]
+    rs = [r for r in list(jsonio.read_jsonl(log.log_file('params-changes')))[-5000:] if r.get('key') and dt(r.get('at')) and frm <= dt(r['at']) <= now]
     groups = {}
     for r in rs:
         groups.setdefault(f"{r['key']}|{'' if str(r.get('ctx') or '') in LAYERS else r['ctx']}", []).append(r)
@@ -1449,7 +1403,7 @@ def shell_output(path):
     if len(last) > 160:
         last = last[:159] + '…'
     st = os.stat(path)
-    return {'bytes': st.st_size, 'ticks': int((st.st_mtime + 62135596800) * 1e7), 'at': _D.fromtimestamp(st.st_mtime), 'last': last}
+    return {'bytes': st.st_size, 'ticks': clock.net_ticks(st.st_mtime), 'at': _D.fromtimestamp(st.st_mtime), 'last': last}
 
 
 def proc_sample(ids, ps_lines=None):
@@ -1498,7 +1452,7 @@ def proc_sample(ids, ps_lines=None):
 def tree_delta(trees, sampler, gap_seconds):
     """Measure-KitTreeDelta: CPU + IO growth of each tree between two samples gap_seconds apart -> {key: {cpu, io, ioTotal, pct}}."""
     res = {}
-    ids = [int(i) for v in trees.values() for i in _list(v)]
+    ids = [int(i) for v in trees.values() for i in fmt.as_list(v)]
     if not ids:
         return res
     sa = {int(x['Id']): x for x in sampler(ids) if x}
@@ -1507,7 +1461,7 @@ def tree_delta(trees, sampler, gap_seconds):
     sb = {int(x['Id']): x for x in sampler(ids) if x}
     for k, v in trees.items():
         dc, di, tot, hit = 0.0, 0.0, None, False
-        for i in _list(v):
+        for i in fmt.as_list(v):
             x0, x1 = sa.get(int(i)), sb.get(int(i))
             if not x0 or not x1:
                 continue
@@ -1521,23 +1475,13 @@ def tree_delta(trees, sampler, gap_seconds):
     return res
 
 
-def _md_table(cols, rows):
-    """Render rows as a Markdown table with escaped pipe characters."""
-    try:
-        from _kit import markdown
-        return markdown.md_table(cols, rows)
-    except Exception:
-        esc = lambda v: str('' if v is None else v).replace('|', '\\|')
-        return '\n'.join(['| ' + ' | '.join(cols) + ' |', '|' + '---|' * len(cols)] + ['| ' + ' | '.join(esc(c) for c in r) + ' |' for r in rows])
-
-
 def shells(*, json_: bool = False, gap_seconds: float = 2):
     """Inspect live and recently ended agent background shells (read-only)."""
     from bossy.lib import supervise_resources as sr
     sst = jsonio.read_json(paths.kit_path('supervise-state'), {}) or {}
     now0 = _D.now()
     sw = sr.shell_sweep(sst, now0, gap_seconds=gap_seconds, read_only=True, sample_all=True)
-    n0 = int((now0.timestamp() + 62135596800) * 1e7)
+    n0 = clock.net_ticks(now0)
     ended = sorted((v for v in ((sst.get('shells') or {}).values()) if isinstance(v, dict) and v.get('ended')), key=lambda v: -int(v['ended']))
     ended = [{'owner': str(v.get('owner') or ''), 'short': str(v.get('short') or ''), 'endedMin': round((n0 - int(v['ended'])) / 6e8), 'killed': bool(v.get('killed')),
               'last': str(v.get('last') or '')} for v in ended]
@@ -1554,14 +1498,14 @@ def shells(*, json_: bool = False, gap_seconds: float = 2):
         return t1[:m - 1] + '…' if len(t1) > m else t1
     if rows:
         rs = sorted(rows, key=lambda r: (r.get('state') == 'running', -num(r.get('age'))))
-        print(_md_table(['PID', 'Owner', 'Age min', 'State', 'CPU now', 'CPU s', 'IO MB', 'Quiet min', 'Output', 'Command', 'Last line'],
+        print(markdown.md_table(['PID', 'Owner', 'Age min', 'State', 'CPU now', 'CPU s', 'IO MB', 'Quiet min', 'Output', 'Command', 'Last line'],
                         [[r.get('pid'), c(r.get('owner'), 30), r.get('age'), r.get('state'), f"{r['cpuNow']}%" if r.get('cpuNow') is not None else '—', r.get('cpu'),
                           r['ioMB'] if r.get('ioMB') is not None else '—', r.get('quiet'), f"{r['outKB']} KB, {r.get('outAge')} min ago" if r.get('outKB') is not None else '—',
                           c(r.get('short'), 60), c(r.get('last'), 80)] for r in rs]))
     if ended:
         print('')
-        print(f"ended (last {_g(param('supervise.finishedMinutes', 30))} min):")
-        print(_md_table(['Owner', 'Ended min ago', 'Command', 'Last line'],
+        print(f"ended (last {_g(param('supervise.finishedMinutes'))} min):")
+        print(markdown.md_table(['Owner', 'Ended min ago', 'Command', 'Last line'],
                         [[c(e['owner'], 30), f"{e['endedMin']}{' (killed)' if e['killed'] else ''}", c(e['short'], 60), c(e['last'], 80)] for e in ended]))
     for fl in flags:
         print(f"{fl.get('level')} · {fl.get('what')} -> {fl.get('action')}")
@@ -1576,7 +1520,7 @@ def _board(sw):
 
 def kitty_on(board, rx):
     """Return True if a live kitty session (beat within supervise.kittyLiveHours) matches `rx`."""
-    hrs = param('supervise.kittyLiveHours', 6)
+    hrs = param('supervise.kittyLiveHours')
     now = _D.now()
     return any(b.get('status') != 'left' and dt(b.get('beat')) and (now - dt(b['beat'])).total_seconds() / 3600 < hrs and
                (b.get('type') == 'kitty' or re.match(r'(?i)^kitty', str(b.get('agent') or ''))) and re.search(rx, f"{b.get('run') or ''} {b.get('subject') or ''}", re.I)
@@ -1596,7 +1540,7 @@ def supervise_flags_parity(auto_fix=False, sw=None):
     pj = osp.join(kit, 'kitlib', 'crafty', 'parity.json')
     cf = osp.join(paths.kit_path('cache', create=True), 'parity-next.json')
     head = proc.run_exe('git', ['-C', kit, 'rev-parse', 'HEAD'], 30).out.strip()
-    key = f"{head}|{int((osp.getmtime(pj) + 62135596800) * 1e7) if osp.exists(pj) else ''}"
+    key = f"{head}|{clock.net_ticks(osp.getmtime(pj)) if osp.exists(pj) else ''}"
     c = jsonio.read_json(cf)
     if isinstance(c, dict) and c.get('key') == key:
         n = int(num(c.get('n')))
@@ -1618,7 +1562,7 @@ def supervise_flags_faults(auto_fix=False, sw=None):
         return []
     cf = osp.join(paths.kit_path('cache', create=True), 'faults-next.json')
     c = jsonio.read_json(cf)
-    nt = int((time.time() + 62135596800) * 1e7)   # .NET UTC ticks: the ps1 writer's cache stays readable
+    nt = clock.net_ticks(time.time())   # .NET UTC ticks: the ps1 writer's cache stays readable
     kit = config.conf().kit
     head = proc.run_exe('git', ['-C', kit, 'rev-parse', 'HEAD'], 30).out.strip()
     if isinstance(c, dict) and c.get('ticks') and c.get('head') == head and (nt - int(c['ticks'])) / 6e8 < param('scriptFaults.scanMinutes'):
@@ -3138,7 +3082,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     # known session under "No session". Each command sits under one agent or the session's own turns; build / test / kit: chips + a filter.
     from bossy.lib.session_history import cmd_group, cmd_label
     hx = hx or {}
-    h_ax = at.replace(hour=0, minute=0, second=0, microsecond=0) + _TD(hours=at.hour - 23)
+    h_ax = hour0(at)
     ax_keys = [(h_ax + _TD(hours=i)).strftime('%Y-%m-%d %H') for i in range(24)]
 
     def hour_spans(mins, live_end=None, keys=None):   # {hour key: minutes} on the axis (or an older day's keys) -> spans (a cell = those minutes)

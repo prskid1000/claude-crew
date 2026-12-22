@@ -696,7 +696,7 @@ def test_sweep_skipped_sections_go_first_next_round(kit_env):
 def test_dashboard_page_outside_budget(kit_env, monkeypatch):
     from bossy.lib import supervise as sv
     monkeypatch.setattr(sv, 'SECTIONS', [])
-    monkeypatch.setattr(sv, 'sec_dashboard', lambda s: s.state.__setitem__('pageAt', sv.stamp(s.now)))
+    monkeypatch.setattr(sv, 'sec_dashboard', lambda s: s.state.__setitem__('pageAt', sv.stored(s.now)))
     sw = sv.sweep(budget=0)   # budget spent before the page: written every sweep
     assert 'dashboard data' in sw.ran and sw.state['pageAt']
 

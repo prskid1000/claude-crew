@@ -7,14 +7,14 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L23-97 helpers · L100-391 outcomes · L394-916 summary · L919-1031 patterns · L1034-1378 rules · L1381-1420 retro due ·
-  L1423-2067 learny · L2070-2211 the issue ledger · L2214-2244 collisions · L2247-2339 decisions · L2342-2516 run end ·
-  L2519-3044 decision loops · L3047-3153 params · L3156-3248 ci tasks · L3251-3315 planned · L3318-3363 qa
+Sections: L23-86 helpers · L89-371 outcomes · L374-886 summary · L889-1001 patterns · L1004-1344 rules · L1347-1382 retro due ·
+  L1385-2027 learny · L2030-2167 the issue ledger · L2170-2200 collisions · L2203-2295 decisions · L2298-2466 run end ·
+  L2469-2992 decision loops · L2995-3100 params · L3103-3193 ci tasks · L3196-3260 planned · L3263-3308 qa
 """
-import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
+import datetime, functools, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
 
-from _kit import cli, config, host, jsonio, locks, log, markdown, notes, os_, params, paths, proc
+from _kit import cli, config, fmt, host, jsonio, locks, log, markdown, notes, os_, params, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
@@ -30,7 +30,7 @@ def _at(v):
 
 
 def _aware(v):
-    """A stats cutoff -> aware datetime, None for none / datetime.min (supervise_stats.stats_cutoff gives naive local: KPI n 0)."""
+    """A stats cutoff -> aware datetime (naive = local), None for none / datetime.min (usage.stats_cutoff)."""
     if not isinstance(v, datetime.datetime) or v.replace(tzinfo=None) <= MIN.replace(tzinfo=None):
         return None
     return v if v.tzinfo else v.astimezone()
@@ -46,13 +46,7 @@ def _out(lines):
             print(x)
 
 
-def _list(v):
-    """@($x | Where-Object { $_ }): a list without empties."""
-    if v is None:
-        return []
-    if not isinstance(v, (list, tuple, set)):
-        v = [v]
-    return [x for x in v if x or isinstance(x, dict)]   # an empty dict counts as a value
+_list = functools.partial(fmt.as_list, drop_empty=True)   # @($x | Where-Object { $_ }): a list without empties
 
 
 def _int(v):
@@ -73,11 +67,6 @@ def _fresh(v, minutes):
     """True when stamp v is under `minutes` old (age 0 included; empty or unparsable: False)."""
     m = util.minutes_since(v)
     return m is not None and m < minutes
-
-
-def _lower_median(v):
-    s = sorted(v)
-    return s[(len(s) - 1) // 2] if s else None
 
 
 def _repo_name(n):
@@ -266,15 +255,7 @@ def task_outcome(ix, ctx):
 def read_outcome_rows():
     """Read all recorded rows from `outcomes.jsonl`."""
     f = paths.kit_path('outcomes')
-    out = []
-    if osp.isfile(f):
-        with open(f, encoding='utf-8', errors='replace') as fh:
-            for l in fh:
-                try:
-                    out.append(json.loads(l))
-                except ValueError:
-                    pass
-    return [r for r in out if isinstance(r, dict)]
+    return list(jsonio.read_jsonl(f))
 
 
 def _sigval(v):
@@ -344,7 +325,6 @@ def supervise_flags_outcomes(auto_fix=False, sw=None):
 
 def mr_spread_flags():
     """Flag open tasks whose first MR per repo opened more than track.mrSpreadMinutes apart (cached at most 10 new lookups/sweep)."""
-    from _kit import host
     cf = osp.join(paths.kit_path('cache', create=True), 'mr-opened.json')
     op = jsonio.read_json(cf, {}) if osp.isfile(cf) else {}
     op = op if isinstance(op, dict) else {}
@@ -409,7 +389,7 @@ def outcome_bucket(r):
         return 'wait'
     if not outcome_rounds(r):
         return 'rna'
-    n = max(0, _int(r.get('localRounds')) - 1) + _int(r.get('reviewFix'))
+    n = _rounds(r)
     return 'r3' if n >= 3 else f'r{n}'
 
 
@@ -427,8 +407,8 @@ def _kpi(ts):
     hm = [float(t['hPromoted']) for t in ts if t['hPromoted'] is not None and t['nMr'] > 1]
     fp, bk = len([t for t in q if t['firstPass']]), len([t for t in bq if t['back']])
     return {'first': round(100 * fp / len(q)) if q else None, 'firstOf': f'{fp}/{len(q)}', 'back': round(100 * bk / len(bq)) if bq else None,
-            'backOf': f'{bk}/{len(bq)}', 'firstN': len(q), 'backN': len(bq), 'rounds': _lower_median(rd), 'roundsOf': len(rd), 'hours': _lower_median(h),
-            'hoursOf': len(h), 'start': _lower_median(hs), 'startOf': len(hs), 'one': _lower_median(h1), 'oneOf': len(h1), 'multi': _lower_median(hm), 'multiOf': len(hm)}
+            'backOf': f'{bk}/{len(bq)}', 'firstN': len(q), 'backN': len(bq), 'rounds': fmt.lower_median(rd), 'roundsOf': len(rd), 'hours': fmt.lower_median(h),
+            'hoursOf': len(h), 'start': fmt.lower_median(hs), 'startOf': len(hs), 'one': fmt.lower_median(h1), 'oneOf': len(h1), 'multi': fmt.lower_median(hm), 'multiOf': len(hm)}
 
 
 # Agent performance (dashboard band, owner 2026-12-05): metric -> label, rollup, unit, better direction (+1 higher, -1 lower)
@@ -445,7 +425,7 @@ def perf_value(kind, vals, ndays=1):
     if kind == 'pct':
         return round(100 * sum(1 for v in vals if v) / len(vals))
     if kind == 'median':
-        return _lower_median(sorted(float(v) for v in vals))
+        return fmt.lower_median(sorted(float(v) for v in vals))
     if kind == 'mean':
         return round(sum(float(v) for v in vals) / len(vals), 1)
     if kind == 'ratio':
@@ -512,15 +492,7 @@ def perf_samples(tasks, signals, today, days=14):
 def agent_perf(tasks, now=None, days=14):
     """The Agent performance band's data: rows = roles + 'all agents', a perf_rollup per metric; signals from learning.jsonl."""
     today = (now or util.now()).astimezone().date()
-    sig = []
-    f = paths.kit_path('signals')
-    if osp.isfile(f):
-        with open(f, encoding='utf-8', errors='replace') as fh:
-            for ln in fh:
-                try:
-                    sig.append(json.loads(ln))
-                except ValueError:
-                    pass
+    sig = list(jsonio.read_jsonl(paths.kit_path('signals')))
     ro = perf_rollup(perf_samples(tasks, sig, today, days), today, days)
     roles = sorted({r for r, _ in ro if r != 'all agents'}) + ['all agents']
     return {'roles': roles, 'rollup': ro, 'days': days}
@@ -605,7 +577,7 @@ def outcome_stats(days=None, stats_from=None):
     stage_days, as_of, ri = {}, {}, 0
     by_at = sorted([r for r in all_rows if r.get('task') and _at(r.get('at'))], key=lambda r: _at(r['at']))
     if by_at:
-        today = datetime.datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+        today = util.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
         for back in range(max(2, int(util.fparam('supervise.statsDays'))) - 1, 0, -1):
             day_end = today + datetime.timedelta(days=1 - back)
             if day_end <= _at(by_at[0]['at']) or (sf and day_end <= sf):
@@ -767,7 +739,7 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
                 r2[fk] = [r[fk][ix[d]] if d in ix and ix[d] < len(r[fk]) else None for d in dk]
         return r2
     repo_of = lambda ref: re.split(r'[!#]', str(ref))[0]
-    lead_all = _lower_median([float(m['lead']) for m in mrs if m.get('lead') is not None])
+    lead_all = fmt.lower_median([float(m['lead']) for m in mrs if m.get('lead') is not None])
 
     def id_list(l):
         l1 = [x for x in l if x]
@@ -780,11 +752,11 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
             per = [[m for m in mrs if repo_of(m['ref']) == rn and _s(m.get('day')) == d] for d in dk]
             tot = sum(len(p) for p in per)
             bk_r = [{'d': day_of(t['backAt']), 'id': t['id']} for t in stasks if rn in t.get('repos', []) and t.get('backAt')]
-            lr = _lower_median([float(m['lead']) for m in mrs if repo_of(m['ref']) == rn and m.get('lead') is not None])
+            lr = fmt.lower_median([float(m['lead']) for m in mrs if repo_of(m['ref']) == rn and m.get('lead') is not None])
             tips = []
             for i in range(nd):
                 m0 = per[i]
-                lt = _lower_median([float(m['lead']) for m in m0 if m.get('lead') is not None])
+                lt = fmt.lower_median([float(m['lead']) for m in m0 if m.get('lead') is not None])
                 b0 = [x['id'] for x in bk_r if x['d'] == dk[i]]
                 ids0 = f": {id_list([m['ref'] for m in m0])}" if m0 else ''
                 lt0 = f' · lead time p50 {n1(lt)} h' if lt is not None else ''
@@ -903,9 +875,7 @@ def outcome_lines(days=None):
     if not s['n']:
         return []
 
-    def cut(x, m=120):
-        x = re.sub(r'\s+', ' ', _s(x))
-        return x[:m - 3] + '...' if len(x) > m else x
+    cut = lambda x: _cut(x, 120)
     p50 = f", p50 {_s(s['p50Promoted'])} h to promoted" if s['p50Promoted'] is not None else ''
     out = [f"{s['n']} task(s) in {days} d: QA first pass {s['firstPass']}/{s['qaN']}, came back {s['cameBack']} (own QA checks failed, or reopened){p50}"]
     out += [f"area {a['area']}: {a['n']} task(s), first pass {a['firstPass']}/{a['qaN']}, came back {a['cameBack']}, fix rounds {a['rounds']}" for a in [a for a in s['areas'] if a['score']][:5]]
@@ -1085,7 +1055,6 @@ def save_standing_rules(rules):
             os.remove(md)
         return
     os.makedirs(osp.dirname(md), exist_ok=True)
-    from _kit import markdown
     with open(md, 'w', encoding='utf-8', newline='') as fh:   # formats/standing-rules.json
         fh.write(markdown.format_doc('standing-rules', standing_rules_data(ok)))
 
@@ -1238,9 +1207,7 @@ def standing_rule_answer(ask, rule_id='', context=''):
 
 def format_rules_ask(open_, max_words=70):
     """Format rule-approval ask questions within the decision-request cap (trimming quotes and listing trailing ids)."""
-    def cut(s, n):
-        ws = _s(s).split()
-        return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
+    cut = lambda s, n: _cut(s, n, words=True)
     each = [f"{r['id']}: \"{cut(r.get('text'), 30)}\" ({_s(r.get('scope'))}, {_s(r.get('n'))}x/{_s(r.get('days'))}d)" if r.get('gate') == 'practice' else
             f"{r['id']}: \"{cut(r.get('question'), 10)}\" -> \"{cut(r.get('answer'), 6)}\"{'' if r.get('auto') else ' [guidance]'} ({len(_list(r.get('evidence')))}x)" for r in open_]
     q = ''
@@ -1255,8 +1222,7 @@ def format_rules_ask(open_, max_words=70):
 
 def _crew(by):
     """True when -By / an answer's `by` names a crew agent, not a person."""
-    from bossy.lib import kit_admin
-    return bool(re.match(kit_admin.crew_rx(), _s(by)))
+    return bool(re.match(config.crew_rx(), _s(by)))
 
 
 def _new_name(kind, text, cap=20):
@@ -1267,7 +1233,7 @@ def _new_name(kind, text, cap=20):
 
 def _decide_ask(args):
     """Run `bossy.py decide ask` in a child process and return its stdout lines."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'decide', 'ask'] + args, timeout=120)   # param-ok: hang bound
+    r = proc.kit_cmd('orch', 'decide', 'ask', *args, timeout=120)   # param-ok: hang bound
     return (r.out or '').splitlines()
 
 
@@ -1386,11 +1352,7 @@ def retro_since():
 
 
 def _signal_lines():
-    f = paths.kit_path('signals')
-    if not osp.isfile(f):
-        return []
-    with open(f, encoding='utf-8', errors='replace') as fh:
-        return fh.read().splitlines()
+    return (jsonio.read_text(paths.kit_path('signals')) or '').splitlines()
 
 
 def failed_steps(since, runs=None):
@@ -1421,7 +1383,11 @@ def retro_due(run_finished=False, runs=None):
 
 
 # ---- learny: /learny script step (digest + upkeep) and retro stamp
-def _cut(s, n=140):
+def _cut(s, n=140, words=False):
+    """Text in one line cut to n chars (words: n words) with '...'."""
+    if words:
+        ws = _s(s).split()
+        return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
     s = re.sub(r'\s+', ' ', _s(s))
     return s[:n - 3] + '...' if len(s) > n else s
 
@@ -1573,8 +1539,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
             return 0
         m = paths.kit_path('last-retro', create=True)
         if not dry_run:
-            with open(m, 'w', encoding='utf-8') as fh:
-                fh.write(_stamp(t) + '\n')
+            jsonio.write_atomic(m, _stamp(t) + '\n')
             if osp.exists(m + '.start'):   # .start: the old workflow's marker
                 os.remove(m + '.start')
         print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
@@ -1677,12 +1642,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         sau = json.loads((py(['settings', 'audit', '--json', '--days', _s(util.fparam('learny.settingsAuditDays')), '--at', t0.isoformat()] +(['--dry-run'] if dry_run else [])) or ['{}'])[-1])
     except Exception as ex:
         sau = {'skip': f'failed ({_cut(ex, 100)})'}
-    sig = []
-    for l in _signal_lines():
-        try:
-            sig.append(json.loads(l))
-        except ValueError:
-            pass
+    sig = list(jsonio.read_jsonl(paths.kit_path('signals')))
     try:   # usage runs: failed steps (below) and the steps' deviations, friction signals
         u_runs = (usage.read_usage_result() or {}).get('runs')
     except Exception:
@@ -2079,12 +2039,8 @@ def ledger_id(src, key):
 def ledger_read():
     rows = {}
     f = paths.kit_path('retro-ledger')
-    for l in (jsonio.read_text(f) or '').splitlines() if osp.exists(f) else []:
-        try:
-            r = json.loads(l)
-        except ValueError:
-            continue
-        if isinstance(r, dict) and r.get('id'):
+    for r in jsonio.read_jsonl(f):
+        if r.get('id'):
             rows[r['id']] = r
     return rows
 
@@ -2480,13 +2436,7 @@ def add_relaunch_obs(run_id):
     j = osp.join(_s(wd), 'journal.jsonl') if wd else ''
     if not j or not osp.isfile(j):
         return
-    ev = []
-    with open(j, encoding='utf-8', errors='replace') as fh:
-        for l in fh:
-            try:
-                ev.append(json.loads(l))
-            except ValueError:
-                pass
+    ev = list(jsonio.read_jsonl(j))
     got = [e.get('agentId') for e in ev if e.get('type') == 'result']
     by = {}
     for s in [e for e in ev if e.get('type') == 'started']:
@@ -2547,9 +2497,7 @@ def decision_loops(events, d):
         if not again:
             continue
         ids = _uniq([_s(x.get('decisionId')) for x in again])
-        q = re.sub(r'\s+', ' ', _s(again[0].get('question'))).strip()
-        if len(q) > 300:
-            q = q[:297] + '...'
+        q = _cut(_s(again[0].get('question')).strip(), 300)
         if len([x for x in _json_files('decisions') if _s(x.get('id')) in ids and x.get('answeredAt') and (_at(x['answeredAt']) or MIN) > lw]) >= len(ids):
             continue
         n = 1 + len([r for r in rep[:-1] if ids[0] in [_s(x.get('decisionId')) for x in nd(r)]])
@@ -3047,7 +2995,6 @@ def launch_tasks_verb(run='', args_file='', d=''):
 # ---- params: the bossy.py param verbs (audited in history and params-changes.jsonl)
 def param_verb(action, key='', value='', context='', json_=False):
     """Execute param subcommands (`history | show | pin | unpin | approve | freeze | reset`): lines, a JSON string, or an `ERROR ...` string (the verb maps it to exit 2)."""
-    from _kit import params
     st = params.read_params()
     reg = list(params.keys())
     hm = lambda t: _at(t).astimezone().strftime('%m-%d %H:%M') if t and _at(t) else ''
@@ -3183,7 +3130,6 @@ def ci_task(task):
 
 def ci_task_job(ci, mrs):
     """Return True if a newer run of the same CI job includes every merged MR commit of the repo."""
-    from _kit import host
     if not ((ci.get('job') or ci.get('jobName')) and ci.get('run') and ci.get('branch')):
         return {'state': 'bad', 'why': 'its description names no Job (URL or name), Pipeline or Branch'}
     refs = []
@@ -3231,7 +3177,6 @@ def ci_task_job(ci, mrs):
 def close_ci_task(task, ci, mrs):
     """Close-KitCiTask: its job passed: closed + ONE QA comment (qa-result, edited in place) linking the passing job."""
     from _kit import host, tracker
-    from _kit import markdown
     cj = ci_task_job(ci, mrs)
     if cj['state'] != 'pass':
         return {'state': cj['state'], 'why': f"CI task not closed: {cj['why']}"}
@@ -3321,7 +3266,7 @@ QA_CAUSES = ['env-data', 'phone-only', 'tool-down', 'no-mail-sandbox', 'undeploy
 
 def qa_days(now=None, days=7, stats_from=None):
     """Aggregate QA daily pass/fail/nt/oos counts and failure causes."""
-    now = (now or datetime.datetime.now()).astimezone()
+    now = (now or util.now()).astimezone()
     frm = now.replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(days=days - 1)
     stats_from = _aware(stats_from)
     if stats_from and stats_from > frm:

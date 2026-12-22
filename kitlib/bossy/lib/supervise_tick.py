@@ -5,11 +5,11 @@ the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
 Usage: imported by bossy.lib.supervise and tick.py (no CLI). Exit codes: none (library).
 Sections: L18-29 keys · L32-72 acts · L75-94 wake file · L97-130 waiter
 """
-import datetime, json, os, re
+import json, os, re
 import os.path as osp
 
 from _kit import jsonio, locks, paths, proc
-from _kit.clock import epoch as _ts
+from _kit.clock import epoch, stored
 
 OWNER_KINDS = ('DECISION', 'DEPLOY ASK')   # the owner answers these: re-raised every supervise.ownerRecheckHours, never red
 OWNER_RX = re.compile(r'^(DECISION\b|deploy (ask|request)\b|DEPLOY ASK\b)', re.I)
@@ -35,7 +35,7 @@ def update_acts(state, flags, now, ran, act_sec=None, owner_recheck_hours=4.0):
     never dropped or re-woken). Returns the flags that wake the session now; marks state['wake'][k]['red'] and flag['red']."""
     act_sec = act_sec or {}
     was = state.get('wake') if isinstance(state.get('wake'), dict) else {}
-    new, due, stamp = {}, [], paths.kit_stamp('stored', datetime.datetime.fromtimestamp(now, datetime.timezone.utc))
+    new, due, stamp = {}, [], stored(now)
     seen = set()
     for f in flags:
         if f.get('level') != 'ACT':
@@ -50,7 +50,7 @@ def update_acts(state, flags, now, ran, act_sec=None, owner_recheck_hours=4.0):
             o.update(first=stamp, woke=stamp, wakes=1, red=False)
             due.append(f)
         elif owner:
-            if now - _ts(o.get('woke')) >= 3600 * float(owner_recheck_hours or 4):
+            if now - epoch(o.get('woke')) >= 3600 * float(owner_recheck_hours or 4):
                 o.update(woke=stamp, wakes=int(o.get('wakes') or 0) + 1)
                 due.append(f)
         elif int(o.get('wakes') or 0) < 2:   # not acted on in one tick: one more wake
@@ -84,7 +84,7 @@ def write_wake(lines, now=None):
     f = wake_file()
     with locks.locked(f):
         o = jsonio.read_json(f, {}) or {}
-        o = {'seq': int(o.get('seq') or 0) + 1, 'at': paths.kit_stamp(), 'lines': list(lines)}
+        o = {'seq': int(o.get('seq') or 0) + 1, 'at': stored(), 'lines': list(lines)}
         jsonio.write_atomic(f, json.dumps(o, indent=1))
     return o['seq']
 
@@ -108,7 +108,7 @@ def wait(poll=2.0, max_seconds=12 * 3600, since=None, out=print):
         if other.get('pid') and other.get('pid') != os.getpid() and proc.pid_alive(other.get('pid'), other.get('start')):
             out(f"WAITER live pid {other['pid']}")
             return 0
-        me = {'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}
+        me = {'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'at': stored()}
         jsonio.write_atomic(wf, json.dumps(me))
     try:
         from _kit.os_ import wait_change

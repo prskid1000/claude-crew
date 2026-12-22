@@ -448,6 +448,18 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
     assert cls == [['kit files · work / kit · rt/tmp/kit-tests', 1], ['kit files · work / kit', 1], ['kit files · work / wts', 1], ['kit files · work / kit · st/qa-runs', 1]]
 
 
+def test_write_history_error_is_a_watch(kit_env, monkeypatch):
+    for n, f in {'write_owners': lambda *a: {}, 'write_tracer_conf': lambda: None, 'read_write_tracer': lambda *a: None, 'write_procs': lambda: [],
+                 'disk_written': lambda: {}, 'kit_dirs': lambda: [], 'write_budget_flag': lambda v: None, 'write_view': lambda *a: {},
+                 'update_write_stats': lambda *a: {'at': 'x', 'acc': {}, 'samples': [{'at': 'x', 's': 60}], 'hour': {}, 'redo': [], 'flags': []},
+                 'update_write_history': lambda *a: 1 / 0}.items():
+        monkeypatch.setattr(ss, n, f)
+    monkeypatch.setattr(ss, 'IS_WIN', True)
+    ss.jsonio.write_atomic(ss.osp.join(ss.paths.kit_path('cache', create=True), 'supervise-writes.json'), '{"samples":[{"at":"x","s":60}]}')
+    fl = ss.supervise_flags_writes()   # a cached sample's bad `at` is skipped, the history error is a WATCH
+    assert [(f['level'], f['what']) for f in fl] == [('WATCH', 'disk writes write history: ZeroDivisionError: division by zero')]
+
+
 def test_tracer_share_keeps_ntfs_metadata_writes_in_one_row():
     """$Mft writes form one NTFS-metadata row; real file writes split by I/O share."""
     t = datetime.datetime(2026, 12, 8, 19)

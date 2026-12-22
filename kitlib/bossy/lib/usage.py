@@ -6,9 +6,9 @@ dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`, `task_a`, `
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L23-111 helpers · L114-401 usage · L404-640 runs · L643-1062 pass · L1065-1366 page · L1369-2016 context ·
-  L2019-2256 context flags · L2259-2409 waste · L2412-2568 split · L2571-2773 budget · L2776-2879 handoffs · L2882-2925 limits ·
-  L2928-3048 workflow config · L3051-3061 dead runs · L3064-3183 reset
+Sections: L23-121 helpers · L124-411 usage · L414-650 runs · L653-1065 pass · L1068-1369 page · L1372-2016 context ·
+  L2019-2256 context flags · L2259-2399 waste · L2402-2558 split · L2561-2763 budget · L2766-2869 handoffs · L2872-2915 limits ·
+  L2918-3038 workflow config · L3041-3051 dead runs · L3054-3171 reset
 """
 import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
@@ -72,10 +72,6 @@ def _fz(v):
     return '0' if _f(v) <= 0 else compact_num(_f(v))
 
 
-def _example():
-    return jsonio.read_json(osp.join(paths.KITLIB, 'crafty', 'kit.example.json'), {}) or {}
-
-
 def _shown(row):
     """Normalize an agent or task row display name via task_items."""
     from crafty.lib import task_items
@@ -91,8 +87,19 @@ def _git(*a):
     return proc.git(paths.KIT_DIR, *a, timeout=30).out   # param-ok: hang bound
 
 
+def step_rates(ended, steps):
+    """Step-result counts: ended steps by empty / fail / stopped, every step by stuck / running / wait."""
+    n = lambda xs, r: sum(1 for s in xs if s.get('result') == r)
+    return {'n': len(ended), **{r: n(ended, r) for r in ('empty', 'fail', 'stopped')}, **{r: n(steps, r) for r in ('stuck', 'running', 'wait')}}
+
+
+_LIVE_AT = {}   # sha -> when this clone first held it (fixed once known: each sweep asked git up to 61 times)
+
+
 def _live_since(sha):
     """When this clone's HEAD first held sha (its reflog; agents run the clone, not origin), else the commit time; '' when unknown."""
+    if _LIVE_AT.get(sha):
+        return _LIVE_AT[sha]
     at, rows = '', [ln.partition(' ') for ln in _git('reflog', '-n', '60', '--format=%H %gd', '--date=iso-strict', 'HEAD').splitlines()]   # newest first
     held = lambda h: not proc.git(paths.KIT_DIR, 'merge-base', '--is-ancestor', sha, h, timeout=30).code   # param-ok: hang bound
     if rows and not held(rows[-1][0]):   # else older than the window: its commit time
@@ -100,7 +107,10 @@ def _live_since(sha):
             if not held(h):
                 break
             at = sel[sel.find('{') + 1:-1]
-    return at or _git('log', '-1', '--format=%cI', sha).strip()
+    at = at or _git('log', '-1', '--format=%cI', sha).strip()
+    if re.fullmatch(r'[0-9a-f]{40}', str(sha)):   # a sha, not a ref that moves
+        _LIVE_AT[sha] = at
+    return at
 
 
 def transcript_root():
@@ -308,7 +318,7 @@ def usage_cost_split(tok, model):
     if re.match(r'^local/', model or ''):
         return [0.0, 0.0, 0.0, 0.0]
     if _PRICES[0] is None:
-        _PRICES[0] = (_example().get('budget') or {}).get('prices') or {}
+        _PRICES[0] = (config.example().get('budget') or {}).get('prices') or {}
     pr = config.setting('budget.prices', dict(_PRICES[0]))   # a layer's prices add to the kit's, per model
     if not pr or not model:
         return None
@@ -833,12 +843,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                 j = osp.join(w.path, 'journal.jsonl')
                 if not osp.exists(j):
                     continue
-                ev = []
-                with open(j, encoding='utf-8', errors='replace') as fh:
-                    for ln in fh:
-                        with contextlib.suppress(ValueError):
-                            ev.append(json.loads(ln))
-                ev = [x for x in ev if isinstance(x, dict)]
+                ev = list(jsonio.read_jsonl(j))
                 res = {x.get('agentId'): x.get('result') for x in ev if x.get('type') == 'result'}
                 failed = {str(x.get('agentId')) for x in ev if x.get('type') == 'failed'}
                 rec = _l(status.workflow_records(w.path, ev, launch))
@@ -1006,9 +1011,7 @@ def get_usage(now=None, days=7, seconds=60.0):
                      'merged': {'source': 'host', 'user': host_mrs['user'], 'n': len(host_mrs['mrs'])} if host_mrs else {'source': 'workflows', 'user': '', 'n': len({m for s in wf for m in s.get('mrs') or [] if m})},
                      'byType': grp('type'), 'byModel': by_mod(steps),
                      'byRole': [dict(r, models=by_mod([s for s in steps if s.get('role') == r['k']]), types=grp('type', [s for s in steps if s.get('role') == r['k']])) for r in grp('role')],
-                     'rates': {'n': len(ended), 'empty': len([s for s in ended if s['result'] == 'empty']), 'fail': len([s for s in ended if s['result'] == 'fail']),
-                               'stopped': len([s for s in ended if s['result'] == 'stopped']), 'stuck': len([s for s in wf if s['result'] == 'stuck']),
-                               'running': len([s for s in wf if s['result'] == 'running']), 'wait': len([s for s in wf if s['result'] == 'wait'])},
+                     'rates': step_rates(ended, wf),
                      'days': day_rows,
                      'agentSteps': [{k: s.get(k) for k in ('tf', 'label', 'role', 'model', 'tool', 'tok', 'cost', 'in', 'out', 'cr', 'cw', 'cs', 'tm', 'act', 'min', 'hrs', 'at', 'cx')} for s in steps if s.get('type') == 'agent' and s.get('tf')]}
         # transcripts last written before today -> usage.cold.json (rewritten about once a day)
@@ -1760,8 +1763,8 @@ def instr_live(file, cache=''):
     left = [rec['off']]
     update_context_file(file, rec, left)
     if cache:
-        with contextlib.suppress(Exception), open(cache, 'w', encoding='utf-8') as fh:
-            fh.write(_dump(rec))
+        with contextlib.suppress(Exception):
+            jsonio.write_atomic(cache, _dump(rec))
     return int(max(0.0, _f(rec['cx']['live'][0]) - _f(rec['cx']['s0'])) + instr_cap(0)['start'])
 
 
@@ -1775,8 +1778,8 @@ def ctx_check_line(transcript, ctx, design):
         return None
     key = osp.splitext(osp.basename(transcript))[0]
     cf = ctx_check_file(key)
-    at = round(fparam('budget.reviewAt', 0.9) * design)
-    ev = fparam('budget.reviewEvery', 200000)
+    at = round(fparam('budget.reviewAt') * design)
+    ev = fparam('budget.reviewEvery')
     if at <= 0 or ev <= 0 or ctx < at:
         return None
     th = at + ev * math.floor((ctx - at) / ev)
@@ -1784,10 +1787,8 @@ def ctx_check_line(transcript, ctx, design):
     rec = rec if isinstance(rec, dict) else {}
     if _f(rec.get('asked')) >= th:
         return None
-    rec.update({'transcript': transcript, 'asked': th, 'askedAt': paths.kit_stamp()})
-    os.makedirs(osp.dirname(cf), exist_ok=True)
-    with open(cf, 'w', encoding='utf-8') as fh:
-        fh.write(_dump(rec))
+    rec.update({'transcript': transcript, 'asked': th, 'askedAt': _stamp()})
+    jsonio.write_atomic(cf, _dump(rec))
     orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py').replace('\\', '/')
     return (f'CONTEXT-CHECK: context {round(ctx / 1000)}k (self-check at {round(th / 1000)}k, next at {round((th + ev) / 1000)}k): decide now: continue when the rest of this phase fits '
             f"(reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, a fresh agent); record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
@@ -1799,10 +1800,9 @@ def set_ctx_check(key, decision, reason, board_file=''):
     rec = jsonio.read_json(cf)
     if not isinstance(rec, dict):
         return f"board check: no CONTEXT-CHECK asked for '{key}' (-Ctx: the key its line prints)"
-    ck = {'decision': decision, 'reason': reason, 'at': paths.kit_stamp(), 'ctx': _i(rec.get('asked'))}
+    ck = {'decision': decision, 'reason': reason, 'at': _stamp(), 'ctx': _i(rec.get('asked'))}
     rec['check'] = ck
-    with open(cf, 'w', encoding='utf-8') as fh:
-        fh.write(_dump(rec))
+    jsonio.write_atomic(cf, _dump(rec))
     if board_file and osp.exists(board_file):
         util.update_entry(board_file, lambda x: dict(x, ctxCheck=ck))
     log.write_log('calls', 'context-check', {'key': key, 'decision': decision, 'reason': reason, 'ctx': _i(rec.get('asked'))})
@@ -2051,7 +2051,7 @@ CTX_FIX_GREP = r'^(fix|perf)\(([a-z-]+,)*context(,[a-z-]+)*\)'   # a multi-scope
 def context_flags(steps, now, observe=False):
     """Emit WATCH flags for the top 8 live agents, ACT flags for repeated waste signals, and norm observations on ended agents."""
     fl = []
-    big, rr_w, fac, n_act = fparam('usage.context.bigResultTokens', 8000), int(fparam('usage.context.rereadWatch', 3)), fparam('usage.context.startFactor', 1.5), int(fparam('usage.context.actRuns'))
+    big, rr_w, fac, n_act = fparam('usage.context.bigResultTokens'), int(fparam('usage.context.rereadWatch')), fparam('usage.context.startFactor'), int(fparam('usage.context.actRuns'))
     beat = leases.beat_minutes()
     ss = [s for s in steps if s.get('cx') and str(s.get('role')) != 'coordinator']
     tx_key = lambda p: str(p).lower().replace('\\', '/')
@@ -2202,7 +2202,7 @@ def add_context_norm_obs(ended):
         k = str(s['tf'] if s.get('tf') else f"{s.get('run')}|{s.get('label')}")
         if k in seen:
             continue
-        seen[k] = paths.kit_stamp()
+        seen[k] = _stamp()
         new += 1
         _obs('usage.context.startNorm', _f(s['cx']['s0']), str(s['role']))
         if _i(s['cx'].get('n')) >= 3:
@@ -2264,17 +2264,7 @@ _SHA_AT = {}
 
 
 def _waste_signals():
-    out = []
-    try:
-        with open(paths.kit_path('signals'), encoding='utf-8') as fh:
-            for ln in fh:
-                with contextlib.suppress(ValueError):
-                    o = json.loads(ln)
-                    if isinstance(o, dict) and str(o.get('ref') or '').startswith('waste:'):
-                        out.append(o)
-    except OSError:
-        pass
-    return out
+    return [o for o in jsonio.read_jsonl(paths.kit_path('signals'), contains='waste:') if str(o.get('ref') or '').startswith('waste:')]
 
 
 def waste_fixes(signals=None):
@@ -2319,7 +2309,7 @@ def waste_items(steps, signals=None):
         if _i(rr[0]) >= 2:
             its.append(mk('reread', w[1], f're-read {osp.basename(str(rr[1]))} {rr[0]}x'))
         if _i(w[2]):
-            its.append(mk('bigresult', w[3], f"{w[2]} result(s) over {compact_num(fparam('usage.context.bigResultTokens', 8000))}"))
+            its.append(mk('bigresult', w[3], f"{w[2]} result(s) over {compact_num(fparam('usage.context.bigResultTokens'))}"))
         if _i(w[4]):
             its.append(mk('buildlog', w[5], f'{w[4]} build / test log(s) pasted'))
     runs_of = {}
@@ -2620,7 +2610,7 @@ def show_board_rows(act):
 
 def instr_cap(window):
     """Compute instruction token start, cap, and watch thresholds for a budget window."""
-    ei = (_example().get('budget') or {}).get('instructions') or {}
+    ei = (config.example().get('budget') or {}).get('instructions') or {}
     s = lambda k: _f(config.setting(f'budget.instructions.{k}', ei.get(k)))
     cap, pc = s('cap'), s('capPct')
     if window > 0 and pc > 0:
@@ -2634,12 +2624,12 @@ def local_base():
     """True when this session's API base URL is a local model proxy (models.local.baseUrl's host:port, plus budget.localBaseUrls:
     other proxies), whatever ANTHROPIC_MODEL says."""
     u = str(os.environ.get('ANTHROPIC_BASE_URL') or '').lower()
-    ex = (_example().get('budget') or {}).get('localBaseUrls')
+    ex = (config.example().get('budget') or {}).get('localBaseUrls')
     own = re.sub(r'^\w+://|/.*$', '', str(config.setting('models.local.baseUrl', '') or '').lower())
     return bool(u) and any(str(p).lower() in u for p in [own] + _l(config.setting('budget.localBaseUrls', ex)) if p)
 
 
-def tool(model=''):
+def model_tool(model=''):
     """Identify the active agent tool host (`local`, `claude`, `KIT_TOOL`, `claude (CLAUDECODE)`, or `unknown`)."""
     if re.match(r'^local/', model or '') or os.environ.get('KIT_TOOL') == 'local' or local_base():
         return 'local'
@@ -2666,8 +2656,8 @@ def _until(ov):
 
 def tiers(tool_=''):
     """Resolve model tier mappings (`models.tiers.<tool>`) with fallback and active override precedence."""
-    tool_ = tool_ or tool()
-    ex = (((_example().get('models') or {}).get('tiers') or {}).get(tool_)) or {}
+    tool_ = tool_ or model_tool()
+    ex = (((config.example().get('models') or {}).get('tiers') or {}).get(tool_)) or {}
     lo = config.setting(f'models.tiers.{tool_}', None)
     ov = model_override() if tool_ == 'claude' else None
     t, up = {}, ''
@@ -2691,7 +2681,7 @@ def model_arg():
 
 
 def resolve_plan_model(model, tool_=''):
-    ov = model_override() if model and model != 'inherit' and (tool_ or tool()) == 'claude' else None
+    ov = model_override() if model and model != 'inherit' and (tool_ or model_tool()) == 'claude' else None
     return ov['model'] if ov else model
 
 
@@ -2709,13 +2699,13 @@ def supervise_flags_model_override(auto_fix: bool = False):
 
 def budget(tool='', model='', window=0, role=''):
     """Compute token budget, handoff, instruction cap, and source details for an agent run."""
-    ex = _example().get('budget') or {}
+    ex = config.example().get('budget') or {}
 
     def row(n):
         o = config.setting(f'budget.defaults.{n}', None)
         return o if o else ((ex.get('defaults') or {}).get(n) or {})
 
-    tool_ = 'local' if local_base() else (tool or globals()['tool'](model))   # the proxy serves every call of this session
+    tool_ = 'local' if local_base() else (tool or model_tool(model))   # the proxy serves every call of this session
     n, tok, src, mis = 'unknown', 0, '', ''
     env = os.environ.get
     if tool_ == 'claude':
@@ -2944,7 +2934,7 @@ def add_resume_config(aj, leaf):
 
 def add_launch_override(file, leaf=''):
     """Write an active models.override as the trailing key in the args file."""
-    ov = model_override() if tool() == 'claude' else None
+    ov = model_override() if model_tool() == 'claude' else None
     if not ov or not file or not osp.exists(file):
         return None
     with open(file, encoding='utf-8-sig') as fh:
@@ -3020,7 +3010,7 @@ def workflow_config(run_args, leaf=''):
                 local[n] = 'unit' if str(r.get('localFallback') or '') == 'unit' or (isinstance(r.get('ci'), dict) and r['ci'].get('mrPipelines') is False) else 'ci'
     plain = lambda o: ({k: v for k, v in o.items() if not k.startswith('_')} or None) if isinstance(o, dict) else None
     md = plain(config.setting('models', None))
-    ov = model_override() if tool() == 'claude' else None
+    ov = model_override() if model_tool() == 'claude' else None
     if md:
         md.pop('runOn', None)
     from bossy.lib import outcomes
@@ -3032,7 +3022,7 @@ def workflow_config(run_args, leaf=''):
             if isinstance(md[k], str) and md[k] and md[k] not in ('fast', 'balanced', 'strong', 'inherit') and not k.endswith('Effort'):
                 md[k] = ov['model']
     wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in process_gates.process_docs() if d.get('key') == 'testing-doc']),
-          'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries', 2))}
+          'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries'))}
     if ro:
         wc['runOn'] = ro
     if leaf:
@@ -3177,7 +3167,5 @@ def usage_since(u, stats_from):
     wf = [s for r in uo['runs'] for s in r.get('steps') or [] if s]
     end = [s for s in wf if s.get('result') in ('pass', 'empty', 'fail', 'stopped')]
     if u.get('rates') is not None:
-        uo['rates'] = {'n': len(end), 'empty': len([s for s in end if s['result'] == 'empty']), 'fail': len([s for s in end if s['result'] == 'fail']),
-                       'stopped': len([s for s in end if s['result'] == 'stopped']), 'stuck': len([s for s in wf if s.get('result') == 'stuck']),
-                       'running': len([s for s in wf if s.get('result') == 'running']), 'wait': len([s for s in wf if s.get('result') == 'wait'])}
+        uo['rates'] = step_rates(end, wf)
     return uo
