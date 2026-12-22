@@ -1,17 +1,8 @@
 """phone leases use the full _kit.leases (a running workflow step keeps its lease live); envy and phoney keep no copy of the
 _kit params / leases / gate helpers (envy's own cases: envy_tests/test_envy.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area phone-lease-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
-import os.path as osp
-
-from _kit import leases, paths
-
-
-def _running_step(monkeypatch, label):
-    monkeypatch.setattr(leases, 'LIVE_CACHE', {})
-    os.makedirs(osp.dirname(paths.kit_path('live-steps')), exist_ok=True)
-    with open(paths.kit_path('live-steps'), 'w', encoding='utf-8') as fh:
-        json.dump({'labels': [label], 'running': [label]}, fh)
+from _kit import leases
+from helpers import running_step as _running_step
 
 
 def test_phone_lease_of_a_running_step_is_live(kit_env, monkeypatch):

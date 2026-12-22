@@ -21,7 +21,7 @@
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
 Sections: L42-276 binlog · L279-408 row events · L411-665 flashback · L668-744 touched · L747-806 slices · L809-916 structure ·
-  L919-969 objects · L972-1040 guard · L1043-1283 mask
+  L919-969 objects · L972-1040 guard · L1043-1291 mask
 """
 import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -1073,9 +1073,17 @@ def machine_salt():
             os.link(tmp, p)   # whole file or none: a crash never leaves an empty salt
         except FileExistsError:
             pass   # another first run won: keep its salt
+        except OSError:   # no hard links on this volume (FAT, exFAT, some shares): exclusive create; an empty file is refused below
+            try:
+                with open(p, 'x', encoding='ascii') as fh:
+                    fh.write(os.urandom(16).hex())
+            except FileExistsError:
+                pass
         finally:
-            if os.path.exists(tmp):
+            try:
                 os.remove(tmp)
+            except OSError:
+                pass   # a leftover .part is harmless
     with open(p, encoding='ascii') as fh:
         v = fh.read().strip()
     if not v:

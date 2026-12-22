@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-77 small helpers · L80-392 tenants · L395-765 tenant import"""
+Sections: L18-77 small helpers · L80-392 tenants · L395-771 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -559,6 +559,12 @@ def _write_text(f, text):
         fh.write(text)
 
 
+def same_salt(dump, mode):
+    """A saved dump's profile was masked under salt mode <mode>; a copy masked with the old public salt (no mode) is never reused."""
+    pf = f'{dump}.profile.json'
+    return osp.exists(pf) and (json.loads(open(pf, encoding='utf-8-sig').read()) or {}).get('_salt') == mode
+
+
 def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=False):
     """Generator importing/anonymizing one schema from a read-only non-prod source (refusing over maxMB or active lease/hold/train);
     dry_run runs checks only, and failed load/registration cleans up the created schema."""
@@ -650,7 +656,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         return osp.exists(p) and (not hours or (time.time() - osp.getmtime(p)) / 3600 < hours)
     saved = sorted([osp.join(d, x) for x in os.listdir(d) if osp.isfile(osp.join(d, x)) and re.fullmatch(re.escape(pre) + r'[0-9a-f]{8}\.sql', x, re.I)],
                    key=osp.getmtime, reverse=True)
-    use = None if refresh else (f if usable(f) else next((x for x in saved if usable(x)), None))
+    use = None if refresh else (f if usable(f) else next((x for x in saved if usable(x) and same_salt(x, pk['_salt'])), None))
     if use:
         if use != f:
             kitlib.warn(f'[{e}] tenant import: the saved copy {osp.basename(use)} was masked with another config of profile {mask} or an older kit (no unmasked copy '

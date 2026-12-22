@@ -40,6 +40,15 @@ def kit_import_path(*parts):
     return p
 
 
+def running_step(monkeypatch, label):
+    """<label> is a running workflow step (live-steps file), so its leases stay live (_kit.leases)."""
+    from _kit import leases, paths
+    monkeypatch.setattr(leases, 'LIVE_CACHE', {})
+    os.makedirs(osp.dirname(paths.kit_path('live-steps')), exist_ok=True)
+    with open(paths.kit_path('live-steps'), 'w', encoding='utf-8') as fh:
+        json.dump({'labels': [label], 'running': [label]}, fh)
+
+
 def set_json(path, obj):
     """Set-JsonFile: an object as JSON (utf-8, parents made)."""
     os.makedirs(osp.dirname(str(path)) or '.', exist_ok=True)

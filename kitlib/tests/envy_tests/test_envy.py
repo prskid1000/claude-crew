@@ -1,19 +1,13 @@
 """envy (essential): leases and prune, procs (params, stop wait, loop chores), daemon restore order, verbs seed / down / restart,
 db search timeouts, sql -Fix and teardown refusals, tenant plan / clone / drop and restore.after orphans, cleanup roots, mask salt.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, types
 import os.path as osp
+import types
 
 import pytest
 
-from _kit import leases, paths
-
-
-def _running_step(monkeypatch, label):
-    monkeypatch.setattr(leases, 'LIVE_CACHE', {})
-    os.makedirs(osp.dirname(paths.kit_path('live-steps')), exist_ok=True)
-    with open(paths.kit_path('live-steps'), 'w', encoding='utf-8') as fh:
-        json.dump({'labels': [label], 'running': [label]}, fh)
+from _kit import paths
+from helpers import running_step as _running_step
 
 
 def test_env_lease_of_a_running_step_survives_prune(kit_env, monkeypatch):
@@ -106,7 +100,7 @@ def test_lane_priority_reaches_the_lease(kit_env, monkeypatch):
 
 def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
     """procs db_chores returns the watchdog / pool lines (a str result is one line); teardown and sql -Fix refuse engines without
-    binlog marks; a killed build fails a drop of a branch in the
+    binlog marks (sql -Fix: any engine but mysql / mariadb, before a mark); a killed build fails a drop of a branch in the
     repo's layer list; cleanup matches a lane worktree under a root spelled with other slashes, an unknown lane stays an orphan."""
     import types
     from envy.lib import cleanup, db, db_presets, procs, shared_builds
@@ -333,3 +327,7 @@ def test_mask_salt(tmp_path, monkeypatch):
     (tmp_path / 'mask-salt').write_text('')   # an empty salt is refused, never used
     with pytest.raises(RuntimeError, match='is empty'):
         fb.machine_salt()
+    from envy.lib import tenant_schema as ts   # a saved dump masked under another salt mode (the old public one) is never reused
+    (tmp_path / 'old.sql.profile.json').write_text('{"extends":"personal"}')
+    (tmp_path / 'new.sql.profile.json').write_text('{"_salt":"machine-v1"}')
+    assert not ts.same_salt(str(tmp_path / 'old.sql'), 'machine-v1') and ts.same_salt(str(tmp_path / 'new.sql'), 'machine-v1')
