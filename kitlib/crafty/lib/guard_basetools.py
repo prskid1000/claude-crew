@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-776 base tools"""
+Sections: L16-54 edits · L57-785 base tools"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -718,11 +718,12 @@ def check_base_tools(a, verb=None):
                     if big_git:
                         say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
                     base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there; named files too (revy: 7k-token diffs of 2-3 files, usage -Context 12-21)
-                    if (base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
+                    if (base_mode('bigdiff').lower() == 'warn' and bash and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
                             and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
-                        gc = git_cap()
-                        hit['cap'], hit['n'] = f'{base_} | head -n {gc}', gc   # the last statement, a wide pipe too (revy | sed -n 15,300p: 5.6-7.1k, 12-22): a note alone let 6-9k-token git results through
-                        hit['more'] = 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p'
+                        gc, hit['grp'] = git_cap(), hit.get('grp') or st is not sts[-1]   # an earlier statement (git diff a; git diff b): the whole call is capped (revy 12-23: 6.6k)
+                        hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
+                        hit['more'] = ('the narrower call above shows the rest' if big_git else 'more: one diff per call' if hit['grp']
+                                       else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                     elif bash and len(pipe) > 1 and not big_git and not to_file:   # a prompting mode: the note alone
                         say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
@@ -741,8 +742,11 @@ def check_base_tools(a, verb=None):
             'one call per step; code over 8 lines: Write a file, run it')
     if hit['deny']:
         return hit['deny']
+    if hit.get('grp') and seg_n:   # a changing step behind head could die mid-way when head closes the pipe: the hint alone
+        hit['cap'] = None
+        say('bigdiff', 'a git diff / show before another statement prints in full', 'one diff per call', f'<the diff> | sed -n 1,{git_cap()}p')
     if hit.get('cap'):
-        return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: first {hit["n"]} lines shown; {hit["more"]}'])}
+        return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: first {hit["n"]} lines (up to {git_cap_chars()} chars) shown; {hit["more"]}'])}
     if notes:
         return {'note': '\n'.join(notes)}
     return None
@@ -751,6 +755,11 @@ def check_base_tools(a, verb=None):
 def git_cap():
     """Lines a git diff / show may print: usage.context.bigResultTokens at ~27 tokens a diff line (300 lines gave 5.4-6.2k-token results, usage -Context 12-22)."""
     return max(100, _int('usage.context.bigResultTokens') // 27)
+
+
+def git_cap_chars():
+    """Chars a git diff / show may print: usage.context.bigResultTokens at 3.5 chars a token (diff text measured 3.7, revy 12-23)."""
+    return max(4000, _int('usage.context.bigResultTokens') * 7 // 2)
 
 
 def _sed_view(g):

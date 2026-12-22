@@ -65,15 +65,18 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     real_int = gs._int
     monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
     gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
-    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200' and 'first 200 lines shown' in gd[0]['why']   # the last statement only: capped
-    assert all('rewrite' not in x and 'note' in x for x in gd[1:])   # not last, a comment, a prompting mode: the hint alone
+    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900' and 'first 200 lines (up to 18900 chars) shown' in gd[0]['why']   # lines and chars
+    assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
+    assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
+    assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push')   # a changing step: never behind head
+    assert all('rewrite' not in x and 'note' in x for x in gd[2:])   # a comment, a prompting mode: the hint alone
     nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
-    assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 200' and 'sed -n 201,400p' in nf['why']
+    assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 200 | head -c 18900' and 'sed -n 201,400p' in nf['why']
     assert not run('git -C r diff a...b -- x.py', 'default')   # named files outside bypass mode: untouched
     lim = [run('git diff a...b | ' + t) for t in ('head -n 50', 'tail -200', 'sed -n 1,200p', 'grep x', 'head -n 300', 'cat', 'tail -n +2', 'head -n -5')]
     assert [bool(x) for x in lim] == [False] * 4 + [True] * 4, lim   # CTX-2: a limiter counts when it keeps <= the cap's lines
     wp = run('git -C r show a -- x.py | sed -n 15,300p')   # a pipe past the cap: capped (revy 12-22: 5.6-7.1k-token results), a note outside bypass mode
-    assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
+    assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200 | head -c 18900' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
     assert 'more than 200 lines' in run('git -C r diff a...b -- x.py | head -n 300', 'default')['note']
     assert not any(run('git -C r diff a...b -- x.py ' + t) for t in ('| grep x', '| head -n 50', '--stat | cat', '| sed -n 1,200p'))   # harmless pipes: none
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: its wait slice, its sleeps within its own wait hint's bound

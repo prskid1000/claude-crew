@@ -22,7 +22,7 @@ serve>` (none named: no -Run) alone in a call; checkpoint `-Step review` per rou
 **mr / kit / config:**
 1. The diff by sha from the repo's main checkout (a pool slot may hold another branch): `git -C <checkout> fetch
    origin`, `diff --stat origin/<target>...<MR head sha>` (kit commit: `show --stat <sha>`), then each file's diff as you
-   review it (`... -- <path> | sed -n 1,250p`, then the next range); never a whole diff saved to a file.
+   review it (`... -- <path> | sed -n 1,150p`, then the next range); never a whole diff saved to a file.
 2. Surrounding code (`git -C <checkout> show <sha>:<path>`), the repo's `CLAUDE.md`, the testing-goals doc.
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
    missed caller or test area is a finding). Tests: testing.md "Ship" and "Shape" (kit: lint TEST-BUGNAME); every goal names
