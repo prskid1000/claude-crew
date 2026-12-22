@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-162 helpers · L165-445 merge · L448-547 mr · L550-653 pick · L656-702 resume"""
+Sections: L19-162 helpers · L165-446 merge · L449-548 mr · L551-654 pick · L657-703 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
@@ -207,8 +207,9 @@ def _target(repo, to, branch, from_, verb='deploy merge'):
 
 
 def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=False, mr=False, mrs: list = None, decision='',
-                 wait_minutes: int = 8, history: int = 300, agent='', prose_ok='', picks: dict = None):
+                 wait_minutes: int = None, history: int = 300, agent='', prose_ok='', picks: dict = None):
     """Merge feature branch or cherry-pick commit into deploy target branch cleanly (handling MRs and decision pins); picks: {pick MR ref: its source MR refs} (deploy pick)."""
+    wait_minutes = util.fparam('deploy.mergeWaitMinutes') if wait_minutes is None else wait_minutes
     mrs = config.split_list(mrs or [])
     t = _target(repo, to, branch, from_)
     if isinstance(t, int):
@@ -503,7 +504,7 @@ def _merge_on_green(c, iid, url, made, ahead):
         print(f"deploy MR {url} is {state if cur else 'unreadable'}: not merged")
         return 1
     if not no_ci and cs != 'success':
-        late = f" after {c['wait_minutes']} min" if time.time() > end else ''
+        late = f" after {c['wait_minutes']:g} min" if time.time() > end else ''
         tail = '; re-run the same command: it resumes this MR' if cs not in ('failed', 'canceled') else f' (crafty.py pipes -Mrs {url}; merge it on green)'
         print(f"deploy MR {url} pipeline {st or 'none'}{late}: not merged{tail}")
         return 1
@@ -559,7 +560,7 @@ def _pick_commits(repo, g):
     return util.git('rev-list', '--reverse', '--no-merges', f'{base}..{tip}', cwd=repo).out.split() if base and tip else []
 
 
-def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wait_minutes: int = 8):
+def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wait_minutes: int = None):
     """deploy pick: main-line MRs cherry-picked onto the env's deploy branch (merge-tree + commit-tree: no worktree), pushed as
     <prefix><env>-pick-<iids>, the MR into the deploy branch opened (or resumed), then merged by deploy_merge's cherry-pick path."""
     refs = [util.mr_ref(m) for m in config.split_list(mrs or [])]

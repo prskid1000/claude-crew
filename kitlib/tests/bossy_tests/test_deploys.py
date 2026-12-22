@@ -85,8 +85,8 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s, back)) or 'ok')
     deploys.mark_in_test(apply=True, task=['P1', 'O1', 'O2', 'P2'])
     o = capsys.readouterr().out
-    assert ('S1', 'inTest', '') in sets and 'S2' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
-    assert 'LIVE  O2' not in o and 'LIVE  P2' not in o and "SKIP  P2  status 'in progress'" in o
+    assert ('S1', 'inTest', '') in sets and '  S2  ' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
+    assert 'LIVE  O2' not in o and 'LIVE  P2' not in o and "SKIP  P2  status 'in progress'" in o and "it follows its 1 open subtask(s): S2 'in progress'" in o
     # a held parent: HELD while an open subtask lags, never moved on its own; to inTest once every open subtask is in test
     st.update({'H1': 'blocked', 'S3': 'for test', 'S4': 'promoted', 'H2': 'paused'})
     subs['H1'] = [{'id': 'S3', 'status': 'for test'}, {'id': 'S4', 'status': 'promoted'}]

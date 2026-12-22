@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-448 status roles"""
+Sections: L16-462 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -258,6 +258,11 @@ def unmapped_status(name, scope=''):
     return ln
 
 
+def back_reopen(status, cur, back):
+    """A -Back move from a later role back to a code role (open, inProgress, failedReview, failedTesting): a QA reopen."""
+    return bool(back) and STATUS_RANK.get(status, 9) <= STATUS_RANK['inProgress'] < STATUS_RANK.get(cur, -1)
+
+
 def status_write(id, status, back, was):
     """Check if status update should be skipped (returning UNCHANGED / SKIPPED reason, or '' to proceed)."""
     from _kit.leases import live
@@ -273,7 +278,7 @@ def status_write(id, status, back, was):
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
     opn = open_subtasks(was)
-    if status == 'failedTesting' or not opn:
+    if status == 'failedTesting' or back_reopen(status, cur, back) or not opn:   # a QA reopen of a parent: its open subtasks never block it
         return ''
     sy = sync_tracker_parent(parent_id=id)
     if _s(sy).endswith(f'-> {tracker.resolve_status(status)} (follows its open subtasks)'):
@@ -332,6 +337,11 @@ def complete_status_write(id, status, r, was, back):
     try:
         tf = task_file(id)
         x0 = _d(read_state(tf))
+        cur = tracker_status_key(_s(was.get('status')), _s(was.get('list'))) if was.get('status') else ''
+        if back_reopen(status, cur, back) and open_subtasks(was):   # the rollup never lifts a QA reopen; a subtask's move does
+            update_task_index(id, lambda x: x.__setitem__('backAt', kit_stamp()))
+        elif status in ('promoted', 'inTest', 'closed') and x0.get('backAt'):
+            update_task_index(id, lambda x: x.pop('backAt', None))
         if status in ('promoted', 'inTest', 'closed') and x0.get('statusOwner'):
             update_task_index(id, lambda x: x.pop('statusOwner', None))
         elif ag and status in ('inProgress', 'review') and (back or not x0.get('statusOwner')):
@@ -434,6 +444,10 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         t = parent_status_target(frm, keys, new_child, reopen)
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
             return None
+        if _d(read_state(task_file(parent_id))).get('backAt'):   # a QA reopen (-Back): held until one of its subtasks moves
+            if not child_id or dry_run:
+                return None
+            update_task_index(parent_id, lambda x: x.pop('backAt', None))
         plan = f"parent {parent_id}: {p.get('status')} -> {tracker.resolve_status(t)} (follows its open subtasks)"
         if dry_run:
             return plan

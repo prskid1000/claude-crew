@@ -57,6 +57,15 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     assert ti.parent_status_target('onHold', ['inTest', 'closed']) == 'inTest' and ti.parent_status_target('onHold', ['inTest', 'promoted']) == ''
     assert ti.parent_status_target('promoted', ['inTest', 'onHold']) == '' and ti.parent_status_target('promoted', ['inTest']) == 'inTest'
     assert ti.open_subtasks({'subtasks': [{'id': 'a', 'status': 'blocked'}, {'id': 'b', 'status': 'in test'}]}) == []   # a held subtask: the parent sets its own
+    with monkeypatch.context() as mp:   # a closed parent with an open subtask: a -Back reopen writes, a forward move still follows it
+        mp.setattr(ts, 'sync_tracker_parent', lambda **k: None)
+        par = {'status': 'closed', 'subtasks': [{'id': 'a', 'status': 'in test'}]}
+        assert ts.status_write('P', 'inProgress', 'QA found a defect', par) == ''
+        assert ts.status_write('P', 'promoted', 'fixed', dict(par, status='to do')).startswith('SKIPPED: P not set to promoted: it follows its 1 open')
+    with monkeypatch.context() as mp:   # the rollup never lifts the reopen back to its subtask's inTest
+        mp.setattr(T, 'get_task', lambda i, fresh=False: {'id': 'P', 'name': 'p', 'status': 'to do', 'subtasks': [{'id': 'a', 'status': 'in test'}]})
+        ts.complete_status_write('P', 'inProgress', 'ok', par, 'QA found a defect')
+        assert ts.sync_tracker_parent(parent_id='P') is None
     monkeypatch.setattr(ts, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
     assert ti.scopes_check(['L9', 'L2']) == ([('L9', ['odd'])], ['L2'])   # the setup -Check row: unmapped names, lists not read
     with monkeypatch.context() as mp:   # retag -DryRun whose naming plan is no JSON: the error, and the tracker stays dry
