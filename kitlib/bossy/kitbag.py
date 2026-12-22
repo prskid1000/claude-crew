@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
-  L414-1118 load · L1120-1699 lint · L1701-2040 lint command · L2042-2172 audit · L2174-2205 registry · L2207-2264 runOn ·
-  L2266-2352 tools · L2354-3127 parity · L3129-3397 arch lint · L3399-3541 prose · L3543-3740 code · L3742-3982 sections ·
-  L3984-4059 budget · L4061-4337 migrate · L4339-4481 plugins · L4483-4676 state lint · L4678-4745 main"""
+  L414-1119 load · L1121-1700 lint · L1702-2041 lint command · L2043-2173 audit · L2175-2207 registry · L2209-2266 runOn ·
+  L2268-2354 tools · L2356-3129 parity · L3131-3399 arch lint · L3401-3543 prose · L3545-3742 code · L3744-3984 sections ·
+  L3986-4061 budget · L4063-4339 migrate · L4341-4483 plugins · L4485-4678 state lint · L4680-4747 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -561,8 +561,7 @@ def start_rows(k, over=None):
     for agent, m in (manifest(k.dir).get('agents') or {}).items():
         skill = m.get('skill') or ''
         fm = frontmatter(k.texts.get(f'agents/{agent}.md', ''))
-        pre = sum(ftok(f'skills/{s}/SKILL.md') for s in re.findall(r'[\w-]+', fm.get('skills') or '') if s != skill)
-        own = ftok(f'agents/{agent}.md') + (skill_start_tokens(k, agent, skill) if skill else 0) + pre + note_tokens(k, step0_roles(k, agent, skill), over=over)
+        own = ftok(f'agents/{agent}.md') + (skill_start_tokens(k, agent, skill) if skill else 0) + sum(ftok(f'skills/{s}/SKILL.md') for s in re.findall(r'[\w-]+', fm.get('skills') or '') if s != skill) + note_tokens(k, step0_roles(k, agent, skill), over=over)
         omit = fm.get('omitClaudeMd') == 'true'
         rows.append((agent, descs if omit else always, own))
     return rows
@@ -2184,8 +2183,8 @@ SCHEMAS = {
    'properties': {'name': {'type': 'string', 'pattern': r'^[a-z][a-z0-9-]*$'},
        'description': {'type': 'string', 'pattern': r'Spawned by .+Precondition: .+Not for', 'maxLength': 480},   # the Agent tool lists each in every role that has it
        'tools': {'type': 'string', 'minLength': 3}, 'disallowedTools': {'type': 'string', 'minLength': 3}, 'model': {'type': 'string', 'enum': ['fable', 'sonnet', 'opus', 'haiku', 'inherit']},
-       'omitClaudeMd': {'type': 'string', 'enum': ['true']},   # starts without CLAUDE.md, AGENTS.md and rules (start_rows counts none)
-       'skills': {'type': 'string', 'pattern': r'^[a-z][a-z0-9-]*(, ?[a-z][a-z0-9-]*)*$'},
+       'omitClaudeMd': {'type': 'string', 'enum': ['true']},   # no CLAUDE.md / AGENTS.md / rules at start
+       'skills': {'type': 'string', 'minLength': 3},
        'experimental': {'type': 'string', 'pattern': r'^cacheTtl: (5m|1h)$'}}},   # Claude Code per-agent prompt cache TTL
  'character': {'type': 'object', 'required': ['traits', 'bias', 'catchphrase', 'never'], 'additionalProperties': False,
     'properties': {x: {'type': 'string', 'minLength': 3} for x in ('traits', 'bias', 'catchphrase', 'never')}},
@@ -2774,14 +2773,13 @@ def registry_lint(k, bad):
         ln = lambda m: f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
         for m in re.finditer(r'business[- ]logic change', t, re.I):   # the rule is what a user sees, not where the code sits
             if 'decide ask' in t[m.start():m.start() + 300] and 'user-visible' not in t[max(0, m.start() - 150):m.start() + 300]:
-                bad('DECISION-WORDING', ln(m), 'a decision pause is a user-visible behaviour change (crew skill "Decision pauses"), not a "business-logic change"')
+                bad('DECISION-WORDING', ln(m), 'a decision pause is a user-visible behaviour change (crew skill), not a "business-logic change"')
         m = re.search(r'(?<!no )\b(?:Explore|Plan|general-purpose) agents?\b', t) if f.startswith(('agents/', 'workflows/')) or f.endswith('SKILL.md') else None
         if m:
             bad('NON-CREW', ln(m), f'"{m.group(0)}": only crew agents ({", ".join(sorted(crew))}) are spawned')
-    crew_md = None if 'AGENTS.md' not in k.texts else k.texts['AGENTS.md'] + '\n' + k.texts.get('skills/crew/SKILL.md', '')
-    why = practice_line_gap(crew_md, k.texts.get('kitlib/bossy/lib/learn.py', ''))
+    why = practice_line_gap(k.texts.get('skills/crew/SKILL.md'), k.texts.get('kitlib/bossy/lib/learn.py', ''))
     if why:
-        bad('PRACTICE-LINE', 'AGENTS.md', why)
+        bad('PRACTICE-LINE', 'skills/crew/SKILL.md', why)
 
 
 def practice_line_gap(agents_md, learn_py):
@@ -2792,8 +2790,8 @@ def practice_line_gap(agents_md, learn_py):
     if not kinds or 'observed' not in re.split(r'\s*\|\s*', kinds.group(2)):
         return 'bossy.py learn has no -Kind observed (lib/learn.py KINDS): practice.mine reads it as an agent\'s practice note'
     if not re.search(r'-Kind\s+observed\b', agents_md):
-        return ('no crew line names `-Kind observed`: agents log a person\'s habit only they saw (a hand merge, a repeated answer) with it; '
-                'keep one line in the crew skill "Learn and end"')
+        return ('no crew line names `-Kind observed`: agents log a person\'s habit only they saw with it; '
+                'keep one in the crew skill')
     return ''
 
 # param/param_obs calls: keys must be registered without conflicting call-site defaults; code literals (PS AST, py ast,
