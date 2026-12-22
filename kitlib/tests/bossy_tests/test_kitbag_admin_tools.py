@@ -131,11 +131,13 @@ def parity(mods):
     return kp, kt.manifest(kp.dir)
 
 
+@pytest.mark.real
 def test_parity_kit(mods, parity):
     p0 = _par(*parity, mods)
     assert not p0, p0[:3]
 
 
+@pytest.mark.real
 def test_parity_sibling(mods):
     kt, _ = mods
     kp = kt.load(kt.KIT_DIR)
@@ -152,6 +154,7 @@ def test_parity_sibling(mods):
     assert sum('/tagAdd: an optional verb' in x for x in p2) == 8 and not any('tagAdd' in x for x in p3)
 
 
+@pytest.mark.real
 def test_parity_gaps(mods):
     kt, _ = mods
     kp = kt.load(kt.KIT_DIR)
@@ -163,6 +166,7 @@ def test_parity_gaps(mods):
     assert any('clickup/view: declared gap' in x for x in p3) and any('nosuch/view' in x for x in p3)
 
 
+@pytest.mark.real
 def test_parity_nested(mods):
     kt, _ = mods
     kq = kt.load(kt.KIT_DIR)
@@ -179,6 +183,7 @@ def test_parity_strings(mods):
     assert sorted(kt._top_keys(kt._braced(pb, 0, True), True)) == ['list', 'view']
 
 
+@pytest.mark.real
 def test_parity_from_code(mods):
     kt, _ = mods
     kc = kt.load(kt.KIT_DIR)
@@ -198,6 +203,7 @@ def test_parity_from_code(mods):
     assert any('fallback "publish" is used by no adapter' in x for x in pf)
 
 
+@pytest.mark.real
 def test_parity_next(mods):
     kt, _ = mods
     kn = kt.load(kt.KIT_DIR)
@@ -303,6 +309,7 @@ def test_literal_sites_lines_and_param_ok(mods):
     assert kt.literal_sites(k) == {'a.py': [2, 4], 'b.js': [4]}
 
 
+@pytest.mark.real
 def test_root_stray_warns_outside_the_layers(tmp_path, mods):
     """levels layout (owner 2026-12-04): generated output never at the kit root; layer files (.runtime, .state, org, *.local.*) pass."""
     kt, _ = mods
@@ -421,6 +428,7 @@ def _kitbag(kit, *args):
     return entry(kit, 'bossy', *args, cwd=kit, script='kitbag.py')
 
 
+@pytest.mark.real
 def test_tools_write_idempotent(kit):
     copy_kit(kit, ['agents/'])
     ag = osp.join(kit, 'agents', 'revy.md')
@@ -468,6 +476,7 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     assert 'person edit' in Path(kc, 'agents', 'revy.md').read_text(encoding='utf-8')
 
 
+@pytest.mark.real
 def test_kittools_filter_in_a_repo(tmp_path):
     tg = tmp_path / 't g' / 'ws' / '.claude'   # a space: the quoted filter command
     for sub in ('kitlib/bossy', 'kitlib/crafty', 'skills/crafty', 'agents'):

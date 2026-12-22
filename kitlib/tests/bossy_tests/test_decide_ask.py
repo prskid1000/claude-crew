@@ -25,6 +25,7 @@ const tid = new Function('a', 'A', 'AREA_TASK', 'ls', `${seg('const tid = ', '\n
 '''
 
 
+@pytest.mark.real
 def test_buildy_refuses_unfilled_ids_and_fills_the_order_task():
     refused, ran, *tids = node_js(STEP_JS, 'buildy.js')
     assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '']
@@ -43,6 +44,7 @@ const d = { item: 'I-1', question: 'q?', options: ['A: x', 'B: y'], trigger: 'lo
 '''
 
 
+@pytest.mark.real
 def test_buildy_runs_each_debate_turn_itself():
     import os.path as osp
     import re
@@ -72,6 +74,7 @@ const P = { ok: false, output: 'PENDING d (no answer within 1 min; wait again)' 
 
 
 @pytest.mark.parametrize('files', [['buildy.js'], ['_shared/prelude.js', 'buildy/p2-args.js']])   # the built workflow and its parts
+@pytest.mark.real
 def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
     got, slices = node_js(WAIT_JS, *files)
     assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1)]
@@ -93,6 +96,7 @@ const AsyncFunction = (async () => {}).constructor
 '''
 
 
+@pytest.mark.real
 def test_buildy_picks_up_a_parked_wait_answered_meanwhile():
     answered, none, thrown, cannot = node_js(PICKUP_JS, 'buildy.js')
     assert answered['agents'] == ['b', 'a'] and answered['mode'] == 'resume'   # b: budget stop (no answer), a: picked up
@@ -187,6 +191,7 @@ def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
     assert task_rollup.task_mr_links('T1', apply=True) == ['MRLINKS T1: w!1'] and wrote == ['T1']
 
 
+@pytest.mark.real
 def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
     from bossy.lib import bugbrief
     f = str(tmp_path / 'debate-x.json')

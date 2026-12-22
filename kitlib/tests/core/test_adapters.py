@@ -1,6 +1,6 @@
 """adapter contracts (kitlib/crafty/parity.json): caps (has_cap, UNSUPPORTED, fallbacks), tags parity,
 tracker retag, the secret store, deploy run kinds, data stores, transcripts, the device registry, browser engines, login surfaces,
-local-env caps off. Vendor CLIs faked (fake_exe); verbs not ported yet are xfail (kitfn / cli).
+local-env caps off. Vendor CLIs faked (fake_exe); a missing function, verb or vendor fails.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area adapters. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, sys
 import os.path as osp
@@ -10,14 +10,13 @@ import pytest
 from helpers import kitfn, set_json
 
 
-def _need(kind, name, area='core', mod=''):
-    """The vendor module of kind/name (or mod, the lib module that registers it) registered, else xfail (a missing vendor would read as a False cap)."""
+def _need(kind, name, mod=''):
+    """The vendor module of kind/name (or mod, the lib module that registers it) registered, else the test fails (a missing vendor would read as a False cap)."""
     import importlib
     from _kit import adapters
     if mod:
         importlib.import_module(mod)
-    if not adapters.load(kind, name):
-        pytest.xfail(f'awaiting {area} porter: _kit.vendors.{kind.replace("-", "_")}_{name}')
+    assert adapters.load(kind, name), f'no {kind} adapter {name}: _kit.vendors.{kind.replace("-", "_")}_{name}'
 
 
 # ---- caps: a declared entry wins, config <kind>.caps.<cap> false switches it off, else the verb; a declared adapter raises UNSUPPORTED
@@ -91,7 +90,7 @@ def tags(kit_conf):
     adapters.register('tracker', 'fkt', {'caps': {'labels': False}, 'view': lambda a, v: mem[a['id']],
                                          'describe': lambda a, v: mem[a['id']].__setitem__('description', a['text']) or 'ok', 'url': lambda a, v: a['id']})
     kit_conf({**TAG_CONF, 'tracker': {'type': 'fkt'}})
-    return {'ad': adapters, 'mem': mem, 'set': kitfn('crafty.lib.tags', 'set_task_tags', 'crafty'), 'get': kitfn('crafty.lib.tags', 'get_task_tags', 'crafty')}
+    return {'ad': adapters, 'mem': mem, 'set': kitfn('crafty.lib.tags', 'set_task_tags'), 'get': kitfn('crafty.lib.tags', 'get_task_tags')}
 
 
 def _tag_fallback(t):
@@ -114,21 +113,21 @@ def _tag_state_gone(t):
 
 def _tag_bug(t, gaps=False):
     _tag_state_gone(t)
-    is_bug = kitfn('crafty.lib.tags', 'is_bug_task', 'crafty')(t['mem']['T1'])
+    is_bug = kitfn('crafty.lib.tags', 'is_bug_task')(t['mem']['T1'])
     if gaps:   # a keyed bug: no template gaps
-        return not kitfn('crafty.lib.tags', 'task_text_gaps', 'crafty')(t['mem']['T1']['name'], 'free text', subtask=True, bug=is_bug)
-    return is_bug and not kitfn('crafty.lib.tags', 'is_bug_name', 'crafty')(t['mem']['T1']['name'])
+        return not kitfn('crafty.lib.tags', 'task_text_gaps')(t['mem']['T1']['name'], 'free text', subtask=True, bug=is_bug)
+    return is_bug and not kitfn('crafty.lib.tags', 'is_bug_name')(t['mem']['T1']['name'])
 
 
 def _tag_odd_kind(t):
-    tags = kitfn('crafty.lib.tags', 'keyed_name_tags', 'crafty')('[ui] fix button', 'SHOP-CAT-004')
+    tags = kitfn('crafty.lib.tags', 'keyed_name_tags')('[ui] fix button', 'SHOP-CAT-004')
     return ','.join(tags) == 'key=SHOP-CAT-004,kind=Feature'
 
 
 def _tag_naming_off_wave(t):
     lab = []
     t['ad'].register('tracker', 'fkl', {'labels': lambda x, v: lab.extend(x.get('add') or []), 'view': lambda x, v: t['mem'][x['id']], 'describe': lambda x, v: 'ok', 'url': lambda x, v: x['id']})
-    kitfn('crafty.lib.tags', 'set_task_order', 'crafty')('T1', [], 'v2 wave 2', tracker='fkl', naming=False)
+    kitfn('crafty.lib.tags', 'set_task_order')('T1', [], 'v2 wave 2', tracker='fkl', naming=False)
     return ','.join(lab) == 'Wave: v2 wave 2'
 
 
@@ -155,14 +154,14 @@ def test_tags_parity(tags, check):
 
 
 @pytest.mark.real
-def test_tracker_retag(kit, cli):
+def test_tracker_retag(kit, run):
     tnd = osp.join(kit, '.state', 'tracker-none')
     set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), TAG_CONF)
     set_json(osp.join(tnd, 'LOCAL-90.json'), {'id': 'LOCAL-90', 'name': 'SHOP-CAT-001 [Feature] Catalogue: price grid', 'status': 'open', 'parent': None, 'list': 'L',
                                               'assignees': [], 'description': 'd', 'comments': [], 'tags': ['wave: shop v2 wave 2']})
     j91 = set_json(osp.join(tnd, 'LOCAL-91.json'), {'id': 'LOCAL-91', 'name': 'SHOP-CAT-002 [Bug] Catalogue: crash on save [flaky]', 'status': 'open', 'parent': 'LOCAL-90',
                                                     'list': 'L', 'assignees': [], 'description': 'd', 'comments': []})
-    t = lambda *a: cli('crafty', 'tracker', *a, env={'KIT_TRACKER_TYPE': 'none'})
+    t = lambda *a: run('crafty', 'tracker', *a, env={'KIT_TRACKER_TYPE': 'none'})
     view = lambda i: json.loads(t('view', i).stdout)
     rd = t('retag', 'LOCAL-90', '-DryRun').stdout
     with open(osp.join(tnd, 'LOCAL-90.json'), encoding='utf-8') as fh:
@@ -201,7 +200,7 @@ def test_tracker_retag(kit, cli):
 def sec(kit_conf, monkeypatch):
     kit_conf({})
     m = 'crafty.lib.secrets'
-    return {k: kitfn(m, k, 'core') for k in ('set_secret', 'get_secret', 'secret_names', 'resolve_ref', 'remove_secret')}
+    return {k: kitfn(m, k) for k in ('set_secret', 'get_secret', 'secret_names', 'resolve_ref', 'remove_secret')}
 
 
 def _guard(raw):
@@ -303,34 +302,37 @@ def test_secret_store(sec, kit_conf, kit_env, fake_exe, monkeypatch, tmp_path, c
 
 # ---- deploy run: each deploys[] row through its kind's deploy verb
 @pytest.fixture
-def deploy(kit, cli):
+def deploy(kit, run):
     set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), {'repos': [{'name': 'svc', 'deploys': [
         {'target': 't1', 'command': {'deploy': f'"{sys.executable}" -X utf8 -c "print(\'shipped-{{repo}}-{{mr}}\')"'}},
         {'target': 't2', 'manual': 'open the console, press Deploy'}, {'target': 't2', 'kind': 'probe', 'probe': 'echo x'},
         {'target': 't3', 'ssh': {'host': 'h.invalid'}}]}]})
 
     def word(e):
-        r = cli('bossy', 'decide', 'record', '-Gate', 'deploy', '-Item', e, '-Question', f'deploy {e}?', '-Answer', f'yes, deploy {e}', '-Source', 'chat')
+        r = run('bossy', 'decide', 'record', '-Gate', 'deploy', '-Item', e, '-Question', f'deploy {e}?', '-Answer', f'yes, deploy {e}', '-Source', 'chat')
         m = re.search(r'RECORDED (\S+)', r.stdout + r.stderr)
         return m.group(1) if m else ''
 
-    def run(to, *a):
-        r = cli('bossy', 'deploy', 'run', '-To', to, *a)
+    def run_to(to, *a):
+        r = run('bossy', 'deploy', 'run', '-To', to, *a)
         return r.returncode, r.stdout + r.stderr
-    return {'word': word, 'run': run}
+    return {'word': word, 'run': run_to}
 
 
+@pytest.mark.real   # deploy run end to end: decide record, then the kind's deploy verb
 def test_deploy_run_needs_word(deploy):
     c0, o0 = deploy['run']('t1')
     _, o1 = deploy['run']('t1', '-Mrs', 'svc!4', '-Decision', deploy['word']('t1'))
     assert c0 == 1 and re.match('^REFUSED deploy run -To t1', o0) and 'shipped' not in o0 and 'DEPLOY svc -> t1 (command): shipped-svc-svc!4' in o1
 
 
+@pytest.mark.real
 def test_deploy_run_manual_probe(deploy):
     _, o = deploy['run']('t2', '-Decision', deploy['word']('t2'))
     assert 'DEPLOY svc -> t2 (manual): manual · waiting for a person: open the console' in o and 'UNSUPPORTED deploy-kind/probe/deploy svc -> t2' in o
 
 
+@pytest.mark.real
 def test_deploy_run_ssh_and_no_row(deploy):
     _, o3 = deploy['run']('t3', '-Decision', deploy['word']('t3'))
     c4, _ = deploy['run']('nowhere')
@@ -344,7 +346,7 @@ def ds(kit_conf, fake_exe, monkeypatch):
     from _kit import adapters
     kit_conf({})
     for e in ('redis', 'opensearch', 'elasticsearch'):
-        _need('db-engine', e, 'envs')
+        _need('db-engine', e)
     fake_exe('redis-cli', lambda a, i: 'used_memory:20971520\ndb0:keys=30,expires=0\ndb1:keys=10,expires=0')
     sql = []
 
@@ -407,12 +409,12 @@ def test_device_registry(kit_conf, fake_exe, capsys, monkeypatch):
     kit_conf({'devices': {'type': 'ios'}})
     monkeypatch.setattr('pokey.lib.ui_ios.which', lambda n: n)   # fake_exe fakes the run, not the PATH lookup
     for d in ('android', 'ios', 'none'):
-        _need('device', d, 'pokey_node', 'pokey.lib.ui')
+        _need('device', d, 'pokey.lib.ui')
     idb = fake_exe('idb', lambda a, i: json.dumps([{'AXLabel': 'Save', 'AXUniqueId': 'save-btn', 'type': 'Button', 'frame': {'x': 10, 'y': 20, 'width': 100, 'height': 40}},
                                                    {'AXLabel': None, 'AXValue': '', 'AXUniqueId': 'name', 'type': 'TextField', 'frame': {'x': 0, 'y': 100, 'width': 200, 'height': 30}}])
                    if len(a) > 1 and a[1] == 'describe-all' else '')
     dv = adapters.ADAPTERS['device']
-    ui = kitfn('pokey.lib.ui', 'ui_call', 'pokey_node')
+    ui = kitfn('pokey.lib.ui', 'ui_call')
     out = '\n'.join(x for args in (['dump'], ['tap', 'Save'], ['tapid', 'name'], ['key', 'KEYCODE_ENTER'], ['clear', '2'], ['swipe', '1', '2', '3', '4']) for x in ui(*args))
     codes = {}
     for args in (['tap', 'Missing'], ['photo']):   # a missing element fails (exit 1), not a silent success; photo is not an ios action (2)
@@ -431,7 +433,7 @@ def test_device_registry(kit_conf, fake_exe, capsys, monkeypatch):
 def engines(kit_env):
     from _kit import adapters
     for e in ('chrome', 'chromium', 'firefox', 'webkit'):
-        _need('browser-engine', e, 'pokey_node', 'pokey.lib.engine_playwright')
+        _need('browser-engine', e, 'pokey.lib.engine_playwright')
     return adapters.ADAPTERS['browser-engine']
 
 
@@ -439,7 +441,7 @@ def test_browser_engines(engines):
     kinds = ' '.join(f"{k}:{'cdp' if v.get('reuse') is True else ('function' if callable(v.get('reuse')) else type(v.get('reuse')).__name__)}" for k, v in sorted(engines.items()))
     assert kinds == 'chrome:cdp chromium:function firefox:function webkit:function'
     with pytest.raises(RuntimeError, match=r'^browser\.engine nope: unknown \(chrome \| chromium \| firefox \| webkit\)$'):
-        kitfn('pokey.lib.engine_playwright', 'engine', 'pokey_node')('nope')
+        kitfn('pokey.lib.engine_playwright', 'engine')('nope')
 
 
 def test_served_browser(engines, monkeypatch):   # a real headless chromium: one server per login port, reused, gone once kill_session drops its .used
@@ -492,7 +494,7 @@ TARGET = {'users': {'qa': ['qa', 'secret:targets/t/qa/password']}, 'profiles': {
 def test_login_surfaces(kit_conf, monkeypatch):
     kit_conf({'secrets': {'store': 'env'}})
     monkeypatch.setenv('KIT_SECRET_TARGETS_T_QA_PASSWORD', 'S-1')
-    pair = kitfn('pokey.lib.targets', 'login_pair', 'pokey_node')
+    pair = kitfn('pokey.lib.targets', 'login_pair')
     la, lb = pair(TARGET, 'qa'), pair(TARGET, 'admin')
     assert f"{','.join(la['u'])}|{','.join(lb['u'])}|{lb['pf']['fields']['tenant']}" == 'qa,S-1|root,S-1|acme'
 
@@ -508,18 +510,18 @@ def test_web_login(kit_conf, monkeypatch):
     h = {'nav': lambda *a: None, 'on_login': lambda *a: True, 'step': step,
          'fill': lambda s, u, p, tn: str(s).replace('{user}', u).replace('{pass}', p).replace('{tenant}', tn)}
     t = {'web': 'http://x', 'webLogin': {'fields': {'#u': '{user}', '#p': '{pass}@{tenant}'}, 'submit': '#go'}, **TARGET}
-    login = kitfn(m, 'login', 'pokey_node')
+    login = kitfn(m, 'login')
     tq, ta = login({}, t, '', 'qa', h), login({}, t, '', 'admin', h)
-    assert '|'.join([','.join(filled), str(tq or ''), str(ta or ''), kitfn(m, 'resolve_secret', 'pokey_node')('plain')]) == 'qa,W-1@,root,W-1@acme||acme|plain'
+    assert '|'.join([','.join(filled), str(tq or ''), str(ta or ''), kitfn(m, 'resolve_secret')('plain')]) == 'qa,W-1@,root,W-1@acme||acme|plain'
 
 
 # ---- local-env caps off (no localEnv, no devices, no tenants): supervise and health print no WATCH / ACT for lanes, marks, partitions, phones
 @pytest.mark.real
-def test_local_env_caps_off(cli):
+def test_local_env_caps_off(run):
     rx = re.compile(r'(?i)lane|mark|tenant|partition|phone|device|local env|envy')
-    j = json.loads(cli('bossy', 'supervise', '-Collect', '-Json', env={'KIT_TRACKER_TYPE': 'none'}).stdout)
+    j = json.loads(run('bossy', 'supervise', '-Collect', '-Json', env={'KIT_TRACKER_TYPE': 'none'}).stdout)
     fl = [f"{f.get('level')} {f.get('kind')} {f.get('what')}" for f in j.get('flags') or [] if f.get('level') in ('WATCH', 'ACT')]
-    h = cli('bossy', 'health', env={'KIT_TRACKER_TYPE': 'none'})
+    h = run('bossy', 'health', env={'KIT_TRACKER_TYPE': 'none'})
     hl = [x for x in (h.stdout + h.stderr).splitlines() if re.search(r'\b(WATCH|ACT)\b', x) and rx.search(x) and '"hookSpecificOutput"' not in x]   # the injected router text is no flag
     assert j.get('flags') is not None and not [x for x in fl if rx.search(x)] and not hl
 

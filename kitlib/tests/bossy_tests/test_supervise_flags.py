@@ -4,6 +4,8 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit cod
 import datetime, json, os
 import os.path as osp
 
+import pytest
+
 from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
 
@@ -104,9 +106,9 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)
 
 
-def _question(run):
+def _question(run_id):
     from _kit import paths
-    d = osp.join(paths.kit_path('qa-runs'), run)
+    d = osp.join(paths.kit_path('qa-runs'), run_id)
     os.makedirs(d, exist_ok=True)
     t = datetime.datetime.now() - datetime.timedelta(hours=2)
     with open(osp.join(d, 'lead-notes.md'), 'w', encoding='utf-8') as f:
@@ -505,12 +507,12 @@ def test_other_processes_rows_by_kind(kit_env):
 
 
 # ---- the server sweep's auto-fixes (owner 2026-12-07): AF-LEFTOUT, AF-FAILED, AF-MEMSVC, AF-PARK
-def _launch(run, **kw):
+def _launch(run_id, **kw):
     import json
     from _kit import paths
     d = paths.kit_path('launches', create=True)
-    with open(osp.join(d, f'self-{run}.json'), 'w', encoding='utf-8') as f:
-        json.dump({'run': run, **kw}, f)
+    with open(osp.join(d, f'self-{run_id}.json'), 'w', encoding='utf-8') as f:
+        json.dump({'run': run_id, **kw}, f)
 
 
 def test_af_leftout_links_found_mrs_once_a_day(kit_env, monkeypatch):
@@ -632,6 +634,7 @@ def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25:
     assert 'top: Bash res.py 5' in act, act   # the oversized command named by its script, not 'python'
 
 
+@pytest.mark.real
 def test_reread_meter_counts_unchanged_results_only(kit_env):
     # a re-shot screen under one name and a failed Read are no re-reads (the guard's count); the same body three times is
     import json

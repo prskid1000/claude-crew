@@ -104,6 +104,7 @@ def test_ref_name_clash_parent_and_child():
         assert not P._is_task_id('hotfix-login') and not P._is_task_id('fix/a') and (not m or m.group(0) != 'hotfix-login')
 
 
+@pytest.mark.real
 def test_new_branch_clash_reads_a_real_repo(tmp_path):
     import subprocess
     r = str(tmp_path)
@@ -119,6 +120,7 @@ def test_new_branch_clash_reads_a_real_repo(tmp_path):
     assert P.branch_line(o, 'fix/hm', ['main', 'rm/x']) == 'main' and P.branch_line(o, 'fix/new', ['main', 'rm/x']) == ''
 
 
+@pytest.mark.real
 def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
     """wt lease -DryRun previews: no wait file, slot lease, task claim or branch."""
     import subprocess
@@ -151,6 +153,7 @@ def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
     assert o.branch == 'f/x-y'
 
 
+@pytest.mark.real
 def test_lease_off_standard_branch_hint(monkeypatch, tmp_path):
     """A branch off the naming standard errors with the tracker's valid name; a tracker failure drops the hint, a coding error surfaces."""
     import subprocess
@@ -179,6 +182,7 @@ def test_lease_off_standard_branch_hint(monkeypatch, tmp_path):
         P.wt_lease(o)
 
 
+@pytest.mark.real
 def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
     """wt list -Repo <name> resolves the name under reposRoot, as wt new does."""
     import subprocess
@@ -191,6 +195,7 @@ def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
     assert 'repo-a' in capsys.readouterr().out
 
 
+@pytest.mark.real
 def test_wt_root_is_excluded_once_unless_already_ignored(tmp_path):
     """add_wt_root: a root inside a repo gets one .git/info/exclude line; a root its .gitignore already ignores gets none."""
     import subprocess
@@ -242,6 +247,7 @@ def test_pool_warm_learns_from_held(monkeypatch, tmp_path):
     assert P.pool_usage('r', 10, 2, one, now=t0 + dt.timedelta(days=1, hours=1))['warm'] == 2
 
 
+@pytest.mark.real
 def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
     """kit_sweep keeps a clean idle deploymerge-* worktree for the next merge's reset."""
     repo, root = tmp_path / 'repo', tmp_path / 'wt'

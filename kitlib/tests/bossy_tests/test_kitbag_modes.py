@@ -136,6 +136,7 @@ def test_settings_old_personal_ctx_reads_as_user(modes, monkeypatch, tmp_path):
     assert st.last_changes()['k.x']['ctx'] == 'user'
 
 
+@pytest.mark.real
 def test_buildy_person_gate_approval_is_the_bare_option():
     import re, subprocess
     src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()

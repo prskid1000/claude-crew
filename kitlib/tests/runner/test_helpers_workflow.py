@@ -29,6 +29,7 @@ def run_line(items, left=(), indent=None):
     return 'RUN ' + json.dumps({'runDir': RUN_DIR, 'items': items, 'left': list(left)}, indent=indent)
 
 
+@pytest.mark.real
 def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json's text: indented, many lines
     out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM], indent=2)}})
     assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'record-args'], out
@@ -49,6 +50,7 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
     assert 'not started' in ver.get('error', '') and not any(' -Verify ' in c['prompt'] for c in ver['calls']), ver
 
 
+@pytest.mark.real
 def test_prepstep_cut_run_line_reloads_run_json():
     full = run_line([ITEM])
     cut = full[:full.index('"items"') + 12]   # the echo lost the line's end: runDir survives, items do not
@@ -61,6 +63,7 @@ def test_prepstep_cut_run_line_reloads_run_json():
         assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs']
 
 
+@pytest.mark.real
 def test_prepare_nothing_live_returns_left():
     left = [{'id': 'T-9', 'reason': 'not deployed'}]
     out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([], left)}})
@@ -68,11 +71,13 @@ def test_prepare_nothing_live_returns_left():
     assert 'left out T-9: not deployed' in out['logs']
 
 
+@pytest.mark.real
 def test_args_not_json_named_error():
     out = run_workflow('testy.js', '{"select": ', {})
     assert out['error'].startswith('args not JSON (') and 'lead.md "testy.js args"' in out['error'] and out['calls'] == [], out
 
 
+@pytest.mark.real
 def test_prepstep_waiting_reruns_in_one_agent():   # slow is no break: WAITING reruns inside an agent on the step model, never the retry model
     wait = {'ok': False, 'output': 'WAITING prepare still running (pid 1, log x.log): run the same command again'}   # -Wait WAITING exits 4
     out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
@@ -150,6 +155,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
 
 
 @pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup', 'retry-keeps-its-fails', 'resume-skips-saved'])
+@pytest.mark.real
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
     assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
@@ -168,6 +174,7 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert fg and all('as `<command>; echo EXIT=$?`' in p and 'never rerun it' in p and 'the EXIT= line stays out of the output' in p for p in fg), fg[:1]
 
 
+@pytest.mark.real
 def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy runs the commands; its failure: a checky lead with the FIX rule
     args, replies = RUNS[0][0], {**RUNS[0][1], 'close:F1': {'ok': False, 'output': 'EXIT=1 FAILED C9 no row'}, 'close-retry:F1': STEP}
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
@@ -177,6 +184,7 @@ def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy ru
     assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
 
 
+@pytest.mark.real
 def test_plan_past_p90_keeps_testing():   # dec-kit-ask-3: an item past its p90 keeps testing, never NOT_TESTED for time
     rec = recorded(budget='{}')
     rec = {**rec, 'output': rec['output'] + '\nPLAN ' + json.dumps({'tasks': [{'code': 'F1', 'p50': 10, 'p90': 20, 'checks': 4}], 'levers': ['api first'], 'order': ['F1']})}
@@ -185,6 +193,7 @@ def test_plan_past_p90_keeps_testing():   # dec-kit-ask-3: an item past its p90 
     assert 'p90 20' in test and 'Past the p90 with checks left: keep testing them' in test and 'not running on' not in test, test
 
 
+@pytest.mark.real
 def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps / runOf: envFixWaitMinutes N = N one-minute decide wait steps
     args, replies = RUNS[1][0], dict(RUNS[1][1])
     replies['envfix-wait:L1'] = [{'ok': False, 'output': 'PENDING envfix-abc'}] * 3
@@ -193,6 +202,7 @@ def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps /
     assert len(waits) == 3 and all('decide wait -Id envfix-abc -MaxMinutes 1' in p for p in waits), out
 
 
+@pytest.mark.real
 def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt goes to Bash as written: its relaunch note holds no <...>
     from conftest import SRC
     with open(f'{SRC}/workflows/buildy.js', encoding='utf-8') as f:
@@ -223,6 +233,7 @@ def verdicts(applied=(), proposed=(), rejected=(), report='/r/x.md'):
     return {'applied': list(applied), 'proposedForApproval': list(proposed), 'rejected': list(rejected), 'report': report}
 
 
+@pytest.mark.real
 def test_learny_five_phases_land_only_fix_verdicts():
     route = {'digest': '/d/digest-1-kit.md', 'kit': 2, 'areas': [{'area': 'bossy', 'digest': '/d/digest-1-bossy.md', 'n': 2}], 'dropped': 1, 'faults': 0, 'ask': '', 'judges': 2, 'booked': 4, 'pending': 0}
     out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {

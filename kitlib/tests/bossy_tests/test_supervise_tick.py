@@ -55,6 +55,7 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     assert sv.supervise(ack='') == 2 and "-Ack '<flag start>'" in capsys.readouterr().out   # a bare -Ack names the form, no report (learn 2026-12-22)
 
 
+@pytest.mark.real
 def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):
     from bossy.lib import supervise as sv
     from crafty.lib import supervise_report as srep
@@ -257,6 +258,7 @@ def test_shell_transcripts_flag_a_shared_command(kit_env, tmp_path, monkeypatch)
     assert sr.find_shell_transcripts(want)['11']['shared'] is True
 
 
+@pytest.mark.real
 def test_land_kept_while_dir_tests_run(tmp_path):
     from bossy.lib import kit_admin
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
@@ -438,6 +440,7 @@ def test_push_gate_areas_bisect_to_the_culprit(kit_env):
     assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), red) is b
 
 
+@pytest.mark.real
 def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys, origin_clone):
     from bossy.lib import kit_admin as ka
     g = lambda d, *a: git(d, *a).stdout.strip()

@@ -4,10 +4,13 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area orphans-pushed. Exit code
 import datetime, os, re
 import os.path as osp
 
+import pytest
+
 from bossy.lib import orphans
 from helpers import git
 
 
+@pytest.mark.real
 def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch, origin_clone):
     org, kc = origin_clone(seed=True)
     old = {'GIT_COMMITTER_DATE': (datetime.datetime.now() - datetime.timedelta(hours=3)).isoformat()}
@@ -40,6 +43,7 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch, or
     assert git(org, 'ls-tree', '-r', '--name-only', 'kit/ck2').stdout.split() == ['n.txt'] and (c2 / 'deploy.PFX').exists()
 
 
+@pytest.mark.real
 def test_the_land_train_branch_is_no_orphan(kit_env, origin_clone):
     org, kc = origin_clone(seed=True)
     old = {'GIT_COMMITTER_DATE': (datetime.datetime.now() - datetime.timedelta(hours=3)).isoformat()}
@@ -74,6 +78,7 @@ def test_the_land_train_branch_is_no_orphan(kit_env, origin_clone):
     assert not orphans.content_landed(str(kc), 'kit/ren', 'main')
 
 
+@pytest.mark.real
 def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, origin_clone):
     """bossy.py orphan done: a branch checked and kept out of main (pre-rewrite history) leaves the ORPHAN flags; a new commit reopens it."""
     org, kc = origin_clone(seed=True)

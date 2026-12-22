@@ -24,6 +24,7 @@ def crafty(kit, *a):
     return entry(kit, 'crafty', *a)
 
 
+@pytest.mark.real
 def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branch (moved from test_crafty.py: its token cap)
     from helpers import git, set_json
     od, cfg = tmp_path / 'ondeploy', os.path.join(module_kit, 'skills', 'crafty', 'kit.local.json')

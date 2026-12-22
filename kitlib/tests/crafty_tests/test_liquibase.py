@@ -49,6 +49,7 @@ def lbcheck(k, master, since):
     return entry(k, 'crafty', 'lbcheck', master, since, script='devtools.py')
 
 
+@pytest.mark.real
 def test_lbcheck_default(lb):
     k, _, m, _ = lb
     r = lbcheck(k, m, '0')
@@ -56,6 +57,7 @@ def test_lbcheck_default(lb):
     assert 'ISSUES 1' in r.out
 
 
+@pytest.mark.real
 def test_lbcheck_default_nothing(lb):
     k, _, m, _ = lb
     r = lbcheck(k, m, '20240102000000')
@@ -69,6 +71,7 @@ def legacy(lb):
     return lb
 
 
+@pytest.mark.real
 def test_lbcheck_rules(legacy):
     k, _, m, _ = legacy
     r = lbcheck(k, m, '20240102000000')
@@ -78,12 +81,14 @@ def test_lbcheck_rules(legacy):
     assert r.returncode == 1 and 'b5:' not in r.out
 
 
+@pytest.mark.real
 def test_lbcheck_older_replayed(legacy):
     k, _, m, _ = legacy
     r = lbcheck(k, m, '20250101000000')
     assert r.returncode == 0 and 'ISSUES 0' in r.out
 
 
+@pytest.mark.real
 def test_lbcheck_changed_scope(lb, tmp_path):
     """lb_check lists the changelogs a branch adds past its merge-base with the MR target (repos[].target, else origin/HEAD); with no target ref, the files of the date window."""
     import subprocess
@@ -155,6 +160,7 @@ def check_migrations(k, d, *extra):
     return entry(k, 'crafty', 'check', '-Dir', d, '-Step', 'migrations', *extra)
 
 
+@pytest.mark.real
 def test_check_runs_lbcheck(legacy):
     k, repo, _, cfg = legacy
     (repo / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
@@ -165,6 +171,7 @@ def test_check_runs_lbcheck(legacy):
     assert r.returncode == 1 and '[check] liquibase:' in r.out and 'ISSUES 4' in r.out, r.out
 
 
+@pytest.mark.real
 def test_check_tool_unset(legacy):
     k, repo, _, cfg = legacy
     if not (repo / '.git').exists():
@@ -177,6 +184,7 @@ def test_check_tool_unset(legacy):
     assert r.returncode == 0 and 'no migration tool configured' in r.out and 'ISSUES' not in r.out
 
 
+@pytest.mark.real
 def test_check_tool_no_adapter(legacy):
     k, repo, _, cfg = legacy
     if not (repo / '.git').exists():
@@ -193,6 +201,7 @@ def test_check_tool_no_adapter(legacy):
 @pytest.mark.parametrize('files,n', [({'db/migrate/20240101000000_x.rb': 'def change; end', 'CHANGELOG.md': 'x', 'database/migrations/2024_01_01_000000_x.php': '<?php'}, 2),
                                      ({'alembic/versions/a1_x.py': 'x', 'prisma/migrations/1_x/migration.sql': 'x', 'db/migration/V1__x.sql': 'x'}, 5)],
                          ids=['other-tools', 'flyway-alembic-prisma'])
+@pytest.mark.real
 def test_check_unrun_other_tools(lb, files, n, tmp_path_factory):
     k, _, _, cfg = lb
     ud = tmp_path_factory.getbasetemp() / 'unrun-repo'

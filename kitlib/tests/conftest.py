@@ -4,8 +4,8 @@ Layout (lint NAME-TESTPREFIX): kitlib/<pkg>/[lib|adapters|vendors/]<module>.py -
 A test is test_<unit>_<behaviour>: a feature case, never one per bug (lint TEST-BUGNAME). A file's folder gives its marker (<pkg>_tests -> <pkg>); its basename its area (test_<name> -> <name>, _ as -).
 State: in-process tests write only under kit_env / kit (never the real .state); shared helpers live here or in helpers.py, never per file.
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
-git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
-Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per run
+git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / entry, git_kit, mysqld), a few per area.
+Lint TEST-REAL refuses a test using run / entry / git_kit / mysqld, a kit copy or a child process (directly or one level down) without the mark. Kit copies come from one template per run
 (kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test; kit_tests.py leases each xdist worker a test slot (_kit/test_slots.py): its kit copies and git_kit checkout live there across runs (slot_git). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
@@ -689,22 +689,7 @@ def mysqld():
         yield srv
 
 
-# ---- area core tests: a CLI verb still pending in its entry, a vendor CLI faked behind _kit.proc.run_exe, a config layer in place
-@pytest.fixture
-def cli(run):
-    """cli('crafty', 'tracker', ...) = run(...); a verb its entry still maps to 'pending:<area>' -> xfail 'awaiting <area> porter'."""
-    def _cli(skill, *args, **kw):
-        r = run(skill, *args, **kw)
-        m = re.search(r'not ported yet \(porter area ([\w-]+)', r.stderr or '')
-        if r.returncode == 2 and m:
-            pytest.xfail(f'awaiting {m.group(1)} porter: {skill} {args[0] if args else ""}')
-        stub = re.search(r'NotImplementedError: (_kit\.\w+): area (\w+)', r.stderr or '')
-        if r.returncode == 1 and stub:   # a ported verb reached a contract stub
-            pytest.xfail(f'awaiting {stub.group(2)} porter: {stub.group(1)} ({skill} {args[0] if args else ""})')
-        return r
-    return _cli
-
-
+# ---- area core tests: a vendor CLI faked behind _kit.proc.run_exe, a config layer in place
 @pytest.fixture
 def fake_exe(monkeypatch):
     """fake_exe('gh', answer) -> calls ['gh <args>']: _kit.proc.run_exe of that program returns answer(args, stdin) (str | (code, out, err)

@@ -30,15 +30,13 @@ def test_scratch_trees_are_kit_copies_and_test_temps_only(tmp_path):
     assert not scratch_trees(str(tmp_path / 'deep'))   # past 3 levels: an agent's own work, kept
 
 
-def test_root_strays_are_untracked_root_files_not_local_only(tmp_path):
-    import subprocess
-    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
-    for rel in ('download.txt', 'mine.json', '.hidden-ignored', 'sub/x.txt'):
+def test_root_strays_are_untracked_root_files_not_local_only(tmp_path, fake_exe):
+    for rel in ('download.txt', 'mine.json', '.gitignore', 'sub/x.txt'):
         (tmp_path / rel).parent.mkdir(exist_ok=True)
         (tmp_path / rel).write_text('x')
-    (tmp_path / '.gitignore').write_text('.hidden-ignored\n')
+    calls = fake_exe('git', lambda a, _in: 'download.txt\nmine.json\n.gitignore\nsub/x.txt\ngone.txt\n')   # git's untracked, not-ignored list
     got = {p.replace('\\', '/').rsplit('/', 1)[1] for p in cleanup.root_strays(str(tmp_path), ['mine.json'])}
-    assert got == {'download.txt', '.gitignore'}   # a subfolder, an ignored and a localOnly file stay
+    assert got == {'download.txt', '.gitignore'} and calls[0].endswith('ls-files --others --exclude-standard')   # a subfolder, a gone and a localOnly file stay
 
 
 def test_gone_removes_read_only_files(tmp_path):

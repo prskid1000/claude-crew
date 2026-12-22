@@ -130,6 +130,7 @@ def test_os_files_links_memo_procs(kit_env, tmp_path):
     assert os_.resolve_tool('no-such-tool-xyz', 'python', 'python3') and os_.resolve_tool('no-such-tool-xyz') is None
 
 
+@pytest.mark.real   # a real process tree
 @pytest.mark.skipif(os.name != 'nt', reason='Windows only')
 def test_kill_tree_child_first():
     import psutil, subprocess, time
@@ -340,6 +341,7 @@ def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
     assert os_.unsafe_flag('Claude') == '--dangerously-skip-permissions' and os_.unsafe_flag('x') == ''
 
 
+@pytest.mark.real   # the OS change event and an ended pid
 def test_wait_change_wakes_on_a_rename_and_ends_at_its_time(tmp_path, monkeypatch):
     import threading
     import time

@@ -158,6 +158,7 @@ def moved(mk):
     return kd, cf, ld
 
 
+@pytest.mark.real
 def test_config_apply_backup(mk, moved):
     kd, cf, _ = moved
     cc = osp.join(kd, 'cfg-copy.json')
@@ -176,12 +177,14 @@ def test_dry_run(mk, moved):
     assert not osp.exists(f'{ld}/mysql-docs') and not osp.exists(f'{ld}/mysql-docs.ini')
 
 
+@pytest.mark.real
 def test_apply_and_only_refused(mk, moved):
     _, cf, ld = moved
     assert mbm(mk, '-Lanes', ld, '-Bin', ld, '-ConfigFile', cf, '-Apply').returncode == 1
     assert '-Only is a trial: pass a scratch -Lanes' in mbm(mk, '-Bin', ld, '-ConfigFile', cf, '-IniFrom', f'{ld}/mysql-docs2.ini', '-Only', 'testtenant').out
 
 
+@pytest.mark.real
 def test_no_basemove_config(mk, moved):
     kd, _, ld = moved
     c0 = set_json(osp.join(kd, 'bare.local.json'), {})
@@ -289,6 +292,7 @@ def ren(mk):
     return {'kd': kd, 'p': p, 'ln': ln, 'wl': wl, 'lg': lg, 'rc': rc, 'pf': pf, 'a': a, 'before': target_keys(pf)}
 
 
+@pytest.mark.real
 def test_rename_apply_rollback(mk, ren):
     R = ren
     ln, wl, lg, kd = R['ln'], R['wl'], R['lg'], R['kd']
@@ -310,6 +314,7 @@ def test_rename_apply_rollback(mk, ren):
     assert target_keys(R['pf']) == R['before']
 
 
+@pytest.mark.real
 def test_rename_rerun_bird(mk, ren):
     R = ren
     ln, wl, lg, kd = R['ln'], R['wl'], R['lg'], R['kd']
@@ -337,6 +342,7 @@ def nn(mk, ren):
                                                                                        'desk': {'lanes': {'max': 1}}}}})
 
 
+@pytest.mark.real
 def test_rename_ids_nn(mk, ren, nn, kit_conf):
     from envy.lib import verbs
     R = ren
@@ -356,6 +362,7 @@ def test_rename_ids_nn(mk, ren, nn, kit_conf):
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='an open file blocks a move only on Windows')
+@pytest.mark.real
 def test_rename_fails_midway(mk, ren, nn):
     R = ren
     wl, lg, ln = R['wl'], R['lg'], R['ln']
@@ -378,6 +385,7 @@ open(d + '/held', 'w').close(); time.sleep(60)
 '''
 
 
+@pytest.mark.real
 def test_mysqld_lock_takeover(tmp_path, capsys):
     import mysqld
     got = []
@@ -435,6 +443,7 @@ def test_mysqld_exit_holder(tmp_path):
     assert len(row) >= 3 and not [k for k in row if k not in keys], (row, keys)
 
 
+@pytest.mark.real
 def test_mysqld_nested_home(tmp_path, monkeypatch):
     import mysqld
     outer = mysqld.mysql_home()

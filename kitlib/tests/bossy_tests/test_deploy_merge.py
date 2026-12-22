@@ -410,6 +410,7 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     assert dm.deploy_merge(repo='/repo', to='prod', from_='main', decision='d') == 7
 
 
+@pytest.mark.real   # real git: the pick applies or refuses a patch on the deploy tip
 def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, origin_clone):
     """deploy pick: a merged main-line MR's squash commit lands on the deploy branch tip (no worktree), pushed as deploy/<env>-pick-<iid>,
     the MR into the deploy branch opened and handed to deploy merge's cherry-pick path; a commit that does not apply is refused, nothing pushed."""
@@ -485,15 +486,14 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     assert track.find_task_mrs('T7', ['w']) == ['w!4', 'w!5'] and calls[1:] == ['#T7', '']
 
 
-def test_merge_commit_prose_passes():
+def test_merge_commit_prose_passes(kitbag, monkeypatch, capsys):
     """kitbag.py prose: a long git merge subject (kind merge-commit) and the rendered conflict commit (kind commit) both pass."""
-    import os.path as osp, subprocess, sys
-    kb = [sys.executable, '-X', 'utf8', osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib', 'bossy', 'kitbag.py')]
-    run = lambda a, s: subprocess.run(kb + a, input=s, capture_output=True, text=True, encoding='utf-8', timeout=60)
-    assert run(['prose', '--kind', 'merge-commit', '-'], "Merge branch 'feature/long-branch-name-for-testing' into deploy/staging-longer-name").returncode == 0
-    body = run(['doc', 'render', 'merge-commit', '--set', 'from=master', '--set', 'to=falcon-staging-mobile-support-shop-app', '--set', 'conflicts=true'], None)
-    r = run(['prose', '--kind', 'commit', '-'], body.stdout)
-    assert body.returncode == 0 and r.returncode == 0, r.stdout + r.stderr
+    import io
+    monkeypatch.setattr('sys.stdin', io.StringIO("Merge branch 'feature/long-branch-name-for-testing' into deploy/staging-longer-name"))
+    assert kitbag.cmd_prose(['--kind', 'merge-commit', '-']) == 0
+    rc = kitbag.plugin('docs').cmd_doc(['render', 'merge-commit', '--set', 'from=master', '--set', 'to=falcon-staging-mobile-support-shop-app', '--set', 'conflicts=true'])
+    monkeypatch.setattr('sys.stdin', io.StringIO(capsys.readouterr().out))
+    assert not rc and kitbag.cmd_prose(['--kind', 'commit', '-']) == 0, capsys.readouterr().out
 
 
 @pytest.fixture

@@ -23,6 +23,7 @@ def test_clock_phase():
     assert clock_phase('crafty.py', 'check', {'Step': 'e2e'})['phase'] == 'local'
 
 
+@pytest.mark.real   # the entry wrapper writes the clock rows
 def test_clock_rows(module_kit, monkeypatch):
     set_json(osp.join(module_kit, '.state', 'tasks', 'T7.json'), {'task': 'T7', 'schemaVersion': 1})
     for a in (['proof', 'T7'], ['docgaps'], ['mr', 'T7', '--check']):
@@ -159,6 +160,7 @@ def test_gate_wait_go_on(kit_env):
 
 
 # ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
+@pytest.mark.real   # devtools render end to end
 def test_wave_brief_split(module_kit, tmp_path):
     def case(nm, ags, ov=''):
         j, md = set_json(tmp_path / f'{nm}.json', {'name': nm, 'today': 'x', 'mandate': ['m'], 'task': 'T1', 'overlaps': ov, 'agents': ags}), tmp_path / f'{nm}.md'
@@ -222,6 +224,7 @@ def test_pending_ask_finds_an_open_ask_by_task_or_mr():
     assert pa(None, 'grp/web!7', recs, tr) == 'd-2' and pa(None, 'grp/api!9', recs, tr) == 'd-3' and pa(None, 'grp/web!8', recs, tr) == ''
 
 
+@pytest.mark.real   # kitbag.py naming reads the kit copy's config
 def test_naming_tags_dev_env(module_kit):
     cfg = osp.join(module_kit, 'skills', 'crafty', 'kit.local.json')
     with open(cfg, 'w', encoding='utf-8') as fh:
@@ -235,6 +238,7 @@ def test_naming_tags_dev_env(module_kit):
     assert "flow tag 'staging': not in the vocabulary" in bad.stdout + bad.stderr
 
 
+@pytest.mark.real   # devtools precheck on a real repo
 def test_precheck_dev_env(module_kit, tmp_path):
     repo = tmp_path / 'dv-repo'
     repo.mkdir()
@@ -262,7 +266,7 @@ def test_precheck_dev_env(module_kit, tmp_path):
 
 # ---- usage limit (owner 2026-11-26): two agents of two runs hit one weekly limit -> ONE ACT; a 4 h old one none
 def test_usage_limit(kit_env, tmp_path, monkeypatch):
-    flags = kitfn('bossy.lib.supervise', 'supervise_flags_usage_limit', 'supervise')
+    flags = kitfn('bossy.lib.supervise', 'supervise_flags_usage_limit')
     txt = tmp_path / 'txul'
     for wf, model, age in (('wf_ul1', 'claude-m-a', 0), ('wf_ul2', 'claude-m-b', 0), ('wf_ul3', 'claude-m-c', 240)):
         d = txt / 's1' / 'subagents' / 'workflows' / wf
@@ -292,13 +296,10 @@ def py_val(tmp_path_factory):
 
 
 def _check_show(module_kit, d, tests):
-    r = _py(module_kit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show')
-    out = r.stdout + r.stderr
-    if 'check: not ported yet (porter area ' in r.stderr:   # cli.dispatch's exact pending marker; any other output is a result
-        pytest.xfail('awaiting crafty porter: crafty.py check')
-    return out
+    return _py(module_kit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show').out
 
 
+@pytest.mark.real   # crafty.py check -Show end to end
 def test_check_tests_folder_cases(module_kit, py_val):
     import re
     out = _check_show(module_kit, py_val, 'cases')
@@ -310,6 +311,7 @@ def test_check_tests_folder_cases(module_kit, py_val):
     assert [w for c in cmds for w in c.split() if w.startswith('cases/')] == names
 
 
+@pytest.mark.real
 def test_check_tests_folder_scripts(module_kit, py_val):
     import re
     out = _check_show(module_kit, py_val, 'validation')

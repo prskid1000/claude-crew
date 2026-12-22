@@ -1,4 +1,4 @@
-"""Test helpers shared by every test file (fixtures: conftest.py): kitfn (a verb another porter has not landed), JSON + git + import-path
+"""Test helpers shared by every test file (fixtures: conftest.py): kitfn (a kit function by module + name), JSON + git + import-path
 helpers, file trees (write_tree, rm_tree), the node harnesses (run_workflow, node_js), the GitLab-path host shim. A helper two test files need lives here, never as a per-file copy.
 Usage: `from helpers import kitfn, set_json, save_git_repo` in a kitlib/tests/<folder>/test_*.py (pytest.ini puts kitlib/tests on the path).
 Exit codes: none (functions only)."""
@@ -6,24 +6,11 @@ import json, os, subprocess, time
 import os.path as osp
 import urllib.parse
 
-import pytest
 
-
-def kitfn(module, name, area='core'):
-    """A function of the port by module + name; missing or NotImplementedError (a contract stub) = xfail 'awaiting <area> porter'.
-    Only those two outcomes become xfail: a wrong answer from a landed function stays a failure."""
+def kitfn(module, name):
+    """A kit function by module + name (lint reads the pair: a test naming a missing function is flagged); missing = the test fails."""
     import importlib
-    try:
-        fn = getattr(importlib.import_module(module), name)
-    except (ImportError, AttributeError) as e:
-        pytest.xfail(f'awaiting {area} porter: {module}.{name} ({type(e).__name__})')
-
-    def call(*a, **kw):
-        try:
-            return fn(*a, **kw)
-        except NotImplementedError as e:
-            pytest.xfail(f'awaiting {area} porter: {module}.{name} ({e})')
-    return call
+    return getattr(importlib.import_module(module), name)
 
 
 def kit_import_path(*parts):
@@ -204,14 +191,11 @@ def gitlab_shim(canned):
 
 
 def entry(kit, skill, *args, env=None, cwd=None, timeout=120, script=None):
-    """Run <kit>/skills/<skill>/<script or skill.py> with the test env -> CompletedProcess (.out = stdout + stderr); a verb its
-    porter has not landed ('not ported yet', exit 2) = xfail 'awaiting <skill> porter'."""
+    """Run <kit>/kitlib/<skill>/<script or skill.py> with the test env -> CompletedProcess (.out = stdout + stderr)."""
     import sys
     from conftest import clean_env
     home = osp.join(osp.dirname(str(kit)), 'home')
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(str(kit), 'kitlib', skill, script or f'{skill}.py'), *map(str, args)],
                        capture_output=True, text=True, encoding='utf-8', timeout=timeout, cwd=str(cwd or osp.dirname(str(kit))), env=clean_env(home, env))
     r.out = (r.stdout or '') + (r.stderr or '')
-    if r.returncode == 2 and 'not ported yet' in r.out:
-        pytest.xfail(f'awaiting {skill} porter: {" ".join(map(str, args[:2]))}')
     return r

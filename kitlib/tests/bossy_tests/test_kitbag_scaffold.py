@@ -41,6 +41,7 @@ def test_table_rows_skips_each_tables_header(kitbag):
     assert [r[0] for r in kitbag.table_rows(two)] == ['R1', 'R9']   # the second header and separator skipped
 
 
+@pytest.mark.real
 def test_agent_new_rename_remove(kc, kitbag):
     """One lifecycle: new (kit_tests.py still compiles; lint TODO-STUB holds the stub), rename (every reference), remove."""
     kb(kc, 'new', 'agent', 'zappy', '--skill', 'crafty')
@@ -62,6 +63,7 @@ def test_agent_new_rename_remove(kc, kitbag):
     assert not osp.exists(osp.join(kc, 'agents', 'zippy.md')) and not manifest(kc)['agents'].get('zippy') and 'zippy' not in text(kc, 'ROUTER.md')
 
 
+@pytest.mark.real
 def test_config_key_new_rename_remove(kc, kitbag):
     """config-key edits are span edits (the example's layout stays byte for byte); rename also moves the key in the layer file that holds it."""
     ex, loc = Path(kc, 'kitlib', 'crafty', 'kit.example.json'), Path(kc, 'skills', 'crafty', 'kit.local.json')
@@ -84,6 +86,7 @@ def test_config_key_new_rename_remove(kc, kitbag):
     f.unlink()
 
 
+@pytest.mark.real
 def test_rename_event_and_adr(kc):
     ev = manifest(kc)['events']
     e1, e2 = ev[-1], f'E{int(ev[-1][1:]) + 1}'
@@ -95,6 +98,7 @@ def test_rename_event_and_adr(kc):
     assert adr and re.search(r'kind: decision\n(?:.*\n)*\d{4}-\d\d-\d\d Budget per agent: context TODO\(new\)', text(kc, f'notes/{adr[0]}'))
 
 
+@pytest.mark.real
 def test_remove_empty_skill_refused(kc):
     count = lambda: sum(len(f) for _, _, f in os.walk(osp.join(kc, 'skills')))
     n = count()
@@ -102,6 +106,7 @@ def test_remove_empty_skill_refused(kc):
 
 
 @pytest.mark.xfail(strict=True, reason='awaiting refs porter: new adapter writes adapters/<name>.py after the switch (today _kit/vendors/secret_store.py)')
+@pytest.mark.real
 def test_new_adapter(kc):
     pj = osp.join(kc, 'kitlib', 'crafty', 'parity.json')
     kb(kc, 'new', 'adapter', 'secret-store', 'vaultx')
@@ -168,6 +173,7 @@ def test_port_target_names_a_missing_function(tmp_path, kitbag):
     assert [p[1] for p in sc.port_targets(str(tmp_path), 'skills/x.py', src)] == ['skills/x.py:3', 'skills/x.py:6', 'skills/x.py:7']
 
 
+@pytest.mark.real
 def test_refs_rewrite_keeps_ref_ok_lines(tmp_path, kitbag):
     """refs --apply: a line carrying ref-ok: is never rewritten (spec.py names spec.mjs on purpose)."""
     sc = kitbag.plugin('scaffold')

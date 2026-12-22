@@ -14,9 +14,9 @@ ENV = {'USERNAME': 'owner'}   # the clean test env has no user name: decide rule
 
 
 @pytest.fixture
-def waiver(cli, kit):
+def waiver(run, kit):
     """The approved rule id, set as the configured waiver rule; call(*args) runs `bossy decide ...`."""
-    call = lambda *a: cli('bossy', 'decide', *a, env=ENV)
+    call = lambda *a: run('bossy', 'decide', *a, env=ENV)
     out = call('rules', '-Text', 'review only: waive the local screen proof of an area, a person checks the screens')
     rid = re.search(r'APPROVED (\S+):', out.stdout + out.stderr).group(1)
     set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), {'steps': {'buildy': {'localWaiverRule': rid}}})
@@ -27,6 +27,7 @@ def _text(r):
     return r.stdout + r.stderr
 
 
+@pytest.mark.real
 def test_rule_record_is_a_word_for_its_area(waiver):
     rid, call = waiver
     rec = call('record', '-Rule', rid, '-Item', 'area-a', '-NoPublish')
@@ -37,6 +38,7 @@ def test_rule_record_is_a_word_for_its_area(waiver):
 
 @pytest.mark.parametrize('check', [('-Gate', GATES, '-Item', 'area-b'), ('-Gate', 'merge', '-Item', 'area-a'), ('-Gate', 'deploy', '-Item', 'area-a'),
                                    ('-Item', 'area-a')])
+@pytest.mark.real
 def test_rule_word_only_for_proof_and_its_item(waiver, check):
     rid, call = waiver
     did = re.search(r'RECORDED (\S+) ', _text(call('record', '-Rule', rid, '-Item', 'area-a', '-NoPublish'))).group(1)
@@ -47,12 +49,14 @@ def test_rule_word_only_for_proof_and_its_item(waiver, check):
 
 @pytest.mark.parametrize('args', [('-Rule', 'rule-nope', '-Item', 'area-a'), ('-Item', 'area-a', '-Gate', 'deploy'), ('-Item', 'area-a', '-Gate', 'scope'),
                                   ('-Item', 'area-a', '-Question', 'Waive the deploy proof for area-a?'), ()])
+@pytest.mark.real
 def test_rule_record_refuses(waiver, args):
     rid, call = waiver
     r = call('record', *(args if '-Rule' in args else ('-Rule', rid, *args)), '-NoPublish')
     assert r.returncode == 1 and _text(r).startswith('REFUSED decide record: -Rule'), _text(r)
 
 
+@pytest.mark.real
 def test_rule_id_is_a_proof_word_for_its_item(waiver):   # _rule_id_word: a waiver id in a goals doc / buildy localWaiver may name the rule itself
     rid, call = waiver
     one = call('check', '-Id', rid, '-Gate', 'proof', '-Item', 'area-a')
@@ -64,6 +68,7 @@ def test_rule_id_is_a_proof_word_for_its_item(waiver):   # _rule_id_word: a waiv
         assert r.returncode == 1 and _text(r).startswith(f'NO-WORD id {rid}: standing rule'), _text(r)
 
 
+@pytest.mark.real
 def test_rule_answer_to_a_plain_ask_is_a_proof_word(waiver, kit):   # dec-local-env-57: the waiver rule answered a no-gate ask; -Gate proof takes it
     rid, call = waiver
     ddir, now = osp.join(kit, '.runtime', 'work', 'decisions'), datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
@@ -145,6 +150,7 @@ CASES = [   # (case, held, the decide calls in order)
 ]
 
 
+@pytest.mark.real
 def test_buildy_none_ids_in_turn():
     got = node_js(HARNESS, 'buildy.js', json.dumps([c for c, _, _ in CASES]))
     assert [(g['held'], g['steps']) for g in got] == [(h, s) for _, h, s in CASES]
@@ -167,6 +173,7 @@ FIX_CASES = [   # (review-stage verdict, fix round report, its local round's ver
 ]
 
 
+@pytest.mark.real
 def test_buildy_fix_round_keeps_review_verdict():
     cases = [{'lt': lt, 'words': {'ok': ['dec-own-1'], 'fix': fix, 'round': rnd}} for lt, fix, rnd, _ in FIX_CASES]
     assert [g['held'] for g in node_js(FIX_HARNESS, 'buildy.js', json.dumps(cases))] ==[h for _, _, _, h in FIX_CASES]
@@ -188,6 +195,7 @@ WAIVED_CASES = [   # (localTest, answered ids, answer + question, [status, decis
 ]
 
 
+@pytest.mark.real
 def test_buildy_waived_block_is_none():
     cases = [{'lt': lt, 'words': {'ok': ok, **w}} for lt, ok, w, _ in WAIVED_CASES]
     assert [g['held'] for g in node_js(WAIVED_HARNESS, 'buildy.js', json.dumps(cases))] ==[w for _, _, _, w in WAIVED_CASES]
@@ -204,6 +212,7 @@ console.log(JSON.stringify({ mrs: r.mrs.map((m) => m.url), noMr: r.noMr, logs, s
 '''
 
 
+@pytest.mark.real
 def test_buildy_drops_a_built_branch_url_as_no_mr():
     """mrRefs: a branch URL is no MR (noMr, logged 'no MR yet'); MR URLs are trimmed; an all-valid list comes back as is; uniqMr keys both URL forms."""
     got = node_js(MR_HARNESS, 'buildy.js')
@@ -212,6 +221,7 @@ def test_buildy_drops_a_built_branch_url_as_no_mr():
     assert got['twice'] == [['svc-api!9920', True], ['svc-api!9921', False]]   # both URL forms: one MR, merged when any copy is
 
 
+@pytest.mark.real
 def test_buildy_refuses_a_bad_waiver_id():
     from helpers import run_workflow
     out = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'localWaiver': 'x', 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}, {})
@@ -221,6 +231,7 @@ def test_buildy_refuses_a_bad_waiver_id():
     assert 'localWaiver (a decide id' not in ok.get('error', ''), ok   # badId: a standing rule id is a waiver id
 
 
+@pytest.mark.real
 def test_buildy_reads_its_args_from_an_args_file():
     """args {argsFile} alone: its JSON is read and checked; an unreadable file is an error naming it."""
     from helpers import run_workflow
@@ -379,22 +390,22 @@ def test_env_option_change_records_against_its_word(kit_env, kit_conf, capsys):
 
 
 @pytest.mark.real
-def test_failed_deploy_run_leaves_the_word_unused(cli, kit):
+def test_failed_deploy_run_leaves_the_word_unused(run, kit):
     """deploy run of a target that fails before deploying (an awsStack row with no template) does not spend the word."""
     set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), {'repos': [{'name': 'svc', 'deploys': [{'target': 'env-b', 'awsStack': 'stack-b'}]}]})
-    call = lambda *a: cli('bossy', 'decide', *a, env=ENV)
+    call = lambda *a: run('bossy', 'decide', *a, env=ENV)
     rec = call('record', '-Gate', 'deploy', '-Item', 'env-b', '-Question', 'Deploy env-b?', '-Answer', 'yes', '-Source', 'chat', '-By', 'owner', '-NoPublish')
     did = re.search(r'RECORDED (\S+) ', _text(rec)).group(1)
-    run = cli('bossy', 'deploy', 'run', '-To', 'env-b', '-Decision', did, '-Agent', 'opsy-1', env=ENV)
-    assert 'FAILED svc -> env-b' in _text(run), _text(run)
-    cli('bossy', 'deploy', 'record', '-Env', 'env-b', env=ENV)   # a used word's session would end here
+    dr = run('bossy', 'deploy', 'run', '-To', 'env-b', '-Decision', did, '-Agent', 'opsy-1', env=ENV)
+    assert 'FAILED svc -> env-b' in _text(dr), _text(dr)
+    run('bossy', 'deploy', 'record', '-Env', 'env-b', env=ENV)   # a used word's session would end here
     later = call('check', '-Id', did, '-Gate', 'deploy', '-Item', 'env-b', '-Use', '-Agent', 'opsy-9')
     assert later.returncode == 0, _text(later)
 
 
 @pytest.mark.real
-def test_unconfigured_rule_is_refused(cli, kit):
-    call = lambda *a: cli('bossy', 'decide', *a, env=ENV)
+def test_unconfigured_rule_is_refused(run, kit):
+    call = lambda *a: run('bossy', 'decide', *a, env=ENV)
     rid = re.search(r'APPROVED (\S+):', _text(call('rules', '-Text', 'another rule: waive the local screen proof'))).group(1)
     r = call('record', '-Rule', rid, '-Item', 'area-a', '-NoPublish')
     assert r.returncode == 1 and 'RECORDED' not in _text(r)

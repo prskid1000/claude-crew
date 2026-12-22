@@ -57,6 +57,7 @@ def test_envy_reads_shared_params(kit_env, monkeypatch):
     assert procs.get_keep_free_from([], 100.0)['gb'] == 20.0
 
 
+@pytest.mark.real
 def test_envy_stop_waits_for_exit(kit_env):
     """procs _wait_gone returns only after a killed process exited (a dying JVM still lists its port); gone, 0 and reused pids are not waited on."""
     import subprocess, sys, time

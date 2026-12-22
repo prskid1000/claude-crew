@@ -6,6 +6,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 
 def test_top_level_key_missing_but_found_deeper(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
@@ -208,6 +210,7 @@ def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
     assert 'rule agent-id' in run('export CLAUDE_AGENT=devy-b; python -X utf8 devtools.py cases add T1 c.json')   # quoted tool output names nobody
 
 
+@pytest.mark.real
 def test_import_misses(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     (tmp_path / 'bossy').mkdir()
@@ -378,6 +381,7 @@ def test_devtools_loads_under_a_free_name():
     assert mod.auto_merge.__qualname__.startswith('wrap_merge')   # plugins patched the module, not a copy
 
 
+@pytest.mark.real
 def test_guessed_module_names_and_cut_refs(tmp_path):
     import subprocess
     gs = importlib.import_module('crafty.lib.guard_scripts')

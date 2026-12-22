@@ -156,21 +156,18 @@ def test_github_tracker_comment_ids_edit_delete_and_move(kit_conf, fake_exe):
 
 
 @pytest.mark.real
-def test_tracker_comment_file_is_the_body(cli, tmp_path):
+def test_tracker_comment_file_is_the_body(run, tmp_path):
     f = tmp_path / 'c.md'
     f.write_text('body text\n', encoding='utf-8')
-    r = cli('crafty', 'tracker', 'comment', 'o/r#12', '-File', str(f), '-Kind', 'comment-deploy', '-ProseOk', 'x', '-DryRun', env={'KIT_TRACKER_TYPE': 'github'})
+    r = run('crafty', 'tracker', 'comment', 'o/r#12', '-File', str(f), '-Kind', 'comment-deploy', '-ProseOk', 'x', '-DryRun', env={'KIT_TRACKER_TYPE': 'github'})
     assert 'issue comment 12 -R o/r --body "body text' in r.stdout + r.stderr
 
 
 def test_ci_parse_url(kit_env):
-    invoke = kitfn('_kit.adapters', 'invoke', 'core')
+    invoke = kitfn('_kit.adapters', 'invoke')
     got = []
     for tx in ('job `unit` of [run](https://github.com/o/r/actions/runs/77)', 'https://github.com/o/r/actions/runs/77/job/9'):
-        try:
-            u = invoke('ci', 'github', 'parseUrl', {'text': tx}) or {}
-        except LookupError:
-            pytest.xfail('awaiting core porter: _kit.vendors.ci_github')
+        u = invoke('ci', 'github', 'parseUrl', {'text': tx}) or {}
         got.append(f"{u.get('run') or ''}/{u.get('job') or ''}")
     assert ' '.join(got) == '77/ 77/9'
 
@@ -206,13 +203,13 @@ HINT = 'inTest only after a deploy: use promoted for merged work'
 
 
 @pytest.fixture
-def tr(kit, cli):
+def tr(kit, run):
     """tr('status', id, ...) -> CompletedProcess of crafty tracker on the local tracker; tr.new(key, ...) -> a task id at promoted."""
     with open(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
         json.dump(INTEST_CONF, fh)
 
     def t(*a):
-        return cli('crafty', 'tracker', *a, env={'KIT_TRACKER_TYPE': 'none'})
+        return run('crafty', 'tracker', *a, env={'KIT_TRACKER_TYPE': 'none'})
 
     def new(key, name, parent='', promote=True):
         r = t('create', '-Key', key, '-List', 'L1', '-Name', name, '-Description', 'd', *(['-Parent', parent] if parent else []))
@@ -234,6 +231,7 @@ def _track(kit, monkeypatch, task, mrs):
     jsonio.update_task_index(task, lambda x: x.update(track={'task': task, 'mrs': mrs}))
 
 
+@pytest.mark.real
 def test_intest_refused_without_deploy(tr):
     it1 = tr.new('qa-fx-tracker-intest', 'T intest')
     raw = tr('status', it1, 'for test')
@@ -254,6 +252,7 @@ def test_set_tracker_status_internal_proof(kit_conf):
     assert kitfn('_kit.tracker', 'get_task')(tid, fresh=True)['status'] == 'in test'
 
 
+@pytest.mark.real
 def test_intest_allowed_after_recorded_deploy(tr, kit):
     add_deploy_record(kit, 'stage')
     it2 = tr.new('qa-fx-tracker-intest2', 'T intest 2', promote=False)
@@ -262,6 +261,7 @@ def test_intest_allowed_after_recorded_deploy(tr, kit):
     assert 'only after a deploy' not in tr.out(ok) and tr.status(it2) == 'in test' and 'only after a deploy' in tr.out(forge)
 
 
+@pytest.mark.real
 def test_intest_needs_every_tracked_mr(tr, kit, monkeypatch):
     add_deploy_record(kit, 'stage')
     it3 = tr.new('qa-fx-tracker-intest3', 'T intest 3')
@@ -275,6 +275,7 @@ def test_intest_needs_every_tracked_mr(tr, kit, monkeypatch):
     assert 'not set' not in m2 and tr.status(it3) == 'in test'
 
 
+@pytest.mark.real
 def test_intest_match_forms(tr, kit, monkeypatch):
     it4 = tr.new('qa-fx-tracker-intest4', 'T intest 4')
     _track(kit, monkeypatch, it4, ['web!5,web!6'])
@@ -283,11 +284,13 @@ def test_intest_match_forms(tr, kit, monkeypatch):
     assert r.returncode == 0 and 'not set' not in tr.out(r) and tr.status(it4) == 'in test'
 
 
+@pytest.mark.real
 def test_raw_board_name_echo(tr):
     it1 = tr.new('qa-fx-tracker-intest', 'T intest')
     assert "'failed testing' -> failedTesting" in tr.out(tr('status', it1, 'failed testing'))
 
 
+@pytest.mark.real
 def test_refused_child_keeps_parent_out(tr):
     ip = tr.new('qa-fx-tracker-intest-p', 'P intest', promote=False)
     ic = tr.new('qa-fx-tracker-intest-c', 'C intest', parent=ip)
