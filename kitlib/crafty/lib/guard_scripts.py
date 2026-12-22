@@ -8,7 +8,7 @@ file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L29-444 helpers · L447-1575 json walk · L1578-1616 edits · L1619-2152 commands · L2154-2211 agent id ·
-  L2213-2263 reads · L2265-2933 base tools"""
+  L2213-2263 reads · L2265-2935 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2889,6 +2889,8 @@ def check_base_tools(a, verb=None):
                         gc = git_cap()
                         hit['cap'], hit['n'] = f'{base_} | head -n {gc}', gc   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
                         hit['more'] = 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p'
+                    elif bash and len(pipe) > 1 and not big_git and not to_file:   # a file diff | head -n 300: no rewrite, no hint (revy 12-22)
+                        say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
     tv = ti.get('timeout')

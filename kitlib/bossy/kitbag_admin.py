@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23-68 helpers · L70-179 setup · L181-460 config · L462-669 recover · L672-721 release · L723-843 cost · L845-930 scan ·
-  L932-1265 faults · L1267-1386 popups · L1388-1421 characters · L1423-1574 tools · L1576-1671 org layer
+  L932-1275 faults · L1277-1396 popups · L1398-1431 characters · L1433-1584 tools · L1586-1681 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1205,18 +1205,24 @@ def json_shape(v, depth, pad=''):
     return [f'{pad}{type(v).__name__} {v!r}'[:80]]
 
 def json_get(v, path):
-    """(value, '') at a dotted path (key, list index, or key=value: the first list item whose key holds value), else (None, the segment that missed)."""
-    for seg in (s for s in path.split('.') if s):
-        k, eq, want = seg.partition('=')
-        if isinstance(v, list) and eq:
-            hit = [x for x in v if isinstance(x, dict) and str(x.get(k)) == want]
-        elif isinstance(v, list) and re.fullmatch(r'-?\d+', seg):
-            hit = [v[int(seg)]] if -len(v) <= int(seg) < len(v) else []
+    """(value, '') at a dotted path (key, list index, or key=value: the first list item whose key holds value as JSON spells it), else (None, the
+    segment that missed); the longest run of segments matches first (dotted keys usage.context.x, dotted values path=a/b.py)."""
+    segs, i = [s for s in path.split('.') if s], 0
+    while i < len(segs):
+        for j in range(len(segs), i, -1):
+            seg = '.'.join(segs[i:j])
+            k, eq, want = seg.partition('=')
+            if isinstance(v, list) and eq:
+                hit = [x for x in v if isinstance(x, dict) and k in x and (x[k] if isinstance(x[k], str) else json.dumps(x[k])) == want]
+            elif isinstance(v, list) and re.fullmatch(r'-?\d+', seg):
+                hit = [v[int(seg)]] if -len(v) <= int(seg) < len(v) else []
+            else:
+                hit = [v[seg]] if isinstance(v, dict) and seg in v else []
+            if hit:
+                v, i = hit[0], j
+                break
         else:
-            hit = [v[seg]] if isinstance(v, dict) and seg in v else []
-        if not hit:
-            return None, seg
-        v = hit[0]
+            return None, segs[i]
     return v, ''
 
 def shape_get(doc, paths):
@@ -1227,7 +1233,11 @@ def shape_get(doc, paths):
     except Exception:
         cap = 24000
     rc = 0
-    for p in (x.strip() for x in paths.split(',') if x.strip()):
+    for p in (x.strip() for x in paths.split(',') if x.strip()):   # a comma inside a key or value cannot be named
+        if cap <= 0:
+            print(f'== {p}: not shown, the output cap is reached (ask for it alone)')
+            rc = 1
+            continue
         v, miss = json_get(doc, p)
         if miss:
             print(f'== {p}: no {miss!r} (kitbag.py shape <file> lists the keys)')
@@ -1235,7 +1245,7 @@ def shape_get(doc, paths):
             continue
         t = v if isinstance(v, str) else json.dumps(v, indent=1, ensure_ascii=False)
         print(f'== {p}\n{t[:cap]}' + (f'\n... {len(t) - cap} more characters cut: a deeper --get path' if len(t) > cap else ''))
-        cap = max(0, cap - len(t))
+        cap = max(0, cap - len(t) - len(p) - 4)
     return rc
 
 def cmd_shape(a):

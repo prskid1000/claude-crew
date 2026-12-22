@@ -548,6 +548,8 @@ def test_shape_get_paths(mods):
     d = {'agents': [{'id': 'A', 'f': [1]}, {'id': 'B', 'f': [2, 3]}]}
     jg = mods[1].json_get
     assert jg(d, 'agents.id=B.f.-1') == (3, '') and jg(d, 'agents.0.id') == ('A', '') and jg(d, 'agents.id=C.f') == (None, 'id=C') and jg(d, 'x') == (None, 'x')
+    e = {'a.b': 1, 'fs': [{'p': 'x/y.py', 'n': 2}, {'done': True}, {'o': 1}]}   # dotted keys and values; JSON spelling; no key: no match
+    assert jg(e, 'a.b') == (1, '') and jg(e, 'fs.p=x/y.py.n') == (2, '') and jg(e, 'fs.done=true') == ({'done': True}, '') and jg(e, 'fs.p=None')[0] is None
 
 
 def test_clock_parse_hits(mods):
