@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-130 helpers · L133-248 work · L251-270 slot · L273-337 records · L340-375 flags · L378-410 status agents ·
-  L413-435 verb"""
+Sections: L30-134 helpers · L137-252 work · L255-274 slot · L277-341 records · L344-383 flags · L386-418 status agents ·
+  L421-443 verb"""
 import datetime, json, os, re, time
 import os.path as osp
 from typing import Literal
@@ -90,11 +90,15 @@ def _holder_state(r):
 
 
 def _own_holder(r):
-    """_holder_state of a row whose holder process is its own; None for a subagent's row (its transcript, recorded at beat, is not
-    its caller session's: the shared session process outlives it, so only its beat and transcript tell)."""
+    """_holder_state of a row whose holder process is its own. A subagent's row (its transcript, recorded at beat, is not its caller
+    session's) shares that process: held while it lives and the row beat or wrote within 3 x idle.beatMinutes (a crew wait, as
+    leases.live), else None (a finished subagent that never left)."""
     tx, cs = str(r.get('transcript') or ''), str(r.get('callerSession') or '')
     if cs and str(r.get('type') or '') != 'coordinator' and osp.splitext(osp.basename(tx))[0] != cs:
-        return None
+        if _holder_state(r) is not True:
+            return None
+        ages = [m for m in (util.minutes_since(r.get('beat')),) if m is not None] + ([(time.time() - osp.getmtime(tx)) / 60] if tx and osp.isfile(tx) else [])
+        return True if ages and min(ages) < 3 * util.fparam('idle.beatMinutes', 20) else None
     return _holder_state(r)
 
 
@@ -344,8 +348,12 @@ RESCUE_SEC = 180   # one rescue's worst case: commit (60 s, the pre-commit lint 
 def supervise_prefetch_orphans(sw=None):
     """An -AutoFix sweep's scan and rescue run first (prefetch), while RESCUE_SEC of the budget is left; a rescue starts only then
     (12-22: rescues in live kitties' worktrees made a 298 s flags step; the flags step starts with ~170 s of 240 left)."""
-    if sw is not None and sw.auto_fix and paths.KIT_DIR:
-        orphan_work(auto_fix=True, kit=paths.KIT_DIR, may_rescue=lambda: sw.deadline - time.time() >= RESCUE_SEC)
+    if sw is not None and sw.auto_fix and paths.KIT_DIR and sw.within('orphans'):
+        t0 = time.time()
+        try:
+            orphan_work(auto_fix=True, kit=paths.KIT_DIR, may_rescue=lambda: sw.deadline - time.time() >= RESCUE_SEC)
+        finally:
+            sw.ran['orphans'] = round(time.time() - t0, 2)   # its learned cost and the calls log's sweep line
 
 
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):

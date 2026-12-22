@@ -143,7 +143,7 @@ def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch)
     monkeypatch.setattr(orphans, 'orphan_work', lambda **k: got.append(k['may_rescue']() if k.get('may_rescue') else k.get('auto_fix')))
     monkeypatch.setattr(orphans.paths, 'KIT_DIR', str(tmp_path))
     for left in (150, 300):
-        sw = type('S', (), {'deadline': orphans.time.time() + left, 'auto_fix': True})()
+        sw = type('S', (), {'deadline': orphans.time.time() + left, 'auto_fix': True, 'ran': {}, 'within': lambda s, n: True})()
         orphans.supervise_prefetch_orphans(sw=sw)
         orphans.supervise_flags_orphans(auto_fix=True, kit=str(tmp_path), board=[], sw=sw)
     orphans.supervise_flags_orphans(kit=str(tmp_path), board=[], sw=type('S', (), {'deadline': 0, 'auto_fix': False})())   # no -AutoFix: the flags step scans
@@ -163,6 +163,7 @@ def test_status_agents_reads_old_pid_rows(kit_env, tmp_path):
     os.utime(tx, (0, 0))   # a subagent's row carries its caller session's live process: only its own beat and transcript count
     sub = {'agent': 's', 'status': 'working', 'holderPid': os.getpid(), 'callerSession': 'sid', 'beat': '2026-01-01T00:00:00Z', 'transcript': str(tx)}
     main = dict(sub, agent='m', transcript=str(tmp_path / 'sid.jsonl'))   # a process's own agent (its session's transcript)
-    assert [r['agent'] for r in orphans._live_rows([sub, main, dict(sub, agent='c', type='coordinator'), dict(sub, agent='o', callerSession='')], now, 10)] == ['m', 'c', 'o']
+    wait = dict(sub, agent='w', beat=(now - datetime.timedelta(minutes=30)).isoformat())   # in a background wait under 3 x idle.beatMinutes: held
+    assert [r['agent'] for r in orphans._live_rows([sub, main, dict(sub, agent='c', type='coordinator'), dict(sub, agent='o', callerSession=''), wait], now, 10)] == ['m', 'c', 'o', 'w']
 
 
