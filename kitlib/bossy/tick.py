@@ -10,7 +10,7 @@ Inputs: idle.beatMinutes, board.rowHours, dashboard.collectSec; KIT_TICK_CLAUDE=
 Outputs: the server line (UP / STARTED / RESTARTED / idle) and <state>/programs/os-timer.json lastTick + result; --wait: the ACT
 lines + 'WAKE seq <n>: ...'.
 Exit codes: 0 ok · 1 the server check failed · 2 usage error.
-Sections: L28-44 state · L47-123 live · L126-186 tick
+Sections: L28-42 state · L45-121 live · L124-184 tick
 """
 import json, os, subprocess, sys, time
 import os.path as osp
@@ -37,11 +37,9 @@ def read_json(p, default=None):
 
 
 def param(key):
-    """Read raw param value from params registry/state safely without raising."""
-    try:
-        return float(kb.kit_param(key) or 0)
-    except (KeyError, ValueError, TypeError):   # a key not in params.registry.json yet: the caller's default
-        return 0.0
+    """A param as a number (_kit.params.num: env, pins, learned, registry default; 0.0 when unset)."""
+    from _kit import params
+    return params.num(key)
 
 
 # ---- live: a Claude Code process, a live session row, board agent, open run or running deploy watch

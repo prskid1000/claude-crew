@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-119 crash · L122-205 plain · L208-274 warm · L277-789 context · L792-889 idle
+Sections: L25-116 crash · L119-202 plain · L205-271 warm · L274-786 context · L789-886 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -70,15 +70,12 @@ def param(key):
 def param_obs(key, v, r):
     """kitbag.py param_obs's line (_kit.params.add_obs): learned keys only, none under params.learning off; never throws."""
     try:
-        from kit_config import kit_config
-        if str((kit_config(KIT).get('params') or {}).get('learning', 'on')) == 'off':
+        from kit_config import kit_config   # first: it puts kitlib (_kit) on sys.path
+        from _kit import params as _params
+        sp = _params.spec(key) or {'how': 'config'}
+        if sp['how'] == 'config' or str((kit_config(KIT).get('params') or {}).get('learning', 'on')) == 'off':
             return
-        with open(osp.join(KIT, 'kitlib', 'bossy', 'params.registry.json'), encoding='utf-8-sig') as h:
-            sp = str(json.load(h)['params'].get(key) or 'config')
-        if re.match(r'config\b', sp):
-            return
-        d = re.search(r'\bdefault=([\d.]+)', sp)
-        log_line({'event': 'obs', 'key': key, 'ctx': '', 'v': int(v + 0.5), 'r': r, 'd': _num(d.group(1)) if d else 0, 'w': 1}, 'params')
+        log_line({'event': 'obs', 'key': key, 'ctx': '', 'v': int(v + 0.5), 'r': r, 'd': _num(sp.get('default') or 0), 'w': 1}, 'params')
     except Exception:
         pass
 

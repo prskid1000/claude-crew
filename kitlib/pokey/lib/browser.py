@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23-83 config · L86-259 login · L262-340 browsers · L343-531 tabs · L534-665 session · L668-798 actions ·
-  L801-815 ui checks · L818-933 evidence · L936-953 cli"""
+Sections: L23-77 config · L80-253 login · L256-334 browsers · L337-526 tabs · L529-660 session · L663-793 actions ·
+  L796-810 ui checks · L813-928 evidence · L931-948 cli"""
 import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -51,12 +51,6 @@ def kit_config():
     """org < personal < machine (SETUP.md "Org layer")."""
     from crafty import kit_config as kc
     return kc.kit_config(KIT)
-
-
-def kit_param(key, default):
-    """_kit.params.param without context (crafty/kit_config.py); 0 / unknown -> default."""
-    from crafty import kit_config as kc
-    return kc.kit_param(KIT, key) or default
 
 
 def _browsers():
@@ -401,7 +395,8 @@ def _pages(browser):
 
 def sweep(browser, key, agent=''):
     """Close tabs idle past idle.graceMinutes (tabs lock); unregistered: from first sight; agent: its tabs go now (bossy release)."""
-    grace = 60000 * kit_param('idle.graceMinutes', 10)
+    from _kit import params
+    grace = 60000 * params.num('idle.graceMinutes')
     f = _tabs_file(key)
     reg, keep, now = _read_json(f, {}) or {}, {'_key': key}, int(time.time() * 1000)   # _key: file names lose '__' vs '|'
     live = closed = 0

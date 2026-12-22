@@ -1344,9 +1344,9 @@ def area_of(n):
 
 def repo_name(repo):
     """A product repo's name as notes' repos hold it: its origin's name (a worktree keeps it), else the folder name."""
-    r = proc.git(repo, 'remote', 'get-url', 'origin') if osp.exists(osp.join(repo, '.git')) else None   # never an enclosing repo's origin
-    name = r.out.strip().rstrip('/').rsplit('/', 1)[-1] if r and r.code == 0 and r.out.strip() else osp.basename(osp.abspath(repo))
-    return proj_slug(re.sub(r'\.git$', '', name))
+    from _kit import host
+    o = host.origin(repo) if osp.exists(osp.join(repo, '.git')) else None   # never an enclosing repo's origin
+    return proj_slug((o or {}).get('name') or osp.basename(osp.abspath(repo)))
 
 
 def repo_notes(name, kit=None):

@@ -115,15 +115,16 @@ def read_params(strict=False):
         return {}
 
 
-def resolve(key, default=None, context='', st=None):
-    """Resolve-KitParam: KIT_PARAM_<KEY> > config <key>[.<context>] (then a _renamed old key) > pin > learned (params.learning on) > default -> (value, source)."""
+def resolve(key, default=None, context='', st=None, kit=None):
+    """Resolve-KitParam, the one resolver (stdlib + config only): KIT_PARAM_<KEY> (0 too) > config <key>[.<context>] (then a _renamed
+    old key) > pin > learned (params.learning on) > default -> (value, source); kit: another kit's layers (kit_config.kit_param)."""
     st = st or {}
     ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
     if ev:
         return float(ev), 'env'
     olds = [o for o, n in _RENAMED.items() if n == key]   # a layer migrate has not moved yet: its old key still sets it
     for p in [key] + ([f'{key}.{context}'] if context else []) + olds:
-        c = setting(p, None)
+        c = setting(p, None, kit)
         if c is not None and isinstance(c, (int, float, bool, str)):
             return c, 'pin (kit.local.json)'
     pins = st.get('pins') or {}
@@ -133,7 +134,7 @@ def resolve(key, default=None, context='', st=None):
     if pn is not None:
         return (pn.get('value') if isinstance(pn, dict) else None), 'pin'
     e = ((st.get('byKey') or {}).get(key) or {}).get(context or '_') or {}
-    if e.get('value') is not None and str(setting('params.learning', 'on')) == 'on':
+    if e.get('value') is not None and str(setting('params.learning', 'on', kit)) == 'on':
         return float(e['value']), 'learned'
     return default, ('default (learned in shadow)' if e.get('rec') is not None else 'default')
 

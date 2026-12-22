@@ -1,10 +1,10 @@
 """kit_config.py: the kit's settings layers for hooks and pokey (SETUP.md "Org layer").
 Usage: import kit_config (sys.path holds <kit>/kitlib/crafty; adds <kit>/kitlib for _kit), then kit_config.kit_param(kit, key).
 kit_config(kit) = org (person-keyed settings dropped) < personal < machine, org _locks win (_kit.config, one home);
-kit_param(kit, key) = _kit.params.param without context: KIT_PARAM_<KEY>, a layer pin, a param pin, learned, else the registry default.
+kit_param(kit, key) = _kit.params.param without context (_kit.params.resolve: KIT_PARAM_<KEY>, a layer pin, a param pin, learned, else the registry default).
 Light imports only (hooks run it on every tool call). Exit codes: none (a module).
 
-Sections: L20-22 kit_config · L25-34 test_mark · L37-44 param_hot · L50-53 _once · L56-57 _num · L60-107 kit_param"""
+Sections: L20-22 kit_config · L25-34 test_mark · L37-44 param_hot · L50-53 _once · L56-87 kit_param"""
 import json, os, re, sys
 import os.path as osp
 
@@ -53,29 +53,12 @@ def _once(k, make):
     return _MEMO[k]
 
 
-def _num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def kit_param(kit, key):
-    """Resolve parameter key for kit path (from _kit.params when in main kit, else env pin, config pin, learned state, or default)."""
-    try:   # this kit: _kit.params.param (Get-KitParam); another kit path (tests, a worktree): the local read below
-        from _kit import params as _params, paths as _kp
-        if osp.normcase(osp.normpath(kit)) == osp.normcase(osp.normpath(_kp.KIT_DIR)):
-            return _params.param(key)
-    except (ImportError, NotImplementedError):
-        pass
-    try:   # set and not empty wins, 0 too (as _kit.params.resolve)
-        ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
-        env = float(ev) if ev else None
-    except ValueError:
-        env = None
-    if env is not None:
-        return int(env) if env.is_integer() else env
-    cfg = _once(f'cfg|{kit}', lambda: _config.effective(osp.normpath(kit)))
-    pin = cfg_at(cfg, key)
-    if _num(pin):
-        return pin
+    """_kit.params.param for a kit path: this kit's through it; another kit (tests, a worktree): _kit.params.resolve over that kit's
+    layers, param state and registry default."""
+    from _kit import params as _params
+    if osp.normcase(osp.normpath(kit)) == osp.normcase(osp.normpath(_paths.KIT_DIR)):
+        return _params.param(key)
     p = _paths.MAP
     sf = osp.join(kit, p.get('stateDir') or '.state', (p.get('durable') or {}).get('param-state') or 'params.json')
     hot = _once(f'hot|{sf}', lambda: param_hot(sf, osp.join(kit, p.get('runtimeDir') or '.runtime', (p.get('runtime') or {}).get('cache') or 'cache/', 'params-hot.json')))
@@ -94,14 +77,11 @@ def kit_param(kit, key):
         except ValueError:
             return {}
     st = hot or (_once(sf, parse_raw) if f'"{key}' in raw else {})   # a stale hot file: parse the ~1.6 MB state only for a key it names
-    v = ((st.get('pins') or {}).get(f'{key}|') or {}).get('value')
-    if v is None and str((cfg.get('params') or {}).get('learning', 'on')) != 'off':
-        v = (((st.get('byKey') or {}).get(key) or {}).get('_') or {}).get('value')
-    if _num(v):
-        return v
     rf = osp.join(kit, 'kitlib', 'bossy', 'params.registry.json')
-    m = re.search(r'default=([\d.]+)', str((_once(rf, lambda: read_json(rf, {})).get('params') or {}).get(key) or ''))
+    m = re.search(r'default=(\d+(?:\.\d+)?)', str((_once(rf, lambda: read_json(rf, {})).get('params') or {}).get(key) or ''))
+    d = (float(m[1]) if '.' in m[1] else int(m[1])) if m else 0
     try:
-        return float(m.group(1)) if m and '.' in m.group(1) else int(m.group(1)) if m else 0
-    except ValueError:
-        return 0
+        v = _params.resolve(key, d, '', st, osp.normpath(kit))[0]
+    except ValueError:   # a KIT_PARAM_<KEY> that is no number
+        v = d
+    return int(v) if isinstance(v, float) and v.is_integer() else v

@@ -20,7 +20,7 @@ Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WAR
  Coverage (tests.policy.kit, crafty testing.md Test policy): a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions
  (KIT_COV_DIR: conftest.py registers CovPlugin) and updates the map (kitbag.py tests coverage --build: the areas run, the rest kept).
 Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP).
-Sections: L46 areas and pick · L187 slots · L235 run and junit · L264 logs and receipts · L432 coverage · L507 main
+Sections: L47 areas and pick · L181 slots · L229 run and junit · L258 logs and receipts · L445 coverage · L520 main
 """
 import contextlib, datetime, json, os, re, subprocess, sys, tempfile, time
 import os.path as osp
@@ -65,17 +65,10 @@ def area_of(nodeid_or_classname):
     return mods[-1][5:].replace('_', '-') if mods else (parts[-1] if parts else '')
 
 
-def param(key, fallback, kit=KIT):
-    """Get-TestParam: KIT_PARAM_<KEY> env > registry default > fallback (no lib load)."""
-    ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
-    if ev:
-        return float(ev)
-    with contextlib.suppress(OSError, ValueError, KeyError):
-        with open(osp.join(kit, 'kitlib', 'bossy', 'params.registry.json'), encoding='utf-8') as fh:
-            m = re.search(r'default=([\d.]+)', str(json.load(fh)['params'].get(key, '')))
-            if m:
-                return float(m.group(1))
-    return fallback
+def param(key, kit=KIT):
+    """The kit under test's param (crafty/kit_config.kit_param: env, pins, learned, registry default)."""
+    from crafty.kit_config import kit_param
+    return float(kit_param(kit, key))
 
 
 def wide_ok(env=None):
@@ -89,7 +82,7 @@ def wide_ok(env=None):
 
 def refuse_wide(full, set_, n_areas, marker_run, env=None):
     """rule-full-near: the refusal text of a wide run (--full, --set, a --marker run, more than kitTests.maxAreas areas left to run, a pick too) unless wide_ok, else ''."""
-    max_areas = int(param('kitTests.maxAreas', 10))
+    max_areas = int(param('kitTests.maxAreas'))
     if (full or set_ or marker_run or n_areas > max_areas) and not wide_ok(env):
         return (f'kit_tests.py: refused (rule-full-near): {n_areas} area(s) to run; --full, --set, --marker and runs over {max_areas} areas (kitTests.maxAreas) are the '
                 'idle run\'s or a person\'s in a terminal. Run them in chunks: kit_tests.py --area <a,b,..> (at most that many each; each counts for the push gate), '
@@ -202,7 +195,7 @@ class Slots:
         w = os.environ.get('KIT_TESTS_WORKERS', '')
         want = 1 if w == '0' else int(w) if w.isdigit() else self.par   # 0: no xdist, one slot
         ram = ram_used_pct()
-        if ram is not None and ram >= param('supervise.ramCleanupPct', 85):
+        if ram is not None and ram >= param('supervise.ramCleanupPct'):
             want = 1
             say(f'kit-tests: RAM {int(ram)}% used (supervise.ramCleanupPct): 1 slot')
         since, qmax = time.time(), float(os.environ.get('KIT_TESTS_QUEUE_MINUTES') or 60)
@@ -528,7 +521,7 @@ def cov_build(cov, tree, out, kit=KIT):
 def run_chunks(areas, o, out, runner=None):
     """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0.
     A red area stops the pick; a run-level failure only (TEST-MYSQLD, TEST-ROOT: every area green) runs the later chunks too."""
-    n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
+    n, runner = max(1, int(param('kitTests.maxAreas'))), runner or run
     flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail)) if on]
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
     first, smoked = 0, False

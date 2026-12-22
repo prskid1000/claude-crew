@@ -69,6 +69,18 @@ def host_kind(hostname=''):
     return ''
 
 
+def origin(d):
+    """Checkout d's origin -> {host, path, name}: https, ssh:// and scp forms (Azure's ssh. host, v3/ and /_git/ dropped); a local
+    path origin: host ''; no origin -> None."""
+    r = _git_timed('flow.gitTimeoutSec', ['-C', d, 'remote', 'get-url', 'origin'])
+    url = r.out.strip() if not r.code else ''
+    if not url:
+        return None
+    m = re.match(r'^(?:(?P<s>[\w+.-]+)://(?:[^@/]+@)?|[^@/:\\]+@)(?:ssh\.)?(?P<h>[^/:]+)(?(s)(?::\d+)?|)[:/](?P<p>.+?)(?:\.git)?/*$', url)
+    path = re.sub(r'^v3/', '', re.sub('/_git/', '/', m['p'], flags=re.I), flags=re.I) if m else re.sub(r'(?:\.git)?[/\\]*$', '', url)
+    return {'host': m['h'] if m else '', 'path': path, 'name': re.split(r'[/\\]', path)[-1]}
+
+
 def _ctx():
     """(git host, host type): gitHost, else the first repos[].checkout's origin host; gitHostType, else its kind; no host: the
     vendor's public host (resolved once)."""
@@ -77,8 +89,7 @@ def _ctx():
         if not gh:
             co = next((r.get('checkout') for r in value('repos', []) or [] if isinstance(r, dict) and r.get('checkout') and osp.exists(r['checkout'])), None)
             if co:
-                m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?(?:ssh\.)?([^/:]+)', _git_timed('flow.gitTimeoutSec', ['-C', co, 'remote', 'get-url', 'origin']).out.strip())
-                gh = m.group(1) if m else ''
+                gh = (origin(co) or {}).get('host') or ''
         ht = str(value('gitHostType', host_kind(gh)) or '').lower()
         if not gh:
             gh = {'gitlab': 'gitlab.com', 'github': 'github.com', 'bitbucket': 'bitbucket.org', 'azure': 'dev.azure.com'}.get(ht, '')
@@ -98,7 +109,7 @@ def host_type():
 
 def mr_url_parts(url):
     """ConvertFrom-MrUrl -> {repo, n, type} | None."""
-    m = re.match(r'^https?://(?P<h>[^/\s]+)/(?P<p>[^\s?#]+?)/(?P<s>(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', str(url or ''), re.I)
+    m = re.match(rf'^https?://(?P<h>[^/\s]+)/(?P<p>[^\s?#]+?)/(?P<s>{MR_SEG_RX})/(?P<n>\d+)', str(url or ''), re.I)
     if not m or re.search(r'(^|/)(-|api/v\d+/projects)(/|$)', m['p']):   # .../-/project/<id>/..., an API URL: no repo path
         return None
     t = {'-/merge_requests': 'gitlab', 'merge_requests': 'gitlab', 'pull': 'github', 'pulls': 'gitea', 'pull-requests': 'bitbucket', 'pullrequest': 'azure'}[m['s'].lower()]
@@ -367,10 +378,14 @@ def ci_state(word):
     return w if w in ('success', 'failed', 'canceled', 'running') else ('none' if w == 'skipped' else 'pending')
 
 
+def job_like(name, pat):
+    """A CI job name matches deploys[].job (a -like pattern: * ? [..], any case); no pattern matches nothing."""
+    return bool(_s(pat)) and fnmatch.fnmatchcase(_s(name).lower(), _s(pat).lower())
+
+
 def deploy_job(jobs, pat=''):
     """A CI run's deploy step (deploys[].job, a -like pattern): (state, finished_at); state success | failed | running | none (no job set or found). Post-deploy test jobs never count: live = this job."""
-    import fnmatch
-    hit = [j for j in jobs or [] if pat and isinstance(j, dict) and fnmatch.fnmatchcase(_s(j.get('name')).lower(), _s(pat).lower()) and ci_word(_s(j.get('status'))) != 'manual']   # a never-started manual job is no live step
+    hit = [j for j in jobs or [] if isinstance(j, dict) and job_like(j.get('name'), pat) and ci_word(_s(j.get('status'))) != 'manual']   # a never-started manual job is no live step
     sts = [ci_state(_s(j.get('status'))) for j in hit]
     if any(s in ('failed', 'canceled') for s in sts):
         return 'failed', ''
@@ -592,6 +607,20 @@ def parse_mr_ref(ref):
     return None
 
 
+MR_MSG_RX = (r'See merge request \S*?!(\d+)', r"^Merge pull request (?:#|'.*' \(#)(\d+)", r'^Merged PR (\d+)', r'\(pull request #(\d+)\)')   # GitLab body, GitHub / Gitea merge, Azure, Bitbucket
+MR_SQUASH_RX = r'\(#(\d+)\)\s*$'   # a GitHub / Gitea squash subject; on other hosts '(#n)' is an issue
+
+
+def mr_of_commit(subject, body='', type_=None):
+    """The MR number a merge or squash commit names (the host's merge text, else a GitHub / Gitea squash subject), else ''."""
+    txt = f'{_s(subject)}\n{_s(body)}'
+    n = next((m[1] for rx in MR_MSG_RX for m in [re.search(rx, txt, re.M)] if m), '')
+    if n or (type_ if type_ is not None else host_type()) not in ('github', 'gitea'):
+        return n
+    m = re.search(MR_SQUASH_RX, _s(subject).split('\n')[0])
+    return m[1] if m else ''
+
+
 def short_ref(a, pattern, type_):
     """ConvertFrom-KitMrShortRef: a vendor's short MR ref (pattern with a (?P<n>) group, e.g. GitLab !7) in a['repo']."""
     r = _s(a.get('ref')).strip()
@@ -612,16 +641,10 @@ def _mr_url(p):
 
 
 def format_mr_link(ref):
-    """Format-KitMrLink: an MR ref or URL -> [repo!n](full URL); no URL: the ref as is."""
+    """Format-KitMrLink: mr_link as markdown: [text](full URL), a ref keeps its own text; no URL: the ref as is."""
     r = _s(ref).strip()
-    p = parse_mr_ref(r)
-    if not p:
-        return r
-    isurl = bool(re.match(r'^https?://', r, re.I))
-    u = r if isurl else _mr_url(p)
-    if not re.match(r'^https?://[^/\s]+/\S+$', u, re.I):
-        return r
-    return f"[{p['repo'].split('/')[-1] + '!' + _s(p['n']) if isurl else r}]({u})"
+    lk = mr_link(r)
+    return f"[{lk['text'] if re.match(r'^https?://', r, re.I) else r}]({lk['url']})" if lk['url'] else r
 
 
 def mr_link(ref):
@@ -668,12 +691,10 @@ def host_cli():
 def merged_mrs(d, branch='', target='', state='merged', iid=''):
     """Get-MergedMrs: from the host (a squash merge's tip is never in the target): the origin's MRs of branch [into target]
     in state; iid: that MR in that state."""
-    url = _git_timed('flow.gitTimeoutSec', ['-C', d, 'remote', 'get-url', 'origin']).out.strip()
-    m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<h1>[^/]+)/|[^@]+@(?P<h2>[^:]+):)(?P<path>.+?)(?:\.git)?/?$', url, re.I)
-    if not m:
+    o = origin(d)
+    if not o or not o['host']:
         return []
-    hn = m['h1'] or m['h2']
-    path = re.sub(r'^v3/', '', re.sub('/_git/', '/', m['path'], flags=re.I), flags=re.I)
+    hn, path = o['host'], o['path']
     type_ = host_type() if hn == git_host() else host_kind(hn)
     if type_ == 'gitlab':
         os.environ['GITLAB_HOST'] = hn
@@ -685,6 +706,24 @@ def merged_mrs(d, branch='', target='', state='merged', iid=''):
         q['target_branch'] = target
     v = invoke('mr.list', q)
     return [x for x in (v if isinstance(v, list) else [v]) if x and (not target or x.get('target_branch') == target)]
+
+
+def merged_since(project, after, deadline=None, enough=None, pages=5):
+    """{iid: MR} of project's MRs merged and updated after <after> (ISO), newest pages of 100 first; stops on a short page, a page with
+    no new MR (a host without paging repeats page 1), time.time() past deadline or enough({iid: MR}) true."""
+    got = {}
+    for pg in range(1, pages + 1):
+        if deadline and time.time() > deadline:
+            break
+        try:
+            page = [x for x in _list(invoke('mr.list', {'repo': project, 'state': 'merged', 'updated_after': after, 'order_by': 'updated_at', 'per_page': 100, 'page': pg})) if isinstance(x, dict)]
+        except Exception:
+            page = []
+        new = [x for x in page if str(x.get('iid')) not in got]
+        got.update((str(x.get('iid')), x) for x in page)
+        if len(page) < 100 or not new or (enough and enough(got)):
+            break
+    return got
 
 
 def mr_ignore(mrs, reason):

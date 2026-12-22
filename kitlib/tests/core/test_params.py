@@ -354,6 +354,26 @@ def test_param_hot(pk, tmp_path, monkeypatch):
     monkeypatch.setenv('KIT_PARAM_GATE_HEAPMINGB', '0')   # another kit's read: an env 0 wins over the default, as in _kit.params
     assert kit_config.kit_param(str(tmp_path), 'gate.heapMinGB') == 0
     monkeypatch.delenv('KIT_PARAM_GATE_HEAPMINGB')
+    from _kit import config
+    got, st = [], tmp_path / '.state' / 'params.json'   # another kit's order: layer pin > param pin > learned > default
+    st.parent.mkdir()
+    for state, layer in (({'byKey': {'gate.heapMinGB': {'_': {'value': 6}}}}, None), ({'pins': {'gate.heapMinGB|': {'value': 5}}, 'byKey': {'gate.heapMinGB': {'_': {'value': 6}}}}, None),
+                         ({'pins': {'gate.heapMinGB|': {'value': 5}}}, {'gate': {'heapMinGB': 7}})):
+        st.write_text(json.dumps(state), encoding='utf-8')
+        if layer:
+            (tmp_path / 'skills' / 'crafty').mkdir(parents=True)
+            (tmp_path / 'skills' / 'crafty' / 'kit.local.json').write_text(json.dumps(layer), encoding='utf-8')
+        kit_config._MEMO.clear()
+        config.reload()
+        got.append(kit_config.kit_param(str(tmp_path), 'gate.heapMinGB'))
+    assert got == [6, 5, 7]
+    kit_import_path('bossy')   # PARAM-DEFAULT: a literal off the registry default is counted; one equal to it a WARN (drop it)
+    import kitbag
+    from types import SimpleNamespace
+    k = SimpleNamespace(dir=kitbag.KIT_DIR, files=['kitlib/x/a.py'], texts={'kitlib/x/a.py': "param('idle.graceMinutes', 10)\nparam('idle.graceMinutes', 12)\nparam_obs('idle.graceMinutes', 10)\n"})
+    bad = []
+    kitbag.params_lint(k, lambda c, w, m: bad.append((c, w)))
+    assert [w for c, w in bad if c == 'PARAM-DEFAULT'] == ['kitlib/x/a.py:2'] and [w for c, w, m in kitbag.param_restate_warns(k)] == ['kitlib/x/a.py:1']
     sf = paths.kit_path('param-state', create=True)
     hf = osp.join(paths.kit_path('cache', create=True), 'params-hot.json')
     _save({'byKey': {'idle.graceMinutes': {'_': {'value': 4.6, 'obs': [1, 2]}}}})
