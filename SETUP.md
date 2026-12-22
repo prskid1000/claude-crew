@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
 Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-123 Layers ·
-  L125-141 Wiring · L143-162 Presets · L164-178 Services inventory · L180-195 Org layer · L197-201 Backup and restore of layer 0
+  L125-144 Wiring · L146-165 Presets · L167-181 Services inventory · L183-198 Org layer · L200-204 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -135,6 +135,9 @@ builds, context handoffs); change them only in a kit worktree.
 
 Each hook carries a `statusMessage` label (`kit: ...`). A kit crew agent run with `--agent` (local or headless) gets no router,
 status or owner-turn line from SessionStart (a crew agent loads its notes itself); the async cleanup and fetch still run, gated.
+Bytecode (owner dec-turn-one): each hook runs python with `-X pycache_prefix=<kit>/.runtime/cache/pyc` (runtime path `pyc`,
+kept by cleanup) and the settings env sets `PYTHONDONTWRITEBYTECODE` empty; set the machine env `PYTHONPYCACHEPREFIX` to the
+same folder for the scripts hooks start. Health warns while either is off.
 
 The guard hook has `onFailure: block`: a guard that cannot start blocks the call (owner dec-make-guard). The guard client
 hands each call to a warm `guard_server.py`; env flags `KIT_GUARD_BYPASS`, `KIT_GUARD_WARM`: FEATURES.md "Switches outside

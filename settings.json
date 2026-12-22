@@ -3,7 +3,7 @@
  "autoMemoryEnabled": false,
  "claudeMdExcludes": ["**/*-.claude/CLAUDE.md", "**/*-.claude/AGENTS.md"],
  "enabledPlugins": { "jdtls-lsp@claude-plugins-official": false },
- "env": { "GIT_OPTIONAL_LOCKS": "0" },
+ "env": { "GIT_OPTIONAL_LOCKS": "0", "PYTHONDONTWRITEBYTECODE": "" },
  "permissions": {
   "allow": [
    "Edit(/.claude/.runtime/**)",
@@ -45,21 +45,21 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "health"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "health"],
       "statusMessage": "kit: session health",
       "timeout": 15
      },
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/practice_capture.py", "notice"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/practice_capture.py", "notice"],
       "statusMessage": "kit: owner-turn notice",
       "timeout": 5
      },
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "cleanup", "-IfDue", "-Quiet"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "cleanup", "-IfDue", "-Quiet"],
       "statusMessage": "kit: upkeep (async)",
       "timeout": 600,
       "async": true
@@ -67,7 +67,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "health", "-Fetch"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "health", "-Fetch"],
       "statusMessage": "kit: fetch (async)",
       "timeout": 120,
       "async": true
@@ -81,7 +81,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/practice_capture.py", "hook"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/practice_capture.py", "hook"],
       "statusMessage": "kit: owner-turn capture (async)",
       "timeout": 5,
       "async": true
@@ -96,7 +96,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/crafty/guard_client.py"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/crafty/guard_client.py"],
       "statusMessage": "kit: guard",
       "onFailure": "block",
       "timeout": 30
@@ -109,7 +109,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "guard-sendmessage"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "guard-sendmessage"],
       "statusMessage": "kit: SendMessage guard",
       "timeout": 10
      }
@@ -123,7 +123,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/crafty/lint_changed.py"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/crafty/lint_changed.py"],
       "statusMessage": "kit: lint the changed file",
       "timeout": 60
      }
@@ -134,7 +134,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/ctx_hook.py"],
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/ctx_hook.py"],
       "statusMessage": "kit: context check",
       "timeout": 5
      }
