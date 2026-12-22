@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-329 read
+Sections: L13-113 layers · L116-333 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -251,8 +251,8 @@ def repos(kit=None):
 
 
 def repo_row(key, kit=None):
-    """The repos[] row a name, alias (repos[].aliases, then repoAliases) or checkout folder (or an absolute path inside it) names, any
-    case; None when none does."""
+    """The repos[] row a name, alias (repos[].aliases, then repoAliases), checkout folder name or absolute path at or inside a checkout
+    names, any case, in that order; None when none does."""
     k, rows, idx = str(key or '').strip(), repos(kit), {}
     for r in rows:
         idx.setdefault(str(r.get('name') or '').lower(), r)
@@ -261,7 +261,11 @@ def repo_row(key, kit=None):
             idx.setdefault(str(a).lower(), r)
     al = value('repoAliases', None, kit)
     for a, v in (al.items() if isinstance(al, dict) else []):
-        idx.setdefault(str(a).lower(), idx.get(str(v).lower()))
+        if idx.get(str(v).lower()):
+            idx.setdefault(str(a).lower(), idx[str(v).lower()])
+    for r in rows:   # a checkout folder's name (lint_changed, precheck)
+        if r.get('checkout'):
+            idx.setdefault(osp.basename(str(r['checkout']).rstrip('\\/')).lower(), r)
     hit = idx.get(k.lower()) if k else None
     if hit or not osp.isabs(k):
         return hit

@@ -27,11 +27,11 @@ def test_config_accessors_over_layers(kit_env, tmp_path, monkeypatch):
     (tmp_path / 'org' / 'kit.org.json').write_text(json.dumps({'repos': [{'name': 'web', 'aliases': ['front'], 'checkout': co}],
                                                                'tracker': {'type': 'Jira'}}), encoding='utf-8')
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps({'repos': [{'name': 'api'}, {'name': 'front'}], 'repoAliases': {'ui': 'web'}, 'kitBranch': 'trunk', 'reports': {'type': 'HTML'}}))
+        fh.write(json.dumps({'repos': [{'name': 'api', 'checkout': str(tmp_path / 'backend')}, {'name': 'front'}], 'repoAliases': {'ui': 'web'}, 'kitBranch': 'trunk', 'reports': {'type': 'HTML'}}))
     config.reload()
     assert [r['name'] for r in config.repos()] == ['web', 'api', 'front'] and config.repo_row('FRONT')['name'] == 'front'   # a name beats an alias
     assert config.repo_row('ui')['name'] == 'web' and config.repo_row(osp.join(co, 'src', 'a.js'))['name'] == 'web' and config.repo_row(co + '2') is None
-    assert config.repo_row('') is None and config.repo_row('nope') is None
+    assert config.repo_row('') is None and config.repo_row('nope') is None and config.repo_row('Backend')['name'] == 'api'   # a checkout folder's name
     assert config.kit_branch() == 'trunk' and config.tracker_type() == 'jira' and config.report_type() == 'html' == config.conf().report_type
     monkeypatch.setenv('KIT_TRACKER_TYPE', 'Linear')
     assert config.tracker_type() == 'linear' and config.claude_project_dir() == config.conf().claude_project_dir
@@ -244,6 +244,8 @@ def test_read_jsonl_member_compact(kit_env):
     assert [o['k'] for o in jsonio.read_jsonl(f)] == ['old', 'new', 'no at'] and list(jsonio.read_jsonl(f + '.none')) == []
     assert [o['k'] for o in jsonio.read_jsonl(f, since=datetime.datetime(2026, 12, 5, tzinfo=datetime.timezone.utc))] == ['new']
     assert [o['k'] for o in jsonio.read_jsonl(f, contains='old', since=log.ALL)] == ['old']
+    with pytest.raises(ValueError, match='no time'):   # an unread since never reads every row
+        list(jsonio.read_jsonl(f, since='soon'))
     assert jsonio.member({'Name': 1}, 'name') == 1 and jsonio.member({'a': 1, 'A': 2}, 'A') == 2 and jsonio.member(None, 'x', 0) == 0
     assert jsonio.compact({'a': [1, 'é'], 't': datetime.date(2026, 1, 2)}) == '{"a":[1,"é"],"t":"2026-01-02"}'
 

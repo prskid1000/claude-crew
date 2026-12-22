@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-169 io · L172-216 state · L219-305 tracking
+Sections: L10-171 io · L174-218 state · L221-307 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
 import os.path as osp
@@ -72,7 +72,9 @@ def read_jsonl(path, contains=None, since=None):
     holding that text (checked before parsing); since: rows whose `at` is at or after it (naive = local time; no readable `at`: skipped)."""
     if since is not None:
         from .clock import parse
-        since = parse(since)
+        since, raw = parse(since), since
+        if since is None:   # an unread since never means every row
+            raise ValueError(f'read_jsonl since: no time: {raw!r}')
     try:
         fh = open(path, encoding='utf-8-sig', errors='replace')
     except (OSError, TypeError):
