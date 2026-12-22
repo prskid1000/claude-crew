@@ -1,7 +1,7 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L29-258 base"""
+Sections: L29-259 base"""
 import datetime, glob, os, re, shutil, time
 import os.path as osp
 
@@ -194,12 +194,13 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
             if not str(app.get('localBuildCmd') or '').strip():
                 raise Throw(f"build -Local: app.kind {app.get('kind')} / app.buildCmd builds without the cleartext overlay: set swarm.config.json app.localBuildCmd (a build that allows http to the local env)")
             cmd = str(app['localBuildCmd'])
-        line = cmd.replace('{gw}', gw if IS_WIN else './' + gw).replace('{scheme}', str(app.get('scheme') or ''))   # {scheme}: the ios preset
+        line = (cmd.replace('{gw}', gw if IS_WIN else './' + gw).replace('{scheme}', str(app.get('scheme') or ''))   # localBuildCmd too
+                .replace('{tfm}', str(app.get('tfm') or 'net9.0-android')))
         rc = _gate_run(app_dir, f'{line} {build_args} > "{log}" 2>&1')
         if rc:
             say(*(read_text(log) or '').splitlines()[-15:])
             raise Throw(f'build failed (exit {rc}) - see {log}')
-        apk = _newest(glob.glob(osp.join(app_dir, str(app.get('artifact') or ''))), t0, dirs=True)
+        apk = _newest(glob.glob(osp.join(app_dir, str(app.get('artifact') or ''))), t0, dirs=c['kind'] == 'ios')
         if not apk:
             raise Throw(f"this build left no app.artifact {app.get('artifact')} under {app_dir}")
     else:

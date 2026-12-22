@@ -1,6 +1,6 @@
 """phoney install + launch: APK installation, ABI fallback rebuilds, permission grants, and app launching.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-71 install · L74-91 launch"""
+Sections: L17-73 install · L76-93 launch"""
 import os.path as osp
 import re
 
@@ -29,6 +29,8 @@ def install(*, apk='', serials: list = None, launch: bool = False):
     if not serials:
         st = read_json(c['state'])
         serials = [str(x.get('serial')) for x in as_list(st) if isinstance(x, dict) and x.get('serial')]
+    if not serials:
+        raise Throw(f"no lane serials (none given, none in {c['state']}): run phoney.py up first, or pass -Serials")
     apk = apk or c['appFile']
     if not osp.exists(apk):
         raise Throw(f'{apk} missing - run phoney.py build')

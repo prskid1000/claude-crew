@@ -1,7 +1,7 @@
 """phoney iOS Simulator verbs: install, launch, up, down through xcrun simctl when devices.type is ios (macOS hosts).
 phoney.py routes these four here; build and the lease verbs are shared, avd / slim / events / arrange are Android only.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-54 install / launch · L57-84 up · L87-103 down"""
+Sections: L20-56 install / launch · L59-86 up · L89-105 down"""
 from typing import Literal
 import os.path as osp
 
@@ -23,6 +23,8 @@ def install(*, apk='', serials: list = None, launch: bool = False):
     """Install the .app onto Simulator udids (-Apk default <out>/apk/app.app, -Serials default all lanes, -Launch)."""
     c = swarm_config()
     serials = [s for s in split_list(as_list(serials)) if s] or [str(x.get('serial')) for x in as_list(read_json(c['state'])) if isinstance(x, dict) and x.get('serial')]
+    if not serials:
+        raise Throw(f"no lane serials (none given, none in {c['state']}): run phoney.py up first, or pass -Serials")
     app = apk or c['appFile']
     if not osp.exists(app):
         raise Throw(f'{app} missing - run phoney.py build')

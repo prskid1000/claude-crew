@@ -51,43 +51,74 @@ def test_lane_up_needs_a_udid_and_turn_minutes_default(kit_env, monkeypatch, tmp
         assert up._turn_minutes() == want, v
 
 
-def test_ios_up_down_take_lane_numbers_and_skip_arrange(kit_env, monkeypatch, tmp_path):
+def _sim(monkeypatch, tmp_path, fail=''):
+    """ios.py with simctl and child verbs recorded; simctl <fail> exits 1."""
     from types import SimpleNamespace
     from phoney.lib import ios
     _ios(monkeypatch, tmp_path, False)
     ios.swarm_config()['state'] = str(tmp_path / 'swarm.json')
     calls, kids = [], []
-    monkeypatch.setattr(ios, 'simctl', lambda *a, **k: calls.append(a) or SimpleNamespace(out='', err='', code=0))
+    monkeypatch.setattr(ios, 'simctl', lambda *a, **k: calls.append(a) or SimpleNamespace(out='', err='boom', code=int(a[0] == fail)))
     monkeypatch.setattr(ios, 'swarm', lambda *a, **k: kids.append(a) or SimpleNamespace(out='', err='', code=0))
     monkeypatch.setattr(ios, 'turn', lambda *a: True)
     monkeypatch.setattr(ios, 'lane_up', lambda l: False)
+    return ios, calls, kids
+
+
+def test_ios_up_down_take_lane_numbers_and_skip_arrange(kit_env, monkeypatch, tmp_path):
+    ios, calls, kids = _sim(monkeypatch, tmp_path)
     ios.up(lanes=['lane-01'], mode='None')
     assert ('boot', 'U-1') in calls and kids == []   # no arrange child on ios
     assert json.loads(read_text(tmp_path / 'swarm.json')) == [{'lane': 'L1', 'serial': 'U-1', 'ios': True}]
+    ios.up(lanes=['lane-01'])   # Mode Release: one install child
+    assert kids == [('install', '-Serials', 'U-1')]
     monkeypatch.setattr(ios, 'lane_up', lambda l: True)
     ios.down(lanes=['lane-01'], keep_browsers=True)
     assert ('shutdown', 'U-1') in calls
 
 
-def test_ios_routes_android_verbs_away_and_publishes_a_app_folder(kit_env, monkeypatch, tmp_path, capsys):
-    import datetime, importlib.util, sys
+def test_ios_install_fails_loud_and_launch_terminates(kit_env, monkeypatch, tmp_path):
+    import pytest
+    from _kit import cli
+    ios, calls, _ = _sim(monkeypatch, tmp_path, fail='install')
+    (tmp_path / 'app.app').mkdir()
+    for serials in (['U-1'], None):   # a failed install; no serials anywhere
+        with pytest.raises(cli.Stop):
+            ios.install(serials=serials)
+    ios.launch(serial='U-1')
+    assert calls[-1] == ('launch', '--terminate-running-process', 'U-1', 'p.app')
+
+
+def test_ios_dispatch_routes_and_refuses(kit_env, monkeypatch, tmp_path, capsys):
+    import importlib.util, sys
     from _kit import config as kit_config
-    from phoney.lib import build
+    ios, calls, _ = _sim(monkeypatch, tmp_path)
     monkeypatch.setattr(sys, 'path', list(sys.path))   # the entry sets sys.path[0]
-    spec = importlib.util.spec_from_file_location('phoney_entry', osp.join(osp.dirname(build.__file__), '..', 'phoney.py'))
+    spec = importlib.util.spec_from_file_location('phoney_entry', osp.join(osp.dirname(ios.__file__), '..', 'phoney.py'))
     phoney = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(phoney)
-    _ios(monkeypatch, tmp_path, False)
     monkeypatch.setattr(kit_config, 'setting', lambda k, d=None: 'ios' if k == 'devices.type' else d)
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    assert phoney.main(['up', '-Lanes', 'lane-01', '-Mode', 'None']) == 1 and calls == []   # ios needs a macOS host
     monkeypatch.setattr(sys, 'platform', 'darwin')
     assert phoney.main(['avd', 'list']) == 1 and 'Android lanes only' in capsys.readouterr().out
-    assert set(phoney.IOS_VERBS) == {'install', 'launch', 'up', 'down'}
-    app = tmp_path / 'src' / 'My.app'
-    app.mkdir(parents=True)
-    (app / 'Info.plist').write_text('x')
-    c = {'apkDir': str(tmp_path), 'appFile': str(tmp_path / 'app.app'), 'app': {'buildTask': 'b', 'appDir': str(tmp_path / 'src')}}
-    build._publish(c, str(app), str(tmp_path / 'src'), 'b', 'main', 'abc', 0, False, False, datetime.datetime.now())
-    assert (tmp_path / 'app.app' / 'Info.plist').is_file() and (tmp_path / 'app-abc.app').is_dir() and (tmp_path / 'app.json').is_file()
+    assert not phoney.main(['up', '-Lanes', 'lane-01', '-Mode', 'None']) and ('boot', 'U-1') in calls
+
+
+def test_publish_copies_a_app_folder_and_an_apk(kit_env, tmp_path):
+    import datetime
+    from phoney.lib import build
+    src = tmp_path / 'src'
+    (src / 'My.app').mkdir(parents=True)
+    (src / 'My.app' / 'Info.plist').write_text('x')
+    (src / 'a.apk').write_bytes(b'x' * 10)
+    for x, art in (('.app', 'My.app'), ('.apk', 'a.apk')):
+        out = tmp_path / x[1:]
+        out.mkdir()
+        c = {'apkDir': str(out), 'appFile': str(out / f'app{x}'), 'app': {'buildTask': 'b', 'appDir': str(src)}}
+        build._publish(c, str(src / art), str(src), 'b', 'main', 'abc', 0, False, False, datetime.datetime.now())
+        assert (out / f'app-abc{x}').exists() and (out / 'app.json').is_file()
+    assert (tmp_path / 'app' / 'app.app' / 'Info.plist').is_file() and (tmp_path / 'apk' / 'app.apk').read_bytes() == b'x' * 10
 
 
 def test_status_drops_a_dead_waiter_file_and_keeps_a_recent_one(kit_env, monkeypatch, tmp_path, capsys):
