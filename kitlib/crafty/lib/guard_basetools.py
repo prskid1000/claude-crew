@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-727 base tools"""
+Sections: L16-54 edits · L57-734 base tools"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -629,7 +629,7 @@ def check_base_tools(a, verb=None):
                     lit = gp and not {'-v', '--invert-match', '-A', '-B', '-C', '-e', '-f'} & set(gp['args']) and re.fullmatch(r'[\w.-]+', pat)
                     say('glob', f'{lf} | grep filters file names', 'Glob', f'Glob pattern "**/*{pat if lit else "<name part>"}*" path {where}')
                 continue
-            if to_file or fed:
+            if to_file or (fed and not (lf == 'git' and all(_LIMIT.match(g['leaf']) or _sed_view(g) for g in parsed[1:]))):   # git | sed -n a,bp: a viewer, checked below
                 if lsp_hit:
                     say('lsp', f'{lf} searches code for a symbol', lsp_use, lsp_eg)
                 continue
@@ -709,6 +709,13 @@ def check_base_tools(a, verb=None):
 def git_cap():
     """Lines a git diff / show may print: usage.context.bigResultTokens at ~27 tokens a diff line (300 lines gave 5.4-6.2k-token results, usage -Context 12-22)."""
     return max(100, _int('usage.context.bigResultTokens') // 27)
+
+
+def _sed_view(g):
+    """sed -n <a>,<b>p and nothing else (no in-place edit, no script): a viewer like head."""
+    t = ' '.join(g['args'])
+    return g['leaf'].lower() == 'sed' and bool(re.search(r'(^|\s)-n\b', t)) and not re.search(r'(^|\s)(-[a-zA-Z]*i|--in-place)', t) and all(
+        re.fullmatch(r"['\"]?\d+(,\d+)?p['\"]?", x) for x in g['args'] if not x.startswith('-'))
 
 
 def _git_limited(g):

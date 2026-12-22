@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-890 context · L893-1027 idle
+Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-892 context · L895-1029 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -332,7 +332,7 @@ def deny(why):
     """A deny here is logged and counted like crafty guard's (bossy audit, supervise WATCH, repeat STOP); test runs (no session_id) are not."""
     hi = HOOK if isinstance(HOOK, dict) else {}
     ti = hi.get('tool_input') or {}
-    cmd = next((ti[k] for k in ('file_path', 'query', 'sql', 'statement', 'command', 'pattern') if ti.get(k) is not None), None)
+    cmd = next((ti[k] for k in ('file_path', 'query', 'sql', 'statement', 'command', 'pattern', 'url') if ti.get(k) is not None), None)
     if cmd is None:
         cmd = f"timeout_ms {ti['timeout_ms']}" if ti.get('timeout_ms') is not None else ''
     cmd = re.sub(r'[\r\n\t]+', ' // ', str(cmd))[:2000]
@@ -731,14 +731,16 @@ def grep_rule(j):
     return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': f'guard.grepMaxLines {cap}',
                                               'updatedInput': dict(ti, head_limit=cap)}}, ensure_ascii=False, separators=(',', ':')) + '\n'
 
+RAW_MD_HOSTS = r'(?:code|docs)\.claude\.com|docs\.anthropic\.com'   # hosts whose .md pages WebFetch passes through whole (usage -Context 12-22); others run the prompt
+
 
 def fetch_rule(j):
-    """A WebFetch of a Markdown or text page (.md, .mdx, .txt) comes back whole, its prompt not applied (docs pages: 6-12k tokens, usage -Context 12-22):
-    the first ask per url by an agent with Bash is denied with the file route (curl -o, Grep the headings, Read the range); the same ask again passes."""
+    """A WebFetch of a Markdown or text page (.md, .mdx, .txt) on a host serving raw Markdown comes back whole, its prompt not applied (docs pages: 6-12k tokens,
+    usage -Context 12-22): the first ask per url by an agent with Bash is denied with the file route (curl -o, Grep the headings, Read the range); the same ask again passes."""
     url = str((j.get('tool_input') or {}).get('url') or '')
-    m = re.match(r'(?i)^https?://[^?#\s]*/([^/?#\s]+\.(?:md|mdx|txt))(?:[?#]|$)', url)
+    m = re.match(r'(?i)^https?://(?:' + RAW_MD_HOSTS + r')(?::\d+)?/[^?#\s]*?([^/?#\s]+\.(?:md|mdx|txt))(?:[?#]|$)', url)
     at = str(j.get('agent_type') or '')
-    if not m or not j.get('session_id') or not re.fullmatch(r'[\w-]*', at):
+    if not m or not j.get('session_id') or not re.fullmatch(r'[\w-]*', at) or not cache_dir():   # no read log: a deny could never turn into a pass
         return
     if at:   # a built-in agent without a kit file, or a kit agent without Bash: nothing cheaper to offer
         try:
@@ -751,7 +753,7 @@ def fetch_rule(j):
     if seen_lines(who, '.fetch.txt', url, url):
         return
     deny(f'kit guard: {url} is a Markdown / text page: WebFetch returns it whole and ignores your prompt (docs pages 6-12k tokens). Read only the section: '
-         f'curl -s {url} -o <dir>/{m.group(1)} (<dir>: crafty.py dir -Agent <your RUN-ID>), Grep pattern "^#" -n on that file for its headings, then Read '
+         f'curl -s {url} -o <dir>/{m.group(1)} (<dir>: crafty.py dir -Agent <your RUN-ID, main in the main session>, written with forward slashes), Grep pattern "^#" -n on that file for its headings, then Read '
          'that heading\'s range (offset / limit). Asking the same WebFetch again passes')
 # guard.globIndexSec: one ~1.4 s runtime name index walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
 # Its gap: files added 5+ levels deep within that age (a folder 3+ deep walks live; _index_stale reads 3 levels).

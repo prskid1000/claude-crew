@@ -251,12 +251,14 @@ def test_markdown_webfetch_file_route_once(tmp_path, monkeypatch):   # usage -Co
     monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     f = lambda url, at='', s='s1': guard_client.fetch_rule({'session_id': s, 'agent_type': at, 'tool_input': {'url': url, 'prompt': 'the hooks section'}})
-    with pytest.raises(Denied, match=r'curl -s https://d\.io/docs/en/hooks\.md -o <dir>/hooks\.md'):
-        f('https://d.io/docs/en/hooks.md')
-    assert f('https://d.io/docs/en/hooks.md') is None   # the same ask again passes
+    d = 'https://code.claude.com/docs'
+    with pytest.raises(Denied, match=r'curl -s https://code\.claude\.com/docs/en/hooks\.md -o <dir>/hooks\.md'):
+        f(f'{d}/en/hooks.md')
+    assert f(f'{d}/en/hooks.md') is None   # the same ask again passes
     with pytest.raises(Denied):
-        f('https://d.io/llms.txt', 'rechy')   # a kit agent with Bash
-    assert not any(f(u, at) for u, at in (('https://d.io/docs/en/hooks', ''), ('https://d.io/x.md', 'claude-code-guide'), ('https://d.io/x.md', 'no/such')))   # HTML, no Bash, a bad type
+        f(f'{d}/llms.txt', 'rechy')   # a kit agent with Bash
+    assert not any(f(u, at) for u, at in ((f'{d}/en/hooks', ''), (f'{d}/x.md', 'claude-code-guide'), (f'{d}/x.md', 'no/such'),
+                                           ('https://github.com/o/r/blob/main/README.md', '')))   # HTML, no Bash, a bad type, a host that runs the prompt
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
@@ -281,7 +283,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     lim = [run('git diff a...b | ' + t) for t in ('head -n 50', 'tail -200', 'sed -n 1,200p', 'grep x', 'head -n 300', 'cat', 'tail -n +2', 'head -n -5')]
     assert [bool(x) for x in lim] == [False] * 4 + [True] * 4, lim   # CTX-2: a limiter counts when it keeps <= the cap's lines
     wp = run('git -C r show a -- x.py | sed -n 15,300p')   # a pipe past the cap: capped (revy 12-22: 5.6-7.1k-token results), a note outside bypass mode
-    assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200' and 'sed -n 201,400p' in wp['why']
+    assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
     assert 'more than 200 lines' in run('git -C r diff a...b -- x.py | head -n 300', 'default')['note']
     assert not any(run('git -C r diff a...b -- x.py ' + t) for t in ('| grep x', '| head -n 50', '--stat | cat', '| sed -n 1,200p'))   # harmless pipes: none
     wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
