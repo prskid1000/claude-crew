@@ -726,14 +726,13 @@ def test_tracker_flags(kit_env, capsys):
         assert tracker_verb._tracker(['create', '-Spec', json.dumps({'kind': 'bug', 'title': 't'}), '-List', 'L9', '-NewTask', 'other leg']) == 0
     assert specs and specs[0]['newTask'] == 'other leg' and specs[0]['list'] == 'L9'
     capsys.readouterr()   # the usage / {} lines above stay out of the printer captures below
-    task = {'id': 'T1', 'name': 'Feature', 'status': 'open', 'url': 'u', 'assignees': ['a'],
-            'subtasks': [{'id': 'S1', 'name': 's', 'status': 'open', 'url': 'su'}], 'description': 'x' * 1500}
-    with pytest.MonkeyPatch.context() as mp:   # view / comments: a summary; -Full: the payload
+    task = {'id': 'T1', 'subtasks': [{'id': 'S1', 'name': 'F — s', 'status': 'open', 'url': 'su'}, {'name': 'F — t'}], 'description': 'x' * 1500}
+    with pytest.MonkeyPatch.context() as mp:
         mp.setattr(_tr, 'get_task', lambda i, fresh=False: dict(task))
         mp.setattr(_tr, 'get_comments', lambda i: [{'id': 'c1', 'user': 'u', 'date': 'd', 'text': 'y' * 700}])
-        assert tracker_verb._tracker(['view', 'T1']) == 0
-        o = json.loads(capsys.readouterr().out)
-        assert o['descriptionChars'] == 1500 and len(o['description']) < 700 and o['subtasks'][0].get('url') is None and '-Full' in o['full']
+        assert tracker_verb._tracker(['view', 'T1']) == 0 and tracker_verb._tracker(['view', 'T1', '-Json']) == 0
+        tx, js = capsys.readouterr().out.split('\n{', 1)
+        assert '\n  S1 [open] …s\n' in tx and (o := json.loads('{' + js))['descriptionChars'] == 1500 and len(o['description']) < 700 and 'su' not in js
         assert tracker_verb._tracker(['view', 'T1', '-Full']) == 0
         assert json.loads(capsys.readouterr().out)['description'] == task['description']
         assert tracker_verb._tracker(['comments', 'T1']) == 0

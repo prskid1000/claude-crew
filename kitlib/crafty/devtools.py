@@ -32,7 +32,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L52-95 config · L97-182 run · L185-388 tracker · L391-698 process · L701-769 git host · L772-891 scope · L894-1142 MR ·
   L1145-1495 merge · L1499-1737 docs · L1740-2091 publish · L2094-2530 testing-doc quality (owner 2026-12-10) ·
-  L2533-2840 artefact verbs · L2843-2855 plugins · L2858-3216 selftest · L3219-3360 CLI
+  L2533-2857 artefact verbs · L2860-2872 plugins · L2875-3239 selftest · L3242-3383 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -2707,7 +2707,7 @@ def cases_cmd(a):
 
 def spec_cmd(a):
     """spec write <task|subject> <spec.json> [--subject] [--by <who>] · questions <key> · link <task> <subject> [--ids S1,S2]
-    · trace <task> · show <task|subject> [--rules | --ids S1,S2 | --part <name> [--all]] · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
+    · trace <task> · show <task|subject> [--rules | --ids S1,S2 | --part <name> [--fields a,b] [--all]] · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
       spec write T1 spec-t1.json --by briefy-w2  (a task's spec: linked on T1 as its Spec line)
       spec questions T1 [--kind bug]  (open sections, parts, rule gaps: the interview; exit 1 when any)
       spec template bug  (the kind's sections; no kind: all three)
@@ -2719,7 +2719,10 @@ def spec_cmd(a):
     verbs = ('write', 'questions', 'link', 'trace', 'show', 'retire', 'template', 'setup')
     hlp = bool(a) and (a[0] in ('-h', '--help', 'help') or any(x in ('-h', '--help') for x in a))   # a verb's --help never runs it
     if hlp or not a or a[0] not in verbs or (len(a) < 2 and a[0] not in ('setup', 'template')):
-        print(spec_cmd.__doc__ + '\n' + SPEC_FIELDS, file=sys.stdout if hlp else sys.stderr)
+        v = a[0] if a and a[0] in verbs else ''   # a verb's own lines (the whole usage + spec JSON fields was ~900 tokens per --help)
+        own = [x.strip(' ·') for x in re.split(r'\n| · ', spec_cmd.__doc__) if v and re.match(rf'\s*(spec )?{v}\b', x)]
+        print('\n'.join(own + ([SPEC_FIELDS] if v == 'write' else []) + ['all verbs: devtools.py spec --help']) if own else spec_cmd.__doc__ + '\n' + SPEC_FIELDS,
+              file=sys.stdout if hlp else sys.stderr)
         return 0 if hlp else 2
     if a[0] == 'setup':
         print(mmdc_setup())
@@ -2727,7 +2730,7 @@ def spec_cmd(a):
     if a[0] == 'template':
         print(spec_template([k for k in a[1:2] if k in SPEC_KINDS] or SPEC_KINDS), end='')
         return 0
-    opt = {a[i][2:]: a[i + 1] for i in range(len(a) - 1) if a[i] in ('--by', '--ids', '--reason', '--kind', '--part')}
+    opt = {a[i][2:]: a[i + 1] for i in range(len(a) - 1) if a[i] in ('--by', '--ids', '--reason', '--kind', '--part', '--fields')}
     verb, key = a[0], a[1]
     if verb == 'write':
         if len(a) < 3:
@@ -2769,9 +2772,12 @@ def spec_cmd(a):
                 print(f'OTHER S-ids of the spec (a sibling task\'s, not this one\'s): {", ".join(rest_ids)}')
             return 0
         if opt.get('part'):   # one section, one line per entry, capped: never the whole JSON (a 14k-token spec Read 12-17, a 6.9k --part rules 12-21)
-            v, cap = rec['data'].get(opt['part']), 40
+            v, cap, fs = rec['data'].get(opt['part']), 40, _as_list(opt.get('fields'))
+            pick = lambda x: {k: y for k, y in x.items() if k in fs} if fs and isinstance(x, dict) else x   # --fields id,question: only those keys
+            v = [pick(x) for x in v] if isinstance(v, list) and opt['part'] != 'rules' else pick(v)
             rows = ([f'{r.get("id")} {" ".join(str(r.get("text") or "").split())} | {" ".join(str(r.get("acceptance") or "").split())}' for r in v if isinstance(r, dict) and r.get('status') != 'removed']
                     if opt['part'] == 'rules' and isinstance(v, list) else [json.dumps(x, ensure_ascii=False) for x in v] if isinstance(v, list)
+                    else [f'{k}: {y if isinstance(y, str) else json.dumps(y, ensure_ascii=False)}' for k, y in v.items()] if isinstance(v, dict)   # a key per line
                     else json.dumps(v, ensure_ascii=False, indent=1).splitlines())
             more = '' if '--all' in a or len(rows) <= cap else f'\n+{len(rows) - cap} more: --all' + (' (one rule whole: --ids S1)' if opt['part'] == 'rules' else '')
             print('\n'.join(rows if '--all' in a else rows[:cap]) + more)
@@ -2779,7 +2785,7 @@ def spec_cmd(a):
         print(f'{rec["key"]} v{rec.get("version")} {"retired: " + rec["retired"].get("reason", "") if rec.get("retired") else "ready" if rec.get("ready") else "draft"} {rec.get("url")} · S-ids '
               + ', '.join(str(r['id']) for r in rec['data'].get('rules') or [] if r.get('status') != 'removed')
               + (f' · retest {", ".join(rt["ids"])} (v{rt["version"]})' if rt else '')
-              + f" · parts (--part <name>): {', '.join(k for k, v in rec['data'].items() if v and k != 'rules')}")
+              + f" · parts (--part <name> [--fields a,b]): {', '.join(k for k, v in rec['data'].items() if v and k != 'rules')}")
     return 0
 def render_cmd(a):
     """render <kind> <spec.json> [<out file>]: the artefact's text on stdout or into the file (kinds: RENDERERS); refused on spec gaps."""
@@ -2813,7 +2819,8 @@ def render_cmd(a):
 
 def brief_cmd(a):
     """brief <wave-brief.md> <agent id>: one agent's part (a whole brief was ~6k tokens per devy, 12-17): the file's Sections map,
-    every prose line, and of each table its header and the rows naming the agent, its items or its repos."""
+    every prose line, and of each table its header and the rows naming the agent, its items or its repos; a file with a '# ' section per
+    agent: its own section and the shared ones, the others named by line range."""
     if len(a) < 2 or not os.path.isfile(a[0]):
         print('usage: devtools.py brief <wave-brief.md> <agent id>', file=sys.stderr)
         return 2
@@ -2829,12 +2836,22 @@ def brief_cmd(a):
         top -= 1
     keys = {a[1]} | {w for h, c in zip(cells(lines[top]), cells(lines[at])) if h.lower() in ('items', 'repos') for w in re.findall(r'[\w.-]+', c)}
     hit = re.compile('|'.join(rf'(?<![\w-]){re.escape(k)}(?![\w-])' for k in sorted(keys)))
-    print('Sections: ' + ' · '.join(f'L{s + 1}-{heads[k + 1] if k + 1 < len(heads) else len(lines)} {lines[s][3:].split(" (")[0]}' for k, s in enumerate(heads)))
+    h1 = [i for i, x in enumerate(lines) if x.startswith('# ')]
+    segs = [(s, h1[k + 1] if k + 1 < len(h1) else len(lines)) for k, s in enumerate(h1)]
+    own = [g for g in segs if any(lines[i].startswith('|') for i in range(*g))]   # a '# ' section per agent (bugbrief files): the others' text was ~2k tokens per agent
+    skip = [g for g in own if not g[0] <= at < g[1]] if len(own) > 1 else []
+    shown = lambda i: not any(s <= i < e for s, e in skip)
+    cap = lambda s, e: min([e] + [b for b in h1 if s < b < e])   # a '## ' range ends at the next '# ' too
+    print('Sections: ' + ' · '.join(f'L{s + 1}-{cap(s, heads[k + 1] if k + 1 < len(heads) else len(lines))} {lines[s][3:].split(" (")[0]}' for k, s in enumerate(heads) if shown(s)))
+    if skip:
+        print('Other agents\' sections (not yours): ' + ' · '.join(f'L{s + 1}-{e} {lines[s][2:60]}' for s, e in skip))
     n, end = 0, at
     while end + 1 < len(lines) and lines[end + 1].startswith('|'):
         end += 1
     for i, x in enumerate(lines):
         n = n + 1 if x.startswith('|') else 0
+        if not shown(i):
+            continue
         if n <= 2 or (i == at if top <= i <= end else hit.search(x)):   # the Agents table: its own row only (others share repos)
             print(x)
     return 0
@@ -3011,7 +3028,7 @@ def selftest():
     expect('spec write ... --help: usage and exit 0 before anything is written', hrc == 0 and 'spec write' in hp.getvalue())
     with _c.redirect_stdout(io.StringIO()) as hp2:
         hrc2 = spec_cmd(['setup', '--help'])   # usage too: mmdc is not installed
-    expect('spec setup --help: usage and exit 0, no install', hrc2 == 0 and 'spec write' in hp2.getvalue())
+    expect('spec setup --help: that verb\'s usage and exit 0, no install', hrc2 == 0 and 'spec setup' in hp2.getvalue() and 'spec write' not in hp2.getvalue())
     sg, sv = globals(), {}
     for n_, f_ in (('spec_rec', lambda k: {'data': {'rules': [{'id': 'S1', 'text': 'one'}, {'id': 'S2', 'text': 'two'}, {'id': 'S3', 'status': 'removed'}]}}),
                    ('spec_wanted', lambda k: (['S1'] if k == 'T1' else ['S2'], {})), ('spec_decision_gaps', lambda k: []), ('state_read', lambda f: {}), ('task_file', lambda k: k)):
@@ -3031,10 +3048,16 @@ def selftest():
                                           '| A | T1 | r1 |\n| B | T2 | r1 |\n## Rule changes\n- T2 only\n')
     with _c.redirect_stdout(io.StringIO()) as bp:
         brief_cmd([bf, 'A'])
+    open(bf, 'w', encoding='utf-8').write('# Wave\nshared line\n# Brief A\n## Ownership\n| Agent | Items |\n|---|---|\n| A | T1 |\nA prose\n'
+                                          '# Brief B\n## Ownership\n| Agent | Items |\n|---|---|\n| B | T2 |\nB prose\n')
+    with _c.redirect_stdout(io.StringIO()) as bp2:
+        brief_cmd([bf, 'A'])
     shutil.rmtree(bd, ignore_errors=True)
     expect('brief <file> <agent>: the Sections map, its own Agents row, the Repos rows it names, every prose line',
            bp.getvalue().startswith('Sections: L2-6 Repos · L7-11 Agents') and '| A | T1 |' in bp.getvalue() and '| B |' not in bp.getvalue()
            and '| r1 |' in bp.getvalue() and '| r2 |' not in bp.getvalue() and '- T2 only' in bp.getvalue())
+    expect('brief: a "# " section per agent -> its own and the shared text, the others named by range, never printed',
+           'shared line' in bp2.getvalue() and 'A prose' in bp2.getvalue() and 'B prose' not in bp2.getvalue() and 'L9-15 Brief B' in bp2.getvalue())
     expect('mr-title refusal: a filled example of the format', _title_example() and '{' not in _title_example())
 
     fd, path = tempfile.mkstemp(suffix='.json')

@@ -52,6 +52,14 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     from crafty.lib import supervise_report as srep
     srep.add_flag_ack('DECISION dec-c-1, dec-q-3', 'owner asked')   # a rebuilt line keeps the sweep's ack filter
     assert sv.heartbeat(brief=True) == 0 and 'ship c-1?' not in capsys.readouterr().out
+    assert sv.heartbeat(brief=True) == 0   # the same lines again: heads only, the cron prompt not repeated; -Full: whole
+    o = capsys.readouterr()
+    assert '(unchanged since ' in o.out and 'supervise -Brief -Full prints them whole' in o.out and 'HEARTBEAT_PROMPT=' not in o.err and 'HEARTBEAT_PROMPT unchanged' in o.err
+    assert sv.heartbeat(brief=True, full=True) == 0
+    o = capsys.readouterr()
+    assert '(unchanged since ' not in o.out and 'HEARTBEAT_PROMPT=' in o.err
+    ls, seen = sv.brief_repeats(['ACT · A · x -> fix it', 'ACT · B · y -> fix it', 'report: u'], {}, '10:00')
+    assert ls == ['ACT · A · x -> fix it', 'ACT · B · y -> the fix above', 'report: u'] and set(seen.values()) == {'10:00'}
     assert sv.supervise(ack='') == 2 and "-Ack '<flag start>'" in capsys.readouterr().out   # a bare -Ack names the form, no report (learn 2026-12-22)
 
 

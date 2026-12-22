@@ -4,9 +4,9 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-689 the verb
+Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-709 the verb
 """
-import copy, glob, json, os, re, sys, time
+import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
 
 from _kit import tracker
@@ -286,7 +286,7 @@ USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomme
          'group|order|tags|retag|attach|images|files|roles|list|wait <id> ... [-Type <backend>] [-DryRun]\n'
          '  wait <id> <status|role>[,...] [-MaxMinutes 55] [-Agent <you>]: exits at one (0), at the cap (4), on 3 failed reads (1); run it in the background\n'
          '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper\n'
-         '  view <id> / comments <id>: a summary by default (keys, counts, description head); -Full prints the whole payload')
+         '  view <id> / comments <id>: a summary by default (keys, counts, description head; view: text lines, -Json: as JSON); -Full prints the whole payload')
 
 
 def _out(o):
@@ -329,6 +329,26 @@ def _brief_task(t):
         o['descriptionChars'], o['description'] = len(d), _head(d)
     o['full'] = f"summary: tracker view {_s(t.get('id'))} -Full prints the whole task"
     return o
+
+
+def _brief_text(t):
+    """tracker view's default: _brief_task as lines, a subtask per line, the names' shared head once (indented JSON was ~450 tokens a view, ctxcut-5)."""
+    o = _brief_task(t)
+    if not isinstance(o, dict) or not o.get('id'):
+        return dumps(o)
+    out = [' · '.join(_s(o[k]) for k in ('id', 'status', 'name', 'url') if o.get(k))]
+    meta = [f"{k} {', '.join(map(_s, o[k])) if isinstance(o[k], list) else _s(o[k])}" for k in ('parent', 'assignees', 'priority', 'list', 'tags') if o.get(k)]
+    out += [' · '.join(meta)] if meta else []
+    subs = o.get('subtasks') or []
+    heads = collections.Counter(_s(s.get('name')).split(' — ')[0] + ' — ' for s in subs if ' — ' in _s(s.get('name')))
+    pre = next((h for h, n in heads.most_common(1) if n > 1), '')   # the head most subtask names share, said once
+    if subs:
+        out.append(f'subtasks ({len(subs)})' + (f", '…' = '{pre}'" if pre else '') + ':')
+        out += [f"  {_s(s.get('id'))} [{_s(s.get('status'))}] {'…' + _s(s.get('name'))[len(pre):] if pre and _s(s.get('name')).startswith(pre) else _s(s.get('name'))}" for s in subs]
+    if o.get('description'):
+        out.append(f"description ({o['descriptionChars']} chars): {o['description']}")
+    out.append(f"whole task: tracker view {_s(o['id'])} -Full · this summary as JSON: -Json")
+    return '\n'.join(out)
 
 
 def _brief_comment(c, tid=''):
@@ -409,7 +429,7 @@ def _tracker(argv):
     g = opt.get
     if v == 'view':
         t = tracker.get_task(tid)
-        _out(t if opt.get('Full') else _brief_task(t))
+        _out(t) if opt.get('Full') else _out(_brief_task(t)) if opt.get('Json') else print(_brief_text(t))
     elif v == 'statuses':   # supervise: <id> <at> <status>
         bad = 0
         for s in split_list(tid):

@@ -7,8 +7,8 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L23-121 helpers · L124-411 usage · L414-650 runs · L653-1065 pass · L1068-1369 page · L1372-2016 context ·
-  L2019-2256 context flags · L2259-2399 waste · L2402-2558 split · L2561-2763 budget · L2766-2869 handoffs · L2872-2915 limits ·
-  L2918-3038 workflow config · L3041-3051 dead runs · L3054-3171 reset
+  L2019-2256 context flags · L2259-2399 waste · L2402-2558 split · L2561-2770 budget · L2773-2876 handoffs · L2879-2922 limits ·
+  L2925-3045 workflow config · L3048-3058 dead runs · L3061-3178 reset
 """
 import contextlib, datetime, glob, hashlib, html, json, math, os, re, time
 import os.path as osp
@@ -2582,8 +2582,9 @@ def update_board_spend(active, board):
             util.update_entry(osp.join(board, f"{e['session']}.json"), lambda x: dict(x, spend=sp1.get('spend')))
 
 
-def show_board_rows(act):
-    """board show / join lines per run (returns the lines)."""
+def show_board_rows(act, brief=False):
+    """board show / join lines per run (returns the lines); brief (a crew join): one line per run, each agent with its items and a
+    state other than working (padded rows with beat and spend were ~35 tokens per peer, ctxcut-5)."""
     if not act:
         return ['board: no other active agents']
     out = ['board (active agents):']
@@ -2594,8 +2595,14 @@ def show_board_rows(act):
                     [['agent', str(a.get('agent')), re.sub('(?i)^area-', '', str(a.get('area') or '').strip()), str(a.get('type') or '').lower()] for a in act])
     from bossy.lib.supervise_stats import agent_label as label
     for name in sorted(g):
+        rt = run_title(name, board_run_topic(g[name])) if name else ''
+        if brief:
+            who = [' '.join(x for x in (str(a.get('agent')), str(a.get('items') or '')[:30], '' if a.get('status') == 'working' else str(a.get('status') or '')) if x)
+                   for a in sorted(g[name], key=lambda a: str(a.get('agent')))]
+            out.append(f"  run {rt or '(no run)'}{f' ({name})' if rt != name and name else ''}: {' · '.join(who)}"
+                       f"{f' (rows: board show -Run {name})' if name else ''}")
+            continue
         if name:
-            rt = run_title(name, board_run_topic(g[name]))
             out.append(f"  run {rt}{f' ({name})' if rt != name else ''}")
         for a in sorted(g[name], key=lambda a: str(a.get('agent'))):
             task = str(a.get('items') or '')
