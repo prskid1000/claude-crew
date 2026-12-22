@@ -55,7 +55,7 @@ def test_context_categories_of_commands_and_paths(kit_env):
     assert [usage.context_cmd_cat(c) == 4 for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
                                                     'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
     for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; tail -5 lint.txt', 'mvn test &>out.log',
-              'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A'):
+              'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A', 'git diff -- a.py kitlib/tests/kit_tests.py'):   # a path after another .py runs nothing
         assert usage.context_cmd_cat(c) != 4, c
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
         assert usage.context_cmd_cat(c) == 4, c

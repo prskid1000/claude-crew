@@ -538,6 +538,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('cd s; python -X utf8 setup_roles.py','FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
     nf = "FileNotFoundError: [Errno 2] No such file or directory: 'e/T2-x.json'"
     assert fc('cd s; NN0=40 python -X utf8 verify_t2.py c9', nf)[0] == 'own-file'   # a name its own run built
+    assert [fc(c, nf)[0] for c in ('git diff -- a.py b.py', 'S=w.py; git diff -- a.py $S')].count('own-file') == 0   # a path after another .py runs nothing
     for lit in ("python -X utf8 -c \"open('e/T2-x.json')\"", "python -X utf8 work/mk.py && python -X utf8 -c \"open('e/T2-x.json')\""):
         assert fc(lit, nf)[0] == 'path-missing', lit   # a literal in python -c: the guard's
     for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
