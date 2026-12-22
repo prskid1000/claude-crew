@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-57 gh · L60-289 tracker · L292-401 git-host · L404-477 ci
+Sections: L16-57 gh · L60-289 tracker · L292-405 git-host · L408-481 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import html, os, re
@@ -299,15 +299,19 @@ def _mr_list(a, v):
     stt = {'opened': 'open', 'merged': 'closed', 'closed': 'closed'}.get(_s(a.get('state')), 'all')
     if a.get('search'):
         st = ' is:merged' if a.get('state') == 'merged' else (' is:open' if a.get('state') == 'opened' else '')
-        qs = [f"repo:{a.get('repo')} is:pr {a['search']} in:title{st}"] + ([f"repo:{a.get('repo')} is:pr head:{a['search']}{st}"] if 'source_branch' in _s(a.get('searchIn')) else [])
-        nums = list(dict.fromkeys(x.get('number') for q in qs for x in _list((gh_api(f'search/issues?q={enc(q)}&per_page=50') or {}).get('items')) if x.get('number')))
+        q = f"repo:{a.get('repo')} is:pr {a['search']} in:title{st}"
+        nums = list(dict.fromkeys(x.get('number') for x in _list((gh_api(f'search/issues?q={enc(q)}&per_page=50') or {}).get('items')) if x.get('number')))
+        if 'source_branch' in _s(a.get('searchIn')):   # search head: only matches a branch prefix: the newest PRs' refs, anywhere in the name
+            nums += [p['number'] for p in _list(gh_api(f"repos/{a.get('repo')}/pulls?state={stt}&per_page=100"))
+                     if p.get('number') and _s(a['search']).lower() in _s((p.get('head') or {}).get('ref')).lower() and p['number'] not in nums]
         prs = [gh_api(f"repos/{a.get('repo')}/pulls/{n}") for n in nums]
     else:
         sb = _s(a.get('source_branch'))
-        if sb and ':' not in sb:   # head=<owner>:<branch>: the server filters (a client filter missed PRs past the first page)
-            sb = f"{_s(a.get('repo')).split('/')[0]}:{sb}"
-        prs = _list(gh_api(f"repos/{a.get('repo')}/pulls?state={stt}&per_page={a.get('per_page') or 100}"
-                           f"{('&base=' + enc(a['target_branch'])) if a.get('target_branch') else ''}{('&head=' + enc(sb)) if sb else ''}"))
+        base = f"repos/{a.get('repo')}/pulls?state={stt}&per_page={a.get('per_page') or 100}{('&base=' + enc(a['target_branch'])) if a.get('target_branch') else ''}"
+        own = f"{_s(a.get('repo')).split('/')[0]}:{sb}" if sb and ':' not in sb else sb   # head=<owner>:<branch>: the server filters past page 1
+        prs = _list(gh_api(base + (f'&head={enc(own)}' if own else '')))
+        if not prs and own != sb:   # a fork's PR (head owner = the fork): the unfiltered page, filtered below
+            prs = _list(gh_api(base))
     out, ua = [], _when(a.get('updated_after')) if a.get('updated_after') else None
     for m in (host.gh_mr(p) for p in prs):
         if not m or (a.get('state') == 'merged' and m['state'] != 'merged'):

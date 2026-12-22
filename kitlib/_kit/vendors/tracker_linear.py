@@ -1,6 +1,6 @@
 """tracker-linear (_kit/vendors/tracker_linear.py): Linear through GraphQL (tracker.type linear; LINEAR_API_KEY); ids =
 identifiers (ENG-12), list = team key, status = workflow state name; texts are Markdown as is.
-Sections: L13-63 graphql · L66-252 tracker
+Sections: L13-63 graphql · L66-254 tracker
 Usage: imported by _kit.tracker.init when tracker.type is linear (registers itself). Exit codes: none (library)."""
 import os, re
 
@@ -131,7 +131,7 @@ def comments(a, v=''):
     q = ('query($id: String!, $after: String) { issue(id: $id) { comments(first: 100, after: $after) { nodes { id body createdAt user { name } } '
          'pageInfo { hasNextPage endCursor } } } }')
     cs, cur = [], None
-    for _ in range(50):   # param-ok: page bound (50 x 100 comments); a long thread keeps its newest
+    for _ in range(50):   # param-ok: page bound (50 x 100 comments); past it the newest are dropped
         r = _g(lin(q, {'id': a['id'], 'after': cur}), 'issue', 'comments') or {}
         cs += [c for c in r.get('nodes') or [] if c]
         cur = _g(r, 'pageInfo', 'endCursor')
@@ -226,10 +226,12 @@ def tag_prune(a, v=''):
 
 
 def owner(a, v=''):
-    """Look up the user id for a['name'] (name, display name or email; no name or no match: the token user's id); assigns nothing."""
-    u = lin_user(a['name']) if a.get('name') else None
-    if u:
-        return u
+    """Look up the user id for a['name'] (name, display name or email; no name: the token user's id; an unknown name raises, dec-kit-ask-5)."""
+    if a.get('name'):
+        u = lin_user(a['name'])
+        if not u and not T.DRY:
+            raise RuntimeError(f"tracker (linear): no user named '{a['name']}'")
+        return u or ''
     me = lin('query { viewer { id name } }').get('viewer') or {}
     return [me.get('id'), me.get('name')] if a.get('all') else me.get('id')
 

@@ -1,6 +1,6 @@
 """tracker-youtrack (_kit/vendors/tracker_youtrack.py): YouTrack REST /api (tracker.type youtrack; YOUTRACK_URL +
 YOUTRACK_TOKEN); fields State / Assignee; changes by commands; list = project short name.
-Sections: L17-51 rest · L54-240 tracker
+Sections: L17-51 rest · L54-242 tracker
 Usage: imported by _kit.tracker.init when tracker.type is youtrack (registers itself). Exit codes: none (library)."""
 import os, re, time
 from urllib.parse import quote
@@ -114,7 +114,7 @@ def comment(a, v=''):
 
 def comments(a, v=''):
     rows = []
-    for _ in range(50):   # param-ok: page bound (50 x 100 comments); a long thread keeps its newest
+    for _ in range(50):   # param-ok: page bound (50 x 100 comments); past it the newest are dropped
         pg = [c for c in yt('GET', f"issues/{a['id']}/comments?fields=id,text,created,author(login)&$skip={len(rows)}&$top=100") or [] if isinstance(c, dict)]
         rows += pg
         if len(pg) < 100:
@@ -211,11 +211,13 @@ def tag_prune(a, v=''):
 
 
 def owner(a, v=''):
-    """Look up the login whose full name is a['name'] (no name or no match: the token user's login); assigns nothing."""
-    m = None
-    if a.get('name'):
-        m = next((x for x in yt('GET', f"users?query={quote(a['name'], safe='')}&fields=login,fullName") or [] if isinstance(x, dict) and x.get('fullName') == a['name']), None)
-    return str((m or yt('GET', 'users/me?fields=login') or {}).get('login') or '')
+    """Look up the login whose full name is a['name'] (no name: the token user's login; an unknown name raises, dec-kit-ask-5); assigns nothing."""
+    if not a.get('name'):
+        return str((yt('GET', 'users/me?fields=login') or {}).get('login') or '')
+    m = next((x for x in yt('GET', f"users?query={quote(a['name'], safe='')}&fields=login,fullName") or [] if isinstance(x, dict) and x.get('fullName') == a['name']), None)
+    if not m and not T.DRY:
+        raise RuntimeError(f"tracker (youtrack): no user named '{a['name']}'")
+    return str((m or {}).get('login') or '')
 
 
 def image(a, v=''):

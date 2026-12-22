@@ -191,6 +191,7 @@ def test_rest_vendors_bitbucket_gitea_azure(hst, web, monkeypatch):
     assert host_azure._mr_list({'repo': 'o/p/r', 'search': 'fix'}, 'mr.list') == []
     assert host_azure._why(rc, rc[0]) == (['lost communication with the agent'], 'infra') and host_azure._why(rc, {'result': 'succeeded'}) == ([], '')
     monkeypatch.setitem(hst._ST, 'ctx', ('git.example.org', 'gitea'))
+    web.answer = {'id': 31}
     assert hst.invoke('mr.note', {'repo': 'o/r', 'n': 1, 'body': 'Doc: u'}) == {'note': 31} and web.calls[-1][:2] == ('POST', 'https://git.example.org/api/v1/repos/o/r/issues/1/comments')
     web.answer = [{'number': 1, 'state': 'open', 'title': 'Fix Login', 'head': {'ref': 'a'}, 'base': {'ref': 'main'}},
                   {'number': 2, 'state': 'open', 'title': 'other', 'head': {'ref': 'b'}, 'base': {'ref': 'main'}}]

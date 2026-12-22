@@ -252,7 +252,7 @@ def _comment(a, v):
 
 def _comments(a, v):
     cs = []
-    for pg in range(1, 51):   # param-ok: page bound (50 x 100 notes); a long thread keeps its newest
+    for pg in range(1, 51):   # param-ok: page bound (50 x 100 notes); past it the newest are dropped
         pl = [c for c in _list(tr_gl('GET', tr_gl_path(a['id'], f'/notes?sort=asc&per_page=100&page={pg}'))) if c]
         cs += pl
         if len(pl) < 100:

@@ -1,6 +1,6 @@
 """tracker-jira (_kit/vendors/tracker_jira.py): Jira Cloud (tracker.type jira: REST v3, ADF texts, JIRA_BASE_URL + JIRA_EMAIL +
 JIRA_API_TOKEN) and Jira Server / Data Center (jira-server: REST v2, wiki texts, JIRA_TOKEN bearer or email + token).
-Sections: L14-115 texts · L118-138 rest · L141-333 tracker
+Sections: L14-115 texts · L118-138 rest · L141-335 tracker
 Usage: imported by _kit.tracker.init when tracker.type is jira | jira-server (registers both). Exit codes: none (library)."""
 import base64, os, re
 from urllib.parse import quote, urlparse
@@ -182,7 +182,7 @@ def comment(a, v=''):
 
 def comments(a, v=''):
     cs = []
-    for _ in range(50):   # param-ok: page bound (50 x 100 comments); a long thread keeps its newest
+    for _ in range(50):   # param-ok: page bound (50 x 100 comments); past it the newest are dropped
         r = jira('GET', f"issue/{a['id']}/comment?startAt={len(cs)}&maxResults=100") or {}
         pg = [c for c in (r.get('comments') or [] if isinstance(r, dict) else []) if c]
         cs += pg
@@ -312,14 +312,16 @@ def labels(a, v=''):
 
 
 def owner(a, v=''):
-    """No name: the login user (cloud accountId, server name; all: + displayName); a name: that user's, else the login user's."""
+    """No name: the login user (cloud accountId, server name; all: + displayName); a name: that user's; an unknown name raises (dec-kit-ask-5)."""
     k = 'accountId' if T.TYPE == 'jira' else 'name'
     if not a.get('name'):
         me = jira('GET', 'myself') or {}
         return [str(me.get(k) or ''), str(me.get('displayName') or '')] if a.get('all') else str(me.get(k) or '')
     rows = jira('GET', f"user/search?{'query' if T.TYPE == 'jira' else 'username'}={quote(a['name'], safe='')}") or []
     m = next((x for x in rows if isinstance(x, dict) and x.get('displayName') == a['name']), None)
-    return str((m if m else (jira('GET', 'myself') or {})).get(k) or '')
+    if not m and not T.DRY:   # owner 2026-12-22 (dec-kit-ask-5): a typo'd name never assigns the token user
+        raise RuntimeError(f"tracker ({T.TYPE}): no user named '{a['name']}'")
+    return str((m or {}).get(k) or '')
 
 
 VERBS = {

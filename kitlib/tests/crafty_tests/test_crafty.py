@@ -655,7 +655,8 @@ def test_tracker_flags(kit_env, capsys):
     """tracker flags: an unknown one -> the refusal (stderr via cli.stop) + exit 2, listing every flag; one token per valued flag."""
     from _kit.cli import Stop
     from crafty.lib import tracker_verb
-    for argv, want in ((['view', '86x', '-Bogus'], 'tracker: unknown option -Bogus (options: -Type -List '), (['view', '-Text'], 'tracker: -Text needs a value')):
+    for argv, want in ((['view', '86x', '-Bogus'], 'tracker: unknown option -Bogus (options: -Type -List '), (['view', '-Text'], 'tracker: -Text needs a value'),
+                       (['render'], 'usage: tracker render -Spec'), (['status', 'T1'], 'tracker: usage: tracker status'), (['comment', 'T1'], 'tracker comment refused: no text')):
         with pytest.raises(Stop) as e:
             tracker_verb._tracker(argv)
         assert e.value.code == 2 and e.value.msg.startswith(want), e.value.msg

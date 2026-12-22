@@ -75,7 +75,7 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     assert 'body 1' in d and 'intro' in d and 'body 2' in T.set_desc_section(d, 'kit:items', 'body 2') and 'body 1' not in T.set_desc_section(d, 'kit:items', 'body 2')
     assert T.from_markers(T.to_markers(d)) == d
     assert T.title_words('Fix the CSV export bug') and T.item_text('t1', 'desc', []) and T.status_off('inTest') is False
-    sub_ids = [s['id'] for s in T.tr_issue(5, 'n', 'open', 'u', [], 'o/r', 'Part of #1\n- [ ] #6\n- [x] o/r2#7\n- [ ] 8 apples', lambda s: {'id': s})['subtasks']]
+    sub_ids = [s['id'] for s in T.tr_issue(5, 'n', 'open', 'u', [], 'o/r', 'Part of #1\n- [ ] #6\n- [x] o/r2#7\n- [ ] 8 apples\n- [ ] PR#12 review\n- [ ] [#9](u)', lambda s: {'id': s})['subtasks']]
     assert sub_ids == ['6', 'o/r2#7']   # a cross-repo subtask line (the move writer's '<repo>#<n>') reads back; a plain item is none
     assert T.tr_json('noise {"a": 1}') == {'a': 1} and T.tr_ref('o/r#5') == ['o/r', '5'] and T.tr_date('1700000000000') == '2023-11-14T22:13:20'
     assert T.tr_comment('u', '', 't', 1)['id'] == '1' and T.tr_who(1, 'n') == {'id': '1', 'username': 'n'}
@@ -307,6 +307,10 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     """tracker files: jira attachments; the fallback lists only uploads; -Save keeps a 2xx file, drops a sign-in page; verb exit codes."""
     for k, v in (('JIRA_BASE_URL', 'https://j.example'), ('JIRA_EMAIL', 'a@b'), ('JIRA_API_TOKEN', 't')):
         monkeypatch.setenv(k, v)
+    tr('jira', lambda m, u, b: [{'displayName': 'Ann Lee', 'accountId': 'a1'}] if 'user/search' in u else {'accountId': 'me'})   # owner by name (dec-kit-ask-5)
+    assert adapters.invoke('tracker', 'jira', 'owner', {'name': 'Ann Lee'}) == 'a1'
+    with pytest.raises(RuntimeError, match="no user named 'Ann Le'"):   # a typo'd assignee errors, never the token user 'me'
+        adapters.invoke('tracker', 'jira', 'owner', {'name': 'Ann Le'})
     tr('jira', lambda m, u, b: {'fields': {'attachment': [{'filename': 'a.mp4', 'content': 'https://j.example/a'}, {'filename': 'x'}]}})
     assert adapters.invoke('tracker', 'jira', 'files', {'id': 'J-1'}) == [{'name': 'a.mp4', 'url': 'https://j.example/a', 'comment': ''}]
     from crafty.lib import task_items as ti, tracker_verb as tv

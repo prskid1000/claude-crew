@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-151 helpers · L154-468 tracker
+Sections: L18-151 helpers · L154-471 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -379,7 +379,10 @@ def owner(a, v=''):
     """No name: the login user of the CLI's own token (GET /user); all: its id, username and email."""
     from .. import net
     if a.get('name'):
-        return member_id(a['name'])
+        m = member_id(a['name'])
+        if m is None and not T.DRY:   # dec-kit-ask-5: an unknown name errors, as every tracker
+            raise RuntimeError(f"tracker (clickup): no workspace member named '{a['name']}'")
+        return m
     if T.DRY:
         return None
     u = (net.http('GET', f'{API}/user', None, {'Authorization': token()}) or {}).get('user') or {}
