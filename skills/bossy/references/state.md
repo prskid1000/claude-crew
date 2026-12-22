@@ -1,18 +1,18 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
 Sections: L7-16 Rules · L18-25 Indexes · L27-84 Inventory · L86-132 Artefacts
 
-Readers: kitty, revy (kit), task agents (Indexes).
-Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; BAD = supervise WATCH).
+Readers: kitty, revy (kit); task agents: Indexes. Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py
+state lint`; BAD is a supervise WATCH).
 
 ## Rules
-- **One file per key** (task, session, decision, run, publish key); a shared map: one owning writer.
-- **Writes:** `state_write`: temp + move, `schemaVersion`, `updated`, `holder`; read-modify-write inside `locked()`. Log
-  lines: kitlog only.
+- **One file per key** (task, session, decision, run, publish key); a shared map has one owning writer.
+- **Writes:** `state_write` (temp then move, `schemaVersion`, `updated`, `holder`); read-modify-write in `locked()`; logs
+  only through kitlog.
 - **Reads:** `state_read`: `None` if missing or broken; unknown fields kept.
-- **Times:** `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
-- **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>`.
-- **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
-  Deleting live state: owner decides.
+- **Times:** `kit_stamp` (UTC ISO with ms), never in a file name; readers accept older forms.
+- **Ids:** stable and file-safe; a task id is the tracker id; names from `kitbag.py naming next name <kind> <topic>`.
+- **Schema change:** bump `v<n>` in its row and writer; readers accept `n-1`. New file: a `_paths` name and a row. Only
+  the owner deletes live state.
 - **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs, deletes `tracking.json.migrated`.
 
 ## Indexes
@@ -84,9 +84,9 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `live-steps` | `bossy.py supervise` | `json v0: at` | 30 d |
 
 ## Artefacts (drift guard)
-Each agent-written kind: writer (renderer or `free: <who> (<plan>)`), place, shape (`md <first-line
-regex>`, `todo <regex>`, `json <keys>`, `any`; longest place wins). Lint [ARTEFACT]: no row fails. `state lint`: an
-unlisted `.md` / `.json` in `work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, `work/agents/<id>/` or loose in `work/` = WARN.
+A row per kind agents write: writer (a renderer or `free: <who> (<plan>)`), place, shape (`md <first-line regex>`, `todo
+<regex>`, `json <keys>`, `any`; longest place wins). Lint [ARTEFACT] fails a kind with no row, a bad writer or shape. `state lint` marks an unlisted `.md` / `.json` BAD in `work/briefs|waves` or a QA run's folder, and
+WARN in `work/docs`, `work/agents/<id>/` or loose in `work/`.
 
 | Kind | Writer | Where (runtime) | Shape |
 |---|---|---|---|

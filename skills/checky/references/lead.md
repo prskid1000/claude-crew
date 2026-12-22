@@ -1,88 +1,101 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Sections: L37-49 Lead notes file and human testing · L51-64 Note audit · L66-76 Verify verdicts · L78-85 Stronger retry ·
-  L87-104 testy.js args
+Sections: L40-56 Lead notes file and human testing · L58-73 Note audit · L75-86 Verify verdicts · L88-98 Stronger retry ·
+  L100-117 testy.js args
 
-Read by `checky` lead, the coordinator (L1 Selection, "testy.js args") and a person testing by hand (H0-H3); testers only
-the sections their prompt names.
+Readers: the `checky` lead, the coordinator (L1 Selection, "testy.js args") and a person testing by hand (H0-H3). Testers
+read only the sections their prompt names.
 
-- L0. Machine setup once: `bossy.py setup -WriteLocal` (writes targets.local.json), `npm install` in `kitlib/pokey`,
-  `swarm.config.json` for app lanes, auth checks (tracker, `gws` when `reports.type` = gdocs, git host).
-- L1. Run folder `<runtime>/work/qa-runs/<run>/` + `run.json` ("testy.js args" 3; one item per testing doc), guides exported
-  to text. `lead-notes.md`: MANUAL deploy state; prerequisites per guide: flags, accounts, roles, data (by id; local env:
-  `seed -Check`), reindex, server config; what the lead cannot unblock -> `skip` + reason.
-  **Selection** (`pokey.py prepare -Job <job JSON>` runs steps 1-5, the workflow's Prepare step; by hand the same):
-  1. Folder = `runFolder`; `<testy-id>` -> run name `testy-<name words>`; one with files refused, an empty one reused.
-     Candidates: `crafty.py tracker list <container> <status>` per `lists` (empty: `trackerLists`, else `tracker.list` /
-     `tracker.repo`) x `statuses` (logical names via `tracker.statuses`; `in test` = `inTest`; others pass through); `tasks`
-     given: only those + their subtasks in `statuses` (none readable: refused); minus `exclude`. `mine` = only the tracker
-     login user's (`tracker.mineOnly`); `tasks`, `lists`, `assignee: <person>` or `mine: false` widen it.
-  2. Per task: MRs `<repo>!<iid>` (`tracking` `<id>.json` `track.mrs`, else the task's MR links); its "Testing doc (human):"
-     link -> `<run>/guides/<code>.md` (kept copy, else the link). Missing either -> left out. Tasks sharing a doc = one item.
-  3. Target: `target` names a `targets.local.json` entry -> every item; else `kit.local.json` `qa.targets.<target>` = rules
-     `[{ lists?, repos?, nameRegex?, pathRegex?, target, localEnv? }]`, first match -> `item.target` (+ `item.localEnv`);
-     none -> left out.
-  4. Live: test env -> `pokey.py deployed -Mrs <MRs> -Target <t>`, DEPLOYED or N/A (MANUAL resolved): in (NO-TARGET next to
-     a live MR: `localParts`, local env); all N/A for the target: left out (other product); `localEnv` -> in after `envy.py
-     status -Env <env>`. Else left out with the state.
-  5. `run.json` = `{ title, target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }` +
-     `runSettings`; then `lead-notes.md`. Return `{ runDir, items, left, summary }`.
-- L2. Before launch: `bossy.py plan -Workflow testy -RunDir <run> | -Tasks <ids> -Target <env>` (minutes, pool, order, wall
-  p50 / p90, budget); never a fixed "cap N minutes" or `maxMinutes`. A task that `needs phone` and RAM allows
-  (`devices.phoneGB` a lane): `phoney.py acquire`, boot a lane first; NOT_TESTED `phone-only` only after a boot failed or for
-  hardware the emulator lacks. Launch `/testy` ("testy.js args" 1 or 2); `launch` record (bossy). Lead notes are the only
-  channel to running testers.
-- L3. After the run: items the workflow could not publish -> `pokey.py finalize -RunDir <run> -Code <code>` (results.json); a
-  fix went live, needs a retest -> `pokey.py retest -RunDir <run> -Task <id> -Code <code>R -Mrs <refs>`.
+- L0. Machine setup, once: `bossy.py setup -WriteLocal` (writes targets.local.json), `npm install` in `kitlib/pokey`,
+  `swarm.config.json` for app lanes, and auth checks (tracker, git host, and `gws` when `reports.type` is gdocs).
+- L1. Make the run folder `<runtime>/work/qa-runs/<run>/` with `run.json` ("testy.js args" form 3, one item per testing
+  doc) and the guides exported to text. `lead-notes.md` holds the MANUAL deploy state and each guide's prerequisites:
+  flags, accounts, roles, data by id (local env: `seed -Check`), reindex and server config. A blocker the lead cannot clear
+  gets `skip` with its reason.
+  **Selection:** `pokey.py prepare -Job <job JSON>` runs steps 1-5 (the workflow's Prepare step); by hand, do the same.
+  1. The folder is `runFolder`; `<testy-id>` gives the run name `testy-<name words>`. A folder with files is refused; an
+     empty one is reused. Candidates come from `crafty.py tracker list <container> <status>` for each of `lists` (empty:
+     `trackerLists`, else `tracker.list` / `tracker.repo`) and each of `statuses` (logical names map through
+     `tracker.statuses`, `in test` = `inTest`, other names pass through). With `tasks` given, only those and their subtasks
+     in `statuses` count (none readable: refused). `exclude` removes tasks. `mine` keeps only the tracker login user's tasks
+     (`tracker.mineOnly`); `tasks`, `lists`, `assignee: <person>` or `mine: false` widen it.
+  2. Per task, find its MRs `<repo>!<iid>` (`tracking` `<id>.json` `track.mrs`, else the task's MR links) and its "Testing
+     doc (human):" link, saved as `<run>/guides/<code>.md` (the kept copy, else the link). A task missing either is left
+     out. Tasks that share a doc form one item.
+  3. Target: when `target` names a `targets.local.json` entry, every item gets it. Otherwise `kit.local.json`
+     `qa.targets.<target>` holds rules `[{ lists?, repos?, nameRegex?, pathRegex?, target, localEnv? }]`; the first match sets
+     `item.target` (and `item.localEnv`). No match: left out.
+  4. Live check on a test env: `pokey.py deployed -Mrs <MRs> -Target <t>`. DEPLOYED or N/A (MANUAL resolved) is in; a
+     NO-TARGET MR next to a live one becomes `localParts` on the local env. All N/A for the target means another product:
+     left out. A `localEnv` item is in after `envy.py status -Env <env>`. Anything else is left out with its state.
+  5. Write `run.json` = `{ title, target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }`
+     plus `runSettings`, then `lead-notes.md`. Return `{ runDir, items, left, summary }`.
+- L2. Before launch, run `bossy.py plan -Workflow testy -RunDir <run>` (or `-Tasks <ids> -Target <env>`): it gives minutes,
+  pool, order, wall p50 / p90 and budget. Never set a fixed "cap N minutes" or `maxMinutes`. For a task that `needs phone`
+  when RAM allows a lane (`devices.phoneGB`), boot a lane first with `phoney.py acquire`; NOT_TESTED `phone-only` comes only
+  after a failed boot or for hardware the emulator lacks. Launch `/testy` ("testy.js args" form 1 or 2) and write the
+  `launch` record (bossy). Lead notes are the only channel to running testers.
+- L3. After the run, publish what the workflow could not: `pokey.py finalize -RunDir <run> -Code <code>` (results.json). A fix
+  that went live and needs a retest: `pokey.py retest -RunDir <run> -Task <id> -Code <code>R -Mrs <refs>`.
 
 ## Lead notes file and human testing (pokey)
-`lead-notes.md` (`pokey.py prepare` writes it) = `# Lead notes: <run>`, `**Result:** <n> in, <n> left out · target <env>`,
-then `## Prerequisites` (table: Item, Flags / accounts / data ids, State), `## Left out` (Task, Reason), `## Answers (newest
-last)` (`pokey.py lead-notes add`: `- <time> <code>: <question> -> <answer>`); decision and ENV-FIX notes append below.
+`pokey.py prepare` writes `lead-notes.md`: `# Lead notes: <run>`, `**Result:** <n> in, <n> left out · target <env>`, then
+`## Prerequisites` (table: Item, Flags / accounts / data ids, State), `## Left out` (Task, Reason) and `## Answers (newest
+last)`. `pokey.py lead-notes add` appends answers as `- <time> <code>: <question> -> <answer>`; decision and ENV-FIX notes
+append below.
 
 **Human testing doc** (a person tests by hand):
-- H0. `kitbag.py note inject --role pokey`; the task's testing doc (templates.md "Test cases"); missing or incomplete for this
-  change: write it from that template first.
-- H1. First: every in-app switch ON (the doc's table; env switch off: ask the owner), the logins and data it names.
-- H2. Each check: do the steps in the app, compare with Expected on screen, screenshot always; network / log JSON: extra.
-- H3. Result rule (SKILL.md), each with a comment (check ids, saw, evidence), `crafty.py tracker`: `status <task>
-  closed|failedTesting`; a defect (no subtask): same feature `scope -Task <task> -Add 'QA<n> (QA findings): <screen> · steps
-  · saw · evidence'`, else `bug -Key qa-<defect> -Name "<screen>"` (no -Task/-Parent) + its URL on the task.
+- H0. Run `kitbag.py note inject --role pokey` and open the task's testing doc (templates.md "Test cases"). If it is missing
+  or incomplete for this change, write it from that template first.
+- H1. Turn every in-app switch in the doc's table ON (an env switch that is off: ask the owner); get the logins and data it
+  names.
+- H2. For each check, do the steps in the app and compare with Expected on screen. Always take a screenshot; network and log
+  JSON are extra.
+- H3. Apply the result rule (SKILL.md) with a comment per result (check ids, what you saw, evidence). Through `crafty.py
+  tracker`, set `status <task> closed|failedTesting`. A defect with no subtask: in the same feature, `scope -Task <task> -Add
+  'QA<n> (QA findings): <screen> · steps · saw · evidence'`; otherwise `bug -Key qa-<defect> -Name "<screen>"` (no -Task /
+  -Parent) and put its URL on the task.
 
 ## Note audit (checky verify, testy.js)
-- PASS_WITH_NOTE ONLY for (a) guide text outdated by later intended work, intent holds, or (b) a purely cosmetic difference
-  with correct behaviour.
-- DEFECT: 5xx or unexpected 4xx, crash, stuck flow, data changed wrongly or not saved, wrong records, broken navigation,
-  missing screen the feature needs, in the guide's scope or not. NOT defects: test-data/setup notes, tester mistakes,
+- PASS_WITH_NOTE holds only for the four classes in pokey SKILL.md step 5: (a) guide text outdated by later intended work,
+  intent holds; (b) a cosmetic difference with correct behaviour; (c) Expected blocked by a platform limit or imprecise
+  wording, both quoted; (d) a guide condition that does not hold, with evidence. `pokey.py finalize` fails a note whose
+  `observed` does not start with its class.
+- DEFECT: 5xx or unexpected 4xx, crash, stuck flow, data changed wrongly or not saved, wrong records, broken navigation, a
+  missing screen the feature needs, in the guide's scope or not. Not defects: test-data or setup notes, tester mistakes,
   intended decisions, platform limits, config missing on the target, guide-conditional checks whose condition does not hold
   (unless that is the defect).
-- NOT EXERCISED (neither defect nor pass): a part of Expected never exercised (path not triggered, API-only because the UI
-  was not reached): defect=false, notExercised=true, part, unreachable=true when the needed screen/endpoint is missing;
-  becomes its own check (<id>n: NOT_TESTED, FAIL when unreachable). Never left inside a note.
-- Return per note check {id, defect, reason, own (true = this task's expected behaviour)} + notExercised/part/unreachable;
-  defects only in findings -> newDefects (screen, what_was_done, observed with the failing call, evidence names in the
-  package's shots|evidence folders).
-- Read evidence and code, GET-only API calls; change nothing.
+- NOT EXERCISED (neither defect nor pass): a part of Expected that never ran (path not triggered, API-only because the UI was
+  not reached). Return defect=false, notExercised=true, the part, and unreachable=true when the needed screen or endpoint is
+  missing. It becomes its own check `<id>n`: NOT_TESTED, or FAIL when unreachable. Never leave it inside a note.
+- Return per note check `{id, defect, reason, own}` (own = true: this task's expected behaviour) plus
+  notExercised / part / unreachable. Defects go only in findings as newDefects: screen, what_was_done, observed with the
+  failing call, and evidence names in the package's shots|evidence folders.
+- Read evidence and code; API calls are GET only; change nothing.
 
 ## Verify verdicts (checky verify, testy.js)
-Skeptical of the first tester; per FAILED check one verdict, its attempts and basis:
-- confirmed: differs from Expected.
-- refuted: not reproduced UNDER the first tester's conditions (same login / session type, same window, e.g. right after a
-  restart, deploy or idle; at least as many attempts; one clean run never refutes); saved first-run evidence keeps it a
+Doubt the first tester. Each FAILED check gets one verdict with its attempts and basis:
+- confirmed: it differs from Expected.
+- refuted: not reproduced under the first tester's conditions (same login and session type, same window such as right after
+  a restart, deploy or idle, at least as many attempts; one clean run never refutes). Saved first-run evidence keeps it a
   FAIL, marked flaky.
-- inconclusive: those conditions not recreated; say which in observed (the FAIL stays).
+- inconclusive: those conditions could not be recreated; say which in observed. The FAIL stays.
 - basis: your `_verify` evidence, the log window read (UTC) or the code path (file:line); a refutation without one is
-  inconclusive. Read the CURRENT code of the failing path; intermittent server failures: the first tester's log window first.
-- Keep or correct the defect class (own / new / other / `knownBug: <task id>`: an open, untested task with the same text and
+  inconclusive. Read the current code of the failing path; for intermittent server failures, read the first tester's log
+  window first.
+- Keep or correct the defect class: own, new, other, or `knownBug: <task id>` (an open, untested task with the same text and
   signature).
 
 ## Stronger retry (checky test, testy.js)
-Work around each blocker (else data, user, path, the API, the lead notes); NOT_TESTED again only when truly impossible:
-- `no-mail-sandbox` -> what the app sent, through its API or job log (the channel itself is out of scope).
-- `phone-only` -> a device lane (`phoney.py acquire`); no build on the target: `phoney.py build -Local` on a lane, a "local
-  run"; else a web screen showing the same result.
-- `undeployed` -> `pokey.py deployed` again; still not live: NOT_TESTED `undeployed`.
-- `env-data` -> the data through the API (`QA-<CODE>`) or a lead-notes question.
-- `tool-down` -> another tool (screen, read endpoints, logs); a doc check still needs its screenshot.
+Work around each blocker (change the data, user, path, use the API, or ask in the lead notes); return NOT_TESTED again only
+when it is truly impossible.
+
+| Cause | Workaround |
+|---|---|
+| `no-mail-sandbox` | check what the app sent through its API or job log (the channel itself is out of scope) |
+| `phone-only` | a device lane (`phoney.py acquire`); no build on the target: `phoney.py build -Local` on a lane (a "local run"); else a web screen that shows the same result |
+| `undeployed` | run `pokey.py deployed` again; still not live: NOT_TESTED `undeployed` |
+| `env-data` | create the data through the API (`QA-<CODE>`) or ask in the lead notes |
+| `tool-down` | another tool (screen, read endpoints, logs); a doc check still needs its screenshot |
 
 ## testy.js args
 ```

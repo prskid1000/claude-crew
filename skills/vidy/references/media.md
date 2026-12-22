@@ -1,25 +1,27 @@
 # Evidence media (`pokey.py evidence`, `vidy`)
-Sections: L7-17 Flow · L19-25 Fetchers · L27-43 Detect · L45-60 Pictures and index · L62-69 Analysis doc ·
-  L71-87 Verify loop and bench · L89-97 Resources and config
+Sections: L7-18 Flow · L20-27 Fetchers · L29-45 Detect · L47-62 Pictures and index · L64-71 Analysis doc ·
+  L73-91 Verify loop and bench · L93-101 Resources and config
 
-Read by: vidy, any agent given a video or screenshot link (pokey "Evidence"), kitty (detector fixes).
+Readers: vidy, any agent given a video or screenshot link (pokey "Evidence"), and kitty (detector fixes).
 
 ## Flow
-- A tester's evidence link (video, screen recording, screenshot) -> a time-indexed text index (~100 tokens per 30 s chunk)
-  + frames on demand; no agent watches a bug video whole.
-- `pokey.py evidence index <link>` (fetch + index, prints it) -> `keyframes (unread: run vidy)`: `vidy` (ROUTER.md R19)
-  reads them, writes the screen text back -> later agents read the index -> `pokey.py evidence read-chunk <key> <start>
-  <end> | -At <m:ss> -Window <s> | -AroundError [-Frames 3] [-Size 1280] [-Item <task>]` (that window's events, speech,
-  screen text, unread keyframe paths + JPEG frames for Read).
-- Also `fetch <link>`, `frames <key> [-Segment <n>]`, `write-vision <key> -File <items>`, `feedback <key> -File <verify>`,
-  `bench [-Key <k>] [-Record]`, `status`.
+- A tester's evidence link (video, screen recording, screenshot) becomes a time-indexed text index (~100 tokens per 30 s
+  chunk) plus frames on demand; no agent watches a bug video whole.
+- `pokey.py evidence index <link>` fetches, indexes and prints the index. Chunks marked `keyframes (unread: run vidy)` go to
+  `vidy` (ROUTER.md R19), which reads them and writes the screen text back. Later agents read the index, then `pokey.py
+  evidence read-chunk <key> <start> <end> | -At <m:ss> -Window <s> | -AroundError [-Frames 3] [-Size 1280] [-Item <task>]`
+  for one window's events, speech, screen text, unread keyframe paths and JPEG frames to Read.
+- Other verbs: `fetch <link>`, `frames <key> [-Segment <n>]`, `write-vision <key> -File <items>`, `feedback <key> -File
+  <verify>`, `bench [-Key <k>] [-Record]`, `status`.
 - Files: `kitlib/pokey/video.py` (the whole flow; `pokey.py evidence <verb>` passes through), `kitlib/crafty/lib/video.py`
-  (pass-through + the `local-stt` lease), `kitlib/pokey/lib/media_grab.py` (headless stream / image grab: Playwright + Chrome).
+  (pass-through and the `local-stt` lease), `kitlib/pokey/lib/media_grab.py` (headless stream and image grab: Playwright and
+  Chrome).
 
 ## Fetchers
-One pipeline for every video; per source a thin fetcher (link -> local file + sidecars), tried in `media.fetchers` order:
+One pipeline serves every video. Each source has a thin fetcher (link to local file plus sidecars), tried in
+`media.fetchers` order:
 - `file` · `jam-public` (`<jam>.md`, `<jam>/transcript.md`, stream URL from a throw-away headless browser, yt-dlp)
-- `sharepoint` (yt-dlp + a cookies file per host; none or expired -> `unreadable: re-auth needed`, never a login)
+- `sharepoint` (yt-dlp with a cookies file per host; none or expired gives `unreadable: re-auth needed`, never a login)
 - `gdrive` (Drive / Meet recordings via `gws`) · `jira` (attachment URL, the tracker adapter's `JIRA_*` env)
 - `image` (image host page: the image element, headless) · `ytdlp` (Loom, YouTube, Vimeo, ...) · `http` (direct media URL)
 - `manual` (`unreadable: <reason>, ask the tester for the file`)
@@ -69,14 +71,16 @@ change of `detect` / `chunk` / `stt` settings or `vidy.segmentSec`. Pixels only 
   the video.
 
 ## Verify loop and bench
-- By script (zero tokens; kitlog `media-verify` / `media-tune`): after vidy's answer, `verify <key> -Tune` in the background.
-- `label` (oracle: every frame up to 30 fps at full resolution; a state = a screen held >= 0.3 s; ticker and pointer
-  changes make no state; tiny or low-contrast changes ambiguous) -> the detector's keyframes -> `feedback`: `labels.json`
-  beside the media, one `<state>/media/feedback.jsonl` row per miss, the clip in `<state>/media/corpus.json`. Perfect ->
-  `passed`.
-- A miss -> `tune`: coordinate descent over thresholds, block counts, settle time, coverage levels against the synthetic
-  gate + corpus; at corpus recall 1.0 with every gate it applies (`<state>/media/params.json`, a log line, a learn signal),
-  else names the clips and windows a kitty (kind fix) must fix in code.
+- It runs by script (zero tokens; kitlog `media-verify` / `media-tune`): after vidy's answer, `verify <key> -Tune` runs in
+  the background.
+- `label` is the oracle: every frame up to 30 fps at full resolution; a state is a screen held >= 0.3 s; ticker and pointer
+  changes make no state; tiny or low-contrast changes are ambiguous. Its states are compared with the detector's keyframes,
+  then `feedback` writes `labels.json` beside the media, one `<state>/media/feedback.jsonl` row per miss, and the clip in
+  `<state>/media/corpus.json`. No miss: `passed`.
+- A miss runs `tune`: coordinate descent over thresholds, block counts, settle time and coverage levels against the
+  synthetic gate and the corpus. At corpus recall 1.0 with every gate passing, it applies the result
+  (`<state>/media/params.json`, a log line, a learn signal); else it names the clips and windows a kitty (kind fix) must fix
+  in code.
 - vidy only confirms ambiguous misses (cap `vidy.labelTokens`), never edits the detector. Media, labels, corpus, feedback,
   params stay local (git-ignored); the kit holds only the generator code (a test checks it).
 - `bench`: 11 synthetic clips with exact ground truth + 6 crf-36 variants (generated into the cache). Gate: recall and key
@@ -88,8 +92,8 @@ change of `detect` / `chunk` / `stt` settings or `vidy.segmentSec`. Pixels only 
 
 ## Resources and config
 - One OS lock per video key (a second agent waits, then reads the same cache). STT holds lease `local-stt` (one job, bound
-  to its process); the memory gate reserves `stt.ramGB` (kind `local-ai`); server silent or a wait past `-WaitMinutes` ->
-  "waiting for local AI", index without speech. The kit never starts or reconfigures the STT server.
+  to its process); the memory gate reserves `stt.ramGB` (kind `local-ai`). A silent server or a wait past `-WaitMinutes`
+  prints "waiting for local AI" and indexes without speech. The kit never starts or reconfigures the STT server.
 - Config: `media` in kit.local.json, every key optional (`fetchers`, `<fetcher>.hosts`, `detect`, `corpus`, `chunk`,
   `stt`, `vidy`); keys and defaults: `DEFAULTS` in `kitlib/pokey/video.py`. `sharepoint.cookies` (`{host | "*": <cookies.txt
   path>}`): local only. `detect.deltaShare` 0 = full frames only. `vidy.model` = the agent's model; `vidy.docTarget`

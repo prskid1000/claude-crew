@@ -5,8 +5,8 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 
 **Load when** (all hold): Android emulators or an APK are involved; you are `devy` (local test loop), an app-lane `checky`
 (lead: the lane APK), `kitty` (lanes), or a person testing by hand.
-**Not when:** driving the app UI -> `pokey` (`pokey.py ui`); testing a batch -> `/testy`; coding -> `crafty`.
-**Hands off to:** `pokey` step 3 / `envy` "Local testing" (the leased phone), `/testy` with `lanes`.
+**Not when:** driving the app UI (`pokey`, `pokey.py ui`); testing a batch (`/testy`); coding (`crafty`).
+**Hands off to:** `pokey` step 3 or `envy` "Local testing" (the leased phone); `/testy` with `lanes`.
 **Files** (read or run each only at its step):
 
 | File | Read / run at |
@@ -16,64 +16,69 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 | `adapters/*` | dot-sourced by `phoney.py`: `app.kind` presets, `arrange` |
 | `lib/ios.py` | `devices.type: ios`: `phoney.py` forwards its verbs there |
 
-- Lanes and the app: `swarm.config.json` (git-ignored; example: "Config" below; keys and defaults: `swarm_config` in
-  `lib/config.py`). `kit.local.json` `devices.type`: none (default: verbs refuse; app checks NOT_TESTED) · android · ios.
-- Also here: `app.kind` presets (flutter, maui, capacitor, Expo), `phoney.py arrange` (visible windows in a row).
-- Output (APKs, logs, `swarm.json`): `<runtime>/cache/android-swarm/` (`outDir` overrides).
-- **lane APK** `apk/app.apk` (+ `app.json` stamp): the merged branch, installed on every lane at acquire (test-only runs).
-- **local-env APK** `apk/app-local.apk` (+ `app-local.json`): `phoney.py build -Local [-AppDir <worktree>]` = a release
-  build with the cleartext manifest overlay (`app.localManifests`) for the local env's http API (non-Gradle:
-  `app.localBuildCmd`, else refused); `acquire -Apk local` installs it and reverses `app.localReverse`. Never a debug
-  variant (needs Metro / a dev launcher).
-- Only a clean origin/<app.branch> HEAD or a lane branch (`lane/*`) replaces an APK; else a side APK (`acquire -Apk <path>`).
+- Lanes and the app are set in `swarm.config.json` (git-ignored; example in "Config" below; keys and defaults:
+  `swarm_config` in `lib/config.py`). `kit.local.json` `devices.type` is `none` (default: verbs refuse, app checks are
+  NOT_TESTED), `android` or `ios`.
+- Also here: `app.kind` presets (flutter, maui, capacitor, Expo) and `phoney.py arrange` (visible windows in a row).
+- Output (APKs, logs, `swarm.json`) goes to `<runtime>/cache/android-swarm/` (`outDir` overrides).
+- **Lane APK** `apk/app.apk` (with an `app.json` stamp): the merged branch, installed on every lane at acquire (test-only
+  runs).
+- **Local-env APK** `apk/app-local.apk` (with `app-local.json`): `phoney.py build -Local [-AppDir <worktree>]` makes a
+  release build with the cleartext manifest overlay (`app.localManifests`) so it can reach the local env's http API.
+  Non-Gradle apps need `app.localBuildCmd`, else the build is refused. `acquire -Apk local` installs it and reverses
+  `app.localReverse`. Never a debug variant (it needs Metro or a dev launcher).
+- Only a clean origin/<app.branch> HEAD or a lane branch (`lane/*`) replaces an APK; anything else is a side APK
+  (`acquire -Apk <path>`).
 
 ## App-lane steps (devy and checky)
 - A0. `kitbag.py note inject --role phoney`.
-- A1. `phoney.py acquire -Agent <id> -Lane <name> [-Holder <board code>] [-Apk local]`: returns at once if yours, else waits
-  its fair turn, boots it through the memory gate, installs the app ("installed: updated" / a side APK = log in again; local
-  APK: pick the app's local-server setting at login, per org lessons). Prints serial, login, notes, app commit, `caps`,
-  `limits` (a lane limit: "Lane capabilities" first). Serial into your board entry's claims (or pass `-Holder`).
-  - Play Store check (a Google Play services module, e.g. the ML Kit document scanner): `-Cap play` instead of `-Lane` (the
-    lane whose `caps` holds `play`; none -> refused: NOT_TESTED `phone-only`). Other checks get it only when no plain lane is
-    free or it is the one already running.
-- A2. `ANDROID_SERIAL='<serial>'` before every command (Bash); touch only your phone; never `adb kill-server`, never
-  `up`/`down`/`install` for others. Relaunch / clear: `phoney.py launch -Serial <s> [-Clear]`. Logs: `pokey.py ui log <tag>`.
-  - Camera: the app's camera icon, then `pokey.py ui photo [shutterId]`.
-  - Voice: start the app's listening, then `pokey.py ui mic <16-bit PCM wav | phrase>` (phrase: Windows speech); on-device
-    speech needs the language pack (Settings > System > Languages > On-device recognition, once per lane). Lanes boot with
-    `-allow-host-audio`: listening with nothing injected hears the host mic; speakers stay off.
-- A2b. Offline lane (`phoney.py status`: "down, leased by <you>"): `phoney.py ensure -Agent <id>` (cold boot, lease and
-  reverses kept). Lease file gone: `acquire -Agent <id> -Lane <name> -NoInstall`.
-- A3. Before long non-phone work: `phoney.py release -Agent <id>` (removes reverses); acquire again later.
-- A4. Done: `phoney.py release -Agent <id>`. The next acquire without `-Apk` puts the lane APK back.
-- A5. Recording for vidy: `phoney.py events start -Serial <s>` ... `events stop -Serial <s> -Out <recording>` writes
-  `<recording>.events.json` (taps, swipes, clicks with their text, typing, screens; show taps on while it runs). Off by
-  default: `swarm.config.json` `"events": true`.
+- A1. `phoney.py acquire -Agent <id> -Lane <name> [-Holder <board code>] [-Apk local]` returns at once if the lane is
+  yours; else it waits its fair turn, boots the lane through the memory gate and installs the app. After "installed:
+  updated" or a side APK, log in again; with the local APK, pick the app's local-server setting at login (org notes). It
+  prints serial, login, notes, app commit, `caps` and `limits`; before calling anything a lane limit, read "Lane
+  capabilities". Put the serial in your board entry's claims, or pass `-Holder`.
+  - A Play Store check (a Google Play services module, such as the ML Kit document scanner) uses `-Cap play` instead of
+    `-Lane`: the lane whose `caps` holds `play`. With none, acquire refuses: NOT_TESTED `phone-only`. Other checks get that
+    lane only when no plain lane is free or it is already running.
+- A2. Set `ANDROID_SERIAL='<serial>'` before every Bash command and touch only your phone. Never run `adb kill-server`, and
+  never `up`, `down` or `install` for others. Relaunch or clear: `phoney.py launch -Serial <s> [-Clear]`. Logs: `pokey.py ui
+  log <tag>`.
+  - Camera: tap the app's camera icon, then `pokey.py ui photo [shutterId]`.
+  - Voice: start the app's listening, then `pokey.py ui mic <16-bit PCM wav | phrase>` (a phrase uses Windows speech).
+    On-device speech needs the language pack (Settings > System > Languages > On-device recognition, once per lane). Lanes
+    boot with `-allow-host-audio`: listening with nothing injected hears the host mic; speakers stay off.
+- A2b. Lane offline (`phoney.py status` says "down, leased by <you>"): `phoney.py ensure -Agent <id>` cold-boots it and keeps
+  the lease and reverses. Lease file gone: `acquire -Agent <id> -Lane <name> -NoInstall`.
+- A3. Before long work off the phone, run `phoney.py release -Agent <id>` (removes reverses); acquire again later.
+- A4. When done, `phoney.py release -Agent <id>`. The next acquire without `-Apk` puts the lane APK back.
+- A5. Recording for vidy: `phoney.py events start -Serial <s>`, then `events stop -Serial <s> -Out <recording>` writes
+  `<recording>.events.json` (taps, swipes, clicks with their text, typing, screens; taps show while it runs). Off by default;
+  turn on with `swarm.config.json` `"events": true`.
 
 ## Lead steps
-- L0. `kitbag.py note inject --role phoney`; `swarm.config.json` once.
-- L1. Lane APK: `phoney.py build` (memory gate; fast-forwards a clean checkout to `origin/<branch>`; refuses a branch without
-  `app.branch`); a side checkout writes `app-<branch>-<commit>.apk` unless `-Shared`.
-- L2. `phoney.py avd create` once per machine (a lane with `avd`: none). Stuck or corrupt lane: `avd reset -Lanes <name>
-  -Level cold|snapshots|wipe|recreate`.
-  - Adopted AVD (`lanes[].avd`): never recreated; wiped only with `-WipeAdopted` (the owner's word; `-Force` does not); `up`
-    refuses while it runs outside the lane (close it first); `slim` changes it too.
-  - Image: `devices.avd`, else `swarm.config.json` `avd`; default `abi` = the host's (`arm64-v8a` or `x86_64`); `gpu`: `host`
-    (default) or a software mode (`swiftshader`: no GPU memory, no GPU lease; emulator 36.4 on Windows crashes on exit with
-    it). A lane made before the virtual mic needs `recreate` for `ui mic`.
-  - `slim` (Play Store and Google extras off): Play services cannot fetch modules. ONE lane keeps them: `"caps": ["play"]`
-    on its `lanes[]` row (a `google_apis_playstore` image), then once, while free, `avd reset -Lanes <name> -Level cold`
-    (made from another image: `-Level recreate`).
-  - No Google account, no root: lanes install APKs by `adb install`, never write the system image.
-- L3. Never boot or shut phones yourself: agents lease them, the workflow releases a lane after its last item, `acquire` and
-  the server's sweep reclaim leases with no live holder, the sweep stops idle phones. App lanes while a web pool or a dev
-  wave runs: at most `devices.maxLanesBusy`.
-- L4. A person testing by hand: `phoney.py acquire -Agent manual -Lane <name>` ... `release -Agent manual` (owner hold,
+- L0. `kitbag.py note inject --role phoney`; write `swarm.config.json` once.
+- L1. Lane APK: `phoney.py build` (memory gate). It fast-forwards a clean checkout to `origin/<branch>` and refuses a branch
+  that lacks `origin/<app.branch>` (`-AnyBranch` overrides). A side checkout writes `app-<branch>-<commit>.apk` unless `-Shared`.
+- L2. Run `phoney.py avd create` once per machine (not needed for a lane with `avd`). A stuck or corrupt lane: `avd reset
+  -Lanes <name> -Level cold|snapshots|wipe|recreate`.
+  - An adopted AVD (`lanes[].avd`) is never recreated and is wiped only with `-WipeAdopted` on the owner's word (`-Force` does
+    not). `up` refuses while it runs outside the lane (close it first); `slim` changes it too.
+  - Image: `devices.avd`, else `swarm.config.json` `avd`. The default `abi` is the host's (`arm64-v8a` or `x86_64`). `gpu` is
+    `host` (default) or a software mode (`swiftshader`: no GPU memory and no GPU lease; emulator 36.4 on Windows crashes on
+    exit with it). A lane made before the virtual mic needs `recreate` for `ui mic`.
+  - `slim` turns off the Play Store and Google extras, so Play services cannot fetch modules. One lane keeps them: give its
+    `lanes[]` row `"caps": ["play"]` (a `google_apis_playstore` image), then once, while it is free, `avd reset -Lanes <name>
+    -Level cold` (`-Level recreate` when it was made from another image).
+  - No Google account, no root: lanes install APKs with `adb install` and never write the system image.
+- L3. Never boot or shut down phones yourself. Agents lease them; the workflow releases a lane after its last item; `acquire`
+  and the server's sweep reclaim leases with no live holder; the sweep stops idle phones. While a web pool or a dev wave
+  runs, at most `devices.maxLanesBusy` app lanes run.
+- L4. A person testing by hand: `phoney.py acquire -Agent manual -Lane <name>`, then `release -Agent manual` (an owner hold,
   `devices.manualHoldMinutes`).
-- Linux/macOS: SDK from `$ANDROID_HOME` / `$ANDROID_SDK_ROOT`.
+- Linux / macOS: the SDK comes from `$ANDROID_HOME` or `$ANDROID_SDK_ROOT`.
 
 ## Lane capabilities
-Read before calling anything a lane limit; `phoney.py status` and the acquire JSON (`caps`, `limits`) print the same.
+Read this before calling anything a lane limit; `phoney.py status` and the acquire JSON (`caps`, `limits`) print the same.
 
 | Need | On a lane | The check that confirms it |
 |---|---|---|
