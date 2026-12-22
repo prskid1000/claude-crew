@@ -128,7 +128,7 @@ def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path, monkeypatch
     monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: seen.append(a) or NS(out='NO-WORD deploy', code=1))
     assert [deploys.deploy_run(t, '', [], '', '') for t in ('svc-a', 'svc-p')] == [1, 1] and 'REFUSED deploy run -To svc-p' in capsys.readouterr().out
     assert [dm.deploy_merge(repo='/r', to=t, from_='main') for t in ('svc-a', 'svc-p')] == [1, 1] and 'REFUSED deploy merge -To svc-p' in capsys.readouterr().out
-    assert dm.deploy_pick(repo='/r', to='svc-p', mrs=['svc!9']) == 1 and 'REFUSED deploy pick -To svc-p' in capsys.readouterr().out
+    assert dm.deploy_pick(repo='/r', to='svc-p', mrs=['svc!9'], from_='main') == 1 and 'REFUSED deploy pick -To svc-p' in capsys.readouterr().out
     assert seen == [['decide', 'check', '-Gate', 'deploy', '-Item', 'svc-a']] * 2
     monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: NS(out='', code=1))
     assert dm.deploy_word('dec-x', 'svc-a')   # no output: never a word
