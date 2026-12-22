@@ -160,3 +160,4 @@ def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
     monkeypatch.setattr(lm, 'setting', lambda k, d=None: {'models.runOn': ro, 'models.mode': 'mixed'}.get(k, d))
     monkeypatch.delenv('KIT_MODEL_MODE', raising=False)
     assert [lm.resolve_run_on(u)['on'] for u in ro] == ['cloud', 'cloud', 'local'] and 'no production-shape' in lm.resolve_run_on('a:x')['why']
+    assert lm.resolve_run_on('a:unlisted')['on'] == 'cloud'   # an unlisted unit needs no row (K5)

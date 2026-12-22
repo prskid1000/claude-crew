@@ -85,7 +85,9 @@ def test_prepstep_waiting_reruns_in_one_agent():   # slow is no break: WAITING r
     out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
     labels = [c['label'] for c in out['calls']]
     assert labels == ['record-args', 'prepare', 'prepare~wait1', 'record-args'], out
-    assert 'at most 10 runs' in out['calls'][1]['prompt'] and out['calls'][2]['model'] == out['calls'][1]['model']
+    assert 'at most 10 runs' in out['calls'][1]['prompt'] and '-Wait 600' in out['calls'][1]['prompt'] and out['calls'][2]['model'] == out['calls'][1]['model']
+    tuned = run_workflow('testy.js', ARGS, {'record-args': [recorded({'prepareWaitSec': 45, 'prepareRuns': 3})], 'prepare': wait, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
+    assert '-Wait 45' in tuned['calls'][1]['prompt'] and 'at most 3 runs' in tuned['calls'][1]['prompt'], tuned   # qa.prepareWaitSec, qa.prepareRuns
     slow = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': wait, 'prepare~wait2': wait})
     cut = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': f'RUN {{"runDir":"{RUN_DIR}","title":"WAITING fix"'},
                                           'load-run': {'ok': True, 'output': run_line([ITEM])}})   # WAITING inside a cut RUN line is no wait

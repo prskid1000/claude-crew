@@ -584,7 +584,7 @@ def _status(cfg, tok, json_):
         return _js(so)
     lines = [f'mode: {mo}' + (f" · overflow {cfg['overflow']}" if mo == 'mixed' else '')]
     if roc:
-        lines.append(f"runOn: {roc['local']} local / {roc['cloud']} cloud · fallbacks to the cloud in 24 h: {roc['fallbacks']}" + (f" (last {roc['last']})" if roc['last'] else ''))
+        lines.append(f"runOn: {roc['local']} local / {roc['cloud']} cloud of the listed units (unlisted: cloud) · fallbacks to the cloud in 24 h: {roc['fallbacks']}" + (f" (last {roc['last']})" if roc['last'] else ''))
         if mo == 'cloud' and roc.get('asked'):
             lines.append(f"WARNING: models.runOn lists {roc['asked']} local unit(s); models.mode cloud ignores them (mixed runs them)")
         if mo == 'mixed' and roc.get('unproven'):
@@ -593,7 +593,7 @@ def _status(cfg, tok, json_):
         if rn:   # the STEP copies each job: cloud output tokens ~ chars / 4
             lines.append(f"local steps in 24 h: {len(rn)} answered, ~{_n(sum(int(x.get('chars') or 0) for x in rn) / 4 / len(rn))} cloud output tokens each to copy the job (models.local.maxJobChars {_n(cfg['maxJobChars'])})")
     else:
-        lines.append('runOn: not set: every unit cloud (local bench runon -Write <kit.local.json> lists them all)')
+        lines.append('runOn: not set: every unit runs on the cloud; list only the units set local (local bench runon lists them)')
     if cfg['retiredUse']:
         lines.append('WARNING: models.local.use is retired and ignored: local bench runon -Write <kit.local.json> folds it into models.runOn')
     if sv['up']:

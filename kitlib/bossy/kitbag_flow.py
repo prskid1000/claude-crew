@@ -649,7 +649,7 @@ def parse_json(p, f, text):
                 if k.startswith('_') or k.startswith('<'):
                     continue
                 key = pre + k
-                p.part(f'@config/{key}', key, 'config', 1, json.dumps(v)[:200] if not isinstance(v, dict) else (v.get('_readme') or ''))
+                p.part(f'@config/{key}', key, 'config', 1, json.dumps(v)[:200] if not isinstance(v, dict) else (v.get('_readme') or 'keys: ' + ', '.join(x for x in v if not x.startswith('_'))))
                 if isinstance(v, dict) and depth < 2:
                     walk(v, key + '.', depth + 1)
         walk(d, '', 0)

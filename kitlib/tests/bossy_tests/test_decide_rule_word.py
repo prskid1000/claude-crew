@@ -85,6 +85,7 @@ def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
     from bossy.lib import decide, outcomes, usage
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})
     assert usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in usage.workflow_config({}, 'testy.js')
+    assert [usage.workflow_config({}, 'testy.js')[k] for k in ('prepareWaitSec', 'prepareRuns')] == [600, 10]   # qa.prepare* defaults
     # key unset: approved auto rules that waive the local proof
     rules = [{'id': 'rule-env', 'status': 'approved', 'auto': True, 'question': 'Local env / screen tests today?', 'answer': 'waive local tests, merge on unit tests + review'},
              {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'question': 'waive local loop', 'answer': 'yes'},
