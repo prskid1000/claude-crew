@@ -1,6 +1,7 @@
 {
- "_readme": "Keys optional (unset: documented default; _examples: samples only). setup -WriteLocal: kit.local.json from it (no localFiles, _ keys), localFiles to their paths. Fill <...>; / on every OS.",
+ "_readme": "Keys optional (unset: documented default; _examples: samples only). setup -WriteLocal: kit.local.json from it (no localFiles, _ keys, nulls or keys the org layer sets), localFiles to their paths. Fill <...>; / on every OS. _defaults: what code uses for a null sample (settings catalog type and default).",
  "_examples": ["gitHost", "gitHostType", "trackerRepos", "productTargets", "repoAliases", "qa.targets", "repos"],
+ "_defaults": { "commitStyle": "conventional", "findings": { "required": ["root_cause", "why_today", "why_not_prod", "db_migration", "code_location"] }, "naming": { "titleStrip": [] }, "qa": { "matrixRun": { "variantSec": 300 } }, "storage": { "db": { "maxGB": 0 } } },
  "configVersion": 5,
  "gitHost": "gitlab.com",
  "gitHostType": "gitlab",

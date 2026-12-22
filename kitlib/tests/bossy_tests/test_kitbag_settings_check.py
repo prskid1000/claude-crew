@@ -324,11 +324,14 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
     assert bc.returncode == 2 and '-Reason missing' in bc.stderr and '-Ctx' not in bc.stderr.split(':')[-1]
 
 
-def test_prose_filler_skips_backticked_app_text(kitbag):
+def test_prose_filler_skips_backticked_app_text(kitbag, monkeypatch):
     kinds, banned = kitbag.writing_standards(SRC)
     spec = kinds['testing-ai']
     assert not [f for f in kitbag.prose_check('testing-ai', 'App shows `Saved successfully` on save.', spec, banned) if f.startswith('filler')]
     assert [f for f in kitbag.prose_check('testing-ai', 'App saved it successfully.', spec, banned) if f.startswith('filler')]
+    eff = kitbag.resolve_config([('org', {}), ('user', {}), ('machine', {'commitStyle': None})])   # setup -WriteLocal's null sample: still conventional
+    monkeypatch.setattr(kitbag, 'local_config', lambda kit, fname: eff)
+    assert kitbag.commit_rx() == kitbag.REQ_RX['conv']
 
 
 def test_prose_word_cap_leaves_out_the_format_fixed_text(kitbag):
@@ -462,6 +465,21 @@ def test_key_readers_bare_quoted_word_is_no_read(tmp_path, kitbag):
     write_tree(tmp_path, files)
     got = kitbag.plugin('settings').key_readers(str(tmp_path), ['supervise.publish', 'supervise.output'], list(files))
     assert got == {'supervise.publish': '', 'supervise.output': 'kitlib/b/y.py:2'}, got
+
+
+def test_noread_judgement_and_family_rows(tmp_path, kitbag):
+    """SET-NOREAD: a family row's 'judgement:' exempts its keys, a _readme's never; STEP-META: a family row has exactly one *."""
+    ks, ex = kitbag.plugin('settings'), {'fam': {'a': {'k': 1}, 'b': {'k': 1}}, 'rd': {'_readme': 'judgement: docs only', 'z': 1}, 'docs': {'x': {'code': 1}}, 'nul': None, '_defaults': {'nul': 300}}
+    desc = {'nul': 'cap; judgement: test', 'fam.*.k': 'x; judgement: why', 'docs.*.*': 'two stars', 'docs.*.code': 'one star'}
+    write_tree(tmp_path, {'kitlib/crafty/kit.example.json': json.dumps(ex), 'kitlib/bossy/settings.desc.json': json.dumps({'desc': desc}),
+                          'kitlib/bossy/settings.facets.json': json.dumps({'audiences': ['a'], 'kinds': ['k']})})
+    noread = lambda: sorted(w for c, w, _ in ks.settings_check(str(tmp_path), [])[0] if c == 'SET-NOREAD')
+    assert noread() == ['docs.x.code', 'rd.z']
+    assert {x: ks._catalog(str(tmp_path))['nul'][x] for x in ('base', 'default')} == {'base': 'number', 'default': 300}   # a null sample: its _defaults row
+    (tmp_path / 'kitlib/bossy/settings.desc.json').write_text(json.dumps({'desc': {**desc, 'fam.*.k': 'x'}}), encoding='utf-8')
+    assert noread() == ['docs.x.code', 'fam.a.k', 'fam.b.k', 'rd.z']
+    meta = [p for p in ks.meta_problems(str(tmp_path)) if 'not a setting' in p]
+    assert len(meta) == 1 and 'desc.docs.*.*:' in meta[0] and 'one *' in meta[0], meta
 
 
 def test_explain_map_merges_over_kit(kit_env, kitbag):

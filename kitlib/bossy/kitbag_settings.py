@@ -32,9 +32,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-481 catalog · L484-604 audit · L607-731 features · L734-800 naming · L803-958 noread ·
-  L961-1125 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1128-1185 drift · L1188-1342 rows ·
-  L1345-1411 check · L1414-1604 write · L1607-1917 edits
+Sections: L54-487 catalog · L490-610 audit · L613-737 features · L740-806 naming · L809-964 noread ·
+  L967-1131 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1134-1191 drift · L1194-1348 rows ·
+  L1351-1417 check · L1420-1610 write · L1613-1923 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -186,6 +186,7 @@ def _catalog(kit):
                 walk(v, key, rd)
             elif key not in out or (isinstance(v, dict) and out[key]['origin'] == 'param'):   # a per-target map over a param (deploy.minIntervalHours)
                 v = {x: y for x, y in v.items() if not x.startswith('_')} if isinstance(v, dict) else v
+                v = cfg_at(ex.get('_defaults') or {}, key) if v is None else v   # a null sample (setup copies none): its code default, typed
                 doc = config_doc(key, docs, rd)
                 pdf = out[key]['default'] if key in out and out[key]['origin'] == 'param' else None   # a sample map over a param: the param's default is what code reads (qa.seatGB 1.5, not null)
                 smp = _sample(ex, key, v)
@@ -203,6 +204,11 @@ def _catalog(kit):
         if c['base'] == 'map':
             c['desc_entry'] = pdesc.get(c['key'] + '.*', '')
     return out
+
+
+def judged(c):
+    """SET-NOREAD's exemption: the key's own desc line (desc_own, family rows too) says 'judgement: <why>'; a doc or _readme fallback never does."""
+    return bool(c.get('desc_own')) and 'judgement:' in str(c.get('desc') or '')
 
 
 def map_entry(key, cat=None):
@@ -408,7 +414,7 @@ def meta_problems(kit):
         ctl = (c.get('entry') or {}).get('control')
         if ctl and ctl not in CONTROLS.get(c['base'], set()):
             out.append(f'{c["key"]}: control {ctl} does not fit its type {c["base"]} ({", ".join(sorted(CONTROLS.get(c["base"], [])))})')
-    out += [f'{DESC_JSON} desc.{x}: not a setting (or <map>.* of a map, or a family row a key matches)' for x in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
+    out += [f'{DESC_JSON} desc.{x}: not a setting (or <map>.* of a map, or a family row with one * a key matches)' for x in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
             if x not in cat and not (x.endswith('.*') and (cat.get(x[:-2]) or {}).get('base') == 'map')
             and not (x.count('*') == 1 and any(fnmatchcase(k, x) for k in cat))]   # {entry} is the one * part
     return out
@@ -593,7 +599,7 @@ def settings_check(kit=None, files=None):
     if base is not None and len(und) > int(base):
         out.append(('SET-UNDECLARED', min(und.values()), f'{len(und)} setting(s) read by code outside the catalog (no registry row, no kit.example.json sample; '
                     f'baseline {base}): {", ".join(sorted(und)[:8])}{" ..." if len(und) > 8 else ""} -> a sample or a registry row (kitbag.py settings check lists all)'))
-    for key, where in key_readers(kit, [k for k in cat if 'judgement:' not in str(cat[k].get('desc') or '')], files).items():
+    for key, where in key_readers(kit, [k for k in cat if not judged(cat[k])], files).items():
         if not where:
             out.append(('SET-NOREAD', key, 'no code reads it (prose alone leaves it to an agent): read it in a script, drop it, or say "judgement: <why>" in its settings.desc.json line'))
     out += needs_problems(resolve_config(config_layers(kit)))
@@ -1013,7 +1019,7 @@ def lifecycle(kit=None, now=None):
     """lifecycle_pick on this kit's catalog, code, layers and the live clone's params-changes log."""
     kit = kit or KIT_DIR
     cat, ly = catalog(kit), config_layers(kit)
-    readers = key_readers(kit, [k for k in cat if 'judgement:' not in str(cat[k].get('desc') or '')])
+    readers = key_readers(kit, [k for k in cat if not judged(cat[k])])
     sets = {k: [n for n, v in ly if cfg_at(v, k) is not None] for k in cat}
     first, months = param_history(ly)
     return lifecycle_pick(cat, readers, sets, set(last_changes()), first, now or datetime.datetime.now(datetime.timezone.utc), months)
@@ -1112,7 +1118,7 @@ def audit(days=0, dry_run=False, now=None):
     if days > 0 and last and (now - last).total_seconds() < days * 86400:
         return {'skip': f"last audit {str(st['at'])[:10]}, every {_num(days)} d", 'found': st.get('found') or []}
     cat, fr = catalog(), facet_rules()
-    readers = key_readers(KIT_DIR, [k for k in cat if 'judgement:' not in str(cat[k].get('desc') or '')])
+    readers = key_readers(KIT_DIR, [k for k in cat if not judged(cat[k])])
     docs = {d: read(osp.join(KIT_DIR, d)) for d in AUDIT_DOCS if osp.isfile(osp.join(KIT_DIR, d))}
     cls, found = audit_pick(cat, {k: board_of(c, fr) for k, c in cat.items()}, readers, docs, st.get('classes') or {})
     t, seen = now.isoformat(), {f"{r.get('kind')}|{r.get('key')}": r.get('at') for r in st.get('found') or [] if isinstance(r, dict)}

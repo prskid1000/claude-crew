@@ -2,7 +2,7 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-52 local settings · L55-91 allow-list · L94-145 exclude · L148-207 setup"""
+Sections: L12-52 local settings · L55-91 allow-list · L94-145 exclude · L148-220 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -146,6 +146,19 @@ def update_exclude(kit):
 
 
 # ---- setup: the flagless form (and its -Exclude / -Allow / -BrowserPolicy short forms)
+def prune(o, org, path=''):
+    """kit.example.json minus '_' keys, null samples and every key the org layer sets: a copied sample never hides an org value."""
+    out = {}
+    for k, v in o.items():
+        key = f'{path}.{k}' if path else k
+        if k.startswith('_') or v is None or (config.cfg_at(org, key) is not None and not (isinstance(v, dict) and v)):
+            continue
+        sub = prune(v, org, key) if isinstance(v, dict) else v
+        if sub or not isinstance(v, dict) or not v:   # a map emptied by the prune goes; an empty sample map stays
+            out[k] = sub
+    return out
+
+
 def _origin_protection():
     try:
         from bossy.lib.supervise_resources import set_origin_protection
@@ -191,7 +204,7 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
         paths.kit_path(n, create=True)
     say(f"runtime: {paths.kit_path('runtime')} (work/ cache/ logs/; disposable)")
     ex = config.example(kit)
-    want = {'skills/crafty/kit.local.json': {k: v for k, v in ex.items() if k not in ('localFiles', '_paths', '_manifest')}}
+    want = {'skills/crafty/kit.local.json': prune({k: v for k, v in ex.items() if k != 'localFiles'}, config.read_org_config() or {})}
     params.remove_learned_keys(want['skills/crafty/kit.local.json'])
     want.update(ex.get('localFiles') or {})
     for k, v in want.items():

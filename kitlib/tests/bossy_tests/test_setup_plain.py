@@ -22,7 +22,10 @@ def test_write_local_and_quiet(run, kit):
     r = run('bossy', 'setup', '-WriteLocal', '-Quiet')
     assert r.returncode == 0 and r.stdout == '', r.stdout + r.stderr
     cfg = json.loads(open(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), encoding='utf-8').read())
-    assert '_manifest' not in cfg and 'localFiles' not in cfg
+    assert '_manifest' not in cfg and 'localFiles' not in cfg and '_readme' not in cfg and 'commitStyle' not in cfg   # docs and null samples stay out
+    from bossy.lib.setup import prune   # a key the org layer sets is never copied: it would hide the org value
+    ex = {'a': {'b': 1, 'c': 2, '_readme': 'x'}, 'd': [], 'e': {'f': None}, 'g': {}, 'h': None}
+    assert prune(ex, {'a': {'b': 5}, 'd': ['o']}) == {'a': {'c': 2}, 'g': {}}
 
 
 @pytest.mark.real

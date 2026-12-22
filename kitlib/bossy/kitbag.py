@@ -3424,7 +3424,7 @@ def fixed_words(kind, text):
     return n
 
 def commit_rx():   # commitStyle: conventional | free | <regex>
-    st = local_config(KIT_DIR, 'kit.local.json').get('commitStyle', 'conventional')
+    st = local_config(KIT_DIR, 'kit.local.json').get('commitStyle') or 'conventional'
     return REQ_RX['conv'] if st == 'conventional' else r'\S' if st == 'free' else st
 
 def locale_terms():   # locale.proseTerms: {expected, recommended, ...: regex} for non-English texts
