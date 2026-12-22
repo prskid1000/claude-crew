@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-370 rules · L373-557 diff checks · L560-804 context · L807-879 verb · L882-1081 selftest · L1084-1210 areas"""
+Sections: L38-370 rules · L373-558 diff checks · L561-805 context · L808-880 verb · L883-1082 selftest · L1085-1211 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -427,13 +427,14 @@ def lint_facts(gdir, base, head, own=None):
     check -Step typecheck, memory-gated) of a worktree at head; the package folder of each changed .ts file is one typecheck."""
     if not gdir or git(gdir, 'rev-parse', 'HEAD').strip() != git(gdir, 'rev-parse', head).strip():
         return [], ''   # another checkout: nothing on disk to lint (revy's plain precheck)
+    from _kit import params
     kit, out, why = DT.KIT_DIR, [], []
     run = lambda a, t: subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=t)
     try:
         changed = git(gdir, 'diff', '--name-only', '--diff-filter=ACMR', f'{base}...{head}').splitlines()
         mine = [f for f in changed if not covered(own or {}, 'lint', f)]
         if mine:
-            r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, *mine], DT.kit_param('check.lintSec'))
+            r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, *mine], params.num('check.lintSec'))
             out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ') and not ln.startswith('LINT SKIPPED')][:10] if r.returncode == 1 else []
             why += [r.stdout.strip()[-200:] or f'lint_changed.py exit {r.returncode}'] if r.returncode not in (0, 1, 4) else []
             for ln in (x for x in r.stdout.splitlines() if x.startswith('LINT SKIPPED')):
@@ -457,7 +458,7 @@ def lint_facts(gdir, base, head, own=None):
         for d in pk[:3]:
             k, res = f'{os.path.normcase(d)}|{state}', None
             if (res := memo.get(k)) != []:   # [] = a clean run at this state
-                r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], DT.kit_param('check.typecheckSec'))
+                r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], params.num('check.typecheckSec'))
                 errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)] or [r.stdout.strip()[-200:]]
                 res = errs[:5] if r.returncode and 'has no \'typecheck\' step' not in r.stdout else []
                 if not res:   # only a clean run is kept: a failure re-runs, so a deps fix (relinked node_modules) shows (agents dumped and hand-edited this file, 12-18)
