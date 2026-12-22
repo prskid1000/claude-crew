@@ -16,19 +16,31 @@ Key domains:
 Vendors: _kit/vendors/<kind>_<name>.py register themselves (adapters.register) when adapters.load() imports them.
 Tests: kitlib/tests/core/test_<module>.py (core/test_config.py: config, paths, jsonio, log).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Import side effects: proc.hide_console_children (Windows: no child of a console-less kit process opens a window); bytecode goes to
-the runtime path pyc when no prefix is set, children too (owner dec-turn-one: one shared folder, never __pycache__ beside kit sources).
+Import side effects: bytecode goes to one shared folder, PYC (the main checkout's runtime path pyc, worktrees too, as the
+hooks' -X pycache_prefix), when no prefix is set, children too (owner dec-turn-one; only _kit/__init__'s own .pyc stays beside it);
+proc.hide_console_children (Windows: no child of a console-less kit process opens a window).
 """
 import os
 import sys
 
-from .proc import hide_console_children
+
+def _shared_pyc():
+    """The main checkout's runtime path pyc (no paths import yet): a worktree's .git file names <main>/.git/worktrees/<name>."""
+    kit = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        with open(os.path.join(kit, '.git'), encoding='utf-8') as h:
+            gd = h.read().split('gitdir:', 1)[1].strip().replace('\\', '/')
+        if '/.git/worktrees/' in gd:
+            kit = gd.split('/.git/worktrees/')[0]
+    except (OSError, IndexError):
+        pass   # a main checkout (.git is a folder) or no git
+    return os.path.normpath(os.path.join(kit, '.runtime', 'cache', 'pyc'))
+
+
+PYC = _shared_pyc()
+if not sys.pycache_prefix:   # before any kit import below
+    sys.pycache_prefix = os.environ['PYTHONPYCACHEPREFIX'] = PYC
+
+from .proc import hide_console_children  # noqa: E402
 
 hide_console_children()
-if not sys.pycache_prefix:
-    try:
-        from . import paths
-        sys.pycache_prefix = paths.kit_path('pyc')
-        os.environ['PYTHONPYCACHEPREFIX'] = sys.pycache_prefix   # unset or empty here (sys.pycache_prefix was None)
-    except Exception:   # noqa: BLE001 (a cache never stops the kit)
-        pass

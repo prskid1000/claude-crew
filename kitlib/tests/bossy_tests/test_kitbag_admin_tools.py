@@ -526,7 +526,8 @@ def test_switch_hooks_and_tools_are_python(kit, tmp_path):
     assert cmds and all(h['command'] == 'python' and h['args'][:4] == pyc and h['args'][4].endswith('.py') for h in cmds)
     assert [h.get('onFailure') for h in cmds if h['args'][4].endswith('guard_client.py')] == ['block']   # the guard fails closed when its hook cannot run (owner dec-make-guard)
     assert json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['env'].get('PYTHONDONTWRITEBYTECODE') == ''   # a re-set machine value is off in sessions
-    code = "import os, sys; sys.path.insert(0, sys.argv[1]); import _kit; from _kit import paths; print(sys.pycache_prefix == paths.kit_path('pyc') == os.environ['PYTHONPYCACHEPREFIX'])"
+    code = ("import os, sys; sys.path.insert(0, sys.argv[1]); import _kit; "
+            "print(sys.pycache_prefix == _kit.PYC == os.environ['PYTHONPYCACHEPREFIX'] == os.path.normpath(sys.argv[1] + '/../.' + 'runtime/cache/pyc'))")
     pe = {k: v for k, v in clean_env(str(tmp_path / 'home')).items() if k != 'PYTHONPYCACHEPREFIX'}   # any kit python: _kit sets the shared folder, children inherit it
     assert subprocess.run([sys.executable, '-c', code, osp.join(kit, 'kitlib')], capture_output=True, text=True, env=pe).stdout.strip() == 'True'
     for g in ('pre-commit', 'pre-push', 'post-merge'):

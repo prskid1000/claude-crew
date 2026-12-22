@@ -1761,9 +1761,9 @@ STATUS_FIRST = ('paused/crashed', 'runs of other', 'heartbeat')   # lines the co
 
 def pyc_line(dont_write, prefix):
     """One warning when python writes no shared bytecode (owner dec-turn-one): writes off, or a folder other than the runtime path pyc."""
-    want = osp.normcase(osp.abspath(paths.kit_path('pyc')))
-    if dont_write or osp.normcase(osp.abspath(prefix or '')) != want:
-        return (f"python bytecode cache off or split (PYTHONDONTWRITEBYTECODE set, or the prefix is not {paths.kit_path('pyc')}): kit hooks "
+    import _kit   # PYC: the main checkout's folder, the hooks' -X pycache_prefix (worktrees too)
+    if dont_write or osp.normcase(osp.abspath(prefix or '')) != osp.normcase(osp.abspath(_kit.PYC)):
+        return (f"python bytecode cache off or split (PYTHONDONTWRITEBYTECODE set, or the prefix is not {_kit.PYC}): kit hooks "
                 'start about 2x slower; unset the first, unset or fix PYTHONPYCACHEPREFIX (SETUP.md "Wiring")')
     return ''
 

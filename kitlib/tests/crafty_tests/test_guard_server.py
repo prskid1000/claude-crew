@@ -47,6 +47,11 @@ def test_guard_client_wire_errors(monkeypatch):   # each connect failure maps to
         res = {}
         guard_client._talk(res)
         assert res == {'err': err}, exc
+    monkeypatch.setattr(sys, 'pycache_prefix', 'D:/k/pyc')   # server and plain guard share the hook's bytecode folder
+    c = guard_client._guard_cmd(True)
+    assert c[1:5] == ['-X', 'utf8', '-X', 'pycache_prefix=D:/k/pyc'] and c[5].endswith('guard_server.py')
+    monkeypatch.setattr(sys, 'pycache_prefix', None)
+    assert guard_client._guard_cmd(False)[1:] == ['-X', 'utf8', osp.join(guard_client.HERE, 'crafty.py'), 'guard']
 
 
 def test_guard_server_stamps_loaded_kit_modules(tmp_path, monkeypatch):

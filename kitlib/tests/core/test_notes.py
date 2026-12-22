@@ -252,8 +252,8 @@ def test_fit_status_keeps_whole_lines_action_first():
     assert kit_admin.fit_status([other, beat], 2000) == f'{other} | {beat} (bossy Events)'
     out = kit_admin.fit_status([other, beat], 500)
     assert out == f'{beat} (bossy Events; 1 more: bossy.py health)'   # whole lines only, the heartbeat first
-    from _kit import paths
-    pc = paths.kit_path('pyc')   # health's bytecode line: on when writes are off, no prefix or another folder
+    import _kit
+    pc = _kit.PYC   # health's bytecode line: on when writes are off, no prefix or another folder
     assert [bool(kit_admin.pyc_line(dw, p)) for dw, p in ((0, pc), (1, pc), (0, None), (0, 'D:/other/pyc'))] == [False, True, True, True]
 
 
