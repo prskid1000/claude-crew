@@ -234,9 +234,17 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
     assert guard_client.glob_rule({'pattern': '**/*.ts', 'path': str(tmp_path / 'ws' / 'ra')}, '') is None   # in a repo
     assert guard_client.glob_rule({'pattern': '*/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # one level: no walk
     assert guard_client.glob_rule({'pattern': '**/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # an exact name: one path a repo
-    g = lambda ti: guard_client.grep_rule({'tool_input': ti})   # Grep content lines: capped at guard.grepMaxLines unless head_limit is set
-    assert guard_client.json.loads(g({'pattern': 'x', 'output_mode': 'content'}))['hookSpecificOutput']['updatedInput'] == {'pattern': 'x', 'output_mode': 'content', 'head_limit': 60}
-    assert g({'pattern': 'x', 'output_mode': 'content', 'head_limit': 0}) == g({'pattern': 'x'}) == ''
+
+
+def test_grep_content_cap(monkeypatch):   # ctxcut 12-22: content lines past 60 were 18M token-calls in 2 days
+    ws = guard_client.osp.dirname(guard_client.KIT)
+    g = lambda ti: guard_client.grep_rule({'tool_input': dict(ti, path=ti.get('path', f'{ws}/repo'))})
+    assert guard_client.json.loads(g({'pattern': 'x', 'output_mode': 'content'}))['hookSpecificOutput']['updatedInput']['head_limit'] == 60
+    assert g({'pattern': 'x', 'output_mode': 'content', 'head_limit': 0}) == g({'pattern': 'x'}) == ''   # its own limit, or not content
+    assert g({'pattern': 'x', 'output_mode': 'content', 'path': f'{ws}/x/skills/pokey/targets.local.json'}) == ''   # a secret: its deny rule stays
+    assert g({'pattern': 'x', 'output_mode': 'content', 'path': guard_client.osp.dirname(ws) + '/elsewhere'}) == ''   # outside: its prompt stays
+    monkeypatch.setattr(guard_client, 'param', lambda k: 0)
+    assert g({'pattern': 'x', 'output_mode': 'content'}) == ''   # guard.grepMaxLines 0: off
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file

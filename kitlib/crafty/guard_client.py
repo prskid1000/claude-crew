@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-856 context · L859-990 idle
+Sections: L25-116 crash · L119-202 plain · L205-272 warm · L275-860 context · L863-994 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -714,6 +714,10 @@ def grep_rule(j):
     ti = j.get('tool_input') or {}
     if ti.get('output_mode') != 'content' or ti.get('head_limit') is not None:
         return ''
+    p = osp.normpath(osp.abspath(str(ti.get('path') or j.get('cwd') or os.getcwd()))).replace('\\', '/').lower()
+    ws = osp.normpath(osp.dirname(KIT)).replace('\\', '/').lower().rstrip('/') + '/'
+    if not (p + '/').startswith(ws) or any(p == s or p.endswith('/' + s) for s in secret_paths()):
+        return ''   # outside the workspace or a secret file: the allow would skip its permission prompt or deny rule
     cap = int(param('guard.grepMaxLines'))
     if cap <= 0:
         return ''

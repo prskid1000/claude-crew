@@ -59,7 +59,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   Start docs [FLOW-LITERAL, DUP-FACT]: no flow chain or key value, a fact in one file.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF, WF-TDZ]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
   plan + config `budget` gate; ends with Learn + cleanup; checks: `node --check`, `cost --steps`. Models:
-  the workflow's `MODELS` (`agents[].model`, `items[].model` win).
+  the workflow's `MT`; `agents[].model`, `items[].model` win.
 - **Rule**: always-loaded only if a short hard rule; else `paths:` front matter (configuration.md "Rule examples").
 - **Text** [PROSE]: a row in templates.md "Writing standards" per artefact type.
 - **Config key** [CONFIG-UNDOC]: optional, a crafty `configuration.md` row, a `kit.example.json` sample.
@@ -89,7 +89,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 3. **Recover:** `$A recover`; `--fix` only when nothing runs; unmerged work: listed with its exact command, never deleted.
 
 ## Kind env
-`<kit>/skills/envy/SKILL.md` Rules (owner verbs), `skills/envy/references/reference.md` (Config, Lanes); phone lanes:
+Read `<kit>/skills/envy/SKILL.md` Rules (owner verbs), `skills/envy/references/reference.md` (Config, Lanes); phone lanes:
 `skills/phoney/SKILL.md` L2-L4.
 
 ## kitty step 7 (audit)

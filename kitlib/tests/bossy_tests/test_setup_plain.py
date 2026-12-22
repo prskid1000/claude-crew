@@ -95,3 +95,10 @@ def test_real_python(tmp_path):
     assert not real_python(None)
     assert not real_python(r'C:\Users\x\.pyenv\pyenv-win\shims\python.BAT')
     assert not real_python(r'C:\Users\x\AppData\Local\Microsoft\WindowsApps\python.exe')
+
+
+def test_ide_ignore_missing():   # L3.ideIgnore: IDE diagnostics on agent files reach the session as context
+    from bossy.lib.setup_check import ide_ignore_missing
+    assert len(ide_ignore_missing(None, '.claude')) == 3   # no file
+    assert ide_ignore_missing('{\n // jsonc\n "python.analysis.ignore": ["**/.claude/.runtime/**", "**/.kit-worktrees/**", "**/.worktrees/**"]}', '.claude') == []
+    assert ide_ignore_missing('{"python.analysis.ignore": ["**/.worktrees/**"], "x": ["**/.kit-worktrees/**"]}', '.claude') == ['**/.claude/.runtime/**', '**/.kit-worktrees/**']

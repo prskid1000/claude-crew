@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-263 machine+presets · L266-501 check · L504-764 services · L767-960 template · L963-1067 backup"""
+Sections: L17-263 machine+presets · L266-506 check · L509-769 services · L772-965 template · L968-1072 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -296,6 +296,13 @@ def real_python(path):
     return True
 
 
+def ide_ignore_missing(text, kit_name):
+    """The agent-folder globs a .vscode/settings.json python.analysis.ignore lacks (JSONC: comments allowed, so no json parse)."""
+    want = [f'**/{kit_name}/.runtime/**', '**/.kit-worktrees/**', '**/.worktrees/**']
+    m = re.search(r'"python\.analysis\.ignore"\s*:\s*\[([^\]]*)\]', text or '')
+    return [g for g in want if not m or f'"{g}"' not in m.group(1)]
+
+
 def setup_items(layer=(), quick=False):
     """Collect layered readiness check items {layer, id, status, what, fix} across config, tools, host, and services."""
     items, kit = [], _root()
@@ -378,9 +385,7 @@ def setup_items(layer=(), quick=False):
             add(3, 'L3.mcp', pf(_s(mn) in have), f'MCP server {mn}', f"claude mcp add {mn} ... (the org's setup note); its config file is local")
         vs = osp.join(osp.dirname(kit), '.vscode', 'settings.json')   # IDE diagnostics on agent-written files reach the session as context (ctxcut 12-22: ~520M token-calls a day)
         if osp.exists(vs) or has('code') or osp.isdir(osp.join(home, '.claude', 'ide')):   # VS Code in use; the workspace file may not exist yet
-            want = [f'**/{osp.basename(kit)}/.runtime/**', '**/.kit-worktrees/**', '**/.worktrees/**']
-            m = re.search(r'"python\.analysis\.ignore"\s*:\s*\[([^\]]*)\]', jsonio.read_text(vs) or '')   # JSONC: comments allowed, so no json parse
-            miss = [g for g in want if not m or f'"{g}"' not in m.group(1)]
+            miss = ide_ignore_missing(jsonio.read_text(vs), osp.basename(kit))
             add(3, 'L3.ideIgnore', 'WARN' if miss else 'PASS', f".vscode/settings.json python.analysis.ignore{f' lacks {len(miss)} agent folders' if miss else ''}",
                 f"MANUAL add {', '.join(miss)} to python.analysis.ignore in {vs} (created if missing)")
     # L4 repos and toolchains
