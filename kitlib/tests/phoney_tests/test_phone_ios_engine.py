@@ -69,6 +69,27 @@ def test_ios_up_down_take_lane_numbers_and_skip_arrange(kit_env, monkeypatch, tm
     assert ('shutdown', 'U-1') in calls
 
 
+def test_ios_routes_android_verbs_away_and_publishes_a_app_folder(kit_env, monkeypatch, tmp_path, capsys):
+    import datetime, importlib.util, sys
+    from _kit import config as kit_config
+    from phoney.lib import build
+    monkeypatch.setattr(sys, 'path', list(sys.path))   # the entry sets sys.path[0]
+    spec = importlib.util.spec_from_file_location('phoney_entry', osp.join(osp.dirname(build.__file__), '..', 'phoney.py'))
+    phoney = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(phoney)
+    _ios(monkeypatch, tmp_path, False)
+    monkeypatch.setattr(kit_config, 'setting', lambda k, d=None: 'ios' if k == 'devices.type' else d)
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    assert phoney.main(['avd', 'list']) == 1 and 'Android lanes only' in capsys.readouterr().out
+    assert set(phoney.IOS_VERBS) == {'install', 'launch', 'up', 'down'}
+    app = tmp_path / 'src' / 'My.app'
+    app.mkdir(parents=True)
+    (app / 'Info.plist').write_text('x')
+    c = {'apkDir': str(tmp_path), 'appFile': str(tmp_path / 'app.app'), 'app': {'buildTask': 'b', 'appDir': str(tmp_path / 'src')}}
+    build._publish(c, str(app), str(tmp_path / 'src'), 'b', 'main', 'abc', 0, False, False, datetime.datetime.now())
+    assert (tmp_path / 'app.app' / 'Info.plist').is_file() and (tmp_path / 'app-abc.app').is_dir() and (tmp_path / 'app.json').is_file()
+
+
 def test_status_drops_a_dead_waiter_file_and_keeps_a_recent_one(kit_env, monkeypatch, tmp_path, capsys):
     phone, (d, wait_dir) = _ios(monkeypatch, tmp_path, False)
     dead, live = osp.join(wait_dir, 'test-t2.json'), osp.join(wait_dir, 'test-t3.json')
