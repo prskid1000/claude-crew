@@ -284,7 +284,6 @@
   "budget.mergeGraceMinutes": "config tier=behaviour fixed=target default=10 unit=min",
   "deploy.schedule.pairWindowMinutes": "config tier=behaviour fixed=target default=120 unit=min",
   "deploy.schedule.togetherMinutes": "config tier=behaviour fixed=target default=5 unit=min",
-  "decide.scopeWordHours": "config tier=behaviour fixed=onesided default=720 unit=h",
   "plan.historyDays": "config tier=behaviour fixed=onesided default=90 unit=d",
   "plan.maxItemMinutes": "config tier=behaviour fixed=safety default=480 unit=min",
   "plan.quietMinutes": "config tier=behaviour fixed=target default=30 unit=min",
