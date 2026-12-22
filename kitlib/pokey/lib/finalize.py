@@ -1,13 +1,15 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L19-281 helpers · L284-331 evidence · L334-524 guards · L527-751 check · L754-860 entry · L863-1267 publish"""
+Sections: L21-257 helpers · L260-307 evidence · L310-500 guards · L503-727 check · L730-836 entry · L839-1243 publish"""
 import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, paths
 from _kit.cli import aliases
+from _kit.clock import parse as when   # an ISO stamp (naive = local) -> aware datetime | None
 from _kit.steps import step_on
 from _kit.jsonio import dumps, read_json, read_text, write_atomic
+from pokey.lib.common import say
 from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, KIT_CAUSED_FIX, NT_MIN_WORDS, kit_caused_fails, note_full, nt_question, nt_reasons, nt_vague, pass_says_nt, ps as s, report_html, report_md, task_link,
                               verify_file, verify_status)
 
@@ -217,21 +219,15 @@ def results_hash(checks):
                                        for c in L(checks)]))[:16]
 
 
-def say(*lines):
-    for x in lines:
-        print(x)
-    sys.stdout.flush()
-
-
-def py_run(script, *args, timeout=900):
-    """& (Get-Python) -X utf8 <kit script> args -> (rc, stdout lines, stderr lines)."""
-    from _kit.proc import python_exe, run_exe
-    r = run_exe(python_exe(), ['-X', 'utf8', script, *map(str, args)], timeout=timeout)
+def py_run(rel, *args, timeout=900):
+    """A kitlib script (tool()) -> (rc, stdout lines, stderr lines)."""
+    from _kit.proc import kit_script
+    r = kit_script(rel, *args, timeout=timeout)
     return r.code, (r.out or '').splitlines(), (r.err or '').splitlines()
 
 
 def tool(name):
-    return osp.join(paths.KITLIB, *{'devtools': ('crafty', 'devtools.py'), 'kitbag': ('bossy', 'kitbag.py')}[name])
+    return {'devtools': 'crafty/devtools.py', 'kitbag': 'bossy/kitbag.py'}[name]
 
 
 def human_doc_on(h_doc_file):
@@ -241,38 +237,18 @@ def human_doc_on(h_doc_file):
 
 
 def take_lock(name, key):
-    """[Threading.Mutex] Global\\<name> (the one pokey.py takes; Windows), else a file lock; waits <key> s -> release fn | None."""
+    """machine_lock Global\\<name> (the one pokey.py takes; elsewhere a cache file lock); waits <key> s -> release fn | None."""
+    from _kit.locks import machine_lock
     from _kit.params import add_elapsed, param
     sec, t0, rel = float(param(key) or 60), time.monotonic(), None
-    if os.name == 'nt':
-        import ctypes
-        from ctypes import wintypes
-        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
-        k32.CreateMutexW.restype = wintypes.HANDLE
-        k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        h = k32.CreateMutexW(None, False, 'Global\\' + name)
-        if k32.WaitForSingleObject(h, int(sec * 1000)) in (0, 0x80):   # WAIT_ABANDONED: ours now
-            rel = lambda: (k32.ReleaseMutex(wintypes.HANDLE(h)), k32.CloseHandle(wintypes.HANDLE(h)))
-        else:
-            k32.CloseHandle(wintypes.HANDLE(h))
-    else:
-        from _kit.locks import locked
-        cm = locked(osp.join(paths.kit_path('cache', create=True), name), stale=max(sec - 10, 1))
-        with contextlib.suppress(TimeoutError):
-            cm.__enter__()
-            rel = lambda: cm.__exit__(None, None, None)
+    cm = machine_lock('Global\\' + name, timeout=sec, path=osp.join(paths.kit_path('cache', create=True), name))
+    with contextlib.suppress(TimeoutError):
+        cm.__enter__()
+        rel = lambda: cm.__exit__(None, None, None)
     el = time.monotonic() - t0
     if not rel or el >= 1:   # an uncontended lock says nothing
         add_elapsed(key, el, failed=not rel)
     return rel
-
-
-def when(v):
-    """[datetimeoffset] of an ISO stamp (naive = local) | None."""
-    with contextlib.suppress(Exception):
-        t = v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
-        return t if t.tzinfo else t.astimezone()
-    return None
 
 
 def deployed_before(ref, target, t0, records):

@@ -1,14 +1,15 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L15-102 auth · L105-449 call · L452-488 verb"""
+Sections: L16-103 auth · L106-450 call · L453-489 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
 from _kit.jsonio import read_text, write_atomic
 from _kit.net import split_command
+from _kit.os_ import test_mark
 from _kit.proc import run_exe
-from pokey.lib.common import mem, test_mark
+from pokey.lib.common import mem
 from pokey.lib.targets import (api_user, bird_name, env_pins, lane_target, login_pair, login_tenant, pokey_targets, production_target,
                                resolve_target, targets_file)
 

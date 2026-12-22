@@ -7,28 +7,21 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23-77 config · L80-253 login · L256-334 browsers · L337-526 tabs · L529-660 session · L663-793 actions ·
-  L796-810 ui checks · L813-928 evidence · L931-948 cli"""
-import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
+Sections: L24-68 config · L71-244 login · L247-317 browsers · L320-507 tabs · L510-641 session · L644-774 actions ·
+  L777-791 ui checks · L794-909 evidence · L912-929 cli"""
+import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
-from _kit import paths as _paths   # noqa: E402
+from _kit import locks, paths as _paths   # noqa: E402
+from _kit.jsonio import read_json as _read_json, write_atomic   # noqa: E402
 from pokey.lib import engine_playwright as ep, report, targets as ptg, ui_checks as ui, web_login as wl   # noqa: E402
 
 KIT = osp.dirname(SKILLS)
 
 
 # ---- config: targets.local.json, kit paths, the browser binary
-def _read_json(f, d=None):
-    try:
-        with open(f, encoding='utf-8-sig') as h:
-            return json.load(h)
-    except (OSError, ValueError):
-        return d
-
-
 _MEMO = {}
 
 
@@ -40,17 +33,13 @@ def cfg():
     return _MEMO['cfg']
 
 
-runtime_dir = _paths.runtime_dir
-
-
-def kit_path(name, create=False):
-    return _paths.kit_path(name, create=create)
+runtime_dir, kit_path = _paths.runtime_dir, _paths.kit_path
 
 
 def kit_config():
     """org < personal < machine (SETUP.md "Org layer")."""
-    from crafty import kit_config as kc
-    return kc.kit_config(KIT)
+    from _kit.config import effective
+    return effective(KIT)
 
 
 def _browsers():
@@ -68,13 +57,15 @@ def _browsers():
 
 CHROME = next((x for x in _browsers() if osp.exists(x)), None)
 QUIET_ARGS = list((_read_json(osp.join(SKILLS, 'crafty', 'vocab.json'), {}) or {}).get('chromeQuietArgs') or [])
+DEFAULTS = _read_json(osp.join(SKILLS, 'crafty', 'kit.example.json'), {})['localFiles']['skills/pokey/targets.local.json']['browser']   # the one home of the browser defaults
 
 
 def browser_opts(t, c=None):
-    """The browser block: defaults, then the config's (c, else cfg()), then target t's."""
+    """The browser block: defaults (size; lang from the OS locale), then the config's (c, else cfg()), then target t's."""
     import locale
     lang = (locale.getlocale()[0] or 'en-US').replace('_', '-')
-    return {'engine': 'chrome', 'lang': lang, 'width': 1600, 'height': 1000, **((cfg() if c is None else c).get('browser') or {}), **((t or {}).get('browser') or {})}
+    return {'engine': 'chrome', 'lang': lang, 'width': DEFAULTS['width'], 'height': DEFAULTS['height'], **((cfg() if c is None else c).get('browser') or {}),
+            **((t or {}).get('browser') or {})}
 
 
 # ---- login: targets, network watch, login steps, saved logins
@@ -267,36 +258,28 @@ def _key_file(key):
     return key.replace('|', '__')
 
 
-def with_lock(name, fn, stale_ms=180000, wait_ms=240000):
-    """Create-exclusive lock file (lib/browser.py's too), stale takeover."""
-    lock, end = osp.join(kit_path('sessions', create=True), f'{name}.lock'), time.time() + wait_ms / 1000
-    while True:
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode())
-            os.close(fd)
-            break
-        except FileExistsError:
-            pass
-        try:
-            if time.time() - os.stat(lock).st_mtime > stale_ms / 1000:
-                os.remove(lock)
-                continue
-        except OSError:
-            pass
-        if time.time() > end:
-            raise RuntimeError(f'lock {name} held for {round(wait_ms / 1000)} s ({lock})')
-        time.sleep(0.25)
+_THREAD_LOCKS = {}   # POSIX file locks are per process: ui_checks' parallel threads also take this one
+
+
+def with_lock(name, fn, wait_ms=240000):
+    """fn() under locks.locked(<sessions>/<name>) (the OS frees a dead holder's); RuntimeError when not taken within wait_ms."""
+    tl, st = _THREAD_LOCKS.setdefault(name, threading.Lock()), contextlib.ExitStack()
     try:
+        if not tl.acquire(timeout=wait_ms / 1000):
+            raise TimeoutError
+        st.callback(tl.release)
+        st.enter_context(locks.locked(osp.join(kit_path('sessions', create=True), name), stale=max(wait_ms / 1000 - 10, 1)))
+    except TimeoutError:
+        st.close()
+        raise RuntimeError(f'lock {name} held for {round(wait_ms / 1000)} s') from None
+    with st:
         return fn()
-    finally:
-        _quiet_call(os.remove, lock)
 
 
 def session_port(target, tenant, as_):
     """The key's port: stable hash, collision-checked in the durable registry."""
     key = session_key(target, tenant, as_)
-    base = int(os.environ.get('KIT_BROWSER_PORT_BASE') or (cfg().get('browser') or {}).get('portBase') or 21000)
+    base = int(os.environ.get('KIT_BROWSER_PORT_BASE') or (cfg().get('browser') or {}).get('portBase') or DEFAULTS['portBase'])
 
     def pick():
         f = kit_path('browser-ports', create=True)
@@ -340,9 +323,7 @@ def _tabs_file(key):
 
 
 def _save_json(f, o):
-    with open(f + '.tmp', 'w', encoding='utf-8') as h:
-        json.dump(o, h, separators=(',', ':'), ensure_ascii=False)
-    os.replace(f + '.tmp', f)
+    write_atomic(f, json.dumps(o, separators=(',', ':'), ensure_ascii=False))
 
 
 def _lease_log(event, key, h, reason=None):
@@ -869,7 +850,7 @@ def shot(page, file, full=False, selector=None):
                 return file
         page.screenshot(full_page=full, **opts)
         if not full:
-            ui.view_copy(page, file, (cfg().get('browser') or {}).get('viewScale', 0.75))
+            ui.view_copy(page, file, (cfg().get('browser') or {}).get('viewScale', DEFAULTS['viewScale']))
     finally:
         unmark(page)
     return file

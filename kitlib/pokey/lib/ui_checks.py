@@ -2,7 +2,7 @@
 lib/ui_checks.py); browser.py re-exports them. Usage: from pokey.lib import browser as b; b.layout_issues(s.page);
 b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks
 page-check < <json>. Exit codes: none (a module) · page-check: 0 one JSON line · 1 the render failed · 2 usage.
-Sections: L11-89 checks · L92-259 matrix · L262-350 waits · L353-430 page check"""
+Sections: L11-89 checks · L92-260 matrix · L263-351 waits · L354-431 page check"""
 import base64, hashlib, html, os, os.path as osp, re, threading, time
 
 from pokey.lib import engine_playwright as ep
@@ -214,8 +214,9 @@ def qa_cfg():
 
 
 def tester_screen(s, fn, mobile=False):
-    """fn at qa.testerViewport (web 1366x768, mobile 390x844); fn's throw is raised, as a direct call would."""
-    v = {'web': '1366x768', 'mobile': '390x844', **(qa_cfg().get('testerViewport') or {})}
+    """fn at qa.testerViewport (unset: kit.example.json's); fn's throw is raised, as a direct call would."""
+    from _kit.config import cfg_at, example
+    v = {**(cfg_at(example(), 'qa.testerViewport') or {}), **(qa_cfg().get('testerViewport') or {})}
     thrown = []
 
     def run(x):
@@ -326,7 +327,7 @@ def sheet(s, files, out, cols=2, width=1600):
     return out
 
 
-def view_copy(page, file, scale=0.75):
+def view_copy(page, file, scale):
     """The copy agents read (guard_client.py image_rule points a Read of the shot there): the viewport at scale (browser.viewScale),
     ~40% fewer image tokens; Chromium engines only (CDP clip scale), else no copy and the guard lets the shot through."""
     if not (scale and 0 < scale < 1):

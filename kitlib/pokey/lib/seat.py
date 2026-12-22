@@ -1,15 +1,17 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 PAUSE (checkpoint, leave).
-Sections: L16-100 records · L103-172 logins · L175-353 verb"""
+Sections: L18-83 records · L86-155 logins · L158-336 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
 from _kit import cli, clock, params, paths, status
 from _kit.config import dig as mem_, setting
+from _kit.gate import free_gb, keep_free_gb
 from _kit.jsonio import read_json, write_atomic
-from _kit.locks import locked
+from _kit.leases import update_lease
+from _kit.locks import machine_lock
 from _kit.proc import holder
-from pokey.lib.common import free_gb, keep_free_gb, kit_cmd, num, update_lease
+from pokey.lib.common import kit_cmd, num
 from pokey.lib.targets import expand, pokey_targets, production_target, qa_lanes, resolve_qa_lane, user_recipe
 
 
@@ -39,8 +41,8 @@ class Seats:
         self.lock = osp.join(self.dir, 'seats.lock')
 
     def locked(self):
-        """Acquire exclusive lock (named Windows mutex or POSIX fcntl file lock) on the seats store."""
-        return _mutex() if os.name == 'nt' else locked(self.lock)
+        """The seats store's machine-wide lock (Windows: the named mutex; elsewhere the seats.lock file); a dead holder hands it over."""
+        return machine_lock('Global\\claude-qa-seats', path=self.lock)
 
     def lease_live(self, o, f):
         """Return True if seat lease is live (6 h limit without holderPid, else checks holder PID and run liveness)."""
@@ -79,25 +81,6 @@ class Seats:
                 with contextlib.suppress(OSError):
                     os.remove(f)
         return out
-
-
-@contextlib.contextmanager
-def _mutex():
-    if os.name == "nt":
-        import ctypes
-        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
-    else:   # other OS: the seats folder's file lock
-        with locked(osp.join(paths.kit_path('qa-seats'), 'seats.lock')):
-            yield
-        return
-    k32.CreateMutexW.restype = ctypes.c_void_p
-    h = k32.CreateMutexW(None, False, 'Global\\claude-qa-seats')
-    k32.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF)   # WAIT_ABANDONED (a killed holder) hands it over too
-    try:
-        yield
-    finally:
-        k32.ReleaseMutex(ctypes.c_void_p(h))
-        k32.CloseHandle(ctypes.c_void_p(h))
 
 
 # ---- logins: qa.userRecipes.<r>.seats, an own login per parallel tester (user create / deactivate)

@@ -2,17 +2,17 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-232 probe · L235-632 kinds · L635-1033 deployed"""
+Sections: L20-83 helpers · L86-227 probe · L230-634 kinds · L637-1031 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import adapters, host
+from _kit import adapters, clock, host
 from _kit.config import setting, split_list, value
 from _kit.fmt import text_of as _s
 from _kit.jsonio import read_json, read_text, write_atomic
 from _kit.locks import locked
 from _kit.params import add_elapsed, param
-from _kit.paths import KIT_DIR, kit_path, kit_stamp, slug
+from _kit.paths import KIT_DIR, hash_text, kit_path, kit_stamp, slug
 from _kit.proc import git, run_exe, which
 from pokey.lib.common import kit_cmd, mem
 
@@ -27,11 +27,11 @@ def _g(o, k, default=None):
 
 
 def _dt(v):
-    """[datetimeoffset]: ISO text -> aware datetime (naive = local); raises ValueError on bad text (as the cast threw)."""
-    if isinstance(v, datetime.datetime):
-        return v if v.tzinfo else v.astimezone()
-    t = datetime.datetime.fromisoformat(re.sub(r'(\.\d{6})\d+', r'\1', str(v).strip().replace('Z', '+00:00')))
-    return t if t.tzinfo else t.astimezone()
+    """clock.parse: a stamp -> aware datetime (naive = local); raises ValueError on bad text (as the cast threw)."""
+    t = clock.parse(v)
+    if t is None:
+        raise ValueError(f'not a time: {v!r}')
+    return t
 
 
 def _local(v):
@@ -217,13 +217,8 @@ def beat_shared(key, call):
     """Get-BeatShared (K93): a supervise beat's parallel probes share one answer per key (KIT_API_BEAT folder; failed = 'null')."""
     bd = osp.join(kit_path('cache', create=True), 'api-memo', os.environ.get('KIT_API_BEAT', ''))
     os.makedirs(bd, exist_ok=True)
-    h1 = h2 = 2166136261
-    for ch in key:
-        h1 = ((h1 ^ ord(ch)) * 16777619) & 0xFFFFFFFF
-    for ch in sorted(key, reverse=True):
-        h2 = ((h2 ^ ord(ch)) * 16777619) & 0xFFFFFFFF
     bk = re.sub(r'[^\w.=-]+', '_', key)
-    bf = osp.join(bd, f'{bk[:60]}-{h1:08x}{h2:08x}.json')
+    bf = osp.join(bd, f'{bk[:60]}-{hash_text(key)[:16]}.json')
     with locked(bf):
         if osp.exists(bf):
             return read_json(bf)
@@ -624,11 +619,18 @@ def _apk_deploy(a, v):
     return {'id': f"lane APK {_s(_g(lane_apk(a['d']), 'commit'))}", 'note': 'phones get it on their next phoney.py acquire'}
 
 
+def _apk_last(a, v):
+    ai = lane_apk(a['d'])
+    try:   # an unreadable `built` = no known deploy time, as _cmd_last
+        return {'at': _local(ai['built']), 'source': f"lane APK {_s(_g(ai, 'commit'))}"} if _g(ai, 'built') else None
+    except ValueError:
+        return None
+
+
 adapters.register('deploy-kind', 'laneApk', {   # adapter:deploy-kind/laneApk
     'isDeployed': lambda a, v: lane_apk_deployed(a['ctx'], a['d']),
     'plan': lambda a, v: 'phoney.py build from a branch holding the merge; phones get it on their next phoney.py acquire',
-    'lastDeploy': lambda a, v: (lambda ai: {'at': _local(ai['built']), 'source': f"lane APK {_s(_g(ai, 'commit'))}"} if _g(ai, 'built') else None)(lane_apk(a['d'])),
-    'restart': _apk_restart, 'deploy': _apk_deploy})
+    'lastDeploy': _apk_last, 'restart': _apk_restart, 'deploy': _apk_deploy})
 # adapter-end:deploy-kind
 
 
@@ -770,8 +772,7 @@ class Probe:
         b64 = base64.b64encode(ssh_script(s, sha).encode('utf-8')).decode()
         sec = int(param('deploy.sshTimeoutSec'))
         t0 = time.time()
-        lines = bounded_ssh(['-i', ssh_key(s), '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={min(15, sec)}', '-o', 'StrictHostKeyChecking=accept-new',
-                             _s(_g(s, 'host')), f'echo {b64} | base64 -d | bash'], sec)
+        lines = bounded_ssh(['-o', f'ConnectTimeout={min(15, sec)}'] + _ssh_opts(s, ssh_key(s)) + [f'echo {b64} | base64 -d | bash'], sec)
         ok = any(x.startswith('RC=') for x in lines)
         add_elapsed('deploy.sshTimeoutSec', time.time() - t0, failed=not ok)
 
@@ -833,19 +834,16 @@ class Probe:
         if _g(d, 'manual'):
             return self.row(d, 'MANUAL', 'deployed by hand: confirm with the owner or an ssh check')
         if _g(d, 'awsStack'):   # no CI job: stack updated after the merge
-            ra = ['--region', _s(d['region'])] if _g(d, 'region') else []
-            upd = run_exe('aws', ['cloudformation', 'describe-stacks', *ra, '--stack-name', _s(d['awsStack']), '--query',   # param-ok: hang bound
-                                  'Stacks[0].[LastUpdatedTime,StackStatus,CreationTime]', '--output', 'text'], timeout=120).out.strip()
-            if not upd:
+            sk = _stack(d)
+            if not sk:
                 return self.row(d, 'UNKNOWN', f"cannot read stack {d['awsStack']} (aws sts get-caller-identity?)")
-            at, st, created = (re.split(r'\s+', upd) + ['', '', ''])[:3]
-            at = created if at == 'None' else at   # a stack never updated since creation
+            at, st = sk['at'], sk['status']
             try:
                 if _dt(at) > _dt(_g(self.mr, 'merged_at')) and re.search('COMPLETE$', st, re.I) and not re.search('ROLLBACK', st, re.I):
                     return self.row(d, 'DEPLOYED', f"stack {d['awsStack']} updated {at} after the merge (by hand: confirm the build was from the merged branch)")
                 return self.row(d, 'NOT-DEPLOYED', f"stack {d['awsStack']} last updated {at} ({st}), merged {_s(_g(self.mr, 'merged_at'))}")
             except (ValueError, TypeError):
-                return self.row(d, 'UNKNOWN', f"stack {d['awsStack']}: cannot read its update time ({upd})")
+                return self.row(d, 'UNKNOWN', f"stack {d['awsStack']}: cannot read its update time ({at} {st})")
         return None
 
     def save(self):

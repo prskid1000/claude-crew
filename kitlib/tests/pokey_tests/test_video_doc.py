@@ -1,5 +1,5 @@
 """pokey evidence doc (video_doc.py): vidy's analysis doc rendered from a fixture index (any video: optional sections left out, prose
-lint clean), the failure frame marked, each doc target and attach target through stubbed kit commands; devtools.py note's
+lint clean), the failure frame marked, each doc target and attach target through stubbed kit commands, the corpus written under its lock; devtools.py note's
 mr.note / body-line fallback. Usage: python -X utf8 kitlib/tests/kit_tests.py --area video-doc. Exit codes: pytest's."""
 import json, subprocess, sys
 
@@ -87,6 +87,16 @@ def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
             "except ValueError as e:\n    no_findings = str(e)\nprint(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings}))")
     o = _run(kit, tmp_path, body)
     assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf']
+
+
+def test_video_corpus_write_under_lock(kit, tmp_path):
+    body = ("cf = os.path.join(TMP, 'corpus.json'); v.corpus_file = lambda: cf\nseen, real = [], v.os_lock\n"
+            "v.os_lock = lambda p, w, say='': seen.append(os.path.basename(p)) or real(p, w, say)\n"
+            "v.save_json(cf, {'a': {'recall': 0.5}}); snap = v.load_json(cf)\n"
+            "v.save_json(cf, dict(snap, b={'recall': 1.0}))\n"   # a feedback lands while a bench --record runs
+            "v.corpus_update(lambda cj: cj['a'].update(recall=0.9), 'bench --record')\n"
+            "print(json.dumps({'seen': seen, 'corpus': v.load_json(cf)}))")
+    assert _run(kit, tmp_path, body) == {'seen': ['corpus.json.lock'], 'corpus': {'a': {'recall': 0.9}, 'b': {'recall': 1.0}}}
 
 
 @pytest.mark.parametrize('media,item,mr,want', [

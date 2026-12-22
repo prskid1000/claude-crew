@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L35-174 config · L176-445 fetchers · L447-465 probe · L467-473 parts · L475-599 transcribe · L601-704 vision ·
-  L706-832 index · L834-913 read · L915-1064 verbs · L1066-1218 cli
+Sections: L41-136 config · L138-407 fetchers · L409-427 probe · L429-435 parts · L437-561 transcribe · L563-666 vision ·
+  L668-794 index · L796-875 read · L877-1009 verbs · L1011-1160 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -29,7 +29,13 @@ import os.path as osp
 PIPE = 4   # bump when a stage's output changes: old indexes are rebuilt
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
-UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36'
+sys.path[:0] = [p for p in (osp.join(KIT, 'kitlib'),) if p not in sys.path]   # run as a script: kitlib/pokey only
+from _kit import locks   # noqa: E402
+from _kit.config import effective, merge_config as merge   # noqa: E402
+from _kit.jsonio import read_json as load_json, write_atomic   # noqa: E402
+from _kit.paths import kit_path   # noqa: E402
+from _kit.proc import run_exe   # noqa: E402
+UA ='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36'
 ERR_RE = re.compile(r"(?i)\b(error|exception|failed|failure|invalid|not found|denied|forbidden|unauthori[sz]ed|time[d ]?out|crash\w*|unable|cannot|can't|wrong|went wrong|(?:http|status|code)\s*[:=]?\s*[45]\d\d)\b")   # a bare 3-digit number is an id or amount, not a status
 
 # ---- config: kit.local.json media + defaults
@@ -50,59 +56,23 @@ DEFAULTS = {
              'docTarget': 'report', 'attach': 'item'},   # the analysis doc: reports.type | file; linked on the item given | none
 }
 
-def merge(a, b):
-    """Recursively merge dict b onto dict a without mutating either input."""
-    out = dict(a)
-    for k, v in (b or {}).items():
-        out[k] = merge(a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
-    return out
-
-def load_json(p, d=None):
-    """Read UTF-8 JSON file p, returning d when missing or invalid."""
-    try:
-        with open(p, encoding='utf-8-sig') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return d
-
-def kit_config(kit=None):
-    """The merged settings, org < personal < machine (kitbag.py config_layers; a worktree reads the main clone's files)."""
-    sys.path.insert(0, osp.join(KIT, 'kitlib', 'bossy'))
-    from kitbag import config_layers, resolve_config
-    return resolve_config(config_layers(kit or KIT))
-
-def model_override(models, now=None):
-    """Return models.override {model, until} while live (KIT_NOW overrides clock in tests), else ''."""
-    from datetime import datetime
-    ov = models.get('override') if isinstance(models, dict) else None
-    if not isinstance(ov, dict) or not re.match(r'\d{4}-\d\d-\d\d', str(ov.get('until') or '')):   # ISO only, as lib/usage.py
-        return ''
-    try:
-        end, at = datetime.fromisoformat(str(ov.get('until') or '')).astimezone(), datetime.fromisoformat(now or os.environ.get('KIT_NOW') or datetime.now().isoformat()).astimezone()
-    except ValueError:
-        return ''
-    return str(ov.get('model') or '').strip() if at < end else ''
-
 def media_config(kit=None):
     """`media` of every layer over DEFAULTS; KIT_MEDIA_CONFIG (a JSON file: tests, a one-off run) on top; a live models.override names vidy's model."""
-    conf = kit_config(kit)
+    conf = effective(kit or KIT)
     cfg = merge(DEFAULTS, conf.get('media') or {})
     if os.environ.get('KIT_MEDIA_CONFIG'):
         cfg = merge(cfg, load_json(os.environ['KIT_MEDIA_CONFIG'], {}) or {})
-    if model_override(conf.get('models')):   # segment vidys follow the owner's dated override
-        cfg['vidy'] = dict(cfg['vidy'], model=model_override(conf.get('models')))
+    if (conf.get('models') or {}).get('override'):   # segment vidys follow the owner's dated override (bossy usage: the one reader)
+        from bossy.lib.usage import model_override
+        if ov := model_override():
+            cfg['vidy'] = dict(cfg['vidy'], model=ov['model'])
     return cfg
 
 CFG = media_config()
 
 def cache_root():
     """Return the root directory for cached fetched media and evidence indexes."""
-    sys.path.insert(0, osp.join(KIT, 'kitlib', 'bossy'))
-    from kitbag import kit_path   # the one _paths map
-    try:
-        return kit_path('media')
-    except KeyError:   # an older core without _paths.media
-        return osp.join(kit_path('cache'), 'media')
+    return kit_path('media')
 
 def norm_link(link):
     """Normalize a media URL or local/file:// path for stable cache key hashing."""
@@ -137,21 +107,13 @@ def ix_dir(key):
     return osp.join(key_dir(key), f"v{PIPE}-{f['sha'][:12]}-{hashlib.sha1(json.dumps(st, sort_keys=True).encode()).hexdigest()[:6]}")
 
 def save_json(p, o):
-    """Atomically serialize JSON value o to file p."""
-    os.makedirs(osp.dirname(p), exist_ok=True)
-    tmp = f'{p}.{os.getpid()}.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(o, f, indent=1, ensure_ascii=False)
-    os.replace(tmp, p)
+    """JSON value o to file p (write_atomic: temp + replace)."""
+    write_atomic(p, json.dumps(o, indent=1, ensure_ascii=False))
 
-def run(cmd, timeout=600, **kw):
-    """Run subprocess cmd with timeout and captured UTF-8 output, returning CompletedProcess on error/timeout."""
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, **kw)
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, -1, '', f'{cmd[0]} timed out after {timeout} s')
-    except OSError as e:
-        return subprocess.CompletedProcess(cmd, 127, '', f'{cmd[0]}: {e}')
+def run(cmd, timeout=600, cwd=None):
+    """proc.run_exe(cmd) as a CompletedProcess (returncode -1 on a timeout, its tree killed; 127 when missing)."""
+    r = run_exe(cmd[0], cmd[1:], timeout=timeout, cwd=cwd)
+    return subprocess.CompletedProcess(cmd, r.code, r.out, r.err)
 
 def tool(name):
     return shutil.which(name)
@@ -914,32 +876,15 @@ _part('doc')   # vidy's analysis doc: video_doc.py
 
 # ---- verbs: fetch, index, status under one lock per video and the local-stt lease (OS locks: a dead holder frees them)
 def os_lock(path, wait_sec, say=''):
-    """An exclusive OS lock on <path> (msvcrt / fcntl; a handle another process opened without sharing counts as held): the open
-    file, or None after wait_sec; prints say once while it waits."""
-    os.makedirs(osp.dirname(path), exist_ok=True)
-    end, said = time.time() + wait_sec, False
-    while True:
-        try:
-            fh = open(path, 'a+')
-            try:
-                if os.name == 'nt':
-                    import msvcrt
-                    fh.seek(0)
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return fh
-            except OSError:
-                fh.close()
-        except OSError:
-            pass
-        if say and not said:
-            print(say, flush=True)
-            said = True
-        if time.time() >= end:
-            return None
-        time.sleep(1)
+    """locks.locked(path) held until .close() (an ExitStack), or None when not taken within wait_sec; prints say first when it waits."""
+    if say and locks.lock_held(path):
+        print(say, flush=True)
+    st = contextlib.ExitStack()
+    try:
+        st.enter_context(locks.locked(path, stale=max(wait_sec - 10, 1)))   # locked waits stale + 10 s
+    except TimeoutError:
+        return None
+    return st
 
 def kitbag_mod():
     sys.path.insert(0, osp.join(KIT, 'kitlib', 'bossy'))
@@ -1212,7 +1157,4 @@ def main():
     return 0
 
 if __name__ == '__main__':
-    try:
-        sys.exit(kitbag_mod().audited('video.py', sys.argv, main))
-    except ImportError:   # a kit without kitbag.py: no call log
-        sys.exit(main())
+    sys.exit(kitbag_mod().audited('video.py', sys.argv, main))

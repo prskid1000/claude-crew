@@ -1,7 +1,7 @@
 # video_bench.py: video.py's detector gate (synthetic clips with exact ground truth, the regression corpus) and vidy's verify phase.
 # Usage: video.py runs it in its own namespace (_part('bench')): video's names are its names; never imported or run alone.
 # Its verbs stay in video.py: bench, label, verify, tune, feedback. Exit codes: none (video.py's).
-# Sections: L6-402 bench · L404-698 bench run
+# Sections: L6-415 bench · L417-706 bench run
 import kitbag   # already loaded by video.py's CFG: its _kit hidden-window default covers this part's ffmpeg spawns
 # ---- bench: synthetic clips with exact ground truth, the regression corpus, feedback (vidy's verify phase)
 SYNTH = 3   # bump when a synthetic clip changes: cached clips are rebuilt
@@ -369,6 +369,19 @@ def score_synth(frames, gt, evs):
 def corpus_file():   # durable (<state>/media/): the corpus outlives a runtime wipe
     return osp.join(osp.dirname(kitbag_mod().kit_path('signals')), 'media', 'corpus.json')
 
+def corpus_update(change, by):
+    """change(corpus dict) on a fresh read under corpus.json's lock, then saved: parallel feedbacks and bench --record never drop an entry."""
+    lk = os_lock(corpus_file() + '.lock', 60)
+    if not lk:
+        raise RuntimeError(f'corpus.json is locked by another {by} for 60 s')
+    try:
+        cj = load_json(corpus_file(), {}) or {}
+        out = change(cj)
+        save_json(corpus_file(), cj)
+        return out
+    finally:
+        lk.close()
+
 def state_recall(r, states, path):
     """A labelled state (t0, t1, what) is shown when a kept frame falls in its window (+-0.3 s) or one kept frame shows >= fill_cover
     (98%) of its middle frame's content (the same screen kept at another time: a revisit)."""
@@ -431,7 +444,7 @@ def bench(names=None, crf36=True, corpus=True, only=None, record=False):
     clean = [v for k, v in res['synthetic'].items() if not k.startswith('q-')]
     if clean and sum(v['precision'] for v in clean) / len(clean) < 0.85:   # coverage first (fillCoverage 0.99): a half-built or paused screen costs a frame
         fails.append(f"synthetic precision {sum(v['precision'] for v in clean) / len(clean):.3f} < 0.85")
-    cj = load_json(corpus_file(), {}) or {}
+    cj, upd = load_json(corpus_file(), {}) or {}, {}
     for key, e in sorted(cj.items()) if corpus else []:
         if only and key != only:
             continue
@@ -462,9 +475,9 @@ def bench(names=None, crf36=True, corpus=True, only=None, record=False):
         if len(waste) > int(e.get('waste', len(waste))):
             fails.append(f"corpus {key}: {len(waste)} animation windows over their frame cap (was {e.get('waste')}): {waste}")
         if record and not (e.get('recall') is not None and rec < float(e['recall'])) and len(waste) <= int(e.get('waste', len(waste))):   # never lowers a baseline
-            e.update(recall=rec, waste=len(waste), pipe=PIPE, tokens=min(tok, int(e.get('tokens') or tok)), status='passed' if rec >= 1 and not waste else 'open', checked=time.strftime('%Y-%m-%d'))
-    if record and corpus:
-        save_json(corpus_file(), cj)
+            upd[key] = dict(recall=rec, waste=len(waste), pipe=PIPE, tokens=min(tok, int(e.get('tokens') or tok)), status='passed' if rec >= 1 and not waste else 'open', checked=time.strftime('%Y-%m-%d'))
+    if upd:   # the run took minutes: merge into the current file, never write the start-of-run copy back
+        corpus_update(lambda cur: [cur[k].update(u) for k, u in upd.items() if isinstance(cur.get(k), dict)], 'bench --record')
     res['fails'] = fails
     return res
 
@@ -671,11 +684,8 @@ def feedback(key, items_file):
     with open(fbf, 'a', encoding='utf-8') if found else contextlib.nullcontext() as fh:
         for x in found:
             fh.write(json.dumps(dict(x, key=key, link=fj.get('link'), pipe=PIPE, at=time.strftime('%Y-%m-%dT%H:%M:%S')), ensure_ascii=False) + '\n')
-    lk = os_lock(corpus_file() + '.lock', 60)   # parallel vidys on other videos: one writer at a time
-    if not lk:
-        raise RuntimeError('corpus.json is locked by another feedback for 60 s')
-    try:
-        cj = load_json(corpus_file(), {}) or {}
+
+    def change(cj):
         e = cj.get(key) or {}
         e.pop('media', None)
         e['added'] = time.strftime('%Y-%m-%dT%H:%M:%S')   # verified now: the newest clip, its media kept
@@ -684,10 +694,8 @@ def feedback(key, items_file):
         if not found:
             e['recall'] = 1.0   # perfect: the clip guards against regressions from now on
         cj[key] = e
-        gone = evict(cj)
-        save_json(corpus_file(), cj)
-    finally:
-        lk.close()
+        return e, evict(cj)
+    e, gone = corpus_update(change, 'feedback')   # parallel vidys on other videos: one writer at a time
     tok, cap = int(j.get('tokens') or 0), int(CFG['vidy']['labelTokens'])
     log('media-feedback', {'key': key, 'states': len(j['states']), 'findings': len(found), 'tokenCount': tok})
     out = [f"feedback {key}: {len(j['states'])} states, {len(found)} findings ({', '.join(f'{k} {sum(1 for x in found if x['kind'] == k)}' for k in kinds if any(x['kind'] == k for x in found)) or 'none'})"

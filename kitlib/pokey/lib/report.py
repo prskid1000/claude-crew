@@ -4,7 +4,7 @@ Sections: L10-150 names · L153-352 markdown · L355-509 html"""
 import html as _html, json, os.path as osp, re
 from urllib.parse import urlparse
 
-from pokey.lib.common import core, num
+from pokey.lib.common import num
 
 
 # ---- names: evidence names, captions, verify text (SKILL.md "Evidence"; lib/browser.py compiles it)
@@ -33,9 +33,9 @@ def items(v):
 
 def task_link(tid):
     """TaskLink: the tracker URL of a task, else the id."""
-    fn = core('tracker', 'url')
+    from _kit import tracker
     try:
-        return fn(tid) if fn else str(tid)
+        return tracker.url(tid) or str(tid)
     except Exception:
         return str(tid)
 
