@@ -86,7 +86,7 @@ def tags(kit_conf):
     kit_conf(TAG_CONF)
     for t in ('clickup', 'jira', 'azure', 'linear', 'youtrack'):
         _need('tracker', t)
-    for h in ('github', 'gitlab', 'gitea', 'bitbucket', 'azure-devops'):
+    for h in ('github', 'gitlab', 'gitea', 'bitbucket', 'azure'):
         _need('git-host', h)
     mem = {'T1': {'id': 'T1', 'name': 'SHOP-CAT-004 grid', 'status': 'open', 'description': 'Problem: x'}}
     adapters.register('tracker', 'fkt', {'caps': {'labels': False}, 'view': lambda a, v: mem[a['id']],
@@ -195,14 +195,14 @@ def test_tracker_retag(kit, run):
 # the guard denies the configured store's backing file; command store; keychain (Windows round trip, macOS / libsecret fixtures)
 @pytest.fixture
 def sec(kit_conf, monkeypatch):
-    kit_conf({})
+    os.makedirs(osp.join(kit_conf({}), 'skills', 'pokey'), exist_ok=True)   # the file store's folder
     m = '_kit.vendors.secret_store'
     return {k: kitfn(m, f) for k, f in (('set_secret', 'set_'), ('get_secret', 'get'), ('secret_names', 'names'), ('resolve_ref', 'resolve_ref'), ('remove_secret', 'remove'))}
 
 
 def _guard(raw):
     from _kit import adapters
-    _need('guard', 'secrets')
+    _need('guard', 'secrets', 'crafty.lib.guard_localenv')
     return str(adapters.invoke('guard', 'secrets', 'check', {'raw': raw}))
 
 
@@ -256,7 +256,6 @@ def _sec_command(s, kit_conf, tmp_path):   # set gets the value through env KIT_
 
 
 def _sec_keychain(s, kit_conf, fake_exe, monkeypatch, check):
-    from _kit import os_
     kit_conf({'secrets': {'store': 'keychain'}})
     kn, kv = f'kit-test-keychain-{os.getpid()}', 'K "3\\'
     if check == 'keychain':
@@ -267,7 +266,10 @@ def _sec_keychain(s, kit_conf, fake_exe, monkeypatch, check):
             return s['get_secret'](kn) == kv and kn in s['secret_names']('kit-test-keychain-')
         finally:
             s['remove_secret'](kn)
-    monkeypatch.setattr(os_, 'IS_WINDOWS', False, raising=False)
+    import shutil, types
+    from _kit.vendors import secret_store as ss   # macOS: its os.name and `security` on PATH, the module's view only
+    monkeypatch.setattr(ss, 'os', types.SimpleNamespace(name='posix', path=os.path, environ=os.environ))
+    monkeypatch.setattr(ss, 'shutil', types.SimpleNamespace(which=lambda n: '/usr/bin/security' if n == 'security' else shutil.which(n)))
     if check == 'keychainList':
         fake_exe('security', lambda a, i: 'keychain: "/k.db"\nversion: 512\nclass: "genp"\nattributes:\n    "acct"<blob>="kit"\n    "svce"<blob>="targets/t/u/password"\n'
                  'class: "genp"\nattributes:\n    "acct"<blob>="me"\n    "svce"<blob>="other"\nclass: "genp"\nattributes:\n    "acct"<blob>="kit"\n    "svce"<blob>="targets/t/u/login"')
@@ -356,7 +358,9 @@ def ds(kit_conf, fake_exe, monkeypatch):
             return {'columns': [{'name': 'org'}], 'rows': [['a', 1], ['b', 2]], 'cursor': 'c1', 'schema': [{'name': 'org'}], 'datarows': [['c', 3]]}
         return [{'index': 'orders', 'docs.count': '12', 'store.size': '3'}, {'index': '.kibana', 'docs.count': '1', 'store.size': '1'}]
     monkeypatch.setattr(_kit.net, 'http', http)
-    env = {'e': 'x', 'cfg': {'db': {'host': 'h', 'port': 1}}, 'env': {'REDISCLI_AUTH': 'x'}}
+    from envy.lib import config as envy_config
+    monkeypatch.setattr(envy_config, 'le', lambda: {'envs': {'x': {'db': {'host': 'h', 'port': 1}}}})   # local env x: its db row
+    env = {'e': 'x', 'env': {'REDISCLI_AUTH': 'x'}}
     return {'ad': adapters.ADAPTERS['db-engine'], 'sql': sql, 'a': env}
 
 
