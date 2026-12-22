@@ -1,9 +1,8 @@
 """Process gates, step switches, commit env, waits, API budget, deploy words (port of crafty/lib/process_gates.py).
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
-(payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
-format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
+(payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L17-42 steps · L45-227 gate · L230-389 process docs · L392-406 waits · L409-459 api budget · L462-612 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-458 api budget · L461-611 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 

@@ -8,8 +8,8 @@ Sections: L19-26 git · L29-73 slots · L76-124 worktrees · L127-446 lanes · L
 import contextlib, importlib, itertools, json, os, re, sys
 import os.path as osp
 
-from _kit import clock, host, leases, os_, params, paths, status
-from _kit.config import BIRDS, bird_name, setting   # noqa: F401  (envy kitlib re-exports BIRDS and bird_name from here)
+from _kit import clock, config, host, leases, os_, params, paths, status
+from _kit.config import BIRDS, bird_name   # noqa: F401  (envy kitlib re-exports both from here)
 from _kit.jsonio import read_json, read_state, read_text, write_atomic
 from _kit.leases import live_lease_row, slot_file
 from _kit.locks import locked
@@ -469,11 +469,11 @@ def slot_name(n, rl):
 
 
 def _envs():
-    return setting('localEnv.envs', None) or None
+    return config.setting('localEnv.envs', None) or None
 
 
 def _lane_scheme():
-    return str(setting('localEnv.laneIds', '') or '')
+    return str(config.setting('localEnv.laneIds', '') or '')
 
 
 def _birds_lower():
@@ -487,7 +487,7 @@ def _bird_index(b):
 
 def _lanes_max(envs, n):
     from _kit.config import lanes_max
-    return lanes_max(envs, n, setting('localEnv.defaults', None), unset=0)   # extends and defaults, as envy's le() resolves them
+    return lanes_max(envs, n, config.setting('localEnv.defaults', None), unset=0)   # extends and defaults, as envy's le() resolves them
 
 
 def lane_map():
@@ -572,7 +572,7 @@ _LANE_AL = {}
 
 def lane_alias():
     """Normalize legacy lane aliases (<env>, <env><k>, <env>-<bird>) to the current lane naming scheme."""
-    key = json.dumps([_lane_scheme(), _envs(), setting('pool.names', None)], default=str)   # unsorted: env order sets lane-<nn> ids
+    key = json.dumps([_lane_scheme(), _envs(), config.setting('pool.names', None)], default=str)   # unsorted: env order sets lane-<nn> ids
     if key not in _LANE_AL:   # one build per config: a dashboard render calls lane_id ~3,600 times (was ~1 s)
         _LANE_AL.clear()
         _LANE_AL[key] = lane_alias_build()
@@ -1156,7 +1156,7 @@ def stale_deps_note(nm):
 
 def dep_link_defaults():
     """Get-DepLinkDefaults: linkDefaults [{markers, dir}]; unset = node_modules + .venv ([] = link nothing)."""
-    l = setting('linkDefaults', None)
+    l = config.setting('linkDefaults', None)
     if isinstance(l, list):
         return [x for x in l if isinstance(x, dict) and x.get('dir') and x.get('markers')]
     return [{'markers': ['package.json'], 'dir': 'node_modules'}, {'markers': ['pyproject.toml', 'requirements.txt'], 'dir': '.venv'}]
@@ -1203,7 +1203,7 @@ def wt_dirty(d):
     """Get-WtDirty: porcelain status minus the worktree's own links and untracked test-run output."""
     from crafty.lib.stack_presets import test_runners
     mine = [osp.relpath(x, d).replace('\\', '/') for x in meta(d, 'links') if x]
-    ig = setting('commit.ignore', None)
+    ig = config.setting('commit.ignore', None)
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     spec = [f':(glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
     out_u = _lines(git(d, 'ls-files', '-o', '--exclude-standard', '--', *spec)) if spec else []
@@ -1783,7 +1783,7 @@ def wt_release(o):
             continue
         keep.append((f, x))
     why = o.reason or 'released'
-    restore = [str(p).lower() for p in (setting('pool.wipRestore', []) or []) if p]
+    restore = [str(p).lower() for p in (config.setting('pool.wipRestore', []) or []) if p]
     sk = str(klog.LOG.get('secretKey') or '')
     for lf, x in keep:
         p, slot = str(x.get('path') or ''), str(x['slot'])

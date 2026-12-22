@@ -337,7 +337,7 @@ def test_glob(p, globs):
     """Test-Glob: the first glob p matches (case ignored, a leading / dropped)."""
     for g in [g for g in (globs if isinstance(globs, list) else [globs]) if g]:
         if g not in _GRX:
-            _GRX[g] = re.compile(paths.glob_rx(g.replace('\\', '/').lstrip('/'), ci=True))
+            _GRX[g] = re.compile(paths.glob_rx(g.strip().replace('\\', '/').lstrip('/'), ci=True))
         if _GRX[g].search(p):
             return g
     return None

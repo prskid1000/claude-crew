@@ -1,7 +1,7 @@
 """Paths (kitbag.py kit_path): every runtime / durable path by name from kit.example.json _paths.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L24-54 places · L57-83 names · L86-107 files · L110-181 trees"""
+Sections: L24-54 places · L57-83 names · L86-107 files · L110-182 trees"""
 import json, os, re
 import os.path as osp
 
@@ -151,7 +151,8 @@ def same(a, b):
 
 def walk_up(d, stop=None):
     """d and each parent folder, nearest first, up to stop (included; same() compare) or the drive root."""
-    x = full(d)
+    x = osp.abspath(str(d)) if d else ''
+    x = x if osp.dirname(x) == x else x.rstrip('\\/')   # a drive root keeps its slash (D: alone is drive-relative)
     while x:
         yield x
         up = osp.dirname(x)
