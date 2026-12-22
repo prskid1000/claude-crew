@@ -285,14 +285,14 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     g(w, 'commit', '-qam', 'kit/b'), g(w, 'push', '-q', 'origin', 'redo:main'), g(w, 'fetch', '-q')
     assert ka.on_main(ents[1], str(w))   # re-made on a moved main (other patch): same subject and files
     s0 = '"""m\nSections: L3 one · L5 two"""\n# ---- one: a\nA = 1\n# ---- two: b\nB = 2\n'
-    (w / 's.py').write_text(s0), g(w, 'add', '.'), g(w, 'commit', '-qm', 's'), g(w, 'push', '-q', 'origin', 'redo:main')
+    (w / 's.py').write_text(s0, encoding='utf-8'), g(w, 'add', '.'), g(w, 'commit', '-qm', 's'), g(w, 'push', '-q', 'origin', 'redo:main')
     for b, steps in (('kit/m1', [('f.txt', 'm\n'), ('s.py', s0.replace('L5 two', 'L6 two').replace('A = 1\n', 'A = 1\nA2 = 1\n'))]),   # each moves a map line
                      ('kit/m2', [('s.py', s0.replace('L5 two', 'L5-6 two') + 'B2 = 2\n')]),
                      ('kit/n', [('f.txt', 'n\n'), ('f.txt', 'b, redone\n'), ('n.txt', 'n\n')]),   # an edit undone later: its net diff is n.txt
                      ('kit/m3', [('s.py', None)])):   # deletes what m1 and m2 modify: bounced, no stage files left
         g(w, 'checkout', '-q', '-B', b, 'origin/main')
         for f, txt in steps:
-            (w / f).write_text(txt) if txt else (w / f).unlink()
+            (w / f).write_text(txt, encoding='utf-8') if txt else (w / f).unlink()
             g(w, 'add', '-A'), g(w, 'commit', '-qm', f'{b} {f}')
         heads[b] = g(w, 'rev-parse', 'HEAD')
     net = [{'branch': b, 'head': heads[b]} for b in ('kit/m1', 'kit/m2', 'kit/n', 'kit/m3')]
