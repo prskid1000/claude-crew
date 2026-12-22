@@ -70,6 +70,7 @@
   "cleanup.idleDaemonMinutes": "Age at which configured build daemon stops while no build of its kind runs; higher = warm longer",
   "cleanup.maxBrowserProfiles": "Test browser profiles cleanup keeps; older unused ones are deleted; higher = more disk used (count)",
   "cleanup.qaRunsMaxMB": "Size cap of the QA run folders; above it the oldest idle runs lose their media; 0 = no cap",
+  "cleanup.pycMaxMB": "Size cap of the shared bytecode folder; above it cleanup empties it; 0 = no cap",
   "cleanup.worktreeDays": "Idle days before sweep removes worktree whose upstream branch is gone; higher = kept longer",
   "cleanup.worktreeIdleHours": "Idle time before background sweep may clean worktree, branch or loose file; higher = kept longer",
   "data.maxMB": "Most data agent may load, import or copy, or DB may grow, before guard blocks or supervise warns; higher = bigger writes",

@@ -16,8 +16,19 @@ Key domains:
 Vendors: _kit/vendors/<kind>_<name>.py register themselves (adapters.register) when adapters.load() imports them.
 Tests: kitlib/tests/core/test_<module>.py (core/test_config.py: config, paths, jsonio, log).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Import side effect: proc.hide_console_children (Windows: no child of a console-less kit process opens a window).
+Import side effects: proc.hide_console_children (Windows: no child of a console-less kit process opens a window); bytecode goes to
+the runtime path pyc when no prefix is set, children too (owner dec-turn-one: one shared folder, never __pycache__ beside kit sources).
 """
+import os
+import sys
+
 from .proc import hide_console_children
 
 hide_console_children()
+if not sys.pycache_prefix:
+    try:
+        from . import paths
+        sys.pycache_prefix = paths.kit_path('pyc')
+        os.environ['PYTHONPYCACHEPREFIX'] = sys.pycache_prefix   # unset or empty here (sys.pycache_prefix was None)
+    except Exception:   # noqa: BLE001 (a cache never stops the kit)
+        pass

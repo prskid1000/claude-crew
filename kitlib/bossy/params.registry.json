@@ -152,6 +152,7 @@
   "supervise.waitFreshMinutes": "config tier=behaviour fixed=onesided default=3 unit=min",
   "cleanup.idleDaemonMinutes": "config tier=behaviour fixed=onesided default=10 unit=min",
   "cleanup.qaRunsMaxMB": "config tier=behaviour default=1024 unit=MB",
+  "cleanup.pycMaxMB": "config tier=behaviour default=200 unit=MB",
   "launch.selfRecordHours": "config tier=behaviour fixed=onesided default=48 unit=h",
   "launch.learnLookbackDays": "config tier=behaviour fixed=onesided default=2 unit=d",
   "budget.stepHours": "quantile tier=timing src=elapsed default=2 floor=1 cap=2 unit=h",

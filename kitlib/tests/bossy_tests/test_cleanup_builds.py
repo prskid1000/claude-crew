@@ -62,3 +62,6 @@ def test_gone_removes_read_only_files(tmp_path):
     ctx = cleanup._ctx(False)
     ctx.gone(str(f.parent), 'test')
     assert not f.parent.exists() and ctx.freed == 1
+    (tmp_path / 'pyc' / 'D').mkdir(parents=True)   # the bytecode folder: over its cap only past cleanup.pycMaxMB; 0 = no cap
+    (tmp_path / 'pyc' / 'D' / 'a.pyc').write_bytes(b'x' * (2 ** 20 + 1))
+    assert [cleanup.pyc_over(str(tmp_path / 'pyc'), mb) for mb in (1, 2, 0)] + [cleanup.pyc_over(str(tmp_path / 'none'), 1)] == [True, False, False, False]

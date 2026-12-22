@@ -7,7 +7,7 @@ Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 u
 stopped train.
 Sections: L22-60 helpers · L63-79 health · L82-152 mirrors · L155-323 org layer · L326-415 browser policy · L418-613 impact gate ·
   L616-699 prepush · L702-848 land · L851-1511 land train · L1514-1632 weekly tests · L1635-1662 state lint ·
-  L1665-1718 precommit · L1721-1914 health verb"""
+  L1665-1718 precommit · L1721-1915 health verb"""
 import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -1759,11 +1759,12 @@ def _health_kit_lines(kit):
 STATUS_FIRST = ('paused/crashed', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
 
 
-def pyc_line(env):
-    """One warning when python writes no shared bytecode (owner dec-turn-one): every kit hook then compiles from source, about 2x slower."""
-    if env.get('PYTHONDONTWRITEBYTECODE') or not env.get('PYTHONPYCACHEPREFIX'):
-        return ('python bytecode cache off (PYTHONDONTWRITEBYTECODE set or PYTHONPYCACHEPREFIX unset): kit hooks start about 2x slower; '
-                f"unset the first, set the second to {paths.kit_path('pyc')} (SETUP.md \"Wiring\")")
+def pyc_line(dont_write, prefix):
+    """One warning when python writes no shared bytecode (owner dec-turn-one): writes off, or a folder other than the runtime path pyc."""
+    want = osp.normcase(osp.abspath(paths.kit_path('pyc')))
+    if dont_write or osp.normcase(osp.abspath(prefix or '')) != want:
+        return (f"python bytecode cache off or split (PYTHONDONTWRITEBYTECODE set, or the prefix is not {paths.kit_path('pyc')}): kit hooks "
+                'start about 2x slower; unset the first, unset or fix PYTHONPYCACHEPREFIX (SETUP.md "Wiring")')
     return ''
 
 
@@ -1869,7 +1870,7 @@ def health(*, flow=False, fetch=False, checks=False):
     if not od and (stopped or [r for r in util.read_json_files(paths.kit_path('board')) if r.get('status') not in ('left', 'crashed')]):
         al = sessions.beat_arm_line()
         msgs.append(al if str(al).startswith('heartbeat held') else f'heartbeat: {al}')
-    msgs += hooks.run('os_beat_health') + hooks.run('sessions_line') + [x for x in [pyc_line(os.environ)] if x]
+    msgs += hooks.run('os_beat_health') + hooks.run('sessions_line') + [x for x in [pyc_line(sys.flags.dont_write_bytecode, sys.pycache_prefix)] if x]
     try:   # runOn spawn rule
         from crafty.lib import local_model
         roc =local_model.run_on_counts()

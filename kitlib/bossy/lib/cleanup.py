@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-266 context"""
+Sections: L13-274 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
@@ -22,6 +22,11 @@ def _size(p):
             except OSError:
                 pass
     return n
+
+
+def pyc_over(folder, cap_mb):
+    """The shared bytecode folder over cleanup.pycMaxMB (0 = no cap; removed checkouts leave theirs): python rebuilds it on use."""
+    return bool(cap_mb) and osp.isdir(folder) and _size(folder) > cap_mb * 2 ** 20
 
 
 def _unlock(fn, path, _exc):
@@ -183,6 +188,9 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             for r in qa_runs_over_cap(runs, cap, qa_run_held, lambda p: old(p, 24)):
                 for m in parts[r][1]:
                     gone(m, f'QA run media over cleanup.qaRunsMaxMB ({int(cap / 2 ** 20)} MB)')
+        pcap = float(params.num('cleanup.pycMaxMB') or 0)
+        if pyc_over(paths.kit_path('pyc'), pcap):
+            gone(paths.kit_path('pyc'), f'bytecode cache over cleanup.pycMaxMB ({int(pcap)} MB)')
         known = set()   # unnamed: root 72 h, work/ 168 h, cache/ logs/ 720 h; durable listed only
         for rel in (pm.get('runtime') or {}).values():
             s = str(rel).rstrip('/').split('/')

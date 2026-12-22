@@ -118,8 +118,8 @@ def crashed(rc, err, event='crash', path='plain'):
 
 # ---- plain: a deny is exit 0 + JSON (other stdout would read as plain text and allow the call); one guard process per call
 def _guard_cmd(server):
-    """The server: guard_server.py (its wire); the plain guard: crafty.py guard."""
-    return [sys.executable, '-X', 'utf8', osp.join(HERE, 'guard_server.py' if server else 'crafty.py')] + (['-Pipe', NAME] if server else ['guard'])
+    """The server: guard_server.py (its wire); the plain guard: crafty.py guard. Both share this hook's bytecode folder."""
+    return [sys.executable, '-X', 'utf8'] + (['-X', f'pycache_prefix={sys.pycache_prefix}'] if sys.pycache_prefix else []) + [osp.join(HERE, 'guard_server.py' if server else 'crafty.py')] + (['-Pipe', NAME] if server else ['guard'])
 
 
 def noload():
