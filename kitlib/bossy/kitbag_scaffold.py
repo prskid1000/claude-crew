@@ -262,10 +262,15 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
         ad = man.get(ak)
         if not ad or not re.match(r'^[a-z][a-z0-9-]*$', name):
             sys.exit(f'kitbag new adapter <kind> <name>: kinds {sorted(x for x in man if x[0] != "_")}')
-        end = f'# adapter-end:{ak}'   # every adapter file is Python
-        body = '\n'.join(f"  '{v}': lambda a: _todo('{v}')," for v in ad['verbs'].split())
-        blk = f"# adapter:{ak}/{name}: {TODO} what it talks to\n" + f"ADAPTERS.setdefault('{ak}', {{}})['{name}'] = {{" + f"\n{body}\n}}\n"
-        _sub_file(kit, ad['file'], lambda t: t.replace(end, blk + end, 1) if end in t else t.rstrip('\n') + '\n' + blk)
+        end, fn = f'# adapter-end:{ak}', f"_{name.replace('-', '_')}_todo"   # every adapter file is Python; a verb is fn(a, verb)
+        def add_block(t):   # the file's own register form: adapters.register(...), an imported register(...), else the dict
+            reg = 'adapters.register(' if 'adapters.register(' in t else 'register(' if re.search(r'(?m)^register\(', t) else ''
+            body = '\n'.join(f"    '{v}': {fn}," for v in ad['verbs'].split())
+            call = f"{reg}'{ak}', '{name}', {{\n{body}\n}})" if reg else f"ADAPTERS.setdefault('{ak}', {{}})['{name}'] = {{\n{body}\n}}"
+            blk = (f"# adapter:{ak}/{name}: {TODO} what it talks to\ndef {fn}(a, verb):\n"
+                   f"    raise NotImplementedError(f'{ak}/{name} {{verb}}: {TODO}')\n\n\n{call}\n")
+            return t.replace(end, blk + end, 1) if end in t else t.rstrip('\n') + '\n\n\n' + blk
+        _sub_file(kit, ad['file'], add_block)
         def add_name(t):   # parity.json is json.dumps(indent=2) shaped: a load / dump round trip keeps it
             reg = json.loads(t); fam = reg['adapters'][ak]
             fam['names'] = f"{fam.get('names', '')} {name}".strip()

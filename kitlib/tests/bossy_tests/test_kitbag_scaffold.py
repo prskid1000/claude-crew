@@ -105,15 +105,18 @@ def test_remove_empty_skill_refused(kc):
     assert kb(kc, 'remove', 'skill', '').returncode != 0 and count() == n
 
 
-@pytest.mark.xfail(strict=True, reason='awaiting refs porter: new adapter writes adapters/<name>.py after the switch (today _kit/vendors/secret_store.py)')
 @pytest.mark.real
-def test_new_adapter(kc):
+def test_new_adapter_stubs_every_verb_in_the_kind_file(kc):
+    """new adapter: the kind's file registers the name in its own form (every verb a stub that raises), parity.json lists it."""
     pj = osp.join(kc, 'kitlib', 'crafty', 'parity.json')
     kb(kc, 'new', 'adapter', 'secret-store', 'vaultx')
     assert json.loads(Path(pj).read_text(encoding='utf-8'))['adapters']['secret-store']['names'] == 'file env keychain command vaultx'
-    assert re.search(r"Register-KitAdapter 'secret-store' 'vaultx'|register\('secret-store', 'vaultx'", text(kc, 'kitlib/_kit/vendors/secret_store.py'))
+    src = text(kc, 'kitlib/_kit/vendors/secret_store.py')
+    assert re.search(r"\nadapters\.register\('secret-store', 'vaultx', \{\n    'get': _vaultx_todo,\n\}\)\n$", src)
+    compile(src, 'secret_store.py', 'exec')
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the area's whole `kitbag.py lint` run (wiring: plugins' lint hooks, exit code, output)
 def test_bundle_check_flags_and_rebuilds_stale(kc):
     srcs = sorted(Path(kc, 'workflows', 'buildy').glob('*.js'), key=lambda p: int(re.sub(r'^p(\d+).*', r'\1', p.name)))

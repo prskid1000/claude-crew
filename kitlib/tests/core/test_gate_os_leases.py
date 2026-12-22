@@ -45,6 +45,7 @@ def test_gate_pure_and_tickets(monkeypatch):
     assert gate.keep_free_gb({'TotalGB': 64}) == 3.5
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_proc_git_lines_and_merge_base(tmp_path):
     """merge_base: the sha when the base resolves, the fallback when it does not (no fetch yet); git_lines: [] on a failed git."""
@@ -130,6 +131,47 @@ def test_os_files_links_memo_procs(kit_env, tmp_path):
     if os.name == 'nt':
         assert all({'LocalPort', 'State', 'OwningProcess'} <= set(r) for r in os_.tcp_rows())
     assert os_.resolve_tool('no-such-tool-xyz', 'python', 'python3') and os_.resolve_tool('no-such-tool-xyz') is None
+
+
+def test_os_start_detached_routes(kit_env, tmp_path, monkeypatch):
+    """start_detached: Windows or an open stdout spawns hidden (log takes stderr too), breakaway retries without the flag when the
+    job refuses it; POSIX without stdout runs sh (setsid when present, nohup) into the log, a temp log by default."""
+    import subprocess
+    calls = []
+
+    def spawn(argv, extra=0, **k):
+        calls.append((argv, extra, k['stdout'], k['stderr']))
+        if extra and refuse:
+            raise OSError('access denied')
+        return type('P', (), {'pid': 7})()
+    monkeypatch.setattr(os_, 'spawn_hidden', spawn)
+    refuse, fh = False, open(tmp_path / 'out.txt', 'w')
+    try:
+        monkeypatch.setattr(os_.os, 'name', 'posix')
+        assert os_.start_detached('adb', ['shell', 1], stdout=fh) == 7 and calls[-1] == (['adb', 'shell', '1'], 0, fh, subprocess.STDOUT)
+        monkeypatch.setattr(os_.os, 'name', 'nt')
+        assert os_.start_detached('adb', stdout=fh) == 7 and calls[-1][2:] == (fh, subprocess.DEVNULL)
+        os_.start_detached('x.exe')
+        assert calls[-1][2:] == (subprocess.DEVNULL, subprocess.DEVNULL)   # no stdout, no log: nothing kept
+        log = str(tmp_path / 'x.log')
+        os_.start_detached('x.exe', log=log)
+        assert calls[-1][3] == subprocess.STDOUT and calls[-1][2].name == log
+        calls[-1][2].close()
+        n = len(calls)
+        assert os_.start_detached('emu', breakaway=True) == 7 and [c[1] for c in calls[n:]] == [0x01000000]
+        refuse = True
+        assert os_.start_detached('emu', breakaway=True) == 7 and [c[1] for c in calls[n + 1:]] == [0x01000000, 0]   # refused: plain start
+    finally:
+        fh.close()
+    popen = []
+    monkeypatch.setattr(os_.subprocess, 'Popen', lambda argv: popen.append(argv) or type('P', (), {'pid': 9, 'wait': lambda s: 0})())
+    monkeypatch.setattr(os_.os, 'name', 'posix')
+    assert os_.start_detached('/usr/bin/tool', ['a'], cwd='/w') == 9 and len(calls) == n + 3
+    sh, _, script, _, cwd, log, *argv = popen[-1]
+    assert sh == '/bin/sh' and 'command -v setsid' in script and '$s nohup "$@" >"$log" 2>&1 </dev/null &' in script
+    assert cwd == '/w' and argv == ['/usr/bin/tool', 'a'] and log == osp.join(os_.temp_dir(), f'kit-bg-tool-{os.getpid()}.log')
+    os_.start_detached('/usr/bin/tool', log='/l/t.log')
+    assert popen[-1][5] == '/l/t.log'
 
 
 @pytest.mark.real   # a real process tree
@@ -401,6 +443,7 @@ def _record(tmp_path, name, key, timeout=60):
     raise AssertionError(f'{name}: no {key} in {timeout} s')
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # real processes contend for one pool
 def test_test_slots_serve_the_train_first_and_leave_nothing(tmp_path):   # owner 2026-12-09: the train never waits behind agent runs
     rt = str(tmp_path / 'slots')

@@ -60,16 +60,16 @@ def test_history_stats_tiers_stable_areas_only(tmp_path, monkeypatch):
 
 
 def test_lint_test_real_flags_unmarked_spawning_tests():
-    """TEST-REAL (owner 2026-12-04): run / cli / git_kit / mysqld args or an entry() call without @pytest.mark.real; pytestmark covers a module."""
-    src = ('import pytest\ndef test_a(run):\n    pass\n@pytest.mark.real\ndef test_b(cli):\n    pass\ndef test_c(x):\n    entry(x)\n'
+    """TEST-REAL (owner 2026-12-04): run / git_kit / mysqld args or an entry() call without @pytest.mark.real; pytestmark covers a module;
+    the lint's wide scan adds kit copies, subprocess / proc.git calls and one fixture or helper level (conftest's and helpers.py's too)."""
+    src = ('import pytest\ndef test_a(run):\n    pass\n@pytest.mark.real\ndef test_b(run):\n    pass\ndef test_c(x):\n    entry(x)\n'
            'def test_d(kit_env, fake_exe):\n    pass\ndef test_e(git_kit, mysqld):\n    pass\n')
     assert t.unmarked_real_tests(src) == {'test_a': 2, 'test_c': 7, 'test_e': 11}
     assert t.unmarked_real_tests('import pytest\npytestmark = [pytest.mark.real]\n' + src) == {} and t.unmarked_real_tests('def (') == {}
-    more = ('async def test_f(run):\n    pass\nclass TestG:\n    def test_h(self, cli):\n        pass\n@pytest.mark.real\nclass TestI:\n'
-            '    def test_j(self, cli):\n        pass\n')
+    more = ('async def test_f(run):\n    pass\nclass TestG:\n    def test_h(self, run):\n        pass\n@pytest.mark.real\nclass TestI:\n'
+            '    def test_j(self, run):\n        pass\n')
     assert t.unmarked_real_tests(more) == {'test_f': 1, 'test_h': 4}
-    # wide (warn_hook until KA8-60): kit copies, subprocess / proc.git, one fixture or helper level, conftest names
-    wide = ('@pytest.fixture\ndef waiver(cli):\n    pass\ndef test_k(waiver):\n    pass\ndef test_l(kit):\n    pass\n'
+    wide = ('@pytest.fixture\ndef waiver(run):\n    pass\ndef test_k(waiver):\n    pass\ndef test_l(kit):\n    pass\n'
             'def test_m():\n    subprocess.run(["git"])\ndef test_n():\n    proc.git(".", "status")\ndef test_o():\n    slot_git(1)\n'
             'def test_p(kit_env):\n    pass\ndef test_q(git_tree):\n    pass\ndef test_r():\n    def run(x):\n        return x\n    run(1)\n'
             'from helpers import slot_git\n')

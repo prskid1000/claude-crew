@@ -3,6 +3,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area board-inbox. Exit codes: 
 import pytest
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_inbox_all_lists_read_messages(run):
     assert run('bossy', 'board', 'msg', '-To', 'agent-a', '-Agent', 'agent-b', '-Text', 'ping one').returncode == 0
@@ -103,6 +104,7 @@ def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):
     assert 'no finding' in capsys.readouterr().err
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_join_parallel_ids_unique(run, kit, monkeypatch):   # learny-5: a left retro row of the run lent its id to 3 parallel land spawns
     import glob, json, os.path as osp, pathlib, re

@@ -1,4 +1,5 @@
-"""kitbag flow (bossy/kitbag_flow.py): the impact pick (edited lines of a moved file, the shared prelude, hub names), pure renames.
+"""kitbag flow (bossy/kitbag_flow.py): the impact pick (edited lines of a moved file, the shared prelude, hub names), pure renames,
+the linked model's issue codes, impact().
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-flow. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
@@ -51,6 +52,47 @@ def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch,
     assert pick(t('walk(x)\n', 'run(y)\n', 'check_tdz(z)\n')) == ['gamma']
     assert pick(t('walk(x)\n', 'run(y)\n', '')) == ['beta']
     assert pick(t('walk(x)\n', 'run(y)\n', "[py, 'js_tdz.py', 'selftest']\n")) == ['beta', 'gamma']   # the file's own selftest rides any change
+
+
+def _linked(fl, texts, parts, refs):
+    from types import SimpleNamespace as NS
+    k = NS(files=list(texts), fileset=set(texts), texts=texts, skills=[], agents={}, workflows={}, dir=SRC)
+    parsed = {f: {'parts': parts.get(f, []), 'refs': refs.get(f, [])} for f in texts}
+    return fl.link(k, parsed, [('FLOW-MODEL', 'kitlib/x/a.py', 'parse failed')])
+
+
+def test_flow_issue_codes_from_linked_parts(kitbag):
+    """link: NO-BOUND (a loop with no bound), UNHANDLED (an outcome nothing branches on; a `== 'v'` anywhere handles it), DEAD-END (a
+    workflow decision whose outcomes all lead nowhere), GAP (a named cycle's missing hop), a parser problem passed through; a
+    `flow: <reason>` marker at the source line makes one deliberate (listed, not counted)."""
+    fl, a, w = kitbag.plugin('flow'), 'kitlib/x/a.py', 'workflows/w.js'
+    texts = {a: "def go():\n    while True:   # flow: polls until killed\n        pass\ndef seen(v):\n    return v == 'kept'\n", w: 'x\n'}
+    parts = {a: [(f'{a}#go', 'go()', 'fn', 1, ''), (f'{a}#chk', 'check', 'decision', 4, '')], w: [(f'{w}#ask', 'ask', 'decision', 1, '')]}
+    refs = {a: [('nobound', f'{a}#go', 'go()', f'{a}:2'), ('enum', f'{a}#chk', ['zork', 'kept'])], w: [('enum', f'{w}#ask', ['lost'])]}
+    d = _linked(fl, texts, parts, refs)
+    got = [(i['code'], i['text']) for i in d['issues']]
+    assert ('UNHANDLED', f'check outcome zork: nothing branches on it ({a}:4)') in got and not [t for c, t in got if 'kept' in t]
+    assert ('DEAD-END', f'ask: outcomes lost lead nowhere ({w}:1)') in got and ('FLOW-MODEL', f'{a}: parse failed') in got
+    assert any(c == 'GAP' and 'cycle "heartbeat"' in t for c, t in got)
+    assert 'NO-BOUND' not in {c for c, _ in got} and [x['deliberate'] for x in d['deliberate'] if x['code'] == 'NO-BOUND'] == ['polls until killed']
+
+
+def test_flow_impact_walks_callers_and_callees_to_the_tests(kitbag):
+    """impact: seeds by file, exact name or substring; callers up and callees down to depth (containment never walked); a test file
+    reached is a test, its area picked; an issue on a touched node is broken; a seed nothing reaches is unreachable."""
+    fl = kitbag.plugin('flow')
+    files = ['kitlib/x/a.py', 'kitlib/x/b.py', 'kitlib/x/c.py', 'kitlib/tests/core/test_a.py']
+    nodes = [['a()', 'fn', 0, 1, 0, 'kitlib/x/a.py#a'], ['b()', 'fn', 1, 5, 0, 'kitlib/x/b.py#b'], ['c()', 'fn', 2, 9, 0, 'kitlib/x/c.py#c'],
+             ['test_a_runs()', 'fn', 3, 2, 0, 'kitlib/tests/core/test_a.py#test_a_runs'], ['lone()', 'fn', 0, 9, 0, 'kitlib/x/a.py#lone']]
+    data = {'nodes': nodes, 'files': [{'id': f} for f in files], 'cycles': [], 'issues': [{'code': 'UNRESOLVED', 'node': 1, 'text': 'b()'}],
+            'edges': [[1, 0, 'calls', 'b calls a'], [2, 1, 'calls', 'c calls b'], [3, 0, 'calls', 'test'], [0, 4, 'has', '']]}
+    r = fl.impact(data, 'a()', depth=1)
+    assert r['matched'] == 'name' and [u['label'] for u in r['upstream']] == ['b()', 'test_a_runs()'] and r['downstream'] == []
+    assert r['tests'] == ['kitlib/tests/core/test_a.py'] and r['areas'] == ['a'] and r['broken'] == [{'code': 'UNRESOLVED', 'text': 'b()'}]
+    assert [u['label'] for u in fl.impact(data, 'a()')['upstream']] == ['b()', 'test_a_runs()', 'c()']   # depth 2
+    assert fl.impact(data, 'a.py')['matched'] == 'file' and [s['label'] for s in fl.impact(data, 'a.py')['seeds']] == ['a()', 'lone()']
+    lone = fl.impact(data, 'lon')
+    assert lone['matched'] == 'substring' and [u['label'] for u in lone['unreachable']] == ['lone()']
 
 
 @pytest.mark.real

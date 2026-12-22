@@ -69,28 +69,47 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypa
         assert closed == want and ('close by testing' in pc['note']) == bool(own)
 
 
-def test_debate_turns_record_rows_and_verdict(kit_env, tmp_path, capsys):
+DEBATE_ROW = {'label': 'x', 'change': 'c', 'cost': '1', 'risk': 'r', 'effort': 'e', 'evidence': ['a.py:1']}
+
+
+def _debate(tmp_path):
+    """A debate file after both sides' round 0 and 1 turns and the summariser's round-1 verdict."""
     from bossy.lib import bugbrief
     f = str(tmp_path / 'debate-x.json')
     open(f, 'w', encoding='utf-8').write(json.dumps({'id': 'debate-x', 'question': 'q?', 'options': ['A: x', 'B: y']}))
-    row = {'label': 'x', 'change': 'c', 'cost': '1', 'risk': 'r', 'effort': 'e', 'evidence': ['a.py:1']}
-    for side, rnd, v in [('A', 0, row), ('B', 0, {**row, 'label': 'y'}), ('A', 1, {'against': 'B breaks z'}), ('B', 1, {'against': 'A slow'}), ('revy', 1, {'recommend': 'A', 'why': 'w'})]:
+    for side, rnd, v in [('A', 0, DEBATE_ROW), ('B', 0, {**DEBATE_ROW, 'label': 'y'}), ('A', 1, {'against': 'B breaks z'}), ('B', 1, {'against': 'A slow'}),
+                         ('revy', 1, {'recommend': 'A', 'why': 'w'})]:
         assert bugbrief.debate('put', file=f, side=side, round_=rnd, json_=json.dumps(v)) == 0
+    return bugbrief, f
+
+
+def test_debate_put_records_rows_and_verdict(kit_env, tmp_path):
+    """put: each side's case and rebuttal join its option's row, the summariser's turn is the verdict; a bad side or JSON exits 2."""
+    bugbrief, f = _debate(tmp_path)
     d = json.load(open(f, encoding='utf-8'))
     assert [(x['option'], x['label'], x['against']) for x in d['rows']] == [('A', 'x', 'A slow'), ('B', 'y', 'B breaks z')] and d['verdict']['recommend'] == 'A'
+    assert bugbrief.debate('put', file=f, side='revy', round_=2, json_=json.dumps({'recommend': 'B', 'why': 'w', 'test': 't -> ok'})) == 0
+    assert json.load(open(f, encoding='utf-8'))['verdict'] == {'recommend': 'B', 'why': 'w', 'test': 't -> ok'}
+    assert bugbrief.debate('put', file=f, side='A', round_=2, json_='{}') == 2 and bugbrief.debate('put', file=f, json_='no') == 2
+
+
+def test_debate_brief_shows_each_turn_what_it_may_see(kit_env, tmp_path, capsys):
+    """brief: a side sees only the other side's round-0 case, round 0 is blind, the summariser sees the rebuttals and its settleBy."""
+    bugbrief, f = _debate(tmp_path)
     capsys.readouterr()
     assert bugbrief.debate('brief', file=f, side='B', round_=1) == 0
     seen = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith('SEEN ')]
-    assert len(seen) == 1 and json.loads(seen[0][5:]) == {**row, 'option': 'A'}   # only the other side's round-0 case
+    assert len(seen) == 1 and json.loads(seen[0][5:]) == {**DEBATE_ROW, 'option': 'A'}
     sees = lambda sd, rd: (bugbrief.debate('brief', file=f, side=sd, round_=rd), [json.loads(x[5:]) for x in capsys.readouterr().out.splitlines() if x.startswith('SEEN ')])[1]   # noqa: E731
-    assert sees('A', 0) == [] and all('against' in x for x in sees('revy', 1))   # round 0 is blind; the summariser sees the rebuttals
+    assert sees('A', 0) == [] and all('against' in x for x in sees('revy', 1))
     assert bugbrief.debate('put', file=f, side='revy', round_=1, json_=json.dumps({'recommend': 'A', 'why': "user's w", 'settleBy': 't'})) == 0
     assert len(r2 := sees('revy', 2)) == 3 and r2[-1]['settleBy'] == 't'
-    assert bugbrief.debate('put', file=f, side='revy', round_=2, json_=json.dumps({'recommend': 'B', 'why': 'w', 'test': 't -> ok'})) == 0
+
+
+def test_debate_start_once_per_run_unless_always(kit_env):
+    from bossy.lib import bugbrief
     st = dict(run='r-deb', item='I-1', question='q?', options=['A: x', 'B: y'], why='low confidence')   # 1 debate per run, unless -Owner or -Always
     assert [bugbrief.debate('start', **st), bugbrief.debate('start', **st), bugbrief.debate('start', always=True, **st)] == [0, 1, 0]
-    assert json.load(open(f, encoding='utf-8'))['verdict'] == {'recommend': 'B', 'why': 'w', 'test': 't -> ok'}
-    assert bugbrief.debate('put', file=f, side='A', round_=2, json_='{}') == 2 and bugbrief.debate('put', file=f, json_='no') == 2
 
 
 @pytest.mark.real

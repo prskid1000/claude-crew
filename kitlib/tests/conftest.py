@@ -4,8 +4,8 @@ Layout (lint NAME-TESTPREFIX): kitlib/<pkg>/[lib|adapters|vendors/]<module>.py -
 A test is test_<unit>_<behaviour>: a feature case, never one per bug (lint TEST-BUGNAME). A file's folder gives its marker (<pkg>_tests -> <pkg>); its basename its area (test_<name> -> <name>, _ as -).
 State: in-process tests write only under kit_env / kit (never the real .state); shared helpers live here or in helpers.py, never per file.
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
-git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / entry, git_kit, mysqld), a few per area.
-Lint TEST-REAL refuses a test using run / entry / git_kit / mysqld without the mark, and warns on a kit copy or a child process (directly or one level down). Kit copies come from one template per run
+git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / entry, git_kit, mysqld); a few per folder also carry `smoke`.
+Lint TEST-REAL refuses a test using run / entry / git_kit / mysqld, a kit copy or a child process (directly or one level down) without the mark. Kit copies come from one template per run
 (kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test; kit_tests.py leases each xdist worker a test slot (_kit/test_slots.py): its kit copies and git_kit checkout live there across runs (slot_git). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""

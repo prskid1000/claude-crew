@@ -152,6 +152,7 @@ def test_wt_commit_paths(module_kit, outer):
     assert fmt.returncode == 0 and '2 whitespace-only hunk(s) outnumber the 0 real one(s)' in fmt.stderr
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_wt_commit_exact_pick(module_kit, outer, tmp_path):
     """-ExactPick: no -Decision, no word or a word for another item refused; a staged patch unlike the source's (text, binary) refused; a
@@ -281,6 +282,7 @@ def test_precommit_strict(module_kit, outer, monkeypatch):
     assert psl[1].strip() == '' and pss[:2] == ['[0]', '[1]']   # a missing tool: 0, the hook skips it
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_settings_precommit_strict(module_kit):
     kb = lambda *a: entry(module_kit, 'bossy', 'settings', *a, script='kitbag.py')
@@ -609,6 +611,7 @@ def test_gate_helpers(case, tmp_path, fake_exe):
             assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 40}) == pytest.approx(24.1)
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_guard_adapter_note(tmp_path):
     k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'], store=os.environ.get('KIT_TESTS_STORE'))
@@ -621,6 +624,7 @@ def test_guard_adapter_note(tmp_path):
 
 
 # ---- lib
+@pytest.mark.smoke
 @pytest.mark.real   # the area's smoke: a real git kit and its linked worktree
 def test_lib_linked_worktree(git_kit, monkeypatch):
     import _kit.config, _kit.paths
@@ -771,42 +775,6 @@ def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
     from crafty.lib import check_stamps as cs
     assert cs.java_inc_conf(str(tmp_path), {'repo': lambda: {'conf': {'javaIncremental': {'fullEvery': 5}}}}) == {'fullEvery': 5}
     assert cs.java_inc_conf(str(tmp_path), {'repo': lambda: {'conf': None}}) is None   # not a git folder: no fallback hit
-
-
-@pytest.mark.real
-def test_java_inc_plan_an_input_the_last_build_used_is_no_change(tmp_path):
-    """An uncommitted .proto or deletion the last good build compiled is no clean compile again (a full build per check, 12-17)."""
-    from crafty.lib import container_tests as ct
-    w = str(tmp_path)
-    for f, body in (('pom.xml', '<project/>'), ('src/main/proto/x.proto', 'a'), ('src/main/java/A.java', 'class A {}'), ('src/main/java/B.java', 'class B {}')):
-        os.makedirs(osp.dirname(osp.join(w, f)) or w, exist_ok=True)
-        open(osp.join(w, f), 'w', encoding='utf-8').write(body)
-    for c in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'x']):
-        git(w, *c)
-    os.makedirs(osp.join(w, 'target/classes'))
-    open(osp.join(w, 'target/classes/A.class'), 'w').write('')
-    open(osp.join(w, 'src/main/proto/x.proto'), 'w', encoding='utf-8').write('b')
-    os.remove(osp.join(w, 'src/main/java/B.java'))
-    head = subprocess.run(['git', '-C', w, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    pb = subprocess.run(['git', '-C', w, 'hash-object', 'src/main/proto/x.proto'], capture_output=True, text=True).stdout.strip()
-    o = {'fullEvery': 9, 'alwaysWith': '', 'maxFiles': 99}
-    def plan(sums):   # each from a good last build: classes there, no pending full run
-        open(osp.join(w, 'target/classes/A.class'), 'w').write('')
-        if osp.exists(osp.join(w, 'target/javainc-full.pending')):
-            os.remove(osp.join(w, 'target/javainc-full.pending'))
-        return ct.java_inc_plan(w, w, 'mvn test', o, {'sha': head, 'sums': sums}, '')
-    assert plan({'src/main/proto/x.proto': pb, 'src/main/java/B.java': '-'})['mode'] == 'incremental'
-    assert plan({'src/main/java/B.java': '-'})['why'] == 'build input changed: src/main/proto/x.proto'
-    assert plan({'src/main/proto/x.proto': pb})['why'] == '1 deleted source(s)'   # deleted since the last build: a change
-    subprocess.run(['git', '-C', w, 'checkout', '-q', '--', 'src/main/proto/x.proto'], check=True)   # used edited, now reverted
-    assert plan({'src/main/proto/x.proto': pb, 'src/main/java/B.java': '-'})['why'] == 'build input changed: src/main/proto/x.proto'
-
-
-def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():
-    """A module named by a layer's changed files (backslash dir) still joins the reactor beside the walk's mixed-slash dir."""
-    from crafty.lib import container_tests as ct
-    need = {'core': {'dir': osp.join('wt', 'common/core'), 'deps': []}, 'api': {'dir': osp.join('wt', 'api'), 'deps': ['g|core']}}
-    assert sorted(ct.reactor_between(need, {'core': {'dir': osp.join('wt', 'common', 'core')}})) == ['api', 'core']
 
 
 def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypatch):

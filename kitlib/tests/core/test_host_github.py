@@ -155,6 +155,7 @@ def test_github_tracker_comment_ids_edit_delete_and_move(kit_conf, fake_exe):
     assert invoke('tracker', 'github', 'dependencies', {'id': 'o/r#5', 'on': ['o/r2#6']}) == ['o/r2#6']
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_tracker_comment_file_is_the_body(run, tmp_path):
     f = tmp_path / 'c.md'

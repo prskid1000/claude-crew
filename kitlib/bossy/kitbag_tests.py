@@ -1031,8 +1031,8 @@ def cmd_policy(flags):
     return 0
 
 # ---- lint TEST-REAL (owner 2026-12-04): logic tests fake; a test that spawns the kit, git or mysqld says so with @pytest.mark.real
-REAL_FIXTURES = {'run', 'cli', 'git_kit', 'mysqld'}
-WIDE_FIXTURES = {'kit', 'module_kit'}   # kit copies; counted once KA8-60 marks the tests it finds (warn_hook until then)
+REAL_FIXTURES = {'run', 'git_kit', 'mysqld'}
+WIDE_FIXTURES = {'kit', 'module_kit'}   # kit copies
 WIDE_CALLS = {'copy_kit', 'proc.git', 'subprocess.run', 'subprocess.Popen', 'subprocess.call', 'subprocess.check_call', 'subprocess.check_output'}
 FN_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -1043,7 +1043,7 @@ def real_uses(fn, fixtures, calls):
     return bool({a.arg for a in fn.args.args} & fixtures or any(isinstance(c, ast.Call) and ast.unparse(c.func) in calls - own for c in ast.walk(fn)))
 
 def unmarked_real_tests(src, wide=False, fixtures=(), helpers=()):
-    """{test name: line}: tests (module level, Test* class methods, async too) taking run / cli / git_kit / mysqld or calling entry(),
+    """{test name: line}: tests (module level, Test* class methods, async too) taking run / git_kit / mysqld or calling entry(),
     without a `real` mark (module pytestmark and class marks count). wide: also kit copies (kit, module_kit, copy_kit()), subprocess /
     proc.git calls, one level of the module's fixtures or helpers doing any of these, fixtures (conftest's that do) and helpers
     (helpers.py's that do, when this module imports them)."""
@@ -1124,31 +1124,22 @@ def prefix_problems(files, texts, runner_text=''):
     return out
 
 def lint_hook(k, problems, flags):
-    """NAME-TESTPREFIX, TEST-REAL and TEST-BUGNAME on every test file (every existing wiring test carries its mark since kitty-test-std)."""
+    """NAME-TESTPREFIX, TEST-REAL (wide: kit copies, subprocess, one fixture or helper level) and TEST-BUGNAME on every test file."""
     problems += prefix_problems(k.files, k.texts, k.texts.get('kitlib/tests/kit_tests.py') or '')
-    for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
-        problems += [('TEST-REAL', f'{f}:{ln}', f'{name} uses run / cli / entry / git_kit / mysqld without @pytest.mark.real: make it an in-process '
-                      'fake test (kit_env, fake_exe, fake_tracker, fake_host) or mark it real (kitlib/tests/conftest.py header)')
-                     for name, ln in unmarked_real_tests(k.texts.get(f) or '').items()]
-        problems += [('TEST-BUGNAME', f'{f}:{ln}', f'{name} is named or described for one bug: fold its case into the feature\'s test under a '
-                      'behaviour name, or drop it when another test covers it (AGENTS.md "Corrections")')
-                     for name, ln in bug_named_tests(k.texts.get(f) or '').items()]
-
-def warn_hook(k):
-    """TEST-REAL's wide scan (kit copies, subprocess, one wrapper level) as warnings until KA8-60 marks what it finds."""
     outer = {}   # conftest: fixtures (taken as args); helpers.py: functions (called once imported)
     for f in ('kitlib/tests/conftest.py', 'kitlib/tests/helpers.py'):
         with contextlib.suppress(SyntaxError):
             outer[f] = {n.name for n in ast.parse(k.texts.get(f) or '').body if isinstance(n, FN_DEFS)
                         and real_uses(n, REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS)}
-    out = []
     for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
         src = k.texts.get(f) or ''
-        narrow = unmarked_real_tests(src)
-        out += [('TEST-REAL', f'{f}:{ln}', f'{name} copies the kit or spawns a process (directly or through one fixture or helper) '
-                 'without @pytest.mark.real: mark it real or fake it (kitlib/tests/conftest.py header)')
-                for name, ln in unmarked_real_tests(src, True, outer.get('kitlib/tests/conftest.py', ()), outer.get('kitlib/tests/helpers.py', ())).items() if name not in narrow]
-    return out
+        problems += [('TEST-REAL', f'{f}:{ln}', f'{name} uses run / entry / git_kit / mysqld, copies the kit or spawns a process (directly or through '
+                      'one fixture or helper) without @pytest.mark.real: make it an in-process fake test (kit_env, fake_exe, fake_tracker, fake_host) '
+                      'or mark it real (kitlib/tests/conftest.py header)')
+                     for name, ln in unmarked_real_tests(src, True, outer.get('kitlib/tests/conftest.py', ()), outer.get('kitlib/tests/helpers.py', ())).items()]
+        problems += [('TEST-BUGNAME', f'{f}:{ln}', f'{name} is named or described for one bug: fold its case into the feature\'s test under a '
+                      'behaviour name, or drop it when another test covers it (AGENTS.md "Corrections")')
+                     for name, ln in bug_named_tests(src).items()]
 
 # ---- command
 def cmd_tests(a):

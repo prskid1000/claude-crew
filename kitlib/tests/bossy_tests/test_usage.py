@@ -46,30 +46,41 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
                                                                                            {'type': 'tool_use', 'id': f'b{n}', 'name': 'Bash', 'input': {'command': 'ls'}}]}}, separators=(',', ':')))
         usage.step_context_line(cx, json.dumps({'type': 'user', 'message': {'content': [{'tool_use_id': f't{n}', 'type': 'tool_result', 'content': 'shot v3'}, nxt]}}, separators=(',', ':')))
     assert cx['rmax'][0] == 5
-    # build category (4): kit_tests.py counts only when python runs it, never as an operand
+
+
+def test_context_categories_of_commands_and_paths(kit_env):
+    """build (4): kit_tests.py only when python runs it; a build whose output is cut, filed or silent pastes no log; instructions (0): only
+    the call's own note inject / kit doc reads; an item's guide is task input, other run files kit data."""
+    from bossy.lib import usage
     assert [usage.context_cmd_cat(c) == 4 for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
                                                     'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
-    # the build-log meter: a build whose output is cut, filed or silent pastes no log, the rest of the call is another category
     for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; tail -5 lint.txt', 'mvn test &>out.log',
               'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A'):
         assert usage.context_cmd_cat(c) != 4, c
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
         assert usage.context_cmd_cat(c) == 4, c
-    # instructions: only the call's own note inject / kit doc reads (CTX-2: a chained board join counted as instructions)
     assert [usage.context_cmd_cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python kitbag.py note inject --role x; python bossy.py board join -Type x',
                                                'git -C k pull && python kitbag.py note inject', 'python -c "import re; print(open(\'k/SKILL.md\').read()[:900])"')] == [0, 3, 0, 0]
-    # an item's guide is task input its tester reads whole (a brief), other run files kit data
     assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
-    # the hover card draws the carried lines as a table: each parses with the page's ROW regex, a 1B+ value too (today's rows fell back to a list)
+
+
+def test_context_tip_rows_parse_on_the_page(kit_env):
+    """The hover card draws the carried lines as a table: each parses with the page's ROW regex, a 1B+ value too; a stat tile keeps its B."""
     import re
+    from bossy.lib import usage
+    cx = usage.new_context_rec()
     js = ss.POPOVER_JS_BODY
     row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
     tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 4}).split('\n')
     lines = tip[tip.index('carried (re-sent each call) · added:') + 1:][:7]
     assert lines[0].startswith('kit instructions 1.3B (') and all(row.match(x) for x in lines), lines
     tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
-    assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')   # a stat tile keeps the B in its value
-    # the wait meter (kitbag.py cost --waits): a Monitor, a sleep or an until-loop turn counts with the cache it re-read; other calls do not
+    assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')
+
+
+def test_wait_meter_counts_wait_turns_with_their_cache(kit_env):
+    """kitbag.py cost --waits: a Monitor, a sleep or an until-loop turn counts with the cache it re-read; other calls do not."""
+    from bossy.lib import usage
     now = usage.datetime.datetime.now(usage.datetime.timezone.utc)
     tr, day, ts = osp.join(str(kit_env), 'w.jsonl'), now.astimezone().strftime('%Y-%m-%d'), now.strftime('%Y-%m-%dT%H:%M:%S.000Z')
     with open(tr, 'w', encoding='utf-8') as fh:

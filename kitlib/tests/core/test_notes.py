@@ -208,6 +208,7 @@ def test_inject_start_main_names_bound_by_id_while_context_fits(kit_conf):
     assert 'alpha beta' in notes.inject_start(['bossy'])
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_session_start_of_an_agent_session_skips_router_and_status(run, kit):
     """A kit crew agent run with --agent (local or headless): health adds no router or status; a custom main-thread agent keeps them."""

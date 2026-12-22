@@ -168,6 +168,7 @@ def test_config_apply_backup(mk, moved):
     assert 'written:' in r.out and osp.isfile(cc + '.bak') and not glob.glob(cc + '.bak-*'), r.out
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the area's smoke: envy's mysql_base_move.py as a child process
 def test_dry_run(mk, moved):
     _, cf, ld = moved

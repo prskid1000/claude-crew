@@ -18,6 +18,7 @@ def first(tmp_path_factory):
     return k, entry(k, 'bossy', 'supervise', '-Collect', '-Json', timeout=300)
 
 
+@pytest.mark.smoke
 @pytest.mark.real   # the area's supervise run end to end
 def test_supervise_json_shape(first):
     r = first[1]
@@ -28,6 +29,7 @@ def test_supervise_json_shape(first):
     assert not any(x.startswith('pending port:') for x in o['summary'])   # every section helper resolves
 
 
+@pytest.mark.smoke
 @pytest.mark.real
 def test_supervise_heartbeat_reads_the_sweep(first):
     assert first[1].returncode == 0
@@ -39,6 +41,7 @@ def test_supervise_heartbeat_reads_the_sweep(first):
 
 
 @pytest.mark.parametrize('args', [['usage', '-Context', '-Json'], ['stats'], ['storage']])
+@pytest.mark.smoke
 @pytest.mark.real
 def test_verbs_run(run, args):
     r = run('bossy', *args, timeout=300)
