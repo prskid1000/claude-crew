@@ -676,12 +676,12 @@ def check_base_tools(a, verb=None):
                     if big_git:
                         say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
                     base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there; named files too (revy: 7k-token diffs of 2-3 files, usage -Context 12-21)
-                    if (base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and len(pipe) == 1 and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
+                    if (base_mode('bigdiff').lower() == 'warn' and bash and st is sts[-1] and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
                             and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
                         gc = git_cap()
-                        hit['cap'], hit['n'] = f'{base_} | head -n {gc}', gc   # the last statement: a note alone let 6-9k-token git results through (usage -Context 12-21)
+                        hit['cap'], hit['n'] = f'{base_} | head -n {gc}', gc   # the last statement, a wide pipe too (revy | sed -n 15,300p: 5.6-7.1k, 12-22): a note alone let 6-9k-token git results through
                         hit['more'] = 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p'
-                    elif bash and len(pipe) > 1 and not big_git and not to_file:   # a file diff | head -n 300: no rewrite, no hint (revy 12-22)
+                    elif bash and len(pipe) > 1 and not big_git and not to_file:   # a prompting mode: the note alone
                         say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     t_max = _int('guard.fgTimeoutMaxSec')
