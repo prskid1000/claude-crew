@@ -3,13 +3,13 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-138 refs · L141-1085 track · L1088-1132 rebuild · L1135-1149 verb"""
+Sections: L16-54 helpers · L57-133 refs · L136-1096 track · L1099-1143 rebuild · L1146-1160 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
 
 from _kit import cli, config, host, jsonio, log, markdown, os_, paths, proc, tracker
-from _kit.clock import parse as parse_stamp, stored as _stamp
+from _kit.clock import stored as _stamp
 from bossy.lib import util
 
 
@@ -122,11 +122,6 @@ def task_of_mr(ref):
         if hit:
             return util.norm_task(hit.group('id'))
     return ''
-
-
-def _at_epoch(v):
-    t = parse_stamp(v)
-    return t.timestamp() if t else 0
 
 
 def _mins(v):
@@ -408,42 +403,57 @@ class _Track:
         self.save(o, run=True)
         return f"DONE {o['task']}: status '{hs}' already past promoted; hold dropped ({o.get('holdPromotion') or 'planned areas'})" if past else ''
 
-    def wave_done(self, since):
-        """Done entries ('<task> <item>' or '<task>', lower case, one space) of every wave written after since (epoch s): a deferred item a later wave did."""
-        k = f'waveDone{since}'
+    def done_of(self, fp):
+        """A wave file's done entries ('<task> <item>' or '<task>', lower case, one space; {id} objects too), read once."""
+        k = f'done:{fp}'
         if k not in self.memo:
-            self.memo[k] = {' '.join(str(x.get('id') if isinstance(x, dict) else x).lower().split()) for fp in self.wave_files() if osp.getmtime(fp) > since
-                            for av in ((jsonio.read_json(fp) or {}).get('agents') or {}).values() if isinstance(av, dict) and isinstance(av.get('done'), list) for x in av['done']}
+            self.memo[k] = {' '.join(str(x.get('id') if isinstance(x, dict) else x).lower().split()) for av in ((jsonio.read_json(fp) or {}).get('agents') or {}).values()
+                            if isinstance(av, dict) and isinstance(av.get('done'), list) for x in av['done']}
         return self.memo[k]
 
-    def clear_stale_hold(self, o):
-        """Drop a deferred-items hold once each item is done: its task tracked done, or a wave written after the hold (holdAt) lists it done."""
-        hp = str(o.get('holdPromotion') or '')
-        m = re.fullmatch(r'deferred items:\s*(?P<l>.+)', hp.strip())
-        if not m:
-            return ''
-        items = _uniq(' '.join(x.lower().split()) for x in re.split(r',(?![^()]*\))', m['l']) if x.strip())
-        al, tk = {str(k).lower(): v for k, v in jsonio.read_tracking()['tasks'].items()}, str(o['task']).lower()
-        at = _at_epoch(o.get('holdAt'))
-        wd = self.wave_done(at) if at else set()   # an unstamped hold: an older round's done entry would release a re-failed item
-
-        def done(x):   # '<task> <item>', '<other task>[: why]' or a bare item of this task
+    @staticmethod
+    def hold_keys(o, al):
+        """A deferred-items hold -> {item: wave done entries that do it}: '<task> <item>' itself, '<other task>[: why]' its entry or task, a bare item '<task> <item>'."""
+        m = re.fullmatch(r'deferred items:\s*(?P<l>.+)', str(o.get('holdPromotion') or '').strip())
+        tk, out = str(o['task']).lower(), {}
+        for x in _uniq(' '.join(x.lower().split()) for x in re.split(r',(?![^()]*\))', m['l']) if x.strip()) if m else []:
             t = re.split(r'[\s:]', x, maxsplit=1)[0]
-            if t == tk:
-                return x in wd
-            if t in al:
-                return bool(al[t].get('done')) or x in wd or t in wd
-            return f'{tk} {x}' in wd
-        if not items or not all(done(x) for x in items):
+            out[x] = {x} if t == tk else {x, t} if t in al else {f'{tk} {x}'}
+        return out
+
+    def hold_skip(self, o):
+        """Wave files that already list a held item done when the hold is set: an older round's (a report refresh rewrites them later), never a release."""
+        keys = set().union(*self.hold_keys(o, self.tracked_lower()).values())
+        return sorted(osp.basename(fp) for fp in self.wave_files() if self.done_of(fp) & keys)
+
+    @staticmethod
+    def tracked_lower():
+        return {str(k).lower(): v for k, v in jsonio.read_tracking()['tasks'].items()}
+
+    def clear_stale_hold(self, o):
+        """Drop a deferred-items hold once each item is done: its task tracked done, or a wave not in holdSkip lists it done."""
+        hp = str(o.get('holdPromotion') or '')
+        al = self.tracked_lower()
+        keys = self.hold_keys(o, al)
+        if not keys:
+            return ''
+        skip = o.get('holdSkip')
+        wd = set().union(*(self.done_of(fp) for fp in self.wave_files() if osp.basename(fp) not in skip)) if isinstance(skip, list) else set()   # no snapshot: tracked-done only
+
+        def done(x):
+            t = re.split(r'[\s:]', x, maxsplit=1)[0]
+            return bool(keys[x] & wd) or t != str(o['task']).lower() and bool((al.get(t) or {}).get('done'))
+        if not all(done(x) for x in keys):
             return ''
 
         def change(t):
             if t['tasks'].get(o['task']):
                 t['tasks'][o['task']].pop('holdPromotion', None)
-                t['tasks'][o['task']].pop('holdAt', None)
+                t['tasks'][o['task']].pop('holdSkip', None)
         jsonio.update_tracking(change)
         o.pop('holdPromotion', None)
-        o.pop('holdAt', None)
+        o.pop('holdSkip', None)
+        items = keys
         return f"RELEASED {o['task']}: hold '{hp}' dropped: its {len(items)} item(s) done (tracked task or a wave's done list)"
 
     # verbs
@@ -544,10 +554,11 @@ class _Track:
             o['wave'] = f['wave']
         if 'HoldPromotion' in b:
             if f['holdpromotion']:
-                o['holdPromotion'], o['holdAt'] = f['holdpromotion'], _stamp()   # holdAt: only waves after it release the hold
+                o['holdPromotion'] = f['holdpromotion']
+                o['holdSkip'] = self.hold_skip(o)
             else:
                 o.pop('holdPromotion', None)
-                o.pop('holdAt', None)
+                o.pop('holdSkip', None)
                 o['planReleased'] = _stamp()
         ma = [x for x in re.split(r'\s*,\s*', ','.join(f['mergeafter'] or [])) if x]
         if ma:

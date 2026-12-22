@@ -544,8 +544,8 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
 
 
 def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path):
-    """In review, all MRs merged: promoted, a closed (never merged) duplicate dropped; every MR closed: ATTENTION. A deferred-items hold
-    clears once a wave lists each item done; route -To a launched run with no wave file yet routes to the run, not a task id."""
+    """All merged: promoted past a closed duplicate; a lone closed MR: ATTENTION. A deferred hold clears when a newer wave lists each item
+    done; a launched run with no wave file is a run."""
     import json, os
     from _kit import jsonio, paths
     from bossy.lib import track
@@ -562,21 +562,24 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path):
     os.makedirs(t.waves, exist_ok=True)
     with open(os.path.join(t.waves, 'wf-0.json'), 'w', encoding='utf-8') as fh:
         json.dump({'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}}, fh)   # an older round's: never releases a later hold
-    os.utime(os.path.join(t.waves, 'wf-0.json'), (1, 1))
-    o = {'task': 'F2', 'holdPromotion': 'deferred items: F2 J4-1, J4-2', 'holdAt': '2001-01-01T00:00:00Z'}
-    assert t.clear_stale_hold(o) == '' and t.clear_stale_hold({**o, 'holdAt': ''}) == ''
+    track.run_track('add', task='F2', mrs=['w!3'], holdpromotion='deferred items: F2 J4-1, J4-2')
+    o = jsonio.read_tracking()['tasks']['F2']
+    assert o['holdSkip'] == ['wf-0.json']
+    with open(os.path.join(t.waves, 'wf-0.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'agents': {'a': {'done': ['F2 J4-1', 'F2 J4-2']}}}, fh)   # rewritten: still skipped
+    assert t.clear_stale_hold(o) == '' and t.clear_stale_hold({k: v for k, v in o.items() if k != 'holdSkip'}) == ''
     with open(os.path.join(t.waves, 'wf-a.json'), 'w', encoding='utf-8') as fh:
         json.dump({'agents': {'a': {'done': ['F2 J4-1']}}}, fh)
     assert t.clear_stale_hold(o) == '' and o['holdPromotion']   # J4-2 not done yet
     with open(os.path.join(t.waves, 'wf-b.json'), 'w', encoding='utf-8') as fh:
         json.dump({'agents': {'b': {'done': [{'id': 'f2  j4-2'}]}}}, fh)
     t.memo.clear()
-    assert t.clear_stale_hold(o).startswith('RELEASED F2:') and 'holdPromotion' not in o
+    assert t.clear_stale_hold(o).startswith('RELEASED F2:') and 'holdPromotion' not in o and 'holdSkip' not in jsonio.read_tracking()['tasks']['F2']
     os.makedirs(paths.kit_path('launches'), exist_ok=True)
     with open(os.path.join(paths.kit_path('launches'), 'self-buildy-bugfix-q1-ab.json'), 'w', encoding='utf-8') as fh:
         json.dump({'run': 'bugfix-q1'}, fh)
     with open(os.path.join(paths.kit_path('launches'), 'self-buildy-fix_q_2-ab.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'run': 'fix q/2'}, fh)   # launch.py writes the name with [^\w.-] as _
+        json.dump({'run': 'fix q/2'}, fh)   # launch.py's file name form
     assert track.run_known(t.waves, 'fix q/2') and track.run_known(t.waves, 'bugfix-q1') and not track.run_known(t.waves, 'bugfix-q') and not track.run_known(t.waves, 'F2')
 
 
