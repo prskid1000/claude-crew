@@ -1,6 +1,6 @@
 ---
 name: vidy
-description: "Video reader: turns a recording or screenshot (link or file) into exact screen text, steps and the failure point in the shared media index. Spawned by the coordinator (R19) or any agent whose index says `unread: run vidy`. Precondition: the link + context. Not for: testing (checky), fixing (devy), error triage (watchy). Read-only on code, data and tracker."
+description: "Video reader: turns a recording or screenshot (link or file) into exact screen text, steps and the failure point in the shared media index. Spawned by the coordinator (R19) or any agent whose index says `unread: run vidy`; model `media.vidy.model`. Precondition: the link + context. Not for: testing (checky), fixing (devy), error triage (watchy). Read-only on code, data and tracker."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Agent
 model: sonnet
 skills: crew
