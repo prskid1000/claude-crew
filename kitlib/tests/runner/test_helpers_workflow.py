@@ -173,6 +173,7 @@ def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy ru
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
     by = {c['label']: c for c in out['calls']}
     assert by['close:F1']['agentType'] == 'steppy' and 'FIX:' not in by['close:F1']['prompt'] and 'finalize -RunDir' in by['close:F1']['prompt'], out
+    assert 'Read (offset, limit)' in by['close:F1']['prompt']   # TOOLS from the prelude (learny-14)
     assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
 
 

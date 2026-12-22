@@ -20,7 +20,7 @@ log(`wave: ${A.agents.length} agents, mode ${MODE}, brief ${A.brief}`)
 if (OQ.length && !stepOn('steps.dev.spike', undefined, 'on')) log(`SPIKE OFF (steps.dev.spike): ${OQ.length} open question(s) left to the devys`)
 else if (OQ.length) {
  phase('Spike')
- const sp = await agent(`Kind spike: answer the open questions of the brief ${A.brief} before any devy starts, as your agent definition says.${PATHS}
+ const sp = await agent(`Kind spike: answer the open questions of the brief ${A.brief} before any devy starts, as your agent definition says.${PATHS}${TOOLS}
 ${OQ.map((q, i) => `${i + 1}. ${q}`).join('\n')}
 Return ok=true when all are answered (else ok=false: the open ones, decide ids), output = one line per question.`,
   { label: 'spike', phase: 'Spike', schema: OK_SCHEMA, agentType: 'rechy', ...pick('spike') })

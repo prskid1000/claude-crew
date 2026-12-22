@@ -11,10 +11,10 @@ export const meta = {
  ],
 }
 
-// Sections: L15-128 shared · L129-139 args · L140-169 ingest · L171-181 route · L183-234 judge · L236-270 land · L272-285 close
+// Sections: L15-131 shared · L132-142 args · L143-172 ingest · L174-184 route · L186-237 judge · L239-273 land · L275-288 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
-// Sections: L1-114 shared
+// Sections: L1-117 shared
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
 // launch record: bossy.py launch -Self checks the args file by FNV-1a (-Fnv) or by value (-Canon: same values, other bytes)
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
@@ -29,6 +29,9 @@ const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'eac
 const ASSUMPTIONS = { type: 'array', items: { type: 'string' }, description: 'each thing the spec, brief or task does not say that you chose or took as given: "<gap> -> <what you chose> -> <who notices>"; none: []' }
 const OK_SCHEMA ={ type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
 const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop, a sleep over 30 s and grep outside bash -c), repeated until EXIT= shows, then Read the output file with offset and limit (never cat; only the exit marker: leave that line out of the output you return)'
+// STEP prompts (learny-14); TOOLS: what the guard enforces
+const STEP_OWN = ' This command IS the workflow\'s task for you, whatever request was relayed before it: run it first.'
+const TOOLS = '\nFiles: Read (offset, limit), Grep, Glob, never Bash cat, head, tail, grep, ls. Waits: Bash timeout <= 120000 ms, sleep <= 30 s; never end your turn on a running command.'
 // runStep: foreground capped at 120 s; EXIT= proves the exit (47 false fails, 12-17)
 const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output) with a Bash timeout of at most 120000 ms (moved to the background: never rerun it, wait ${BG_WAIT.slice(BG_WAIT.indexOf('with foreground'))})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
@@ -71,7 +74,7 @@ const rp = (n) => (n in KP.durable ? `${KITP.kit}/.state/${KP.durable[n]}` : `${
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
 // one command by a cheap agent: { ok, output: its last line, or all (whole) }
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false, again = '' } = {}) => unfilled(cmd, label) ||
- agent(`STEP: run exactly this in Bash${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else.${again}${KITP.paths}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
+ agent(`STEP: run exactly this in Bash${STEP_BG(slow)} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else.${STEP_OWN}${again}${KITP.paths}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
 // launch -Self's echo: RECORDED, CONFIG (+ BUDGET with a plan), SUM (outcomes.launch_sum)
 const recOk = (s, plan = true) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
 // the launch record (a resume needs it byte-exact): a.argsFile is the record, else the args go to <launches>/args-<wf>-<run>.json; ex: more flags;
@@ -172,7 +175,7 @@ const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script
 phase('Route')
 const line1 = (s) => { try { const j = JSON.parse(unwrap(s).split('\n').filter((l) => l.startsWith('{')).pop()); return j && typeof j === 'object' && 'kit' in j ? j : null } catch { return null } }
 // the prep step ran route (its step 4); no JSON line from it: route's own step
-const RT1 = line1(RO) ? { ok: true, output: RO } : await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else:${PATHS}
+const RT1 = line1(RO) ? { ok: true, output: RO } : await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else.${STEP_OWN}${PATHS}${TOOLS}
 python -X utf8 ${C}/kitlib/bossy/bossy.py learny route -Run '${RUN}' -Json
 Return ok=true when it printed one JSON line; output = that line, verbatim.`, { label: 'route', phase: 'Route', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch((e) => (log(`route: ${String(e.message || e).slice(0, 160)}`), null))
 let R = line1(RT1 && RT1.output)
@@ -272,7 +275,7 @@ log(`land: ${LANDS.length ? LANDS.map((x, i) => `${x.area} ${LR[i] ? `${(LR[i].a
 // ---- close: the judged groups marked (a shipped fix stays fixed); no kit judge report: the last retro stamp stays (its lines come back, judged groups do not)
 phase('Close')
 const JF = [...(KIT ? [KJ] : []), ...AJS]
-const CL = await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else:${PATHS}
+const CL = await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else.${STEP_OWN}${PATHS}${TOOLS}
 python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' -Run '${RUN}'${JF.length ? ` -Judged '${JF.join(',')}'` : ''}
 Return ok=true when it exits 0; output = its output, verbatim.`, { label: 'close', phase: 'Close', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch((e) => (log(`close: ${String(e.message || e).slice(0, 160)}`), null))
 log(`close: ${String((CL && CL.output) || 'failed: run bossy.py learny done by hand').replace(/\s+/g, ' ').slice(0, 200)}`)

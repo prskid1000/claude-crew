@@ -3,6 +3,7 @@ from it (the offset after the last seen line); Reads with a limit pass, open-end
 every secret-store file and a SQL client with a typed password or a remote host denied; guard paths and row counts; an unchanged image: one more look with limit: 1, then denied; base tools off on the desktop client (guard_scripts.base_mode); a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data; a held repo's raw merge; the client's repeat counter.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
+import json
 import os
 import time
 
@@ -16,6 +17,26 @@ import guard_client  # noqa: E402
 
 class Denied(Exception):
     pass
+
+
+def crafty(kit, *a):
+    from helpers import entry
+    return entry(kit, 'crafty', *a)
+
+
+def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branch (moved from test_crafty.py: its token cap)
+    from helpers import git, set_json
+    od, cfg = tmp_path / 'ondeploy', os.path.join(module_kit, 'skills', 'crafty', 'kit.local.json')
+    git(tmp_path, 'init', '-q', '-b', 'stage/app', str(od))
+    set_json(cfg, {'repos': [{'name': 'app', 'target': 'main', 'deploys': [{'target': 'st', 'branch': 'stage/app'}, {'target': 'trunk', 'branch': 'main'}]}]})
+    try:
+        cmds = ['git push origin HEAD:stage/app', 'git -C x push -u origin HEAD:refs/heads/stage/app', f'git -C "{od}" push origin HEAD', f'git -C "{od}" push',
+                'git push origin HEAD:deploy/st-202611101200', 'git push origin HEAD:main', f'git -C "{od}/push/x" status', 'git commit -m "never git push origin HEAD:stage/app"']
+        got = [str('is a deploy branch' in crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(od), 'tool_input': {'command': c}})).out)
+               for c in cmds]
+    finally:
+        os.remove(cfg)
+    assert ' '.join(got) == 'True True True True False False False False'
 
 
 def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):

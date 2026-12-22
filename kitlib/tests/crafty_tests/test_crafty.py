@@ -24,21 +24,6 @@ def crafty(kit, *a, **kw):
     return entry(kit, 'crafty', *a, **kw)
 
 
-# ---- guard: a push to a deploy branch
-def test_guard_deploy_branch(module_kit, tmp_path):
-    od = tmp_path / 'ondeploy'
-    git(tmp_path, 'init', '-q', '-b', 'stage/app', str(od))
-    local_cfg(module_kit, {'repos': [{'name': 'app', 'target': 'main', 'deploys': [{'target': 'st', 'branch': 'stage/app'}, {'target': 'trunk', 'branch': 'main'}]}]})
-    try:
-        cmds = ['git push origin HEAD:stage/app', 'git -C x push -u origin HEAD:refs/heads/stage/app', f'git -C "{od}" push origin HEAD', f'git -C "{od}" push',
-                'git push origin HEAD:deploy/st-202611101200', 'git push origin HEAD:main', f'git -C "{od}/push/x" status', 'git commit -m "never git push origin HEAD:stage/app"']
-        got = [str('is a deploy branch' in crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(od), 'tool_input': {'command': c}})).out)
-               for c in cmds]
-    finally:
-        local_cfg(module_kit, None)
-    assert ' '.join(got) == 'True True True True False False False False'
-
-
 # ---- guard write-place (write_place_why): nothing loose at the runtime or work root
 def test_guard_runtime_root_files(module_kit):
     rt = osp.join(module_kit, '.runtime')

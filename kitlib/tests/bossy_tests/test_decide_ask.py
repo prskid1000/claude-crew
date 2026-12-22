@@ -18,7 +18,7 @@ from helpers import node_js
 # buildy.js runStep: a step holding an unfilled <...> id is refused; tid fills the order step's -Task
 STEP_JS = r'''
 const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
-const run = new Function('agent', 'KITP', 'SO', `${seg('const BG_WAIT', '\n')}\n${seg('const STEP_BG', '\n')}\n${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\n// launch -Self')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), { paths: '' }, () => ({}))
+const run = new Function('agent', 'KITP', 'SO', `${seg('const BG_WAIT', '\n')}\n${seg('const STEP_BG', '\n')}\n${seg('const STEP_OWN', '\n')}\n${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\n// launch -Self')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), { paths: '' }, () => ({}))
 const tid = new Function('a', 'A', 'AREA_TASK', 'ls', `${seg('const tid = ', '\n')}\nreturn tid`), ls = (x) => [].concat(x || [])
 ;(async () => console.log(JSON.stringify([(await run("bossy.py track add -Task '<task id: x>' -Mrs u", 'order:a')).output, (await run("bossy.py track add -Task 'T-1' -Mrs u", 'order:a')).output,
   tid({ id: 'a', tasks: ['T-1'] }, {}, { a: 'S-2' }, ls), tid({ id: 'a' }, {}, { a: 'S-2' }, ls), tid({ id: 'a', branch: "fix/x'" }, {}, {}, ls), tid({ id: 'a' }, {}, {}, ls)])))()

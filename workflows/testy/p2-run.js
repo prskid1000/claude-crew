@@ -313,6 +313,7 @@ function resultsPatch(written, res) {
 function closeStep(it, res, written, lead = false) {
  const patch = resultsPatch(written, res), n = res.checks.length, s = patch ? 2 : 1
  return `STEP${lead ? ' (checky, role lead)' : ''}: publish the test results of package ${it.code}: only these, in order; ${lead ? 'one that fails: fix (FIX below), rerun it' : 'the first that fails: stop, ok=false, output = its error lines'}.${PATHS}
+${TOOLS.trim()}
 ${patch ? `1. The workflow's changes to ${outDir(it)}/results.json (never rewrite that file): ${patch}${lead ? ' (REFUSED: rerun once)' : ''}\n` : ''}${s}. Run this${STEP_BG(true)} exit 0 = next step:
 ${CHECK(it, ` -ExpectChecks ${n}`)}
 ${s + 1}. Run this the same way: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${n}${lead ? `

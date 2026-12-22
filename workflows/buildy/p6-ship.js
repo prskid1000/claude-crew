@@ -99,7 +99,7 @@ async function debateOrAsk(a, d, ph, plain) {
  const dm = stepOf('steps.dev.debate', a, 'once')
  if (!plain && (d.owner || dm === 'always' || (dm === 'once' && !DEB.used++)) && await gate(ph)) {
   // debate start refuses a 2nd debate per run unless -Always (mode always; tidy-24: REFUSED debate-still-<n>)
-  const st = await runStep(`python -X utf8 ${ORCH} debate start -Run ${RUN}${dm === 'always' ? ' -Always' : ''} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}`, `debate-start:${a.id}`, ph, { ok: 'when it prints DEBATE <file>' })
+  const st = await runStep(`python -X utf8 ${ORCH} debate start -Run ${RUN}${dm === 'always' ? ' -Always' : ''} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}`, `debate-start:${a.id}`, ph, { ok: 'when it prints DEBATE <file>', again: ' On a REFUSED line (the run had its debate), return it at once: never rerun the command (the workflow asks A/B).' })
   const f = (((st && st.output) || '').match(/DEBATE (\S.*\.json)/) || [])[1] || ''
   const id = did(f && await debateRun(a, f, ph) && await runStep(`python -X utf8 ${ORCH} debate ask -File '${f}'`, `debate-ask:${a.id}`, ph, DOK))
   say(a, `debate (${d.trigger}) on ${d.item}: ${id ? `decision ${id}` : 'failed, plain ask'}`)
