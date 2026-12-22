@@ -8,14 +8,15 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines + stderr NEXT= /
 HEARTBEAT_PROMPT=; -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L26-44 helpers · L47-154 context · L157-284 workflows · L287-402 board · L405-506 status · L509-635 tracker ·
-  L638-773 QA · L776-812 decisions · L815-868 retro · L871-905 anomalies · L908-1052 sweep · L1055-1092 server ·
-  L1095-1255 heartbeat
+Sections: L27-30 helpers · L33-140 context · L143-270 workflows · L273-388 board · L391-491 status · L494-620 tracker ·
+  L623-758 QA · L761-797 decisions · L800-853 retro · L856-890 anomalies · L893-1037 sweep · L1040-1077 server ·
+  L1080-1240 heartbeat
 """
 import datetime, importlib, json, os, re, sys, time, traceback
 import os.path as osp
 
-from _kit import config, jsonio, locks, log, paths, proc
+from _kit import config, gate, jsonio, locks, log, paths, proc
+from _kit.clock import epoch, stored
 from _kit.status import label_names
 from bossy.lib import hooks, util
 from bossy.lib import supervise_resources as sr
@@ -24,21 +25,6 @@ from bossy.lib.util import fparam as param   # a numeric param (registry default
 
 
 # ---- helpers: params, stamps, files, other areas' functions
-def ts(s):
-    t = util.parse_at(s)
-    return t.timestamp() if t else 0.0
-
-
-def stamp(t):
-    return paths.kit_stamp('stored', datetime.datetime.fromtimestamp(t, datetime.timezone.utc))
-
-
-def _json_line(s):
-    try:
-        return json.loads(s)
-    except ValueError:
-        return None
-
 
 def json_files(name):
     return util.read_json_files(paths.kit_path(name))
@@ -143,7 +129,7 @@ def mark_left(e, as_='crashed'):
 
     def ch(x):
         x['status'] = 'left'
-        x[as_] = paths.kit_stamp()
+        x[as_] = stored()
         return x
     util.update_entry(f, ch)
 
@@ -151,7 +137,7 @@ def mark_left(e, as_='crashed'):
 def last_activity(tx, entry=None, tool=''):
     from bossy.lib import sessions
     t = sessions.last_activity(tx, entry, tool)
-    return ts(t) if t else 0.0
+    return epoch(t) if t else 0.0
 
 
 # ---- workflows: journals of recent runs (L1199-1256)
@@ -180,7 +166,7 @@ def sec_workflows(sw):
         name, j = osp.basename(w), osp.join(w, 'journal.jsonl')
         if not osp.exists(j):
             continue
-        ev = [e for e in map(_json_line, (jsonio.read_text(j) or '').splitlines()) if isinstance(e, dict)]   # a torn line (a write in progress) is skipped
+        ev = list(jsonio.read_jsonl(j))   # a torn line (a write in progress) is skipped
         started = [e for e in ev if e.get('type') == 'started']
         res = {r.get('agentId'): r for r in ev if r.get('type') == 'result'}
         label_of = {s.get('agentId'): str(s.get('label') or '') for s in started}
@@ -204,14 +190,14 @@ def sec_workflows(sw):
             quiet = 10 if any(util.holder_alive(r) is True for r in wrec) else 2
             done = bool(sr.journal_finished(w, osp.basename(wsc), quiet))
         if not done and sw.auto_fix and not st['closedRuns'].get(name) and kstatus.run_closeable(w, wrec, ev, sw.dt) and sw.within('run records'):
-            st['closedRuns'][name] = stamp(sw.now)
+            st['closedRuns'][name] = stored(sw.now)
             sw.background(f'launch -Done {name}', 'bossy', ['launch', '-Done', '-RunId', name])
             sw.flag('INFO', f'auto-fixed: run {name} went quiet with no end record: its launch record closes in the background', 'Nothing to do.')
             continue
         if not done and kstatus.workflow_stop(w, wrec):
             continue   # stopped (TaskStop, restart)
         if done and sw.auto_fix and not st['closedRuns'].get(name) and sw.within('run records'):
-            st['closedRuns'][name] = stamp(sw.now)
+            st['closedRuns'][name] = stored(sw.now)
             sw.background(f'launch -Done {name}', 'bossy', ['launch', '-Done', '-RunId', name])
             sw.flag('INFO', f'auto-fixed: run {name} finished: its launch record closes in the background', 'Nothing to do.')
         silent_h = (sw.now - osp.getmtime(j)) / 3600
@@ -301,22 +287,22 @@ def sec_board(sw):
 
     def quiet(e):   # minutes since the beat or the transcript's last write
         x = last_activity(str(e.get('transcript') or ''), e, str(e.get('tool') or ''))
-        return (sw.now - (x or ts(e.get('beat')))) / 60
+        return (sw.now - (x or epoch(e.get('beat')))) / 60
     live = [e for e in entries if e.get('status') != 'left']
     sw.active = active = [e for e in live if quiet(e) < bm]
-    sw.stale = stale = [e for e in live if quiet(e) >= bm and (sw.now - ts(e.get('beat'))) / 3600 < 6]
+    sw.stale = stale = [e for e in live if quiet(e) >= bm and (sw.now - epoch(e.get('beat'))) / 3600 < 6]
     groups = {}
     for e in active:
         groups.setdefault(f"{e.get('run')}/{e.get('agent')}", []).append(e)
     for name, g in groups.items():
         if len(g) < 2:
             continue
-        g.sort(key=lambda x: ts(x.get('beat')), reverse=True)
+        g.sort(key=lambda x: epoch(x.get('beat')), reverse=True)
         top, old = g[0], g[1:]
-        newest = ts(top.get('beat'))
+        newest = epoch(top.get('beat'))
 
         def superseded(o):   # 5+ min behind the newest beat, or a quick re-join (beat within 5 s of join, joined within 2 min of it)
-            return o.get('run') == top.get('run') and (newest - ts(o.get('beat')) >= 300 or (ts(o.get('beat')) - ts(o.get('joined')) < 5 and abs(ts(o.get('joined')) - ts(top.get('joined'))) <= 120))
+            return o.get('run') == top.get('run') and (newest - epoch(o.get('beat')) >= 300 or (epoch(o.get('beat')) - epoch(o.get('joined')) < 5 and abs(epoch(o.get('joined')) - epoch(top.get('joined'))) <= 120))
         if all(superseded(o) for o in old):
             if sw.auto_fix:
                 for o in old:
@@ -332,10 +318,10 @@ def sec_board(sw):
     done_n = {n for l in sw.done_labels for n in label_names(l) if n and n not in live_n and n not in run_n}
     sw.live_names = live_n
     labels = list(dict.fromkeys(x for x in sw.running_labels + sw.done_labels if x))
-    jsonio.write_atomic(paths.kit_path('live-steps', create=True), json.dumps({'at': stamp(sw.now), 'running': sw.running_labels, 'labels': labels}, indent=2), volatile=r'"at":\s*"[^"]*"')
+    jsonio.write_atomic(paths.kit_path('live-steps', create=True), json.dumps({'at': stored(sw.now), 'running': sw.running_labels, 'labels': labels}, indent=2), volatile=r'"at":\s*"[^"]*"')
     for s in stale:   # an older result never closes a newer entry
         a = s.get('agent')
-        if a in done_n and (not sw.done_at.get(a) or not s.get('joined') or ts(s.get('joined')) <= sw.done_at[a]) and sw.auto_fix:
+        if a in done_n and (not sw.done_at.get(a) or not s.get('joined') or epoch(s.get('joined')) <= sw.done_at[a]) and sw.auto_fix:
             mark_left(s, 'finished')
             sw.flag('INFO', f"auto-fixed: board entry {a} ({s.get('run')}) left: its workflow step has a journal result", 'Nothing to do.')
     rest = [s for s in stale if s.get('agent') not in live_n and s.get('agent') not in done_n]
@@ -351,7 +337,7 @@ def sec_board(sw):
             sw.flag('INFO', f'auto-fixed: board entry {a} ({run}) left: every other agent of its run left', 'Nothing to do.')
             continue
         m = re.match(r'^(.+)-\d+$', str(a or ''))
-        if sw.auto_fix and m and any(e.get('agent') == m.group(1) and e.get('run') == run and e.get('status') != 'left' and (sw.now - ts(e.get('beat'))) / 60 < bm for e in entries):
+        if sw.auto_fix and m and any(e.get('agent') == m.group(1) and e.get('run') == run and e.get('status') != 'left' and (sw.now - epoch(e.get('beat'))) / 60 < bm for e in entries):
             mark_left(s, 'finished')
             sw.flag('INFO', f'auto-fixed: board entry {a} ({run}) left: a stale duplicate of {m.group(1)}, which beats', 'Nothing to do.')
             continue
@@ -359,7 +345,7 @@ def sec_board(sw):
             continue
         if sw.auto_fix and quiet(s) >= 120:
             mark_left(s)
-            sw.flag('INFO', f"auto-fixed: board entry {a} ({run}) silent {int((sw.now - ts(s.get('beat'))) / 60)} min -> marked left", 'Nothing to do.')
+            sw.flag('INFO', f"auto-fixed: board entry {a} ({run}) silent {int((sw.now - epoch(s.get('beat'))) / 60)} min -> marked left", 'Nothing to do.')
     if sw.auto_fix:
         for x in sr.close_stale_pauses() or []:
             sw.flag('INFO', f'auto-fixed: {x}', 'Nothing to do.')
@@ -391,7 +377,7 @@ def land_gone(held, entries, now, quiet, tests_running, train_alive):
     if not held:
         return None
     from bossy.lib import kit_admin as ka
-    since = (now - ts(held.get('at'))) / 60
+    since = (now - epoch(held.get('at'))) / 60
     if held.get('holder') == ka.TRAIN_AGENT:
         q = 0 if train_alive else since
     elif tests_running(held.get('dir')):
@@ -430,7 +416,7 @@ def returned(sw, rows):
     waits = {norm(s['tx']) for s in (sw.state.get('shells') or {}).values() if isinstance(s, dict) and s.get('tx') and s.get('bg') and not s.get('ended') and not s.get('killed')}
     bm = param('idle.beatMinutes')
     done = {r['session'] for r in rows if r.get('session') and r.get('done') == 'turn complete' and re.search(r'[\\/]subagents[\\/]', str(r.get('tx') or ''))
-            and r.get('last') and (sw.now - ts(r['last'])) / 60 >= bm and norm(r['tx']) not in waits}
+            and r.get('last') and (sw.now - epoch(r['last'])) / 60 >= bm and norm(r['tx']) not in waits}
     return [e for e in sw.entries if e.get('session') in done and e.get('status') != 'left']
 
 
@@ -458,14 +444,13 @@ def sec_memory(sw):
     sw.pct = pct = int(100 * (1 - avail / tot))
     sw.mem = {'TotalGB': round(tot, 2), 'AvailGB': round(avail, 2)}
     sw.line(f'memory: {pct}% used, {round(avail, 1)} GB available')
-    sw.state['load'] = {'at': stamp(sw.now), 'availGB': round(avail, 2), 'cpu': psutil.cpu_percent(interval=None), 'agents': sw.n_act + len(sw.wf_agents)}
-    kf = os.environ.get('CLAUDE_GATE_KEEP_FREE_GB')
-    sw.keep_free = float(kf) if kf else float(config.setting('gate.keepFreeGB', max(6, round(tot * 0.15))) or 6)
-    since = ts(sw.state.get('settingsSeen')) or sw.now - 3600
+    sw.state['load'] = {'at': stored(sw.now), 'availGB': round(avail, 2), 'cpu': psutil.cpu_percent(interval=None), 'agents': sw.n_act + len(sw.wf_agents)}
+    sw.keep_free = gate.keep_free_gb({'TotalGB': tot})
+    since = epoch(sw.state.get('settingsSeen')) or sw.now - 3600
     from _kit import params
     sw.owner_info = list(params.changes(datetime.datetime.fromtimestamp(since, datetime.timezone.utc)) or [])
     if sw.auto_fix:
-        sw.state['settingsSeen'] = stamp(sw.now)
+        sw.state['settingsSeen'] = stored(sw.now)
 
 
 def sec_guards(sw):
@@ -496,8 +481,8 @@ def sec_guard_log(sw):
         who = sr.wasted_trips(blocks, sw.rows)
         top = ', '.join(f'{r} {n}' for r, n in Counter(sr.guard_rule(b.get('why')) for b in blocks).most_common(3))
         sw.flag('WATCH', f'guard blocked {len(blocks)} commands in the last hour ({top}): wasted round trips {who}', 'bossy.py audit -Since 1h -Stream guard lists them, each with its [rule]; a repeating rule: kitty fixes its hint or a script default (a lesson only when no code can).', kind='GUARD', who=who, problem=f'{len(blocks)} commands blocked in the last hour ({top})')
-    beat = 60 * max(20.0, 1.25 * param('supervise.heartbeatMinutes', 15))
-    recent = [r for r in rows if ts(r.get('at')) >= sw.now - beat]
+    beat = 60 * max(20.0, 1.25 * param('supervise.heartbeatMinutes'))
+    recent = [r for r in rows if epoch(r.get('at')) >= sw.now - beat]
     slow, crash = [r for r in recent if r.get('event') == 'timeout'], [r for r in recent if r.get('event') == 'crash']
     if len(slow) >= 3:
         sw.flag('WATCH', f'guard timed out {len(slow)}x in a beat: those calls were blocked (retry)', 'A loaded machine (Resources) or a dead warm guard server (guard_server answers in ~0.1 s).')
@@ -531,7 +516,7 @@ def _owner_of(sw, repo, iid):
         return None
     if not src:
         return None
-    for e in (e for e in sw.entries if e.get('status') != 'left' and (sw.now - ts(e.get('beat'))) / 60 < 30):
+    for e in (e for e in sw.entries if e.get('status') != 'left' and (sw.now - epoch(e.get('beat'))) / 60 < 30):
         for w in e.get('worktrees') or []:
             for wp in ([str(w)] if osp.isabs(str(w)) else [osp.join(r, str(w)) for r in (c.worktree_roots or [])]):
                 if osp.isdir(wp) and proc.run_exe('git', ['-C', wp, 'branch', '--show-current'], timeout=10).out.strip() == src:   # param-ok: hang bound
@@ -589,9 +574,9 @@ def sec_tracker_checks(sw):
         sw.flag('ACT' if l.startswith('GAVE UP') else 'INFO', f'auto-fixed: outbox {l}' if l.startswith('SENT') else f'outbox: {l}', 'A tracker write lost to the network: do it by hand (crafty.py tracker).')
     live_n = getattr(sw, 'live_names', set())
     for g in sw.stale:   # a long workflow step beats nothing
-        if (sw.now - ts(g.get('beat'))) / 3600 >= 2 and g.get('agent') not in live_n:
+        if (sw.now - epoch(g.get('beat'))) / 3600 >= 2 and g.get('agent') not in live_n:
             mark_left(g)
-    if sw.pct >= int(param('supervise.ramCleanupPct', 85)):
+    if sw.pct >= int(param('supervise.ramCleanupPct')):
         r = proc.kit_cmd('bossy', 'cleanup', timeout=max(60, min(120, sw.left())))   # a fixed 120 s past the deadline made a 359 s sweep
         if r.timed_out:
             sw.flag('WATCH', f'RAM {sw.pct}%: bossy.py cleanup timed out', 'Run bossy.py cleanup by hand; a repeat: the calls log "cleanup" lines.')
@@ -700,7 +685,7 @@ def sec_qa_bugs(sw):
         def seen(q):
             for p in read:
                 if q.get(p):
-                    q[p]['seen'] = stamp(sw.now)
+                    q[p]['seen'] = stored(sw.now)
         gates.update_qa_parents(seen)
 
 
@@ -748,18 +733,18 @@ def sec_failed_testing(sw):
     def unlinked(i):   # a route whose target brought no fix MR in 24 h is no link either; merged after it: fixed
         o = trk.get(i)
         routes = [r for r in (o or {}).get('routes') or [] if r]
-        cond = not o or o.get('done') or (routes and not [m for m in o.get('routedMrs') or [] if m] and (sw.now - ts(routes[-1].get('at'))) / 3600 >= 24)
-        return cond and not (o and o.get('doneAt') and ts(o['doneAt']) > ft_at[i])
+        cond = not o or o.get('done') or (routes and not [m for m in o.get('routedMrs') or [] if m] and (sw.now - epoch(routes[-1].get('at'))) / 3600 >= 24)
+        return cond and not (o and o.get('doneAt') and epoch(o['doneAt']) > ft_at[i])
     ids = [i for i in ft if unlinked(i)]
-    ttl = max(15.0, 2 * param('supervise.heartbeatMinutes', 15))
+    ttl = max(15.0, 2 * param('supervise.heartbeatMinutes'))
     from _kit import tracker
-    due = [i for i in ids if not fs.get(i) or (sw.now - ts(fs[i].get('at'))) / 60 >= (360 if tracker.status_is(fs[i].get('st'), 'closed') else ttl)]
+    due = [i for i in ids if not fs.get(i) or (sw.now - epoch(fs[i].get('at'))) / 60 >= (360 if tracker.status_is(fs[i].get('st'), 'closed') else ttl)]
     for l in (sw.bounded('crafty', ['tracker', 'statuses', ','.join(due)]) if due else []):
         if l.startswith('WATCH '):
             sw.flag('WATCH', f'failedTesting views: {l[6:]}', 'Check tracker auth: crafty.py tracker view <id>')
             continue
         m = re.match(r'^(\S+) (\S+) (.+)$', l)
-        if m and m.group(1) in ids and (not fs.get(m.group(1)) or ts(m.group(2)) > ts(fs[m.group(1)].get('at'))):
+        if m and m.group(1) in ids and (not fs.get(m.group(1)) or epoch(m.group(2)) > epoch(fs[m.group(1)].get('at'))):
             fs[m.group(1)] = {'at': m.group(2), 'st': m.group(3)}
     live_ids = list(task_items.failed_live(ids, trk, fs) or [])
     routed = route_failed(sw, live_ids) if sw.auto_fix else []
@@ -781,10 +766,10 @@ def pending_decisions():
 
 def sec_decisions(sw):
     """Surface pending ENV-FIX and coordinator decisions as ACT or INFO flags."""
-    pd = sorted(pending_decisions(), key=lambda d: ts(d.get('at')))
+    pd = sorted(pending_decisions(), key=lambda d: epoch(d.get('at')))
     orch = proc.kit_entry('bossy')
     for d in (d for d in pd if d.get('kind') == 'envfix'):
-        mins = f"{int((sw.now - ts(d.get('at'))) / 60)} min"
+        mins = f"{int((sw.now - epoch(d.get('at'))) / 60)} min"
         sw.flag('ACT', f"ENV-FIX {d.get('id')} waiting {mins} ({d.get('run')}/{d.get('agent')}, item {d.get('item')}): {d.get('question')}",
                 f"Fix it (you or kitty kind env: config, paths, a hung train, shared DB repair; never start a service no live lease or person asked for), then python -X utf8 {orch} decide answer -Id {d.get('id')} -By coordinator -Answer 'done: <what you did>' (cannot: 'cannot: <why>')",
                 kind='ENV-FIX', who=f"{d.get('agent')} ({d.get('run')}), item {d.get('item')}", age=mins, problem=d.get('question'))
@@ -792,7 +777,7 @@ def sec_decisions(sw):
     blk, fyi = [d for d in dd if d.get('blocking') is not False], [d for d in dd if d.get('blocking') is False]
     if blk:
         b = blk[:4]
-        mins, q = f"{int((sw.now - ts(b[0].get('at'))) / 60)} min", ' / '.join(str(x.get('question')) for x in b)
+        mins, q = f"{int((sw.now - epoch(b[0].get('at'))) / 60)} min", ' / '.join(str(x.get('question')) for x in b)
         more = f'; {len(blk) - 4} more next' if len(blk) > 4 else ''
         sw.flag('ACT', f"DECISION {', '.join(str(x.get('id')) for x in b)} (blocking, oldest {mins}{more}): {q}",
                 'ONE AskUserQuestion call from bossy.py decide list -Ask -Json (no tool or a missing id: its text); then decide answer -Id <id> per pick',
@@ -820,7 +805,7 @@ def sec_retro(sw):
     if sw.run_total or sw.wf_open or sw.paused_runs:
         return
     since = outcomes.retro_since()
-    since_t = ts(since) if since else 0.0
+    since_t = epoch(since) if since else 0.0
     rx = re.compile(r'"label":\s*"(build|test|retest|verify|fix):')
     finished = sum(1 for w in sw.wf_dirs if osp.getmtime(w) > since_t and rx.search(jsonio.read_text(osp.join(w, 'journal.jsonl')) or ''))
     due = outcomes.retro_due(run_finished=bool(finished))
@@ -841,7 +826,7 @@ def sec_handoffs(sw):
             sw.flag('WATCH', f"{e.get('agent')} ({e.get('run')}) {p}", 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.py recover).', kind='BUDGET', who=f"{e.get('agent')} ({e.get('run')})", problem=p)
     by_wf = usage.handoff_by_workflow
     for h in usage.handoffs(24, close=sw.auto_fix) or []:
-        age = int((sw.now - ts(h.get('beat'))) / 60)
+        age = int((sw.now - epoch(h.get('beat'))) / 60)
         if age < 15 or by_wf(h):
             continue
         sw.flag('ACT', f"HANDOFF {h.get('agent')} ({h.get('run')}) {age} min ago, no fresh agent yet",
@@ -893,7 +878,7 @@ def sec_dashboard(sw):
     """Render the dashboard data files, every sweep, outside its budget (rewrites only when content changes)."""
     d = dict(report(sw), at=datetime.datetime.fromtimestamp(sw.now).astimezone())
     sw.page = sr.write_supervise_html(d, sw.lines, getattr(sw, 'next_line', ''), sw.flags)
-    sw.state['pageAt'] = stamp(sw.now)
+    sw.state['pageAt'] = stored(sw.now)
 
 
 # order = the ps1 sweep's order
@@ -911,7 +896,7 @@ def state_file():
 
 
 def report(sw):
-    return {'rows': sw.rows, 'at': stamp(sw.now), 'mem': sw.mem, 'keepFree': sw.keep_free, 'resources': sw.res, 'shells': sw.shell_rows, 'flags': sw.flags, 'info': sw.owner_info}
+    return {'rows': sw.rows, 'at': stored(sw.now), 'mem': sw.mem, 'keepFree': sw.keep_free, 'resources': sw.res, 'shells': sw.shell_rows, 'flags': sw.flags, 'info': sw.owner_info}
 
 
 def _run(sw, name, f, force=False):
@@ -933,9 +918,9 @@ def _run(sw, name, f, force=False):
 
 def _keep_others(st, s1, now):
     """The keys other processes write (-Ack: acks 24 h, known refs MRs 2 d / noise 30 d; the heartbeat: coordAt) from s1, the file's copy."""
-    st['known'] = {r: v for r, v in (s1.get('known') or {}).items() if (now - ts(v)) / 86400 < (30 if str(r).startswith('noise:') else 2)}
-    st['acks'] = {k: v for k, v in (s1.get('acks') or {}).items() if (now - ts((v or {}).get('at'))) / 3600 < 24}
-    if ts(s1.get('coordAt')) > ts(st.get('coordAt')):   # the session's heartbeat beat during the sweep
+    st['known'] = {r: v for r, v in (s1.get('known') or {}).items() if (now - epoch(v)) / 86400 < (30 if str(r).startswith('noise:') else 2)}
+    st['acks'] = {k: v for k, v in (s1.get('acks') or {}).items() if (now - epoch((v or {}).get('at'))) / 3600 < 24}
+    if epoch(s1.get('coordAt')) > epoch(st.get('coordAt')):   # the session's heartbeat beat during the sweep
         st['coordAt'] = s1['coordAt']
 
 
@@ -1007,13 +992,13 @@ def _beat(sw, auto_fix):
 
 def _finish(sw, state, now, write):
     """ACT wake lines, next beat, the page, state and log."""
-    due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours', 4))
+    due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours'))
     sw.wake = [tk.act_line(f) for f in due]
     from _kit import params
     params.add_act_obs(state, [tk.flag_key(f['what']) for f in sw.flags if f['level'] == 'ACT'], sw.dt, sw.act_sec, [s for s in sw.ran if s not in sw.skipped])
     for k in ('heavyAt', 'tiers'):   # the tiers' marks (gone 2026-12-07)
         state.pop(k, None)
-    state['report'] = {'at': stamp(now)}
+    state['report'] = {'at': stored(now)}
     sw.n, sw.why = next_beat(sw)
     state['nextBeat'] = sw.n
     sw.next_line = f'NEXT {sw.n} min ({sw.why})'
@@ -1037,12 +1022,12 @@ def _finish(sw, state, now, write):
 
 def next_beat(sw):
     """Return the next suggested heartbeat interval in minutes and the triggering reason."""
-    base = param('supervise.heartbeatMinutes', 15)
+    base = param('supervise.heartbeatMinutes')
     from _kit import leases
     fresh = [f for f in sw.flags if f['level'] == 'ACT' and tk.act_line(f) in sw.wake]
     since = datetime.datetime.fromtimestamp(sw.now - 7200, datetime.timezone.utc)
     fails = 0
-    for b in sorted((r for r in log.read_log(['builds'], since) or [] if r.get('event') == 'end'), key=lambda r: ts(r.get('at')), reverse=True):
+    for b in sorted((r for r in log.read_log(['builds'], since) or [] if r.get('event') == 'end'), key=lambda r: epoch(r.get('at')), reverse=True):
         if not int(b.get('code') or 0):
             break
         fails += 1
@@ -1085,7 +1070,7 @@ def _server_sweep(json_):
         sw.line(f"paused ({p.get('reason') or ''}): flags only, no fixes")
     srep.write_supervise_report(report(sw), sw.lines, sw.next_line)
     if json_:
-        print(json.dumps({'at': stamp(now), 'seconds': int(time.time() - now), 'summary': sw.lines, 'flags': sw.flags, 'report': report(sw),
+        print(json.dumps({'at': stored(now), 'seconds': int(time.time() - now), 'summary': sw.lines, 'flags': sw.flags, 'report': report(sw),
                           'wake': sw.wake, 'nextBeat': {'min': sw.n, 'why': sw.why}}, ensure_ascii=False, indent=2, default=str))
     else:
         print(f'ok: {sw.lines[-1]}{f"; {len(sw.wake)} ACT woke" if sw.wake else ""}')
@@ -1095,7 +1080,7 @@ def _server_sweep(json_):
 # ---- heartbeat: the session's beat reads the server's sweep; no section runs here
 def ensure_server():
     """kitbag.py serve ensure: 'UP <url>', or the server started / restarted (down, or its sweep late) and why."""
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'serve', 'ensure'], timeout=60)   # param-ok: hang bound
+    r = proc.kit_script('bossy/kitbag.py', 'serve', 'ensure', timeout=60)   # param-ok: hang bound
     return (r.out.strip().splitlines() or [r.err.strip() or f'exit {r.code}'])[-1]
 
 
@@ -1125,12 +1110,12 @@ def owner_flags_now(j):
     if st and not kit_admin._in_worktree():   # a worktree reads no layers: its empty answer proves nothing
         now = {str(x.get('what')) for x in kit_admin.supervise_flags_settings(False) or []}
         drop += [f for f in st if str(f.get('what')) not in now]
-    stuck, at = [f for f in fl if f.get('kind') == 'STUCK' and f.get('run')], ts(j.get('at'))
+    stuck, at = [f for f in fl if f.get('kind') == 'STUCK' and f.get('run')], epoch(j.get('at'))
     if stuck and at:   # a board row left since the sweep (launch -Done, board leave, idle release); a step of a run -Done closed
         open_rows = {(str(e.get('session')), str(e.get('run'))) for e in util.read_json_files(paths.kit_path('board')) if e.get('status') != 'left'}
         ls = util.read_json_files(paths.kit_path('launches'))
         names = lambda l: {n for n in (l.get('run'), osp.basename(str(l.get('runDir') or '').rstrip('\\/'))) if n}
-        done = set().union(*[names(l) for l in ls if ts(l.get('completed')) >= at]) - set().union(*[names(l) for l in ls if not l.get('completed')])
+        done = set().union(*[names(l) for l in ls if epoch(l.get('completed')) >= at]) - set().union(*[names(l) for l in ls if not l.get('completed')])
         drop += [f for f in stuck if ((str(f['session']), str(f['run'])) not in open_rows if f.get('session') else f['run'] in done)]
     if not drop:
         return j
@@ -1149,7 +1134,7 @@ def heartbeat(brief=False, json_=False):
         pass
     with locks.locked(state_file()):
         st = jsonio.read_json(state_file(), {}) or {}
-        st['coordAt'] = paths.kit_stamp()
+        st['coordAt'] = stored()
         jsonio.write_atomic(state_file(), jsonio.dumps(st))
     srv = ensure_server()
     j = last_report()
@@ -1160,7 +1145,7 @@ def heartbeat(brief=False, json_=False):
     at = util.parse_at(j.get('at'))
     age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
     head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']
-    nb = int(st.get('nextBeat') or param('supervise.heartbeatMinutes', 15))
+    nb = int(st.get('nextBeat') or param('supervise.heartbeatMinutes'))
     if json_:
         print(json.dumps({'at': j.get('at'), 'server': srv, 'flags': j.get('flags') or [], 'nextBeat': nb}, ensure_ascii=False, indent=2, default=str))
         return 0

@@ -23,6 +23,7 @@ def test_clock_parse_now_minutes(monkeypatch):
     assert leases._now() == clock.now()   # parity: _kit.clock.now honours the fake clock in leases too
     from _kit import paths
     assert paths.kit_stamp() == clock.stored() == '2026-12-04T10:30:00.000Z' and clock.stamp('file') == '20261204-103000'
+    assert clock.stored(clock.epoch('2026-12-04T10:30:00.250Z')) == '2026-12-04T10:30:00.250Z'   # epoch seconds in
 
 
 def test_clock_since_ticks(monkeypatch):
@@ -69,6 +70,7 @@ def test_clock_epoch_fmt_num_text():
     assert fmt.tokens('') == 0 and fmt.tokens('abcde') == 2 and fmt.tokens('é') == 1 and fmt.tokens(None) == 0   # bytes, rounded up
     assert fmt.first_line(ValueError('a\r\nb')) == 'a' and fmt.first_line(None) == ''
     assert fmt.as_list(None) == [] and fmt.as_list((1, 2)) == [1, 2] and fmt.as_list('x') == ['x'] and fmt.as_dict([1]) == {}
+    assert fmt.as_list(['', 0, {}, 'a'], drop_empty=True) == [{}, 'a'] and fmt.as_list({3}) == [3] and fmt.lower_median([4, 1, 3, 2]) == 2
     from _kit import status   # pre-1970 naive stamps stay readable (Windows astimezone() raises there)
     assert fmt.json_date('0001-01-01T00:00:00') == '0001-01-01T00:00:00' and status._dt('1969-07-20T20:17:00') == dt.datetime(1969, 7, 20, 20, 17)
     assert fmt.fmt_dt('2026-12-04T10:00:00Z').tzinfo is dt.timezone.utc and fmt.fmt_dt('2026-12-04T10:00:00+05:00').tzinfo is None

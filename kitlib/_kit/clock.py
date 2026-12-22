@@ -2,8 +2,8 @@
 Aware local datetimes; naive=True gives the naive local form (the legacy scripts' [datetime]) for callers that compare naive values.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-46 parse · L49-52 now · L55-63 stamp · L66-68 stored · L71-74 epoch · L77-80 minutes_since · L83-95 since ·
-  L98-107 net_ticks"""
+Sections: L16-46 parse · L49-52 now · L55-64 stamp · L67-69 stored · L72-75 epoch · L78-81 minutes_since · L84-96 since ·
+  L99-108 net_ticks"""
 import datetime as dt
 import os, re
 
@@ -53,8 +53,9 @@ def now(naive=False):
 
 
 def stamp(kind='stored', t=None):
-    """A time (default now()) as the stored stamp (UTC ISO ms 'Z'), a UTC file stamp, a UTC day stamp, or local 'YYYY-MM-DD HH:MM'."""
-    t = t or now()
+    """A time (datetime or epoch seconds; default now()) as the stored stamp (UTC ISO ms 'Z'), a UTC file stamp, a UTC day stamp, or
+    local 'YYYY-MM-DD HH:MM'."""
+    t = dt.datetime.fromtimestamp(t, UTC) if isinstance(t, (int, float)) and not isinstance(t, bool) and t else t or now()
     if t.tzinfo is None:
         t = t.astimezone()
     u = t.astimezone(UTC)
@@ -64,7 +65,7 @@ def stamp(kind='stored', t=None):
 
 
 def stored(t=None):
-    """A time (default now()) as the stored stamp: UTC ISO with ms and 'Z'."""
+    """A time (datetime or epoch seconds; default now()) as the stored stamp: UTC ISO with ms and 'Z'."""
     return stamp('stored', t)
 
 

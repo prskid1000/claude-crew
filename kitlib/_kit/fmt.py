@@ -2,8 +2,9 @@
 Flavours stay per caller until a golden run shows what the legacy script printed (0.1+0.2: digits=15 -> 0.3, repr -> 0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L12-23 ps_num · L26-28 num_text · L31-33 text_of · L36-38 first_line · L41-43 as_dict · L46-50 as_list · L53-55 tokens ·
-  L58-68 value_text · L71-86 ps_str · L92-100 fmt_dt · L103-118 json_str · L121-134 json_date · L137-163 json_text"""
+Sections: L13-24 ps_num · L27-29 num_text · L32-34 text_of · L37-39 first_line · L42-44 as_dict · L47-51 as_list ·
+  L54-57 lower_median · L60-62 tokens · L65-75 value_text · L78-93 ps_str · L99-107 fmt_dt · L110-125 json_str ·
+  L128-141 json_date · L144-170 json_text"""
 import datetime, re
 
 from . import clock
@@ -43,11 +44,17 @@ def as_dict(v):
     return v if isinstance(v, dict) else {}
 
 
-def as_list(v):
-    """A value as a list: None [], a list as it is, a tuple as a list, any other value [value] (a field that is one item or many)."""
-    if v is None:
-        return []
-    return v if isinstance(v, list) else list(v) if isinstance(v, tuple) else [v]
+def as_list(v, drop_empty=False):
+    """A value as a list: None [], a list as it is, a tuple or set as a list, any other value [value] (a field that is one item or
+    many). drop_empty: a new list without falsy items (an empty dict stays: it is a value)."""
+    v = [] if v is None else v if isinstance(v, list) else list(v) if isinstance(v, (tuple, set)) else [v]
+    return [x for x in v if x or isinstance(x, dict)] if drop_empty else v
+
+
+def lower_median(v):
+    """The lower median of numbers (the middle one, the lower of the two middles); None when empty."""
+    s = sorted(v)
+    return s[(len(s) - 1) // 2] if s else None
 
 
 def tokens(text):
