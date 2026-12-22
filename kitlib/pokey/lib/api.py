@@ -1,8 +1,8 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L15-100 auth · L103-443 call · L446-482 verb"""
-import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+Sections: L15-102 auth · L105-445 call · L448-484 verb"""
+import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
 from _kit.jsonio import read_text, write_atomic
@@ -17,7 +17,8 @@ PRESETS = {'oauth2': {'type': 'login', 'contentType': 'form', 'tokenField': 'acc
            'oidc': {'type': 'login', 'tokenField': 'id_token'}}
 SIGNER_SEC = 120   # param-ok: hang bound of an auth.cmd signer, both forms
 # a secret-named query or form parameter's value: redacted in saved evidence (body strings and the request URL)
-SECRET_PARAM = re.compile(r'(?i)((?:^|[?&])[^=&\s?/]*(?:pass|pwd|token|secret|key|sig|authoriz|cookie|credential)[^=&\s?/]*=)[^&\s]*')
+SECRET_PARAM = re.compile(r'(?i)((?:^|[?&])[^=&\s?/]*(?:pass(?:word)?|passwd|pwd|token|secret|key|sig(?:nature)?|authorization|cookie|credentials?)'
+                          r'(?:[-_]?(?:confirm|confirmation|hash|id))?=)[^&\s]*')   # the name ends in a secret word: consignmentNo, keyword stay
 
 
 class ApiError(Exception):
@@ -78,11 +79,12 @@ def auth_headers(kind, a, u, tok, method, uri, body, fill):
         line, env = str(a.get('cmd') or ''), {**os.environ, 'KIT_API_BODY': body or ''}
         hung = ApiError(f'auth.cmd signer gave no headers within {SIGNER_SEC} s (a hung signer): run it by hand')
         if re.search(r'[|><&^]', line):  # a pipe or redirect in the signer itself: the shell, as pokey.py does
-            try:
-                out = subprocess.run(fill(line).replace('{method}', method.upper()).replace('{url}', uri), shell=True, capture_output=True, text=True, env=env,
-                                     timeout=SIGNER_SEC).stdout
-            except subprocess.TimeoutExpired:
-                raise hung from None
+            sl = fill(line).replace('{method}', method.upper()).replace('{url}', uri)   # run_exe kills the tree: a grandchild holding the pipe too
+            r = (run_exe(os.environ.get('COMSPEC') or 'cmd.exe', raw=f'/d /s /c "{sl}"', timeout=SIGNER_SEC, env=env) if os.name == 'nt'
+                 else run_exe('/bin/sh', ['-c', sl], timeout=SIGNER_SEC, env=env))
+            if r.timed_out:
+                raise hung
+            out = r.out
         else:  # argv, no shell: a URL's & or | stays one argument; {user} {pass} {tenant} ... are kept for fill, per token
             keep = {k: '{' + k + '}' for k in re.findall(r'\{(\w+)\}', line)}
             argv = [fill(t) for t in split_command(line, {**keep, 'method': method.upper(), 'url': uri})]

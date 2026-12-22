@@ -28,17 +28,24 @@ def test_command_signer_missing_program_gives_no_headers():
     assert h == {}
 
 
-def test_command_signer_timeout_fails_both_forms(monkeypatch):   # a hung signer: ApiError naming SIGNER_SEC, never unsigned headers
-    import subprocess
-    from _kit.proc import ExeResult
+@pytest.mark.real   # a real hung signer behind a shell pipe: the tree dies at SIGNER_SEC, never a pipe a grandchild holds
+def test_command_signer_timeout_fails_both_forms(monkeypatch):
+    import time
     from pokey.lib import api
-    def hang(*a, **k):
-        raise subprocess.TimeoutExpired('sh', k.get('timeout'))
-    monkeypatch.setattr(api.subprocess, 'run', hang)
-    monkeypatch.setattr(api, 'run_exe', lambda *a, **k: ExeResult(-1, '', 'timed out', True))
-    for cmd in ('signer {url} | tr a b', 'signer {url}'):
-        with pytest.raises(api.ApiError, match=f'within {api.SIGNER_SEC} s'):
+    monkeypatch.setattr(api, 'SIGNER_SEC', 2)
+    for cmd in (f'"{sys.executable}" -c "import time; time.sleep(30)" | "{sys.executable}" -c "import sys; sys.stdin.read()"',
+                f'"{sys.executable}" -c "import time; time.sleep(30)"'):
+        t0 = time.monotonic()
+        with pytest.raises(api.ApiError, match='within 2 s'):
             auth_headers('command', {'cmd': cmd}, ('u', 'p'), '', 'GET', 'http://h', '', lambda s: s)
+        assert time.monotonic() - t0 < 10
+
+
+def test_saved_evidence_redacts_secret_names_only():
+    from pokey.lib.api import SECRET_PARAM
+    red = lambda s: SECRET_PARAM.sub(r'\1[redacted]', s)
+    assert red('/x?apiKey=a&refresh_token=b&X-Amz-Signature=c&password=d') == '/x?apiKey=[redacted]&refresh_token=[redacted]&X-Amz-Signature=[redacted]&password=[redacted]'
+    assert red('/x?consignmentNo=C1&keyword=dock&passengerCount=3&assignee=7') == '/x?consignmentNo=C1&keyword=dock&passengerCount=3&assignee=7'
 
 
 def test_api_keeps_the_stdlib_http_module():

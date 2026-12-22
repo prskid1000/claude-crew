@@ -166,6 +166,8 @@ def test_leases_log_beats_pauses(kit_env, monkeypatch):
     assert leases.pause_covers({'run': 'r1'}, 'r1') and not leases.pause_covers({'run': 'r1'}, 'r2')
     assert leases.pause_covers({'run': '*'}, 'p1') and not leases.pause_covers({'run': '*', 'released': ['p1']}, 'p1')
     assert not leases.pause_covers({'run': '*', 'kind': 'product'}, 'kitty-x') and not leases.pause_covers({'run': '*', 'kind': 'kit'}, 'p1')
+    assert leases.pause_covers({'run': 'r9', 'agents': [{'agent': 'a1'}]}, 'r1', 'a1') and not leases.pause_covers({'run': 'r9', 'agents': [{'agent': 'a1', 'run': 'r2'}]}, 'r1', 'a1')   # a listed row
+    assert not leases.pause_covers({'run': '*', 'released': ['r1'], 'agents': [{'agent': 'a1'}]}, 'r1', 'a1') and not leases.pause_covers({'run': ''}, '')   # released wins; no run, no match
     assert isinstance(leases.boot_time(), dt.datetime)
     monkeypatch.setenv('KIT_RUN', 'run-1')
     l = leases.new_lease('ag', 'sess', owner_minutes=5, pid=os.getpid())
