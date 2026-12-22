@@ -2839,7 +2839,7 @@ def steps_lint(k, bad):
     if err:
         bad('STEP-REG', STEPS_JSON, err)
         return
-    steps = reg.get('steps') or {}
+    steps = __import__('_kit.steps', fromlist=['registry']).registry(k.dir)   # family rows (docs.*.code) expanded to their leaves
     for key, e in steps.items():
         num = e.get('type') == 'number'
         if e.get('class') not in ('a', 'b', 'c') or not (e.get('modes') or e.get('type') in ('number', 'boolean', 'list', 'map', 'string')) or not e.get('reads') or not e.get('group'):

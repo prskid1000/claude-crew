@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L22-170 memory · L173-337 gpu · L340-422 locks
+Sections: L22-172 memory · L175-339 gpu · L342-424 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -113,8 +113,9 @@ def disk_hold():
 
 
 def gate_start_ok(left, keep_free, waited_min, total_gb):
-    """Test-GateStart: left >= keep_free; after 20 min waiting only a hard floor max(3 GB, 5 % of RAM)."""
-    return left >= keep_free or (waited_min >= 20 and left >= max(3.0, total_gb * 0.05))
+    """Test-GateStart: left >= keep_free; after gate.longWaitMinutes waiting only a hard floor max(3 GB, 5 % of RAM)."""
+    from .params import num
+    return left >= keep_free or (waited_min >= num('gate.longWaitMinutes') and left >= max(3.0, total_gb * 0.05))
 
 
 def gate_ticket(kind, cmd, median_sec=0):
@@ -147,12 +148,13 @@ def high_agents(fresh=False):
 
 
 def gate_order(tickets, recent, now):
-    """Get-GateOrder: class (a high owner one class up), then a 20+ min wait, fewer recent starts, shorter, oldest."""
-    high, now = high_agents(), _dt(now) or _now()
+    """Get-GateOrder: class (a high owner one class up), then a gate.longWaitMinutes wait, fewer recent starts, shorter, oldest."""
+    from .params import num
+    high, now, long_min = high_agents(), _dt(now) or _now(), num('gate.longWaitMinutes')
 
     def key(t):
         since = _dt(t.get('since')) or now
-        return (int(t.get('prio') or 0) - int(str(t.get('owner') or '') in high), 0 if (now - since).total_seconds() / 60 >= 20 else 1,
+        return (int(t.get('prio') or 0) - int(str(t.get('owner') or '') in high), 0 if (now - since).total_seconds() / 60 >= long_min else 1,
                 int((recent or {}).get(str(t.get('owner') or '')) or 0), int(t.get('sec') or 0), since)
     return sorted(tickets or [], key=key)
 
