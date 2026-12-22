@@ -429,7 +429,7 @@ def _tracker(argv):
         if g('Agent'):   # whose wake row the end writes (cli.run_verb)
             from _kit import log
             log.CALL['who'] = {**(log.CALL.get('who') or {}), 'agent': g('Agent')}
-        want, end, st, bad = split_list(x), time.time() + float(g('MaxMinutes') or 55) * 60, '', 0
+        want, end, st, bad = [w.strip() for w in x.split(',') if w.strip()], time.time() + float(g('MaxMinutes') or 55) * 60, '', 0
         while True:
             try:
                 st, bad = _s(_d(tracker.get_task(tid)).get('status')), 0
