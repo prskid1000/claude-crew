@@ -29,8 +29,9 @@ def test_area_names_from_files_classnames_and_node_ids(kt, tmp_path):
     assert kt.area_of('kitlib/tests/refs/test_tools.py::test_x[a]') == 'tools' and kt.area_of('tests.py.refs.test_tools.TestK') == 'tools'
 
 
-def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
+def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path, monkeypatch):
     """owner 2026-12-04: an area's code change also runs that marker folder's `smoke` tests (never a real-only test, the picked files twice or another folder)."""
+    monkeypatch.delenv('KIT_TESTS_SLOW', raising=False)   # a --slow run sets it for its tests
     for d, f, src in (('core', 'test_a.py', ''), ('core', 'test_b.py', 'import pytest\n@pytest.mark.smoke\n@pytest.mark.real\ndef test_w():\n    pass\n'
                                                                        '@pytest.mark.real\ndef test_l():\n    pass\n'),
                       ('core', 'test_c.py', 'import pytest\npytestmark = [pytest.mark.real, pytest.mark.smoke]\ndef test_x():\n    pass\n'),
@@ -465,7 +466,7 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     receipts = [json.loads(x) for x in Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]
     assert receipts[-1]['areas'] == {'c': 'fail'} and receipts[0]['areas'] == {'g': 'pass'}
     moved = _run(mini_kit, tmp_path, '--area', 'm')   # its test edits the kit: the green it ran belongs to no tree
-    assert moved.returncode == 0 and 'TREE-MOVED' in moved.stdout, moved.stdout + moved.stderr
+    assert moved.returncode == 5 and 'TREE-MOVED' in moved.stdout, moved.stdout + moved.stderr
     assert len(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()) == len(receipts)
 
 

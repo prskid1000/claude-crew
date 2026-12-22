@@ -53,9 +53,10 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     (tmp_path / 'kitlib' / 'tests' / 'core').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'core' / 'test_a.py').write_text("f = kitfn('crafty.lib.gate', 'x')\nfrom _kit import clock, paths\n", encoding='utf-8')
     (tmp_path / 'kitlib' / 'tests' / 'runner').mkdir()
-    (tmp_path / 'kitlib' / 'tests' / 'runner' / 'test_a.py').write_text("from helpers import kitfn\n", encoding='utf-8')   # the area's file in a second marker folder
+    (tmp_path / 'kitlib' / 'tests' / 'runner' / 'test_a.py').write_text("import kitbag_tests as t\n", encoding='utf-8')   # the area's file in a second marker folder
     for f, red in (('kitlib/crafty/lib/gate.py', ['a']), ('kitlib/_kit/paths.py', ['a']), ('kitlib/crafty/lib/wt.py', []), ('kitlib/tests/runner/test_a.py', ['a']),
-                   ('kitlib/tests/helpers.py', ['a']), ('kitlib/tests/pytest.ini', ['a'])):   # a module the test imports by name, the area's files, shared test setup
+                   ('kitlib/tests/gone/test_a.py', ['a']), ('kitlib/tests/core/test_ab.py', []), ('kitlib/bossy/kitbag_tests.py', ['a']), ('kitlib/bossy/kitbag.py', []),
+                   ('kitlib/tests/helpers.py', ['a']), ('kitlib/tests/pytest.ini', ['a'])):   # imported by name, the area's files (any marker, deleted), shared setup
         assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=lambda t1, t2: (0, [f])) == red, f
     unmapped = lambda t1, t2: (0, ['kitlib/crafty/lib/wt.py'])   # a rebase brought a kit file the pick never mapped
     assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=unmapped, strict=True) == ['a']
@@ -476,6 +477,11 @@ def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
         fh.write('0 failure(s) in 56 areas\n')
     ka.weekly_tests(True)
     assert not osp.exists(fs['ask']) and len(cmds) == 1   # answered: no second run
+    ka.jsonio.write_atomic(fs['file'], json.dumps({'read': False, 'pid': 1, 'start': 's', 'tree': 't2'}))
+    with open(fs['log'], 'w', encoding='utf-8') as fh:
+        fh.write('0 failure(s) in 56 area(s), 9 s, tree t1\nTREE-MOVED the working files changed\n')
+    assert 'TREE-MOVED' in ' '.join(ka.weekly_tests(False))   # a moved run's green is no green tree
+    assert 'greenAt' not in ka.jsonio.read_json(fs['file'])
 
 
 @pytest.mark.real

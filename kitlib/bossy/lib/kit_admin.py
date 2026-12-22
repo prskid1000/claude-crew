@@ -6,9 +6,9 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 blocked (prepush, precommit) / refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land
 take queued, land board on a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L23-56 helpers · L59-75 health · L78-149 mirrors · L152-320 org layer · L323-412 browser policy · L415-627 impact gate ·
-  L630-714 prepush · L717-891 land · L894-1646 land train · L1649-1767 weekly tests · L1770-1797 state lint ·
-  L1800-1858 precommit · L1861-2060 health verb"""
+Sections: L23-56 helpers · L59-75 health · L78-149 mirrors · L152-320 org layer · L323-412 browser policy · L415-626 impact gate ·
+  L629-713 prepush · L716-890 land · L893-1645 land train · L1648-1766 weekly tests · L1769-1796 state lint ·
+  L1799-1857 precommit · L1860-2059 health verb"""
 import ast, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -554,19 +554,18 @@ def _py_code(r):
         return None
 
 
-TEST_SHARED = ('kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py', 'kitlib/tests/pytest.ini')   # every area's run reads them
-
-
 def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
     recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own).
-    strict: a kit file the receipt never mapped touches every area, or only those pick(file) -> [area] | None (None: unknown) names."""
+    strict: a kit file the receipt never mapped touches every area, or only those pick(file) -> [area] | None (None: unknown) names.
+    A code change to kitlib/tests/<file> (setup every run loads: conftest, helpers, mysqld, contracts, pytest.ini) or to the area's
+    test file in any marker folder (deleted too) touches it."""
     recs = area_recs() if recs is None else recs
     diff = diff or (lambda t1, t2: _git('diff', '--name-only', '--no-renames', t1, t2, root=root))
     diffs, a_txt, a_rel = {}, {}, {}
 
     def rel(a):
-        """The area's pytest files (kitlib/tests/<marker>/test_<area, - as _>.py, every marker: kit_tests.py area_files), relative to root."""
+        """The area's pytest files on disk (kitlib/tests/<marker>/test_<area, - as _>.py, every marker: kit_tests.py area_files), relative to root."""
         if a not in a_rel:
             a_rel[a] = tuple(osp.relpath(h, root).replace('\\', '/') for h in sorted(glob.glob(osp.join(root, 'kitlib', 'tests', '*', f"test_{a.replace('-', '_')}.py"))))
         return a_rel[a]
@@ -615,7 +614,7 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
             if t not in diffs:
                 c, o = diff(t, tree)
                 diffs[t] = ['?'] if c else o
-            tree_seen[t, a] = not any(f == '?' or (f in (*rel(a), *TEST_SHARED) or a in f_area.get(f, []) or named(a, f)
+            tree_seen[t, a] = not any(f == '?' or (re.fullmatch(rf"kitlib/tests/([^/]+|[^/]+/test_{a.replace('-', '_')}\.py)", f) or a in f_area.get(f, []) or named(a, f)
                                       or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f))) and code_changed(t, f) for f in diffs[t])   # strict: a kit file the pick never mapped
         return tree_seen[t, a]
     red = []
@@ -1449,7 +1448,7 @@ def _train_chunks(wt, areas):
         if rec:
             train_state(lambda s: s.pop('hangStops', None))
         if r.code not in (0, 1) or not rec:
-            tail = (err.splitlines() or [''])[-1][:200]
+            tail = next((x for x in (r.out or '').splitlines() if x.startswith('TREE-MOVED')), '')[:200] or (err.splitlines() or [''])[-1][:200]
             raise TrainStop(f"kit_tests.py --area {','.join(part)}: exit {r.code}, no area record{f' ({tail})' if tail else ''} (see {osp.join(main_path('logs'), 'land-train.log')})")
         failed |= {a for a in part if rec['areas'].get(a) != 'pass'}
     return failed
@@ -1707,14 +1706,14 @@ def weekly_tests(idle):
             s['cut'] = 'queued' if queued else 'machine restart'
             if queued:
                 out.append(f'kit tests ({kind}): skipped, queued behind another kit-tests run; due again at the next idle beat')
-        elif tail.startswith('0 failure'):
+        elif tail.startswith('0 failure') and not any(x.startswith('TREE-MOVED') for x in log):   # a moved run's green holds for no tree
             if not ess:
                 s['greenAt'] = s.get('start')
             s['essTree'] = str(s.get('tree') or '')
             _answer_ask(fs, s)
         else:
             _answer_ask(fs, s)
-            out.append(f"kit tests ({kind}): {tail or 'no total (crashed)'}, {len([x for x in log if x.startswith('  [')])} failed check(s): {lf}")
+            out.append(f"kit tests ({kind}): {tail or 'no total (crashed)'}{' (TREE-MOVED: not counted)' if tail.startswith('0 failure') else ''}, {len([x for x in log if x.startswith('  [')])} failed check(s): {lf}")
         jsonio.write_atomic(sf, json.dumps(s, separators=(',', ':')))
     s = s if isinstance(s, dict) else {}
     if not idle or (s and proc.pid_alive(s.get('pid'), s.get('start'))):

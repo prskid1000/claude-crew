@@ -19,7 +19,7 @@ Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WAR
  holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (kit copies hard-link read-only .py / git objects; KitTemplate.check guards writes).
  Coverage (tests.policy.kit, crafty testing.md Test policy): a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions
  (KIT_COV_DIR: conftest.py registers CovPlugin) and updates the map (kitbag.py tests coverage --build: the areas run, the rest kept).
-Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP).
+Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP) · 5 green but not recorded: files changed mid-run (TREE-MOVED), rerun.
 Sections: L47 areas and pick · L183 slots · L231 run and junit · L260 logs and receipts · L447 coverage · L522 main
 """
 import contextlib, datetime, json, os, re, subprocess, sys, tempfile, time
@@ -753,7 +753,7 @@ def _run(argv, out):
         out(f'pytest temp kept {FAIL_TEMP_HOURS} h: {rt}')
     else:
         rm_tree(rt)
-    return 1 if fails else 0
+    return 1 if fails else 5 if moved else 0
 
 
 if __name__ == '__main__':
