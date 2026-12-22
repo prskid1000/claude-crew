@@ -6,8 +6,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
 Sections: L22-60 helpers · L63-79 health · L82-152 mirrors · L155-323 org layer · L326-415 browser policy · L418-613 impact gate ·
-  L616-699 prepush · L702-848 land · L851-1511 land train · L1514-1632 weekly tests · L1635-1662 state lint ·
-  L1665-1718 precommit · L1721-1915 health verb"""
+  L616-699 prepush · L702-848 land · L851-1512 land train · L1515-1633 weekly tests · L1636-1663 state lint ·
+  L1666-1719 precommit · L1722-1916 health verb"""
 import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
@@ -1048,6 +1048,7 @@ def land_board(agent, session, dir_, br, after, alone):
         return 3
     print(f'LAND BOARDED #{pos} {br} {head[:8]}{started}: the train lands it; leave this worktree as is. End your turn or keep working elsewhere:'
           ' a board msg brings LANDED <sha> (then crafty.py wt remove -Session <yours>) or BOUNCED <why> (fix, test, land board again); land status shows the train')
+    print(f'  to be woken on it: arm a Monitor (timeout_ms <= guard.warmSec) on `python -X utf8 <kit>/kitlib/bossy/bossy.py board inbox -Agent {agent}` before ending your turn')
     return 0
 
 

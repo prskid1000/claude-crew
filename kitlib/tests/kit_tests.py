@@ -528,7 +528,18 @@ def run_chunks(areas, o, out, runner=None):
 
 
 def run(argv=None, out=print):
-    """One run: returns the exit code (see the header)."""
+    """One run: returns the exit code (see the header); --slow's KIT_TESTS_SLOW is restored after (an in-process caller must not leak it)."""
+    before = os.environ.get('KIT_TESTS_SLOW')
+    try:
+        return _run(argv, out)
+    finally:
+        if before is None:
+            os.environ.pop('KIT_TESTS_SLOW', None)
+        else:
+            os.environ['KIT_TESTS_SLOW'] = before
+
+
+def _run(argv, out):
     import argparse
     ap = argparse.ArgumentParser(prog='kit_tests.py', add_help=True)
     ap.add_argument('--area', action='append', default=[])
