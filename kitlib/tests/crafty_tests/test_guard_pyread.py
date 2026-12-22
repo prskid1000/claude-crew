@@ -148,7 +148,7 @@ def test_reads_run_on_the_real_document(tmp_path):
     assert "a['id']" in gs.py_file_read(code, tmp_path.as_posix(), glob_save.format(code))['deny']
     doc = glob_save.replace('-c "{}"', "- <<'E'\n{}\nE").format(code)   # python - <<'E': its body is the code
     sf = lambda raw: gs.check_script_faults({'raw': raw, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
-    assert "a['id']" in sf(doc) and "a['id']" in sf("py - <<'A'\nprint(1)\nA\n" + doc)   # each body with its own segment
+    assert "a['id']" in sf(doc) and "a['id']" in sf("py - <<'A'\nprint(1)\nA\n" + doc) and "a['id']" in sf(doc.replace("- <<'E'", "- a.json <<'E'"))   # each body with its own segment; argv after -
     assert gs.py_file_read(code.replace('d=json.load', 'f=f\nd=json.load'), tmp_path.as_posix(), glob_save.format(code)) is None   # f set twice: no layout guess
     (tmp_path / 'x.py').write_text('', encoding='utf-8')
     assert sf("python x.py <<'E'\nprint(open('nm/p.json').read())\nE") is None   # a script's stdin is data

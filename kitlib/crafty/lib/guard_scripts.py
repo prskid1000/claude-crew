@@ -7,8 +7,8 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L31-446 helpers · L449-1609 json walk · L1612-1650 edits · L1653-2205 commands · L2207-2264 agent id ·
-  L2266-2316 reads · L2318-2988 base tools"""
+Sections: L31-446 helpers · L449-1609 json walk · L1612-1650 edits · L1653-2206 commands · L2208-2265 agent id ·
+  L2267-2317 reads · L2319-2989 base tools"""
 import base64
 import fnmatch
 import glob
@@ -2103,7 +2103,8 @@ def check_script_faults(a, verb=None):
                     return (f'kit guard: for {lv.group(1)} in ...: {fw} names no file, so bash passes it as typed and open(sys.argv[{j + 1}]) fails: '
                             f'drop the word, or skip it in the loop ([ -e "${lv.group(1)}" ] || continue) (script-fault path-missing).')
         pargs = re.sub(r'(^|\s)-[XW]\s+\S+', ' ', ' '.join(bash_words(re.sub(r'<<doc[^\n]*', '', seg))[wi + 1:])).split() if seg_docs else []
-        pd = (seg_docs[0] if is_bash and seg_docs and re.match(r'python[\d.]*$', leaf) and all(w.startswith('-') for w in pargs)
+        nf = next((w for w in pargs if w == '-' or not w.startswith('-')), '-')   # the first non-option word: '-' or none = stdin is code
+        pd = (seg_docs[0] if is_bash and seg_docs and re.match(r'python[\d.]*$', leaf) and nf == '-'
               else None)   # python [-flags] [-] <<E: its body is the code; a script's stdin is data (faults 2026-12-22)
         if is_bash and (pc := py_code(words) or pd) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
             return nm
