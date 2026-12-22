@@ -13,7 +13,7 @@ config keys) are only proposed: --apply writes one batch and prints its decide a
 indexes and produced texts are only proposed. Each cut goes to <state>/forgotten/<kind>/<date>.md (`--restore <id>` puts it
 back); a kind's archive lives 7 days, doubled per restore up to 90, halved after a window with none; --purge deletes the rest.
 Exit codes: 0 fits / done · 1 still over cap, or a confirm refused · 2 usage error.
-Sections: L28-67 model · L69-192 items · L194-236 plan · L238-444 archive · L446-473 hooks
+Sections: L28-72 model · L74-197 items · L199-241 plan · L243-449 archive · L451-478 hooks
 """
 import ast, contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -49,6 +49,11 @@ def _rel(path):
     except ValueError:   # another drive
         return None
     return None if r.startswith('..') else r
+
+def _raw(path):
+    """A file's text, line endings kept, the handle closed (bad UTF-8 raises, as before)."""
+    with open(path, encoding='utf-8', newline='') as fh:
+        return fh.read()
 
 def _cost(kind, line):
     return words(line) if kind == 'prose' else 1 if kind == 'memory' else len(line.encode('utf-8')) // 4
@@ -202,7 +207,7 @@ def plan(path, flags, now=None):
     cap, unit = _cap(kind, rel, flags)
     if cap is None:
         return {'error': unit}
-    raw = open(path, encoding='utf-8', newline='').read()
+    raw = _raw(path)
     L = raw.replace('\r\n', '\n').split('\n')
     times = _blame(path, len(L) - (L[-1] == ''), now) + [now] if kind in ('doc', 'code') else [now] * len(L)
     unused = int(flags.get('--unused-days') or UNUSED_DAYS)
@@ -276,7 +281,7 @@ def restore(xid, now):
         if m.group(1) != xid:
             continue
         path = m.group(2) if osp.isabs(m.group(2)) else osp.join(KIT_DIR, m.group(2))
-        raw = open(path, encoding='utf-8', newline='').read() if osp.isfile(path) else ''
+        raw = _raw(path) if osp.isfile(path) else ''
         eol = '\r\n' if '\r\n' in raw else '\n'
         L = raw.replace('\r\n', '\n').split('\n')
         was, after = int(m.group(3)), m.group(4)
@@ -358,7 +363,7 @@ def confirm(b, did, now):
     ans, rec = None, None
     logs = dict.fromkeys([log_file('decisions-log'), kit_path('decisions-log', kit=main_clone(KIT_DIR))])   # a kit worktree: the live clone's decisions
     for lf in [x for x in logs if osp.isfile(x)]:
-        for l in open(lf, encoding='utf-8').read().splitlines():
+        for l in _raw(lf).splitlines():
             with contextlib.suppress(ValueError):
                 o = json.loads(l)
                 if o.get('id') == did and o.get('event') == 'answered':
@@ -374,7 +379,7 @@ def confirm(b, did, now):
         os.remove(pf)
         print(f'kept: the owner answered "{ans}"; batch {b} dropped')
         return 0
-    raw = open(batch['path'], encoding='utf-8', newline='').read()
+    raw = _raw(batch['path'])
     L = raw.replace('\r\n', '\n').split('\n')
     xs = []
     for it in batch['items']:

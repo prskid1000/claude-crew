@@ -1,6 +1,6 @@
 """The document engine core: definitions (skills/bossy/assets/formats.json + overrides), conditions, the detail dial and
 render (markdown | html). Commands, existing-text merges and golden checks: kitlib/bossy/kitbag_docs.py (`kitbag.py doc`).
-Sections: L14-80 model · L83-145 conditions · L148-198 detail · L201-313 render
+Sections: L14-100 model · L103-165 conditions · L168-218 detail · L221-333 render
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import json, math, re
 import os.path as osp
@@ -78,6 +78,26 @@ def get(data, path):
 
 def empty(v):
     return v is None or v == '' or v == [] or v == {}
+
+
+def writing_standards(kit=None):
+    """templates.md "Writing standards" -> ({kind: {purpose, format, limits, required}}, [banned regex]): kitbag.py prose, finalize caps."""
+    try:
+        with open(osp.join(kit or KIT_DIR, 'skills', 'crafty', 'references', 'templates.md'), encoding='utf-8', errors='replace', newline='') as fh:
+            t = fh.read().replace('\r\n', '\n')
+    except OSError:
+        t = ''
+    m = re.search(r'^##\s+Writing standards.*?$(.*?)(?=^##\s|\Z)', t, re.S | re.M)
+    sec, kinds = m.group(1) if m else '', {}
+    for row in sec.split('\n'):
+        c = [x.strip() for x in row.strip().strip('|').split('|')]
+        if len(c) == 5 and c[0] not in ('Kind', '---') and not c[0].startswith('-'):
+            kinds[c[0]] = {'purpose': c[1], 'format': c[2], 'limits': c[3], 'required': [] if c[4] in ('—', '-', '') else c[4].split()}
+    m = re.search(r'Banned everywhere:(.*?)(?:\n\n|\n\|)', sec, re.S)
+    banned = [r'\b' + re.escape(b) + r'\b' for b in re.findall(r'"([^"]+)"', m.group(1))] if m else []
+    if m and 'greetings' in m.group(1):
+        banned += [r'^\s*(?:hi|hello|hey|dear)\b', r'\bthank(?:s| you)\b']
+    return kinds, banned
 
 
 # ---- conditions: relevance rules (`when` / `needs`) on the data, no code

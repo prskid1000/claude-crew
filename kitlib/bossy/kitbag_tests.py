@@ -15,13 +15,12 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L26-128 store · L130-329 stability · L331-421 record · L423-586 audit · L588-1040 policy ·
-  L1042-1073 lint TEST-REAL (owner 2026-12-04) · L1075-1093 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1095-1206 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-328 stability · L330-420 record · L422-585 audit · L587-1031 policy ·
+  L1033-1064 lint TEST-REAL (owner 2026-12-04) · L1066-1084 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L1086-1197 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
 import os.path as osp
-from collections import defaultdict
 
 # ---- store: the one append-only file in the main clone's .state
 OWNER_RX = re.compile(r'(?i)\bowner\b|hard rule|\brule-[a-z]|standing rule')   # a test's comment or docstring citing an owner or hard rule
@@ -128,6 +127,14 @@ def rotate(path, rows, w, now):
     return keep
 
 # ---- stability: per area and per check, over the learned window
+def flaky_tree(runs):
+    """True when one tree (run[1]) both passed and failed (run[2]) among runs."""
+    trees = {}
+    for r in runs:
+        if r[1]:
+            trees.setdefault(r[1], set()).add(r[2])
+    return any(len(v) == 2 for v in trees.values())
+
 def judge(runs, w, now):
     """runs: [(at, tree, ok)] oldest first -> (state, window runs). young: under stableRuns runs or stableDays days of history."""
     if not runs:
@@ -136,11 +143,7 @@ def judge(runs, w, now):
     win = [r for r in runs if r[0] >= start]
     if len(win) < w['runs']:
         win = runs[-w['runs']:]
-    trees = {}
-    for at, tr, ok in win:
-        if tr:
-            trees.setdefault(tr, set()).add(ok)
-    if any(len(v) == 2 for v in trees.values()):
+    if flaky_tree(win):
         return 'flaky', win
     if not runs[-1][2]:
         return 'failing', win
@@ -158,11 +161,14 @@ def classes(src, w, end):
     for runs in src.values():
         rs = [x for x in runs if x[0] < end]
         if rs:
-            st = judge([x[:3] for x in rs], w, end)[0]
-            secs = [x[3] for x in rs if x[3] is not None][-w['runs']:]
-            cls[st]['n'] += 1
-            cls[st]['s'] = round(cls[st]['s'] + (statistics.fmean(secs) if secs else 0.0), 1)
+            tally(cls, judge([x[:3] for x in rs], w, end)[0], rs, w)
     return cls
+
+def tally(cls, st, runs, w):
+    """Count one key in class st of cls, adding its mean seconds over its last stableRuns timed runs."""
+    secs = [x[3] for x in runs if x[3] is not None][-w['runs']:]
+    cls[st]['n'] += 1
+    cls[st]['s'] = round(cls[st]['s'] + (statistics.fmean(secs) if secs else 0.0), 1)
 
 def by_day(by_a, by_c, w, now, ca=None):
     """Kit health rows (owner 2026-12-03), per local day of the last 7 with a run: runs (kit-tests runs), areas (area runs),
@@ -263,20 +269,13 @@ def stats(kit=None, rows=None, now=None):
     since7 = now - datetime.timedelta(days=7)   # param-ok: flaky7 = 7 days by name
     state = {'areas': {}, 'checks': {}}
     for kind, src in (('areas', by_a), ('checks', by_c)):
-        cls = {k: {'n': 0, 's': 0.0} for k in ('stable', 'flaky', 'failing', 'active', 'young')}
+        cls = {k: {'n': 0, 's': 0.0} for k in CLASSES}
         for key, runs in src.items():
-            t7 = {}   # the 7-day flaky list: one tree failed and passed in the last 7 days, whatever the window
-            for at, tr, ok, _ in runs:
-                if tr and at >= since7:
-                    t7.setdefault(tr, set()).add(ok)
-            if any(len(v) == 2 for v in t7.values()):
+            if flaky_tree([r for r in runs if r[0] >= since7]):   # the 7-day flaky list: one tree failed and passed in the last 7 days, whatever the window
                 out['flaky7'][kind].append(key if kind == 'areas' else f"{ca.get(key, '')} · {names.get(key, key)}")
             st, win = judge([x[:3] for x in runs], w, now)
             state[kind][key] = st
-            secs = [x[3] for x in runs if x[3] is not None][-w['runs']:]
-            mean = statistics.fmean(secs) if secs else 0.0
-            cls[st]['n'] += 1
-            cls[st]['s'] = round(cls[st]['s'] + mean, 1)
+            tally(cls, st, runs, w)
             if st in ('flaky', 'failing'):
                 out['fix'].append({'kind': st, 'area': key if kind == 'areas' else ca.get(key, ''), 'check': '' if kind == 'areas' else names.get(key, key),
                                    'fails': sum(1 for x in win if not x[2]), 'runs': len(win)})
@@ -701,12 +700,7 @@ def build_map(raw, project='kit', tree='', kit=None, known=None):
     if project == 'kit':   # the counts the dashboard shows (proposals need the flow graph: once here, not per sweep)
         pr = proposals(kit, out, known=known)
         out['summary'] = dict({k: len(v) for k, v in pr.items()}, empty=sum(1 for v in tests.values() if not v))
-    p = map_path(project, kit)
-    os.makedirs(osp.dirname(p), exist_ok=True)
-    tmp = f'{p}.{os.getpid()}.tmp'
-    with open(tmp, 'w', encoding='utf-8') as fh:
-        json.dump(out, fh, separators=(',', ':'))
-    os.replace(tmp, p)
+    jsonio.write_atomic(map_path(project, kit), json.dumps(out, separators=(',', ':')))
     return out
 
 _MAP = {}
@@ -731,11 +725,12 @@ def changed_units(kit, data, path, mb, skip=()):
     fl = plugin('flow')
     files = [f['id'] for f in data['files']]
     fi = files.index(path) if path in files else -1
-    fns = [nd for nd in data['nodes'] if nd[2] == fi and nd[1] == 'fn' and nd[6]]
+    nodes = data['nodes']
+    fns = fl.fns_of(nodes, fi)
     out = {}
     for ln in (x for x in fl.hunk_lines(kit, mb, path) if x not in skip):
-        hold = [nd for nd in fns if nd[3] <= ln <= nd[6]]
-        u = f"{path}#{str(min(hold, key=lambda nd: nd[6] - nd[3])[0]).removesuffix('()')}" if hold else f'{path}#(main)'
+        hold = fl.fns_at(nodes, fns, ln)
+        u = f"{path}#{str(nodes[fl.innermost(nodes, hold)][0]).removesuffix('()')}" if hold else f'{path}#(main)'
         out[u] = out.get(u, 0) + 1
     return out
 
@@ -779,7 +774,6 @@ def doc_skip(new_src, old_src, diff_u0):
                 skip.update(ln for ln in range(ns, ns + nc) if ln in new_doc)
     return skip
 
-AREA_F = re.compile(r'kitlib/tests/\w+/test_(\w+)\.py$')
 _GUARD = {}
 
 def guard_areas(kit):
@@ -798,8 +792,9 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
     cu = changed_units(kit, data, path, mb)
     if not cu or any(u not in m['by'] for u in cu):
         return None
-    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {AREA_F.match(f).group(1).replace('_', '-') for f in texts if AREA_F.match(f)})
-    named = set(plugin('flow').named_areas(texts, path))   # coverage drops only graph-only areas (a child process run is not traced)
+    fl = plugin('flow')
+    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {a for f in texts if (a := fl.area_of(f))})
+    named = set(fl.named_areas(texts, path))   # coverage drops only graph-only areas (a child process run is not traced)
     un = sorted(set(whole) - set(m['area'].values()))
     if not hit or len(hit) > cap or len(un) > cap:   # nothing ran it / a hub / most areas never captured: the name / graph pick
         return None
@@ -863,8 +858,8 @@ def verb_runs(data, fi, fn, src, at):
         refs = [i for i, ln in enumerate(lines, 1) if rx.search(ln.split('#', 1)[0]) and not re.match(r'\s*(async\s+)?def\s', ln)]
         for i in [i for i in refs if (m := re.match(r'([A-Z_][A-Z0-9_]*)\s*=', lines[i - 1]))]:   # RULES = [fn]: the readers of RULES
             refs += [j for j, ln in enumerate(lines, 1) if j != i and re.search(r'(?<![\w.])' + m.group(1) + r'(?!\w)', ln.split('#', 1)[0])]
-        todo = {min(hold, key=lambda k: nodes[k][6] - nodes[k][3]) for ln in refs
-                if (hold := [k for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and nd[6] and nd[3] <= ln <= nd[6] and k not in own])}
+        fns = [k for k in fl.fns_of(nodes, fi) if k not in own]
+        todo = {fl.innermost(nodes, hold) for ln in refs if (hold := fl.fns_at(nodes, fns, ln))}
     seen, depth = set(), {k: 1 for k in todo}
     while todo and len(seen) < 400:
         k = todo.pop()
@@ -887,11 +882,7 @@ def diff_gap(kit, data, texts, changed, mb):
     the rename's one-time proof), gap (none of these). Docstring, comment and blank lines are no code lines (doc_lines)."""
     m, fl = load_map('kit', kit), plugin('flow')
     at, nodes, files = fl.area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
-    if '_inn' not in data:   # the same inbound index pick_areas builds
-        data['_inn'] = defaultdict(set)
-        for e in data['edges']:
-            if e[2] != 'has':
-                data['_inn'][e[1]].add(e[0])
+    inn = fl.inbound(data)
     out = {'lines': 0, 'covered': 0, 'named': 0, 'renamed': 0, 'moved': 0, 'gap': 0, 'units': [], 'renames': {}}
     code = [f for f in changed if f.endswith(CODE_EXT) and not f.startswith('kitlib/tests/') and osp.isfile(osp.join(kit, f))]
     was_src = {}
@@ -910,7 +901,7 @@ def diff_gap(kit, data, texts, changed, mb):
             new_src = fh.read()
             old_src = fl.git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
             doc = doc_skip(new_src, old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
-        hunks = [(int(h[1]), int(h[2] or 1)) for h in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', diff or '', re.M)]
+        hunks = fl.hunks(diff)
         gone = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}
         # a pure deletion of whole defs adds no code line; one inside a surviving body removes logic: still counted
         cut = {s for s in gone if not any(nd[3] <= s < nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
@@ -918,7 +909,7 @@ def diff_gap(kit, data, texts, changed, mb):
             fn = u.split('#', 1)[1]
             out['lines'] += n
             callers = [nodes[c] for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn
-                       for c in data['_inn'][k] if nodes[c][1] in ('fn', 'cmd')] if fn != '(main)' else []
+                       for c in inn[k] if nodes[c][1] in ('fn', 'cmd')] if fn != '(main)' else []
             if m and (u in m['by'] or old and f'{old}#{fn}' in m['by'] or fn in was and f'{old or f}#{was[fn]}' in m['by']
                       or (mb and moved_unit(kit, mb, m, f, fn, new_src))):   # moved unchanged from another file: covered under its old path
                 out['covered'] += n
@@ -1006,7 +997,7 @@ def cmd_policy(flags):
     d = osp.abspath(flags['--dir']) if isinstance(flags.get('--dir'), str) else KIT_DIR
     base = flags.get('--base') if isinstance(flags.get('--base'), str) else 'origin/main'
     p, fl = policy(project), plugin('flow')
-    mb = git(d, 'merge-base', 'HEAD', base, timeout=kit_param('flow.gitTimeoutSec'))[1].strip() or 'HEAD'
+    mb = fl.merge_base(d, base, 'HEAD')
     changed = [f for f in git(d, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, timeout=kit_param('flow.gitTimeoutSec'))[1].split('\n') if f]
     res = {'project': project, 'dir': d, 'on': p['on'], 'policy': p, 'base': base, 'changed': len(changed)}
     m = load_map(project) if osp.normcase(d) == osp.normcase(KIT_DIR) else None
@@ -1160,7 +1151,7 @@ def warn_hook(k):
 # ---- command
 def cmd_tests(a):
     """CLI handler for `kitbag.py tests` (record, stats, audit, policy, coverage)."""
-    flags, rest = parse_opts(a, {'--out', '--commits', '--project', '--dir', '--base', '--build', '--tree'})
+    flags, rest = parse_opts(a, ARGS['tests'][1])
     verb = rest[0] if rest else ''
     if verb == 'record':
         if flags.get('--import'):

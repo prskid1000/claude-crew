@@ -17,7 +17,7 @@ also --decision, as settings set); a machine-layer (kit.local.json) value of the
 (SETUP.md "Summary"), --apply writes it per layer (org, personal, machine); --change asks set keys too.
 use / previous with a live run (board): its pinned steps (launch -Self record) re-resolve, one LIVE line each.
 Exit codes: 0 ok · 1 refused (run: no pinned record; apply: open questions or a refusal) · 2 usage.
-Sections: L29-171 modes · L174-247 runs · L250-349 setup · L352-691 groups
+Sections: L29-172 modes · L175-248 runs · L251-350 setup · L353-695 groups
 """
 import json, os, re, sys
 import os.path as osp
@@ -29,11 +29,12 @@ if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here
 # ---- modes: built-ins, plan, use, save
 # the built-in modes, one standard practice each (owner 2026-12-08: "standard modes + custom"); autonomous = the active
 # mode's keys removed (today's flow; the person's own keys stay)
+_BDD = next((p, k) for k, p in plugin('settings').NEEDS.items() if k[1] == 'bdd')   # (spec pair, tests pair): bdd needs its partner
 BUILT_IN = {
     'autonomous': {'doc': "autonomous (today's default): agents code, test, review and merge", 'set': {}},
     'tdd': {'doc': 'test-driven development: failing tests first (red), then code to green, then refactor', 'set': {'steps.dev.tests': 'test-first'}},
     'bdd': {'doc': 'behaviour-driven development: a spec of Given/When/Then scenarios first, tests from them (red), then code',
-            'set': {'steps.dev.spec': 'spec-first', 'steps.dev.tests': 'bdd'}},
+            'set': dict(_BDD)},
     'spec-driven': {'doc': 'spec-driven development: a spec and design before code, tests after the code', 'set': {'steps.dev.spec': 'spec-first'}},
     'code-review': {'doc': 'pull-request flow: a person reviews the MRs before merge; agents never merge',
                     'set': {'steps.dev.reviewPerson': 'on', 'steps.dev.merge': 'mr-only'}},
@@ -145,7 +146,7 @@ def apply_changes(changes, active, previous, why, decision='', applied=()):
     olds = st.write_keys(path, {**changes, 'workModes.active': active, 'workModes.previous': previous, 'workModes.applied': sorted(applied or [])})
     for key, to in changes.items():
         kitlog('params-changes', 'change', {'key': key, 'ctx': 'user', 'from': olds.get(key), 'to': None if to is st.REMOVE else to,
-                                            'why': why + (f' decision {decision}' if decision else ''), 'who': os.environ.get('KIT_AGENT') or 'cli', 'via': 'mode'})
+                                            'why': why + (f' decision {decision}' if decision else ''), 'who': st.who_of('mode'), 'via': 'mode'})
     return path
 
 
@@ -627,7 +628,10 @@ def setup_apply(ans, change=False, decision=''):
 def interview(raw='', change=False, mode='questions', decision='', js=False):
     """questions: the next round as JSON (<= 4, in order); plan: the summary lines; apply: write. raw = answers JSON text or file."""
     try:
-        ans = json.loads(open(raw, encoding='utf-8').read() if raw and osp.isfile(raw) else raw or '{}')
+        if raw and osp.isfile(raw):
+            with open(raw, encoding='utf-8') as fh:
+                raw = fh.read()
+        ans = json.loads(raw or '{}')
     except (OSError, ValueError) as e:
         return 2, [f'interview --answers: not JSON ({e})']
     ans = ans if isinstance(ans, dict) else {}

@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
   L382-1071 load · L1073-1650 lint · L1652-1991 lint command · L1993-2123 audit · L2125-2157 registry · L2159-2216 runOn ·
-  L2218-2304 tools · L2306-3071 parity · L3073-3351 arch lint · L3353-3495 prose · L3497-3694 code · L3696-3936 sections ·
-  L3938-4012 budget · L4014-4278 migrate · L4280-4420 plugins · L4422-4615 state lint · L4617-4684 main"""
+  L2218-2304 tools · L2306-3071 parity · L3073-3351 arch lint · L3353-3482 prose · L3484-3681 code · L3683-3923 sections ·
+  L3925-3999 budget · L4001-4265 migrate · L4267-4407 plugins · L4409-4602 state lint · L4604-4671 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3360,20 +3360,7 @@ REQ_RX = {'link': r'https?://\S+|\b[\w.-]+[!#]\d+\b|\b(?:MR|PR)\s*!?#?\d+',
   'verdict': r'\b(?:PASS|FAIL|BLOCKED|PASS_WITH_NOTE|NOT_TESTED)\b', 'today': r'(?m)^[^\w\n]*Today:[^\w\n]*\w',   # owner 2026-11-25: understand first
   'conv': r'^(?:feat|fix|refactor|perf|docs|test|chore|build|ci|style|revert)(?:\([^)]+\))?!?: \S'}
 
-def writing_standards(kit):
-    """templates.md "Writing standards" -> ({kind: {format, limits, required}}, [banned regex])."""
-    t = read(osp.join(kit, 'skills', 'crafty', 'references', 'templates.md'))
-    sec = section(t, 'Writing standards') or ''
-    kinds = {}
-    for row in sec.split('\n'):
-        c = [x.strip() for x in row.strip().strip('|').split('|')]
-        if len(c) == 5 and c[0] not in ('Kind', '---') and not c[0].startswith('-'):
-            kinds[c[0]] = {'purpose': c[1], 'format': c[2], 'limits': c[3], 'required': [] if c[4] in ('—', '-', '') else c[4].split()}
-    m = re.search(r'Banned everywhere:(.*?)(?:\n\n|\n\|)', sec, re.S)
-    banned = [r'\b' + re.escape(b) + r'\b' for b in re.findall(r'"([^"]+)"', m.group(1))] if m else []
-    if m and 'greetings' in m.group(1):
-        banned += [r'^\s*(?:hi|hello|hey|dear)\b', r'\bthank(?:s| you)\b']
-    return kinds, banned
+from _kit.docs import writing_standards   # noqa: E402  (templates.md limits, one reader: pokey finalize reads them in-process)
 
 def prose_parts(text):
     """(prose lines without fenced code, sections {name: [lines]}) of a Markdown text."""
