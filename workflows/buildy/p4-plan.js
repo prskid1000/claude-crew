@@ -115,7 +115,7 @@ const keepLocal = (b, r5) => (r5 && ltOf(b || {}).status === 'NONE' && ['NONE', 
 const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 1, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
 const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
 const LOOPED = new Set(), loopFirst = (a, x) => (LOOP_OFF(a) || NO_LOOP_KINDS.includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
-const HANDOFFS = 8, spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
+const spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
 async function localLoop(a, r, retries, stage) {
  for (let h = 0; r && r.handoff && !r.budgetStopped && h < HANDOFFS; h++) {
   say(a, `HANDOFF at its budget (${r.handoff}): a fresh devy continues`)

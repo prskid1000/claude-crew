@@ -52,8 +52,9 @@ if (!A.mandate || !A.mandate.length) log('WARNING: no args.mandate (owner words)
 const RUN = A.run || 'buildy-' + (A.brief.split(/[\\/]/).pop().toLowerCase().replace(/\.md$/, '').match(/[a-z0-9]+/g) || ['wave']).slice(0, 3).join('-')
 let LEARN = true   // steps.dev.learn from CONFIG (takeConfig)
 const PHASED = A.phases !== false && MODE !== 'resume'
-// 9 min pipes slices; 1 min decide wait slices (one foreground 1-min call per step, the loop reruns it)
-let WAIT_SLICES = 34, ASK_SLICES = 300, ENV_FIX_CYCLES = 2
+// PIPE_MIN pipes slices (a serial merge waits MERGE_SLICES); 1 min decide wait slices (one foreground 1-min call per step, the loop reruns it)
+const PIPE_MIN = 9, MERGE_SLICES = 7
+let WAIT_SLICES = 34, ASK_SLICES = 300, ENV_FIX_CYCLES = 2, HANDOFFS = 8   // HANDOFFS: buildy.maxHandoffs (CONFIG)
 let HOLD = [], HOLD_NOTE = ''
 const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []).map((x) => String(x).toLowerCase().replace(/\/+$/, '').split('/').pop()))]
  HOLD_NOTE = HOLD.length ? `\nMERGE HOLD: never merge or schedule MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (a person merges): open, merged=false, "held for approval".` : '' }; hold(A.holdMerge)
@@ -157,7 +158,8 @@ function takeConfig(out) {
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
  CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule
  hold(c.holdMerge)
- WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300)); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
+ WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / PIPE_MIN); ASK_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300)); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
+ if (Number.isFinite((c.maxHandoffs || {}).buildy)) HANDOFFS = c.maxHandoffs.buildy
  LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.dev.learn', null, 'on')]   // args.learn: a run pin in CONFIG (usage.workflow_steps)
 }
 // a mode use mid-run (LIVE line) re-pins the run's steps: reloaded once, when the first area reaches Review

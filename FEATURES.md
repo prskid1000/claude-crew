@@ -118,7 +118,7 @@ Sorted by area; in Values the default comes first.
 | `steps.test.verify` | test | on / off | org | independent re-test of each FAIL (class b) | test, lead | | |
 | `steps.test.noteAudit` | test | on / off | org | audit of pass-with-note checks | test, lead | | |
 | `steps.test.strongRetry` | test | on / off | org | one stronger retry of untested checks | test, lead | | |
-| `steps.test.retestUntested` | test | on / off | org | one more round when over 25% came back NOT_TESTED | test, lead | | |
+| `steps.test.retestUntested` | test | on / off | org | one more round when over qa.retestShare (25%) came back NOT_TESTED | test, lead | | |
 | `steps.test.cleanup` | test | on / off | org | run-end cleanup step | test, lead | | |
 | `steps.test.learn` | test | on / auto / off | org | run-end lesson signals | test, lead | | |
 | `process.humanDocUiOnly` | test | true / false | org | human testing docs: screen clicks only | test, lead | | |
