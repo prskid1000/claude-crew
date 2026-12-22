@@ -3,8 +3,8 @@ Sections: L25-31 Test policy · L33-46 Impact map · L48-65 Preflight · L67-81 
 
 Readers: devy steps 2, 4-5; revy kinds mr, kit, config.
 
-- **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after; kit:
-  AGENTS.md "Corrections"); integration/API tests for endpoints touched; no new tests for
+- **Ship:** unit tests for new/changed code-level logic; a fixed logic bug adds its missing case to the feature's test, never
+  a test per bug (red before, green after; owner 2026-12-09); integration/API tests for endpoints touched; no new tests for
   UI-only changes, prose, config, docs or wiring (their proof: build, lint, screenshots, the local loop).
   Never weaken, skip or delete a test to pass.
 - **Shape:** arrange / act / assert; one behaviour per test; names `should_<behaviour>_when_<condition>` (or the repo's

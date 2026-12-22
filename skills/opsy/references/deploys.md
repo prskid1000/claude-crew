@@ -8,7 +8,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 - A yes: DEPLOY GO, once (a `used` event ends it). A pin (`-Commit` / `-Mrs`, or a commit / MR ref in the answer) covers only
   those: `decide check`, `deploy merge | run | schedule` refuse the rest; a commit pin every other repo too.
 - Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
-  target has no interval: it deploys on every merge.
+  target has no interval: it deploys on every merge (owner 2026-12-11).
 - The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Source chat|askuser`) and spawns `opsy`
   with its id (router R7), which runs these steps at once, end to end, no question back:
 
@@ -45,7 +45,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      the whole pipeline, build / deploy split; the deploy log's `timing` lines), edges (`repos[].role` producer -> consumer, `deploys[].after`, `-After` / `-Strict`) and limits
      (`deploy.schedule` maxParallel, `deploys[].lock`); a consumer finishes at or just after its producer goes live; no
      history: it waits for live.
-   - A producer's migrations in the batch set the edge: breaking (drop, rename, type change, not null,
+   - A producer's migrations in the batch set the edge (owner 2026-11-25): breaking (drop, rename, type change, not null,
      delete; `deploy.schedule.breakingMigrationRx`) = strict (starts only once the producer's deploy succeeded, never on
      the predicted clock), additive (add column / table / index) = the p50 edge (runs in parallel).
    - `deploy watch -Env <env> -Started <name | target>=<sha>`: one bounded loop; a gate re-planned on elapsed time (past p90:
@@ -76,7 +76,7 @@ tag, manual, laneApk, command (`{ isDeployed, lastDeploy, isRunning, restart, de
 `deploys[].production`, else `deploy.productionPattern` (no default); a production target moves no task to inTest unless a
 row of it has `deploys[].inTest: true` (a critical env testers check: live there is enough).
 
-## Full
+## Full (owner 2026-11-27)
 `deploy <env> full` or "full deployment" (the recorded answer keeps `full`; `decide check` WORD:
 `mode: full`; a pin wins) = the whole source branch, no per-MR batch:
 1. Each repo's `deploys[]` row of the env: `deploy merge -Repo <checkout> -To <target> -Mr -Decision <id>`, no -Mrs (source

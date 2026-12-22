@@ -331,9 +331,10 @@ def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys):
     ad = importlib.import_module('kitbag').plugin('admin')
     monkeypatch.setattr(ad, 'start_rows', lambda k: [('devy', 210, 1), ('steppy', 10, 1)])
     monkeypatch.setattr(ad, 'load', lambda kit: None)
+    monkeypatch.setattr(ad, 'preload_tokens', lambda k: {'devy': 40})   # devy's `skills: crew` loads whole per step; steppy preloads none
     monkeypatch.setattr(ad, 'workflow_calls', lambda kit: [{'wf': 'buildy', 'agentType': t, 'tokens': 5} for t in ('devy', 'steppy', 'steppy')])
     assert ad.cmd_cost(['--json']) == 0
-    assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 230, 'files': 15, 'total': 245}
+    assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 270, 'files': 15, 'total': 285}
 
 
 def test_start_note_without_role_or_session_refused(kit_env):

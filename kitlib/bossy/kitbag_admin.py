@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23-68 helpers · L70-179 setup · L181-460 config · L462-669 recover · L672-721 release · L723-833 cost · L835-920 scan ·
-  L922-1218 faults · L1220-1339 popups · L1341-1374 characters · L1376-1527 tools · L1529-1624 org layer
+Sections: L23-68 helpers · L70-179 setup · L181-460 config · L462-669 recover · L672-721 release · L723-843 cost · L845-930 scan ·
+  L932-1228 faults · L1230-1349 popups · L1351-1384 characters · L1386-1537 tools · L1539-1634 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -805,9 +805,17 @@ def workflow_calls(kit):
         c['tokens'] = (c['bytes'] + 3) // 4
     return calls
 
+def preload_tokens(k):
+    """{agent: tokens of the skills its frontmatter `skills:` preloads}: a workflow step agent loads them whole."""
+    out = {}
+    for agent in manifest(k.dir).get('agents') or {}:
+        sk = (frontmatter(k.texts.get(f'agents/{agent}.md', '')).get('skills') or '').split(',')
+        out[agent] = sum((len((read(osp.join(k.dir, f'skills/{s.strip()}/SKILL.md')) or '').encode('utf-8')) + 3) // 4 for s in sk if s.strip())
+    return out
+
 def cmd_cost(a):
     """Start tokens (UTF-8 bytes / 4) per agent type (always-loaded files, agent definition, its skill, its step-0 notes)
-    plus each workflow run's prompts."""
+    plus each workflow run's prompts and each step's always-loaded files and preloaded skills."""
     flags, rest = parse_opts(a)
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
     calls = workflow_calls(kit)
@@ -815,9 +823,11 @@ def cmd_cost(a):
         for c in calls:
             print(f"{c['wf']:15} {c['label']:18} {c['agentType']:12} {c['model']:7} {c['effort']:6} {c['tokens']:6}")
         return 0
-    starts = start_rows(load(kit))   # the same numbers as lint START-BUDGET
+    k = load(kit)
+    starts = start_rows(k)   # the same numbers as lint START-BUDGET
     always = max((al for _, al, _ in starts), default=0)
-    by_agent = {agent: al for agent, al, _ in starts}   # an omitClaudeMd agent (steppy) loads less
+    pre = preload_tokens(k)
+    by_agent = {agent: al + pre.get(agent, 0) for agent, al, _ in starts}   # an omitClaudeMd agent (steppy) loads less
     rows = [{'agent': f'{agent} (start)', 'always': al, 'files': own} for agent, al, own in starts]
     for wf in sorted({c['wf'] for c in calls}):
         cs = [c for c in calls if c['wf'] == wf]

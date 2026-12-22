@@ -1,8 +1,8 @@
 # Features and switches
-Sections: L14-28 How to set a switch · L30-47 Map · L49-61 Coordination · L63-69 Build · L71-78 Test · L80-88 Deploy ·
-  L90-99 Guard · L101-107 Memory and notes · L109-111 Resources and gate · L113-118 Dashboard · L120-123 Mirrors ·
-  L125-133 Tracker and host adapters · L135-138 Phones · L140-143 Local env · L145-151 Roles · L153-161 Modes ·
-  L163-258 Switches · L260-278 Switches outside the settings catalog
+Sections: L14-28 How to set a switch · L30-40 Coordination · L42-48 Build and test · L50-55 Deploy · L57-66 Guard ·
+  L68-72 Memory and notes · L74-76 Resources and gate · L78-82 Dashboard · L84-85 Mirrors · L87-95 Tracker and host adapters ·
+  L97-100 Phones · L102-105 Local env · L107-113 Roles · L115-123 Modes · L125-220 Switches ·
+  L222-240 Switches outside the settings catalog
 
 Every kit switch, behaviour and adapter choice, by area. The setup interview (SETUP.md "Interview") reads "Roles", "Modes"
 and "Switches" at run time, so editing a row changes its questions.
@@ -27,25 +27,6 @@ and "Switches" at run time, so editing a row changes its questions.
   `tdd`, `bdd`, `spec-driven`, `code-review`, `qa-gated`, plus the ones in "Modes". One is active (`settings mode list`
   marks it; `settings mode show <name>` lists its keys). With no mode, each key stays as set.
 
-## Map
-```mermaid
-flowchart LR
-  kit((kit)) --> CO[coordination] & BU[build] & TE[test] & DE[deploy] & GU[guard] & ME[memory and notes]
-  kit --> RE[resources and gate] & DA[dashboard] & MI[mirrors] & AD[tracker and host adapters] & PH[phones] & LE[local env]
-  CO --> CO1[work modes] & CO2[crew models] & CO3[standing rules] & CO4[kit upkeep]
-  BU --> BU1[spec and tests] & BU2[review and CI] & BU3[merge] & BU4[gates] & BU5[precheck] & BU6[lessons] & BU7[maven]
-  TE --> TE1[test plans] & TE2[verify] & TE3[evidence]
-  DE --> DE1[deploy word] & DE2[deploy batch] & DE3[schedule and ssh]
-  GU --> GU1[hooks] & GU2[base tools] & GU3[write places] & GU4[env flags]
-  ME --> ME1[notes] & ME2[auto memory] & ME3[learning]
-  RE --> RE1[gate, leases, pool: learned]
-  DA --> DA1[flags] & DA2[server and timer]
-  MI --> MI1[kit mirrors]
-  AD --> AD1[git host and CI] & AD2[tracker] & AD3[reports and docs] & AD4[secrets, migrations]
-  PH --> PH1[phone lanes]
-  LE --> LE1[local loop]
-```
-
 ## Coordination
 - **Crew models** (`models.mode`, `models.runOn`): `local` and `mixed` need a local model server (`models.local.*`,
   `crafty.py local`); when none answers, local starts are refused. In `mixed`, `models.runOn` picks cloud or local per
@@ -56,36 +37,22 @@ flowchart LR
   `-Revoke <id>`; per person: `rules/standing-rules.local.md`). Never for deploy, data, prod, customer or
   `decide.neverAuto` words. A practice seen on 2 or more days (`lib/practice.py`) joins that daily ask (5 items): a yes
   saves a note, a no means it is never asked again.
-- **Kit upkeep** (`testing.cadence`, `tests.policy.kit.on`, `lint.refLegacy`): turned off, kit test picks are narrower and
-  lint skips REF-LEGACY.
 - Crew roles, skills and workflows have no off switch: the router or a step calls each. A step's switch skips a role.
 
-## Build
-`kitbag.py flow --steps dev` prints the step order your layers give. Each step has one key, used on every route.
-- **Spec and tests** (`steps.dev.spec`, `.tests`, `buildy.grouping`): `bdd` needs `spec-first` (lint SET-NEEDS).
-- **Review** `advisory`: findings become Follow-ups. **Merge** `mr-only`: agents only raise MRs. `holdMerge` lists repos a
-  person merges.
-- **Gates and prechecks** (`steps.dev.gate.<gate>`, `steps.dev.precheck.<CHECK>`): `block`, `warn` (printed) or `off`.
-- View them: `kitbag.py settings list --group "Steps / buildy"`.
-
-## Test
-`kitbag.py flow --steps test` prints the step order.
-- **Test plans** (`testing.strategy.<kind>`, `testing.riskFloor`, `testing.missingValueCase`): risky items (money, data
-  writes, migrations, auth) get their own check.
-- **Verify** (`steps.test.verify`, `.noteAudit`, `.strongRetry`): turned off, a FAIL says "not re-tested" (a [Bug] is
-  still raised), notes stay as written and untested checks stay untested.
-- **Evidence** (`testTraffic.mark`): turned off, test traffic counts as user traffic.
-- View them: `kitbag.py settings list --group "Steps / testy"`.
+## Build and test
+`kitbag.py flow --steps dev|test` prints the step order your layers give; each step has one key, used on every route.
+Groups: `kitbag.py settings list --group "Steps / buildy"` (or `"Steps / testy"`).
+- **Gates and prechecks** (`steps.dev.gate.<gate>`, `steps.dev.precheck.<CHECK>`): `warn` prints, `block` stops.
+- **Test plans:** risky items (money, data writes, migrations, auth) get their own check (`testing.riskFloor`).
+- **Verify** (`steps.test.verify`, `.noteAudit`, `.strongRetry`) off: a FAIL says "not re-tested" (a [Bug] is still
+  raised), notes stay as written, untested checks stay untested.
 
 ## Deploy
 Who may start a deploy: `skills/opsy/references/deploys.md`; `opsy` runs it.
-- **Deploy word** (`deploy.trigger`, `deploy.triggers`, `deploy.hold`): `owner` means only a person's `deploy <env>` starts
-  one; `ask` sends one batched ask per env, and its yes is the word; `triggers.<env | repo>: auto` is a standing word;
-  `hold` lists envs never asked.
-- **Deploy batch** (`steps.dev.deployRequest`): turned off, a person names the MRs in `deploy <env>` and the dashboard
-  shows no pending list.
-- **Schedule:** order `auto` (by dependencies), `parallel` or `serial`; see `kitbag.py settings explain
-  deploy.schedule.mode`.
+- **Deploy word** (`deploy.trigger`): `owner` means only a person's `deploy <env>` starts one; `ask` sends one batched ask
+  per env, and its yes is the word.
+- **Deploy batch** (`steps.dev.deployRequest`) off: a person names the MRs in `deploy <env>`; the dashboard shows no
+  pending list.
 
 ## Guard
 `guard_client.py` (a PreToolUse hook; SETUP.md "Wiring") checks every Bash, PowerShell, Edit, Write, Read, Glob, Monitor
@@ -102,9 +69,7 @@ and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed-env and
 - **Notes** (`kitbag.py note save`; levels: README "Memory and notes"): scope a note with `--role`, `--phase`, `--project`,
   `--repos` / `--paths`, or `--when <key>=<v>` (it loads only while that setting holds). `--load find` keeps a note out of
   step 0; `--protect` marks owner words, never trimmed. To turn one off: `note retire <id> --why "<why>"`.
-- **Auto memory** (`memory.keepDefault`): `false` keeps Claude Code's own memory off, so notes stay the one store.
-- **Learning** (`params.learning`): learned tunables are `on` (used after a shadow period), `shadow` (shown, never used) or
-  `off` (defaults). A value set in a layer pins that tunable.
+- **Learning** (`params.learning`): `on` uses a learned tunable after a shadow period; a value set in a layer pins it.
 
 ## Resources and gate
 The build gate, leases (env lanes, browser tabs, phones), the worktree pool and disk care have no switch; their numbers
@@ -112,15 +77,12 @@ are learned (`bossy.py param show`). `repos[].poolSize` 0 turns the pool off for
 
 ## Dashboard
 Served at `127.0.0.1:<dashboard.port>`; its sections are fixed.
-- **Flags** (`steps.watch.flags`, `steps.watch.parity`): WATCH flags are shown, shown as INFO or dropped (ACT always
-  shows). Parity raises an ACT when an adapter lacks a verb.
+- **Flags** (`steps.watch.flags`): ACT always shows.
 - **OS timer** (`supervise.osTimer`): unset means setup offers it. Off: the server starts only from a session (`bossy.py
   heartbeat install | uninstall`).
 
 ## Mirrors
-- **Kit mirrors** (`kitMirrors`): remotes of the kit clone that follow `origin/main`. The server's sweep pushes them
-  fast-forward, and health flags a drift (KIT MIRROR). Set: `kitbag.py settings set kitMirrors '["<remote>"]' --level
-  machine`.
+- **Kit mirrors** (`kitMirrors`): the server's sweep pushes them fast-forward; health flags a drift (KIT MIRROR).
 
 ## Tracker and host adapters
 Each adapter runs only when config selects it; `kitbag.py parity` lists gaps per verb.

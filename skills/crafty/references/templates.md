@@ -95,7 +95,7 @@ gap, a rule not as-written with no decision, an answered decision no `change` li
 1. Read the bug: crafty.py tracker view <id> -Full + comments -Full (QA comment: failed, untested checks).
 2. Investigate before any edit (crafty step 2): reproduce LOCALLY (envy "Debug locally" -> `repro` case; else say why, reproduce
    on the test env) -> the impact map.
-3. Classify each check: real bug (root cause + regression test red, then green) · stale deploy (the missing commit)
+3. Classify each check: real bug (root cause + the feature test's missing case red, then green) · stale deploy (the missing commit)
    · expected (the decision) · config/data (what to set where).
 4. Fix, then re-run the same reproduction as the first local check; then the full testing goals.
 5. Final reply: verdict + root cause per check, MRs, local proof, human testing doc link.

@@ -78,7 +78,7 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 - Linux / macOS: the SDK comes from `$ANDROID_HOME` or `$ANDROID_SDK_ROOT`.
 
 ## Lane capabilities
-Read this before calling anything a lane limit; `phoney.py status` and the acquire JSON (`caps`, `limits`) print the same.
+`phoney.py status` and the acquire JSON (`caps`, `limits`) print the same.
 
 | Need | On a lane | The check that confirms it |
 |---|---|---|
