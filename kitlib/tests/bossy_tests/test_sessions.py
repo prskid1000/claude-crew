@@ -9,7 +9,6 @@ import os
 import pytest
 
 T0 = datetime.datetime(2026, 12, 4, 9, 0, tzinfo=datetime.timezone.utc)
-pytestmark = pytest.mark.bossy
 
 
 def _p(pid, name, cl='', ppid=1, ws=2 ** 30, path=''):

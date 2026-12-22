@@ -1,22 +1,15 @@
 """orphans (bossy/lib/orphans.py): a clean worktree pushed under another name is no orphan and its old record closes; work only in
 its checkpoint copy origin/wip/<branch> is rescued to origin/<branch>, its record open (main 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area orphans-pushed. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, os, re, subprocess
+import datetime, os, re
 import os.path as osp
 
 from bossy.lib import orphans
 from helpers import git
 
 
-def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch):
-    org, kc = tmp_path / 'origin.git', tmp_path / 'kit'
-    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(org)], check=True)
-    subprocess.run(['git', 'clone', '-q', str(org), str(kc)], check=True, capture_output=True)
-    for k, v in (('user.name', 't'), ('user.email', 't@t')):
-        git(kc, 'config', k, v)
-    git(kc, 'commit', '-q', '--allow-empty', '-m', 'init')
-    git(kc, 'push', '-q', 'origin', 'main')
-    git(kc, 'remote', 'set-head', 'origin', 'main')
+def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch, origin_clone):
+    org, kc = origin_clone(seed=True)
     old = {'GIT_COMMITTER_DATE': (datetime.datetime.now() - datetime.timedelta(hours=3)).isoformat()}
     pu, c2 = tmp_path / 'pushed-.claude', tmp_path / 'ck2-.claude'
     git(kc, 'worktree', 'add', '-q', '-b', 'wip/pushed', str(pu), 'origin/main')
@@ -47,15 +40,8 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch):
     assert git(org, 'ls-tree', '-r', '--name-only', 'kit/ck2').stdout.split() == ['n.txt'] and (c2 / 'deploy.PFX').exists()
 
 
-def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):
-    org, kc = tmp_path / 'origin.git', tmp_path / 'kit'
-    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(org)], check=True)
-    subprocess.run(['git', 'clone', '-q', str(org), str(kc)], check=True, capture_output=True)
-    for k, v in (('user.name', 't'), ('user.email', 't@t')):
-        git(kc, 'config', k, v)
-    git(kc, 'commit', '-q', '--allow-empty', '-m', 'init')
-    git(kc, 'push', '-q', 'origin', 'main')
-    git(kc, 'remote', 'set-head', 'origin', 'main')
+def test_the_land_train_branch_is_no_orphan(kit_env, origin_clone):
+    org, kc = origin_clone(seed=True)
     old = {'GIT_COMMITTER_DATE': (datetime.datetime.now() - datetime.timedelta(hours=3)).isoformat()}
     git(kc, 'commit', '-q', '--allow-empty', '-m', 'train work', env=old)
     git(kc, 'push', '-q', 'origin', 'HEAD:refs/heads/kit/train')   # commits not on main: the train's own tip
@@ -88,16 +74,9 @@ def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):
     assert not orphans.content_landed(str(kc), 'kit/ren', 'main')
 
 
-def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path):
+def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, origin_clone):
     """bossy.py orphan done: a branch checked and kept out of main (pre-rewrite history) leaves the ORPHAN flags; a new commit reopens it."""
-    org, kc = tmp_path / 'origin.git', tmp_path / 'kit'
-    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(org)], check=True)
-    subprocess.run(['git', 'clone', '-q', str(org), str(kc)], check=True, capture_output=True)
-    for k, v in (('user.name', 't'), ('user.email', 't@t')):
-        git(kc, 'config', k, v)
-    git(kc, 'commit', '-q', '--allow-empty', '-m', 'init')
-    git(kc, 'push', '-q', 'origin', 'main')
-    git(kc, 'remote', 'set-head', 'origin', 'main')
+    org, kc = origin_clone(seed=True)
     ow = tmp_path / 'old-.claude'
     git(kc, 'worktree', 'add', '-q', '-b', 'kit/old', str(ow), 'origin/main')
     git(ow, 'commit', '-q', '--allow-empty', '-m', 'old history')

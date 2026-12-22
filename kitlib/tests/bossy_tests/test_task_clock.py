@@ -1,18 +1,16 @@
 """task-clock: clock phases (vocab clockPhases), the per-task clock (bossy.lib.task_clock), supervise TASK CLOCK, the wave-brief split
 check, dead-workflow holds (track in_flight), dev-env tags / precheck, the USAGE LIMIT ACT, check python -Tests <folder>. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os, subprocess, sys
+import datetime, json, os
 import os.path as osp
 
 import pytest
 
-from conftest import clean_env
-from helpers import kitfn, save_git_repo, set_json, git
+from helpers import entry, git, kitfn, save_git_repo, set_json
 
 
-def _py(kit, script, *args):
-    home = osp.join(osp.dirname(kit), 'home')
-    return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, script), *args], capture_output=True, text=True, encoding='utf-8',
-                          timeout=120, cwd=osp.dirname(kit), env=clean_env(home))
+def _py(kit, script, *args):   # script: kitlib/<skill>/<file>
+    _, skill, name = script.split('/')
+    return entry(kit, skill, *args, script=name)
 
 
 # ---- phase map: -Step picks '<verb>:<step>', else the verb; the task from -Task; an unmapped verb: none

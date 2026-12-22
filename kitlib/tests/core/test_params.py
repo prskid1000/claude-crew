@@ -71,7 +71,7 @@ def test_registry_defaults_and_pins(pk):
     assert pk.param('no.such.key', 7) == 7
 
 
-def test_obs_tags(pk, monkeypatch):
+def test_obs_tags(pk, monkeypatch, kitbag):
     from _kit.log import read_log
     _busy_load()
     _save({'wakeAt': _st(T - dt.timedelta(minutes=5))})
@@ -84,8 +84,7 @@ def test_obs_tags(pk, monkeypatch):
     assert [sr.browser_gb(root, kids, {}, n) for n in (0, 1, 2)] == [2, 2, 2]
     seat = [x for x in read_log(['params'], T - dt.timedelta(days=1)) if x.get('key') == 'qa.seatGB']
     assert [(x['v'], x['ctx']) for x in seat] == [(2, 'web'), (1, 'web')]
-    kit_import_path('bossy')   # an obs site in code: kitbag's PARAM-NOSRC scan sees each call form (collecting = no site)
-    import kitbag
+    # an obs site in code: kitbag's PARAM-NOSRC scan sees each call form (collecting = no site)
     src = {'kitlib/x/a.py': "params.add_obs('gate.waitMinutes', 1)\nparams.add_obs(f'gate.kindGB.{k}', 1)\n_add_obs('learny.windowDays', 1)\n"
                             "_obs('usage.context.startAim', 1)\nparam_obs('idle.graceMinutes', 1)\nparams.add_elapsed('usage.passSec', 1)\n",
            'kitlib/x/b.py': "def timed(key, a):\n    params.add_elapsed(key, 1)\n\ndef f(kind):\n    key = 'dashboard.collectSec'\n    param_obs(key, 1)\n",
@@ -280,10 +279,9 @@ def test_log_trim_and_wake(pk, monkeypatch):
 
 
 def test_net_backoff_and_budget(pk, monkeypatch):
-    from _kit import net, paths
+    from _kit import locks, net, paths
     from _kit.log import read_log
     from _kit.proc import ExeResult
-    from helpers import file_lock_held
     seen, ok = [], [False]
 
     def exe(e, a=(), timeout=60, **kw):
@@ -306,7 +304,7 @@ def test_net_backoff_and_budget(pk, monkeypatch):
     for _ in range(24):
         net.net_count()
     assert [net.net_count(retry=True, check=True) for _ in range(4)] == [True, True, True, False]
-    assert not file_lock_held(nb)
+    assert not locks.held_file(nb + '.lock')   # no live holder after a direct try_hold
     ok[0] = False
     assert 'hang retry budget spent' in net.retry(lambda: net.net_exe('gh', ['x']), 3).err
     monkeypatch.delenv('KIT_NET_TIMEOUT_SEC')
@@ -345,7 +343,7 @@ def test_transcript_walk_cache_and_session_start(pk, tmp_path, monkeypatch):
     assert json.dumps(decisions.ask_payload([]), separators=(',', ':')) == '{"ids":[],"questions":[]}'
 
 
-def test_param_hot(pk, tmp_path, monkeypatch):
+def test_param_hot(pk, tmp_path, monkeypatch, kitbag):
     from _kit import paths
     from crafty import kit_config
     (tmp_path / 'kitlib' / 'bossy').mkdir(parents=True)
@@ -373,8 +371,7 @@ def test_param_hot(pk, tmp_path, monkeypatch):
     got.append(kit_config.kit_param(str(tmp_path), 'gate.heapMinGB'))   # a string pin: the registry default
     monkeypatch.delenv('KIT_PARAM_GATE_HEAPMINGB')
     assert got == [6, 5, 7, 7, 4]
-    kit_import_path('bossy')   # PARAM-DEFAULT: a literal off the registry default is counted; one equal to it a WARN (drop it)
-    import kitbag
+    # PARAM-DEFAULT: a literal off the registry default is counted; one equal to it a WARN (drop it)
     from types import SimpleNamespace
     k = SimpleNamespace(dir=kitbag.KIT_DIR, files=['kitlib/x/a.py'], texts={'kitlib/x/a.py': "param('idle.graceMinutes', 10)\nparam('idle.graceMinutes', 12)\nparam_obs('idle.graceMinutes', 10)\n"})
     bad = []

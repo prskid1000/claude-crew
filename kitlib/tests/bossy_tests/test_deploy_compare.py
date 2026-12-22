@@ -1,15 +1,15 @@
 """deploy compare (bossy/lib/deploy_compare.py): two branches' own commits (cherry-picks present), merges, MRs and tasks; an env branch's pushes and
 reached MRs; deploy intest -Env takes them, skips name the blocker, supervise retries due tasks. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-compare. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os, subprocess
+import datetime, json
 
 import pytest
 
-pytestmark = pytest.mark.bossy
+from helpers import git
 
 
 def _git(d, *a, at='2026-12-14T10:00:00+00:00'):
-    env = dict(os.environ, GIT_AUTHOR_DATE=at, GIT_COMMITTER_DATE=at, GIT_AUTHOR_NAME='Ann', GIT_AUTHOR_EMAIL='a@x', GIT_COMMITTER_NAME='Ann', GIT_COMMITTER_EMAIL='a@x')
-    return subprocess.run(['git', '-C', str(d), *a], env=env, capture_output=True, text=True, check=True).stdout.strip()
+    env = dict(GIT_AUTHOR_DATE=at, GIT_COMMITTER_DATE=at, GIT_AUTHOR_NAME='Ann', GIT_AUTHOR_EMAIL='a@x', GIT_COMMITTER_NAME='Ann', GIT_COMMITTER_EMAIL='a@x')
+    return git(d, *a, env=env).stdout.strip()
 
 
 def _commit(d, name, at, msg=None):

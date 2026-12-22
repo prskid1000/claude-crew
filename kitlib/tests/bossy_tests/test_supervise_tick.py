@@ -7,7 +7,7 @@ import pytest
 
 from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_tick as tk
-from helpers import kit_import_path
+from helpers import git, kit_import_path
 
 
 def test_routing_server_sweeps_heartbeat_reads(kit_env, monkeypatch):
@@ -438,13 +438,10 @@ def test_push_gate_areas_bisect_to_the_culprit(kit_env):
     assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), red) is b
 
 
-def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch, capsys):
+def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch, capsys, origin_clone):
     from bossy.lib import kit_admin as ka
-    env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
-    g = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], env=env, capture_output=True, text=True, check=True).stdout.strip()
-    o, w = tmp_path / 'o.git', tmp_path / 'w'
-    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(o)], check=True)
-    subprocess.run(['git', 'clone', '-q', str(o), str(w)], check=True, capture_output=True)
+    g = lambda d, *a: git(d, *a).stdout.strip()
+    _, w = origin_clone()
     g(w, 'checkout', '-q', '-b', 'main')
     (w / 'f.txt').write_text('base\n')
     g(w, 'add', '.'), g(w, 'commit', '-qm', 'base'), g(w, 'push', '-q', 'origin', 'main')

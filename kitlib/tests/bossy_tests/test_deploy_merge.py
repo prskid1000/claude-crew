@@ -6,8 +6,6 @@ import pytest
 
 from _kit.proc import ExeResult
 
-pytestmark = pytest.mark.bossy
-
 
 def _put(d, name, body):
     os.makedirs(d, exist_ok=True)
@@ -412,16 +410,13 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     assert dm.deploy_merge(repo='/repo', to='prod', from_='main', decision='d') == 7
 
 
-def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
+def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, origin_clone):
     """deploy pick: a merged main-line MR's squash commit lands on the deploy branch tip (no worktree), pushed as deploy/<env>-pick-<iid>,
     the MR into the deploy branch opened and handed to deploy merge's cherry-pick path; a commit that does not apply is refused, nothing pushed."""
-    import subprocess
     from bossy.lib import deploy_merge as dm
-    g = lambda *a, d=None: subprocess.run(['git', '-C', str(d or co), *a], capture_output=True, text=True, check=True).stdout.strip()   # noqa: E731
-    o, co = tmp_path / 'o.git', tmp_path / 'co'
-    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(o)], check=True)
-    subprocess.run(['git', 'clone', '-q', str(o), str(co)], check=True, capture_output=True)
-    g('config', 'user.email', 't@t'), g('config', 'user.name', 't')
+    from helpers import git
+    _, co = origin_clone()
+    g = lambda *a: git(co, *a).stdout.strip()   # noqa: E731
 
     def put(name, text, msg):
         (co / name).write_text(text, encoding='utf-8')

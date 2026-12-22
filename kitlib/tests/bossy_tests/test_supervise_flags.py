@@ -104,7 +104,7 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)
 
 
-def _question(kit, run):
+def _question(run):
     from _kit import paths
     d = osp.join(paths.kit_path('qa-runs'), run)
     os.makedirs(d, exist_ok=True)
@@ -115,7 +115,7 @@ def _question(kit, run):
 
 def test_qa_question_only_for_a_held_run(kit_env, monkeypatch):
     monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.questionWatchMinutes': 30, 'supervise.windowHours': 48}.get(k, d))
-    _question(kit_env, 'testy-parity-3')
+    _question('testy-parity-3')
     assert list(sr.qa_question_flags(held=lambda run: False)) == []   # stopped run, no board row: dropped
     fl = list(sr.qa_question_flags(held=lambda run: run == 'testy-parity-3'))
     assert len(fl) == 1 and fl[0]['kind'] == 'QA QUESTION'
@@ -655,9 +655,9 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
     # an item's guide is task input its tester reads whole (a brief), other run files kit data
     assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
     # a context fix counts from when this clone's HEAD got it (reflog), not its commit date: older agents ran the old categories
-    import subprocess
+    from helpers import git
     src = osp.join(osp.dirname(kit_env), 'origin')
-    g = lambda d, *a, **e: subprocess.run(['git', '-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, env={**os.environ, **e})
+    g = lambda d, *a, **e: git(d, *a, env=e)
     for d in (src, str(kit_env)):
         os.makedirs(d, exist_ok=True)
         g(d, 'init', '-q')

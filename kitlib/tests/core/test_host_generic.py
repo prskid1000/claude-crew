@@ -231,6 +231,13 @@ def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline 
     assert r.returncode == 0 and '0 failure(s)' in r.stdout, r.stdout[-600:] + r.stderr[-300:]
 
 
+def _snippet(tmp_path, code):
+    """code under a child python (the test env) -> its last True / False line, else its stderr tail."""
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home')), timeout=60)
+    return ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1]
+
+
 def test_devtools_scope_word(kit, tmp_path):
     code = (f"import sys, os, datetime; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\n"
             "from _kit import jsonio, paths\n"
@@ -238,9 +245,7 @@ def test_devtools_scope_word(kit, tmp_path):
             " 'mrs': [], 'by': 'owner', 'source': 'chat', 'answeredAt': datetime.datetime.now().astimezone().isoformat()})\n"
             "import devtools\n"
             "print(devtools.scope_refusal(['x/y.ts'], ['a/**'], 'b7', what='merge') == '' and 'refused' in devtools.scope_refusal(['x/y.ts'], ['a/**'], 'b6', what='merge'))")
-    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
-                       env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
+    assert _snippet(tmp_path, code) == 'True'
 
 
 def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
@@ -290,9 +295,7 @@ def test_devtools_rows_by_owner(kit, tmp_path):
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
             "s = {'cases': [{'id': 'A1', 'by': 'me'}, {'id': 'A2', 'by': 'devy-2'}]}\n"
             "print(d.rows_by_owner('T', ['A1', 'A2 (T2)', 'A3'], 'me', s) == (['A1', 'A3'], {'devy-2': ['A2 (T2)']}) and d.rows_by_owner('T', ['A2'], '', s) == (['A2'], {}))")
-    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
-                       env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
+    assert _snippet(tmp_path, code) == 'True'
 
 
 def test_devtools_followups_url_without_group_uses_host_group(kit, tmp_path):
@@ -302,9 +305,7 @@ def test_devtools_followups_url_without_group_uses_host_group(kit, tmp_path):
             "for u in ('https://gitlab.com/shop-web/-/merge_requests/7', 'https://gitlab.com/org/shop-web/-/merge_requests/8'):\n"
             "    try: d.followups([], u)\n    except SystemExit: pass\n"
             "print(seen == ['grp/shop-web', 'org/shop-web'])")
-    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
-                       env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
+    assert _snippet(tmp_path, code) == 'True'
 
 
 def test_devtools_spec_merge_and_decision_clash(kit, tmp_path):
@@ -312,9 +313,7 @@ def test_devtools_spec_merge_and_decision_clash(kit, tmp_path):
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\nq = {{'decisions': [{{'id': 'D2', 'question': 'q'}}]}}\n"
             "print(d.decision_clash(q, {'decisions': [{'id': 'D2', 'question': 'x'}]}) == ['D2'] and not d.decision_clash(q, q) and not d.decision_clash(q, {'decisions': [{'question': 'x'}]})"
             " and d.merge_spec({'i': {'c': 1, 'p': 1}}, {'i': {'l': 1, 'p': None}}) == {'i': {'c': 1, 'l': 1}} and d.merge_spec({'r': {'n': 1}}, {'r': {'t': 1}}, d.SPEC_LISTS) == {'r': {'t': 1}})")
-    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
-                       env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert ([x for x in r.stdout.splitlines() if x in ('True', 'False')] or [r.stderr[-300:]])[-1] == 'True'
+    assert _snippet(tmp_path, code) == 'True'
 
 
 

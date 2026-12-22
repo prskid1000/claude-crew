@@ -46,10 +46,7 @@ def test_msg_to_a_left_agent_reaches_its_successor(kit_env):   # supervise_repor
     assert srp.read_inbox_new('kitty-c') == ['--:-- from : no time']
 
 
-def test_state_lint_names_a_file_with_no_finding(capsys):
-    from helpers import kit_import_path
-    kit_import_path('bossy')
-    import kitbag
+def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):
     assert kitbag.cmd_state(['lint', 'no-such-dir/none.json']) == 0
     assert 'no finding' in capsys.readouterr().err
 

@@ -89,7 +89,7 @@ def outer(tmp_path_factory):
     r = tmp_path_factory.mktemp('git')
     (r / 'outer' / 'inner').mkdir(parents=True)
     git(r / 'outer', 'init', '-q', '-b', 'main')
-    git(r / 'outer', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    git(r / 'outer', 'commit', '-q', '--allow-empty', '-m', 'init')
     (r / 'outer' / 'stray.txt').write_text('x\n')
     (r / 'outer' / 'inner' / 'a.txt').write_text('y\n')
     return r
@@ -303,7 +303,7 @@ def test_settings_precommit_strict(module_kit):
 def worktrees(module_kit, outer):
     """a, ab, c-1, c-2 worktrees of outer under <git>/wt, branched from a commit that tracks stray.txt (alone or after the commit checks)."""
     git(outer / 'outer', 'add', '-A')
-    git(outer / 'outer', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'worktrees base')
+    git(outer / 'outer', 'commit', '-q', '--allow-empty', '-m', 'worktrees base')
     for n in ('a', 'ab', 'c-1', 'c-2'):
         git(outer / 'outer', 'worktree', 'add', '-q', '-b', n, str(outer / 'wt' / f'{n}-outer'), check=False)
     return outer
@@ -752,8 +752,8 @@ def test_java_inc_plan_an_input_the_last_build_used_is_no_change(tmp_path):
     for f, body in (('pom.xml', '<project/>'), ('src/main/proto/x.proto', 'a'), ('src/main/java/A.java', 'class A {}'), ('src/main/java/B.java', 'class B {}')):
         os.makedirs(osp.dirname(osp.join(w, f)) or w, exist_ok=True)
         open(osp.join(w, f), 'w', encoding='utf-8').write(body)
-    for c in (['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x']):
-        subprocess.run(['git', '-C', w, *c], check=True)
+    for c in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'x']):
+        git(w, *c)
     os.makedirs(osp.join(w, 'target/classes'))
     open(osp.join(w, 'target/classes/A.class'), 'w').write('')
     open(osp.join(w, 'src/main/proto/x.proto'), 'w', encoding='utf-8').write('b')

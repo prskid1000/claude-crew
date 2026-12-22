@@ -16,7 +16,7 @@ def _repo(tmp_path, branch):
     git(d, 'init', '-q', '-b', 'main')
     (d / 'a.txt').write_text('a', encoding='utf-8')
     git(d, 'add', '-A')
-    git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base')
+    git(d,'commit', '-q', '-m', 'feat: base')
     git(d, 'remote', 'add', 'origin', str(o))
     git(d, 'push', '-q', 'origin', 'main')
     git(d, 'switch', '-q', '-c', branch)
@@ -71,7 +71,7 @@ def _commit(d, msg, **files):
     for f, t in files.items():
         (d / f).write_text(t, encoding='utf-8')
     git(d, 'add', '-A')
-    git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', msg)
+    git(d,'commit', '-q', '-m', msg)
     return git(d, 'rev-parse', 'HEAD').stdout.strip()
 
 
@@ -117,7 +117,7 @@ def test_wip_snapshot_kit_revert_not_refused(kit_env, tmp_path):
     git(d, 'push', '-q', 'origin', 'kit/x:main')
     git(d, 'fetch', '-q', 'origin')
     _commit(d, 'feat: b', **{'c.txt': 'c'})
-    git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'revert', '--no-edit', 'HEAD')   # back to main's tree: no twin
+    git(d,'revert', '--no-edit', 'HEAD')   # back to main's tree: no twin
     assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/kit/x')
 
 

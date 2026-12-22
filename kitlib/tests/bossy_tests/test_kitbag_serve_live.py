@@ -2,21 +2,15 @@
 section's checked never older than the sweep; /events sends a live event on a section write; the collector gathers only for a
 viewer and a changed Runs source; dash_live's rows. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-serve-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import importlib, json, sys
+import json, sys
 import os.path as osp
 
 import pytest
-from helpers import kit_import_path
-
-
-def _kb():
-    kit_import_path('bossy')
-    return importlib.import_module('kitbag')
 
 
 @pytest.fixture
-def sv(kit_env, tmp_path, monkeypatch):
-    s = _kb().plugin('serve')
+def sv(kit_env, tmp_path, monkeypatch, kitbag):
+    s = kitbag.plugin('serve')
     rd = tmp_path / 'reports'
     rd.mkdir()
     monkeypatch.setattr(s, 'report_dir', lambda: str(rd))
@@ -26,12 +20,12 @@ def sv(kit_env, tmp_path, monkeypatch):
     return s
 
 
-def test_sweep_stale_osnext_and_checked(sv):
+def test_sweep_stale_osnext_and_checked(sv, kitbag):
     assert tuple(sv.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'settings')
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')
     sw0 = sv.live_data()['sweep']
     assert sw0['stale'] and sw0['age'] > 3600
-    now = _kb().kit_stamp()
+    now = kitbag.kit_stamp()
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': now, 'osNext': now, 'next': 'NEXT 5 min (x)'}), encoding='utf-8')
     sv._COLL['checked']['head'] = '2020-01-01T00:00:00Z'
     lv = sv.live_data()
@@ -39,10 +33,9 @@ def test_sweep_stale_osnext_and_checked(sv):
     assert lv['checked']['head'] == lv['sweep']['at']
 
 
-def test_dash_files_take_a_datetime_as_iso(tmp_path):
+def test_dash_files_take_a_datetime_as_iso(tmp_path, kitbag):
     """write_supervise_html's data (dash_live _js, every section file): a datetime a source hands over is ISO, never a crash."""
     import datetime
-    _kb()
     from bossy.lib.dash_live import _js, _iso
     t = datetime.datetime(2026, 12, 4, 15, 39, tzinfo=datetime.timezone.utc)
     assert json.loads(_js({'at': t, 'day': t.date()})) == {'at': '2026-12-04T15:39:00+00:00', 'day': '2026-12-04'}
@@ -51,9 +44,8 @@ def test_dash_files_take_a_datetime_as_iso(tmp_path):
         _js({'x': object()})
 
 
-def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):
+def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch, kitbag):
     """write_supervise_html: a page library that fails to import becomes a flag, never a crash."""
-    _kb()
     import bossy.lib
     from bossy.lib import supervise_resources as sr
     monkeypatch.delattr(bossy.lib, 'testplan', raising=False)
@@ -98,10 +90,10 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
         srv.shutdown()
 
 
-def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch):
+def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch, kitbag):
     import time
     now = time.time()
-    (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': _kb().kit_stamp()}), encoding='utf-8')
+    (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': kitbag.kit_stamp()}), encoding='utf-8')
     monkeypatch.setattr(sv, '_COLL', {'viewer': 0.0, 'full': now, 'runs': 0.0, 'checked': {}, 'last': ''})
     ran = []
     run = lambda args, limit: ran.append(args) or 0
@@ -132,7 +124,7 @@ def test_failed_sweep_keeps_its_stderr_a_runs_skip_not(sv, monkeypatch):
         assert fh.read() == first
 
 
-def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch):
+def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch, kitbag):
     import time
     did = []
     monkeypatch.setattr(sv, 'start', lambda wait=True: did.append('start') or 'STARTING')
@@ -154,13 +146,13 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch):
     monkeypatch.setattr(sv, '_sweep_end', lambda: time.time() - lim + 30)   # a sweep running its whole limit: on time
     assert sv.ensure() == 'UP http://x/'
     monkeypatch.setattr(sv, '_sweep_end', lambda: None)
-    monkeypatch.setattr(sv, '_state', lambda: {'started': _kb().kit_stamp()})
+    monkeypatch.setattr(sv, '_state', lambda: {'started': kitbag.kit_stamp()})
     assert sv.sweep_late(time.time()) == ''   # a fresh server sweeps first
 
 
-def test_settings_post_checks_signing_expiry_and_replay(kit_env, tmp_path, monkeypatch):
+def test_settings_post_checks_signing_expiry_and_replay(kit_env, tmp_path, monkeypatch, kitbag):
     import time
-    st = _kb().plugin('settings')
+    st = kitbag.plugin('settings')
     monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(tmp_path / f'{name}.json'))   # never the live clone's key
     key = st._edit_secret()
     assert st._save_edits_state({}, {}, 'f' * 64) == key == st._edit_secret()   # a second first key never replaces the saved one
@@ -179,8 +171,7 @@ def test_settings_post_checks_signing_expiry_and_replay(kit_env, tmp_path, monke
     assert 'old' not in st._edits_state()['ids'] and 'e1' in st._edits_state()['ids']   # an expired id goes, a live one stays
 
 
-def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):
-    _kb()
+def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch, kitbag):
     from bossy.lib import dash_live, usage
     monkeypatch.setattr(usage, 'board_live', lambda: [{'agent': 'a-1', 'run': 'r', 'beat': 'b', 'secret': 'x'}])
     monkeypatch.setattr(usage, 'read_usage_result', lambda: {'days': [1, 2]})

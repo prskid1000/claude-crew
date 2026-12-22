@@ -12,6 +12,7 @@ import pytest
 
 from _kit import cli, decisions
 from bossy.lib import decide, launch, outcomes
+from helpers import node_js
 
 
 # buildy.js runStep: a step holding an unfilled <...> id is refused; tid fills the order step's -Task
@@ -25,11 +26,7 @@ const tid = new Function('a', 'A', 'AREA_TASK', 'ls', `${seg('const tid = ', '\n
 
 
 def test_buildy_refuses_unfilled_ids_and_fills_the_order_task():
-    import os.path as osp
-    import subprocess
-    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=STEP_JS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    refused, ran, *tids = json.loads(out.stdout)
+    refused, ran, *tids = node_js(STEP_JS, 'buildy.js')
     assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '']
 
 
@@ -49,15 +46,12 @@ const d = { item: 'I-1', question: 'q?', options: ['A: x', 'B: y'], trigger: 'lo
 def test_buildy_runs_each_debate_turn_itself():
     import os.path as osp
     import re
-    import subprocess
     wf = osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows')
-    out = subprocess.run(['node', '-', osp.join(wf, 'buildy.js')], input=DEBATE_JS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    r = json.loads(out.stdout)
+    r = node_js(DEBATE_JS, 'buildy.js')
     assert r['id'] == 'dec-9' and [c[1] for c in r['calls']] == ['debate-start:a', *[f'debate:a~{t}' for t in ['A0', 'B0', 'A1', 'B1', 'revy1', 'revy2']], 'debate-ask:a']
     assert all("debate brief -File 'D:/k/debates/debate-x.json'" in c[2] for c in r['calls'][1:-1])
-    out = subprocess.run(['node', '-', osp.join(wf, 'buildy.js'), 'always'], input=DEBATE_JS, capture_output=True, text=True, timeout=60)   # mode always: every debate starts -Always, on the run
-    assert [re.search(r'-Run (r1 -Always)', c[2]) is not None for c in json.loads(out.stdout)['calls'] if c[1] == 'debate-start:a'] == [True, True], out.stderr
+    always = node_js(DEBATE_JS, 'buildy.js', 'always')   # mode always: every debate starts -Always, on the run
+    assert [re.search(r'-Run (r1 -Always)', c[2]) is not None for c in always['calls'] if c[1] == 'debate-start:a'] == [True, True]
     assert '-Always' not in r['calls'][0][2]
     for name in ['buildy/p6-ship.js', 'buildy/p3-prompts.js', 'testy.js', 'learny.js']:   # no workflow prompt asks an agent to start agents or push past the land train
         assert not re.search(r'(?i)Agent tool|moderate|spawn|push origin HEAD:main', open(osp.join(wf, name), encoding='utf-8').read()), name
@@ -79,12 +73,7 @@ const P = { ok: false, output: 'PENDING d (no answer within 1 min; wait again)' 
 
 @pytest.mark.parametrize('files', [['buildy.js'], ['buildy/p4-plan.js', 'buildy/p2-args.js']])   # the built workflow and its parts
 def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
-    import os.path as osp
-    import subprocess
-    wf = osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows')
-    out = subprocess.run(['node', '-', *[osp.join(wf, f) for f in files]], input=WAIT_JS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    got, slices = json.loads(out.stdout)
+    got, slices = node_js(WAIT_JS, *files)
     assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1)]
     assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow') and 'at once' in got[0][4]['again'] and slices == 3
 
@@ -105,18 +94,14 @@ const AsyncFunction = (async () => {}).constructor
 
 
 def test_buildy_picks_up_a_parked_wait_answered_meanwhile():
-    import os.path as osp
-    import subprocess
-    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=PICKUP_JS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    answered, none, thrown, cannot = json.loads(out.stdout)
+    answered, none, thrown, cannot = node_js(PICKUP_JS, 'buildy.js')
     assert answered['agents'] == ['b', 'a'] and answered['mode'] == 'resume'   # b: budget stop (no answer), a: picked up
     ra = answered['resume']['a']
     assert ra['answers'] == ['decision d1 (item I2): ANSWERED d1: B'] and ra['skip'] == [] and ra['done'] == ['I1'] and ra['merged'] == ['m1'] and [m['url'] for m in ra['mrs']] == ['m2']
     assert 'a' not in none['resume'] and 'a' not in thrown['resume'] and cannot['resume']['b']['answers'] == []   # PENDING / a step that threw / an env "cannot": no pickup
 
 
-def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
+def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypatch):
     """bugbrief _run_item: the run item that raised the [Bug] or failed the feature task, with that task's failed checks from results.json."""
     import os
     import os.path as osp
@@ -141,11 +126,9 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
         open(b[:-3] + '.args.json', 'w').close()   # its own args file: dropped, the wave launches from one
         print(json.dumps({'brief': b, 'run': f'bugfix-{task}', 'mode': 'bugfix', 'kitDir': 'k', 'mandate': ['m'], 'agents': [{'id': agent, 'items': task}]}))
         return 0
-    bugbrief.bugbrief = fake
-    try:
+    with monkeypatch.context() as mp:
+        mp.setattr(bugbrief, 'bugbrief', fake)
         assert bugbrief._merge(['X1:B-X1', 'X2:B-X2'], 'wave-1', it) == 0
-    finally:
-        bugbrief.bugbrief = one
     wf = json.load(open(osp.join(it, 'wave-1.args.json'), encoding='utf-8'))
     assert not osp.exists(osp.join(it, 'X1.args.json')) and wf['run'] == 'wave-1'
     from _kit import cli
@@ -154,36 +137,27 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env):
     assert '<!-- section B-X2 (X2) -->' in txt and 'brief of X1' in txt
     from crafty.lib import process_gates, scope   # area paths: the folders the task's and parent's MRs changed (precheck SCOPE had none)
     files = {'web!1': ['src/menu/a.ts', 'src/menu/b.ts', 'README.md'], 'api!2': ['svc/main/x/Y.java']}
-    scope_of, scope._files_of = scope._files_of, lambda m: files[m] if m in files else 1 / 0
-    try:
+    with monkeypatch.context() as mp:
+        mp.setattr(scope, '_files_of', lambda m: files[m] if m in files else 1 / 0)
         ps = bugbrief._area_paths([{'ref': 'web!1'}, {'ref': 'api!2'}, {'ref': 'gone!3'}])
-    finally:
-        scope._files_of = scope_of
     assert ps == ['src/menu/**', 'README.md', 'svc/main/x/**', 'svc/test/x/**'] and process_gates.bug_wf_args('b', 'r', 'B-1', 'i', 'a', ['m'], False, 'k', ps)['agents'][0]['paths'] == ps
     assert 'paths' not in process_gates.bug_wf_args('b', 'r', 'B-1', 'i', 'a', ['m'], False, 'k')['agents'][0]
     # the bug's checks become the parent's item table (/buildy refuses a parent with no delivery section); a parent that has one is left alone
     from bossy.lib import task_rollup
-    saved, seen = (task_rollup.tracker.get_task, task_rollup.update_parent_rollup, task_rollup.jsonio.update_task_index), {}
-    task_rollup.tracker.get_task = lambda t: {'description': 'x'}
-    task_rollup.update_parent_rollup = lambda p, force=False: seen.setdefault('rolled', p)
-    task_rollup.jsonio.update_task_index = lambda p, fn: fn(seen.setdefault('x', {}))
-    try:
-        assert task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and seen['rolled'] == 'P1'
-        assert [r['id'] for r in seen['x']['rollup']['triage']['rows']] == ['C2']
-        task_rollup.tracker.get_task = lambda t: {'description': '<!-- kit:delivery -->'}
-        assert not task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and not task_rollup.rollup_checks('', 'B-1.md', 'B-1', [])
-        # every child closed: the rollup closes the parent, unless the parent has its own MRs (testing closes those)
-        rt, ss, closed = task_rollup.jsonio.read_tracking, task_rollup.tracker.set_status, []
-        task_rollup.tracker.set_status = lambda t, s: closed.append(t) or 'ok'
-        try:
-            for own, want in ((['java!9869'], []), ([], ['P1'])):
-                task_rollup.jsonio.read_tracking = lambda own=own: {'tasks': {'P1': {'mrs': own}}}
-                pc = task_rollup.parent_close('P1', {'status': 'promoted'}, [{'id': 'Q1', 'name': '[Bug] x', 'closed': True}], {})
-                assert closed == want and ('close by testing' in pc['note']) == bool(own)
-        finally:
-            task_rollup.jsonio.read_tracking, task_rollup.tracker.set_status = rt, ss
-    finally:
-        task_rollup.tracker.get_task, task_rollup.update_parent_rollup, task_rollup.jsonio.update_task_index = saved
+    seen, closed = {}, []
+    monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'description': 'x'})
+    monkeypatch.setattr(task_rollup, 'update_parent_rollup', lambda p, force=False: seen.setdefault('rolled', p))
+    monkeypatch.setattr(task_rollup.jsonio, 'update_task_index', lambda p, fn: fn(seen.setdefault('x', {})))
+    assert task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and seen['rolled'] == 'P1'
+    assert [r['id'] for r in seen['x']['rollup']['triage']['rows']] == ['C2']
+    monkeypatch.setattr(task_rollup.tracker, 'get_task', lambda t: {'description': '<!-- kit:delivery -->'})
+    assert not task_rollup.rollup_checks('P1', 'B-1.md', 'B-1', [('C2', 'Cart')]) and not task_rollup.rollup_checks('', 'B-1.md', 'B-1', [])
+    # every child closed: the rollup closes the parent, unless the parent has its own MRs (testing closes those)
+    monkeypatch.setattr(task_rollup.tracker, 'set_status', lambda t, s: closed.append(t) or 'ok')
+    for own, want in ((['java!9869'], []), ([], ['P1'])):
+        monkeypatch.setattr(task_rollup.jsonio, 'read_tracking', lambda own=own: {'tasks': {'P1': {'mrs': own}}})
+        pc = task_rollup.parent_close('P1', {'status': 'promoted'}, [{'id': 'Q1', 'name': '[Bug] x', 'closed': True}], {})
+        assert closed == want and ('close by testing' in pc['note']) == bool(own)
 
 
 def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):

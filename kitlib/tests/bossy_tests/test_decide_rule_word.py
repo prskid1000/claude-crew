@@ -7,9 +7,8 @@ import os.path as osp
 import re
 
 import pytest
-from helpers import set_json
+from helpers import node_js, set_json
 
-pytestmark = pytest.mark.bossy
 GATES = 'merge,scope,other,proof'
 ENV = {'USERNAME': 'owner'}   # the clean test env has no user name: decide rules needs one
 
@@ -146,13 +145,8 @@ CASES = [   # (case, held, the decide calls in order)
 ]
 
 
-def test_buildy_none_ids_in_turn(tmp_path):
-    import json
-    import subprocess
-    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), json.dumps([c for c, _, _ in CASES])],
-                         input=HARNESS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    got = json.loads(out.stdout)
+def test_buildy_none_ids_in_turn():
+    got = node_js(HARNESS, 'buildy.js', json.dumps([c for c, _, _ in CASES]))
     assert [(g['held'], g['steps']) for g in got] == [(h, s) for _, h, s in CASES]
 
 
@@ -174,13 +168,8 @@ FIX_CASES = [   # (review-stage verdict, fix round report, its local round's ver
 
 
 def test_buildy_fix_round_keeps_review_verdict():
-    import json
-    import subprocess
     cases = [{'lt': lt, 'words': {'ok': ['dec-own-1'], 'fix': fix, 'round': rnd}} for lt, fix, rnd, _ in FIX_CASES]
-    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), json.dumps(cases)],
-                         input=FIX_HARNESS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    assert [g['held'] for g in json.loads(out.stdout)] == [h for _, _, _, h in FIX_CASES]
+    assert [g['held'] for g in node_js(FIX_HARNESS, 'buildy.js', json.dumps(cases))] ==[h for _, _, _, h in FIX_CASES]
 
 
 # waivedBlock: BLOCKED on an answered waiver word = NONE + its id, merge not held
@@ -200,13 +189,8 @@ WAIVED_CASES = [   # (localTest, answered ids, answer + question, [status, decis
 
 
 def test_buildy_waived_block_is_none():
-    import json
-    import subprocess
     cases = [{'lt': lt, 'words': {'ok': ok, **w}} for lt, ok, w, _ in WAIVED_CASES]
-    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), json.dumps(cases)],
-                         input=WAIVED_HARNESS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    assert [g['held'] for g in json.loads(out.stdout)] == [w for _, _, _, w in WAIVED_CASES]
+    assert [g['held'] for g in node_js(WAIVED_HARNESS, 'buildy.js', json.dumps(cases))] ==[w for _, _, _, w in WAIVED_CASES]
 
 
 MR_HARNESS = r'''
@@ -222,11 +206,7 @@ console.log(JSON.stringify({ mrs: r.mrs.map((m) => m.url), noMr: r.noMr, logs, s
 
 def test_buildy_drops_a_built_branch_url_as_no_mr():
     """mrRefs: a branch URL is no MR (noMr, logged 'no MR yet'); MR URLs are trimmed; an all-valid list comes back as is; uniqMr keys both URL forms."""
-    import json
-    import subprocess
-    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js')], input=MR_HARNESS, capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    got = json.loads(out.stdout)
+    got = node_js(MR_HARNESS, 'buildy.js')
     assert got['mrs'] == ['https://gitlab.x/g/web/-/merge_requests/7/', 'api!9', 'https://gitlab.x/g/web/-/merge_requests/8'] and got['noMr'] == ['https://github.com/origin/f/CU-1-x', 'https://gitlab.x/g/web/merge_requests/9/edit'] and got['same']
     assert 'no MR yet' in got['logs'][0]
     assert got['twice'] == [['svc-api!9920', True], ['svc-api!9921', False]]   # both URL forms: one MR, merged when any copy is

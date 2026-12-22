@@ -8,7 +8,7 @@ import os.path as osp
 import pytest
 
 from conftest import SRC, clean_env
-from helpers import entry, kit_import_path, kitfn, save_git_repo, set_json
+from helpers import entry, kitfn, save_git_repo, set_json, write_tree
 
 
 def layer(k, name):
@@ -85,9 +85,7 @@ def test_set_renamed_both_names(lint):
 
 
 @pytest.fixture
-def unset_kit(monkeypatch, tmp_path):
-    kit_import_path('bossy')
-    import kitbag
+def unset_kit(monkeypatch, tmp_path, kitbag):
     s = kitbag.plugin('settings')
     body = {'pool': {'qqzzxw': 1, 'size': 2}, 'localEnv': {'x': 1}}
     for n in ('machine', 'org'):
@@ -121,11 +119,9 @@ def test_set_undeclared(lint):
     assert len([p for p in j['problems'] if p['code'] == 'SET-UNDECLARED' and f"baseline {j['baseline']}" in p['problem']]) == 1
 
 
-def test_step_alias_per_layer(monkeypatch):
+def test_step_alias_per_layer(monkeypatch, kitbag):
     """STEP-ALIAS: a key and its old alias at odds in one layer are flagged on that layer's file; a later layer's key over an earlier alias is no conflict."""
     from types import SimpleNamespace
-    kit_import_path('bossy')
-    import kitbag
     monkeypatch.setattr(kitbag, 'leaves_lint', lambda *a: None)
     k, al, new = SimpleNamespace(dir=SRC, texts={}, files=[]), {'steps': {'buildy': {'spec': 'by-size'}}}, {'steps': {'dev': {'spec': 'spec-first'}}}
 
@@ -138,10 +134,8 @@ def test_step_alias_per_layer(monkeypatch):
     assert got([('org', {}), ('user', {}), ('machine', {'steps': {**al['steps'], **new['steps']}})]) == ['kit.local.json']
 
 
-def test_set_feature_rows(tmp_path):
+def test_set_feature_rows(tmp_path, kitbag):
     """SET-FEATURE: a switch or adapter choice needs a Switches row (<x> = any word); numbers, learned keys and names do not; a stale row is flagged."""
-    kit_import_path('bossy')
-    import kitbag
     s = kitbag.plugin('settings')
     c = lambda k, base, origin='config', **x: (k, {'key': k, 'base': base, 'origin': origin, **x})
     cat = dict([c('a.on', 'boolean'), c('steps.x', 'modes', 'step'), c('docs.mr.code', 'modes', 'step'), c('tracker.type', 'string'),
@@ -166,9 +160,7 @@ def test_set_feature_rows(tmp_path):
     assert rows[0]['options'] == [True, False] and rows[0]['default'] is True and s.feature_meta(str(tmp_path))['roles'] == {'dev': 'd'}
 
 
-def test_set_needs_bdd_without_spec_first():
-    kit_import_path('bossy')
-    import kitbag
+def test_set_needs_bdd_without_spec_first(kitbag):
     need = kitbag.plugin('settings').needs_problems
     got = need({'steps': {'dev': {'tests': 'bdd', 'spec': 'by-size'}}})
     assert [w for _, w, _ in got] == ['steps.dev.tests bdd'] and 'settings set steps.dev.spec spec-first' in got[0][2], got
@@ -176,10 +168,8 @@ def test_set_needs_bdd_without_spec_first():
     assert need({'steps': {'dev': {'tests': 'bdd', 'spec': 'spec-first'}}}) == [] and need({'steps': {'dev': {'tests': 'test-first'}}}) == []
 
 
-def test_conf_rows_one_doc(tmp_path):
+def test_conf_rows_one_doc(tmp_path, kitbag):
     """configuration.md is the one config doc: names cell, a pipe inside backticks stays in the meaning, &lt; unescaped."""
-    kit_import_path('bossy')
-    import kitbag
     p = tmp_path / 'skills' / 'crafty' / 'references'
     p.mkdir(parents=True)
     (p / 'configuration.md').write_text('## Configuration\n| Key | Example | Meaning |\n|---|---|---|\n| `a`, `b.c` | 1 | `x|y` on &lt;n&gt; |\n'
@@ -187,29 +177,23 @@ def test_conf_rows_one_doc(tmp_path):
     assert kitbag.conf_rows(str(tmp_path)) == {'a, b.c': '`x|y` on <n>', 'd': ''}
 
 
-def test_cfg_bound_by_section_config_call(tmp_path):
+def test_cfg_bound_by_section_config_call(tmp_path, kitbag):
     """CFG = media_config() reading .get('media') binds CFG reads to media.*; an x_config() not reading .get('x') stays top level."""
-    kit_import_path('bossy')
-    import kitbag
     (tmp_path / 'v.py').write_text("def media_config():\n    return conf.get('media') or {}\nCFG = media_config()\nx = CFG.get('fps')\n", encoding='utf-8')
     (tmp_path / 'w.py').write_text("CFG = kit_config()\nx = CFG.get('fps')\n", encoding='utf-8')
     assert set(kitbag.plugin('admin').script_config_keys(str(tmp_path), ['v.py', 'w.py'])) == {'media.fps', 'fps'}
 
 
-def test_cfg_part_file_uses_host_section(tmp_path):
+def test_cfg_part_file_uses_host_section(tmp_path, kitbag):
     """A part whose header says its host runs it (_part) reads the host's CFG section; a lone x_y.py stays top level."""
-    kit_import_path('bossy')
-    import kitbag
     (tmp_path / 'v.py').write_text("def media_config():\n    return conf.get('media') or {}\nCFG = media_config()\n", encoding='utf-8')
     (tmp_path / 'v_detect.py').write_text("# Usage: v.py runs it in its own namespace (_part('detect'))\nx = CFG['detect']\n", encoding='utf-8')
     (tmp_path / 'w_x.py').write_text("x = CFG.get('top')\n", encoding='utf-8')
     assert set(kitbag.plugin('admin').script_config_keys(str(tmp_path), ['v.py', 'v_detect.py', 'w_x.py'])) == {'media.detect', 'top'}
 
 
-def test_config_doc_empty_row_falls_back_to_readme():
+def test_config_doc_empty_row_falls_back_to_readme(kitbag):
     """A configuration.md row with an empty Meaning gives no doc: the nearest _readme wins."""
-    kit_import_path('bossy')
-    import kitbag
     st = kitbag.plugin('settings')
     assert st.config_doc('a.b', {'a': ''}, 'the readme') == st.config_doc('a.b', {}, 'the readme')
     assert st.config_doc('a', {'a': 'row text'}, 'the readme') == 'row text'
@@ -281,10 +265,8 @@ def test_budget_served_context(s2, monkeypatch):
     assert not bud(tool='local', model='moe-35b-a3b').get('mismatch')
 
 
-def test_budget_accept_caps_span():
+def test_budget_accept_caps_span(kitbag):
     """budget --accept rewrites only the caps object: a brace in a _why or a 2nd nested map ends right; no caps object -> '' (nothing written)."""
-    kit_import_path('bossy')
-    import kitbag
     text = '{\r\n  "_manifest": { "caps": {"start": {"_why": "trim {x}", "devy": 1}, "tests": {"a": 2}}, "z": 1 }\r\n}\r\n'
     caps = {'start': {'_why': 'grow {y}}', 'devy': 3}, 'tests': {'a': 2}}
     once = kitbag.caps_replace(text, caps)
@@ -292,10 +274,8 @@ def test_budget_accept_caps_span():
     assert kitbag.caps_replace(once, caps) == once and kitbag.caps_replace('{"a": 1}', caps) == ''
 
 
-def test_wf_clock_sees_code_after_a_regex_literal():
+def test_wf_clock_sees_code_after_a_regex_literal(kitbag):
     """WF-CLOCK reads js_names: a quote inside a regex literal never hides the code after it."""
-    kit_import_path('bossy')
-    import kitbag
     code = kitbag.js_names("const q = /'/; const t = Date.now(); const s = 'Date.now()'")
     assert code.count('Date.now') == 1, code
 
@@ -324,28 +304,22 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
     assert bc.returncode == 2 and '-Reason missing' in bc.stderr and '-Ctx' not in bc.stderr.split(':')[-1]
 
 
-def test_prose_filler_skips_backticked_app_text():
-    kit_import_path('bossy')
-    import kitbag
+def test_prose_filler_skips_backticked_app_text(kitbag):
     kinds, banned = kitbag.writing_standards(SRC)
     spec = kinds['testing-ai']
     assert not [f for f in kitbag.prose_check('testing-ai', 'App shows `Saved successfully` on save.', spec, banned) if f.startswith('filler')]
     assert [f for f in kitbag.prose_check('testing-ai', 'App saved it successfully.', spec, banned) if f.startswith('filler')]
 
 
-def test_prose_word_cap_leaves_out_the_format_fixed_text():
+def test_prose_word_cap_leaves_out_the_format_fixed_text(kitbag):
     """fixed_words: a rendered kind's (all) cap counts what the writer chose; the format's fixed text and links stay out."""
-    kit_import_path('bossy')
-    import kitbag
     t = ('# Wave brief: w, d\n**Items:** T1 and T2 · **Decisions:** none; final, don\'t re-ask (a NEW choice -> crafty D1).\n'
          '**Specs** (build against their S-ids; `devtools.py spec show <task>`): T1 v2\nhttps://docs.example/d/1\n## openQuestions\nn/a — no open question\n')
     assert kitbag.words(t) - kitbag.fixed_words('wave-brief', t) == 8   # w, d, T1, and, T2, none, T1, v2
 
 
-def test_prose_forget_hint_skips_value_flags(monkeypatch):
+def test_prose_forget_hint_skips_value_flags(monkeypatch, kitbag):
     """prose-forget: value flags (--target, --fit) are skipped; only the file is planned; owner lines stay protected."""
-    kit_import_path('bossy')
-    import kitbag
     fg, seen = kitbag.plugin('forget'), []
     prot = [x['protected'] for x in fg._prose(['a rule (owner 2026-12-01)', 'a rule per dec-owner-28', 'plain text'])]
     assert prot == [True, True, False], prot
@@ -356,10 +330,8 @@ def test_prose_forget_hint_skips_value_flags(monkeypatch):
 
 
 # ---- settings lifecycle (plan 5c): delete unread, merge near-duplicates, inline only over a full log window
-def test_lifecycle_pick():
+def test_lifecycle_pick(kitbag):
     import datetime as dt
-    kit_import_path('bossy')
-    import kitbag
     pick = kitbag.plugin('settings').lifecycle_pick
     c = lambda g, d, **kw: {'group': g, 'base': 'number', 'unit': 'min', 'default': d, 'origin': 'config', **kw}
     cat = {'a.lockRetryMinutes': c('a', 10), 'a.lockRetryWaitMinutes': c('a', 10.5), 'b.lockRetryMinutes': c('b', 30),
@@ -377,9 +349,7 @@ def test_lifecycle_pick():
 
 
 # ---- the board property, "changed" (owner 2026-12-10: a person's change only; the kit's own learner and setup writes are no change), secrets
-def test_board_and_person_changed(monkeypatch, tmp_path):
-    kit_import_path('bossy')
-    import kitbag
+def test_board_and_person_changed(monkeypatch, tmp_path, kitbag):
     st = kitbag.plugin('settings')
     assert 'a secret' in st.check_value('steps.custom.dbPassword', 'x') and not st.is_secret('steps.dev.precheck.SECRET', {'origin': 'step'})   # a step map's child names its secret
     log = tmp_path / 'params-changes.jsonl'
@@ -398,10 +368,8 @@ def test_board_and_person_changed(monkeypatch, tmp_path):
 
 
 # ---- plan P6: a kit-tuned key untouched 30+ days gets one cause (learny prep: counts + sidecar + kitty to-do)
-def test_stale_pick(monkeypatch, tmp_path, capsys):
+def test_stale_pick(monkeypatch, tmp_path, capsys, kitbag):
     import datetime as dt
-    kit_import_path('bossy')
-    import kitbag
     pick = kitbag.plugin('settings').stale_pick
     now = dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc)
     d = lambda n: (now - dt.timedelta(days=n)).isoformat()
@@ -458,52 +426,35 @@ def test_stale_pick(monkeypatch, tmp_path, capsys):
     assert st.audit(0, now=now + dt.timedelta(days=9))['found'][0]['at'] == early
 
 
-def test_code_reads_envy_opt_prefix(tmp_path):
+def test_code_reads_envy_opt_prefix(tmp_path, kitbag):
     """code_reads: envy's opt('<k>') reads localEnv.<k>, only under kitlib/envy/; a longer name (noopt) or an undotted key is no read."""
     files = {'kitlib/envy/lib/a.py': "x = config.opt('ports.base')\ny = opt(\"lanes.max\")\nz = noopt('no.read') + opt('flat')\n",
              'kitlib/other/b.py': "w = opt('ports.base')\n"}
-    for rel, text in files.items():
-        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
-        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
-            fh.write(text)
-    kit_import_path('bossy')
-    import kitbag
+    write_tree(tmp_path, files)
     got = {k: v for k, v in kitbag.plugin('settings').code_reads(str(tmp_path), list(files)).items() if k.startswith('localEnv.')}
     assert got == {'localEnv.ports.base': 'kitlib/envy/lib/a.py:1', 'localEnv.lanes.max': 'kitlib/envy/lib/a.py:2'}, got
 
 
-def test_key_readers_bare_quoted_word_is_no_read(tmp_path):
+def test_key_readers_bare_quoted_word_is_no_read(tmp_path, kitbag):
     """SET-NOREAD: a dict literal or compare naming the last word is no read; get('w') / ['w'] in a file naming the section is."""
     files = {'kitlib/a/x.py': "s = setting('supervise')\nA = {'publish': 1}\nif k == 'publish':\n    pass\n",
              'kitlib/b/y.py': "s = setting('supervise')\nv = s.get('output')\n"}
-    for rel, text in files.items():
-        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
-        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
-            fh.write(text)
-    kit_import_path('bossy')
-    import kitbag
+    write_tree(tmp_path, files)
     got = kitbag.plugin('settings').key_readers(str(tmp_path), ['supervise.publish', 'supervise.output'], list(files))
     assert got == {'supervise.publish': '', 'supervise.output': 'kitlib/b/y.py:2'}, got
 
 
-def test_explain_map_merges_over_kit(kit_env):
+def test_explain_map_merges_over_kit(kit_env, kitbag):
     """explain shows a merged map for a key its reader merges (budget.prices), the layer's own value for any other."""
     set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), {'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10]}}})
-    kit_import_path('bossy')
-    import kitbag
     r = kitbag.settings_explain('budget.prices', kit_env)
     assert r['winner'] == 'machine (merged over kit)' and 'opus-5-5' in r['value'] and r['value']['fable-5-2'] == [8, 40, 0.2, 10], r
 
 
-def test_default_drift_and_unit_spellings(tmp_path):
+def test_default_drift_and_unit_spellings(tmp_path, kitbag):
     """SET-DEFAULT: a code fallback off the registry default (0 and `default-ok:` exempt); SET-UNIT: a time key spelt Min / Seconds over the baseline."""
     files = {'skills/x/a.py': "a = param('k.waitSec', 9)\nb = float(fparam('k.waitSec') or 5)\nc = param('k.waitSec') or 0\nd = param('k.waitSec', 9)   # default-ok: test\ne = param('k.other', 3)\n"}
-    for rel, text in files.items():
-        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
-        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
-            fh.write(text)
-    kit_import_path('bossy')
-    import kitbag
+    write_tree(tmp_path, files)
     ks = kitbag.plugin('settings')
     cat = {'k.waitSec': {'default': 5, 'unit': 's'}, 'k.other': {'default': 3}, 'k.setupMin': {'unit': 'min'}, 'k.patternMin': {'unit': 'count'}, 'k.pollSeconds': {}}
     assert [w for _, w, _ in ks.default_drift(str(tmp_path), cat, list(files))] == ['skills/x/a.py:1']
@@ -512,17 +463,12 @@ def test_default_drift_and_unit_spellings(tmp_path):
     assert len(got) == 1 and 'k.pollSeconds, k.setupMin' in got[0][2], got
 
 
-def test_legacy_names_and_dup_helpers(tmp_path):
+def test_legacy_names_and_dup_helpers(tmp_path, kitbag):
     """NAME-LEGACY: Verb-KitName words in Python over the baseline (tests skipped); NAME-DUP-HELPER: one body in two modules over the baseline."""
     body = 'def {}(xs):\n    """Doc {}."""\n    out = []\n    for x in xs:\n        out.append(x)\n    return out\n'
     files = {'kitlib/a.py': body.format('uniq', 1) + '# Get-KitParam reads it\n', 'kitlib/b.py': body.format('_uniq', 2) + 'x = "ConvertTo-KitLaneText"\n',
              'kitlib/tests/t.py': '# Get-KitParam\n'}
-    for rel, text in files.items():
-        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
-        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
-            fh.write(text)
-    kit_import_path('bossy')
-    import kitbag
+    write_tree(tmp_path, files)
     ks = kitbag.plugin('settings')
     assert ks.legacy_names(str(tmp_path), list(files), base=2) == [] and ks.legacy_names(str(tmp_path), list(files), base=None) == []
     got = ks.legacy_names(str(tmp_path), list(files), base=1)
@@ -532,18 +478,13 @@ def test_legacy_names_and_dup_helpers(tmp_path):
     assert len(got) == 1 and 'kitlib/a.py:1 uniq = kitlib/b.py:1 _uniq' in got[0][2], got
 
 
-def test_key_readers_index_forms(tmp_path):
+def test_key_readers_index_forms(tmp_path, kitbag):
     """_build_reader_index + key_readers match quoted keys, member chains, index pairs, .get() chains, template middles, dynamic prefixes, and weak reads."""
     files = {
         'kitlib/a.py': "x = cfg.get('alpha').get('beta')\ny = c['gamma']['delta']\nz = obj.eps\nf'dyn.{k}'\n'docs.{x}.code'\n'weakName'\n",
         'kitlib/c/miss.py': "check = 1\nother = 'else'\n",   # a bare section word is no read
     }
-    for rel, text in files.items():
-        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
-        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
-            fh.write(text)
-    kit_import_path('bossy')
-    import kitbag
+    write_tree(tmp_path, files)
     ks = kitbag.plugin('settings')
     got = ks.key_readers(str(tmp_path), ['alpha.beta', 'gamma.delta', 'obj.eps', 'dyn.sub', 'docs.api.code', 'obj.weakName', 'never.seen', 'check.waitSec', 'check.nope'], list(files))
     assert got == {
