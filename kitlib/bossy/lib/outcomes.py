@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L23-97 helpers · L100-391 outcomes · L394-916 summary · L919-1031 patterns · L1034-1378 rules · L1381-1420 retro due ·
   L1423-2067 learny · L2070-2211 the issue ledger · L2214-2244 collisions · L2247-2339 decisions · L2342-2516 run end ·
-  L2519-3043 decision loops · L3046-3152 params · L3155-3247 ci tasks · L3250-3314 planned · L3317-3362 qa
+  L2519-3044 decision loops · L3047-3153 params · L3156-3248 ci tasks · L3251-3315 planned · L3318-3363 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -2520,6 +2520,7 @@ def launch_sum(lines):
 def decision_loops(events, d):
     """Collect decision-loop rows `{label, created, what, action, cols}` from a workflow run folder."""
     from _kit import status
+    from crafty.lib import supervise_report as srep
     lw = _at(status.workflow_last_write(d))
     if not lw or (util.now() - lw).total_seconds() / 3600 >= 24:
         return []
@@ -2527,13 +2528,13 @@ def decision_loops(events, d):
     st = [e for e in events if e.get('type') == 'started']
     res = [e for e in events if e.get('type') == 'result']
     for s in st:
-        lab[s.get('agentId')] = re.sub(r'~retry\d+$|-retry(?=:|$)|@redo\d*$', '', _s(s.get('label')))
+        lab[s.get('agentId')] = re.sub(srep.RETRY_RX, '', _s(s.get('label')))
     for r in res:
         l = lab.get(r.get('agentId'))
         if not re.match(r'^(?!ship:)[\w-]+:.', _s(l)) or (r.get('result') or {}).get('needsDecision') is None:
             continue
         by.setdefault(area_key(l), []).append({'label': l, 'result': r.get('result') or {}})
-    live = [area_key(lab.get(x.get('agentId'))) for x in _list(status.journal_running(st, [r.get('agentId') for r in res]))]   # a step still runs
+    live = [area_key(lab.get(x.get('agentId'))) for x in _list(srep.running_now(st, [r.get('agentId') for r in res]))]   # a step still runs
     created = datetime.datetime.fromtimestamp(osp.getctime(d)).astimezone()
     name = osp.basename(d.rstrip('\\/'))
     nd = lambda r: _list(r['result'].get('needsDecision'))

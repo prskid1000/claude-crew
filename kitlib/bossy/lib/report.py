@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
-Sections: L13-188 report · L191-307 audit"""
+Sections: L13-189 report · L192-308 audit"""
 import json, re
 import os.path as osp
 
@@ -45,7 +45,8 @@ def wave_report(run, session='', stopped=False):
     started = [e for e in ev if e.get('type') == 'started']
     done_ids = [e.get('agentId') for e in ev if e.get('type') == 'result']
     from bossy.lib import supervise
-    running = [] if run in (supervise.finished_runs() or []) else [s.get('label') for s in status.journal_running(started, done_ids)]
+    from crafty.lib import supervise_report as srep
+    running = [] if run in (supervise.finished_runs() or []) else [s.get('label') for s in srep.running_now(started, done_ids)]
     cut0 = running if stopped else []
     if stopped:
         running = []
