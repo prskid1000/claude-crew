@@ -649,8 +649,15 @@ def test_os_beat_reregisters_a_moved_tick_script(kit_env, monkeypatch):
     assert ot.stale_script(f'conhost --headless "py" -X utf8 "{old}"', tp) and not ot.stale_script(f'"py" -X utf8 "{tp}"', tp)
     assert not ot.stale_script('', tp)   # no command known: left alone
     from bossy.lib import scheduler_windows as sw
-    monkeypatch.setattr(ot, 'sched_cmd', lambda exe, args=(), stdin=None: {'code': 0, 'out': f'Status: Ready\n<Command>conhost</Command><Arguments>&quot;py&quot; &quot;{old}&quot;</Arguments>'})
-    assert sw.status({'name': 'x'})['command'] == f'conhost "py" "{old}"'   # from the task XML (no localized label)
+    csv_row = '"PC","\\x","12/22/2026 8:05:15 AM","Bereit","Nur interaktiv","12/22/2026 8:00:16 AM","0","N/A","conhost --headless "py" -X"'
+    monkeypatch.setattr(ot, 'sched_cmd', lambda exe, args=(), stdin=None: {'code': 0, 'out': csv_row if 'CSV' in args else
+                                                                             f'<Command>conhost</Command><Arguments>&quot;py&quot; &quot;{old}&quot;</Arguments>'})
+    st = sw.status({'name': 'x'})
+    assert st['command'] == f'conhost "py" "{old}"' and st['state'] == 'Bereit' and st['lastResult'] == '0' and st['lastRun'].minute == 0   # by column, no label
+    jsonio.write_state(ot.beat_file(), {'installed': True, 'gate': 'tick-py', 'lastTick': ot.paths.kit_stamp('stored', ot.util.now() - ot.datetime.timedelta(minutes=20))})
+    monkeypatch.setattr(ot, 'adapter_name', lambda: 'windows')
+    monkeypatch.setattr(ot.adapters, 'invoke', lambda *a: {'installed': True, 'state': 'Ready', 'command': ''})
+    assert 'stale' in ot.os_beat_health()   # no minutes stored: osTimerTickMinutes (5) -> stale after 12 min, not heartbeatMinutes' 32
     jsonio.write_state(ot.beat_file(), {'installed': True, 'gate': 'tick-py', 'minutes': 5, 'lastTick': '2026-01-01T00:00:00Z'})
     monkeypatch.setattr(ot, 'adapter_name', lambda: 'windows')
     monkeypatch.setattr(ot, '_is_worktree', lambda: False)

@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold|saved` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-42 rows · L45-203 results"""
+Sections: L11-42 rows · L45-207 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -95,7 +95,11 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
         raise RuntimeError(f'results {action}: -Code <item code> is required; nothing written')
     d = osp.join(run_dir, code)
     if action == 'hold':   # supervise + workers read it; the time is the script's
-        write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': json.loads(env_fix) if env_fix else None, 'summary': summary,
+        try:
+            fix = json.loads(env_fix) if env_fix else None
+        except ValueError:
+            raise RuntimeError(f'results hold: -EnvFix is not JSON ({env_fix[:60]}); nothing written') from None
+        write_atomic(osp.join(d, 'held.json'), json.dumps({'code': code, 'held': why, 'envFix': fix, 'summary': summary,
                                                            'at': kit_stamp()}, indent=2, ensure_ascii=False))
         return f'held {code}: {why}'
     if file and patch:

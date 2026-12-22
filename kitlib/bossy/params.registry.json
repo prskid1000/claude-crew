@@ -280,6 +280,7 @@
   "setup.fileSkewSec": "config tier=behaviour fixed=external default=2 unit=s",
   "guard.sqlMaxRows": "config tier=behaviour fixed=safety default=200 unit=rows",
   "api.loginHoldMinutes": "quantile tier=timing src=elapsed default=30 unit=min",
+  "api.loginTimeoutSec": "config tier=behaviour fixed=target default=60 unit=s",
   "gate.maxHours": "quantile tier=timing src=elapsed default=24 cap=24 unit=h",
   "gate.gradleWorkers": "config tier=behaviour fixed=safety default=4",
   "gate.heapMinGB": "config tier=behaviour fixed=safety default=4 unit=GB",

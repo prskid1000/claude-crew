@@ -71,7 +71,7 @@ def slug(text):
 
 def fnv(s):
     """Compute 8-hex FNV-1a hash of UTF-16LE code units (matching workflow job/step IDs)."""
-    h, b = 2166136261, str(s).encode('utf-16-le')
+    h, b = 2166136261, str(s).encode('utf-16-le', 'surrogatepass')   # a lone surrogate (JSON \ud800) is one JS code unit too
     for i in range(0, len(b), 2):
         h = ((h ^ (b[i] | b[i + 1] << 8)) * 16777619) % 4294967296
     return f'{h:08x}'

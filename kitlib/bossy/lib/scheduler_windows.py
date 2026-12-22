@@ -1,7 +1,7 @@
 """scheduler_windows: adapter scheduler/windows of the OS heartbeat (os_timer.py; lib/os_timer.py used ScheduledTasks): Task Scheduler through
 schtasks.exe + a task XML: this user while logged on; conhost --headless (no console flash); runs on battery, catches up after sleep, one instance.
 Usage: os_timer imports it (registers itself). Exit codes: none (library)."""
-import contextlib, datetime, os, os.path as osp, re
+import contextlib, csv, datetime, io, os, os.path as osp, re
 from xml.sax.saxutils import escape, unescape
 
 from _kit import adapters, paths
@@ -53,16 +53,17 @@ def uninstall(a, verb=None):
 
 def status(a, verb=None):
     """Query status, schedule state, and last run result of Windows scheduled task."""
-    r = _cmd(['/Query', '/TN', a['name'], '/V', '/FO', 'LIST'])
+    r = _cmd(['/Query', '/TN', a['name'], '/V', '/FO', 'CSV', '/NH'])
     if r['code']:
         return {'installed': False}
-    kv = dict(re.findall(r'(?m)^([^:\r\n]+):\s*(.*?)\s*$', r['out']))
+    # CSV columns by position (labels are localized): host, name, next run, status, logon mode, last run, last result
+    row = (next(csv.reader(io.StringIO(r['out'].strip())), None) or []) + [''] * 7
     xml = _cmd(['/Query', '/TN', a['name'], '/XML'])['out']
     m = re.search(r'<Interval>PT(?:(\d+)H)?(?:(\d+)M)?</Interval>', xml)
-    last = util.parse_at(kv.get('Last Run Time'))
+    last = util.parse_at(row[5])
     cmd = ' '.join(unescape(x, {'&quot;': '"', '&apos;': "'"}) for x in re.findall(r'<(?:Command|Arguments)>(.*?)</(?:Command|Arguments)>', xml, re.S))   # the XML: no localized label
-    return {'installed': True, 'state': kv.get('Status', ''), 'lastRun': last if last and last.year > 2000 else None, 'lastResult': kv.get('Last Result'),
-            'nextRun': util.parse_at(kv.get('Next Run Time')), 'every': 60 * int(m.group(1) or 0) + int(m.group(2) or 0) if m else None, 'command': cmd}
+    return {'installed': True, 'state': row[3], 'lastRun': last if last and last.year > 2000 else None, 'lastResult': row[6] or None,
+            'nextRun': util.parse_at(row[2]), 'every': 60 * int(m.group(1) or 0) + int(m.group(2) or 0) if m else None, 'command': cmd}
 
 
 adapters.register('scheduler', 'windows', {'install': install, 'uninstall': uninstall, 'status': status})

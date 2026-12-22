@@ -25,7 +25,7 @@ def _signals(f):
 
 
 def _show(last):
-    for s in _signals(paths.kit_path('signals', create=True))[-last:]:
+    for s in _signals(paths.kit_path('signals', create=True))[-last:] if last > 0 else []:
         at = util.parse_at(s.get('at'))
         ref = f" [{s['ref']}]" if s.get('ref') else ''
         print(f"{at.astimezone().strftime('%Y-%m-%d %H:%M') if at else '':16} {str(s.get('skill') or ''):<13} {str(s.get('kind') or ''):<15} {s.get('text')}{ref}")

@@ -24,6 +24,28 @@ def test_inbox_all_lists_read_messages(run):
     assert run('bossy', 'board', 'check', '-Session', 'x').returncode == 2   # cwd not in a linked kit worktree: no claim written
 
 
+def test_msg_to_a_left_agent_reaches_its_successor(kit_env):   # supervise_report.send_board_msg -> the resolved target; read_inbox_new
+    import json
+    from bossy.lib import board
+    from crafty.lib import supervise_report as srp
+    row = {'run': 'r1', 'area': 'kit', 'type': 'kitty', 'beat': '2026-12-22T00:00:00Z'}
+    for s, agent, status in (('s1', 'kitty-a', 'left'), ('s2', 'kitty-b', 'working')):
+        with open(f'{board.board_dir()}/{s}.json', 'w', encoding='utf-8') as fh:
+            json.dump({**row, 'agent': agent, 'session': s, 'status': status}, fh)
+    assert srp.send_board_msg('coordinator', 'kitty-a', 'hi') == 'kitty-b'
+    assert [x.split(': ', 1)[1] for x in srp.read_inbox_new('kitty-b')] == ['hi']
+    from _kit.leases import msg_key   # ctx_hook's .pushed keys: a message it put in context is not listed again
+    srp.send_board_msg('coordinator', 'kitty-b', 'pushed once')
+    with open(srp.inbox_file('kitty-b'), encoding='utf-8') as fh:
+        m = json.loads(fh.read().splitlines()[-1])
+    with open(srp.inbox_file('kitty-b')[:-len('.jsonl')] + '.pushed', 'w', encoding='utf-8') as fh:
+        fh.write(msg_key(m) + '\n')
+    assert srp.read_inbox_new('kitty-b') == []
+    with open(srp.inbox_file('kitty-c'), 'w', encoding='utf-8') as fh:
+        fh.write('{"text":"no time"}\n')   # a row without at: listed, never a crash
+    assert srp.read_inbox_new('kitty-c') == ['--:-- from : no time']
+
+
 def test_state_lint_names_a_file_with_no_finding(capsys):
     from helpers import kit_import_path
     kit_import_path('bossy')

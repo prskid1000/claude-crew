@@ -22,6 +22,7 @@
   "steps.policy.gates": "Check each process gate (promote, merge, finish, bugFix, mrBody) runs before steps.dev.gate.<gate> blocks or warns; unset passes",
   "steps.policy.gates.*": "The check gate {entry} runs: builtin:testingDocs, builtin:reproRow, or a hook command reading the payload JSON on stdin (exit 0 passes)",
   "api.loginHoldMinutes": "After refused API login, its retries are refused this long unless its config changes; higher = fewer retries",
+  "api.loginTimeoutSec": "pokey api's wait for a login or refresh answer; higher = slow auth servers pass",
   "ask.envFixCycles": "ENV-FIX rounds item gets before deferral to coordinator; higher = more fix attempts; run args win (count)",
   "workflows.relaunchTries": "Relaunches of buildy, testy or learny step from checkpoint after its agent died or returned empty; higher = more recovery (tries)",
   "ask.waitMinutes": "How long run waits for decision, ENV-FIX, dispute or merge answer (9-min slices) before deferring item; higher = longer",

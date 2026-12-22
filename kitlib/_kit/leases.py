@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L20-23 time · L26-59 holders · L62-358 leases
+Sections: L20-23 time · L26-71 holders · L74-370 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -37,12 +37,24 @@ def holder_alive(o):
     return pid_alive(o['holderPid'], o.get('holderStart'))
 
 
-def pause_covers(p, run=''):
-    """Return True if pause scope covers run id (filtering by product/kit kind and exclusions)."""
+def pause_covers(p, run='', agent=''):
+    """True when pause p covers run (or agent, a row the pause listed): a released run never; '*' by product / kit kind."""
+    run = str(run or '')
+    if run and run in list(p.get('released') or []):
+        return False
+    if agent and any(isinstance(a, dict) and a.get('agent') == agent and (not a.get('run') or a.get('run') == run) for a in p.get('agents') or []):
+        return True
     if str(p.get('run') or '') != '*':
-        return str(p.get('run') or '') == run
-    kr = bool(re.match(r'^(kitty|learny|tidy|kit)-', run or ''))
-    return run not in list(p.get('released') or []) and not (str(p.get('kind') or '') == 'product' and kr) and not (str(p.get('kind') or '') == 'kit' and not kr)
+        return bool(run) and str(p.get('run') or '') == run
+    kr = bool(re.match(r'^(kitty|learny|tidy|kit)-', run))
+    return not (str(p.get('kind') or '') == 'product' and kr) and not (str(p.get('kind') or '') == 'kit' and not kr)
+
+
+def msg_key(m):
+    """A board inbox message's key (ctx_hook's .pushed file, read_inbox_new): '<at epoch ms>|<from>|<fnv of the text>'."""
+    at, s = _dt(m.get('at')), lambda v: '' if v is None else str(v)
+    ms = (at - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)) // datetime.timedelta(milliseconds=1) if at else ''   # exact: no float ms
+    return f"{ms}|{s(m.get('from'))}|{paths.fnv(s(m.get('text')))}"
 
 
 def pause_at(ref=None):

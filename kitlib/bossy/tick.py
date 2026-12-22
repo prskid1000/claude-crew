@@ -10,7 +10,7 @@ Inputs: idle.beatMinutes, board.rowHours, dashboard.collectSec; KIT_TICK_CLAUDE=
 Outputs: the server line (UP / STARTED / RESTARTED / idle) and <state>/programs/os-timer.json lastTick + result; --wait: the ACT
 lines + 'WAKE seq <n>: ...'.
 Exit codes: 0 ok · 1 the server check failed · 2 usage error.
-Sections: L27-43 state · L46-122 live · L125-183 tick
+Sections: L28-44 state · L47-123 live · L126-186 tick
 """
 import json, os, subprocess, sys, time
 import os.path as osp
@@ -22,6 +22,7 @@ import bossy.lib   # noqa: E402  the namespace package, bound before kitbag's fo
 sys.path.append(HERE)
 import kitbag as kb   # noqa: E402  paths, params, the serve plugin
 from _kit.clock import epoch as ts   # noqa: E402
+from _kit.jsonio import write_atomic   # noqa: E402
 
 
 # ---- state: small JSON files
@@ -133,9 +134,7 @@ def write_result(result):
     sf = osp.join(kb.kit_path('programs', create=True), 'os-timer.json')
     st = read_json(sf, {}) or {}
     st.update(lastTick=kb.kit_stamp(), result=result)
-    with open(sf + '.tmp', 'w', encoding='utf-8') as fh:
-        json.dump(st, fh, indent=1)
-    os.replace(sf + '.tmp', sf)
+    write_atomic(sf, json.dumps(st, indent=1))
 
 
 def tick():
@@ -166,11 +165,15 @@ def main(argv):
         return 0
     if argv[:1] == ['--wait']:
         opts = dict(zip(argv[1::2], argv[2::2]))
-        if len(argv) % 2 == 0 or set(opts) - {'--since', '--max-seconds'}:
+        try:
+            mx = float(opts.get('--max-seconds') or 12 * 3600)
+        except ValueError:
+            mx = None
+        if len(argv) % 2 == 0 or set(opts) - {'--since', '--max-seconds'} or mx is None:
             print(__doc__.split('\n\n')[1], file=sys.stderr)
             return 2
         from bossy.lib import supervise_tick as tk
-        return tk.wait(since=opts.get('--since'), max_seconds=float(opts.get('--max-seconds') or 12 * 3600))
+        return tk.wait(since=opts.get('--since'), max_seconds=mx)
     if argv:
         print(__doc__.split('\n\n')[1], file=sys.stderr)
         return 2

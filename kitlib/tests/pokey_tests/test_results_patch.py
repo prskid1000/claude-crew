@@ -86,6 +86,9 @@ def test_patch_guards_text_and_evidence(tmp_path):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(prepare, 'deploy_records', lambda: recs)
         assert saved() == {}   # tested, neither held nor published: run again
+        with pytest.raises(RuntimeError, match='-EnvFix is not JSON'):
+            results('hold', run_dir=rd, code='T1', why='env', env_fix='{bad')
+        assert saved() == {}   # refused: no held.json
         results('hold', run_dir=rd, code='T1', why='env')
         assert saved() == {'T1': {'state': 'held', 'n': {r: rows.count(r) for r in rows}}}
         fj = tmp_path / 'T1' / 'finalize.json'   # seat acquire's ALREADY reads the same verdict

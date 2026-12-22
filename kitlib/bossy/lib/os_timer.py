@@ -193,7 +193,7 @@ def heartbeat(action: Literal['install', 'uninstall', 'status', 'tick'], *, minu
         print(r)
         return 0 if re.match(r'^(UP|STARTED|RESTARTED|idle)', r) else 1
     s, ad = read_beat(), adapter_name()
-    a = beat_args(s.get('minutes') or util.param('supervise.heartbeatMinutes'))
+    a = beat_args(s.get('minutes') or util.param('supervise.osTimerTickMinutes'))   # the interval set_beat installs
     try:
         st = adapters.invoke('scheduler', ad, 'status', a) or {}
     except Exception as e:   # noqa: BLE001
@@ -222,7 +222,7 @@ def os_beat_health():
         r = set_beat(True, 0)
         return (f'OS heartbeat still fires once a beat (re-register failed): {r}' if r.startswith('UNKNOWN') else
                 f'OS heartbeat re-registered (python tick.py: keeps the dashboard server up): {r}')
-    m = float(s.get('minutes') or util.param('supervise.heartbeatMinutes'))
+    m = float(s.get('minutes') or util.param('supervise.osTimerTickMinutes'))
     last = util.parse_at(s.get('lastTick') or s.get('at'))
     if last and (util.now() - last).total_seconds() / 60 < 2 * m + 2:
         return None

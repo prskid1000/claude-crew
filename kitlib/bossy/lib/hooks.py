@@ -4,7 +4,7 @@ the modules of its own hook point. Append-only table: each porter adds its own t
 A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>' (as a broken adapter did).
 Usage: from bossy.lib import hooks; for x in hooks.run('supervise_flags', auto_fix=True, pending=pd): ...
 Exit codes: none (library).
-Sections: L10-92 table · L95-135 run"""
+Sections: L10-93 table · L96-136 run"""
 import contextlib, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
@@ -88,6 +88,7 @@ HOOKS = {
     'os_beat_health': ['bossy.lib.os_timer:os_beat_health'],              # Get-KitOsBeatHealth
     'pause': ['bossy.lib.localenv_supervise:pause_local_env'],            # Invoke-KitPause*
     'cpu_groups': ['bossy.lib.localenv_supervise:cpu_groups_local_env'],  # Get-KitCpuGroups*
+    'status_waits': ['bossy.lib.localenv_supervise:status_wait_local_env'],  # Get-KitStatusWait*: [{agent, why, at, next}]
     'disk_writer': [],                                                    # Stop-KitDiskWriter* (none today)
 }
 

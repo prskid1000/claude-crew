@@ -4,8 +4,8 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L21-60 helpers · L63-139 logs · L142-195 rows · L198-212 pause · L215-278 spike · L281-589 status · L592-611 waits ·
-  L614-627 cpu
+Sections: L21-60 helpers · L63-139 logs · L142-195 rows · L198-212 pause · L215-280 spike · L283-595 status · L598-617 waits ·
+  L620-633 cpu
 """
 import datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -213,6 +213,19 @@ def pause_local_env():
 
 
 # ---- spike: ERROR SPIKE flags
+def retry_due(key):
+    """True once per localEnv.retryEveryMinutes per key, the try stamped in localenv-retries.json (an auto restart's window)."""
+    rf, every = osp.join(paths.kit_path('cache', create=True), 'localenv-retries.json'), fparam('localEnv.retryEveryMinutes', 60)
+    with jsonio.locked(rf):
+        tried = jsonio.read_json(rf)
+        tried = {k: v for k, v in (tried.items() if isinstance(tried, dict) else ()) if _at(v) and (util.now() - _at(v)).total_seconds() / 60 < every}
+        if key in tried:
+            return False
+        tried[key] = stamp()
+        jsonio.write_atomic(rf, json.dumps(tried, indent=2))
+    return True
+
+
 def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
     """Classify new log error spike into None, ACT (startup/connection/5xx), or WATCH (restarts recovered dependencies under auto_fix)."""
     base = osp.splitext(osp.basename(lg['path']))[0]
@@ -255,18 +268,7 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
                 up = True
         except OSError:
             up = False
-        rf = osp.join(paths.kit_path('cache', create=True), 'localenv-retries.json')
-        tried = jsonio.read_json(rf)
-        tried = tried if isinstance(tried, dict) else {}
-        every = fparam('localEnv.retryEveryMinutes', 60)
-        for k0 in list(tried):   # once per log per window
-            t0 = _at(tried[k0])
-            if not t0 or (util.now() - t0).total_seconds() / 60 >= every:
-                del tried[k0]
-        if up and auto_fix and not tried.get(lg['path']):
-            tried[lg['path']] = stamp()
-            with open(rf, 'w', encoding='utf-8') as fh:
-                fh.write(json.dumps(tried, indent=2))
+        if up and auto_fix and retry_due(lg['path']):   # once per log per window
             r = proc.kit_cmd('envy', 'restart', '-Env', ev['env'], '-Services', svc, '-Agent', 'supervise', timeout=min(120.0, _left(sw)))
             return {'level': 'ACT' if r.code else 'INFO',
                     'what': f"{'ERROR SPIKE' if r.code else 'auto-fixed'}: {where} failed to start while {lg['dep']} was down; it is up now: restarted once" + (f' - FAILED: {str(r.out).strip()}' if r.code else ''),
@@ -302,10 +304,12 @@ def env_status_key():
         if not re.fullmatch(r'[^.]+\.json', f):
             continue
         p = osp.join(d, f)
-        try:
-            t = jsonio.read_text(p)
-        except OSError:
-            t = f'unread {osp.getsize(p)} {osp.getmtime(p)}'
+        t = jsonio.read_text(p)
+        if t is None:   # unreadable now (a writer holds it) or removed since listdir
+            try:
+                t = f'unread {osp.getsize(p)} {osp.getmtime(p)}'
+            except OSError:
+                continue
         parts.append(f + '|' + re.sub(r'"(seen|lastUse|lastNeed|beat|gb|peakGB)":\s*("[^"]*"|[-\d.eE+]+|null)', '', t))
         parts += [f'|{m}={int(int(m) in ids)}' for m in re.findall(r'"(?:pid|waitPid)":\s*(\d+)', t)]
     for x in (config.conf().config_file, _local()):
@@ -413,22 +417,14 @@ def mem_restarts(envs, sw, auto_fix, free_gb=None, restart=None):
         free_gb = psutil.virtual_memory().available / 2 ** 30
     keep = float(getattr(sw, 'keep_free', 0) or config.setting('gate.keepFreeGB', 6) or 6)   # sec_memory did not run: the gate's floor
     restart = restart or (lambda env, svc: proc.kit_cmd('envy', 'restart', '-Env', env, '-Services', svc, '-Agent', 'supervise', timeout=min(120.0, _left(sw))))
-    rf = osp.join(paths.kit_path('cache', create=True), 'localenv-retries.json')
-    tried = jsonio.read_json(rf)
-    tried = tried if isinstance(tried, dict) else {}
-    every = fparam('localEnv.retryEveryMinutes', 60)
-    tried = {k: v for k, v in tried.items() if _at(v) and (util.now() - _at(v)).total_seconds() / 60 < every}
     out = []
     for ev in envs or []:
         holders = [h for h in (ev.get('leases') or []) + (ev.get('holds') or []) if h and h.get('graceLeft') is None]   # a lease in grace needs nothing
         for s in ev.get('services') or []:
             svc, key, gb = s.get('service'), f"mem:{ev.get('env')}/{s.get('service')}", float(s.get('gb') or 0)
             if (re.match(r'^(up|waiting|start)', str(s.get('state') or '')) or not re.search(r'memory|RAM', str(s.get('why') or ''), re.I)
-                    or not any(svc in (h.get('services') or []) for h in holders) or tried.get(key) or free_gb < keep + gb):
+                    or not any(svc in (h.get('services') or []) for h in holders) or free_gb < keep + gb or not retry_due(key)):
                 continue
-            tried[key] = stamp()
-            with open(rf, 'w', encoding='utf-8') as fh:
-                fh.write(json.dumps(tried, indent=2))
             r = restart(ev['env'], svc)
             free_gb -= gb
             out.append({'level': 'ACT' if r.code else 'INFO', 'what': f"{'SERVICE DOWN' if r.code else 'auto-fixed'}: {ev['env']} {svc} was down for memory; "
@@ -563,29 +559,39 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
                                   'no large writes (AGENTS.md): find who loaded it (board, envy.py status), drop the synthetic data; performance -> EXPLAIN / plans / the read-only replica'))
             new[ds] = ({'rows': dn['rows'], 'mb': dn['mb'], 'at': dc_at} if not db or dfl or dr < 0 or dm < 0 or (now - _at(db['at'])).total_seconds() / 3600 >= dc_base_h else db)
         seen[key] = new
-    with open(cf, 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps(seen, indent=2, ensure_ascii=False))
+    jsonio.write_atomic(cf, json.dumps(seen, indent=2, ensure_ascii=False))
     for ev in envs:
         for s in (s for s in ev.get('services') or [] if s.get('state') == 'up (adopted)'):
             out.append(_watch(f"UNKNOWN: {ev['env']} {s['service']} port {s.get('port')} is served by a process the kit did not start", f"stop it or change the port (envy.py status -Env {ev['env']})"))
+    return out + log_spikes(envs, auto_fix, sw)
+
+
+def log_spikes(envs, auto_fix=False, sw=None):
+    """ERROR SPIKE flags of the service logs written within localEnv.logWindowHours; every log's size is kept, so an idle log's
+    first errors count."""
     sizes_file = osp.join(paths.kit_path('cache', create=True), 'localenv-log-sizes.json')
     sizes = jsonio.read_json(sizes_file)
     sizes = sizes if isinstance(sizes, dict) else {}
-    ld, logs = paths.kit_path('localenv-logs'), []
+    ld, logs, seen_sz, out = paths.kit_path('localenv-logs'), [], {}, []
     cut = time.time() - fparam('localEnv.logWindowHours', 2) * 3600
-    if osp.isdir(ld):
-        for f in os.listdir(ld):
-            p = osp.join(ld, f)
-            if f.endswith('.log') and osp.getmtime(p) > cut and not re.search(r'-build$|^loop', osp.splitext(f)[0]):
+    for f in os.listdir(ld) if osp.isdir(ld) else []:
+        p = osp.abspath(osp.join(ld, f))
+        if not f.endswith('.log') or re.search(r'-build$|^loop', osp.splitext(f)[0]):
+            continue
+        try:
+            if osp.getmtime(p) > cut:
                 logs.append(p)
-    seen_sz, known = {}, _known(sw)
+            else:   # idle: its size now, so the lines after the idle are new ones
+                seen_sz[p] = osp.getsize(p)
+        except OSError:
+            continue
+    known = _known(sw)
     for lg in log_errors(logs, sizes):
         seen_sz[lg['path']] = lg['size']
         x = spike_flag(lg, envs, auto_fix, known, sw)
         if x:
             out.append(x)
-    with open(sizes_file, 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps(seen_sz, indent=2, ensure_ascii=False))
+    jsonio.write_atomic(sizes_file, json.dumps(seen_sz, indent=2, ensure_ascii=False))
     return out
 
 

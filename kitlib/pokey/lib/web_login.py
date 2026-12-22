@@ -4,10 +4,9 @@ sel|ms, waitUrl) | script (a .py whose main(page=, user=, pass_=, tenant=, targe
 origins); {user} {pass} {tenant} {totp} fill the values; {totp} from users[as][2]. Targets resolve as pokey.py Resolve-PokeyTarget
 (pokey/lib/targets.py). h = browser.py's helpers {nav, step, apply_state, on_login, fill, here}.
 
-Sections: L14-20 totp · L23-31 resolve_secret · L34-77 login · L80-82 resolve_target · L85-89 web_login_of"""
+Sections: L13-19 totp · L22-30 resolve_secret · L33-76 login · L79-83 web_login_of"""
 import base64, hashlib, hmac, importlib.util, json, os.path as osp, re, struct, time
 
-from pokey.lib import targets as _targets
 from pokey.lib.common import resolve_secret_ref
 
 
@@ -75,11 +74,6 @@ def login(page, t, tenant, as_, h):
     else:
         raise RuntimeError(f'webLogin.type {typ}: form | sso-steps | script | storageState')
     return tenant
-
-
-def resolve_target(name, targets):
-    """A target by name: an entry with its own URLs as is; a lane name = the base target on that lane's ports (targets.py)."""
-    return _targets.resolve_target(targets, name)
 
 
 def web_login_of(t, as_):

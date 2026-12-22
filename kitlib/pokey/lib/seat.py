@@ -1,10 +1,11 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
-Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15-100 records · L103-172 logins · L175-350 verb"""
+Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or a failed memory gate · 2 usage · 3 ALREADY (item taken) · 4 still
+waiting (run it again).
+Sections: L16-100 records · L103-172 logins · L175-350 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
-from _kit import paths
+from _kit import cli, clock, params, paths, status
 from _kit.config import dig as mem_, setting
 from _kit.jsonio import locked, read_json, write_atomic
 from _kit.proc import holder
@@ -43,7 +44,6 @@ class Seats:
 
     def lease_live(self, o, f):
         """Return True if seat lease is live (6 h limit without holderPid, else checks holder PID and run liveness)."""
-        from _kit import cli, clock, params, status
         since = clock.parse(o.get('since'), naive=True) or clock.now(naive=True)
         age = (clock.now(naive=True) - since).total_seconds()
         if 'holderPid' not in o:
@@ -176,7 +176,6 @@ def format_login(s, target):
 def seat(action: Literal['acquire', 'release', 'status', 'capacity', 'cleanup'], *, agent='', kind='', run_dir='', code='', owner='w1',
          wait_minutes: int = 8, keep_free_gb_: float = 0, target='', role='', run='', dry_run: bool = False):
     """Acquire, release, inspect, check capacity of, or clean up QA seats and item claims."""
-    from _kit import cli, clock, params, status
     sx = Seats()
     try:
         ln = resolve_qa_lane(kind) if kind else list(qa_lanes().values())[0]
@@ -229,7 +228,6 @@ seat.__kit_aliases__ = {'code': ['item'], 'keep_free_gb_': ['keepfreegb']}
 
 
 def _cleanup(sx, by_run, run_name, dry_run):
-    from _kit import cli, clock, params, status
     picks = []
     with sx.locked():   # pick under the lock and hold each pick with a seat file; deactivate outside it (API calls)
         tf = pokey_targets()
@@ -285,7 +283,6 @@ def already(run_dir, code):
 
 
 def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free, target, role, run_name, need, lease):
-    from _kit import cli, clock, params, status
     if not agent:
         cli.fail('Seat', 'acquire needs -Agent')
     if run_dir and code:
@@ -329,6 +326,9 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
             os.remove(wq)
     else:
         os.utime(wq)
+        if rc_ not in (3, -1):   # crafty gate 3: no start in time or a PAUSE; -1: our wait ran out; anything else is the gate failing
+            print(f'FAILED: memory gate exit {rc_}: {_last(said)}')
+            return 1
         w = [x for x in said if re.search('waiting|queued', x, re.I)]
         print(f"STILL WAITING (no memory turn within {wait_minutes} min{': ' + w[-1] if w else ''}): run the same command again")
         return 4

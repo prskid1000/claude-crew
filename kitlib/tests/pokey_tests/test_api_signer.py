@@ -28,6 +28,19 @@ def test_command_signer_missing_program_gives_no_headers():
     assert h == {}
 
 
+def test_command_signer_timeout_fails_both_forms(monkeypatch):   # a hung signer: ApiError naming SIGNER_SEC, never unsigned headers
+    import subprocess
+    from _kit.proc import ExeResult
+    from pokey.lib import api
+    def hang(*a, **k):
+        raise subprocess.TimeoutExpired('sh', k.get('timeout'))
+    monkeypatch.setattr(api.subprocess, 'run', hang)
+    monkeypatch.setattr(api, 'run_exe', lambda *a, **k: ExeResult(-1, '', 'timed out', True))
+    for cmd in ('signer {url} | tr a b', 'signer {url}'):
+        with pytest.raises(api.ApiError, match=f'within {api.SIGNER_SEC} s'):
+            auth_headers('command', {'cmd': cmd}, ('u', 'p'), '', 'GET', 'http://h', '', lambda s: s)
+
+
 def test_api_keeps_the_stdlib_http_module():
     """login's cookie jar comes from the stdlib http module."""
     import http

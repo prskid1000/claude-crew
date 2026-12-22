@@ -15,7 +15,7 @@ SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
 from _kit import paths as _paths   # noqa: E402
-from pokey.lib import engine_playwright as ep, report, ui_checks as ui, web_login as wl   # noqa: E402
+from pokey.lib import engine_playwright as ep, report, targets as ptg, ui_checks as ui, web_login as wl   # noqa: E402
 
 KIT = osp.dirname(SKILLS)
 
@@ -583,7 +583,7 @@ def session(target=None, tenant=None, as_=None, path=None):
     tn = target or cfg().get('default')
     if pin and tn not in pin:
         raise RuntimeError(f"target '{tn}' is not this QA run's target ({', '.join(pin)})")
-    t0 = wl.resolve_target(tn, cfg()['targets']) or target_of(tn)
+    t0 = ptg.resolve_target(cfg()['targets'], tn) or target_of(tn)
     as_ = as_ or default_user(t0, tn)
     tenant = tenant_of(t0, as_, tenant)
     t = {**t0, 'web': fill(t0.get('web') or '', '', '', tenant), 'webLogin': wl.web_login_of(t0, as_)}

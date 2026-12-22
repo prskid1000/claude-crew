@@ -1,20 +1,23 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L15-90 auth · L93-441 call · L444-481 verb"""
+Sections: L15-100 auth · L103-443 call · L446-482 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
-from _kit import log, paths
+from _kit import cli, log, params, paths
 from _kit.jsonio import read_text, write_atomic
 from _kit.net import split_command
 from _kit.proc import run_exe
 from pokey.lib.common import mem, test_mark
-from pokey.lib.targets import (api_user, bird_name, env_pins, lane_target, login_pair, pokey_targets, production_target, resolve_target,
-                               targets_file)
+from pokey.lib.targets import (api_user, bird_name, env_pins, lane_target, login_pair, login_tenant, pokey_targets, production_target,
+                               resolve_target, targets_file)
 
 # ---- auth: presets under the target's own auth fields; the token in a login answer
 PRESETS = {'oauth2': {'type': 'login', 'contentType': 'form', 'tokenField': 'access_token', 'refreshField': 'refresh_token'},
            'oidc': {'type': 'login', 'tokenField': 'id_token'}}
+SIGNER_SEC = 120   # param-ok: hang bound of an auth.cmd signer, both forms
+# a secret-named query or form parameter's value: redacted in saved evidence (body strings and the request URL)
+SECRET_PARAM = re.compile(r'(?i)((?:^|[?&])[^=&\s?/]*(?:pass|pwd|token|secret|key|sig|authoriz|cookie|credential)[^=&\s?/]*=)[^&\s]*')
 
 
 class ApiError(Exception):
@@ -73,12 +76,19 @@ def auth_headers(kind, a, u, tok, method, uri, body, fill):
             h[a.get('csrfHeader') or 'X-XSRF-TOKEN'] = urllib.parse.unquote(m.group(1))
     elif kind == 'command':
         line, env = str(a.get('cmd') or ''), {**os.environ, 'KIT_API_BODY': body or ''}
+        hung = ApiError(f'auth.cmd signer gave no headers within {SIGNER_SEC} s (a hung signer): run it by hand')
         if re.search(r'[|><&^]', line):  # a pipe or redirect in the signer itself: the shell, as pokey.py does
-            out = subprocess.run(fill(line).replace('{method}', method.upper()).replace('{url}', uri), shell=True, capture_output=True, text=True, env=env).stdout
+            try:
+                out = subprocess.run(fill(line).replace('{method}', method.upper()).replace('{url}', uri), shell=True, capture_output=True, text=True, env=env,
+                                     timeout=SIGNER_SEC).stdout
+            except subprocess.TimeoutExpired:
+                raise hung from None
         else:  # argv, no shell: a URL's & or | stays one argument; {user} {pass} {tenant} ... are kept for fill, per token
             keep = {k: '{' + k + '}' for k in re.findall(r'\{(\w+)\}', line)}
             argv = [fill(t) for t in split_command(line, {**keep, 'method': method.upper(), 'url': uri})]
-            r = run_exe(argv[0], argv[1:], timeout=120, env=env) if argv else None   # param-ok: hang bound
+            r = run_exe(argv[0], argv[1:], timeout=SIGNER_SEC, env=env) if argv else None
+            if r and r.timed_out:
+                raise hung
             out = r.out if r else ''
         for ln in (out or '').splitlines():
             m = re.match(r'^\s*([\w-]+)\s*:\s*(.*)$', ln)
@@ -222,7 +232,6 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         hint = ' (a local env lane <target>-<bird>: its base target must point at lane 1 ports; envy.py envs)' if re.search(r'\d$|-[a-z]+$', target or '') else ''
         raise ApiError(f"Unknown target '{target}'. Known: {', '.join(tg)}{hint}")
     t = dict(t)
-    tenant = tenant or str(t.get('defaultTenant') or '')
     a = resolve_auth(t.get('auth'))
     kind = str(a.get('type') or '') or 'login'
     if anonymous:
@@ -245,11 +254,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
     if pf:
         if pf.get('auth'):
             t['userAuth'] = {as_: pf['auth']}
-        for fk, fv in (pf.get('fields') or {}).items():
-            if fk != 'tenant':
-                pf_fields[fk] = str(fv)
-            elif not tenant_given:
-                tenant = str(fv)
+        pf_fields = {fk: str(fv) for fk, fv in (pf.get('fields') or {}).items() if fk != 'tenant'}
     if not mem(users, as_) and not pf and kind != 'none':
         holders = [n for n, v in tg.items() if n != target and mem((v or {}).get('users'), as_)]
         nu = (f"NO-USER '{as_}' in target {target} (not retried: add it to targets.local.json or use another -As). Known: {', '.join(users)}"
@@ -257,15 +262,11 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         if no_exit:
             raise NoUser(nu)
         return [nu], 2
-    ut = str(mem(mem(t.get('created'), as_), 'tenant') or '')
-    if not tenant_given and ut:
-        tenant = ut
     ua = mem(t.get('userAuth'), as_)
     if ua:
         a = resolve_auth({**a, **{k: v for k, v in ua.items() if k not in ('tenant', 'webLogin') and v is not None}})
         kind = str(a.get('type') or '') or 'login'
-        if not tenant_given and str(ua.get('tenant') or ''):
-            tenant = str(ua['tenant'])
+    tenant = login_tenant(t, as_, tenant if tenant_given else '')   # the one chain ui login uses too
     core_kinds = ('login', 'none', 'token', 'query')
     if kind not in core_kinds and kind not in ('basic', 'cookie', 'command'):
         from _kit import adapters
@@ -301,7 +302,6 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
     mark = test_mark()
 
     def login(refresh=False):
-        from _kit import cli, params
         fm = osp.getmtime(fail_mark) if osp.isfile(fail_mark) else None
         if not refresh and fm and fm > osp.getmtime(cfg_file) and (time.time() - fm) / 60 < float(params.param('api.loginHoldMinutes') or 0):
             raise ApiError(f"{who}: not retried, refused at {dt.datetime.fromtimestamp(fm).strftime('%H:%M')} ({read_text(fail_mark)}); fix "
@@ -316,7 +316,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), *([urllib.request.HTTPSHandler(context=ctx)] if ctx else []))
         hd = dict(mark['headers']) if mark else {}
         data = urllib.parse.urlencode({k: '' if v is None else v for k, v in b.items()}) if form else json.dumps(b)
-        code, content, _, _ = send_http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', 60, opener=op,
+        code, content, _, _ = send_http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', params.num('api.loginTimeoutSec'), opener=op,
                                    ua=mark['ua'] if mark else None)
         if code == 0 or code >= 400:
             if refresh or code not in (401, 403):
@@ -334,7 +334,10 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         else:
             tok = login_token(a, content)
             if a.get('refreshField'):
-                nrt = json.loads(content)
+                try:
+                    nrt = json.loads(content)
+                except (ValueError, TypeError):   # a bare token answer holds no refresh token
+                    nrt = None
                 for k in str(a['refreshField']).split('.'):
                     nrt = mem(nrt, k)
                 if nrt:
@@ -411,8 +414,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
                 return [redact(x) for x in o]
             if isinstance(o, str):
                 was = o
-                o = re.sub(r'(?i)((?:^|[?&])[^=&\s]*(?:passw|pwd|token|secret|api[-_]?key|authoriz|cookie|credential|private[-_]?key|signature)[^=&\s]*=)[^&\s]*',
-                           r'\1[redacted]', o)
+                o = SECRET_PARAM.sub(r'\1[redacted]', o)
                 if len(str(u[1] or '')) >= 8:
                     o = o.replace(str(u[1]), '[redacted]')
                 if o != was and re.match(r'https?://\S+$', was) and str(u[1] or '\0') not in was:
@@ -432,7 +434,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         m = re.match(r'^([A-Za-z0-9]+)-([A-Za-z]*\d+)', save)
         doc = {'meta': {'code': m.group(1) if m else '', 'check': m.group(2) if m else '', 'target': target, 'tenant': tenant, 'user': str(u[0] or ''),
                         'at': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'durationMs': ms, 'tool': 'pokey.py api'},
-               'request': {'method': method.upper(), 'url': re.sub(r'(?i)([?&][^=&]*(key|token|secret|sig|pass)[^=&]*=)[^&]*', r'\1[redacted]', uri),
+               'request': {'method': method.upper(), 'url': SECRET_PARAM.sub(r'\1[redacted]', uri),
                            'headers': {k: '[redacted]' if re.search(sk, k, re.I) else v for k, v in st['sent'].items()}, 'body': parse(body)},
                'response': {'status': status, 'headers': rhead or {'content-type': ctype}, 'body': parse(content)}}
         write_atomic(osp.join(out_dir, f'{save}.json'), json.dumps(doc, indent=2, ensure_ascii=False))
@@ -445,7 +447,6 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
 def api(path: str = '', path_after_method: str = '', *, method='GET', body='', target='', as_='', tenant='', save='', out_dir='',
         content_type='application/json', timeout_sec: int = 180, anonymous: bool = False):
     """Run `api` CLI verb: print 'HTTP <status>' and response body; exit 1 on HTTP >= 400 or error, 2 on NO-USER."""
-    from _kit import cli, params
     if not path:   # the usage with a -Path example, not a bare 'missing -Path' (retro digests: 92 hits)
         got = ' '.join(f'{k}={str(v)[:40]}' for k, v in (('method', method), ('target', target), ('as', as_), ('save', save)) if v and v != 'GET') + (f' body=<{len(body)} chars>' if body else '')
         cli.stop("usage: pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...'; -Uri / -Url / -Endpoint = -Path) [-Body <json | @file>] "

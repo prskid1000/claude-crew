@@ -3,9 +3,10 @@ coordinator (owner 2026-11-23; port of ctx_hook.py). At budget.reviewAt x budget
 one CONTEXT-CHECK line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.py board check
 -Decision). Matches `_kit.usage` context check format. Also drives the event queue: a joined agent's unread board msgs
 (inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), and notes saved since the agent started (notes.inject_live).
-Runs after every tool call: stdlib + _kit.notes (one index read), the settings layers only once a check is due.
+Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
+read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L17-64 context · L67-177 events · L180-265 main
+Sections: L18-65 context · L68-160 events · L163-248 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -94,33 +95,14 @@ def pause_line(row, d):
         ps = [p for p in (_json(osp.join(d, f)) for f in os.listdir(d) if f.endswith('.json')) if isinstance(p, dict) and p.get('state') != 'resumed']
     except OSError:
         ps = []
-    run = str(row.get('run') or '')
-    kr = bool(re.match(r'^(kitty|learny|tidy|kit)-', run))
-
-    def covers(p):
-        if run in (p.get('released') or []):
-            return False
-        if any(isinstance(a, dict) and a.get('agent') == row.get('agent') and (not a.get('run') or a.get('run') == run) for a in p.get('agents') or []):
-            return True
-        if p.get('run') == '*':
-            return not (p.get('kind') == 'product' and kr) and not (p.get('kind') == 'kit' and not kr)
-        return bool(run) and p.get('run') == run
-    hit = sorted((p for p in ps if covers(p)), key=lambda p: _ms(p.get('at')) or 0)
+    from _kit.leases import pause_covers   # only for a joined row: check() put kitlib/ on sys.path
+    hit = sorted((p for p in ps if pause_covers(p, row.get('run'), row.get('agent'))), key=lambda p: _ms(p.get('at')) or 0)
     if not hit:
         return ''
     p = hit[-1]
     line = p.get('line') or ('KIT PAUSE from the coordinator (bossy.py pause: ' + (p.get('reason') or 'pause') +
                              '): now: checkpoint, wt commit (WIP, no push), release your leases, then board leave -Session {session} -Status paused')
     return str(line).replace('{session}', str(row.get('session')))
-
-
-def _key(m):
-    """Compute inbox cursor fingerprint (`epoch_ms|from|fnv1a_utf16`) for deduplication."""
-    h = 0x811c9dc5
-    b = str(m.get('text')).encode('utf-16-le', 'surrogatepass')
-    for i in range(0, len(b), 2):
-        h = ((h ^ (b[i] | b[i + 1] << 8)) * 0x01000193) & 0xffffffff
-    return f"{_ms(m.get('at'))}|{m.get('from')}|{h:08x}"
 
 
 def _take_lock(lock):
@@ -154,16 +136,17 @@ def inbox_lines(row, board):
     lock = pf + '.lock'
     if not _take_lock(lock):
         return []
+    from _kit.leases import msg_key   # read_inbox_new skips the keys written here
     try:
         seen = set()
         if osp.exists(pf):
             with open(pf, encoding='utf-8') as h:
                 seen = set(h.read().splitlines())
-        fresh = [m for m in unread if _key(m) not in seen]
+        fresh = [m for m in unread if msg_key(m) not in seen]
         if not fresh:
             return []
         with open(pf, 'a', encoding='utf-8', newline='\n') as h:
-            h.write(''.join(f'{_key(m)}\n' for m in fresh))
+            h.write(''.join(f'{msg_key(m)}\n' for m in fresh))
 
         def hm(at):
             return time.strftime('%H:%M', time.localtime(_ms(at) / 1000))

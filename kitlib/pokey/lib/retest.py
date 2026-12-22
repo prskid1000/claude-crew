@@ -1,6 +1,6 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12-82 retest"""
+Sections: L12-84 retest"""
 import json, os, os.path as osp, re, shutil
 
 from _kit.cli import aliases
@@ -18,6 +18,8 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
     from pokey.lib.prepare import add_guide_map
     from pokey.lib.targets import qa_lanes, resolve_qa_lane
     lanes = qa_lanes()
+    if not lane and not lanes:
+        raise RuntimeError('retest: no QA lane: set qa.lanes (kit.local.json) or pass -Lane; nothing written')
     lane = mem_name(resolve_qa_lane(lane)) if lane else list(lanes)[0]
     only = split_list(only or [])
     t = tracker.get_task(task) or {}

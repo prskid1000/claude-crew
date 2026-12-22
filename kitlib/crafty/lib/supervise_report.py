@@ -1,14 +1,15 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18-48 helpers · L51-119 report · L122-277 flags · L280-400 board messages · L403-420 inbox · L423-497 supervise out ·
-  L500-523 tool what · L526-575 tails · L578-683 transcripts · L686-728 doing · L731-801 sweep · L804-1117 status rows
+Sections: L19-49 helpers · L52-120 report · L123-279 flags · L282-388 board messages · L391-400 inbox · L403-477 supervise out ·
+  L480-503 tool what · L506-555 tails · L558-663 transcripts · L666-708 doing · L711-781 sweep · L784-1087 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
 from _kit import config, paths
 from _kit import status as kst
 from _kit.jsonio import locked, read_json, read_state, read_tracking, write_atomic, write_state
+from _kit.leases import msg_key
 from _kit.markdown import format_doc, md_cell, s_
 from _kit.params import add_obs as param_obs, num as pnum
 from _kit.status import _ctime, _dt, _mtime, _now, cell, limit_cell
@@ -81,7 +82,7 @@ def report_data(d, full=False, sweep=(), next_=''):
         ag = lambda fin: [{'name': md_cell(r.get('name')), 'task': md_cell(r.get('task')), 'doing': md_cell(r.get('doing')), 'next': md_cell(r.get('next')),
                            'state': md_cell(f"{s_(r.get('state'))} {s_(r.get('wait'))}{s_(r.get('done'))}{s_(r.get('stopped'))}")}
                           for r in rows if (r.get('state') == 'FINISHED') == fin]
-        o.update(full=True, at=_dt(d.get('at')).strftime('%Y-%m-%d %H:%M'), act=len(flag_groups(dflags, ('ACT',))),
+        o.update(full=True, at=(_dt(d.get('at')) or _now()).strftime('%Y-%m-%d %H:%M'), act=len(flag_groups(dflags, ('ACT',))),
                  watch=len(flag_groups(dflags, ('WATCH',))), live=sum(r.get('state') != 'FINISHED' for r in rows), next=next_,
                  versions=sorted(s_(v) for v in (d.get('versions') or {}).values()), agents=ag(False), finished=ag(True), sweep=[s_(x) for x in sweep or []],
                  allFlags=[{'level': md_cell(f.get('level')), 'flag': md_cell(f.get('what')), 'action': md_cell(f.get('action'))} for f in dflags]
@@ -245,13 +246,14 @@ def select_flags(flags, acks, now):
             continue
         keep.append(f)
     if hid:
-        keep.append({'level': 'INFO', 'what': f'{hid} acknowledged flag(s) hidden (supervise -Ack, 24 h)', 'action': 'Nothing to do.'})
+        keep.append({'level': 'INFO', 'what': f'{hid} acknowledged flag(s) hidden (supervise -Ack, {num_text(ack_h)} h)', 'action': 'Nothing to do.'})
     return keep
 
 
 def add_flag_ack(ack, reason=''):
     """Persist a flag acknowledgement into supervise-state and return the 2-line result message."""
     sf0, k0 = paths.kit_path('supervise-state', create=True), flag_key(ack)
+    ack_h, ref_h = (f"{num_text(pnum(k))} h" for k in ('supervise.ackHideHours', 'supervise.ackRefHours'))
     cut90 = lambda f: s_(f.get('what'))[:90]
     with locked(sf0):
         s0 = read_json(sf0)
@@ -262,7 +264,7 @@ def add_flag_ack(ack, reason=''):
         need = [f for f in hit if f.get('ackNeeds')]
         if need and not ack_ref(reason):
             return (f"REFUSED supervise -Ack: no fix MR linked ({' · '.join(cut90(f) for f in need)}); link it (the flag's track route / track add), or -Reason naming "
-                    'a decision id (d-...) or the fix MR (repo!n): hides 2 h')
+                    f'a decision id (d-...) or the fix MR (repo!n): hides {ref_h} (supervise.ackRefHours)')
         if refs:
             s0['known'] = s0.get('known') or {}
             for r in refs:
@@ -271,16 +273,13 @@ def add_flag_ack(ack, reason=''):
             s0['acks'][k0] = {'at': paths.kit_stamp(), 'reason': reason}
         write_atomic(sf0, json.dumps(s0, indent=2, ensure_ascii=False))
     head = (f"known from now on (they no longer flag; a new one does): {' · '.join(refs[:5])}{f' +{len(refs) - 5}' if len(refs) > 5 else ''}" if refs
-            else f"acknowledged for {'2 h (no fix MR linked)' if need else '24 h'}: {k0}") + (f' ({reason})' if reason else '')
+            else f"acknowledged for {f'{ref_h} (no fix MR linked)' if need else ack_h}: {k0}") + (f' ({reason})' if reason else '')
     tail = (f"hides {len(hit)} flag(s) of the last round: {' · '.join(cut90(f) for f in hit)}" if hit
             else 'matches no flag of the last round: check the text (any later flag containing it hides)')
     return f'{head}\n{tail}'
 
 
 # ---- board messages: one jsonl per agent; unread ones as lines, then marked read; read ones kept a day
-LAST_MSG_TO = {'to': ''}   # $script:KitMsgTo: the resolved target of the last send_board_msg
-
-
 def inbox_file(agent):
     """Get-InboxFile: board/inbox/<agent>.jsonl."""
     return osp.join(paths.kit_path('board', create=True), 'inbox', re.sub(r'[^\w.-]', '_', s_(agent).lower()) + '.jsonl')
@@ -312,9 +311,8 @@ def msg_target(to):
 
 
 def send_board_msg(frm, to, text, kind='note', ref=''):
-    """Send-BoardMsg: append one message row to the target's inbox (LAST_MSG_TO['to'] = the resolved target)."""
+    """Send-BoardMsg: append one message row to the target's inbox -> the resolved target (a left agent's successor)."""
     asked, to = to, msg_target(to)
-    LAST_MSG_TO['to'] = to
     f = inbox_file(to)
     os.makedirs(osp.dirname(f), exist_ok=True)
     row = {'at': paths.kit_stamp(), 'from': frm, 'to': to, 'kind': kind, 'text': text, 'ref': ref, 'read': False}
@@ -322,15 +320,7 @@ def send_board_msg(frm, to, text, kind='note', ref=''):
         row['addressed'] = asked
     with locked(f), open(f, 'a', encoding='utf-8') as fh:
         fh.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
-
-
-def _msg_key(x):
-    # ctx_hook.py's key: <at ms>|<from>|<FNV-1a 32 over the text's UTF-16 units>
-    h, b = 2166136261, s_(x.get('text')).encode('utf-16-le')
-    for i in range(0, len(b), 2):
-        h = ((h ^ (b[i] | b[i + 1] << 8)) * 16777619) % 4294967296
-    at = _dt(x.get('at'))
-    return f"{int(at.astimezone().timestamp() * 1000)}|{s_(x.get('from'))}|{h:08x}"
+    return to
 
 
 def read_inbox_new(agent, all_=False):
@@ -357,14 +347,12 @@ def read_inbox_new(agent, all_=False):
             with contextlib.suppress(OSError):
                 os.remove(pf)
         for x in new:
-            k = ''
-            with contextlib.suppress(Exception):
-                k = _msg_key(x)
-            if pk and k in pk:   # ctx_hook.py already put it in the agent's context
+            if pk and msg_key(x) in pk:   # ctx_hook.py already put it in the agent's context
                 continue
             kd = f" [{x['kind']}]" if x.get('kind') and x['kind'] != 'note' else ''
             rf = f" (ref {x['ref']})" if x.get('ref') else ''
-            out.append(f"{_dt(x.get('at')).strftime('%H:%M')} from {s_(x.get('from'))}{kd}: {s_(x.get('text'))}{rf}")
+            at = _dt(x.get('at'))
+            out.append(f"{at.strftime('%H:%M') if at else '--:--'} from {s_(x.get('from'))}{kd}: {s_(x.get('text'))}{rf}")
         cut = dt.datetime.now() - dt.timedelta(days=1)
         if any(not x.get('read') for x in new):
             keep = [dict(x, read=True) for x in m if not x.get('read') or ((_dt(x.get('at')) or cut) > cut)]
@@ -401,21 +389,13 @@ def show_verb_inbox(verb_args):
 
 
 # ---- inbox: board messages printed by the gate
-def _board(fn):
-    for mod in ('_kit.board', 'bossy.lib.board'):
-        with contextlib.suppress(ImportError, AttributeError):
-            return getattr(importlib.import_module(mod), fn)
-    return globals().get(fn)   # this module ports them (board_agent, read_inbox_new)
-
-
 def show_gate_inbox(owner):
     """Show-KitGateInbox: an agent's new board messages, printed by its gated build."""
-    is_agent, inbox = _board('board_agent'), _board('read_inbox_new')
-    if not os.environ.get('CLAUDE_AGENT') and not (is_agent and is_agent(owner)):
+    if not os.environ.get('CLAUDE_AGENT') and not board_agent(owner):
         return
     msgs = []
     with contextlib.suppress(Exception):
-        msgs = list(inbox(owner)) if inbox else []
+        msgs = read_inbox_new(owner)
     for m in msgs:
         print(f'[gate] MESSAGE for {owner} (follow it for this and every later build): {m}', flush=True)
 
@@ -458,7 +438,7 @@ def format_supervise_out(d, shown, path=''):
         return out + acc
     dl = _opt('bossy.lib.supervise_resources', 'dash_link')   # _kit gap: Get-KitDashLink (the served dashboard): none -> ''
     lk = lambda f: s_(dl(f)) if dl else ''
-    out.append(f"report: {lk(path)} (updated {_dt(d.get('at')).strftime('%H:%M')}) · detail: {lk('supervise-report.json')}")
+    out.append(f"report: {lk(path)} (updated {(_dt(d.get('at')) or _now()).strftime('%H:%M')}) · detail: {lk('supervise-report.json')}")
     one = lambda v: re.sub(r'\s+', ' ', s_(v)).strip()
 
     def ln(g):
@@ -802,10 +782,6 @@ def background_call(name, script, a, on_seconds=None, cost=0.0):
 
 
 # ---- status rows: one row per board agent, workflow run and uncovered running step (supervise, board show)
-TX_VERSIONS = {}    # $script:KitTxVersions: transcript versions seen by the last status_rows
-STATUS_WAITS = []   # _kit gap: Get-KitStatusWait* (adapter wait hooks: build gate, phone lanes): callables -> [{agent, why, at, next}]
-
-
 def _tok(n):
     n = float(n or 0)
     return f'{_n1(n / 1e6)}M' if n >= 1e6 else f'{int(n / 1e3 + 0.5)}k'
@@ -833,15 +809,10 @@ def status_rows(now=None, session=''):
     """Collect dashboard status rows from board entries, workflow runs (2 h idle / 48 h unfinished), and uncovered running steps."""
     from _kit.gate import gpu_state
     from _kit.leases import holder_alive, pause_at, pause_covers
+    from bossy.lib import hooks
     now, stuck, rows = _now(now), pnum('supervise.stuckMinutes'), []
-    TX_VERSIONS.clear()
     progress_at = _opt('crafty.lib.wt_pool', 'agent_progress_at')   # _kit gap: Get-KitAgentProgressAt (lib/wt_pool.py): none -> the step's start
-
-    def last(tool, file):
-        t = tail_cached(kst.transcript_kind(tool), file) if file else None
-        if t and t.get('version'):
-            TX_VERSIONS[s_(t['version']).split(' ')[0]] = t['version']
-        return t
+    last = lambda tool, file: tail_cached(kst.transcript_kind(tool), file) if file else None
     latest = lambda ts: max([d for d in (_dt(x) for x in ts) if d], default=None)
     outcome = lambda st: s_((((st or {}).get('result') or {}) if isinstance((st or {}).get('result'), dict) else {}).get('summary')) or 'done'
     err_of = lambda st: ((st or {}).get('result') or {}).get('error') if isinstance((st or {}).get('result'), dict) else None
@@ -855,9 +826,8 @@ def status_rows(now=None, session=''):
             f"{'coordinator fixes the env' if e else 'owner answers'}, then decide answer -Id {s_(d.get('id'))}")
     for g in _l((gpu_state() or {}).get('waiting')):
         put(f"/{s_(g.get('holder'))}", f"GPU, held by {s_(g.get('heldBy'))}", g.get('at'), 'the GPU frees')
-    for h in STATUS_WAITS:
-        for w in h() or []:
-            put(f"/{s_(w.get('agent'))}", w.get('why'), w.get('at'), w.get('next'))
+    for w in hooks.run('status_waits'):   # adapter waits (local env queue / train): WAITING, not STUCK
+        put(f"/{s_(w.get('agent'))}", w.get('why'), w.get('at'), w.get('next'))
     pauses = [p for p in kst.read_json_files(paths.kit_path('pauses')) if p.get('state') == 'paused']
 
     def wait_of(run, names):
