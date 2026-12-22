@@ -2,7 +2,7 @@
 tracker retag, the secret store, deploy run kinds, data stores, transcripts, the device registry, browser engines, login surfaces,
 local-env caps off. Vendor CLIs faked (fake_exe); a missing function, verb or vendor fails.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area adapters. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import inspect, json, os, re, sys
+import importlib, inspect, json, os, re, sys
 import os.path as osp
 
 import pytest
@@ -82,23 +82,25 @@ TAG_CONF = {'naming': {'products': {'SHOP': 'Shop'}, 'areas': {'CAT': 'Catalogue
 
 
 @pytest.fixture
-def tags(kit_conf):
+def tags(kit_conf, monkeypatch):
+    import importlib
     from _kit import adapters
-    kit_conf(TAG_CONF)
+    kd, kb = kit_conf(TAG_CONF), importlib.import_module(TI)._kb()
+    for m in (kb, kb.plugin('naming')):   # kitbag naming reads its import-time KIT_DIR: the test kit's naming config
+        monkeypatch.setattr(m, 'KIT_DIR', kd)
     for t in ('clickup', 'jira', 'azure', 'linear', 'youtrack'):
         _need('tracker', t)
     for h in ('github', 'gitlab', 'gitea', 'bitbucket', 'azure'):
         _need('git-host', h)
     mem = {'T1': {'id': 'T1', 'name': 'SHOP-CAT-004 grid', 'status': 'open', 'description': 'Problem: x'}}
-    adapters.register('tracker', 'fkt', {'caps': {'labels': False}, 'view': lambda a, v: mem[a['id']],
-                                         'describe': lambda a, v: mem[a['id']].__setitem__('description', a['text']) or 'ok', 'url': lambda a, v: a['id']})
+    monkeypatch.setitem(adapters.ADAPTERS['tracker'], 'fkt', {'caps': {'labels': False}, 'view': lambda a, v: mem[a['id']],   # gone after the test
+                                                              'describe': lambda a, v: mem[a['id']].__setitem__('description', a['text']) or 'ok', 'url': lambda a, v: a['id']})
     kit_conf({**TAG_CONF, 'tracker': {'type': 'fkt'}})
-    return {'ad': adapters, 'mem': mem, 'conf': kit_conf, 'set': kitfn(TI, 'set_task_tags'), 'get': kitfn(TI, 'task_tags')}
+    return {'ad': adapters, 'mem': mem, 'conf': kit_conf, 'mp': monkeypatch, 'set': kitfn(TI, 'set_task_tags'), 'get': kitfn(TI, 'task_tags')}
 
 
 def _tag_fallback(t):
-    out = t['set']('T1', ['key=SHOP-CAT-004', 'kind=Bug', 'wave=3'])
-    assert '**Tags:**' in t['mem']['T1']['description'], (out, t['mem']['T1'])
+    t['set']('T1', ['key=SHOP-CAT-004', 'kind=Bug', 'wave=3'])
     return bool(re.search(r'\*\*Tags:\*\* bug, catalogue, shop(\r?\n|$)', t['mem']['T1']['description'])) and ','.join(t['get']('T1')) == 'bug,catalogue,shop'
 
 
@@ -123,9 +125,15 @@ def _tag_bug(t, gaps=False):
     return is_bug and not kitfn(TI, 'is_bug_name')(t['mem']['T1']['name'])
 
 
+def _tag_odd_kind(t):
+    ti = importlib.import_module(TI)
+    ti.format_keyed_name('[ui] fix button', 'SHOP-CAT-004')
+    return ','.join(ti.name_tags()) == 'key=SHOP-CAT-004,kind=Feature'
+
+
 def _tag_naming_off_wave(t):
     lab = []
-    t['ad'].register('tracker', 'fkl', {'labels': lambda x, v: lab.extend(x.get('add') or []), 'view': lambda x, v: t['mem'][x['id']], 'describe': lambda x, v: 'ok', 'url': lambda x, v: x['id']})
+    t['mp'].setitem(t['ad'].ADAPTERS['tracker'], 'fkl', {'labels': lambda x, v: lab.extend(x.get('add') or []), 'view': lambda x, v: t['mem'][x['id']], 'describe': lambda x, v: 'ok', 'url': lambda x, v: x['id']})
     t['conf']({'tracker': {'type': 'fkl'}})   # naming off: the wave goes on as a native label
     kitfn(TI, 'set_task_order')('T1', [], 'v2 wave 2')
     return ','.join(lab) == 'Wave: v2 wave 2'
@@ -144,7 +152,7 @@ TAGS = {
     'trackerFallback': lambda t: not [n for n, v in t['ad'].ADAPTERS['tracker'].items() if n not in FAKES and not t['ad'].has_cap('tracker', n, 'labels') and 'describe' not in v and '*' not in v],
     'hostNative': lambda t: ' '.join(sorted(n for n, v in t['ad'].ADAPTERS['git-host'].items() if 'mr.labels' in v)) == NAT_H,
     'fallbackLine': _tag_fallback, 'noState': _tag_no_state, 'stateGone': _tag_state_gone, 'bugByTag': _tag_bug, 'bugGaps': lambda t: _tag_bug(t, gaps=True),
-    'namingOffWave': _tag_naming_off_wave, 'names': _tag_names}
+    'oddKind': _tag_odd_kind, 'namingOffWave': _tag_naming_off_wave, 'names': _tag_names}
 
 
 @pytest.mark.parametrize('check', list(TAGS))

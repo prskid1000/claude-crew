@@ -432,17 +432,17 @@ def test_observations_step_hours(module_kit, tmp_path):
         crafty(module_kit, 'checkpoint', '-Agent', 'c8', '-Run', 'r8', '-Step', step, *(['-Brief', brief] if brief else []),
                env={'KIT_NOW': (s8 + datetime.timedelta(hours=h)).isoformat(), 'KIT_PARAM_BUDGET_STEPHOURS': '2'})
     import _kit.config, _kit.log, _kit.paths
-    mp = pytest.MonkeyPatch()
-    mp.setenv('KIT_PARAM_GUARD_BASHPARSEMS', '1')
-    mp.delenv('CLAUDE_RUNTIME', raising=False)
-    mp.setattr(_kit.paths, 'KIT_DIR', module_kit)   # in process, the params stream of the kit the checkpoints wrote
-    _kit.config.reload()
-    try:
-        p8 = bash_parse('echo "x')
-        rows = list(_kit.log.read_log(['params'], s8 - datetime.timedelta(days=1)))
-    finally:
-        mp.undo()
-        _kit.config.reload()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv('KIT_PARAM_GUARD_BASHPARSEMS', '1')
+        mp.delenv('CLAUDE_RUNTIME', raising=False)
+        mp.setattr(_kit.paths, 'KIT_DIR', module_kit)   # in process, the params stream of the kit the checkpoints wrote
+        try:
+            _kit.config.reload()
+            p8 = bash_parse('echo "x')
+            rows = list(_kit.log.read_log(['params'], s8 - datetime.timedelta(days=1)))
+        finally:
+            mp.undo()
+            _kit.config.reload()
     obs = ','.join(f"{x['key']}={round(float(x['v']), 1):g}/{x['r']}" for x in rows if x.get('key') in ('budget.stepHours', 'guard.bashParseMs'))
     assert re.fullmatch(r'budget\.stepHours=3/ok,budget\.stepHours=3/timeout,guard\.bashParseMs=[\d.]+/timeout', obs) and not p8, obs
 
