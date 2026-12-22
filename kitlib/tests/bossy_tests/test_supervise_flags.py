@@ -670,6 +670,13 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
         g(str(kit_env), 'pull', '-q', '--ff-only', src, 'HEAD')   # the clone gets each today
     assert usage._live_since('HEAD') > '2020-01-02' and usage._live_since('HEAD~1').startswith('2019')   # older than the reflog: its commit time
     assert usage._git('log', '-1', '-E', f'--grep={usage.CTX_FIX_GREP}', '--format=%s').strip() == 'fix(context,tracker): x'   # a multi-scope fix counts
+    # the hover card draws the carried lines as a table: each parses with the page's ROW regex, a 1B+ value too (today's rows fell back to a list)
+    import re
+    js = ss.POPOVER_JS_BODY
+    row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
+    tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 4}).split('\n')
+    lines = tip[tip.index('carried (re-sent each call) · added:') + 1:][:7]
+    assert lines[0].startswith('kit instructions 1.3B (') and all(row.match(x) for x in lines), lines
 
 
 def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
