@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-658 recover · L661-710 release · L712-832 cost · L834-919 scan ·
-  L921-1267 faults · L1269-1388 popups · L1390-1423 characters · L1425-1576 tools · L1578-1673 org layer
+Sections: L24-60 helpers · L62-171 setup · L173-449 config · L451-659 recover · L662-711 release · L713-833 cost · L835-920 scan ·
+  L922-1268 faults · L1270-1389 popups · L1391-1424 characters · L1426-1577 tools · L1579-1674 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -135,7 +135,7 @@ def cmd_setup(kit, fix):
                         json.loads(o.splitlines()[-1])
                     except ValueError:
                         out('ACT', 'SETUP-HOOK-FAIL', rel, 'SessionStart hook output is not one JSON line (the harness ignores it)')
-                if dt > 2.5:
+                if dt > kit_param('audit.hookSlowSec'):
                     out('WARN', 'SETUP-HOOK-SLOW', rel, f'SessionStart hook took {dt:.1f} s (keep synchronous hooks < 2 s; slow work goes async)')
     sl = osp.join(kit, 'settings.local.json')
     if osp.isfile(sl) and load_json(sl)[1]:
@@ -532,6 +532,7 @@ def cmd_recover(kit, fix):
     except Exception:
         busy, drop_fix = set(), False   # the train unknown: landed branches listed, never dropped
     idle_of = lambda ref: (time.time() - int(git(kit, 'log', '-1', '--format=%ct', ref)[1].strip() or 0)) / 3600   # hours since its last commit
+    idle_max = kit_param('audit.idleHours')   # a worktree or branch quieter than this is finished, never in use
     for w in wts:
         path = w.get('worktree', '')
         br = str(w.get('branch', '')).replace('refs/heads/', '')
@@ -549,14 +550,14 @@ def cmd_recover(kit, fix):
                   else 'NOT pushed')   # exact names: ls-remote <br> also tail-matched wip/<br>, so a checkpoint read as pushed
         idle_h = (time.time() - max((osp.getmtime(osp.join(path, f)) for f in os.listdir(path)), default=0)) / 3600 if osp.isdir(path) else 99
         if rc_m == 0 and not wd.strip():
-            if fix and idle_h > 2:
+            if fix and idle_h > idle_max:
                 rc, _, e = kit_run(osp.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'wt', 'remove', '-Dir', path)   # unlinks junctions first, deletes the merged branch
                 out('FIX' if rc == 0 else 'ACT', 'RECOVER-WORKTREE', path, f'kit worktree of finished branch {br} removed' + ('' if rc == 0 else f' failed: {e[:120]}'))
-            elif idle_h > 2:
+            elif idle_h > idle_max:
                 out('ACT', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing beyond origin/main (merged or never used) and the worktree is clean (idle {idle_h:.0f} h)', f'python -X utf8 {osp.join(kit, "kitlib", "crafty", "crafty.py")} wt remove -Dir {path}')
             else:
                 out('INFO', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing new for origin/main, but the worktree was touched {idle_h * 60:.0f} min ago (in use?): leave it')
-        elif br and br not in busy and not wd.strip() and idle_h > 2 and content_landed(kit, tip):
+        elif br and br not in busy and not wd.strip() and idle_h > idle_max and content_landed(kit, tip):
             drop_landed(kit, br, [x for x in (br, f'wip/{br}') if x in (heads or ())], drop_fix, path)
         else:
             out('WARN', 'RECOVER-HALF', path, f'kit branch {br or "(detached)"}: {ahead} commit(s) not on origin/main, '
@@ -575,7 +576,7 @@ def cmd_recover(kit, fix):
                 out('FIX' if rc == 0 else 'ACT', 'RECOVER-BRANCH', br, 'merged kit branch deleted' if rc == 0 else 'merged, but git branch -d refused')
             else:
                 out('ACT', 'RECOVER-BRANCH', br, 'local kit branch already merged into origin/main', f'git -C {kit} branch -d {br}')
-        elif br not in busy and idle_of(br) > 2 and content_landed(kit, br):
+        elif br not in busy and idle_of(br) > idle_max and content_landed(kit, br):
             drop_landed(kit, br, [x for x in (br, f'wip/{br}') if x in (heads or ())], drop_fix)
         else:
             _, n, _ = git(kit, 'rev-list', '--count', f'origin/main..{br}')
@@ -585,7 +586,7 @@ def cmd_recover(kit, fix):
     local, me = set(bl.splitlines()), git(kit, 'config', 'user.email')[1].strip()
     for rb, ra in (x.partition(' ')[::2] for x in (ob.splitlines() if not rc_o and heads is not None else [])):
         br = rb[len('origin/'):]
-        if br in local or br in busy or br not in heads or not me or ra.strip('<>').lower() != me.lower() or idle_of(rb) <= 2 or not content_landed(kit, rb):   # a shared origin: only this person's
+        if br in local or br in busy or br not in heads or not me or ra.strip('<>').lower() != me.lower() or idle_of(rb) <= idle_max or not content_landed(kit, rb):   # a shared origin: only this person's
             continue
         drop_landed(kit, br, [x for x in (br, f'wip/{br}') if x in heads], drop_fix)
     # tracked files that must stay local
@@ -606,7 +607,7 @@ def cmd_recover(kit, fix):
             age = (time.time() - osp.getmtime(osp.join(ld, f))) / 3600
             out('WARN', 'RECOVER-LAUNCH', r.get('runId', f), f'workflow launch with no completion, {age:.0f} h old ({osp.basename(str(r.get("script", "")))})',
              'still running in a live session? leave it; dead -> resume (bossy E3) or bossy.py launch -Done -RunId <id>')
-    bd = kit_path('board', kit=kit)
+    bd, stale_h = kit_path('board', kit=kit), kit_param('audit.boardStaleHours')
     for f in sorted(x for x in os.listdir(bd) if x.endswith('.json')) if osp.isdir(bd) else []:   # entries only: .json.cx context sidecars sit beside them
         p = osp.join(bd, f)
         e, err = load_json(p)
@@ -618,15 +619,15 @@ def cmd_recover(kit, fix):
         except ValueError:
             age_h = 99
         if e.get('status') != 'left' and age_h > 20 / 60:
-            if fix and age_h > 12:
+            if fix and age_h > stale_h:
                 e['status'] = 'left'
-                e['leftBy'] = 'kitbag audit recover (no heartbeat > 12 h)'
+                e['leftBy'] = f'kitbag audit recover (no heartbeat > {stale_h:g} h)'
                 with open(p, 'w', encoding='utf-8') as fh:
                     json.dump(e, fh, indent=2)
                 out('FIX', 'RECOVER-BOARD', f, f'stale board entry {e.get("agent")} ({e.get("run")}) marked left ({age_h:.0f} h without a heartbeat)')
             else:
                 out('WARN', 'RECOVER-BOARD', f, f'board entry {e.get("agent")} ({e.get("run")}) has no heartbeat for {age_h:.1f} h',
-                 "the server's sweep closes finished workflow agents; > 12 h: kitbag.py audit recover --fix marks it left")
+                 f"the server's sweep closes finished workflow agents; > {stale_h:g} h: kitbag.py audit recover --fix marks it left")
     for root in (cfg or {}).get('worktreeRoots') or []:
         root = osp.expanduser(str(root))
         for d in sorted(os.listdir(root)) if osp.isdir(root) else []:
@@ -654,7 +655,7 @@ def cmd_recover(kit, fix):
                 size += osp.getsize(osp.join(d, f))
             except OSError:
                 pass
-    if size > 5 * 1024 ** 3:
+    if size > kit_param('audit.runtimeMaxGB') * 1024 ** 3:
         out('WARN', 'RECOVER-RUNTIME', rt, f'runtime holds {size / 1024 ** 3:.1f} GB', 'find the folder that grows; add a prune rule to bossy.py cleanup')
 
 

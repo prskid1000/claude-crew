@@ -485,7 +485,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
             ls = ', '.join(x for x in (l.get('agent') for l in ev.get('leases') or []) if x)
             out.append(_watch(f"START WAITS: {e} {s['service']} {s.get('state')} for {s['waitMin']} min; leases: {ls}",
                               f"free RAM: python -X utf8 {proc.kit_entry('bossy')} cleanup (idle services, browsers), stop idle lanes; python -X utf8 {_local()} status -Env {e}"))
-        for s in (s for s in ev.get('services') or [] if int(s.get('restarts30') or 0) > 2):
+        for s in (s for s in ev.get('services') or [] if int(s.get('restarts30') or 0) > fparam('localEnv.restartLoopCount')):
             out.append(_watch(f"RESTART LOOP: {e} {s['service']} restarted {s['restarts30']} times in 30 min", f"evidence envy.py logs -Env {e} -Service {s['service']}"))
         tr = ev.get('train')
         if tr and tr.get('waitingFor') and tr.get('waitSince') and (now - _at(tr['waitSince'])).total_seconds() / 60 >= wait_min:
@@ -517,7 +517,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
             if not mk.get('baseline'):
                 if not mk.get('dbDown'):   # a lane's DB at rest: its start marks it
                     out.append(_watch(f'NO BASELINE MARK: {e}', f'envy.py seed -Env {e} (a green seed marks baseline-<nnnn>)'))
-            elif mk.get('binlogDays') and float(mk.get('baselineAgeDays') or 0) > float(mk['binlogDays']) - 3:
+            elif mk.get('binlogDays') and float(mk.get('baselineAgeDays') or 0) > float(mk['binlogDays']) - fparam('localEnv.baselineWarnDays'):
                 out.append(_watch(f"BASELINE EXPIRES: {e} {mk['baseline']} is {mk.get('baselineAgeDays')} d old, the binlog keeps {mk['binlogDays']} d", f'envy.py seed -Env {e}'))
             if mk.get('binlogDays') and float(mk['binlogDays']) < fparam('localEnv.marks.keepDays'):
                 out.append(_watch(f"SHORT BINLOG: {e} keeps {mk['binlogDays']} d < marks.keepDays", f"envy.py doctor -Env {e} (it names the DB's retention setting)"))

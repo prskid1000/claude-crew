@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-153 clock · L156-202 flags · L205-234 page"""
+Sections: L19-154 clock · L157-204 flags · L207-236 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -90,6 +90,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
             last[str(r['agent'])] = t
         by.setdefault(t, []).append(r)
     out = []
+    open_max, quiet_s = util.fparam('budget.openPhaseMinutes'), util.fparam('budget.quietHours') * 3600
     for t, rs in by.items():
         start = util.parse_at(rs[0]['at'])
         ts = jsonio.read_state(paths.task_file(t)) or {}
@@ -114,7 +115,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
             if p == 'mr' and r.get('event') == 'end' and str(r.get('rc')) == '0' and not mr_at:
                 mr_at = ra
         for p in list(opn):
-            if (end - opn[p]).total_seconds() / 60 > 120:
+            if (end - opn[p]).total_seconds() / 60 > open_max:
                 del opn[p]
                 continue
             spent[p] = spent.get(p, 0.0) + max(0.0, (end - opn[p]).total_seconds() / 60)
@@ -142,7 +143,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
         own_b = max(mine, key=lambda b: util.parse_at(b['beat'])) if mine else {}
         ag1 = next((str(r['agent']) for r in reversed(rs) if r.get('agent')), '')
         other = by_other.get(ag1, [])   # the latest agent's rows under other item names: a left / dead one closes this clock; an earlier agent's never does
-        quiet = 3 * 3600 if opn or any(map(live, other)) else alive_min * 60   # no live board row: its clock rows are its only sign; an open phase (a long build) or a live row under other items keeps 3 h
+        quiet = quiet_s if opn or any(map(live, other)) else alive_min * 60   # no live board row: its clock rows are its only sign; an open phase (a long build) or a live row under other items keeps budget.quietHours
         stopped = (not done_at) and ((not alive) if mine else (at - last_at).total_seconds() >= quiet or (bool(other) and not any(map(live, other))))
         rn1 = next((str(r['run']) for r in reversed(rs) if r.get('run')), '')
         out.append({'task': t, 'agent': ag1 or str(own_b.get('agent') or ''), 'run': rn1 or str(own_b.get('run') or ''), 'start': start,
@@ -183,8 +184,9 @@ def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None
     """Supervise hook: raise budget/stall flags from the task clock."""
     cap_t, cap_m, cap_i = util.fparam('budget.taskMinutes'), util.fparam('budget.taskMrMinutes'), util.fparam('budget.investigateMinutes')
     cs = sorted((c for c in (clock if clock is not None else task_clock(at)) if not c['done'] and not c['idle']), key=lambda c: -c['min'])
+    grace = util.fparam('budget.mergeGraceMinutes')
     for c in cs:
-        if c['now'] == 'merge' and c['nowMin'] < 10:
+        if c['now'] == 'merge' and c['nowMin'] < grace:
             continue   # merged, its tracker task not registered yet
         tid = f"task_{c['task']}" if re.fullmatch(r'\d+', str(c['task'])) else c['task']
         over = (f"not merged at {int(c['min'])} min (budget {_n(cap_t)})" if cap_t > 0 and c['min'] >= cap_t else

@@ -1106,7 +1106,7 @@ def ensure_conductor():
     s = train_state()
     r, stp = s.get('run') or {}, s.get('stopped') or {}
     t_stop = util.parse_at(stp.get('at'))
-    held = stp and not (stp.get('transient') and t_stop and (util.now() - t_stop).total_seconds() > 600)   # a network stop resumes after 10 min
+    held = stp and not (stp.get('transient') and t_stop and (util.now() - t_stop).total_seconds() > util.fparam('kitTests.trainNetRetryMinutes') * 60)   # a network stop resumes by itself
     if os.environ.get('KIT_TESTS_SNAPSHOT') or held or not s.get('boarded') or proc.pid_alive(r.get('pid'), r.get('start')):
         return ''
     lf = osp.join(main_path('logs'), 'land-train.log')
@@ -1415,7 +1415,7 @@ def run_train(train):
     def stop(why, transient=False):
         train_state(lambda s: s.update(stopped=dict(at=paths.kit_stamp(), why=why, **({'transient': True} if transient else {}))))
         _notify({'agent': 'coordinator'}, f"TRAIN STOPPED: {why}; boarded branches stay; "
-                + ('it resumes by itself in 10 min (supervise)' if transient else 'fix, then bossy.py land conduct'))
+                + (f"it resumes by itself in {util._num(util.fparam('kitTests.trainNetRetryMinutes'))} min (supervise)" if transient else 'fix, then bossy.py land conduct'))
         return False
 
     def retest(entries, areas):
@@ -1785,8 +1785,8 @@ def health(*, flow=False, fetch=False, checks=False):
         return 0
     if flow or fetch:
         if fetch and osp.exists(osp.join(kit, '.git')):
-            fh = osp.join(kit, '.git', 'FETCH_HEAD')   # one fetch per 10 min across sessions
-            if not osp.exists(fh) or (util.now().timestamp() - osp.getmtime(fh)) / 60 >= 10:
+            fh = osp.join(kit, '.git', 'FETCH_HEAD')   # one fetch per kitTests.fetchEveryMinutes across sessions
+            if not osp.exists(fh) or (util.now().timestamp() - osp.getmtime(fh)) / 60 >= util.fparam('kitTests.fetchEveryMinutes'):
                 _git('fetch', '--quiet', root=kit, timeout=120)   # param-ok: hang bound
                 od = config.org_dir(kit)
                 if od and osp.exists(osp.join(od, '.git')):   # the org layer's behind count (health)

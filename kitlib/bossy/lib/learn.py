@@ -99,8 +99,8 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
     if not (skill and kind and text):
         print(f'need -Skill -Kind -Text (Kind: {KINDS}; or -Show; kit-admin: -Stats, -Fixed -Ref; lessons: kitbag.py note)')
         return 2
-    if len(text) > 500:
-        print(f'learn: -Text is {len(text)} chars, the limit is 500 (cut {len(text) - 500}+): keep what happened + what fixed it in one line; drop ids, paths, examples and a second cause')
+    if len(text) > (cap := int(util.fparam('learn.maxTextChars'))):
+        print(f'learn: -Text is {len(text)} chars, the limit is {cap} (cut {len(text) - cap}+): keep what happened + what fixed it in one line; drop ids, paths, examples and a second cause')
         return 2
     if kind == 'observed':   # practice evidence (plan C4), never a retro signal: the practice store, not the signals log
         from bossy.lib import practice_capture

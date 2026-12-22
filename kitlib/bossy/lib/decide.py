@@ -349,7 +349,7 @@ def _answer(d, a, crew):
         yes = re.search(r'(?i)\b(record|approve|allow|widen|yes|ok|add|update|include|accept|change|extend)\b', said) or as_is
         want = item_keys([sc_item, o.get('task'), *(o.get('mrs') or [])])   # never the agent's other branches: they may name other tasks
         named = {x.lower() for x in re.findall(r'\b(?:dec(?:-[a-z0-9]+)+|d-\d{8,}-[\w-]+)\b', ans, re.I)} - {i.lower()}
-        fresh = util.now().timestamp() - 720 * 3600   # the -MaxHours of every scope check (wt.py, devtools.py)
+        fresh = util.now().timestamp() - util.fparam('decide.scopeWordHours') * 3600   # the -MaxHours of every scope check (wt.py, devtools.py)
         # a named id links even when the quoted label says "No merge." (dec-still-14); an unnamed old word only on a non-deny pick
         had = next((r for r in reversed(_all(d)) if r.get('gate') == 'scope' and r.get('status') == 'answered' and not re.search(crew, str(r.get('by') or ''))
                     and (util.parse_at(r.get('answeredAt')) or util.now()).timestamp() >= fresh

@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
-  L382-1071 load · L1073-1650 lint · L1652-1991 lint command · L1993-2123 audit · L2125-2157 registry · L2159-2216 runOn ·
-  L2218-2304 tools · L2306-3071 parity · L3073-3351 arch lint · L3353-3482 prose · L3484-3681 code · L3683-3923 sections ·
-  L3925-3999 budget · L4001-4265 migrate · L4267-4408 plugins · L4410-4603 state lint · L4605-4672 main"""
+  L382-1073 load · L1075-1652 lint · L1654-1993 lint command · L1995-2125 audit · L2127-2159 registry · L2161-2218 runOn ·
+  L2220-2306 tools · L2308-3073 parity · L3075-3353 arch lint · L3355-3484 prose · L3486-3683 code · L3685-3925 sections ·
+  L3927-4001 budget · L4003-4267 migrate · L4269-4410 plugins · L4412-4605 state lint · L4607-4674 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -607,7 +607,7 @@ def read_rows(k, sizes):
     return rows
 # token budgets (UTF-8 bytes / 4), kit-admin.md "Hard rules"; skill = its always-part (budget.instructions.skillAlways): the rest in references
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000,
-  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7500, 'config': 11100, 'tests': 16000, 'desc': 22700}   # each cap = measured size + headroom (tests: owner 2026-11-27); why each moved: git log -S on this line
+  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7500, 'config': 11100, 'tests': 16000, 'desc': 22700, 'registry': 9500}   # each cap = measured size + headroom (tests: owner 2026-11-27); why each moved: git log -S on this line
 
 BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/p\d+-[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
 
@@ -641,6 +641,8 @@ def budget_type(f, files=None):
         return 'config'
     if f in ('kitlib/bossy/settings.desc.json', PARAMS_JSON):   # a line per setting, read by scripts; agents edit one line, never load it whole
         return 'desc'
+    if f == 'kitlib/bossy/params.registry.json':   # a line per tunable (KA8-71: four areas add keys); read by key, never loaded whole
+        return 'registry'
     if f.endswith('.md'):
         return 'template'
     ext = osp.splitext(f)[1][1:]

@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers live in supervise_resources (`write_
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1310 writes (owner 2026-11-18 ·
-  L1313-1366 flags · L1369-1512 shells · L1515-1597 parity + faults · L1600-3509 cards · L3512-3772 page assets
+  L1313-1366 flags · L1369-1512 shells · L1515-1597 parity + faults · L1600-3511 cards · L3514-3774 page assets
 """
 import datetime, html, itertools, json, os, re, sys, time
 import os.path as osp
@@ -1585,8 +1585,8 @@ def supervise_flags_faults(auto_fix=False, sw=None):
 
 
 def silent_run(name, silent_hours, quiet, now):
-    """Flag runs silent 2+ days with unfinished agents (emits WATCH once via quiet state)."""
-    if silent_hours < 48:
+    """Flag runs silent supervise.silentRunHours+ with unfinished agents (emits WATCH once via quiet state)."""
+    if silent_hours < param('supervise.silentRunHours'):
         quiet.pop(name, None)   # alive again: a later silence flags anew
         return {'skip': False, 'flag': None}
     flag = None
@@ -2013,9 +2013,11 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
     from _kit import test_slots
     lms, roc, tsl = opt(local_model.local_model_seats), opt(local_model.run_on_counts), opt(test_slots.status)
     mp = num(mem_pct) if mem_pct is not None else None
-    ts = [{'v': fm(mem_pct), 'u': '%', 'l': 'RAM used', 't': 'act' if mp is not None and mp >= 90 else ('watch' if mp is not None and mp >= 75 else None)},
-          {'v': round(num(gs.get('running'))) if gs else fm(nw.get('gr')), 'l': 'builds running'}, {'v': gq, 'l': 'builds queued', 't': 'watch' if gq >= 6 else None},
-          {'v': round(num(gs.get('today'))), 'l': 'builds today'} if gs else None, {'v': n1(gw), 'u': ' min', 'l': 'longest gate wait', 't': 'act' if gw >= 30 else None},
+    act_p, watch_p = param('supervise.tileActPct'), param('supervise.tileWatchPct')
+    tone = lambda v: 'act' if v is not None and v >= act_p else ('watch' if v is not None and v >= watch_p else None)
+    ts = [{'v': fm(mem_pct), 'u': '%', 'l': 'RAM used', 't': tone(mp)},
+          {'v': round(num(gs.get('running'))) if gs else fm(nw.get('gr')), 'l': 'builds running'}, {'v': gq, 'l': 'builds queued', 't': 'watch' if gq >= param('supervise.tileQueuedBuilds') else None},
+          {'v': round(num(gs.get('today'))), 'l': 'builds today'} if gs else None, {'v': n1(gw), 'u': ' min', 'l': 'longest gate wait', 't': 'act' if gw >= param('supervise.longWaitMinutes') else None},
           {'v': f"{fm(nw.get('seats'))} / {fm(nw.get('seatsMax'))}", 'l': 'QA seats'} if nw.get('seatsMax') is not None else None]
     if lms:
         hl = lms.get('holders') or []
@@ -2055,7 +2057,7 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
     ts += [{'v': f'{ag_n} / {ag_cap}', 'l': 'agents live', 't': 'watch' if ag_n >= ag_cap else None,
             'tip': f"agents live: {ag_n} now ({(f'working on the board (board show)' + (': ' + ', '.join(ag_b) if ag_b else '')) if ag_b is not None else 'the status rows'}) of supervise.manyAgents {ag_cap} (the heartbeat speeds up at it; lane stops under memory pressure: localEnv.pressureStopsPerHour)"},
            {'v': f"{len([s for s in svc if s in up])} / {len(svc)}", 'l': 'lane services up', 'tip': f"lane services up: running now (Resources rows) of the configured ones (CPU stats svc): {' · '.join(lanes)}"} if svc else None,
-           {'v': rnd(cpu0), 'u': '%', 'l': f'CPU now · 24 h peak {rnd(cpu_pk)}%', 't': 'act' if cpu0 >= 90 else ('watch' if cpu0 >= 75 else None),
+           {'v': rnd(cpu0), 'u': '%', 'l': f'CPU now · 24 h peak {rnd(cpu_pk)}%', 't': tone(cpu0),
             'tip': f"CPU now / 24 h peak: the machine's CPU % per sweep sample (CPU stats, {len(cs)} samples in 24 h)"} if cs else None,
            {'v': n1(wm.get('day')), 'u': ' GB', 'l': 'disk written today', 'tip': f"disk written today: the whole machine ({src}){f'; top writer {ps(wt.get('n'))} {n1(wt.get('day'))} GB' if wt else ''}"} if wm else None]
     return f'{tiles(ts)}{ram_bar}'
@@ -2386,7 +2388,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
     def hr_of(x):
         t = dt(x)
         return int((t - h0).total_seconds() // 3600) if t else -1
-    hot_pct, hot_sec = num(param('supervise.hotCpuPct')), num(param('supervise.hotCpuSec'))
+    hot_pct, hot_sec, long_w = num(param('supervise.hotCpuPct')), num(param('supervise.hotCpuSec')), param('supervise.longWaitMinutes')
     hot = lambda v, s: num(v) > hot_pct and rnd(s) >= hot_sec
     ss = [s for s in cpu.get('samples') or [] if s and 0 <= hr_of(s.get('at')) <= 23]
     last = ss[-1] if ss else None
@@ -2551,7 +2553,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         sub = '' if not r0 else ('shared · always on' if r0.get('shared') else (f"{hp['h']}{hp['g']}" if hp['h'] not in ('', 'no lease') else f"no live holder{hp['g']}"))
         bt = ' · '.join(x for x in (hp['b'], holder_task(hp['h'])) if x) if r0 and not r0.get('shared') else ''
         vals = [n1(c_now) if has_c else '—', n1(c_pk) if has_c else '—', n1(c_avg) if has_c else '—', n1(r_now) if r_now is not None else '—', n1(r_pk) if has_r else '—']
-        tone = 'hot' if has_c and last and hot(c_now, last.get('s')) else ('warn' if c_pk > 80 else '')
+        tone = 'hot' if has_c and last and hot(c_now, last.get('s')) else ('warn' if c_pk > hot_pct else '')
         wr, qr = wv.get(nm), qv.get(nm)
         if not sub and wr and ps(wr.get('a')):
             sub = ps(wr.get('a'))
@@ -2645,7 +2647,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
                 + re.sub('^<span ', '<span data-mv=c ', c_cells) + re.sub('^<span ', '<span data-mv=w ', w_cells) + re.sub('^<span ', '<span data-mv=q ', q_cells)
                 + cv_sp + wv_sp + qv_sp + '</div>')
         items.append({'dk': r['dk'], 'busy': r['busy'] and r['has'], 'has': r['has'], 'grp': r['grp'], 'tone': r['tone'], 'orphan': r['orphan'],
-                      'wl': 2 if wn >= hard else (1 if wn >= soft else 0), 'ql': dnum(r['qvals'][2]) >= 30, 'html': html, 'raw': r})
+                      'wl': 2 if wn >= hard else (1 if wn >= soft else 0), 'ql': dnum(r['qvals'][2]) >= long_w, 'html': html, 'raw': r})
     op_tip = f" title='{enc(f'''processes listed when one used {ps(param('supervise.topProcPct'))}%+ of the machine between two sweeps (none: the sweep's biggest from 1%); top {OP_TOP} by peak CPU, the rest summed''')}'"
     lg = legend("<i class='lgk c'></i>CPU % <i class='lgk r'></i>RAM · dashed = no holder",
                 f'top half = avg CPU % of the machine ({os.cpu_count()} cores), bottom half = avg RAM (full = the biggest peak, {n1(ram_top)} GB; the machine: its {n1(total_gb)} GB) · outlined = now · tap a cell for both values, holders and (machine row) the top other processes · dashed = no live holder (released after idle.graceMinutes)')
@@ -2754,10 +2756,10 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
             continue
         op = gk0 == 'machine'
         orph = len([x for x in gi if x['orphan']])
-        wst = (('s-stuck', 'CPU over 80%') if any(x['tone'] == 'hot' for x in gi) else ('s-stuck', 'disk filling') if any(x['dk'] == 'hot' for x in gi)
+        wst = (('s-stuck', f'CPU over {rnd(hot_pct)}%') if any(x['tone'] == 'hot' for x in gi) else ('s-stuck', 'disk filling') if any(x['dk'] == 'hot' for x in gi)
                else ('s-oth', 'disk low') if any(x['dk'] == 'warn' for x in gi) else ('s-stuck', f'writes over {n1(hard)} GB/h') if any(x['wl'] >= 2 for x in gi)
-               else ('s-oth', f'writes over {n1(soft)} GB/h') if any(x['wl'] >= 1 for x in gi) else ('s-oth', 'waits of 30+ min') if any(x['ql'] for x in gi)
-               else ('s-oth', f'{orph} no live holder') if orph else ('s-oth', 'CPU peak over 80%') if any(x['tone'] == 'warn' for x in gi) else None)
+               else ('s-oth', f'writes over {n1(soft)} GB/h') if any(x['wl'] >= 1 for x in gi) else ('s-oth', f'waits of {rnd(long_w)}+ min') if any(x['ql'] for x in gi)
+               else ('s-oth', f'{orph} no live holder') if orph else ('s-oth', f'CPU peak over {rnd(hot_pct)}%') if any(x['tone'] == 'warn' for x in gi) else None)
         hr_g = heat_rows([{'busy': (x['busy'] or x['grp'] == 'machine') and x['has'], 'html': x['html']} for x in gi], 'rows', '24 h')
         hr_k = heat_rows(kb, 'kinds', '24 h').replace('class=gkx ', "class='gkx mb' ")
         cnt_html = (f"<span class='gcn gcn-c'>{len(gi) if gi else (1 if op_tot is not None else 0)}</span><span class='gcn gcn-b'>{len(kb)} kinds</span>"
