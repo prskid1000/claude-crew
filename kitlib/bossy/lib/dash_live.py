@@ -286,8 +286,8 @@ def dash_shell():
 
 def write_dash_files(j, d, only=()):
     """Write a dashboard section file and shell HTML only when bytes changed -> `{files, bytes, dir}` (`only` filters sections)."""
-    from bossy.lib import supervise_resources
-    fmt = supervise_resources.format_supervise_html
+    from bossy.lib import dash_page
+    fmt = dash_page.format_supervise_html
     from crafty.lib import wt_pool
     lane = wt_pool.lane_text
     pages = {}

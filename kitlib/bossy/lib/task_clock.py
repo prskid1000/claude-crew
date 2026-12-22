@@ -204,7 +204,7 @@ def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None
 _n = fmt.ps_num   # a number, 90 not 90.0
 
 
-# ---- page: the clock on each task row of Delivery (outcomes: format_delivery_html passes its escape + bar helpers)
+# ---- page: the clock on each task row of Delivery (dash_page: format_delivery_html passes its escape + bar helpers)
 TONE = {'investigate': '--slate', 'code': '--sage', 'build': '--k3', 'lane': '--plum', 'local': '--k2', 'precheck': '--k4', 'mr': '--watch', 'ci': '--watch',
         'merge': '--sage2', 'decision': '--act'}
 

@@ -1,14 +1,15 @@
 """Outcomes (port of bossy/lib/outcomes.py): result signals for the learning loop: per-task outcome rows (.state/outcomes.jsonl,
 one row per state change), their summary (learny prep digest, dashboard Delivery band), retro due, signal groups,
 collisions, decision records, run end, decision loops, launch tasks, the param verb body, CI-raised tasks, planned areas, QA days.
-Standing rules live in decide_rules.py, the learny step and the issue ledger in learny.py (both re-exported here).
+Standing rules live in decide_rules.py, the learny step and the issue ledger in learny.py, the Delivery HTML in dash_page.py (all
+re-exported here).
 Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Tasks / -Check (complete_launch_done, launch_task_steps,
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L22-154 helpers · L157-439 outcomes · L442-954 summary · L957-992 retro due · L995-1025 collisions ·
-  L1028-1120 decisions · L1123-1291 run end · L1294-1817 decision loops · L1820-1925 params · L1928-2018 ci tasks ·
-  L2021-2085 planned · L2088-2133 qa · L2136-2161 moved
+Sections: L23-155 helpers · L158-440 outcomes · L443-753 summary · L756-791 retro due · L794-824 collisions · L827-919 decisions ·
+  L922-1090 run end · L1093-1616 decision loops · L1619-1724 params · L1727-1817 ci tasks · L1820-1884 planned · L1887-1932 qa ·
+  L1935-1961 moved
 """
 import datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -732,208 +733,6 @@ def run_qa(run, ix):
     return {'pass': sum(h['pass'] for h in hit), 'fail': sum(h['fail'] for h in hit), 'nt': sum(h['nt'] for h in hit),
             'closed': _uniq([h['task'] for h in hit if not h['fail'] and not h['nt'] and h['pass']]), 'failed': _uniq([h['task'] for h in hit if h['fail']]),
             'untested': _uniq([h['task'] for h in hit if not h['fail'] and h['nt']])}
-
-
-def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
-    """Render the dashboard's Trends band (tiles, day heatmap row groups, blocks, and task list) using page helper methods `h`."""
-    from bossy.lib import task_clock as tcm
-    if clock is None:
-        try:
-            clock = tcm.task_clock(h.at)
-        except Exception:
-            clock = None
-    if not s:
-        s = {'kpi': {}, 'tasks': [], 'repos': []}   # no outcome stats yet: the rest still shows
-    up = up or {}
-    bk = OUTCOME_BUCKETS
-    tone = {'r0': 'sage', 'r1': 'slate', 'r2': 'watch', 'r3': 'plum', 'rna': 'pale', 'back': 'act', 'wait': 'none'}
-    e, n1, at = h.e, h.n1, h.at
-    since = _at(s.get('kpiSince')) if s.get('kpiSince') else None
-    stasks = list(s.get('tasks') or [])
-
-    reset = f"; tasks started since the stats reset ({since.astimezone().strftime('%m-%d %H:%M')})" if since else ''
-
-    def tile(label, v, u, sub, n, shown=''):
-        few = f'; n {n} is under 5: too few to read' if n < 5 else ''
-        return {'v': n1(v) if v is not None else '—', 'u': u if v is not None else None, 'l': shown or f'{label} · n {n}', 't': 'few' if n < 5 else None,
-                'tip': f'{label}: {sub}{reset}{few}'}
-    k = s.get('kpi') or {}
-    wy_n = lambda w, ts: len([t for t in ts if t.get('back') and _s(t.get('why')) == w])
-
-    def wy_of(ts):
-        nr = wy_n('', ts)
-        return f"own QA checks failed {wy_n('qa', ts)} · reopened (MRs after promoted) {wy_n('reopened', ts)}{f' · reason not recorded {nr}' if nr else ''}"
-    wy_split = wy_of(stasks)
-    wy_tile = wy_of([t for t in stasks if t.get('startAt') and _at(t['startAt']) >= since]) if since else wy_split
-    g = lambda key: k.get(key)
-    kt = [tile('QA first pass', g('first'), '%', f"{_s(g('firstOf'))} tasks QA'd clean on the first run", _int(g('firstN'))),
-          tile('came back', g('back'), '%', f"{_s(g('backOf'))} tasks: {wy_tile} (a [Bug] under a task never counts)", _int(g('backN')),
-               f"came back · {_s(g('backOf')).replace('/', ' of ')} {'started since reset' if since else 'tasks'}"),
-          tile('median fix rounds', g('rounds'), '', f"over {_s(g('roundsOf'))} tasks with recorded rounds (a wave report, or the goals doc's Rounds table for an agent outside a workflow)", _int(g('roundsOf'))),
-          tile('agent start to promoted, p50', g('start'), ' h', f"over {_s(g('startOf'))} promoted tasks (start: the first build run naming the task, else its first MR)", _int(g('startOf'))),
-          tile('first MR to promoted, p50', g('hours'), ' h', f"over {_s(g('hoursOf'))} promoted tasks (first MR: the task's first track add)", _int(g('hoursOf'))),
-          tile('tasks with 1 MR to promoted, p50', g('one'), ' h', f"first MR to promoted over {_s(g('oneOf'))} tasks with one MR", _int(g('oneOf'))),
-          tile('tasks with 2+ MRs to promoted, p50', g('multi'), ' h', f"first MR to promoted over {_s(g('multiOf'))} tasks with 2+ MRs", _int(g('multiOf')))]
-    tiles_html = re.sub(r'^<div class=tls>|</div>$', '', h.tiles(kt))
-    tiles = f"<div class=tls data-mk=trend-tiles>{tiles_html}{_s(up.get('tpm'))}{_s(up.get('tiles'))}</div>{_s(up.get('ocList'))}"
-    dy = _list(up.get('days'))
-
-    def day_of(iso):
-        t = _at(iso) if iso else None
-        return t.astimezone().strftime('%Y-%m-%d') if t else ''
-    closed, back = {}, {}
-    for t in stasks:
-        c = day_of(t.get('closedAt'))
-        if c:
-            closed.setdefault(c, []).append(t['id'])
-        b = day_of(t.get('backAt'))
-        if b:
-            back.setdefault(b, []).append(t['id'])
-    no_mr = len([t for t in stasks if not t.get('repos')])
-    flight = {'open': ('in progress', ''), 'review': ('review', ''), 'promoted': ('promoted', 'ws'), 'intest': ('in test', 'fh l-watch'), 'failedTesting': ('failed testing', 'fh l-act')}
-    st_of = lambda st: 'intest' if st in ('deployed', 'untested') else (st if st in flight else '')   # passed: done, not in flight
-    fl = [{'id': t['id'], 'b': st_of(t.get('stage'))} for t in stasks if st_of(t.get('stage'))]
-    mrs = [m for m in _list(up.get('mrs')) if m.get('ref')]
-    dk = [_s(d.get('day')) for d in dy] or [(at - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6, -1, -1)]
-    nd = len(dk)
-
-    def align(r):   # a $More row's values by its own dates (d), onto this map's days
-        if not r.get('d'):
-            return r
-        r2 = dict(r)
-        ix = {str(d): i for i, d in enumerate(r['d'])}
-        for fk in ('v', 'tips', 'so', 'tx', 'dt', 'sb'):
-            if r.get(fk):
-                r2[fk] = [r[fk][ix[d]] if d in ix and ix[d] < len(r[fk]) else None for d in dk]
-        return r2
-    repo_of = lambda ref: re.split(r'[!#]', str(ref))[0]
-    lead_all = fmt.lower_median([float(m['lead']) for m in mrs if m.get('lead') is not None])
-
-    def id_list(l):
-        l1 = [x for x in l if x]
-        return f"{', '.join(str(x) for x in l1[:8])}{f' +{len(l1) - 8}' if len(l1) > 8 else ''}"
-    day_card = ''
-    if nd:
-        repo_rows = []
-        names = _uniq([n for n in [_s(r.get('name')) for r in _list(config.value('repos', []))] + [repo_of(m['ref']) for m in mrs] if n])
-        for rn in names:
-            per = [[m for m in mrs if repo_of(m['ref']) == rn and _s(m.get('day')) == d] for d in dk]
-            tot = sum(len(p) for p in per)
-            bk_r = [{'d': day_of(t['backAt']), 'id': t['id']} for t in stasks if rn in t.get('repos', []) and t.get('backAt')]
-            lr = fmt.lower_median([float(m['lead']) for m in mrs if repo_of(m['ref']) == rn and m.get('lead') is not None])
-            tips = []
-            for i in range(nd):
-                m0 = per[i]
-                lt = fmt.lower_median([float(m['lead']) for m in m0 if m.get('lead') is not None])
-                b0 = [x['id'] for x in bk_r if x['d'] == dk[i]]
-                ids0 = f": {id_list([m['ref'] for m in m0])}" if m0 else ''
-                lt0 = f' · lead time p50 {n1(lt)} h' if lt is not None else ''
-                bk0 = f' · came back: {id_list(b0)}' if b0 else ''
-                tips.append(f'{len(m0)} MR(s) merged{ids0}{lt0}{bk0}')
-            repo_rows.append({'n': rn, 'id': True, 'mk': f'mrs-day-{rn}', 'cls': 'fh l-mr', 't': str(tot),
-                              'title': f"{rn}: {tot} MR(s) merged in {nd} days{f' · lead time p50 {n1(lr)} h (open -> merged)' if lr is not None else ''}",
-                              'v': [float(len(p)) for p in per], 'tips': tips})
-        day_runs = up.get('dayRuns') or {}
-        runs_of = lambda d: [x.get('label') if _s(x.get('label')).strip() else x.get('run') for x in _list(day_runs.get(d) if isinstance(day_runs, dict) else None)]
-        fv_of = lambda p: [f'{p}{d}' for d in dk]   # a closed / came-back cell filters the tasks, a runs cell the runs
-
-        def sum_row(n, cls, what, lists, ft, fv):
-            cs = [len([x for x in l if x]) for l in lists]
-            return {'n': n, 'mk': f"{n.replace(' ', '-')}-day", 'cls': cls, 'ft': ft, 'fv': fv, 'v': [float(c) for c in cs], 't': str(sum(cs)),
-                    'tips': [f"{cs[i]} {what}{f': {id_list(lists[i])} · click: list them' if cs[i] else ''}" for i in range(nd)]}
-        sum_rows = [sum_row('tasks closed', '', 'closed', [closed.get(d, []) for d in dk], '#oc-tasks', fv_of('dc')),
-                    sum_row('came back', 'fh l-act', 'came back', [back.get(d, []) for d in dk], '#oc-tasks', fv_of('db')),
-                    sum_row('runs started', 'fh l-fixed', 'run(s) started', [runs_of(d) for d in dk], '#sec-runs', fv_of('d'))]
-        # tasks by outcome (owner 2026-11-24): a row per bucket, a cell = its tasks whose last change (came back: that day) fell on the day
-        t_day = lambda t: day_of(t['backAt'] if t['bucket'] == 'back' and t.get('backAt') else t.get('at'))
-        ob_cls = {'back': 'fh l-act', 'wait': ''}
-        repo_tx = lambda t: ', '.join(t['repos']) if t.get('repos') else 'no MR'
-        ob_rows = []
-        for kk in bk:
-            ts = [t for t in stasks if t['bucket'] == kk]
-            per = [[t for t in ts if t_day(t) == d] for d in dk]
-            cnt = {}
-            for t in ts:
-                for x in (t['repos'] or ['no MR']):
-                    cnt[x] = cnt.get(x, 0) + 1
-            rc = [f'{n} {c}' for n, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0].lower()))]
-            per_repo = f", per repo: {', '.join(rc)}" if rc else ''
-            ob_tips = [f"{len(l)} task(s): {id_list([t0['id'] + f' ({repo_tx(t0)})' for t0 in l])} · click: list them" if l else f'{len(l)} task(s)' for l in per]
-            ob_rows.append({'n': bk[kk], 'sub': ' · '.join(rc), 'mk': f'tasks-{kk}-day', 'cls': ob_cls.get(kk, 'ws'), 't': str(sum(len(p) for p in per)), 'ft': '#oc-tasks', 'fv': [f'o{kk}{d}' for d in dk],
-                            'title': f"{bk[kk]}: {len(ts)} task(s) in {s.get('days') or '?'} days{per_repo} · a cell: those whose last change fell on that day · 7 d: the cells' sum",
-                            'v': [float(len(p)) for p in per], 'tips': ob_tips})
-        # work in flight (owner 2026-11-25): a past day = its tasks at that day's end (stageDays), today = now; only today's cell filters
-        sd = s.get('stageDays') if isinstance(s.get('stageDays'), dict) else {}
-        f_rows = []
-        for kk, (fname, fcls) in flight.items():
-            ids = [x['id'] for x in fl if x['b'] == kk]
-            per = [ids if i == nd - 1 else ([x.get('id') for x in _list(sd[dk[i]]) if st_of(_s(x.get('stage'))) == kk] if dk[i] in sd else None) for i in range(nd)]
-            tips = []
-            for i in range(nd):
-                l = [x for x in (per[i] or []) if x]
-                if per[i] is None:
-                    tips.append('no status record')
-                elif i == nd - 1:
-                    tips.append(f"{len(l)} task(s) now{f': {id_list(l)} · click: list them' if l else ''}")
-                else:
-                    tips.append(f"{len(l)} task(s) at the day's end{f': {id_list(l)}' if l else ''}")
-            f_rows.append({'n': fname, 'mk': f'flight-{kk}', 'cls': fcls, 't': str(len(ids)), 'ft': '#oc-tasks', 'fv': [f'st:{kk}' if i == nd - 1 else '' for i in range(nd)],
-                           'title': f"{fname}: {len(ids)} task(s) now (right column) · a past day: its tasks at the day's end",
-                           'v': [None if per[i] is None else float(len(per[i])) for i in range(nd)], 'tips': tips})
-        mr_tx = [f"{r['n']} {r['t']}" for r in sorted([r for r in repo_rows if _int(r['t'])], key=lambda r: (-_int(r['t']), r['n'].lower()))]
-        ck_line = tcm.clock_line(clock) if _list(clock) else ''
-        mr_part = f" ({' · '.join(mr_tx)})" if mr_tx else ''
-        ck_part = f' · {ck_line}' if ck_line else ''
-        dl_ex = f"{len(mrs)} MRs merged{mr_part} · {sum_rows[0]['t']} tasks closed · {sum_rows[1]['t']} came-back events in {nd} d{ck_part}"
-        ob_n = lambda ks: len([t for t in stasks if t['bucket'] in ks])
-        kfirst = k.get('first')
-        ob_ex = f"passed {ob_n(('r0', 'r1', 'r2', 'r3', 'rna'))} · came back {ob_n(('back',))} of {len(stasks)} tasks{f' ({wy_split})' if ob_n(('back',)) else ''} · not tested yet {ob_n(('wait',))}{f' · QA first pass {kfirst}%' if kfirst is not None else ''}"
-        # test checks join the outcome group (owner 2026-11-26): their header's line after the outcomes', their rows under it
-        more = [m for m in (more or []) if m]
-        qa_h = next((m for m in more if m.get('g') == 'qa' and m.get('hd')), None)
-        more = [m for m in more if not (m.get('g') == 'qa' and m.get('hd'))]
-        p_grp = perf_day_rows(s.get('tasks') or [], dk, now=at)
-        more_merged = []
-        for idx_m, m in enumerate(more):
-            more_merged.append(align(m))
-            if not m.get('hd') and (idx_m + 1 == len(more) or more[idx_m + 1].get('hd')):
-                cur_g = next((more[j].get('g') for j in range(idx_m, -1, -1) if more[j].get('hd')), '')
-                if cur_g in ('usage', 'kit') and p_grp.get(cur_g):
-                    more_merged.extend(p_grp.pop(cur_g))
-        grp = lambda gname, hd, cn, ex='': {'hd': hd, 'g': gname, 'cn': cn, 'ex': ex}
-        for gk_x, g_label in (('usage', 'Usage'), ('kit', 'Kit health')):
-            if p_grp.get(gk_x):
-                more_merged.extend([grp(gk_x, g_label, '')] + p_grp[gk_x])
-        qa_ex = f" &#183; {e(_s(qa_h.get('cn')) + ' checks')} {_s(qa_h.get('ex'))}" if qa_h else ''
-        pick = lambda l1, mk1, l2, mk2: [{'l': l1, 'mk': mk1}, {'l': l2, 'mk': mk2}]   # the group row's two totals per day (supervise_cards.day_pick)
-        all_rows = ([dict(grp('mr', 'Delivery', '', e(dl_ex)), pick=pick('MRs merged', ['mrs-day-'], 'tasks closed', ['tasks-closed-day']))] + repo_rows + sum_rows + f_rows + p_grp.get('mr', [])
-                    + [dict(grp('out', 'Outcomes and test checks' if qa_h else 'Tasks by outcome', len(stasks), f'{e(ob_ex)}{qa_ex}'),
-                            pick=pick('passed', [f'tasks-{x}-day' for x in ('r0', 'r1', 'r2', 'r3', 'rna')], 'came back', ['tasks-back-day']))]
-                    + ob_rows + p_grp.get('out', []) + more_merged)
-        legend = h.legend(f'outlined = today · {h.split_legend()}', "a cell = that day's value, shaded by the row's peak · the right column: 7 days (sum, or as the row's tooltip says) · a group header folds its rows · a click on a task row's cell or runs started filters the tasks and runs · est. cost and tokens: a tile per type, each shaded by its own 7-day peak; a narrow cell shows the total over a bar · hover a cell for every value and its cost")
-        day_card = h.fold('dl-days', 'Per day', f"{len(mrs)} MRs{f' · lead time p50 {n1(lead_all)} h' if lead_all is not None else ''}",
-                          f"{h.day_heat(all_rows, dk, 'series · day')}{legend}{f'<p class=m>{no_mr} task(s) without an MR (outcome rows: no MR)</p>' if no_mr else ''}",
-                          open=True, tag='h4', cls='sub st uc dlr')
-    # the tasks behind a click; a task with a clock: its clock on the row, a clocked task with no outcome record lists under in progress
-    ck = {_s(c.get('task')): c for c in _list(clock)}
-
-    def ck_of(i):
-        c0 = ck.pop(str(i), None)
-        return tcm.format_cell(c0, True) if c0 else ''
-    rows = []
-    for t in stasks:
-        fk = _uniq([x for x in [f'dc{day_of(t.get("closedAt"))}' if day_of(t.get('closedAt')) else '', f'db{day_of(t.get("backAt"))}' if day_of(t.get('backAt')) else '',
-                                (lambda od: f"o{t['bucket']}{od}" if od else '')(day_of(t['backAt'] if t['bucket'] == 'back' and t.get('backAt') else t.get('at'))),
-                                f"st:{st_of(t.get('stage'))}" if st_of(t.get('stage')) else ''] if x])
-        if fk:
-            why = ''
-            if t.get('back'):
-                why = ' · came back: ' + (f"own checks{' ' + t['backChecks'] if t.get('backChecks') else ''} failed" if t.get('why') == 'qa' else ('reopened' if t.get('why') else 'reason not recorded'))
-            rows.append(f"<li data-fk='{e(' '.join(fk))}'>{h.task_a(t['id'])}<span class='chip ob-{tone[t['bucket']]}'>{e(bk[t['bucket']])}</span><span class=m>{e(', '.join(t.get('repos') or []) + why)}</span>{ck_of(t['id'])}</li>")
-    for c in sorted([c for c in ck.values() if not c.get('done')], key=lambda c: -_fl(c.get('min'))):
-        rows.append(f"<li data-fk='st:open'>{h.task_a(c.get('task'))}{tcm.format_cell(c, True)}</li>")
-    lst = f"<div id=oc-tasks class='ftl uc'><p class=fclr hidden>Tasks: <b></b> <button type=button>Clear</button></p><ul class=otl>{''.join(rows)}</ul></div>"
-    return f'{tiles}{day_card}{blocks or ""}{lst}'
 
 
 def outcome_lines(days=None):
@@ -2135,6 +1934,7 @@ def qa_days(now=None, days=7, stats_from=None):
 
 # ---- moved: standing rules now in decide_rules.py, the learny step and the issue ledger in learny.py, loaded on first use (no import cycle)
 _MOVED = {
+    'bossy.lib.dash_page': ('format_delivery_html',),
     'bossy.lib.decide_rules': (
         'LOCAL_WAIVER_RX', 'RULE_NEVER_GATES', '_NEVER_RX', '_decide_ask', '_new_name', '_q', 'ask_gap', 'choice_words',
         'decision_patterns', 'env_blame_gap', 'find_standing_rule', 'format_rules_ask', 'local_waiver_rules',

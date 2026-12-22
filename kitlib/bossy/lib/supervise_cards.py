@@ -1,5 +1,5 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
-(moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside supervise_resources.format_supervise_html.
+(moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
 Sections: L18-1899 cards · L1902-2162 page assets
 """
@@ -15,7 +15,7 @@ from bossy.lib.supervise_stats import (
 from bossy.lib.util import fparam as param   # a numeric param (registry default, else default or 0)
 
 
-# ---- cards: render inside supervise_resources.format_supervise_html with its helpers h (h.e, h.n1, h.at, h.st, h.j, h.fold, h.icv ...:
+# ---- cards: render inside dash_page.format_supervise_html with its helpers h (h.e, h.n1, h.at, h.st, h.j, h.fold, h.icv ...:
 # the ps1's dynamic scope); every heatmap: hour_head over heat_cells rows, rows through heat_rows (idle rows folded), the card through h.fold
 _ENC = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}
 _IC = 'en'

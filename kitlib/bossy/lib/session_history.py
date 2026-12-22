@@ -1,5 +1,5 @@
 """Session history (owner 2026-12-04): per Claude Code session of this kit's project folders, active time, resumes, turns, tokens,
-compactions, agents spawned, tool calls and cost, read from its transcript for the dashboard's Trends coordinator-hours row (supervise_resources.coord_day_row);
+compactions, agents spawned, tool calls and cost, read from its transcript for the dashboard's Trends coordinator-hours row (dash_page.coord_day_row);
 its own and its agents' hours, tokens, time split and shell calls for the Runs map (supervise_cards.runs_timeline: Sessions group, Shells rows).
 Heavy tier only (write_supervise_html); incremental: a per-transcript cache keyed by size + mtime, only new whole lines parsed.
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.

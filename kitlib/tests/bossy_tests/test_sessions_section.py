@@ -315,6 +315,14 @@ def test_coord_day_row():
     assert sr.coord_day_row({}, ['2026-12-04']) == []
 
 
+def test_dash_page_reexports():   # KA8-73b move: old supervise_resources / outcomes callers reach the dash_page names
+    from bossy.lib import dash_page, outcomes, supervise_resources as sr
+    assert all(getattr(sr, n) is getattr(dash_page, n) for n in sr._MOVED['bossy.lib.dash_page'])
+    assert outcomes.format_delivery_html is dash_page.format_delivery_html
+    with pytest.raises(AttributeError):
+        sr.no_such_name
+
+
 def test_section_refresh_rewrites_shell(kit_env, tmp_path):
     from bossy.lib import dash_live as dl
     j = {'at': '2026-12-04T09:30:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [], 'stats': {}}
@@ -324,5 +332,5 @@ def test_section_refresh_rewrites_shell(kit_env, tmp_path):
     dl.write_dash_files(j, str(tmp_path), only=['runs'])
     assert shell.read_text(encoding='utf-8') != 'old'
     from bossy.lib import supervise_resources as sr
-    assert sr.PAGE_CSS.count('{') == sr.PAGE_CSS.count('}')   # supervise_resources.py builds the CSS from string pieces: a dropped brace breaks the page
+    assert sr.PAGE_CSS.count('{') == sr.PAGE_CSS.count('}')   # dash_page.py builds the CSS from string pieces: a dropped brace breaks the page
     assert dl.write_dash_files(j, str(tmp_path), only=['runs'])['bytes'] == 0   # same bytes: no write
