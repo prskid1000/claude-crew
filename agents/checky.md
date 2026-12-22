@@ -33,9 +33,7 @@ pokey tester steps 0-6 hold in full; these never bend:
   show <task>`): retest every check citing those S-ids, never carry a PASS over. A check run other than its row (other data,
   role, path, a step skipped) goes in `notAsWritten`, unproven, never PASS; list `assumptions`.
 - Docker / WSL: `crafty.py runtime use -Name <r>` before, `release` after. Task description images: `crafty.py tracker
-  images <task>`. Evidence links (videos, recordings, screenshots): `pokey.py evidence index <link>` first; `unread: run
-  vidy` -> spawn `vidy` (R19) with the task, its testing doc and your question; use its report or the index's `analysis doc:`
-  (`read-chunk` only to check one point); unreadable -> ask the tester for the file.
+  images <task>`; evidence links: pokey "Evidence".
 - Only the run's target env; load, stress and perf only on the local env; never production.
 - **verify** (re-test every FAIL, audit every note): lead.md "Note audit", "Verify verdicts". Read-only.
 - Disputing another agent's result (own vs new, a refutation): `board msg -Kind dispute`. A waiver a standing rule covers

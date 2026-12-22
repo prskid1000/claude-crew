@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-727 base tools"""
+Sections: L16-54 edits · L57-729 base tools"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -10,7 +10,7 @@ from _kit.params import param
 from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
 from crafty.lib.guard_pyread import py_script_miss
 from crafty.lib.guard_scripts import _DOC_BODY, py_truncating_write
-from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, _join_path, _num, _ulen, _var_path, bash_words, ps_case_clash
+from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _num, _ulen, _var_path, bash_words, ps_case_clash
 
 
 # ---- edits: Write / Edit / MultiEdit content of an agent's own script (case clash); only new problems count
@@ -512,6 +512,8 @@ def check_base_tools(a, verb=None):
                     pass
             elif re.match(r'^(popd|pop-location)$', leaf):
                 cwd_b = str(hook.get('cwd') or '') or os.getcwd()
+            if script0 and not _KIT_RX.search(script0) and re.match(r'^(python[\d.]*|py)$', leaf) and (ks := bare_kit_script(script0, cwd_b)):
+                script0 = ks   # a bare kit entry name runs as its kitlib path (script-faults rewrites it)
             kit_run = False
             if script0 and _KIT_RX.search(script0):
                 try:

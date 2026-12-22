@@ -30,9 +30,8 @@ wins). Task images and evidence links: testing.md "Impact map".
 - The local env is ours: never stop for an env reason (envy "Unblock yourself"); ENV-FIX and decision pauses: crafty D2 / D1
   (limits: testing.md "Local loop"); in a /buildy wave, low confidence between 2 paths no test settles -> report `debate`.
 - **Spec** (`devtools.py spec show <task> [--rules | --ids S1 | --part design]`, never its JSON): build to its S-ids; each
-  check / case cites one (`"spec"`); MR + commit list `specIds`; a spec gap -> `decide ask`. Report `specRules` per rule
-  (also in the goals doc: `cases add`, PROOF) and `assumptions`; one a user sees -> `decide ask` before the merge. An
-  answered decision: a `spec write` change line naming its id, or `decide nospec`.
+  check / case cites one; a spec gap, or an assumption a user sees -> `decide ask` (before the merge); `specIds`,
+  `specRules`, answered decisions: templates.md "Spec".
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a
   reviewed /buildy (the workflow does) nor where `steps.dev.merge` keeps merges off (ROUTER).
 - **In a /buildy wave** (prompt names run and mode): mode bugfix: a `repro` case first (testing.md "Proof"); from every goal

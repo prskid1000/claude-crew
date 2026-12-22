@@ -7,7 +7,7 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-564 commands · L566-623 agent id · L625-675 reads · L678-690 moved"""
+Sections: L30-566 commands · L568-625 agent id · L627-677 reads · L680-692 moved"""
 import glob
 import importlib
 import json
@@ -18,7 +18,7 @@ from _kit import adapters, paths
 from crafty.lib.guard import CD_WORDS, _HD_RX, drive_path, is_rooted, is_win
 from crafty.lib.guard_localenv import _g
 from crafty.lib.guard_shell import (  # noqa: F401  (moved; callers import it here)
-    JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES, _int, _join_path, _leaf_name, _ls, _split_path, _ulen, ansi_cr, bash_expansion, bash_parse, bash_words, ps_case_clash, ps_cmd_asts,
+    JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _leaf_name, _ls, _split_path, _ulen, ansi_cr, bash_expansion, bash_parse, bash_words, ps_case_clash, ps_cmd_asts,
     ps_parse_error, py_code, py_real, py_shim, rev_many, rev_miss, sha_miss, shell_var,
 )
 from crafty.lib.guard_pyread import (  # noqa: F401  (moved; callers import it here)
@@ -409,6 +409,8 @@ def check_script_faults(a, verb=None):
                     ch_args.append(ch_w)
                 if ch_deny := py_chdir_arg(ch_abs, ch_code, ch_args, cwd, raw[raw.find(py_arg):] if py_arg in raw else ''):
                     return ch_deny
+            if s_at >= 0 and py_arg in words and (ks := bare_kit_script(py_f, cwd)) and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
+                jv_ed.append((cw[0], cw[1], ks, f'{py_arg} is a kit script: {ks} runs (script-fault path-missing)'))   # step prompts name kit scripts bare after the first full path
             if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
                     and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
                 py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not is_rooted(py_f) else '')

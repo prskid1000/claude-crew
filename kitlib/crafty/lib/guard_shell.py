@@ -1,7 +1,7 @@
 """Guard rule helpers: guard scope, Windows paths, bash words and shell variables, the python shim, Git Bash, parsers (moved from
 guard_scripts.py; the rule modules import them from here, guard_scripts re-exports them).
 Usage: imported by the guard rule modules (no CLI). Exit codes: none (library).
-Sections: L17-451 helpers"""
+Sections: L17-465 helpers"""
 import base64, json, os, re, time
 
 from _kit import paths
@@ -71,6 +71,20 @@ def _ls(d, dirs):
             return [e.name for e in it if (e.is_dir() if dirs else e.is_file())]
     except OSError:
         return []
+
+
+def bare_kit_script(name, cwd):
+    """<kit>/kitlib/<skill>/<name> for a bare entry script name (<skill>.py, kitbag.py, devtools.py) no file in cwd answers, else '' (prompts name pokey.py);
+    a cwd inside a kit tree (a kit worktree) runs that tree's script, never the live clone's."""
+    if not re.match(r'^\w+\.py$', name or '') or not cwd or os.path.exists(os.path.join(cwd, name)):
+        return ''
+    root, up = None, os.path.abspath(cwd)
+    while up and not root:
+        root = up if os.path.isfile(os.path.join(up, 'kitlib', 'bossy', 'kitbag.py')) else None
+        up = '' if os.path.dirname(up) == up else os.path.dirname(up)
+    kl = os.path.join(root or paths.KIT_DIR, 'kitlib')
+    hit = [c for c in _ls(kl, True) if name in (f'{c}.py', 'kitbag.py', 'devtools.py') and os.path.isfile(os.path.join(kl, c, name))]
+    return f"{kl.replace(chr(92), '/')}/{hit[0]}/{name}" if len(hit) == 1 and ' ' not in kl else ''
 
 
 def _git_at(gw, cwd, win):

@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-479 file rules · L482-1012 command rules"""
+Sections: L16-60 helpers · L63-479 file rules · L482-1014 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -688,7 +688,9 @@ class _CommandRules:
             if ext == 'ps1' and self.tn != 'Bash':   # that tool runs its own scripts in place
                 return m.group(0)
             interp = 'pwsh -NoProfile -File' if ext == 'ps1' else ('python -X utf8' if ext == 'py' else 'node')   # ref-ok: the fix for an agent's own script
-            return f"{m.group('lead')}{interp} {m.group('q')}{m.group('s')}{m.group('q')}"
+            moved = re.search(r'(^|[;&|(]\s*)(cd|pushd|popd|Set-Location)\b', text[:m.start()], re.I)   # cwd unknown after a cd: no kit guess
+            ks = (_rule_fn('crafty.lib.guard_shell', 'bare_kit_script') or (lambda *a: ''))(m.group('s'), '' if moved else self.here) if ext == 'py' else ''   # a bare kit script name: its kitlib path
+            return f"{m.group('lead')}{interp} {ks or m.group('q') + m.group('s') + m.group('q')}"
         out = re.sub(rw_rx, rep, text)
         if _ieq(out, text):
             return ''
