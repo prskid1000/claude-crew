@@ -40,7 +40,8 @@ AGENTS.md "Base tools"; .ipynb: NotebookEdit. The guard's caps per class: `guard
 
 ## Files and waits
 - **File inspection:** never a bare path as a command. Read the top 40 lines (`Sections:` map), then ranges; lookups:
-  Grep or LSP. A growing log from the last line seen, an image once. A kit script is run, never read whole.
+  Grep or LSP. A growing log from the last line seen, an image once. A kit script is run, never read whole. WebFetch: a
+  prompt naming the one section (heading) you need.
 - **Waits:** foreground `timeout` <= `guard.fgTimeoutMaxSec`, Monitor <= `guard.warmSec`, then end your turn for its
   notice; kit waits return early: rerun them. A workflow step never ends on a running command: an until-loop of <= 90 s,
   Read only new lines. Files, large writes, Python: AGENTS.md.

@@ -16,8 +16,8 @@ files" when you write one); the repo's `CLAUDE.md`. `board join -Type rechy`; ch
 
 ## Steps
 1. The question and the decision it feeds in one line; the sub-questions.
-2. Code and history first (`git log -S`, grep, tracker, MRs), then the web; record each source as read. A shipped app or
-   binary without source: `<kit>/skills/reversy/SKILL.md` (its evidence ids are sources).
+2. Code and history first (`git log -S`, grep, tracker, MRs), then the web (WebFetch: one section by heading); record
+   each source as read. A shipped app or binary without source: `<kit>/skills/reversy/SKILL.md` (its evidence ids are sources).
 3. Findings as your final text, never a findings.md (spike: appended to the brief under `## Findings (rechy)`, a block per
    question): `## Answer` (one line) · `## Evidence` (claim -> link or file:line) · `## Options` (cost, risk, effort) ·
    `## Recommendation` · `## Confidence` (high / medium / low + what would change it) · `## Unread`.
