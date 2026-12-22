@@ -272,9 +272,10 @@ def test_usage_limit(kit_env, tmp_path, monkeypatch):
         d = txt / 's1' / 'subagents' / 'workflows' / wf
         d.mkdir(parents=True)
         f = d / 'agent-a1.jsonl'
-        f.write_text(json.dumps({'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'work'}]}}) + '\n' +
-                     json.dumps({'type': 'assistant', 'message': {'model': '<synthetic>', 'content': [{'type': 'text', 'text': "You've hit your weekly limit · resets Dec 2, 8:30am (UTC)"}]},
-                                 'apiError': 'usage_limit_reached'}) + '\n', encoding='utf-8')
+        jl = lambda o: json.dumps(o, separators=(',', ':')) + '\n'   # noqa: E731  transcripts are compact JSON lines
+        f.write_text(jl({'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'work'}]}}) +
+                     jl({'type': 'assistant', 'message': {'model': '<synthetic>', 'content': [{'type': 'text', 'text': "You've hit your weekly limit · resets Dec 2, 8:30am (UTC)"}]},
+                         'apiError': 'usage_limit_reached'}), encoding='utf-8')
         t = (datetime.datetime.now() - datetime.timedelta(minutes=age)).timestamp()
         os.utime(f, (t, t))
     monkeypatch.setenv('KIT_TRANSCRIPTS', str(txt))
