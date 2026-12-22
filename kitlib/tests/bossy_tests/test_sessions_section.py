@@ -1,5 +1,5 @@
 """Dashboard sessions in the Runs map (owner 2026-12-05: the Sessions section merged into Runs): the supervising session's live
-state over the map; a session row's total = its own turns + its runs + its agents, each once (map_rollup); each fact
+state over the map; a session row's total = its own turns + its runs + its agents, each once; each fact
 once (dash_live.section_dupes); the coordinator's hours ride Trends.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area sessions-section. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
@@ -134,19 +134,6 @@ def test_session_join(kit_env):
     assert 'TA' in ra and 'TL' in ra and 'TB' in rb and 'TA' not in rb and 'rr-sess-llllllll' not in s   # no swap; the launch joins the nearest start
 
 
-def test_map_rollup():
-    from bossy.lib.supervise_stats import map_rollup
-    cx = lambda pk: {'n': 1, 's0': 10, 'pk': pk, 'sum': pk}
-    rows = [{'m': [10] + [0] * 23, 'sp': {'tok': 100, 'cost': 1.0, 'min': 10, 'tm': [1, 0, 0, 0, 0, 9], 'cx': cx(500), 'hrs': {'h': [1, 2, 3, 4, 0, 0, 0, 0]}}, 'wall': 12},
-            {'m': [55, 5] + [0] * 22, 'sp': {'tok': 50, 'cost': 0.5, 'min': 60, 'tm': [2, 0, 0, 0, 0, 58], 'cx': cx(900), 'hrs': {'h': [1, 1, 1, 1, 0, 0, 0, 0]}}, 'wall': 60},
-            {'m': [0] * 24, 'sp': None, 'wall': 5}]
-    r = map_rollup(rows)
-    assert r['m'][:3] == [65, 5, 0] and r['wall'] == 77   # "N more": each hour's minutes and the time added
-    assert r['sp']['tok'] == 150 and r['sp']['cost'] == 1.5 and r['sp']['tm'] == [3, 0, 0, 0, 0, 67] and r['sp']['hrs'] == {'h': [2, 3, 4, 5, 0, 0, 0, 0]}
-    assert r['sp']['cx']['pk'] == 900 and map_rollup([{'m': [], 'sp': None}])['sp'] is None   # the highest context peak; nothing recorded: None
-    assert r['c'][:3] == [2, 1, 0] and map_rollup([r, rows[0]])['c'][:2] == [3, 1]  # rows active per hour: a summing row brings its own count
-
-
 def test_day_parts_split(kit_env):
     from bossy.lib import supervise_resources as sr
     st = lambda at: {'label': 'build:devy', 'type': 'build', 'role': 'devy', 'result': 'pass', 'at': at, 'min': 60, 'tok': 500, 'cost': 1.0}
@@ -156,15 +143,6 @@ def test_day_parts_split(kit_env):
     s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
     d4, d5 = s.split("data-g='rd-2026-12-04'")[1].split("data-g='rd-")[0], s.split("data-g='rd-2026-12-05'")[1].split("data-g='rd-")[0]
     assert '>60 min<' in d4 and '>4 h<' in d5 and '>5 h<' not in d5 and 'Build · 1 runs' in s   # time 300 = 60 + 240; one run in the kind chip
-
-
-def test_day_pick():
-    from bossy.lib.supervise_stats import day_pick
-    dk = ['2026-12-05', '2026-12-06']
-    rows = [{'mk': 'mrs-day-a', 'vs': [1.0, None], 'so': None}, {'mk': 'mrs-day-b', 'vs': [2.0, 3.0], 'so': None}, {'mk': 'br-day', 'vs': [5.0, 4.0], 'so': None}]
-    (l1, v1, _, t1), (_, v2, _, t2) = day_pick([{'l': 'MRs', 'mk': ['mrs-day-']}, {'l': 'x', 'd': ['2026-12-06'], 'v': [7.0]}], rows, dk)
-    assert (l1, v1, t1, v2, t2) == ('MRs', [3.0, 3.0], '6', [None, 7.0], '7')   # prefix rows summed per day, 7 d = the sum; explicit values aligned by date
-    assert day_pick([{'l': 'b', 'mk': ['br-day'], 'agg': 'peak'}, {'l': 'x', 'mk': ['br-day']}], rows, dk)[0][3] == '5' and day_pick([{'l': 'a', 'mk': ['none']}, {}], rows, dk) is None
 
 
 def test_session_rollup(kit_env):
@@ -192,64 +170,6 @@ def test_session_rollup(kit_env):
     import re
     cnt = lambda g: re.findall(r'agent-min &#183; (\d+) runs \+ agents', row(g))   # a summing row's hour tip: its rows' minutes, the rows active
     assert cnt('rr-wf_1-ag') == ['2'] and cnt('rr-sess-aaaaaaaa') == ['4'] and 'agent-min' not in row('rr-wf_1-a0')
-
-
-    # no peer, a /resume between two peers (f: S1 before, u after), a peer 7 days before: none
-
-
-def test_board_agent_ambiguous_transcript(kit_env, tmp_path):
-    from bossy.lib import session_history as sh
-    used = '{"type":"assistant","timestamp":"2026-12-04T09:00:05Z","message":{"id":"msg_1","model":"m","usage":{"input_tokens":2,"output_tokens":5}}}\n'
-    for n, body in (('h', '{"type":"user","isMeta":true,"turnOrigin":"scheduled","timestamp":"2026-12-04T09:00:00Z","message":{"content":"Run x"}}\n' + used),
-                    ('o', '{"type":"user","timestamp":"2026-12-04T09:00:00Z","message":{"content":"fix it"}}\n{"type":"user","isMeta":true,"turnOrigin":"scheduled","timestamp":"2026-12-04T09:01:00Z","message":{"content":"Run x"}}\n')):
-        (tmp_path / f'{n * 8}.jsonl').write_text(body, encoding='utf-8')
-    import datetime
-    at = datetime.datetime(2026, 12, 4, 10, tzinfo=datetime.timezone.utc)   # the transcripts' day: a fixed date ages out of the 14-day window
-    kinds = {s['id']: s['kind'] for s in sh.history(now=at, dirs=[str(tmp_path)], cache_file=str(tmp_path / 'c.json'))['sessions']}
-    assert kinds.get('h' * 8) == 'heartbeat' and kinds.get('o' * 8) != 'heartbeat'   # only a session with no owner prompt
-    s = _board_page(kit_env, extra_agent=True)
-    assert '>No usage record<' in s   # two same-role agents alive at the join: no transcript guessed
-
-
-def _board_page(kit_env, extra_agent=False):   # a board run whose join stamped the coordinator 'a', a heartbeat 'h' before its /resume
-    import json
-    from _kit import paths
-    from bossy.lib import supervise_resources as sr
-    b = {'agent': 'devy-x', 'type': 'devy', 'session': 'devy-x-1', 'run': 'r9', 'joined': '2026-12-04T09:00:00', 'beat': '2026-12-04T09:10:00', 'callerSession': 'a' * 8}
-    with open(paths.kit_path('board', create=True) + '/devy-x-1.json', 'w', encoding='utf-8') as fh:
-        json.dump(b, fh)
-    h9 = '2026-12-04 09'
-    ses = lambda i, k, f0, l0, **x: dict({'id': i * 8, 'kind': k, 'title': 'T' + i, 'first': f'2026-12-04T{f0}', 'last': f'2026-12-04T{l0}', 'hours': {h9: 1}, 'hourTok': {h9: [1, 2, 0, 0]}}, **x)
-    ag = lambda i: {'id': i, 'parent': 'a' * 8, 'wf': '', 'tf': f'D:/p/aaaaaaaa/subagents/agent-{i}.jsonl', 'role': 'devy', 'desc': 'fix', 'done': True,
-                    'first': '2026-12-04T08:59:30', 'last': '2026-12-04T09:10:00', 'hours': {h9: 10}, 'hourTok': {h9: [5, 6, 0, 0]}}
-    hx = {'sessions': [ses('a', 'coordinator', '08:00:00', '09:29:00', segs=[['2026-12-04T08:00:00', '2026-12-04T08:30:00', 1800], ['2026-12-04T09:03:00', '2026-12-04T09:29:00', 1560]]),
-                       ses('h', 'heartbeat', '09:02:00', '09:02:30')], 'agents': [ag('g1')] + ([ag('g2')] if extra_agent else [])}
-    j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {}, 'sessionHistory': hx, 'boardLive': [b]}
-    return sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
-
-
-def test_board_run_session_and_heartbeat(kit_env, tmp_path):
-    from bossy.lib import session_history as sh
-    f = tmp_path / 'x.jsonl'
-    f.write_text('{"type":"user","isMeta":true,"turnOrigin":"scheduled"}\n', encoding='utf-8')
-    assert sh.scheduled(str(f)) and not sh.scheduled(str(tmp_path / 'none.jsonl'))
-    s = _board_page(kit_env)
-    assert "-none'" not in s and '>No usage record<' not in s   # the board run joins the session that spawned it, its agent's transcript by role + join time
-    assert 'rr-sess-hhhhhhhh' not in s and 'aaaaaaaa · Ta' in s   # the heartbeat folds into the session /resume opened next; an ended session: id + first prompt
-
-
-def test_no_record_reason(kit_env):
-    from bossy.lib.supervise_stats import no_record
-    row = lambda **k: no_record(dict({'n': 'kitty-x', 'bs': 'kitty-x-1a2b'}, **k), '2026-12-04T09:30:00')
-    assert "from tool 'nosuchtool', which has no transcript reader" in row(tool='nosuchtool')   # another tool: its tokens can never be read
-    assert 'no transcript was matched' in row(tool='') and 'board session kitty-x-1a2b' in row(tool='')   # a default-tool row: not matched
-    assert 'transcript agent-a1.jsonl is not in the usage pass of 12-04 09:30' in row(tf='C:\\p\\subagents\\agent-a1.jsonl')   # found, not read yet
-    assert all('time: board joined -> last beat' in row(**k) for k in ({'tool': 'nosuchtool'}, {}, {'tf': 'a.jsonl'})) and 'this sweep' in row(live=True)   # the time's source
-    from bossy.lib import supervise_resources as sr
-    j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {}, 'boardLive': [
-        {'agent': 'kitty-x', 'type': 'kitty', 'run': 'r9', 'joined': '2026-12-04T09:00:00', 'beat': '2026-12-04T09:29:00', 'tool': 'nosuchtool', 'session': 'kitty-x-1a2b'}]}
-    s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
-    assert s.count('tool &#39;nosuchtool&#39;, which has no transcript reader') >= 2 and '1 runs running' in s   # on the agent's cell and its run's
 
 
 OC_KEYS = ('empty', 'fail', 'stopped', 'running', 'stuck', 'wait')

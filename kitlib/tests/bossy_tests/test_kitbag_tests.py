@@ -1,6 +1,6 @@
 """kitbag_tests.py: the history's stability judge, rotation and stable tier; lint checks TEST-REAL (a spawning test carries
 @pytest.mark.real), NAME-TESTPREFIX (kitlib/tests mirrors kitlib, tests named test_<unit>_<behaviour>, no test_* helper, no stale
-EXTENDED area), TEST-BUGNAME (no test named for one bug); the gap check skips doc lines, covers a unit moved unchanged and a verb a test runs.
+EXTENDED / ESSENTIAL area), TEST-BUGNAME (no test named for one bug); the gap check skips doc lines, covers a unit moved unchanged and a verb a test runs.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-tests. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime
 import importlib
@@ -106,7 +106,8 @@ def test_lint_name_testprefix_flags_layout_names_and_stale_areas():
              'kitlib/tests/bossy_tests/test_board.py': '', 'kitlib/tests/runner/test_mysqld.py': '',
              'kitlib/tests/bossy_tests/test_usage.py': '', 'kitlib/tests/refs/test_board.py': '',
              'kitlib/tests/helpers.py': 'def test_bound():\n    pass\n'}
-    got = t.prefix_problems(code + list(tests), tests, "EXTENDED = ('host-generic', 'gone')\n")
+    got = t.prefix_problems(code + list(tests), tests, "EXTENDED = ('host-generic', 'gone')\nESSENTIAL = ('usage',\n             'lost')\n")
+    assert [m.split(':')[0] for _, w, m in got if w == 'kitlib/tests/kit_tests.py'] == ["EXTENDED names area 'gone'", "ESSENTIAL names area 'lost'"]
     assert {(c, w.split(':')[0] if w.count(':') == 1 else w) for c, w, _ in got} == {
         ('NAME-TESTPREFIX', 'kitlib/tests/core/test_host_generic.py'), ('NAME-TESTPREFIX', 'kitlib/tests/bossy_tests/test_usage.py'),
         ('NAME-TESTPREFIX', 'kitlib/tests/refs/test_board.py'), ('NAME-TESTPREFIX', 'kitlib/tests/helpers.py'),

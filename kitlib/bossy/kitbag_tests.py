@@ -1092,9 +1092,9 @@ def bug_named_tests(src):
     return {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
             and (BUG_NAME.search(n.name[5:]) or BUG_DOC.search(ast.get_docstring(n) or ''))}
 
-def extended_areas(runner_text):
-    """The area names of kit_tests.py's EXTENDED tuple."""
-    m = re.search(r'(?m)^EXTENDED = \(([^)]*)\)', runner_text)
+def extended_areas(runner_text, name='EXTENDED'):
+    """The area names of kit_tests.py's EXTENDED (or ESSENTIAL) tuple."""
+    m = re.search(rf'(?m)^{name} = \(([^)]*)\)', runner_text)
     return re.findall(r"'([\w-]+)'", m.group(1)) if m else []
 
 # ---- lint NAME-TESTPREFIX (owner 2026-12-04): kitlib/tests mirrors kitlib, tests are test_<unit>_<behaviour> (conftest.py header)
@@ -1103,7 +1103,7 @@ TEST_FOLDERS = {'core': '_kit', 'runner': 'tests'}   # else <pkg>_tests -> kitli
 def prefix_problems(files, texts, runner_text=''):
     """NAME-TESTPREFIX: a test file outside the mirror (folder not core / runner / <pkg>_tests, or a name not
     test_<module>[_<topic>] of that package); a test named with one word (test_<unit>_<behaviour>); a test_* function outside a
-    test file (pytest collects a fixture or helper so named); an EXTENDED area with no test file."""
+    test file (pytest collects a fixture or helper so named); an EXTENDED or ESSENTIAL area with no test file."""
     mods = {}
     for f in files:
         p = f.split('/')
@@ -1133,8 +1133,8 @@ def prefix_problems(files, texts, runner_text=''):
                     out.append(('NAME-TESTPREFIX', f'{f}:{n.lineno}', f'{n.name}: test_* names only tests; rename this helper or fixture'))
                 elif '_' not in n.name[5:].strip('_'):
                     out.append(('NAME-TESTPREFIX', f'{f}:{n.lineno}', f'{n.name}: name a test test_<unit>_<behaviour>'))
-    out += [('NAME-TESTPREFIX', 'kitlib/tests/kit_tests.py', f'EXTENDED names area {a!r}: no kitlib/tests/*/test_{a.replace("-", "_")}.py')
-            for a in extended_areas(runner_text) if a not in areas]
+    out += [('NAME-TESTPREFIX', 'kitlib/tests/kit_tests.py', f'{s} names area {a!r}: no kitlib/tests/*/test_{a.replace("-", "_")}.py')
+            for s in ('EXTENDED', 'ESSENTIAL') for a in extended_areas(runner_text, s) if a not in areas]
     return out
 
 def lint_hook(k, problems, flags):

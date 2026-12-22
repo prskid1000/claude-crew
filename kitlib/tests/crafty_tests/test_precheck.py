@@ -1,9 +1,11 @@
-"""precheck (crafty/adapters/precheck.py): the brief scope reads paths by branch or task, the typecheck memo keeps clean runs only.
+"""precheck (crafty/adapters/precheck.py): the brief scope reads paths by branch or task, the typecheck memo keeps clean runs only, --kind dev-env.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area precheck. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, subprocess, time
 import os.path as osp
 
 import pytest
+
+from helpers import _py, git, save_git_repo, set_json
 
 
 @pytest.mark.real
@@ -48,3 +50,29 @@ def test_precheck_typecheck_memo_keeps_clean_runs_only(kit, tmp_path):
     for rc[0] in (1, 1, 0, 0):
         assert bool(pc.lint_facts(str(tmp_path), 'b', 'h', {'lint': []})[0]) == bool(rc[0])
     assert len(calls) == 3   # both failures ran; the second clean one came from the cache
+
+
+@pytest.mark.real   # devtools precheck on a real repo
+def test_precheck_dev_env(module_kit, tmp_path):
+    repo = tmp_path / 'dv-repo'
+    repo.mkdir()
+    (repo / 'app.cfg').write_text('retries = 3\n', encoding='utf-8')
+    save_git_repo(repo, 'i')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git(repo, 'checkout', '-q', '-b', 'feat/DV9-lane')
+    spec = set_json(tmp_path / 'dv-mr.json', {'task': 'DV9', 'type': 'chore', 'scope': '', 'change': 'lane host key', 'summary': 'Lane host',
+                                              'changes': [{'text': 'New key'}], 'checksRun': [{'name': 'env', 'result': 'PASS'}], 'notRun': 'nothing',
+                                              'risks': [{'text': 'none: one key'}]})
+
+    def pc(*kind):
+        r = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--dir', str(repo), '--spec', spec, *kind, '--json')
+        j = json.loads(r.stdout or '[]')
+        return [x.get('code') for x in (j if isinstance(j, list) else [j])]
+    (repo / 'app.cfg').write_text('retries = 3\nlane_host = lane\n', encoding='utf-8')
+    save_git_repo(repo, 'chore: lane host key')
+    new = pc('--kind', 'dev-env')
+    (repo / 'app.cfg').write_text('retries = 5\nlane_host = lane\n', encoding='utf-8')
+    save_git_repo(repo, 'chore: more retries')
+    chg, plain = pc('--kind', 'dev-env'), pc()
+    bad = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--kind', 'staging').returncode
+    assert 'DEFAULTS' not in new and 'LOOP' in new and 'DEFAULTS' in chg and 'DEFAULTS' not in plain and 'LOOP' in plain and bad == 2, (new, chg, plain, bad)

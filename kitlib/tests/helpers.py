@@ -235,3 +235,20 @@ def _commit(d, msg, **files):
 
 def _wip_refs(o):
     return git(o, 'for-each-ref', '--format=%(refname)', 'refs/heads/wip/').stdout.strip()
+
+
+def _note(nid, body, level='kit', **kw):
+    from _kit import notes
+    n = dict(id=nid, kind='lesson', load='start', roles=['devy'], phases=[], project='', source='migrated', status='ok', protect=False,
+             created='2026-12-01', updated='2026-12-01', hits=1, body=body)
+    n.update(kw)
+    d, _ = notes.folder(level, n['project'])
+    notes._write(osp.join(d if level != 'kit' else osp.join(notes.paths.KIT_DIR, 'notes'), nid + '.md'), n)
+
+
+ROUTER_CRLF = '# R\r\n<!-- when no.such.key=on -->\r\nmode text\r\n<!-- /when -->\r\n'
+
+
+def _py(kit, script, *args):   # script: kitlib/<skill>/<file>
+    _, skill, name = script.split('/')
+    return entry(kit, skill, *args, script=name)

@@ -1,12 +1,13 @@
 """usage (bossy/lib/usage.py): context flags, the re-read and build-log meters, the context fix's reflog day, handoffs that close,
-hot and cold run files, the usage limit. Usage: python -X utf8 kitlib/tests/kit_tests.py --area usage. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os, time
+hot and cold run files, the usage limit, launch -Check's model override, a local model's budget row and its served context.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area usage. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime, json, os, re, time
 import os.path as osp
 
 import pytest
 
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
-from helpers import kitfn
+from helpers import kitfn, set_json
 
 
 def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
@@ -164,3 +165,62 @@ def test_usage_limit(kit_env, tmp_path, monkeypatch):
     monkeypatch.setenv('KIT_TRANSCRIPTS', str(txt))
     out = [f"{x['level']}|{x['what']}|{x['who']}" for x in flags()]
     assert out == ["ACT|USAGE LIMIT: You've hit your weekly limit · resets Dec 2, 8:30am (UTC)|claude-m-a, claude-m-b in run(s) wf_ul1, wf_ul2"], out
+
+
+# ---- S2 + handoff points: launch -Check writes a live override into the args; a local model's own budget row
+CFG = {'models': {'override': {'model': 'm-all', 'until': '2026-11-30T00:00+05:30'}, 'local': {'baseUrl': 'http://localhost:1235'}},   # the local proxy
+       'budget': {'models': [{'match': 'moe-35b', 'row': 'local-moe'}, {'match': 'dense-27b', 'row': 'local-dense'}]}}
+
+
+@pytest.fixture
+def s2(kit_env, monkeypatch, tmp_path):
+    set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), CFG)
+    import _kit.config
+    _kit.config.reload()
+    for k, v in {'KIT_TOOL': 'claude', 'KIT_NOW': '2026-11-29T23:59+05:30'}.items():
+        monkeypatch.setenv(k, v)
+    for k in ('KIT_LOCAL_CTX', 'LLAMA_ARG_CTX_SIZE', 'OLLAMA_CONTEXT_LENGTH'):
+        monkeypatch.delenv(k, raising=False)
+    args = tmp_path / 'sc-args.json'
+    args.write_text('{"runDir":"C:/runs/G","items":[]}')
+    return str(args)
+
+
+def _row(b):
+    return f"{b['row']}|{b['budget']}|{b['handoff']}"
+
+
+def test_s2_launch_override(s2):
+    add = kitfn('bossy.lib.usage', 'add_launch_override')
+    first, second = add(s2), add(s2)   # the note line once, then nothing to write
+    sa = json.load(open(s2, encoding='utf-8'))
+    t = sa['config']['tiers']
+    assert re.match('MODEL OVERRIDE m-all', first or '') and second is None
+    assert (t['fast'], t['balanced'], t['strong'], sa['runDir']) == ('m-all', 'm-all', 'm-all', 'C:/runs/G')
+
+
+def test_budget_local_rows(s2):
+    bud = kitfn('bossy.lib.usage', 'budget')
+    assert _row(bud(tool='local', model='moe-35b-a3b', role='devy')) == 'local-moe|200000|160000'
+    assert _row(bud(tool='local', model='local/dense-27b', role='devy')) == 'local-dense|64000|51200'
+    assert _row(bud(tool='local', model='tiny-4b')) == 'local|32000|25600'
+
+
+def test_budget_local_by_base_url(s2, monkeypatch):
+    """A claude-named model behind the telecode proxy budgets as the local MoE row; a cloud URL stays claude."""
+    bud = kitfn('bossy.lib.usage', 'budget')
+    monkeypatch.setenv('ANTHROPIC_BASE_URL', 'http://localhost:1235')
+    assert _row(bud(tool='claude', model='claude-opus-x', role='devy')) == 'local-moe|200000|160000'
+    assert _row(bud(model='claude-opus-x')) == 'local-moe|200000|160000'
+    monkeypatch.setenv('ANTHROPIC_BASE_URL', 'https://api.anthropic.com')
+    assert _row(bud(tool='claude', model='claude-opus-5-5', role='checky')) == 'claude-1m|967000|400000'
+
+
+def test_budget_served_context(s2, monkeypatch):
+    bud = kitfn('bossy.lib.usage', 'budget')
+    monkeypatch.setenv('KIT_LOCAL_CTX', '64000')
+    bm = bud(tool='local', model='moe-35b-a3b')
+    assert _row(bm) == 'local-moe|64000|51200'
+    assert re.match(r'CONTEXT MISMATCH: moe-35b-a3b serves 64000 tokens, budget\.defaults\.local-moe\.tokens says 200000', bm.get('mismatch') or '')
+    monkeypatch.setenv('KIT_LOCAL_CTX', '200000')
+    assert not bud(tool='local', model='moe-35b-a3b').get('mismatch')

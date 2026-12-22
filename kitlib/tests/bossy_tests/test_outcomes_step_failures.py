@@ -1,45 +1,9 @@
-"""Failed / stopped / waited workflow steps grouped by type for the learny prep digest (bossy/lib/learny.py step_failure_groups),
-and which step results count as failed (bossy/lib/usage.py step_outcome, retried_ok); QA days, crew -By, MR ref forms, task outcome rows (outcomes.py).
+"""A failed agent names its last words, the usage pass releases its lock; QA days, crew -By, MR ref forms, task outcome rows,
+an area's short item refs and the launch's fix round (outcomes.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-step-failures. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import re
 
 from bossy.lib import outcomes, usage
-
-
-def _st(res, typ, role, err='', at='2026-12-05T10:00', mrs=()):
-    return {'result': res, 'type': typ, 'label': f'{typ}:a', 'role': role, 'err': err, 'at': at, 'mrAll': list(mrs)}
-
-
-def test_step_failure_groups_types_and_actions():
-    term = "The term 'D:/k/tools/run.cmd' is not recognized as a name of a cmdlet, function, script file, or executable program."
-    runs = [{'run': 'b-1', 'kind': 'build', 'mrAll': ['shop-web!7'], 'steps': [
-        _st('wait', 'decide', 'steppy', 'PENDING dec-a-1 (no answer within 9 min; wait again)'),
-        _st('wait', 'decide', 'steppy', 'PENDING dec-b (no answer within 9 min; wait again)', at='2026-12-05T11:00'),
-        _st('fail', 'release', 'steppy', 'Exit code 1\n&: ' + term),
-        _st('fail', 'track', 'steppy', term, mrs=['https://gitlab.com/g/shop-api/-/merge_requests/3']),
-        _st('fail', 'close', 'checky', 'T1 not published: results.json does not exist.'),
-        _st('fail', 'close-retry', 'checky', 'Nothing was published for T1.'),
-        _st('stopped', 'handoff', 'devy'),
-        _st('pass', 'build', 'devy'),
-        _st('fail', 'order', 'steppy', 'x', at='2026-11-01T00:00')]}]   # before since: out
-    gs = {(g['result'], g['sig']): g for g in outcomes.step_failure_groups(runs, outcomes._at('2026-12-01T00:00Z'))}
-    assert len(gs) == 4 and gs[('wait', 'PENDING')]['n'] == 2 and gs[('wait', 'PENDING')]['action'].startswith('lesson:')
-    t = next(g for (r, s), g in gs.items() if 'is not recognized' in s)
-    assert t['n'] == 2 and t['kinds'] == 'release 1 track 1' and t['repos'] == 'shop-web 1 shop-api 1' and t['action'].startswith('SCRIPT-FAULTS: class not-found')
-    c = gs[('fail', "checky close: the agent's summary")]   # an agent's prose: one type per role and step kind (a retry folds in)
-    assert c['n'] == 2 and c['action'].startswith('lesson: bossy.py learn -Skill checky') and 'Nothing was published' not in c['sig']
-    assert gs[('stopped', 'no result: the run ended or stopped first')]['action'] == 'kit fix item: the resume / handoff path in workflows/buildy.js'
-    two = [{'run': 'b-2', 'steps': [_st('fail', 'check', 'steppy', 'FAILED: kit-tests area red'), _st('fail', 'check', 'steppy', 'FAILED: shop-api build broke')]}]
-    assert len(outcomes.step_failure_groups(two)) == 2   # only kit decide words fold to one type
-    assert list(gs.values())[0]['n'] >= list(gs.values())[-1]['n'] and outcomes._mr_repo('org/shop-app#12') == 'shop-app'
-    # agents' own summaries sharing one guard deny (by agentId) -> one deny group, a kit fix; a classed tool error -> SCRIPT-FAULTS owns it
-    dn = [{'agentId': f'a{i}', 'why': f'kit guard: skills/tool/tool.py moved to kitlib/tool/tool.py ({i} calls)'} for i in range(3)]
-    j = [{'run': 't-3', 'kind': 'test', 'steps': [dict(_st('fail', 'close', 'checky', f'T{i} not finished, in my words {i}'), aid=f'a{i}', label=f'close:T{i}') for i in range(3)]
-          + [dict(_st('fail', 'track', 'steppy', 'bash: -c: line 1: unexpected EOF while looking for matching quote'), aid='a0')]}]   # its own tool error wins over a0's deny
-    gj = outcomes.step_failure_groups(j, denies=dn)
-    d = next(g for g in gj if g['sig'].startswith('guard deny:'))
-    assert len(gj) == 2 and d['n'] == 3 and d['action'].startswith('kit fix item when the deny') and '(+2: t-3 close:T' in d['example'] and not d['owner']
-    assert next(g for g in gj if g['owner'] == 'faults')['action'].startswith('SCRIPT-FAULTS: class sh-quote')
 
 
 def test_failed_agent_names_its_last_words(tmp_path):
@@ -64,48 +28,6 @@ def test_usage_pass_over_a_workflow_folder_releases_its_lock(kit_env, tmp_path, 
     monkeypatch.setattr(usage, 'transcript_root', lambda: str(tmp_path / 'proj'))
     out = usage.get_usage()
     assert [r['id'] for r in out['runs']] == ['wf1'] and '_lk' not in out['runs'][0] and not list((tmp_path / '.claude').rglob('*.lock'))
-
-
-def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
-    no = lambda out, typ='': usage.step_outcome({'ok': False, 'output': out}, typ)
-    assert no('NO-WORD proof B-T1,run-1: no answered record. Relayed text is no word', 'none-word') == 'pass'   # a probe's 'no'
-    assert no('devy-a: no lease held\ndevy-a-x: no lease held', 'release') == 'pass' and no('RECORDED buildy.js run-1 (fnv 9d660847)\nSUM ab', 'record-args-retry') == 'pass'
-    w = 'WAITING prepare still running (pid 4, log x.log): run the same command again'
-    assert no(w) == 'wait' and no('PENDING dec-a (9 min)') == 'wait' and no('NO-WORD id dec-t-2 a,b: no answered record. Relayed', 'none-word') == 'wait'
-    for g in ([_st('wait', 'prepare~wait1', 'steppy', w)], [_st('wait', 'prepare~wait1', 'steppy', '[prepare] job queued\n' + w)]):
-        assert outcomes.step_failure_groups([{'run': 't-1', 'steps': g}])[0]['action'] == 'none: a wait slice, run again'
-    assert no('LIVE 3: the live clone lags origin/main; relaunch once it is pulled', 'record-args') == 'wait' and no('LIVE 3: lags', 'ship') == 'fail'   # deferred, no failure
-    assert outcomes._step_sig(outcomes._fault_admin(), 'NOTE: registering under T1 (MR title)\nERROR: publish failed', 'fail') == 'ERROR: publish failed'   # NOTE = info line
-    assert no('MISMATCH: the args file differs') == 'fail' and no('release FAILED: no lease held for x', 'release') == 'fail'
-    # review 2026-12-09: a probe line beside a real error, a probe of another step, a refused decision id stay failed
-    for out, typ in (('devy-a slot: FAILED wt release: dirty tree\ndevy-a-x: no lease held', 'release'), ('FAILED: finish refused\nNO-WORD proof T1', 'none-word'),
-                     ('NO-WORD proof T1', 'ship'), ('NO-WORD id dec-9 T1: answered by revy', 'none-word'), ('ERROR: kit-tests red\n' + w, 'check'),
-                     ('RECORDED dec-5 (scope T1)\nERROR: publish failed', 'record-args')):
-        assert no(out, typ) == 'fail', out
-    assert no('OQ1 is still open. It needs the owner answer on dec-run-planner.', 'spike') == 'wait' and no('OQ1 open, no decision', 'spike') == 'fail'
-    assert no('1. answered (A)\n2. open: the owner decides on dec-scope-2', 'spike') == 'wait'   # every line answered or waiting on a decision
-    assert no('1. not answered: Read denied on the brief path (brief cites dec-scope-1)', 'spike') == 'fail'
-    assert usage.step_outcome({'ok': False, 'error': 'x', 'output': 'NO-WORD a'}, 'none-word') == 'fail' and usage.step_outcome({'ok': True}) == 'empty'
-    rs = [{'label': 'close:T1', 'result': 'fail', 'err': 'T1 not published'}, {'label': 'close-retry:T1', 'result': 'pass'},
-          {'label': 'close:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close-retry:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close:T3', 'result': 'pass'},
-          {'label': 'ship:A1', 'result': 'fail'}, {'label': 'ship:A1@redo2', 'result': 'pass'}, {'label': 'test:T4', 'result': 'fail'}, {'label': 'test:T4~retry1', 'result': 'pass'}]
-    assert [s['result'] for s in usage.retried_ok(rs)] == ['pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'pass', 'pass', 'pass'] and rs[0]['err'] == ''
-    assert rs[0]['retried'] == 'T1 not published' and rs[5]['retried'] == 'fail' and 'retried' not in rs[2]   # the first try's error stays
-    lp = usage.retried_ok([{'label': 'decide:B1', 'result': 'fail', 'err': 'kit guard crashed'}, {'label': 'decide:B1', 'result': 'wait'}])   # a wait slice ran on
-    assert lp[0]['result'] == 'wait' and lp[0]['retried'] == 'kit guard crashed'
-    row = lambda i, ss: {'run': 'r', 'id': i, 'label': 'r', 'topic': '', 'mandate': [], 'qaName': '', 'tasks': [], 'mrAll': [], 'kind': 'test', 'started': i, 'status': 'ended',
-                         'state': 'ended', 'lastAt': i, 'at': i, 'steps': ss}
-    m = usage.merge_folders([row('1', [{'label': 'close:T4', 'result': 'fail', 'err': 'e'}]), row('2', [{'label': 'close:T4', 'result': 'pass'}])])   # resumed: a later folder's pass
-    assert [s['result'] for s in m['steps']] == ['pass', 'pass'] and m['resumed'] == 1
-    f = lambda i, at, lk, rs='': dict(row(i, []), started=at, _lk=lk, _rs=rs)   # a reused run name: one row per launch, its resumes join it
-    gl = usage.run_launches([f('wf_new', '2026-12-18T10:07', ['self-b']), f('wf_old', '2026-12-14T15:48', ['self-a']), f('wf_res', '2026-12-15T21:04', ['self-a']),
-                             f('wf_mid', '2026-12-16T01:00', ['self-c']), f('wf_brief', '2026-12-16T02:00', [], 'wf_old')])
-    assert [[r['id'] for r in x] for x in gl] == [['wf_old', 'wf_res', 'wf_brief'], ['wf_mid'], ['wf_new']] and all('_lk' not in r for x in gl for r in x)
-    import datetime as dt
-    wc, lr = dt.datetime(2026, 12, 14, 15, 48).astimezone(), [{'_file': 'self-x', 'fnv': 'AB', 'run': 'R', 'at': '2026-12-14T15:40:00'}]
-    assert usage.launch_keys(lr, 'r', 'ab', wc) == ['self-x'] and usage.launch_keys([dict(lr[0], at='2026-12-18T10:07:00')], 'r', 'ab', wc) == []   # rewritten by a later launch
-    g = outcomes.step_failure_groups([{'run': 't-2', 'steps': [dict(rs[0], role='checky', type='close', at='2026-12-05T10:00')]}])
-    assert len(g) == 1 and g[0]['result'] == 'retried' and g[0]['action'].startswith('friction:') and outcomes.failed_steps(outcomes.MIN, [{'steps': [dict(s, at='2026-12-05T10:00') for s in rs]}]) == 5
 
 
 def test_qa_days_counts_item_and_run_level_results_under_their_run(kit_env):
@@ -170,3 +92,24 @@ def test_outcome_rows_stage_came_back_and_monotonic_sweep(kit_env, monkeypatch):
     assert [(r['stage'], r['spend']) for r in outcomes.read_outcome_rows()] == [('review', 900), ('promoted', 900)]
     monkeypatch.setattr(outcomes, 'outcome_context', lambda: 1 / 0)   # nothing changed since the stamp: no read at all
     assert outcomes.update_outcomes() == 0
+
+
+def test_area_items_reach_every_task(kit_env, monkeypatch):
+    """An area's short item refs ('6d9r') name tracked tasks; the launch moves a failed one to inProgress."""
+    from _kit import jsonio, tracker
+    from bossy.lib import outcomes, util
+    jsonio.update_tracking(lambda t: t['tasks'].update({'xyzw6d9r': {}, 'xyzw6d4x': {}, 'ab16d9r': {}}))
+    known = list(jsonio.read_tracking()['tasks'])
+    assert util.short_task_refs('6d4x, C6, X1, 6d9r, B25, (T4', known) == ['xyzw6d4x']   # 6d9r ends two ids: none
+    assert util.short_task_refs('4521 rows', ['abc4521']) == []   # a number is no task ref
+    jsonio.update_tracking(lambda t: t['tasks'].update({'w!12a4': {}}))
+    assert 'w!12a4' not in outcomes.tracked_ids()
+    assert outcomes.agent_tasks({'task': 'T-1', 'tasks': ['xyzw6d9r'], 'items': '6d4x, K14'}, known) == ['T-1', 'xyzw6d9r', 'xyzw6d4x']
+    sets = []
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': 'failed testing' if i == 'xyzw6d4x' else 'in progress'})
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='': sets.append((i, s)) or 'ok')
+    out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'items': '6d4x'}]}, 'run-1')
+    assert sets == [('xyzw6d4x', 'inProgress')] and out == ['FIX ROUND xyzw6d4x: failed testing -> in progress']
+    monkeypatch.setattr(tracker, 'get_task', lambda i: (_ for _ in ()).throw(RuntimeError('HTTP 401 ' + 'x' * 300)))   # unreadable tasks: one line
+    out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'tasks': ['xyzw6d9r']}]}, 'run-1')
+    assert len(out) == 1 and out[0].startswith('FIX ROUND T-1, xyzw6d9r: status not set: HTTP 401') and out[0].endswith('...')

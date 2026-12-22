@@ -1,4 +1,4 @@
-"""devtools (crafty/devtools.py): its selftest, the scope word, rows by owner, follow-up URLs, spec merge, merge / finish / case gates, testing-doc quality (child python on the kit copy).
+"""devtools (crafty/devtools.py): its selftest, the scope word, rows by owner, follow-up URLs, spec merge, merge / finish / case gates, testing-doc quality (child python on the kit copy), the wave-brief split check and wave order.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area devtools. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import subprocess, sys
 import os.path as osp
@@ -6,6 +6,7 @@ import os.path as osp
 import pytest
 
 from conftest import clean_env
+from helpers import _py, set_json
 
 
 @pytest.mark.real
@@ -258,3 +259,43 @@ def test_devtools_loads_under_a_free_name():
         sys.argv = argv
     assert 'dt_free_name' not in sys.modules and callable(mod.load_plugins)
     assert mod.auto_merge.__qualname__.startswith('wrap_merge')   # plugins patched the module, not a copy
+
+
+# ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
+@pytest.mark.real   # devtools render end to end
+def test_wave_brief_split(module_kit, tmp_path):
+    def case(nm, ags, ov=''):
+        j, md = set_json(tmp_path / f'{nm}.json', {'name': nm, 'today': 'x', 'mandate': ['m'], 'task': 'T1', 'overlaps': ov, 'agents': ags}), tmp_path / f'{nm}.md'
+        r = _py(module_kit, 'kitlib/crafty/devtools.py', 'render', 'wave-brief', j, str(md))
+        return f"{'wave-brief refused' in r.stdout + r.stderr}/{md.exists()}"
+    A = lambda i, it, ar, rp, ps, **kw: dict(id=i, items=it, area=ar, paths=ps, **({'repos': rp} if rp else {}), **kw)
+    xrepo = [A('api-a', 'A1', 'a', 'api', ['src/**']), A('web-b', 'A2', 'b', 'web', ['src/**'], dependsOn=['api-a'])]
+    got = [case('share', [A('web-a', 'A1', 'a', 'web', ['src/app/**']), A('web-b', 'A2', 'b', 'web', ['src/app/x.ts'])]),
+           case('seq', [A('api-a', 'A1', 'a', 'api', ['m1/**']), A('api-b', 'A2', 'b', 'api', ['m2/**'], dependsOn=['api-a'])]),
+           case('hook', [A('web-a', 'A1', 'a', 'web', ['src/a/**', 'src/routes.ts']), A('web-b', 'A2', 'b', 'web', ['src/b/**', 'src/routes.ts'])], 'src/routes.ts one-line hook'),
+           case('xrepo', xrepo),
+           case('num', [A('area-ACC-2', 'A1', 'a', '', ['a/**'])]),
+           case('wild', [A('web-a', 'A1', 'a', '', ['**/*.ts']), A('web-b', 'A2', 'b', '', ['src/x.ts'])], 'src one-line hook')]
+    assert ' '.join(got) == 'True/False True/False False/True False/True True/False True/False'
+    con = tmp_path / 'xrepo.contracts.md'   # a re-render keeps the wave's appended rule changes and decide ask blocks
+    con.write_text(con.read_text(encoding='utf-8') + '- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n', encoding='utf-8')
+    brief = tmp_path / 'xrepo.md'
+    brief.write_text(brief.read_text(encoding='utf-8') + '- R1 owner rule change\n', encoding='utf-8')
+    assert case('xrepo', xrepo) == 'False/True' and brief.read_text(encoding='utf-8').endswith('- R1 owner rule change\n')
+    kept = con.read_text(encoding='utf-8')
+    assert kept.count('Rule changes during the wave') == 1 and kept.endswith('- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n'), kept
+
+
+def test_wave_order_contract_never_closes_a_cycle(capsys):
+    """A contract consumer that would close a cycle is skipped with a warning; waves follow dependsOn."""
+    import ast, re, sys
+    src = open(osp.join(osp.dirname(__file__), '..', '..', 'crafty', 'devtools_render.py'), encoding='utf-8').read()
+    ns = {'re': re, 'sys': sys}
+    exec(compile(ast.Module([n for n in ast.parse(src).body if getattr(n, 'name', '') == 'wave_order'], []), 'wo', 'exec'), ns)
+    ag = lambda i, d=(): {'id': i, 'dependsOn': list(d)}
+    s = {'agents': [ag('api'), ag('trk'), ag('tools', ['trk', 'api']), ag('web', ['api'])],
+         'contracts': [{'name': 'c1', 'producer': 'tools', 'consumers': ['trk Activity label', 'svc NOTE web']},
+                       {'name': 'c2', 'producer': 'api', 'consumers': ['web bug confirmation']}]}
+    waves, waits = ns['wave_order'](s)
+    assert waves == [(1, ['api', 'trk']), (2, ['tools', 'web'])] and waits['trk'] == [] and waits['web'] == ['api'], (waves, waits)
+    assert 'contract c1: trk after tools closes a cycle' in capsys.readouterr().err

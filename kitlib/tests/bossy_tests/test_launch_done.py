@@ -159,32 +159,6 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert launch._launch_self('buildy.js', 'r3', str(f), '', canon, '', '', False, True) == 0 and 'RECORDED buildy.js r3' in capsys.readouterr().out
 
 
-def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
-    """The learny digest is a .md file named digest, in the folder passed in."""
-    import datetime
-    first = outcomes.digest_file(str(tmp_path))
-    assert osp.dirname(first) == str(tmp_path) and first.endswith('.md') and 'digest' in osp.basename(first)
-    # a section: its count, only lines the last judged digest did not show, '<n> more' naming the sidecar
-    p = outcomes.digest_part('T', ['a', 'b', 'c', 'd'], ['a'], 2, first)
-    assert p == ['', '## T (4, 1 unchanged)', '- b', '- c', f"- 1 more: {osp.basename(first)[:-3]}.json"] and outcomes.digest_part('T', []) == []
-    side = first[:-3] + '.json'
-    with open(side, 'w', encoding='utf-8') as fh:
-        json.dump({'at': '2026-12-05T10:00:00+00:00', 'sections': {'T': ['a']}}, fh)
-    at = outcomes._at('2026-12-05T10:00:00+00:00')
-    assert outcomes.last_digest_sections(str(tmp_path), at) == {'T': ['a']} and outcomes.last_digest_sections(str(tmp_path), at - datetime.timedelta(minutes=1)) == {}
-    # per-area judges: id lines of an area with learny.areaMin of them move to <digest>-<area>.md; the rest stays with the kit judge
-    d = ['# h', 'since', '', '## S (4)', '- [g-00000001] 2x kitty kitbag.py lint broke', '- [g-00000002] bossy.py board beat slow', '- [g-00000003] workflows/learny.js step',
-         '- [g-00000004] devy npm test app.js timed out on the settings page', '- note x', '', '## Hit again (1)', '- [g-00000001] lint broke (was fix)']
-    keep, areas = outcomes.judge_split(d, first, 2)   # an id keeps its first line's area; product text names no kit area
-    assert areas == [{'area': 'bossy', 'digest': first[:-3] + '-bossy.md', 'n': 2}] and keep[2] == 'Area judges (their lines are not here): bossy 2'
-    assert keep[3:] == ['', '## S (4)', '- [g-00000003] workflows/learny.js step', '- [g-00000004] devy npm test app.js timed out on the settings page', '- note x']   # emptied section dropped
-    assert '- [g-00000001] lint broke (was fix)' in open(areas[0]['digest'], encoding='utf-8').read()
-    assert outcomes.judge_split(d, first, 5) == (d, []) and outcomes.judge_area('cat x', '## Guard blocks (3)') == 'crafty'   # under areaMin: one judge
-    # learny route ranks each section's id lines by weight (hits x agents x runs), the other lines after them
-    rows = {'g-00000001': {'status': 'open', 'w': outcomes.rank_weight(2)}, 'g-00000002': {'status': 'open', 'w': outcomes.rank_weight(2, 3, 2)}}
-    assert outcomes.route_queue(['## S (3)', '- [g-00000001] a', '- note x', '- [g-00000002] b', '- 1 more: s.json'], rows) == (['## S (3)', '- [g-00000002] b', '- [g-00000001] a', '- note x', '- 1 more: s.json'], 0)
-
-
 def test_area_subtask_links_the_spec_ids_of_its_area(kit_env, monkeypatch):
     """A multi-area wave: an area subtask is linked to the parent's spec with that area's specIds; none given: not linked (it would own every S-id)."""
     import types
@@ -197,45 +171,6 @@ def test_area_subtask_links_the_spec_ids_of_its_area(kit_env, monkeypatch):
     state['S1'] = {'specKey': 'P', 'specIds': ['S1', 'S3']}
     assert outcomes._link_area_spec('P', 'A', 'S1', {'specIds': ['S1', 'S3']}) == '' and len(calls) == 1   # already linked: no second call
     assert outcomes._link_area_spec('Q', 'A', 'S1', {'specIds': ['S1']}) == ''   # the parent has no spec
-
-
-def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
-    """The sweep's upkeep pulls a lagging live clone only when no pause holds it, no other run is live and no tracked file changed;
-    it is due by lint.sweepHours."""
-    import datetime, types
-    from bossy.lib import learny
-    st, calls, live = {'rev-list': '2', 'status': '', 'rev-parse': ''}, [], []
-    monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, timeout=0, **k: calls.append(a[2]) or types.SimpleNamespace(code=0, out=st.get(a[2], ''), err=''))
-    monkeypatch.setattr(learny, '_json_files', lambda *a: live)
-    monkeypatch.setattr(outcomes.util, 'holder_alive', lambda l: True)
-    assert outcomes.live_clone_lag('t1') == 'not a clone, lag unknown' and 'fetch' not in calls   # a test kit inside a clone: never its parent repo
-    st['rev-parse'] = outcomes.paths.KIT_DIR
-    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: pulled' and calls[-1] == 'pull'
-    live.append({'run': 'b1'})
-    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (1 other run(s) live)' and outcomes.live_clone_lag('b1') == 'BEHIND 2: pulled'
-    real = outcomes.config.setting
-    monkeypatch.setattr(outcomes.config, 'setting', lambda k, d=None: True if k == 'launch.pullWhileLive' else real(k, d))   # dec-pull-landed: pull with runs live
-    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: pulled'
-    st['status'] = ' M kitlib/x.py'
-    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)' and outcomes.live_clone_lag('t1', paused=True).endswith('(a pause holds auto-fixes)')
-    st['status'] = ''
-    monkeypatch.setattr(outcomes.config, 'setting', real)
-    live.clear()
-    st['status'] = ' M kitlib/x.py'
-    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)'
-    st['status'] = ''
-    assert outcomes.live_clone_lag('', paused=True) == 'BEHIND 2: not pulled (a pause holds auto-fixes)'
-    outcomes.upkeep(no_pull=True)   # the sweep's upkeep: lag + lint into the file learny prep reads
-    assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}).get('live') == 'BEHIND 2: not pulled (a pause holds auto-fixes)'
-    st['rev-list'] = '0'
-    assert outcomes.live_clone_lag('t1') == 'current'
-    now = outcomes.util.now()
-    for age, lag, due in ((7, '', 'lint'), (1, '', ''), (1, 'BEHIND 2: not pulled (1 other run(s) live)', 'pull')):   # a held pull retries each sweep
-        outcomes.jsonio.write_atomic(outcomes._upkeep_file(), json.dumps({'at': (now - datetime.timedelta(hours=age)).isoformat(), 'live': lag, 'lint': ['kitbag lint: 0']}))
-        assert outcomes.upkeep_due() == due
-    st['rev-list'] = '2'
-    outcomes.upkeep(pull_only=True)
-    assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}) == {'at': (now - datetime.timedelta(hours=1)).isoformat(), 'live': 'BEHIND 2: pulled', 'lint': ['kitbag lint: 0']}
 
 
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):

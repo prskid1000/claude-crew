@@ -1,6 +1,7 @@
 """Session history (owner 2026-12-04): 2 fake transcripts, one resumed (a CLI version change), one compacted; the second read
 parses only new lines; a workflow step session, a hidden one, context per call, unpriced tokens; the Trends coordinator-hours row
-(coordinator + interactive sessions only); command labels (cmd_label).
+(coordinator + interactive sessions only); command labels (cmd_label); a board run joins the session that spawned it, a heartbeat
+folds into the next /resume, two same-role agents get no guessed transcript.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area session-history. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
 DAY = '2026-12-04'   # history(NOW) prunes on NOW, never the real clock
@@ -131,3 +132,44 @@ def test_cmd_label():
              '(cd D:/x && make)': 'make', '$env:X=1; python a.py run': 'a.py run', 'if git diff --quiet; then echo; fi': 'git diff', 'Set-Location D:/x; Get-Content a': 'other',
              'FOO=1 npm test': 'npm test', 'py -m pytest -q': 'python -m pytest', 'timeout 115 python -X utf8 k.py ui-check': 'k.py ui-check', '': 'shell'}
     assert {c: cmd_label(c) for c in cases} == cases
+
+
+def test_board_agent_ambiguous_transcript(kit_env, tmp_path):
+    from bossy.lib import session_history as sh
+    used = '{"type":"assistant","timestamp":"2026-12-04T09:00:05Z","message":{"id":"msg_1","model":"m","usage":{"input_tokens":2,"output_tokens":5}}}\n'
+    for n, body in (('h', '{"type":"user","isMeta":true,"turnOrigin":"scheduled","timestamp":"2026-12-04T09:00:00Z","message":{"content":"Run x"}}\n' + used),
+                    ('o', '{"type":"user","timestamp":"2026-12-04T09:00:00Z","message":{"content":"fix it"}}\n{"type":"user","isMeta":true,"turnOrigin":"scheduled","timestamp":"2026-12-04T09:01:00Z","message":{"content":"Run x"}}\n')):
+        (tmp_path / f'{n * 8}.jsonl').write_text(body, encoding='utf-8')
+    import datetime
+    at = datetime.datetime(2026, 12, 4, 10, tzinfo=datetime.timezone.utc)   # the transcripts' day: a fixed date ages out of the 14-day window
+    kinds = {s['id']: s['kind'] for s in sh.history(now=at, dirs=[str(tmp_path)], cache_file=str(tmp_path / 'c.json'))['sessions']}
+    assert kinds.get('h' * 8) == 'heartbeat' and kinds.get('o' * 8) != 'heartbeat'   # only a session with no owner prompt
+    s = _board_page(kit_env, extra_agent=True)
+    assert '>No usage record<' in s   # two same-role agents alive at the join: no transcript guessed
+
+
+def _board_page(kit_env, extra_agent=False):   # a board run whose join stamped the coordinator 'a', a heartbeat 'h' before its /resume
+    import json
+    from _kit import paths
+    from bossy.lib import supervise_resources as sr
+    b = {'agent': 'devy-x', 'type': 'devy', 'session': 'devy-x-1', 'run': 'r9', 'joined': '2026-12-04T09:00:00', 'beat': '2026-12-04T09:10:00', 'callerSession': 'a' * 8}
+    with open(paths.kit_path('board', create=True) + '/devy-x-1.json', 'w', encoding='utf-8') as fh:
+        json.dump(b, fh)
+    h9 = '2026-12-04 09'
+    ses = lambda i, k, f0, l0, **x: dict({'id': i * 8, 'kind': k, 'title': 'T' + i, 'first': f'2026-12-04T{f0}', 'last': f'2026-12-04T{l0}', 'hours': {h9: 1}, 'hourTok': {h9: [1, 2, 0, 0]}}, **x)
+    ag = lambda i: {'id': i, 'parent': 'a' * 8, 'wf': '', 'tf': f'D:/p/aaaaaaaa/subagents/agent-{i}.jsonl', 'role': 'devy', 'desc': 'fix', 'done': True,
+                    'first': '2026-12-04T08:59:30', 'last': '2026-12-04T09:10:00', 'hours': {h9: 10}, 'hourTok': {h9: [5, 6, 0, 0]}}
+    hx = {'sessions': [ses('a', 'coordinator', '08:00:00', '09:29:00', segs=[['2026-12-04T08:00:00', '2026-12-04T08:30:00', 1800], ['2026-12-04T09:03:00', '2026-12-04T09:29:00', 1560]]),
+                       ses('h', 'heartbeat', '09:02:00', '09:02:30')], 'agents': [ag('g1')] + ([ag('g2')] if extra_agent else [])}
+    j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {}, 'sessionHistory': hx, 'boardLive': [b]}
+    return sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
+
+
+def test_board_run_session_and_heartbeat(kit_env, tmp_path):
+    from bossy.lib import session_history as sh
+    f = tmp_path / 'x.jsonl'
+    f.write_text('{"type":"user","isMeta":true,"turnOrigin":"scheduled"}\n', encoding='utf-8')
+    assert sh.scheduled(str(f)) and not sh.scheduled(str(tmp_path / 'none.jsonl'))
+    s = _board_page(kit_env)
+    assert "-none'" not in s and '>No usage record<' not in s   # the board run joins the session that spawned it, its agent's transcript by role + join time
+    assert 'rr-sess-hhhhhhhh' not in s and 'aaaaaaaa · Ta' in s   # the heartbeat folds into the session /resume opened next; an ended session: id + first prompt

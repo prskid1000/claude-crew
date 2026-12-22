@@ -1,5 +1,5 @@
 """tools: crew tool allowlists, the kittools git filter, MCP lines, Character blocks (kitbag.py tools), migrate, state todo, recover,
-setup, config rules, shape, ui-check, script-fault classes (kitbag.py faults). Lint checks and adapter parity: test_kitbag_lint.py.
+setup, config rules, shape, script-fault classes (kitbag.py faults). Lint checks and adapter parity: test_kitbag_lint.py.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-admin-tools. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import hashlib, io, json, os, re, subprocess, sys
 import os.path as osp
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, clean_agent_text, copy_kit
-from helpers import entry, git, kit_import_path
+from helpers import entry, git
 
 
 @pytest.fixture(scope='module')
@@ -408,38 +408,6 @@ def test_shape_get_paths(mods, capsys, monkeypatch):
     assert jg(d, 'agents.id=B.f.-1') == (3, '') and jg(d, 'agents.0.id') == ('A', '') and jg(d, 'agents.id=C.f') == (None, 'id=C') and jg(d, 'x') == (None, 'x')
     e = {'a.b': 1, 'fs': [{'p': 'x/y.py', 'n': 2}, {'done': True}, {'o': 1}]}   # dotted keys and values; JSON spelling; no key: no match
     assert jg(e, 'a.b') == (1, '') and jg(e, 'fs.p=x/y.py.n') == (2, '') and jg(e, 'fs.done=true') == ({'done': True}, '') and jg(e, 'fs.p=None')[0] is None
-
-
-def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
-    """ui-check --open a,b: page_check opens each id after every load, before the clicks; a failed open is a finding (exit 1)."""
-    kt, calls = mods[0], []
-    kit_import_path('pokey')
-    from _kit import paths
-    from pokey.lib import browser, ui_checks as uc
-
-    class Page:
-        set_viewport_size = emulate_media = screenshot = lambda self, *a, **k: None
-        goto = lambda self, *a, **k: calls.append('goto')
-        click = lambda self, sel, timeout=0: calls.append(f'click {sel}')
-
-        def evaluate(self, js, arg=None):
-            if js == uc.OPEN_JS:
-                calls.append(f'open {arg}')
-                return '' if arg == 'runs' else f'no section sec-{arg}'
-            return False if 'settle' in js else 900 if 'scrollHeight' in js else 0 if 'scrollWidth' in js else []
-    ctx = type('Ctx', (), {'pages': [Page()], 'add_init_script': lambda self, s: None, 'close': lambda self: None})()
-    monkeypatch.setattr(uc.ep, 'playwright', lambda: type('P', (), {'chromium': type('C', (), {'launch_persistent_context': lambda self, *a, **k: ctx})()})())
-    monkeypatch.setattr(uc.ep, 'quiet_profile', lambda d: d)
-    monkeypatch.setattr(browser, 'CHROME', 'chrome')
-    monkeypatch.setattr(paths, 'kit_path', lambda *a, **k: str(tmp_path))
-    monkeypatch.setattr(kt, 'kit_path', lambda *a, **k: str(tmp_path))
-    monkeypatch.setattr(kt, 'run', lambda argv, **k: (0, json.dumps(uc.page_check(**json.loads(k['stdin']))), ''))
-    (tmp_path / 'p.html').write_text('<p>x</p>', encoding='utf-8')
-    out = io.StringIO()
-    monkeypatch.setattr(sys, 'stdout', out)
-    assert kt.cmd_ui_check([str(tmp_path / 'p.html'), '--widths', '900', '--open', 'runs,nosuch', '--click', '#b']) == 1
-    assert calls[:9] == ['goto', 'goto', 'open runs', 'open nosuch'] + ['goto', 'goto', 'open runs', 'open nosuch', 'click #b'] and calls.count('open runs') == 4
-    assert 'CLIP #nosuch: open failed: no section sec-nosuch' in out.getvalue() and 'CLIP #runs' not in out.getvalue()
 
 
 def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, monkeypatch):

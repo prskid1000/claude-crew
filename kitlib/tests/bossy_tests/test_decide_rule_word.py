@@ -81,30 +81,6 @@ def test_rule_answer_to_a_plain_ask_is_a_proof_word(waiver, kit):   # dec-local-
     assert ok.returncode == 0 and _text(ok).startswith('WORD dec-ask-1') and bad.returncode == 1 and _text(noid).startswith('WORD dec-ask-1'), _text(ok) + _text(bad) + _text(noid)
 
 
-def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
-    from bossy.lib import decide, decide_rules, outcomes, usage
-    kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})
-    assert usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in usage.workflow_config({}, 'testy.js')
-    assert [usage.workflow_config({}, 'testy.js')[k] for k in ('prepareWaitSec', 'prepareRuns')] == [600, 10]   # qa.prepare* defaults
-    # key unset: approved auto rules that waive the local proof
-    rules = [{'id': 'rule-env', 'status': 'approved', 'auto': True, 'question': 'Local env / screen tests today?', 'answer': 'waive local tests, merge on unit tests + review'},
-             {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'question': 'waive local loop', 'answer': 'yes'},
-             {'id': 'rule-deploy', 'status': 'approved', 'auto': True, 'question': 'Waive the local check and deploy to prod?', 'answer': 'yes'},
-             {'id': 'rule-css', 'status': 'approved', 'auto': True, 'question': 'Custom CSS size?', 'answer': '1,500 characters'},
-             {'id': 'rule-no', 'status': 'approved', 'auto': True, 'gate': 'proof', 'question': 'Waive the local proof for B-T2?', 'answer': 'No, run it locally'},
-             {'id': 'rule-prod', 'status': 'approved', 'auto': True, 'question': 'Waive the local loop?', 'answer': 'yes, also on prod'},
-             {'id': 'rule-scope', 'status': 'approved', 'auto': True, 'gate': 'scope', 'question': 'Allow a local helper file outside the area?', 'answer': 'yes, waive it'},
-             {'id': 'rule-other', 'status': 'approved', 'auto': True, 'person': 'someone@x', 'question': 'Waive the local loop?', 'answer': 'yes'}]
-    monkeypatch.setattr(decide_rules, 'read_standing_rules', lambda: rules)
-    monkeypatch.setattr(decide_rules, 'person_id', lambda: 'owner')
-    kit_conf({})
-    assert outcomes.local_waiver_rules() == ['rule-env'] and usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-env'
-    rec = lambda rid: decide._rule_fill({'rule': rid, 'gate': '', 'item': 'B-T1', 'question': ''})
-    assert rec('rule-env') == '' and all(rec(x).startswith('REFUSED') for x in ('rule-css', 'rule-deploy', 'rule-no', 'rule-prod', 'rule-scope', 'rule-other'))
-    kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-css, rule-guide'}}})   # a named list wins
-    assert outcomes.local_waiver_rules() == ['rule-css', 'rule-guide'] and rec('rule-env').startswith('REFUSED') and rec('rule-guide') == ''
-
-
 def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
     """One deploy word covers its env's targets and resumes under new run ids until deploy record; after it, a separate deploy is refused."""
     from bossy.lib.decide import decide
