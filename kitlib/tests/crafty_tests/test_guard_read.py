@@ -76,6 +76,7 @@ def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # war
               'OUT="$(python kit_tests.py --area x)"', 'echo "`./gradlew build`"'):   # a quoted command word, script or substitution still runs
         assert 'run_in_background true and no timeout' in bt(c) and not bt(c, run_in_background=True), c
     assert not bt('git commit -m "run kit_tests.py once"') and not bt('python kit_tests.py --help') and not bt('python kitbag.py flow --impact kitlib/tests/kit_tests.py')
+    assert not bt('git diff -- a.py kitlib/tests/kit_tests.py') and not bt('python -m py_compile a.py kitlib/tests/kit_tests.py')   # a path after another .py runs nothing
     assert not bt('python kit_tests.py --ask-full') and not bt('python crafty.py check -h') and bt("bash -c 'python kit_tests.py --area x'") and not bt('python kit_tests.py --area x', timeout=20000)
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: foreground slices of the verb
     assert not bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'") and not bt('python kit_tests.py --area x')

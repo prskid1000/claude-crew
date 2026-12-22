@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-585 render · L588-1120 spec
+# Sections: L6-586 render · L589-1121 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -310,9 +310,10 @@ def customer_visible(s):
 def commit_data(s):
     """formats/commit.json data: the subject when naming or the legacy commitFormat makes it, the body rows, trailers."""
     k = str(s.get('key') or '') or task_key(s.get('task'))   # naming: the MR title's form, <type>(<scope>): <change> [<KEY>]
-    subj = naming().make('mr', {**s, 'summary': s.get('change'), 'key': k}) if k and not CFG.get('commitFormat') else fmt_line(CFG['commitFormat'], {**s, 'key': k}) if CFG.get('commitFormat') else ''
+    cf = '' if s.get('conventional') else CFG.get('commitFormat')   # a kit tree keeps its type: an org's commitFormat dropped it (33bb28d17)
+    subj = naming().make('mr', {**s, 'summary': s.get('change'), 'key': k}) if k and not cf else fmt_line(cf, {**s, 'key': k}) if cf else ''
     body = [{x: c[x] for x in ('text', 'technical') if c.get(x)} for c in s.get('changes') or [] if c.get('text')]
-    return {**_line_vals(s, k), 'subject': subj, **({'legacy': True} if CFG.get('commitFormat') else {}), 'body': body + ([{'spec': ', '.join(map(str, _as_list(s['specIds'])))}] if _as_list(s.get('specIds')) else []),   # the S-ids this commit builds
+    return {**_line_vals(s, k), 'subject': subj, **({'legacy': True} if cf else {}), 'body': body + ([{'spec': ', '.join(map(str, _as_list(s['specIds'])))}] if _as_list(s.get('specIds')) else []),   # the S-ids this commit builds
             'trailers': [str(x) for x in s.get('trailers') or []]}
 
 

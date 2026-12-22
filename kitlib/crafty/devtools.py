@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L51-94 config · L96-181 run · L184-387 tracker · L390-697 process · L700-768 git host · L771-890 scope · L893-1147 MR ·
-  L1150-1251 republish · L1254-1587 artefact verbs · L1590-1605 plugins · L1608-1749 CLI
+  L1150-1251 republish · L1254-1589 artefact verbs · L1592-1607 plugins · L1610-1751 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1512,14 +1512,16 @@ def spec_cmd(a):
               + f" · parts (--part <name> [--fields a,b]): {', '.join(k for k, v in rec['data'].items() if v and k != 'rules')}")
     return 0
 def render_cmd(a):
-    """render <kind> <spec.json> [<out file>]: the artefact's text on stdout or into the file (kinds: RENDERERS); refused on spec gaps."""
+    """render <kind> <spec.json> [<out file>] [--conventional]: the artefact's text on stdout or into the file (kinds: RENDERERS); refused on
+    spec gaps. --conventional: a commit subject <type>(<scope>): <change> whatever commitFormat says (a kit tree's commit: wt commit)."""
+    conv, a = '--conventional' in a, [x for x in a if x != '--conventional']
     if len(a) < 2 or a[0] not in RENDERERS:
         print(f'usage: devtools.py render {"|".join(RENDERERS)} <spec.json>', file=sys.stderr)
         return 2
     if a[0] == 'wave-brief' and len(a) < 3:
         print('usage: devtools.py render wave-brief <spec.json> <brief.md> (contracts + /buildy args land beside it)', file=sys.stderr)
         return 2
-    con = {'contractsFile': os.path.basename(os.path.splitext(a[2])[0]) + '.contracts.md'} if a[0] == 'wave-brief' else None   # the file wave_files writes
+    con = {'contractsFile': os.path.basename(os.path.splitext(a[2])[0]) + '.contracts.md'} if a[0] == 'wave-brief' else {'conventional': True} if conv else None   # the file wave_files writes
     if a[0] == 'wave-brief' and (draft := [t for t in load_spec(a[1]).get('specs') or [] if not spec_rec(t).get('ready')]):   # Spec before build
         why = lambda t: f'retired: {r["retired"].get("reason")}' if (r := spec_rec(t)).get('retired') else 'not ready (devtools.py spec questions <task>)'
         raise SystemExit(f'wave-brief refused: spec of {"; ".join(f"{t} {why(t)}" for t in draft)}. Nothing was written.')
