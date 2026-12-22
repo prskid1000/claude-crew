@@ -52,7 +52,10 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     assert ka._red_areas(str(tmp_path), ['a'], {}, 'T0', recs=[{**recs[0], 'reused': ['a']}], diff=diff) == ['a']   # a copied pass is no run
     (tmp_path / 'kitlib' / 'tests' / 'core').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'core' / 'test_a.py').write_text("f = kitfn('crafty.lib.gate', 'x')\nfrom _kit import clock, paths\n", encoding='utf-8')
-    for f, red in (('kitlib/crafty/lib/gate.py', ['a']), ('kitlib/_kit/paths.py', ['a']), ('kitlib/crafty/lib/wt.py', [])):   # a module the test imports by name
+    (tmp_path / 'kitlib' / 'tests' / 'runner').mkdir()
+    (tmp_path / 'kitlib' / 'tests' / 'runner' / 'test_a.py').write_text("from helpers import kitfn\n", encoding='utf-8')   # the area's file in a second marker folder
+    for f, red in (('kitlib/crafty/lib/gate.py', ['a']), ('kitlib/_kit/paths.py', ['a']), ('kitlib/crafty/lib/wt.py', []), ('kitlib/tests/runner/test_a.py', ['a']),
+                   ('kitlib/tests/helpers.py', ['a']), ('kitlib/tests/pytest.ini', ['a'])):   # a module the test imports by name, the area's files, shared test setup
         assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=lambda t1, t2: (0, [f])) == red, f
     unmapped = lambda t1, t2: (0, ['kitlib/crafty/lib/wt.py'])   # a rebase brought a kit file the pick never mapped
     assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=unmapped, strict=True) == ['a']
