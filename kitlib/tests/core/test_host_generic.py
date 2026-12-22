@@ -134,7 +134,7 @@ def test_mr_list_once_per_beat(kit_conf, monkeypatch, tmp_path):   # a supervise
     monkeypatch.setattr(adapters, 'invoke', lambda k, n, v, a=None: seen.append(f"{v} {a.get('n')}") or {'state': 'merged' if a.get('n') == 1 else 'closed'})
     for b in ('b2', 'b3', 'w', 'b4'):
         monkeypatch.setenv('KIT_API_BEAT', b), host.MEMO.clear()
-        _ = b == 'w' and host.invoke('mr.note', {'repo': 'shop', 'n': 1, 'body': 'x'})
+        _ = b == 'w' and (host.invoke('mr.note', {'repo': 'shop', 'n': 1, 'body': 'x'}), os.utime(host._drop_stamp(), (time.time() - 1,) * 2))   # a read after it
         host.invoke('mr.get', {'repo': 'shop', 'n': 1}), host.invoke('mr.get', {'repo': 'shop', 'n': 2})
     assert seen[5:] == ['mr.get 1', 'mr.get 2', 'mr.get 2', 'mr.note 1', 'mr.get 1', 'mr.get 2', 'mr.get 2']   # b4: only the closed MR
 
