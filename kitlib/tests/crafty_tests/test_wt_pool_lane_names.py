@@ -6,7 +6,7 @@ import os.path as osp
 
 import pytest
 from _kit import config
-from crafty.lib import wt_pool as P
+from crafty.lib import wt_lease as L, wt_pool as P, wt_sync as S
 from helpers import git, set_json
 
 
@@ -130,11 +130,11 @@ def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
               ['-C', r, 'remote', 'add', 'origin', r]):
         subprocess.run(['git', *a], check=True, capture_output=True)
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: str(kit / name))
-    monkeypatch.setattr(P, 'resolve_wt_repo', lambda x: x)
-    monkeypatch.setattr(P, 'pool_size', lambda x: 2)
-    monkeypatch.setattr(P, '_task_items', lambda: SimpleNamespace(naming_on=lambda: False))
+    monkeypatch.setattr(L, 'resolve_wt_repo', lambda x: x)
+    monkeypatch.setattr(L, 'pool_size', lambda x: 2)
+    monkeypatch.setattr(L, '_task_items', lambda: SimpleNamespace(naming_on=lambda: False))
     gate = []
-    monkeypatch.setattr(P, '_prior_gate', lambda o, repo, what, claim_it=True: gate.append(claim_it))
+    monkeypatch.setattr(L, '_prior_gate', lambda o, repo, what, claim_it=True: gate.append(claim_it))
     o = SimpleNamespace(agent='devy-x', repo=r, branch='f/x-y', dir='', task='', session='s1', target='main', paths=[], override='', root='',
                         wait_minutes=0, scope='', link_from='', dry_run=True)
     P.wt_lease(o)
@@ -163,12 +163,12 @@ def test_lease_off_standard_branch_hint(monkeypatch, tmp_path):
               ['-C', r, 'remote', 'add', 'origin', r]):
         subprocess.run(['git', *a], check=True, capture_output=True)
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: str(kit / name))
-    monkeypatch.setattr(P, 'resolve_wt_repo', lambda x: x)
-    monkeypatch.setattr(P, 'pool_size', lambda x: 2)
+    monkeypatch.setattr(L, 'resolve_wt_repo', lambda x: x)
+    monkeypatch.setattr(L, 'pool_size', lambda x: 2)
     state = {'tb': lambda t: 'f/t1-slug'}
     ti = SimpleNamespace(naming_on=lambda: True, test_task_branch=lambda t, b: None, task_branch=lambda t: state['tb'](t),
                          _kb=lambda: SimpleNamespace(plugin=lambda n: SimpleNamespace(name_problem=lambda k, b: 'bad shape')))
-    monkeypatch.setattr(P, '_task_items', lambda: ti)
+    monkeypatch.setattr(L, '_task_items', lambda: ti)
     o = SimpleNamespace(agent='devy-x', repo=r, branch='Weird', dir='', task='T1', session='s1', target='main', paths=[], override='', root='',
                         wait_minutes=0, scope='', link_from='', dry_run=True)
     with pytest.raises(P.WtError, match='valid name: f/t1-slug'):
@@ -227,7 +227,7 @@ def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_pa
     for n, repo in (('falcon-py.json', 'D:/r/svc-api'), ('heron-py.json', 'D:/r/svc-api')):
         (tmp_path / n).write_text(json.dumps({'slot': n[:-5], 'agent': 'devy-x', 'repo': repo, 'path': str(tmp_path / 'gone')}), encoding='utf-8')
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
-    monkeypatch.setattr(P, 'lease_session', lambda *a: '')
+    monkeypatch.setattr(L, 'lease_session', lambda *a: '')
     for rp in ('', 'D:/r/svc-api'):
         with pytest.raises(P.WtError, match='-Dir'):
             P.wt_release(SimpleNamespace(agent='devy-x', dir='', repo=rp, session='', force=False, reason=''))
@@ -238,8 +238,8 @@ def test_pool_warm_learns_from_held(monkeypatch, tmp_path):
     """pool_usage: under a day of samples warm = the most slots held yet (<= the default); after a day p90 + 1."""
     import datetime as dt
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path / name))
-    monkeypatch.setattr(P, 'checkout_name', lambda r: 'svc')
-    monkeypatch.setattr(P, 'read_slot_lease', lambda f: {'agent': 'a'} if f == 'held' else None)
+    monkeypatch.setattr(S, 'checkout_name', lambda r: 'svc')
+    monkeypatch.setattr(S, 'read_slot_lease', lambda f: {'agent': 'a'} if f == 'held' else None)
     monkeypatch.setattr(P.params, 'add_obs', lambda *a: None)
     t0, one = dt.datetime(2026, 12, 1, 9), [{'n': 1, 'file': 'held'}]
     assert P.pool_usage('r', 10, 2, [], now=t0)['warm'] == 0   # a new repo, nothing held: no spare checkout
@@ -254,17 +254,17 @@ def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
     git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
     git(repo, 'worktree', 'add', '-q', '-b', 'deploy/staging', str(root / 'deploymerge-staging-repo'), 'main')
-    monkeypatch.setattr(P, 'repo_dirs', lambda: [str(repo)])
-    monkeypatch.setattr(P, 'wt_held_test', lambda: lambda d: '')
-    monkeypatch.setattr(P, 'keep_branch_rx', lambda rp: '^main$')
+    monkeypatch.setattr(S, 'repo_dirs', lambda: [str(repo)])
+    monkeypatch.setattr(S, 'wt_held_test', lambda: lambda d: '')
+    monkeypatch.setattr(S, 'keep_branch_rx', lambda rp: '^main$')
     r = P.kit_sweep([str(root)], idle_hours=0, dry_run=True)
     assert not r['actions'] and any('deploymerge-staging-repo' in k and 'reused by the next merge' in k for k in r['kept']), r
     big, seen, walk = root / 'stray-store', [], P._walk_files   # a stray dependency tree: counting stops at the cap (recover took 2 min)
     big.mkdir()
     for i in range(520):
         (big / f'f{i}').write_text('x')
-    monkeypatch.setattr(P, '_walk_files', lambda d, depth=None: (seen.append(f) or f for f in walk(d, depth)))
-    monkeypatch.setattr(P, 'dep_stores', lambda links=False: [])
+    monkeypatch.setattr(S, '_walk_files', lambda d, depth=None: (seen.append(f) or f for f in walk(d, depth)))
+    monkeypatch.setattr(S, 'dep_stores', lambda links=False: [])
     assert P.leftover_verdict(str(big), [])['why'] == 'over 500 files: check by hand' and len(seen) == 501
 
 
