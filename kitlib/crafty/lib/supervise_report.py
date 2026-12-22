@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L20-50 helpers · L53-121 report · L124-280 flags · L283-389 board messages · L392-401 inbox · L404-478 supervise out ·
-  L481-504 tool what · L507-556 tails · L559-664 transcripts · L667-709 doing · L712-782 sweep · L785-1098 status rows
+  L481-586 transcripts · L589-631 doing · L634-704 sweep · L707-1020 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -478,84 +478,6 @@ def format_supervise_out(d, shown, path=''):
     return out
 
 
-# ---- tool what: what a tool call works on (board "Doing")
-def _pt(p):
-    ps = [x for x in re.split(r'[\\/]', str(p)) if x]
-    return f"{ps[-1]} · {'/'.join(ps[:-1][-2:])}" if len(ps) > 1 else str(p)
-
-
-def tool_what(u):
-    """Summarize tool invocation (description, file tail, workflow/skill, search pattern, or masked command)."""
-    from _kit.log import mask
-    i, n = (u or {}).get('input') or {}, (u or {}).get('name') or ''
-    if str(i.get('description') or '').strip():
-        w = str(i['description'])
-    elif i.get('file_path') or i.get('notebook_path'):
-        w = f"{n} {_pt(str(i.get('file_path') or '') + str(i.get('notebook_path') or ''))}"
-    elif i.get('scriptPath'):
-        w = f"{n} {osp.splitext(osp.basename(str(i['scriptPath'])))[0]}"
-    elif i.get('skill'):
-        w = f"{n} {i['skill']}"
-    elif i.get('pattern'):
-        w = f"{n} {i['pattern']}" + (f" in {_pt(i['path'])}" if i.get('path') else '')
-    else:
-        w = str(i.get('command') or '')
-    w = mask(re.sub(r'\s+', ' ', w).strip())   # masked before the cut: a command can hold a secret
-    return w[:159] + '…' if len(w) > 160 else w
-
-
-# ---- tails: a transcript's parsed tail, cached per file by size + write time (claude only)
-_TAILS = {'cache': None, 'dirty': False}
-
-
-def tail_cached(kind, f):
-    """Return the latest cached dict produced by the transcript adapter, or None."""
-    from _kit import adapters
-    if kind != 'claude' or not f:
-        return adapters.invoke('transcript', kind, 'last', {'file': f}) if f else None
-    if _TAILS['cache'] is None:
-        c = read_json(paths.kit_path('transcript-tails'))
-        _TAILS['cache'] = c if isinstance(c, dict) else {}
-    if not osp.isfile(f):
-        return None
-    full = osp.abspath(f)
-    st = os.stat(full)
-    sig = f'{st.st_size}|{int(st.st_mtime * 10 ** 7) + 621355968000000000}'
-    c = _TAILS['cache'].get(full)
-    if c and str(c.get('sig')) == sig:
-        import datetime as dt
-        s = {'file': full, 'at': dt.datetime.fromtimestamp(st.st_mtime), 'tool': str(c.get('tool') or ''), 'what': str(c.get('what') or ''),
-             'say': str(c.get('say') or ''), 'ended': bool(c.get('ended')), 'killed': False, 'version': str(c.get('version') or ''), 'outs': list(c.get('outs') or [])}
-        for o in s['outs']:
-            if osp.exists(o) and dt.datetime.fromtimestamp(osp.getmtime(o)) > s['at']:
-                s['at'] = dt.datetime.fromtimestamp(osp.getmtime(o))
-        return s
-    s = adapters.invoke('transcript', 'claude', 'last', {'file': f})
-    if not s:
-        return None
-    _TAILS['cache'][full] = {'sig': sig, 'tool': s.get('tool'), 'what': s.get('what'), 'say': s.get('say'), 'ended': bool(s.get('ended')),
-                             'version': s.get('version'), 'outs': list(s.get('outs') or []), 'seen': paths.kit_stamp()}
-    _TAILS['dirty'] = True
-    return s
-
-
-def save_tail_cache():
-    """Save-KitTailCache: a day unseen or a gone file dropped; written only when changed."""
-    if not _TAILS['dirty'] or _TAILS['cache'] is None:
-        return
-    import datetime as dt
-    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
-    for k in list(_TAILS['cache']):
-        seen = None
-        with contextlib.suppress(Exception):
-            seen = dt.datetime.fromisoformat(str(_TAILS['cache'][k].get('seen')).replace('Z', '+00:00'))
-        if not seen or seen < old or not osp.exists(k):
-            _TAILS['cache'].pop(k)
-    with contextlib.suppress(Exception):
-        write_atomic(paths.kit_path('transcript-tails', create=True), json.dumps(_TAILS['cache'], separators=(',', ':')))
-        _TAILS['dirty'] = False
-
-
 # ---- transcripts: which transcript holds a join line (board rows without one)
 _JOIN_RX = re.compile(r'\(pass -Session (\S+) to beat', re.I)
 _TX_SESS, _PERSIST = {}, {}
@@ -823,7 +745,7 @@ def status_rows(now=None, session=''):
     from bossy.lib import hooks
     now, stuck, rows = _now(now), pnum('supervise.stuckMinutes'), []
     progress_at = _opt('crafty.lib.wt_pool', 'agent_progress_at')   # _kit gap: Get-KitAgentProgressAt (lib/wt_pool.py): none -> the step's start
-    last = lambda tool, file: tail_cached(kst.transcript_kind(tool), file) if file else None
+    last = lambda tool, file: kst.tail_cached(kst.transcript_kind(tool), file) if file else None
     latest = lambda ts: max([d for d in (_dt(x) for x in ts) if d], default=None)
     outcome = lambda st: s_((((st or {}).get('result') or {}) if isinstance((st or {}).get('result'), dict) else {}).get('summary')) or 'done'
     err_of = lambda st: ((st or {}).get('result') or {}).get('error') if isinstance((st or {}).get('result'), dict) else None
@@ -1094,5 +1016,5 @@ def status_rows(now=None, session=''):
             'name': f"{st['label'].split(':', 1)[-1].split('@')[0]} ({ty or 'step'})", 'run': st['run'], 'task': f"{st['label']} · {s_(st['run'])}",
             'wait': w.get('why'), 'waitAt': w.get('at'), 'waitNext': w.get('next'), 'last': st['tx']['at'] if st['tx'] else st['jt'],
             'doing': format_doing(st['tx'], st['phase']), 'started': _ctime(st['tf']), 'next': f'next: {np}' if np else ''}, now, stuck))
-    save_tail_cache()
+    kst.save_tail_cache()
     return rows

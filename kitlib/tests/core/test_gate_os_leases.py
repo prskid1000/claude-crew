@@ -34,6 +34,26 @@ def test_gate_pure_and_tickets(monkeypatch):
     assert [x['id'] for x in gate.gate_order(tk, {'x': 0}, now)] == ['b', 'a', 'c', 'd']
     m = gate.sys_mem()
     assert {'TotalGB', 'AvailGB', 'FreeGB'} <= set(m) and m['TotalGB'] > 0 and gate.gate_avail_gb(m) > 0 and gate.free_gb() > 0
+    monkeypatch.delenv('CLAUDE_GATE_KEEP_FREE_GB', raising=False)
+    monkeypatch.setattr(gate, 'setting', lambda k, d=None: d)   # gate.keepFreeGB unset: max(6, 15 % of RAM)
+    assert gate.keep_free_gb({'TotalGB': 16}) == 6.0 and gate.keep_free_gb({'TotalGB': 64}) == 10.0
+    monkeypatch.setattr(gate, 'setting', lambda k, d=None: 0)   # a set 0 is kept, never the default
+    assert gate.keep_free_gb({'TotalGB': 64}) == 0.0
+    monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', '3.5')
+    assert gate.keep_free_gb({'TotalGB': 64}) == 3.5
+
+
+@pytest.mark.real
+def test_proc_git_lines_and_merge_base(tmp_path):
+    """merge_base: the sha when the base resolves, the fallback when it does not (no fetch yet); git_lines: [] on a failed git."""
+    from _kit import proc
+    d = str(tmp_path)
+    assert proc.git(d, 'init', '-q').code == 0
+    assert proc.git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one').code == 0
+    head = proc.git_out(d, 'rev-parse', 'HEAD')
+    assert proc.merge_base(d, 'HEAD') == head and proc.git_lines(d, 'rev-parse', 'HEAD') == [head]
+    assert proc.merge_base(d) == '' and proc.merge_base(d, 'origin/main', fallback='HEAD') == 'HEAD'
+    assert proc.git_lines(d, 'rev-parse', 'origin/main') == []
 
 
 def test_gate_locks_and_gpu_state(kit_env):
@@ -41,6 +61,11 @@ def test_gate_locks_and_gpu_state(kit_env):
     me = {'lock': 'db', 'holder': 'me', 'pid': os.getpid(), 'at': paths.kit_stamp()}
     gone = {'lock': 'old', 'holder': 'ghost', 'pid': DEAD, 'at': paths.kit_stamp()}
     assert gate.lock_holder_ok(me) and not gate.lock_holder_ok(gone) and gate.lock_holder_ok({'holder': 'nopid'})
+    tk = osp.join(gate.gate_ledger(), 'tk.json')   # a dead holder's live gated build keeps the lock
+    os.makedirs(gate.gate_ledger(), exist_ok=True)
+    jsonio.write_atomic(tk, json.dumps({'gate': DEAD, 'pid': os.getpid(), 'start': leases.pid_start(os.getpid())}))
+    assert gate.lock_holder_ok(gone)
+    os.remove(tk)
     jsonio.write_atomic(gate.lock_file(), json.dumps({'held': {'db': me, 'old': gone}, 'waiting': [gone, me]}))
     st = gate.lock_state()
     assert list(st['held']) == ['db'] and st['waiting'] == [me]
@@ -131,6 +156,11 @@ def test_read_json_files_max_age(tmp_path):
     t = time.time() - 9 * 3600
     os.utime(tmp_path / 'old.json', (t, t))
     assert [x['id'] for x in rd(str(tmp_path), '*.json', 6)] == ['new'] and sorted(x['id'] for x in rd(str(tmp_path))) == ['new', 'old']
+    real = os.stat   # a file removed between the listing and its stat is skipped
+    gone = lambda p, *a, **k: (_ for _ in ()).throw(FileNotFoundError(p)) if str(p).endswith('old.json') else real(p, *a, **k)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(os, 'stat', gone)
+        assert [x['id'] for x in rd(str(tmp_path))] == ['new']
 
 
 def test_os_spend_prose_auth_mark(kit_env, tmp_path, monkeypatch, capsys):
@@ -203,6 +233,7 @@ def test_next_beat_pace_and_live_cache(kit_env):
     assert nb(15, 15, 0, 0, False, 0, 2, 1, 1) == {'min': 15, 'why': 'normal pace'}
     assert nb(25, 15, 0, 0, False, 0, 2, 1, 1) == {'min': 20, 'why': 'easing back to 15 min'}
     assert leases.live_cached('k', lambda: 1) == 1 and leases.live_cached('k', lambda: 2) == 1
+    assert leases.live_cached('n', lambda: None) is None and leases.live_cached('n', lambda: 2) is None   # a None answer is cached too
 
 
 def test_slot_kept_while_its_board_row_beats(kit_env):

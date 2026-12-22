@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-34 tools · L37-80 windows · L83-150 run · L153-208 pids"""
+Sections: L11-34 tools · L37-80 windows · L83-169 run · L172-227 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 from . import clock
@@ -117,6 +117,17 @@ def git_out(d, *args, timeout=120):
     return r.out.strip() if r.code == 0 else ''
 
 
+def git_lines(d, *args, timeout=120):
+    """git's non-blank stdout lines; [] when it fails."""
+    r = git(d, *args, timeout=timeout)
+    return [x for x in r.out.splitlines() if x.strip()] if r.code == 0 else []
+
+
+def merge_base(d, base='origin/main', head='HEAD', fallback='', timeout=120):
+    """git merge-base head base -> sha; fallback when there is none (no fetch yet, unrelated history, a hung git)."""
+    return git_out(d, 'merge-base', head, base, timeout=timeout) or fallback
+
+
 KIT_ROLES = {'orch': 'bossy', 'dev': 'crafty', 'qa': 'pokey', 'env': 'envy', 'local': 'envy', 'swarm': 'phoney'}   # $KitCmd.<role>
 
 
@@ -128,9 +139,17 @@ def kit_entry(skill):
     return osp.join(KITLIB, skill, f'{skill}.py')
 
 
+def kit_script(rel, *args, timeout=900):
+    """A kitlib script (rel to kitlib, e.g. bossy/kitbag.py) under this python -X utf8 -> ExeResult."""
+    import os.path as osp
+    from .paths import KITLIB
+    return run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, *re.split(r'[\\/]', rel)), *map(str, args)], timeout=timeout)
+
+
 def kit_cmd(skill, *args, timeout=900):
     """Another kit skill's .py entry (kit_entry) as a child -> ExeResult (out, err as the child wrote them)."""
-    return run_exe(python_exe(), ['-X', 'utf8', kit_entry(skill), *map(str, args)], timeout=timeout)
+    skill = KIT_ROLES.get(skill, skill)
+    return kit_script(f'{skill}/{skill}.py', *args, timeout=timeout)
 
 
 def run_probe(probe, timeout=20, key=''):

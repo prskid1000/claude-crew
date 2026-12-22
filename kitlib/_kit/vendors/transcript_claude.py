@@ -2,7 +2,7 @@
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
 
-Sections: L14-41 _tool_what · L44-46 _root · L49-95 _last · L98-101 _meta"""
+Sections: L14-36 _tool_what · L39-41 _root · L44-90 _last · L93-96 _meta"""
 import glob, os, re
 import os.path as osp
 
@@ -12,12 +12,7 @@ from ..status import _mtime, transcript_tail
 
 
 def _tool_what(u):
-    """Summarize tool invocation (delegating to crafty.lib.supervise_report.tool_what when available)."""
-    try:
-        from crafty.lib.supervise_report import tool_what
-        return tool_what(u)
-    except (ImportError, AttributeError):
-        pass
+    """What a tool call works on (board "Doing"): description, file tail, workflow / skill, search pattern, or masked command."""
     from ..log import mask
     i = u.get('input') or {}
 

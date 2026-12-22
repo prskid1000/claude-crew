@@ -586,6 +586,14 @@ def test_hidden_window_hits(mods):
     assert fl == (0x08000000 | 0x200 | 0x40 if os.name == 'nt' else 0) and not fl & 0x08   # never DETACHED_PROCESS; hidden-ok
 
 
+def test_layer_hits_flag_app_imports(mods):
+    """ARCH-LAYER: from / import / import_module of an app module hit; _kit, relative, comment and docstring lines miss."""
+    kt = mods[0]
+    src = ['"""from bossy.lib import x"""', 'from . import paths', 'from _kit.proc import git', '    from bossy.lib.kit_admin import f',
+           'import kitbag   # docs plugin', "m = importlib.import_module('crafty.lib.wt_pool')", '# from crafty import y', 'import crafty_x']
+    assert kt.layer_hits(kt.arch_lines('kitlib/_kit/a.py', '\n'.join(src)), {'bossy', 'crafty', 'kitbag'}) == [(4, 'bossy'), (5, 'kitbag'), (6, 'crafty')]
+
+
 def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
     """ui-check --open a,b: page_check opens each id after every load, before the clicks; a failed open is a finding (exit 1)."""
     kt, calls = mods[0], []

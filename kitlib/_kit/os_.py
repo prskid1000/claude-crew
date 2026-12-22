@@ -310,13 +310,13 @@ def spend(file):
     return {'spend': int(est / 4), 'model': '', 'estimated': True} if est > 0 else None
 
 
-def memo(cache, key, ttl_sec, getter):
-    """Memoize getter() result per cache key while younger than ttl_sec (None results are not cached)."""
+def memo(cache, key, ttl_sec, getter, keep_none=False):
+    """Memoize getter() result per cache key while younger than ttl_sec (None cached only with keep_none)."""
     c = cache.get(key)
     if c and time.time() - c['at'] < ttl_sec:
         return c['v']
     res = getter()
-    if res is not None:
+    if res is not None or keep_none:
         cache[key] = {'at': time.time(), 'v': res}
     return res
 

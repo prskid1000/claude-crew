@@ -5,14 +5,15 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / refused (land board) · 2 usage · 3 not run: land take queued, land board on a
 stopped train.
-Sections: L21-59 helpers · L62-78 health · L81-151 mirrors · L154-322 org layer · L325-414 browser policy · L417-612 impact gate ·
-  L615-714 prepush · L717-887 land · L890-1550 land train · L1553-1671 weekly tests · L1674-1701 state lint ·
-  L1704-1757 precommit · L1760-1939 health verb"""
+Sections: L22-60 helpers · L63-79 health · L82-152 mirrors · L155-323 org layer · L326-415 browser policy · L418-613 impact gate ·
+  L616-715 prepush · L718-864 land · L867-1527 land train · L1530-1648 weekly tests · L1651-1678 state lint ·
+  L1681-1734 precommit · L1737-1916 health verb"""
 import datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 from typing import Literal
 
 from _kit import cli, config, jsonio, locks, net, notes, paths, proc
+from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
 
 LAND = 'kit-land'
@@ -715,30 +716,6 @@ def commit_org_terms(revs, terms, root=None):
 
 
 # ---- land: one kit/* branch at a time rebases, tests and pushes main; FIFO lock entry with a board session (_kit.gate locks)
-def dir_tests_running(d, h=None):
-    """Return True if a live Python process is running `kit_tests.py` inside worktree d."""
-    if not d or not osp.isdir(d):
-        return False
-    want = osp.normcase(osp.abspath(osp.join(d, 'kitlib', 'tests', 'kit_tests.py')))
-    on = False
-    import psutil
-    for p in psutil.process_iter(['name']):
-        try:
-            if not re.match(r'(?i)^python', p.info['name'] or ''):
-                continue
-            args = [a for a in p.cmdline()[1:] if a.endswith('kit_tests.py')]
-            if args and any(osp.normcase(osp.abspath(a if osp.isabs(a) else osp.join(p.cwd(), a))) == want for a in args):   # cwd() can be denied
-                on = True
-                break
-        except (psutil.Error, OSError):
-            pass
-    if on and h is not None:
-        h['seen'] = paths.kit_stamp()
-        if h.get('graceLeft') is not None:
-            h['graceLeft'] = h['graceMin'] = None
-    return on
-
-
 def land_line(st):
     """Return active land lock queue: held holder followed by waiters sorted by timestamp."""
     held = (st.get('held') or {}).get(LAND)

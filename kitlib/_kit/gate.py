@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L22-160 memory · L163-327 gpu · L330-396 locks
+Sections: L22-170 memory · L173-337 gpu · L340-422 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -79,6 +79,16 @@ def free_gb():
     """Get-FreeGB: FreeGB on Windows, AvailGB elsewhere."""
     m = sys_mem()
     return m['FreeGB'] if os.name == 'nt' else m['AvailGB']
+
+
+def keep_free_gb(mem=None):
+    """The build gate's keep-free RAM floor (GB): CLAUDE_GATE_KEEP_FREE_GB, gate.keepFreeGB, else max(6, 15 % of RAM)."""
+    if os.environ.get('CLAUDE_GATE_KEEP_FREE_GB'):
+        return float(os.environ['CLAUDE_GATE_KEEP_FREE_GB'])
+    fixed = setting('gate.keepFreeGB')
+    if fixed is not None:
+        return float(fixed)
+    return float(max(6, round(float((mem or sys_mem()).get('TotalGB') or 0) * 0.15)))
 
 
 def gate_avail_gb(mem=None):
@@ -338,20 +348,36 @@ def lock_holder_ok(h):
     if not h.get('pid'):
         if not LAND_SWEEP:
             return True
-        try:
-            from bossy.lib.kit_admin import dir_tests_running   # Test-KitDirTestsRunning (area bossy)
-        except ImportError:
-            dir_tests_running = None
         from .leases import update_lease
-        return bool((dir_tests_running and dir_tests_running(str(h.get('dir') or ''), h)) or update_lease(h))
+        return bool(dir_tests_running(str(h.get('dir') or ''), h) or update_lease(h))
     if pid_alive(h['pid'], h.get('pidStart')):
         return True
-    d = gate_ledger()
-    for n in (os.listdir(d) if osp.isdir(d) else []):
-        o = read_json(osp.join(d, n)) if n.endswith('.json') else None
-        if isinstance(o, dict) and str(o.get('gate')) == str(h['pid']) and pid_alive(o.get('pid'), o.get('start')):
-            return True
-    return False
+    from .status import read_json_files
+    return any(isinstance(o, dict) and str(o.get('gate')) == str(h['pid']) and pid_alive(o.get('pid'), o.get('start')) for o in read_json_files(gate_ledger()))
+
+
+def dir_tests_running(d, h=None):
+    """Test-KitDirTestsRunning: a live python process runs worktree d's kit_tests.py; h (a lock holder): seen now, grace cleared."""
+    if not d or not osp.isdir(d):
+        return False
+    want = osp.normcase(osp.abspath(osp.join(d, 'kitlib', 'tests', 'kit_tests.py')))
+    on = False
+    import psutil
+    for p in psutil.process_iter(['name']):
+        try:
+            if not re.match(r'(?i)^python', p.info['name'] or ''):
+                continue
+            args = [a for a in p.cmdline()[1:] if a.endswith('kit_tests.py')]
+            if args and any(osp.normcase(osp.abspath(a if osp.isabs(a) else osp.join(p.cwd(), a))) == want for a in args):   # cwd() can be denied
+                on = True
+                break
+        except (psutil.Error, OSError):
+            pass
+    if on and h is not None:
+        h['seen'] = paths.kit_stamp()
+        if h.get('graceLeft') is not None:
+            h['graceLeft'] = h['graceMin'] = None
+    return on
 
 
 def lock_state():

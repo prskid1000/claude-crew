@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L45-61 coverage · L63-75 paths · L77-115 state · L116-295 the one name normaliser (owner 2026-11-25) · L297-412 kitlog ·
   L414-1119 load · L1121-1700 lint · L1702-2041 lint command · L2043-2173 audit · L2175-2207 registry · L2209-2266 runOn ·
-  L2268-2354 tools · L2356-3129 parity · L3131-3399 arch lint · L3401-3543 prose · L3545-3742 code · L3744-3984 sections ·
-  L3986-4061 budget · L4063-4339 migrate · L4341-4483 plugins · L4485-4678 state lint · L4680-4747 main"""
+  L2268-2354 tools · L2356-3129 parity · L3131-3412 arch lint · L3414-3556 prose · L3558-3755 code · L3757-3997 sections ·
+  L3999-4074 budget · L4076-4352 migrate · L4354-4496 plugins · L4498-4691 state lint · L4693-4760 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3197,6 +3197,13 @@ def wf_dead_paths(src, exists):
     return sorted(out)
 
 
+def layer_hits(lines, apps):
+    """[(line no, app module)] of arch_lines rows importing an app module (import / from / import_module / __import__)."""
+    alt = '|'.join(sorted(map(re.escape, apps), key=len, reverse=True)) or '(?!)'
+    rx = re.compile(rf'''^\s*(?:from|import)\s+({alt})\b|(?:import_module|__import__)\(\s*f?['"]({alt})\b''')
+    return [(n, m.group(1) or m.group(2)) for n, c, _ in lines if (m := rx.search(c))]
+
+
 def arch_lines(f, text):
     """[(line no, code without comment, raw line)] minus lines with `arch-ok: <why>` and lines inside legacy-defaults:start / :end."""
     cm = '#' if f.endswith('.py') else '//'
@@ -3325,6 +3332,12 @@ def arch_lint(k):
             if h:
                 probs.append(('ARCH-TEMP', f'{f}:{n}', f'OS temp "{h.group(0)[:30]}": _kit.paths tmp helpers, kitPath(\'tmp\') (node), '
                               'import kitbag (python tempfile then lands in <runtime>/tmp); an external tool\'s own temp: `arch-ok: <why>` on the line'))
+    # ARCH-LAYER: _kit is the bottom layer; an app import there (bossy, crafty, kitbag ...) runs app code from every entry
+    apps = {p[1] if len(p) > 3 else osp.splitext(p[2])[0] for f in k.files if (p := f.split('/'))[0] == 'kitlib' and len(p) > 2
+            and f.endswith('.py') and p[1] not in ('_kit', 'tests')}
+    for f in [f for f in code if f.startswith('kitlib/_kit/') and f.endswith('.py')]:
+        for n, mod in layer_hits(lines[f], apps):
+            probs.append(('ARCH-LAYER', f'{f}:{n}', f'_kit imports app module {mod}: move the code into _kit, or the app registers a callback (as cli.ON_ERROR)'))
     # ARCH-LESSON: tracked rules name a vendor or stack -> a rules/*.local.md; NOTE-ORG: <kit>/notes/ holds kit notes only:
     # a vendor / stack / runner word, an org-shaped name (lessonOrg) or a kit.local.json orgTerm -> the org level (the private org repo)
     lrx = word_rx([w for x in fams.values() if x.get('lesson') for w in x.get('words') or []])

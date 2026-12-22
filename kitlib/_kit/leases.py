@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L21-24 time · L27-72 holders · L75-371 leases
+Sections: L23-26 time · L29-73 holders · L76-362 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -11,7 +11,9 @@ from .clock import now as _now, parse as _dt
 from .jsonio import read_json, write_atomic
 from .locks import locked
 from .log import CALL, log_file, write_log
+from .os_ import memo
 from .proc import holder, pid_alive, pid_start
+from .status import read_json_files
 
 LIVE_CACHE = {}       # $script:KitLiveCache: key -> {at, v}, 15 s
 LEASE_LOG_MAX = 1 << 20   # leases.jsonl: newest half kept past it
@@ -64,7 +66,6 @@ def pause_at(ref=None):
     v = str(vals[0]) if vals else ''
     if not v:
         return None
-    from .status import read_json_files
     leaf = osp.basename(v)
     for p in read_json_files(paths.kit_path('pauses')) or []:
         if osp.basename(str(p.get('file') or p.get('_file') or '')) == leaf:
@@ -94,7 +95,6 @@ def agent_busy(agent):
     if not agent:
         return False
     from .gate import gate_ledger
-    from .status import read_json_files
     gl = gate_ledger()
     if any(str(x.get('owner') or '') == agent and pid_alive(x.get('pid'), x.get('start'))
            for x in (read_json_files(gl) or []) + (read_json_files(osp.join(gl, 'queue')) or [])):
@@ -104,20 +104,11 @@ def agent_busy(agent):
 
 def live_cached(k, fn):
     """Call fn() and memoize result per key for 15 s."""
-    c = LIVE_CACHE.get(k)
-    if not c or time.time() - c['at'] > 15:
-        c = LIVE_CACHE[k] = {'at': time.time(), 'v': fn()}
-    return c['v']
+    return memo(LIVE_CACHE, k, 15, fn, keep_none=True)
 
 
 def _json_dir(d):
-    out = []
-    for n in (os.listdir(d) if osp.isdir(d) else []):
-        if n.endswith('.json'):
-            o = read_json(osp.join(d, n))
-            if isinstance(o, dict):
-                out.append(o)
-    return out
+    return [o for o in read_json_files(d) if isinstance(o, dict)]
 
 
 def live(l):

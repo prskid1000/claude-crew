@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L36-85 hooks · L88-170 setup · L173-440 helpers · L443-633 reads · L636-1108 writes · L1111-1225 prior ·
-  L1228-1396 ask bugs
+Sections: L36-85 hooks · L88-170 setup · L173-433 helpers · L436-626 reads · L629-1101 writes · L1104-1214 prior ·
+  L1217-1385 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -381,15 +381,8 @@ def tr_none(i, what, change=None):
 
 def tr_none_all():
     """Return all task records stored in local tracker-none fallback directory."""
-    d = kit_path('tracker-none')
-    out = []
-    for n in sorted(os.listdir(d)) if osp.isdir(d) else ():
-        if n.endswith('.json'):
-            try:
-                out.append(json.loads(read_text(osp.join(d, n)) or 'null'))
-            except ValueError:
-                pass
-    return [o for o in out if isinstance(o, dict)]
+    from .status import read_json_files
+    return [o for o in read_json_files(kit_path('tracker-none')) if isinstance(o, dict)]
 
 
 def tr_none_note(o, t):
@@ -1168,15 +1161,11 @@ def prior_weight(hit, own_assignees):
 
 def sibling_tasks(task_id):
     """Find sibling launch-group tasks from 14-day launch history for current KIT_RUN -> {wave, tasks}."""
-    d, ids_out, wave = kit_path('launches'), [], False
-    for n in os.listdir(d) if osp.isdir(d) else ():
-        f = osp.join(d, n)
-        if not n.endswith('.json') or not osp.isfile(f) or time.time() - osp.getmtime(f) > 14 * 86400:
+    from .status import read_json_files
+    ids_out, wave = [], False
+    for rec in read_json_files(kit_path('launches'), max_age_hours=14 * 24):
+        if not isinstance(rec, dict):
             continue
-        try:
-            rec = json.loads(read_text(f) or 'null') or {}
-        except ValueError:
-            rec = {}
         if os.environ.get('KIT_RUN') and str(rec.get('run') or '') != os.environ['KIT_RUN']:
             continue
         at = rec.get('areaTasks')

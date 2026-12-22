@@ -2,13 +2,15 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L17-52 times · L55-171 workflows · L174-264 files · L267-367 transcripts · L370-472 cells
+Sections: L19-51 times · L54-170 workflows · L173-266 files · L269-409 transcripts · L412-514 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import datetime, fnmatch, glob, json, os, re, time
+import contextlib, datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
 
-from . import adapters, clock
+from . import adapters, clock, paths
+from .jsonio import read_json, write_atomic
 from .markdown import s_
+from .os_ import memo
 
 _JSON_MEMO = None   # $script:KitJsonMemo: on during one sweep (sweep_memo)
 _LIVE = {}          # Get-KitLiveCached: 15 s per key
@@ -41,10 +43,7 @@ def _mtime(p):
 
 
 def _live_cached(k, fn):
-    c = _LIVE.get(k)
-    if not c or time.time() - c[0] > 15:
-        c = _LIVE[k] = (time.time(), fn())
-    return c[1]
+    return memo(_LIVE, k, 15, fn, keep_none=True)
 
 
 def _stuck_min():
@@ -186,7 +185,10 @@ def read_json_files(d, filter_='*.json', max_age_hours=0):
         f = osp.join(d, n)
         if not fnmatch.fnmatch(n.lower(), filter_.lower()) or not osp.isfile(f):
             continue
-        st = os.stat(f)
+        try:
+            st = os.stat(f)
+        except OSError:   # removed since the listing (a gate ticket, a board row)
+            continue
         if old is not None and st.st_mtime <= old:
             continue
         m = was.get(f) if was else None
@@ -305,12 +307,52 @@ def transcript_kind(tool):
     return 'claude' if not tool else tool if adapters.load('transcript', tool) else 'none'
 
 
-def _tail_cached(kind, file):
-    try:
-        from crafty.lib.supervise_report import tail_cached
-        return tail_cached(kind, file)
-    except (ImportError, AttributeError):
-        return adapters.invoke('transcript', kind, 'last', {'file': file}) if file else None
+_TAILS = {'cache': None, 'dirty': False}   # transcript-tails: a claude transcript's parsed tail by size + write time
+
+
+def tail_cached(kind, f):
+    """The transcript adapter's last-state dict of file f (claude: cached per size + write time), or None."""
+    if kind != 'claude' or not f:
+        return adapters.invoke('transcript', kind, 'last', {'file': f}) if f else None
+    if _TAILS['cache'] is None:
+        c = read_json(paths.kit_path('transcript-tails'))
+        _TAILS['cache'] = c if isinstance(c, dict) else {}
+    if not osp.isfile(f):
+        return None
+    full = osp.abspath(f)
+    st = os.stat(full)
+    sig = f'{st.st_size}|{int(st.st_mtime * 10 ** 7) + 621355968000000000}'
+    c = _TAILS['cache'].get(full)
+    if c and str(c.get('sig')) == sig:
+        s = {'file': full, 'at': datetime.datetime.fromtimestamp(st.st_mtime), 'tool': str(c.get('tool') or ''), 'what': str(c.get('what') or ''),
+             'say': str(c.get('say') or ''), 'ended': bool(c.get('ended')), 'killed': False, 'version': str(c.get('version') or ''), 'outs': list(c.get('outs') or [])}
+        for o in s['outs']:
+            if osp.exists(o) and datetime.datetime.fromtimestamp(osp.getmtime(o)) > s['at']:
+                s['at'] = datetime.datetime.fromtimestamp(osp.getmtime(o))
+        return s
+    s = adapters.invoke('transcript', 'claude', 'last', {'file': f})
+    if not s:
+        return None
+    _TAILS['cache'][full] = {'sig': sig, 'tool': s.get('tool'), 'what': s.get('what'), 'say': s.get('say'), 'ended': bool(s.get('ended')),
+                             'version': s.get('version'), 'outs': list(s.get('outs') or []), 'seen': paths.kit_stamp()}
+    _TAILS['dirty'] = True
+    return s
+
+
+def save_tail_cache():
+    """Save-KitTailCache: a day unseen or a gone file dropped; written only when changed."""
+    if not _TAILS['dirty'] or _TAILS['cache'] is None:
+        return
+    old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+    for k in list(_TAILS['cache']):
+        seen = None
+        with contextlib.suppress(Exception):
+            seen = datetime.datetime.fromisoformat(str(_TAILS['cache'][k].get('seen')).replace('Z', '+00:00'))
+        if not seen or seen < old or not osp.exists(k):
+            _TAILS['cache'].pop(k)
+    with contextlib.suppress(Exception):
+        write_atomic(paths.kit_path('transcript-tails', create=True), json.dumps(_TAILS['cache'], separators=(',', ':')))
+        _TAILS['dirty'] = False
 
 
 def last_activity(tx, entry=None, tool=''):
@@ -318,7 +360,7 @@ def last_activity(tx, entry=None, tool=''):
     t = None
     if tx and osp.isfile(tx):
         fp = osp.abspath(tx)
-        t = _live_cached(f'tx:{fp}', lambda: _tail_cached(transcript_kind(tool), tx))
+        t = _live_cached(f'tx:{fp}', lambda: tail_cached(transcript_kind(tool), tx))
     ts = [d for d in (_dt(x) for x in ((t or {}).get('at'), (entry or {}).get('beat'))) if d is not None]
     return max(ts) if ts else None
 
