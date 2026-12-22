@@ -53,7 +53,7 @@ One store: `kitbag.py note` (no harness auto-memory). One fact per file; the sam
 
 - **Scope:** `--role` (the agents that load it), `--phase`, `--project`, `--repos` / `--paths`, `--when <setting>`; load `start`
   (step 0), `always` (every session), `path` (a Read or Edit of a matching file), `find` (only `note find`).
-- **Step 0:** `note inject --role <skill>`, capped at `notes.cap.start` tokens, highest rank first (`note why`: what it cut).
+- **Step 0:** `note inject --role <skill>`, capped at `notes.cap.start` tokens (owner-protected notes outside it), highest rank first (`note why`: what it cut).
 - **Save:** `note save "<fact>"` (`--replaces <id>`, `--protect` for owner words); an org term at level kit, a secret, or a
   rule not from the owner is refused.
 - /learny turns repeated `bossy.py learn` signals into a kit fix or a note; a retired note saved again flags a regression.

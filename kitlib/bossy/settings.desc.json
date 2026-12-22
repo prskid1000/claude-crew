@@ -678,7 +678,7 @@
   "naming.branchFormat": "Branch template ({type} {key} {task} {slug}); unset = kit form; no {key} = no kit key needed",
   "naming.branchTypes": "{type} word per branch type (feat, fix); fix's also marks bug-fix branches (map)",
   "naming.branchTypes.*": "{entry} = work type (feat, fix) -> its {type} word in branch names",
-  "notes.cap.start": "Step-0 note tokens per role (note inject); higher = more lessons, larger start load; cut protected rule fails lint START-BUDGET (tokens)",
+  "notes.cap.start": "Step-0 note tokens per role (note inject), owner-protected notes not counted; higher = more lessons, larger start load; cut protected rule fails lint START-BUDGET (tokens)",
   "org.repo": "Private org layer git URL; none = no layer; unset = first remote's <url>-org that answers",
   "pool.names": "Pool member names by slot (worktree, env lane, phone lane share one); past end: Bird<n>",
   "pool.wipRestore": "Paths test run rewrites that slot release restores instead of WIP-committing",

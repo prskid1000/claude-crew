@@ -82,8 +82,8 @@ def test_protected_rule_cut_is_reported(kit_conf):
     lines, cut = notes.start(['devy'])
     assert '- [own] nu xi omicron pi' in lines and [n['id'] for n in cut] == ['bind-b', 'a', 'tip']
     assert [x.split(']')[0][3:] for x in notes.start(['devy'], cap=10_000, max_=1)[0]] == ['bind-a', 'own']
-    _note('first', 'rho sigma', kind='rule', protect=True, source='owner', level='user')   # ranks first: its tokens leave bind-a no room
-    assert [n['id'] for n in notes.protected_cut(['devy'])] == ['bind-a', 'bind-b']
+    _note('first', 'rho sigma', kind='rule', protect=True, source='owner', level='user')   # ranks first: owner tokens sit outside the cap
+    assert [n['id'] for n in notes.protected_cut(['devy'])] == ['bind-b']   # bind-a keeps its room (CTX-BOSSY-NOTES)
     assert [x.split(']')[0][3:] for x in notes.start(['devy'], cap=10_000, max_=1)[0]] == ['first', 'own']   # owner lines use up the count too
     assert notes.protected_cut(['revy']) == []   # another role's rules never count
     for typo in ('12k', 0, True):   # a non-number or <= 0 falls back to the default, step 0 never crashes

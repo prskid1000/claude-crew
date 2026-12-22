@@ -308,7 +308,7 @@ def owner_text(n):
 
 def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='', over=None):
     """(lines step 0 prints, notes cut by the cap): start notes of the roles that load in folder <ws> (default: the kit's workspace) and whose
-    `when` holds (over: setting values that win, e.g. one mode's), ranked; owner-protected notes are never cut (max_ and cap bind the rest)."""
+    `when` holds (over: setting values that win, e.g. one mode's), ranked; owner-protected notes are never cut (max_ counts them, cap binds the rest)."""
     u = use(kit)
     top = live_notes(kit, ws)
     chk = {n['id']: when_check(n, kit, over) for n in top if n.get('when')}
@@ -317,7 +317,7 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
     cap = start_cap(kit) if cap is None else cap
     out, used, cut = [], 0, []
     for i, n in enumerate(cand):
-        keep = n.get('protect') and owner_text(n)   # the owner's protected words always print; they use up the cap the others share
+        keep = n.get('protect') and owner_text(n)   # the owner's protected words always print, outside the token cap (CTX-BOSSY-NOTES)
         miss = chk.get(n['id'], (True, []))[1]
         bd = n['body'].strip()   # a lesson: line 1 up to its first part; a protected rule: whole minus its reasons; protected owner words: whole
         one = (bd if owner_text(n) else rule_part(bd)) if n.get('protect') else WHY_PART.split(bd.split('\n')[0], 1)[0].rstrip()   # (ctxcut-5, revy-2318)
@@ -329,7 +329,7 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
             cut.append(cand[i])
             continue
         out.append(ln)
-        used += fmt.tokens(ln)
+        used += 0 if keep else fmt.tokens(ln)
     return out, cut
 
 
