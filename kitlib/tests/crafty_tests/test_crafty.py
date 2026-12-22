@@ -307,7 +307,7 @@ def test_wt_remove_name(module_kit, worktrees, monkeypatch):
              {'agent': 'k9', 'session': 'k9-s', 'run': 'kitty-9', 'status': 'working', 'beat': beat, 'joined': beat, 'worktrees': [str(r / 'wt' / 'c-2-outer')]})
     other, own = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'c-2-outer', *a, cwd=r / 'outer') for a in ([], ['-Session', 'k9-s']))
     assert other.returncode and 'claimed by live board agent k9' in ' '.join(other.out.split()) and own.returncode == 0 and not (r / 'wt' / 'c-2-outer').exists(), (other.out, own.out)
-    from _kit.proc import holder   # the child's host process is ours (python and shells are skipped): alone on it = its own, shared = -Session only
+    from _kit.proc import holder   # a shared host process: -Session only
     hp = holder()
     for n in ('h1', 'h2'):
         git(r / 'outer', 'worktree', 'add', '-q', '-b', n, str(r / 'wt' / n), check=False)
@@ -494,7 +494,7 @@ def test_gate_runs(module_kit, tmp_path, monkeypatch):
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', pos_out), pos_out
     assert max(map(len, long_out.splitlines())) < 400 and 'spec ' * 399 in (tmp_path / 'long.log').read_text(), long_out   # the echo is cut, the log is whole
-    fail_log = tmp_path / 'fail.log'   # a failed run prints the failing test, the first error with context, the tail and the path: never the whole log
+    fail_log = tmp_path / 'fail.log'   # a failed run prints the failing test and the log path, not the log
     fail_log.write_text('\n'.join([f'[INFO] build {i}' for i in range(100)] + ['[ERROR] testFoo(com.x.FooTest)  <<< FAILURE!', 'java.lang.AssertionError: expected 1 but was 2']
                                   + [f'[ERROR] at frame {i} error' for i in range(200)] + [f'[INFO] end {i}' for i in range(10)]))
     digest = kitfn('crafty.lib.check_stamps', 'run_digest', 'crafty')(str(fail_log), 1)
@@ -535,7 +535,7 @@ def test_check_exclusive_tests(module_kit, tmp_path):
     (lr / 'api' / 'C.java').write_text('C\n')
     save_git_repo(lr, 'i')
     local_cfg(module_kit, {'repos': [{'name': 'lr', 'checkout': str(lr), 'exclusiveTests': [{'dir': 'api', 'match': 'BaseDb', 'lock': 'db'}]}],
-                     'gate': {'keepFreeGB': 0}})   # the lock is under test, not the RAM floor: a busy machine must not queue it past the timeout
+                     'gate': {'keepFreeGB': 0}})   # tests the lock, not the RAM floor
     from conftest import clean_env
     env = clean_env(osp.join(osp.dirname(module_kit), 'home'), {'LOCK_LOG': str(log_), 'KIT_PARAM_GATE_WAITMINUTES': '5',
                                                           'KIT_PARAM_GATE_QUEUEPOLLSEC': '0.2'})   # zero-ish waits: a 15 s lock poll before
@@ -587,10 +587,10 @@ def test_gate_helpers(case, tmp_path, fake_exe):
 
 @pytest.mark.real
 def test_guard_adapter_note(tmp_path):
-    k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'], store=os.environ.get('KIT_TESTS_STORE'))   # .py linked: 7 MB less per run
+    k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'], store=os.environ.get('KIT_TESTS_STORE'))
     os.makedirs(tmp_path / 'home', exist_ok=True)
     na = osp.join(k, 'kitlib', 'crafty', 'adapters', 'note_test.py')
-    with open(na, 'w', encoding='utf-8') as fh:   # the Python adapter shape (_kit.adapters.register), loaded by kitlib/crafty/lib/guard.py load_guard_adapters
+    with open(na, 'w', encoding='utf-8') as fh:   # the Python adapter shape (_kit.adapters.register)
         fh.write("from _kit import adapters\nadapters.register('guard', 'note', {'check': lambda a: {'note': 'lease noted'} if 'notecmd' in a.get('cmd', '') else None})\n")
     gn = entry(k, 'crafty', 'guard', '-Json', '{"tool_name":"Bash","tool_input":{"command":"notecmd x"}}').out
     assert '"additionalContext":"lease noted"' in re.sub(r'([:,])\s+', r'\1', gn) and 'permissionDecision' not in gn
@@ -603,7 +603,7 @@ def test_lib_linked_worktree(git_kit, monkeypatch):
     fetch = kitfn('_kit.host', 'git_fetch', 'core')
     main = git_kit()
     set_json(osp.join(main, 'skills', 'crafty', 'kit.local.json'), {'tracker': {'type': 'jira'}, 'zz': [{'p': 'q'}]})
-    lw = git_kit.linked(main)   # the slot's one linked worktree, reset (a fresh `worktree add` wrote 10.7 MB per run)
+    lw = git_kit.linked(main)   # reset, not re-added (10.7 MB per run)
     git(main, 'remote', 'remove', 'origin')   # git_kit adds a reachable bare origin; this check needs none
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(lw))
     _kit.config.reload()
@@ -641,7 +641,7 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         out.append(str(crafty(module_kit, 'wt', 'push', '-Dir', g).returncode))
     assert re.search('^1 .*BEHIND 1: .*wt sync -Dir', out[0], re.S) and out[1] == out[3] == '0' and out[2].startswith('1 ')
     assert git(g, 'rev-parse', 'origin/f').stdout == git(g, 'rev-parse', 'f').stdout
-    from types import SimpleNamespace as NS   # wt sync caps the commits it replays (SYNC_MAX_COMMITS): over it refused with no rebase, at it still synced
+    from types import SimpleNamespace as NS   # over SYNC_MAX_COMMITS: refused, at it: synced
     from crafty.lib import wt as W
     (g / 'm9.txt').write_text('m\n')
     git(g, 'checkout', '-q', '-B', 'tmp', 'origin/main')
@@ -693,14 +693,14 @@ def test_tracker_flags(kit_env, capsys):
             assert tracker_verb._tracker(['bug', *no_parent, '-Key', 'qa-x', '-Name', 'n', '-Text', 't', '-Area', 'RM-API']) == 0
     assert tops == [(True, 'RM-API'), (True, 'RM-API')]   # -Area: the new [Bug]'s naming key
     specs = []
-    with pytest.MonkeyPatch.context() as mp:   # -List / -NewTask on the command line fill a -Spec create (the duplicate override reaches new_task)
+    with pytest.MonkeyPatch.context() as mp:   # -List / -NewTask fill a -Spec create
         mp.setattr(tracker_verb, 'publish_task_spec', lambda sp, **k: specs.append(sp) or {})
         assert tracker_verb._tracker(['create', '-Spec', json.dumps({'kind': 'bug', 'title': 't'}), '-List', 'L9', '-NewTask', 'other leg']) == 0
     assert specs and specs[0]['newTask'] == 'other leg' and specs[0]['list'] == 'L9'
     capsys.readouterr()   # the usage / {} lines above stay out of the printer captures below
     task = {'id': 'T1', 'name': 'Feature', 'status': 'open', 'url': 'u', 'assignees': ['a'],
             'subtasks': [{'id': 'S1', 'name': 's', 'status': 'open', 'url': 'su'}], 'description': 'x' * 1500}
-    with pytest.MonkeyPatch.context() as mp:   # summary-first printers: view / comments default to a summary, -Full the whole payload
+    with pytest.MonkeyPatch.context() as mp:   # view / comments: a summary; -Full: the payload
         mp.setattr(_tr, 'get_task', lambda i, fresh=False: dict(task))
         mp.setattr(_tr, 'get_comments', lambda i: [{'id': 'c1', 'user': 'u', 'date': 'd', 'text': 'y' * 700}])
         assert tracker_verb._tracker(['view', 'T1']) == 0
@@ -838,9 +838,9 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     with open(str(tmp_path / 'so.json'), 'w', encoding='utf-8') as h:
         h.write(json.dumps({'result': '', 'structured_output': {'ok': True}}))
     assert json.loads(lb.reply_of(str(tmp_path / 'so.json'))) == {'ok': True}
-    open(mine, 'w').write('{torn')   # an unreadable file: the rows this run knows are written back, never a one-row file
+    open(mine, 'w').write('{torn')   # unreadable: the known rows are written back
     assert sorted(lb.locked_update(mine, 't4', {}, {'t3': {}})) == ['t3', 't4'] and not osp.exists(mine + '.lock')
-    # -Shape production: the crew agent with its tools (refused by the deny-tool hook), the step's own schema, stored apart; a replay row never counts as done
+    # production: the crew agent and its schema; a replay row never counts as done
     set_json(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't1' / 'meta.json'), {'promptSha': 'p', 'role': 'checky:close'})
     set_json(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't1' / 'cloud.json'), {'ok': True, 'items': [{'id': 'a'}]})
     argvs.clear()
@@ -853,7 +853,7 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     assert open(argvs[0][argvs[0].index('--append-system-prompt-file') + 1], encoding='utf-8').read().startswith('Your whole reply is ONE JSON object')
     lb.cmd_score(argparse.Namespace(set='s', model='m~contract~s1', judge='off', ids=['t1'], roles=[]))   # score reads the shard as contract too
     assert 't1' in get_json(str(tmp_path / 'local-bench' / 's' / 'm_contract_s1' / 'score.json'))
-    # score: a client exit (11-13) fails the answer, a launcher refusal is infra; a count that differs fails the decision
+    # a client exit fails the answer, a launcher refusal is infra
     set_json(str(tmp_path / 'local-bench' / 's' / 'c' / 'results.json'), {'t1': {'rc': '11', 'sec': 1, 'promptSha': 'p'}, 't2': {'rc': '1', 'sec': 1, 'promptSha': 'p'}})
     lb.cmd_score(argparse.Namespace(set='s', model='c', judge='off', ids=[], roles=[]))
     sc = get_json(str(tmp_path / 'local-bench' / 's' / 'c' / 'score.json'))
@@ -864,7 +864,7 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
         set_json(str(tmp_path / 'local-bench' / 's' / f'q_s{n}' / 'results.json'), {'t2': {'rc': '0', 'sec': n, 'at': at, 'promptSha': 'p'}})
     assert lb.cmd_merge(argparse.Namespace(set='s', model='q', judge='off', ids=[], roles=[])) == 0
     assert get_json(str(tmp_path / 'local-bench' / 's' / 'q' / 'results.json'))['t2']['sec'] == 2
-    # runon -Write on a BOM kit.local.json keeps its units; build -Curate that finds no task keeps the set
+    # a BOM kit.local.json keeps its units; no task keeps the set
     units = {u: {'boot': False, 'by': 'x'} for u in ('devy', 'revy')}
     monkeypatch.setattr(lb, 'runon_units', lambda: units)
     kl = str(tmp_path / 'kit.local.json')
@@ -876,7 +876,7 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
     cur = argparse.Namespace(set='s', transcripts=str(tmp_path / 'tr'), keep='', curate=5, force=True, unfreeze=True, add=False, degrade='')
     assert lb.cmd_curate(cur) == 1 and osp.isfile(str(tmp_path / 'local-bench' / 's' / 'tasks' / 't1' / 'meta.json'))
     assert not osp.exists(str(tmp_path / 'local-bench' / 's.new'))
-    for n in range(1, 5):   # 4 revy runs with 1-4 tool calls: the set is replaced; level and why by rank in the unit, written once
+    for n in range(1, 5):   # the set is replaced; level and why by rank in the unit
         js = tmp_path / 'tr' / f'r{n}.jsonl'
         set_json(str(js)[:-len('.jsonl')] + '.meta.json', {'agentType': 'revy', 'description': 'review'})
         calls = [x for i in range(n) for x in ({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': f'u{i}', 'name': 'Bash', 'input': {'command': 'ls'}}]}},
