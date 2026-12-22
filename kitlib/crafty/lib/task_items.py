@@ -3,7 +3,7 @@ hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L21-61 helpers · L64-133 kinds · L136-221 the kit table (dec-60) · L224-421 naming (owner 2026-11-24) ·
   L424-477 branches · L480-737 tags (kitbag.py naming tags) · L740-928 items · L931-1027 move · L1030-1034 scopes ·
-  L1037-1056 moved
+  L1037-1058 moved
 """
 import contextlib, importlib, io, os, os.path as osp, re, sys
 
@@ -1036,15 +1036,17 @@ def tracked_scopes():
 
 # ---- moved: names now in task_status.py and task_files.py, loaded on first use (no import cycle)
 _MOVED = {
-    'crafty.lib.task_status': ('STATUS_ROLES', 'complete_status_write', 'failed_live', 'in_test_write', 'label_live',
-                               'missing_roles', 'open_subtasks', 'parent_status_target', 'role_names', 'scope_roles',
+    'crafty.lib.task_status': ('STATUS_EDGES', 'STATUS_RANK', 'STATUS_ROLES', 'cached_scope_roles', 'complete_status_write', 'failed_live', 'in_test_write', 'label_live',
+                               'missing_roles', 'open_subtasks', 'parent_status_target', 'promoted_live_check', 'role_names', 'scope_roles',
                                'scope_status', 'scope_watch', 'scopes_check', 'send_queued_status',
-                               'show_scope_roles', 'status_write', 'sync_tracker_parent', 'to_scope_roles',
+                               'show_scope_roles', 'status_edge', 'status_word', 'status_write', 'status_writer',
+                               'sync_tracker_parent', 'to_scope_roles', 'tracker_key',
                                'tracker_status_key', 'unmapped_status'),
-    'crafty.lib.task_files': ('assert_code', 'code_ok', 'format_task_order', 'held_line', 'resolve_legacy_gap',
+    'crafty.lib.task_files': ('FILE_LINK', 'assert_code', 'code_ok', 'format_task_order', 'held_line', 'legacy_fill',
+                              'resolve_legacy_gap',
                               'resolve_tracker_id', 'save_tracker_images', 'save_tracker_key', 'send_code_file',
                               'set_task_order', 'task_order', 'task_text_gaps', 'task_waits_on', 'track_line_stale',
-                              'tracker_files', 'tracker_image_file'),
+                              'tracker_files', 'tracker_image_file', 'urllib_host'),
 }
 
 

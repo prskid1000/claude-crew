@@ -46,7 +46,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `naming` | `kitbag.py naming` | `json v1` | keep |
 | `local-bench` | `localbench.py` | `dir v0` | keep |
 | `local-fallbacks` | `lib/local_model.py` | `jsonl v0: at unit why` | 30 d |
-| `pool-usage` | `lib/wt_pool.py` | `json v1: repos` | keep (samples 7 d) |
+| `pool-usage` | `lib/wt_sync.py` | `json v1: repos` | keep (samples 7 d) |
 | `disk-writes` | `bossy.py supervise` | `jsonl v0: at m k o + d` | 35 d |
 | `kit-tests-db` | `kitlib/tests/mysqld.py` | `json v0: server port key holders` | keep |
 | `kit-tests-history` | `kitbag.py tests` | `jsonl v0: at tr k a x + s c n` | age |
