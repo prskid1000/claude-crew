@@ -41,7 +41,7 @@ def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_p
                             '| K1 | web | high | defer | 2 | Fix \\| pipe |\n| | web | low | | | skipped |\n| K2 | api | | | | Plain |\n', encoding='utf-8')
     (b / 'run.json').write_text('{"agents": [{"id": "devy-web", "area": "web for task 86ab12", "note": "in the front repo"}, {"id": "devy-api"}]}', encoding='utf-8')
     (b / 'map.json').write_text('{"agents": [{"id": "devy-api", "task": "T9", "repo": "api"}]}', encoding='utf-8')
-    monkeypatch.setattr(task_rollup.config, 'value', lambda k, d=None: [{'name': 'shop-site', 'aliases': ['front']}] if k == 'repos' else d)
+    monkeypatch.setattr(task_rollup.config, 'value', lambda name, default=None, kit=None: [{'name': 'shop-site', 'aliases': ['front']}] if name == 'repos' else default)
     tri = task_rollup.read_triage(str(b))
     assert tri['source'] == 'a.md' and [(r['id'], r['area'], r['sev'], r['decision'], r['title']) for r in tri['rows']] == [
         ('K1', 'web', 'high', 'defer', 'Fix | pipe (ports 2)'), ('K2', 'api', '', 'fix', 'Plain')]
@@ -51,7 +51,7 @@ def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_p
     assert both['source'] == 'a.md + more.md' and [r['id'] for r in both['rows']] == ['K1', 'K2', 'M1']
     from crafty.lib import task_items
     synced = []
-    monkeypatch.setattr(task_items, 'sync_tracker_parent', lambda parent_id, reopen, dry_run: synced.append((parent_id, dry_run)) or (f'{parent_id} -> in progress' if parent_id == 'P1' else ''))
+    monkeypatch.setattr(task_items, 'sync_tracker_parent', lambda parent_id='', reopen=False, dry_run=False, **kw: synced.append((parent_id, dry_run)) or (f'{parent_id} -> in progress' if parent_id == 'P1' else ''))
     assert task_rollup.status_sweep(task='P1') == ['WOULD SET P1 -> in progress', 'track rollup -Status: 1 parent(s) read, 1 to change (dry run: add -Apply)']
     assert task_rollup.status_sweep(task='P2', apply=True) == ['track rollup -Status: 1 parent(s) read, 0 changed'] and synced[-1] == ('P2', False)
     with pytest.raises(cli.Stop):

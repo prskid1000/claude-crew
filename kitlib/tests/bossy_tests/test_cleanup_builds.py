@@ -65,7 +65,7 @@ def test_gone_removes_read_only_files(tmp_path):
     assert [cleanup.pyc_over(str(tmp_path / 'pyc'), mb) for mb in (1, 2, 0)] + [cleanup.pyc_over(str(tmp_path / 'none'), 1)] == [True, False, False, False]
 
 
-def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkeypatch, capsys):
+def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkeypatch, capsys, tmp_path):
     """cleanup -DryRun: an orphan build cache, a stale pytest temp, the worktree sweep's actions listed, nothing removed, no
     mark written; -IfDue within 20 h of the last real run does nothing."""
     import json, os, types
@@ -79,14 +79,15 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
         for q in (p, os.path.dirname(p), os.path.dirname(os.path.dirname(p))):
             os.utime(q, (old, old))
     sweep = []
+    monkeypatch.setattr(cleanup.tempfile, 'gettempdir', lambda: str(tmp_path / 'ostmp'))   # never walk the host's temp
     monkeypatch.setattr(cleanup, '_live_builds', lambda dirs: {'live'})
-    monkeypatch.setattr(cleanup, 'root_strays', lambda kit, lo: [])
+    monkeypatch.setattr(cleanup, 'root_strays', lambda kit, local_only=(): [])
     monkeypatch.setattr(cleanup.hooks, 'run', lambda *a, **k: [])
-    monkeypatch.setattr(cleanup.util, 'kit_cmd', lambda area, args: sweep.append(args) or types.SimpleNamespace(code=0, out=json.dumps(
+    monkeypatch.setattr(cleanup.util, 'kit_cmd', lambda script, args, timeout=900: sweep.append(args) or types.SimpleNamespace(code=0, out=json.dumps(
         {'actions': [{'bytes': 2 ** 20, 'why': 'idle worktree', 'path': 'W:/wt/a'}], 'kept': ['W:/wt/b'], 'notes': []})))
-    monkeypatch.setattr(cleanup.proc, 'run_exe', lambda exe, args, timeout=0: types.SimpleNamespace(code=0, out='would delete notes:n1\n'))
+    monkeypatch.setattr(cleanup.proc, 'run_exe', lambda exe, args=(), timeout=60, **kw: types.SimpleNamespace(code=0, out='would delete notes:n1\n'))
     from bossy.lib import storage
-    monkeypatch.setattr(storage, 'log_caps', lambda actions, dry, gone, size: ([], 0))
+    monkeypatch.setattr(storage, 'log_caps', lambda actions, dry_run=False, gone=None, size=None: ([], 0))
     assert cleanup.cleanup(dry_run=True, detail=True) == 0
     out = capsys.readouterr().out
     for why in ('build cache of a removed checkout > 2 h', 'pytest temp in a build cache > 2 h', 'idle worktree', 'forgotten items past retention'):

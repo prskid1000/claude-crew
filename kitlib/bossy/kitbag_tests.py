@@ -1108,7 +1108,7 @@ def prefix_problems(files, texts, runner_text=''):
             pkg = TEST_FOLDERS.get(p[2]) or (p[2][:-6] if p[2].endswith('_tests') else '')
             if not any(name[5:-3] == m.strip('_') or name[5:-3].startswith(m.strip('_') + '_') for m in mods.get(pkg, ()) if m != '__init__'):
                 out.append(('NAME-TESTPREFIX', f, f'{name}: tests mirror kitlib: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py for kitlib/<pkg>/../<module>.py '
-                                                  f'(core: kitlib/_kit, runner: kitlib/tests; conftest.py header)'))
+                                                  f'or skills/<pkg>/scripts/<module>.py (core: kitlib/_kit, runner: kitlib/tests; conftest.py header)'))
         try:
             tree = ast.parse(texts.get(f) or '')
         except SyntaxError:

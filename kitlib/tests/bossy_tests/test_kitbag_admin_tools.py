@@ -432,7 +432,7 @@ def test_setup_lists_install_gaps_and_hook_faults(tmp_path, mods, monkeypatch):
     answers = {'config': '', 'rev-parse': str(ex), 'ls-files': ''}
     monkeypatch.setattr(pt, 'git', lambda k, *a, **kw: (0, 'hidden.txt' if a[0] == 'ls-files' and a[-1].endswith('hidden.txt') else answers[a[0]], ''))
     monkeypatch.setattr(pt, 'local_config', lambda k, f: {'localOnly': ['x.json', 'y.json'], 'tracker': {'type': 'jira'}})
-    monkeypatch.setattr(pt, 'kit_path', lambda n, kit=None: str(rt / n))
+    monkeypatch.setattr(pt, 'kit_path', lambda name, create=False, kit=None: str(rt / name))
     runs = []
     monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: runs.append(a) or (1, '', 'boom'))
     for v in ('KIT_TRACKER_TYPE', 'JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN'):

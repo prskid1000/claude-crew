@@ -19,12 +19,12 @@ MODULES = ('lib', 'binary', 'managed', 'web', 'runtime')   # skills/reversy/scri
 @pytest.fixture(scope='module')
 def rv():
     """The reversy modules by their own import names (`import lib`), other tests' same-named modules put back after."""
-    saved = {n: sys.modules.pop(n, None) for n in MODULES}
+    saved, path = {n: sys.modules.pop(n, None) for n in MODULES}, list(sys.path)
     sys.path.insert(0, SCRIPTS)
     try:
         return types.SimpleNamespace(**{n: importlib.import_module(n) for n in MODULES})
     finally:
-        sys.path.remove(SCRIPTS)
+        sys.path[:] = path   # lib.py adds kitlib/bossy itself; kitbag and _kit stay loaded, as the session kitbag fixture loads them
         for n in MODULES:
             sys.modules.pop(n, None)
             if saved[n] is not None:

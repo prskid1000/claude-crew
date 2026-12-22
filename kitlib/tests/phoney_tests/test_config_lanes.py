@@ -44,6 +44,6 @@ def test_snapshot_flag_keeps_a_fresh_golden_snapshot_only(cfg, monkeypatch):
 def test_avd_elsewhere_finds_the_lanes_avd_on_other_ports(cfg, monkeypatch):
     procs = [{'CommandLine': 'emulator -avd Pixel_Own -port 5560'}, {'CommandLine': 'qemu-system -avd Pixel_Own -port 5556'},
              {'CommandLine': 'emulator @Pixel_Own'}, {'CommandLine': 'emulator -avd Pixel_Own2 -port 5562'}, {'CommandLine': None}]
-    monkeypatch.setattr(config, 'sys_procs', lambda rx: procs)
+    monkeypatch.setattr(config, 'sys_procs', lambda name='', no_command_line=False: procs)
     assert [p['CommandLine'] for p in config.avd_elsewhere(cfg['lanes'][1])] == ['emulator -avd Pixel_Own -port 5560', 'emulator @Pixel_Own']
     assert config.emu_procs(5556) == [procs[1]]

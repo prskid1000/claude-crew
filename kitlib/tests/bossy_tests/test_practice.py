@@ -71,7 +71,7 @@ def test_prep_counts_candidates_and_probes_and_writes_only_when_not_dry(kit_env,
     import json, os
     from bossy.lib import practice
     cand = {'kind': 'chat', 'n': 3, 'days': 2, 'scope': 'user', 'roles': ['devy'], 'when': ['bug'], 'text': 'MR first'}
-    monkeypatch.setattr(practice, 'mine', lambda: [dict(cand)])
+    monkeypatch.setattr(practice, 'mine', lambda now=None, least=None, topic=None: [dict(cand)])
     monkeypatch.setattr(practice, 'probes', lambda targets: [{'target': 'staging', 'state': 'agrees', 'line': 'PATTERN staging', 'extra': 1}])
     monkeypatch.setattr(practice, 'probe_cands', lambda pr: [])
     called = []

@@ -32,7 +32,7 @@ def test_events_capture_off_stop_needs_out_and_writes_the_sidecar(tmp_path, monk
     c = {'adb': 'adb', 'events': False, 'out': str(tmp_path)}
     monkeypatch.setattr(ev, 'swarm_config', lambda: c)
     calls, stopped = [], []
-    monkeypatch.setattr(ev, 'exe', lambda exe, args, **kw: calls.append(args) or [])
+    monkeypatch.setattr(ev, 'exe', lambda path, args=(), timeout=120, cwd=None: calls.append(args) or [])
     monkeypatch.setattr(ev, 'stop_process', stopped.append)
     ev.events('start', serial='emulator-5554')
     assert 'lane event capture is off' in capsys.readouterr().out and not calls

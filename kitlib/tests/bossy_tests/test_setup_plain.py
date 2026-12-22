@@ -128,7 +128,7 @@ def test_restore_keeps_newer_files_and_refuses_paths_outside_the_kit(tmp_path, m
         for name in ('skills/x.local.json', 'skills/new.json'):
             z.writestr(zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0)), 'backup')
     monkeypatch.setattr(setup_check, '_root', lambda: str(kit))
-    monkeypatch.setattr(setup_check.params, 'param', lambda k: None)
+    monkeypatch.setattr(setup_check.params, 'param', lambda key, default=None, context='': default)
     monkeypatch.setattr(setup_check, 'open_backup', lambda p: shutil.copyfile(p, tmp_path / 'open.zip'))
     assert setup_check.restore_local(str(src)) == 1
     assert (kit / 'skills' / 'x.local.json').read_text() == 'backup' and (kit / 'skills' / 'new.json').read_text() == 'disk'
