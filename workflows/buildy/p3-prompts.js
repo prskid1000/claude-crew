@@ -96,7 +96,7 @@ Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before
 }
 function ciPrompt(r, a) {
  return `STEP: run exactly this Bash command${STEP_BG(true)} and return its JSON output (fields done, findings) as printed. Nothing else.${STEP_OWN}${PATHS}
-CLAUDE_AGENT='ci-${a.id}' python -X utf8 ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
+CLAUDE_AGENT='ci-${a.id}' python -X utf8 ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -Findings
 Repeat while "done": false (3 runs at most); return the last JSON.`
 }
 // ---- ship-prompt: merge order and holds

@@ -110,7 +110,7 @@ async function debateOrAsk(a, d, ph, plain) {
 // producers open: consumers wait
 async function waitMerged(wait, label, tries = WAIT_SLICES) {
  for (let t = 0; t < tries && wait.length; t++) {
-  const w = await runStep(`python -X utf8 ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes 9 -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true })
+  const w = await runStep(`python -X utf8 ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes ${PIPE_MIN} -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true })
   let st
   try { st = JSON.parse((w && w.output) || '').mrs || [] } catch (e) { break }
   for (const s of st) if (s.status === 'merged') MERGED_SEEN.add(nu(s.mr))
@@ -143,7 +143,7 @@ async function ship(a, x) {
   if (!reg || !reg.ok || !/merge-after:/.test(reg.output)) return { ...x, mergeOrderHeld: true, shipFindings: [BLOCK(open, `Merge order not registered (${reg ? reg.output : 'the step returned nothing'}): nothing merged.`, `bossy.py track add -Task <id> -MergeAfter '${pairs.join(',')}', then devtools.py merge`)] }
  }
  const go = async () => { const s = await agent(shipPrompt(a, x.report), { label: `ship:${a.id}`, phase: 'Fix', schema: REPORT, agentType: 'devy', ...pick('ship'), effort: 'low' })
-  if (s) await waitMerged(s.mrs.filter((m) => m.mergeState === 'SCHEDULED' && isSerial(m)), `merge-wait:${a.id}`, 7)
+  if (s) await waitMerged(s.mrs.filter((m) => m.mergeState === 'SCHEDULED' && isSerial(m)), `merge-wait:${a.id}`, MERGE_SLICES)
   return s }
  const r3 = await (open.some(isSerial) ? (LINE = LINE.then(go, go)) : go())
  if (!r3) { say(a, `WARNING ship agent returned nothing - MRs not scheduled`); return x }

@@ -3022,7 +3022,7 @@ def workflow_config(run_args, leaf=''):
             if isinstance(md[k], str) and md[k] and md[k] not in ('fast', 'balanced', 'strong', 'inherit') and not k.endswith('Effort'):
                 md[k] = ov['model']
     wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in process_gates.process_docs() if d.get('key') == 'testing-doc']),
-          'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries'))}
+          'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries')), 'maxHandoffs': {'buildy': _i(param('buildy.maxHandoffs')), 'testy': _i(param('qa.maxHandoffs'))}, 'retestShare': param('qa.retestShare'), 'brokenShare': param('qa.brokenShare'), 'intermittentAttempts': _i(param('qa.intermittentAttempts'))}
     if ro:
         wc['runOn'] = ro
     if leaf:

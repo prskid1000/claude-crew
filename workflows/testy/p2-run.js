@@ -26,6 +26,8 @@ function takeConfig(out) {
  const c = jl('CONFIG', out); takeCommon(c, ARGS0.config || {})
  if (c.qaLanes && typeof c.qaLanes === 'object' && Object.keys(c.qaLanes).length) QL = c.qaLanes
  if (typeof c.intermittentRx === 'string' && c.intermittentRx) { try { INTERMITTENT = new RegExp(c.intermittentRx, 'i') } catch (e) { log(`WARNING: qa.intermittentRx is no regex (${e.message}): the default stays`) } }
+ const n = (v, d) => (Number.isFinite(v) ? v : d)   // a CONFIG without the key keeps the default
+ HANDOFFS = n((c.maxHandoffs || {}).testy, HANDOFFS); RETEST_SHARE = n(c.retestShare, RETEST_SHARE); BROKEN_SHARE = n(c.brokenShare, BROKEN_SHARE); FLAKY_RUNS = n(c.intermittentAttempts, FLAKY_RUNS)
 }
 function takeSteps() {   // after takeConfig (STEPS)
  VERIFY = stepOn('steps.test.verify', null, 'on'); LEARN = { on: true, off: false, auto: 'auto' }[stepOf('steps.test.learn', null, 'on')]
@@ -95,6 +97,7 @@ let VERIFY = true, LEARN = true, AUDIT = true, STRONG = true, RETEST = true, CLE
 // local items: we own the env, so NOT_TESTED is never final
 const LOCALENV = (it) => (it && it.localEnv) || R.localEnv || ''
 let ENV_FIX_CYCLES = 2   // ask.envFixCycles (takeSteps); args.envFixCycles pins it
+let HANDOFFS = 3, RETEST_SHARE = 0.25, BROKEN_SHARE = 0.5, FLAKY_RUNS = 5   // takeConfig: qa.maxHandoffs, qa.retestShare, qa.brokenShare, qa.intermittentAttempts
 let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300)))   // 1 min slices: one decide wait -MaxMinutes 1 per step
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
@@ -273,7 +276,7 @@ ${finds || '(none)'}`
 // the tester's count, else 5 for flaky-looking FAILs (qa.intermittentRx)
 let INTERMITTENT = /time[d ]?out|took too long|\b50[234]\b|cold[- ]start|stall|intermittent|flak|busy|rate[- ]limit/i
 function attemptsNeeded(c) {
- return Math.max(c.attempts || 1, INTERMITTENT.test(`${c.observed || ''} ${c.what_was_done || ''}`) ? 5 : 1)
+ return Math.max(c.attempts || 1, INTERMITTENT.test(`${c.observed || ''} ${c.what_was_done || ''}`) ? FLAKY_RUNS : 1)
 }
 
 function verifyPrompt(it, fails, L) {
@@ -359,13 +362,13 @@ async function runItem(it, idx, L) {
  const stop = (r) => { say(it, `skipped: ${skipWhy(r)}`); return { code: it.code, skipped: true, reason: skipWhy(r) } }
  if (res && res.skipped) { if (!skipWhy(res)) return { code: it.code, error: 'skipped twice with no reason: no ALREADY line' }; return stop(res) }
  let written = res && JSON.parse(JSON.stringify(res))   // what results.json holds (scoped testers write results-retry.json)
- for (let h = 0; res && res.handoff && h < 3; h++) {   // budget handoff -> a fresh tester
+ for (let h = 0; res && res.handoff && h < HANDOFFS; h++) {   // budget handoff -> a fresh tester
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
   if (paused(more)) return stop(more)
   res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: mergeFindings(res, more) } : { ...res, handoff: '' }
  }
- if (RETEST && (!res || ntShare(res) > 0.25) && !(await late(phase))) {   // steps.test.retestUntested
+ if (RETEST && (!res || ntShare(res) > RETEST_SHARE) && !(await late(phase))) {   // steps.test.retestUntested
   say(it, `${res ? Math.round(ntShare(res) * 100) + '% NOT_TESTED' : 'no result'} — re-running${res ? ' only those' : ''}`)
   // owner 2026-11-19: a retest re-runs only NOT_TESTED checks
   const open = res ? retryIds(res) : [], full = !open.length   // no result or no checks: the whole guide again
@@ -443,7 +446,7 @@ async function runItem(it, idx, L) {
   retried = true
  }
  if (await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
- const broken = ntShare(res) > 0.5 && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
+ const broken = ntShare(res) > BROKEN_SHARE && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
  if (broken) say(it, broken)   // held below
  const envFixOpen = !!LOCALENV(it) && res.checks.some(retryable)
  if (envFixOpen) say(it, `ENV-FIX UNRESOLVED (${envFix ? `${envFix.state}, ${envFix.cycles} cycle(s)` : 'no cycle'}): results held, not failedTesting - the coordinator decides (bossy E4)`)
