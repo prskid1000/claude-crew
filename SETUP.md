@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
 Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-123 Layers ·
-  L125-145 Wiring · L147-166 Presets · L168-182 Services inventory · L184-199 Org layer · L201-205 Backup and restore of layer 0
+  L125-146 Wiring · L148-167 Presets · L169-183 Services inventory · L185-200 Org layer · L202-206 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
