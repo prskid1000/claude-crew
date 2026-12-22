@@ -5,7 +5,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area learny. Exit codes: pytes
 import json
 import os.path as osp
 
-from bossy.lib import outcomes, usage
+from bossy.lib import outcomes
 
 
 def _st(res, typ, role, err='', at='2026-12-05T10:00', mrs=()):
@@ -45,7 +45,7 @@ def test_step_failure_groups_types_and_actions():
 
 
 def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
-    no = lambda out, typ='': usage.step_outcome({'ok': False, 'output': out}, typ)
+    no = lambda out, typ='': outcomes.step_outcome({'ok': False, 'output': out}, typ)
     assert no('NO-WORD proof B-T1,run-1: no answered record. Relayed text is no word', 'none-word') == 'pass'   # a probe's 'no'
     assert no('devy-a: no lease held\ndevy-a-x: no lease held', 'release') == 'pass' and no('RECORDED buildy.js run-1 (fnv 9d660847)\nSUM ab', 'record-args-retry') == 'pass'
     w = 'WAITING prepare still running (pid 4, log x.log): run the same command again'
@@ -63,25 +63,25 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     assert no('OQ1 is still open. It needs the owner answer on dec-run-planner.', 'spike') == 'wait' and no('OQ1 open, no decision', 'spike') == 'fail'
     assert no('1. answered (A)\n2. open: the owner decides on dec-scope-2', 'spike') == 'wait'   # every line answered or waiting on a decision
     assert no('1. not answered: Read denied on the brief path (brief cites dec-scope-1)', 'spike') == 'fail'
-    assert usage.step_outcome({'ok': False, 'error': 'x', 'output': 'NO-WORD a'}, 'none-word') == 'fail' and usage.step_outcome({'ok': True}) == 'empty'
+    assert outcomes.step_outcome({'ok': False, 'error': 'x', 'output': 'NO-WORD a'}, 'none-word') == 'fail' and outcomes.step_outcome({'ok': True}) == 'empty'
     rs = [{'label': 'close:T1', 'result': 'fail', 'err': 'T1 not published'}, {'label': 'close-retry:T1', 'result': 'pass'},
           {'label': 'close:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close-retry:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close:T3', 'result': 'pass'},
           {'label': 'ship:A1', 'result': 'fail'}, {'label': 'ship:A1@redo2', 'result': 'pass'}, {'label': 'test:T4', 'result': 'fail'}, {'label': 'test:T4~retry1', 'result': 'pass'}]
-    assert [s['result'] for s in usage.retried_ok(rs)] == ['pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'pass', 'pass', 'pass'] and rs[0]['err'] == ''
+    assert [s['result'] for s in outcomes.retried_ok(rs)] == ['pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'pass', 'pass', 'pass'] and rs[0]['err'] == ''
     assert rs[0]['retried'] == 'T1 not published' and rs[5]['retried'] == 'fail' and 'retried' not in rs[2]   # the first try's error stays
-    lp = usage.retried_ok([{'label': 'decide:B1', 'result': 'fail', 'err': 'kit guard crashed'}, {'label': 'decide:B1', 'result': 'wait'}])   # a wait slice ran on
+    lp = outcomes.retried_ok([{'label': 'decide:B1', 'result': 'fail', 'err': 'kit guard crashed'}, {'label': 'decide:B1', 'result': 'wait'}])   # a wait slice ran on
     assert lp[0]['result'] == 'wait' and lp[0]['retried'] == 'kit guard crashed'
     row = lambda i, ss: {'run': 'r', 'id': i, 'label': 'r', 'topic': '', 'mandate': [], 'qaName': '', 'tasks': [], 'mrAll': [], 'kind': 'test', 'started': i, 'status': 'ended',
                          'state': 'ended', 'lastAt': i, 'at': i, 'steps': ss}
-    m = usage.merge_folders([row('1', [{'label': 'close:T4', 'result': 'fail', 'err': 'e'}]), row('2', [{'label': 'close:T4', 'result': 'pass'}])])   # resumed: a later folder's pass
+    m = outcomes.merge_folders([row('1', [{'label': 'close:T4', 'result': 'fail', 'err': 'e'}]), row('2', [{'label': 'close:T4', 'result': 'pass'}])])   # resumed: a later folder's pass
     assert [s['result'] for s in m['steps']] == ['pass', 'pass'] and m['resumed'] == 1
     f = lambda i, at, lk, rs='': dict(row(i, []), started=at, _lk=lk, _rs=rs)   # a reused run name: one row per launch, its resumes join it
-    gl = usage.run_launches([f('wf_new', '2026-12-18T10:07', ['self-b']), f('wf_old', '2026-12-14T15:48', ['self-a']), f('wf_res', '2026-12-15T21:04', ['self-a']),
+    gl = outcomes.run_launches([f('wf_new', '2026-12-18T10:07', ['self-b']), f('wf_old', '2026-12-14T15:48', ['self-a']), f('wf_res', '2026-12-15T21:04', ['self-a']),
                              f('wf_mid', '2026-12-16T01:00', ['self-c']), f('wf_brief', '2026-12-16T02:00', [], 'wf_old')])
     assert [[r['id'] for r in x] for x in gl] == [['wf_old', 'wf_res', 'wf_brief'], ['wf_mid'], ['wf_new']] and all('_lk' not in r for x in gl for r in x)
     import datetime as dt
     wc, lr = dt.datetime(2026, 12, 14, 15, 48).astimezone(), [{'_file': 'self-x', 'fnv': 'AB', 'run': 'R', 'at': '2026-12-14T15:40:00'}]
-    assert usage.launch_keys(lr, 'r', 'ab', wc) == ['self-x'] and usage.launch_keys([dict(lr[0], at='2026-12-18T10:07:00')], 'r', 'ab', wc) == []   # rewritten by a later launch
+    assert outcomes.launch_keys(lr, 'r', 'ab', wc) == ['self-x'] and outcomes.launch_keys([dict(lr[0], at='2026-12-18T10:07:00')], 'r', 'ab', wc) == []   # rewritten by a later launch
     g = outcomes.step_failure_groups([{'run': 't-2', 'steps': [dict(rs[0], role='checky', type='close', at='2026-12-05T10:00')]}])
     assert len(g) == 1 and g[0]['result'] == 'retried' and g[0]['action'].startswith('friction:') and outcomes.failed_steps(outcomes.MIN, [{'steps': [dict(s, at='2026-12-05T10:00') for s in rs]}]) == 5
 

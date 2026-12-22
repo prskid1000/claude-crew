@@ -13,9 +13,9 @@ def test_failed_agent_names_its_last_words(tmp_path):
     rows = [{'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'working'}]}}, {'type': 'assistant', 'message': {'content': 'Not logged in · Please run /login'}},
             {'type': 'api-request-blob', 'message': {'role': 'system', 'content': [{'type': 'text', 'text': 'sys'}]}}, {'type': 'user', 'message': {'content': 7}}]
     f.write_text('\n'.join(json.dumps(r) for r in rows) + '\n', encoding='utf-8')
-    assert usage.failed_end(str(f)) == 'Not logged in · Please run /login' and usage.failed_end(str(tmp_path / 'none.jsonl')) == ''
+    assert outcomes.failed_end(str(f)) == 'Not logged in · Please run /login' and outcomes.failed_end(str(tmp_path / 'none.jsonl')) == ''
     f.write_text(json.dumps({'type': 'user', 'message': {'content': [{'type': 'text', 'text': '[Request interrupted by user]'}]}}) + '\n', encoding='utf-8')
-    assert usage.failed_end(str(f)).startswith('[Request interrupted by user')
+    assert outcomes.failed_end(str(f)).startswith('[Request interrupted by user')
 
 
 def test_usage_pass_over_a_workflow_folder_releases_its_lock(kit_env, tmp_path, monkeypatch):

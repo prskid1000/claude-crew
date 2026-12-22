@@ -63,8 +63,8 @@ def media_config(kit=None):
     cfg = merge(DEFAULTS, conf.get('media') or {})
     if os.environ.get('KIT_MEDIA_CONFIG'):
         cfg = merge(cfg, load_json(os.environ['KIT_MEDIA_CONFIG'], {}) or {})
-    if (conf.get('models') or {}).get('override'):   # segment vidys follow the owner's dated override (bossy usage: the one reader)
-        from bossy.lib.usage import model_override
+    if (conf.get('models') or {}).get('override'):   # segment vidys follow the owner's dated override (bossy budget: the one reader)
+        from bossy.lib.budget import model_override
         if ov := model_override():
             cfg['vidy'] = dict(cfg['vidy'], model=ov['model'])
     return cfg

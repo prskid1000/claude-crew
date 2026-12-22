@@ -742,7 +742,7 @@ function mock(label) {
   case 'route': return { ok: true, output: JSON.stringify({ digest: '/ws/.claude/<runtime>/logs/retros/digest-kit.md', kit: 3, areas: [{ area: 'bossy', digest: '/ws/.claude/<runtime>/logs/retros/digest-bossy.md', n: 2 }], judges: 2, booked: 4, pending: 1, dropped: 0, faults: 0, ask: '' }) }
   case 'judge': case 'land': return { applied: ['x'], proposedForApproval: ['fix y [g-00000001]'], rejected: [], report: 'r.md' }
   case 'record-args': case 'record-args-retry': case 'record-args-verify': {   // launch -Self's lines + their SUM (FNV-1a, as the workflows check it)
-   const ln = 'BUDGET {"cap":0,"estimate":0,"stopAt":0.8}\nCONFIG {"roles":{"api":"producer","app":"consumer"},"qaLanes":{"web":{"kind":"web","parallel":5,"followUp":"app"},"api":{"kind":"api","parallel":5,"followUp":"app"},"app":{"kind":"app","devices":"android"}},"results":' + (process.argv[3] || '[]') + '}'   // results: pokey RESULTS, as usage.workflow_config (testy refuses a CONFIG without them)
+   const ln = 'BUDGET {"cap":0,"estimate":0,"stopAt":0.8}\nCONFIG {"roles":{"api":"producer","app":"consumer"},"qaLanes":{"web":{"kind":"web","parallel":5,"followUp":"app"},"api":{"kind":"api","parallel":5,"followUp":"app"},"app":{"kind":"app","devices":"android"}},"results":' + (process.argv[3] || '[]') + '}'   // results: pokey RESULTS, as launch.workflow_config (testy refuses a CONFIG without them)
    let h = 0x811c9dc5; for (let i = 0; i < ln.length; i++) { h ^= ln.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
    return { ok: true, output: `RECORDED\n${ln}\nSUM ${h.toString(16).padStart(8, '0')}` } }
   default: return 'ok'

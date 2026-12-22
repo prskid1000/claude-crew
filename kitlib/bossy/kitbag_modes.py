@@ -195,7 +195,7 @@ def repin_live():
     """After a mode use: each live run (board) re-resolves its pinned steps from the new layers -> LIVE lines (owner decision 2 = A:
     agents spawned from now get them, a running agent keeps its own; buildy's gates reload once, at its first Review)."""
     from _kit import jsonio, locks
-    from bossy.lib.usage import workflow_steps
+    from bossy.lib.launch import workflow_steps
     out = []
     for run in sorted(board_live('run')):
         try:

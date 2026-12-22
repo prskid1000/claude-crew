@@ -205,7 +205,7 @@ def check(j, out):
 
 def ask_line(tf, ctx, first, every, cache):
     """The CONTEXT-CHECK line at first tokens, then every `every`: one per threshold and transcript (a lock: parallel calls ask
-    once); None when not due. Also bossy.py board beat's (usage.ctx_check_line: tools without this hook)."""
+    once); None when not due. Also bossy.py board beat's (usage_context.ctx_check_line: tools without this hook)."""
     if first <= 0 or every <= 0 or ctx < first:
         return None
     th = first + every * ((ctx - first) // every)

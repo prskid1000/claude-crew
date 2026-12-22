@@ -77,10 +77,10 @@ def test_rule_that_cannot_pick_passes_to_the_next(kit_env, monkeypatch):
 
 
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
-    from bossy.lib import decide, decide_rules, outcomes, usage
+    from bossy.lib import decide, decide_rules, launch, outcomes
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})
-    assert usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in usage.workflow_config({}, 'testy.js')
-    assert [usage.workflow_config({}, 'testy.js')[k] for k in ('prepareWaitSec', 'prepareRuns')] == [600, 10]   # qa.prepare* defaults
+    assert launch.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in launch.workflow_config({}, 'testy.js')
+    assert [launch.workflow_config({}, 'testy.js')[k] for k in ('prepareWaitSec', 'prepareRuns')] == [600, 10]   # qa.prepare* defaults
     # key unset: approved auto rules that waive the local proof
     rules = [{'id': 'rule-env', 'status': 'approved', 'auto': True, 'question': 'Local env / screen tests today?', 'answer': 'waive local tests, merge on unit tests + review'},
              {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'question': 'waive local loop', 'answer': 'yes'},
@@ -93,7 +93,7 @@ def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
     monkeypatch.setattr(decide_rules, 'read_standing_rules', lambda: rules)
     monkeypatch.setattr(decide_rules, 'person_id', lambda: 'owner')
     kit_conf({})
-    assert outcomes.local_waiver_rules() == ['rule-env'] and usage.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-env'
+    assert outcomes.local_waiver_rules() == ['rule-env'] and launch.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-env'
     rec = lambda rid: decide._rule_fill({'rule': rid, 'gate': '', 'item': 'B-T1', 'question': ''})
     assert rec('rule-env') == '' and all(rec(x).startswith('REFUSED') for x in ('rule-css', 'rule-deploy', 'rule-no', 'rule-prod', 'rule-scope', 'rule-other'))
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-css, rule-guide'}}})   # a named list wins

@@ -7,11 +7,11 @@ Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L23-155 helpers · L158-440 outcomes · L443-753 summary · L756-791 retro due · L794-824 collisions · L827-919 decisions ·
-  L922-1090 run end · L1093-1616 decision loops · L1619-1724 params · L1727-1817 ci tasks · L1820-1884 planned · L1887-1932 qa ·
-  L1935-1961 moved
+Sections: L24-156 helpers · L159-441 outcomes · L444-754 summary · L757-792 retro due · L795-825 collisions · L828-920 decisions ·
+  L923-1091 run end · L1094-1617 decision loops · L1620-1725 params · L1728-1818 ci tasks · L1821-1885 planned · L1888-1933 qa ·
+  L1936-2036 step results · L2039-2065 moved
 """
-import datetime, functools, glob, importlib, json, math, os, re, sys, time
+import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
 
 from _kit import config, fmt, host, jsonio, locks, log, markdown, os_, params, paths, proc
@@ -19,6 +19,7 @@ from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
 from bossy.lib import util
+from bossy.lib.util import parse_at
 
 # ---- helpers: time, parsing, cross-area calls
 MIN = datetime.datetime(1970, 1, 2, tzinfo=datetime.timezone.utc)   # [datetime]::MinValue (a log read from the start)
@@ -1930,6 +1931,109 @@ def qa_days(now=None, days=7, stats_from=None):
     sm = lambda rs, k: sum(x[k] for x in rs)
     return {'days': [{'day': d, 'pass': sm(list(rs.values()), 'pass'), 'fail': sm(list(rs.values()), 'fail'), 'nt': sm(list(rs.values()), 'nt'), 'oos': sm(list(rs.values()), 'oos'),
                       'runs': list(rs.values())} for d, rs in by_day.items()], 'causes': causes}
+
+
+# ---- step results: a workflow step's outcome, a failed agent's last words, launch groups and resumed-run merges (moved from usage.py)
+def step_empty(r):
+    """Return True if a step result contains no fields besides `ok` or only blank values."""
+    if not isinstance(r, dict):
+        return False
+    return not [k for k, v in r.items() if k != 'ok' and v is not None and (not isinstance(v, str) or v.strip())]
+
+
+# ok=false, no error and no error line is no failed step (owner 2026-12-09): a wait slice (decide PENDING, a new ask, envy / pokey
+# WAITING), or, on its own step type, a probe's 'no' (decide check NO-WORD; release: every line 'no lease held') or a success (RECORDED)
+STEP_FAIL_LINE = r'(?m)\b(FAILED|ERROR|REFUSED|MISMATCH|MISSING|Traceback)\b|^\s*error\b'
+STEP_NOT_FAILED = (('wait', None, r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b|WAITING\b)'),
+                   ('wait', ('none-word',), r'(?m)^\s*NO-WORD id \S+ .*: no answered record'),   # the cited decision is still open
+                   ('wait', ('spike',), r'(?i)\A(?:[^\n]*(?:(?<!not )\banswered\b|\b(?:owner|decide|decision)\b[^\n]*\bdec-[\w-]+)[^\n]*(?:\n|\Z))+\s*\Z'),   # buildy spike: every open one waits on a decide id
+                   ('pass', ('none-word',), r'(?m)^\s*NO-WORD (?!id\b)'),   # NO-WORD id <id> answered otherwise: refused, a real failure
+                   ('pass', ('release',), r'\A(\s*[\w.-]+: no lease held\b[^\n]*(\n|\Z))+\s*\Z'),
+                   ('wait', ('record-args',), r'(?m)^\s*LIVE (?:BEHIND )?\S+'),   # the live clone lags: deferred, relaunch once it is pulled (no runs live), no failure
+                   ('pass', ('record-args', 'rule-waiver'), r'(?m)^\s*RECORDED \S+'))
+
+
+def step_outcome(r, typ=''):
+    """Return a workflow step's result from its structured output: wait | pass | fail | empty. typ: the step type (label head)."""
+    out, typ = str(r.get('output') or ''), re.sub(r'-(retry|verify)$', '', str(typ))
+    if r.get('ok') is False and not r.get('error') and not re.search(STEP_FAIL_LINE, out):
+        hit = next((k for k, types, rx in STEP_NOT_FAILED if (not types or typ in types) and re.search(rx, out)), '')
+        if hit:
+            return hit
+    return 'fail' if r.get('error') or r.get('ok') is False else 'empty' if step_empty(r) else 'pass'
+
+
+def failed_end(f, tail=65536):
+    """A failed agent's last words from its transcript tail (the harness's error, e.g. 'Not logged in', or a person's interrupt); ''."""
+    try:
+        with open(f, 'rb') as fh:
+            fh.seek(max(0, os.path.getsize(f) - tail))
+            lines = fh.read().decode('utf-8', 'replace').splitlines()
+    except OSError:
+        return ''
+    for ln in reversed(lines):
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
+            d = json.loads(ln)
+            if d.get('type') not in ('assistant', 'user'):   # api-request-blob rows hold the system prompt
+                continue
+            c = (d.get('message') or {}).get('content')
+            t = c if isinstance(c, str) else ' '.join(str(x.get('text') or '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
+            if t.strip():
+                return re.sub(r'\s+', ' ', t).strip()
+    return ''
+
+
+def launch_keys(launch, run, fnv, wc):
+    """Launch-record files of a folder known by its RECORDED line: same run and fnv, written by 30 min after the folder was made (a later
+    same-args launch rewrites the file: no longer this folder's)."""
+    return [str(x['_file']) for x in launch if x.get('_file') and str(x.get('fnv')).lower() == str(fnv).lower() and str(x.get('run')).lower() == str(run).lower()
+            and (parse_at(x.get('at')) or wc) <= wc + datetime.timedelta(minutes=30)]
+
+
+def run_launches(runs):
+    """Workflow folders -> one list per launch (owner 2026-12-18: a run name is reused across launches): by start, a folder joins a group
+    of its name only when it shares a launch record (`_lk`) or resumes it (`_rs`: the `.resume.md` brief's stem, a folder id or the run
+    name: its group, else the name's last); keys popped."""
+    by_name, out = {}, []
+    for r in sorted(runs, key=lambda r: str(r['started'])):
+        lk, stem = set(r.pop('_lk', None) or []), paths.slug(str(r.pop('_rs', '') or '')).lower()
+        gs = by_name.setdefault(str(r['run']), [])
+        hit = next((g for g in gs if lk & g[0]), None) or (stem and (next((g for g in gs if stem in {paths.slug(x['id']).lower() for x in g[1]}), None) or (gs or [None])[-1]))
+        if hit:
+            hit[0] |= lk
+            hit[1].append(r)
+            continue
+        gs.append([lk, [r]])
+        out.append(gs[-1][1])
+    return out
+
+
+def retried_ok(rs):
+    """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass (a later
+    wait round only: wait), `retried` its error."""
+    base = lambda s: re.sub(r'-retry(?=$|[:@~])|~(retry|wait)\d*|@(redo\d*|up)\b', '', str(s.get('label') or ''))
+    for i, s in enumerate(rs):
+        later = {x.get('result') for x in rs[i + 1:] if base(x) == base(s)}
+        if s.get('result') == 'fail' and later & {'pass', 'wait'}:   # a later wait round: still waiting, no pass claimed
+            s['result'], s['retried'], s['err'] = 'pass' if 'pass' in later else 'wait', str(s.get('err') or 'fail'), ''
+    return rs
+
+
+def merge_folders(g):
+    """One run = one row: a resumed run's workflow folders (oldest first) merge; a retry that passed in a later folder clears the failure."""
+    from bossy.lib.usage import _f, _i, _roles_line, _with_split
+    if len(g) == 1:
+        return g[0]
+    nw, ss = g[-1], retried_ok([s for r in g for s in r['steps']])
+    sum_of = lambda p: int(sum(_f(r.get(p)) for r in g))
+    mx = lambda p: sorted(str(r.get(p) or '') for r in g)[-1]
+    cs0 = [r['cost'] for r in g if r.get('cost') is not None]
+    return _with_split({'run': nw['run'], 'id': nw['id'], 'ids': [r['id'] for r in g], 'resumed': len(g) - 1, 'label': nw['label'], 'topic': nw['topic'], 'mandate': nw['mandate'],
+                        'qaName': nw['qaName'], 'tasks': list(dict.fromkeys(t for r in g for t in r['tasks'] if t)), 'mrAll': list(dict.fromkeys(m for r in g for m in r['mrAll'] if m)),
+                        'kind': nw['kind'], 'started': g[0]['started'], 'status': nw['status'], 'state': nw['state'], 'lastAt': mx('lastAt'),
+                        'cap': max(_i(r.get('cap')) for r in g), 'spent': max(_i(r.get('spent')) for r in g), 'tok': sum_of('tok'), 'cost': round(sum(cs0), 2) if cs0 else None,
+                        'wall': sum_of('wall'), 'roles': _roles_line(ss), 'done': sum_of('done'), 'total': sum_of('total'),
+                        'merged': len({m for s in ss for m in s.get('mrs') or [] if m}), 'items': max(_i(r.get('items')) for r in g), 'loop': sum_of('loop'), 'at': mx('at'), 'steps': ss}, ss)
 
 
 # ---- moved: standing rules now in decide_rules.py, the learny step and the issue ledger in learny.py, loaded on first use (no import cycle)

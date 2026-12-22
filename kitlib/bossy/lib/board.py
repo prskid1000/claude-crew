@@ -3,13 +3,14 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L17-391 helpers · L394-604 check · L607-684 verbs"""
-import glob, json, os, re, sys, time, uuid
+Sections: L18-393 helpers · L396-606 check · L609-686 verbs · L689-795 handoffs"""
+import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, clock, config, jsonio, leases, locks, paths, proc
+from _kit import cli, clock, config, jsonio, leases, locks, paths, proc, status
 from bossy.lib import hooks, sessions, util
+from bossy.lib.util import fparam, parse_at, read_json_files
 
 MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')   # $script:KitMsgKinds (lib/supervise_resources.py)
 
@@ -103,8 +104,8 @@ def warnings(me, act):
 
 
 def _print(act):
-    from bossy.lib import usage
-    util.emit(usage.show_board_rows(act))
+    from bossy.lib import budget
+    util.emit(budget.show_board_rows(act))
 
 
 def _set(path, **kv):
@@ -192,8 +193,8 @@ def _join_locked(a, d, stale):
         except Exception as e:
             notes.append(re.sub(r'^kitbag\.py naming check run \S+: ', '', str(e)))
     agent = agent or typ
-    from bossy.lib import usage
-    mn = usage.model_note()
+    from bossy.lib import budget as bud
+    mn = bud.model_note()
     notes += [mn] if isinstance(mn, str) and mn else list(mn or [])
     pushed = osp.splitext(supervise_report.inbox_file(agent))[0] + '.pushed'
     if osp.exists(pushed):
@@ -263,13 +264,13 @@ def _join_locked(a, d, stale):
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
               joined=joined, beat=paths.kit_stamp('stored', now), pid=os.getpid(), pidStart=proc.pid_start(os.getpid()), **(proc.holder() or {}),
               callerSession=os.environ.get('CLAUDE_CODE_SESSION_ID', ''))   # the session that spawned it: the dashboard's session group with no transcript
-    bg = usage.budget(tool=a['tool'], model=a['model'], role=me['type']) or {}
+    bg = bud.budget(tool=a['tool'], model=a['model'], role=me['type']) or {}
     me.update(tool=bg.get('tool'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'), spend=None)
     mf = osp.join(d, f'{tok}.json')
     with locks.locked(mf):
         jsonio.write_state(mf, me)
-    lin, heir = usage.run_lineage, usage.area_heir
-    hos = [h for h in (usage.handoffs(1e6, tok) or [])
+    lin, heir = run_lineage, area_heir
+    hos = [h for h in (handoffs(1e6, tok) or [])
            if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me)]
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or now)
@@ -286,7 +287,7 @@ def _join_locked(a, d, stale):
     if typ == 'coordinator' or not act:
         _print(act)
     else:   # a crew join: its run's peers one line per run, other runs counted
-        util.emit(usage.show_board_rows(near, brief=True)) if near else print('board: nobody else in your run')
+        util.emit(bud.show_board_rows(near, brief=True)) if near else print('board: nobody else in your run')
         groups = {}
         for e in far:
             k = str(e.get('run') or '')
@@ -352,9 +353,10 @@ def _beat(a, d, stale):
     sp = os_.spend(tf) if tf else None
     if tf and not sp and not me.get('transcript'):
         _set(f, transcript=tf)
-    from bossy.lib import supervise_resources, usage
+    from bossy.lib import supervise_resources
     if sp:
-        budget = usage.budget
+        from bossy.lib import budget as bud, usage_context
+        budget = bud.budget
         bg = budget(model=sp['model'], role=me.get('type')) if sp.get('model') and sp['model'] != me.get('model') else \
             {k: me.get(k) for k in ('budget', 'handoff', 'model', 'capBy')}
         _set(f, transcript=tf, spend=sp.get('spend'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'))
@@ -362,7 +364,7 @@ def _beat(a, d, stale):
         if bg.get('handoff') and sp.get('spend', 0) >= bg['handoff']:
             ho = sessions.handoff_line(me, s, f"spend {sp.get('spend')} >= {bg['handoff']}")
         else:   # Claude Code: its hook asked first (one record)
-            util.emit(usage.ctx_check_line(tf, sp.get('spend'), (budget(model=bg.get('model'), role=me.get('type')) or {}).get('design')))
+            util.emit(usage_context.ctx_check_line(tf, sp.get('spend'), (budget(model=bg.get('model'), role=me.get('type')) or {}).get('design')))
     if not ho and tf:
         ih = sessions.instr_handoff(me, s, tf, f'{f}.cx')
         if str(ih or '').startswith('HANDOFF'):
@@ -393,12 +395,12 @@ def _beat(a, d, stale):
 
 # ---- check: a worktree's one writer, or a CONTEXT-CHECK answer
 def _check(a, d, stale):
-    from bossy.lib import usage
+    from bossy.lib import usage_context
     if a['decision']:
         if not a['ctx'] or not a['reason']:
             miss = ' and '.join(f for f, v in (('-Reason', a['reason']), ('-Ctx', a['ctx'])) if not v)
             raise cli.Stop(f'board check -Decision continue|handoff -Reason <why> -Ctx <key> [-Session <token>]: {miss} missing', usage=True)
-        cr = usage.set_ctx_check(a['ctx'], a['decision'], a['reason'], osp.join(d, f"{a['session']}.json") if a['session'] else '')
+        cr = usage_context.set_ctx_check(a['ctx'], a['decision'], a['reason'], osp.join(d, f"{a['session']}.json") if a['session'] else '')
         util.emit(cr)
         return 1 if str(cr or '').startswith('board check: no ') else 0
     if not a['worktree']:   # omitted: the linked kit worktree the caller stands in (never the main checkout)
@@ -682,3 +684,112 @@ def release(agent: list = None, reason='agent finished', force: bool = False):
     out += list(supervise_resources.release_agent(list(kept), reason, keep=('slot', 'env')) or []) if kept else []
     util.emit(out)
     return 1 if any(re.search(r': FAILED ', str(x)) for x in out) else 0
+
+
+# ---- handoffs: a budget handoff and its successor
+def _items(s):
+    return sorted(x for x in re.split(r'[,\s]+', str(s or '')) if x)
+
+
+def run_lineage(ho, row):
+    """Return True if two rows share a run or same type and area on a suffixed lineage."""
+    strip = lambda r: re.sub(r'(?<=\d)[a-z]$', '', str(r or ''))
+    return str(row.get('run')) == str(ho.get('run')) or bool(ho.get('run') and ho.get('type') and row.get('type') == ho.get('type') and str(row.get('area') or '') == str(ho.get('area') or '')
+                                                                and strip(row.get('run')) == strip(ho.get('run')))
+
+
+def area_heir(ho, row):
+    """Return True if another agent of the same type works on the same area, items, or worktree within a run."""
+    from bossy.lib.usage import _l
+    return (str(row.get('run')) == str(ho.get('run')) and row.get('agent') != ho.get('agent') and (not ho.get('type') or not row.get('type') or row['type'] == ho['type'])
+            and ((str(ho.get('area') or '') and str(row.get('area') or '') == str(ho['area'])) or (str(ho.get('items') or '') and _items(row.get('items')) == _items(ho['items']))
+                 or any(w and w in _l(row.get('worktrees')) for w in _l(ho.get('worktrees')))))
+
+
+def handoffs(hours=48, except_='', close=False):
+    """Collect open handoffs and close completed ones (`continuedBy: 'closed: <why>'`)."""
+    rows, tr = read_json_files(paths.kit_path('board')), None
+    n = util.now()
+    out = []
+    for ho in rows:
+        bt = parse_at(ho.get('beat'))
+        if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
+            continue
+        succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
+                                     or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r))
+                                    and r.get('session') != except_ and r.get('session') != ho.get('session') and r.get('joined') and parse_at(r['joined']) and parse_at(r['joined']) > bt)]
+        if succ:
+            continue
+        if tr is None:
+            tr = jsonio.read_tracking() or {}
+        why = handoff_done(ho, rows, tr, except_)
+        if why and close and ho.get('_file'):
+            util.update_entry(ho['_file'], lambda x, w=why: dict(x, continuedBy=f'closed: {w}'))
+        if not why:
+            out.append(ho)
+    return out
+
+
+def _unmerged(run):
+    from bossy.lib.usage import _git
+    return _git('branch', '--list', '--no-merged', 'origin/main', f'kit/{run}').strip()
+
+
+def handoff_done(ho, rows, tr, except_=''):
+    """Determine why a handoff has no remaining work to continue, or '' if still open."""
+    from bossy.lib.usage import _l
+    tasks = (tr or {}).get('tasks') or {}
+    its = _items(ho.get('items'))
+    if not its and ho.get('handoffBrief'):
+        try:
+            with open(ho['handoffBrief'], encoding='utf-8', errors='replace') as fh:
+                hd = fh.readline()
+        except OSError:
+            hd = ''
+        its = [t for t in tasks if re.search(('(?i)(?:tasks?\\s+|#)' if re.fullmatch(r'\d+', str(t)) else '(?<![A-Za-z0-9-])') + re.escape(str(t)) + '(?![A-Za-z0-9-])', hd)]
+    if its and all(tasks.get(t) and (tasks[t].get('done') or tasks[t].get('allMergedAt') or re.fullmatch(r'closed|promoted|inTest|merged', str(tasks[t].get('status') or ''))) for t in its):
+        return f"items {','.join(its)} merged"
+    bt = parse_at(ho.get('beat'))
+    if ho.get('run'):
+        lr = [x for x in read_json_files(paths.kit_path('launches'), 'self-*.json') if str(x.get('run')) == str(ho['run'])]
+        if not [x for x in lr if not x.get('completed') or x.get('next') or x.get('budgetStopped')] and [x for x in lr if parse_at(x.get('completed')) and bt and parse_at(x['completed']) >= bt]:
+            return f"run {ho['run']} finished"
+    within = lambda r: r.get('joined') and parse_at(r['joined']) and bt and bt < parse_at(r['joined']) < bt + datetime.timedelta(hours=6)   # param-ok: handoff successor window
+    nx = sorted((r for r in rows if r.get('session') != ho.get('session') and r.get('session') != except_ and ho.get('subject') and r.get('type') == ho.get('type')
+                 and str(r.get('subject') or '') == str(ho['subject']) and within(r)), key=lambda r: str(r.get('joined')))
+    if nx:
+        return f"{nx[0].get('agent')} continued"
+    wts = [w for w in _l(ho.get('worktrees')) if w]
+    ho_its = ','.join(sorted(its))
+    lin = sorted((r for r in rows if r.get('session') != ho.get('session') and r.get('session') != except_ and r.get('type') == ho.get('type') and r.get('status') == 'left'
+                  and not r.get('handoffBrief') and within(r)
+                  and ((ho.get('run') and re.fullmatch(re.escape(str(ho['run'])) + r'-\d+', str(r.get('run') or ''))) or re.fullmatch(re.escape(str(ho.get('agent'))) + r'-\d+', str(r.get('agent') or ''))
+                       or (ho.get('type') == 'kitty' and any(w and w in wts for w in _l(r.get('worktrees')))) or (ho_its and ','.join(_items(r.get('items'))) == ho_its))), key=lambda r: str(r.get('joined')))
+    if lin and not (ho.get('type') == 'kitty' and ho.get('run') and _unmerged(ho['run'])):
+        return f"{lin[0].get('agent')} ({lin[0].get('run')}) reported"
+    if ho.get('type') == 'kitty' and ho.get('run') and wts and not [w for w in wts if osp.exists(w)] and not _unmerged(ho['run']):
+        return f"kit/{ho['run']} landed"
+    return ''
+
+
+def handoff_by_workflow(hh):
+    """Return True while a workflow run managing this handoff is still live."""
+    t = str(hh.get('transcript') or '')
+    m = re.search(r'[\\/]workflows[\\/](wf_[^\\/]+)[\\/]agent-[^\\/]+\.jsonl$', t)
+    if not m:
+        return False
+    wid, wd = m.group(1), osp.dirname(t)
+    if not osp.exists(wd):
+        return False
+    sf = osp.join(osp.dirname(osp.dirname(osp.dirname(wd))), 'workflows', f'{wid}.json')
+    if osp.exists(sf):
+        st = str((jsonio.read_json(sf) or {}).get('status') or '')
+        if st and st != 'running':
+            return False
+    sm = 3 * fparam('supervise.stuckMinutes')
+    bt = parse_at(hh.get('beat'))
+    if not bt or (util.now() - bt).total_seconds() / 60 >= sm:
+        return False
+    own = [x for x in read_json_files(paths.kit_path('launches'), 'self-*.json') if re.match(r'^self-(buildy|testy)-', osp.basename(x.get('_file', ''))) and str(x.get('run')) == str(hh.get('run')) and not x.get('completed')]
+    lw = status.workflow_last_write(wd)
+    return bool(own) and (util.now() - parse_at(lw)).total_seconds() / 60 < sm

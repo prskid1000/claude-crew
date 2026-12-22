@@ -11,7 +11,7 @@ from helpers import kitfn, set_json
 
 
 def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
-    from bossy.lib import usage
+    from bossy.lib import usage_context as usage
     st = {'cx': {**usage.new_context_rec(), 'top': ['90000|1|huge.log'], 'last': 1000, 'add': [0] * 8, 'rr': [0, ''], 'w': [0] * 6}, 'role': 'devy', 'label': 'devy-1', 'tf': 'D:/t/agent-1.jsonl', 'result': 'running'}
     now = datetime.datetime.now(datetime.timezone.utc)
     for status, seen in (('active', True), ('left', False)):
@@ -25,7 +25,7 @@ def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25:
 def test_reread_meter_counts_unchanged_results_only(kit_env):
     # a re-shot screen under one name and a failed Read are no re-reads (the guard's count); the same body three times is
     import json
-    from bossy.lib import usage
+    from bossy.lib import usage_context as usage
     cx = usage.new_context_rec()
 
     def read(n, body, err=False):
@@ -52,7 +52,7 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
 def test_context_categories_of_commands_and_paths(kit_env):
     """build (4): kit_tests.py only when python runs it; a build whose output is cut, filed or silent pastes no log; instructions (0): only
     the call's own note inject / kit doc reads; an item's guide is task input, other run files kit data."""
-    from bossy.lib import usage
+    from bossy.lib import usage_context as usage
     assert [usage.context_cmd_cat(c) == 4 for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
                                                     'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
     for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; tail -5 lint.txt', 'mvn test &>out.log',
@@ -68,7 +68,7 @@ def test_context_categories_of_commands_and_paths(kit_env):
 def test_context_tip_rows_parse_on_the_page(kit_env):
     """The hover card draws the carried lines as a table: each parses with the page's ROW regex, a 1B+ value too; a stat tile keeps its B."""
     import re
-    from bossy.lib import usage
+    from bossy.lib import usage_context as usage
     cx = usage.new_context_rec()
     js = ss.POPOVER_JS_BODY
     row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
@@ -98,7 +98,7 @@ def test_wait_meter_counts_wait_turns_with_their_cache(kit_env):
 @pytest.mark.real
 def test_context_fix_counts_from_its_reflog_day(kit_env):
     # a context fix counts from when this clone's HEAD got it (reflog), not its commit date: older agents ran the old categories
-    from bossy.lib import usage
+    from bossy.lib import usage, usage_context
     from helpers import git
     src = osp.join(osp.dirname(kit_env), 'origin')
     g = lambda d, *a, **e: git(d, *a, env=e)
@@ -109,11 +109,11 @@ def test_context_fix_counts_from_its_reflog_day(kit_env):
         g(src, 'commit', '-q', '--allow-empty', '-m', m, GIT_COMMITTER_DATE=at)
         g(str(kit_env), 'pull', '-q', '--ff-only', src, 'HEAD')   # the clone gets each today
     assert usage._live_since('HEAD') > '2020-01-02' and usage._live_since('HEAD~1').startswith('2019')   # older than the reflog: its commit time
-    assert usage._git('log', '-1', '-E', f'--grep={usage.CTX_FIX_GREP}', '--format=%s').strip() == 'fix(context,tracker): x'   # a multi-scope fix counts
+    assert usage._git('log', '-1', '-E', f'--grep={usage_context.CTX_FIX_GREP}', '--format=%s').strip() == 'fix(context,tracker): x'   # a multi-scope fix counts
 
 
 def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
-    from bossy.lib import usage
+    from bossy.lib import board as usage
     ho = {'agent': 'briefy-5', 'run': '', 'type': 'briefy', 'session': 's1', 'beat': '2026-12-09T11:41:00Z', 'handoffBrief': 'resume-r1.md', 'joined': '2026-12-09T11:00:00Z'}
     nx = {'agent': 'briefy-5', 'run': 'r1', 'type': 'briefy', 'session': 's2', 'beat': '2026-12-10T05:09:00Z', 'joined': '2026-12-10T05:07:00Z'}
     monkeypatch.setattr(usage.util, 'now', lambda: datetime.datetime(2026, 12, 10, 6, tzinfo=datetime.timezone.utc))
@@ -124,9 +124,14 @@ def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
 
 
 def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):
-    from bossy.lib import usage
+    import importlib
+    from bossy.lib import board, usage
     ho = {'agent': 'devy-2', 'run': 'r9', 'items': 'T7', 'beat': '2026-12-11T05:00:00Z'}   # tracker not yet promoted: the merge is enough
-    assert usage.handoff_done(ho, [ho], {'tasks': {'T7': {'allMergedAt': '2026-12-11T05:30:00Z'}}}) == 'items T7 merged'
+    assert board.handoff_done(ho, [ho], {'tasks': {'T7': {'allMergedAt': '2026-12-11T05:30:00Z'}}}) == 'items T7 merged'
+    # usage.py re-exports the names moved to board.py, budget.py, launch.py, outcomes.py, usage_context.py and usage_page.py
+    assert all(getattr(usage, n) is getattr(importlib.import_module(m), n) for m, ns in usage._MOVED.items() for n in ns)
+    with pytest.raises(AttributeError):   # an unknown name still raises
+        vars(usage)['__getattr__']('no_such_name')
 
 
 def test_usage_runs_split_hot_and_cold_files(kit_env):
@@ -191,16 +196,17 @@ def _row(b):
 
 
 def test_s2_launch_override(s2):
-    add = kitfn('bossy.lib.usage', 'add_launch_override')
+    add = kitfn('bossy.lib.launch', 'add_launch_override')
     first, second = add(s2), add(s2)   # the note line once, then nothing to write
     sa = json.load(open(s2, encoding='utf-8'))
     t = sa['config']['tiers']
     assert re.match('MODEL OVERRIDE m-all', first or '') and second is None
     assert (t['fast'], t['balanced'], t['strong'], sa['runDir']) == ('m-all', 'm-all', 'm-all', 'C:/runs/G')
+    assert kitfn('bossy.lib.launch', 'add_resume_config')('{"a":1}', 'learny.js') == '{"a":1}'   # only buildy / testy args get a config
 
 
 def test_budget_local_rows(s2):
-    bud = kitfn('bossy.lib.usage', 'budget')
+    bud = kitfn('bossy.lib.budget', 'budget')
     assert _row(bud(tool='local', model='moe-35b-a3b', role='devy')) == 'local-moe|200000|160000'
     assert _row(bud(tool='local', model='local/dense-27b', role='devy')) == 'local-dense|64000|51200'
     assert _row(bud(tool='local', model='tiny-4b')) == 'local|32000|25600'
@@ -208,7 +214,7 @@ def test_budget_local_rows(s2):
 
 def test_budget_local_by_base_url(s2, monkeypatch):
     """A claude-named model behind the telecode proxy budgets as the local MoE row; a cloud URL stays claude."""
-    bud = kitfn('bossy.lib.usage', 'budget')
+    bud = kitfn('bossy.lib.budget', 'budget')
     monkeypatch.setenv('ANTHROPIC_BASE_URL', 'http://localhost:1235')
     assert _row(bud(tool='claude', model='claude-opus-x', role='devy')) == 'local-moe|200000|160000'
     assert _row(bud(model='claude-opus-x')) == 'local-moe|200000|160000'
@@ -217,7 +223,7 @@ def test_budget_local_by_base_url(s2, monkeypatch):
 
 
 def test_budget_served_context(s2, monkeypatch):
-    bud = kitfn('bossy.lib.usage', 'budget')
+    bud = kitfn('bossy.lib.budget', 'budget')
     monkeypatch.setenv('KIT_LOCAL_CTX', '64000')
     bm = bud(tool='local', model='moe-35b-a3b')
     assert _row(bm) == 'local-moe|64000|51200'

@@ -1,14 +1,17 @@
 """Launch records and stopped runs (port of bossy.py budget L268-295, launch L297-542): records for resume after a restart,
 the run budget, the stopped-run scan health / recover / resume read.
 Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Script <wf> ...; bossy.py budget [-Plan ..] [-Run <run>].
-Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage.
+Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
+workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L14-31 helpers · L34-91 budget · L94-232 names · L235-368 stopped · L371-411 run id · L414-653 launch"""
+Sections: L17-34 helpers · L37-95 budget · L98-236 names · L239-372 stopped · L375-415 run id · L418-657 launch ·
+  L660-788 workflow config"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
 from _kit import cli, clock, config, jsonio, paths
 from bossy.lib import util
+from bossy.lib.util import fparam, param
 
 
 # ---- helpers: names, times, JSON
@@ -37,7 +40,7 @@ def plan_cap(plan, tool=''):
     ex = config.example().get('budget') or {}
     cap, est, memo = 0, 0.0, {}
     rx = r'^\s*([\w-]+)(?:/([^:]*))?:(\d+)\s*$'
-    from bossy.lib import usage
+    from bossy.lib import budget as bud
     for p in [x for x in str(plan or '').split(',') if re.match(rx, x)]:
         m = re.match(rx, p)
         role, mod, n, has_m = m.group(1), m.group(2) or '', int(m.group(3)), '/' in p
@@ -45,9 +48,9 @@ def plan_cap(plan, tool=''):
         if ph:
             mod = str(config.setting(f'models.{ph.group(1)}', ph.group(2)))
         if has_m:
-            mod = usage.resolve_plan_model(mod, tool)
+            mod = bud.resolve_plan_model(mod, tool)
             if (mod, role) not in memo:   # per agent: its handoff (agentCap, else handoffAt x window), not the model window
-                memo[(mod, role)] = usage.budget(tool=tool, model=mod, role=role).get('handoff') or 0
+                memo[(mod, role)] = bud.budget(tool=tool, model=mod, role=role).get('handoff') or 0
             cap += n * memo[(mod, role)]
         est += n * float(util.param('budget.estimate', float(_member(ex.get('estimate'), role) or 0), role) or 0)
     return {'cap': int(round(cap)), 'estimate': int(round(est)), 'perModel': {m: v for (m, _r), v in memo.items()}}
@@ -77,7 +80,8 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
         util.update_entry(sf['_file'], lambda j: {**j, 'wfDir': wf, 'spent': o['spent']})
         print(_dumps(o) if json_ else f"run {run}: spent {o['spent']} of the cap {o['cap']} ({o['agents']} agents; stop at {round(o['stopAt'] * 100)}%)")
         return 0
-    b = dict(usage_mod.budget(tool=tool, model=model, window=window))
+    from bossy.lib import budget as bud
+    b = dict(bud.budget(tool=tool, model=model, window=window))
     if plan:
         c = plan_cap(plan, tool)
         b.update(cap=c['cap'], estimate=c['estimate'])
@@ -427,7 +431,7 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
             return 1
     if self_:
         return _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_tasks)
-    from bossy.lib import outcomes, supervise_resources, usage
+    from bossy.lib import outcomes, supervise_resources
     if tasks:
         outcomes.launch_tasks_verb(run, args_file, d)
         return 0
@@ -435,7 +439,7 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
         if not args_file:
             print('usage: launch -Check -ArgsFile <args .json> [-Script testy.js]')
             return 2
-        util.emit(usage.add_launch_override(args_file, _leaf(script) if script else ''))   # MODEL OVERRIDE: the file changed
+        util.emit(add_launch_override(args_file, _leaf(script) if script else ''))   # MODEL OVERRIDE: the file changed
         if script and not _leaf(script).lower().startswith('buildy'):
             return 0
         tl, rc = outcomes.test_launch_tasks(None, file=args_file)   # was (file=..): a TypeError on every -Check
@@ -503,12 +507,12 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     leaf, ad = _leaf(script), a if isinstance(a, dict) else {}
     rec = {'script': osp.join(paths.KIT_DIR, 'workflows', leaf), 'run': run, 'args': a, 'argsRaw': raw, 'runDir': run_dir or ad.get('runDir'),
            'fnv': got, 'at': paths.kit_stamp(), **(proc.holder() or {})}
-    from bossy.lib import outcomes, supervise_resources, testplan, usage
+    from bossy.lib import budget as budget_lib, outcomes, supervise_resources, testplan
     if leaf.lower().startswith('buildy'):   # the owner's yes on briefy's plan summary (outcomes.plan_gate); supervise flags a run without
         rec['planDecision'] = outcomes.plan_gate(ad).get('id')
     bud = None
     if plan:
-        c, b0 = plan_cap(plan), usage.budget()
+        c, b0 = plan_cap(plan), budget_lib.budget()
         bud = {'cap': c['cap'], 'estimate': c['estimate'], 'stopAt': b0.get('runStopAt'), 'handoffAt': b0.get('handoffAt'), 'plan': plan,
                'runMinutes': int(config.setting('budget.runMinutes', 0) or 0)}
         rec.update(cap=c['cap'], estimate=c['estimate'], stopAt=b0.get('runStopAt'), plan=plan)
@@ -531,7 +535,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
         if d is not None and (d.code or (d.out or '').strip()):   # unknown diff = changed: a relaunch is cheap, an old script is not
             print(f'LIVE {lag}: workflows/ changed, this run holds the old script; relaunch it, do not retry')
             return 1
-    wcf = usage.workflow_config(a, leaf) or {}
+    wcf = workflow_config(a, leaf) or {}
     rec['steps'] = {k: v for k, v in (wcf.get('steps') or {}).items() if k != 'refused'}   # the run's pinned settings: note inject --run, settings mode use (LIVE)
     if not verify:
         jsonio.write_state(sf, rec)
@@ -651,3 +655,134 @@ def _launch_done(run_id, run, d, safe):
     from bossy.lib import outcomes
     outcomes.complete_launch_done(hit, files)   # + the run's board rows left, their leases released
     return 0
+
+
+# ---- workflow config: the CONFIG line of launch -Self
+def add_resume_config(aj, leaf):
+    """Append today's config to recovered run args, replacing only the trailing config key."""
+    from bossy.lib.usage import _dump
+    t = str(aj).rstrip()
+    if leaf not in ('buildy.js', 'testy.js') or not re.fullmatch(r'\{[\s\S]*\S[\s\S]*\}', t):
+        return aj
+    i = t.rfind(',"config":{')
+    if i > 0:
+        try:
+            json.loads(t[i + 10:len(t) - 1])
+            t = t[:i] + '}'
+        except ValueError:
+            pass
+    wc = workflow_config(None)
+    return f"{t[:-1]},\"config\":{_dump({'tiers': wc['tiers'], 'models': wc['models']})}}}"
+
+
+def add_launch_override(file, leaf=''):
+    """Write an active models.override as the trailing key in the args file."""
+    from bossy.lib.budget import model_override, model_tool
+    ov = model_override() if model_tool() == 'claude' else None
+    if not ov or not file or not osp.exists(file):
+        return None
+    with open(file, encoding='utf-8-sig') as fh:
+        raw = fh.read().rstrip('\r\n')
+    try:
+        la = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(la, dict):
+        return None
+    leaf = leaf or ('testy.js' if 'items' in la and 'agents' not in la else 'buildy.js')
+    ct = (la.get('config') or {}).get('tiers') if isinstance(la.get('config'), dict) else None
+    if all(str(ct.get(k) if isinstance(ct, dict) else '') == ov['model'] for k in ('fast', 'balanced', 'strong')):
+        return None
+    new = add_resume_config(raw, leaf)
+    if new == raw:
+        return None
+    jsonio.write_atomic(file, new)
+    return f"MODEL OVERRIDE {ov['model']}: config (tiers, models) written as the last key of {file} (fnv {paths.fnv(new)}): launch with the file's args"
+
+
+LEGACY_ARGS = {'verify': ('steps.test.verify',), 'learn': ('steps.dev.learn', 'steps.test.learn'), 'envFixCycles': ('ask.envFixCycles',)}   # launch arg -> its leaf keys
+
+
+def workflow_steps(run_args, leaf):
+    """CONFIG steps of a workflow: {_: key -> value, by: agent id -> its differing values, refused: [why]} (_kit/steps.py; workflows: stepOn)."""
+    from bossy.lib.usage import _dump, _l
+    from _kit import steps
+    reg = steps.registry()
+    info = lambda k, run: steps.step(k, run=run, info=True)
+    wf = re.sub(r'\.js$', '', leaf)
+    fam = {'buildy': 'steps.dev.', 'testy': 'steps.test.', 'learny': 'steps.learn.', 'tidy': 'steps.learn.'}.get(wf, f'steps.{wf}.')   # the flow's leaves (gates and precheck codes: scripts read them)
+    keys = [k for k, v in reg.items() if not k.startswith(('_', 'steps.dev.gate.', 'steps.dev.precheck.')) and (k.startswith(fam) or k.startswith('ask.') or k.startswith('testing.')
+                                                                                                     or (leaf and f'workflows/{leaf}' in _l((v or {}).get('reads') if isinstance(v, dict) else None)))]
+    ra = run_args or {}
+    pins = dict(ra.get('steps') or {})
+    for arg, ks in LEGACY_ARGS.items():   # a legacy launch arg is a run pin: class b still needs args.stepsDecision (refused, listed)
+        if ra.get(arg) is not None:
+            for k in ks:
+                pins.setdefault(k, {True: 'on', False: 'off'}.get(ra[arg], ra[arg]) if isinstance(ra[arg], bool) else ra[arg])
+    run = {'steps': pins or None, 'stepsDecision': ra.get('stepsDecision')}
+    base, by, ref = {}, {}, []
+    for k in keys:
+        i = info(k, run)
+        base[k] = i.get('value')
+        if i.get('refused'):
+            ref.append(f"{k} ({'class c: fixed' if i.get('class') == 'c' else i.get('source') if 'locked' in str(i.get('source') or '') else f"class {i.get('class')}: needs args.stepsDecision"})")
+    rn = [str(n).lower() for r in _l(config.setting('repos', [])) if isinstance(r, dict) for n in _l(r.get('name')) + _l(r.get('aliases')) if n]
+    for ag in (a for a in _l(ra.get('agents')) if isinstance(a, dict)):
+        hay = ' '.join(str(x) for x in _l(ag.get('paths')) + _l(ag.get('branch')) + _l(ag.get('branches'))).lower()
+        rs = [n for n in rn if re.search(rf'(^|[\s/\\:]){re.escape(n)}([\s/\\:!]|$)', hay)]
+        d = {}
+        for k in keys:
+            v = steps.step(k, str(ag.get('kind') or ''), rs, run)
+            if _dump(v) != _dump(base[k]):
+                d[k] = v
+        if d:
+            by[str(ag.get('id'))] = d
+    return {'_': base, 'by': by, 'refused': ref}
+
+
+def workflow_config(run_args, leaf=''):
+    """Assemble the complete workflow configuration (models, tiers, repo roles, fallbacks, serial repos, QA lanes, steps)."""
+    from bossy.lib.budget import model_override, model_tool, tiers
+    from bossy.lib.usage import _i, _l
+    roles, local, serial = {}, {}, []
+    for r in (r for r in _l(config.setting('repos', [])) if isinstance(r, dict)):
+        nm = [str(n).lower() for n in _l(r.get('name')) + _l(r.get('aliases')) if n]
+        if r.get('role'):
+            for n in nm:
+                roles[n] = str(r['role']).lower()
+        if [x for x in _l(r.get('appendOnly')) if x]:
+            serial += nm
+        if str(r.get('localTest') or '') in ('optional', 'none'):
+            for n in nm:
+                local[n] = 'unit' if str(r.get('localFallback') or '') == 'unit' or (isinstance(r.get('ci'), dict) and r['ci'].get('mrPipelines') is False) else 'ci'
+    plain = lambda o: ({k: v for k, v in o.items() if not k.startswith('_')} or None) if isinstance(o, dict) else None
+    md = plain(config.setting('models', None))
+    ov = model_override() if model_tool() == 'claude' else None
+    if md:
+        md.pop('runOn', None)
+    from bossy.lib import outcomes
+    from crafty.lib import local_model, process_gates
+    ro = local_model.run_on_config()
+    if ov:
+        md = md or {}
+        for k in list(md):
+            if isinstance(md[k], str) and md[k] and md[k] not in ('fast', 'balanced', 'strong', 'inherit') and not k.endswith('Effort'):
+                md[k] = ov['model']
+    wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in process_gates.process_docs() if d.get('key') == 'testing-doc']),
+          'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries')), 'maxHandoffs': {'buildy': _i(param('buildy.maxHandoffs')), 'testy': _i(param('qa.maxHandoffs'))}, 'retestShare': fparam('qa.retestShare'), 'brokenShare': fparam('qa.brokenShare'), 'intermittentAttempts': _i(param('qa.intermittentAttempts')), 'prepareWaitSec': _i(param('qa.prepareWaitSec')), 'prepareRuns': _i(param('qa.prepareRuns'))}
+    if ro:
+        wc['runOn'] = ro
+    if str(leaf).lower().startswith('testy'):   # launch.py's testy match
+        from pokey.lib.results import RESULTS
+        wc['results'] = list(RESULTS)   # the tester schema's result enum (one owner: pokey)
+    if leaf:
+        wc['steps'] = workflow_steps(run_args, leaf)
+        lw = outcomes.local_waiver_rules() if leaf == 'buildy.js' else []
+        if lw:
+            wc['localWaiverRule'] = lw[0]   # a standing rule id (the key, else the owner's approved auto local-waiver rule; no steps.registry mode)
+    mh, raw = process_gates.merge_held, config.setting('holdMerge', None)   # the one hold check; the workflow only looks names up
+    names = {str(n).lower() for r in _l(config.setting('repos', [])) if isinstance(r, dict) for n in _l(r.get('name')) + _l(r.get('aliases')) if n} | {str(x).lower() for x in _l(raw) if isinstance(x, str)}
+    hm = True if mh('\0') else sorted(n for n in names if mh(n))
+    if hm:
+        wc['holdMerge'] = hm
+    return wc

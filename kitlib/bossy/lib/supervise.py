@@ -825,7 +825,7 @@ def sec_flags(sw):
 def sec_retro(sw):
     """Flag a retro ACT when enough signals or finished runs accumulate while idle."""
     from bossy.lib import outcomes
-    from bossy.lib import usage
+    from bossy.lib import budget
     if sw.run_total or sw.wf_open or sw.paused_runs:
         return
     since = outcomes.retro_since()
@@ -835,7 +835,7 @@ def sec_retro(sw):
     due = outcomes.retro_due(run_finished=bool(finished))
     if due:
         kit = paths.KIT_DIR.replace('\\', '/')
-        marg = usage.model_arg() or ''   # None (no override) printed 'None' into the Workflow args
+        marg = budget.model_arg() or ''   # None (no override) printed 'None' into the Workflow args
         sw.flag('ACT', f'retro due: {due}, {finished} dev/QA run(s) finished or stopped since, no workflow running',
                 f"E10, no owner ask: Workflow({{ scriptPath: '{kit}/workflows/learny.js', args: {{ kitDir: '{kit}'{marg} }} }})")
 
