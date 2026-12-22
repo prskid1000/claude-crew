@@ -631,7 +631,7 @@ def _check(d, a, crew):
 
     def auto(k):   # deploy.triggers {<env | repo>: auto}; a repo: every target it deploys to; production only under its own key (deploys.auto_word)
         from bossy.lib import deploys
-        tg = [dp.get('target') for r in (config.value('repos', []) or []) if isinstance(r, dict) and r.get('name') == k
+        tg = [dp.get('target') for r in config.repos() if r.get('name') == k
               for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
         return all(deploys.auto_word(t) for t in tg) if tg else deploys.auto_word(k)
     all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]

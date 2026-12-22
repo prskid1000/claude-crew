@@ -4,7 +4,7 @@ debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-221 bugbrief · L224-349 debate"""
+Sections: L16-216 bugbrief · L219-343 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -64,7 +64,6 @@ def _has_mig(range_, repos, brief_repos):
     return bool(range_) or (tool and tool != 'none') or le_mig or any(r.get('migrations') and r.get('name') in brief_repos for r in repos if r)
 
 
-@cli.aliases(task=['Item'])
 def _merge(tasks, run, out, **kw):
     """-Tasks <id>:<agent>,..: one bugbrief per task, one brief (a section per agent) and ONE /buildy args file (agents[] merged); prints the args path."""
     import contextlib, io
@@ -88,11 +87,9 @@ def _merge(tasks, run, out, **kw):
     d = out or paths.kit_path('briefs', create=True)
     os.makedirs(d, exist_ok=True)
     md, js = osp.join(d, f'{run}.md'), osp.join(d, f'{run}.args.json')
-    with open(md, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(f"# Bugfix wave: {', '.join(t for t, _ in pairs)}\n{''.join(parts)}")
+    jsonio.write_atomic(md, f"# Bugfix wave: {', '.join(t for t, _ in pairs)}\n{''.join(parts)}")
     wf.update({'brief': md.replace('\\', '/'), 'run': run, 'agents': agents})
-    with open(js, 'w', encoding='utf-8', newline='') as fh:
-        json.dump(wf, fh, ensure_ascii=False, indent=1)
+    jsonio.write_atomic(js, json.dumps(wf, ensure_ascii=False, indent=1))
     print(f"brief: {md} ({len(agents)} agents: {', '.join(str(x.get('id')) for x in agents)})\nWorkflow args file (scriptPath {wf.get('kitDir')}/workflows/buildy.js): {js}")
     return 0
 
@@ -188,15 +185,13 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         'repos': rows, 'agent': agent, 'own': {'agent': agent}, 'mig': _has_mig(range_, cfg_repos, brief_repos), 'range': range_, 'slug': agent.lower(),
         'runName': run_name, 'app': app, 'branch': re.sub(r'slug$', '<slug>', branch)})
     out = osp.join(paths.kit_path('briefs', create=True), f'{task}.md')
-    with open(out, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(f'{md}\n')
+    jsonio.write_atomic(out, f'{md}\n')
     os_.prose_check('bug-brief', path=out)
     from crafty.lib import process_gates
     wf = process_gates.bug_wf_args(out, run_name, agent, f'{task} {ids}', '; '.join(str(x.get('screen') or '') for x in checks),
                                    mandate or [], complex_, c.kit, _area_paths(orig))
     js = f'{out[:-3]}.args.json'   # the launch's argsFile: the coordinator never hand-writes one (state.md "Artefacts")
-    with open(js, 'w', encoding='utf-8', newline='') as fh:
-        json.dump(wf, fh, ensure_ascii=False, indent=1)
+    jsonio.write_atomic(js, json.dumps(wf, ensure_ascii=False, indent=1))
     print(f"brief: {out} ({len(checks)} checks: {ids}; model: {'models.complex tier (-Complex)' if complex_ else 'models.build tier'})")
     print(f'Workflow args file (scriptPath {c.kit}/workflows/buildy.js): {js}')
     print(json.dumps(wf, ensure_ascii=False, separators=(',', ':')))
@@ -333,8 +328,7 @@ def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', r
         test = f" · test: {_cell(v.get('test'))}" if v.get('test') else ''
         t.append(f"**revy recommends {v.get('recommend')}:** {_cell(v.get('why'))}{test}")
         md = re.sub(r'\.json$', '.md', file)
-        with open(md, 'w', encoding='utf-8', newline='') as fh:
-            fh.write('\n'.join(t) + '\n')
+        jsonio.write_atomic(md, '\n'.join(t) + '\n')
         for x in t:
             print(x)
 

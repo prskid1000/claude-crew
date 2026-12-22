@@ -6,12 +6,12 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (due tasks by name; LIVE NOT IN TEST ACT); the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L21-310 helpers · L313-747 intest · L750-842 deploy · L845-1258 plan · L1261-1326 run · L1329-1423 restart ·
-  L1426-1878 supervise"""
-import base64, contextlib, datetime, glob, json, os, re, subprocess, sys, threading, time
+Sections: L21-285 helpers · L288-722 intest · L725-817 deploy · L820-1233 plan · L1236-1301 run · L1304-1398 restart ·
+  L1401-1853 supervise"""
+import base64, contextlib, datetime, functools, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
-from _kit import adapters, cli, config, host, jsonio, locks, log, markdown, params, paths, proc, tracker
+from _kit import adapters, cli, clock, config, host, jsonio, locks, log, markdown, params, paths, proc, tracker
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -19,22 +19,8 @@ UTC = datetime.timezone.utc
 
 
 # ---- helpers: fixtures, MR refs, deploy targets, child probes
-def _mem(o, k):
-    """Case-insensitive dict attribute lookup, returning None when absent."""
-    if not isinstance(o, dict) or k is None:
-        return None
-    if k in o:
-        return o[k]
-    lk = str(k).lower()
-    return next((v for kk, v in o.items() if str(kk).lower() == lk), None)
-
-
-def _ls(v):
-    return [x for x in (v if isinstance(v, list) else [v]) if x not in (None, '')] if v is not None else []
-
-
-def _repos():
-    return [r for r in (config.value('repos', []) or []) if isinstance(r, dict)]
+_mem = jsonio.member
+_ls = functools.partial(config.to_list, drop_blank=True)
 
 
 def _hhmm_s(t):
@@ -45,7 +31,7 @@ def no_test_rx(lanes=False, intest=False):
     """Get-NoTestRx: targets that are not test envs (deploys[].production, else deploy.productionPattern); lanes: + laneApk;
     intest: an intest_targets() production target stays in (deploy intest probes it)."""
     rx = str(config.setting('deploy.productionPattern', '') or '')
-    n, rows = [], [d for r in _repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')]
+    n, rows = [], [d for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')]
     keep = intest_targets() if intest else set()
     for d in rows:
         t = d['target']
@@ -57,13 +43,13 @@ def no_test_rx(lanes=False, intest=False):
 
 def intest_targets():
     """Targets with deploys[].inTest on a row (e.g. a critical env testers check, production or not): an MR live there is enough for inTest."""
-    return {d['target'] for r in _repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') and d.get('inTest')}
+    return {d['target'] for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') and d.get('inTest')}
 
 
 def deploy_targets():
     """[(target, repo, production)] of repos[].deploys (laneApk phones skipped): the names a deploy word is recorded against."""
     prod = no_test_rx()
-    return [(d['target'], str(r.get('name') or ''), bool(re.search(prod, d['target'], re.I))) for r in _repos() for d in _ls(r.get('deploys'))
+    return [(d['target'], str(r.get('name') or ''), bool(re.search(prod, d['target'], re.I))) for r in config.repos() for d in _ls(r.get('deploys'))
             if isinstance(d, dict) and d.get('target') and not d.get('laneApk')]
 
 
@@ -86,7 +72,7 @@ def canon_mr(m):
     mm = re.match(r'^(?P<r>[\w.-]+)!(?P<i>\d+)$', str(m or ''))
     if not mm:
         return m
-    rp = next((r for r in _repos() if r.get('name') == mm['r'] or mm['r'] in _ls(r.get('aliases'))), None)
+    rp = next((r for r in config.repos() if r.get('name') == mm['r'] or mm['r'] in _ls(r.get('aliases'))), None)
     return f"{rp['name']}!{mm['i']}" if rp else m
 
 
@@ -194,25 +180,19 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
         p = host.host_project(rp['name'], raw=True)
         sha_of, tbs, got, det = {}, {}, {}, {}
         after = (util.now() - datetime.timedelta(days=days + 1)).strftime('%Y-%m-%dT%H:%M:%SZ')
-        for pg in range(1, 6):
-            if len(sha_of) >= len(want) or util.now() >= until:
-                break
-            try:
-                page = [x for x in (host.invoke('mr.list', {'repo': p, 'state': 'merged', 'updated_after': after, 'order_by': 'updated_at', 'per_page': 100, 'page': pg}) or []) if x]
-            except Exception:
-                page = []
-            for x in page:
-                s = next((v for v in (x.get('squash_commit_sha'), x.get('merge_commit_sha'), x.get('sha')) if v), None)
-                if s and str(x.get('iid')) in want:
-                    sha_of[str(x['iid'])] = s
-                    if x.get('target_branch'):
-                        tbs[x['target_branch']] = 1
-            if len(page) < 100:
-                break
+        land = lambda x: next((v for v in (x.get('squash_commit_sha'), x.get('merge_commit_sha'), x.get('sha')) if v), None)
+        merged = {} if util.now() >= until else host.merged_since(p, after, time.time() + (until - util.now()).total_seconds(),
+                                                                   lambda g: sum(1 for i in want if i in g and land(g[i])) >= len(want))
+        for x in merged.values():
+            s = land(x)
+            if s and str(x.get('iid')) in want:
+                sha_of[str(x['iid'])] = s
+                if x.get('target_branch'):
+                    tbs[x['target_branch']] = 1
         if not sha_of:
             continue
         host.git_fetch(d_, max(10, int((until - util.now()).total_seconds())), _uniq([d['branch'] for d in deps] + list(tbs)))
-        r = proc.run_exe('git', ['-C', d_, 'cat-file', '--batch-check'], stdin='\n'.join(_uniq(sha_of.values())) + '\n')
+        r = proc.git(d_, 'cat-file', '--batch-check', timeout=60, input='\n'.join(_uniq(sha_of.values())) + '\n')
         known = [ln.split(' ')[0] for ln in r.out.splitlines() if re.match(r'^\S+ commit ', ln)]
         if not known:
             continue
@@ -226,7 +206,7 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
                 runs = []
             for pl in runs:
                 try:
-                    job = next((j for j in (host.invoke('ci.jobs', {'repo': p, 'id': pl.get('id')}) or []) if _like(j.get('name'), d['job'])), None)
+                    job = next((j for j in (host.invoke('ci.jobs', {'repo': p, 'id': pl.get('id')}) or []) if host.job_like(j.get('name'), d['job'])), None)
                 except Exception:
                     job = None
                 if host.ci_state(str((job or {}).get('status') or '')) == 'success':
@@ -234,7 +214,7 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
                     break
             if not base:
                 continue
-            r = proc.run_exe('git', ['-C', d_, 'rev-list', '--stdin', f'^{base}'], stdin='\n'.join(known) + '\n')
+            r = proc.git(d_, 'rev-list', '--stdin', f'^{base}', timeout=60, input='\n'.join(known) + '\n')
             if r.code:
                 continue
             miss = set(r.out.split())
@@ -250,17 +230,12 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
     return hit
 
 
-def _like(s, pat):
-    import fnmatch
-    return fnmatch.fnmatchcase(str(s or '').lower(), str(pat or '').lower())
-
-
 class Child:
     """A kit child (python entry) read line by line; on its deadline the tree is killed and the lines read so far stay."""
     def __init__(self, skill, args, on_line=None):
         self.out, self.err, self.on_line = [], [], on_line
         argv = [proc.python_exe(), '-X', 'utf8', proc.kit_entry(skill), *map(str, args)]
-        self.p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
+        self.p = proc.spawn_hidden(argv, group=False, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
         self.t1 = threading.Thread(target=self._read, daemon=True)
         self.t2 = threading.Thread(target=lambda: self.err.append(self.p.stderr.read() or ''), daemon=True)
         self.t1.start()
@@ -450,16 +425,16 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     started = util.parse_at((cur or {}).get('startedAt')) if isinstance(cur, dict) else None
     if not isinstance(cur, dict) or str(cur.get('scope')) != scope or not _ls(cur.get('left')) or not started or started < util.now() - datetime.timedelta(hours=due_h):
         rest = sorted([k for k in cand if k not in first], key=lambda k: k)
-        rest.sort(key=lambda k: util.parse_at((track.get(k) or {}).get('doneAt')) or datetime.datetime.min.replace(tzinfo=UTC), reverse=True)
+        rest.sort(key=lambda k: util.parse_at((track.get(k) or {}).get('doneAt')) or clock.MIN, reverse=True)
         cur = {'scope': scope, 'startedAt': paths.kit_stamp(), 'page': 0, 'done': [], 'left': first + rest}
     cur['page'] = int(cur.get('page') or 0) + 1
     cur_done = set(x for x in _ls(cur.get('done')))
     order = _uniq([k for k in first + _ls(cur.get('left')) + list(cand) if k in cand and k not in cur_done])
     first = [k for k in first if k not in cur_done]
     cand = {k: cand[k] for k in order}
-    product_targets, repos = _ls(config.value('productTargets', [])), _repos()
+    product_targets, repos = _ls(config.value('productTargets', [])), config.repos()
     rec_of = {}
-    for x in log.read_log(['deploy-log'], datetime.datetime(2000, 1, 1, tzinfo=UTC)):
+    for x in log.read_log(['deploy-log'], log.ALL):
         for m in _ls(x.get('mrs')):
             rec_of[f"{_c(m)}|{x.get('target')}"] = 1
 
@@ -918,12 +893,12 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             print(f"requested a deploy for {', '.join(mrs)} ({run})")
         if quiet:
             if json_:
-                trigs = {config.deploy_trigger(d.get('target')) for m in mrs for r in _repos() if r.get('name') == _repo_of(m) for d in _ls(r.get('deploys'))}
+                trigs = {config.deploy_trigger(d.get('target')) for m in mrs for r in config.repos() if r.get('name') == _repo_of(m) for d in _ls(r.get('deploys'))}
                 trig = 'ask' if 'ask' in trigs else trigs.pop() if len(trigs) == 1 else str(config.setting('deploy.trigger', 'owner') or 'owner').lower()
                 print(json.dumps([{'trigger': trig, 'mrs': mrs}], separators=(',', ':')))
             return
     if action == 'record':
-        known = _uniq([d.get('target') for r in _repos() for d in _ls(r.get('deploys')) if d.get('target')])
+        known = _uniq([d.get('target') for r in config.repos() for d in _ls(r.get('deploys')) if d.get('target')])
         odd = [e for e in envs if e not in known]
         if not envs:
             print("usage: deploy record -Env <target>[,<target>..] [-Mrs ..] [-By ..] [-Note ..] · an env-option change: -Env <env> -Decision <its deploy word> -Note '<option=value>'")
@@ -933,7 +908,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         if odd:
             print(f"deploy record: unknown target(s) {', '.join(odd)}: use the repos[].deploys names ({', '.join(known) if known else 'none configured'}); nothing recorded")
             return 2
-        t_of = {str(r.get('name')): [d.get('target') for d in _ls(r.get('deploys'))] for r in _repos()}
+        t_of = {str(r.get('name')): [d.get('target') for d in _ls(r.get('deploys'))] for r in config.repos()}
         pend_mrs = [] if mrs or not osp.exists(pf) else _uniq([m for q in _ls((jsonio.read_json(pf) or {}).get('requests')) for m in _ls(q.get('mrs'))])
         for e in envs:   # no -Mrs: the env's batch = the pending requests this record clears, so intest -Env checks those tasks (opsy 2026-12-10); a guess, never proof of a deploy (mrs)
             em = mrs or [m for m in pend_mrs if e in t_of.get(_repo_of(m), [])]
@@ -950,7 +925,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 with contextlib.suppress(OSError):
                     os.remove(bg + x)
         done = [_c(m) for m in mrs]
-        hit = [str(r.get('name')) for r in _repos() if any(d.get('target') in envs for d in _ls(r.get('deploys')))]
+        hit = [str(r.get('name')) for r in config.repos() if any(d.get('target') in envs for d in _ls(r.get('deploys')))]
         if osp.exists(pf):
             def ch(p):
                 for q in _ls(p.get('requests')):
@@ -959,7 +934,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             _pend_edit(pf, ch)
         print(f"recorded the deploy of {', '.join(envs)}{f' ({chr(44).join(mrs)})' if mrs else ''}. Next: once pokey.py deployed shows them live, bossy.py deploy intest -Apply")
         return
-    repos = _repos()
+    repos = config.repos()
     targets = _uniq([d['target'] for r in repos for d in _ls(r.get('deploys')) if d.get('target') and not d.get('laneApk') and not _nt(d['target'])])
     if envs:
         targets = [t for t in targets if t in envs]
@@ -1039,7 +1014,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             v = _mem(win, t)
             return float(v if v is not None else (win.get('default') if win.get('default') is not None else util.fparam('deploy.minIntervalHours')))
         return float(win or 0)
-    logged = list(log.read_log(['deploy-log'], datetime.datetime(2000, 1, 1, tzinfo=UTC)))   # read twice: MANUAL rows, then each target's last deploy
+    logged = list(log.read_log(['deploy-log'], log.ALL))   # read twice: MANUAL rows, then each target's last deploy
     host_err = None
     rec_of = {f"{_c(m)}|{x.get('target')}": 1 for x in logged for m in _ls(x.get('mrs'))}
     feeds = {}
@@ -1261,7 +1236,7 @@ def plan_data(plan_, host_err):
 # ---- run: each deploys[] row of a target through its kind's deploy verb, on a person's word
 def deploy_run(to, repo, mrs, decision, agent):
     """Execute one scheduled deploy run entry."""
-    rows = [(r, d) for r in _repos() if not repo or r.get('name') == repo for d in _ls(r.get('deploys')) if str(d.get('target')) == to]
+    rows = [(r, d) for r in config.repos() if not repo or r.get('name') == repo for d in _ls(r.get('deploys')) if str(d.get('target')) == to]
     if not rows:
         print(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
         return 2
@@ -1331,7 +1306,7 @@ def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, un
     """Restart deployed target service via command.restart, deploy-kind restart, or ssh config (raising if unconfigured)."""
     from pokey.lib import deployed
     for t in targets:
-        d = next((d for r in _repos() for d in _ls(r.get('deploys')) if d.get('target') == t), None)
+        d = next((d for r in config.repos() for d in _ls(r.get('deploys')) if d.get('target') == t), None)
         kd = deployed.deploy_kind(d) if d else None
         cmd_r = (d or {}).get('command', {}) or {}
         if d and kd != 'ssh' and (kd == 'command' or not cmd_r.get('restart')) and adapters.has_cap('deploy-kind', kd, 'restart'):
@@ -1439,12 +1414,12 @@ def auto_due(plan_, at, prev=None):
     out = []
     for p in [p for p in plan_ if p.get('status') == 'READY' and p.get('target') and _ls(p.get('mrs')) and auto_word(p['target'])]:
         t, rn = p['target'], {_repo_of(b.get('mr')) for b in _ls(p.get('mrs')) if b.get('mr')}
-        br = _uniq([(_ls(d.get('from')) or [r.get('target') or ''])[0] for r in _repos() if r.get('name') in rn for d in _ls(r.get('deploys'))
+        br = _uniq([(_ls(d.get('from')) or [r.get('target') or ''])[0] for r in config.repos() if r.get('name') in rn for d in _ls(r.get('deploys'))
                     if isinstance(d, dict) and d.get('target') == t])
         ms = sorted((util.parse_at(b.get('mergedAt')).timestamp(), str(b['mergedAt'])) for b in _ls(p.get('mrs')) if util.parse_at(b.get('mergedAt')))
         from pokey.lib import deployed   # the row's own deploy verb: a merge-deployed row has no deploy run (12-11 signal)
         from bossy.lib.deploy_schedule import manual_why
-        rows = [(r, d) for r in _repos() if r.get('name') in rn for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t]
+        rows = [(r, d) for r in config.repos() if r.get('name') in rn for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t]
         if rows and all(manual_why(d) for _, d in rows):
             continue   # only a person deploys it (deploy schedule's same test): opsy has nothing to run (12-11: deploy run refused, the flag stayed)
         how = _uniq([deployed.run_deploy_kind(d, 'plan', {'repo': r, 'env': t}) or '' for r, d in rows])
@@ -1524,7 +1499,7 @@ def deploy_condition_met(cond):
         newest = {}
         for r in [r for r in deploy_run_records() if r['run'] == cond['id']]:
             k = osp.basename(str(r.get('script')))
-            if k not in newest or (util.parse_at(r.get('at')) or datetime.datetime.min.replace(tzinfo=UTC)) >= (util.parse_at(newest[k].get('at')) or datetime.datetime.min.replace(tzinfo=UTC)):
+            if k not in newest or (util.parse_at(r.get('at')) or clock.MIN) >= (util.parse_at(newest[k].get('at')) or clock.MIN):
                 newest[k] = r
         return bool(newest) and all(r.get('completed') for r in newest.values())
     tks = list(jsonio.read_tracking()['tasks'].values())
@@ -1643,11 +1618,11 @@ def deploy_heads(names):
     runs = {}
     for n in _uniq([n for n in names if n and n not in _HEADS]):
         _HEADS[n] = None
-        rp = next((r for r in _repos() if r.get('name') == n), {})
+        rp = next((r for r in config.repos() if r.get('name') == n), {})
         bs = sorted(set(str(d.get('branch')) for d in _ls(rp.get('deploys')) if d.get('branch')))
         if bs and rp.get('checkout') and osp.exists(rp['checkout']):
             try:
-                runs[n] = subprocess.Popen(['git', '-C', str(rp['checkout']), 'ls-remote', 'origin'] + [f'refs/heads/{b}' for b in bs],
+                runs[n] = proc.spawn_hidden(['git', '-C', str(rp['checkout']), 'ls-remote', 'origin'] + [f'refs/heads/{b}' for b in bs], group=False,
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace')
             except OSError:
                 pass
@@ -1748,7 +1723,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         due = sorted(t.get('task') for t in jsonio.read_tracking()['tasks'].values() if t and t.get('inTestDue') and (now - util.parse_at(t['inTestDue'])).total_seconds() / 3600 < due_h)
         swf = osp.join(paths.kit_path('deploys', create=True), 'intest-sweep.json')
         swj = jsonio.read_json(swf) or {}
-        age_of = lambda k: (now - (util.parse_at(swj.get(k)) or datetime.datetime.min.replace(tzinfo=UTC))).total_seconds() / 60
+        age_of = lambda k: (now - (util.parse_at(swj.get(k)) or clock.MIN)).total_seconds() / 60
         ob = util.fparam('deploy.opsyBeatMinutes')
         opsy = [b for b in util.read_json_files(paths.kit_path('board')) if (b.get('type') == 'opsy' or str(b.get('agent') or '').startswith('opsy')) and b.get('status') != 'left'
                 and util.holder_alive(b) is not False and (not b.get('beat') or util.minutes_since(b['beat'], now) < ob)]

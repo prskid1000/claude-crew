@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-333 read
+Sections: L13-113 layers · L116-334 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -166,9 +166,10 @@ def as_list(name, default=None, kit=None):
     return to_list(default if v is None or v == '' or v == [] else v)
 
 
-def to_list(v):
-    """A value as a new list: None -> [], a list or tuple copied, any other value -> [v]."""
-    return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
+def to_list(v, drop_blank=False):
+    """A value as a new list: None -> [], a list or tuple copied, any other value -> [v]; drop_blank: without None and '' items."""
+    out = [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
+    return [x for x in out if x not in (None, '')] if drop_blank else out
 
 
 def lanes_max(envs, n, defaults=None, unset=1):

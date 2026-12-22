@@ -840,7 +840,7 @@ class _Track:
             dm = re.fullmatch(r'(?P<repo>[\w./-]+)!(?P<iid>\d+)', dep)
             if self.task_mr_state(o, on) == 'merged' and self.mr_state(dep) == 'opened' and dm:
                 rn = dm['repo'].split('/')[-1]
-                wt = next((r['checkout'] for r in config.value('repos', []) or [] if isinstance(r, dict) and r.get('checkout')
+                wt = next((r['checkout'] for r in config.repos() if r.get('checkout')
                            and (r.get('name') == rn or rn in (r.get('aliases') or []))), None) or osp.join(config.conf().repos_root, rn)
                 if not osp.exists(wt):
                     res = f'no checkout at {wt} - set repos[].checkout in kit.local.json'

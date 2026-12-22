@@ -6,8 +6,8 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-156 helpers · L159-440 merge · L443-542 mr · L545-648 pick · L651-697 resume"""
-import datetime, glob, os.path as osp, re, time
+Sections: L19-162 helpers · L165-445 merge · L448-547 mr · L550-653 pick · L656-702 resume"""
+import glob, os.path as osp, re, time
 
 from _kit import config, host as khost, jsonio, log, markdown, paths
 from bossy.lib import util
@@ -24,7 +24,7 @@ def decision_pin(id_):
     f = osp.join(paths.kit_path('decisions'), f'{id_}.json')
     d = jsonio.read_json(f) if osp.exists(f) else None
     if d is None:
-        rows = [r for r in log.read_log(['decisions-log'], datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc))
+        rows = [r for r in log.read_log(['decisions-log'], log.ALL)
                 if r.get('event') == 'answered' and r.get('id') == id_]
         d = rows[-1] if rows else None
     if not d:
@@ -129,6 +129,12 @@ def _pid0(repo, c):
     return (proc.git(repo, 'patch-id', '--stable', input=d + '\n').out.split() or [''])[0] if d else ''
 
 
+def _dmm(dep):
+    """(merge method, its MR text) of a deploys[] row: its mergeMethod, else deploy.mergeMethod."""
+    m = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
+    return m, 'a merge commit, squash off' if m == 'merge' else f'merge method {m}'
+
+
 def _rev(repo, ref):
     return util.git('rev-parse', '-q', '--verify', f'{ref}^{{commit}}', cwd=repo).out.strip()
 
@@ -159,7 +165,7 @@ def _mr_word():
 # ---- merge: tag or trunk, the merge in a worktree
 def _target(repo, to, branch, from_, verb='deploy merge'):
     """(repos[] row, its deploys[] row of -To, source branch) or an exit code (the refusal printed); deploy merge and deploy pick share it."""
-    repos = [r for r in (config.value('repos', []) or []) if isinstance(r, dict)]
+    repos = config.repos()
     rc = next((r for r in repos if r.get('checkout') and _same_path(r['checkout'], repo)), None)
 
     def hit(r):
@@ -276,8 +282,8 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         print(f"REFUSED deploy merge -To {w_env}: no person's deploy word to use ({wd}); nothing merged")
         return 1
     if direct:
-        dmm = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
-        c = dict(rc=rc, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text='a merge commit, squash off' if dmm == 'merge' else f'merge method {dmm}',
+        dmm, dmm_text = _dmm(dep)
+        c = dict(rc=rc, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text=dmm_text,
                  wait_minutes=wait_minutes, heads={n: str(g.get('sha')) for n, g in direct.items()})
         for n, g in direct.items():   # the first failure stops: no later MR lands on a half-applied branch
             if _merge_on_green(c, n, g.get('web_url') or khost.invoke('mr.url', {**direct_ha, 'n': n}), None, ''):
@@ -292,8 +298,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         print(f'trunk: {to} deploys from itself, nothing to merge (deploy record, pokey.py deployed)')
         return 0
     bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
-    dmm = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
-    dmm_text = 'a merge commit, squash off' if dmm == 'merge' else f'merge method {dmm}'
+    dmm, dmm_text = _dmm(dep)
     env_slug = _env_slug(rc, env_name, to)
     if push:
         print(f'REFUSED deploy merge: -Push would push straight to {to} (a deploy branch). It changes only through a deploy MR; re-run with -Mr (pushes {bp}{env_slug}, opens the MR ({dmm_text}), merges on a green pipeline).')
@@ -621,7 +626,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
         print(f'REFUSED deploy pick: the pick {why}; nothing pushed')
         return 1
     bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
-    br, dmm = f"{bp}{_env_slug(rc, env_name, tb)}-pick-{'-'.join(iids)}", str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
+    br, dmm = f"{bp}{_env_slug(rc, env_name, tb)}-pick-{'-'.join(iids)}", _dmm(dep)[0]
     try:
         open_ = [x for x in khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': tb, 'per_page': 50}, no_memo=True) or [] if x and str(x.get('source_branch')) == br]
     except Exception as e:   # noqa: BLE001 (any host failure: nothing done)

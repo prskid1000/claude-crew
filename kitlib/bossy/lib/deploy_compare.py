@@ -7,11 +7,11 @@ Each commit -> its MR (the message's ref, else mr.list merge / squash / head sha
 else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploys.mark_in_test imports reached_mrs (intest -Env).
 Outputs: counts + a people table; sidecar <runtime>/deploys/compare-<slug>.json (-Json: that JSON on stdout). Read-only on repos, host and tracker.
 Exit codes: 0 ok · 1 a checkout, ref or git call failed · 2 usage.
-Sections: L20-92 dates and git · L95-179 links · L182-281 compare and env · L284-401 report and verb"""
+Sections: L20-89 dates and git · L92-167 links · L170-269 compare and env · L272-385 report and verb"""
 import datetime, json, os.path as osp, re, time
 from concurrent.futures import ThreadPoolExecutor
 
-from _kit import config, host, jsonio, paths, proc, tracker
+from _kit import clock, config, host, jsonio, paths, proc, tracker
 from bossy.lib import util
 
 UTC = datetime.timezone.utc
@@ -40,11 +40,8 @@ def when(s, end=False):
 
 
 def _at(v):
-    try:
-        d = datetime.datetime.fromisoformat(str(v or '').replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    return (d if d.tzinfo else d.astimezone()).astimezone(UTC)
+    t = clock.parse(v)
+    return t.astimezone(UTC) if t else None
 
 
 def _in(c, since, until):
@@ -116,22 +113,13 @@ def link_mrs(repo, rn, cs, deadline):
     det, p = {}, host.host_project(rn, raw=True)
     ats = [t for t in (_at(c['at']) for c in cs) if t]
     after = _iso(min(ats) - datetime.timedelta(days=1)) if ats else ''
-    for pg in range(1, 6):
-        if not cs or time.time() > deadline:
-            break
-        try:
-            page = [x for x in (host.invoke('mr.list', {'repo': p, 'state': 'merged', 'updated_after': after, 'order_by': 'updated_at', 'per_page': 100, 'page': pg}) or []) if isinstance(x, dict)]
-        except Exception:
-            page = []
-        new = [x for x in page if str(x.get('iid')) not in det]   # hosts without paging return page 1 again
-        for x in page:
-            det[str(x.get('iid'))] = x
-            for k in ('merge_commit_sha', 'squash_commit_sha', 'sha'):
-                if x.get(k) in by_sha:
-                    of.setdefault(x[k], str(x.get('iid')))
-        if len(page) < 100 or not new or all(s in of for s in by_sha):
-            break
-    for c in sorted((c for c in cs if len(c['parents']) > 1 and c['sha'] in of), key=lambda c: _at(c['at']) or datetime.datetime.min.replace(tzinfo=UTC)):
+    shas = lambda x: [x[k] for k in ('merge_commit_sha', 'squash_commit_sha', 'sha') if x.get(k) in by_sha]
+    if cs:
+        det = host.merged_since(p, after, deadline, lambda g: set(by_sha) <= set(of).union(*(shas(x) for x in g.values())))
+    for x in det.values():
+        for s in shas(x):
+            of.setdefault(s, str(x.get('iid')))
+    for c in sorted((c for c in cs if len(c['parents']) > 1 and c['sha'] in of), key=lambda c: _at(c['at']) or clock.MIN):
         if time.time() > deadline:
             break
         for s in util.git('rev-list', f"{c['sha']}^2", f"^{c['parents'][0]}", cwd=repo).out.split():   # oldest merge first: an inner merge keeps its commits
@@ -282,13 +270,9 @@ def env_repo(rp, dep, since, until, deadline, statuses=True):
 
 
 # ---- report and verb: tables, sidecar, intest feed
-def _repos():
-    return [r for r in (config.value('repos', []) or []) if isinstance(r, dict)]
-
-
 def env_rows(envs):
     """[(repo, deploy row)] of the targets with a branch and a checkout on disk (phones, tags, ssh-only rows without a branch: none)."""
-    return [(r, x) for r in _repos() for x in (r.get('deploys') or []) if isinstance(x, dict) and x.get('target') in envs and x.get('branch')
+    return [(r, x) for r in config.repos() for x in (r.get('deploys') or []) if isinstance(x, dict) and x.get('target') in envs and x.get('branch')
             and not x.get('laneApk') and r.get('checkout') and osp.isdir(str(r['checkout']))]
 
 
@@ -380,7 +364,7 @@ def compare(repo=(), a='', b='', envs=(), since='', until='', days=14, json_=Fal
             reps = [env_repo(rp, dep, s or util.now() - datetime.timedelta(days=days), u, end) for rp, dep in rows]
         else:
             for name in repo:
-                rp = next((r for r in _repos() if name in [r.get('name')] + list(r.get('aliases') or [])), None)
+                rp = next((r for r in config.repos() if name in [r.get('name')] + list(r.get('aliases') or [])), None)
                 if not rp or not osp.isdir(str(rp.get('checkout') or '')):
                     print(f'deploy compare: repo {name} has no checkout on disk (repos[].checkout)')
                     return 1

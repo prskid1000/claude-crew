@@ -2,12 +2,14 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L13-98 timing · L101-197 shape · L200-254 migrations · L257-309 pattern · L312-461 schedule · L464-693 watch"""
-import datetime, fnmatch, glob, json, os.path as osp, re, sys, time
+Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-311 pattern · L314-463 schedule · L466-695 watch"""
+import datetime, functools, glob, json, os.path as osp, re, sys, time
 
-from _kit import config, host, jsonio, locks, log, params, paths, proc
+from _kit import clock, config, host, jsonio, locks, log, params, paths, proc
 from bossy.lib import util
-from bossy.lib.deploys import _c, _ls, _repos
+from bossy.lib.deploys import canon_mr
+
+_ls = functools.partial(config.to_list, drop_blank=True)
 
 
 # ---- timing: past runs of a deploy row
@@ -37,7 +39,7 @@ def run_split(project, run, row):
     tot = pipe if tot is None else tot
     stop = offset(end) if st == 'success' and end else None
     ends = sorted(t for t in (offset(j.get('finished_at')) for j in jobs if j.get('finished_at')
-                              and (not fnmatch.fnmatchcase(str(j.get('name')).lower(), str(row.get('job')).lower()) if row.get('job') else not re.search(rx, f"{j.get('name')} {j.get('stage')}"))) if t and (not stop or t <= stop))
+                              and (not host.job_like(j.get('name'), row.get('job')) if row.get('job') else not re.search(rx, f"{j.get('name')} {j.get('stage')}"))) if t and (not stop or t <= stop))
     b = minutes(run.get('created_at'), ends[-1]) if ends and len(jobs) > 1 else None
     return {'at': _iso(run.get('created_at')), 'sha': str(run.get('sha') or ''), 'total': tot, 'live': st, 'pipeline': pipe, 'build': b, 'deploy': round(tot - b, 1) if b is not None and tot is not None else None,
             **({'v': 2} if ok and (st == 'success' or host.ci_state(str(run.get('status'))) in ('success', 'failed', 'canceled')) else {})}   # v 2: total = live moment (cached v 1 rows were pipeline ends: recomputed)
@@ -67,7 +69,7 @@ def history(repo, row, runs=None):
                 out.append({**x, 'at': _iso(x.get('at')), 'src': 'host'})
                 seen.add(str(x.get('sha')))
         if len(cache) != n0:
-            keep = dict(sorted(cache.items(), key=lambda kv: offset(kv[1].get('at')) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), reverse=True)[:500])
+            keep = dict(sorted(cache.items(), key=lambda kv: offset(kv[1].get('at')) or clock.MIN, reverse=True)[:500])
             try:
                 jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))
             except OSError:
@@ -79,7 +81,7 @@ def history(repo, row, runs=None):
             continue
         if t.get('event') == 'timing' and str(t.get('repo')) == repo and str(t.get('target')) == str(row.get('target')) and t.get('status') == 'success' and str(t.get('sha')) not in seen:
             out.append({'at': _iso(t.get('at')), 'sha': str(t.get('sha')), 'total': t.get('totalMin'), 'build': t.get('buildMin'), 'deploy': t.get('deployMin'), 'src': 'log'})
-    out.sort(key=lambda x: offset(x['at']) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), reverse=True)
+    out.sort(key=lambda x: offset(x['at']) or clock.MIN, reverse=True)
     return out[:runs]
 
 
@@ -290,7 +292,7 @@ def pattern_lines(target, mode=''):
 def patterns(target, mode=''):
     """Each producer -> consumer pair's start_pattern + mode + its PATTERN line (practice.probes reads the state)."""
     mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
-    rows = [(rp, d) for rp in _repos() for d in _ls(rp.get('deploys')) if str(d.get('target')) == target and d.get('branch')]
+    rows = [(rp, d) for rp in config.repos() for d in _ls(rp.get('deploys')) if str(d.get('target')) == target and d.get('branch')]
     runs, out = 2 * int(util.fparam('deploy.schedule.historyRuns')), []
     for c, p in [(c, p) for c in rows for p in rows if c is not p and (p[0]['name'] in _ls(c[1].get('after')) or (c[0].get('role') == 'consumer' and p[0].get('role') == 'producer'))]:
         cn, pn = str(c[0]['name']), str(p[0]['name'])
@@ -339,9 +341,9 @@ def up_to_date(rp, d):
         return f'origin/{br} already holds origin/{src}' if not r.code and r.out.strip() == '0' else ''
     r = util.git('log', '-1', '--format=%cI', f'origin/{src}', cwd=co)
     head = offset(r.out.strip()) if not r.code else None
-    last = [offset(l.get('at')) for l in log.read_log(['deploy-log'], datetime.datetime(2000, 1, 1)) if l.get('target') == d.get('target') and (
+    last = [offset(l.get('at')) for l in log.read_log(['deploy-log'], log.ALL) if l.get('target') == d.get('target') and (
         (l.get('event') == 'timing' and l.get('repo') == rp.get('name') and l.get('status') == 'success')
-        or (l.get('event') == 'record' and any(_c(m).split('!')[0].split('/')[-1] == rp.get('name') for m in _ls(l.get('mrs')))))]
+        or (l.get('event') == 'record' and any(canon_mr(util.mr_ref(m)).split('!')[0].split('/')[-1] == rp.get('name') for m in _ls(l.get('mrs')))))]
     try:
         ld = deployed.run_deploy_kind(d, 'lastDeploy', {'repo': host.host_project(rp['name'], raw=True), 'name': str(rp['name'])}) or {}
         last.append(offset(ld.get('at')) if isinstance(ld, dict) else None)
@@ -371,7 +373,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
         return 1
     mr_of = {}
     for m in mrs:
-        c = _c(m)
+        c = canon_mr(util.mr_ref(m))
         mr_of.setdefault(c.split('!')[0].split('/')[-1], []).append(c)
     want = list(dict.fromkeys(list(mr_of) + [host.repo_name(x) for x in repo_names]))
     edges = {}
@@ -383,7 +385,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
         edges[f'{host.repo_name(c)}|{host.repo_name(p)}'] = k
     items, left_out = [], []   # left out: manual (a person deploys it, it gates nothing) or up to date (nothing to deploy)
     from pokey.lib import deployed
-    for rp in _repos():
+    for rp in config.repos():
         if want and str(rp.get('name')) not in want:
             continue
         for d in [d for d in _ls(rp.get('deploys')) if str(d.get('target')) in envs]:
@@ -583,7 +585,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                     js, fin = host.deploy_job(jobs, i['job'])
                 except Exception:
                     jobs, js = [], 'none'
-                mine = [j for j in jobs if isinstance(j, dict) and fnmatch.fnmatchcase(str(j.get('name') or '').lower(), str(i['job']).lower())]
+                mine = [j for j in jobs if isinstance(j, dict) and host.job_like(j.get('name'), i['job'])]
                 i['jobIds'] = [j.get('id') for j in mine]
                 manual = [j for j in mine if host.ci_word(str(j.get('status'))) == 'manual']
                 if js == 'none' and st not in ('failed', 'canceled') and (manual or (jobs and not mine and st == 'success')):   # never timed by the post-deploy tests

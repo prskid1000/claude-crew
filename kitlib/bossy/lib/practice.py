@@ -7,7 +7,7 @@ asked again; an agent's `learn -Kind observed` signal backs a candidate, never m
 No model; the deploy probe's ci.runs reads are its only network calls; prints nothing.
 Usage: from bossy.lib import practice; practice.prep(dry_run) -> the retro prep step's lines · python -X utf8 practice.py [--json] (a dry mine)
 Exit codes: 0 ok · 2 usage.
-Sections: L19-38 setup · L41-90 backfill · L93-181 mine · L184-219 probes · L222-275 propose · L278-354 apply · L357-397 prep"""
+Sections: L19-38 setup · L41-90 backfill · L93-181 mine · L184-220 probes · L223-276 propose · L279-355 apply · L358-398 prep"""
 import glob, json, re, sys, time
 import os.path as osp
 
@@ -187,9 +187,10 @@ SEEN_MODE = {'together': 'parallel', 'producer first': 'auto'}   # deploy_schedu
 
 def probes(targets=None):
     """-> [{probe, target, state, seen, expect, mode, line}]: each deploy target's producer / consumer start shape vs deploy.schedule.mode."""
-    from bossy.lib import deploy_schedule as ds, deploys
+    from _kit import config
+    from bossy.lib import deploy_schedule as ds
     if targets is None:
-        targets = sorted({str(d.get('target')) for rp in deploys._repos() for d in deploys._ls(rp.get('deploys')) if d.get('target')})
+        targets = sorted({str(d.get('target')) for rp in config.repos() for d in config.to_list(rp.get('deploys'), drop_blank=True) if d.get('target')})
     out = []
     for t in targets:
         try:
