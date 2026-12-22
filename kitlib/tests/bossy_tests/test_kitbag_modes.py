@@ -122,36 +122,12 @@ def test_settings_team_rules_and_drift(levels, monkeypatch, tmp_path):
     assert st.drift() == []   # a decision kept both: never asked again
 
 
-def test_machine_level_refuses_other_levels():
-    from _kit import cli
-    cli.machine_level('', 'log')
-    cli.machine_level('Machine', 'artefact')
-    with pytest.raises(cli.Stop) as x:
-        cli.machine_level('org', 'log')
-    assert x.value.code == 2 and 'machine only' in x.value.msg
-
-
 def test_settings_old_personal_ctx_reads_as_user(modes, monkeypatch, tmp_path):
     st = modes.st
     log = tmp_path / 'pc.jsonl'
     log.write_text(json.dumps({'key': 'k.x', 'ctx': 'personal', 'at': 'a'}) + '\n', encoding='utf-8')
     monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(log))
     assert st.last_changes()['k.x']['ctx'] == 'user'
-
-
-@pytest.mark.real
-def test_buildy_person_gate_approval_is_the_bare_option():
-    import re, subprocess
-    src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()
-    line = '\n'.join(re.search(rf'^const {n} = .*$', src, re.M).group(0) for n in ('PICKED', 'PERSON_OK'))
-    said = {'A: approved - go on': True, 'A': True, 'Approved.': True, 'A [Rationale: looks fine]': True, 'B: changes': False,
-            'a few things: the total is wrong': False, 'A lot is broken': False, 'approve? no - the PDF': False, 'a\nfix the header': False}
-    # dispute wait: A = devy, no fix (the finding is dropped); B = revy; free text = B with the owner's words
-    dispute = {'A: devy - no fix: x': 'A', 'devy': 'A', 'B': 'B', 'revy - fix it': 'B', 'A lot is broken here': '', 'Both are wrong': '', 'a\nkeep the fix': ''}
-    js = (f"{line}\nconst W = (s) => 'waiting\\nANSWERED d-1: ' + s\nconsole.log(JSON.stringify([{json.dumps(list(said))}.map((s) => PERSON_OK(W(s))),"
-          f" {json.dumps(list(dispute))}.map((s) => (PICKED(W(s), 'A|devy') && 'A') || (PICKED(W(s), 'B|revy') && 'B') || '')]))")
-    out = subprocess.run(['node', '-'], input=js, capture_output=True, text=True, timeout=60)
-    assert json.loads(out.stdout) == [list(said.values()), list(dispute.values())], out.stderr
 
 
 def test_modes_use_refuses_lock_and_needs_gates(modes):
@@ -200,8 +176,6 @@ def test_modes_use_repins_a_live_run_for_inject(modes, tmp_path, monkeypatch):
     assert modes.run_over('r1/a1') == {'steps.dev.tests': 'test-first'} and 'refused' not in modes.run_record('r1')[1]['steps']
     monkeypatch.setattr(usage, 'workflow_steps', lambda a, leaf: 1 / 0)   # the mode is written; the re-pin failure is a line
     assert any('re-pin failed' in x for x in modes.use('autonomous')[1])
-
-
 
 
 @pytest.fixture

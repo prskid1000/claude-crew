@@ -1,9 +1,11 @@
 """_kit.cli after the skeleton review: string annotations, Optional, comma lists, printed returns, ON_ERROR, *args-only verbs,
-former-shell flag names and the ' Usage:' suffix of a binding error.
+former-shell flag names and the ' Usage:' suffix of a binding error; machine_level refuses other levels.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area cli. Exit codes: pytest's (0 pass, 1 a test failed)."""
 from __future__ import annotations
 
 from typing import Literal, Optional
+
+import pytest
 
 from _kit import cli
 
@@ -58,3 +60,12 @@ def test_dispatch_help_lists_verbs_only_when_usage_names_none(capsys):
     assert capsys.readouterr().out.endswith('Verbs: go\n')   # pending verbs left out; a prose line is no verb line
     cli.dispatch('x.py', verbs, ['--help'], 'x.py: does it\n  go -A\n')
     assert 'Verbs:' not in capsys.readouterr().out
+
+
+def test_machine_level_refuses_other_levels():
+    from _kit import cli
+    cli.machine_level('', 'log')
+    cli.machine_level('Machine', 'artefact')
+    with pytest.raises(cli.Stop) as x:
+        cli.machine_level('org', 'log')
+    assert x.value.code == 2 and 'machine only' in x.value.msg

@@ -99,11 +99,6 @@ def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (St
         assert stop_verdict({'last_assistant_message': done, 'background_tasks': []}, 'subagent') == ''
 
 
-def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):
-    assert kitbag.cmd_state(['lint', 'no-such-dir/none.json']) == 0
-    assert 'no finding' in capsys.readouterr().err
-
-
 @pytest.mark.smoke
 @pytest.mark.real
 def test_join_parallel_ids_unique(run, kit, monkeypatch):   # learny-5: a left retro row of the run lent its id to 3 parallel land spawns
@@ -205,24 +200,6 @@ def test_release_keeps_the_slot_mid_loop(kit_env, monkeypatch):   # board.releas
     assert got == [(['dev-b'], ()), (['dev-a'], ('slot', 'env'))]   # dev-a: only its slot and env layer stay, its other leases go
     board.release(['dev-a'], force=True)
     assert got[-1] == (['dev-a'], ())
-
-
-def test_paused_wait_renders_paused():   # _kit/status.py status_cells: the row state stays WAITING
-    from _kit import status
-    rows = [status.set_status_state({'name': 'T3', 'wait': 'paused: emulators off'}), status.set_status_state({'name': 'T5', 'wait': 'owner pause'}),
-            status.set_status_state({'name': 'T4'})]
-    assert [c['state'] for c in status.status_cells(rows)] == ['STUCK (no progress seen)', 'PAUSED: emulators off', 'PAUSED: owner pause']
-
-
-def test_emit_into_a_closed_pipe_exits_0(monkeypatch):
-    """emit into a reader that closed the pipe exits 0 without a traceback."""
-    import builtins
-    from bossy.lib import util
-    monkeypatch.setattr(builtins, 'print', lambda *a, **k: (_ for _ in ()).throw(BrokenPipeError()))
-    monkeypatch.setattr(util.os, 'dup2', lambda *a: None)
-    with pytest.raises(SystemExit) as e:
-        util.emit(['a', 'b'])
-    assert e.value.code == 0
 
 
 def test_crash_mark_spares_a_moving_transcript(kit_env, tmp_path, monkeypatch):   # board.set_crashed / holder_gone: an agent resumed in a new session

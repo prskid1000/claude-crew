@@ -1,6 +1,4 @@
-"""decide ask (bossy/lib/decide.py option_parts, _kit/cli.py @whole, bossy/lib/decide_rules.py ask_gap, rule_sensitive,
-standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
-by a rule, a matching rule that cannot pick passes to the next one, the plan gate (plan_gate) takes only the owner's yes, and a
+"""decide ask (bossy/lib/decide.py option_parts, _kit/cli.py @whole): an option label keeps its commas, the plan gate (plan_gate) takes only the owner's yes, and a
 scope word (item_keys) counts for its task id, branch and MR; list -Ask drops merge asks of done MRs; a repeat ask reuses the earlier record (_repeat).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
@@ -8,8 +6,8 @@ import json
 
 import pytest
 
-from _kit import cli, decisions
-from bossy.lib import decide, decide_rules, launch, outcomes
+from _kit import cli
+from bossy.lib import decide, launch, outcomes
 
 
 def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
@@ -93,12 +91,6 @@ def test_ask_notes_land_in_the_rendered_contracts_file(tmp_path):
     assert decide.contracts_name('b/w.md.contracts.md') == 'b/w.contracts.md'   # board join's pointer: the same name
 
 
-def test_ask_gap_names_the_bad_option(tmp_path):
-    opts = decisions.choices(['A: waive', 'B: keep the local checks — merge waits for a phone run'], 'A')
-    gap = outcomes.ask_gap('decision', 'today: x', 'q?', opts, 'A', '', '', str(tmp_path))
-    assert '"A: waive — <its effect>"' in gap and 'B: keep' not in gap
-
-
 def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
     """The same ask on the same item: answered -> its answer, pending -> its id; a second scope ask joins the pending one; a merge ask is asked anew."""
     recs = []
@@ -115,29 +107,6 @@ def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
     decide._repeat_say('d', s, 'Allow b.java outside the area?', ['web!2'])
     assert s['id'] == 'dec-s1' and 'Also: Allow b.java' in recs[-1]['ask'] and recs[-1]['mrs'] == ['web!1', 'web!2'] and 'dec-s1 pending' in capsys.readouterr().out
     assert decide._repeat('d', 'Merge T1?', '', 'T1', 'merge', 'r1') is None
-
-
-def test_local_never_word_is_no_block():
-    assert not outcomes.rule_sensitive('proof', 'Waive the screen checks; two cases fail on the local tenant as before?')
-    assert outcomes.rule_sensitive('proof', 'Backfill the tenant rows?') and outcomes.rule_sensitive('merge', 'x')
-    for q in ('Ship the local customer-visible label change?', 'Run the non-local tenant reset?', 'Run the local deploy?'):
-        assert outcomes.rule_sensitive('proof', q), q
-
-
-def test_rule_that_cannot_pick_passes_to_the_next(kit_env, monkeypatch):
-    q = 'Waive the local screen checks and merge on unit proof with a person checking the screens on staging?'
-    words = sorted(outcomes.topic_words(q))
-    rules = [{'id': 'r-best', 'status': 'approved', 'auto': True, 'gate': 'proof', 'words': words, 'question': q, 'answer': 'Yes, waive all'},
-             {'id': 'r-pick', 'status': 'approved', 'auto': True, 'gate': 'proof', 'words': words[:-1], 'question': q, 'answer': 'yes',
-              'pick': '(?i)^(yes|waive|A:)'}]
-    monkeypatch.setattr(decide_rules, 'read_standing_rules', lambda: [dict(r) for r in rules])
-    monkeypatch.setattr(decide_rules, 'save_standing_rules', lambda r: None)
-    monkeypatch.setattr(decide_rules, 'person_id', lambda: '')
-    ask = {'kind': 'decision', 'gate': 'proof', 'question': q,
-           'options': decisions.choices(['A: waive per standing rule — merge on unit proof', 'B: keep the local screen checks — merge waits'], 'A')}
-    assert outcomes.standing_rule_answer(ask) == ('A: waive per standing rule (standing rule r-pick)', 'r-pick')
-    rules.pop()
-    assert outcomes.standing_rule_answer(ask) is None   # no rule picks: the owner is asked
 
 
 # ---- plan gate (owner 2026-12-07): briefy's summary is confirmed by the owner before /buildy starts

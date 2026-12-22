@@ -1,7 +1,8 @@
 """Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line; workflows/learny.js phases (tidy.js, its old name, too);
-workflows/buildy.js on stubs (node_js): unfilled ids, debate turns, decide waits, noneIds / mergeHeld / ruleWaiver, the args file.
+workflows/buildy.js on stubs (node_js): unfilled ids, debate turns, decide waits, noneIds / mergeHeld / ruleWaiver, the args file, the person gate's bare option.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
+import os.path as osp
 import re
 
 import pytest
@@ -516,3 +517,18 @@ def test_buildy_reads_its_args_from_an_args_file():
     assert 'w/a.json' in out['calls'][0]['prompt']
     out = run_workflow('buildy.js', {'argsFile': 'w/a.json'}, {'read-args': {'ok': False, 'output': 'no such file'}})
     assert 'args.argsFile w/a.json: not read (no such file)' in out.get('error', ''), out
+
+
+@pytest.mark.real
+def test_buildy_person_gate_approval_is_the_bare_option():
+    import re, subprocess
+    src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()
+    line = '\n'.join(re.search(rf'^const {n} = .*$', src, re.M).group(0) for n in ('PICKED', 'PERSON_OK'))
+    said = {'A: approved - go on': True, 'A': True, 'Approved.': True, 'A [Rationale: looks fine]': True, 'B: changes': False,
+            'a few things: the total is wrong': False, 'A lot is broken': False, 'approve? no - the PDF': False, 'a\nfix the header': False}
+    # dispute wait: A = devy, no fix (the finding is dropped); B = revy; free text = B with the owner's words
+    dispute = {'A: devy - no fix: x': 'A', 'devy': 'A', 'B': 'B', 'revy - fix it': 'B', 'A lot is broken here': '', 'Both are wrong': '', 'a\nkeep the fix': ''}
+    js = (f"{line}\nconst W = (s) => 'waiting\\nANSWERED d-1: ' + s\nconsole.log(JSON.stringify([{json.dumps(list(said))}.map((s) => PERSON_OK(W(s))),"
+          f" {json.dumps(list(dispute))}.map((s) => (PICKED(W(s), 'A|devy') && 'A') || (PICKED(W(s), 'B|revy') && 'B') || '')]))")
+    out = subprocess.run(['node', '-'], input=js, capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout) == [list(said.values()), list(dispute.values())], out.stderr

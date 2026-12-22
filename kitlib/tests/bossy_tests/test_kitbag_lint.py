@@ -1,12 +1,15 @@
 """lint: kitbag.py lint checks and their hits (adapter parity, section and script maps, size caps, literal sites, root strays, org
 terms, refused shapes, clock parsing, hidden windows, layer imports, port, workflow TDZ, ampersand, practice lines, the per-code cap,
-poll writes, dangling refs). Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-lint. Exit codes: pytest's (0 pass, 1 a test failed).
+poll writes, dangling refs); state lint, prose (every over-long sentence), ui-check --open before clicks.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-lint. Exit codes: pytest's (0 pass, 1 a test failed).
 The parity cases read the adapters' source text."""
-import json, os
+import io, json, os, re, subprocess, sys
+import os.path as osp
 
 import pytest
 
-from helpers import git, write_tree
+from conftest import SRC
+from helpers import git, kit_import_path, write_tree
 
 
 @pytest.fixture(scope='module')
@@ -336,3 +339,68 @@ def test_ref_dangling_resolves_kit_paths_and_agents_parts(kitbag):
     text = ('AGENTS.md "Agent contract" Learn\n(AGENTS.md \\"Decision pauses\\")\nAGENTS.md "Multi-agent work"\nAGENTS.md "Parity"\nAGENTS.md "<part>"\n'   # ref-ok: fixture
             'AGENTS.md "Agent contract (every agent)"\nAGENTS.md "Agen"\nAGENTS.md "Gone"  # ref-ok: quoted on purpose\n')   # ref-ok: fixture
     assert kitbag.agents_ref_misses(agents, text) == [(4, 'Parity'), (7, 'Agen')]   # whole heading, bold label, escaped quote pass; placeholder, ref-ok skipped
+
+
+def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):
+    assert kitbag.cmd_state(['lint', 'no-such-dir/none.json']) == 0
+    assert 'no finding' in capsys.readouterr().err
+
+
+# ---- prose: every over-long sentence in one run
+@pytest.mark.real
+def test_prose_reports_every_over_long_sentence(tmp_path):
+    long_ = ' '.join(['word'] * 30)
+    md = tmp_path / 'sc-doc.md'
+    items = ', '.join(['shot c1 page.png', 'route list in routes.png'] * 6)   # a comma-joined evidence list: items, not one sentence (tidy-27)
+    chain = ', '.join(['we opened the page again'] * 7)   # comma-chained prose: one sentence
+    names = ' '.join([f'T8-C4_0{i}_menu-no-route-screen.png D:/k/qa/T8/shots/T8-C4_verify_0{i}_routes T8/evidence/get-order-{i}' for i in range(9)])   # paths, file names: no words
+    piped = ' | '.join([' '.join(['fact'] * 20)] * 3)   # vJoin parts: one sentence each
+    dotted = ' · '.join([' '.join(['note'] * 20)] * 3)   # ' · ' joins rendered fields (verify · note): one sentence each (tidy-29)
+    md.write_text(f'setup: none\n\n{long_} one.\n\n{long_} two.\n\nevidence: {items}.\n\n{chain}.\n\nfiles: {names}\n\n{piped}.\n\n{dotted}.\n', encoding='utf-8')
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'), 'prose', '--kind', 'testing-ai', str(md)],
+                       capture_output=True, text=True, encoding='utf-8')
+    assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2 and len(re.findall('a sentence of 35 words', r.stdout + r.stderr)) == 1
+    assert len(re.findall('a sentence of', r.stdout + r.stderr)) == 3
+    kb = osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py')   # usage errors: rc 2 on stderr, each branch names its gap
+    bad = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'bogus', str(md)], capture_output=True, text=True, encoding='utf-8')
+    nofile = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-body'], capture_output=True, text=True, encoding='utf-8')
+    typo = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-bdy', str(md)], capture_output=True, text=True, encoding='utf-8')
+    assert bad.returncode == 2 and "--kind 'bogus' unknown" in bad.stderr and 'file missing' in nofile.stderr
+    assert typo.returncode == 2 and '(nearest: mr-body)' in typo.stderr and 'nearest' not in bad.stderr
+    hlp, verb = (subprocess.run([sys.executable, '-X', 'utf8', kb, *x], capture_output=True, text=True, encoding='utf-8') for x in (['prose', '-h'], ['lnt']))
+    assert hlp.returncode == 0 and hlp.stdout.splitlines()[0].lstrip().startswith('python -X utf8 kitbag.py prose') and 'kitbag.py lint' not in hlp.stdout   # one command's lines
+    assert verb.returncode == 2 and "unknown command 'lnt'" in verb.stdout and 'lint' in verb.stdout and len(verb.stdout) < 800   # the command list, not the usage
+    bc = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'bossy.py'), 'board', 'check', '-Decision', 'continue', '-Ctx', 'k'], capture_output=True, text=True, encoding='utf-8')
+    assert bc.returncode == 2 and '-Reason missing' in bc.stderr and '-Ctx' not in bc.stderr.split(':')[-1]
+
+
+def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
+    """ui-check --open a,b: page_check opens each id after every load, before the clicks; a failed open is a finding (exit 1)."""
+    kt, calls = mods[0], []
+    kit_import_path('pokey')
+    from _kit import paths
+    from pokey.lib import browser, ui_checks as uc
+
+    class Page:
+        set_viewport_size = emulate_media = screenshot = lambda self, *a, **k: None
+        goto = lambda self, *a, **k: calls.append('goto')
+        click = lambda self, sel, timeout=0: calls.append(f'click {sel}')
+
+        def evaluate(self, js, arg=None):
+            if js == uc.OPEN_JS:
+                calls.append(f'open {arg}')
+                return '' if arg == 'runs' else f'no section sec-{arg}'
+            return False if 'settle' in js else 900 if 'scrollHeight' in js else 0 if 'scrollWidth' in js else []
+    ctx = type('Ctx', (), {'pages': [Page()], 'add_init_script': lambda self, s: None, 'close': lambda self: None})()
+    monkeypatch.setattr(uc.ep, 'playwright', lambda: type('P', (), {'chromium': type('C', (), {'launch_persistent_context': lambda self, *a, **k: ctx})()})())
+    monkeypatch.setattr(uc.ep, 'quiet_profile', lambda d: d)
+    monkeypatch.setattr(browser, 'CHROME', 'chrome')
+    monkeypatch.setattr(paths, 'kit_path', lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(kt, 'kit_path', lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(kt, 'run', lambda argv, **k: (0, json.dumps(uc.page_check(**json.loads(k['stdin']))), ''))
+    (tmp_path / 'p.html').write_text('<p>x</p>', encoding='utf-8')
+    out = io.StringIO()
+    monkeypatch.setattr(sys, 'stdout', out)
+    assert kt.cmd_ui_check([str(tmp_path / 'p.html'), '--widths', '900', '--open', 'runs,nosuch', '--click', '#b']) == 1
+    assert calls[:9] == ['goto', 'goto', 'open runs', 'open nosuch'] + ['goto', 'goto', 'open runs', 'open nosuch', 'click #b'] and calls.count('open runs') == 4
+    assert 'CLIP #nosuch: open failed: no section sec-nosuch' in out.getvalue() and 'CLIP #runs' not in out.getvalue()

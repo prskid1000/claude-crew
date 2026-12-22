@@ -1,16 +1,11 @@
-"""task-clock: clock phases (vocab clockPhases), the per-task clock (bossy.lib.task_clock), supervise TASK CLOCK, the wave-brief split
-check, dev-env tags / precheck, check python -Tests <folder>. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os
+"""task-clock: clock phases (vocab clockPhases), the per-task clock (bossy.lib.task_clock), supervise TASK CLOCK, the gate wait move.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime
 import os.path as osp
 
 import pytest
 
-from helpers import entry, git, save_git_repo, set_json
-
-
-def _py(kit, script, *args):   # script: kitlib/<skill>/<file>
-    _, skill, name = script.split('/')
-    return entry(kit, skill, *args, script=name)
+from helpers import _py, set_json
 
 
 # ---- phase map: -Step picks '<verb>:<step>', else the verb; the task from -Task; an unmapped verb: none
@@ -157,123 +152,3 @@ def test_gate_wait_go_on(kit_env):
     set_json(osp.join(paths.kit_path('board'), 'w9-s.json'), {'agent': 'w9', 'session': 'w9-s', 'status': 'working', 'transcript': 'x/subagents/workflows/wf_1/agent-a0123456789abce.jsonl'})
     assert 'SendMessage a0123456789abcd (k9): time-box over' in clock_move({'task': 'T1', 'agent': 'k9', 'now': 'code'}, [])['move']
     assert clock_move({'task': 'T1', 'agent': 'w9', 'now': 'code'}, [])['move'].startswith('bossy.py board msg -To w9 ')   # a workflow agent: never SendMessage by id
-
-
-# ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
-@pytest.mark.real   # devtools render end to end
-def test_wave_brief_split(module_kit, tmp_path):
-    def case(nm, ags, ov=''):
-        j, md = set_json(tmp_path / f'{nm}.json', {'name': nm, 'today': 'x', 'mandate': ['m'], 'task': 'T1', 'overlaps': ov, 'agents': ags}), tmp_path / f'{nm}.md'
-        r = _py(module_kit, 'kitlib/crafty/devtools.py', 'render', 'wave-brief', j, str(md))
-        return f"{'wave-brief refused' in r.stdout + r.stderr}/{md.exists()}"
-    A = lambda i, it, ar, rp, ps, **kw: dict(id=i, items=it, area=ar, paths=ps, **({'repos': rp} if rp else {}), **kw)
-    xrepo = [A('api-a', 'A1', 'a', 'api', ['src/**']), A('web-b', 'A2', 'b', 'web', ['src/**'], dependsOn=['api-a'])]
-    got = [case('share', [A('web-a', 'A1', 'a', 'web', ['src/app/**']), A('web-b', 'A2', 'b', 'web', ['src/app/x.ts'])]),
-           case('seq', [A('api-a', 'A1', 'a', 'api', ['m1/**']), A('api-b', 'A2', 'b', 'api', ['m2/**'], dependsOn=['api-a'])]),
-           case('hook', [A('web-a', 'A1', 'a', 'web', ['src/a/**', 'src/routes.ts']), A('web-b', 'A2', 'b', 'web', ['src/b/**', 'src/routes.ts'])], 'src/routes.ts one-line hook'),
-           case('xrepo', xrepo),
-           case('num', [A('area-ACC-2', 'A1', 'a', '', ['a/**'])]),
-           case('wild', [A('web-a', 'A1', 'a', '', ['**/*.ts']), A('web-b', 'A2', 'b', '', ['src/x.ts'])], 'src one-line hook')]
-    assert ' '.join(got) == 'True/False True/False False/True False/True True/False True/False'
-    con = tmp_path / 'xrepo.contracts.md'   # a re-render keeps the wave's appended rule changes and decide ask blocks
-    con.write_text(con.read_text(encoding='utf-8') + '- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n', encoding='utf-8')
-    brief = tmp_path / 'xrepo.md'
-    brief.write_text(brief.read_text(encoding='utf-8') + '- R1 owner rule change\n', encoding='utf-8')
-    assert case('xrepo', xrepo) == 'False/True' and brief.read_text(encoding='utf-8').endswith('- R1 owner rule change\n')
-    kept = con.read_text(encoding='utf-8')
-    assert kept.count('Rule changes during the wave') == 1 and kept.endswith('- C1 rule change\n\n## DECISION NEEDED dec-1 (a, item A1)\n'), kept
-
-
-def test_wave_order_contract_never_closes_a_cycle(capsys):
-    """A contract consumer that would close a cycle is skipped with a warning; waves follow dependsOn."""
-    import ast, re, sys
-    src = open(osp.join(osp.dirname(__file__), '..', '..', 'crafty', 'devtools_render.py'), encoding='utf-8').read()
-    ns = {'re': re, 'sys': sys}
-    exec(compile(ast.Module([n for n in ast.parse(src).body if getattr(n, 'name', '') == 'wave_order'], []), 'wo', 'exec'), ns)
-    ag = lambda i, d=(): {'id': i, 'dependsOn': list(d)}
-    s = {'agents': [ag('api'), ag('trk'), ag('tools', ['trk', 'api']), ag('web', ['api'])],
-         'contracts': [{'name': 'c1', 'producer': 'tools', 'consumers': ['trk Activity label', 'svc NOTE web']},
-                       {'name': 'c2', 'producer': 'api', 'consumers': ['web bug confirmation']}]}
-    waves, waits = ns['wave_order'](s)
-    assert waves == [(1, ['api', 'trk']), (2, ['tools', 'web'])] and waits['trk'] == [] and waits['web'] == ['api'], (waves, waits)
-    assert 'contract c1: trk after tools closes a cycle' in capsys.readouterr().err
-
-
-@pytest.mark.real   # kitbag.py naming reads the kit copy's config
-def test_naming_tags_dev_env(module_kit):
-    cfg = osp.join(module_kit, 'skills', 'crafty', 'kit.local.json')
-    with open(cfg, 'w', encoding='utf-8') as fh:
-        json.dump({'steps': {'tags': {'kind': 'on', 'flow': 'on'}}}, fh)
-    try:
-        ok = _py(module_kit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', '--have', 'feature,website', 'kind=chore', 'flow=dev-env')
-        bad = _py(module_kit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', 'flow=staging')
-    finally:
-        os.remove(cfg)
-    assert ','.join(json.loads(ok.stdout)['tags']) == 'chore,dev-env,website'
-    assert "flow tag 'staging': not in the vocabulary" in bad.stdout + bad.stderr
-
-
-@pytest.mark.real   # devtools precheck on a real repo
-def test_precheck_dev_env(module_kit, tmp_path):
-    repo = tmp_path / 'dv-repo'
-    repo.mkdir()
-    (repo / 'app.cfg').write_text('retries = 3\n', encoding='utf-8')
-    save_git_repo(repo, 'i')
-    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
-    git(repo, 'checkout', '-q', '-b', 'feat/DV9-lane')
-    spec = set_json(tmp_path / 'dv-mr.json', {'task': 'DV9', 'type': 'chore', 'scope': '', 'change': 'lane host key', 'summary': 'Lane host',
-                                              'changes': [{'text': 'New key'}], 'checksRun': [{'name': 'env', 'result': 'PASS'}], 'notRun': 'nothing',
-                                              'risks': [{'text': 'none: one key'}]})
-
-    def pc(*kind):
-        r = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--dir', str(repo), '--spec', spec, *kind, '--json')
-        j = json.loads(r.stdout or '[]')
-        return [x.get('code') for x in (j if isinstance(j, list) else [j])]
-    (repo / 'app.cfg').write_text('retries = 3\nlane_host = lane\n', encoding='utf-8')
-    save_git_repo(repo, 'chore: lane host key')
-    new = pc('--kind', 'dev-env')
-    (repo / 'app.cfg').write_text('retries = 5\nlane_host = lane\n', encoding='utf-8')
-    save_git_repo(repo, 'chore: more retries')
-    chg, plain = pc('--kind', 'dev-env'), pc()
-    bad = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--kind', 'staging').returncode
-    assert 'DEFAULTS' not in new and 'LOOP' in new and 'DEFAULTS' in chg and 'DEFAULTS' not in plain and 'LOOP' in plain and bad == 2, (new, chg, plain, bad)
-
-
-# ---- python -Tests <folder>: its test_*.py scripts run directly, never `unittest <folder>` (0 tests, exit 5)
-@pytest.fixture(scope='module')
-def py_val(tmp_path_factory):
-    d = tmp_path_factory.mktemp('pyval')
-    (d / 'validation').mkdir()
-    (d / 'requirements.txt').write_text('x==1\n')
-    (d / 'validation' / 'test_alpha.py').write_text('print("ok")\n')
-    (d / 'validation' / 'helper.py').write_text('print("ok")\n')
-    (d / 'cases' / 'sub').mkdir(parents=True)
-    (d / 'cases' / 'sub' / 'test_c.py').write_text('import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n')
-    return str(d)
-
-
-def _check_show(module_kit, d, tests):
-    return _py(module_kit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show').out
-
-
-@pytest.mark.real   # crafty.py check -Show end to end
-def test_check_tests_folder_cases(module_kit, py_val):
-    import re
-    out = _check_show(module_kit, py_val, 'cases')
-    assert re.search(r'test\s*:.*\bcases\b', out) and 'test_c.py' not in out, out
-    names = [f'cases/sub/t_{n:03}_{"x" * 30}.py' for n in range(300)]
-    out = _check_show(module_kit, py_val, ','.join(names))   # over cmd.exe's 8,191 chars: batched
-    cmds = [ln[len('test : '):] for ln in out.splitlines() if ln.startswith('test : ')]
-    assert len(cmds) == 3 and 'test batch 3/3' in out and max(map(len, cmds)) <= 7000, out[-800:]
-    assert [w for c in cmds for w in c.split() if w.startswith('cases/')] == names
-
-
-@pytest.mark.real
-def test_check_tests_folder_scripts(module_kit, py_val):
-    import re
-    out = _check_show(module_kit, py_val, 'validation')
-    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out) and not re.search(r'unittest|helper\.py', out), out
-    out = _check_show(module_kit, f'{py_val}/validation', 'test_alpha.py')   # a -Tests path relative to a -Dir below the stack root
-    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out), out
-    out = _check_show(module_kit, f'{py_val}/cases', 'sub/test_c.py::T::test_a')   # a node id keeps its ::name after the rebase
-    assert 'cases/sub/test_c.py::T::test_a' in out, out

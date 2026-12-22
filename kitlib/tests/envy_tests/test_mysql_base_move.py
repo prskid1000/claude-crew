@@ -75,12 +75,34 @@ def test_new_base_ini():
         'port=3316 datadir=D:/x/mysql-docs innodb_buffer_pool_size=1G log-bin=binlog')
 
 
-def test_apply_writes_only_what_is_kept():
-    with open(osp.join(SRC, 'kitlib', 'envy', 'lib', 'mysql_base_move.py'), encoding='utf-8') as fh:
-        t = fh.read()
-    assert "'--initialize-insecure'" in t and "'--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events'" in t
-    assert not re.search('CLONE LOCAL|DROP DATABASE|INSTALL PLUGIN', t)
-    assert "'--skip-log-bin', '--innodb-file-per-table=ON'" in t
+def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
+    """_apply_copy: a fresh datadir, the kept schema dumped and loaded; never CLONE, DROP DATABASE or a plugin install."""
+    from envy.lib import mysql_base_move as m
+    lane_dir, argvs, sent = str(tmp_path / 'lane1'), [], []
+
+    def spawn(argv, **_):
+        argvs.append(argv)
+        if '--initialize-insecure' in argv:
+            os.makedirs(lane_dir)
+        return types.SimpleNamespace(poll=lambda: 0, returncode=0, pid=1, stdout=types.SimpleNamespace(close=lambda: None), wait=lambda: 0, kill=lambda: None)
+
+    def sql(mysql, port, q, raw=False, env=None):
+        sent.append(q)
+        return {m.COUNT_SQL: ['shop\t3'], 'SELECT @@datadir': [lane_dir]}.get(q) or (["'app'@'%'"] if 'mysql.user' in q else ['GRANT USAGE ON *.* TO app'])
+
+    monkeypatch.setattr(m.proc, 'spawn_hidden', spawn)
+    monkeypatch.setattr(m.proc, 'run_exe', lambda exe, args, **kw: sent.append(kw.get('stdin') or ' '.join(args)) or types.SimpleNamespace(code=0, out='', err=''))
+    monkeypatch.setattr(m, '_sql', sql)
+    monkeypatch.setattr(m, '_test_listen', lambda port: True)
+    monkeypatch.setattr(m, '_tree_write_mb', lambda pid: 0)
+    (tmp_path / 'from.ini').write_text('\n'.join(TPL), encoding='utf-8')
+    m._apply_copy(plan=[{'dir': lane_dir, 'ini': str(tmp_path / 'lane1.ini'), 'port': 3318, 'env': 'shop', 'keep': ['shop', 'gone']}], ini_from=str(tmp_path / 'from.ini'),
+                  mysql='mysql', mysqld='mysqld', mysqldump='mysqldump', bin=str(tmp_path), donor_port=3306, verify_port=3399, admin_schema='{env}', pool_table='')
+    init, serve, dump, load = argvs
+    assert '--initialize-insecure' in init and {'--skip-log-bin', '--innodb-file-per-table=ON'} <= set(serve) and load[0] == 'mysql'
+    assert {'--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events'} <= set(dump) and dump[-2:] == ['--databases', 'shop']
+    assert not re.search('CLONE LOCAL|DROP DATABASE|INSTALL PLUGIN', ' '.join(sent + [' '.join(a) for a in argvs]), re.I)
+    assert osp.isfile(osp.join(lane_dir, 'lane-ready.txt'))
 
 
 def test_lane_standard_before(envy_conf):

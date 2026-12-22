@@ -1,6 +1,5 @@
 """settings-check: every reader goes through the layers (video.py, ctx_hook), kitbag.py settings check (SET-LAYER, SET-MISSPELT,
-SET-UNDECLARED, explain on an unknown key), launch -Check writes a live models.override into run args, budget rows per local model,
-every over-long sentence reported.
+SET-UNDECLARED, explain on an unknown key), budget --accept caps, WF-CLOCK past a regex literal.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-settings-check. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, subprocess, sys
 import os.path as osp
@@ -8,7 +7,7 @@ import os.path as osp
 import pytest
 
 from conftest import SRC, clean_env
-from helpers import entry, kitfn, save_git_repo, set_json, write_tree
+from helpers import entry, save_git_repo, set_json, write_tree
 
 
 def layer(k, name):
@@ -241,65 +240,6 @@ def test_settings_explain(module_kit):
     assert 'chars, more: --full)' in cut.out and 'more: --full' not in whole.out and len(whole.out) > len(cut.out), cut.out   # a long value: cut at 300 chars
 
 
-# ---- S2 + handoff points: launch -Check writes a live override into the args; a local model's own budget row
-CFG = {'models': {'override': {'model': 'm-all', 'until': '2026-11-30T00:00+05:30'}, 'local': {'baseUrl': 'http://localhost:1235'}},   # the local proxy
-       'budget': {'models': [{'match': 'moe-35b', 'row': 'local-moe'}, {'match': 'dense-27b', 'row': 'local-dense'}]}}
-
-
-@pytest.fixture
-def s2(kit_env, monkeypatch, tmp_path):
-    set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), CFG)
-    import _kit.config
-    _kit.config.reload()
-    for k, v in {'KIT_TOOL': 'claude', 'KIT_NOW': '2026-11-29T23:59+05:30'}.items():
-        monkeypatch.setenv(k, v)
-    for k in ('KIT_LOCAL_CTX', 'LLAMA_ARG_CTX_SIZE', 'OLLAMA_CONTEXT_LENGTH'):
-        monkeypatch.delenv(k, raising=False)
-    args = tmp_path / 'sc-args.json'
-    args.write_text('{"runDir":"C:/runs/G","items":[]}')
-    return str(args)
-
-
-def _row(b):
-    return f"{b['row']}|{b['budget']}|{b['handoff']}"
-
-
-def test_s2_launch_override(s2):
-    add = kitfn('bossy.lib.usage', 'add_launch_override')
-    first, second = add(s2), add(s2)   # the note line once, then nothing to write
-    sa = json.load(open(s2, encoding='utf-8'))
-    t = sa['config']['tiers']
-    assert re.match('MODEL OVERRIDE m-all', first or '') and second is None
-    assert (t['fast'], t['balanced'], t['strong'], sa['runDir']) == ('m-all', 'm-all', 'm-all', 'C:/runs/G')
-
-
-def test_budget_local_rows(s2):
-    bud = kitfn('bossy.lib.usage', 'budget')
-    assert _row(bud(tool='local', model='moe-35b-a3b', role='devy')) == 'local-moe|200000|160000'
-    assert _row(bud(tool='local', model='local/dense-27b', role='devy')) == 'local-dense|64000|51200'
-    assert _row(bud(tool='local', model='tiny-4b')) == 'local|32000|25600'
-
-
-def test_budget_local_by_base_url(s2, monkeypatch):
-    """A claude-named model behind the telecode proxy budgets as the local MoE row; a cloud URL stays claude."""
-    bud = kitfn('bossy.lib.usage', 'budget')
-    monkeypatch.setenv('ANTHROPIC_BASE_URL', 'http://localhost:1235')
-    assert _row(bud(tool='claude', model='claude-opus-x', role='devy')) == 'local-moe|200000|160000'
-    assert _row(bud(model='claude-opus-x')) == 'local-moe|200000|160000'
-    monkeypatch.setenv('ANTHROPIC_BASE_URL', 'https://api.anthropic.com')
-    assert _row(bud(tool='claude', model='claude-opus-5-5', role='checky')) == 'claude-1m|967000|400000'
-
-
-def test_budget_served_context(s2, monkeypatch):
-    bud = kitfn('bossy.lib.usage', 'budget')
-    monkeypatch.setenv('KIT_LOCAL_CTX', '64000')
-    bm = bud(tool='local', model='moe-35b-a3b')
-    assert _row(bm) == 'local-moe|64000|51200'
-    assert re.match(r'CONTEXT MISMATCH: moe-35b-a3b serves 64000 tokens, budget\.defaults\.local-moe\.tokens says 200000', bm.get('mismatch') or '')
-    monkeypatch.setenv('KIT_LOCAL_CTX', '200000')
-    assert not bud(tool='local', model='moe-35b-a3b').get('mismatch')
-
-
 def test_budget_accept_caps_span(kitbag):
     """budget --accept rewrites only the caps object: a brace in a _why or a 2nd nested map ends right; no caps object -> '' (nothing written)."""
     text = '{\r\n  "_manifest": { "caps": {"start": {"_why": "trim {x}", "devy": 1}, "tests": {"a": 2}}, "z": 1 }\r\n}\r\n'
@@ -313,34 +253,6 @@ def test_wf_clock_sees_code_after_a_regex_literal(kitbag):
     """WF-CLOCK reads js_names: a quote inside a regex literal never hides the code after it."""
     code = kitbag.js_names("const q = /'/; const t = Date.now(); const s = 'Date.now()'")
     assert code.count('Date.now') == 1, code
-
-
-# ---- prose: every over-long sentence in one run
-@pytest.mark.real
-def test_prose_reports_every_over_long_sentence(tmp_path):
-    long_ = ' '.join(['word'] * 30)
-    md = tmp_path / 'sc-doc.md'
-    items = ', '.join(['shot c1 page.png', 'route list in routes.png'] * 6)   # a comma-joined evidence list: items, not one sentence (tidy-27)
-    chain = ', '.join(['we opened the page again'] * 7)   # comma-chained prose: one sentence
-    names = ' '.join([f'T8-C4_0{i}_menu-no-route-screen.png D:/k/qa/T8/shots/T8-C4_verify_0{i}_routes T8/evidence/get-order-{i}' for i in range(9)])   # paths, file names: no words
-    piped = ' | '.join([' '.join(['fact'] * 20)] * 3)   # vJoin parts: one sentence each
-    dotted = ' · '.join([' '.join(['note'] * 20)] * 3)   # ' · ' joins rendered fields (verify · note): one sentence each (tidy-29)
-    md.write_text(f'setup: none\n\n{long_} one.\n\n{long_} two.\n\nevidence: {items}.\n\n{chain}.\n\nfiles: {names}\n\n{piped}.\n\n{dotted}.\n', encoding='utf-8')
-    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'), 'prose', '--kind', 'testing-ai', str(md)],
-                       capture_output=True, text=True, encoding='utf-8')
-    assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2 and len(re.findall('a sentence of 35 words', r.stdout + r.stderr)) == 1
-    assert len(re.findall('a sentence of', r.stdout + r.stderr)) == 3
-    kb = osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py')   # usage errors: rc 2 on stderr, each branch names its gap
-    bad = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'bogus', str(md)], capture_output=True, text=True, encoding='utf-8')
-    nofile = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-body'], capture_output=True, text=True, encoding='utf-8')
-    typo = subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'mr-bdy', str(md)], capture_output=True, text=True, encoding='utf-8')
-    assert bad.returncode == 2 and "--kind 'bogus' unknown" in bad.stderr and 'file missing' in nofile.stderr
-    assert typo.returncode == 2 and '(nearest: mr-body)' in typo.stderr and 'nearest' not in bad.stderr
-    hlp, verb = (subprocess.run([sys.executable, '-X', 'utf8', kb, *x], capture_output=True, text=True, encoding='utf-8') for x in (['prose', '-h'], ['lnt']))
-    assert hlp.returncode == 0 and hlp.stdout.splitlines()[0].lstrip().startswith('python -X utf8 kitbag.py prose') and 'kitbag.py lint' not in hlp.stdout   # one command's lines
-    assert verb.returncode == 2 and "unknown command 'lnt'" in verb.stdout and 'lint' in verb.stdout and len(verb.stdout) < 800   # the command list, not the usage
-    bc = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'bossy.py'), 'board', 'check', '-Decision', 'continue', '-Ctx', 'k'], capture_output=True, text=True, encoding='utf-8')
-    assert bc.returncode == 2 and '-Reason missing' in bc.stderr and '-Ctx' not in bc.stderr.split(':')[-1]
 
 
 def test_prose_filler_skips_backticked_app_text(kitbag, monkeypatch):

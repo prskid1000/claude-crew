@@ -1,6 +1,9 @@
-"""kitbag budget (bossy/kitbag.py budget, start rows, cost): doc errors at start, budget modes, start rows and local rules, skill start parts, a run's cost per step.
+"""kitbag budget (bossy/kitbag.py budget, start rows, cost): doc errors at start, budget modes, start rows and local rules, skill start parts, a run's cost per step;
+lint START-BUDGET names the agent whose skill rule is cut, per mode, and the main session's step 0 at its target.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-budget. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
+
+from helpers import ROUTER_CRLF, _note
 
 
 def test_start_doc_errors_flow_blocks_skill_names_and_dup_facts():
@@ -106,3 +109,69 @@ def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):
     monkeypatch.setattr(ad, 'workflow_calls', lambda kit: [{'wf': 'buildy', 'agentType': t, 'tokens': 5} for t in ('devy', 'steppy', 'steppy')])
     assert ad.cmd_cost(['--json']) == 0
     assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 270, 'files': 15, 'total': 285}
+
+
+def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf, kitbag):
+    kb, found = kitbag, []
+    kit = kit_conf({'notes': {'cap': {'start': 12}}})
+    k = type('K', (), {'dir': str(kit), 'texts': {}})()   # no agent file text: step 0 roles = agent + skill
+    _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])   # devy's skill, not the agent id
+    _note('bind-b', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'])
+    _note('lone', 'iota kappa lambda mu', kind='rule', protect=True, roles=['nobody'])   # no agent loads it: never a finding
+    _note('main-a', 'nu xi omicron pi', kind='rule', protect=True, roles=['bossy'])   # the main session's step 0 counts too
+    _note('main-b', 'rho sigma tau upsilon', kind='rule', protect=True, roles=['bossy'])
+    kb.protected_start_lint(k, lambda code, where, msg: found.append((code, where, msg)))
+    devy = [f for f in found if f[1] == 'agents/devy.md']
+    assert devy and all(f[0] == 'START-BUDGET' and 'bind-b' in f[2] for f in devy) and not any('lone' in f[2] for f in found)
+    main = [f for f in found if f[1] == 'ROUTER.md']
+    assert len(main) == 1 and main[0][2].startswith('main session: 1 protected') and 'main-b' in main[0][2], found
+
+
+def test_lint_measures_each_mode_and_checks_when_tags(kit_conf, kitbag):
+    kb, found = kitbag, []
+    kit = kit_conf({'notes': {'cap': {'start': 12}}, 'steps': {'dev': {'tests': 'after'}}})
+    k = type('K', (), {'dir': str(kit), 'texts': {}})()
+    _note('bind-a', 'alpha beta gamma delta', kind='rule', protect=True, roles=['crafty'])
+    _note('red-first', 'epsilon zeta eta theta', kind='rule', protect=True, roles=['crafty'], when=['steps.dev.tests=test-first'])
+    kb.protected_start_lint(k, lambda *f: found.append(f))
+    assert not found   # default mode: the tdd rule does not load, nothing is cut
+    kb.protected_start_lint(k, lambda *f: found.append(f), {'steps.dev.tests': 'test-first'}, 'tdd')
+    assert found and all('in mode tdd' in f[2] for f in found)
+    real = type('K', (), {'dir': osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'texts': {}})()
+    bad = kb.plugin('note').mode_tag(real, ['steps.dev.tests=red', 'no.such.key=on', 'steps.dev.merge=mr-only|auto'])
+    assert len(bad) == 2 and 'red' in bad[0] and 'no.such.key' in bad[1]
+    assert kb.plugin('note').mode_tag(real, ['steps.custom=on']) and not kb.plugin('note').mode_tag(real, ['steps.custom=*'])   # a map: set / unset only
+    k2 = type('K', (), {'dir': real.dir, 'files': ['skills/x/SKILL.md', 'skills/x/references/a.md', 'ROUTER.md'],
+                        'texts': {'skills/x/SKILL.md': '`steps.dev.tests: test-first`\n`steps.dev.tests: after`\nrun `steps.custom`',
+                                  'skills/x/references/a.md': '`steps.dev.tests: bdd`', 'ROUTER.md': '`steps.dev.merge: mr-only`'}})()
+    assert [w[1] for w in kb.plugin('note').warn_hook(k2) if w[0] == 'MODE-UNTAGGED'] == ['skills/x/SKILL.md:1', 'skills/x/SKILL.md:3']   # start docs only, non-default values, map keys
+    k3, probs = type('K', (), {'dir': real.dir, 'repo_files': [], 'files': ['ROUTER.md', 'x.md'], 'texts': {
+        'ROUTER.md': '<!-- when steps.dev.merge=red -->\nx\n<!-- /when -->\n', 'x.md': '<!-- when steps.custom=* -->\n<!-- /when -->\n'}})(), []
+    kb.plugin('note').lint_hook(k3, probs, {})
+    assert [(p[0], p[1]) for p in probs] == [('MODE-TAG', 'ROUTER.md'), ('MODE-TAG', 'x.md')] and 'red' in probs[0][2]   # a bad value; a block outside ROUTER.md
+
+
+def _main_lint(kit_dir, router):
+    import importlib
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    found, k = [], type('K', (), {'dir': str(kit_dir), 'texts': {'ROUTER.md': router}})()
+    return importlib.import_module('kitbag').main_start_lint(k, lambda *f: found.append(f)), found
+
+
+def test_main_start_lint_passes_at_target(kit_conf):
+    from _kit import notes
+    kit = kit_conf({})
+    room = notes.START_TARGET - notes.STATUS_ROOM - len(notes.start_context(ROUTER_CRLF, ['bossy']))
+    n, found = _main_lint(kit, ROUTER_CRLF + 'x' * room)
+    assert n + notes.STATUS_ROOM == notes.START_TARGET and not found
+
+
+def test_main_start_lint_fails_one_char_over(kit_conf):
+    from _kit import notes
+    kit = kit_conf({})
+    room = notes.START_TARGET - notes.STATUS_ROOM - len(notes.start_context(ROUTER_CRLF, ['bossy']))
+    assert [f[:2] for f in _main_lint(kit, ROUTER_CRLF + 'x' * (room + 1))[1]] == [('START-BUDGET', 'ROUTER.md')]
+    kit = kit_conf({'budget': {'instructions': {'start': 5}}})   # owner notes are never cut: the step-0 total is bounded by the start cap
+    _note('own', 'alpha beta gamma delta epsilon', protect=True, source='owner', roles=['bossy'])
+    assert [f[2].split(':')[0] for f in _main_lint(kit, ROUTER_CRLF)[1]] == ['main session step 0']

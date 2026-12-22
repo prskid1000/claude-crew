@@ -5,7 +5,7 @@ import os.path as osp
 import pytest
 
 from conftest import copy_kit
-from helpers import entry, get_json, git, kitfn, save_git_repo, set_json
+from helpers import _py, entry, get_json, git, kitfn, save_git_repo, set_json
 
 
 def local_cfg(kit, obj):
@@ -521,3 +521,43 @@ def test_area_globs_one_matcher():
     from crafty.lib import check
     assert check.test_glob('Src/App/x.TS', ['/src/**/*.ts']) == '/src/**/*.ts' and check.test_glob('web/a/b.js', ['web/']) == 'web/'
     assert check.test_glob('x/b.js', ['x/{a, b}.js']) and check.test_glob('x/c.js', ['x/{a,b}.js']) is None
+
+
+# ---- python -Tests <folder>: its test_*.py scripts run directly, never `unittest <folder>` (0 tests, exit 5)
+@pytest.fixture(scope='module')
+def py_val(tmp_path_factory):
+    d = tmp_path_factory.mktemp('pyval')
+    (d / 'validation').mkdir()
+    (d / 'requirements.txt').write_text('x==1\n')
+    (d / 'validation' / 'test_alpha.py').write_text('print("ok")\n')
+    (d / 'validation' / 'helper.py').write_text('print("ok")\n')
+    (d / 'cases' / 'sub').mkdir(parents=True)
+    (d / 'cases' / 'sub' / 'test_c.py').write_text('import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n')
+    return str(d)
+
+
+def _check_show(module_kit, d, tests):
+    return _py(module_kit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show').out
+
+
+@pytest.mark.real   # crafty.py check -Show end to end
+def test_check_tests_folder_cases(module_kit, py_val):
+    import re
+    out = _check_show(module_kit, py_val, 'cases')
+    assert re.search(r'test\s*:.*\bcases\b', out) and 'test_c.py' not in out, out
+    names = [f'cases/sub/t_{n:03}_{"x" * 30}.py' for n in range(300)]
+    out = _check_show(module_kit, py_val, ','.join(names))   # over cmd.exe's 8,191 chars: batched
+    cmds = [ln[len('test : '):] for ln in out.splitlines() if ln.startswith('test : ')]
+    assert len(cmds) == 3 and 'test batch 3/3' in out and max(map(len, cmds)) <= 7000, out[-800:]
+    assert [w for c in cmds for w in c.split() if w.startswith('cases/')] == names
+
+
+@pytest.mark.real
+def test_check_tests_folder_scripts(module_kit, py_val):
+    import re
+    out = _check_show(module_kit, py_val, 'validation')
+    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out) and not re.search(r'unittest|helper\.py', out), out
+    out = _check_show(module_kit, f'{py_val}/validation', 'test_alpha.py')   # a -Tests path relative to a -Dir below the stack root
+    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out), out
+    out = _check_show(module_kit, f'{py_val}/cases', 'sub/test_c.py::T::test_a')   # a node id keeps its ::name after the rebase
+    assert 'cases/sub/test_c.py::T::test_a' in out, out

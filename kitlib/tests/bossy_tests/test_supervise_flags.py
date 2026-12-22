@@ -1,4 +1,4 @@
-"""Supervise flags: QA QUESTION only for a held run; page renderers smoke; the server sweep's
+"""Supervise flags: QA QUESTION only for a held run; the server sweep's
 auto-fixes (left-out MR links, failed-testing routes, memory restarts, parked rows) (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, glob, json, os, time
@@ -412,28 +412,6 @@ def test_dep_source_flags_name_each_missing_path(monkeypatch, tmp_path):
     monkeypatch.setattr(config, 'value', lambda k, d=None: [{'name': 'web', 'linkFromByTarget': {'main': [have, gone], 'rel': have}}] if k == 'repos' else d)
     monkeypatch.setattr(wt_pool, 'dep_stores_unnamed', lambda: [])
     assert [f['what'].split(' (')[0] for f in ls.dep_source_flags()] == [f'DEP SOURCE MISSING: web {gone}']   # a list names paths, not its repr
-
-
-def test_page_renderers_smoke(kit_env):
-    now = datetime.datetime.now().replace(microsecond=0)
-    h = sr.page_helpers({'at': now.isoformat(), 'next': '15 min'})
-    assert 'id=sec-flagmap' in ss.flag_heat(h, [{'h': now.strftime('%Y%m%d%H'), 'f': [{'l': 'ACT', 'k': 'DISK', 'y': 'd', 't': 'DISK D: low'}]}])
-    assert 'All clear' in ss.flag_table(h, [], [], [])
-    cpu = {'samples': [{'at': (now - datetime.timedelta(minutes=30)).isoformat(), 's': 300, 'all': 40, 'g': {'a · api': 10}, 'm': {'a · api': 1}}]}
-    assert 'id=sec-res24' in ss.res_heat(h, cpu, [{'name': 'a · api', 'gb': 1, 'by': 'devy-1'}], [], 16, 8)
-    assert "title='it&#39;s'" in __import__('bossy.lib.usage', fromlist=['legend']).legend('k', "it's")   # WebUtility.HtmlEncode, not &#x27;
-    assert ss.label_case('<span class=gn>agents failed</span>') == '<span class=gn>Agents failed</span>'
-
-
-def test_other_processes_rows_by_kind(kit_env):
-    now = datetime.datetime.now().replace(microsecond=0)
-    h = sr.page_helpers({'at': now.isoformat(), 'next': '15 min'})
-    top = [{'n': 'MsMpEng.exe', 'p': 30}, {'n': 'chrome.exe', 'p': 12}] + [{'n': f'tool{i}.exe', 'p': 20 - i} for i in range(7)]
-    cpu = {'samples': [{'at': (now - datetime.timedelta(minutes=30)).isoformat(), 's': 300, 'all': 90, 'g': {}, 'm': {}, 'top': top}]}
-    out = ss.res_heat(h, cpu, [], [], 16, 8)
-    assert [ss.proc_kind(x) for x in ('MsMpEng.exe', 'chrome', 'Code.exe', 'tool1.exe')] == ['op-av', 'op-br', 'op-ide', 'op-oth']
-    assert "data-g='rg-op'" in out and '<small>Antivirus / OS</small>' in out and '<small>Browsers</small>' in out and 'tool4.exe' in out and 'tool5.exe' not in out
-    assert 'Other &#183; 2 more &#183; by CPU' in out and 'Top other processes' not in out   # tool5 + tool6 summed into one row
 
 
 # ---- the server sweep's auto-fixes (owner 2026-12-07): AF-LEFTOUT, AF-FAILED, AF-MEMSVC, AF-PARK

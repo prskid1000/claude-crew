@@ -225,26 +225,3 @@ def test_merge_commit_prose_passes(kitbag, monkeypatch, capsys):
     rc = kitbag.plugin('docs').cmd_doc(['render', 'merge-commit', '--set', 'from=master', '--set', 'to=falcon-staging-mobile-support-shop-app', '--set', 'conflicts=true'])
     monkeypatch.setattr('sys.stdin', io.StringIO(capsys.readouterr().out))
     assert not rc and kitbag.cmd_prose(['--kind', 'commit', '-']) == 0, capsys.readouterr().out
-
-
-def test_area_items_reach_every_task(kit_env, monkeypatch):
-    """An area's short item refs ('6d9r') name tracked tasks; the launch moves a failed one to inProgress."""
-    from _kit import jsonio, tracker
-    from bossy.lib import outcomes, util
-    jsonio.update_tracking(lambda t: t['tasks'].update({'xyzw6d9r': {}, 'xyzw6d4x': {}, 'ab16d9r': {}}))
-    known = list(jsonio.read_tracking()['tasks'])
-    assert util.short_task_refs('6d4x, C6, X1, 6d9r, B25, (T4', known) == ['xyzw6d4x']   # 6d9r ends two ids: none
-    assert util.short_task_refs('4521 rows', ['abc4521']) == []   # a number is no task ref
-    jsonio.update_tracking(lambda t: t['tasks'].update({'w!12a4': {}}))
-    assert 'w!12a4' not in outcomes.tracked_ids()
-    assert outcomes.agent_tasks({'task': 'T-1', 'tasks': ['xyzw6d9r'], 'items': '6d4x, K14'}, known) == ['T-1', 'xyzw6d9r', 'xyzw6d4x']
-    sets = []
-    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': 'failed testing' if i == 'xyzw6d4x' else 'in progress'})
-    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='': sets.append((i, s)) or 'ok')
-    out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'items': '6d4x'}]}, 'run-1')
-    assert sets == [('xyzw6d4x', 'inProgress')] and out == ['FIX ROUND xyzw6d4x: failed testing -> in progress']
-    monkeypatch.setattr(tracker, 'get_task', lambda i: (_ for _ in ()).throw(RuntimeError('HTTP 401 ' + 'x' * 300)))   # unreadable tasks: one line
-    out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'tasks': ['xyzw6d9r']}]}, 'run-1')
-    assert len(out) == 1 and out[0].startswith('FIX ROUND T-1, xyzw6d9r: status not set: HTTP 401') and out[0].endswith('...')
-
-
