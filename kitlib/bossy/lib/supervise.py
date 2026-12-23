@@ -227,7 +227,7 @@ def sec_workflows(sw):
         if not done:
             srun = sstats.silent_run(name, silent_h, st['quietRuns'], sw.dt) or {}
             if srun.get('flag'):
-                sw.flag(srun['flag']['level'], srun['flag']['what'], srun['flag']['action'])
+                sw.flag(srun['flag']['level'], srun['flag']['what'], srun['flag']['action'], gate=whose)
             if srun.get('skip'):
                 continue
         lb = {s.get('agentId'): re.sub(srep.RETRY_RX, '', str(s.get('label') or '')) for s in started}
@@ -1080,7 +1080,7 @@ def _finish(sw, state, now, write):
         with locks.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
             _keep_others(state, jsonio.read_json(state_file(), {}) or {}, time.time())
             jsonio.write_atomic(state_file(), jsonio.dumps(state))
-        tk.write_wake(sw.wake)
+        tk.write_wake(sw.wake, [f.get('gate') or {} for f in due])
     return sw
 
 

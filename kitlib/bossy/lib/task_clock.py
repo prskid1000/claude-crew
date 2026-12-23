@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-162 clock · L165-212 flags · L215-244 page"""
+Sections: L19-162 clock · L165-213 flags · L216-245 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -201,12 +201,13 @@ def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None
                 f"no MR at {int(c['min'])} min (budget {_n(cap_m)})" if cap_m > 0 and c['min'] >= cap_m and not c['mrAt'] else '')
         mv = clock_move(c, pending)
         ph = f"{c['now']} {int(c['nowMin'])} min, waits on {mv['wait']}"
+        gate = {'agent': c['agent'], 'run': c['run']} if c['agent'] else {'task': c['task']}
         if over:
             yield {'level': 'ACT', 'what': f"TASK CLOCK {tid}: {over}; now {ph} ({c['agent']})", 'kind': 'TASK CLOCK', 'who': f"{c['agent']} ({c['run']}), task {c['task']}",
-                   'age': f"{int(c['min'])} min", 'problem': f'{over}; {ph}', 'action': mv['move']}
+                   'age': f"{int(c['min'])} min", 'problem': f'{over}; {ph}', 'action': mv['move'], 'gate': gate}
         elif cap_i > 0 and c['now'] == 'investigate' and c['nowMin'] >= cap_i:
             yield {'level': 'WATCH', 'what': f"TASK CLOCK {tid}: investigating {int(c['nowMin'])} min (time-box {_n(cap_i)}) ({c['agent']})", 'kind': 'TASK CLOCK',
-                   'who': f"{c['agent']}, task {c['task']}", 'age': f"{int(c['min'])} min", 'problem': 'investigate past its time-box', 'action': mv['move']}
+                   'who': f"{c['agent']}, task {c['task']}", 'age': f"{int(c['min'])} min", 'problem': 'investigate past its time-box', 'action': mv['move'], 'gate': gate}
 
 
 _n = fmt.ps_num   # a number, 90 not 90.0
