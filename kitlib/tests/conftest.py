@@ -39,6 +39,7 @@ def pytest_configure(config):
     from _kit import stops
     stops.TEST_ROOT = (paths.main_clone(SRC), config._kit_runtime)   # the owner's open stops never refuse a test
     os.environ['KIT_TESTS_SNAPSHOT'] = '1'   # in-process supervise: no weekly kit-tests run, no land conductor (kit_admin)
+    os.environ.pop('KIT_PRIVATE_READER', None)   # an agent shell's mark (kit_admin.mark_shells)
     done = os.environ.pop('KIT_TESTS_DONE', '')   # the main process only: neither a worker nor a test's own pytest run inherits it
     if done and not hasattr(config, 'workerinput'):
         from kit_tests import DonePlugin

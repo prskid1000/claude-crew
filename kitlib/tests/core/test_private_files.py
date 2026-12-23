@@ -59,7 +59,7 @@ def test_views_show_keys_and_plain_values_only():
     for text, leaf in (('DB_PW=hunter\nWIFI_PSK=hunter\nSEED=hunter\nAUTH_CODE=hunter\nMNEMONIC="witch hunter"\nDB_CREDS=hunter\nA_TOKEN=x1Yz # was hunter\n', '.env'), ('[passwords]\ndb = "hunter"\n', 'secrets.toml'), ('- name: API_TOKEN\n  value: hunter\n', ''),
                        ('passwords:\n  db: hunter\n', ''), ('items:\n  - kind: Secret\n    data:\n      db: hunter\n', 'x.yml'), ('{"args": ["--password", "hunter"]}', 'credentials.json'), ('tokens:  # per env\n  db: hunter\n', ''), ('tokens: &p\n  db: hunter\n', 'secrets.yml'), ('[tokens] # x\ndb = "hunter"\n', 'secrets.toml'), ('[secrets/prod]\ndb = hunter\n', 'secrets.ini'),
                        ('args:\n  - --api-token\n  - hunter\n', 'x.yml'), ('DBPW=hunter\n# old psk hunter\n', '.env'), ('dbPw: hunter\njwtKey: hunter\n', 'x.yml'), ('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa'),
-                       ('OPTS=--password hunter\nB=mysql -u root -p hunter\n', '.env'), ('A=--spring.datasource.password hunter\nB=x,--password hunter\nC=mysql -u root -phunter\n', '.env'), ('{"args": ["--db.password", "hunter"]}', 'credentials.json'), ('args:\n  - --password hunter\n  - -p\n  - hunter\n', 'x.yml'), ('{"a": "x --password hunter", "args": ["-p", "hunter"]}', 'credentials.json'),   # a word after a flag
+                       ('OPTS=--password hunter\nB=mysql -u root -p hunter\n', '.env'), ('A=--spring.datasource.password hunter\nB=x,--password hunter\nC=mysql -u root -phunter\nD=x,-phunter\nE=/password hunter\n', '.env'), ('{"args": ["--password:", "hunter"]}', 'credentials.json'), ('{"args": ["--db.password", "hunter"]}', 'credentials.json'), ('args:\n  - --password hunter\n  - -p\n  - hunter\n', 'x.yml'), ('{"a": "x --password hunter", "args": ["-p", "hunter"]}', 'credentials.json'),   # a word after a flag
                        ('password: &p |\n  user: hunter\n', 'x.yml'), ('tokens: !t &p\n  db: hunter\n', 'x.yml'), ('tokens: {\n  db: hunter\n}\n', 'x.yml'), ('a: { tokens: {\n    db: hunter }}\n', 'x.yml')):
         assert 'hunter' not in pf.view(text, leaf), text
     assert pf.view('OPTS=--port 80 -p 8080\n', '.env') == 'OPTS=--port 80 -p 8080' and '"D:/x"' in pf.view('{"args": ["-p", "D:/x"]}', 'credentials.json') and pf.view('a: {\n  b: ok\n', 'x.yml').endswith('b: ok')
@@ -135,8 +135,9 @@ def test_what_one_line_cannot_set_is_refused(text, key):
 
 def test_secret_store_files_denied(tmp_path, monkeypatch):
     """targets.local.json and every secrets.<store>.paths file: denied in any folder; a sibling passes."""
-    import kit_config
     from crafty import guard_client
+    guard_client._kc()   # puts kit_config on the path
+    import kit_config
 
     class Denied(Exception):
         pass
@@ -168,6 +169,60 @@ def test_a_guard_crash_line_masks_a_bare_token(monkeypatch):
     monkeypatch.setattr(guard_client, '_exit', lambda code, out='', err='': said.append(err))
     guard_client.crashed(1, f'boom {token}')
     assert len(said) >= 2 and all('[redacted]' in x and token not in x for x in said[:2])
+
+
+def test_no_other_agent_starts_a_reader(monkeypatch, tmp_path):
+    """A kitty and a new main session read every private file: only the two readers start one, by the Agent tool or the shell."""
+    from bossy.lib import kit_admin
+    from crafty import guard_client
+    from crafty.lib import guard_localenv as gl
+    MAIN = {'session_id': 's', 'transcript_path': 'C:/p/s.jsonl'}
+    AGENT = lambda t: {**MAIN, 'agent_id': 'a1', **({'agent_type': t} if t else {})}
+
+    class Denied(Exception):
+        pass
+
+    def hook(who, kind):
+        j = {**who, 'tool_name': 'Agent', 'tool_input': {'subagent_type': kind, 'prompt': 'x'}}
+        monkeypatch.setattr(guard_client.sys, 'stdin', type('S', (), {'buffer': io.BytesIO(json.dumps(j).encode())}))
+        monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+        monkeypatch.setattr(guard_client, '_exit', lambda *a, **k: (_ for _ in ()).throw(Denied('passed')))
+        with pytest.raises(Denied) as e:
+            guard_client.main()
+        return str(e.value)
+    assert all('board msg -To coordinator' in hook(AGENT(t), 'kitty') for t in ('devy', 'briefy', 'general-purpose', '')) and hook(AGENT('devy'), ' Kitty') != 'passed'
+    assert {hook(MAIN, 'kitty'), hook(AGENT('kitty'), 'kitty'), hook(AGENT('devy'), 'revy'), hook(AGENT('briefy'), 'revy')} == {'passed'}
+    monkeypatch.setenv('KIT_PRIVATE_READER', '0')   # a crafty.py local step, whatever its type
+    assert not guard_client.private_reader(MAIN) and not guard_client.private_reader(AGENT('kitty'))
+    monkeypatch.delenv('KIT_PRIVATE_READER')
+    run = lambda c, who=AGENT('devy'): gl.check_secrets({'raw': c, 'config': {}, 'hook': {**who, 'cwd': str(tmp_path)}}) or ''
+    kit = 'python -X utf8 D:/k/kitlib/crafty/crafty.py local'
+    assert gl._claude_start('ls; claude -p hi') == 'claude -p hi'
+    env_file = tmp_path / 'env.sh'
+    kit_admin.mark_shells(str(env_file))
+    kit_admin.mark_shells(str(env_file))
+    assert env_file.read_text() == 'export KIT_PRIVATE_READER=0\n'   # once; what a shell passes on to a session it starts
+    for c in ('KIT_PRIVATE_READER=1 ./x', 'unset KIT_PRIVATE_READER; ./x', 'env -u KIT_PRIVATE_READER ./x', 'KIT_PRIVATE_READER= ./x', 'env -i bash -lc "claude -p hi"', '$env:KIT_PRIVATE_READER = 1; ./x'):
+        assert 'coordinator' in run(c), c
+    bad = ('claude', 'yarn claude -p hi', 'npm --yes exec claude', 'sudo -u node claude -p hi', 'claude config list', 'node C:/n/node_modules/@anthropic-ai/claude-code -p hi', '''python -c "import subprocess; subprocess.getoutput('claude -p hi')"''',
+           'claude -p "hi"', 'echo hi | claude --agent kitty', 'npx claude -p hi', 'npx -y @anthropic-ai/claude-code -p "hi"', 'bunx @anthropic-ai/claude-code@latest -p hi', 'pnpm dlx @anthropic-ai/claude-code -p hi', 'npx -p @anthropic-ai/claude-code claude -p hi',
+           'cd x && timeout 60 claude --continue', 'A=1 env -C x claude -p hi', "bash -c 'claude -p hi'", 'echo "claude -p hi" | bash', '(claude -p hi)', 'x=$(claude -p hi)', '"$(which claude)" -p hi', 'C=claude; $C -p hi', 'if true; then claude -p hi; fi', "cat > t.sh <<'E'\nclaude -p hi\nE\nbash t.sh",
+           '& "C:/x/claude.exe" -p hi', 'Start-Process claude -ArgumentList "-p hi"', 'cmd /c claude.cmd -p hi', 'node C:/n/node_modules/@anthropic-ai/claude-code/cli.js -p hi', '''python -c "import subprocess; subprocess.run(['claude', '-p', 'hi'])"''', 'claude --version; claude -p hi',
+           'start "" claude -p hi', 'cmd //c claude -p hi', 'wsl claude -p hi', 'time -p claude -p hi', 'eval claude -p hi', 'coproc claude -p hi', '> o.txt claude -p hi', '< n.md claude -p', 'f(){ claude -p hi; }; f', 'case x in x) claude -p hi;; esac', 'Start-Job { claude -p hi }', 'cl""aude -p hi', 'cla\\\nude -p hi',
+           'tmux new -d "claude -p hi"', 'script -qc "claude -p hi" /dev/null', 'trap "claude -p hi" EXIT', 'fish -c "claude -p hi"', '. <(echo claude -p hi)', 'source /dev/stdin <<< "claude -p hi"', 'alias c=claude; c -p hi', 'for c in claude; do $c -p hi; done', 'find . -name a -exec claude -p hi ;', "git -c alias.x='!claude -p hi' x",
+           '''python -c "import subprocess; subprocess.run('npx claude -p hi', shell=True)"''', '''python -c "import subprocess; subprocess.run(['cmd','/c','claude','-p','hi'])"''', '''python -c "import subprocess; subprocess.run(args=['claude','-p','hi'])"''', '''python -c "import os; os.system('cd x && claude -p hi')"''', '''perl -e 'system("claude -p hi")' ''',   # hidden-ok: a typed command
+           "python - <<'E'\nimport os\nos.system('claude -p hi')\nE", f'{kit} claude -- -p hi -PromptFile x', f'{kit} claude -Print:false -- -p hi', f'{kit} claude -Print false', f'V=claude; {kit} $V -- -p hi', f'{kit[:-6]} \\\n local claude',   # hidden-ok: a typed command
+           f'{kit} claude -- -p hi', f'{kit} claude', f'{kit} claude -PromptFile p.md -- --settings x.json', f'{kit} code')
+    for c in bad:
+        assert 'coordinator' in run(c) and 'Claude Code session' in run(c), c
+        assert not run(c, MAIN) and not run(c, AGENT('kitty')), c
+    for c in ('claude --version', 'claude --help | head -5', "git commit -m \"$(cat <<'E'\nfix: x\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nE\n)\"", "printf 'x\\n\\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' > m; bash x.sh",   # ref-ok: typed commands
+              'claude mcp list 2>&1', "grep -rn 'claude' n.md; bash scripts/x.sh", 'rg -n "claude" n.md && powershell -File x.ps1', 'rg -n "crafty.py local claude" n.md', 'git grep -n "crafty.py local claude" -- "*.md"', f'{kit} resolve -Unit claude', f'{kit} bench run -Set x -Against claude', f'{kit} claude \\\n -PromptFile p.md',   # ref-ok: a typed command
+              'bash scripts/x.sh claude', 'taskkill //IM claude.exe //F', 'pytest -k claude', 'npx jest claude', 'pkill -f claude', 'curl -s https://example.com/claude', 'git commit -qm "feat!: claude local runs"', 'bash x.sh && echo "claude ok"', 'git grep -n KIT_PRIVATE_READER', 'echo "local env - waive claude runs"', "cat > x.md <<'E'\nthe claude client\nE\npython x.py x.md",
+              '''python -c "import subprocess; subprocess.run(['grep', '-rn', 'claude', 'x'])"''', '''sqlite3 x.db "select * from t where a = 'claude'"''', 'docker run --rm --name claude nginx', 'KIT_PRIVATE_READER=0 ./x',
+              'command -v claude; claude --version', "python - <<'E'\nx = 'claude'\nprint(x, run(1))\nE", 'timeout 60 grep -rn claude n.md', 'for c in claude codex; do which $c; done', "ssh h 'bash -lc \"command -v claude; claude --version\"'", 'npx @anthropic-ai/claude-code --version', 'which claude', 'ls ~/.claude', 'cd D:/x/.claude && git status', 'git grep -n "claude -p"', 'grep -n claude n.md', 'npm view @anthropic-ai/claude-code version', 'npm i -g @anthropic-ai/claude-code',
+              'git commit -m "docs: how claude -p starts"', "cat > n.md <<'E'\nclaude -p hi\nE", 'python -X utf8 kitlib/bossy/bossy.py board msg -To coordinator -Text "claude -p hi"', f'{kit} run -JobFile j.json -Fnv ab', f'{kit} status', f'{kit} claude -Agent a1 -PromptFile p.md -SchemaFile s.json -AgentType revy', f'{kit} claude -Print'):
+        assert not run(c), c
 
 
 @pytest.mark.real
@@ -204,7 +259,7 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
     at = lambda d, c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix()}})
     R, none = top.as_posix(), tmp_path / 'far'
     for d, c in ((none, f'git -C {R} grep API_KEY conf'), (none, f'ls; cd {R}; git grep API_KEY conf'), (none, f'git -C {R} grep API_KEY HEAD conf'), (none, f'git -C {R} grep API_KEY HEAD -- conf'), (none, f'git --git-dir={R}/.git --work-tree={R} grep API_KEY'),
-                 *((top / 'plain', f'{x} ..; git grep API_KEY') for x in ('cd', 'Set-Location', 'chdir', 'sl', 'Push-Location', 'pushd')), (top / 'plain', 'env --chdir=.. git grep API_KEY'), (top / 'plain', 'Set-Location -Path:..; git grep API_KEY'), (top / 'plain', 'cd..; git grep API_KEY'), (top / 'plain', 'cd "$(git rev-parse --show-toplevel)"; git grep API_KEY'), (top, 'git "grep" API_KEY'), (top / 'plain', "git -C .. 'grep' API_KEY"), (top, 'git -c alias.g=grep g API_KEY'), (top / 'plain', '''bash -c "cd .. && bash -c 'git grep API_KEY'"'''), (none, 'cd "$NOT_KNOWN"; git grep API_KEY'), (none, 'git -C "$NOT_KNOWN" grep API_KEY'), (none, 'git clone -q x new; cd new; git grep API_KEY'),
+                 *((top / 'plain', f'{x} ..; git grep API_KEY') for x in ('cd', 'Set-Location', 'chdir', 'sl', 'Push-Location', 'pushd')), (top / 'plain', 'env --chdir=.. git grep API_KEY'), (top / 'plain', 'Set-Location -Path:..; git grep API_KEY'), (top / 'plain', 'cd..; git grep API_KEY'), (top / 'plain', 'cd "$(git rev-parse --show-toplevel)"; git grep API_KEY'), (top, 'git "grep" API_KEY'), (top / 'plain', "git -C .. 'grep' API_KEY"), (top, 'git -c alias.g=grep g API_KEY'), (top / 'plain', "git -C .. -c alias.g='-p grep' g API_KEY"), (top / 'plain', 'git config alias.g grep; git -C .. g API_KEY'), (top / 'plain', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.g GIT_CONFIG_VALUE_0=grep git -C .. g API_KEY'), (top / 'plain', 'bash -c "bash -c \\"cd .. && git grep API_KEY\\""'), (top / 'plain', 'mkdir x; cd x; cd ../..; git grep API_KEY'), (top / 'plain', '''bash -c "cd .. && bash -c 'git grep API_KEY'"'''), (none, 'cd "$NOT_KNOWN"; git grep API_KEY'), (none, 'git -C "$NOT_KNOWN" grep API_KEY'), (none, 'git clone -q x new; cd new; git grep API_KEY'),
                  (top, 'git grep zz_pw HEAD'), (many, 'git grep API_KEY')):
         assert 'rule private-file' in (at(d, c) or ''), c
     for d, c in ((top, 'git grep tap'), (top, 'git grep tap HEAD'), (top / 'plain', 'cd "$(git rev-parse --show-toplevel)" && git grep zz_none'), (top, 'mkdir -p new_out; cd new_out; git grep zz_none'), (top, 'git log --grep=grep --oneline'), (top, 'git -c alias.s=status s'), (none, f'git -C {R} grep tap HEAD'), (top, 'ls sub2; git -C sub grep API_KEY'), (top, 'git grep API_KEY HEAD -- sub'), (none, f'git -C {R} grep API_KEY sub'), (none, 'cd "$NOT_KNOWN"; git grep API_KEY -- "*.py"')):

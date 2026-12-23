@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-946 private files ·
-  L949-984 full-tests"""
+Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-962 private files ·
+  L965-1000 full-tests"""
 import os
 import re
 
@@ -699,10 +699,11 @@ def _private_in(text, cwd, stores, left, mixed, most):
             if hit := _tree_private(folders(re.split(r'\s-(?:exec|ok|i?name|type)', m.group(0))[0]), names, stores, left, not ls or bool(re.search(r'\s-(\w*R|r)', m.group(0))), not ls or bool(re.search(r'(?i)\s-(\w*a|force)', m.group(0)))):
                 return hit
     at, odd = _cd_folders(text, cwd or os.getcwd(), bases[0], full, left)
-    nested = scripts[1:]
+    plain = lambda s: re.sub(r'\\(["\\$])', r'\1', s)
+    nested = [plain(s) for s in scripts[1:]]
     for _ in range(3):   # bash -c in bash -c
-        nested = [m.group(0)[1:-1].replace('\\"', '"') for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
         scripts += nested
+        nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
         if hit := _git_grep(s if isinstance(s, str) else ''.join(s), at, full, stores, odd or not cwd):
             return hit
@@ -729,11 +730,12 @@ def _cd_folders(text, cwd, first, full, left):
             lost = True
             continue
         there = os.path.abspath(full(to, cwd)) == first
+        made = bool(re.search(r'(?i)\b(?:mkdir|md|new-item)\b', text[:m.start()]))   # a new folder is not there yet: a cd .. from it counts
         for b in out[:]:
             for d in _expand(full(to, b), left, False) or [] if re.search(r'[*?]', to) else [full(to, b)]:
                 d = os.path.abspath(os.path.dirname(d) if os.path.basename(d) == '.git' else d)
                 there = there or os.path.isdir(d)
-                if d not in out and os.path.isdir(d):
+                if d not in out and (made or os.path.isdir(d)):
                     out.append(d)
         lost = lost or not there and bool(re.search(r'(?i)\b(?:clone|worktree|wt|mv|cp|ln|tar|unzip|move-item|copy-item)\b', text[:m.start()]))   # this call fills it
     return out, lost
@@ -745,7 +747,7 @@ def _git_grep(text, bases, full, stores, lost=False):
     git = _g('_git')
     for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b', x)):
         W = _words(_no_targets(st))
-        if any(re.match(r'(?i)alias\.[^=]*=\W*(?:git\s+)?grep\b', x) for x in W):
+        if any(re.match(r'(?is)(?:alias\.[^=]*|GIT_CONFIG_VALUE_\d+)=(?:.*[^\w-])?grep\b', x) for x in W) or any(re.match(r'(?i)alias\.', a) and re.search(r'(?<![\w-])grep\b', b) for a, b in zip(W, W[1:])):
             return 'a private file a git alias may print (use git grep itself)'
         if 'grep' not in W or not any(re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w) for w in W[:W.index('grep')]):
             continue
@@ -807,13 +809,14 @@ def _git_grep(text, bases, full, stores, lost=False):
     return ''
 
 
-# the start of a Claude Code session: every program that names claude counts, but for those that only print, look up or read words
+# the start of a Claude Code session. The lock is the variable: every agent shell carries KIT_PRIVATE_READER=0 (kit_admin.mark_shells), so a session
+# started from it, in whatever words, reads no private file. This rule refuses undoing it and answers the usual forms before they run.
 _CL_SKIP = set('env command exec nohup time timeout sudo nice stdbuf xargs builtin do then else elif if while until ! { } ( )'.split())   # what follows them is the program
-_CL_NAMES = set('grep egrep fgrep rg ag ack select-string sls ls dir cd pushd echo printf git gh glab npm pnpm yarn bun pip choco winget brew which where whereis type get-command gcm cat head tail sed wc sort uniq cut tr find fd '
-                'test [ [[ stat du rm mkdir rmdir touch cp mv ln chmod tee diff jq basename dirname realpath export set unset local read for tasklist pgrep ps get-process docker kubectl python python3 py node java true false cls'.split())
-_CL_FREE = re.compile(r'(?i)(?:--version|-v|--help|-h|(?:mcp|plugin) list|auth status|doctor|update|config list)(?:\s|$)')
-_CL_SHELL = re.compile(r"""(?i)(?:^|[\s;&|(/\\'"])(?:(?:ba|z|da|k|fi)?sh|eval|cmd|powershell|pwsh|wsl|busybox|iex|invoke-expression|tmux|screen|script|trap|source|parallel|\.)(?:\.exe)?(?=\s|$)""")   # ref-ok: run a text as a command
-_CL_CODE = re.compile(r"""(?i)\b(?:run|popen|call|check_\w+|system|spawn\w*|exec\w*)\(""")
+_CL_RUN = set('npx bunx pnpx npm pnpm yarn bun start cmd powershell pwsh wsl eval coproc case start-job start-process saps invoke-command iex invoke-expression tmux screen script trap fish bash sh zsh dash ksh '   # ref-ok: typed commands
+              'source . setsid winpty parallel call watch su ssh alias'.split())   # programs that run the words or the text they are given; ref-ok: typed commands
+_CL_FREE = re.compile(r'(?i)(?:--version|-v|--help|-h|(?:mcp|plugin) list|auth status|doctor|update)(?:\s|$)')
+_CL_CODE = re.compile(r"""(?i)\b(?:run|popen|call|check_\w+|system|startfile|get(?:status)?output|spawn\w*|exec(?!ut)\w*|\w+_subprocess_\w+)\(""")
+_CL_UNDO = re.compile(r"""(?i)KIT_PRIVATE_READER["']?\s*=(?!=|["']?0)|(?:\bunset|\s-u|--unset|\bremove-item|\bexport\s+-n)[\s=][^;&|\n]*KIT_PRIVATE_READER|\benv\s+(?:-\S+\s+)*(?:-i|--ignore-env\w*)\s[^\n]*claude""")
 
 
 def _claude_word(w):
@@ -837,68 +840,81 @@ def _kit_client(W):
 
 
 def _claude_start(text):
-    """The Claude Code start a command holds, '' for none: a new main session is a private_reader."""
+    """The Claude Code start a command holds, or its undoing of the shell's mark; '' for none: a new main session is a private_reader."""
     from crafty.lib.guard_basetools import split_shell_statements
     text = re.sub(r'Co-Authored-By: Claude [\w .]{1,40}<noreply@', ' ', re.sub(r'\\\r?\n', '', text).replace('\r\n', '\n'))   # a commit's trailer
+    if m := _CL_UNDO.search(text):
+        return m.group(0)[:80]
     bare = lambda t: re.sub(r"""["'\\`^]""", '', t).lower()
     codes, scripts = [], []
 
-    def body(line, m, inner, rest):   # a heredoc: a shell's script, a program's code, or text that counts when the call goes on to name its file
+    def body(line, m, inner, rest):   # a heredoc: a shell's script, a program's code, or a file a shell runs later in the call
         to = re.search(r'>\s*["\']?(?:[^\s<>;&|"\']*[\\/])?([^\s<>;&|"\'\\/]+)', line)
-        if _CL_SHELL.search(line) or to and to.group(1) in rest():
+        if _PRIV_SHELL.search(line) or to and to.group(1) in rest() and _PRIV_SHELL.search(rest()):
             scripts.append(inner)
-        if re.search(r'(?i)\b(?:python3?|py|node|perl|ruby)\b', line) or to and to.group(1) in rest():
+        elif re.search(r'(?i)\b(?:python3?|py|node|perl|ruby)\b', line):
             codes.append(inner)
         return line
     text = _docs(text, body)
     loops = ' '.join(f'{m.group(1)}={v};' for m in re.finditer(r'\bfor\s+(\w+)\s+in\s+([^;\n]*)', text) for v in m.group(2).split()[:16] if re.fullmatch(r'[\w./:-]+', v)) if '$' in text else ''
     todo = [(t, 0) for x in (f'{loops}\n{text}' if loops else text, *scripts) for t in _with_vars(x)]
     todo = [(re.sub(r"""["']?(?:\$\(|`)\s*(?:which|where|type\s+-[pP]|command\s+-v)\s+claude\s*[)`]["']?""", 'claude', t), n) for t, n in todo if re.search(r'claude|crafty\.py', bare(t))]
-    codes = [c for c in codes if 'claude' in c.lower()]
     seen = set()
-    while todo:
+    while todo or codes:
+        while codes:   # a program's own start of it: the words a run, system or spawn call holds
+            c = codes.pop()
+            for m in list(_CL_CODE.finditer(c))[:200] if 'claude' in c.lower() else ():
+                todo.append((' '.join(a or b for a, b in re.findall(r""""([^"\n]{0,400})"|'([^'\n]{0,400})'""", c[m.end():m.end() + 600].split(')')[0])), 1))
+        if not todo:
+            break
         t, deep = todo.pop()
         if t in seen or deep > 4 or len(seen) > 200:
             continue
         seen.add(t)
-        shell = bool(_CL_SHELL.search(t))
-        todo += [(m.group(1) or m.group(2), deep + 1) for m in re.finditer(r'[$<]\(([^()]*)\)|`([^`]*)`', t) if 'claude' in bare(m.group(0))]
-        for x in (x for st in split_shell_statements(t, 'Bash') for x in st if re.search(r'claude|crafty\.py', bare(x))):
-            y = re.sub(r"""(?<![<\w])\d*<\s*(?:"[^"]*"|'[^']*'|[^\s<]+)""", ' ', _no_targets(x))
-            y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)', ' ', y).lstrip('({! ')
-            W, wrapped, k = [w for w in _words(y) if w], False, 0
-            while k < len(W) and (W[k].lower() in _CL_SKIP or re.match(r'\w+\+?=', W[k]) or wrapped and re.match(r'-|\d+(?:\.\d+)?[smhd]?$', W[k])):
-                wrapped = wrapped or W[k].lower() in _CL_SKIP
-                k += 1
-            asks = any(w.lower() == 'command' and n[:2].lower() == '-v' for w, n in zip(W[:k], W[1:]))
-            W = W[k:]
-            if not W:
-                continue
-            if _kit_client(W):
-                return ' '.join(W[-4:])[:80]
-            prog = re.sub(r'(?i)\.(?:exe|cmd|bat)$', '', re.split(r'[\\/]', W[0])[-1]).lower()
-            free = asks or prog in _CL_NAMES or re.fullmatch(r'python[\d.]*', prog)
-            if prog in ('npm', 'pnpm', 'yarn', 'bun') and W[1:2] and W[1].lower() in ('exec', 'x', 'dlx') or prog == 'find' and re.search(r'\s-(?:exec|ok)', y) or prog in ('echo', 'printf', 'cat', 'type') and shell \
-                    or prog == 'git' and any('!' in w and 'claude' in w.lower() for w in W) or any(_claude_word(w) == 'package' and re.search(r'(?i)\.[cm]?js$', w) for w in W) or prog in ('docker', 'kubectl') and {'exec', 'run'} & set(W):
-                free = False
-            quoted = [(_words(m.group(0)) or [''])[0] for m in re.finditer(_g('QUOTED_RX'), x)]
-            if re.fullmatch(r'python[\d.]*|py|node|perl|ruby', prog):
-                codes += [q for q in quoted if 'claude' in q.lower()]
-            if free:
-                continue
-            todo += [(q, deep + 1) for q in quoted if 'claude' in bare(q) and re.search(r'\s', q)]
-            for j, w in enumerate(W):
-                kind = _claude_word(w.split('=', 1)[1] if prog == 'alias' and '=' in w else w)
-                if kind and not (kind == 'package' and any(_claude_word(v) == 'claude' for v in W[j + 1:])):   # npx -p <package> claude
-                    if not _CL_FREE.match(' '.join(W[j + 1:])):
-                        return ' '.join(W[j:j + 4])[:80]
-                    break
-    for c in codes:   # a program's own start of it: a text or a list a run, system or spawn call holds
-        for m in list(_CL_CODE.finditer(c))[:200]:
-            q = re.findall(r""""([^"\n]{0,400})"|'([^'\n]{0,400})'""", c[m.end():m.end() + 1200].split('\n\n')[0])
-            words = ' '.join(a or b for a, b in q)
-            if (n := re.search(r"""(?i)(?:^|[\s;&|/\\])claude(?:\.exe|\.cmd)?(?=\s|$)|claude-code""", words)) and not _CL_FREE.match(words[n.end():].lstrip()):
-                return words[n.start():n.start() + 60].strip()
+        todo += [(m.group(1) or m.group(2), deep + 1) for m in re.finditer(r'[$<>]\(([^()]*)\)|`([^`]*)`', t) if 'claude' in bare(m.group(0))]
+        for st in split_shell_statements(t, 'Bash'):
+            for i, x in enumerate(st):
+                if not re.search(r'claude|crafty\.py', bare(x)):
+                    continue
+                y = re.sub(r"""(?<![<\w])\d*<\s*(?:"[^"]*"|'[^']*'|[^\s<]+)""", ' ', _no_targets(x))
+                y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)', ' ', y).lstrip('({! ')
+                W, wrapped, k = [w for w in _words(y) if w], False, 0
+                while k < len(W) and (W[k].lower() in _CL_SKIP or re.match(r'\w+\+?=', W[k]) or wrapped and re.match(r'-|\d+(?:\.\d+)?[smhd]?$', W[k])):
+                    k += 1 + (wrapped and bool(re.fullmatch(r'-[ugCkn]', W[k])))   # a flag's value
+                    wrapped = wrapped or W[k - 1].lower() in _CL_SKIP
+                if k >= len(W) or any(a.lower() == 'command' and b[:2].lower() == '-v' for a, b in zip(W[:k], W[1:])):
+                    continue
+                W = W[k:]
+                if _kit_client(W):
+                    return ' '.join(W[-4:])[:80]
+                prog = re.sub(r'(?i)\.(?:exe|cmd|bat)$', '', re.split(r'[\\/]', W[0])[-1]).lower()
+                quoted = [(_words(m.group(0)) or [''])[0] for m in re.finditer(_g('QUOTED_RX'), x)]
+                fed = any(_PRIV_SHELL.search((_words(s) or [''])[0]) for s in st[i + 1:])   # a later stage runs what it prints
+                if re.fullmatch(r'python[\d.]*|py|node|perl|ruby', prog):
+                    codes += quoted
+                    A = [w for w in W[1:] if w[:1] != '-'][:1] if prog == 'node' else []
+                    W = [w for w in A if _claude_word(w)] and W[1:]
+                elif prog in ('npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx'):
+                    A = [w for v, w in zip([''] + W, W[1:]) if w[:1] != '-' and W[W.index(w) - 1] not in ('-p', '--package')]
+                    A = A[1:] if A[:1] and A[0].lower() in ('exec', 'x', 'dlx', 'run') else A
+                    W = W[W.index(A[0]):] if A and _claude_word(A[0]) else []
+                elif prog in ('bash', 'sh', 'zsh', 'source', '.', 'powershell', 'pwsh') and any(re.search(r'(?i)\.(?:sh|ps1)$', w) for w in W[1:4]):   # ref-ok: typed commands
+                    W = []   # a script file: the words are its own
+                elif prog == 'find':
+                    W = next((W[j + 1:] for j, w in enumerate(W) if re.match(r'-(?:exec|ok)', w)), [])
+                elif prog == 'git':
+                    todo += [(w.split('!', 1)[1], deep + 1) for w in W if '!' in w and 'claude' in w.lower() and w[:7] != ':!']
+                    W = []
+                elif not (prog in _CL_RUN or fed or _claude_word(W[0])):
+                    continue
+                if W and (prog in _CL_RUN or fed) or prog in ('npx', 'npm'):
+                    todo += [(q, deep + 1) for q in quoted if 'claude' in bare(q) and re.search(r'\s', q)]
+                for j, w in enumerate(W):
+                    kind = _claude_word(w.split('=', 1)[1] if prog == 'alias' and '=' in w else w)
+                    if kind and not (kind == 'package' and any(_claude_word(v) == 'claude' for v in W[j + 1:])):   # npx -p <package> claude
+                        if not _CL_FREE.match(' '.join(W[j + 1:])):
+                            return ' '.join(W[j:j + 4])[:80]
+                        break
     return ''
 
 

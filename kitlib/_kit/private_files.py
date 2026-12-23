@@ -5,7 +5,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env set -File <f> -Key <k> -Value <v> | -FromStore <secret name> | -FromFile <f2>: sets or adds one key, prints no value
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L13-61 names · L64-147 values · L150-351 view · L354-517 verbs"""
+Sections: L13-61 names · L64-163 values · L166-363 view · L366-529 verbs"""
 import json
 import os
 import re
@@ -94,7 +94,7 @@ def plain(v):
     """True when a value under a harmless key can be shown: a flag, number, word, host, path, URL without user info. Unsure: False."""
     v = str(v).strip()
     words = re.split(r'[\s,;]+', v)
-    if len(v) > 300 or SHAPES.search(v) or _random(v) or re.search(r'(?:^|\s)-p[A-Za-z]\S{3,}', v) or any(map(_flagged, words, words[1:])):
+    if len(v) > 300 or SHAPES.search(v) or _random(v) or re.search(r'(?:^|[\s,;])-p[A-Za-z]\S{3,}', v) or any(map(_flagged, words, words[1:])):
         return False
     if re.fullmatch(r'-?\d{1,5}(\.\d{1,3})?\s?(ms|s|m|h|d|kb|mb|gb|%)?', v, re.I):
         return True
@@ -146,7 +146,7 @@ def _items(o, key):
 
 def _flagged(last, v):
     """The key of the word after a flag: the flag when it names a secret, 'password' after a bare -p (a port, path or package is none), else ''."""
-    if re.fullmatch(r'--?[\w.-]+', last) and KEY.search(last):
+    if re.fullmatch(r'(?:--?|/)[\w.-]+:?', last) and KEY.search(last):
         return last
     return 'password' if last == '-p' and not re.fullmatch(r'[\d.:]+|(?:@[\w.-]+|[\w.:-]*)[/\\].*|-.*', v) else ''
 

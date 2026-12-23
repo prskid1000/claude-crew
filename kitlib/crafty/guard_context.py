@@ -109,7 +109,7 @@ def private_reader(j):
     """True for the coordinator (the main session, no agent) and a kitty: the only readers of a private file (owner 2026-12-23). Only the harness's own
     fields count (session_id, agent_id, agent_type, transcript_path: Claude Code 2.1.357 sets the agent fields in every subagent's payload), never an
     environment variable, the command or a file; a payload without them, or a type it does not know, is no reader. KIT_PRIVATE_READER=0 only takes
-    the right away: the headless client of crafty.py local, which any role's step may start."""
+    the right away: a session started from an agent's shell (kit_admin.mark_shells) or by crafty.py local."""
     if os.environ.get('KIT_PRIVATE_READER') == '0':
         return False
     j = j if isinstance(j, dict) else {}

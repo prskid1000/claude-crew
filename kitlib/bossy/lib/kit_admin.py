@@ -956,6 +956,15 @@ def precommit():
 
 
 # ---- health verb: the SessionStart hook; skips network except optional -Fetch (10-min cached)
+def mark_shells(env_file=None):
+    """Every shell of this session, its agents' too, carries KIT_PRIVATE_READER=0 (CLAUDE_ENV_FILE; hooks never get it): a Claude Code session started
+    from one, by whatever command, is no private_reader."""
+    env_file, line = env_file or os.environ.get('CLAUDE_ENV_FILE'), 'export KIT_PRIVATE_READER=0'
+    if env_file and line not in (jsonio.read_text(env_file) or '').splitlines():
+        with open(env_file, 'a', encoding='utf-8') as fh:
+            fh.write(line + '\n')
+
+
 def set_bash_python(env_file=None):
     """Ensure real python.exe precedes shims on Git Bash PATH via CLAUDE_ENV_FILE."""
     env_file = env_file or os.environ.get('CLAUDE_ENV_FILE')
@@ -1026,6 +1035,7 @@ def health(*, flow=False, fetch=False, checks=False):
     kit = paths.KIT_DIR
     py = proc.python_exe()
     with_py = bool(py and (osp.isabs(py) or proc.which(py)))
+    mark_shells()
     set_bash_python()
     try:   # SessionStart (startup, resume, compact): the context holds no earlier beat, the next supervise -Brief prints whole
         from bossy.lib import supervise

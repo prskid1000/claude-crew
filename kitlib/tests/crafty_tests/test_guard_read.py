@@ -222,45 +222,6 @@ def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
         assert 'rule private-file' in call('Bash', command=c), c
 
 
-def test_no_other_agent_starts_a_reader(monkeypatch, tmp_path):
-    """A kitty and a new main session read every private file: only the two readers start one, by the Agent tool or the shell."""
-    import io
-    from crafty.lib import guard_localenv as gl
-
-    def hook(who, kind):
-        j = {**who, 'tool_name': 'Agent', 'tool_input': {'subagent_type': kind, 'prompt': 'x'}}
-        monkeypatch.setattr(guard_client.sys, 'stdin', type('S', (), {'buffer': io.BytesIO(json.dumps(j).encode())}))
-        monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-        monkeypatch.setattr(guard_client, '_exit', lambda *a, **k: (_ for _ in ()).throw(Denied('passed')))
-        with pytest.raises(Denied) as e:
-            guard_client.main()
-        return str(e.value)
-    assert all('board msg -To coordinator' in hook(AGENT(t), 'kitty') for t in ('devy', 'briefy', 'general-purpose', '')) and hook(AGENT('devy'), ' Kitty') != 'passed'
-    assert {hook(MAIN, 'kitty'), hook(AGENT('kitty'), 'kitty'), hook(AGENT('devy'), 'revy'), hook(AGENT('briefy'), 'revy')} == {'passed'}
-    monkeypatch.setenv('KIT_PRIVATE_READER', '0')   # a crafty.py local step, whatever its type
-    assert not guard_client.private_reader(MAIN) and not guard_client.private_reader(AGENT('kitty'))
-    monkeypatch.delenv('KIT_PRIVATE_READER')
-    run = lambda c, who=AGENT('devy'): gl.check_secrets({'raw': c, 'config': {}, 'hook': {**who, 'cwd': str(tmp_path)}}) or ''
-    kit = 'python -X utf8 D:/k/kitlib/crafty/crafty.py local'
-    assert gl._claude_start('ls; claude -p hi') == 'claude -p hi'
-    bad = ('claude', 'claude -p "hi"', 'echo hi | claude --agent kitty', 'npx claude -p hi', 'npx -y @anthropic-ai/claude-code -p "hi"', 'bunx @anthropic-ai/claude-code@latest -p hi', 'pnpm dlx @anthropic-ai/claude-code -p hi', 'npx -p @anthropic-ai/claude-code claude -p hi',
-           'cd x && timeout 60 claude --continue', 'A=1 env -C x claude -p hi', "bash -c 'claude -p hi'", 'echo "claude -p hi" | bash', '(claude -p hi)', 'x=$(claude -p hi)', '"$(which claude)" -p hi', 'C=claude; $C -p hi', 'if true; then claude -p hi; fi', "cat > t.sh <<'E'\nclaude -p hi\nE\nbash t.sh",
-           '& "C:/x/claude.exe" -p hi', 'Start-Process claude -ArgumentList "-p hi"', 'cmd /c claude.cmd -p hi', 'node C:/n/node_modules/@anthropic-ai/claude-code/cli.js -p hi', '''python -c "import subprocess; subprocess.run(['claude', '-p', 'hi'])"''', 'claude --version; claude -p hi',
-           'start "" claude -p hi', 'cmd //c claude -p hi', 'wsl claude -p hi', 'time -p claude -p hi', 'eval claude -p hi', 'coproc claude -p hi', '> o.txt claude -p hi', '< n.md claude -p', 'f(){ claude -p hi; }; f', 'case x in x) claude -p hi;; esac', 'Start-Job { claude -p hi }', 'cl""aude -p hi', 'cla\\\nude -p hi',
-           'tmux new -d "claude -p hi"', 'script -qc "claude -p hi" /dev/null', 'trap "claude -p hi" EXIT', 'fish -c "claude -p hi"', '. <(echo claude -p hi)', 'source /dev/stdin <<< "claude -p hi"', 'alias c=claude; c -p hi', 'for c in claude; do $c -p hi; done', 'find . -name a -exec claude -p hi ;', "git -c alias.x='!claude -p hi' x",
-           '''python -c "import subprocess; subprocess.run('npx claude -p hi', shell=True)"''', '''python -c "import subprocess; subprocess.run(['cmd','/c','claude','-p','hi'])"''', '''python -c "import subprocess; subprocess.run(args=['claude','-p','hi'])"''', '''python -c "import os; os.system('cd x && claude -p hi')"''', '''perl -e 'system("claude -p hi")' ''',   # hidden-ok: a typed command
-           "python - <<'E'\nimport os\nos.system('claude -p hi')\nE", f'{kit} claude -- -p hi -PromptFile x', f'{kit} claude -Print:false -- -p hi', f'{kit} claude -Print false', f'V=claude; {kit} $V -- -p hi', f'{kit[:-6]} \\\n local claude',   # hidden-ok: a typed command
-           f'{kit} claude -- -p hi', f'{kit} claude', f'{kit} claude -PromptFile p.md -- --settings x.json', f'{kit} code')
-    for c in bad:
-        assert 'coordinator' in run(c) and 'Claude Code session' in run(c), c
-        assert not run(c, MAIN) and not run(c, AGENT('kitty')), c
-    for c in ('claude --version', 'claude --help | head -5', "git commit -m \"$(cat <<'E'\nfix: x\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nE\n)\"", "printf 'x\\n\\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' > m; bash x.sh",   # ref-ok: typed commands
-              'claude mcp list 2>&1', "grep -rn 'claude' n.md; bash scripts/x.sh", 'rg -n "claude" n.md && powershell -File x.ps1', 'rg -n "crafty.py local claude" n.md', 'git grep -n "crafty.py local claude" -- "*.md"', f'{kit} resolve -Unit claude', f'{kit} bench run -Set x -Against claude', f'{kit} claude \\\n -PromptFile p.md',   # ref-ok: a typed command
-              'command -v claude; claude --version', "python - <<'E'\nx = 'claude'\nprint(x, run(1))\nE", 'timeout 60 grep -rn claude n.md', 'for c in claude codex; do which $c; done', "ssh h 'bash -lc \"command -v claude; claude --version\"'", 'npx @anthropic-ai/claude-code --version', 'which claude', 'ls ~/.claude', 'cd D:/x/.claude && git status', 'git grep -n "claude -p"', 'grep -n claude n.md', 'npm view @anthropic-ai/claude-code version', 'npm i -g @anthropic-ai/claude-code',
-              'git commit -m "docs: how claude -p starts"', "cat > n.md <<'E'\nclaude -p hi\nE", 'python -X utf8 kitlib/bossy/bossy.py board msg -To coordinator -Text "claude -p hi"', f'{kit} run -JobFile j.json -Fnv ab', f'{kit} status', f'{kit} claude -Agent a1 -PromptFile p.md -SchemaFile s.json -AgentType revy', f'{kit} claude -Print'):
-        assert not run(c), c
-
-
 def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391: sort, awk, a later pipe stage and bash -c read a .env past the guard
     from crafty.lib import guard_localenv as gl
     monkeypatch.setattr(gl, '_ignored', lambda f: False)   # no .gitignore hides these files from rg
