@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-227 area · L230-291 run · L294-512 finished · L515-527 state · L530-665 resume · L668-762 start"""
+Sections: L17-227 area · L230-291 run · L294-528 finished · L531-543 state · L546-681 resume · L684-778 start"""
 import datetime, glob, json, os, re, select, socket, sys, threading, time
 import os.path as osp
 
@@ -72,18 +72,18 @@ def online(host_name=None, ms=5000, port=None):
 
 
 def _recent_mrs(t):
-    """A task's MRs without a search per task: each repo's newest 100 and all its open ones (more than one page of them: that repo's full search)."""
+    """A task's MRs without a search per task: each repo's newest 100 and all its open ones, read once (a host that cannot list them all: that repo's full search)."""
     from _kit import host
     from bossy.lib import track
     out, rx = list(track.find_task_mrs(t, recent=True) or []), re.compile(rf'(?i){re.escape(config.conf().tracker_tag)}{re.escape(t)}(?![a-z0-9])')
     for r in config.conf().tracker_repos or []:
         if p := track.proj_path(r):
-            rows = _once(f'{p}#open', lambda p=p: _sure(lambda: host.invoke('mr.list', {'repo': p, 'state': 'opened', 'per_page': 100}) or []))
-            if rows[1]:
+            (rows, whole), bad = _once(f'{p}#open', lambda p=p: _sure(lambda: host.open_mrs(p)))
+            if bad:
                 host.FAILS += 1   # the memo hides it from the caller's _sure
-            if len(rows[0]) >= 100:   # param-ok: per_page above
+            if not whole:
                 out += track.find_task_mrs(t, [r]) or []
-            out += [f"{r}!{m['iid']}" for m in rows[0] if m and m.get('iid') and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
+            out += [f"{r}!{m['iid']}" for m in rows if rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
     return list(dict.fromkeys(out))
 
 
@@ -315,6 +315,20 @@ def is_finished(leaf, ag, ck, board, since, trees, st):
     return bool(began) and all(e and e >= began for e in ends)
 
 
+def _warm(tasks):
+    """Read the tasks and each repo's MR lists side by side into the memos of tracker and host. Verdicts never come from here: a call that failed
+    is made again, and counted, where its answer is used."""
+    from _kit import host, tracker
+    from bossy.lib import track
+    calls = [lambda p=p: host.open_mrs(p) for r in config.conf().tracker_repos or [] if (p := track.proj_path(r))]
+    calls += [lambda r=r: track.find_task_mrs(tasks[0], [r], recent=True) for r in config.conf().tracker_repos or []]
+    ths = [threading.Thread(target=_try, args=(c,), daemon=True) for c in calls + [lambda t=t: tracker.get_task(t) for t in tasks[:12]]]   # param-ok: 12 tracker calls at once; a pool would hold up the exit
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join()
+
+
 def finished(us, seconds, hours=168):
     """{unit key: is it finished} of these crash units (crash.units), in at most `seconds`: a key that is missing was not reached."""
     out, end = {}, time.monotonic() + seconds
@@ -331,6 +345,8 @@ def finished(us, seconds, hours=168):
     def read():
         if not online():
             return out.update({u['key']: False for u in us})
+        if tasks := list(dict.fromkeys(t for u in us for t in u['tasks'])):
+            _warm(tasks)
         board = sorted(util.read_json_files(paths.kit_path('board')), key=lambda b: str(b.get('beat') or ''))
         areas = {}
         for u in us:

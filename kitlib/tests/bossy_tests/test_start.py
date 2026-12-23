@@ -268,7 +268,7 @@ def test_the_ask_never_names_finished_work(cut, capsys, monkeypatch):
 
 OVER = {'read': True, 'dirty': 0, 'unpushed': '0', 'ahead': '0', 'head': 'zzz', 'branch': 'f/x', 'dir': 'D:/t'}
 SIGNS = {'nothing': {}, 'an open MR that names no task': {'mr': {'title': 'follow-up'}, 'pin': True}, 'an open MR older than the run': {'mr': {'created_at': '2026-11-01T00:00:00Z'}, 'refs': ['web!9']},
-         'an open MR behind the newest 100': {'mr': {'title': 'aaaa0001'}, 'open': True}, 'more open MRs than a page': {'mr': {'title': 'aaaa0001'}, 'page': True},
+         'an open MR behind the newest 100': {'mr': {'title': 'aaaa0001'}, 'open': True}, 'more open MRs than a page': {'mr': {'title': 'aaaa0001'}, 'pages': 2}, 'and a host that does not page': {'mr': {'title': 'aaaa0001'}, 'pages': 1},
          'failed testing': {'status': 'failed testing', 'mr': {'state': 'merged', 'title': 'aaaa0001'}, 'refs': ['web!9']}, 'paused': {'row': {'paused': 'x', 'joined': '2026-12-01T13:00:00Z'}},
          'a relaunch before its agent joined': {'since': '2026-12-02T00:00:00Z'}, 'a tree git cannot read': {'tree': {'read': False}}, 'a pushed commit no MR has': {'tree': {'ahead': '1'}}}
 
@@ -286,14 +286,17 @@ def test_each_sign_that_work_is_left(kit_env, monkeypatch, sign):
     monkeypatch.setattr(start, 'online', lambda *a, **kw: True)
     monkeypatch.setattr(host, 'host_project', lambda r, raw=False: f'g/{r}')
     monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
-    monkeypatch.setattr(track, 'find_task_mrs', lambda t, repos=None, recent=False: k.get('refs', []) if recent else ['web!9'])
-    monkeypatch.setattr(host, 'invoke', lambda v, a=None, **kw: mr if v == 'mr.get' else ([mr] if k.get('open') else [{}] * 100 if k.get('page') else []) if a.get('state') == 'opened' else [])
+    searched, full = [], [{'iid': i} for i in range(100, 200)]
+    monkeypatch.setattr(track, 'find_task_mrs', lambda t, repos=None, recent=False: k.get('refs', []) if recent else searched.append(t) or ['web!9'])
+    opened = lambda pg: [mr] if k.get('open') or k.get('pages') == 2 and pg == 2 else full if k.get('pages') else []
+    monkeypatch.setattr(host, 'invoke', lambda v, a=None, **kw: mr if v == 'mr.get' else opened(a.get('page', 1)) if a.get('state') == 'opened' else [])
     monkeypatch.setattr(tracker, 'get_task', lambda t, fresh=False: {'status': k['status'], 'description': 'Testing doc: https://d/x'})
     monkeypatch.setattr(tracker, 'get_comments', lambda *a, **kw: [])
     monkeypatch.setattr(tracker, 'status_is', lambda s, logical, scope='': s == 'in test')
     monkeypatch.setattr(jsonio, 'read_tracking', lambda strict=False: {'tasks': {'aaaa0001': {'mrs': ['web!9'], 'done': True, 'doneAt': '2026-12-01T12:00:00Z'}}})
     ag, trees = {'id': 'a1', 'items': 'aaaa0001 x, aaaa0002 y' if k.get('pin') else 'aaaa0001 x'}, [{**OVER, **k['tree']}] if 'tree' in k else []
     st = start.area_state(ag, ['https://gitlab.com/g/web/-/merge_requests/9'] if k.get('pin') else [], trees, '2026-12-01T00:00:00Z', recent=True)
+    assert bool(searched) == (k.get('pages') == 1)   # about 10 s a task: only where the open list cannot be read to its end
     if k.get('pin'):
         assert st['unmerged'] and st['mrs'] == []   # else it is another case
     row = {'agent': 'devy-a1', 'status': 'left', 'joined': '2026-12-01T01:00:00Z', 'beat': '2026-12-01T02:00:00Z', **k.get('row', {})}
@@ -319,6 +322,16 @@ def test_a_tree_cut_inside_a_rebase_is_seen(kit_env, monkeypatch, tmp_path):
     assert [t['read'] for t in trees()] == [False]
 
 
+def test_tasks_are_read_side_by_side(cut, monkeypatch):
+    import threading
+    from _kit import tracker
+    _world(monkeypatch)
+    all_, met = threading.Barrier(3, timeout=10), []
+    monkeypatch.setattr(tracker, 'get_task', lambda t, **k: all_.wait() and None or met.append(t) or 1 / 0)   # what fails here fails again where it is used
+    start._warm(['a', 'b', 'c'])
+    assert sorted(met) == ['a', 'b', 'c']
+
+
 def test_a_check_out_of_time_goes_on_where_it_stopped(cut, capsys, monkeypatch):
     """Every area gets its turn, what was not reached is not in the questions, work cut meanwhile stays, a late thread writes in no memo but its own."""
     import time
@@ -327,7 +340,7 @@ def test_a_check_out_of_time_goes_on_where_it_stopped(cut, capsys, monkeypatch):
     slow = tracker.get_task
     monkeypatch.setattr(tracker, 'get_task', lambda t, **k: time.sleep(0.25) or slow(t))
     i = crash.refresh()['id']
-    start.start(ask=i, max_seconds=0.6)
+    start.start(ask=i, max_seconds=0.9)   # the reads side by side, then area by area
     out = capsys.readouterr().out
     assert 'more not checked' in out and 'aaaa0001' in out and 'aaaa0007' not in out
     fin = start.finished
@@ -340,7 +353,7 @@ def test_a_check_out_of_time_goes_on_where_it_stopped(cut, capsys, monkeypatch):
     monkeypatch.setattr(start, 'finished', meanwhile)
     for _ in range(15):
         start._ONCE.clear()
-        line, = crash.lines(seconds=0.6)
+        line, = crash.lines(seconds=0.9)
         assert not [u for u in crash._asks()[0]['units'] if u.get('gone')]
         time.sleep(0.4)
         assert start._ONCE == {}
