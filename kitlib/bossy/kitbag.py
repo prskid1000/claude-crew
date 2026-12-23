@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-77 paths · L79-160 state · L162-252 kitlog · L254-946 load · L948-1136 lint ·
-  L1138-1610 lint areas · L1612-1640 report · L1642-1867 lint command · L1869-1999 audit · L2001-2033 registry ·
-  L2035-2090 runOn · L2092-2178 tools · L2180-2614 registries · L2616-2909 arch lint · L2911-2916 words · L2920-3001 budget ·
-  L3004-3168 plugins · L3170-3407 state lint · L3409-3485 main"""
+Sections: L45-61 coverage · L63-78 paths · L80-150 state · L152-226 kitlog · L228-916 load · L918-1106 lint ·
+  L1108-1580 lint areas · L1582-1610 report · L1612-1837 lint command · L1839-1969 audit · L1971-2003 registry ·
+  L2005-2060 runOn · L2062-2148 tools · L2150-2561 registries · L2563-2856 arch lint · L2858-2863 words · L2867-2948 budget ·
+  L2951-3084 plugins · L3086-3323 state lint · L3325-3401 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -68,7 +68,8 @@ from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
 from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir  # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
 from _kit import jsonio   # noqa: E402
 from _kit.jsonio import bak_name   # noqa: E402,F401
-from _kit.log import LOG, _MASKS, append_line, log_file, mask   # noqa: E402,F401  (devtools.py reads kitbag._MASKS)
+from _kit import config as kit_config, log as kit_log, params as kit_params   # noqa: E402
+from _kit.log import CALL as _CALL, LOG, _MASKS, log_file, mask, write_log as kitlog  # noqa: E402,F401  (devtools.py reads kitbag._MASKS)
 from _kit.paths import common_dir, task_file   # noqa: E402,F401
 from _kit.fmt import tokens   # noqa: E402
 from _kit.steps import _dot   # noqa: E402
@@ -141,46 +142,19 @@ def task_index(task, change, folder=None):
     return jsonio.update_task_index(task, change, folder)
 
 def read_tracking(legacy=None):
-    """{tasks: {id: track}, automerge: {ref: at}} from tasks/*.json and automerge.json, plus tracking.json until its move;
-    a bad tracking.json raises (callers wait, never read it as 'no tasks')."""
-    t, old = {'tasks': {}, 'automerge': {}}, legacy or kit_path('tracking')
-    if osp.exists(old):
-        with open(old, encoding='utf-8-sig') as fh:
-            d = json.load(fh) or {}
-        t['tasks'].update(d.get('tasks') or {})
-        t['automerge'].update(d.get('automerge') or {})
-    if legacy:
-        return t
-    d = kit_path('tasks')
-    for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
-        x = state_read(osp.join(d, f)) if f.endswith('.json') else None
-        if x and x.get('task') and isinstance(x.get('track'), dict):
-            t['tasks'][x['task']] = x['track']
-    t['automerge'].update((state_read(kit_path('automerge')) or {}).get('refs') or {})
-    return t
+    """_kit.jsonio.read_tracking; legacy: that one file's {tasks, automerge}, a bad or missing one raises (callers wait, never read it as 'no tasks')."""
+    if not legacy:
+        return jsonio.read_tracking()
+    with open(legacy, encoding='utf-8-sig') as fh:
+        d = json.load(fh) or {}
+    return {'tasks': d.get('tasks') or {}, 'automerge': d.get('automerge') or {}}
 
 # ---- kitlog: every log line (_paths.log; LOG and mask: _kit.log)
 def kit_who(args=()):
-    """run / agent: KIT_RUN / KIT_AGENT, else the board entry claiming a folder among the arguments."""
-    who = {'run': os.environ.get('KIT_RUN', ''), 'agent': os.environ.get('KIT_AGENT', '')}
-    dirs = [osp.normcase(osp.abspath(a)) for a in args if isinstance(a, str) and len(a) > 3 and osp.isdir(a)]
-    for e in board_rows(86400) if not who['agent'] and dirs else ():
-        if any(d.startswith(osp.normcase(osp.abspath(w))) for w in e.get('worktrees') or [] if w for d in dirs):
-            return {'run': who['run'] or e.get('run') or '', 'agent': e.get('agent') or ''}
-    return who
-
-_CALL = {}
-
-def kitlog(stream, event='', fields=None, who=None):
-    """Append one masked JSON line to a stream; never raises."""
-    try:
-        o = {'at': kit_stamp()}
-        o.update({k: v for k, v in (who or _CALL.get('who') or kit_who()).items() if v})
-        o.update(script=_CALL.get('script', ''), verb=_CALL.get('verb', ''), **({'event': event} if event else {}))
-        o.update(mask(fields or {}))
-        append_line(log_file(stream, create=True), (json.dumps(o, ensure_ascii=False, default=str) + '\n').encode('utf-8'))
-    except Exception:
-        pass
+    """_kit.log.who: KIT_RUN / KIT_AGENT, else the board entry claiming a folder among the arguments."""
+    env = kit_log.who()
+    dirs = [a for a in args if isinstance(a, str) and len(a) > 3 and osp.isdir(a)] if not env['agent'] else []
+    return next((w for w in (kit_log.who({'dir': d, 'run': env['run']}) for d in dirs) if w['agent']), env)
 
 def clock_of(script, argv, task_of=None):
     """Resolve clock phase for a invoked verb via crafty/vocab.json clockPhases -> `{phase, task?}`."""
@@ -454,7 +428,6 @@ def phase_sync(k):
 def instr_cap(kdir, key='cap'):
     """budget.instructions.<key>, the layers (org < user < machine) over kit.example.json: cap = kit-instruction tokens one agent may
     hold (the hard max: supervise ACT + handoff), start = a role's kit files at start (START-BUDGET), skillAlways = a SKILL.md (BUDGET skill)."""
-    from _kit import config as kit_config
     dflt = {'cap': 50000, 'start': 12000, 'skillAlways': 3000, 'watchAt': 0.6}[key]   # only a kit.example.json without the key
     try:
         dflt = type(dflt)(json.loads(read(osp.join(kdir, PATHS_JSON)))['budget']['instructions'][key])
@@ -728,10 +701,7 @@ def load(kit):
     k.junk = junk
     k.local_rules = [f for f in k.all if re.match(r'rules/[^/]+\.local\.md$', f)]
     try:
-        lj = osp.join(k.dir, 'skills', 'crafty', 'kit.local.json')
-        if not osp.isfile(lj):
-            lj = osp.join(main_clone(k.dir), 'skills', 'crafty', 'kit.local.json')
-        cfg = json.loads(read(lj) or '{}')
+        cfg = json.loads(read(kit_config.config_file(k.dir)) or '{}')
         k.local_only = [p.replace('\\', '/').rstrip('/') for p in cfg.get('localOnly', [])]
     except ValueError:
         k.local_only = []
@@ -2306,41 +2276,18 @@ def param_spec(s):
     w = str(s).split()
     return dict([('how', w[0] if w else '')] + [tuple((x.split('=', 1) + [''])[:2]) for x in w[1:]])
 
-def param_hot():
-    """_kit.params.hot's small copy of the param state when built from the state as it is now (src = write time in .NET ticks | size), else None."""
-    try:
-        s = os.stat(kit_path('param-state'))
-        h = load_json(osp.join(kit_path('cache'), 'params-hot.json'))[0] or {}
-        return h if h.get('src') == f'{s.st_mtime_ns // 100 + 621355968000000000}|{s.st_size}' else None
-    except (OSError, ValueError, KeyError):
-        return None
-
-
 def kit_param(key):
-    """A param as _kit.params.param (no context): KIT_PARAM_<KEY>, a settings-layer pin, a param pin, learned (params.learning on), else the registry default."""
-    cfg = local_config(KIT_DIR, 'kit.local.json')
-    pin = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper()) or next((v for v in config_values(cfg, key) if isinstance(v, (int, float, str)) and v != ''), None)
-    if pin is None:
-        st = param_hot() or load_json(kit_path('param-state'))[0] or {}
-        pin = ((st.get('pins') or {}).get(key + '|') or {}).get('value')
-        if pin is None and next(iter(config_values(cfg, 'params.learning')), 'on') != 'off':
-            pin = (((st.get('byKey') or {}).get(key) or {}).get('_') or {}).get('value')
-    return float(pin if pin is not None else param_spec(((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}).get(key, ''))['default'])
+    """_kit.params.param as a number; an unregistered key raises."""
+    if not kit_params.spec(key):
+        raise KeyError(f'{key}: no params.registry.json row')
+    return kit_params.num(key)
 
 PARAM_UNITS = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}   # per second
 
 
 def param_obs(key, value, ctx='', result='ok', unit=''):
-    """_kit.params.add_obs for python sites: one params obs line (learned keys only; params.learning off: none); unit='s': value in
-    seconds, stored in the key's unit; never raises."""
-    try:
-        sp = param_spec(((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}).get(key, 'config'))
-        if unit:
-            value = float(value) * PARAM_UNITS[sp.get('unit', 's')]
-        if sp['how'] != 'config' and next(iter(config_values(local_config(KIT_DIR, 'kit.local.json'), 'params.learning')), 'on') != 'off':
-            kitlog('params', 'obs', {'key': key, 'ctx': ctx, 'v': round(float(value), 3), 'r': result, 'd': float(sp.get('default') or 0), 'w': 1})
-    except Exception:
-        pass
+    """_kit.params.add_obs; unit='s': value in seconds, stored in the key's unit."""
+    kit_params.add_obs(key, float(value) * PARAM_UNITS.get((kit_params.spec(key) or {}).get('unit'), 1) if unit else value, ctx, result)
 
 
 from _kit.steps import resolve as step_resolve   # noqa: E402  (the one step resolver: _kit/steps.py)
@@ -3032,44 +2979,13 @@ def local_config_path(kit, fname):
 
 def org_config(kit=KIT_DIR):
     """org/kit.org.json without the person-keyed settings; {} when there is no org layer."""
-    p = osp.join(org_dir(kit), 'kit.org.json')
-    oc = (load_json(p)[0] or {}) if osp.isfile(p) else {}
-    for key in ORG_PERSONAL:
-        *head, last = key.split('.')
-        node = oc
-        for h in head:
-            node = node.get(h) if isinstance(node, dict) else None
-        if isinstance(node, dict):
-            node.pop(last, None)
-        if isinstance(oc.get('_locks'), dict):
-            oc['_locks'].pop(key, None)
-    return oc
+    return kit_config.read_org_config(org_dir(kit)) or {}
 
-def config_layers(kit):
-    """[(layer, values)], last wins (_kit.config.resolve_config): org < user (kit.personal.local.json) < machine (kit.local.json)."""
-    def raw(fname):
-        p = local_config_path(kit, fname)
-        v = (load_json(p)[0] or {}) if p else {}
-        return v if isinstance(v, dict) else {}
-    return [('org', org_config(kit)), ('user', raw(PERSONAL_JSON)), ('machine', raw('kit.local.json'))]
+config_layers = kit_config.layers
 
 def resolve_config(layers):
-    """The merged config; a key in the org's "_locks" {key: reason} keeps the org value."""
-    eff = {}
-    for _, vals in layers:
-        eff = merge_config(eff, vals)
-    org = dict(layers)['org']
-    for key in (org.get('_locks') or {}):
-        *head, last = key.split('.')
-        node = eff
-        for h in head:
-            node = node.setdefault(h, {}) if isinstance(node.get(h), dict) or h not in node else {}
-        val = cfg_at(org, key)
-        if val is None:
-            node.pop(last, None)
-        else:
-            node[last] = val
-    return eff
+    """_kit.config.resolve_config of config_layers' rows."""
+    return kit_config.resolve_config(*(dict(layers).get(n) or {} for n in ('org', 'user', 'machine')))
 
 MAP_MERGED = ('budget.prices',)   # maps whose reader merges the kit's map under the layers (_kit.config.setting with a dict default)
 

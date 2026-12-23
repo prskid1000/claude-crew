@@ -310,7 +310,7 @@ def _parse_root(root):
 
 
 def missing_routines(e, schema=''):
-    """Get-LiquibaseMissingRoutines -> [{schema, names, files, changeSets, kept}] per set (schema: that one only)."""
+    """Get-LiquibaseMissingRoutines -> [{schema, history, names, files, changeSets, kept}] per set (schema: that one only)."""
     code, _, _, eng, dp = _envy()
     out = []
     for ms in [x for x in code.resolve_mig_sets(e) if x.get('tool') == 'liquibase']:
@@ -353,7 +353,7 @@ def missing_routines(e, schema=''):
                     au, i = x['key'].split(':', 1)
                     css[f"{want[n]}|{x['key']}"] = {'file': want[n], 'author': au, 'id': i}
             if gone:
-                out.append({'schema': s, 'names': gone, 'files': list(dict.fromkeys(want[n] for n in gone)), 'changeSets': list(css.values()), 'kept': keep})
+                out.append({'schema': s, 'history': 'DATABASECHANGELOG', 'names': gone, 'files': list(dict.fromkeys(want[n] for n in gone)), 'changeSets': list(css.values()), 'kept': keep})
     return out
 
 

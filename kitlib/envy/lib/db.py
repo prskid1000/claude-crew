@@ -591,7 +591,7 @@ def run_seed(e, check=False, tables=None):
                 continue
             res[f"routines:{g['schema']}"] = 'drift'
             items.append({'name': f"routines:{g['schema']}"})
-            lines.append(f"  DRIFT    routines:{g['schema']} - {', '.join(_x(g.get('names')))} missing, DATABASECHANGELOG says {', '.join(_x(g.get('files')))} ran; how: delete those rows in {g['schema']}, reset its migration skip marker (restore.after) and restart the service")
+            lines.append(f"  DRIFT    routines:{g['schema']} - {', '.join(_x(g.get('names')))} missing, {g.get('history') or 'the migration history'} says {', '.join(_x(g.get('files')))} ran; how: delete those rows in {g['schema']}, reset its migration skip marker (restore.after) and restart the service")
     bad = [k for k in res if res[k] != 'ok']
     if not tables:
         def put(x):

@@ -10,12 +10,12 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
 Sections: L20-56 helpers · L58-165 setup · L167-443 config · L445-653 recover · L656-705 release · L707-799 scan ·
-  L801-834 characters · L836-987 tools · L989-1106 org layer
+  L801-834 characters · L836-967 tools · L969-1086 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
-from _kit.config import BIRDS, claude_project_dir
+from _kit.config import BIRDS, claude_project_dir, mcp_servers
 
 # ---- helpers: example config, child python, the live kit
 OWN = KIT_DIR
@@ -904,26 +904,6 @@ def mcp_failed(lister=None):
     bad = [m.group(1) for m in re.finditer(r'(?m)^(\S+?): .* - ✗ ', out or '')]
     return (f"tools: MCP server(s) {', '.join(bad)} failed to connect (claude mcp list): reconnect with /mcp or fix its config before a run "
       'that needs it') if bad else ''
-
-def mcp_servers(home=None, ws=None):
-    """MCP servers Claude Code starts in the workspace: ~/.claude.json user + project scope (minus its disabledMcpServers),
-    <workspace>/.mcp.json, enabled plugins' servers (plugin_<plugin>_<server>). Names only, never a value."""
-    home, ws = Path(home or Path.home()), Path(ws or Path(main_clone(KIT_DIR)).parent)
-    cfg = load_json(str(home / '.claude.json'))[0] or {}
-    key = lambda p: str(p).replace('\\', '/').rstrip('/').lower()
-    proj = next((v for k, v in (cfg.get('projects') or {}).items() if key(k) == key(ws)), {}) or {}
-    names = set(cfg.get('mcpServers') or {}) | set(proj.get('mcpServers') or {}) | set((load_json(str(ws / '.mcp.json'))[0] or {}).get('mcpServers') or {})
-    on = {k for k, v in ((load_json(str(home / '.claude' / 'settings.json'))[0] or {}).get('enabledPlugins') or {}).items() if v}
-    inst = (load_json(str(home / '.claude' / 'plugins' / 'installed_plugins.json'))[0] or {}).get('plugins') or {}
-    for pid in sorted(on):
-        for e in inst.get(pid) or []:
-            base = Path(e.get('installPath') or '') if isinstance(e, dict) else None
-            for f in ((base / '.claude-plugin' / 'plugin.json'), (base / '.mcp.json')) if base else ():
-                j = load_json(str(f))[0] or {}
-                srv = j.get('mcpServers') or (j if f.name == '.mcp.json' else {})   # a string (a path to a .mcp.json) names no server here
-                names |= {f'plugin_{pid.split("@")[0]}_{s}' for s in (srv if isinstance(srv, dict) else ())}
-    off = {re.sub(r'^plugin:([^:]+):', r'plugin_\1_', d) for d in proj.get('disabledMcpServers') or []}
-    return sorted(names - off)
 
 def mcp_line(home=None, ws=None):
     """Owner 2026-11-24: a server no crew role grants reaches the coordinator only; one line until a role grants it or mainOnly lists it."""

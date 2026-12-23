@@ -83,12 +83,15 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     assert wake.wake(max_minutes=0) == 4   # re-armed: a handled row never prints again
     from _kit import log   # a job's owner by its folder: a relative claim or a name prefix is nobody's
     monkeypatch.delenv('KIT_AGENT')
+    import kitbag
     from _kit import paths
     monkeypatch.chdir(tmp_path)   # '.' read against the caller's own folder named devy-1
     own, main = tmp_path / 'wt-1', paths.main_clone()
     for claims, at, want in ((['.'], tmp_path, ''), ([main], main, ''), ([str(own)], tmp_path / 'wt-10', ''), ([str(own)], own / 'sub', 'devy-1'), ([str(own)], own, 'devy-1')):
         board._set(f'{board.board_dir()}/s1.json', worktrees=claims)
         assert log.who({'dir': str(at)})['agent'] == want, (claims, at)
+        os.makedirs(at, exist_ok=True)
+        assert kitbag.kit_who(['lint', str(at)])['agent'] == want, (claims, at)   # kitbag.py and devtools.py call lines: the same owner
     assert board.board('check', worktree='.', session='s1') == 0
     assert board.rows()[0]['worktrees'][-1] == os.getcwd()   # stored whole
 

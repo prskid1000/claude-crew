@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-334 read
+Sections: L13-113 layers · L116-354 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -303,6 +303,26 @@ def claude_project_dir(kit=None):
     """Claude Code's transcript folder for the kit's workspace: ~/.claude/projects/<workspace path, each non-alphanumeric char a dash>."""
     ws = osp.dirname(kit or paths.KIT_DIR)
     return osp.join(osp.expanduser('~'), '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', ws))
+
+
+def mcp_servers(home=None, ws=None):
+    """MCP servers Claude Code starts in the workspace: ~/.claude.json user + project scope (minus its disabledMcpServers),
+    <workspace>/.mcp.json, enabled plugins' servers (plugin_<plugin>_<server>). Names only, never a value."""
+    home, ws = str(home or osp.expanduser('~')), str(ws or osp.dirname(paths.main_clone()))
+    rd = lambda *p: d if isinstance(d := read_json(osp.join(*p)), dict) else {}
+    key = lambda p: str(p).replace('\\', '/').rstrip('/').lower()
+    cfg = rd(home, '.claude.json')
+    proj = next((v for k, v in (cfg.get('projects') or {}).items() if key(k) == key(ws)), {}) or {}
+    names = set(cfg.get('mcpServers') or {}) | set(proj.get('mcpServers') or {}) | set(rd(ws, '.mcp.json').get('mcpServers') or {})
+    inst = rd(home, '.claude', 'plugins', 'installed_plugins.json').get('plugins') or {}
+    for pid in sorted(k for k, v in (rd(home, '.claude', 'settings.json').get('enabledPlugins') or {}).items() if v):
+        for e in inst.get(pid) or []:
+            base = (e.get('installPath') or '') if isinstance(e, dict) else ''
+            for f in ('.claude-plugin/plugin.json', '.mcp.json') if base else ():
+                j = rd(base, f)
+                srv = j.get('mcpServers') or (j if f == '.mcp.json' else {})   # a string (a path to a .mcp.json) names no server here
+                names |= {f'plugin_{pid.split("@")[0]}_{s}' for s in (srv if isinstance(srv, dict) else ())}
+    return sorted(names - {re.sub(r'^plugin:([^:]+):', r'plugin_\1_', d) for d in proj.get('disabledMcpServers') or []})
 
 
 class KitConf(types.SimpleNamespace):

@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-508 check · L511-771 services · L774-967 template · L970-1074 backup"""
+Sections: L17-264 machine+presets · L267-504 check · L507-767 services · L770-963 template · L966-1070 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -378,11 +378,7 @@ def setup_items(layer=(), quick=False):
             'git -C <kit> checkout settings.json')
         add(3, 'L3.allow', 'PASS' if osp.exists(osp.join(kit, 'settings.local.json')) else 'WARN', 'settings.local.json (allow-list, memory flag)', 'bossy.py setup')
         home = osp.expanduser('~')
-        have = set()
-        for f in (osp.join(osp.dirname(kit), '.mcp.json'), osp.join(home, '.claude.json'), osp.join(home, '.claude', 'settings.json'), osp.join(kit, '.mcp.json')):
-            mj = _read(f) if osp.exists(f) else None
-            for srv in [_get(mj, 'mcpServers')] + [_get(v, 'mcpServers') for _, v in _props(_get(mj, 'projects'))]:
-                have.update(n for n, _ in _props(srv))
+        have = config.mcp_servers(home, osp.dirname(paths.main_clone(kit)))   # the servers Claude Code starts here
         for mn in cfg_list(cfg, 'setup.mcp'):
             add(3, 'L3.mcp', pf(_s(mn) in have), f'MCP server {mn}', f"claude mcp add {mn} ... (the org's setup note); its config file is local")
         vs = osp.join(osp.dirname(kit), '.vscode', 'settings.json')   # IDE diagnostics on agent-written files reach the session as context (ctxcut 12-22: ~520M token-calls a day)
