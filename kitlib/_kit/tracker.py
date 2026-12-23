@@ -1080,7 +1080,7 @@ def set_name(task_id, name):
 
 
 def set_assignee(task_id, who):
-    """tracker update -Assignee: the one assignee of a task (the adapter's 'assign' verb; azure, linear, youtrack: not yet)."""
+    """tracker update -Assignee: the one assignee of a task (the adapter's 'assign' verb; a command tracker without one: refused with it named)."""
     clear_memo(task_id)
     return tr_a('assign', {'id': task_id, 'assignee': str(who or '').strip()})
 

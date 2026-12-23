@@ -5,13 +5,12 @@
     "tracker": {
       "config": "tracker.type",
       "file": "kitlib/_kit/vendors/tracker_local.py",
-      "verbs": "view url status comment comments create describe rename list owner",
+      "verbs": "view url status comment comments create describe rename assign list owner",
       "caps": "checklist commentEdit commentDelete statuses move attach dependencies labels tagPrune image images linkMarkers",
       "names": "command none",
       "vendors": "clickup github gitlab jira jira-server linear youtrack azure",
       "fallback": {
-        "assign": "tracker update -Assignee: refused with the missing verb named (azure, linear, youtrack, command); the person is set on create (tracker.owner) or by hand in the tool",
-        "files": "tracker files: the absolute upload links in comment text (/uploads/, user-attachments, uploads.linear.app; a relative GitLab /uploads link is not listed); clickup (REST comment parts) and jira (issue attachments) list them natively",
+        "files": "tracker files: the absolute upload links in the description and comment text (/uploads/, user-attachments, uploads.linear.app), also when the files verb fails (token scope) or lists none; the adapters list them natively (azure AttachedFile relations, youtrack attachments, gitlab and linear upload links by API, relative ones resolved)",
         "image": "tracker images: a plain GET of each inline image (public hosts); one the host refuses is listed with its why, never a sign-in page saved",
         "images": "tracker images: the inline image URLs of the description (Markdown / HTML image tags); only a tracker that keeps inline images as attachment nodes with no URL (Jira ADF / wiki) lists its image attachments",
         "checklist": "an Items block in the description (<!-- kit:<name> -->): a markdown task list, the tool's own checklist form where it has no checklist API (Linear, YouTrack: a checklist lives in the description)",
@@ -28,7 +27,8 @@
         "jira-server/tagPrune": "n/a: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center has no label resource to delete: labels live on issues only, an unused one is gone on its own"
       },
       "accepted": {
-        "clickup,github,gitlab,linear,youtrack,azure/images": "their descriptions keep each inline image as a Markdown / HTML image URL, which tracker images already reads; the image verb fetches it"
+        "clickup,github,gitlab,linear,youtrack,azure/images": "their descriptions keep each inline image as a Markdown / HTML image URL, which tracker images already reads; the image verb fetches it",
+        "github/files": "https://docs.github.com/en/rest/issues/comments?apiVersion=2022-11-28 no REST endpoint lists issue or comment files: an upload is a github.com/user-attachments link in the body text, which the fallback reads"
       }
     },
     "git-host": {

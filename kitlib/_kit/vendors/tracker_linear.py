@@ -1,6 +1,6 @@
 """tracker-linear (_kit/vendors/tracker_linear.py): Linear through GraphQL (tracker.type linear; LINEAR_API_KEY); ids =
 identifiers (ENG-12), list = team key, status = workflow state name; texts are Markdown as is.
-Sections: L13-63 graphql · L66-254 tracker
+Sections: L13-63 graphql · L66-277 tracker
 Usage: imported by _kit.tracker.init when tracker.type is linear (registers itself). Exit codes: none (library)."""
 import os, re
 
@@ -176,6 +176,29 @@ def rename(a, v=''):
     return f"renamed {a['id']}"
 
 
+def files(a, v=''):
+    """One query: upload attachments, then uploads.linear.app links in the description and first 100 comments (an upload is a link, an
+    attachment only when attachmentCreate made one; other attachments are PR / Slack links, no files) -> [{name, url, comment}]."""
+    q = ('query($id: String!) { issue(id: $id) { description attachments(first: 100) { nodes { title url } } '
+         'comments(first: 100) { nodes { id body } } } }')
+    i = lin(q, {'id': a['id']}).get('issue') or {}
+    up = r'^https://uploads\.linear\.app/'
+    rows = [{'name': str(x.get('title') or ''), 'url': str(x['url']), 'comment': ''} for x in _g(i, 'attachments', 'nodes') or [] if re.match(up, str(x.get('url') or ''))]
+    for cid, t in [('', i.get('description'))] + [(str(c.get('id') or ''), c.get('body')) for c in _g(i, 'comments', 'nodes') or [] if c]:
+        rows += [{'name': m[1], 'url': m[2], 'comment': cid} for m in re.finditer(r'\[([^\]]*)\]\((https://uploads\.linear\.app/[^)\s]+)\)', str(t or ''))]
+    return list({r['url']: r for r in rows}.values())
+
+
+def assign(a, v=''):
+    """tracker update -Assignee: assigneeId (a uuid, else by name / display name / email); an unknown name raises."""
+    w = str(a['assignee'])
+    u = w if re.fullmatch(r'[0-9a-f-]{36}', w) else lin_user(w)
+    if not u and not T.DRY:
+        raise RuntimeError(f"tracker (linear) assign: no user '{w}'")
+    lin_set(a['id'], {'assigneeId': u})
+    return f"assigned {a['id']}"
+
+
 def move(a, v=''):
     """parentId (top: null), teamId from the team key (list)."""
     inp = {}
@@ -249,6 +272,6 @@ adapters.register('tracker', 'linear', {
     'caps': {'linkMarkers': True},   # owner 2026-12-03: hidden HTML comments never proven live; the zero-width link is hidden in every renderer
     'url': lambda a, v='': f"https://linear.app/{setting('tracker.org', '<tracker.org>')}/issue/{a['id']}",
     'view': view, 'dependencies': dependencies, 'labels': labels, 'status': status, 'statuses': statuses, 'comment': comment, 'comments': comments,
-    'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'move': move,
-    'attach': lambda a, v='': T.tr_attach_text(a), 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
+    'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'assign': assign, 'move': move,
+    'attach': lambda a, v='': T.tr_attach_text(a), 'files': files, 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
 })

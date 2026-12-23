@@ -247,6 +247,11 @@ def test_tracker_azure_requests(tr, monkeypatch):
     assert '&lt;!--' not in html and '<!-- kit:items -->\nbody\n<!-- /kit:items -->' in T.from_markers(Z.un_html(html))
     assert adapters.invoke('tracker', 'azure', 'status', {'id': '7', 'status': 'Done'}) == 'status of 7: Done'
     assert calls[-1][2] == [{'op': 'add', 'path': '/fields/System.State', 'value': 'Done'}]
+    assert adapters.invoke('tracker', 'azure', 'assign', {'id': '7', 'assignee': 'Ann Lee'}) == 'assigned 7'
+    assert calls[-1][2] == [{'op': 'add', 'path': '/fields/System.AssignedTo', 'value': 'Ann Lee'}]
+    tr('azure', lambda m, u, b: {'relations': [{'rel': 'AttachedFile', 'url': 'https://dev.azure.com/o/_apis/wit/attachments/g1', 'attributes': {'name': 'a.mp4'}},
+                                               {'rel': 'System.LinkTypes.Hierarchy-Reverse', 'url': 'https://dev.azure.com/o/_apis/wit/workItems/5'}]})
+    assert adapters.invoke('tracker', 'azure', 'files', {'id': '7'}) == [{'name': 'a.mp4', 'url': 'https://dev.azure.com/o/_apis/wit/attachments/g1', 'comment': ''}]
 
 
 def _linear(m, u, b):
@@ -257,6 +262,12 @@ def _linear(m, u, b):
         return {'data': {'issueCreate': {'issue': {'identifier': 'ENG-1', 'url': 'https://linear.app/o/issue/ENG-1'}}}}
     if 'states' in q:
         return {'data': {'issue': {'team': {'states': {'nodes': [{'id': 'S1', 'name': 'Done'}]}}}}}
+    if 'users' in q:
+        return {'data': {'users': {'nodes': [{'id': 'U1'}] if b['variables']['n'] == 'ann' else []}}}
+    if 'attachments' in q:
+        up = 'https://uploads.linear.app/w/f'
+        return {'data': {'issue': {'description': f'[a.png]({up}/a.png)', 'attachments': {'nodes': [{'title': 'PR 4', 'url': 'https://github.com/o/r/pull/4'}, {'title': 'v.mp4', 'url': f'{up}/v.mp4'}]},
+                                   'comments': {'nodes': [{'id': 'c1', 'body': f'see [v.mp4]({up}/v.mp4) [doc](https://x.example/d)'}]}}}}
     return {'data': {'issueUpdate': {'success': True}}}
 
 
@@ -268,6 +279,12 @@ def test_tracker_linear_requests(tr, monkeypatch):
     assert u == 'https://api.linear.app/graphql' and h == {'Authorization': 'key'} and b['variables']['in'] == {'teamId': 'T1', 'title': 'N', 'description': 'd', 'priority': 2}
     assert adapters.invoke('tracker', 'linear', 'status', {'id': 'ENG-1', 'status': 'done'}) == 'status of ENG-1: done'
     assert calls[-1][2]['variables'] == {'id': 'ENG-1', 'in': {'stateId': 'S1'}}
+    assert adapters.invoke('tracker', 'linear', 'assign', {'id': 'ENG-1', 'assignee': 'ann'}) == 'assigned ENG-1'
+    assert calls[-1][2]['variables'] == {'id': 'ENG-1', 'in': {'assigneeId': 'U1'}}
+    with pytest.raises(RuntimeError, match="no user 'bob'"):   # a typo'd name never unassigns
+        adapters.invoke('tracker', 'linear', 'assign', {'id': 'ENG-1', 'assignee': 'bob'})
+    fs = adapters.invoke('tracker', 'linear', 'files', {'id': 'ENG-1'})   # upload attachments + upload links, once each; a PR attachment is no file
+    assert [(f['name'], f['comment']) for f in fs] == [('v.mp4', 'c1'), ('a.png', '')]
     with pytest.raises(RuntimeError):
         tr('linear', lambda m, u, b: {'errors': [{'message': 'bad'}]})
         adapters.invoke('tracker', 'linear', 'comment', {'id': 'ENG-1', 'text': 't'})
@@ -278,6 +295,8 @@ def _yt(m, u, b):
         return [{'id': '0-1', 'shortName': 'P'}]
     if u.endswith('issues?fields=idReadable'):
         return {'idReadable': 'P-1'}
+    if '/attachments?' in u:
+        return [{'name': 'v.mp4', 'url': '/youtrack/api/files/1-1?sign=s', 'comment': {'id': '4-2'}}, {'name': 'a.png', 'url': '/youtrack/api/files/1-2', 'comment': None}]
     return {}
 
 
@@ -292,6 +311,11 @@ def test_tracker_youtrack_requests(tr, monkeypatch):
     assert calls[-1][2]['query'] == 'State {Fixed}'
     adapters.invoke('tracker', 'youtrack', 'list', {'list': 'P', 'status': 'Open'})
     assert 'issues?query=project%3A%20%7BP%7D%20State%3A%20%7BOpen%7D' in calls[-1][1]
+    adapters.invoke('tracker', 'youtrack', 'assign', {'id': 'P-1', 'assignee': 'ann'})
+    assert calls[-1][2] == {'query': 'for ann', 'issues': [{'idReadable': 'P-1'}]}
+    monkeypatch.setenv('YOUTRACK_URL', 'https://yt.example/youtrack')   # a file url holds the context path: joined to the host, never doubled
+    assert adapters.invoke('tracker', 'youtrack', 'files', {'id': 'P-1'}) == [{'name': 'v.mp4', 'url': 'https://yt.example/youtrack/api/files/1-1?sign=s', 'comment': '4-2'},
+                                                                              {'name': 'a.png', 'url': 'https://yt.example/youtrack/api/files/1-2', 'comment': ''}]
 
 
 def test_prior_weight_status_and_assignee(monkeypatch):   # crafty prior: only an open task of the same person stops
@@ -321,7 +345,8 @@ def test_tracker_image_token_only_to_own_host(tr, monkeypatch):
 
 
 def test_tracker_files(tr, monkeypatch, tmp_path):
-    """tracker files: jira attachments; the fallback lists only uploads; -Save keeps a 2xx file, drops a sign-in page; verb exit codes."""
+    """tracker files: jira attachments; the fallback (no verb, none listed, a failed verb) lists only uploads, description first;
+    gitlab relative uploads; -Save keeps a 2xx file, drops a sign-in page; verb exit codes."""
     for k, v in (('JIRA_BASE_URL', 'https://j.example'), ('JIRA_EMAIL', 'a@b'), ('JIRA_API_TOKEN', 't')):
         monkeypatch.setenv(k, v)
     tr('jira', lambda m, u, b: [{'displayName': 'Ann Lee', 'accountId': 'a1'}] if 'user/search' in u else {'accountId': 'me'})   # owner by name (dec-kit-ask-5)
@@ -331,9 +356,19 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     tr('jira', lambda m, u, b: {'fields': {'attachment': [{'filename': 'a.mp4', 'content': 'https://j.example/a'}, {'filename': 'x'}]}})
     assert adapters.invoke('tracker', 'jira', 'files', {'id': 'J-1'}) == [{'name': 'a.mp4', 'url': 'https://j.example/a', 'comment': ''}]
     from crafty.lib import task_files as tf, task_items as ti, tracker_verb as tv
-    monkeypatch.setattr(ti.tracker, 'tr_can', lambda c: False)
+    monkeypatch.setattr(ti.tracker, 'get_task', lambda i: {'description': '[d.pdf](https://github.com/user-attachments/files/9/d.pdf)'})
     monkeypatch.setattr(ti.tracker, 'get_comments', lambda i: [{'id': 'c1', 'text': '[MR](https://g/x/-/merge_requests/1) [v.mp4](https://g/p/uploads/h/v.mp4) [i](https://uploads.linear.app/a/i.png)'}])
-    assert [r['name'] for r in ti.tracker_files('T1')] == ['v.mp4', 'i']   # an MR link is no file
+    monkeypatch.setattr(ti.tracker, 'tr_can', lambda c: True)
+    for native in (lambda v, a: [], lambda v, a: 1 / 0):   # the verb lists none or fails (token scope): the text links
+        monkeypatch.setattr(ti.tracker, 'tr_a', native)
+        assert [(r['name'], r['comment']) for r in ti.tracker_files('T1')] == [('d.pdf', ''), ('v.mp4', 'c1'), ('i', 'c1')]   # an MR link is no file
+    monkeypatch.setattr(ti.tracker, 'tr_can', lambda c: False)
+    monkeypatch.setattr(ti.tracker, 'get_task', lambda i: {})
+    from _kit.vendors import host_gitlab as GL   # relative uploads resolve: /uploads/ to the project, full_path /-/project/ to the host
+    h = 'a' * 32
+    monkeypatch.setattr(GL, 'tr_gl', lambda m, p, b=None: {'web_url': 'https://gl.example/g/p/-/issues/3', 'description': f'[a.log](/uploads/{h}/a.log) [MR](/g/p/-/merge_requests/1)'})
+    monkeypatch.setattr(GL, '_comments', lambda a, v: [{'id': '8', 'text': f'[b.mp4](/-/project/5/uploads/{h}/b.mp4)'}])
+    assert [(r['url'], r['comment']) for r in GL._files({'id': 'g/p#3'}, '')] == [(f'https://gl.example/g/p/uploads/{h}/a.log', ''), (f'https://gl.example/-/project/5/uploads/{h}/b.mp4', '8')]
     monkeypatch.setattr(tf, 'kit_path', lambda k: str(tmp_path))
     monkeypatch.setattr(tf, 'tracker_image_file', lambda u, f: open(f, 'w').close() or {'code': 200, 'type': 'text/html' if 'v.mp4' in u else 'image/png'})
     rows = ti.tracker_files('T1', save=True)

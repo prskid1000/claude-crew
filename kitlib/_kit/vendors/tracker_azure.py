@@ -1,6 +1,6 @@
 """tracker-azure (_kit/vendors/tracker_azure.py): Azure Boards work items (tracker.type azure; REST 7.1; tracker.org +
 tracker.project, AZURE_DEVOPS_EXT_PAT); list = area path; texts are HTML (Markdown converted both ways).
-Sections: L15-43 rest · L46-107 html · L110-343 tracker
+Sections: L15-43 rest · L46-107 html · L110-356 tracker
 Usage: imported by _kit.tracker.init when tracker.type is azure (registers itself). Exit codes: none (library)."""
 import html as H
 import os, re
@@ -227,6 +227,19 @@ def attach(a, v=''):
     return [x for x in (f"attached {a.get('leaf')} to {a['id']}", note) if x is not None]
 
 
+def files(a, v=''):
+    """The work item's AttachedFile relations (no comment link in the API) -> [{name, url, comment}]."""
+    r = az('GET', f"wit/workitems/{a['id']}?$expand=relations") or {}
+    return [{'name': str((x.get('attributes') or {}).get('name') or _tail(x['url'])), 'url': str(x['url']), 'comment': ''}
+            for x in ((r.get('relations') or []) if isinstance(r, dict) else []) if isinstance(x, dict) and x.get('rel') == 'AttachedFile' and x.get('url')]
+
+
+def assign(a, v=''):
+    """tracker update -Assignee: System.AssignedTo takes a display name or 'Name <email>'; the one assignee."""
+    az_set(a['id'], {'System.AssignedTo': a['assignee']})
+    return f"assigned {a['id']}"
+
+
 def image(a, v=''):
     """An inline description image: the PAT only to Azure DevOps hosts, no redirect followed."""
     if T.DRY:
@@ -339,5 +352,5 @@ adapters.register('tracker', 'azure', {
     'url': lambda a, v='': f"https://dev.azure.com/{setting('tracker.org', '<tracker.org>')}/{setting('tracker.project', '<tracker.project>')}/_workitems/edit/{a['id']}",
     'view': view, 'status': status, 'statuses': statuses, 'comment': comment, 'comments': comments, 'comment-edit': comment_edit,
     'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'labels': labels, 'dependencies': dependencies,
-    'move': move, 'attach': attach, 'image': image, 'list': list_, 'owner': owner, 'tag-prune': tag_prune, 'checklist': checklist,
+    'move': move, 'attach': attach, 'files': files, 'assign': assign, 'image': image, 'list': list_, 'owner': owner, 'tag-prune': tag_prune, 'checklist': checklist,
 })
