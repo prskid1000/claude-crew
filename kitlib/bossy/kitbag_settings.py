@@ -228,9 +228,9 @@ def keys_doc(kit=None):
             g = line[3:].strip()
         elif g and line.startswith('| `') and len(c := _cells(line)) == 4 and c[3]:
             descs[c[0].strip('`')] = c[3]
-        elif g and line and not line.startswith('|'):
-            intros[g] = (intros.get(g, '') + '\n' + line).strip()
-    return intros, descs
+        elif g and not line.startswith(('| `', '| Key |', '|---')):   # a group's text: blank lines and its own tables kept
+            intros.setdefault(g, []).append(line)
+    return {g: t for g, v in intros.items() if (t := '\n'.join(v).strip('\n'))}, descs
 
 
 def render_keys(kit=None):

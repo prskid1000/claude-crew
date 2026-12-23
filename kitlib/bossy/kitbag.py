@@ -27,9 +27,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-954 load · L956-1537 lint ·
-  L1539-1761 lint command · L1763-1893 audit · L1895-1927 registry · L1929-1984 runOn · L1986-2072 tools · L2074-2508 registries ·
-  L2510-2803 arch lint · L2805-2810 words · L2814-2888 budget · L2891-3055 plugins · L3057-3250 state lint · L3252-3328 main"""
+Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-956 load · L958-1539 lint ·
+  L1541-1763 lint command · L1765-1895 audit · L1897-1929 registry · L1931-1986 runOn · L1988-2074 tools · L2076-2510 registries ·
+  L2512-2805 arch lint · L2807-2812 words · L2816-2890 budget · L2893-3057 plugins · L3059-3252 state lint · L3254-3330 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -482,13 +482,13 @@ def read_rows(k, sizes):
     for role, always, own in start_rows(k):
         skill = (manifest(k.dir).get('agents') or {}).get(role, {}).get('skill') or ''
         docs = {f: n for f, n in sizes.items() if skill and f.startswith(f'skills/{skill}/') and f.endswith('.md') and not f.endswith('SKILL.md')
-                and budget_type(f) is not None}   # settings-keys.md: Grep by key, never read whole
+                and budget_type(f) not in (None, 'keys')}   # settings-keys.md: Grep by key, never read whole
         docs['skills/crafty/references/templates.md'] = sizes.get('skills/crafty/references/templates.md', 0)
         rows.append((role, always + own + sum(docs.values()) + notes.SESSION_CAP, [f for f, _ in sorted(docs.items(), key=lambda x: -x[1])]))
     return rows
 # token budgets (UTF-8 bytes / 4), kit-admin.md "Hard rules"; skill = its always-part (budget.instructions.skillAlways): the rest in references
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000,
-  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7500, 'config': 11100, 'tests': 16000, 'desc': 24000, 'registry': 9500}   # each cap = measured size + headroom (tests: owner 2026-11-27); why each moved: git log -S on this line
+  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7500, 'config': 11100, 'tests': 16000, 'desc': 24000, 'registry': 9500, 'keys': 40000}   # each cap = measured size + headroom (tests: owner 2026-11-27); why each moved: git log -S on this line
 
 BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/p\d+-[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
 
@@ -500,8 +500,10 @@ def is_bundle(f, files=None):
 def budget_type(f, files=None):
     """The BUDGETS key of a tracked kit file (relative, /), None = no per-file cap (CLAUDE.md, AGENTS.md: the 'always' cap; a bundle)."""
     b = osp.basename(f)
-    if f in ('CLAUDE.md', 'AGENTS.md', 'skills/crafty/references/settings-keys.md') or is_bundle(f, files):   # settings-keys.md: generated rows, read by Grep (dec-settings-2)
+    if f in ('CLAUDE.md', 'AGENTS.md') or is_bundle(f, files):
         return None
+    if f == 'skills/crafty/references/settings-keys.md':   # generated rows, read by Grep (dec-settings-2)
+        return 'keys'
     if f == 'ROUTER.md':   # the main session's start, one SessionStart hook output
         return 'always'
     if f.startswith('kitlib/tests/'):

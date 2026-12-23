@@ -445,12 +445,13 @@ def test_keys_rows_generated_and_kept(tmp_path, kitbag):
     write_tree(tmp_path, {'kitlib/crafty/kit.example.json': json.dumps({'g': {'a': 1, 'b': 'x|y'}, '_defaults': {'g': {'c': [2]}}}),
                           'kitlib/bossy/settings.desc.json': json.dumps({'desc': {'g.b': 'moved line'}}),
                           'kitlib/bossy/settings.facets.json': json.dumps({'audiences': ['a'], 'kinds': ['k']}),
-                          ks.KEYS_MD: '# x\n\n## g\nGroup text.\n| Key | Default | Type | Description |\n|---|---|---|---|\n| `g.a` | 9 | n | Own \\| desc |\n'})
+                          ks.KEYS_MD: '# x\n\n## g\nGroup text.\n\nNames `topKey`.\n| Key | Default | Type | Description |\n|---|---|---|---|\n| `g.a` | 9 | n | Own \\| desc |\n'})
     k = str(tmp_path)
     cat = ks._catalog(k)
     assert (cat['g.a']['desc'], cat['g.c']['default'], cat['g.b']['desc']) == ('Own | desc', [2], 'moved line'), cat
     out = ks.render_keys(k)
-    assert 'Group text.\n| Key' in out and '| `g.a` | 1 | number | Own \\| desc |' in out and '| `g.b` | "x\\|y" | string | moved line |' in out, out
+    assert 'topKey' in kitbag.plugin('admin').config_doc_keys(k)[1]   # a key only a group's text names stays documented
+    assert 'Group text.\n\nNames `topKey`.\n| Key' in out and '| `g.a` | 1 | number | Own \\| desc |' in out and '| `g.b` | "x\\|y" | string | moved line |' in out, out
     assert any('desc.g.b: a config key' in p for p in ks.meta_problems(k))
     assert 'stale' in ks.keys_stale(k)
     (tmp_path / ks.KEYS_MD).write_bytes(out.replace('\n', '\r\n').encode('utf-8'))

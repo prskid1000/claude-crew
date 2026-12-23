@@ -70,12 +70,15 @@ def test_config_key_new_rename_remove(kc, kitbag):
     before = ex.read_bytes()
     assert kb(kc, 'new', 'config-key', 'zeta.zapKey').returncode == 0
     assert json.loads(ex.read_text(encoding='utf-8'))['zeta'] == {'zapKey': kitbag.TODO + ': the default'}
+    keys = Path(kc, 'skills', 'crafty', 'references', 'settings-keys.md')
+    assert f'| `zeta.zapKey` | "{kitbag.TODO}: the default" | string | {kitbag.TODO}: what it changes' in keys.read_text(encoding='utf-8')   # its row, regenerated
     loc.write_text(json.dumps({'gitHost': 'git.test', 'zeta': {'zapKey': 5}}, indent=2), encoding='utf-8')
     r = kb(kc, 'rename', 'config-key', 'zeta.zapKey', 'zeta.zipKey')
     assert json.loads(loc.read_text(encoding='utf-8'))['zeta'] == {'zipKey': 5} and 'migrated skills' in r.stdout, r.stdout + r.stderr
     assert json.loads(text(kc, 'kitlib/bossy/params.registry.json'))['_renamed']['zeta.zapKey'] == 'zeta.zipKey'   # settings migrate: other clones
+    assert f'| `zeta.zipKey` |' in keys.read_text(encoding='utf-8') and '`zeta.zapKey`' not in keys.read_text(encoding='utf-8')
     kb(kc, 'remove', 'config-key', 'zeta')
-    assert ex.read_bytes() == before and kb(kc, 'remove', 'config-key', 'zeta').returncode != 0
+    assert ex.read_bytes() == before and kb(kc, 'remove', 'config-key', 'zeta').returncode != 0 and '`zeta.' not in keys.read_text(encoding='utf-8')
     sc, f = kitbag.plugin('scaffold'), Path(kc, 'skills', 'crafty', 'kit.personal.local.json')   # in process: BOM, CRLF, a brace in a string
     f.write_bytes('\ufeff{\r\n  "a": { "x": 1, "y": [1, {"z": "}"}] },\r\n  "n": null,\r\n  "_manifest": {"k": 1}\r\n}\r\n'.encode('utf-8'))
     assert str(f) in sc._layer_files(kc) and sc._edit_key(str(f), 'a.q.r', 'add', 3) and sc._edit_key(str(f), 'top', 'add', 0)

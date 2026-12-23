@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25-135 helpers · L137-286 new · L288-307 shared · L309-419 rename · L421-470 remove · L473-566 bundle · L568-757 refs ·
-  L759-889 port lint (audit S6)
+Sections: L25-147 helpers · L149-303 new · L305-324 shared · L326-438 rename · L440-490 remove · L493-586 bundle · L588-777 refs ·
+  L779-909 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -19,7 +19,7 @@ from _kit import proc
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
     from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARAMS_JSON, PARITY_JSON, PATHS_JSON, PERSONAL_JSON, PLUGINS, TEXT_EXT, TODO, _sub_file, cfg_at,
-                        defaultdict, load_json, local_config, local_config_path, manifest, old_name_rx, org_dir, parse_opts, read, role_tools,
+                        defaultdict, load_json, local_config, local_config_path, manifest, old_name_rx, org_dir, parse_opts, plugin, read, role_tools,
                         section, set_tools_line, tracked)
 
 # ---- helpers: manifest and config edits
@@ -133,6 +133,18 @@ def _has_key(doc, parts):
             return False
         doc = doc[x]
     return True
+
+
+def _keys_write(kit, add=''):
+    """settings-keys.md: append a key's hand row (add), then regenerate it from the catalog (lint SET-KEYS)."""
+    ks = plugin('settings')
+    p = osp.join(kit, ks.KEYS_MD)
+    with open(p, 'a', encoding='utf-8', newline='') as fh:
+        fh.write(add)
+    ks._CAT.clear()
+    text = ks.render_keys(kit)
+    with open(p, 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(text)
 
 # ---- new: a part from its template
 def cmd_new(a):
@@ -252,11 +264,16 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
         if not _edit_key(osp.join(kit, PATHS_JSON), name, 'add', f'{TODO}: the default'):
             sys.exit(f'kitbag new: {name} already exists (its default stays) or a parent is not an object')
 
-        def fn(t):
+        g = name.split('.')[0]
+
+        def fn(t):   # configuration.md: one row per group (dec-settings-2); the key's own row: settings-keys.md
             sec = section(t, 'Configuration') or ''
+            if f'`{g}`' in sec:
+                return t
             last = [l for l in sec.split('\n') if l.startswith('| `')][-1]
-            return t.replace(last, last + f'\n| `{name}` | {TODO} | {TODO}: what it changes (today\'s behaviour is the default) |', 1)
+            return t.replace(last, last + f'\n| `{g}` | {TODO} | {TODO}: what the group sets |', 1)
         _sub_file(kit, CONF_DOC, fn)
+        _keys_write(kit, f'\n## {g}\n| `{name}` |  |  | {TODO}: what it changes (today\'s behaviour is the default) |\n')
     elif kind == 'adapter':   # new adapter <kind> <name>: every verb stubbed, before adapter-end:<kind>
         ak, name, man = name, (a[2] if len(a) > 2 else ''), manifest(kit).get('adapters') or {}
         ad = man.get(ak)
@@ -348,6 +365,8 @@ def _rename_id(kit, kind, old, new):
             print(f'updated {f}')
     if kind == 'config-key' and osp.isfile(osp.join(kit, PARAMS_JSON)):   # after the sweep: it would rewrite the entry's own old name
         _edit_key(osp.join(kit, PARAMS_JSON), ['_renamed', old], 'add', new)   # settings migrate moves every clone's layer value
+    if kind == 'config-key':   # the sweep renamed its settings-keys.md row: regroup it
+        _keys_write(kit)
     _regen(kit)
     print(f'renamed {kind} {old} -> {new}')
     return 0
@@ -461,6 +480,7 @@ def cmd_remove(a):
         if not _edit_key(osp.join(kit, PATHS_JSON), name, 'remove'):
             sys.exit(f'kitbag remove: no config key {name} in {PATHS_JSON}')
         _sub_file(kit, CONF_DOC, lambda t: re.sub(r'^\| `' + re.escape(name) + r'` \|.*\n', '', t, count=1, flags=re.M))
+        _keys_write(kit)
     else:
         print(cmd_remove.__doc__, file=sys.stderr)
         return 2

@@ -174,7 +174,7 @@ def mode_tag(k, when):
     outside the registry key's modes (a typo would load the note never or always)."""
     from _kit import notes
     reg, ex = notes._defaults(k.dir)
-    doc = k.texts.get('skills/crafty/references/configuration.md') or ''
+    doc = (k.texts.get('skills/crafty/references/configuration.md') or '') + (k.texts.get('skills/crafty/references/settings-keys.md') or '')
     out = []
     for c in when or []:
         key, _, vals = notes.when_parse(c) or ('', False, [])

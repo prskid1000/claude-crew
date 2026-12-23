@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-167 setup · L169-445 config · L447-655 recover · L658-707 release · L709-795 scan ·
-  L797-830 characters · L832-983 tools · L985-1102 org layer
+Sections: L20-56 helpers · L58-167 setup · L169-445 config · L447-655 recover · L658-707 release · L709-801 scan ·
+  L803-836 characters · L838-989 tools · L991-1108 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -721,6 +721,8 @@ def config_doc_keys(kit):
     for row in (read(osp.join(kit, 'skills/crafty/references/settings-keys.md')) or '').split('\n'):   # the index's rows: every key + each group's text
         head = row[3:].strip() if row.startswith('## ') else head
         keys.update(re.findall(r'^\| `([^`]+)`', row) or ([f'{head}.{w}' for w in re.findall(r'\b([A-Za-z]\w*)', row)] if head and not row.startswith('|') else []))
+        if head and not row.startswith('|'):
+            keys.update(re.findall(r'`([A-Za-z][\w]*(?:\.[\w]+)*)', row))   # a key a group's text names (protectedBranchesMode)
     return doc, keys
 
 def under_documented(p, documented):
