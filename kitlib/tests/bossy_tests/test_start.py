@@ -307,6 +307,21 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     quote = tmp_path / 'agent-q.jsonl'
     quote.write_text(tx.read_text(encoding='utf-8'), encoding='utf-8')
     assert ctx_hook.row_of(str(quote), board.board_dir()) is None and not ctx_hook.replaced_line()   # another agent that only quotes the line
+    line = lambda x: f'SESSION {x}   (pass -Session {x} to beat'
+    bind = lambda f: util.update_entry(osp.join(board.board_dir(), f'{tok2}.json'), lambda x: {**x, 'transcript': f})
+    was, mb = work.row(tok2).get('transcript'), 'x' * 99 + '\n'
+    for before, after in ((1, 0), (5, 1), (1, 9)):   # MB round the second join: past the first block, past several MB, in neither the end nor the start
+        tx.write_text(line(tok) + '\n' + mb * 10486 * before + line(tok2) + '\n' + mb * 10486 * after, encoding='utf-8')
+        bind(str(tx))
+        assert ctx_hook.row_of(str(tx), board.board_dir())['session'] == tok2 and not ctx_hook.replaced_line(), (before, after)   # it joined again itself
+        bind(str(quote))
+        assert ctx_hook.row_of(str(tx), board.board_dir()) is None and tok2 in ctx_hook.replaced_line(), (before, after)   # another agent has it, however long the transcript
+    mine, theirs = (join(capsys, type_='kitty', agent=n, run=n)[2] for n in ('kitty-mine', 'kitty-theirs'))
+    util.update_entry(osp.join(board.board_dir(), f'{mine}.json'), lambda x: {**x, 'transcript': str(tx), 'status': 'left'})
+    util.update_entry(osp.join(board.board_dir(), f'{theirs}.json'), lambda x: {**x, 'status': 'left', 'takenOverBy': tok2})
+    tx.write_text(line(mine) + '\n' + mb * 10486 + line(theirs), encoding='utf-8')
+    assert ctx_hook.row_of(str(tx), board.board_dir()) is None and not ctx_hook.replaced_line()   # it quotes a replaced agent whose row has no transcript
+    bind(was)
     assert join(capsys, unit='kitty-x.kit')[0] == 1   # its agent lives
     assert join(capsys, unit='kitty-x.kit', session=tok2)[2] == tok2   # the same agent after its context was cut
     desk.crash()   # cut again: asked again
@@ -450,6 +465,10 @@ def test_a_replaced_agent_commits_nothing(desk, capsys, monkeypatch, tmp_path):
         assert git('rev-parse', 'HEAD') == base and not git('diff', '--cached', '--name-only')
     runs('old', old, bg=True)
     assert commit(agent='kitty-c')[0] == 1 and git('rev-parse', 'HEAD') == base   # in the background: still its call
+    f = sub / 'agent-old.jsonl'   # the same agent joined again, over 512 KB later: its own commit
+    f.write_text(f.read_text(encoding='utf-8').replace('\n', '\n' + ('x' * 99 + '\n') * 6000 + f'SESSION {new}   (pass -Session {new} to beat\n', 1), encoding='utf-8')
+    assert commit(agent='kitty-c')[0] == 0 and git('rev-parse', 'HEAD') != base
+    base = git('rev-parse', 'HEAD')
     runs('old', old, ended=True)
     runs('new', new)
     assert commit(agent='kitty-c')[0] == 0 and git('rev-parse', 'HEAD') != base

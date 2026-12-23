@@ -7,14 +7,16 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-186 events · L189-243 search · L246-369 main
+Sections: L25-72 context · L75-227 events · L230-284 search · L287-410 main
 """
 import json, os, re, sys, time
 import os.path as osp
 
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
-GONE = []   # this transcript's rows another agent took over
+GONE = []   # this transcript's row another agent took over
+JOIN = re.compile(rb'SESSION ([\w.-]+) {3}\(pass -Session \1 to beat')
+BLOCK, BACK = 512 * 1024, 8 * 1024 * 1024   # bytes of a transcript read at once, and from its end, for its newest join
 WIP_SEC = 600   # between two looks at a unit's uncommitted code
 CUE_CHARS = 40000   # one call's text searched for task words
 TASK_TEXT = re.compile(r'[\\/]\.(?:runtime|state)[\\/][^"\s]*\.(?:md|json|txt)\b|clickup|crafty\.py[\\"\']*\s+(?:tracker|prior)|devtools\.py[\\"\']*\s+doc|board inbox')   # calls whose output is searched too
@@ -83,21 +85,60 @@ def _ms(at):
     return (d - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)) // datetime.timedelta(milliseconds=1)
 
 
+def _joins(file):
+    """(session, in the first BLOCK) of the SESSION lines board join printed into the transcript, newest first: its last BACK bytes in blocks from the end,
+    then its start."""
+    with open(file, 'rb') as h:
+        end = os.fstat(h.fileno()).st_size
+        low = max(0, end - BACK)
+        parts = [(max(low, e - BLOCK), e) for e in range(end, low, -BLOCK)] + ([(0, min(low, BLOCK))] if low else [])
+        for a, b in parts:
+            h.seek(a)
+            x = h.read(b - a + 300)   # the overlap: a line cut by the block's end
+            if b'(pass -Session ' in x:
+                yield from ((m.group(1).decode(), a + m.start() < BLOCK) for m in reversed(list(JOIN.finditer(x))))
+
+
 def row_of(tf, board):
-    """The live board row of the SESSION line board join printed into the transcript's first 512 KB."""
-    row, own = None, set()
+    """The live board row of the agent's newest join in this transcript; GONE: that join's row when another agent took its unit over.
+    Rows bound to this transcript decide; without one, the unbound rows of its start (later such lines are mostly quotes of other agents)."""
     GONE.clear()
-    for m in re.finditer(r'SESSION ([\w.-]+) {3}\(pass -Session \1 to beat', _chunk(tf, False)):
-        r = _json(osp.join(board, f'{m.group(1)}.json'))
-        if isinstance(r, dict) and r.get('unit') and r.get('takenOverBy') and (not r.get('transcript') or osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower()):
+    met, loose, newest = set(), [], True
+    same = lambda r: osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower() if r.get('transcript') else None   # None: bound to none
+    live = lambda r: bool(r.get('agent')) and r.get('status') != 'left'
+
+    def load(tok):
+        r = _json(osp.join(board, f'{tok}.json'))
+        return r if isinstance(r, dict) else {}
+
+    def last(r):   # taken over by its own later join: that row counts
+        for _ in range(50):   # param-ok: joins of one agent
+            t = r.get('takenOverBy')
+            nx = load(t) if t else {}
+            if not nx or not (same(nx) or same(nx) is None and t in met):
+                break
+            r = nx
+        return r
+    for tok, start in _joins(tf):
+        r = load(tok)
+        if start and r and same(r) is None:
+            loose.append(r)
+        if tok in met or not same(r):   # no row, or a quoted line
+            met.add(tok)
+            continue
+        met.add(tok)
+        r = last(r)
+        if live(r):
+            return r
+        if newest and r.get('unit') and r.get('takenOverBy'):
             GONE.append(r)
-        if isinstance(r, dict) and r.get('agent') and r.get('status') != 'left' and (
-                not r.get('transcript') or osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower()):
-            row = r   # a row bound to another transcript: a quoted line
-        if isinstance(r, dict) and r.get('transcript') and osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower():
-            own.add(m.group(1))
-    GONE[:] = [r for r in GONE if r['takenOverBy'] not in own]   # it joined again itself
-    return row
+            return None
+        newest = False   # it left by itself: an older join says nothing about now
+    if newest:
+        loose = [last(r) for r in loose]
+        GONE.extend([r for r in loose if r.get('unit') and r.get('takenOverBy')][:1])
+        return next((r for r in loose if live(r)), None)
+    return None
 
 
 def replaced_line():
