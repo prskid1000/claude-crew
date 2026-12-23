@@ -165,7 +165,7 @@ def context_sections(txt, name):
     return [(f"{name} § {m.group(1).strip() if (m := re.match(r'#{1,3} ([^\n(:]{1,40})', p)) else 'top'}", p) for p in re.split(r'(?m)^(?=#{1,3} )', txt) if p.strip()]
 
 
-_CODE_READ = re.compile(r'(?:^|[;&({\n]|\b(?:do|then)\s)[ \t]*(?:git\s+(?:-C\s+\S+\s+|--no-\S+\s+)*(grep|show|diff)|(grep|rg))\s')   # a statement's own first word: after a pipe it filters
+_CODE_READ = re.compile(r'(?:^|[;&({\n]|\b(?:do|then)\s)[ \t]*(?:git\s+(?:-C\s+\S+\s+|--no-\S+\s+)*(grep|show|diff)|(grep|rg))(?![\w-])')   # a statement's own first word: after a pipe it filters
 _CODE_LINE = re.compile(r'(?:[0-9a-f]{7,40}:)?[\w./@-]+\.\w+[:-]\d+[:-]')   # a grep hit or its context: <file>:<line>:
 _HUNK = re.compile(r'@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@')
 _DIFF_HEAD = re.compile(r'---|\+\+\+|index |(?:new|deleted|old) (?:file )?mode |similarity |rename |copy |Binary ')
