@@ -1,5 +1,6 @@
-"""learny (bossy/lib/learny.py): failed / stopped / waited steps grouped by type (step_failure_groups), probes and passed retries are no
-failure; the digest file, its parts and per-area judges, the route queue; the live clone pull and upkeep due.
+"""learny (bossy/lib/learny.py): failed / stopped / waited steps grouped by type (step_failure_groups); which step results count as failed
+(bossy/lib/usage.py step_outcome, retried_ok, merge_folders, launch_keys): probes and passed retries are no failure;
+the digest file, its parts and per-area judges, the route queue; the live clone pull and upkeep due.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area learny. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os.path as osp
