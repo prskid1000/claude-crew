@@ -181,18 +181,20 @@ def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
         assert [h['agent'] for h in usage.handoffs(24)] == want
 
 
-def test_the_agent_that_claims_a_handed_over_worktree_gets_its_brief(kit_env, capsys):
+def test_the_agent_that_claims_a_handed_over_worktree_gets_its_brief(kit_env, tmp_path, capsys):
     """At its join or by a later board check, under another id and run: the brief is named once and the handoff taken."""
-    from bossy.lib import board
+    from bossy.lib import board, usage
     d, stamp = usage.paths.kit_path('board', create=True), usage.paths.kit_stamp()
     for n, claim_at_join in ((1, True), (2, False)):
-        wt, f = f'D:/w/kitty-h{n}-.claude', usage.osp.join(d, f'old{n}.json')
+        wt, f = str(tmp_path / f'kitty-h{n}-.claude'), usage.osp.join(d, f'old{n}.json')
+        os.mkdir(wt)   # a gone worktree counts as landed
         usage.jsonio.write_state(f, {'agent': f'kitty-3{n}', 'type': 'kitty', 'session': f'old{n}', 'run': f'small-{n}', 'status': 'left', 'beat': stamp, 'joined': stamp, 'handoffBrief': f'D:/h{n}.md', 'worktrees': [wt]})
-        assert board.board('join', agent=f'kitty-6{n}', type='kitty', run=f'late-{n}', subject='x', session=f'new{n}', worktrees=[wt] if claim_at_join else []) == 0
+        assert board.board('join', agent=f'kitty-6{n}', type_='kitty', run=f'late-{n}', subject='x', worktrees=[wt] if claim_at_join else []) == 0
         out = capsys.readouterr().out
         assert (f'D:/h{n}.md' in out) is claim_at_join, out
-        assert board.board('check', worktree=wt, session=f'new{n}') == 0
-        assert (f'D:/h{n}.md' in capsys.readouterr().out) is not claim_at_join and usage.jsonio.read_json(f)['continuedBy'] == f'new{n}'
+        tok = next(r['session'] for r in board.rows() if r['agent'] == f'kitty-6{n}')
+        assert board.board('check', worktree=wt, session=tok) == 0
+        assert (f'D:/h{n}.md' in capsys.readouterr().out) is not claim_at_join and usage.jsonio.read_json(f)['continuedBy'] == tok
 
 
 def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):
