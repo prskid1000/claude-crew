@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-131 transcript · L134-199 take · L202-268 place · L271-301 go on"""
+Sections: L19-131 transcript · L134-199 take · L202-268 place · L271-320 go on"""
 import json, os, re
 import os.path as osp
 
@@ -293,6 +293,14 @@ def is_open(b):
     except (work.Lost, ValueError, OSError):
         return True
     return bool(rec) and not rec.get('done') and (rec.get('last') or {}).get('agent') == b.get('session')
+
+
+def landed(b):
+    """Its unit is open, but its last step was its landing and no worktree of it is left: only the leave is missing."""
+    rec = unit_of(b)
+    parts = [x.get('part') for x in rec.get('parts') or []]
+    return 'LANDED' in parts and parts[-1] in ('LANDED', 'worktree removed') and is_open(b) \
+        and not any(osp.isdir(w) for w in [*(b.get('worktrees') or []), (rec.get('place') or {}).get('worktree') or ''] if w)
 
 
 def prompt(unit):

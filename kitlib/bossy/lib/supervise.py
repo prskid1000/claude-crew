@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-155 context · L158-285 workflows · L288-401 board · L404-515 status · L518-645 tracker ·
-  L648-783 QA · L786-824 decisions · L827-880 retro · L883-924 anomalies · L927-1074 sweep · L1077-1114 server ·
-  L1117-1328 heartbeat
+Sections: L27-30 helpers · L33-159 context · L162-289 workflows · L292-405 board · L408-519 status · L522-649 tracker ·
+  L652-787 QA · L790-828 decisions · L831-884 retro · L887-928 anomalies · L931-1078 sweep · L1081-1118 server ·
+  L1121-1332 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -136,7 +136,11 @@ class Sweep:
 def mark_left(e, as_='crashed', guess=False):
     """Update-BoardEntry: status left + <as_> stamp -> True. Never `finished` for an open work unit (guess: nor an open checkpoint): the row
     stays, is cut (crashed) after its two silent hours or with its session, and is offered at the next start."""
+    from _kit import work
     from bossy.lib import units
+    if units.landed(e):   # evidence, no guess
+        work.end(e, done=True)
+        as_ = 'finished'
     if as_ == 'finished' and (units.is_open(e) or guess and (ck := units.state(e)) and not ck.get('done')):
         return False
     f = e.get('_file') or osp.join(paths.kit_path('board'), f"{e.get('session')}.json")
@@ -339,7 +343,7 @@ def sec_board(sw):
         if a in done_n and (not sw.done_at.get(a) or not s.get('joined') or epoch(s.get('joined')) <= sw.done_at[a]) and sw.auto_fix and mark_left(s, 'finished'):
             sw.flag('INFO', f"auto-fixed: board entry {a} ({s.get('run')}) left: its workflow step has a journal result", 'Nothing to do.')
     waits = waiting_tx(sw)   # quiet while its own background command runs (kit tests, the land train): alive
-    rest = [s for s in stale if s.get('agent') not in live_n and s.get('agent') not in done_n and _norm_tx(s.get('transcript') or '') not in waits]
+    rest = [s for s in stale if s.get('agent') not in live_n and (s.get('agent') not in done_n or units.is_open(s)) and _norm_tx(s.get('transcript') or '') not in waits]   # a step's result closes no open unit: cut like any quiet one
     calls = set()
     if rest:
         since = datetime.datetime.fromtimestamp(sw.now - 60 * bm, datetime.timezone.utc)

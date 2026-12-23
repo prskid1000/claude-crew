@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-466 helpers · L469-695 check · L698-775 verbs · L778-889 handoffs"""
+Sections: L18-468 helpers · L471-698 check · L701-778 verbs · L781-892 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -405,6 +405,8 @@ def _beat(a, d, stale):
             x['status'] = a['status']
         elif x.get('status') == 'left' and not x.get('handoffBrief'):
             x['status'] = 'working'
+            for k in ('finished', 'stopped', 'paused', 'closedBy'):   # it works again: an old end mark would hide its next cut
+                x.pop(k, None)
         if x.get('crashed') and x.get('status') != 'left':
             x['crashed'] = None
         got['me'] = x
@@ -615,9 +617,10 @@ def _leave(a, d, stale):
     la, lr = left.get('agent', ''), str(left.get('run') or '')
     if handoff:
         work.note(left, next_=f'read the handoff {handoff}, go on there')
-    work.end(left, done=not paused and not handoff and not cut)
+    if not cut:   # cut: the claim stays, so the unit is offered after the board loses the row
+        work.end(left, done=not paused and not handoff)
     cf = paths.checkpoint_file(la, lr)
-    if not paused:   # a handoff: the estimate was too low
+    if not paused and not cut:   # a handoff: the estimate was too low
         from _kit import params
         params.add_spend_obs(left, 'short' if handoff else 'ok')
     if not paused and not handoff and not cut and osp.exists(cf):   # next join starts fresh

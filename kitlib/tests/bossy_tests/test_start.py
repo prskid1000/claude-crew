@@ -435,6 +435,7 @@ def test_a_quiet_unit_is_cut_and_offered_never_closed(desk, capsys):
         at = (util.now() - datetime.timedelta(hours=hours)).isoformat()
         util.update_entry(osp.join(board.board_dir(), f'{tok[name]}.json'), lambda x: {**x, 'joined': at, 'beat': at, 'transcript': ''})
         sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
+        sw.done_labels = [f'dev:{name}']   # a workflow step of its name has a result
         supervise.sec_board(sw)
         return work.row(tok[name]), work.read(f'{name}.kit')
     asked = lambda: [u['agent'] for u in (crash.refresh() or {'units': []})['units'] if not u.get('gone')]
@@ -456,6 +457,17 @@ def test_a_quiet_unit_is_cut_and_offered_never_closed(desk, capsys):
     util.update_entry(osp.join(board.board_dir(), f"{tok['kitty-f']}.json"), lambda x: {**x, 'beat': '2026-01-01T00:00:00Z'})
     assert board.board('leave', agent='kitty-f', force=True) == 0 and not work.read('kitty-f.kit').get('done')   # forced by another: cut
     assert outcomes.leave_miss('', 'kitty-f', '', True, board.rows(), 30)['code'] == 0 and not work.read('kitty-f.kit').get('done')
+    util.update_entry(osp.join(board.board_dir(), f"{tok['kitty-q']}.json"), lambda x: {**x, 'finished': x['crashed']})   # an old sweep's mark: its agent worked on
+    board.board('beat', session=tok['kitty-q'])
+    assert quiet('kitty-q', 3)[0]['crashed'] and 'kitty-q' in asked()
+    tok['kitty-l'] = join(capsys, type_='kitty', agent='kitty-l', run='r1', items=['abc12348'])[2]
+    board.claim_worktree(tok['kitty-l'], desk.wt)
+    work.note_kit('kitty-l.kit', 'LANDED', 'abc')
+    assert not quiet('kitty-l', 3)[1].get('done')   # landed, its worktree is there: more may come
+    util.update_entry(osp.join(board.board_dir(), f"{tok['kitty-l']}.json"), lambda x: {**x, 'status': 'working', 'worktrees': []})
+    work.note(work.row(tok['kitty-l']), gone=desk.wt)
+    row, rec = quiet('kitty-l', 3)
+    assert row['finished'] and rec['done'] and 'kitty-l' not in asked()   # only its leave was missing
     desk.crash()   # the session is gone, a new one asks
     board.set_crashed()
     assert sorted(asked()) == ['kitty-f', 'kitty-n', 'kitty-q'] and not work.read('kitty-n.kit').get('done')
