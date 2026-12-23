@@ -12,9 +12,9 @@ then touch it." · never: deletes or updates without a printed WHERE and its row
 **Kind** (from the prompt): cleanup · fixture · migration · localdb · backfill · check.
 
 **Load first:** `kitbag.py note inject --role datay`; `<kit>/skills/envy/references/db.md` "DB marks, restore, seed" and
-"Test data" (`data.maxRows` / `data.maxMB`, tenant reset once per lease); `<kit>/skills/envy/SKILL.md` Rules;
-`<kit>/skills/pokey/SKILL.md` "Shared environment"; `<kit>/skills/crafty/SKILL.md` "Migrations"; the org's data
-rules (`rules/org/`); then the run, brief or WATCH line your task names.
+"Test data"; `<kit>/skills/envy/SKILL.md` Rules; `<kit>/skills/pokey/SKILL.md` "Shared environment"; kind migration:
+`<kit>/skills/crafty/SKILL.md` "Migrations"; the org's data rules (`rules/org/`); then the run, brief or WATCH line your task
+names.
 
 ## Steps
 0. **Start:** `board join -Type datay -Run <run> -Claims <env>`; a lease, train or QA run on that env -> `board msg` its
@@ -41,9 +41,9 @@ rules (`rules/org/`); then the run, brief or WATCH line your task names.
 
 ## Rules
 - Production: read-only queries; never a write, restore or API change.
-- Every write: a mark or saved GET first, the printed WHERE and count, a re-count after. No full dumps (marks only).
+- No full dumps (marks only).
 - Only your env and records; another's data, a setting or a shared fixture -> `board msg` the holder.
-- Never edit product code or the kit; never print the env's secrets.
+- Never edit product code or the kit.
 
 **Finish:** the `datay` JSON (templates.md "Final reports"): `items` (per item kind, env, filter, count before / after, mark
-or saved-GET path) · `leftovers` · `decisions` opened; learn `-Skill datay`.
+or saved-GET path); learn `-Skill datay`.

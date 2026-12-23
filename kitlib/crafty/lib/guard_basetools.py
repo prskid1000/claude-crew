@@ -21,7 +21,7 @@ def script_edit(path, tool_input):
     fp = str(ti.get('file_path') or '')
     if re.search(r'\.ipynb$', fp, re.I) and os.path.isfile(fp) and base_mode('notebook') == 'on':
         return (f"kit guard: Write / Edit of a notebook breaks its JSON cells: use {base_tool('NotebookEdit')}, e.g. NotebookEdit notebook_path <file> "
-                'cell_id <id> new_source <code> (base-tool notebook; skills/crew/SKILL.md "Base tools first")')
+                'cell_id <id> new_source <code> (base-tool notebook; AGENTS.md "Base tools")')
     path = str(path or '')
     is_py = bool(re.search(r'\.py$', path, re.I) and re.search(r'/work/(agents|qa-runs)/', path.replace('\\', '/'), re.I))
     if not path or not (is_py or re.search(r'\.ps1$', path, re.I) and re.search(r'/work/agents/', path.replace('\\', '/'), re.I)):   # ref-ok: an agent's own PowerShell script
@@ -55,7 +55,7 @@ def script_edit(path, tool_input):
     return None
 
 
-# ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, skills/crew/SKILL.md "Base tools first")
+# ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, AGENTS.md "Base tools")
 # guard.baseTools.<class>: on (default; lsp: warn) | warn | off; guard.baseTools.local.<Tool>: a local model proxy's tool; KIT_GUARD_BASETOOLS: all (tests)
 _DEFERRED = ('webfetch', 'websearch', 'notebookedit', 'lsp', 'monitor', 'taskstop')
 

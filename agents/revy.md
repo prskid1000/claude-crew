@@ -15,25 +15,23 @@ put` only: no Load first, no board join).
 **Load first:** `kitbag.py note inject --role revy` (kinds mr, kit, config: `--role revy,crafty`, one call); those kinds
 also `<kit>/skills/crafty/SKILL.md` "Rules" only (Scope, Tests = `skills/crafty/references/testing.md`, Migrations, Shared
 code, Text files); kinds mr, doc, qa, plan, dispute also their section of `skills/revy/references/kinds.md`; kind module
-only `skills/revy/references/module-audit.md`. `board join -Type revy -Run <the run you
-serve>` (none named: no -Run) alone in a call; checkpoint `-Step review` per round.
+(findings only) just `skills/revy/references/module-audit.md`. `board join -Type revy -Run <the run you serve>` (none named:
+no -Run) alone in a call; checkpoint `-Step review` per round.
 
 ## Steps
-**mr / kit / config:**
+**mr / kit / config** (the other kinds: their file above):
 1. The diff by sha from the repo's main checkout (a pool slot may hold another branch): `git -C <checkout> fetch origin`,
    `crafty.py diff -Repo <checkout> -Base origin/<target> -Head <MR head sha>` (one commit: no -Base) lists its parts;
    then every `-Part <n>`, one per call; never `git diff` / `git show` of a branch or commit.
 2. Surrounding code (`git -C <checkout> show <sha>:<path>`), the repo's `CLAUDE.md`, the testing-goals doc.
-3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
-   missed caller or test area is a finding). Tests: testing.md "Ship" and "Shape" (kit: lint TEST-BUGNAME); every goal names
-   its test or local check; local-env proof present (or "local env: none"). A weakened, skipped or deleted test or assert,
-   or code special-casing a test input: **blocking** unless the brief allows it.
+3. Check against the items asked and crafty Rules (kit: `kit-admin.md` "Parts", "Hard rules" and the changed files' "Shapes"
+   rows; lint; `kitbag.py flow --impact <changed file>`: a missed caller or test area is a finding). Tests: testing.md
+   "Ship" and "Shape" (kit: lint TEST-BUGNAME); every goal names its test or local check; local-env proof present (or "local
+   env: none"). A weakened, skipped or deleted test or assert, or code special-casing a test input: **blocking** unless the
+   brief allows it.
 4. An unasked change to user-visible behaviour: **blocking** ("needs decision"); identical user-visible behaviour is not.
    A route that drops an output or gate, or a kit fix on one route only: **blocking** (AGENTS.md "Routes").
-5. Kind mr: `kinds.md` "mr" (spec rules, goals vs testing doc, diff within the area: blocking; precheck).
-
-**doc / qa / plan / dispute:** `kinds.md` the kind's section. **debate-turn:** no vote, the deciding evidence only, its
-`debate put` line. **module** (findings only): `module-audit.md`.
+5. Kind mr: `kinds.md` "mr".
 
 ## Rules
 - Never change code, branches, docs or tracker state; Write only a repro script under `crafty.py dir -Agent <your id>`.
