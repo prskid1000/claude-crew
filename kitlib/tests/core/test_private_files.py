@@ -456,6 +456,9 @@ def test_no_command_gives_a_private_folder_another_name(tmp_path, monkeypatch): 
               'find . -maxdepth 1 -type d | xargs -I{} mv {} out', 'pushd deep; mv p z', '''node -e "require('fs').renameSync('e','z')"''', '''node -e "const fs=require('fs'); fs.cpSync('e','z',{recursive:true})"''', '''perl -e 'rename "e","z"' ''',
               "[IO.Directory]::Move('e','z')", '''pwsh -c "[System.IO.Directory]::Move('e','z')"''', 'python mv.py', f'mv {root.as_posix()} z', 'cd ..; mv r z', 'mv ../r ../z', 'mv e/.env z', 'cp e/.env z', 'ln e/.env z', 'cat e/.env > z', 'cp e/.env d/b.env',  # ref-ok: typed commands
               'mv e z; grep -rh KEY z | sort', 'mv own/.aws z; sort z/config', 'mv //host/share/.ssh z', 'cp -r ~/.ssh z']
+    cases += ['''python -c "import os; os.rename(\\"e\\", \\"z\\")"''', 'mv --target out e', f'mv //?/{root.as_posix()}/e z' if os.name == 'nt' else 'mv e z', 'Get-Item e | Move-Item -Destination z', 'find e | cpio -pdm z', 'flock l mv e z', '{mv,e,z}', 'mv${IFS}e${IFS}z', 'ln -s ../e d/z',
+              'git -c alias.m=mv m e z', "(Get-Item e).MoveTo('z')", '''awk 'BEGIN{system("mv e z")}' ''', '''python -c "import os; c='mv e z'; os.system(c)"''', '''python -c "from pathlib import Path; p=Path('e'); p.replace('z')"''',   # hidden-ok: code under test
+              '''python -c "import shutil; m=shutil; m.move('e','z')"''']
     missed = [c for c in cases if 'rule private-file' not in (run(c) or '')]
     assert not missed, f'{len(missed)} of {len(cases)}: ' + '\n'.join(missed[:40])
     free = ['mv d z', 'mv a.py b.py', 'mv a.py e/', 'mv a.py d/x.py .', 'mv d .', 'cp -r d e', 'cp a.py e/', 'ln -s ../d e/d', 'ln -s node_modules z', 'git mv d z', 'git mv a.py e/b.py', 'git worktree add ../w', 'git stash', 'git stash push -- d', 'git stash pop',
@@ -463,6 +466,10 @@ def test_no_command_gives_a_private_folder_another_name(tmp_path, monkeypatch): 
             'ls d | xargs -I{} mv d/{} out', 'mv "$X" out', 'cd e && mv ok.txt ../out', 'cd e; ls; cd ..; mv d z', 'echo mv e z', 'git commit -m "mv e z"', 'grep -n "mv e z" a.py', 'npm install e', 'pip install -e .', 'ls e; mv d z', 'python ok.py',
             '''python -c "import shutil; shutil.move('d','z')"''', '''python -c "import shutil; print(shutil.which('git'), '.')"''', '''python -c "print('e'.replace('e','.'))"''', "python - <<'E'\nimport os\nos.replace('a.py', 'e/a.py')\nE", '''node -e "require('fs').renameSync('d','z')"''',
             'git clone https://example.com/e.git', 'mv //host/share/x z', 'rm -r e', 'mkdir z; mv a.py z', 'docker cp d c:/x']
+    free += ['''python -c "import re; print(re.sub(\\"rename|copy\\", '/', 'e'))"''', 'git stash --', 'git stash -q --', 'for f in *.txt; do cp "$f" "$f.bak"; done; ls -la .', 'for f in d/*; do mv "$f" out; done; ls e', 'mv "$(ls -t d | head -1)" out; ls .', "cat > out/n.md <<'E'\nMove e to guides\nE\npython a.py",
+             '''python -c "import shutil,os; shutil.copy(os.path.join('e','ok.txt'),'z')"''', '''python -c "from pathlib import Path; import shutil; shutil.copy(Path('e')/'ok.txt','z')"''']
+    (root / 'slow.py').write_text('import shutil\na0 = a1 = "x"\n' + ''.join(f'a{n} = a{n - 1} + a{n - 2}\n' for n in range(2, 60)) + "shutil.copy2(a59, 'o')\n", encoding='utf-8')
+    free.append('python slow.py')   # doubling names: once 19 s and out of memory
     assert not [(c, why) for c in free if (why := run(c))]
     assert run('mv e z', tmp_path / 'r') and not run('mv e z', tmp_path / 'r/d')
     full, at = (lambda p, b: os.path.join(b, p)), [root.as_posix()]
