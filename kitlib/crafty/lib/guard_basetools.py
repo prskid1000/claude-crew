@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-450 base tools · L453-773 small reads · L776-1212 check"""
+Sections: L18-56 edits · L59-465 base tools · L468-855 small reads · L858-1343 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -11,7 +11,8 @@ from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
 from crafty.lib.guard_kill import KILL_HOW, kill_why
 from crafty.lib.guard_pyread import py_script_miss
 from crafty.lib.guard_scripts import _DOC_BODY, py_truncating_write
-from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _num, _ulen, _var_path, bash_words, ps_case_clash
+from crafty.lib import guard_shell
+from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, bare_kit_script, _join_path, _num, _ulen, _var_path, bash_words, ps_case_clash
 
 
 # ---- edits: Write / Edit / MultiEdit content of an agent's own script (case clash); only new problems count
@@ -58,6 +59,19 @@ def script_edit(path, tool_input):
 # ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, AGENTS.md "Base tools")
 # guard.baseTools.<class>: on (default; lsp: warn) | warn | off; guard.baseTools.local.<Tool>: a local model proxy's tool; KIT_GUARD_BASETOOLS: all (tests)
 _DEFERRED = ('webfetch', 'websearch', 'notebookedit', 'lsp', 'monitor', 'taskstop')
+
+
+_CAPS = {'on': 0}   # the settings one check has read; 'on': checks running (the guard server has threads)
+
+
+def _int(key):
+    """guard_shell._int, read once a check: a command asks for the same caps up to 30 times."""
+    if not _CAPS['on']:
+        return guard_shell._int(key)
+    v = _CAPS.get(key)
+    if v is None:
+        v = _CAPS[key] = guard_shell._int(key)
+    return v
 
 
 def base_mode(cls):
@@ -371,10 +385,11 @@ def free_step(p):
         gi = 0
         while gi < len(av) and av[gi].startswith('-'):
             gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
-        return gi < len(av) and av[gi].lower() in ('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'blame')
+        return gi < len(av) and av[gi].lower() in ('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'blame', 'grep', 'rev-list', 'merge-base', 'ls-tree', 'cat-file', 'show-ref')
     if leaf == 'sed':
         return not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)]
-    return leaf in ('ls', 'dir', 'pwd', 'cd', 'echo', 'printf', 'true', 'test', '[', 'grep', 'egrep', 'fgrep', 'sort', 'uniq', 'wc', 'cut', 'head', 'tail', 'tr', 'jq')
+    return leaf in ('ls', 'dir', 'pwd', 'cd', 'echo', 'printf', 'true', 'test', '[', 'grep', 'egrep', 'fgrep', 'sort', 'uniq', 'wc', 'cut', 'head', 'tail', 'tr', 'jq',
+                    'cat', 'sleep', 'date', 'export', 'basename', 'dirname', 'diff', 'cmp', 'comm', 'stat', 'du', 'which', 'nl', 'seq', 'false', ':', 'wait', 'exit', 'break', 'continue', 'for', 'rg')
 
 
 def big_git_hint(pre, gv):
@@ -452,7 +467,8 @@ def agent_writes(agent_type):
 
 # ---- small reads: a call made only of the forms below runs, its long reads cut; anything else keeps every deny (owner 2026-12-23: 1,768 denied calls in 24 h)
 # an allow list, never a deny list: two reviews (revy-2383, revy-2387) walked 20 inputs past a list of what to refuse
-_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^"\\$`\n])*")+))''')
+_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^`\n]|\$(?![\w{(*@#?!$'-]))*")+))''')
+_ONE_QUOTED = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*\"""")
 _COUNT = re.compile(r'-(?:n ?)?(\d+)|--lines=(\d+)')
 _VAR = re.compile(r'''(?:^|(?<=[;\n]))[ \t]*([A-Z][A-Z0-9]?|WT|DIR|OUT|LOG|KIT|ROOT|REPO)=(["']?)([\w./:-]+)\2[ \t]*(?=;|\n|&&)''')
 _KIT_VERBS = {'kitbag.py': 'note|cost|lint|budget|flow|paths|prose|shape|sections|naming|parity|state', 'bossy.py': 'board|audit|usage|decide|learn',
@@ -473,16 +489,18 @@ def _need(ok):
         raise _Unplain
 
 
-def _tokens(raw):
-    """[[stage, ...], start, end, next operator] per statement; a stage: [(value, quoted, redirect)]."""
-    names = {}
-    for m in _VAR.finditer(raw):   # NAME=<literal>, once each; its uses are read as the value
+def _tokens(raw, given=None):
+    """[[stage, ...], start, end, next operator] per statement; a stage: [(value, quoted, redirect)]. given: the variables known before it."""
+    names = dict(given or {})
+    for m in () if given is not None else _VAR.finditer(raw):   # NAME=<literal>, once each; its uses are read as the value
         _need(m.group(1) not in names and not re.search(r'\w', _VAR.sub('', raw[:m.start()])))   # before any command: nothing can skip it
         names[m.group(1)] = m.group(3)
     text, back, i = [], [], 0   # text: raw with the variables' values; back: each char's offset in raw
     for m in re.finditer(r'\$(\w+)|\$\{(\w+)\}', raw):
-        v = names.get(m.group(1) or m.group(2))
-        _need(v is not None and raw[:m.start()].count("'") % 2 == 0)
+        v, odd = names.get(m.group(1) or m.group(2)), raw[:m.start()].count("'") % 2
+        if odd and '"' not in raw[:m.start()]:
+            continue   # in single quotes: sed -n '5,$p'
+        _need(v is not None and not odd)
         text += raw[i:m.start()] + v
         back += list(range(i, m.start())) + [m.start()] * (len(v) - 1) + [m.end() - 1]   # a cut after the value goes after the variable
         i = m.end()
@@ -504,7 +522,7 @@ def _tokens(raw):
         else:
             start, end = back[m.start()] if start is None else start, back[pos - 1] + 1
             w = m.group('w') or ''
-            if w[:1] in ('"', "'") and w[-1] == w[0] and w.count(w[0]) == 2:
+            if _ONE_QUOTED.fullmatch(w):
                 cur.append((w[1:-1], True, ''))
             else:
                 _need(not ('"' in w and "'" in w))
@@ -512,7 +530,7 @@ def _tokens(raw):
     if cur or stages:
         _need(cur)
         out.append([stages + [cur], start, end, ''])
-    _need(sum(bool(re.match(r'\w+=', s[0][0][0][0])) for s in out) == len(names))   # an assignment _VAR did not record (after &&)
+    _need(given is not None or sum(bool(re.match(r'\w+=', s[0][0][0][0])) for s in out) == len(names))   # an assignment _VAR did not record (after &&)
     return out
 
 
@@ -568,6 +586,11 @@ def _filter(words):
         _need(not _opts(args, r'-[nruhV]+|-k[\d,nr]+')[1])
     elif leaf == 'uniq':
         _need(not _opts(args, r'-[cdu]+')[1])
+    elif leaf == 'sed':
+        _need(len(args) == 2 and args[0][0] == '-n' and (m := re.fullmatch(r'(\d+),(\d+)p', args[1][0])))
+        return int(m[2]) - int(m[1]) < git_cap()
+    elif leaf == 'tr':
+        _need(1 < len(args) < 4 and all(q or re.fullmatch(r'-[ds]+', x) for x, q, _ in args))
     elif leaf == 'cut':
         _need(re.fullmatch(r'-[cb][\d,-]+|-d ?. ?-f ?[\d,-]+', ' '.join(x for x, _, _ in args)))
     else:
@@ -580,11 +603,19 @@ def _shallow(x):
     return sum(bool(re.search(r'[*?]', p)) for p in re.split(r'[\\/]', x)) <= 2
 
 
+def _stores(seen):
+    """The private paths, read once a call (seen: [names looked at, those paths])."""
+    if len(seen) < 2:
+        from crafty.guard_client import secret_paths
+        seen.append(secret_paths())
+    return seen[1]
+
+
 def _paths_of(words, cwd, made, seen, dirs=False):
     """The existing files (dirs: folders too) the words name, globs of * and ? expanded; none private, by its name or its link's target."""
     import glob
-    from crafty.guard_client import private_name, secret_paths
-    out, stores = [], secret_paths()
+    from crafty.guard_client import private_name
+    out, stores = [], _stores(seen)
     _need(words)
     for x, quoted, _ in words:
         f = drive_path(x)
@@ -620,8 +651,11 @@ def _span(f, a, b, tail=False):
 def _view_size(leaf, args, cwd, made, seen):
     """Bytes a cat / head / tail / sed -n prints; None: not known (a file this call writes)."""
     if leaf == 'sed':
-        _need(len(args) >= 3 and args[0][0] == '-n' and re.fullmatch(r'\d+(,\d+)?p(; ?\d+(,\d+)?p)*', args[1][0]) and not any(x.startswith('-') for x, _, _ in args[2:]))
+        _need(len(args) >= 3 and args[0][0] == '-n' and not any(x.startswith('-') for x, _, _ in args[2:]))
         files = _paths_of(args[2:], cwd, made, seen)
+        if args[1][1] and re.fullmatch(r'(\d+|/[^/\\]+/)(,(\d+|\$|/[^/\\]+/))?p', args[1][0]) and not re.fullmatch(r'[\d,]+p', args[1][0]):   # /from/,/to/p prints lines only
+            return None if set(files) & made else sum(map(os.path.getsize, files))
+        _need(re.fullmatch(r'\d+(,\d+)?p(; ?\d+(,\d+)?p)*', args[1][0]))
         rs = [(int(a), int(b or a)) for a, b in re.findall(r'(\d+)(?:,(\d+))?p', args[1][0])]
         return None if set(files) & made else sum(_span(files[0], a, b) for a, b in rs) if len(files) == 1 else sum(map(os.path.getsize, files))   # sed counts lines across files
     opts, rest = _opts(args, r'-n' if leaf == 'cat' else _HEAD, '' if leaf == 'cat' else 'nc')
@@ -640,14 +674,14 @@ def _view_size(leaf, args, cwd, made, seen):
 
 def _grep_size(args, cwd, made, seen):
     """Bytes of the files a grep opens (0: it prints a line a file at most); a folder: every file under it is walked, none private."""
-    from crafty.guard_client import private_name, secret_paths
+    from crafty.guard_client import private_name
     import fnmatch
     inc = [x[10:] for x, _, _ in args if x.startswith('--include=')]
     _need(all(re.fullmatch(r'[\w.*?-]+', g) for g in inc))
     opts, rest = _opts([a for a in args if not a[0].startswith('--include=')], _GREP + r'|-[nioEFwcHhlsv]*r[nioEFwcHhlsv]*', 'ABCm')
     deep = any(re.fullmatch(r'-[a-zA-Z]*r[a-zA-Z]*', x) for x in opts)
     _need(rest and not _globs(rest[0]) and (len(rest) > 1 or deep))   # an expanded pattern names files
-    files, stores = [], secret_paths()
+    files, stores = [], _stores(seen)
     for f in _paths_of(rest[1:] or [('.', False, '')], cwd, made, seen, dirs=deep):
         if not os.path.isdir(f):
             files.append(f)
@@ -711,6 +745,17 @@ def _kit_call(words, cwd, made):
             made.add(os.path.abspath(o if is_rooted(o) else os.path.join(cwd, o)))
 
 
+def _read_size(head, plain, cwd, made, seen):
+    """(chars it prints at most, None: not known or over its line cap; that cap) of a cat / head / tail / sed -n / grep / ls / find."""
+    if head in ('cat', 'head', 'tail', 'sed'):
+        return _view_size(head, plain, cwd, made, seen), git_cap()
+    if head in ('grep', 'egrep', 'fgrep'):
+        return _grep_size(plain, cwd, made, seen), _int('guard.grepMaxLines') or 60
+    _need(head in ('ls', 'find'))
+    n, lines = _names(head, plain, cwd), _int('guard.globMaxHits')
+    return 0 if n is not None and n <= lines else None, lines
+
+
 def read_plan(raw, cwd):
     """[(offset, lines, tail)]: where the call's long reads are cut (tail: a cut that tells itself what it hid), [] when it runs as typed; None: not made of the known forms only, so every deny stays."""
     try:
@@ -753,18 +798,9 @@ def read_plan(raw, cwd):
                 n = len(_paths_of(_opts(plain, r'-[lcwm]+')[1], cwd, made, seen))
                 _need(bound or n <= _int('guard.globMaxHits'))   # a line a file
                 continue
-            if head in ('cat', 'head', 'tail', 'sed'):
-                size = _view_size(head, plain, cwd, made, seen)
-                shown += size or 0
-                fits, lines = size is not None and shown <= git_cap_chars(), git_cap()
-            elif head in ('grep', 'egrep', 'fgrep'):
-                size = _grep_size(plain, cwd, made, seen)
-                shown += size or 0
-                fits, lines = size is not None and shown <= git_cap_chars(), _int('guard.grepMaxLines') or 60
-            else:
-                _need(head in ('ls', 'find'))
-                n, lines = _names(head, plain, cwd), _int('guard.globMaxHits')
-                fits = n is not None and n <= lines
+            size, lines = _read_size(head, plain, cwd, made, seen)
+            shown += size or 0
+            fits = size is not None and (not size or shown <= git_cap_chars())
             if not fits and not bound:
                 _need(nxt != '&&')   # its exit code decides what runs next
                 cuts.append((end, lines, False))
@@ -773,10 +809,86 @@ def read_plan(raw, cwd):
         return None
 
 
+# a mixed call (a script, then a read of its log): the same forms only, so no $( ), heredoc, comment, continuation, ||, & or loop, and only programs that
+# cannot change the shell (never a builtin that sets a variable, a folder or an option)
+_READS = ('cat', 'head', 'tail', 'sed', 'grep', 'egrep', 'fgrep', 'ls', 'find')
+_PROGRAMS = re.compile(r'(?:[\w.:-]*/[\w./:-]+|echo|pwd|true|false|test|sleep|date|python3?|py|node|npm|npx|yarn|pnpm|tsc|git|make|mvnw?|gradlew?|java|javac|docker|go|cargo|mkdir|touch|cp|mv|rm|'
+                       r'sort|uniq|wc|cut|tr|diff|cmp|comm|stat|du|df|jq|awk|tee|basename|dirname|which|rg|timeout|gh|glab|curl|tar|unzip|adb|pytest|ruff|kubectl|aws|ps|tasklist)')
+
+
+def mixed_plan(raw, cwd):
+    """(cuts as read_plan's, spans, group) of the plain reads in a call that also runs programs: they print within the caps, only a read that ends the
+    call may be cut (group: where the braces open round it when && may skip it); the programs are left to the rules. (None, [], None): any other form."""
+    try:
+        _need(len(raw) <= 4000)
+        cuts, spans, made, seen, shown, ran, sts = [], [], set(), [0], 0, False, _tokens(raw)
+        for i, (stages, start, end, _) in enumerate(sts):
+            head, args = stages[0][0][0], stages[0][1:]
+            if head == 'cd':
+                _need(len(stages) == 1 and len(args) == 1 and not spans and not ran and not re.search(r'[*?]|^-', args[0][0]))   # before any command: nothing can skip it
+                to = drive_path(args[0][0])
+                cwd = os.path.abspath(to if is_rooted(to) else os.path.join(cwd, to))
+                _need(os.path.isdir(cwd))
+                continue
+            if re.match(r'\w+=', head) and not args and len(stages) == 1:   # _tokens knows its value
+                continue
+            _need(not stages[0][0][1])
+            try:
+                _need(head in _READS and not any(red == '>' for st in stages for _, _, red in st))
+                bound = any([_filter([w for w in st if not w[2]]) for st in stages[1:]])
+                size, lines = _read_size(head, [w for w in args if not w[2]], cwd, made, seen)
+            except _Unplain:   # not a plain read: its own rule answers
+                _need(all(st[0][0] in _READS or _PROGRAMS.fullmatch(st[0][0]) for st in stages))
+                for st in stages:
+                    for j, (_, _, red) in enumerate(st):
+                        if red == '>' and j + 1 < len(st):
+                            made.add(os.path.abspath(f if is_rooted(f := drive_path(st[j + 1][0])) else os.path.join(cwd, f)))
+                ran = True
+                continue
+            shown += 0 if bound else size or 0
+            if not bound and (size is None or size and (shown > git_cap_chars() or ran and head == 'cat')):   # ran: the program before it may have made the file longer
+                _need(i == len(sts) - 1 and not raw[end:].strip(' '))
+                cuts.append((end, lines, size is not None and shown <= git_cap_chars()))
+            spans.append((start, end))
+        return cuts, spans, end - len(raw[start:end].lstrip()) if cuts and len(sts) > 1 and sts[-2][3] == '&&' else None
+    except (_Unplain, OSError, ValueError, IndexError):
+        return None, [], None
+
+
 # ---- check: the rule itself
 def check_base_tools(a, verb=None):
     """Register-KitAdapter guard base-tools: a Bash / PowerShell command doing a base tool's job runs when it prints little, runs cut
     or with a capped wait when the guard knows that form (bypass mode), else is denied (or noted) with the tool's exact call."""
+    hook, once = a.get('hook') or {}, {}
+    _CAPS['on'] += 1
+    try:
+        try:
+            return _check(a, once)
+        except _Refused as e:
+            out = str(e)
+        if hook.get('tool_name') == 'Bash' and re.search(r'\(base-tool (read|grep|glob)\)$', out):
+            cuts, spans, group = mixed_plan(str(a.get('raw') or ''), str(hook.get('cwd') or '') or os.getcwd())
+            if str(hook.get('permission_mode') or '').lower() != 'bypasspermissions':
+                cuts, spans = [], spans if cuts is not None and all(told for _, _, told in cuts) else []   # a rewrite prompts there
+            if spans:
+                try:
+                    return _check(a, once, (cuts, spans, group))
+                except _Refused as e:
+                    out = str(e)
+        return out
+    finally:
+        _CAPS['on'] -= 1
+        if not _CAPS['on']:
+            _CAPS.clear()
+            _CAPS['on'] = 0
+
+
+class _Refused(Exception):
+    """The refusal text: the first one is the answer, so the pass ends there."""
+
+
+def _check(a, once, mixed=None):
+    """One pass of the rule; once: what a second pass need not work out again; mixed: mixed_plan's answer."""
     hook = a.get('hook') or {}
     tool = str(hook.get('tool_name') or '')
     if tool not in ('Bash', 'PowerShell'):
@@ -785,16 +897,14 @@ def check_base_tools(a, verb=None):
     ti = hook.get('tool_input') or {}
     bg = ti.get('run_in_background') is True or str(ti.get('run_in_background')).lower() == 'true'
     bash = tool == 'Bash'
-    notes, hit = [], {'deny': None}
+    notes, hit = [], {}
     bypass = bash and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions'   # a rewrite prompts in any other mode: the deny there
-    plan = read_plan(raw, str(hook.get('cwd') or '') or os.getcwd()) if bash else None   # [] runs as typed, cuts need bypass mode, None: every deny stays
-    known, new = plan is not None, {}   # new: changed input fields
+    plan = None if mixed else read_plan(raw, str(hook.get('cwd') or '') or os.getcwd()) if bash else None   # [] runs as typed, cuts need bypass mode, None: every deny stays
+    known, new = once.setdefault('known', plan is not None), {}   # new: changed input fields
     if plan and not bypass:
         plan = None if any(not told for _, _, told in plan) else []
 
     def say(cls, what, use, eg):
-        if hit['deny']:
-            return
         mode = base_mode(cls).lower()
         if mode == 'off':
             return
@@ -804,21 +914,24 @@ def check_base_tools(a, verb=None):
             fg = _wf_wait()
             use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'
             eg = f"Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat"
-        msg = f'kit guard: {what}: use {use}, e.g. {eg} (base-tool {cls})'
+        what = '' if eg.startswith(f'{use} ') and cls in ('read', 'grep', 'glob', 'edit') and '<file>' not in eg and ' (a symbol: ' not in what else f'{what}: '   # the call says it
+        msg = f'kit guard: {what}use {use}, e.g. {eg} (base-tool {cls})'
         if mode == 'warn':
             notes.append(msg)
         else:
-            hit['deny'] = msg
+            raise _Refused(msg)
 
     def cap_wait():
         """A foreground wait over the cap runs with the cap as its Bash timeout: past it Claude Code moves the command to the background, it never stops it."""
-        if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or not known or wf:
+        if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or not known and _away(raw) or wf:
             return False
         if not new:
             new['timeout'] = _int('guard.fgTimeoutMaxSec') * 1000
-            notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: end your turn, its exit wakes you (base-tool timeout)")
+            notes.append(f"kit guard: timeout {new['timeout']}; past it the run goes on in the background: end your turn, its exit wakes you (base-tool timeout)")
         return True
-    if base_mode('kill').lower() != 'off' and (killed := kill_why(raw, not bash, str(hook.get('cwd') or ''))):
+    if 'kill' not in once:
+        once['kill'] = base_mode('kill').lower() != 'off' and kill_why(raw, not bash, str(hook.get('cwd') or ''))
+    if killed := once['kill']:
         say('kill', killed, base_tool('TaskStop'), KILL_HOW)
     wf = in_workflow(hook)
     w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
@@ -854,8 +967,7 @@ def check_base_tools(a, verb=None):
     lp = re.search(loop_rx, loop_src)
     if not wf and lp and (not bg and not _short_call(loop_src, ti, lp.start()) or _wait_verb(loop_src)):   # G1: a poll loop
         say('monitor', 'a poll loop (while / until + sleep)' + ('' if bg else ' in the foreground'), 'one background wait',
-            f'{_wait_verb(loop_src) or "the command itself"} with run_in_background true and no loop, then end your turn: its exit wakes you'
-            " (no verb for it: timeout 3300 bash -c 'until <check>; do sleep 20; done' in the background; skills/crew/SKILL.md \"Waits\")")
+            f"{_wait_verb(loop_src) or 'timeout 3300 bash -c ' + chr(39) + 'until <check>; do sleep 20; done' + chr(39)} with run_in_background true, then end your turn")
     elif wf and not bg and re.search(loop_rx, loop_txt):   # a workflow step: bare loops only (its bounded slice is a quoted bash -c)
         say('monitor', 'a poll loop (while / until + sleep) in the foreground', 'a bounded foreground slice',
             f"Bash timeout {_wf_wait()} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat")
@@ -863,12 +975,17 @@ def check_base_tools(a, verb=None):
     no_text = re.sub(r'"[^"]*"|\'[^\']*\'', lambda q: q.group(0) if not re.search(r'\s', q.group(0)) or (q.group(0)[0] == '"' and re.search(r'\$\(|`', q.group(0))) or re.search(
         r'(?i)(?:(?:^|[;&|(\n])\s*|(?:[-/]\w*c|-command|\beval)\s+)$', no_text[:q.start()]) else '""', no_text)   # quoted prose (a todo text) names no command; a command word, a -c / -Command / eval script or a "$(...)" substitution runs (12-23)
     if not bg and not wf and (long_ := re.search(_LONG_RX, no_text)) and not _short_call(no_text, ti, long_.start()):   # G2: a known long command
-        if bypass and base_mode('monitor').lower() == 'on' and known:
+        if bypass and base_mode('monitor').lower() == 'on' and (known or not _away(raw)):
             new.update(run_in_background=True, timeout=None)
-            notes.append(f'kit guard: {long_.group(0).strip()} runs for minutes: started in the background; end your turn, its exit wakes you (base-tool monitor)')
+            notes.append(f'kit guard: {long_.group(0).strip()} started in the background: end your turn, its exit wakes you (base-tool monitor)')
         else:
             say('monitor', f'{long_.group(0).strip()} runs for minutes in the foreground', 'one background command',
-                'the same call with run_in_background true and no timeout, then end your turn: its exit wakes you')
+                'the same call with run_in_background true and no timeout, then end your turn')
+    if mixed:   # the reads that may run are no longer there for the rules below
+        text = raw
+        for s0, s1 in mixed[1]:
+            text = text[:s0] + ':' + ' ' * (s1 - s0 - 1) + text[s1:]
+        body = re.sub(_HS_RX, '""', _DOC_BODY.sub(r'<<doc\3', text))
     sts = split_shell_statements(body, tool)
     seg_n, any_kit, slept = 0, False, 0.0
     kr = os.path.abspath(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
@@ -960,11 +1077,10 @@ def check_base_tools(a, verb=None):
                 slept += sec or 0   # the call's total: one bounded wait
                 if sec is not None and sec > _int('guard.sleepMaxSec') and not (slept <= _wf_wait() and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
                     say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", 'a background wait',
-                        'the kit wait verb or the command itself with run_in_background true, then end your turn: its exit wakes you (skills/crew/SKILL.md "Waits")')
+                        'the kit wait verb or the command itself with run_in_background true, then end your turn')
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec') and not cap_wait():
                     say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
-                        'a background wait', f"timeout {_int('guard.fgTimeoutMaxSec')} (the cap, not a lower guess), or the same call with run_in_background "
-                        'true and no shell timeout, then end your turn: its exit wakes you')
+                        'a background wait', f"timeout {_int('guard.fgTimeoutMaxSec')}, or the same call with run_in_background true and no shell timeout, then end your turn")
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
                         or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
                     say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
@@ -1105,17 +1221,15 @@ def check_base_tools(a, verb=None):
     tv = ti.get('timeout')
     if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit and not cap_wait():
         say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', 'run_in_background',
-            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then '
-            'end your turn: its exit wakes you')
+            f'timeout {t_max * 1000}; longer: the same call with run_in_background true and no timeout, then end your turn')
     seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
     if seg_max and seg_n > seg_max:
-        say('chain', f'{seg_n} commands that change something in one call (cap {seg_max}: guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, '
-            'grep / sort / uniq / wc / cut on output are free)', 'separate tool calls', 'one Bash call per changing step (split at && and ;), the free ones may stay')
+        say('chain', f'{seg_n} changing commands in one call (cap {seg_max}: guard.chainMaxSegments; reads are free)', 'separate tool calls', f'at most {seg_max} changing steps per Bash call')
     if c_max and _ulen(raw) > c_max and not any_kit:
         say('chain', f'a {_ulen(raw)}-char command (cap {c_max}: guard.cmdMaxChars)', 'separate tool calls, file content via Write',
             'one call per step; long code: Write a file, run it')
-    if hit['deny']:
-        return hit['deny']
+    if mixed:
+        plan = mixed[0]
     lead = m.end() if (m := re.match(r'''\s*cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|"'()]+)\s*(?:&&|;|\n)\s*''', raw)) else 0   # a first cd stays outside the group: it moves the shell
     if '$' in raw[:lead] and '&&' in raw[:lead]:   # a cd that may fail would skip the whole group
         lead = 0
@@ -1126,14 +1240,18 @@ def check_base_tools(a, verb=None):
     elif hit.get('grp') and (seg_n or _CD.search(raw)):   # a changing step behind head could die mid-way; a grouped cd would not move the shell
         hit['cap'], hit['more'], hit['grp'] = *(hit.get('last') or (None, '')), False   # the plan's own cuts still apply
         say('bigdiff', 'a git diff / show before another statement prints in full', 'one diff per call', f'<the diff> | sed -n 1,{git_cap()}p')
+    if hit.get('grp'):   # the group runs to its end, with its own exit code
+        hit['cap'] = re.sub(r' \| (head -n \d+ \| head -c \d+)$', r' | { \1; cat > /dev/null; }; (exit ${PIPESTATUS[0]})', hit['cap'])
     if hit.get('cap'):
         notes.append(f'kit guard: first {hit["n"]} lines (up to {git_cap_chars()} chars) shown; {hit["more"]}')
     if plan and not hit.get('grp'):   # grp: the whole call is capped already
         base_ = out = re.sub(r'[\s;]+$', '', raw)
         for at, n, told in reversed(plan):
-            out = f"{out[:at]} | {_told_cut(n) if told else f'head -n {n} | head -c {git_cap_chars()}'}{out[at:]}"
-        if plan[-1][2] and plan[-1][0] == len(base_):   # the call's last step ends with its own exit code, not awk's: a failed grep is no 'no hits'
+            out = f"{out[:at]} | {_told_cut(n) if told or mixed else f'head -n {n} | head -c {git_cap_chars()}'}{out[at:]}"
+        if (mixed or plan[-1][2]) and plan[-1][0] == len(base_):   # the call's last step ends with its own exit code, not awk's: a failed grep is no 'no hits'
             out += '; (exit ${PIPESTATUS[@]: -2:1})'
+            if mixed and mixed[2] is not None:   # the step before may skip it: one group, so that step's code stays
+                out = f'{out[:mixed[2]]}{{ {out[mixed[2]:]}; }}'
         hit['cap'] = hit['cap'].replace(base_, out, 1) if hit.get('cap') else out
         if any(not told for _, _, told in plan):
             notes.append(f'kit guard: long output capped ({", ".join(str(n) for _, n, told in plan if not told)} lines, {git_cap_chars()} chars): more: Read / Grep with offset (base-tool read)')
@@ -1154,6 +1272,19 @@ def _told_cut(n):
 
 _PY_LAST = re.compile(r'''(?:^|;|(?<!\\)\n|&&)[ \t]*(?P<run>python3?(?:[ ]+-X[ ]+utf8)?[ ]+(?:-c[ ]+(?:"(?:[^"\\]|\\.)*"|'[^']*')|"[\w./:$-]*work/agents/[\w./-]+\.py"|[\w./:$-]*work/agents/[\w./-]+\.py)(?:[ ]+(?:[\w./:=,@+-]+|"[^"`$\n]*"|'[^'\n]*'))*(?:[ ]+2>&1)?)\s*$''', re.S)
 _TRACE = r'^[ |+]*(Exception Group )?Traceback \('
+# work outside this machine: the agent starts it itself, never a rewrite; a script whose name says nothing is not seen
+_OUTWARD = re.compile(r'(?i)deploy|publish|release|promot|rollback|migrat|(?<![A-Za-z0-9])(push|merge(?!-base)|land|aws|gcloud|az|kubectl|helm|terraform|pulumi|ansible(?:-playbook)?|cdk|sam|serverless|vercel|netlify|firebase|'
+                      r'heroku|flyctl|oc|eb|eas(?:-cli)?|expo|fastlane|twine|upload|submit|ssh|scp|sftp|rsync|rclone|gsutil|mysql|mariadb|psql|sqlcmd|mongosh?|redis-cli|liquibase|flyway|alembic|glab|gh|gws|clickup|curl|wget|'
+                      r'staging|prod(?:uction)?)(?![A-Za-z0-9])')
+_TREE = re.compile(r'\bgit\b[^;&|\n]*\s(?:checkout|switch|reset|rebase|stash|merge|pull|cherry-pick|revert|restore|am|apply|clean)\b(?!-)')   # the branch or tree moves while the agent goes on
+
+
+def _away(raw):
+    """The call names work outside this machine or moves the tree, however the word is quoted."""
+    t = re.sub(r"""\\\n|["'\\]""", '', raw)
+    return bool(_OUTWARD.search(t) or _TREE.search(t))
+
+
 _FAILED = r'(^|[^A-Za-z_])(FAIL|FAILED|ERROR|BAD|REFUSED)([^A-Za-z_]|$)|(^|[^0-9])[1-9][0-9]* (failed|errors?)([^A-Za-z]|$)'
 
 

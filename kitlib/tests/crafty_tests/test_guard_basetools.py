@@ -2,7 +2,10 @@
 searches, poll loops, long foreground runs, capped git diffs, ending processes); base tools off on the desktop client; the inline-script cap names a tool the role has.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-basetools. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
+import itertools
 import json
+import os.path as osp
+import time
 
 import pytest
 
@@ -77,15 +80,16 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert not gb._file_edit("d = json.load(open('a'))\njson.dump(d, open('b', 'w'))")
     assert [bool(il(c)) for n in (20, 21) for c in ("python - <<'E'\n" + 'x = 1\n' * n + 'E', "python -c '" + '\n'.join(['x = 1'] * n) + "'")] == [False, False, True, True]
     assert [bool(il('; '.join(['mkdir q'] * n))) for n in (8, 9)] == [False, True]   # changing commands a call
+    assert not il('; '.join(['sleep 1; date; export A=1; diff a b; git rev-list -1 x'] * 9)) and il('; '.join(['diff a b > c'] * 9)) and il('; '.join(['export A=$(rm x)'] * 9))   # what only reads or waits is free
     run = lambda c, mode='bypassPermissions': gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': mode}}) or ''
     real_int = gs._int
     monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
     gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
     assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900' and 'first 200 lines (up to 18900 chars) shown' in gd[0]['why']   # lines and chars
-    assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
+    assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | { head -n 200 | head -c 18900; cat > /dev/null; }; (exit ${PIPESTATUS[0]})"   # not last: the whole call (revy 12-23)
     assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
     assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push') and 'rewrite' not in run('git diff a...b -- x.py; cd r; git status')   # a changing step, a later cd: never grouped
-    assert run('cd r && git diff a...b -- x.py; git status')['rewrite'] == 'cd r && { git diff a...b -- x.py; git status\n} | head -n 200 | head -c 18900'   # a first cd still moves the shell
+    assert run('cd r && git diff a...b -- x.py; git status')['rewrite'] == 'cd r && { git diff a...b -- x.py; git status\n} | { head -n 200 | head -c 18900; cat > /dev/null; }; (exit ${PIPESTATUS[0]})'   # a first cd still moves the shell
     assert run('git -C r diff a...b -- x.py; git -C r push; git -C r diff b -- y.py')['rewrite'].endswith('y.py | head -n 200 | head -c 18900')   # the last statement still capped
     assert all('rewrite' not in x and 'note' in x for x in gd[2:])   # a comment, a prompting mode: the hint alone
     nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
@@ -159,7 +163,7 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
         return o['additionalContext'], o['permissionDecisionReason']
     assert notice('git grep -n x', '')[0] == '' and '()' not in notice('git grep -n x', '')[1]
     assert notice('cat big.txt', 'capped')[0] == 'kit guard rewrote your command (capped): ... | head'
-    assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000'   # a plain read after the diff: one cap
+    assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | { head -n 200 | head -c 20000; cat > /dev/null; }; (exit ${PIPESTATUS[0]})'   # a plain read after the diff: one cap
     assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
             '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',
@@ -186,6 +190,39 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
              'tail -f big.txt', 'find / -name x', 'find d -name x -fprint o', 'grep -f a.py b.py d/x.py', 'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st']
     for c in held:
         assert gb.read_plan(c, tmp_path.as_posix()) is None, c   # outside the known forms: main's denies, none added or lost
+    ran = lambda c, mode='bypassPermissions': (r.get('rewrite') or c) if not isinstance(r := run(c, mode) or {}, str) else r   # what runs, or the refusal
+    own = f' | {gb._told_cut(200)}; (exit ${{PIPESTATUS[@]: -2:1}})'   # awk reads to the end, so the read ends with its own code
+    for c in ('python x.py > o.log 2>&1; tail -5 o.log', 'make x; ls *.py', 'cat a.py; rm b.py', 'python x.py; cat big.txt | tail -5', 'W=d; make x; head $W/x.py', 'cd d && make x; head x.py', 'make x; grep -n "^def \\|x$" a.py b.py | tr a b',
+              "make x; sed -n '/^def/,/^x/p' a.py", 'cat a.py && make x', 'make x && cat a.py | tail -5', "echo 'a; # b'; head -5 a.py", 'make x\nhead -5 a.py\nrm b.py'):
+        assert ran(c) == c and ran(c, 'default') == c, c   # a plain read beside a program: both run as typed
+    for c, to in (('F=big.txt; make x; cat $F', f'F=big.txt; make x; cat $F{own}'), ('make x > n.log; cat n.log', f'make x > n.log; cat n.log{own}'), ("make 'cat big.txt'; cat big.txt  ", f"make 'cat big.txt'; cat big.txt{own}"),
+                  ('make x && cat big.txt', f'make x && {{ cat big.txt{own}; }}'), ('make x &&\n cat big.txt', f'make x &&\n {{ cat big.txt{own}; }}')):   # a read that was skipped leaves the failed step's code
+        assert ran(c) == to and 'base-tool read' in ran(c, 'default'), c   # only a read that ends the call is cut
+    assert ran('make x; cat a.py') == f'make x; cat a.py{own}' and ran('make x; cat a.py', 'default') == 'make x; cat a.py'   # make may have written a.py
+    with open(osp.join(osp.dirname(__file__), 'guard_rechecks.json'), encoding='utf-8') as fh:   # every input of three reviews (2026-12-23); what main refuses and this lets run is listed
+        seen = json.load(fh)
+    for f, t in seen['files'].items():
+        (tmp_path / 'w' / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / 'w' / f).write_text(t * (9000 if f == 'big.txt' else 1), encoding='utf-8')
+    ask = lambda c: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': (tmp_path / 'w').as_posix(), 'permission_mode': 'bypassPermissions'}})
+    assert not [c for c in seen['refused'] if not isinstance(ask(c), str)] and not [c for c in seen['runs'] + seen['runs, refused before'] if isinstance(ask(c), str)]
+    # the joins, wraps and ends that got past a review, each round a long last read: refused, or the plain form
+    reads, joins = ('cat big.txt', 'grep nothere big.txt', 'cat a.py'), ('; ', ' && ', '\n', ' || ', ' & ', ' && \\\n', ' && # c\n', ';# c\n', ' \\\n; ')
+    wraps = ('%s', '(%s)', '{ %s; }', 'if true; then %s; fi', 'for f in a; do %s; done', 'for f in a \\\n ./q.py; do $f; %s; done', "bash -c '%s'", 'X=$(%s)', 'cat <<E\n%s\nE')
+    ends = ('', ' ', ';', ' # c', '#c\n#d', ';# c', ' \\\n', ' &', '; exit', '; exit # c', '; exit>o', '; "exit"', '; echo $?', '; rm b.py', '\n[ $? = 0 ] && rm b.py')
+    for r, j, w, e in itertools.product(reads, joins, wraps, ends):
+        c = w % f'make x{j}{r}' + e
+        cuts, spans, _ = gb.mixed_plan(c, tmp_path.as_posix())
+        plain = w == '%s' and (j in joins[:3]) and e in ('', ' ', ';', '; rm b.py')
+        assert bool(spans) <= plain and (not cuts or not e.strip()), c
+    for c in ('make x; cat e/.env', 'make x > e/.env; cat e/.env', 'cd e; make x; cat .env', 'cd e && make x; head -5 .e*', 'make x; cat s/*', 'make x; grep -rn x e', 'F=a.py; read F < x; cat $F', 'F=a.py; make x; F=e/.env; cat $F', 'F=a.py; printf -v F e/.env; cat $F',
+              'make x && F=a.py; cat $F', 'make x && cd e; cat ok.txt a.py', 'make x; cat big.txt; rm b.py', 'make x && cat big.txt && rm b.py', 'set -e; grep zzz big.txt', 'trap x EXIT; cat big.txt', '! make x; cat big.txt', 'time cd d; cat a.py',
+              '"cd" d; cat a.py', '\\cd d; cat a.py', 'A=1 cd d; cat a.py', 'C=cd; $C d; cat a.py', 'make x; tail -f a.py', 'make x; cat none.txt', 'eval "x"; cat a.py', "make x; sed -n '1w o.txt' a.py", "make x; sed -n '/a/e' a.py", 'f() { rm x; }; cat a.py', 'F=a.py; F[0]=big.txt; make x; cat $F'):
+        assert 'base-tool' in str(ran(c)), c   # a private file, a name or folder not sure, a shell option, a read that is cut before the end: refused as before
+    for c in ('\\\n' * 5900, 'make ' + '"$x' * 3900, 'for f in' + ' a' * 5900, 'for f in a' + '\n' * 90 + ' do' + ' x;' * 3900, 'make x; ' + 'cat a.py; ' * 1100, "<<'E' " * 1900):
+        t0 = time.perf_counter()
+        gb.mixed_plan(c, tmp_path.as_posix())
+        assert time.perf_counter() - t0 < 3, c[:40]
     from crafty import guard_client
     named, private = [], guard_client.private_name
     monkeypatch.setattr(guard_client, 'private_name', lambda *a: named.append(a[0]) or private(*a), raising=False)
@@ -197,8 +234,11 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     assert 0 < len(reads) <= 20   # the store's names are read per grep, not per file (3.5 s)
     assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
-    for c in ('make x', 'python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st'):
-        assert 'base-tool' in run(c, timeout=600000), c   # not a known kit check: never started by a rewrite
+    for c in ('python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st', 'timeout 600 git push', 'git checkout -q b && make x', 'ssh h x', 'make release', 'python kit_tests.py --area x && git push', 'eas update --branch production', 'alembic upgrade head', 'python git_push.py',
+              'git checkout -q --detach origin/main && python kit_tests.py --area x; git checkout -q b'):
+        assert 'base-tool' in run(c, timeout=600000), c   # work outside this machine: never started by a rewrite
+    assert [run(c, timeout=600000)['set'] for c in ('make x; rm y', 'timeout 600 make x', 'git merge-base a b; python kit_tests.py --area x')] == [{'timeout': 120000}] * 2 + [{'run_in_background': True, 'timeout': None}]   # the command itself is as typed
+    assert not run('make x; rm y', timeout=600000)['rewrite'] and all('base-tool' in run(c, 'default', timeout=600000) for c in ('make x', 'python kit_tests.py --area x'))
     assert 'base-tool timeout' in run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', 'default', timeout=600000)
 
 
