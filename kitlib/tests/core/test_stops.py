@@ -449,6 +449,11 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     assert held('zs', 'zsl', squash_commit_sha=mine) and not held('zso', 'zsl', squash_commit_sha=mine)   # the other place is another MR's
     on('zsw', 'zsl', 'f', put('fn a', 'return null;', 'fn b', 'if x {', '  return null;', '}', 'end')), on('zsd', 'zsl', 'f', put('fn a', 'return null;', 'end'))
     assert not held('zsw', 'zsl', squash_commit_sha=mine) and not held('zsd', 'zsl', squash_commit_sha=mine)   # another MR wraps that line, or takes its whole block out
+    twin = lambda *mid, end='l11': put('fn a', 'return null;', 'fn b', *mid, 'end').replace('l11', end)
+    on('zw', 'base', 'f', twin('log(b)', 'return null;'))   # it only took that line out; the removal comes back in one block with another MR's
+    mine = on('zw', '', 'f', twin('log(b)', end='far=1'))
+    do('revert', '--no-edit', 'HEAD'), do('branch', 'zwl'), on('zw', '', 'f', twin())
+    assert held('zw', 'zwl', squash_commit_sha=mine)
 
     mine = on('zc', 'base', 'f', put('rate=1'))   # taken back and returned on main; a branch cut before the return edits the same line, the conflict is settled for the branch
     do('revert', '--no-edit', 'HEAD'), do('branch', 'zcl'), on('zcs', 'zc', 'f', put('rate=2')), on('zc', ''), do('revert', '--no-edit', 'HEAD')
@@ -501,6 +506,10 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     late = on('o', '', 'g', '\n'.join(['TOP', *lines[1:]]))
     on('xo', 'x'), do('cherry-pick', late)
     assert 'changes f' in held('xo', 'x', squash_commit_sha=late) and not held('xl', 'x', squash_commit_sha=late)
+    with monkeypatch.context() as mp:   # the log that finds the old name fails
+        real = dm.util.git
+        mp.setattr(dm.util, 'git', lambda *a, **k: ExeResult(1, '', 'cut') if a[0] == 'log' and '--name-status' in a and '--reverse' not in a else real(*a, **k))
+        assert held('xo', 'x', squash_commit_sha=late)
 
     do('checkout', '-q', '-b', 'k', 'base'), do('rm', '-q', 'f'), (tmp_path / 'web' / 'two').write_text('one', encoding='utf-8'), do('add', '-A'), do('commit', '-q', '-m', 'k')
     gone = on('k', '')   # it deletes f; live by pick, a later pick changed its other file

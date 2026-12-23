@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-392 helpers · L395-692 merge · L695-822 mr · L825-925 pick · L928-974 resume"""
+Sections: L19-395 helpers · L398-695 merge · L698-825 mr · L828-928 pick · L931-977 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -146,8 +146,8 @@ def stopped_inside(repo, name, head, live='', since=None):
     if not (open_ := stops.stops()):
         return ''
     out = lambda *a: r.out.strip() if _ok(r := util.git(*a, cwd=repo)) else None
-    has = lambda sha, tip: out('merge-base', '--is-ancestor', sha, tip) is not None
     blind = []   # a git call that failed: nothing below may read its empty answer as 'no such file'
+    has = lambda sha, tip: (n := util.git('merge-base', '--is-ancestor', sha, tip, cwd=repo).code) == 0 or n != 1 and bool(blind.append(sha))   # 1: git says no
     look = lambda *a: t if (t := out(*a)) is not None else blind.append(a)
     files = lambda a, b: None if (t := look('diff', '--name-only', '--no-renames', '--ignore-submodules=none', a, b)) is None else set(t.splitlines())
     live = live if live and _rev(repo, live) else ''
@@ -217,8 +217,9 @@ def stopped_inside(repo, name, head, live='', since=None):
         after = None if after is None else set(after.split())
         each = None if None in (each, every, after) else [*each, *(p for p in every if p[2] in after)]   # settled against by a merge: only after it landed (a stacked branch brings the MR's first commits along)
         lack, goes = steps(fs, 'diff', tip, c), steps(fs, 'diff', tip, head)
-        did, lacks, does, pre, left = net(base, c, fs), net(tip, c, fs, lack), net(tip, head, fs, goes), net(void, base, fs), net(void, c, fs)
-        if None in (did, lack, goes, lacks, does, pre, left, each):
+        made = steps(fs, 'diff', base, c)
+        did, lacks, does, pre, left = net(base, c, fs, made), net(tip, c, fs, lack), net(tip, head, fs, goes), net(void, base, fs), net(void, c, fs)
+        if None in (did, made, lack, goes, lacks, does, pre, left, each):
             return True
         own = {x for x, n in did.items() if n and isinstance(x, str)}
         if not own:   # it only moved lines
@@ -232,7 +233,8 @@ def stopped_inside(repo, name, head, live='', since=None):
         undid = {x for _, edits, _ in lack for cut, put in edits if not fresh(cut) for x in gone & put if did[x] > 0}   # taken out live with nothing in its place: undone there, not edited
         if any(undid & cut and any(does[y] > 0 for y in fresh(put)) for _, edits, _ in each for cut, put in edits):
             return True   # undone live only, its line edited on the main line: the edit ships (undone on both: that puts in nothing new)
-        went = {x for _, edits, _ in goes for cut, put in edits if fresh(put) or all(did[y] < 0 for y in cut) for x in cut - put}   # not one that stays (indented anew) or goes with its whole block
+        bare = {x for _, edits, _ in made for cut, put in edits if not any(re.search(r'\w', y) for y in put) for x in cut}   # it took these out and put nothing there: gone with its neighbours is gone too
+        went = {x for _, edits, _ in goes for cut, put in edits for x in cut - put if x in bare or fresh(put) or all(did[y] < 0 for y in cut)}   # not one that stays (indented anew) or goes with its whole block
         return any(n < 0 and not isinstance(x, str) and x[0] in went and re.search(r'\w', x[0]) and not left[x] and lacks[x] < 0 and does[x] < 0 for x, n in did.items())   # a line it took out that stands elsewhere too, told by its neighbour: it goes again at the same place
     names = lambda t: set((look('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
@@ -258,13 +260,14 @@ def stopped_inside(repo, name, head, live='', since=None):
             blind.clear()
             if (was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and (there(base, sha, head) and undone(base, sha, was) & (files(was, head) or set()) or again(base, sha, was)))) and not blind:
                 continue   # live; in its history but undone in its files: reverted there, so a head that changes them back brings it back
+            blind.clear()
             hit, inside = None, bool(sha and head and has(sha, head))   # None: unknown
             if head and base:
                 low = was or out('merge-base', head, base)   # nothing known to be live: all since the head left the MR's line
                 own, ships = files(base, sha), files(low, head) if low else None
                 if own and ships:   # its files under any name: those its own line gave them later (a squash of it and a rename), and those from before (this branch still has the old one)
-                    own = own | moved(own, (sha, f"origin/{g.get('target_branch')}")) | moved(own, (low, base), back=True)
-                blind.clear()   # origin/<target> may be missing here: that only finds fewer names
+                    line = f"refs/remotes/origin/{g.get('target_branch') or '-'}"   # not here: that only finds fewer names
+                    own = own | (moved(own, (sha, line)) if look('for-each-ref', '--format=%(refname)', line) else set()) | moved(own, (low, base), back=True)
                 hit = None if own is None or ships is None else sorted(moved(own, (base, low), (low, head)) & ships)
                 if hit == [] and not (inside and any(not moved({f}, (base, head)) & names(head) for f in own & names(sha) - names(head))) and not blind:   # in the head, but a file of it is there under no name git followed: it waits
                     continue
