@@ -9,7 +9,7 @@ Order (one pool.lock holder decides): 1. the train (kind train; a land conductor
 free for the train, so it never waits behind them; a train waits only for its own earlier run). A wide run (idle) also waits for no
 other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L25-52 pool · L55-204 lease · L207-274 show and prune"""
+Sections: L25-52 pool · L55-205 lease · L208-275 show and prune"""
 import contextlib, json, os, re, time
 import os.path as osp
 
@@ -61,36 +61,36 @@ def run_mark(pid, start):
 
 
 def runner_children(o):
-    """The pids of the living processes a gone runner (a lease's pid, pidStart) started, at any depth: those carrying its RUN_ENV mark or whose
-    parent is one of them. In start order, so a pid the OS gave to a later process is not taken for the old one. The shared test mysqld has no mark."""
+    """The pids of the living processes a runner (a lease's pid, pidStart) started: those carrying its RUN_ENV mark and all below them. Never by
+    the runner's pid alone: the OS gives it to others. The shared test mysqld has no mark. No ppid in the scan: it takes most of the time."""
     import psutil
     from . import clock
     t0 = clock.parse(o.get('pidStart') or '')
-    t0, mark, family, out = t0.timestamp() - 2 if t0 else 0, run_mark(o.get('pid'), o.get('pidStart')), {int(o.get('pid') or 0)}, []
-    procs = [p for p in psutil.process_iter(['pid', 'ppid', 'create_time']) if (p.info['create_time'] or 0) >= t0 and p.pid]
+    t0, mark, out = t0.timestamp() - 2 if t0 else 0, run_mark(o.get('pid'), o.get('pidStart')), []
+    procs = [p for p in psutil.process_iter(['create_time']) if p.pid and (p.info['create_time'] or 0) >= t0]
     for p in sorted(procs, key=lambda p: (p.info['create_time'], p.pid)):
-        mine = p.info['ppid'] in family
-        if not mine:
-            with contextlib.suppress(psutil.Error, OSError):   # another user's process: none of a run's
-                mine = p.environ().get(RUN_ENV) == mark
-        if mine:
-            family.add(p.pid)
-            out.append(p.pid)
-        else:
-            family.discard(p.pid)
+        if p.pid in out:
+            continue
+        with contextlib.suppress(psutil.Error, OSError):   # gone meanwhile, or another user's: none of a run's
+            if p.environ().get(RUN_ENV) == mark:
+                out.append(p.pid)
+                out += [c.pid for c in p.children(recursive=True) if c.pid not in out]   # psutil compares the start times
     return out
 
 
-def _live(o):
-    """The lease's runner lives, or a process it started does (o['orphans'])."""
-    o['orphans'] = [] if pid_alive(o.get('pid'), o.get('pidStart')) else runner_children(o)
-    return bool(o['orphans']) or pid_alive(o.get('pid'), o.get('pidStart'))
+def _live(o, seen):
+    """The lease's runner lives, or a process it started does (o['orphans']); seen: {run mark: orphans}, one scan per runner."""
+    alive, k = pid_alive(o.get('pid'), o.get('pidStart')), run_mark(o.get('pid'), o.get('pidStart'))   # asked once: it may end between two looks
+    if not alive and k not in seen:
+        seen[k] = runner_children(o)
+    o['orphans'] = [] if alive else seen[k]
+    return alive or bool(o['orphans'])
 
 
 def held(rt=None, write=True):
     """{slot: lease} of the live leases; one whose runner and all it started are gone is removed (logged).
     write=False (a reader without pool.lock: dashboard, board show): nothing removed."""
-    rt, out = rt or root(), {}
+    rt, out, seen = rt or root(), {}, {}
     for n in range(1, 100):
         f = osp.join(rt, f'{n}.json')
         o = read_json(f) if osp.isfile(f) else None
@@ -98,7 +98,7 @@ def held(rt=None, write=True):
             if n > count() and not osp.exists(f):
                 break
             continue
-        if _live(o):
+        if _live(o, seen):
             out[n] = o
             continue
         if not write:
@@ -154,6 +154,7 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
         branch = (git(kit, 'rev-parse', '--abbrev-ref', 'HEAD').out or '').strip() if kit else ''
     try:
         while True:   # write-ok: a waiting tick only removes a dead lease; a grant writes once and returns
+            held(rt, write=False)   # a dead runner's process scan fills psutil's cache here, not while others wait for the lock
             with locked(osp.join(rt, 'pool')):
                 live = held(rt)
                 take = _grant(me, live, _queue(rt), n)

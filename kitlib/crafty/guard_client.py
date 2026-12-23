@@ -173,7 +173,7 @@ def start_server():
     kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     proc = kit_proc()
     try:
-        proc.spawn_hidden(_guard_cmd(True), extra=0x01000000 if os.name == 'nt' else 0, **kw)   # CREATE_BREAKAWAY_FROM_JOB
+        proc.spawn_hidden(_guard_cmd(True), extra=0x01000000 if os.name == 'nt' and not os.environ.get('KIT_TESTS_RUN') else 0, **kw)   # CREATE_BREAKAWAY_FROM_JOB; a kit test's ends with its run
     except OSError:   # a job without breakaway rights
         proc.spawn_hidden(_guard_cmd(True), **kw)
 

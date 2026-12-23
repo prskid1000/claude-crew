@@ -122,7 +122,7 @@ def pw_page(eng, bo, view, quiet=(), ws=''):
 def spawn_hidden(exe, argv, env=None):
     """A process that outlives its caller with no console window (proc.spawn_hidden, out of the caller's job when it may) -> started."""
     kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, env=env or os.environ.copy())
-    for extra in ((subprocess.CREATE_BREAKAWAY_FROM_JOB, 0) if os.name == 'nt' else (0,)):   # a job without breakaway rights: the plain flags
+    for extra in ((subprocess.CREATE_BREAKAWAY_FROM_JOB, 0) if os.name == 'nt' and not os.environ.get('KIT_TESTS_RUN') else (0,)):   # a job without breakaway rights: the plain flags
         try:
             proc.spawn_hidden([exe, *argv], extra=extra, **kw)
             return True
