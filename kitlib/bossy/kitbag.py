@@ -27,9 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-956 load · L958-1539 lint ·
-  L1541-1763 lint command · L1765-1895 audit · L1897-1929 registry · L1931-1986 runOn · L1988-2074 tools · L2076-2510 registries ·
-  L2512-2805 arch lint · L2807-2812 words · L2816-2890 budget · L2893-3057 plugins · L3059-3252 state lint · L3254-3330 main"""
+Sections: L45-61 coverage · L63-77 paths · L79-160 state · L162-252 kitlog · L254-957 load · L959-1140 lint ·
+  L1142-1615 lint areas · L1617-1839 lint command · L1841-1971 audit · L1973-2005 registry · L2007-2062 runOn · L2064-2150 tools ·
+  L2152-2586 registries · L2588-2881 arch lint · L2883-2888 words · L2892-2966 budget · L2969-3133 plugins ·
+  L3135-3328 state lint · L3330-3406 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1138,15 +1139,9 @@ def hidden_window_hits(ext, ls, path=''):
         out.append((spawn + 1, 'spawns without importing _kit (its hidden default: no window from a console-less parent)'))
     return out
 
-def lint(k, g=None, org_terms=None):
-    """Run all kitbag lint rules (sections, naming, parity, params, arch, refs, flow) on Kit k."""
-    probs = []
-
-    def bad(code, where, msg):
-        probs.append((code, where, msg))
-
-    g = g or graph(k)
-    # ---- router
+# ---- lint areas: one <area>_lint(k, bad, ...) per area, run in order by lint()
+def router_lint(k, bad):
+    """ROUTER-*, OVERLAY-ROUTER: one target per row, every part routed; -> the routed text."""
     if any(p.startswith('skills/') and osp.isdir(osp.join(k.dir, p)) for p in k.local_only) and not k.org_rows:
         bad('OVERLAY-ROUTER', 'org/rules/*.md', 'org-only skills but no "## Org router rows" section (org layer or rules/*.local.md): add one (router format)')
     router = k.router
@@ -1174,7 +1169,11 @@ def lint(k, g=None, org_terms=None):
     for a in k.agents:
         if '`' + a + '`' not in routed:
             bad('ROUTER-UNROUTED', f'agents/{a}.md', 'agent type not named in the router section (say who spawns it)')
-    # ---- skills
+    return routed
+
+
+def skills_lint(k, bad):
+    """SKILL-*, FILES-*: the description, the blocks, the Files index vs disk."""
     for s in k.skills:
         base, p = f'skills/{s}/', f'skills/{s}/SKILL.md'
         text = k.texts.get(p, '')
@@ -1204,7 +1203,10 @@ def lint(k, g=None, org_terms=None):
         for f in [p] + [f for f in k.files if f.startswith(base + 'references/') and f.endswith('.md')]:
             if FUZZY.search(k.texts.get(f, '')):
                 bad('SKILL-FUZZY', f, '"read when you need it" trigger: bind the file to a numbered step')
-    # ---- workflows
+
+
+def workflows_lint(k, bad, routed):
+    """WF-*: whenToUse is its router row, no clock, no early read, LF."""
     rnorm = norm(routed)
     for w, p in k.workflows.items():
         src = k.texts.get(p, '')
@@ -1219,7 +1221,10 @@ def lint(k, g=None, org_terms=None):
             bad('WF-TDZ', p, f'L{line} {name} is reached from L{used} before it is declared ("Cannot access before initialization"): declare it above L{used}')
         if '\r' in read(osp.join(k.dir, p), raw=True):
             bad('WF-CRLF', p, 'CR line endings (workflow scripts must be LF)')
-    # ---- agents
+
+
+def agents_lint(k, bad):
+    """AGENT-SPAWN, AGENT-SKILL."""
     agent_skill = {a: m.get('skill') for a, m in (manifest(k.dir).get('agents') or {}).items()}
     for a, p in k.agents.items():
         text = k.texts.get(p, '')
@@ -1230,7 +1235,10 @@ def lint(k, g=None, org_terms=None):
             bad('AGENT-SPAWN', p, 'description must say "Not for: ..."')
         if agent_skill.get(a) != '' and not any(f'skills/{s}/SKILL.md' in text for s in k.skills):   # _manifest skill "" = loads none
             bad('AGENT-SKILL', p, 'body must name the skill (skills/<name>/SKILL.md) it loads first')
-    # ---- dangling kit paths (Markdown, workflow prompts)
+
+
+def refs_lint(k, bad):
+    """REF-DANGLING: kit paths in Markdown and workflow prompts, AGENTS.md "<part>" pointers."""
     ext = r'\.(md|ps1|py|mjs|js|json|html|ini|txt)$'
     skip = re.compile(r'[<>*{}$]|\.local\.|^(examples)/|swarm\.(config\.)?json$|^https?:|\.(?:claude-)?runtime|\.state/|^~|^\.\.\./')
     basenames = {osp.basename(f) for f in k.files}
@@ -1269,7 +1277,10 @@ def lint(k, g=None, org_terms=None):
     for f in k.files if 'AGENTS.md' in k.texts else []:   # AGENTS.md "<part>" pointers: code and docs quote its parts
         for ln, part in [] if f == 'CLAUDE.md' else agents_ref_misses(k.texts['AGENTS.md'], k.texts.get(f, '')):   # CLAUDE.md's text inlines AGENTS.md
             bad('REF-DANGLING', f'{f}:{ln}', f'AGENTS.md "{part}": no such heading or bold label there')
-    # ---- reach from CLAUDE.md
+
+
+def reach_lint(k, bad, g):
+    """REACH-*: every file is reached from CLAUDE.md."""
     for f, n in sorted(g['nodes'].items()):
         if (n['kind'] in ('history', 'other', 'config') and n['local']) or (osp.basename(f).startswith('.') and not f.startswith('.githooks/')):
             continue   # git / harness dotfiles: not via the router
@@ -1277,6 +1288,10 @@ def lint(k, g=None, org_terms=None):
             bad('REACH-NONE', f, 'unreached: nothing in the kit leads here')
         elif n['reach'] == 'mention-only' and n['kind'] != 'history':
             bad('REACH-MENTION', f, 'reached only through a mention: list it in a Files index or the router')
+
+
+def strays_lint(k, bad):
+    """JUNK, ARTEFACT, RESULT-KEYS, RUNTIME-STRAY."""
     for f, why in k.junk:
         bad('JUNK', f, why)
     for why in artefact_lint(k.dir, {osp.basename(x) for x in k.files}):
@@ -1299,8 +1314,10 @@ def lint(k, g=None, org_terms=None):
             continue
         bad('RUNTIME-STRAY', d, f'a {MAP["runtimeDir"]} outside the kit (a relative path from the wrong folder; the guard denies new ones): '
             f'move what is needed under <kit>/{MAP["runtimeDir"]} (crafty.py dir), then delete it')
-    # ---- file caps, per group
-    counted = counted_files(k.dir) or list(k.files)
+
+
+def caps_lint(k, bad, counted):
+    """FILE-CAP, PLUMBING-CAP: file caps per group."""
     plumbing = [x for x in counted if x.startswith(PLUMBING)]
     content = [x for x in counted if x not in plumbing and x.endswith('.md')]   # docs agents or people read; scripts run, never read
     caps = manifest(k.dir).get('caps') or {}
@@ -1314,7 +1331,10 @@ def lint(k, g=None, org_terms=None):
     if len(plumbing) > cap_p:
         bad('PLUMBING-CAP', 'kit', f'{len(plumbing)} plumbing files (cap {cap_p}: LICENSE, .gitignore, .gitattributes, .githooks/*, '
          f'.github/*, settings.json): {", ".join(plumbing)}')
-    # ---- token budgets: per role (and devy phase) at start, per file type
+
+
+def budget_lint(k, bad, counted):
+    """START-*, READ-BUDGET, BUDGET: tokens per role (and devy phase) at start, per file type."""
     loc_skills, loc_rules = start_local(k)   # this machine's local-only files: a WARN, the kit's own files: the cap (same on every clone)
     loc_std = start_standing(k)   # owner 2026-12-03: the start cap counts what really loads, local and standing rules too
     base, start_cap = {}, instr_cap(k.dir, 'start')
@@ -1349,7 +1369,10 @@ def lint(k, g=None, org_terms=None):
     for f, n, cap in over:
         fix = 'move a self-contained block to an area file with room' if f.startswith('kitlib/tests/') else 'trim it (dense prose, dedupe) or move text to a file with room'
         bad('BUDGET', f, f'{n} tokens (cap {cap}): {fix}')
-    # ---- ORPHAN-DOC: a doc outside the start set is found through a skill (its Files index, or a doc that one leads to)
+
+
+def docs_lint(k, bad, g):
+    """ORPHAN-DOC: a doc outside the start set is found through a skill (its Files index, or a doc that one leads to); SCRIPT-READ."""
     for f, n in sorted(g['nodes'].items()):
         if f.endswith('.md') and n['kind'] in ('reference', 'template', 'other', 'config') and not n['local'] and not n.get('from_skill') \
            and f != 'README.md' and not f.startswith(('.githooks/', '.github/')):
@@ -1358,26 +1381,34 @@ def lint(k, g=None, org_terms=None):
         for i, line in enumerate((k.texts.get(f, '') if f.endswith('.md') else '').split('\n')):
             if re.search(r'(?i)\b(read|open|load)s?\b[^.`]{0,20}`[^`]+\.(ps1|py|mjs|js)`', line):
                 bad('SCRIPT-READ', f'{f}:{i + 1}', 'a doc names a script as text to read: say which verb to run (its header prints the usage)')
-    # ---- CI workflow YAML (an invalid one fails its run in 0 s)
+
+
+def headers_lint(k, bad, counted):
+    """YAML, SCRIPT-HEADER, SECTION-*, HEADER-TYPE: CI files parse, scripts open with usage and map."""
+    # CI workflow YAML (an invalid one fails its run in 0 s)
     for f in counted:
         if re.match(r'\.github/workflows/[^/]+\.ya?ml$', f):
             for ln, why in yaml_problems(read(osp.join(k.dir, f))):
                 bad('YAML', f, f'line {ln}: {why}')
-    # ---- script headers: usage + exit codes up top
+    # script headers: usage + exit codes up top
     for f in counted:
         if not f.endswith('.py'):
             continue
         head = '\n'.join(k.texts.get(f, '').splitlines()[:40])
         if not re.search(r'Exit codes?:', head, re.I) or not re.search(r'usage|verbs?:|\bpython\b', head, re.I | re.M):
             bad('SCRIPT-HEADER', f, 'no header block with usage and "Exit codes:" in the first 40 lines (kit-admin.md "Script header")')
-    # ---- section maps: "Sections:" line vs markers; every function and verb in a section
+    # section maps: "Sections:" line vs markers; every function and verb in a section
     sx = plugin('sections')
     for f in sx.sec_files(list(counted)):
         for c, w, m in sx.sec_check(f, read(osp.join(k.dir, f)))[0]:
             bad(c, w, m)
     for ext in sorted({osp.splitext(f)[1].lower() for f in counted} - set(sx.SEC_GEN) - set(sx.SEC_SKIP)):
         bad('HEADER-TYPE', next(f for f in counted if osp.splitext(f)[1].lower() == ext), f'"{ext}" files have no header rule: a generator (SEC_GEN) or a skip reason (SEC_SKIP) in kitbag.py sections')
-    # ---- nothing opens on the desktop without --open / -Open
+
+
+def shapes_lint(k, bad, counted):
+    """DESKTOP-OPEN, REFUSED-SHAPE, CLOCK-PARSE, HIDDEN-WINDOW: what a script may open, print or parse."""
+    # nothing opens on the desktop without --open / -Open
     rx_open = {'.py': r'os\.startfile\(|webbrowser\.open|\[\s*[\'"](?:xdg-open|open)[\'"]',
        '.js': r'\bexec(?:Sync)?\(\s*[\'"`](?:start|open|xdg-open)\s'}
     for f in counted:
@@ -1390,20 +1421,24 @@ def lint(k, g=None, org_terms=None):
                 continue
             if not re.search(r'--open|\$Open\b|open_it|opts\.open', '\n'.join(ls[max(0, i - 5):i + 1])):
                 bad('DESKTOP-OPEN', f'{f}:{i + 1}', 'opens a file, browser or app on the desktop without an explicit --open / -Open flag (kit-admin.md "Shapes")')
-    # ---- a script refusal reads REFUSED <verb>: <why>; <fix> (kit-admin.md "Shapes")
+    # a script refusal reads REFUSED <verb>: <why>; <fix> (kit-admin.md "Shapes")
     for f in counted:
         if f.startswith('kitlib/') and f.endswith('.py') and not f.startswith('kitlib/tests/'):
             for ln in refused_shape_hits(k.texts.get(f, '').splitlines()):
                 bad('REFUSED-SHAPE', f'{f}:{ln}', 'print REFUSED <verb>: <why>; <fix> and exit 1')
-    # ---- time text has one parser: _kit.clock (aware results, None on bad text)
+    # time text has one parser: _kit.clock (aware results, None on bad text)
     for f in counted:
         for ln in clock_parse_hits(f, k.texts.get(f, '').splitlines()):
             bad('CLOCK-PARSE', f'{f}:{ln}', 'fromisoformat / strptime outside _kit/clock.py: use clock.parse or clock.since')
-    # ---- a shell started without a hidden window opens a console on the owner's screen
+    # a shell started without a hidden window opens a console on the owner's screen
     for f in counted:
         for ln, why in hidden_window_hits(osp.splitext(f)[1], k.texts.get(f, '').splitlines(), f):
             bad('HIDDEN-WINDOW', f'{f}:{ln}', f'{why}: a console can open (proc.spawn_hidden; node: windowsHide; a task: conhost --headless)')   # arch-ok: message text
-    # ---- waste guards: a short fixed sleep in a host / ssh / file-read loop polls at full rate
+
+
+def waste_lint(k, bad, counted):
+    """POLL-BACKOFF, DEEP-WALK, POLL-WRITE, LEASE-HOLDER: loops and leases that cost while nobody looks."""
+    # a short fixed sleep in a host / ssh / file-read loop polls at full rate
     rx_call = r'host_verb|bounded_ssh|\bssh\b|\bglab\b|\bgh\b|json\.loads?\(|read_json\(|read_text\('
     for f in counted:
         if not f.endswith('.py') or f.startswith('kitlib/tests/'):
@@ -1424,14 +1459,17 @@ def lint(k, g=None, org_terms=None):
         for ln, what in poll_write_hits(k.texts.get(f, '')):
             bad('POLL-WRITE', f'{f}:{ln}', f'a sleep loop writes state ({what}) each tick: write only on a change, wake on the event, or mark '
                 'the loop line "# write-ok: <why a tick writes nothing new>" (owner 2026-12-09)')
-    # ---- every lease or hold is written with its holder
+    # every lease or hold is written with its holder
     for f in counted:
         if f.endswith('.py') and not f.startswith('kitlib/tests/'):
             ls = k.texts.get(f, '').splitlines()
             for i, line in enumerate(ls):
                 if re.search(r"""\[['"](leases|holds)['"]\]\[[^\]]+\]\s*=\s*\{""", line) and not re.search(r'new_(?:kit_)?lease|holder', '\n'.join(ls[i:i + 6])):
                     bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without _kit.leases.new_lease: nothing would free it')
-    # ---- writing standards: kit files, lessons, History lines
+
+
+def writing_lint(k, bad, counted):
+    """PROSE: writing standards of kit files, lessons, History lines."""
     try:
         wkinds, wbanned = writing_standards(k.dir)
     except OSError:   # no templates.md yet
@@ -1443,7 +1481,10 @@ def lint(k, g=None, org_terms=None):
             if kind in wkinds:
                 for p_ in plugin('prose').prose_check(kind, k.texts.get(f, ''), wkinds[kind], wbanned):
                     bad('PROSE', f, f'{kind}: {p_} (templates.md "Writing standards")')
-    # ---- runtime / durable paths: one map (_paths), resolved only by the helpers
+
+
+def paths_lint(k, bad):
+    """RUNTIME-*, LOG-DIRECT: one map (_paths) of runtime / durable paths, resolved only by the helpers."""
     try:
         pmap = json.loads(k.texts.get(PATHS_JSON) or read(osp.join(k.dir, PATHS_JSON)) or '{}').get('_paths') or {}
     except ValueError:
@@ -1463,7 +1504,7 @@ def lint(k, g=None, org_terms=None):
                 if rx.search(line):
                     bad('RUNTIME-RAW', f'{f}:{ln}', f'{what}: use paths.kit_path(<name>), workflows rp(<name>) (names in {PATHS_JSON})')
                     break
-    # ---- log lines only through log_write / kitlog: no append to a .log / .jsonl / *-log / signals target
+    # log lines only through log_write / kitlog: no append to a .log / .jsonl / *-log / signals target
     app = re.compile(r'Add-Content|Out-File\b[^|\n]*-Append|AppendAllText|appendFile|\bopen\([^)]*[\'"]a[\'"]|(?<!>)>>(?!>)')
     tgt = re.compile(r'\.jsonl\b|\.log\b|[\w-]-log\b|\bsignals\b', re.I)
     for f in k.files:
@@ -1490,7 +1531,10 @@ def lint(k, g=None, org_terms=None):
             known = set(kp.get('runtime') or {}) | set(kp.get('durable') or {})   # an rp(<name>) missing from KP resolves to <runtime>/undefined
             for n in sorted(set(re.findall(r"""\brp\(['"]([\w-]+)['"]\)""", k.texts.get(p, ''))) - known):
                 bad('RUNTIME-MAP', p, f"rp('{n}') is not in const KP (resolves to .../undefined): add it from kit.example.json _paths")
-    # ---- config keys documented (kit copy of the reference)
+
+
+def conf_docs_lint(k, bad):
+    """CONFIG-UNDOC: config keys documented (kit copy of the reference)."""
     conf = section(k.texts.get(CONF_DOC, ''), 'Configuration') or ''
     if conf:
         for f in k.files:
@@ -1504,14 +1548,11 @@ def lint(k, g=None, org_terms=None):
             for key in data:
                 if not key.startswith('_') and f'`{key}' not in conf and f'"{key}"' not in conf:
                     bad('CONFIG-UNDOC', f, f'key "{key}" is not documented in {CONF_DOC}')
-    # ---- registry, schemas, old names, agent types, scaffold stubs
-    registry_lint(k, bad)
-    params_lint(k, bad)
-    steps_lint(k, bad)
-    for c, w, m in arch_lint(k):   # the rest print as WARN (cmd_lint)
-        if c in ARCH_COUNTED or c == 'ARCH-VOCAB':
-            bad(c, w, m)
-    # ---- org terms (published files + README/docs/examples)
+
+
+def words_lint(k, bad, org_terms):
+    """ORG-TERM, RETIRED-WORD, WAIT-WORDS: words no kit file holds."""
+    # org terms (published files + README/docs/examples)
     if org_terms:
         scan = [(f, k.texts.get(f) or read(osp.join(k.dir, f))) for f in k.files if not is_overlay(k, f)]
         scan += [(f, read(osp.join(k.dir, f))) for f in k.repo_files if f.split('/')[0] != 'LICENSE']
@@ -1520,7 +1561,7 @@ def lint(k, g=None, org_terms=None):
             for t, rx in pats:
                 if rx.search(text):
                     bad('ORG-TERM', where, f'contains org term "{t}"')
-    # ---- the retired optional-part word, in every tracked text file
+    # the retired optional-part word, in every tracked text file
     retired = re.compile(r'(?i)\bgood(?:y|ies)\b')
     for f in tracked(k.dir):
         if not (f.endswith(TEXT_EXT) or f.startswith(('.githooks/', '.github/'))) or not osp.isfile(osp.join(k.dir, f)):
@@ -1531,6 +1572,41 @@ def lint(k, g=None, org_terms=None):
     for f in (x for x in k.files if WAIT_WORDS_FILES.match(x)):   # owner 2026-12-22: one background wait verb, never a poll
         for ln, w in wait_words_hits(k.texts.get(f) or read(osp.join(k.dir, f)) or ''):
             bad('WAIT-WORDS', f'{f}:{ln}', f'"{w}" tells an agent to poll or re-arm for a one-shot wait: name its background wait verb (skills/crew/SKILL.md "Waits")')
+
+
+def lint(k, g=None, org_terms=None):
+    """Run all kitbag lint rules on Kit k: one <area>_lint per area, in report order; -> [(code, where, problem)]."""
+    probs = []
+
+    def bad(code, where, msg):
+        probs.append((code, where, msg))
+
+    g = g or graph(k)
+    routed = router_lint(k, bad)
+    skills_lint(k, bad)
+    workflows_lint(k, bad, routed)
+    agents_lint(k, bad)
+    refs_lint(k, bad)
+    reach_lint(k, bad, g)
+    strays_lint(k, bad)
+    counted = counted_files(k.dir) or list(k.files)
+    caps_lint(k, bad, counted)
+    budget_lint(k, bad, counted)
+    docs_lint(k, bad, g)
+    headers_lint(k, bad, counted)
+    shapes_lint(k, bad, counted)
+    waste_lint(k, bad, counted)
+    writing_lint(k, bad, counted)
+    paths_lint(k, bad)
+    conf_docs_lint(k, bad)
+    # registry, schemas, old names, agent types, scaffold stubs
+    registry_lint(k, bad)
+    params_lint(k, bad)
+    steps_lint(k, bad)
+    for c, w, m in arch_lint(k):   # the rest print as WARN (cmd_lint)
+        if c in ARCH_COUNTED or c == 'ARCH-VOCAB':
+            bad(c, w, m)
+    words_lint(k, bad, org_terms)
     return probs
 
 def cmd_flow(a):
