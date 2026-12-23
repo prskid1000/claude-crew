@@ -151,6 +151,12 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
         assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out, stop=stop: calls.append(argv) or stop) == stop and len(calls) == 1
     said.clear()
     assert kt.run(['--area', 'a', '--smoke', '', '--tree', 'old'], out=said.append) == 5 and said[-1].startswith('TREE-MOVED')   # files changed since chunk 1: its smokes do not count for the new tree
+    monkeypatch.setattr(kt, 'param_overrides', lambda: ['KIT_PARAM_X'])   # an override run takes no default pass
+    monkeypatch.setenv('KIT_PARAM_X', '1')
+    monkeypatch.delenv('KIT_TESTS_WIDE', raising=False)
+    said.clear()
+    kt.run(['--area', 'a'], out=said.append)
+    assert 'left 1' in said and any(x.startswith('NO-RECEIPT') for x in said)
 
 
 def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):
@@ -227,9 +233,9 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path, monkeypatch): 
 
 
 def test_a_run_under_param_overrides_is_no_proof_for_the_defaults(kt, tmp_path, monkeypatch):
-    """KIT_PARAM_* set: no receipt row, so gate, reuse and train run the area again; the train's own runs drop them."""
-    for k in kt.param_overrides():
-        monkeypatch.delenv(k)
+    """KIT_PARAM_* set: no receipt row, so gate, reuse and train run the area again; the train's and the idle runs drop them."""
+    for k in (*kt.param_overrides(), 'KIT_TESTS_WIDE'):
+        monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv('KIT_PARAM_KITTESTS_SLOTS', '5')
     kt.write_receipt(str(tmp_path), 't', True, 'kit/x', {'a': 'pass'}, sha='s')
     assert not os.listdir(tmp_path)
@@ -238,7 +244,10 @@ def test_a_run_under_param_overrides_is_no_proof_for_the_defaults(kt, tmp_path, 
     for br in ('kit/x', 'kit/train'):
         monkeypatch.setattr(kt, 'head_line', lambda br=br: (br, 's'))
         kt.run([])
-    assert seen == [['KIT_PARAM_KITTESTS_SLOTS'], []] and os.environ['KIT_PARAM_KITTESTS_SLOTS'] == '5'
+    monkeypatch.setattr(kt, 'head_line', lambda: ('kit/x', 's'))
+    monkeypatch.setenv('KIT_TESTS_WIDE', 'idle')
+    kt.run([])
+    assert seen == [['KIT_PARAM_KITTESTS_SLOTS'], [], []] and os.environ['KIT_PARAM_KITTESTS_SLOTS'] == '5'
 
 
 def test_a_test_file_is_done_only_when_every_test_ended_green(kt, tmp_path):
@@ -527,10 +536,19 @@ def test_slot_template_keeps_unchanged_files_across_runs(tmp_path, monkeypatch):
     assert os.stat(osp.join(tpl, 'kitlib/a.py')).st_nlink == 2 and not os.access(osp.join(tpl, 'kitlib/a.py'), os.W_OK)
     (src / 'kitlib' / 'b.py').write_text('y = 2', encoding='utf-8')
     (src / 'kitlib' / 'old' / 'c.py').unlink()
+    chmod, raced = os.chmod, []
+
+    def another_worker_protects(p, mode):   # its link of the same file is read-only again before our remove
+        if mode & 0o200 and p not in raced:
+            return raced.append(p)
+        chmod(p, mode)
+    monkeypatch.setattr(os, 'chmod', another_worker_protects)
     conftest.sync_template(tpl, None, store, src=str(src))
+    assert len(raced) == 2
     assert [os.stat(osp.join(tpl, n)).st_ino == i for n, i in ino.items()] == [True, False, True] and not osp.exists(osp.join(tpl, 'kitlib', 'old'))
     assert Path(tpl, 'kitlib', 'b.py').read_text(encoding='utf-8') == 'y = 2'
     assert sorted(p.read_text(encoding='utf-8') for p in Path(store).rglob('*.py')) == ['x = 1', 'y = 1', 'y = 2', 'z = 1']
+    assert not [p for p in Path(store).rglob('*.py') if os.access(p, os.W_OK)]   # a removed link leaves the other runs' copies read-only
 
 
 def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):

@@ -825,7 +825,7 @@ def cmd_policy(flags):
 
 # ---- lint TEST-REAL (owner 2026-12-04): logic tests fake; a test that spawns the kit, git or mysqld says so with @pytest.mark.real
 REAL_FIXTURES = {'run', 'git_kit', 'mysqld'}
-WIDE_FIXTURES = {'kit', 'module_kit'}   # kit copies
+WIDE_FIXTURES = {'kit', 'module_kit', 'module_git_kit'}   # kit copies
 WIDE_CALLS = {'copy_kit', 'proc.git', 'subprocess.run', 'subprocess.Popen', 'subprocess.call', 'subprocess.check_call', 'subprocess.check_output',
               'subprocess.getoutput', 'subprocess.getstatusoutput', 'os.system', 'os.popen'}
 FN_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)

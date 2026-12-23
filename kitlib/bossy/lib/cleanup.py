@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-276 context"""
+Sections: L13-277 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
@@ -21,7 +21,8 @@ def pyc_over(folder, cap_mb):
 def dead_pyc(folder, drives=None):
     """The topmost folders of the bytecode cache whose source folder is on no drive (python mirrors a source path without its drive):
     removed worktrees, test and scratch trees. A live run's source folders exist, so its bytecode stays."""
-    drives, out, todo = drives or (os.listdrives() if os.name == 'nt' else ['/']), [], [folder]
+    drives = drives or ([f'{c}:\\' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if osp.isdir(f'{c}:\\')] if os.name == 'nt' else ['/'])
+    out, todo = [], [folder]
     while todo:
         for p in (x for x in _ls(todo.pop()) if osp.isdir(x)):
             live = any(osp.isdir(osp.join(d, osp.relpath(p, folder))) for d in drives)

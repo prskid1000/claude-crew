@@ -173,9 +173,22 @@ def store_prune(store, used, days=STORE_DAYS):
             pass   # another run's file in the making
 
 
-def _force_remove(p):
-    os.chmod(p, 0o666)   # read-only: a store link, a git object
-    os.remove(p)
+def _force_remove(p, store=None):
+    """p removed, read-only too (a git object, a store link: the store's own file is read-only again, other runs' copies are that same file). Another
+    worker removing its link of the file sets it read-only again between our chmod and remove: tried again for 2 s."""
+    import time
+    fin = osp.join(store, _sha1(p), osp.basename(p)) if store and os.stat(p).st_nlink > 1 else ''
+    for i in range(41):
+        os.chmod(p, 0o666)
+        try:
+            os.remove(p)
+            break
+        except PermissionError:
+            if i == 40:
+                raise
+            time.sleep(0.05)
+    if fin and osp.isfile(fin):
+        os.chmod(fin, 0o444)
 
 
 def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
@@ -196,7 +209,7 @@ def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
             with open(to, 'rb') as fh:
                 if fh.read() == data:
                     continue
-            _force_remove(to)   # never written in place: a link is the store's own file
+            _force_remove(to, store)   # never written in place: a link is the store's own file
         elif osp.isdir(to):
             rm_tree(to)
         os.makedirs(osp.dirname(to), exist_ok=True)
@@ -214,7 +227,7 @@ def sync_template(dest, prefixes, store=None, used=None, src=SRC):
         for root, ds, ns in os.walk(dest, topdown=False):
             for n in ns:
                 if osp.relpath(osp.join(root, n), dest).replace('\\', '/') not in names:
-                    _force_remove(osp.join(root, n))
+                    _force_remove(osp.join(root, n), store)
             if root != dest and not os.listdir(root):
                 os.rmdir(root)
     copy_kit(dest, prefixes, src, store, used)
@@ -303,6 +316,7 @@ class KitTemplate:
         def drop(fn, p, _e=None):
             if osp.isfile(p):
                 linked.append(os.stat(p).st_nlink > 1)
+                return _force_remove(p, os.environ.get('KIT_TESTS_STORE'))
             os.chmod(p, 0o666)
             fn(p)
         for root, ds, names in os.walk(dest):

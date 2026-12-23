@@ -72,10 +72,10 @@ def test_lint_test_real_flags_unmarked_spawning_tests():
     wide = ('@pytest.fixture\ndef waiver(run):\n    pass\ndef test_k(waiver):\n    pass\ndef test_l(kit):\n    pass\n'
             'def test_m():\n    subprocess.run(["git"])\ndef test_n():\n    proc.git(".", "status")\ndef test_o():\n    slot_git(1)\n'
             'def test_p(kit_env):\n    pass\ndef test_q(git_tree):\n    pass\ndef test_r():\n    def run(x):\n        return x\n    run(1)\n'
-            'from helpers import slot_git\n')
+            'from helpers import slot_git\ndef test_y(module_git_kit):\n    pass\n')
     assert t.unmarked_real_tests(wide) == {}
     assert t.unmarked_real_tests(wide, True, {'git_tree'}, {'slot_git', 'run'}) == {
-        'test_k': 4, 'test_l': 6, 'test_m': 8, 'test_n': 10, 'test_o': 12, 'test_q': 16}   # test_r's run is its own fake
+        'test_k': 4, 'test_l': 6, 'test_m': 8, 'test_n': 10, 'test_o': 12, 'test_q': 16, 'test_y': 23}   # test_r's run is its own fake
     assert t.unmarked_real_tests('import subprocess as sp\nfrom os import system as sh\ndef test_s():\n    sp.run([])\ndef test_t():\n    sh("x")\n', True) == {
         'test_s': 3, 'test_t': 5}   # an import alias spawns as its target
     smokes = ('import pytest\n@pytest.mark.smoke\n@pytest.mark.real\ndef test_u():\n    pass\n@pytest.mark.smoke\ndef test_v():\n    pass\n'

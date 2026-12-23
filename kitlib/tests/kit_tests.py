@@ -729,10 +729,10 @@ def run_chunks(areas, o, out, runner=None):
 
 def run(argv=None, out=print):
     """One run: returns the exit code (see the header); --slow's KIT_TESTS_SLOW is restored after (an in-process caller must not leak it).
-    The land train tests the defaults: the KIT_PARAM_* of the shell that started its conductor are off for the run."""
+    The land train and the idle run test the defaults: the KIT_PARAM_* of the shell that started them are off for the run."""
     before = os.environ.get('KIT_TESTS_SLOW')
     own = param_overrides()
-    off = {k: os.environ.pop(k) for k in own} if own and head_line()[0] == 'kit/train' else {}
+    off = {k: os.environ.pop(k) for k in own} if own and (os.environ.get('KIT_TESTS_WIDE') == 'idle' or head_line()[0] == 'kit/train') else {}
     try:
         return _run(argv, out)
     finally:
