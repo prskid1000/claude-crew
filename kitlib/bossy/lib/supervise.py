@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-159 context · L162-289 workflows · L292-405 board · L408-519 status · L522-649 tracker ·
-  L652-787 QA · L790-828 decisions · L831-884 retro · L887-928 anomalies · L931-1078 sweep · L1081-1118 server ·
-  L1121-1332 heartbeat
+  L652-787 QA · L790-828 decisions · L831-886 retro · L889-930 anomalies · L933-1080 sweep · L1083-1120 server ·
+  L1123-1334 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -856,7 +856,9 @@ def sec_handoffs(sw):
             p = f"past its handoff point: {e.get('spend')} of {e.get('handoff')} tokens ({e.get('capBy')})"
             sw.flag('WATCH', f"{e.get('agent')} ({e.get('run')}) {p}", 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.py start -List).', kind='BUDGET', who=f"{e.get('agent')} ({e.get('run')})", problem=p)
     by_wf = usage.handoff_by_workflow
-    for h in usage.handoffs(24, close=sw.auto_fix) or []:
+    if hs := usage.handoffs(24, close=sw.auto_fix) or []:
+        crash.refresh()   # cut before it was taken: asked first
+    for h in hs:
         age = int((sw.now - epoch(h.get('beat'))) / 60)
         if age < 15 or by_wf(h) or crash.held(h.get('agent'), h.get('run') or ''):
             continue

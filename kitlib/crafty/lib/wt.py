@@ -524,7 +524,7 @@ def _commit(o):
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
     row = work.caller(agent=o.agent, dir=d)
-    work.note(row, doing=f"wt commit -Dir {d}{_again(o, stage, msg)}, HEAD was {_out(git(d, 'rev-parse', '--short', 'HEAD'))}")
+    work.note(row, revive=False, doing=f"wt commit -Dir {d}{_again(o, stage, msg)}, HEAD was {_out(git(d, 'rev-parse', '--short', 'HEAD'))}")
     set_commit_env()   # the process exits after the commit
     nh = ''
     if src:   # hooks off for this commit only: an empty hooks folder, gone after it
@@ -553,7 +553,7 @@ def _commit(o):
             print(f"WARNING: commit -Paths: {len(out)} named path(s) not committed: {', '.join(out[:8])} (!! = git-ignored, ?? = untracked)", file=sys.stderr)
     rc = commit_marker(co, d, r.code)
     if r.code:
-        work.note(row, doing='')
+        work.note(row, revive=False, doing='')
     elif (w := work.note(row, 'commit', _out(git(d, 'rev-parse', '--short', 'HEAD')), msg.strip().splitlines()[0],
                          {'worktree': d, 'branch': _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}, o.next, revive=False, doing='')):
         work.note_kit(row['unit'], 'commit', _out(git(d, 'rev-parse', '--short', 'HEAD')), msg.strip().splitlines()[0])   # its agent ended meanwhile: the key of the next one stays good

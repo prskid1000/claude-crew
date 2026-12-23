@@ -463,6 +463,7 @@ def test_a_quiet_unit_is_cut_and_offered_never_closed(desk, capsys):
     tok['kitty-l'] = join(capsys, type_='kitty', agent='kitty-l', run='r1', items=['abc12348'])[2]
     board.claim_worktree(tok['kitty-l'], desk.wt)
     work.note_kit('kitty-l.kit', 'LANDED', 'abc')
+    work.note(work.row(tok['kitty-l']), 'done', next_='none')
     assert not quiet('kitty-l', 3)[1].get('done')   # landed, its worktree is there: more may come
     util.update_entry(osp.join(board.board_dir(), f"{tok['kitty-l']}.json"), lambda x: {**x, 'status': 'working', 'worktrees': []})
     work.note(work.row(tok['kitty-l']), gone=desk.wt)
@@ -471,6 +472,127 @@ def test_a_quiet_unit_is_cut_and_offered_never_closed(desk, capsys):
     desk.crash()   # the session is gone, a new one asks
     board.set_crashed()
     assert sorted(asked()) == ['kitty-f', 'kitty-n', 'kitty-q'] and not work.read('kitty-n.kit').get('done')
+
+
+def sweep_after(tok, hours):
+    """The row's last sign of life was so long ago, then a sweep -> the row."""
+    from bossy.lib import supervise
+    at = (util.now() - datetime.timedelta(hours=hours)).isoformat()
+    util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, 'joined': at, 'beat': at, 'transcript': ''})
+    supervise.sec_board(supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server'))
+    return work.row(tok)
+
+
+def asked():
+    return [u['agent'] for u in (crash.refresh() or {'units': []})['units'] if not u.get('gone')]
+
+
+def test_a_landing_closes_a_unit_only_after_its_agent_said_done(desk, capsys):
+    """12-24: a landed first part closed the unit: an unlanded second branch and an order with more parts were lost."""
+    def landed(name, item, *after):
+        tok = join(capsys, type_='kitty', agent=name, run=name, items=[item])[2]
+        work.note_kit(f'{name}.kit', 'LANDED', 'aaa', 'kit/one', 'what your ORDER still has open')
+        for part, nxt in (('worktree removed', ''), *after):
+            work.note(work.row(tok), part, 'x', next_=nxt)
+        return sweep_after(tok, 3), work.read(f'{name}.kit')
+    row, rec = landed('kitty-two', 'abc12341', ('commit', 'land kit/two'), ('worktree removed', ''))
+    assert row['crashed'] and not rec.get('done')
+    row, rec = landed('kitty-more', 'abc12342')   # nothing after the landing: its order may have more
+    assert row['crashed'] and not rec.get('done') and asked() == ['kitty-two', 'kitty-more']
+    row, rec = landed('kitty-old', 'abc12343', ('done', 'none'), ('commit', ''), ('worktree removed', ''))   # done was said before new work
+    assert row['crashed'] and not rec.get('done')
+    row, rec = landed('kitty-done', 'abc12344', ('done', 'none'))
+    assert row['finished'] and rec['done'] and 'kitty-done' not in asked()
+
+
+@pytest.mark.parametrize('route', ['sweep', 'health', 'handoff'])
+def test_cut_work_is_offered_by_no_route_before_the_ask(desk, capsys, monkeypatch, route):
+    from bossy.lib import supervise, usage
+    tok = join(capsys, type_='kitty', agent='kitty-k', run='kitty-k', items=['abc12345'])[2]
+    rec = {'name': 'k-wt', 'kind': 'kit worktree', 'agent': 'kitty-k', 'branch': 'kit/k', 'done': '2 uncommitted', 'since': paths.kit_stamp(), 'idleMin': 130, 'file': 'x', 'relaunch': 'START IT'}
+    monkeypatch.setattr(orphans, 'orphan_records', lambda *a: [rec])
+    monkeypatch.setattr(orphans, 'unowned', lambda r, *a: r)
+    if route == 'handoff':
+        board.board('leave', session=tok, handoff='D:/k.md')
+    sweep_after(tok, 3)
+    desk.crash()
+    sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
+    assert not crash._asks()   # nobody was asked yet
+    if route == 'sweep':
+        said = orphans.supervise_flags_orphans(auto_fix=True, sw=sw)
+        assert [f['level'] for f in said] == ['WATCH'] and 'only his word starts it' in said[0]['action']
+    elif route == 'health':
+        assert orphans.health_lines_orphans() is None
+    else:
+        monkeypatch.setattr(usage, 'handoffs', lambda *a, **k: [work.row(tok)])
+        sw.active = []
+        supervise.sec_handoffs(sw)
+        assert not [f for f in sw.flags if f.get('kind') == 'HANDOFF']
+    assert asked() == ['kitty-k']
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('ok', [True, False])
+@pytest.mark.parametrize('cut', ['checks', 'hook'])
+def test_a_commit_of_the_ended_agent_leaves_the_next_key_good(desk, capsys, monkeypatch, ok, cut):
+    """The takeover comes while the old `wt commit` runs: in its checks, or in its hook, which then passes or fails."""
+    from crafty.lib import wt
+    repo(desk.wt)
+    tok = join(capsys, type_='kitty', agent='kitty-c', run='kitty-c', items=['abc12345'])[2]
+    board.claim_worktree(tok, desk.wt)
+    if not ok:
+        hook = osp.join(desk.wt, '.git', 'hooks', 'pre-commit')
+        with open(hook, 'w', encoding='utf-8', newline='') as h:
+            h.write('#!/bin/sh\nexit 1\n')
+        os.chmod(hook, 0o755)
+    with open(osp.join(desk.wt, 'a.py'), 'a', encoding='utf-8') as h:
+        h.write('three\n')
+    key, git, caller = [], wt.git, work.caller
+
+    def takeover(on, value):
+        if on == cut and not key:
+            capsys.readouterr()
+            start.start(task='abc12345', takeover='kitty-c')
+            key.append(key_of(capsys.readouterr().out))
+        return value
+    monkeypatch.setattr(wt, 'git', lambda d, *a, **k: takeover('hook' if 'commit' in a and '-m' in a else '', None) or git(d, *a, **k))
+    monkeypatch.setattr(work, 'caller', lambda *a, **k: takeover('checks', caller(*a, **k)))
+    try:
+        rc = wt.wt('commit', dir=desk.wt, message='fix: the third line')
+    except SystemExit as e:
+        rc = e.code
+    assert bool(rc) is not ok
+    rc, out, _ = join(capsys, unit=key[0])
+    assert rc == 0 and ('DONE (never again) commit' in out) is ok, out
+
+
+def test_a_land_board_of_the_ended_agent_leaves_the_next_key_good(desk, capsys, monkeypatch):
+    tok = join(capsys, type_='kitty', agent='kitty-e', run='kitty-e', items=['abc12345'])[2]
+    for k, v in {'_git': lambda *a, **k: ('', []), '_git1': lambda *a, **k: 'abc1234', 'lander_red': lambda *a: ([], []), 'land_wait_line': lambda b: '',
+                 'update_land': lambda *a: [], 'ensure_conductor': lambda: '', 'train_state': lambda put=None: put({}) if put else {}}.items():
+        monkeypatch.setattr(land_train, k, v)
+    start.start(task='abc12345', takeover='kitty-e')   # the old call is still in its checks
+    key = key_of(capsys.readouterr().out)
+    assert land_train.land_board('kitty-e', tok, desk.wt, 'kit/e', [], False) == 0
+    rc, out, _ = join(capsys, unit=key)
+    assert rc == 0 and 'DONE (never again) land board abc1234 kit/e' in out
+
+
+def test_recover_and_a_run_end_leave_an_open_unit_cut_or_working(desk, capsys, kitbag, tmp_path, monkeypatch):
+    from bossy.lib import outcomes
+    admin = kitbag.plugin('admin')
+    tok = join(capsys, type_='kitty', agent='kitty-r', run='r1', items=['abc12345'])[2]
+    f = osp.join(board.board_dir(), f'{tok}.json')
+    old = lambda: util.update_entry(f, lambda x: {**x, 'joined': '2026-01-01T00:00:00+00:00', 'beat': '2026-01-01T00:00:00+00:00', 'transcript': ''})
+    old()
+    lf = tmp_path / 'launch.json'
+    lf.write_text('{"run": "r1"}', encoding='utf-8')
+    outcomes.close_run_rows([str(lf)])
+    assert work.row(tok)['status'] == 'working' and not work.read('kitty-r.kit').get('done')
+    monkeypatch.setattr(admin, 'kit_path', lambda n, kit=None, **k: paths.kit_path(n, **k))
+    admin.cmd_recover(str(tmp_path), True)
+    row = work.row(tok)
+    assert row['status'] == 'left' and row['crashed'] and not row.get('finished') and not work.read('kitty-r.kit').get('done') and asked() == ['kitty-r']
 
 
 def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys):
