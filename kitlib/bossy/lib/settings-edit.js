@@ -34,7 +34,7 @@ function read(r,c){var i=c.querySelector('input,textarea,select'),t=r.ct;
  if(t==='text'||t==='path'||t==='url'||t==='template')return i.value;
  return JSON.parse(i.value)}
 function check(r,v){if(r.m&&!r.m.some(function(m){return J(m)===J(v)}))return 'one of '+r.m.join(' | ');
- if(r.b==='number'||r.b==='modes'&&typeof v==='number'){if(v===null||!isFinite(v))return 'a number';if(r.ct==='port'&&!(v%1===0&&v>=1&&v<=65535))return 'a port: a whole number 1..65535';
+ if(v!==r.d&&(r.b==='number'||r.b==='modes'&&typeof v==='number')){if(v===null||!isFinite(v))return 'a number';if(r.ct==='port'&&!(v%1===0&&v>=1&&v<=65535))return 'a port: a whole number 1..65535';
   if(r.mn!=null&&v<r.mn)return 'at least '+r.mn;if(r.mx!=null&&v>r.mx)return 'at most '+r.mx;if(r.mn==null&&typeof r.d==='number'&&r.d>=0&&v<0)return 'not below 0'}
  if(r.ct==='url'&&v&&!/^https?:\/\/\S+$/.test(v))return 'an http(s) URL';return ''}
 function mark(tr){var k=tr.dataset.k,s=X.edits[k],td=tr.querySelector('td.tv'),h='';if(!td)return;

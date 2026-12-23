@@ -113,7 +113,7 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
 
 
 def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
-    """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; it stops at the first red chunk; --no-reuse reuses no green area."""
+    """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; a red chunk stops nothing; --no-reuse reuses no green area."""
     import types
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
     calls, o = [], types.SimpleNamespace(slow=False, detail=True, no_reuse=True)
@@ -132,17 +132,21 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or out('0 failure(s) in 0 area(s), 2 reused') or 0) == 0
     assert [c[3] for c in calls] == ['a,b,c,d,e'] * 3   # a chunk all reused meanwhile ran no smokes: the next one does
     calls.clear()
-    assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 1) == 1 and len(calls) == 1   # stops at the first red chunk
-    calls.clear()
+    monkeypatch.setattr(kt, 'area_files', lambda: {**{a: [f'kitlib/tests/{"m1" if a in "ac" else "m2"}/test_{a}.py'] for a in 'abcde'}, 's': ['kitlib/tests/m1/test_s.py']})
 
-    def mysqld_only(argv, out):   # a run-level failure line still runs the later chunks
+    def red(argv, out):
         calls.append(argv)
-        out('== a (1 s): 3 passed')
-        if len(calls) > 1:
-            return 0
-        out('TEST-MYSQLD this run started the test mysqld 2 times')
+        out(f'  [{argv[1][0]}] test_x')
+        if len(calls) == 1:
+            out('== s real smoke (1 s): 0 passed, 1 failed')
         return 1
-    assert kt.run_chunks(list('abcde'), o, lambda s: None, mysqld_only) == 1 and len(calls) == 3
+    said = []
+    assert kt.run_chunks(list('abcde'), o, said.append, red) == 1 and len(calls) == 3   # every chunk runs, all failures at the end
+    assert said[-5:] == ['All failures of the 3 chunks:', '  [a] test_x', '== s real smoke (1 s): 0 passed, 1 failed', '  [c] test_x', '  [e] test_x']
+    assert '--smoke-red' not in calls[0] and [c[c.index('--smoke-red') + 1] for c in calls[1:]] == ['a,c'] * 2   # its folder's areas stay red
+    for stop in (3, 5):   # queued out or files changed: the later chunks cannot count
+        calls.clear()
+        assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out, stop=stop: calls.append(argv) or stop) == stop and len(calls) == 1
 
 
 def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):

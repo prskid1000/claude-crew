@@ -414,7 +414,7 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
                 for r in tsl['rows']]
         q = tsl['queued']
         ts.append({'v': f"{tsl['used']} / {tsl['max']}", 'l': 'kit test slots' + (f' · {q} queued' if q else ''), 't': 'watch' if q else None,
-                   'tip': f"kit test slots (kitTests.slots; _kit/test_slots.py): one kit_tests.py worker each, the land train first{': ' + '; '.join(rows) if rows else ''}"})
+                   'tip': f"kit test slots (kitTests.slots; _kit/test_slots.py): one kit_tests.py worker each, the land train first{'; ' + ps(tsl['auto']) if tsl['auto'] else ''}{': ' + '; '.join(rows) if rows else ''}"})
     if lms:
         up, wq, hl = bool(srv and srv['up']), lms['waiting'], lms['holders']
         sv = 'state unknown' if not srv else f"up, {srv['model'] or 'no model'} loaded" if up else f"down ({srv['error']})"

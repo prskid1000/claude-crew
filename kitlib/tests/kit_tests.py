@@ -7,7 +7,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or with KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
- tree passed ("cached PASS <tree>"); --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
+ tree passed ("cached PASS <tree>"); --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1, and goes on past a red chunk (all failures listed at its end).
  A cut run goes on: each area is saved as it passes (class Saves: the same tree, settings and tools only); the next run prints "from the save", runs the rest and the
  smokes of the saved areas' folders, then writes one receipt for all; a failed area always runs again; --no-reuse takes no saved pass.
  A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses a clean run's sha: owner 2026-12-11).
@@ -217,31 +217,31 @@ def run_pytest(args, out, beat=30, **kw):
 # ---- slots
 class Slots:
     """The run's test slots (_kit/test_slots.py: kitTests.slots machine-wide, one xdist worker each): the land train (branch kit/train) first,
-    an agent run up to KIT_TESTS_WORKERS (default: all it may take), one at RAM >= supervise.ramCleanupPct, a wide run alone; queued over
+    an agent run up to KIT_TESTS_WORKERS (default: all it may take; a fixed count: one at RAM >= supervise.ramCleanupPct), a wide run alone; queued over
     KIT_TESTS_QUEUE_MINUTES (60) -> QUEUED-SKIP exit 3."""
 
     def __init__(self, tree, wide):
-        self.tree, self.wide, self.held, self.dirs, self.slot, self.par = tree, wide, [], [], 0, 1
+        self.tree, self.wide, self.held, self.dirs, self.slot, self.par, self.wait = tree, wide, [], [], 0, 1, 0.0
 
-    def take(self, say=print, keep=None):
-        """Takes the slots; say: a printed line, keep: one only the log needs (default: printed)."""
+    def take(self, say=print, keep=None, agent=''):
+        """Takes the slots for agent (default: its branch); wait: the minutes queued; say: a printed line, keep: one only the log needs (default: printed)."""
         from _kit import test_slots
         branch = head_line()[0]
         kind = 'train' if branch == 'kit/train' else 'wide' if self.wide else 'agent'
-        self.par = test_slots.count()
+        self.par = test_slots.maximum()
         w = os.environ.get('KIT_TESTS_WORKERS', '')
         want = 1 if w == '0' else int(w) if w.isdigit() else self.par   # 0: no xdist, one slot
         ram = ram_used_pct()
-        if ram is not None and ram >= param('supervise.ramCleanupPct', 85):
+        if test_slots.fixed() and ram is not None and ram >= param('supervise.ramCleanupPct', 85):
             want = 1
             say(f'kit-tests: RAM {int(ram)}% used (supervise.ramCleanupPct): 1 slot')
         since, qmax = time.time(), float(os.environ.get('KIT_TESTS_QUEUE_MINUTES') or 60)
-        got = test_slots.acquire(kind, want, self.tree, KIT, qmax, say)
+        got = test_slots.acquire(kind, want, self.tree, KIT, qmax, say, agent=agent)
         if got is None:
             say(f'kit-tests: QUEUED-SKIP other runs held the test slots {qmax:g} min: nothing ran, rerun later')
             raise SystemExit(3)
         self.held, self.slot = got, got[0]
-        self.dirs = [test_slots.slot_dir(s) for s in got]
+        self.dirs, self.wait, self.par = [test_slots.slot_dir(s) for s in got], round((time.time() - since) / 60, 1), test_slots.status()['max']
         (keep or say)(f"kit-tests: {kind} run, test slot(s) {','.join(map(str, got))} of {self.par}, queue wait {int(time.time() - since)} s")
 
     def release(self):
@@ -434,12 +434,12 @@ def tested_hint(sha, branch, areas, clean):
     return f'hint: HEAD {sha[:12]} already ran these {len(areas)} area(s) green ({max(done[a] for a in areas)}): the land train reuses this sha\'s run unless another boarded branch touches an area'
 
 
-def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha=''):
-    """One row {at, tree, clean, branch, areas, reused, sha}: reused areas are copied passes the push gate never counts as a run; sha (a clean
+def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='', wait=None):
+    """One row {at, tree, clean, branch, areas, reused, sha, waitMin}: waitMin the run's queue for test slots; reused areas are copied passes the push gate never counts as a run; sha (a clean
     checkout's HEAD) lets the land train reuse the author's run of the boarded head. Appended; cut to the newest keep rows once over keep + 10 %."""
     f = osp.join(logs, 'kit-tests-areas.jsonl')
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
-                      **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {})}, separators=(',', ':'))
+                      **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
     text = ''
     with contextlib.suppress(OSError):
         with open(f, encoding='utf-8') as fh:
@@ -690,22 +690,32 @@ def cov_build(cov, tree, out, kit=KIT):
 # ---- main
 def run_chunks(areas, o, out, runner=None):
     """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0.
-    A red area stops the pick; a run-level failure only (TEST-MYSQLD, TEST-ROOT: every area green) runs the later chunks too."""
+    A red chunk does not stop the pick: every chunk runs, then one list of all failures; a run without a result (queued, files changed, usage) stops it.
+    A red real smoke stays red for its folder's areas in the later chunks (--smoke-red): their own pass never replaces it in the receipt."""
     n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
-    flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail), ('--no-reuse', o.no_reuse)) if on]
+    flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail), ('--no-reuse', o.no_reuse)) if on] + (['--agent', o.agent] if getattr(o, 'agent', '') else [])
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
-    first, smoked = 0, False
+    first, smoked, red, smoke_red = 0, False, [], []
     for i, chunk in enumerate(chunks, 1):
         out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
         seen = []
         smoke = '' if smoked else ','.join(areas)   # the pick's real smokes once (each chunk ran them: 54-69 s kit copies twice)
-        code = runner(['--area', ','.join(chunk), '--smoke', smoke, *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
+        code = runner(['--area', ','.join(chunk), '--smoke', smoke, *(['--smoke-red', ','.join(smoke_red)] if smoke_red else []), *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
         smoked = smoked or not any(re.match(r'0 failure\(s\) in 0 area\(s\), \d+ reused', x) for x in seen)   # a chunk all reused meanwhile ran none: the next one does
-        run_level = code == 1 and any(re.match(r'TEST-(MYSQLD|ROOT) ', x) for x in seen) and not any(
-            re.match(r'== .*(failed|no test result|stopped)', x) for x in seen)
-        if code and not run_level:
-            return code
         first = first or code
+        red += [x for x in seen if re.match(r'  \[[\w-]+\] |TEST-(MYSQLD|ROOT) |== .*(no test result|real smoke .* failed)', x)]
+        names = [m[1] for x in seen if (m := re.match(r'== ([\w-]+) real smoke .* failed', x))]
+        if names:
+            have = area_files()
+            smoke_red = smoke_areas([f for a in names for f in have.get(a, [])], areas, have)
+        if code not in (0, 1):
+            if i < len(chunks):
+                out(f'stopped: exit {code} in chunk {i}; not run: {",".join(a for c in chunks[i:] for a in c)}')
+            break
+    if red:
+        out(f'All failures of the {len(chunks)} chunks:')
+        for x in red:
+            out(x)
     return first
 
 
@@ -735,6 +745,7 @@ def _run(argv, out):
     ap.add_argument('--agent', default='')   # whose wake row the run's end writes (__main__)
     ap.add_argument('--no-reuse', action='store_true')   # a flake proof: every area runs, no green receipt reused (the gate's rule unchanged)
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick; the areas whose real smokes it runs ('': none)
+    ap.add_argument('--smoke-red', default='', help=argparse.SUPPRESS)   # run_chunks: the areas an earlier chunk's red smoke fails
     try:
         o = ap.parse_args(argv)
     except SystemExit as e:
@@ -838,7 +849,7 @@ def _run(argv, out):
         smokes = real_smokes({f for a in owed for f in have[a]}, skip={f for a in [*reused, *areas] for f in have[a]}) if owed else {}
     if not areas and not smokes:
         with contextlib.suppress(Exception):
-            write_receipt(logs_dir(), tree, clean, branch, {a: 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha)
+            write_receipt(logs_dir(), tree, clean, branch, {a: 'fail' if a in o.smoke_red.split(',') else 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha)
             saves.change(drop=saved)
         for d in covs:
             cov_build(d, tree, out)
@@ -849,7 +860,7 @@ def _run(argv, out):
     slots = None
     if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
         slots = Slots(tree, wide=wide_ok())
-        slots.take(out, keep)
+        slots.take(out, keep, o.agent)
     from _kit.proc import pid_start
     from _kit.test_slots import RUN_ENV, run_mark
     roots0, ram0 = drive_roots(), ram_used_pct()
@@ -907,6 +918,7 @@ def _run(argv, out):
         if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
             for p in smoke_areas(smokes[a], [*saved, *areas] if o.smoke is None else [x for x in o.smoke.split(',') if x in have], have):   # a chunk's smokes: the whole pick's
                 state[p] = 'fail'
+    state.update({a: 'fail' for a in o.smoke_red.split(',') if a in state})
     unfinished = [a for a in unfinished if a not in state]   # a red smoke failed it: recorded
     held = [a for a in unfinished if a in saves.read()] if stopped else []
     if held:
@@ -944,7 +956,7 @@ def _run(argv, out):
             out(f'  [{a}] {n}')
     n_pass, n_wait = (sum(r[key] for r in res.values()) for key in ('pass', 'pending'))
     out(f'{fails} failure(s) in {len(areas)} area(s), {n_pass} passed' + (f', {n_wait} pending' if n_wait else '') + (f', {len(reused)} area(s) reused' if reused else '') + (f', {len(saved)} area(s) from the save' if saved else '')
-        + f', {int(wall)} s, tree {tree[:9]}')
+        + f', {int(wall)} s' + (f' (slot wait {slots.wait:g} min)' if slots else '') + f', tree {tree[:9]}')
     moved = bool(tree) and work_tree()[0] != tree
     if moved:   # the receipt keys results by tree: files edited during the queue or run make them another tree's
         out(f'TREE-MOVED the working files changed since this run read tree {tree[:9]}: no receipt written (push gate, reuse, land train); rerun once the edits stop')
@@ -955,7 +967,7 @@ def _run(argv, out):
             fh.write('\n'.join([*kept, *log_lines]) + '\n')
         out(f'full: {last_log()}')
         if tree and not moved:
-            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha)
+            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha, wait=slots.wait if slots else None)
             saves.change(drop=state)   # the receipt holds them now
         rows = []
         for a in state:

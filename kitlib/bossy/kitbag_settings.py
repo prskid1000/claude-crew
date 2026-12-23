@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L53-558 catalog · L561-567 live · L570-627 drift · L630-784 rows · L787-853 check · L856-1201 write · L1204-1223 moved
+Sections: L53-563 catalog · L566-572 live · L575-632 drift · L635-789 rows · L792-860 check · L863-1208 write · L1211-1230 moved
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -87,6 +87,11 @@ def _num(v):
     except (TypeError, ValueError):
         return None
     return int(f) if f.is_integer() else f
+
+
+def param_default(sp):
+    """A param spec's default: a number, or 'auto' (its code works the number out)."""
+    return 'auto' if sp.get('default') == 'auto' else _num(sp.get('default'))
 
 
 def _placeholder(v):
@@ -169,7 +174,7 @@ def _catalog(kit):
         rule = ' '.join(f'{x}={sp[x]}' for x in ('q', 'k', 'up', 'down', 'min', 'safe') if x in sp)
         top = param_range(sp, d)[1]   # the learner's range; the owner's own value may sit outside it
         clamp = f'{_num(sp.get("floor")) if sp.get("floor") else _num(round(d / 4, 3))}..{_num(top)}{" (owner cap)" if sp.get("cap") else ""}'
-        out[key] = {'key': key, 'origin': 'param', 'base': 'number', 'default': _num(sp.get('default')), 'modes': None, 'min': lo, 'max': hi, 'unit': unit,
+        out[key] = {'key': key, 'origin': 'param', 'base': 'number', 'default': param_default(sp), 'modes': None, 'min': lo, 'max': hi, 'unit': unit,
                     'doc': (f'owner-set ({sp.get("tier", "fixed")})' if how == 'config' else f'learned: rule {how} {rule}'.rstrip() + f'; source {sp.get("src", "-")}; '
                             f'window {_num(sp.get("win")) or PARAM_WINDOWS.get(sp.get("tier"), 90)} d ({sp.get("tier", "-")}); clamp {clamp}; a value here pins it') + (f', {unit}' if unit else ''),
                     'group': key.split('.')[0], 'class': 'a', 'entry': {}, 'learned': how != 'config', 'needs': [], 'reads': [], 'desc': pdesc.get(key, ''), 'spec': sp}
@@ -833,6 +838,8 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
             return f'{key}: class b off needs --decision <id> (an owner word: bossy.py decide ask); off means: {(e.get("off") or {}).get("say", "")}'
         return ''
     if c['base'] == 'number':
+        if value == c['default'] == 'auto':
+            return ''
         if not num or value != value:
             return f'{key}: {json.dumps(value)} is not a number'
         if re.search(r'(?i)port$', key) and not (isinstance(value, int) and 1 <= value <= 65535):
