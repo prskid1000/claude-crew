@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-344 stability · L346-436 record · L438-601 audit · L603-840 policy ·
-  L842-887 lint TEST-REAL (owner 2026-12-04) · L889-907 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L909-1031 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-841 policy ·
+  L843-888 lint TEST-REAL (owner 2026-12-04) · L890-908 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L910-1032 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -268,8 +268,9 @@ def stats(kit=None, rows=None, now=None):
         names.update(r.get('n') or {})
         for x in (r.get('c') or '').split():
             i0, _, t = x.partition(':')
-            i, nm = i0, names.get(i0)
-            if nm is not None:   # an id recorded with run values joins its check's history
+            i = i0
+            if i0 in names:   # an id recorded with run values joins its check's history
+                nm = names[i0]
                 if (r['a'], nm) not in ids:
                     ids[r['a'], nm] = check_id(r['a'], nm), stem(nm)
                 i, base = ids[r['a'], nm]

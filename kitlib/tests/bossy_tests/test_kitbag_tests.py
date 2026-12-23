@@ -57,6 +57,13 @@ def test_history_stats_tiers_stable_areas_only(tmp_path, monkeypatch):
     rows += [{'at': ago(0.1).isoformat(), 'tr': f't{n - 1}', 'a': 'baz', 'x': 1}]
     s = tp.stats(str(tmp_path), rows, NOW)
     assert s['tier'] == ['foo'] and s['kept'] == {'bar': 'holds a guard test'} and [f['area'] for f in s['fix']] == ['baz']
+    nm = {'i1': 'Check (1 of 2)', 'i2': 'Check (2 of 2)'}   # two recorded ids, one check per area
+    rows = [{'at': ago(span * (n - i) / n).isoformat(), 'tr': f't{max(i, 1)}', 'a': a, 'c': f'i{i % 2 + 1}:' + ('10' if i else '9000!'), 'n': nm}
+            for i in range(n) for a in ('foo', 'bar')]
+    s = tp.stats(str(tmp_path), rows, NOW)   # the oldest run (failed, 900 s) is outside the window, the mean and the 7 days
+    assert s['checks']['stable'] == {'n': 2, 's': 2.0} and s['flaky7'] == {'areas': [], 'checks': []}
+    s = tp.stats(str(tmp_path), rows + [{'at': ago(0).isoformat(), 'tr': 'new', 'a': 'foo', 'c': 'i1:10!'}], NOW)
+    assert [(f['area'], f['check']) for f in s['fix']] == [('foo', 'Check')]
 
 
 def test_history_by_day_groups_runs_by_local_day():
@@ -64,7 +71,7 @@ def test_history_by_day_groups_runs_by_local_day():
     its failed check no second one; the class table is as of the day's end."""
     mid = datetime.datetime.combine(NOW.astimezone().date(), datetime.time()).astimezone()
     before, now = mid - datetime.timedelta(microseconds=1), mid + datetime.timedelta(hours=5)
-    by_a = {'foo': [(mid - datetime.timedelta(days=9), 't0', False, 60), (before, 't1', True, 60), (mid, 't1', False, 120)],
+    by_a = {'foo': [(mid - datetime.timedelta(days=9), 't1', False, 60), (before, 't1', True, 60), (mid, 't1', False, 120)],
             'bar': [(before, 't1', False, None), (mid, 't2', True, 30)]}
     by_c = {'c1': [(before, 't1', True, 1.0), (mid, 't1', False, 1.0)]}
     out, week = t.by_day(by_a, by_c, {'runs': 2, 'days': 2}, now, {'c1': 'foo'})
