@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-183 events · L186-240 search · L243-366 main
+Sections: L23-70 context · L73-186 events · L189-243 search · L246-369 main
 """
 import json, os, re, sys, time
 import os.path as osp
