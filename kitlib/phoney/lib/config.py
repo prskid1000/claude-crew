@@ -1,12 +1,13 @@
 """phoney config: swarm.config.json loading with defaults, lane resolution helpers, and the lane AVD template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L62-195 base"""
+Sections: L63-196 base"""
 import os, platform, re
 import os.path as osp
 
 from _kit.config import bird_name, setting
 from _kit.jsonio import read_json
 from _kit.os_ import exe_name, sys_procs
+from _kit.params import param
 from _kit.paths import SKILLS, kit_path
 from _kit.proc import run_exe
 from crafty.lib.android_sdk import android_sdk
@@ -16,7 +17,7 @@ from .common import IS_WIN, Throw, as_list, exe, props
 
 HERE = osp.join(SKILLS, 'phoney')   # skills/phoney: the machine file swarm.config.json stays there (code: kitlib/phoney)
 _CFG = None
-PHONE_GB = float(setting('devices.phoneGB', 4.5))
+PHONE_GB = float(param('gate.kindGB.emulator'))   # one key (_renamed: devices.phoneGB)
 AVD_TEMPLATE = r"""AvdId={{NAME}}
 PlayStore.enabled={{PLAY}}
 abi.type={{ABI}}

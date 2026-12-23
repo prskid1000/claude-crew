@@ -182,7 +182,7 @@ def test_plan(items, target='', model='', devices=0, capacity=''):
            'one login session per tester: sign in once, reuse the context for every check']
     ph = [t['code'] for t in tasks if 'phone' in t['needs']]   # a phone check never ends NOT_TESTED while a lane can boot
     if ph and str(config.setting('devices.type', 'none')) != 'none':
-        lev.append(f"phone lane needed by {', '.join(ph)}: the lead runs phoney.py acquire (about {util._num(config.setting('devices.phoneGB', 4.5))} GB a lane, RAM gate) and boots one before any NOT_TESTED; NOT_TESTED phone-only only after a failed boot or for hardware the emulator lacks")
+        lev.append(f"phone lane needed by {', '.join(ph)}: the lead runs phoney.py acquire (about {util._num(util.fparam('gate.kindGB.emulator'))} GB a lane, RAM gate) and boots one before any NOT_TESTED; NOT_TESTED phone-only only after a failed boot or for hardware the emulator lacks")
     pools = [f'{k} x{v}' for k, v in pool.items()]
     if any(v > 1 for v in pool.values()):
         lev.append(f"parallel testers: {', '.join(pools)} (free RAM and seats; max {max_pool} a lane)")

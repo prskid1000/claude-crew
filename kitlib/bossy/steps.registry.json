@@ -86,7 +86,6 @@
   "steps.docs.goals": { "flow": "dev", "order": 30, "label": "goals doc", "stage": "goals", "class": "a", "default": "on", "modes": ["on", "off"], "alias": "docs.testingDocs", "aliasMap": { "none": "off" }, "reads": ["kitlib/crafty/lib/process_gates.py", "kitlib/crafty/devtools.py", "workflows/buildy.js"], "group": "Docs" },
   "docs.codeSink": { "class": "a", "default": "attach", "modes": ["none", "attach", "drive"], "reads": ["kitlib/crafty/lib/task_files.py"], "group": "Docs" },
   "deploy.ssh.sudo": { "class": "a", "default": false, "type": "boolean", "reads": ["kitlib/pokey/lib/deployed.py"], "group": "Deploy" },
-  "devices.phoneGB": { "class": "a", "default": 4.5, "type": "number", "reads": ["kitlib/bossy/lib/testplan.py"], "group": "Devices" },
   "devices.snapshotSave": { "class": "a", "default": false, "type": "boolean", "reads": ["kitlib/phoney/lib/config.py"], "group": "Devices" },
   "media.stt.maxConcurrent": { "class": "a", "default": 1, "type": "number", "reads": ["kitlib/crafty/lib/video.py"], "group": "Media" },
   "process.humanDocUiOnly": { "class": "a", "default": true, "type": "boolean", "reads": ["kitlib/crafty/devtools.py"], "group": "Process" },

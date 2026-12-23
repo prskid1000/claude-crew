@@ -40,8 +40,16 @@ def test_clock_since_ticks(monkeypatch):
     assert clock.MIN < clock.parse('1900-01-01T00:00:00Z')
 
 
-def test_paths_glob_tree(tmp_path):
+def test_paths_glob_tree(tmp_path, monkeypatch):
     from _kit import paths
+    exe = tmp_path / 'Google' / 'Chrome' / 'Application' / 'chrome.exe'
+    exe.parent.mkdir(parents=True)
+    exe.write_text('')
+    monkeypatch.setenv('CHROME_PATH', str(tmp_path / 'none'))
+    monkeypatch.setenv('ProgramFiles', str(tmp_path))
+    assert paths.find_browser() == osp.join(str(tmp_path), 'Google', 'Chrome', 'Application', 'chrome.exe')   # one list: report pdf + pokey
+    monkeypatch.setenv('CHROME_PATH', str(exe))
+    assert paths.find_browser() == str(exe)   # CHROME_PATH first
     import re
     m = lambda g, p, ci=False: bool(re.match(paths.glob_rx(g, ci), p))
     assert m('src/**/*.py', 'src/a/b/c.py') and m('src/**/*.py', 'src/c.py') and not m('src/*.py', 'src/a/c.py')

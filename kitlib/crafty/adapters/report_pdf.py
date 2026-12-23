@@ -2,21 +2,13 @@
 """Report adapter pdf: reports.type pdf = the HTML printed by a headless Chrome / Chromium / Edge (or reports.pdfCommand with
 {in} {out}), kept like markdown. Loaded by devtools.py from kitlib/crafty/adapters/.
 
-Sections: L13-19 find_browser · L22-24 _browser · L27-46 publish · L49-77 keywords · L80-120 selftest · L123-128 register"""
-import os, shutil, sys
+Sections: L14-16 _browser · L19-38 publish · L41-69 keywords · L72-112 selftest · L115-119 register"""
+import os, sys
 from pathlib import Path
 from kitbag import kit_param, run   # devtools.py put the kitbag folder on sys.path
+from _kit.paths import find_browser   # the kit's one browser list (pokey browser.CHROME too)
 
 dt = None
-
-
-def find_browser():
-    """The kit's one Python list of a local Chrome / Edge / Chromium (devtools_render.py mmdc_setup too; JS: pokey/lib/browser.py CHROME); '' = none."""
-    pf = [os.environ.get(v) for v in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA') if os.environ.get(v)]
-    win = [os.path.join(x, *y) for x in pf for y in (('Google', 'Chrome', 'Application', 'chrome.exe'), ('Microsoft', 'Edge', 'Application', 'msedge.exe'))]
-    names = [shutil.which(n) for n in ('chrome', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'msedge')]
-    mac = [f'/Applications/{a}.app/Contents/MacOS/{a}' for a in ('Google Chrome', 'Microsoft Edge', 'Chromium')]
-    return next((b for b in [os.environ.get('CHROME_PATH')] + win + names + mac if b and os.path.isfile(b)), '')
 
 
 def _browser():
@@ -125,4 +117,3 @@ def register(module):
     global dt
     dt = module
     dt.ADAPTERS['report']['pdf'] = {'publish': publish, 'selftest': selftest, 'evidence': dt.kept_evidence, 'tags': 'PDF /Keywords'}
-    dt.find_browser = find_browser

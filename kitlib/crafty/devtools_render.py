@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-586 render · L589-1121 spec
+# Sections: L6-586 render · L589-1122 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -771,7 +771,8 @@ def mmdc_setup():
     npm, d = shutil.which('npm'), os.path.join(kit_path('tools', create=True), 'mmdc')
     if not npm:
         raise SystemExit('spec setup: npm is not on PATH (install Node.js); diagrams stay Mermaid source blocks')
-    exe = globals().get('find_browser', lambda: '')()   # adapters/report_pdf.py: the kit's one Python browser list
+    from _kit.paths import find_browser   # the kit's one browser list
+    exe = find_browser()
     os.makedirs(d, exist_ok=True)
     r = subprocess.run([npm, 'install', '--prefix', d, '--no-audit', '--no-fund', f'@mermaid-js/mermaid-cli@{MMDC_PIN}'], capture_output=True, text=True,
                        errors='replace', timeout=600, env={**os.environ, **({'PUPPETEER_SKIP_DOWNLOAD': '1'} if exe else {})})

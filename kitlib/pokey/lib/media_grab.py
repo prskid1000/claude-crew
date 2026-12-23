@@ -19,9 +19,9 @@ def grab(url, mode, a3, a4):
     if not b.CHROME:   # browser.py: the kit's one Chrome / Edge list (CHROME_PATH first)
         return {'error': 'no Chrome/Edge found; set CHROME_PATH'}, 1
     profile = ep.quiet_profile(tempfile.mkdtemp(prefix='media-grab-', dir=b.kit_path('tmp', create=True)))   # arch-ok: dir= is <runtime>/tmp, never the OS temp
-    ctx = None
+    ctx, view = None, b.browser_opts(None)   # the UI checks' viewport (browser defaults, then the browser block)
     try:
-        ctx = ep.playwright().chromium.launch_persistent_context(profile, executable_path=b.CHROME, headless=True, viewport={'width': 1366, 'height': 768},
+        ctx = ep.playwright().chromium.launch_persistent_context(profile, executable_path=b.CHROME, headless=True, viewport={'width': view['width'], 'height': view['height']},
                                                                  args=[*b.QUIET_ARGS, '--mute-audio', '--autoplay-policy=no-user-gesture-required'])
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         seen = []
