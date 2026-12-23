@@ -436,8 +436,8 @@ def check_script_faults(a, verb=None):
                     return ch_deny
             if s_at >= 0 and py_arg in words and (ks := bare_kit_script(py_f, cwd if cwd == cwd0 else '')) and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
                 jv_ed.append((cw[0], cw[1], ks, f'{py_arg} is a kit script: {ks} runs (script-fault path-missing)'))   # step prompts name kit scripts bare after the first full path
-            if (py_f.lower().endswith('.py') and ('/' in py_f or cwd and cwd != cwd0 and _alone(raw, raw.find(py_arg))
-                                                       and not re.search(r'\|\||(?<![&>|])[&|](?![&|>])', raw[:raw.find(py_arg)]))   # a bare name right after its cd (faults 2026-12-23); cd a || cd b, cd a &, cd a |: cwd unknown
+            if (py_f.lower().endswith('.py') and ('/' in py_f or cwd and cwd != cwd0 and _alone(raw, raw.rfind(py_arg))
+                                                       and not re.search(r'\|\||\|&|\$\(|`|(?<![&>|])[&|](?![&|>])', raw[:raw.rfind(py_arg)]))   # a bare name right after its cd (faults 2026-12-23); cd a || cd b, cd a &, cd a |: cwd unknown
                     and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
                     and not any(re.match(r'-(?:$|[bBdEiIOqsSuvx]*[mc])', w) for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
                 py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not is_rooted(py_f) else '')

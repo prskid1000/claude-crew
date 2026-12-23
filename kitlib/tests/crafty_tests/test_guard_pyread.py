@@ -34,6 +34,9 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     mid = plus.replace("open(n +", "open('run' + n +").replace("'run1'", "'1'")   # <text> + n + <text>
     assert gs.py_file_read(mid % '1', str(tmp_path), '') is None and 'run2.json' in gs.py_file_read(mid % '2', str(tmp_path), '')['deny']
     assert gs.py_file_read(plus % 'run2' + "    if d['scores']: break\n", str(tmp_path), '') is None   # may stop before run2
+    assert 'run2.json' in gs.py_file_read(plus.replace("'run1', '%s'", "'run2', 'run1'") + "    break\n", str(tmp_path), '')['deny']   # the first file is read for sure
+    (tmp_path / 'v1.10.json').write_text('{"scores": 1}', encoding='utf-8')
+    assert gs.py_file_read(plus % 'v1.10', str(tmp_path), '') is None   # a dotted stem is no file name
     two = "import json\nfor i in (1, 2):\n    pass\nfor f in ['run1.json', 'run2.json']:\n    d = json.load(open(f))\n    print(f, d['scores'])\n"
     assert 'run2.json' in gs.py_file_read(two, str(tmp_path), '')['deny']   # a loop that opens nothing comes first
     assert gs.py_file_read("import json\nfor r in (1, 2):\n    print(r)\nd = json.load(open(f'run{r}.json'))\nprint(d['body'])\n", str(tmp_path), '') is None   # an open after the loop: the last item only
@@ -427,7 +430,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     assert 'holds: real.py' in run(bare % 'missing') and run(bare % 'real') is None
     assert run((bare % 'missing').replace('&& ', '&& python real.py && ')) is None   # an earlier step may write it
     for ok in (f"cd {sub.as_posix()} && python - out.py <<'EOF'\nprint(1)\nEOF", f'cd {sub.as_posix()} && python -mpytest test_x.py',
-               f'cd {sub.as_posix()} || cd {tmp_path.as_posix()}; python real.py', f'cd {sub.as_posix()} & python x.py'):   # an argument, -m, a cwd not known
+               f'cd {sub.as_posix()} || cd {tmp_path.as_posix()}; python real.py', f'cd {sub.as_posix()} & python x.py',
+               f'cd {sub.as_posix()} |& python x.py', f'cd {sub.as_posix()} && ls x.py || ./gen.sh; python x.py'):   # an argument, -m, a cwd not known, a step that makes it
         assert run(ok) is None, ok
     nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
     assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None and 'nearest' in run('cd . 2>&1 && ' + nm)   # a missing folder on the way; an earlier step may make it

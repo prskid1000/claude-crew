@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1229 json walk"""
+Sections: L12-1231 json walk"""
 import fnmatch, glob, json, os, re
 
 from _kit import paths
@@ -978,11 +978,13 @@ def py_loop_files(code):
                                        lambda c: f"open(f'{c['a'] or ''}{{{v}}}{c['b']}'", src[m.end():])   # open('e/' + n + '.json') read as its f-string (faults 2026-12-23)
         op = list(re.finditer(rf'\bopen\(\s*(?:{v}|f([\'"])(?P<t>[^\'"\r\n{{}}]*\{{{v}\}}[^\'"\r\n{{}}]*)\1)(?=\s*[,)])', code))
         if len(op) == 1 and m.end() < op[0].start() < _loop_end(code, m) and not re.search(rf'\b{v}\s*=(?!=)', code) \
-                and not re.search(r'\bbreak\b', code[m.end():_loop_end(code, m)]) and (op[0].group('t') or all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items)):
+                and (op[0].group('t') or all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items)):
             break   # the first loop whose own open reads its name (a loop over numbers before it opens nothing)
     else:
         return []
     o, out = op[0], []
+    if re.search(r'(?m)(?:^|[:;])[ \t]*break\b', code[m.end():_loop_end(code, m)]):
+        items = items[:1]   # it may stop early: only the first file is certain
     for q, x, n in items:   # the source's own quoting: a path keeps its backslashes as written
         lit = o.group(1) + o.group('t').replace('{' + v + '}', x or n) + o.group(1) if o.group('t') else q + x + q
         out.append(code[:m.start()] + f"{m.group('ind')}{v} = {q + x + q if q else n}\n{m.group('ind')}if 1:" + code[m.end():o.start()] + f'open({lit}' + code[o.end():])
@@ -1091,7 +1093,7 @@ def py_file_read(code, dir_, raw, args=()):
     loops = []
     if not re.search(r'([\'"])[wax]\+?b?\1', code, re.I):
         for lm in re.finditer(r'\bfor\s+(?P<v>\w+)\s+in\s*[\[(](?P<l>[^\])\r\n]*)[\])]', code):   # for f in ['a.json', ...]: open(f)
-            if re.search(rf'\bopen\(\s*{lm.group("v")}\b', code, re.I):
+            if re.search(rf'\bopen\(\s*{lm.group("v")}\s*[,)]', code, re.I):   # open(n + '.json'): n is no file name
                 loops += [m.group('f') for m in re.finditer(r'([\'"])(?P<f>[^\'"{}$*?%]+\.\w{2,5})\1', lm.group('l'))]
         for lm in re.finditer(r'\bfor\s+(?P<v>\w+)\s+in\s+sys\.argv\[\s*1\s*:\s*\]', code):   # for f in sys.argv[1:]: open(f) (faults 2026-12-14)
             if re.search(rf'\bopen\(\s*{lm.group("v")}\s*[,)]', code) and not re.search(r'\bif\b', code):   # a bare open(f) over every word
