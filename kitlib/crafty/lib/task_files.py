@@ -1,6 +1,6 @@
 """Task text gaps, track lines, kit key ids, task order and linked files (moved from task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-239 order · L242-403 files"""
+Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-239 order · L242-382 files"""
 import contextlib, io, os, re
 import os.path as osp
 
@@ -270,35 +270,14 @@ def assert_code(kind, text, ref='', target='tracker'):
 
 
 def send_code_file(id, file, text=''):
-    """tracker attach <task> <file>: docs.codeSink attach | drive | none (Drive only per reports.share domain:<d>)."""
-    import json
-    from _kit.proc import python_exe, run_exe
+    """tracker attach <task> <file>: docs.codeSink attach | drive | none; tracker.attach_or_link falls back to Drive, then a text comment."""
     if not osp.isfile(file):
         raise RuntimeError(f'tracker attach: no such file {file}')
-    sink, leaf, dry = _s((tracker.hook('get_step') or setting)('docs.codeSink')),osp.basename(file), bool(tracker.DRY)
+    sink, leaf = _s((tracker.hook('get_step') or setting)('docs.codeSink')), osp.basename(file)
     if sink == 'none':
         raise RuntimeError(f'tracker attach refused: docs.codeSink none: keep {leaf} in the repo and link it')
-    if sink == 'attach' and tracker.tr_can('attach') and not dry:
-        try:
-            return tracker.add_attachment(id, file, text)
-        except Exception as e:
-            _warn(f'tracker attach: {leaf} not attached ({tracker.tr_short(str(e))}): Drive next (docs.codeSink)')
-    sh = _s(setting('reports.share', ''))
-    if not re.match(r'^domain:.', sh, re.I):
-        raise RuntimeError(f"tracker attach: {leaf} not on Drive: reports.share is '{sh or 'anyone (default)'}'; code is shared only to the org domain: ASK set reports.share domain:<org domain>")
-    r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'code {id}', osp.abspath(file), '--type', 'gdocs',   # param-ok: hang bound
-                               '--key', f'{id}:code'] + (['--dry-run'] if dry else []), timeout=300)
-    dv = (_s(r.out) + _s(r.err)).strip()
-    try:
-        url = _s(_d(_d(json.loads(dv.splitlines()[-1]).get('files')).get(leaf)).get('link'))
-    except (ValueError, IndexError, AttributeError):
-        url = ''
-    if not url:
-        raise RuntimeError(f'tracker attach: {leaf} not on Drive either: {tracker.tr_short(dv)}')
-    if dry:
-        return f'dry run: would attach {leaf} to {id} via Drive ({url}), then comment its link; nothing uploaded'
-    tracker.add_comment(id, f"{text + ' ' if text else ''}[{leaf}]({url})", 'comment-code')
-    return f'attached {leaf} to {id} via Drive: {url}'
+    r = tracker.attach_or_link(id, file, text, 'comment-code', native=sink == 'attach')
+    return {'attached': f'attached {leaf} to {id}', 'drive': f'attached {leaf} to {id} via Drive (comment links it)'}.get(r['how'], f"{leaf} not attached to {id} ({r['why']}): comment posted")
 
 
 def tracker_image_file(url, file, auth=None, auth_rx='^$', follow_rx='^$'):
