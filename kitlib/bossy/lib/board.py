@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-394 helpers · L397-609 check · L612-689 verbs · L692-798 handoffs"""
+Sections: L18-397 helpers · L400-613 check · L616-693 verbs · L696-802 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -56,10 +56,13 @@ def norm(p):
     """A path claim: full path, lowercased, no trailing slash; a plain claim (phone, port) only lowercased."""
     if not p:
         return ''
+    return full(p).lower()
+
+
+def full(p):
+    """A path claim as its full path ('.' too: a row is read from other folders); a plain claim as it is."""
     p = str(p)
-    if re.search(r'[\\/]|^[A-Za-z]:', p):
-        return osp.normpath(osp.abspath(p)).rstrip('\\/').lower()
-    return p.lower()
+    return osp.normpath(osp.abspath(p)).rstrip('\\/') if re.search(r'[\\/]|^[A-Za-z]:|^\.\.?$', p) else p
 
 
 def _claims(x):
@@ -577,7 +580,8 @@ def _msg(a, d, stale):
         return 2
     from bossy.lib import supervise_report
     from crafty.lib import task_items
-    to = task_items.resolve_agent_alias(to)
+    if not any(e.get('agent') == to and e.get('status') != 'left' for e in rows()):   # a live id wins over an old alias of the same name
+        to = task_items.resolve_agent_alias(to)
     if kind not in MSG_KINDS:
         print(f"board msg: -Kind '{kind}' unknown ({', '.join(MSG_KINDS)})")
         return 2
@@ -634,8 +638,8 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
         return 0
     d, stale = board_dir(), util.fparam('idle.beatMinutes')
     from bossy.lib.decide import contracts_name   # the rendered name, as decide ask writes it
-    a = dict(agent=agent, area=area, items=list(items or []), worktrees=list(worktrees or []), run=run, contracts=contracts_name(contracts), session=session,
-             status=status, worktree=worktree, resume=resume, type=type_, to=to, text=text, all=all_, model=model, tool=tool, handoff=handoff,
+    a = dict(agent=agent, area=area, items=list(items or []), worktrees=[full(w) for w in config.split_list(worktrees or [])], run=run, contracts=contracts_name(contracts), session=session,
+             status=status, worktree=full(worktree), resume=resume, type=type_, to=to, text=text, all=all_, model=model, tool=tool, handoff=handoff,
              wait=wait, force=force, kind=kind, ref=ref, decision=decision, reason=reason, ctx=ctx, subject=subject)
     if action == 'join':
         return _join(a, d, stale)

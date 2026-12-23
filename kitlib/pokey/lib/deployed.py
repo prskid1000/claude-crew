@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-227 probe · L230-649 kinds · L652-1046 deployed"""
+Sections: L20-83 helpers · L86-227 probe · L230-659 kinds · L662-1056 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -364,9 +364,19 @@ def cmd_deploy(a, v=''):
     return {'note': 'command.deploy failed or timed out'} if host.LAST_FAILED else {'id': _s(o).strip() or 'command.deploy'}
 
 
+def cmd_restart(a, v=''):
+    """Run deploys[].command.restart: its answer; {skip} without one; raises when it failed (an empty answer read as RESTARTED)."""
+    if not _g(_g(a['d'], 'command'), 'restart'):
+        return {'skip': True}
+    host.LAST_FAILED = None
+    o = _cmd(a['d'], 'restart', {'service': _s(a.get('service'))})
+    if host.LAST_FAILED:
+        raise RuntimeError(f'command.{host.LAST_ERROR}')
+    return o
+
+
 adapters.register('deploy-kind', 'command', {   # adapter:deploy-kind/command
-    'isDeployed': _cmd_is_deployed, 'lastDeploy': _cmd_last, 'isRunning': _cmd_running,
-    'restart': lambda a, v: _cmd(a['d'], 'restart', {'service': _s(a.get('service'))}),
+    'isDeployed': _cmd_is_deployed, 'lastDeploy': _cmd_last, 'isRunning': _cmd_running, 'restart': cmd_restart,
     'deploy': cmd_deploy,
     'plan': lambda a, v: f"deploys[].command.deploy runs (bossy.py deploy run -To {_s(_g(a['d'], 'target'))})"})
 
