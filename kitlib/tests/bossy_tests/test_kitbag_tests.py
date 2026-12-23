@@ -59,6 +59,25 @@ def test_history_stats_tiers_stable_areas_only(tmp_path, monkeypatch):
     assert s['tier'] == ['foo'] and s['kept'] == {'bar': 'holds a guard test'} and [f['area'] for f in s['fix']] == ['baz']
 
 
+def test_history_by_day_groups_runs_by_local_day():
+    """Each run counts on its own local day (midnight opens a day); a crashed area without a failed check is one failure, one with
+    its failed check no second one; the class table is as of the day's end."""
+    mid = datetime.datetime.combine(NOW.astimezone().date(), datetime.time()).astimezone()
+    before, now = mid - datetime.timedelta(microseconds=1), mid + datetime.timedelta(hours=5)
+    by_a = {'foo': [(mid - datetime.timedelta(days=9), 't0', False, 60), (before, 't1', True, 60), (mid, 't1', False, 120)],
+            'bar': [(before, 't1', False, None), (mid, 't2', True, 30)]}
+    by_c = {'c1': [(before, 't1', True, 1.0), (mid, 't1', False, 1.0)]}
+    out, week = t.by_day(by_a, by_c, {'runs': 2, 'days': 2}, now, {'c1': 'foo'})
+    y, d = (x.date().isoformat() for x in (before, mid))
+    short = lambda r: [r[k] for k in ('runs', 'areas', 'min', 'failed', 'flaky', 'slow')]
+    assert list(out) == [y, d]   # the run of 9 days ago and days without a run: no row
+    assert short(out[y]) == [1, 2, 1.0, 1, 0, [['foo', 1.0], ['bar', 0.0]]]   # failed: area bar
+    assert short(out[d]) == [1, 2, 2.5, 1, 1, [['foo', 2.0], ['bar', 0.5]]]   # failed: check c1 alone; foo passed and failed on t1
+    assert short(week) == [2, 4, 3.5, 2, 1, [['foo', 3.0], ['bar', 0.5]]]
+    assert out[y]['cls']['checks']['young']['n'] == 1 and out[d]['cls']['checks']['flaky'] == {'n': 1, 's': 1.0}
+    assert t.by_day({}, {}, {'runs': 2, 'days': 2}, now)[0] == {}
+
+
 def test_lint_test_real_flags_unmarked_spawning_tests():
     """TEST-REAL (owner 2026-12-04): run / git_kit / mysqld args or an entry() call without @pytest.mark.real; pytestmark covers a module;
     the lint's wide scan adds kit copies, subprocess / proc.git calls and one fixture or helper level (conftest's and helpers.py's too)."""
