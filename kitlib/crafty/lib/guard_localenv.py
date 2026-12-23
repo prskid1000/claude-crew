@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-962 private files ·
-  L965-1000 full-tests"""
+Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-965 private files ·
+  L968-1003 full-tests"""
 import os
 import re
 
@@ -730,7 +730,7 @@ def _cd_folders(text, cwd, first, full, left):
             lost = True
             continue
         there = os.path.abspath(full(to, cwd)) == first
-        made = bool(re.search(r'(?i)\b(?:mkdir|md|new-item)\b', text[:m.start()]))   # a new folder is not there yet: a cd .. from it counts
+        made = bool(re.search(r'(?i)\b(?:mkdir|md|new-item|install|init)\b', text[:m.start()]))   # a new folder is not there yet: a cd .. from it counts
         for b in out[:]:
             for d in _expand(full(to, b), left, False) or [] if re.search(r'[*?]', to) else [full(to, b)]:
                 d = os.path.abspath(os.path.dirname(d) if os.path.basename(d) == '.git' else d)
@@ -813,10 +813,11 @@ def _git_grep(text, bases, full, stores, lost=False):
 # started from it, in whatever words, reads no private file. This rule refuses undoing it and answers the usual forms before they run.
 _CL_SKIP = set('env command exec nohup time timeout sudo nice stdbuf xargs builtin do then else elif if while until ! { } ( )'.split())   # what follows them is the program
 _CL_RUN = set('npx bunx pnpx npm pnpm yarn bun start cmd powershell pwsh wsl eval coproc case start-job start-process saps invoke-command iex invoke-expression tmux screen script trap fish bash sh zsh dash ksh '   # ref-ok: typed commands
-              'source . setsid winpty parallel call watch su ssh alias'.split())   # programs that run the words or the text they are given; ref-ok: typed commands
+              'source . setsid winpty parallel call watch su ssh alias '
+              'register-scheduledtask new-scheduledtaskaction systemd-run wm''ic wt at crontab sch''tasks'.split())   # they run the words or text they are given; the last line's start it outside the shell, without the mark
 _CL_FREE = re.compile(r'(?i)(?:--version|-v|--help|-h|(?:mcp|plugin) list|auth status|doctor|update)(?:\s|$)')
 _CL_CODE = re.compile(r"""(?i)\b(?:run|popen|call|check_\w+|system|startfile|get(?:status)?output|spawn\w*|exec(?!ut)\w*|\w+_subprocess_\w+)\(""")
-_CL_UNDO = re.compile(r"""(?i)KIT_PRIVATE_READER["']?\s*=(?!=|["']?0)|(?:\bunset|\s-u|--unset|\bremove-item|\bexport\s+-n)[\s=][^;&|\n]*KIT_PRIVATE_READER|\benv\s+(?:-\S+\s+)*(?:-i|--ignore-env\w*)\s[^\n]*claude""")
+_CL_UNDO = re.compile(r"""(?i)KIT_PRIVATE_READER["']?\s*=(?!=|["']?0)|(?:\bunset|\s-u|--unset|\bremove-item|\bexport\s+-n|\b(?:declare|typeset)\s+\+x)[^;&|\n]*KIT_PRIVATE_READER|\benv\s+(?:-\S+\s+)*(?:-i|--ignore-env\w*)\s[^\n]*(?<!\.)claude""")
 
 
 def _claude_word(w):
@@ -877,7 +878,7 @@ def _claude_start(text):
                 if not re.search(r'claude|crafty\.py', bare(x)):
                     continue
                 y = re.sub(r"""(?<![<\w])\d*<\s*(?:"[^"]*"|'[^']*'|[^\s<]+)""", ' ', _no_targets(x))
-                y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)', ' ', y).lstrip('({! ')
+                y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)|^\s*\$[\w:]+\s*=\s*|^\s*(?:[\d*/,-]+\s+){5}', ' ', y).lstrip('({! ')
                 W, wrapped, k = [w for w in _words(y) if w], False, 0
                 while k < len(W) and (W[k].lower() in _CL_SKIP or re.match(r'\w+\+?=', W[k]) or wrapped and re.match(r'-|\d+(?:\.\d+)?[smhd]?$', W[k])):
                     k += 1 + (wrapped and bool(re.fullmatch(r'-[ugCkn]', W[k])))   # a flag's value
@@ -889,7 +890,7 @@ def _claude_start(text):
                     return ' '.join(W[-4:])[:80]
                 prog = re.sub(r'(?i)\.(?:exe|cmd|bat)$', '', re.split(r'[\\/]', W[0])[-1]).lower()
                 quoted = [(_words(m.group(0)) or [''])[0] for m in re.finditer(_g('QUOTED_RX'), x)]
-                fed = any(_PRIV_SHELL.search((_words(s) or [''])[0]) for s in st[i + 1:])   # a later stage runs what it prints
+                fed = any(_PRIV_SHELL.search(w := (_words(s) or [''])[0]) or w in ('at', 'crontab') for s in st[i + 1:])   # a later stage runs what it prints
                 if re.fullmatch(r'python[\d.]*|py|node|perl|ruby', prog):
                     codes += quoted
                     A = [w for w in W[1:] if w[:1] != '-'][:1] if prog == 'node' else []
@@ -909,6 +910,8 @@ def _claude_start(text):
                     continue
                 if W and (prog in _CL_RUN or fed) or prog in ('npx', 'npm'):
                     todo += [(q, deep + 1) for q in quoted if 'claude' in bare(q) and re.search(r'\s', q)]
+                if any(w.lower() in ('-t', 'where', 'which', 'pgrep', 'systemctl') and _claude_word(W[-1]) for w in W[:-1]):
+                    continue   # a session or service named claude
                 for j, w in enumerate(W):
                     kind = _claude_word(w.split('=', 1)[1] if prog == 'alias' and '=' in w else w)
                     if kind and not (kind == 'package' and any(_claude_word(v) == 'claude' for v in W[j + 1:])):   # npx -p <package> claude

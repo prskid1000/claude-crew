@@ -108,9 +108,9 @@ def private_name(f):
 def private_reader(j):
     """True for the coordinator (the main session, no agent) and a kitty: the only readers of a private file (owner 2026-12-23). Only the harness's own
     fields count (session_id, agent_id, agent_type, transcript_path: Claude Code 2.1.357 sets the agent fields in every subagent's payload), never an
-    environment variable, the command or a file; a payload without them, or a type it does not know, is no reader. KIT_PRIVATE_READER=0 only takes
-    the right away: a session started from an agent's shell (kit_admin.mark_shells) or by crafty.py local."""
-    if os.environ.get('KIT_PRIVATE_READER') == '0':
+    environment variable, the command or a file; a payload without them, or a type it does not know, is no reader. KIT_PRIVATE_READER, whatever
+    its value, only takes the right away: a session started from an agent's shell (kit_admin.mark_shells) or by crafty.py local."""
+    if 'KIT_PRIVATE_READER' in os.environ:
         return False
     j = j if isinstance(j, dict) else {}
     kind = j.get('agent_type')
@@ -136,13 +136,14 @@ def _files():
 def private_why(f, tier='values'):
     """The refusal of every tool: who may read it, and the route for this file."""
     env = f"python -X utf8 {gc.KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env"
+    mark = ' This session was started from an agent shell (KIT_PRIVATE_READER is set): start it from your own terminal.' if 'KIT_PRIVATE_READER' in os.environ else ''
     if tier == 'store':
-        return f'kit guard: {f} holds test logins and secrets (secrets.store): only the coordinator and kitty read it (rule private-file). {SECRET_WAYS}'
+        return f'kit guard: {f} holds test logins and secrets (secrets.store): only the coordinator and kitty read it (rule private-file). {SECRET_WAYS}{mark}'
     return (f'kit guard: this would show {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its keys, plain values and '
             f'<masked> secrets: Read it (the masked view comes back) or {env} show -File <file> [-Key <key>]; a key: {env} set -File <file> -Key <key> -Value <value> | '
             '-FromStore <secret name> | -FromFile <file>; a new one: cp its .env.example; a CLI that prints secrets: pipe it into env show -File -; '
             "git grep: name the commits, leave the file out (-- ':!<file>'). "
-            'Free: ls, test -f, stat, rm, git status / add. A value you need: ask the coordinator to use it, never for the value')
+            'Free: ls, test -f, stat, rm, git status / add. A value you need: ask the coordinator to use it, never for the value' + mark)
 
 
 def masked_copy(f):
