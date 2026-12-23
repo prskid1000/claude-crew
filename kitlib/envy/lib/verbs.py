@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
-  L123-409 verb helpers · L412-532 the verb · L535-778 verb bodies · L781-1215 service verb bodies · L1218-1238 entry verbs"""
+  L123-409 verb helpers · L412-533 the verb · L536-785 verb bodies · L788-1226 service verb bodies · L1229-1249 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -458,6 +458,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
         services = [service]
     if not config.env_names() and action != 'envs':
         raise RuntimeError('No local environments configured: add "localEnv": { "envs": { "<env>": { "services": [...] } } } to kit.local.json (see skills/crafty/references/configuration.md, localEnv).')
+    typed = env_name   # the label lookup below can turn a group name into lane 1's id
     if env_name:   # -Env takes the id or the shown name (shop·Kestrel, shop-kestrel)
         env_name = _from_lane_label(env_name)
     clash = list(lane_standard.test_port_clash() or [])
@@ -468,7 +469,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
         else:
             raise RuntimeError(m)
     names_all = config.env_names()
-    named, typed = _named_lane(env_name, names_all), env_name
+    named = _named_lane(env_name, names_all)
     if env_name:
         env_name = config.resolve_env_alias(env_name)
         lanes = config.lane_names(env_name) if lane else []
@@ -689,6 +690,8 @@ def _v_deploy(p):
     env_repos = config.env_repos(e)
     br, repo, heads = p['branch'], p['repo'], {}
     dirs = _head_dirs(p)
+    if dirs and repo and not p['dir_']:
+        raise RuntimeError(f'[{e}] -Branch HEAD deploys the repo of the current folder: leave out -Repo, or pass -Dir <your worktree>')
     if dirs:   # one worktree per repo (-Dir a,b), all on one branch or all detached
         dir_br, repo = {}, []
         for dd in dirs:
@@ -703,10 +706,11 @@ def _v_deploy(p):
             hit = next((r for r in env_repos.values() if osp.normcase(osp.abspath(_git(r['cfg'].get('checkout', ''), 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip() or '?')) == common), None)
             if not hit:
                 raise RuntimeError(f"[{e}] {dd} is not a worktree of a repo this env runs ({', '.join(env_repos)})")
-            if hit['name'] in heads:
-                raise RuntimeError(f"[{e}] -Dir names two worktrees of {hit['name']}: pass one per repo")
+            sha = _git(dd, 'rev-parse', 'HEAD').out.strip()
+            if heads.get(hit['name'], (sha,))[0] != sha:
+                raise RuntimeError(f"[{e}] -Dir names two commits of {hit['name']}: pass one worktree per repo")
             repo.append(hit['name'])
-            heads[hit['name']] = _git(dd, 'rev-parse', 'HEAD').out.strip()
+            heads[hit['name']] = (sha, dd)
             why = _slot_foreign(dd, state.AGENT)
             if why:
                 print(f'envy.py: [{e}] deploy refused: {why}', file=sys.stderr)
@@ -716,6 +720,8 @@ def _v_deploy(p):
         one = list(dict.fromkeys(dir_br.values()))
         if len(one) > 1:
             raise RuntimeError(f"[{e}] -Dir worktrees are on different branches ({'; '.join(f'{k}: {v}' for k, v in dir_br.items())}): one deploy per branch; deploy one -Dir per call")
+        if one[0] == 'HEAD' and state.AGENT == 'main':
+            raise RuntimeError(f'[{e}] a detached deploy needs -Agent <id>: its layer is named after the agent')
         br = one[0] if one[0] != 'HEAD' else f'detached/{state.AGENT}'   # the layer's name: the agent's next detached deploy replaces it
     if not br:
         raise RuntimeError('deploy needs -Dir <your worktree> or -Branch <branch>')
@@ -730,7 +736,7 @@ def _v_deploy(p):
         raise RuntimeError(f"[{e}] branch {br} not found in any repo of this env ({', '.join(env_repos)})")
     shas, mig = {}, {}
     for rn in targets:   # the commit at request time
-        sha = heads.get(rn) or code.resolve_ref(env_repos[rn]['cfg'].get('checkout'), br)
+        sha = heads.get(rn, ('',))[0] or code.resolve_ref(env_repos[rn]['cfg'].get('checkout'), br)
         if not sha:
             raise RuntimeError(f'[{e}] {br} not found in {rn}')
         shas[rn] = sha
@@ -738,8 +744,9 @@ def _v_deploy(p):
     rid = new_request(e, {'kind': 'deploy', 'branch': br, 'shas': shas, 'migrations': mig})
     _say(f"[{e}] deploy {br} ({', '.join(f'{k} @ {v[:9]}' for k, v in shas.items())}) queued as request {rid}")
     for rn in [k for k, v in mig.items() if v]:
+        ref = f'-Dir "{heads[rn][1]}"' if rn in heads else f'-Branch {br}'
         _say(f"[{e}]   {rn} MIGRATIONS: they change the shared local DB"
-             f"{'; the release mark keeps what their DDL destroys (envy.py migrations -Env ' + e + ' -Branch ' + br + ' lists the tables)' if db.marks_on(e) else ''}")
+             f"{'; the release mark keeps what their DDL destroys (envy.py migrations -Env ' + e + ' ' + ref + ' lists the tables)' if db.marks_on(e) else ''}")
     exit_request(wait_request(e, rid))
 
 
@@ -1072,6 +1079,10 @@ def _v_migrations(p):   # live migration layers, or the tables -Branch's migrati
     head, dirs = '', _head_dirs(p)
     if dirs and (not br or br.upper() == 'HEAD'):
         br, head = (_git(osp.abspath(dirs[0]), 'rev-parse', *a, 'HEAD').out.strip() for a in (['--abbrev-ref'], []))
+        if not head:
+            raise RuntimeError(f'[{e}] {dirs[0]} is not a git worktree: run it inside one, or pass -Dir <your worktree>')
+        if br == 'HEAD' and len(dirs) > 1:
+            raise RuntimeError(f'[{e}] detached worktrees: pass one -Dir per call')
     if not br:
         for rn in st['release']['repos']:
             for l in [l for l in state.layers(st, rn) if l.get('migrations')]:

@@ -647,9 +647,9 @@ def test_has_migrations_compares_the_moved_target_with_the_live_sha(monkeypatch)
 
 @pytest.mark.real
 @pytest.mark.parametrize('route', ['dir', 'cwd'])
-def test_deploy_head_is_the_commit_of_the_callers_worktree(monkeypatch, tmp_path, route):
+def test_deploy_head_is_the_commit_of_the_callers_worktree(monkeypatch, tmp_path, capsys, route):
     """HEAD of a detached worktree is that worktree's commit, never origin/HEAD (= main); its layer is no branch gone from origin."""
-    from envy.lib import code, config, lane_standard, state, verbs
+    from envy.lib import code, config, db, lane_standard, state, verbs
     d, _ = _repo(tmp_path, 'topic')
     git(d, 'remote', 'set-head', 'origin', 'main')
     wt = tmp_path / 'detached'
@@ -676,23 +676,39 @@ def test_deploy_head_is_the_commit_of_the_callers_worktree(monkeypatch, tmp_path
     monkeypatch.setattr(code, 'has_migrations', lambda *a: asked.append(a[2]))
     verbs._v_migrations({'e': 'e1', **({'branch': None, 'dir_': str(wt)} if route == 'dir' else {'branch': 'HEAD', 'dir_': None})})
     assert asked == [sha]
+    (wt / 'sub').mkdir()
+    monkeypatch.setattr(code, 'has_migrations', lambda *a: True)
+    monkeypatch.setattr(db, 'marks_on', lambda e: True)
+    capsys.readouterr()
+    verbs._v_deploy({'e': 'e1', 'repo': [], 'branch': None, 'dir_': f"{wt / 'sub'},{wt}"})   # two folders of one worktree: one commit
+    assert sent[-1]['shas'] == {'r': sha} and f'migrations -Env e1 -Dir "{wt}"' in capsys.readouterr().out
+    for verb, args, why in ((verbs._v_deploy, {'dir_': f'{wt},{d}'}, 'two commits'), (verbs._v_deploy, {'branch': 'HEAD', 'repo': ['r']}, 'leave out -Repo'),
+                            (verbs._v_migrations, {'dir_': f'{wt},{d}'}, 'one -Dir per call'), (verbs._v_migrations, {'dir_': str(tmp_path)}, 'not a git worktree')):
+        with pytest.raises(RuntimeError, match=why):
+            verb({'e': 'e1', 'repo': [], 'branch': None, 'dir_': None, **args})
+    monkeypatch.setattr(state, 'AGENT', 'main')
+    with pytest.raises(RuntimeError, match='needs -Agent'):
+        verbs._v_deploy({'e': 'e1', 'repo': [], 'branch': None, 'dir_': str(wt)})
 
 
-@pytest.mark.parametrize('env, lane, ok', [('shop-b', 1, False), ('shop-a', 2, False), ('shop-b', 2, True), ('shop', 2, True)])
-def test_env_and_lane_naming_different_envs_are_refused(monkeypatch, env, lane, ok):
+@pytest.mark.parametrize('label', [False, True])
+@pytest.mark.parametrize('env, lane, ok', [('shop-b', 1, False), ('shop-a', 2, False), ('shop2', 1, False), ('shop-b', 2, True), ('shop2', 2, True), ('shop', 2, True)])
+def test_env_and_lane_naming_different_envs_are_refused(monkeypatch, env, lane, ok, label):
     """-Env <lane id> with another lane's -Lane stops before a lane is picked; -Env <group> -Lane <k> still pins lane k."""
     from envy.lib import config, lane_standard, shared_builds, verbs
     cfg = {'shop-a': {'group': 'shop', 'lane': 1}, 'shop-b': {'group': 'shop', 'lane': 2}}
     monkeypatch.setattr(config, 'le', lambda: {'envs': cfg})
     monkeypatch.setattr(config, 'env_names', lambda: list(cfg))
-    monkeypatch.setattr(config, 'ENV_ALIAS', {'shop': 'shop-a'})
+    monkeypatch.setattr(config, 'ENV_ALIAS', {'shop': 'shop-a', 'shop2': 'shop-b'})
+    if label:   # laneIds nn: the label lookup turns the group name into lane 1's id
+        monkeypatch.setattr(verbs, '_from_lane_label', lambda n: 'shop-a' if n == 'shop' else n)
     monkeypatch.setattr(config, 'load_adapters', lambda: None)
     monkeypatch.setattr(lane_standard, 'test_port_clash', lambda: [])
 
-    def picked(*a, **k):
-        raise RuntimeError('picked')
+    def picked(e, agent, k, *a, **kw):
+        raise RuntimeError(f'picked {config.lane_names(e)[k - 1]}')
     monkeypatch.setattr(shared_builds, 'select_lane', picked)
-    with pytest.raises(cli.Stop, match='picked' if ok else 'shop-a.*shop-b|shop-b.*shop-a'):
+    with pytest.raises(cli.Stop, match='picked shop-b' if ok else 'shop-a.*shop-b|shop-b.*shop-a'):
         verbs.localenv('use', env_name=env, lane=lane, agent='ag')
 
 
