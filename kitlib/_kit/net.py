@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-190 net · L193-292 http
+Sections: L16-48 exe · L51-194 net · L197-297 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -75,9 +75,13 @@ def net_timeout(cli=''):
     return int(param('net.timeoutSec', None, cli))
 
 
-def net_exe(exe, args=(), bucket='', env=None):
-    """Run executable bounded by net.timeoutSec per CLI/bucket, applying 1.5x backoff after timeouts; env: the child's whole env."""
+def net_exe(exe, args=(), bucket='', env=None, limit=None):
+    """Run executable bounded by net.timeoutSec per CLI/bucket, applying 1.5x backoff after timeouts; env: the child's whole env;
+    limit: the call's own seconds, never learned from."""
     global _BACKOFF
+    if limit:
+        net_count()
+        return run_exe(exe, args, limit, env=env)
     from .params import add_obs
     cli = bucket or osp.splitext(osp.basename(exe))[0].lower()
     t0 = net_timeout(cli)
@@ -278,7 +282,8 @@ def run_command(kind, commands, verb, a):
         return None
     t = split_command(line, a)
     once = verb == 'deploy'   # its output is the script's own: a refused health check is no proof that nothing ran
-    r = net_exe(t[0], t[1:]) if once else retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish', verb, re.I)))
+    from .params import param
+    r = net_exe(t[0], t[1:], limit=int(param('deploy.sshDeployTimeoutSec'))) if once else retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish', verb, re.I)))
     if r.code:
         _fail(f'{verb} exit {r.code}: {r.err}')
         logging.warning('%s (command) %s failed (exit %s): %s', kind, verb, r.code, r.err)

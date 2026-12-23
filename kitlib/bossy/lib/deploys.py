@@ -486,9 +486,9 @@ def deploy_restart(targets, service='', wait_minutes=None, recheck_seconds=None,
                 continue
         if d and kd != 'ssh' and cmd_r.get('restart'):
             try:
-                o = deployed._cmd(d, 'restart', {'service': service})
-            except Exception:
-                print(f'FAILED deploy restart {t}: command.restart failed')
+                o = deployed.cmd_restart({'d': d, 'service': service})
+            except Exception as e:
+                print(f'FAILED deploy restart {t}: {e}')
                 return 1
             log.write_log('deploy-log', 'restart', {'target': t, 'services': config.split_list([service]), 'gated': False, 'kind': f'{kd} command.restart'})
             print(f'RESTARTED {t} (deploy kind {kd}, command.restart): {o}')

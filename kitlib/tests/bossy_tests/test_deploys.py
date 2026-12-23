@@ -321,8 +321,11 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     os.remove(rf)
     from _kit import net
     from _kit.proc import ExeResult
-    tries = []
+    tries, limits = [], []
+    monkeypatch.setattr(net, 'run_exe', lambda x, a=(), t=None, **k: limits.append(t) or ExeResult(0, 'ok', ''))
+    monkeypatch.setenv('KIT_PARAM_DEPLOY_SSHDEPLOYTIMEOUTSEC', '1234')
     row = {'target': 'env-x', 'command': {'deploy': 'x y'}}
+    assert deployed.cmd_deploy({'d': row, 'mrs': []}) == {'id': 'ok'} and limits == [1234]   # its own limit, not the network one
     for r, want in ((ExeResult(-1, '', 'timed out', timed_out=True), ['note']), (ExeResult(1, '', 'connection refused'), ['note']), (ExeResult(1, '', 'http 429'), ['note']), (ExeResult(0, '', ''), ['id'])):
         tries.clear()
         monkeypatch.setattr(net, 'net_exe', lambda x, a=(), r=r, **k: tries.append(x) or r)
@@ -338,6 +341,21 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     ask('svc!4', 'svc!5')
     ask('svc!4', run='r2')
     assert reqs() == [('r1', ['svc!4', 'web!4']), ('r1', ['svc!5']), ('r2', ['svc!4'])]
+
+
+def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, capsys):   # deploys.deploy_restart, both command routes
+    from _kit import net
+    from _kit.proc import ExeResult
+    from bossy.lib import deploys
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [
+        {'target': 'a', 'command': {'restart': 'x'}}, {'target': 'b', 'branch': 'stg', 'job': 'j', 'command': {'restart': 'x'}}, {'target': 'c', 'command': {'deploy': 'x'}}]}]})
+    for r, code, word in ((ExeResult(1, '', 'unit not found'), 1, 'FAILED'), (ExeResult(0, 'ok', ''), None, 'RESTARTED')):
+        monkeypatch.setattr(net, 'net_exe', lambda x, a=(), r=r, **k: r)
+        for t in 'ab':
+            assert deploys.deploy_restart([t]) == code
+            o = capsys.readouterr().out
+            assert o.startswith(word) and ('unit not found' in o) == (code == 1), o
+    assert deploys.deploy_restart(['c']) == 2 and 'RESTARTED' not in capsys.readouterr().out   # no restart line: nothing ran
 
 
 def test_split_modules_reexport():   # KA8-73b move: old deploys callers reach the intest, plan and supervise names

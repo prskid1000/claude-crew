@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L38-370 rules · L373-558 diff checks · L561-805 context · L808-880 verb · L883-1082 selftest · L1085-1211 areas"""
+Sections: L37-370 rules · L373-558 diff checks · L561-805 context · L808-880 verb · L883-1083 selftest · L1086-1212 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
@@ -32,7 +32,6 @@ PHASES = {}   # phase -> seconds this run: the timing line + calls log precheck-
 WIP =re.compile(r'(?i)^(wip|chore\(wip\))[:(]|released with uncommitted work')
 BAD_MARK = re.compile(r'(❌|✗|:x:)\s*\**\s*PASS\b|(✅|✔|:white_check_mark:)\s*\**\s*FAIL\b')
 DOC_ONLY = re.compile(r'(?i)\.(md|txt|rst|adoc)$')
-OWNER_WORD = re.compile(r'(?i)\bowner word\b')
 
 
 # ---- rules: each (ctx) -> [(code, problem, fix)]; ctx holds the texts and git facts, no I/O here
@@ -219,7 +218,8 @@ def r_loop(c):
         return [('LOOP', 'no local loop checkpoint for this task', redo)]
     if not ok:
         return [('LOOP', f'the last local loop is not PASS ({c.get("loopEv", "")[:100]})', 'fix and ' + redo)]
-    if OWNER_WORD.search(c.get('loopEv') or ''):   # checkpoint -Step loop -Evidence "PASS owner word: <their words>": any head
+    from crafty.lib.checkpoint import owner_passed
+    if owner_passed(c.get('loopEv')):   # any head
         return []
     if not head and mr_head and c.get('codeFiles'):
         return [('LOOP', 'the loop PASS checkpoint has no head (written without -Dir): its code state is unknown', redo)]
@@ -921,7 +921,8 @@ def selftest():
     ex('LOOP: none, not PASS, and code changed after the PASS head', all('LOOP' in codes({**good, **x}) for x in ({'loopOk': None}, {'loopOk': False}, {'head': 'def5678', 'sinceLoop': ['src/a.ts']})))
     ex('LOOP: a PASS with no head while code changed; no task: no LOOP', 'LOOP' in codes({**good, 'loopHead': '', 'codeFiles': ['a.ts']}) and 'LOOP' not in codes({**good, 'task': '', 'loopOk': None}))
     ex('LOOP: only docs changed after the PASS head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': []}))
-    ex('LOOP: an owner word in the PASS evidence passes a changed head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'PASS owner word: ship it'}))
+    ex('LOOP: PASS owner word passes a changed head; the two words elsewhere do not', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'PASS owner word: ship it'})
+       and 'LOOP' in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'round 2 PASS, no owner word needed'}))
     ex('PROOF: proof gaps', 'PROOF' in codes({**good, 'proofGaps': ["check T1 (ui): no PASS case with UI evidence"]}))
     ex('BEHIND: commits behind, a conflict and an unread check each fire; 0 behind, no conflict or a merged MR: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts'], 'behindErr': 'git merge-tree exit 129'}) if x[0] == 'BEHIND']) == 3
        and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}) and 'BEHIND' not in codes({**good, 'behind': 3, 'conflicts': ['a.ts'], 'state': 'merged'}))

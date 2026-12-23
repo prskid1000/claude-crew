@@ -1,7 +1,7 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L19-38 wip · L41-58 loop · L61-165 verb"""
+Sections: L19-38 wip · L41-63 loop · L66-170 verb"""
 import contextlib, glob, os, re
 import os.path as osp
 
@@ -56,6 +56,11 @@ def newest_loop(task, tracked, folder=''):
 def loop_passed(row):
     ev = str((row or {}).get('evidence', ''))
     return bool(re.search(r'\bPASS\b', ev) and not re.search(r'\b(FAIL|BLOCKED)\b', ev))
+
+
+def owner_passed(ev):
+    """Loop evidence 'PASS owner word: <their words>': it holds for any head; the two words elsewhere in the text do not."""
+    return bool(re.search(r'(?i)\bPASS\W+owner word\b', ev or ''))
 
 
 # ---- verb: step rows, the resume brief

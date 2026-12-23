@@ -1,8 +1,8 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L17-29 mask · L32-41 log_file · L44-75 who · L78-93 write_log · L99-119 _append_nt · L122-135 append_line ·
-  L138-154 read_log"""
+Sections: L17-29 mask · L32-41 log_file · L44-77 who · L80-95 write_log · L101-121 _append_nt · L124-137 append_line ·
+  L140-156 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 
@@ -54,7 +54,9 @@ def who(named=None):
             b = None
     d = str(n.get('dir') or n.get('worktree') or '')
     if not b and not w['agent'] and d and osp.isdir(bd):
-        d = osp.normcase(osp.abspath(d)).rstrip('\\/')
+        d = osp.normcase(osp.abspath(d)).rstrip('\\/') + os.sep
+        # whole folders only, and never a relative claim: '.' read against this caller's cwd named one agent for every job
+        holds = lambda x: osp.isabs(str(x)) and d.startswith(osp.normcase(osp.abspath(str(x))).rstrip('\\/') + os.sep)
         for name in os.listdir(bd):
             p = osp.join(bd, name)
             if not name.endswith('.json') or time.time() - osp.getmtime(p) > 86400:
@@ -64,7 +66,7 @@ def who(named=None):
                     e = json.load(fh)
             except (OSError, ValueError):
                 continue
-            if e.get('status') != 'left' and any(x and d.startswith(osp.normcase(osp.abspath(x)).rstrip('\\/')) for x in e.get('worktrees') or []):
+            if e.get('status') != 'left' and any(holds(x) for x in e.get('worktrees') or []):
                 b = e
                 break
     if b:

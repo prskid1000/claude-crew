@@ -26,7 +26,7 @@ def test_inbox_all_lists_read_messages(run):
     assert bc.returncode == 2 and 'pass -Worktree <wt>' in bc.stdout + bc.stderr   # cwd not in a linked kit worktree: no claim written, the fix named
 
 
-def test_msg_to_a_left_agent_reaches_its_successor(kit_env):   # supervise_report.send_board_msg -> the resolved target; read_inbox_new
+def test_msg_to_a_left_agent_reaches_its_successor(kit_env, monkeypatch, capsys):   # supervise_report.send_board_msg -> the resolved target; read_inbox_new
     import json
     from bossy.lib import board
     from bossy.lib import supervise_report as srp
@@ -46,6 +46,10 @@ def test_msg_to_a_left_agent_reaches_its_successor(kit_env):   # supervise_repor
     with open(srp.inbox_file('kitty-c'), 'w', encoding='utf-8') as fh:
         fh.write('{"text":"no time"}\n')   # a row without at: listed, never a crash
     assert srp.read_inbox_new('kitty-c') == ['--:-- from : no time']
+    from crafty.lib import task_items   # board msg: an old alias of a live id never takes its message; a gone id still follows it
+    monkeypatch.setattr(task_items, 'resolve_agent_alias', lambda a: 'old-1')
+    for to, got in (('kitty-b', 'kitty-b'), ('kitty-z', 'old-1')):
+        assert board.board('msg', to=to, text='x', agent='c') == 0 and f'sent to {got}' in capsys.readouterr().out
 
 
 def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsys):   # wake rows (board msg, wait verb end) -> bossy.py wake wait lines
@@ -77,6 +81,14 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     wk.post('coordinator', 'decide-answer', None, 'dec-1: A')
     assert wake.wake(max_minutes=0) == 0 and capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-answer dec-1: A']
     assert wake.wake(max_minutes=0) == 4   # re-armed: a handled row never prints again
+    from _kit import log   # a job's owner by its folder: a relative claim or a name prefix is nobody's
+    monkeypatch.delenv('KIT_AGENT')
+    own = tmp_path / 'wt-1'
+    for claims, at, want in ((['.'], tmp_path, ''), ([str(own)], tmp_path / 'wt-10', ''), ([str(own)], own / 'sub', 'devy-1'), ([str(own)], own, 'devy-1')):
+        board._set(f'{board.board_dir()}/s1.json', worktrees=claims)
+        assert log.who({'dir': str(at)})['agent'] == want, (claims, at)
+    assert board.board('check', worktree='.', session='s1') == 0
+    assert board.rows()[0]['worktrees'][-1] == os.getcwd()   # stored whole
 
 
 def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
