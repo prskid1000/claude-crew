@@ -251,7 +251,7 @@ def get_stale_layers(e, dry_run=False):
             mw = code.get_merged_why(d, b, l.get('sha'), r['target'], f"origin/{r['target']}") if fetched and l.get('sha') else None
             if mw:
                 why[f'{rn}|{b}'] = f'merged: {b} {mw}'
-            elif listed and not [h for h in heads if re.search(rf'\srefs/heads/{re.escape(b)}$', h)] and \
+            elif listed and not str(b).startswith('detached/') and not [h for h in heads if re.search(rf'\srefs/heads/{re.escape(b)}$', h)] and \
                     proc.git(d, 'rev-parse', '-q', '--verify', f'refs/heads/{b}', timeout=30).code != 0:   # param-ok: hang bound
                 why[f'{rn}|{b}'] = f'orphan: {b} is gone from origin'
 

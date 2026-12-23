@@ -7,7 +7,8 @@ import types
 
 import pytest
 
-from _kit import paths
+from _kit import cli, paths
+from helpers import _repo, git
 from helpers import running_step as _running_step
 
 
@@ -642,6 +643,57 @@ def test_has_migrations_compares_the_moved_target_with_the_live_sha(monkeypatch)
     assert code.has_migrations('r', 'main', 'b1') and code.release_migrates(r, 'old', 'new', [])
     assert not code.release_migrates(r, 'new', 'new', []) and not code.release_migrates(r, None, 'new', []) and code.release_migrates(r, 'new', 'new', [{'migrations': True}])
     assert asked == ['origin/main...b1', 'old...new']
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('route', ['dir', 'cwd'])
+def test_deploy_head_is_the_commit_of_the_callers_worktree(monkeypatch, tmp_path, route):
+    """HEAD of a detached worktree is that worktree's commit, never origin/HEAD (= main); its layer is no branch gone from origin."""
+    from envy.lib import code, config, lane_standard, state, verbs
+    d, _ = _repo(tmp_path, 'topic')
+    git(d, 'remote', 'set-head', 'origin', 'main')
+    wt = tmp_path / 'detached'
+    git(d, 'worktree', 'add', '-q', '--detach', str(wt), 'main')
+    (wt / 'c.txt').write_text('c', encoding='utf-8')
+    git(wt, 'add', '-A')
+    git(wt, 'commit', '-q', '-m', 'feat: detached work')
+    sha, sent = git(wt, 'rev-parse', 'HEAD').stdout.strip(), []
+    monkeypatch.setattr(config, 'env_repos', lambda e: {'r': {'name': 'r', 'cfg': {'checkout': str(d)}, 'wt': str(d), 'target': 'main'}})
+    monkeypatch.setattr(lane_standard, 'get_doctor', lambda e: [])
+    monkeypatch.setattr(state, 'touch_lease', lambda e, a: None)
+    monkeypatch.setattr(state, 'AGENT', 'ag')
+    monkeypatch.setattr(verbs, '_slot_foreign', lambda dd, a: None)
+    monkeypatch.setattr(verbs, 'new_request', lambda e, q: sent.append(q) or 'q1')
+    monkeypatch.setattr(verbs, 'wait_request', lambda e, i: None)
+    monkeypatch.setattr(verbs, 'exit_request', lambda r: None)
+    monkeypatch.chdir(wt)
+    verbs._v_deploy({'e': 'e1', 'repo': [], **({'branch': None, 'dir_': str(wt)} if route == 'dir' else {'branch': 'HEAD', 'dir_': None})})
+    assert sent[0]['shas'] == {'r': sha} and sent[0]['branch'] == 'detached/ag'
+    assert code.resolve_ref(str(d), 'HEAD') is None and code.resolve_ref(str(d), 'HEAD~0') is None
+    monkeypatch.setattr(state, 'read_state', lambda e: {'requests': [], 'release': {'repos': {'r': {'layers': [{'branch': 'detached/ag', 'agent': 'ag', 'sha': sha}]}}}})
+    assert state.get_stale_layers('e1', dry_run=True) == []
+    asked = []
+    monkeypatch.setattr(code, 'has_migrations', lambda *a: asked.append(a[2]))
+    verbs._v_migrations({'e': 'e1', **({'branch': None, 'dir_': str(wt)} if route == 'dir' else {'branch': 'HEAD', 'dir_': None})})
+    assert asked == [sha]
+
+
+@pytest.mark.parametrize('env, lane, ok', [('shop-b', 1, False), ('shop-a', 2, False), ('shop-b', 2, True), ('shop', 2, True)])
+def test_env_and_lane_naming_different_envs_are_refused(monkeypatch, env, lane, ok):
+    """-Env <lane id> with another lane's -Lane stops before a lane is picked; -Env <group> -Lane <k> still pins lane k."""
+    from envy.lib import config, lane_standard, shared_builds, verbs
+    cfg = {'shop-a': {'group': 'shop', 'lane': 1}, 'shop-b': {'group': 'shop', 'lane': 2}}
+    monkeypatch.setattr(config, 'le', lambda: {'envs': cfg})
+    monkeypatch.setattr(config, 'env_names', lambda: list(cfg))
+    monkeypatch.setattr(config, 'ENV_ALIAS', {'shop': 'shop-a'})
+    monkeypatch.setattr(config, 'load_adapters', lambda: None)
+    monkeypatch.setattr(lane_standard, 'test_port_clash', lambda: [])
+
+    def picked(*a, **k):
+        raise RuntimeError('picked')
+    monkeypatch.setattr(shared_builds, 'select_lane', picked)
+    with pytest.raises(cli.Stop, match='picked' if ok else 'shop-a.*shop-b|shop-b.*shop-a'):
+        verbs.localenv('use', env_name=env, lane=lane, agent='ag')
 
 
 def test_structure_compare_skips_the_system_tablespace():

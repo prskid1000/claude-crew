@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-63 helpers · L66-106 code · L109-111 migrations · L114-442 migration tool · L445-713 shared builds"""
+Sections: L14-19 base · L22-63 helpers · L66-109 code · L112-114 migrations · L117-445 migration tool · L448-716 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -81,6 +81,9 @@ def no_hooks_dir():
 
 
 def resolve_ref(d, b):
+    """The commit of branch b in checkout d (local, else origin), or None; HEAD is no branch (origin/HEAD = the default branch)."""
+    if re.match(r'(?i)HEAD($|[~^@])', str(b)):
+        return None
     for ref in (f'refs/heads/{b}', f'refs/remotes/origin/{b}'):
         r = _git(d, 'rev-parse', '-q', '--verify', f'{ref}^{{commit}}', timeout=60)   # param-ok: hang bound
         if r.code == 0 and r.out.strip():
