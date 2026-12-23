@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-116 triage · L119-243 render · L246-492 rollup · L495-618 items · L621-715 mrlinks ·
-  L718-757 markers · L760-948 close
+Sections: L28-57 helpers · L60-116 triage · L119-243 render · L246-492 rollup · L495-618 items · L621-712 mrlinks ·
+  L715-754 markers · L757-945 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -657,10 +657,7 @@ def task_mr_links(task='', since='7d', apply=False):
         r = update_task_mr_links(task, dry_run=not apply)
         return [r] + (['track links: dry run; -Apply writes'] if 'would link' in r else [])
     since = since or '7d'
-    m = re.fullmatch(r'(?P<n>\d+)(?P<u>[hd])', since)
-    if not m:
-        cli.stop('usage: bossy.py track links [-Task <id> | -Since <n>h|<n>d] [-Apply]', 2)
-    frm = util.now() - datetime.timedelta(hours=float(m['n']) * (24 if m['u'] == 'd' else 1))
+    frm = cli.since(since, util.now())
     out, cnt = [], 0
     for tid, o in jsonio.read_tracking()['tasks'].items():   # the key is the task id
         if not [x for x in o.get('mrs') or [] if x]:

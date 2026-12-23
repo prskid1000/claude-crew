@@ -2,12 +2,11 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-314 pattern · L317-466 schedule · L469-698 watch"""
+Sections: L14-99 timing · L102-198 shape · L201-255 migrations · L258-313 pattern · L316-457 schedule · L460-689 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
-from _kit import clock, config, host, jsonio, locks, log, params, paths, proc
+from _kit import cli, clock, config, host, jsonio, locks, log, params, paths, proc
 from bossy.lib import util
-from bossy.lib.deploys import canon_mr
 
 _ls = functools.partial(config.to_list, drop_blank=True)
 
@@ -346,7 +345,7 @@ def up_to_date(rp, d):
     head = offset(r.out.strip()) if not r.code else None
     last = [offset(l.get('at')) for l in log.read_log(['deploy-log'], log.ALL) if l.get('target') == d.get('target') and (
         (l.get('event') == 'timing' and l.get('repo') == rp.get('name') and l.get('status') == 'success')
-        or (l.get('event') == 'record' and any(canon_mr(util.mr_ref(m)).split('!')[0].split('/')[-1] == rp.get('name') for m in _ls(l.get('mrs')))))]
+        or (l.get('event') == 'record' and any(util.mr_ref(m).split('!')[0] == rp.get('name') for m in _ls(l.get('mrs')))))]
     try:
         ld = deployed.run_deploy_kind(d, 'lastDeploy', {'repo': host.host_project(rp['name'], raw=True), 'name': str(rp['name'])}) or {}
         last.append(offset(ld.get('at')) if isinstance(ld, dict) else None)
@@ -360,23 +359,15 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     """Compute and display scheduled deploy plan across target environments and waves."""
     mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
     if mode not in ('auto', 'parallel', 'serial'):
-        print(f'deploy schedule: mode {mode} unknown (auto | parallel | serial)')
-        return 2
-    from bossy.lib.deploy_merge import decision_pin
-    try:
-        sp = decision_pin(decision) or {}
-    except ValueError as e:
-        print(f'REFUSED deploy schedule: {e}; nothing scheduled')
-        return 1
-    from crafty.lib import process_gates
-    covers = process_gates.deploy_pin_covers if sp else None
-    sp_out = [m for m in mrs if m and sp and not covers(sp, str(m))]
-    if sp_out or (sp.get('pinned') and not sp.get('commit') and not mrs):
-        print(f"REFUSED deploy schedule: word {decision} is pinned{', does not cover ' + ', '.join(sp_out) if sp_out else '; pass -Mrs <the refs it covers>'}; nothing scheduled")
+        cli.stop(f'deploy schedule: mode {mode} unknown (auto | parallel | serial)')
+    from bossy.lib.deploy_merge import pin_refusal
+    sp, why = pin_refusal(decision, mrs)
+    if why:
+        print(f'REFUSED deploy schedule: {why}; nothing scheduled')
         return 1
     mr_of = {}
     for m in mrs:
-        c = canon_mr(util.mr_ref(m))
+        c = util.mr_ref(m)
         mr_of.setdefault(c.split('!')[0].split('/')[-1], []).append(c)
     want = list(dict.fromkeys(list(mr_of) + [host.repo_name(x) for x in repo_names]))
     edges = {}
@@ -442,7 +433,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     if busy:
         print(f"deploy schedule: {', '.join(busy)} still running in {osp.basename(f)}: deploy watch -Env {','.join(envs)} until they finish (a new schedule would drop their state)")
         return 1
-    doc = {'envs': envs, 'at': util.now().astimezone().isoformat(), 'decision': decision, 'pin': str(sp.get('commit') or ''), 'maxParallel': mp, 'leftOut': left_out, **sh}
+    doc = {'envs': envs, 'at': paths.kit_stamp(), 'decision': decision, 'pin': str(sp.get('commit') or ''), 'maxParallel': mp, 'leftOut': left_out, **sh}
     jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
     if json_:
         print(json.dumps(doc, indent=2, default=str))
@@ -498,7 +489,7 @@ def mark_run(target, repo, started, ok):
                    and not (i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr'))]
             for i in its:
                 i.pop('byPipeline', None)
-                i.update(status='success' if ok else 'failed', startedAt=started, finishedAt=util.now().astimezone().isoformat(), recorded=False, measured=True)
+                i.update(status='success' if ok else 'failed', startedAt=started, finishedAt=paths.kit_stamp(), recorded=False, measured=True)
                 if ok:   # its pipeline failed but the deploy is live: what it held waits again
                     release(_ls(doc.get('items')), i.get('name'))
             if its:
@@ -548,16 +539,16 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             if was == 'pending' or (was != 'running' and not (same and was == 'success')) or (v1 and i.get('sha') and not same):   # a finished item restarts unless its sha ran (12-11: an old success kept)
                 for k in ('run', 'recorded', 'finishedAt', 'measured', 'byPipeline', 'notLive', 'post', 'noJob', 'pipeline', 'jobIds'):
                     i.pop(k, None)
-                i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
+                i.update(status='running', sha=v, startedAt=paths.kit_stamp())
                 if was != 'pending':
                     again.update([i['name']] + (release(doc['items'], i['name']) if was == 'failed' else []))   # what its failure held waits on the new run's gates
             elif i.get('status') == 'running' and v.strip() and not i.get('sha'):
                 i['sha'] = v   # a merge sha given later: its branch pipeline is polled
         elif v == 'skipped':
-            i.update(status='skipped', finishedAt=util.now().astimezone().isoformat(), skipReason=note, recorded=True)
+            i.update(status='skipped', finishedAt=paths.kit_stamp(), skipReason=note, recorded=True)
             log.write_log('deploy-log', 'skip', {'target': i['target'], 'repo': i['repo'], 'reason': note})
         else:   # a hand mark: its clock is when someone typed it, never a timing sample
-            i.update(status=v, finishedAt=util.now().astimezone().isoformat(), recorded=False, measured=False)
+            i.update(status=v, finishedAt=paths.kit_stamp(), recorded=False, measured=False)
     out, end, bk, pz = [], time.time() + wait_minutes * 60, {}, ''
 
     def held(bad):
