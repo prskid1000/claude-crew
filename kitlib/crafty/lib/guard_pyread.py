@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1221 json walk"""
+Sections: L12-1226 json walk"""
 import fnmatch, glob, json, os, re
 
 from _kit import paths
@@ -565,9 +565,9 @@ def py_name_miss(code):
 
 def py_log_rows(code):
     """python -c code indexing a kit log row (for r in read_log(...): r['k']) by a key write_log does not always write -> deny text, else ''
-    (faults 2026-12-23: rows of one event differ by kit version). A name bound to anything else too, a tested key or a try: no guess."""
+    (faults 2026-12-23: rows of one event differ by kit version). A name bound to anything else too, a key it tests or sets, a try: no guess."""
     import ast
-    if 'read_log(' not in code or re.search(r'\bexcept\b', code):
+    if 'read_log(' not in code or not re.search(r'\b_kit\b', code) or re.search(r'\bexcept\b|\bsuppress\(|\bdef\s+read_log\b', code):
         return ''
     try:
         tree = ast.parse(code)
@@ -588,7 +588,7 @@ def py_log_rows(code):
     def rows(e, seen=()):
         """e is a list of log rows: read_log(...), a list / sorted / filter comprehension of one, or a name holding only that."""
         if isinstance(e, ast.Name):
-            return e.id not in seen and e.id in binds and all(not loop and rows(v, (*seen, e.id)) for loop, v in binds[e.id])
+            return e.id in seen or e.id in binds and all(not loop and rows(v, (*seen, e.id)) for loop, v in binds[e.id])
         if isinstance(e, ast.Call):
             f = getattr(e.func, 'attr', None) or getattr(e.func, 'id', '')
             return f == 'read_log' or f in ('list', 'sorted', 'reversed', 'tuple') and bool(e.args) and rows(e.args[0], seen)
@@ -598,18 +598,23 @@ def py_log_rows(code):
         return isinstance(e, ast.BoolOp) and rows(e.values[0], seen)
     row = {n for n, b in binds.items() if all(loop and rows(v) for loop, v in b)}
     sure = {'at', 'event', 'stream', 'script', 'verb'}
-    for n in nodes:   # a key the code tests or reads by .get is known to be missing at times
-        if isinstance(n, ast.Compare) and isinstance(n.left, ast.Constant):
-            sure.add(n.left.value)
+    for n in nodes:   # a key the code tests, reads by .get or sets itself
+        if isinstance(n, ast.Compare):
+            sure |= {x.value for x in getattr(n.left, 'elts', [n.left]) if isinstance(x, ast.Constant)}
+        elif isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and isinstance(n.slice, ast.Constant):
+            sure.add(n.slice.value)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'update':
+            sure |= {k.arg for k in n.keywords}
         elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('get', 'setdefault') and n.args and isinstance(n.args[0], ast.Constant):
             sure.add(n.args[0].value)
-    for n in nodes:
-        if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name) and n.value.id in row \
-                and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str) and n.slice.value not in sure:
-            v, k = n.value.id, n.slice.value
-            return (f"kit guard: line {n.lineno} reads {v}[{k!r}] from kit log rows, which do not all have the same keys (an older kit wrote fewer): KeyError. "
-                    f"Use {v}.get({k!r}), or ({v}.get({k!r}) or {{}}) before .items() (script-fault data-shape).")
-    return ''
+    bad = sorted({(n.lineno, n.value.id, n.slice.value) for n in nodes if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name)
+                  and n.value.id in row and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str) and n.slice.value not in sure})
+    if not bad:
+        return ''
+    ln, v, k = bad[0]
+    every = ', '.join(dict.fromkeys(f'{a}[{b!r}]' for _, a, b in bad))   # all in one deny, not one a try
+    return (f"kit guard: from line {ln}: {every} read from kit log rows, which do not all have the same keys (an older kit wrote fewer): KeyError. "
+            f"Use {v}.get({k!r}) for each, or ({v}.get({k!r}) or {{}}) before .items() (script-fault data-shape).")
 
 
 def py_script_miss(path, code, raw='', cwd=None, args=()):

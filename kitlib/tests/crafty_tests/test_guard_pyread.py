@@ -183,13 +183,17 @@ def test_reads_run_on_the_real_document(tmp_path):
 def test_a_log_row_key_not_every_row_has_is_denied(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     head = "from _kit import log\nrows = [r for r in log.read_log(['calls'])]\nsw = [r for r in rows if r.get('event') == 'x']\n"
-    raw = f"python -X utf8 - <<'E'\n{head}for r in sw: print(r['at'], r['hooks'])\nE"
-    assert "r.get('hooks')" in gs.check_script_faults({'raw': raw, 'rw': raw, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
-    for bad in ("for r in sorted(sw, key=len): r['a']", "print([x['a'] for x in log.read_log() or []])"):
+    raw = f"python -X utf8 - <<'E'\n{head}for r in sw: print(r['at'], r['hooks'], r['secs'])\nE"
+    why = gs.check_script_faults({'raw': raw, 'rw': raw, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
+    assert "r['hooks'], r['secs']" in why and "r.get('hooks')" in why   # every key in one deny
+    for bad in ("for r in sorted(sw, key=len): r['a']", "print([x['a'] for x in log.read_log() or []])", "sw = [r for r in sw if r['at']]\nfor r in sw: r['a']"):
         assert "['a']" in gs.py_log_rows(head + bad), bad
     for ok in ("for r in sw: print(r['at'], r['event'])", "for r in sw: print(r.get('a'))", "for r in sw:\n  if 'a' in r: print(r['a'])", "for r in sw: r['a'] = 1",
-               "for r in [{'a': 1}]: print(r['a'])", "for d in [{'a': r.get('b')} for r in sw]: print(d['a'])", "try:\n  [x['a'] for x in sw]\nexcept KeyError: pass"):
-        assert gs.py_log_rows(head + ok) == '', ok   # keys every line has, a tested key, a store, other data
+               "for r in [{'a': 1}]: print(r['a'])", "for d in [{'a': r.get('b')} for r in sw]: print(d['a'])", "try:\n  [x['a'] for x in sw]\nexcept KeyError: pass",
+               "for r in sw:\n  r['a'] = 1\n  print(r['a'])", "for r in sw:\n  r.update(a=1)\n  print(r['a'])", "for r in sw:\n  if {'a', 'b'} <= r.keys(): print(r['a'])",
+               "import contextlib\nwith contextlib.suppress(KeyError): [x['a'] for x in sw]"):
+        assert gs.py_log_rows(head + ok) == '', ok   # keys every line has, a tested or own key, a store, other data
+    assert gs.py_log_rows("def read_log(p): return [{'a': 1}]\nfor r in read_log('x'): print(r['a'])") == ''   # the code's own read_log
 
 
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
