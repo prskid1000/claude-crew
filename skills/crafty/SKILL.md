@@ -19,7 +19,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `devtools.py` (parts `devtools_merge.py`, `devtools_publish.py`, `devtools_render.py`, `devtools_selftest.py`) | steps 6-7, rebase conflicts (`keepboth`) |
 | `spec.py`, `spec.mjs` | step 4: `check -Step test` runs them (node) for a web project with no unit-test target (ref-ok: stays JS) |
 | `<kit>/skills/revy/references/module-audit.md`, `<kit>/skills/revy/references/kinds.md` | `revy` kind module (`devtools.py findings`); kinds mr, doc, qa, plan, dispute |
-| `kit.example.json`, `references/configuration.md` | setup (`bossy.py setup -WriteLocal`), bossy E14 ("Rule examples"); a key: `kitbag.py settings explain <key>`; `_paths`: state paths |
+| `kit.example.json`, `references/configuration.md`, `references/settings-keys.md` | setup (`bossy.py setup -WriteLocal`), bossy E14 ("Rule examples"); a key: `kitbag.py settings explain <key>`; a group's keys: Grep settings-keys.md; `_paths`: state paths |
 | `parity.json` | a new adapter verb (kit-admin.md "Parity"; `kitbag.py parity`) |
 | `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config overrides them |
 

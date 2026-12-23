@@ -628,7 +628,7 @@ def is_bundle(f, files=None):
 def budget_type(f, files=None):
     """The BUDGETS key of a tracked kit file (relative, /), None = no per-file cap (CLAUDE.md, AGENTS.md: the 'always' cap; a bundle)."""
     b = osp.basename(f)
-    if f in ('CLAUDE.md', 'AGENTS.md') or is_bundle(f, files):
+    if f in ('CLAUDE.md', 'AGENTS.md', 'skills/crafty/references/settings-keys.md') or is_bundle(f, files):   # settings-keys.md: generated rows, read by Grep (dec-settings-2)
         return None
     if f == 'ROUTER.md':   # the main session's start, one SessionStart hook output
         return 'always'

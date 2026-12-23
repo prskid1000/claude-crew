@@ -9,6 +9,7 @@ import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
 import xml.etree.ElementTree as ET
 
+from _kit import params
 from _kit.proc import run_exe, which
 
 
@@ -64,7 +65,7 @@ def _up(d):
 def reactor_poms(d):
     """Find the topmost aggregator POM above module folder d (up to git root) -> {root, all: artifactId -> pom info}."""
     root, cur, al = None, _up(d), {}
-    for _ in range(12):
+    for _ in range(int(params.num('tests.reactorDepth'))):
         if not cur:
             break
         pf = osp.join(cur, 'pom.xml')
@@ -74,7 +75,7 @@ def reactor_poms(d):
             break
         cur = _up(cur)
     q = [root] if root else []
-    while q and len(al) < 400:
+    while q and len(al) < params.num('tests.reactorMaxPoms'):
         p = pom_info(osp.join(q.pop(0), 'pom.xml'))
         if not p or al.get(p['key']):
             continue

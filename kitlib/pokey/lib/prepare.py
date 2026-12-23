@@ -196,8 +196,8 @@ def tested_on_deploy(tid, mrs, target, records):
 
 def deploy_group(name):
     """A qa.targets group the settings document for deployed envs (qa.targets.<name>, not local): its items may resolve by deployment."""
-    desc = read_json(osp.join(paths.KITLIB, 'bossy', 'settings.desc.json'), {}) or {}
-    return name != 'local' and f'qa.targets.{name}' in (desc.get('desc') or {})
+    rows = osp.join(osp.dirname(paths.KITLIB), 'skills', 'crafty', 'references', 'settings-keys.md')   # a config key's row (kitbag settings keys)
+    return name != 'local' and f'| `qa.targets.{name}` |' in (read_text(rows) or '')
 
 
 def live_target(mrs, targets, dep_fn=None):
