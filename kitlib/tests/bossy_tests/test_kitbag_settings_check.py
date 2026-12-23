@@ -261,7 +261,7 @@ def test_prose_filler_skips_backticked_app_text(kitbag, monkeypatch):
     assert not [f for f in kitbag.prose_check('testing-ai', 'App shows `Saved successfully` on save.', spec, banned) if f.startswith('filler')]
     assert [f for f in kitbag.prose_check('testing-ai', 'App saved it successfully.', spec, banned) if f.startswith('filler')]
     eff = kitbag.resolve_config([('org', {}), ('user', {}), ('machine', {'commitStyle': None})])   # setup -WriteLocal's null sample: still conventional
-    monkeypatch.setattr(kitbag, 'local_config', lambda kit, fname: eff)
+    monkeypatch.setattr(kitbag.plugin('prose'), 'local_config', lambda kit, fname: eff)   # commit_rx reads it in kitbag_prose.py
     assert kitbag.commit_rx() == kitbag.REQ_RX['conv']
 
 

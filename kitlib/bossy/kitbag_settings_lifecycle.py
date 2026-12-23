@@ -2,12 +2,16 @@
 
   python -X utf8 kitlib/bossy/kitbag.py settings lifecycle | stale | audit ...   # the verbs live in kitbag_settings.py; this part judges the keys
 Exit codes: none of its own (kitbag_settings.py cmd_settings).
-Sections: L12-170 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time")
+Sections: L7-14 names · L16-174 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time")
 """
-# the settings names this part reads (kitbag_settings.py)
+# ---- names: the settings names this part reads (kitbag_settings.py); live_path late, so a patch reaches it
 globals().update({n: getattr(plugin('settings'), n) for n in (
-    'SECRET', '_CAND', '_num', '_when', 'board_of', 'candidates', 'catalog', 'clock', 'facet_rules', 'judged', 'key_readers', 'last_changes', 'live_path', 'rows',
+    'SECRET', '_CAND', '_num', '_when', 'board_of', 'candidates', 'catalog', 'clock', 'facet_rules', 'judged', 'key_readers', 'last_changes', 'rows',
     'write_atomic')})
+
+
+def live_path(name, create=False):   # late: a patch of plugin('settings').live_path reaches this part
+    return plugin('settings').live_path(name, create)
 
 # ---- lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time"): /learny prep proposes, the retro kitty applies
 UNIT_WORDS = {'every', 'minutes', 'minute', 'hours', 'days', 'sec', 'seconds', 'ms', 'gb', 'mb', 'max', 'min', 'count'}   # shared units are no kinship

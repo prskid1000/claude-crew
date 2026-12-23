@@ -2,11 +2,15 @@
 
   python -X utf8 kitlib/bossy/kitbag.py settings dash --json   # the verb lives in kitbag_settings.py; this part builds its payload
 Exit codes: none of its own (kitbag_settings.py cmd_settings).
-Sections: L11-174 edits
+Sections: L7-13 names · L15-178 edits
 """
-# the settings names this part reads (kitbag_settings.py; a moved one through its re-export)
+# ---- names: the settings names this part reads (kitbag_settings.py); live_path late, so a patch reaches it
 globals().update({n: getattr(plugin('settings'), n) for n in (
-    'LAYER_WORDS', 'SECRET', '_at', '_base', 'changed_since', 'last_changes', 'live_path', 'org_ready', 'person_changed', 'rows', 'set_setting', 'write_atomic')})
+    'LAYER_WORDS', 'SECRET', '_at', '_base', 'changed_since', 'last_changes', 'org_ready', 'person_changed', 'rows', 'set_setting', 'write_atomic')})
+
+
+def live_path(name, create=False):   # late: a patch of plugin('settings').live_path reaches this part
+    return plugin('settings').live_path(name, create)
 
 # ---- edits: the dashboard edits; the page embeds an HMAC token; a save POSTs a signed doc to the local server
 def _edit_secret():

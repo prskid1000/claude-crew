@@ -327,7 +327,7 @@ def _prose(x, files, v_text):
 
 
 def prose_findings(x, files, v_text, fit=True):
-    """The one prose verdict results patch and finalize -Check share: judged on the notes as -FixNames fits them (kitbag.py notes_fit on a
+    """The one prose verdict results patch and finalize -Check share: judged on the notes as -FixNames fits them (kitbag_prose.py notes_fit on a
     temp copy) -> (findings, FIT lines); fit=False: the file is already fitted (-FixNames ran)."""
     found = _prose(x, files, v_text)
     if not fit or not any(re.search(r'\]\.(observed|what_was_done) "', f) for f in found):   # nothing to fit: no second pass
@@ -753,7 +753,7 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     h_doc_file = osp.join(paths.kit_path('published'), re.sub(r'[^\w.-]+', '_', pub_key) + '_testing-doc.json')
     if results == 'results.json':
         use_retry_results(d)
-    if fix_names:   # notes over the result-note cap keep their first words, the full text becomes an evidence file (kitbag.py notes_fit)
+    if fix_names:   # notes over the result-note cap keep their first words, the full text becomes an evidence file (kitbag_prose.py notes_fit)
         _, fo, _ = py_run(tool('kitbag'), 'prose', '--kind', 'result-note', osp.join(d, results), '--fit', f'{d}/evidence', '--code', code)
         say(*(f'  {ln}' for ln in fo if ln.startswith('FIT ')))
     res = read_json(osp.join(d, results))

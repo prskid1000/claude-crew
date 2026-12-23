@@ -1,5 +1,5 @@
 """kitbag_serve.py (plugin): the dashboard's local server (owner 2026-12-02, dec-dashboard-2 and -3): Python stdlib only, bound
-to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settings.py apply_post).
+to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settings_edits.py apply_post).
 
   python -X utf8 kitlib/bossy/kitbag.py serve [start]   # up: its URL; down: starts it detached, waits for it, prints the URL
   python -X utf8 kitlib/bossy/kitbag.py serve ensure    # tick.py's and the heartbeat's call: UP <url> | STARTED | RESTARTED: <why> (sweep late) | RESTART FAILED
@@ -12,7 +12,7 @@ only tick.py stops it, when no Claude Code and no run is live): one per
 machine by a lock file, started detached outside the caller's job object by health, the OS timer tick and the session heartbeat
 when down (or its sweep late: restarted); it restarts itself when its code (code_mtime) or dashboard.port changes. The access check (peer
 127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
-page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
+page), the token check (a POST body is the page's signed edits doc: kitbag_settings_edits.py check_edit_file), routes in ROUTES
 (@route; kit-admin.md "Dashboard"; /api/live and the /events stream: each section file's version, no section
 value computed here), a watcher thread (folder change events: section files -> /events, code -> restart, Runs sources ->
 collector), the collector (a thread, one run at a time: the kit's sweep, bossy.py supervise -Collect, every dashboard.collectSec,
