@@ -532,9 +532,9 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch
         assert '"deny"' in run(cmd, agent, call='same')   # one call checked twice (a slow warm guard): its refusal may be lost
         assert '"deny"' in run(cmd + ' -v', agent)   # another command at once: a parallel call, not read yet
         assert run(cmd, agent) == '', cmd   # the same command sent again goes through, however fast
-    t0 = notes.time.time()
+    t0 = int(notes.time.time()) + 0.456   # a time that rounds up: the call 1 ms later is refused too
     with monkeypatch.context() as m:   # other commands: one window, from the first refusal
-        for dt, refused in ((0, True), (2, True), (4, False)):
+        for dt, refused in ((0, True), (0.001, True), (2, True), (4, False)):
             m.setattr(notes.time, 'time', lambda dt=dt: t0 + dt)
             assert notes.inject_cue(f'git push -{dt}', 's10-main', call=f'c{dt}')[1] is refused, dt
     monkeypatch.setattr(notes, 'JUST', -1)

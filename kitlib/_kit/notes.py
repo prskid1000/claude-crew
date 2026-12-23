@@ -545,8 +545,8 @@ def _unread(who, call, text, kit=None):
 def _show(who, rows, kit=None, call='', text=''):
     f = _seen_file(who, kit)
     os.makedirs(osp.dirname(f), exist_ok=True)
-    with open(f, 'a', encoding='utf-8', newline='\n') as h:
-        h.write(''.join(f'{i}\t{t}\t{time.time():.2f}\t{call}\t{_key(text)}\n' for i, t in rows))
+    with open(f, 'a', encoding='utf-8', newline='\n') as h:   # the time unrounded: one rounded up is in the future, so a call at once passed _unread
+        h.write(''.join(f'{i}\t{t}\t{time.time()}\t{call}\t{_key(text)}\n' for i, t in rows))
     mark_shown([i for i, _ in rows], kit)
 
 
