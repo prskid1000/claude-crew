@@ -506,11 +506,13 @@ def test_cue_note_loads_on_its_command_once(kit_env):
     assert notes.inject_cue('x.py stack check', 's5-a', 'devy') == ('', False)   # once per agent
     assert notes.inject_cue('x.py stack check', 's5-b', 'revy') == ('', False)   # another role
     assert '[filed]' in notes.inject_path('D:/r/kitlib/fold/a.py', 's5-a', 'devy')
+    notes.add_roles('s5-b', 'python x/kitbag.py note inject --role revy,devy --phase code')   # the roles its own step 0 named
+    assert '[soft]' in notes.inject_cue('x.py stack check', 's5-b', 'revy')[0]
 
 
-def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path):
+def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch):
     from crafty.lib import guard as gd
-    _cue_notes()
+    notes = _cue_notes()
 
     def run(cmd, agent):
         g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': str(tmp_path), 'session_id': 's6', 'agent_id': agent, 'agent_type': 'devy'})
@@ -522,6 +524,8 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path):
         return ''
     first = run('mycli env update a', 'a')
     assert '"deny"' in first and '[hard]' in first, first   # the rule comes instead of the run
+    assert '"deny"' in run('mycli env update b', 'a')   # a parallel call: not read yet
+    monkeypatch.setattr(notes, 'JUST', 0)
     assert run('mycli env update a', 'a') == ''   # the same command goes through
     early = run('mycli env list', 'b')
     assert '[hard]' in early and '"deny"' not in early, early   # shown by an earlier command: no refusal later
@@ -531,6 +535,9 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path):
 def test_cue_rule_survives_the_caps(kit_env, monkeypatch):
     notes = _cue_notes()
     monkeypatch.setattr(notes, 'INJECT_CAP', 1)
+    assert notes.save('never kill by name', ['devy'], load='cue', cues=['!git push|x\\.py kill'], nid='plain', level='user', new=True)[0] == 0
+    for cmd in ('git -C "D:/a b" push', '"D:/k/x.py" kill'):   # other spellings of the command
+        assert notes.inject_cue(cmd, 's7-' + cmd[:2].strip('"'), 'devy')[1], cmd   # an unprotected ! note: no cap drops it either
     assert '[hard]' in notes.inject_cue('mycli env list', 's7-a', 'devy')[0] and notes.inject_cue('stack check', 's7-a', 'devy')[0] == ''   # owner words: never cut
 
 
@@ -549,8 +556,8 @@ def test_task_cue_reads_the_prompt_then_each_call(kit_env, tmp_path, monkeypatch
         return '\n'.join(out)
     assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'board join'})   # the first call: the prompt's words
     assert '[topic]' not in call('a', 'Build ABC-77', tool_input={'command': 'board join'})
-    assert '[topic]' not in call('b', 'Build it', tool_input={'command': 'kitbag.py note find x'}, tool_response='abc-77')   # a list of notes is no task
-    assert '[topic]' in call('b', 'Build it', tool_input={'file_path': 'brief.md'}, tool_response='the tenant onboarding work')
+    assert '[topic]' not in call('b', 'Build it', tool_input={'command': 'git grep x'}, tool_response='abc-77')   # code output is no task
+    assert '[topic]' in call('b', 'Build it', tool_input={'file_path': 'D:/k/.state/brief.md'}, tool_response='the tenant onboarding work')
     notes.reset_seen('s8-a')   # a compaction: the prompt counts again
     assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'ls'})
 

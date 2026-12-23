@@ -3,7 +3,7 @@ id: checking-adapter-against-vendor-api
 kind: lesson
 load: cue
 roles: [rechy]
-cues: [task:adapter|vendor api]
+cues: [task:vendor api|(tracker|host) adapter]
 source: migrated:LESSONS.md
 created: 2026-11-13
 updated: 2026-12-23

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-173 model · L176-440 select · L443-645 hook · L648-975 write · L978-1109 tidy · L1112-1123 moved"""
+Sections: L16-173 model · L176-440 select · L443-670 hook · L673-1000 write · L1003-1134 tidy · L1137-1148 moved"""
 import importlib, json, os, re, time
 import os.path as osp
 
@@ -505,17 +505,39 @@ def _seen_file(who, kit=None, ext='.notes.txt'):
     return osp.join(paths.kit_path('cache', kit=kit), 'guard-reads', re.sub(r'[^\w.-]', '_', who) + ext)   # guard_client prunes it after 48 h
 
 
+def add_roles(who, cmd, kit=None):
+    """The roles an agent's own `note inject --role` named: its later notes follow them too (kept over a compaction)."""
+    got = {r for x in re.findall(r'note inject\b[^;&|\r\n]*?--role[ =]+([\w,.-]+)', cmd) for r in x.split(',') if r}
+    if got and who:
+        f = _seen_file(who, kit, '.notes-roles')
+        os.makedirs(osp.dirname(f), exist_ok=True)
+        with open(f, 'a', encoding='utf-8', newline='\n') as h:
+            h.write(''.join(r + '\n' for r in sorted(got)))
+
+
+def _roles(who, agent_type, kit=None):
+    return {*agent_roles(agent_type, kit), agent_type or 'coordinator', *(jsonio.read_text(_seen_file(who, kit, '.notes-roles')) or '').split()}
+
+
 def _seen(who, kit=None):
-    """(ids this agent was shown, path-note tokens it got): its seen file, '<id>\\t<tokens | live>' per line."""
+    """(ids this agent was shown, path-note tokens it got): its seen file, '<id>\\t<tokens | live | must>\\t<epoch>' per line."""
     rows = [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n') if '\t' in x]
     return {r[0] for r in rows}, sum(int(r[1]) for r in rows if r[1].isdigit())
+
+
+JUST = 3   # seconds: a note shown this recently may not be read yet (parallel calls of one message)
+
+
+def _just_shown(who, kit=None):
+    rows = [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n')]
+    return {r[0] for r in rows if len(r) > 2 and time.time() - float(r[2]) < JUST}
 
 
 def _show(who, rows, kit=None):
     f = _seen_file(who, kit)
     os.makedirs(osp.dirname(f), exist_ok=True)
     with open(f, 'a', encoding='utf-8', newline='\n') as h:
-        h.write(''.join(f'{i}\t{t}\n' for i, t in rows))
+        h.write(''.join(f'{i}\t{t}\t{time.time():.2f}\n' for i, t in rows))
     mark_shown([i for i, _ in rows], kit)
 
 
@@ -562,16 +584,18 @@ def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
     if not hits or not who:
         return ''
     seen, used = _seen(who, kit)
-    got = _pick([e for _, _, e in sorted(hits, key=lambda x: x[:2])], agent_roles(agent_type, kit), seen, INJECT_CAP, INJECT_MAX, session_cap - used)
+    got = _pick([e for _, _, e in sorted(hits, key=lambda x: x[:2])], _roles(who, agent_type, kit), seen, INJECT_CAP, INJECT_MAX, session_cap - used)
     if not got:
         return ''
-    _show(who, [(e['id'], e['tok']) for e in got], kit)
+    _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit)
     return f'NOTES for {osp.basename(p)} (path notes, once per agent):\n' + '\n'.join(e['line'] for e in got)
 
 
 def inject_cue(text, who, agent_type='', kit=None, task=False):
     """(the notes whose cue <text> matches, once per agent; True when one of them must be read before the command runs).
     task: <text> is a prompt or a call's input and output (`task:` cues); else a shell command."""
+    if not task:   # one spelling: `git -C <dir> <verb>` and a quoted script path match like the plain form
+        text = re.sub(r'\bgit(?:\s+-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+))+', 'git', re.sub(r'\.py["\']', '.py', text))
     hits, hard = [], set()
     for e in index(kit).get('cue') or []:
         for c in e['cues']:
@@ -582,10 +606,11 @@ def inject_cue(text, who, agent_type='', kit=None, task=False):
     if not hits or not who:
         return '', False
     seen, used = _seen(who, kit)
-    got = _pick(hits, agent_roles(agent_type, kit), seen, INJECT_CAP, INJECT_MAX, SESSION_CAP - used)
+    seen -= hard & _just_shown(who, kit) if hard else set()
+    got = _pick([dict(e, must=True) if e['id'] in hard else e for e in hits], _roles(who, agent_type, kit), seen, INJECT_CAP, INJECT_MAX, SESSION_CAP - used)
     if not got:
         return '', False
-    _show(who, [(e['id'], e['tok']) for e in got], kit)
+    _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit)
     return f"NOTES for this {'task' if task else 'command'} (they bind like your step-0 notes, once per agent):\n" + '\n'.join(e['line'] for e in got), any(e['id'] in hard for e in got)
 
 
@@ -611,7 +636,7 @@ def inject_live(who, agent_type='', kit=None):
     fresh = [e for e in index(kit).get('live') or [] if e['at'] > since and str(e.get('day')) >= day]
     if not fresh:
         return ''
-    got = _pick(fresh, agent_roles(agent_type, kit), _seen(who, kit)[0], LIVE_CAP, LIVE_MAX, LIVE_CAP)
+    got = _pick(fresh, _roles(who, agent_type, kit), _seen(who, kit)[0], LIVE_CAP, LIVE_MAX, LIVE_CAP)
     if not got:
         return ''
     _show(who, [(e['id'], 'live') for e in got], kit)

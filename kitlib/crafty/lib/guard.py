@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-911 guard state · L914-933 entry"""
+Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-915 guard state · L918-937 entry"""
 import copy, inspect, json, os, re, sys
 import os.path as osp
 
@@ -807,11 +807,15 @@ class _Guard(_FileRules, _CommandRules):
             return ''
         try:
             from _kit import notes
-            txt, hard = notes.inject_cue(self.raw, f"{sid}-{_s(self.in_.get('agent_id')) or 'main'}", _s(self.in_.get('agent_type')))
+            who = f"{sid}-{_s(self.in_.get('agent_id')) or 'main'}"
+            notes.add_roles(who, self.raw)
+            txt, hard = notes.inject_cue(self.raw, who, _s(self.in_.get('agent_type')))
         except Exception:
             return ''
         if hard:
-            self.deny(f'kit guard: read this first, then send the same command again if it still fits.\n{txt}')
+            from crafty import guard_client   # no repeat count: the resend is wanted
+            write_log('guard', 'cue', {'session': sid, 'agentId': _s(self.in_.get('agent_id')), 'tool': self.tool, 'cmd': self.raw[:300]})
+            raise _Done(guard_client.deny_json(f'kit guard: read this first, then send the same command again if it still fits.\n{txt}'))
         return txt
 
     def guard_path(self, word, base):

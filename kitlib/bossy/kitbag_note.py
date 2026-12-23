@@ -21,7 +21,7 @@
 Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always
 (every session: rules/notes/; with roles: their step 0 and the main session's start, never cut), path (a Read or Edit of a matching file, once per agent; a rule: rules/notes/ with paths:),
 cue (--cues, comma list of regexes, once per agent: `<rx>` a Bash command, `!<rx>` that command is refused once with the note (a rule that must be
-read before it), `task:<rx>` a word of the agent's prompt or a call's text; --paths too). --short: the line step 0 prints instead of the whole note. Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
+read before it), `task:<rx>` a word of a subagent's prompt, a call's input, a brief or tracker text; --paths too). --short: the line step 0 prints instead of the whole note. Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
 word -> org, --workspace -> user, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
