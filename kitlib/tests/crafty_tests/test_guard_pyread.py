@@ -498,6 +498,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert rw['rewrite'] == 'PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py' and run('timeout 9 python -u a.py') is None
     assert run('PYTHONUNBUFFERED=1 python a.py; timeout 9 python b.py')['rewrite'].endswith('PYTHONUNBUFFERED=1 timeout 9 python b.py')   # another segment's variable
     assert run('export PYTHONUNBUFFERED=1; timeout 9 python b.py') is None
+    for lp, kw in (('for f in a b; do timeout 9 python $f; done', 'do'), ('if true; then timeout 9 python a.py; fi', 'then')):   # faults 12-22..23: the variable before do / then broke the loop
+        assert f'{kw} PYTHONUNBUFFERED=1 timeout 9 python' in run(lp)['rewrite'], lp
     pf = run('git show HEAD:a.py | python -X utf8 -m pyflakes - 2>&1 | grep -v x; pyflakes - ; python -m pyflakes a.py')   # faults 12-21..22: '-' is a file name to pyflakes
     assert pf['rewrite'] == 'git show HEAD:a.py | python -X utf8 -m pyflakes 2>&1 | grep -v x; pyflakes ; python -m pyflakes a.py' and 'or stdin' in pf['why']
     assert run('sort -m pyflakes -') is None   # -m of another program
