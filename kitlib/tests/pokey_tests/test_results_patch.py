@@ -465,10 +465,13 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     from _kit import proc   # Drive on: every refused subtask links one upload of the report, keyed by the run
     keys = []
     monkeypatch.setattr(tracker, 'setting', lambda k, dv=None: 'domain:x.org')
-    monkeypatch.setattr(proc, 'run_exe', lambda exe, a, **k: keys.append(a[a.index('--key') + 1]) or SimpleNamespace(out=json.dumps({'files': {'report.md': {'link': 'https://d/r'}}}), err=''))
+    real_run = proc.run_exe   # only the Drive upload is stubbed; format_doc's kitbag call runs for real
+    monkeypatch.setattr(proc, 'run_exe', lambda exe, a, **k: (keys.append(a[a.index('--key') + 1]) or SimpleNamespace(out=json.dumps({'files': {'report.md': {'link': 'https://d/r'}}}), err=''))
+                        if 'evidence' in a else real_run(exe, a, **k))
+    monkeypatch.setattr(tracker, '_DRIVE_DONE', {})
     said.clear()
     pub(force=True)
-    assert set(keys) == {'r:T1:qa-report-file'} and said and all(t.endswith('[report.md](https://d/r)') for i, t in said)
+    assert keys == ['r:T1:qa-report-file'] and [i for i, t in said] == ['S1', 'S2', 'S3', 'S4', 'S5'] and all(t.endswith('[report.md](https://d/r)') for i, t in said)
 
 
 def test_finalize_bug_needs_an_ask_unless_top_level():

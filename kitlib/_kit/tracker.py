@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-440 helpers · L443-646 reads · L649-1166 writes · L1169-1279 prior ·
-  L1282-1291 moved
+Sections: L35-84 hooks · L87-169 setup · L172-440 helpers · L443-646 reads · L649-1175 writes · L1178-1288 prior ·
+  L1291-1300 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1125,6 +1125,9 @@ _FULL_RX = (r'(?i)(?:HTTP|status|code|error)\W{0,3}413\b|payload too large|entit
             r'storage (?:limit|quota)|(?:size|upload|attachment|file) limit|exceeds? (?:the )?(?:max\w* )?(?:file |upload |attachment )?size')
 
 
+_DRIVE_DONE = {}   # (key, path, mtime, size) -> url
+
+
 def _drive_link(task_id, path, kind, key=''):
     """The file on Drive (devtools evidence --type gdocs) -> (url, why); only under reports.share domain:<d>."""
     from .paths import KITLIB
@@ -1132,6 +1135,10 @@ def _drive_link(task_id, path, kind, key=''):
     sh, leaf, kind = str(setting('reports.share', '') or ''), osp.basename(path), kind.removeprefix('comment-')   # comment-code: the 'code' key
     if not re.match(r'^domain:.', sh, re.I):
         return '', f"reports.share is '{sh or 'anyone (default)'}', Drive files are shared only to the org domain (ASK set reports.share domain:<org domain>)"
+    st = os.stat(path)
+    memo = (key, osp.abspath(path), st.st_mtime_ns, st.st_size) if key else None
+    if memo in _DRIVE_DONE:   # devtools evidence uploads a new copy per call: one per key and file version
+        return _DRIVE_DONE[memo], ''
     try:
         r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'{kind} {task_id}', osp.abspath(path), '--type', 'gdocs',   # param-ok: hang bound
                                    '--key', key or f'{task_id}:{kind}'] + (['--dry-run'] if DRY else []), timeout=300)
@@ -1139,6 +1146,8 @@ def _drive_link(task_id, path, kind, key=''):
         url = str((((json.loads(dv.splitlines()[-1]).get('files') or {}).get(leaf)) or {}).get('link') or '')
     except Exception as e:
         return '', f'Drive upload failed: {tr_short(str(e))}'
+    if url and memo:
+        _DRIVE_DONE[memo] = url
     return (url, '') if url else ('', f'Drive upload failed: {tr_short(dv)}')
 
 
