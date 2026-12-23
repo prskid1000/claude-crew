@@ -50,8 +50,9 @@ def test_bash_hints_name_the_exact_call(tmp_path):
     lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3', 'git -C r log --oneline a..b')]   # a count or a cap passes
     assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
     gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in (
-        'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50')]
-    assert 'git -C r diff --stat origin/main...HEAD, then' in gd[0]['note'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['note'] and not any(gd[2:])   # a hint, never a deny
+        'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50', 'git diff', 'git show abc')]
+    assert 'crafty.py diff -Repo r -Base origin/main -Head HEAD (' in gd[0]['note'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['note'] and not any(gd[2:5])   # a hint, never a deny
+    assert 'git diff --stat, then' in gd[5]['note'] and 'crafty.py diff -Repo . -Head abc (' in gd[6]['note']   # uncommitted work: no parts
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
@@ -184,9 +185,11 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
              'tail -f big.txt', 'find / -name x', 'find d -name x -fprint o', 'grep -f a.py b.py d/x.py', 'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st']
     for c in held:
         assert gb.read_plan(c, tmp_path.as_posix()) is None, c   # outside the known forms: main's denies, none added or lost
-    import time
-    t0 = time.time()
-    assert gb.read_plan('\n' * 6000 + 'x', '.') is None and gb.read_plan('echo ' + 'a ' * 1900 + '$(x)', '.') is None and gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and time.time() - t0 < 3   # one count a call
+    from crafty import guard_client
+    named, private = [], guard_client.private_name
+    monkeypatch.setattr(guard_client, 'private_name', lambda *a: named.append(a[0]) or private(*a), raising=False)
+    assert gb.read_plan('\n' * 6000 + 'x', '.') is None and gb.read_plan('echo ' + 'a ' * 1900 + '$(x)', '.') is None and not named
+    assert gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and 400 < len(named) <= 3100   # one count a call: 60 walks of 400 names stop at 3000
     assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
     for c in ('make x', 'python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st'):

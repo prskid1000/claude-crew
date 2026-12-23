@@ -1,5 +1,6 @@
-"""storage (bossy/lib/storage.py): the disk verdict's trend.
+"""storage (bossy/lib/storage.py): the disk verdict's trend, the orphan process cleanups.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area storage. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime, types
 
 
 def test_disk_verdict_trend():
@@ -17,3 +18,35 @@ def test_disk_verdict_trend():
     assert run([60, 50, 40], 300, 200)['rate'] == 0                                     # 400 s span but under trendScans samples
     assert run([60.0 - 8 * i for i in range(5)], 300, 231)['rescue']                    # steady fill at the real 231 s beat gap
     assert run([400.0 - 2 * i for i in range(36)], 950)['anomaly']                      # roomy drive, 35 min sustained fill
+
+
+# real-shaped _kit.os_.sys_procs rows; 9 hours old unless given
+def _row(pid, parent, name, cmd='', age_min=540):
+    at = datetime.datetime.now() - datetime.timedelta(minutes=age_min)
+    return {'Id': pid, 'ParentId': parent, 'Name': name, 'CommandLine': cmd, 'Path': f'C:/bin/{name}', 'WorkingSet': 1.0, 'Created': at, 'Private': 1.0, 'Cpu': 0.1}
+
+
+def test_process_cleanups_end_orphans_only(monkeypatch):
+    """Both cleanups on real-shaped rows: an orphan goes, a claude window's process never (its chain of live parents, a live agent's folder)."""
+    import psutil
+    from _kit import os_, paths
+    from bossy.lib import storage
+    from crafty.lib import wt_pool
+    db = lambda who: f'"C:/my sql/mysqld.exe" --no-defaults "--datadir=D:/w/{paths.MAP['runtimeDir']}/work/agents/{who}/data" --port=1'
+    procs = [_row(10, 2, 'claude.exe', age_min=600), _row(11, 10, 'bash.exe'), _row(12, 11, 'git.exe', 'git fetch'), _row(13, 11, 'mysqld.exe', db('devy-1')),   # a window: 10 > 11 > 12, 13
+             _row(20, 999, 'git.exe', 'git push'), _row(21, 999, 'git.exe', 'git gc', 1), _row(22, 999, 'node.exe'), _row(23, 24, 'glab.exe', 'glab mr'), _row(24, 1, 'bash.exe', age_min=5),   # 24: a pid reused later
+             _row(30, 999, 'mysqld.exe', db('devy-2')), _row(31, 30, 'mysqld.exe', db('devy-2')), _row(32, 999, 'mysqld.exe', db('devy-9')), _row(33, 999, 'mysqld.exe', '--datadir=D:/prod/data')]
+    ended = []
+    monkeypatch.setattr(os_, 'sys_procs', lambda *a, **k: procs)
+    monkeypatch.setattr(os_, 'stop_process', ended.append)
+    monkeypatch.setattr(storage.util, 'fparam', lambda k, *a: 10)
+    monkeypatch.setattr(storage.proc, 'pid_alive', lambda pid, start=None: pid != 31 and start is not None)   # 31: its pid was reused since the scan
+    monkeypatch.setattr(wt_pool, 'live_rows', lambda: [{'agent': 'devy-9'}])
+    monkeypatch.delenv('KIT_KEEP_DAEMONS', raising=False)
+    monkeypatch.setattr(storage, 'IS_WIN', True)
+    monkeypatch.setattr(psutil, 'Process', lambda pid: types.SimpleNamespace(status=lambda: psutil.STATUS_STOPPED))   # every process suspended
+    assert [x.split(' (')[0] for x in storage.stop_suspended_orphans(dry_run=True)] == [f'would stop suspended orphan pid {i}' for i in (20, 23)] and not ended
+    assert len(storage.stop_suspended_orphans()) == 2 and ended == [20, 23]
+    ended.clear()
+    assert 'pid 30+31 ' in storage.stop_scratch_orphans(dry_run=True)[0] and not ended
+    assert len(storage.stop_scratch_orphans()) == 1 and ended == [30]

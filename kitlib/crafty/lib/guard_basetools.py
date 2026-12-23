@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-443 base tools · L446-766 small reads · L769-1206 check"""
+Sections: L16-54 edits · L57-449 base tools · L452-772 small reads · L775-1212 check"""
 import json, os, re, time
 
 from _kit import adapters, paths
@@ -388,7 +388,13 @@ def big_git_hint(pre, gv):
     if paths and all(re.search(r'\.\w+$', x) and not re.search(r'[*?]', x) for x in paths):
         return None
     r = ''.join(f' {x}' for x in revs) + (f" -- {' '.join(paths)}" if paths else '')
-    return (f"git {sub} {'of a folder or glob' if paths else 'with no path'} prints every changed file",
+    why = f"git {sub} {'of a folder or glob' if paths else 'with no path'} prints every changed file"
+    m = re.fullmatch(r'(.+)\.\.\.(.+)' if sub == 'diff' else r'()([^.]+)', revs[0]) if len(revs) == 1 and len(paths) < 2 else None
+    if m:   # committed work: the whole diff in parts that each fit a result
+        repo = c[1] if (c := re.search(r' -C (\S+)', pre)) else '.'
+        return why, (f"{_dir_call().split(' dir ')[0]} diff -Repo {repo}{f' -Base {m[1]}' if m[1] else ''} -Head {m[2]}"
+                     f"{f' -Path {paths[0]}' if paths else ''} (lists its parts), then the same with -Part <n>")
+    return (why,
             f'{pre} {sub} --stat{r}, then {pre} {sub}{"".join(f" {x}" for x in revs)} -- <one file>')
 
 
