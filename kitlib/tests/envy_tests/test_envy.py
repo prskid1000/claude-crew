@@ -266,6 +266,255 @@ def test_run_restore_order_and_failures(monkeypatch, case):
     assert out['r1']['outcome'] == want[0] and want[1] in out['r1']['message'], out
 
 
+TRAIN_WANT = {
+    'none': {'results': {'q1': 'live: '}, 'notes': [], 'log': '', 'layers': {}},
+    'same': {'results': {'q1': 'live: already live'}, 'notes': [], 'log': 'sync api b0', 'layers': {}},
+    'inputs': {'results': {'q1': 'live: inputs of api unchanged: no restart'}, 'notes': [], 'log': 'sync api b0,b1; event build-skip', 'layers': {'api': ['b0', 'b1']}},
+    'ok': {'results': {'q1': 'live: '}, 'notes': [], 'log': 'sync api b0,b1; build api; start api 2', 'layers': {'api': ['b0', 'b1']}},
+    'culprit': {'results': {'q1': 'live: ', 'q2': 'rejected: api : the build fails with this branch (and passes without it): b2 breaks'},
+                'notes': [],
+                'log': 'sync api b0,b1,b2; build api ERR; sync api b0; build api; sync api b0,b1,b2; build api ERR; sync api b0,b1; build api; sync api b0,b1; build api; sync api b0,b1; build api; start api 2',
+                'layers': {'api': ['b0', 'b1']}},
+    'base-fails': {'results': {'q1': 'rejected: api : the target + the layers already live do not build either: boom'},
+                   'notes': ['api does not build on its target + current layers: kept the running release (boom)'],
+                   'log': 'sync api b0,b1; build api ERR; sync api b0; build api ERR; sync api b0',
+                   'layers': {}},
+    'killed': {'results': {'q1': 'live: '}, 'notes': [], 'log': 'sync api b0,b1; build api ERR; build api ERR; killed api; sync api b0', 'layers': {}},
+    'other-repo': {'results': {'q1': 'rejected: web : the target + the layers already live do not build either: web breaks'},
+                   'notes': ['web does not build on its target + current layers: kept the running release (web breaks)'],
+                   'log': 'sync api b0,b1; build api; sync web b1; build web ERR; sync web ; build web ERR; sync web ; sync api b0; build api; start api 2',
+                   'layers': {'api': ['b0']}},
+    'switch-fails': {'results': {'q1': 'rolled back: api did not come up with it: port busy'},
+                     'notes': [],
+                     'log': 'sync api b0,b1; build api; start api 2; sync api b0; build api; start api 0',
+                     'layers': {}},
+    'dep-down': {'results': {'q1': 'live: '},
+                 'notes': ['api kept release 2 but is not up (api: dependency down: db): it starts when its dependency is up (no rollback)'],
+                 'log': 'sync api b0,b1; build api; start api 2; stop api',
+                 'layers': {'api': ['b0', 'b1']}},
+    'smoke': {'results': {'q1': 'rolled back: smoke check failed: GET / 500'},
+              'notes': [],
+              'log': 'sync api b0,b1; build api; start api 2; sync api b0; build api; start api 0',
+              'layers': {}},
+    'mig': {'results': {'q1': 'rolled back: api did not come up with it: port busy'},
+            'notes': ['mark release-2: 1 touched table(s) sliced (2 KB; via diff)', 'db restored to mark release-2 (structure from its slices, rows by flashback)'],
+            'log': 'sync api b0,b1; build api; db up; start api 2; stop api; restore db; sync api b0; build api; start api 0',
+            'layers': {}},
+}
+
+
+@pytest.mark.parametrize('case', ['none', 'same', 'inputs', 'ok', 'culprit', 'base-fails', 'killed', 'other-repo', 'switch-fails', 'dep-down', 'smoke', 'mig'])
+def test_run_train_outcomes(monkeypatch, tmp_path, case):
+    """daemon run_train: results, notes and build / sync / start calls per case (nothing changed, inputs unchanged, a bisected culprit,
+    a request failed in another repo, a failed start or smoke check rolls back, migrations mark, slice and restore the DB).
+    The cases run its helpers: _train_plan, _train_request_layers, _train_code_leases, _train_repo, _train_dropped, _train_unchanged, _train_same_inputs,
+    _train_build, _train_culprits, _train_bisect, _train_take_out_failed, _train_switch_plan, _train_mig_notes, _train_rollback, _train_restore_mark,
+    _train_restart_previous, _train_db_steps, _train_release_mark, _train_slices, _train_mig_checks, _train_switch_over, _train_smoke, _train_cascade_guard."""
+    from envy.lib import daemon
+    ns, log, out = types.SimpleNamespace, [], {}
+    two, mig = case == 'other-repo', case == 'mig'
+    repos = {'api': {'name': 'api', 'target': 'main', 'wt': 'w'}, **({'web': {'name': 'web', 'target': 'main', 'wt': 'w2'}} if two else {})}
+    svcs = [{'name': n, 'repo': n, 'port': 1} for n in repos]
+    dep = lambda q, b, s, **k: {'id': q, 'kind': 'deploy', 'branch': b, 'agent': 'ag', 'shas': {n: s for n in repos}, **k}
+    reqs = {'none': [{'id': 'q1', 'kind': 'drop', 'branch': 'bx'}], 'same': [dep('q1', 'b0', 's0')], 'culprit': [dep('q1', 'b1', 's1'), dep('q2', 'b2', 's2')],
+            'mig': [dep('q1', 'b1', 's1', migrations={'api': True})]}.get(case) or [dep('q1', 'b1', 's1')]
+    st = {'train': {'id': 't1', 'requests': [r['id'] for r in reqs]}, 'requests': reqs, 'release': {'n': 1, 'repos': {'api': {'targetSha': 't0'}}},
+          'services': {n: {'status': 'up'} for n in repos}, 'leases': {}, 'holds': {}}
+    synced = {}
+
+    def sync(e, r, ls, base=None, no_fetch=False):
+        synced[r['name']] = [l['branch'] for l in ls]
+        log.append(f"sync {r['name']} {','.join(synced[r['name']])}")
+        return {'kept': list(ls), 'targetSha': 't0', 'dropped': []}
+
+    def build(e, rn):
+        err = {'base-fails': 'boom', 'killed': 'killed: by owner'}.get(case) or ('b2 breaks' if case == 'culprit' and 'b2' in synced[rn] else '') or ('web breaks' if rn == 'web' else '')
+        log.append(f"build {rn}{' ERR' if err else ''}")
+        return err
+
+    def start(e, s, n, art, **k):
+        log.append(f"start {s['name']} {n}")
+        if n == 2 and case in ('switch-fails', 'mig'):
+            raise RuntimeError('port busy')
+        if n == 2 and case == 'dep-down':
+            raise RuntimeError('api: dependency down: db')
+    fakes = {'code': ns(KILLED='killed: by owner' if case == 'killed' else '', sync_repo=sync, build_repo=build, stage_artifacts=lambda e, rn, tag: {},
+                        release_migrates=lambda r, a, b, nl: mig and bool(nl), test_mig_tool_rollback=lambda e: False, get_mig_touched=lambda e, rn, old, head: {'via': 'diff'},
+                        save_slices=lambda e, m, by: {'tables': ['t'], 'bytes': 2048}, reset_edited_checksums=lambda *a: [], restore_after=lambda e, m, migrations, purge: []),
+             'config': ns(env_repos=lambda e: repos, env_services=lambda e: svcs, repo_of=lambda e, s: s['repo'], dependents=lambda e, n: [], managed=lambda s: True,
+                          svc=lambda e, n: next(s for s in svcs if s['name'] == n), closure=lambda e, n: n, get_env_cfg=lambda e: {'smoke': case == 'smoke'},
+                          event=lambda e, k, d: log.append(f'event {k}'), now=lambda: 'now', log_file=lambda e, n: str(tmp_path / n)),
+             'state': ns(read_state=lambda e: st, update_state=lambda e, f: f(st), layers=lambda x, rn: [{'branch': 'b0', 'sha': 's0', 'request': 'q0'}] if rn == 'api' else [],
+                         wait_leases=lambda *a: None),
+             'shared_builds': ns(JAVA_INC_FULL=False, join_late_requests=lambda e, t: False, get_train_pin_base=lambda *a: None, test_release_artifact=lambda s, a: True,
+                                 get_same_inputs=lambda e, rn, x: ['api'] if case == 'inputs' else [], get_restore_plan=lambda e, m, sch, tag: {'steps': []},
+                                 set_killed_build=lambda err, kept, is_new, reqs, cur, rn, res: log.append(f'killed {rn}')),
+             'procs': ns(stop_svc=lambda e, s, why: log.append(f"stop {s['name']}"), start_svc=start, ensure_db_up=lambda e, n: log.append('db up')),
+             'lane_standard': ns(restart_tree_stopped=lambda e, keep=None: None, TREE_STOPPED=set()),
+             'db': ns(marks_on=lambda e: mig, test_smoke=lambda e: 'GET / 500' if case == 'smoke' else '', new_mark=lambda e, n, k, c, i: n, find_mark=lambda x, m, i: {'name': m},
+                      get_mark_scopes=lambda e, m: ['app'], restore_db=lambda e, m, sch, rp: log.append('restore db'), RESTORE_FALLBACK=[]),
+             'db_presets': ns(test_cascade_guard=lambda e: False), 'proc': ns(git=lambda wt, *a, timeout=0: ns(out='h1\n'))}
+    for name, f in {**fakes, 'phase': lambda *a, **k: None, 'record_train': lambda t: out.update(t), 'E': 'shop', 'TRAIN': 't1'}.items():
+        monkeypatch.setattr(daemon, name, f)
+    daemon.run_train()
+    got = {'results': {k: f"{v['outcome']}: {v['message']}" for k, v in out['results'].items()}, 'notes': out['notes'], 'log': '; '.join(log),
+           'layers': {rn: [l['branch'] for l in v['layers']] for rn, v in out['repo_out'].items()}}
+    assert got == TRAIN_WANT[case], got
+
+
+LOOP_WANT = {
+    'idle': {'log': 'stopping api: idle; stop api; _daemon -Env shop -Start api -Release 1 -Artifact ; start of api: worker pid 123; pool line; idle: loop exits',
+             'loop': None,
+             'train': None,
+             'services': {'api': ('down', ['clients'])},
+             'requests': []},
+    'reload': {'log': 'kit.local.json or the env scripts changed: the loop restarts with them; event loop-reload; _daemon -Env shop',
+               'loop': None,
+               'train': None,
+               'services': {},
+               'requests': []},
+    'train': {'log': '_daemon -Env shop -Train abcdef; train abcdef started for 1 request(s): deploy b1; obs localEnv.lanes.openAfterMinutes; wait 3; loop crashed: stop',
+              'loop': None,
+              'train': 'abcdef',
+              'services': {},
+              'requests': [('deploy', 'in-train')]},
+    'start': {'log': '_daemon -Env shop -Start api -Release 1 -Artifact ; start of api: worker pid 123; wait 3; loop crashed: stop',
+              'loop': None,
+              'train': None,
+              'services': {'api': ('down', ['lease:ag'])},
+              'requests': []},
+    'demand': {'log': 'api ran out of memory (OutOfMemoryError): restarting it; event oom; stop api; _daemon -Env shop -Start api -Release 1 -Artifact ; start of api: worker pid 123; wait 3; loop crashed: stop',
+               'loop': None,
+               'train': None,
+               'services': {'api': ('failed', ['lease:ag', 'clients'])},
+               'requests': []},
+    'fails': {'log': 'tick 1 failed (1 in a row, retrying): state locked; loop gives up after 30 failed ticks in a row (the next request starts it again)',
+              'loop': None,
+              'train': None,
+              'services': {},
+              'requests': []},
+}
+
+
+@pytest.mark.parametrize('case', ['idle', 'reload', 'train', 'start', 'demand', 'fails'])
+def test_env_loop_ticks(monkeypatch, tmp_path, case):
+    """daemon _loop per case: an idle stop then the idle exit, a config change restarts the loop, a queued request starts a train,
+    a leased service gets a start worker and a missing build queues a refresh, client traffic and an OOM line, 30 failed ticks give up.
+    The cases run its helpers: _loop_tick, _loop_tick_failed, _loop_beat, _loop_train, _loop_demand, _loop_sample, _loop_need, _loop_stop_idle,
+    _loop_start_needed, _loop_need_mark, _loop_start_gate, _loop_queue_refresh, _loop_end."""
+    import datetime
+    from envy.lib import daemon
+    ns, log, st, n = types.SimpleNamespace, [], {}, {'wait': 0, 'stamp': 0, 'idle': 0}
+    up = {'status': 'up', 'pid': 1}
+    st.update({'requests': [{'id': 'q1', 'kind': 'deploy', 'branch': 'b1', 'status': 'queued', 'at': paths.kit_stamp()}] if case == 'train' else [],
+               'leases': {'ag': {'services': ['api']}} if case in ('start', 'demand') else {}, 'holds': {}, 'release': {'n': 1}, 'train': None,
+               'services': {'api': dict(up)} if case in ('idle', 'demand') else {}})
+    svcs = [{'name': 'api', 'port': 1}] + ([{'name': 'web', 'repo': 'web', 'artifact': True}] if case == 'start' else [])
+
+    def wait(f, s):
+        log.append(f'wait {s}')
+        raise RuntimeError('stop')
+
+    def stamp():
+        n['stamp'] += 1
+        return 'b' if case == 'reload' and n['stamp'] > 1 else 'a'
+
+    def idle(e, x, need, blk, pressure):
+        n['idle'] += 1
+        return [svcs[0]] if case == 'idle' and n['idle'] == 1 else []
+
+    def read(e):
+        if case == 'fails':
+            raise RuntimeError('state locked')
+        return st
+
+    def stop(e, s, why):
+        log.append(f"stop {s['name']}")
+        st['services'][s['name']]['status'] = 'down'
+    fakes = {'kitlib': ns(NamedLock=lambda name, p: ns(acquire=lambda: True, release=lambda: None, close=lambda: None)), 'paths': ns(kit_path=lambda *a, **k: str(tmp_path)),
+             'procs': ns(get_loop_stamp=stamp, add_ram_sample=lambda gb: None, pressure=lambda: '', svc_pids=lambda e, s, x, snap: [], tree_gb=lambda p, snap: 1.0,
+                         find_new_log_line=lambda f, p, pos: 'OutOfMemoryError' if case == 'demand' else '', stop_svc=stop, healthy=lambda e, s: False, grace_min=lambda e, s: 5,
+                         start_min=lambda s: 5, start_pwsh=lambda a, d, t, f: log.append(' '.join(a)) or 123, db_chores=lambda e, x, c: []),
+             'gate': ns(gate_avail_gb=lambda m: 8.0, sys_mem=lambda: {}), 'os_': ns(proc_snap=lambda: {}), 'params': ns(add_obs=lambda k, v: log.append(f'obs {k}')),
+             'state': ns(update_state=lambda e, f: f(st), read_state=read, prune=lambda x, e: None, mine=lambda p: {'pid': p, 'pstart': 'x'}, client_pids=lambda port, pids, any_=False: True,
+                         get_idle_block=lambda x, e: [], get_idle_services=idle, idle_why=lambda g, p: 'idle', owned=lambda x: False, leased=lambda need: True, state_file=lambda e: 'f'),
+             'config': ns(env_services=lambda e: svcs, managed=lambda s: True, closure=lambda e, ns_: list(ns_), event=lambda e, k, d: log.append(f'event {k}'), now=lambda: 'now',
+                          log_file=lambda e, x: 'log', OOM_PATTERN='OutOfMemory', LOOP_EXIT_M=0, svc=lambda e, x: svcs[0]),
+             'db': ns(db_svc_down=lambda e: False), 'db_presets': ns(run_db_pool=lambda e, now: ['pool line']), 'lane_standard': ns(get_svc_config_error=lambda e, s: ''),
+             'uuid': ns(uuid4=lambda: ns(hex='abcdef123456')), 'say': lambda m: log.append(m.split(' Traceback')[0]), '_wait_file_change': wait, '_cfg_readable': lambda: True}
+    for name, f in fakes.items():
+        monkeypatch.setattr(daemon, name, f)
+    monkeypatch.setattr(daemon.time, 'sleep', lambda s: None)
+    daemon._loop('shop')
+    got = {'log': '; '.join(l for l in log if not l.startswith('loop started')), 'loop': st.get('loop'), 'train': (st.get('train') or {}).get('id'),
+           'services': {k: (v.get('status'), v.get('need')) for k, v in st['services'].items()}, 'requests': [(r.get('kind'), r.get('status')) for r in st['requests']]}
+    assert got == LOOP_WANT[case], got
+
+
+ROOM_WANT = {
+    'room': {'log': '', 'raised': '', 'ticks': 0, 'files': [], 'out': []},
+    'cpu-calms': {'log': 'waiting CPU; obs localEnv.cpuWaitMinutes (); event start-wait CPU True room; waiting lock',
+                  'raised': '',
+                  'ticks': 1,
+                  'files': [],
+                  'out': ['[shop] waiting for CPU to start api: RAM avail 8 GB (need 2 + keep 1; after 20 min a 5% floor), CPU 95% (max 80%); starts']},
+    'cpu-queue': {'log': "obs localEnv.cpuWaitMinutes ('', 'timeout')",
+                  'raised': '',
+                  'ticks': 0,
+                  'files': ['last.admit'],
+                  'out': ['[shop] CPU 95% for 0 min (localEnv.cpuWaitMinutes), first in the CPU queue (start ~30 s): starting api anyway']},
+    'behind': {'log': 'waiting CPU; obs localEnv.cpuWaitMinutes (); event start-wait CPU True room; waiting lock',
+               'raised': '',
+               'ticks': 1,
+               'files': [],
+               'out': ['[shop] waiting for CPU to start api: RAM avail 8 GB (need 2 + keep 1; after 20 min a 5% floor), CPU 95% (max 80%); behind shop/other in the CPU queue']},
+    'ram': {'log': 'waiting RAM; failed RAM no room to start; event start-wait RAM False room',
+            'raised': '[shop] no room to start api after 0 min: needs 2 GB + keep-free 1 GB, available 8 GB. Biggest: java 3G',
+            'ticks': 1,
+            'files': [],
+            'out': ['[shop] waiting for RAM to start api: RAM avail 8 GB (need 2 + keep 1; after 20 min a 5% floor), CPU 10% (max 80%); gives up']},
+}
+
+
+@pytest.mark.parametrize('case', ['room', 'cpu-calms', 'cpu-queue', 'behind', 'ram'])
+def test_wait_room_admits_queues_and_gives_up(monkeypatch, tmp_path, capsys, case):
+    """shared_builds wait_room per case: room at once, busy CPU that calms, first in the CPU queue starts anyway, behind another start, no RAM raises.
+    The cases run its helpers: _room_ticket, _room_cpu_admit, _room_mark, _room_none, _room_end."""
+    import datetime
+    from envy.lib import shared_builds as sb
+    ns, log, st, clock = types.SimpleNamespace, [], {'services': {}}, [datetime.datetime(2026, 1, 1, 10, 0, tzinfo=datetime.timezone.utc)]
+    cpus = {'room': [10], 'cpu-calms': [95, 10], 'cpu-queue': [95], 'behind': [95, 10], 'ram': [10]}[case]
+    ticks = {'n': 0}
+
+    def sleep(s):
+        clock[0] += datetime.timedelta(seconds=s)
+        ticks['n'] += 1
+
+    def cpu():
+        return cpus[min(ticks['n'], len(cpus) - 1)]
+
+    def update(e, f):
+        f(st)
+        x = st['services'].get('api') or {}
+        log.append(f"{x.get('status')} {x.get('waitFor')} {x.get('why', '')}".strip())
+    fakes = {'_now': lambda: clock[0], 'time': ns(sleep=sleep), 'sys_mem': lambda: {'TotalGB': 16}, 'gate': ns(gate_avail_gb=lambda m: 8.0),
+             '_gate_start_ok': lambda room, keep, mins, total: case != 'ram', 'start_cost_sec': lambda e, s: 30.0, 'start_queue_dir': lambda: str(tmp_path),
+             'get_start_queue_head': lambda: {'pid': 1, 'env': 'shop', 'service': 'other'} if case == 'behind' else None, 'test_lane_high': lambda e: False,
+             'procs': ns(need_gb=lambda e, s: 2.0, keep_free_gb=lambda: 1.0, get_sys_cpu=cpu), 'params': ns(param=lambda k: 0, add_obs=lambda k, v, *a: log.append(f'obs {k} {a}')),
+             'config': ns(ROOM_WAIT_MIN=0, CPU_MAX=80, CPU_WAIT_MIN=0 if case == 'cpu-queue' else 5, event=lambda e, k, d: log.append(f"event {k} {d['for']} {d['started']} {d['by']}")),
+             'state': ns(update_state=update), 'os_': ns(sys_procs=lambda no_command_line=True: [{'Name': 'java', 'WorkingSet': 3 << 30}])}
+    for name, f in fakes.items():
+        monkeypatch.setattr(sb, name, f)
+    try:
+        sb.wait_room('shop', {'name': 'api'})
+        raised = ''
+    except RuntimeError as ex:
+        raised = str(ex)
+    got = {'log': '; '.join(log), 'raised': raised, 'ticks': ticks['n'], 'files': sorted(p.name for p in tmp_path.iterdir()),
+           'out': [l.split(' ', 1)[1].rsplit(' by ', 1)[0] for l in capsys.readouterr().out.splitlines()]}
+    assert got == ROOM_WANT[case], got
+
+
 def test_restore_plan_steps_drops_objects_and_fallbacks(monkeypatch):
     """get_restore_plan: a change after a later mark goes back to that mark's slice; a table or object created after the mark is
     dropped; a rename is renamed back; a change no mark kept falls back to the seed; a snapshot env uses the snapshot plan."""

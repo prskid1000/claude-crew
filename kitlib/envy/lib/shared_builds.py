@@ -1,8 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L27-83 small helpers · L86 private _kit stand-ins · L87-370 shared builds · L373-507 java incremental ·
-  L510-602 lane pick · L605-720 start room · L723-826 thin artifacts · L829-951 lane priority · L954-991 static server ·
-  L994-1089 restore plan"""
+  L510-602 lane pick · L605-752 start room · L755-858 thin artifacts · L861-983 lane priority · L986-1023 static server ·
+  L1026-1121 restore plan"""
 import datetime, glob, hashlib, importlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -632,8 +632,7 @@ def wait_room(e, s):
     room_min, cpu_max, cpu_wait = config.ROOM_WAIT_MIN, config.CPU_MAX, config.CPU_WAIT_MIN
     t0 = _now()
     until, said = t0 + datetime.timedelta(minutes=room_min), t0 - datetime.timedelta(minutes=5)   # param-ok: back-dated: the first wait line prints at once
-    o = {'marked': False, 'room': False, 'cpu0': None, 'tk': None, 'by': 'room'}
-    pid = os.getpid()
+    o = {'marked': False, 'room': False, 'cpu0': None, 'tk': None, 'by': 'room', 'e': e, 'name': name, 'cost': cost, 'pid': os.getpid(), 't0': t0}
     try:
         while True:   # write-ok: ticket and admit once; the service mark only when the reason changes
             m = sys_mem()
@@ -647,46 +646,16 @@ def wait_room(e, s):
                 o['room'] = True
                 return
             fr = 'CPU' if ram_ok else 'RAM'
-            if ram_ok:   # CPU only delays: cpuWaitMinutes of busy CPU in a row, then it starts
-                o['cpu0'] = o['cpu0'] or _now()
-            else:
-                o['cpu0'] = None
-            if not o['cpu0'] and o['tk']:   # waiting for RAM: out of the CPU queue
-                _rm(o['tk'])
-                o['tk'] = None
-            if o['cpu0'] and not o['tk']:
-                o['tk'] = osp.join(start_queue_dir(), f'{pid}-{name}.json')
-                jsonio.write_atomic(o['tk'], compact({'pid': pid, 'pstart': _s(proc.pid_start(pid)), 'env': e, 'service': name, 'cost': cost,
-                                                        'high': test_lane_high(e), 'since': paths.kit_stamp('stored', o['cpu0'])}))
-            head = get_start_queue_head() if o['tk'] else None
-            mine = not head or (_s(head.get('pid')) == str(pid) and head.get('service') == name)
-            last_f = osp.join(start_queue_dir(), 'last.admit')
-            last = jsonio.read_json(last_f, None)
-            spaced = not isinstance(last, dict) or (_now() - (_dt(last.get('at')) or t0)).total_seconds() >= min(60.0, float(last.get('cost') or 0))   # busy CPU: one big start at a time
-            if o['cpu0'] and mine and spaced and (_now() - o['cpu0']).total_seconds() / 60 >= cpu_wait:
-                jsonio.write_atomic(last_f, compact({'at': paths.kit_stamp(), 'cost': cost}))
-                params.add_obs('localEnv.cpuWaitMinutes', (_now() - o['cpu0']).total_seconds() / 60, '', 'timeout')
-                print(f"{_now().strftime('%H:%M:%S')} [{e}] CPU {_num(cpu)}% for {_num(cpu_wait)} min (localEnv.cpuWaitMinutes), first in the CPU queue "
-                      f"(start ~{_round(cost)} s): starting {name} anyway")
-                o['room'], o['by'] = True, 'cpu-queue'
+            _room_ticket(o, ram_ok)
+            head, admitted = _room_cpu_admit(o, cpu, cpu_wait)
+            if admitted:
                 return
             eta = o['cpu0'] + datetime.timedelta(minutes=cpu_wait) if o['cpu0'] else until
-            if o['marked'] != fr:
-                w = {'status': 'waiting', 'waitFor': fr, 'waitPid': pid, 'waitStart': proc.pid_start(pid), 'waitSince': paths.kit_stamp('stored', t0),
-                     'waitUntil': paths.kit_stamp('stored', eta)}
-                state.update_state(e, lambda x: x['services'].setdefault(name, {}).update(w))
-                o['marked'] = fr
+            _room_mark(o, fr, eta)
             if not ram_ok and _now() > until:
-                by = {}
-                for p in os_.sys_procs(no_command_line=True):
-                    by[p['Name']] = by.get(p['Name'], 0.0) + p['WorkingSet']
-                top = sorted(((n, round(v / GB, 1)) for n, v in by.items()), key=lambda x: -x[1])[:6]
-                state.update_state(e, lambda x: x['services'].setdefault(name, {}).update({'status': 'failed', 'why': 'no room to start'}))
-                o['marked'] = ''
-                raise RuntimeError(f"[{e}] no room to start {name} after {room_min} min: needs {_num(need)} GB + keep-free {_num(keep)} GB, available {_num(avail)} GB. "
-                                   f"Biggest: {', '.join(f'{n} {_num(g)}G' for n, g in top)}")
+                raise _room_none(o, room_min, need, keep, avail)
             if (_now() - said).total_seconds() >= 60:
-                if o['cpu0'] and not mine:
+                if o['cpu0'] and head:
                     st_ = f"behind {head.get('env')}/{head.get('service')} in the CPU queue"
                 else:
                     st_ = 'starts' if o['cpu0'] else 'gives up'
@@ -695,22 +664,85 @@ def wait_room(e, s):
                 said = _now()
             time.sleep(10)   # param-ok: local poll step
     finally:
-        if o['tk']:
-            _rm(o['tk'])
-        ws = int((_now() - t0).total_seconds())
-        if ws >= 10:   # wait per start, timestamped (kitlog at)
-            config.event(e, 'start-wait', {'service': name, 'sec': ws, 'for': 'CPU' if o['cpu0'] else 'RAM', 'cost': _round(cost), 'started': o['room'], 'by': o['by']})
-        if o['marked']:
-            ok = o['room']
+        _room_end(o)
 
-            def ch(x):   # room got: still claimed while it waits for the start lock
-                v = x['services'].get(name)
-                if isinstance(v, dict) and v.get('status') == 'waiting':
-                    if ok:
-                        v['waitFor'] = 'lock'
-                    else:
-                        v['status'] = 'down'
-            state.update_state(e, ch)
+
+def _room_ticket(o, ram_ok):
+    """CPU only delays (cpuWaitMinutes of busy CPU in a row, then it starts): a CPU wait holds a queue ticket, a RAM wait none."""
+    if ram_ok:
+        o['cpu0'] = o['cpu0'] or _now()
+    else:
+        o['cpu0'] = None
+    if not o['cpu0'] and o['tk']:
+        _rm(o['tk'])
+        o['tk'] = None
+    if o['cpu0'] and not o['tk']:
+        pid = o['pid']
+        o['tk'] = osp.join(start_queue_dir(), f"{pid}-{o['name']}.json")
+        jsonio.write_atomic(o['tk'], compact({'pid': pid, 'pstart': _s(proc.pid_start(pid)), 'env': o['e'], 'service': o['name'], 'cost': o['cost'],
+                                                'high': test_lane_high(o['e']), 'since': paths.kit_stamp('stored', o['cpu0'])}))
+
+
+def _room_cpu_admit(o, cpu, cpu_wait):
+    """(head of the CPU queue when another start, admitted): first in the queue, spaced from the last admit, busy for cpuWaitMinutes."""
+    head = get_start_queue_head() if o['tk'] else None
+    mine = not head or (_s(head.get('pid')) == str(o['pid']) and head.get('service') == o['name'])
+    last_f = osp.join(start_queue_dir(), 'last.admit')
+    last = jsonio.read_json(last_f, None)
+    spaced = not isinstance(last, dict) or (_now() - (_dt(last.get('at')) or o['t0'])).total_seconds() >= min(60.0, float(last.get('cost') or 0))   # busy CPU: one big start at a time
+    if o['cpu0'] and mine and spaced and (_now() - o['cpu0']).total_seconds() / 60 >= cpu_wait:
+        jsonio.write_atomic(last_f, compact({'at': paths.kit_stamp(), 'cost': o['cost']}))
+        params.add_obs('localEnv.cpuWaitMinutes', (_now() - o['cpu0']).total_seconds() / 60, '', 'timeout')
+        print(f"{_now().strftime('%H:%M:%S')} [{o['e']}] CPU {_num(cpu)}% for {_num(cpu_wait)} min (localEnv.cpuWaitMinutes), first in the CPU queue "
+              f"(start ~{_round(o['cost'])} s): starting {o['name']} anyway")
+        o['room'], o['by'] = True, 'cpu-queue'
+        return None, True
+    return (None if mine else head), False
+
+
+def _room_mark(o, fr, eta):
+    """Mark the service waiting, once per reason (RAM or CPU)."""
+    if o['marked'] == fr:
+        return
+    pid, name = o['pid'], o['name']
+    w = {'status': 'waiting', 'waitFor': fr, 'waitPid': pid, 'waitStart': proc.pid_start(pid), 'waitSince': paths.kit_stamp('stored', o['t0']),
+         'waitUntil': paths.kit_stamp('stored', eta)}
+    state.update_state(o['e'], lambda x: x['services'].setdefault(name, {}).update(w))
+    o['marked'] = fr
+
+
+def _room_none(o, room_min, need, keep, avail):
+    """No RAM after roomWaitMinutes: the service is marked failed; the error to raise names the biggest processes."""
+    e, name = o['e'], o['name']
+    by = {}
+    for p in os_.sys_procs(no_command_line=True):
+        by[p['Name']] = by.get(p['Name'], 0.0) + p['WorkingSet']
+    top = sorted(((n, round(v / GB, 1)) for n, v in by.items()), key=lambda x: -x[1])[:6]
+    state.update_state(e, lambda x: x['services'].setdefault(name, {}).update({'status': 'failed', 'why': 'no room to start'}))
+    o['marked'] = ''
+    return RuntimeError(f"[{e}] no room to start {name} after {room_min} min: needs {_num(need)} GB + keep-free {_num(keep)} GB, available {_num(avail)} GB. "
+                        f"Biggest: {', '.join(f'{n} {_num(g)}G' for n, g in top)}")
+
+
+def _room_end(o):
+    """The ticket goes, a wait of 10 s or more is an event, and a waiting mark becomes the start lock wait (room) or down."""
+    e, name = o['e'], o['name']
+    if o['tk']:
+        _rm(o['tk'])
+    ws = int((_now() - o['t0']).total_seconds())
+    if ws >= 10:   # wait per start, timestamped (kitlog at)
+        config.event(e, 'start-wait', {'service': name, 'sec': ws, 'for': 'CPU' if o['cpu0'] else 'RAM', 'cost': _round(o['cost']), 'started': o['room'], 'by': o['by']})
+    if o['marked']:
+        ok = o['room']
+
+        def ch(x):   # room got: still claimed while it waits for the start lock
+            v = x['services'].get(name)
+            if isinstance(v, dict) and v.get('status') == 'waiting':
+                if ok:
+                    v['waitFor'] = 'lock'
+                else:
+                    v['status'] = 'down'
+        state.update_state(e, ch)
 
 
 def _rm(f):
