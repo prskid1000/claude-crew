@@ -445,7 +445,7 @@ def confirm_text(rec):
     g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60]
     do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
     return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{do} {item} now?\", with its MRs when the answer limits them), "
-            f"quoting it; their plain yes: decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]; their no: the same with it")
+            f"quoting it in \"..\"; their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]; their no: the same with it")
 
 
 def _negative(rec):

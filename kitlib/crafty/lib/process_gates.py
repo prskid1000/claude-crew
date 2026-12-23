@@ -675,7 +675,7 @@ def deploy_left_out(decision, envs):
         cur = []
         for r in sorted(recs, key=_at):
             k, refs = word_kind(r), named(r)
-            if k == 'unclear' and r.get('noGate'):   # it may be about anything: only what its text leaves out
+            if k == 'unclear' and r.get('noGate') and re.match(r'(?i)\W*(which|what|who|where|when|how|why)\b', str(r.get('question') or '')):   # its answer may name a choice: only what its text leaves out
                 refs = deploy_word_pin(r)['not']
             if not refs or not on(r, e):
                 continue
