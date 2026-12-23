@@ -544,10 +544,10 @@ def _ssh_last(a, v):
         f"git -C {sq(_s(_g(s, 'repoDir')).rstrip('/'))} log -g -1 --date=unix --format=%gd HEAD 2>/dev/null; echo KIT_SHA=$(" + \
         (f"{su}cat {sq(s['shaFile'])} 2>/dev/null | head -c 64" if _g(s, 'shaFile') else f"git -C {sq(_s(_g(s, 'repoDir')).rstrip('/'))} rev-parse HEAD 2>/dev/null") + ')'   # a set shaFile that gives none: no guess from HEAD
     o, _, sha = ' '.join(bounded_ssh(_ssh_opts(s, ssh_key(s)) + [c], int(param('deploy.sshTimeoutSec')))).partition('KIT_SHA=')
-    n, sha = re.search(r'\b\d{9,11}\b', o), re.search(r'\b[0-9a-f]{40}\b', sha) or re.search(r'\b[0-9a-f]{7,40}\b', sha)
+    n, sha = re.search(r'\b\d{9,11}\b', o), sorted(re.findall(r'\b[0-9a-f]{7,40}\b', sha.lower()), key=lambda x: (len(x) < 40, x.isdigit()))   # a date or build number beside it is no commit
     if not n:
         return None
-    return {'at': datetime.datetime.fromtimestamp(int(n.group(0))).astimezone(), 'commit': sha.group(0) if sha else '',
+    return {'at': datetime.datetime.fromtimestamp(int(n.group(0))).astimezone(), 'commit': sha[0] if sha else '',
             'source': f"ssh {_s(_g(s, 'host'))} {'HEAD moved' if 'HEAD@' in o else _s(_g(s, 'shaFile'))}"}
 
 

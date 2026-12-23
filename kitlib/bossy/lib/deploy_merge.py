@@ -168,38 +168,45 @@ def stopped_inside(repo, name, head, live='', since=None):
                 own = own | {new} if old in own else own
         return own
 
-    void = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'   # git's empty tree
-
-    def net(a, b, fs):   # line (spaces squeezed: a moved block is indented anew) -> how many more of it the files fs hold in b than in a, all files together (a renamed one adds nothing); None: git cannot say
-        n, fs = collections.Counter(), sorted(_unquoted(f) for f in fs)
+    def steps(fs, *cmd):   # per commit (log) or once (diff): line (spaces squeezed: a moved block is indented anew) -> how many more of it the files fs hold, all files together (a renamed one adds nothing); None: git cannot say
+        fs, parts = sorted(_unquoted(f) for f in fs), []
         for i in range(0, len(fs), 100):
-            r = util.git('--literal-pathspecs', 'diff', '-U0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--ignore-submodules=none',
-                         a, b, '--', *fs[i:i + 100], cwd=repo)
+            r = util.git('--literal-pathspecs', *cmd[:1], '-U0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--ignore-submodules=none',
+                         *cmd[1:], '--', *fs[i:i + 100], cwd=repo)
             if not _ok(r):
                 return None
-            body = False
-            for x in r.out.split('\n'):
-                body = x.startswith('@@') or body and not x.startswith('diff --git ')
-                if body and x[:1] in ('+', '-'):
-                    n[' '.join(x[1:].split())] += 1 if x[0] == '+' else -1
-        return n
+            for part in r.out.split('\x01\n'):
+                n, body = collections.Counter(), False
+                for x in part.split('\n'):
+                    body = x.startswith('@@') or body and not x.startswith('diff --git ')
+                    if body and x[:1] in ('+', '-'):
+                        n[' '.join(x[1:].split())] += 1 if x[0] == '+' else -1
+                parts.append(n)
+        return parts
+
+    def net(a, b, fs):
+        parts, n = steps(fs, 'diff', a, b), collections.Counter()
+        for p in parts or []:
+            n.update(p)
+        return None if parts is None else n
 
     def again(base, c, tip):   # the head brings base..c back, in part or edited: a file it added, a line it put in that tip lacks, or one it took out that tip has
         fs, had = moved(files(base, c) or set(), (base, tip), (tip, head)), names(tip)
-        new = names(c) - names(base) - had
-        if new & names(head) or any(x.split('\t')[1] in new and x.split('\t')[2] not in had for x in (out('diff', '--name-status', '--find-renames', '--diff-filter=R', c, head) or '').splitlines()):
+        new = {f for f in names(c) - names(base) - had if not moved({f}, (c, tip)) & had}   # not one that is live under a later name
+        if new & names(head) or any(x.split('\t')[1] in new and x.split('\t')[2] not in had for x in (out('diff', '--name-status', '--find-renames', '--no-rename-empty', '--diff-filter=R', c, head) or '').splitlines()):
             return True   # that file, under its own or another name
         if not fs & (files(tip, head) or set()):
             return False
+        void, each = out('hash-object', '-t', 'tree', '--stdin') or '', steps(fs, 'log', '-p', '--format=%x01', '--no-merges', f'{tip}..{head}')   # the empty tree (no input); each commit the head adds: a line that came back and was edited again shows only there
         did, lacks, does, pre, left = net(base, c, fs), net(tip, c, fs), net(tip, head, fs), net(void, base, fs), net(void, c, fs)
-        if None in (did, lacks, does, pre, left):
+        if None in (did, lacks, does, pre, left, each):
             return True
         own = {x for x, n in did.items() if n}
         if not own:   # it only moved lines
             return bool(undone(base, c, tip) & files(tip, head))
         word = {x for x in own if re.search(r'\w', x)}
         its = {x for x in word if not (pre if did[x] > 0 else left)[x]}   # lines only it brought, or took out for good; a brace or 'return null;' is anybody's, unless the change has nothing else
-        return any(did[x] * lacks[x] > 0 and did[x] * does[x] > 0 for x in its or word or own)
+        return any(did[x] * lacks[x] > 0 and any(did[x] * k[x] > 0 for k in [does, *each]) for x in its or word or own)
     names = lambda t: set((out('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:

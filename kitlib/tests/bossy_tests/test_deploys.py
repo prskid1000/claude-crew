@@ -238,7 +238,7 @@ def test_ssh_last_deploy_names_the_commit_the_host_runs(monkeypatch):
     monkeypatch.setattr(deployed, 'bounded_ssh', lambda args, sec: sent.append(args[-1]) or says)
     monkeypatch.setattr(deployed, 'ssh_key', lambda s: '')
     for conf, said, want in (({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA=deployed 20261223 ' + 'a' * 40], 'a' * 40), ({}, ['HEAD@{1796122800}', 'KIT_SHA=1234567890'], '1234567890'),
-                             ({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA='], ''), ({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA=v1.2'], '')):
+                             ({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA=20261223 ABC1234'], 'abc1234'), ({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA='], ''), ({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA=v1.2'], '')):
         says[:] = said
         got = deployed._ssh_last({'d': {'ssh': {'host': 'h', 'repoDir': '/srv', **conf}}}, '')
         assert got['commit'] == want and int(got['at'].timestamp()) == 1796122800, said

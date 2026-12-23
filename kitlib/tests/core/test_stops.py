@@ -418,6 +418,15 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
         do('revert', '--no-edit', 'HEAD'), do('branch', f'yl{i}'), do('branch', f'yo{i}')
         on(f'y{i}', '', then, now), on(f'yo{i}', '', 'unrelated')
         assert held(f'y{i}', f'yl{i}', squash_commit_sha=mine) and not held(f'yo{i}', f'yl{i}', squash_commit_sha=mine), (name, then)
+    on('zu', 'base', 'f', put('return null;', 'mid', 'return null;'))   # it comes back and its only own line is edited: each commit shows it, the whole diff does not
+    for br, start, first, then in (('zu', '', put('return calc(1);', 'mid', 'return null;'), put('return calc(2);', 'mid', 'return null;')), ('zr', 'base', put('rate=1'), put('rate=2'))):
+        mine = on(br, start, 'f', first)
+        do('revert', '--no-edit', 'HEAD'), do('branch', f'{br}l'), do('revert', '--no-edit', 'HEAD'), on(br, '', 'f', then)
+        assert held(br, f'{br}l', squash_commit_sha=mine), br
+    mine = on('zn', 'base', 'zn1', put())   # long live, renamed live, renamed again by this deploy
+    do('mv', 'zn1', 'zn2'), do('commit', '-q', '-m', 'zn2'), do('branch', 'znl'), do('mv', 'zn2', 'zn3'), do('commit', '-q', '-m', 'zn3')
+    assert not held('zn', 'znl', squash_commit_sha=mine)
+
     mine = on('j', 'base', 'f', put('return null;', 'one more', 'return null;', 'its own'))   # long live; another MR dropped a common line of it, a third puts such a line in
     on('j', '', 'f', put('one more', 'return null;', 'its own')), do('branch', 'jl')
     on('j', '', 'f', put('one more', 'return null;', 'its own', 'third', 'return null;'))
