@@ -948,7 +948,7 @@ def learny_ship(run, worker=False):
     print(s['now']['why'])
     if s['now']['next'] == 'none':
         return 0
-    part_write(run, now={'next': 'ship', 'why': s['now']['why']})   # read once: the next call tests again
+    part_write(run, effects=[], now={'next': 'ship', 'why': s['now']['why']})   # read once: the next call tests again, also while the old job still sends its message
     return 1
 
 

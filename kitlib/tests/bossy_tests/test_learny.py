@@ -152,8 +152,6 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     rc, tx = go('ship')
     assert rc == 1 and tx.startswith('RED kit_tests exit 1') and 'FAILED test_x' in tx and learny.open_todos()
     f = learny.state_file('learny-5')
-    s = learny.jsonio.read_json(f)
-    learny.jsonio.write_atomic(f, json.dumps(dict(s, effects=[])))
     assert learny.open_run('learny-6') is None   # written a moment ago: its agent may still be at work
     os.utime(f, (1, 1))
     assert learny.open_run('learny-6')['run'] == 'learny-5' and learny.open_run('learny-5') is None
