@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-78 paths · L80-150 state · L152-226 kitlog · L228-916 load · L918-1106 lint ·
-  L1108-1580 lint areas · L1582-1610 report · L1612-1837 lint command · L1839-1969 audit · L1971-2003 registry ·
-  L2005-2060 runOn · L2062-2148 tools · L2150-2561 registries · L2563-2856 arch lint · L2858-2863 words · L2867-2948 budget ·
-  L2951-3084 plugins · L3086-3323 state lint · L3325-3401 main"""
+Sections: L45-61 coverage · L63-78 paths · L80-151 state · L153-227 kitlog · L229-917 load · L919-1107 lint ·
+  L1109-1581 lint areas · L1583-1611 report · L1613-1838 lint command · L1840-1970 audit · L1972-2004 registry ·
+  L2006-2061 runOn · L2063-2149 tools · L2151-2562 registries · L2564-2857 arch lint · L2859-2864 words · L2868-2949 budget ·
+  L2952-3085 plugins · L3087-3324 state lint · L3326-3402 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -142,12 +142,13 @@ def task_index(task, change, folder=None):
     return jsonio.update_task_index(task, change, folder)
 
 def read_tracking(legacy=None):
-    """_kit.jsonio.read_tracking; legacy: that one file's {tasks, automerge}, a bad or missing one raises (callers wait, never read it as 'no tasks')."""
-    if not legacy:
-        return jsonio.read_tracking()
-    with open(legacy, encoding='utf-8-sig') as fh:
-        d = json.load(fh) or {}
-    return {'tasks': d.get('tasks') or {}, 'automerge': d.get('automerge') or {}}
+    """_kit.jsonio.read_tracking; legacy: that one file's {tasks, automerge}. A bad tracking.json raises on both (the merge gate waits,
+    never reads it as 'no producers')."""
+    old, d = legacy or kit_path('tracking'), {}
+    if legacy or osp.exists(old):
+        with open(old, encoding='utf-8-sig') as fh:
+            d = json.load(fh) or {}
+    return jsonio.read_tracking() if not legacy else {'tasks': d.get('tasks') or {}, 'automerge': d.get('automerge') or {}}
 
 # ---- kitlog: every log line (_paths.log; LOG and mask: _kit.log)
 def kit_who(args=()):

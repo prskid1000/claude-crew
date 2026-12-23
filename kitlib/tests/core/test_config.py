@@ -298,3 +298,9 @@ def test_skeleton_config_jsonio_paths(kit_env):
     assert t['tasks']['T1'] == {'mrs': ['r!1'], 'state': 'done'} and 'T2' in t['tasks']
     assert not jsonio.remove_gone_task('T2', 'timeout') and jsonio.remove_gone_task('T2', 'HTTP 404: task not found')
     assert 'T2' not in jsonio.read_tracking()['tasks'] and jsonio.read_state(paths.task_file('T2'))['task'] == 'T2'   # docs stay
+    import kitbag
+    assert kitbag.read_tracking()['tasks'] == jsonio.read_tracking()['tasks']
+    with open(paths.kit_path('tracking'), 'w', encoding='utf-8') as fh:
+        fh.write('{broken')
+    with pytest.raises(ValueError):   # the merge gate (devtools unmerged_producers) reads a raise as 'wait', an empty answer as 'no producers'
+        kitbag.read_tracking()
