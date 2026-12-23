@@ -197,10 +197,16 @@ def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
     ('merge? no', 'merge', '', False), ('merge is blocked', 'merge', '', False), ('deploy it', 'merge', '', False), ('A', 'merge', '', False), ('bad idea', 'premerge', '', False),
     ('rollback? no', 'rollback', '', False), ('bad idea', 'rollback', '', False)])
 def test_an_answer_is_a_go_only_when_every_word_says_so(kit_env, kit_conf, ans, gate, item, go):
+    """One word off the list is no go; an MR URL of any host, in any case, pins the go to its MR."""
     from bossy.lib import decide
     kit_conf({'repos': [{'name': 'ordersapi', 'deploys': [{'target': 'rm-staging'}, {'target': 'rm-production'}, {'target': 'hm-staging'}]}, {'name': 'svc'}, {'name': 'web'}]})
     ask = {'deploy': 'Deploy', 'rollback': 'Roll back'}.get(gate, 'Merge')
     assert (decide.word_kind({'gate': gate, 'answer': ans, 'item': item, 'question': f'{ask} it now?'}) == 'yes') is go
+    from crafty.lib import process_gates as pg
+    for u in ('https://h/g/svc/-/MERGE_REQUESTS/5', 'https://h/o/p/_git/svc/pullrequest/5'):
+        kind = lambda a: decide.word_kind({'gate': 'deploy', 'answer': a, 'item': 'rm-staging', 'question': 'Deploy it now?'})   # noqa: E731
+        assert kind(f'yes {u}') == 'yes' and kind(f'yes but not {u}') != 'yes' and pg.deploy_word_pin({'answer': f'yes {u}'})['mrs'] == ['svc!5']
+        assert pg.rec_list({'gate': 'deploy', 'item': u})['refs'] == ['svc!5']
 
 
 @pytest.fixture

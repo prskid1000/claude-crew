@@ -7,7 +7,7 @@ Sections: L16-607 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
-from _kit import clock, config, jsonio, log, paths, proc, tracker
+from _kit import clock, config, host, jsonio, log, paths, proc, tracker
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 from bossy.lib.deploys import _c, _ls, _mem, _nt, _repo_of, canon_mr, qa_run_start
@@ -71,7 +71,7 @@ def proceed_word(answer, question=''):
 GO = r'yes+|yep|yeah|yup|y|sure|ok|okay|go|proceed|approved?|confirm(?:ed)?|lgtm'
 GO_VERBS = {'deploy': 'deploy|deployment|ship|include|cherrypick', 'merge': 'merge', 'premerge': 'merge', 'rollback': 'rollback|revert'}
 FILLER = 'it|this|them|now|please|pls|thanks|thank|you|both|all|everything|full|the|a|and|to|on|of|do|ahead|just|only|also|let|mrs?|recommended'
-REF = r'https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*!\d+'
+REF = rf'https?://\S+?/{host.MR_SEG_RX}/\d+|[\w./-]*!\d+'   # the refs deploy_word_pin reads: one it misses is a go with no pin
 # what a bare yes says yes to: a question, or a sentence of it, that OPENS with the gate's own verb (an allow-list, as for the answers) ..
 ASK_PRE = r"(?i)(?:^|[.!?;:]\s)\W*(?:(?:is it )?(?:ok(?:ay)?|ready|fine) to |(?:can|may|shall|should) (?:i|we) )?(?:full |(?:cherry[ -]pick|merge) and )?"
 ASK_Q = {'deploy': r'(?<=full )deploy of|(?:re-?)?deploy(?:ing)?|(?:re-?)?releas(?:e|ing)|ship(?:ping)?|roll(?:ing)? ?out|go live', 'merge': r'merg(?:e|ing)', 'premerge': r'merg(?:e|ing)',
