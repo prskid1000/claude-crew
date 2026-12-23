@@ -99,7 +99,7 @@ def test_rules_reach_a_step_through_ask_not_a_rules_file(kit_env, monkeypatch):
     assert outcomes.guidance_lines({**ask, 'question': 'Which colour should the hero title use?'}) == []
 
 
-T, RUN = 'Waive the local test of T1 and T2?', [{'key': 'A', 'label': 'Run it'}, {'key': 'B', 'label': 'Waive it'}]
+WEB, T, RUN = 'Waive the local tests for the web and the app?', 'Waive the local test of T1 and T2?', [{'key': 'A', 'label': 'Run it'}, {'key': 'B', 'label': 'Waive it'}]
 Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'No, run the local test'}, {'key': 'B', 'label': 'Yes, waive it'}]
 
 
@@ -128,6 +128,11 @@ Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'N
     (False, Q, 'waive it, check it on the lane', ()), (False, Q, 'waive it provided the lane is down', ()), (False, Q, 'waive the CI', ()), (False, Q, 'skip review', ()),
     (False, T, 'waive t1', ()), (False, T, 'for T1 no need to test locally', ()), (False, T, 'yes, merge T1', ()), (False, T, 'waive T1 and test T2', ()),
     (False, 'Waive the local test or wait for a lane?', 'yes', ()), (False, 'Merge X? Waive the local test?', 'yes, merge', ()), (False, C, 'no need to test locally, use the emulator', ()),
+    (False, Q, 'A: only T1', RUN[::-1]), (False, Q, 'B: web only', RUN), (False, Q, 'B: no', RUN), (False, Q, 'yes (web only)', ()), (False, Q, 'yes (but run the phone check first)', ()),
+    (False, T, 'yes (only T1)', ()), (False, T, 'for T1, waive the local test', ()), (False, T, 'T2 needs proof, waive the local test', ()), (False, Q, 'do the web part; waive the local test', ()),
+    (False, WEB, 'waive it for the web', ()), (False, WEB, 'waive the app', ()), (True, WEB, 'waive it', ()), (False, Q, 'yes, CI + screens', ()), (False, Q, 'yes, a person tests it now', ()), (False, Q, 'yes, unit + screen tests', ()),
+    (False, Q, 'waive it, merge on lane proof', ()), (False, Q, 'yes "but run it first"', ()), (False, Q, 'yes', ['Run it', 'Waive']), (True, Q, 'yes (standing rule rule-x)', ()),
+    (True, 'Local env / screen tests today?', 'we want to stop testing part for today, just write code in one go... for all remaining ones (dec-x): waive local tests, merge on CI', ()),
     (False, Q, 'Ian: waive it', ()), (False, Q, "don't test it on staging", ()),
     (False, Q, 'A: ok', RUN), (False, Q, 'ok', RUN), (True, Q, 'B: ok', RUN), (True, Q + ' Not sure? The default is A.', 'yes', ()),
     (True, Q, 'Yes, waive and continue', ()), (True, Q, 'needed today: waive local tests, merge on unit tests + review + CI', ()),
