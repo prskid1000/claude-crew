@@ -5,13 +5,13 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-522 receipt · L525-728 coverage
+Sections: L21-142 impact · L144-526 receipt · L529-732 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
 import os.path as osp
 from collections import Counter, defaultdict, deque
-from _kit import proc
+from _kit import fmt, proc
 
 _FL, _TS = plugin('flow'), plugin('tests')
 STR, TESTF, page_data, short = _FL.STR, _FL.TESTF, _FL.page_data, _FL.short
@@ -86,9 +86,9 @@ def print_impact(r, rep, cap=12):
         print(f"impact {r['query']}: no node matches (a file path or name, a function, a command such as 'bossy.py supervise', a config key, a hook or an event)")
         return 1
     print(f"impact {r['query']}: {len(r['seeds'])} node(s) by {r['matched']} in {', '.join(r['files'][:6]) or '(pseudo)'}{' ...' if len(r['files']) > 6 else ''}; depth {r['depth']}")
-    for title, rows in (('upstream (what triggers, calls or reads it)', r['upstream']), ('downstream (what it calls, writes or affects)', r['downstream'])):
+    for title, rows, top in (('upstream (what triggers, calls or reads it)', r['upstream'], 8), ('downstream (what it calls, writes or affects)', r['downstream'], 3)):
         whole = r['matched'] == 'file' or len(rows) > cap
-        rep.say(f'{title}: {len(rows)}' + (f': {by_file(rows)}' if whole and rows else ''))
+        rep.say(f'{title}: {len(rows)}' + (f": {by_file(rows, top)}" if whole and rows else ''))   # callers are what a change breaks
         for x in sorted(rows, key=lambda x: (x['depth'], x['file'], x['line'])):
             (rep.keep if whole else rep.say)(f"  {x['depth']} {x['kind']} {x['label']} ({x['file']}:{x['line']}) {x['edge']} · via {x['via']}")
     rep.say(f"tests: {len(r['tests'])} file(s){': python -X utf8 kitlib/tests/kit_tests.py --area ' + ','.join(r['areas']) if r['areas'] else ''}")
@@ -134,8 +134,10 @@ def cmd_impact(kit, flags):
         return 0 if r['seeds'] else 1
     rep = Report('impact-' + r['query'], kit, '--all' in flags)   # the whole path: every skill has a SKILL.md
     rc = print_impact(r, rep)
-    if rc == 0 or r['matched'] == 'file':
+    if r['matched'] == 'file':
         rep.say(note)
+    elif rc == 0:
+        rep.keep(note)
     rep.end()
     return rc
 
@@ -212,7 +214,9 @@ def cmd_impact_diff(kit, flags):
         print(json.dumps({'base': base, 'changed': len(changed), 'areas': areas, 'why': why, 'receipt': note, 'gap': gap}))
         return 0
     rep = Report('impact-diff', kit, '--all' in flags)
-    rep.say(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests (kitlib/tests/kit_tests.py picks them): {','.join(areas) or 'no area'}")
+    rep.say(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests (kitlib/tests/kit_tests.py picks them): {fmt.names(areas) or 'no area'}")
+    if len(areas) > 6:
+        rep.keep(f"areas: {','.join(areas)}")
     say_why(rep, why)
     rep.say(note)
     rep.end()

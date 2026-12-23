@@ -493,6 +493,8 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=0, out='', err=''))
     ka.train_state(lambda s: s.update(boarded=[dict(ents[1])], stopped=None))
     assert ka.run_train([dict(ents[1])]) is True and ran == ['X'] and any('LANDED kit/b hbhbhbhbhbhb (author run reused: Y)' in x for x in ka.train_lines())
+    ka.train_state(lambda s: s['trains'][-1]['branches'][0].update(reused=[f'a{i}' for i in range(31)]))
+    assert any('(author run reused: 31 area(s))' in x for x in ka.train_lines())
     from _kit import stops
     pushed = []   # the owner stopped a's run: nothing goes out with it, the train is built again without it
     monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args=(), **k: ('push' in args and pushed.append(list(cur))) or NS(code=0, out='', err=''))

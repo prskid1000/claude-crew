@@ -8,6 +8,13 @@ from _kit import cli, params, private_files, proc
 LINE_MAX = 2000   # param-ok: a longer line (minified, data) is cut with its length named
 
 
+def short_heads(text):
+    """Each file's header without what its `diff --git` line already says: blob ids, the --- / +++ paths, the similarity."""
+    def cut(m):
+        return re.sub(r'(?m)^(?:index |similarity index |--- |\+\+\+ ).*\n', '', m[0])
+    return re.sub(r'(?m)^diff --git .*\n(?:(?!@@|diff --git ).*\n)*', cut, text)
+
+
 def split_parts(text, cap):
     """[[(file, first diff line, last, lines)]]: whole files packed up to cap characters; a longer file in slices that end before a
     hunk where one starts in the slice's second half."""
@@ -49,7 +56,7 @@ def diff(*, repo='', head='', base='', path='', part: int = 0):
         olds = [proc.git(repo, 'show', f'{rev}:{n}') for n in names for rev in (head, old)]
         return any(private_files.text_secret(x.out or '', private_files.leaf_of(n)) for x, n in zip(olds, [n for n in names for _ in (0, 1)]) if not x.code)
     # ~3 characters a token: under the result size supervise flags, and under the ~30k characters where Bash cuts a result
-    parts = split_parts(private_files.mask_diff(r.out or '', held), min(28000, int(params.num('usage.context.bigResultTokens') or 8000) * 3))   # param-ok: the Bash tool's limit
+    parts = split_parts(short_heads(private_files.mask_diff(r.out or '', held)), min(28000, int(params.num('usage.context.bigResultTokens') or 8000) * 3))   # param-ok: the Bash tool's limit
     if not parts:
         print('no changes')
         return 0

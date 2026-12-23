@@ -37,7 +37,7 @@ import sys
 # ---- cli: kitbag.py note <verb>
 VALUED = {'--session', '--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
           '--workspace', '--when', '--to', '--days', '--run', '--n', '--cues', '--short'}
-FIND_ROWS = 20   # note find <words>: the best-scored rows; --n <rows> (0: all)
+FIND_ROWS = 10   # note find <words>: the best-scored rows; --n <rows> (0: all)
 SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when', '--apply'}
 
 
