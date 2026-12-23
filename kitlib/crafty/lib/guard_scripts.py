@@ -22,8 +22,8 @@ from crafty.lib.guard_shell import (  # noqa: F401  (moved; callers import it he
     ps_parse_error, py_code, py_real, py_shim, rev_many, rev_miss, sha_miss, shell_var,
 )
 from crafty.lib.guard_pyread import (  # noqa: F401  (moved; callers import it here)
-    _named_twice, _py_kit_dep_miss, _tests_dir, py_argv, py_attr_miss, py_chdir_arg, py_file_read, py_name_miss,
-    py_script_miss,
+    _named_twice, _py_kit_dep_miss, _tests_dir, py_argv, py_attr_miss, py_chdir_arg, py_file_read, py_log_rows,
+    py_name_miss, py_script_miss,
 )
 
 
@@ -477,7 +477,7 @@ def check_script_faults(a, verb=None):
         nf = next((w for w in pargs if w == '-' or not w.startswith('-')), '-')   # the first non-option word: '-' or none = stdin is code
         pd = (seg_docs[0] if is_bash and seg_docs and re.match(r'python[\d.]*$', leaf) and nf == '-'
               else None)   # python [-flags] [-] <<E: its body is the code; a script's stdin is data (faults 2026-12-22)
-        if is_bash and (pc := py_code(words) or pd) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa)):
+        if is_bash and (pc := py_code(words) or pd) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa) or py_log_rows(pc)):
             return nm
         if is_bash and (pc := py_code(words) or pd) and (fr := py_file_read(pc, cwd, raw, pa or ())):
             if fr.get('deny'):

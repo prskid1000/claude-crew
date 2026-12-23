@@ -180,6 +180,18 @@ def test_reads_run_on_the_real_document(tmp_path):
     assert "d['next']" in gs.check_script_faults({'raw': var, 'rw': var, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
 
 
+def test_a_log_row_key_not_every_row_has_is_denied(tmp_path):
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    head = "from _kit import log\nrows = [r for r in log.read_log(['calls'])]\nsw = [r for r in rows if r.get('event') == 'x']\n"
+    raw = f"python -X utf8 - <<'E'\n{head}for r in sw: print(r['at'], r['hooks'])\nE"
+    assert "r.get('hooks')" in gs.check_script_faults({'raw': raw, 'rw': raw, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
+    for bad in ("for r in sorted(sw, key=len): r['a']", "print([x['a'] for x in log.read_log() or []])"):
+        assert "['a']" in gs.py_log_rows(head + bad), bad
+    for ok in ("for r in sw: print(r['at'], r['event'])", "for r in sw: print(r.get('a'))", "for r in sw:\n  if 'a' in r: print(r['a'])", "for r in sw: r['a'] = 1",
+               "for r in [{'a': 1}]: print(r['a'])", "for d in [{'a': r.get('b')} for r in sw]: print(d['a'])", "try:\n  [x['a'] for x in sw]\nexcept KeyError: pass"):
+        assert gs.py_log_rows(head + ok) == '', ok   # keys every line has, a tested key, a store, other data
+
+
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
     """A subagent that sets CLAUDE_AGENT to another board agent's id is denied; its own id, a test id or the main session pass."""
     gs = importlib.import_module('crafty.lib.guard_scripts')

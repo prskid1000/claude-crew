@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1172 json walk"""
+Sections: L12-1221 json walk"""
 import fnmatch, glob, json, os, re
 
 from _kit import paths
@@ -561,6 +561,55 @@ def py_name_miss(code):
     ln = next((k for k, x in enumerate(code.splitlines(), 1) if re.search(rf'(?<![\w.]){re.escape(miss)}\b', x)), 0)
     return (f'kit guard: python -c reads {miss} (line {ln}) but no line sets, imports or defines it: NameError at run time; '
             'set or import it first (a kitbag plugin\'s names: kitbag.plugin(\'<x>\')) (script-fault py-name).')
+
+
+def py_log_rows(code):
+    """python -c code indexing a kit log row (for r in read_log(...): r['k']) by a key write_log does not always write -> deny text, else ''
+    (faults 2026-12-23: rows of one event differ by kit version). A name bound to anything else too, a tested key or a try: no guess."""
+    import ast
+    if 'read_log(' not in code or re.search(r'\bexcept\b', code):
+        return ''
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, TypeError):
+        return ''
+    nodes, binds, known = list(ast.walk(tree)), {}, {}   # binds: name -> [(is a loop target, its value)]
+    for n in nodes:
+        if isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name):
+            known[id(n.target)] = (True, n.iter)
+        elif isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            known[id(n.targets[0])] = (False, n.value)
+    for n in nodes:
+        if isinstance(n, ast.arg):
+            binds.setdefault(n.arg, []).append((False, None))
+        elif isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            binds.setdefault(n.id, []).append(known.get(id(n), (False, None)))
+
+    def rows(e, seen=()):
+        """e is a list of log rows: read_log(...), a list / sorted / filter comprehension of one, or a name holding only that."""
+        if isinstance(e, ast.Name):
+            return e.id not in seen and e.id in binds and all(not loop and rows(v, (*seen, e.id)) for loop, v in binds[e.id])
+        if isinstance(e, ast.Call):
+            f = getattr(e.func, 'attr', None) or getattr(e.func, 'id', '')
+            return f == 'read_log' or f in ('list', 'sorted', 'reversed', 'tuple') and bool(e.args) and rows(e.args[0], seen)
+        if isinstance(e, (ast.ListComp, ast.GeneratorExp)):
+            g = e.generators[0]
+            return len(e.generators) == 1 and isinstance(e.elt, ast.Name) and isinstance(g.target, ast.Name) and e.elt.id == g.target.id and rows(g.iter, seen)
+        return isinstance(e, ast.BoolOp) and rows(e.values[0], seen)
+    row = {n for n, b in binds.items() if all(loop and rows(v) for loop, v in b)}
+    sure = {'at', 'event', 'stream', 'script', 'verb'}
+    for n in nodes:   # a key the code tests or reads by .get is known to be missing at times
+        if isinstance(n, ast.Compare) and isinstance(n.left, ast.Constant):
+            sure.add(n.left.value)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('get', 'setdefault') and n.args and isinstance(n.args[0], ast.Constant):
+            sure.add(n.args[0].value)
+    for n in nodes:
+        if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name) and n.value.id in row \
+                and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str) and n.slice.value not in sure:
+            v, k = n.value.id, n.slice.value
+            return (f"kit guard: line {n.lineno} reads {v}[{k!r}] from kit log rows, which do not all have the same keys (an older kit wrote fewer): KeyError. "
+                    f"Use {v}.get({k!r}), or ({v}.get({k!r}) or {{}}) before .items() (script-fault data-shape).")
+    return ''
 
 
 def py_script_miss(path, code, raw='', cwd=None, args=()):
