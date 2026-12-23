@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-241 read · L244-299 sql · L302-393 search · L396-527 index
+Sections: L13-254 read · L257-312 sql · L315-406 search · L409-540 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -95,6 +95,16 @@ def secret_paths():
     return [p for p in dict.fromkeys(osp.normpath(x).replace('\\', '/').strip('/').lower() for x in ps) if p not in ('', '.') and not p.startswith('../')]
 
 
+PRIVATE = re.compile(r'(?i)(^|[._-])local\.\w+$|\.local\.|^\.env|\.env$|^\.(netrc|npmrc|pypirc|pgpass|my\.cnf|git-credentials)$|^environ$|credential|secret|'
+                     r'\.(pem|key|pfx|p12|jks|keystore)$|^id_[a-z0-9]+$')
+
+
+def private_name(f):
+    """A file whose text no rewritten or freed read may print: the secret store's (by name), *.local.*, .env, keys."""
+    n = re.split(r'[\\/]', str(f))[-1].rstrip('. ').lower()
+    return bool(PRIVATE.search(n)) or any(n == p.rsplit('/', 1)[-1] for p in secret_paths())
+
+
 def _scan_range(f, size, frm, upto, cap=0):
     """(lines, bytes, fit, big) of a range, long lines in full (Read returns them whole: a 41-line range of 35 KB cost 8.9k tokens); fit: its
     leading lines within cap bytes, big: the first line alone over it (0 none); past KIT_GUARD_SCAN_MB scanned: sized by the mean line seen, fit None."""
@@ -157,7 +167,7 @@ def read_rule(ti, who=''):
         upto = frm + (int(float(ti.get('limit') or 0)) if ti.get('limit') is not None else 2000)   # no limit: the Read tool's 2000 lines
     except (TypeError, ValueError):
         frm, upto = 1, 2001
-    rf = osp.abspath(f)
+    rf, byp = osp.abspath(f), gc.bypass() and not private_name(f) and not private_name(osp.realpath(f))
     # a kit script is run, not read (owner 2026-11-26): the live kit's only (a kit worktree's copy is kitty's and revy's work)
     whole = ti.get('limit') is None and frm <= 1   # offset 1 with no limit reads it all
     if whole and rf.lower().startswith(gc.KIT.lower() + os.sep) and re.match(r'(?i)^(skills|kitlib|workflows|scripts)[\\/](?!.*node_modules[\\/]).*\.(ps1|py|m?js)$', rf[len(gc.KIT) + 1:]):
@@ -168,7 +178,7 @@ def read_rule(ti, who=''):
         except OSError:
             return None
         if cap and n > cap:
-            if gc.bypass():
+            if byp:
                 gc.REWRITE['limit'] = 40
                 return f'kit guard: a kit script ({n} lines) is run, not read whole: its top 40 lines shown (usage, verbs, Sections: map); then Read only the section you need'
             gc.deny(f'kit guard: {f} is a kit script ({n} lines): run it, never read it whole: Read limit 40 (usage, verbs, Sections: map), then only the section you need')
@@ -189,9 +199,12 @@ def read_rule(ti, who=''):
     tok = int((nbytes + 8 * lines) / bpt + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / bytes per token
     fit = int(min(max_l or 1e9, cap_b // (nbytes / lines + 8) if fit_n is None else fit_n)) if ranged and lines and nbytes else 0
     if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
-        if not ranged and not f.lower().endswith('.json') and gc.bypass():   # a JSON's first lines say little: its tree instead
+        if not ranged and not f.lower().endswith('.json') and byp:   # a JSON's first lines say little: its tree instead
             fit = int(min(max_l or 1e9, _scan_range(f, st.st_size, 1, int(max_l or 2000) + 1, int(cap_b))[2] or 0))
-        if fit and gc.bypass():   # a deny cost a turn and the same Read again (24 h: 97 of them)
+        if fit and byp and ti.get('limit') is None and who:   # no limit: the same start read again and again is counted as below
+            key, again = f'{rf.lower()}@cut{frm}', max(3, int(gc.param('usage.context.rereadWatch') or 3))
+            byp = len(seen_lines(who, '.whole.txt', key, key)) + 1 < again
+        if fit and byp:   # a deny cost a turn and the same Read again (24 h: 97 of them)
             gc.REWRITE['limit'] = fit
             return (f'kit guard: lines {frm}-{frm + fit - 1} shown (cap {gc._js(max_l)} lines / {gc._js(max_kb)} KB / {gc._js(max_t)} tokens; you asked for ~{tok} tokens): '
                     f'go on with Read offset {frm + fit} limit {fit}, only if you need it')
