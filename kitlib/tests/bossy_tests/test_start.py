@@ -455,6 +455,10 @@ def test_a_replaced_agent_commits_nothing(desk, capsys, monkeypatch, tmp_path):
     assert commit(agent='kitty-c')[0] == 0 and git('rev-parse', 'HEAD') != base
     (sub / 'agent-new.jsonl').unlink()   # the main session or a script commits: the ended call is not its own
     assert commit()[0] == 0 and commit(agent='opsy-1')[0] == 0
+    runs('old', old, bg=True)
+    with open(sub / 'agent-old.jsonl', 'a', encoding='utf-8') as fh:   # its background commit has ended
+        fh.write('\n' + json.dumps({'type': 'user', 'message': {'content': '<task-notification><tool-use-id>c</tool-use-id></task-notification>'}}))
+    assert commit()[0] == 0
     for f in sub.iterdir():
         f.unlink()
     assert commit(agent='devy-z')[0] == 0 and commit()[0] == 0   # no unit, or nobody known
@@ -667,6 +671,10 @@ def test_a_handoff_whose_successor_is_about_to_start_goes_to_nobody_else(desk, c
     for name, run in (('kitty-e', 'r1'), ('kitty-f', 'r1b')):   # the same run, a suffixed one
         out += join(capsys, type_='kitty', agent=name, run=run, worktrees=[str(wt)])[1]
     assert 'CONTINUE' not in out and not work.row(a).get('continuedBy') and not work.read('kitty-a.kit').get('done')
+    board.board('leave', session=b)
+    board.handoffs(close=True)   # another one that had the tree has left: still the successor's
+    assert not work.row(a).get('continuedBy')
+    capsys.readouterr()
     rc, out, new = join(capsys, unit=key, agent='kitty-d')
     assert rc == 0 and 'read the handoff D:/a.md' in out and work.row(a)['continuedBy'] == new
 

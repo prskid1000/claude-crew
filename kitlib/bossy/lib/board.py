@@ -865,7 +865,7 @@ def handoff_done(ho, rows, tr, except_=''):
     within = lambda r: r.get('joined') and parse_at(r['joined']) and bt and bt < parse_at(r['joined']) < bt + datetime.timedelta(hours=6)   # param-ok: handoff successor window
     nx = sorted((r for r in rows if r.get('session') != ho.get('session') and r.get('session') != except_ and ho.get('subject') and r.get('type') == ho.get('type')
                  and str(r.get('subject') or '') == str(ho['subject']) and within(r)), key=lambda r: str(r.get('joined')))
-    if nx:
+    if nx and not awaited(ho):
         return f"{nx[0].get('agent')} continued"
     wts = [w for w in _l(ho.get('worktrees')) if w]
     ho_its = ','.join(sorted(its))
@@ -873,7 +873,7 @@ def handoff_done(ho, rows, tr, except_=''):
                   and not r.get('handoffBrief') and within(r)
                   and ((ho.get('run') and re.fullmatch(re.escape(str(ho['run'])) + r'-\d+', str(r.get('run') or ''))) or re.fullmatch(re.escape(str(ho.get('agent'))) + r'-\d+', str(r.get('agent') or ''))
                        or (ho.get('type') == 'kitty' and bool(set(_claims(wts)) & set(_claims(r.get('worktrees'))))) or (ho_its and ','.join(_items(r.get('items'))) == ho_its))), key=lambda r: str(r.get('joined')))
-    if lin and not (ho.get('type') == 'kitty' and ho.get('run') and _unmerged(ho['run'])):
+    if lin and not awaited(ho) and not (ho.get('type') == 'kitty' and ho.get('run') and _unmerged(ho['run'])):
         return f"{lin[0].get('agent')} ({lin[0].get('run')}) reported"
     if ho.get('type') == 'kitty' and ho.get('run') and wts and not [w for w in wts if osp.exists(w)] and not _unmerged(ho['run']):
         return f"kit/{ho['run']} landed"

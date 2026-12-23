@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-155 transcript · L158-223 take · L226-292 place · L295-344 go on"""
+Sections: L19-157 transcript · L160-225 take · L228-294 place · L297-346 go on"""
 import json, os, re
 import os.path as osp
 
@@ -97,10 +97,12 @@ def _add_told(rec, new):
 
 
 def _calls(lines, waiting=0):
-    """The shell commands of these transcript lines; waiting 1: only those still running (no result yet, or a background one with no call after it),
-    2: only those without a result."""
-    out, ended = [], set()
+    """The shell commands of these transcript lines; waiting 1: only those still running (no result yet, or a background one
+    with no call after it and no notice of its end), 2: only those without a result."""
+    out, ended, over = [], set(), set()
     for x in lines:
+        if '<task-notification>' in x:
+            over.update(re.findall(r'<tool-use-id>([\w-]+)</tool-use-id>', x))
         try:
             c = (json.loads(x).get('message') or {}).get('content')
         except (ValueError, AttributeError):
@@ -111,7 +113,7 @@ def _calls(lines, waiting=0):
             elif isinstance(u, dict) and u.get('type') == 'tool_result':
                 ended.add(u.get('tool_use_id'))
     return [str(c.get('command') or '') for i, c in out
-            if not waiting or i not in ended or (waiting == 1 and c.get('run_in_background') and i == out[-1][0])]
+            if not waiting or i not in ended or (waiting == 1 and c.get('run_in_background') and i == out[-1][0] and i not in over)]
 
 
 def own_transcript(*need, verb='board join', running=False):
