@@ -64,7 +64,10 @@ def test_parse_cache_appends_the_changed_files_and_heals(tmp_path, kitbag):
     new = {**{k: v for k, v in big.items() if k != 'f1'}, 'f2': {'h': 'n', 'p': {'parts': ['\u2028'], 'refs': []}}}
     fl.write_parses(f, new, {'f2': new['f2'], 'f1': None}, room)
     raw = open(f, 'rb').read()
-    assert raw.startswith(first) and len(raw) - len(first) < 100 and fl.read_parses(f)[0] == new
+    assert raw.startswith(first) and len(raw) - len(first) < 250 and fl.read_parses(f)[0] == new
+    with open(f, 'ab') as fh:
+        fh.write(b'{"v":"old","files":{"f3":null}}\n')   # an older kit's process
+    assert fl.read_parses(f)[0] == new
     fl.write_parses(f, new, big, fl.read_parses(f)[1])   # more than half of line 1: written whole again
     assert open(f, 'rb').read().count(b'\n') == 1 and fl.read_parses(f)[0] == new
     with open(f, 'ab') as fh:

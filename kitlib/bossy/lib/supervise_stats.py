@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1361 writes (owner 2026-11-18 ·
-  L1364-1417 flags · L1420-1563 shells · L1566-1648 parity + faults · L1651-1670 moved
+Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1364 writes (owner 2026-11-18 ·
+  L1367-1420 flags · L1423-1566 shells · L1569-1651 parity + faults · L1654-1673 moved
 """
 import datetime, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -606,6 +606,8 @@ def product_tests(f):
     if len(ps) < 2 or re.match(r'(?i)(kitty|revy)(-|$)', ps[0]) or not osp.isdir(osp.join(top, *ps[:2])):
         return ''
     from bossy.lib import release_cleanup
+    if any(release_cleanup._SCRATCH_TREE.match(ps[i - 1]) or osp.isdir(osp.join(top, *ps[:i], 'kitlib', '_kit')) for i in range(3, len(ps) + 1)):
+        return ''   # the written path runs through a kit copy or pytest temp, however deep
     return '' if release_cleanup.scratch_trees(osp.join(top, *ps[:2]), 1) else f'product tests in {ps[0]}/{ps[1]}'
 
 
@@ -901,9 +903,10 @@ def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dir
     cur = [r['n'] for s in samples[-2:] for r in write_rows(s)]
     flags = []
     for h in hour:
-        if not (he and h['gb'] >= soft and (not now_s or h['label'] in cur) and (h['k'] or not h['est']) and h['tag'] != 'tracer'):
+        pt = h['label'].startswith('product tests in ')   # outside the day's budget, never outside this hour's flag
+        if not (he and h['gb'] >= soft and (not now_s or h['label'] in cur) and (h['k'] or not h['est']) and (pt or h['tag'] != 'tracer')):
             continue
-        lv = 'ACT' if h['k'] and h['gb'] >= hard else 'WATCH'
+        lv = 'ACT' if (h['k'] or pt) and h['gb'] >= hard else 'WATCH'
         who = f"{h['label']}{f' ({h['tag']})' if h['tag'] else ''}"
         what = (f"WRITES {who}: {'est. ' if h['est'] else ''}{_g(h['gb'])} GB to disk in the last hour (all disks {_g(round(hd, 2))} GB; soft {_g(soft)} / hard {_g(hard)} GB"
                 f"{'' if h['k'] else '; not kit-owned'}); top: {write_label('', h['cmd'])}")

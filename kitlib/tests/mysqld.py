@@ -220,7 +220,7 @@ def start_kit_mysql():
         raise RuntimeError('Start-TestMySql: mysqld not on PATH')
     home = mysql_home()
     os.makedirs(home, exist_ok=True)
-    lock = enter_lock(home)
+    lock, srv = enter_lock(home), None
     try:
         data, opts = osp.join(home, 'mysql'), OPTS + LOG
         key = hashlib.sha1(f'{osp.getmtime(exe)} {" ".join(opts)}'.encode()).hexdigest()[:12]
@@ -276,6 +276,8 @@ def start_kit_mysql():
         _reset_baseline(srv, st)
         return srv
     except BaseException:
+        if srv and not others:   # a server that fails its reset would fail every later run too
+            stop_server(st)
         lock.release()
         raise
 

@@ -372,16 +372,20 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
 def test_product_tests_in_an_agent_folder_are_their_own_row(kit_env, monkeypatch):
     from _kit import paths
     ag = paths.kit_path('agents', create=True)
-    for d in ('bossy/app-tests/src', 'bossy/box/kitlib/_kit', 'kitty-3/box', 'revy-9/q'):
+    for d in ('bossy/app-tests/src', 'bossy/box/kitlib/_kit', 'bossy/cmp/a/b/kitlib/_kit', 'kitty-3/box', 'revy-9/q'):
         os.makedirs(osp.join(ag, *d.split('/')))
     win = lambda *p: osp.normpath(ag).replace('/', '\\') + ''.join('\\' + x for x in p)
-    lb = [ss.product_tests(win(*p)) for p in (('bossy', 'app-tests', 'src'), ('Bossy', 'box', 'kitlib'), ('kitty-3', 'box'), ('revy-9', 'q'), ('bossy',), ('bossy', 'gone'))]
-    assert lb == ['product tests in bossy/app-tests', '', '', '', '', ''] and ss.product_tests('D:\\x') == ''
+    lb = [ss.product_tests(win(*p)) for p in (('bossy', 'app-tests', 'src'), ('Bossy', 'box', 'kitlib'), ('kitty-3', 'box'), ('revy-9', 'q'), ('bossy',), ('bossy', 'gone'),
+                                                   ('bossy', 'cmp', 'a', 'b', 'kitlib'), ('bossy', 'app-tests', 'x', 'y', 'pytest-1', 't0'))]
+    assert lb == ['product tests in bossy/app-tests', *[''] * 7] and ss.product_tests('D:\\x') == ''
     t = datetime.datetime(2026, 12, 23, 16)
     rows = [{'t': t, 'p': p, 'f': win('bossy', f), 'x': 'a', 'mb': 1024.0} for p, f in (('System', 'app-tests'), ('node', 'app-tests'), ('node', 'box'))]
     out = ss.tracer_share({'rows': rows}, t - datetime.timedelta(hours=1), t, [{'n': 'shell', 'c': 'node x.js', 'g': 1.0, 'k': 1}])
     assert out == {'@new': {'product tests in bossy/app-tests': 0}, 'shell': 1.0, 'product tests in bossy/app-tests': 2.0}   # whoever wrote it, nothing lost
     monkeypatch.setattr(ss, 'param', lambda k, d=0: 10)
+    smp = {'at': ss.stamp(t), 's': 60, 'm': 50.0, 'e': 1, 't': 2, 'w': [{'n': n, 'a': 'tracer', 'g': 20.0, 'c': '', 'k': k} for n, k in (('product tests in bossy/app-tests', 0), ('kit files · a', 1))]}
+    fl = ss.update_write_stats({'at': ss.stamp(t), 'acc': {}, 'samples': [smp]}, t + datetime.timedelta(minutes=5), [])['flags']
+    assert [(f['level'], f['who']) for f in fl] == [('ACT', 'product tests in bossy/app-tests (tracer)')]   # the hour's flag stays
     fl = ss.write_budget_flag({'days': [{'k': 14.0, 'm': 70.0}], 'rows': [{'n': 'kit files · a', 'k': 1, 'day': 14.0}], 'more': [{'n': 'product tests in bossy/app-tests', 'k': 0, 'day': 50.0}]})
     assert fl['what'].endswith('top: kit files · a 14 GB; not counted: product tests 50 GB')
 

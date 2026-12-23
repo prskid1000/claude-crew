@@ -10,8 +10,8 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path). --impact / --impact-diff run in kitbag_impact.py
 (re-exported here); the page template: kitbag_flow.html (PAGE_FILE).
-Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-929 link · L931-1009 cycles · L1011-1148 pack ·
-  L1150-1171 page · L1172-1307 command
+Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-931 link · L933-1011 cycles · L1013-1150 pack ·
+  L1152-1173 page · L1174-1309 command
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -682,14 +682,16 @@ def read_parses(path):
             return {}, 0
         files = base['files']
         for ln in rest.splitlines():
-            files.update(json.loads(ln))
+            d = json.loads(ln)
+            if d['v'] == PARSER_KEY:   # an older kit's process appended it: its parses are not ours
+                files.update(d['files'])
         return {f: v for f, v in files.items() if v}, len(head) // 2 - len(rest)
     except (OSError, ValueError, KeyError, AttributeError):
         return {}, 0
 
 def write_parses(path, files, changed, room):
     """Add the changed files as one line (a pull changes a few of 450 files, the whole cache is 16 MB), or write all when they do not fit in room."""
-    add = json.dumps(changed, separators=(',', ':')) + '\n'
+    add = json.dumps({'v': PARSER_KEY, 'files': changed}, separators=(',', ':')) + '\n'
     try:
         if len(add) > room:
             jsonio.write_atomic(path, json.dumps({'v': PARSER_KEY, 'files': files}, separators=(',', ':')) + '\n')
