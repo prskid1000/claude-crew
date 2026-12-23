@@ -250,6 +250,7 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     s = stops.add_stop('task', 'abc12345')   # no mrs in the stop: web!7 is found by its task
     inside = lambda head: dm.stopped_inside(w, 'web', head, 'origin/stg')
     tag = lambda: dm._tag(w, {'tag': 'stg-{n}'}, 'main', 'origin/main', 'stg', True, dict(repo=w, rc={'name': 'web'}, env_name='stg', to='', decision='', ha={}))
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
     assert 'web!7' in inside('origin/main') and not inside('origin/main~1')
     assert tag() == 1 and 'web!7' in capsys.readouterr().out
     commit('later'), git(w, 'push', '-q', 'origin', 'main')
@@ -258,7 +259,6 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
         git(w, 'checkout', '-q', '-b', br, 'origin/stg'), git(w, 'cherry-pick', *x, c7)
         assert 'web!7' in inside(br), br
     c = dict(repo=w, rc={'name': 'web', 'ci': {'mrPipelines': False}}, ha={'repo': 'web'}, to='stg', from_='main', dmm='merge', dmm_text='', wait_minutes=0, env_name='stg', decision='', agent='', heads={})
-    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD x', ''))
     asked, head = [], git(w, 'rev-parse', 'p1').stdout.strip()
     monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: asked.append(v) or ({'state': 'opened', 'sha': head, 'detailed_merge_status': 'mergeable'} if a.get('n') == '900' else mr))
     assert dm._merge_on_green(c, '900', 'web!900', None, '') == 1 and 'web!7' in capsys.readouterr().out and 'mr.merge' not in asked   # the pick MR named by hand

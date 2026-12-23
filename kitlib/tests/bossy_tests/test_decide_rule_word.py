@@ -282,6 +282,29 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     assert w.no('', 'svc!5')
 
 
+def test_a_newer_no_beats_the_standing_auto_word(words, capsys, monkeypatch):
+    """A no on an auto target stops the auto word and an older yes, on the check, the deploy routes and the due flag, until a newer yes."""
+    from bossy.lib import deploy_merge as dm
+    from bossy.lib.deploy_supervise import deploy_holds
+    from types import SimpleNamespace as NS
+    w = words
+
+    def child(s, a, **k):   # the decide check child, in this process
+        code = w.check(a[a.index('-Id') + 1] if '-Id' in a else '', item=a[a.index('-Item') + 1])
+        return NS(out=capsys.readouterr().out, code=code)
+    monkeypatch.setattr(dm.util, 'kit_cmd', child)
+    held = lambda: (deploy_holds({'ready': ['svc-test (1 MR(s))'], 'mrsOf': {'svc-test': ['svc!1']}}).get('svc-test') or {}).get('state')   # noqa: E731
+    auto = lambda word='': [w.check(word, item='svc-test'), bool(dm.deploy_word('svc-test', word)[1]), held()]   # noqa: E731
+    say = lambda q, a: w.decide('record', gate='deploy', item='svc-test', question=q, answer=a, source='chat', by='owner', no_publish=True)   # noqa: E731
+    assert auto() == [0, False, None]   # the rule alone deploys
+    say('Deploy svc-test?', 'no - dont deploy anything to test')
+    assert auto() == [1, True, 'held'] and w.check(item='web-test') == 0   # another auto target goes on
+    w.put('dec-y', 'svc-test', 'yes', 2)
+    assert auto('dec-y') == [1, True, 'held'] and auto() == [1, True, 'held']   # an older yes with it
+    say('Deploy svc-test now?', 'yes')
+    assert auto()[:2] == [0, False] and held() != 'held'
+
+
 def test_an_option_key_reads_as_its_label(kit_env):
     from bossy.lib import decide
     assert [decide._negative({'gate': 'deploy', 'answer': a, 'options': [{'key': 'B', 'label': 'Not now'}]}) for a in ('Option B', 'B please', 'b, thanks')] == ['no'] * 3
