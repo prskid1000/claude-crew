@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1899 cards · L1902-2162 page assets
+Sections: L18-1899 cards · L1902-2163 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -654,7 +654,7 @@ def format_metric_heat(rows, cols, what, mk, groups=()):
     g_head = f"<div class='gk gh mgr'><span class=gn></span><span class='gs0 hrs dy mgh' STYLE aria-hidden=true>{''.join(gb)}</span></div>" if groups else ''
     ck = [next((ps(_ix(r.get('sk'), ci)) for r in rs if ps(_ix(r.get('sk'), ci))), '') for ci in range(nc)]
     if any(ck):
-        gt = ' '.join({'': 'minmax(48px,1fr)', 'time': 'minmax(190px,2.2fr)'}.get(k, 'minmax(260px,3fr)') for k in ck)
+        gt = ' '.join({'': 'minmax(45px,1fr)', 'time': 'minmax(190px,2.2fr)'}.get(k, 'minmax(260px,3fr)') for k in ck)
         cn = f"style='--n:{nc};--gt:{gt};--xw:{sum({'': 0, 'time': 142}.get(k, 212) for k in ck)}px'"
     else:
         cn = f"style='--n:{nc}'"
@@ -2004,7 +2004,7 @@ STATS_CSS = (
     '.rkh .gn small{font-weight:500}.rtl .rkg>.rgg>.rr>.gn{padding-left:16px}.rtl .rkg .gk.ag>.gn{padding-left:32px}.hm.rn i{--a:0%;background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}'
     '.rtl .rgg.cl>.rgg{display:none}.rtl .rdg[style] :is(.hm,.hrs){grid-template-columns:var(--hg)}.rtl .gk.sh1>.gn{padding-left:16px}.rtl .gk.sh2>.gn{padding-left:28px}'
     '.rtl .gk.sh3>.gn{padding-left:40px;font-weight:500}.rtl .rkg .gk.sh1>.gn{padding-left:32px}.rtl .rkg .gk.sh2>.gn{padding-left:44px}.rtl .rkg .gk.sh3>.gn{padding-left:56px}'
-    '.rtl .gk.sh2 .rtg{font-weight:500}.rtl .rk{font-size:11px}.gks.w0{grid-template-columns:minmax(0,max-content) minmax(160px,1fr)}.mhw .gks.w0{min-width:calc(var(--n) * 50px + 172px + var(--xw,0px))}'
+    '.rtl .gk.sh2 .rtg{font-weight:500}.rtl .rk{font-size:11px}.gks.w0{grid-template-columns:minmax(0,max-content) minmax(160px,1fr)}.mhw .gks.w0{min-width:calc(var(--n) * 47px + 172px + var(--xw,0px))}'
     '.mhw .hm.dy,.mhw .hrs.dy{grid-template-columns:var(--gt,repeat(var(--n),minmax(48px,1fr)))}:is(.hm.mh,.hm.dy) i[data-t=warn]{background:color-mix(in srgb,var(--watch) 60%,var(--sf2))}'
     ':is(.hm.mh,.hm.dy) i[data-t=act]{background:color-mix(in srgb,var(--act) 60%,var(--sf2))}.gn small .rdw{color:color-mix(in srgb,var(--watch) 70%,var(--fg));font-weight:650}'
     '.gn small .rdv{color:color-mix(in srgb,var(--act) 70%,var(--fg));font-weight:650}.dyh .dgh>.rgb{margin-top:4px}.mgh b{border-bottom:2px solid var(--sage2);text-align:center;font-weight:650;'
@@ -2013,9 +2013,10 @@ STATS_CSS = (
     '.tl b{line-height:20px;white-space:nowrap}.tl span{display:block;line-height:14px;overflow-wrap:break-word}.fsm{margin-left:8px;font-size:12px;font-weight:400;color:var(--mt);overflow-wrap:anywhere}'
     '.cxc{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:76px;text-align:right}[data-mk=spend-role] .gs0.dy b{white-space:normal;overflow-wrap:anywhere;line-height:12px}'
     '.cxc b{text-align:right;font-size:11px;font-weight:600;line-height:13px;color:var(--fg)}.cxb{display:flex;height:6px;gap:1px;border-radius:2px;overflow:hidden;background:var(--sf2)}'
-    '.cxb i{display:block;flex:0 1 0;min-width:2px}:root{--x-ki:var(--plum);--x-ti:var(--sage2);--x-cd:var(--slate);--x-kd:var(--k3);--x-bt:var(--watch);--x-ot:var(--k4);--x-wd:var(--k2);'
-    '--x-mo:var(--sage)}.x-ki{background:var(--x-ki)}.x-ti{background:var(--x-ti)}.x-cd{background:var(--x-cd)}.x-kd{background:var(--x-kd)}.x-bt{background:var(--x-bt)}.x-ot{background:var(--x-ot)}'
-    '.x-wd{background:var(--x-wd)}.x-mo{background:var(--x-mo)}.k-out,.k-wk,.k-to,.k-tw{--kc:var(--slate)}.k-to,.k-in{--kx:.85}.k-in,.k-mo{--kc:var(--k2)}.k-cw{--kc:var(--k3);--kx:.75}'
+    '.cxb i{display:block;flex:0 1 0;min-width:2px}:root{--x-ki:var(--plum);--x-ko:color-mix(in srgb,var(--plum) 55%,var(--bg));--x-cc:var(--k3);--x-po:color-mix(in srgb,var(--k3) 55%,var(--bg));'
+    '--x-ti:var(--sage2);--x-cd:var(--slate);--x-bt:var(--watch);--x-ot:color-mix(in srgb,var(--slate) 55%,var(--bg));--x-mo:var(--sage);--x-th:color-mix(in srgb,var(--sage) 55%,var(--bg));--x-ux:var(--k4)}'
+    '.x-ki{background:var(--x-ki)}.x-ko{background:var(--x-ko)}.x-cc{background:var(--x-cc)}.x-po{background:var(--x-po)}.x-ti{background:var(--x-ti)}.x-cd{background:var(--x-cd)}.x-bt{background:var(--x-bt)}'
+    '.x-ot{background:var(--x-ot)}.x-mo{background:var(--x-mo)}.x-th{background:var(--x-th)}.x-ux{background:var(--x-ux)}.k-out,.k-wk,.k-to,.k-tw{--kc:var(--slate)}.k-to,.k-in{--kx:.85}.k-in,.k-mo{--kc:var(--k2)}.k-cw{--kc:var(--k3);--kx:.75}'
     ':is(.k-cr,.k-ca,.k-wa){--kc:var(--k4);--kx:.55}.k-tot{--kc:var(--sage)}.lgk[class*=k-]{background:var(--kc)}.kleg{white-space:normal}.hki{cursor:help;color:var(--mt);font-size:13px;line-height:1;'
     'margin-left:2px}.hki:focus-visible{outline:2px solid var(--sage);border-radius:50%}@media(min-width:700px){.gks.w2{grid-template-columns:minmax(0,max-content) minmax(144px,1fr) repeat(2,max-content)}'
     '.gks.w2 .gk{column-gap:12px}}@media(min-width:1100px){.gks.w2{grid-template-columns:minmax(0,max-content) minmax(144px,1fr) repeat(3,max-content)}}@media(max-width:1099px){.gks.w2 .cxc{display:none}}'
@@ -2078,7 +2079,7 @@ STATS_JS = (
 def popover_js():
     """Return popover JS assigning `window.KC_SW` swatches and popover behavior."""
     from bossy.lib.usage import CTX_CATS
-    sw = {str(c[1]): f'var(--x-{c[0]})' for c in CTX_CATS if c}
+    sw = {n.lower(): f'var(--x-{k})' for k, n in CTX_CATS}   # the page looks a row's name up in lower case
     return f"window.KC_SW={json.dumps(sw, separators=(',', ':'), ensure_ascii=False)};" + POPOVER_JS_BODY
 
 
