@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-453 intest"""
+Sections: L16-455 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -321,7 +321,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             dm = bool(tb and any(d.get('branch') == tb for d in deps))
             fed = [t for t in mr_deploy_targets(mr, repos) if t in [d['target'] for d in deps]] if (dm or pathy) else []
             tst = [r for r in rows if not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
-            if not fed and not ok and tst and not [r for r in tst if r.get('state') != 'N/A']:
+            pts = mr_paths(mr) if not fed else []
+            prod = any(re.search(pt.get('pathRegex', ''), p) for pt in product_targets for p in pts)
+            # n/a everywhere is live only when no product target owns its files (no deploys[] row for that product = nothing built)
+            if not fed and not ok and tst and not [r for r in tst if r.get('state') != 'N/A'] and not prod:
                 live.append(f'{mr} n/a on every test target')
                 continue
             if fed:
@@ -331,7 +334,6 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                     live.append(f"{mr} on {'+'.join(fed)}")
                     continue
                 matched = True
-            pts = mr_paths(mr) if not fed else []
             for pt in ([] if fed else product_targets):
                 if any(re.search(pt.get('pathRegex', ''), p) for p in pts):
                     matched = True

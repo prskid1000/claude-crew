@@ -19,6 +19,10 @@ def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
     assert seen[0][:2] == ('log', '--first-parent') and seen[0][-1] == 'origin/stage..abc123'
     got = deploy_plan.riding_mrs('svc', '/co', 'stage', 'abc123', set(), github=True)   # each host's own text: a GitLab line is no PR, a body merge line is
     assert [x['mr'] for x in got] == ['svc!78', 'svc!56', 'svc!57']
+    # a deploy with paths: only the MRs whose main-line diff touches them ride (an HM app MR never rides the RM app build)
+    log = '\x1eMerge a\n\nSee merge request grp/svc!21\n\x1f\nhm/app/x.ts\n\x1eMerge b\n\nSee merge request grp/svc!22\n\x1f\nrm/app/y.ts\n'
+    got = deploy_plan.riding_mrs('svc', '/co', 'stage', 'abc123', set(), dep={'paths': ['rm/app/**']})
+    assert [x['mr'] for x in got] == ['svc!22'] and '--name-only' in seen[-1]
 
 
 def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):
@@ -62,6 +66,25 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     monkeypatch.setattr(deploy_intest, 'Child', _Child)
     monkeypatch.setattr(deploy_intest, 'no_test_rx', was[0])
     monkeypatch.setattr(deploy_intest, 'intest_targets', was[1])
+    # n/a on every test target moves it only when no product target owns its files (a product with no deploys[] row builds nothing)
+    from bossy.lib import deploys
+    jsonio.update_tracking(lambda t: t['tasks'].update({'N1': {'task': 'N1', 'mrs': ['w!96'], 'done': True}}))
+
+    class _NA(_Child):
+        def __init__(self, skill, args):
+            self.out, self.err = [json.dumps({'mr': 'w!96', 'state': 'N/A', 'target': 'stage'})], []
+    cv = deploy_intest.config.value
+    with monkeypatch.context() as mp:
+        mp.setattr(deploy_intest, 'Child', _NA)
+        mp.setattr(deploy_intest.config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage', 'branch': 'stage', 'paths': ['web/**']}]}])
+        mp.setattr(deploy_intest.config, 'value', lambda k, d=None, kit=None: [{'pathRegex': '^app/', 'targetRegex': '^app-', 'label': 'app env'}] if k == 'productTargets' else cv(k, d, kit))
+        for f, moved in (('app/x.ts', False), ('docs/x.md', True)):
+            for mod in (deploy_intest, deploys):
+                mp.setattr(mod, 'mr_changes', lambda c, f=f: {'changes': [{'new_path': f}]})
+            st['N1'] = 'promoted'
+            deploy_intest.mark_in_test(apply=True, task=['N1'])
+            o = capsys.readouterr().out
+            assert ('MARKED  N1' in o) == moved and ('w!96 n/a on every test target' in o if moved else 'w!96 not live on: app env' in o), o
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!4']))
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
     deploy_intest.mark_in_test(apply=True, task=['F1'])
@@ -147,10 +170,15 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     monkeypatch.setenv('KIT_PARAM_DEPLOY_MININTERVALHOURS', '4')
     monkeypatch.setattr(deploy_plan.config, 'deploy_trigger', lambda t: 'ask')
     fx = paths.kit_path('deploys') + '/fx.json'
-    jsonio.write_atomic(fx, json.dumps({'mrs': {'w!5': {'rows': [{'target': 'stage', 'state': 'NOT-DEPLOYED'}]}}}))
-    deploy_plan.plan('plan', ['stage'], ['w!5'], '', '', '', True, fx, 14, True, 60)
-    p = json.loads(capsys.readouterr().out)[0]
+    monkeypatch.setattr(deploy_plan.config, 'repos', lambda kit=None: [{'name': 'w', 'target': 'main', 'deploys': [{'target': 'stage'}]}])
+    nd = {'rows': [{'target': 'stage', 'state': 'NOT-DEPLOYED'}]}
+    jsonio.write_atomic(fx, json.dumps({'mrs': {'w!5': nd, 'w!13': {**nd, 'targetBranch': 'f/x'}}}))
+    deploy_plan.plan('plan', ['stage'], ['w!5', 'w!13'], '', '', '', True, fx, 14, True, 60)
+    o = capsys.readouterr()
+    p = json.loads(o.out)[0]
     assert (p['status'], p['lastSource'][:7]) == ('WAIT', 'kit log')
+    # an MR merged into a feature branch: no ask, one line
+    assert [b['mr'] for b in p['mrs']] == ['w!5'] and o.err.count('deploy plan: w!13 merged into f/x, not on main: no deploy ask') == 1
 
 
 def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):

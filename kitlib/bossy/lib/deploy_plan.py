@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-467 plan"""
+Sections: L18-486 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -55,15 +55,21 @@ def deploy_running(to):
     return bool(proc.pid_alive(int(j['pid']), j.get('start')))
 
 
-def riding_mrs(repo, checkout, branch, pin, tracked, github=False):
+def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None):
     """[{mr, tracked, subject}] of every MR a deploy of <branch> up to <pin> carries (first-parent log origin/<branch>..<pin>), tracked or not
-    (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); None: the log failed."""
-    r = util.git('log', '--first-parent', '--format=%x1e%s%n%b', f'origin/{branch}..{pin}', cwd=checkout, timeout=60)   # param-ok: hang bound
+    (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); dep with paths: only commits touching them; None: the log failed."""
+    from pokey.lib import deployed
+    pf = bool(dep and deployed.deploy_paths(dep))
+    fl = ['-m', '--name-only', '--format=%x1e%s%n%b%x1f'] if pf else ['--format=%x1e%s%n%b']   # -m --first-parent: a merge's files vs its main line
+    r = util.git('log', '--first-parent', *fl, f'origin/{branch}..{pin}', cwd=checkout, timeout=60)   # param-ok: hang bound
     if r.code:
         return None
     out = []
     for c in (r.out or '').split('\x1e'):
+        c, _, files = c.partition('\x1f')
         c = c.strip()
+        if pf and not deployed.deploy_touched(dep, [f.strip() for f in files.splitlines() if f.strip()]):
+            continue   # outside the deploy's paths: its job builds none of it
         subject, _, body = c.partition('\n')
         n = host.mr_of_commit(subject, body, 'github' if github else None)   # the host's own merge text (KA8-53d G1-06)
         ref = f'{repo}!{n}' if n else ''
@@ -86,9 +92,9 @@ def plan_riding(out_plan, repos, decision=''):
         for r in repos:
             for d in [d for d in _ls(r.get('deploys')) if d.get('target') == p['target'] and d.get('branch') and r.get('checkout')]:
                 src = (_ls(d.get('from')) or [r.get('target') or ''])[0]
-                got = riding_mrs(str(r['name']), r['checkout'], d['branch'], pin_c, tracked, gh) if pin_c else None
+                got = riding_mrs(str(r['name']), r['checkout'], d['branch'], pin_c, tracked, gh, d) if pin_c else None
                 if got is None and src:   # the pin is another repo's commit: this repo up to its source branch
-                    got = riding_mrs(str(r['name']), r['checkout'], d['branch'], f'origin/{src}', tracked, gh)
+                    got = riding_mrs(str(r['name']), r['checkout'], d['branch'], f'origin/{src}', tracked, gh, d)
                 if got is None:
                     print(f"deploy plan: riding MRs of {r['name']} -> {p['target']} unknown (git log origin/{d['branch']}..{pin_c or src} failed)", file=sys.stderr)
                 rides += [x for x in got or [] if x['mr'] not in [y['mr'] for y in rides]]
@@ -257,13 +263,24 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         if m not in feeds:
             feeds[m] = mr_deploy_targets(m, repos, fx, None, no_paths=not fx)
         return feeds[m]
-    out_plan = []
+    out_plan, off_line = [], {}
+
+    def off_of(m, t):
+        """(target branch, source branches) when the MR merged into neither a source branch of <t> nor its deploy branch, else None."""
+        rp = next((x for x in repos if x.get('name') == _repo_of(m)), {})
+        ds = [d for d in _ls(rp.get('deploys')) if d.get('target') == t]
+        tb = mr_target_branch(m, fx)
+        srcs = _uniq([b for d in ds for b in _ls(d.get('from'))]) or list(host.main_lines(str(rp.get('name') or '')) or []) or _ls(rp.get('target'))
+        return (tb, srcs) if tb and srcs and tb not in srcs and tb not in [d.get('branch') for d in ds] else None
     from pokey.lib import deployed
     for t in targets:
         batch = []
         for m in list(cand):
             for r in [r for r in rows_of(m) if r.get('target') == t and (r.get('state') == 'NOT-DEPLOYED' or (r.get('state') == 'MANUAL' and not rec_of.get(f'{canon_mr(m)}|{t}')))]:
                 if t not in feeds_of(m):
+                    continue
+                if off := off_of(m, t):   # a feature-branch MR: no deploy carries it until that branch merges
+                    off_line.setdefault(m, off)
                     continue
                 ma = r.get('mergedAt')
                 batch.append({'mr': m, 'task': task_of.get(m), 'state': r.get('state'), 'detail': r.get('detail'), 'why': cand[m], 'mrState': str(r.get('mrState') or ''), 'mergedAt': str(ma or '')})
@@ -321,6 +338,8 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                   else 'WAIT' if nxt and util.now() < nxt else 'ASK')
         out_plan.append({'target': t, 'status': status, 'trigger': trigger, 'last': _hhmm_s(last), 'lastSource': src, 'windowHours': h, 'windowScope': win_scope,
                          'nextAllowed': _hhmm_s(nxt), 'mrs': batch, 'why': why, 'pending': [f"{q.get('run')} {q.get('at')}" for q in pend]})
+    for m, (tb, srcs) in off_line.items():
+        print(f"deploy plan: {m} merged into {tb}, not on {' / '.join(srcs)}: no deploy ask", file=sys.stderr)
     if not fx:
         plan_riding(out_plan, repos, decision)
     bm = _uniq([b['mr'] for p in out_plan for b in p['mrs'] if b.get('mr')])
