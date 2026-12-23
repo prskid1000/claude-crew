@@ -75,10 +75,12 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
         other = socket.socket()
         other.bind(('127.0.0.1', 0))
         other.listen(1)
-        threading.Thread(target=lambda: other.accept()[0].sendall(b'SSH-2.0-x\r\n'), daemon=True).start()
+        held = []   # the peer stays open: a reset would be an OSError, never the BadStatusLine case
+        threading.Thread(target=lambda: (held.append(other.accept()[0]), held[0].sendall(b'SSH-2.0-x\r\n')), daemon=True).start()
         try:
             assert not sv._alive({'port': other.getsockname()[1], 'pid': os.getpid()}, 5)   # a non-HTTP program on the port: down, no crash
         finally:
+            [s.close() for s in held]
             other.close()
         c.request('GET', '/events')
         r = c.getresponse()
