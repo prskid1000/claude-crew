@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-487 publish"""
+Sections: L16-488 publish"""
 import contextlib, datetime as dt, getpass, json, os, os.path as osp, re, sys
 
 from _kit import paths
@@ -450,15 +450,16 @@ class _Publish:
             if b.get('bugs'):
                 rec['bug'] = ', '.join(b['bugs'])
                 qa.update(defects=ids(oth), bug=rec['bug'])   # one link: the report
+        doc = 'the report' if self.report_file else self.doc_url   # a kept file: attach_or_link links it; its path and name are never posted
         if self.x['h_doc'] and task_doc_link(st.get('id')) is True:   # testing doc links live only in the description
             qa['inDoc'] = True
         else:
-            qa['doc'] = self.doc_url
+            qa['doc'] = doc
         try:
             return format_doc('qa-result', qa)
         except Exception as e:   # one bad format never stops the other subtasks
             warn(f"{st.get('id')}: qa-result format failed: {e}")
-            return f"{icon} {c['pass_']} of {len(c['mine']) - oos} checks pass. Screenshots and evidence: {self.doc_url}"
+            return f"{icon} {c['pass_']} of {len(c['mine']) - oos} checks pass. Screenshots and evidence: {doc}"
 
     # ---- 4. indexes (STATE.md) spare re-reading tracker / run folder; tested = results.json time (prepare compares deploys with it)
     def update_indexes(self):

@@ -463,7 +463,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, 'add_attachment', lambda *a: (_ for _ in ()).throw(RuntimeError('HTTP 413: storage limit reached')))
     monkeypatch.setattr(tracker, 'add_comment', lambda i, t, k='comment': said.append((i, t)))
     s1 = pub(force=True)['subtasks'][0]
-    assert not s1.get('commentFailed') and said[0][0] == 'S1' and said[0][1].endswith('report.md could not be attached (tracker storage full or file too large): kept with the run')   # FL: no web link
+    assert not s1.get('commentFailed') and said[0][0] == 'S1' and said[0][1].endswith('The report file could not be attached (tracker storage full or file too large): kept with the run')   # FL: no web link
     ev2 = json.dumps({**json.loads(ev), 'folderLink': 'https://drive.example/F1'})   # a web folderLink is named in the text comment
     monkeypatch.setattr(fp, 'py_run', lambda *a: (0, [ev2] if a[1] == 'evidence' else [str(rf)], []))
     said.clear()
@@ -477,7 +477,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, '_DRIVE_DONE', {})
     said.clear()
     pub(force=True)
-    assert keys == ['r:T1:qa-report-file'] and [i for i, t in said] == ['S1', 'S2', 'S3', 'S4', 'S5'] and all(t.endswith('[Report](https://d/r)') for i, t in said)
+    assert keys == ['r:T1:qa-report-file'] and [i for i, t in said] == ['S1', 'S2', 'S3', 'S4', 'S5'] and all(t.endswith('[Report](https://d/r)') and 'report.md' not in t for i, t in said)
 
 
 def test_finalize_bug_needs_an_ask_unless_top_level():

@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-432 helpers · L435-638 reads · L641-1208 writes · L1211-1321 prior ·
-  L1324-1333 moved
+Sections: L35-84 hooks · L87-169 setup · L172-432 helpers · L435-638 reads · L641-1211 writes · L1214-1324 prior ·
+  L1327-1336 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1204,7 +1204,10 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True,
               f"{'Drive link' if url else 'text'} comment posted", file=sys.stderr)
     if url:
         return {'how': 'drive', 'out': add_comment(task_id, f"{text + ' ' if text else ''}[{leaf}]({url})", kind), 'why': why}
-    tail = f'{leaf} could not be attached ({why})' + (f': {link}' if link else ': kept with the run')
+    shown = leaf
+    if re.search(_REPORT_RX, leaf):   # a report: its summary, never its own name
+        text, shown = _report_summary(path, text), 'The report file'
+    tail = f'{shown} could not be attached ({why})' + (f': {link}' if link else ': kept with the run')
     return {'how': 'text', 'out': add_comment(task_id, f"{text}\n\n{tail}".strip(), kind), 'why': f'{why}; {dwhy}'}
 
 

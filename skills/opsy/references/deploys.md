@@ -80,5 +80,5 @@ Health: `deploys[].health` = a page URL (2xx) | `{url, status}` (an API: 2xx and
 2. Kept: no pipeline running on the deploy branch, migrations across repos in order (producers first, `repos[].role`; each
    repo's `git diff --name-only origin/<to>...origin/<from> -- <its migration paths>`), credentials, host, busy check.
    Skipped: the plan's per-MR list, OUT-OF-AREA, MR-body order, per-MR deployed check.
-3. Verify per env: deploy job green, `deploy health -Env <target>` exit 0, smoke, error rate vs the hour before, no new log errors;
+3. Verify per env: deploy job green, `deploy health -Env <target>` exit 0 (only MISSING / UNKNOWN: ASK, check by hand), `probe` URL 200, smoke, error rate vs the hour before, no new log errors;
    `deploy record -Env <target> -By <who>`; `deploy intest -Apply` (no -Mrs / -Env: every task whose MRs are all live).

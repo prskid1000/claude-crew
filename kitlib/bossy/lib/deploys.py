@@ -472,15 +472,15 @@ def deploy_run(to, repo, mrs, decision, agent):
 def deploy_health(targets):
     """Print one HEALTH line per deploys[] row of each target; exit 1 on a failed, missing or unknown one."""
     from pokey.lib import deployed
-    bad = 0
+    bad, gap = 0, 'a config gap, no failed deploy: an ASK line and a check by hand, never a rollback or a pass'
     for t in targets:
-        rows = [(r, d) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t and not d.get('laneApk')]
+        rows = [(r, d) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t]
         if not rows:
-            print(f'HEALTH UNKNOWN {t}: no repos[].deploys[] row with this target')
+            print(f'HEALTH UNKNOWN {t}: no repos[].deploys[] row with this target; {gap}')
         bad += not rows
         for r, d in rows:
-            st, line = deployed.health(d)
-            print(f"HEALTH {st.upper()} {t} {r.get('name')}: {line}")
+            st, line = ('na', 'a phone lane: no server to ask') if deployed.deploy_kind(d) == 'laneApk' else deployed.health(d)
+            print(f"HEALTH {st.upper()} {t} {r.get('name')}: {line}{f'; {gap}' if st == 'missing' else ''}")
             bad += st not in ('ok', 'na')
     return 1 if bad else 0
 

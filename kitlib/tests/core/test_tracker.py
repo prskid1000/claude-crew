@@ -434,6 +434,9 @@ def test_report_is_a_summary_and_a_drive_link_on_every_tracker(tr, tmp_path, mon
     monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='', err='Acme Jane Doe.html: quota'))
     r = T.attach_or_link('T1', str(f), '2 of 3 pass', native=False)
     assert r['how'] == 'text' and posts[-1] == '2 of 3 pass\n\nThe report file could not be linked (the Drive upload failed): kept with the run'
+    monkeypatch.setattr(T, 'setting', lambda k, d=None: 'anyone' if k == 'reports.share' else d)   # no Drive, no attachment: still no name
+    monkeypatch.setattr(T, 'add_attachment', lambda *a: 1 / 0)
+    assert T.attach_or_link('T1', str(f), '')['how'] == 'text' and 'The report file could not be attached' in posts[-1]
     assert not re.search('Acme|Jane|raw body', ' '.join(posts))
     assert T.tr_can('attach') == (kind not in ('github', 'gitlab', 'linear'))   # no adapter posts a file's text
 

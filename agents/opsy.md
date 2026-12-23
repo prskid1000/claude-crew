@@ -53,8 +53,8 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
      `deploy merge` resumes it.
    - Restart by hand only via `bossy.py deploy restart -Env <target>` (NOT RUN -> `decide ask`).
 5. **Verify** (every deploy): test env: `pokey.py deployed -Mrs <refs> -Detail` = DEPLOYED or N/A (MANUAL resolved);
-   production: the org rules' version check, services active; both: `bossy.py deploy health -Env <env>` exit 0, no new error
-   lines in the service logs, monitoring error rate vs the hour before. All pass -> `bossy.py deploy record -Env
+   production: the org rules' version check, services active; both: `bossy.py deploy health -Env <env>` exit 0, `probe` URLs
+   200, no new service log errors, error rate vs the hour before. All pass -> `bossy.py deploy record -Env
    <env> -Mrs <refs> -By <who>`; test env or `deploys[].inTest` also `bossy.py deploy intest -Apply -Env <env> -Mrs <the
    same refs>` (`PAGE` -> run again).
 6. **Failed verify or deploy:** roll back per the org's deploy rules when they allow it without asking; else, and always on
