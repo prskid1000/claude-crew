@@ -41,7 +41,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `params-changes` | `_kit.params`, `kitbag.py settings` | `jsonl v0: at key ctx` | keep (append-only) |
 | `logs-summary` | `lib/storage.py` (log trim) | `jsonl v0: at stream period n` | keep |
 | `outcomes` | `kitlog` (`lib/outcomes.py`: supervise, `learny prep`) | `jsonl v0: at task stage` | keep (append-only) |
-| `standing-rules` | `bossy.py decide rules`, `decide answer` (its ask) | `json v1: rules` | keep (approved ones -> `rules/standing-rules.local.md`) |
+| `standing-rules` | `bossy.py decide rules`, `decide answer` (its ask) | `json v1: rules` | keep |
 | `forgotten` | `kitbag.py forget` | `text v0` | `forget --purge` |
 | `naming` | `kitbag.py naming` | `json v1` | keep |
 | `local-bench` | `localbench.py` | `dir v0` | keep |

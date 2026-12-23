@@ -11,7 +11,7 @@
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--all] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_faults.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE; kitbag_sections.py)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
-  python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs budget.instructions.start (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline
+  python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs budget.instructions.start (lint START-BUDGET: local rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline
   python -X utf8 kitbag.py budget --modes [--json <out>] [--compare <saved>]   # per role x work mode (notes' `when`), the delta against a saved run
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json; kitbag_parity.py); next: cells to close first
@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-77 paths · L79-160 state · L162-252 kitlog · L254-952 load · L954-1135 lint ·
-  L1137-1610 lint areas · L1612-1834 lint command · L1836-1966 audit · L1968-2000 registry · L2002-2057 runOn · L2059-2145 tools ·
-  L2147-2581 registries · L2583-2876 arch lint · L2878-2883 words · L2887-2961 budget · L2964-3128 plugins ·
-  L3130-3323 state lint · L3325-3401 main"""
+Sections: L45-61 coverage · L63-77 paths · L79-160 state · L162-252 kitlog · L254-946 load · L948-1136 lint ·
+  L1138-1610 lint areas · L1612-1834 lint command · L1836-1966 audit · L1968-2000 registry · L2002-2057 runOn · L2059-2145 tools ·
+  L2147-2581 registries · L2583-2876 arch lint · L2878-2883 words · L2887-2960 budget · L2963-3127 plugins ·
+  L3129-3322 state lint · L3324-3400 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -289,18 +289,16 @@ def split_total(sizes):
     tests = sum(n for f, n in sizes.items() if f.startswith('kitlib/tests/'))
     return sum(sizes.values()) - tests, tests
 
-STANDING_MD = 'rules/standing-rules.local.md'   # never cut (owner 2026-12-01); in each role's start (owner 2026-12-03)
-
 def start_local(k):
     """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md + the notes view rules/notes/*.md) tokens: this
-    machine's files that load at session start too (in start_rows), with start_standing. A linked worktree has none (git-ignored):
+    machine's files that load at session start too (in start_rows). A linked worktree has none (git-ignored):
     the main clone's count."""
     skills = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md')) + wt_org_descs(k)
     base = main_clone(k.dir)
     rd = osp.join(base, 'rules')
     loc = [f'rules/{f}' for f in (sorted(os.listdir(rd)) if osp.isdir(rd) else []) if f.endswith('.local.md')]
     org = [osp.join(od, f) for od in (osp.join(rd, 'org'), osp.join(rd, 'notes')) for f in (sorted(os.listdir(od)) if osp.isdir(od) else []) if f.endswith('.md')]
-    rules = sum(tokens(t) for t in [read(osp.join(base, r)) or '' for r in loc if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
+    rules = sum(tokens(t) for t in [read(osp.join(base, r)) or '' for r in loc] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
     return skills, rules
 
 def wt_org_descs(k):
@@ -308,10 +306,6 @@ def wt_org_descs(k):
     gone = [n for n in getattr(k, 'org_skills', []) if n not in k.skills]
     base = main_clone(k.dir) if gone else k.dir
     return sum(tokens(frontmatter(read(osp.join(base, 'skills', n, 'SKILL.md')) or '').get('description', '')) for n in gone) if osp.normcase(base) != osp.normcase(k.dir) else 0
-
-def start_standing(k):
-    """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut; a worktree: the main clone's)."""
-    return tokens(read(osp.join(main_clone(k.dir), STANDING_MD)))
 
 def step0_roles(k, agent, skill):
     """The --role values of the `note inject --event start` the agent file runs (else its skill's step 0; else agent + skill)."""
@@ -403,7 +397,7 @@ def start_rows(k, over=None):
     ftok = lambda rel: tokens(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
     rules = [f for f in k.files if re.match(r'rules/[^/]+\.md$', f) and not f.endswith('.local.md') and 'paths' not in frontmatter(k.texts.get(f, ''))]
     descs = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills) + wt_org_descs(k)
-    always = descs + ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1] + start_standing(k)
+    always = descs + ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1]
     rows = []
     for agent, m in (manifest(k.dir).get('agents') or {}).items():
         skill = m.get('skill') or ''
@@ -415,7 +409,7 @@ def start_rows(k, over=None):
 
 
 def start_kit_rows(k):
-    """{role: start tokens from kit files only}: start_rows less this machine's local files, standing rules, step-0 notes and
+    """{role: start tokens from kit files only}: start_rows less this machine's local files, step-0 notes and
     tools grants (kit.local.json tools.roles, smudged into agents/*.md) (the same on every clone)."""
     loc_skills, loc_rules = start_local(k)
     out = {}
@@ -424,7 +418,7 @@ def start_kit_rows(k):
         omit = frontmatter(k.texts.get(f'agents/{role}.md', '')).get('omitClaudeMd') == 'true'
         raw = read(osp.join(k.dir, 'agents', f'{role}.md')) or ''
         grants = tokens(raw) - tokens(set_tools_line(raw, role_tools(role, k.dir) or ''))
-        out[role] = always + own - (loc_skills or 0) - (0 if omit else (loc_rules or 0) + start_standing(k)) - note_tokens(k, step0_roles(k, role, m.get('skill') or '')) - grants
+        out[role] = always + own - (loc_skills or 0) - (0 if omit else loc_rules or 0) - note_tokens(k, step0_roles(k, role, m.get('skill') or '')) - grants
     return out
 
 
@@ -1134,6 +1128,13 @@ def hidden_window_hits(ext, ls, path=''):
         out.append((spawn + 1, 'spawns without importing _kit (its hidden default: no window from a console-less parent)'))
     return out
 
+def agent_spawn_gaps(agent, desc, router):
+    """lint AGENT-SPAWN: the listing loads in every role with the Agent tool, so who spawns an agent and what it needs stand in ROUTER.md."""
+    out = ['the description names its spawner or precondition: move that to its ROUTER.md row'] if re.search(r'Spawned by|Precondition', desc) else []
+    if not re.search(rf'`{re.escape(agent)}`[^\n]*\bneeds ', router):
+        out.append(f'ROUTER.md has no line `{agent}` ... needs <what> (its precondition)')
+    return out
+
 # ---- lint areas: one <area>_lint(k, bad, ...) per area, run in order by lint()
 def router_lint(k, bad):
     """ROUTER-*, OVERLAY-ROUTER: one target per row, every part routed; -> the routed text."""
@@ -1224,8 +1225,8 @@ def agents_lint(k, bad):
     for a, p in k.agents.items():
         text = k.texts.get(p, '')
         desc = frontmatter(text).get('description', '')
-        if 'Spawned by' not in desc:
-            bad('AGENT-SPAWN', p, 'description must say "Spawned by <workflow / coordinator> ..."')
+        for why in agent_spawn_gaps(a, desc, k.router or '') if a in agent_skill else []:
+            bad('AGENT-SPAWN', p, why)
         if 'Not for' not in desc:
             bad('AGENT-SPAWN', p, 'description must say "Not for: ..."')
         if agent_skill.get(a) != '' and not any(f'skills/{s}/SKILL.md' in text for s in k.skills):   # _manifest skill "" = loads none
@@ -1331,7 +1332,6 @@ def caps_lint(k, bad, counted):
 def budget_lint(k, bad, counted):
     """START-*, READ-BUDGET, BUDGET: tokens per role (and devy phase) at start, per file type."""
     loc_skills, loc_rules = start_local(k)   # this machine's local-only files: a WARN, the kit's own files: the cap (same on every clone)
-    loc_std = start_standing(k)   # owner 2026-12-03: the start cap counts what really loads, local and standing rules too
     base, start_cap = {}, instr_cap(k.dir, 'start')
     for mode, over in [('', None)] + list(mode_overlays(k).items()):   # one cap for every role x mode (owner 2026-12-08)
         for role, always, own in start_rows(k, over) + phase_rows(k, over):
@@ -1340,8 +1340,8 @@ def budget_lint(k, bad, counted):
             base.setdefault(role, always + own)
             if always + own > start_cap:
                 bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role}{" in mode " + mode if mode else ""} loads {always + own} tokens at start (kit files '
-                    f'{always + own - loc_skills - loc_rules - loc_std}, local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}, '
-                    f'standing rules {loc_std}; cap {start_cap}): move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
+                    f'{always + own - loc_skills - loc_rules}, local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}; '
+                    f'cap {start_cap}): move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
         protected_start_lint(k, bad, over, mode)
         if 'ROUTER.md' in k.texts:
             main_start_lint(k, bad, over, mode)
@@ -1974,7 +1974,7 @@ SCHEMAS = {
        'argument-hint': {'type': 'string'}}},
  'agent': {'type': 'object', 'required': ['name', 'description'], 'additionalProperties': False,
    'properties': {'name': {'type': 'string', 'pattern': r'^[a-z][a-z0-9-]*$'},
-       'description': {'type': 'string', 'pattern': r'Spawned by .+Precondition: .+Not for', 'maxLength': 480},   # the Agent tool lists each in every role that has it
+       'description': {'type': 'string', 'pattern': r'^.+ Not for: .+', 'maxLength': 230},   # the Agent tool lists each in every role that has it
        'tools': {'type': 'string', 'minLength': 3}, 'disallowedTools': {'type': 'string', 'minLength': 3}, 'model': {'type': 'string', 'enum': ['fable', 'sonnet', 'opus', 'haiku', 'inherit']},
        'omitClaudeMd': {'type': 'string', 'enum': ['true']},   # no CLAUDE.md / AGENTS.md / rules at start
        'skills': {'type': 'string', 'minLength': 3},
@@ -2955,7 +2955,6 @@ def cmd_budget(a):
         print(f'{role:8} start {always + own:6} of {start_cap} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {instr_target(KIT_DIR)} (live max {instr_cap(KIT_DIR)})')
     loc_skills, loc_rules = start_local(k)
     print(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md + rules/org {loc_rules} tokens')
-    print(f'INFO standing rules ({STANDING_MD}) {start_standing(k)} tokens: every session loads them; never cut (owner); in each role\'s start')
     total, tests = split_total(sizes)
     print(f'INFO repo total {total} tokens · tests {tests} (no cap: agents load per role, then through pointers)')
     return 0

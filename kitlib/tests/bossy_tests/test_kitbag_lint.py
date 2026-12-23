@@ -420,3 +420,10 @@ def test_moved_names_reexported(kitbag):
         kitbag.no_such_name
     with pytest.raises(AttributeError):
         st.no_such_name
+
+
+def test_agent_spawn_wants_a_short_listing_and_a_router_need(kitbag):
+    """AGENT-SPAWN: the description names no spawner or precondition; the agent's ROUTER.md line says what it needs."""
+    row = '| R9 | x | `opsy` agent; needs the env |\n| R3 | y | `kitty` agent |\n'
+    assert kitbag.agent_spawn_gaps('opsy', 'Deploys. Not for: code (devy).', row) == []
+    assert len(kitbag.agent_spawn_gaps('kitty', 'Spawned by the coordinator. Not for: x.', row)) == 2

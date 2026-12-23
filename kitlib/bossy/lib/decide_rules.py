@@ -1,14 +1,14 @@
 """Decide rules: owner decision patterns -> standing rule proposals, the owner's approval (one decide ask),
-rules/standing-rules.local.md and its auto-answers (never deploy, data, prod or customer-visible)
+the rules store and its auto-answers (never deploy, data, prod or customer-visible)
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-461 rules
+Sections: L21-123 patterns · L126-477 rules
 """
 import getpass, json, os, re
 import os.path as osp
 
-from _kit import config, jsonio, locks, markdown, paths, proc
+from _kit import config, jsonio, locks, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
@@ -123,7 +123,7 @@ def decision_patterns(min_=None, topic=None, same=None):
     return out
 
 
-# ---- rules: proposals, the owner's approval (one decide ask), rules/standing-rules.local.md, auto-answers
+# ---- rules: proposals, the owner's approval (one decide ask), auto-answers, guidance lines
 def read_standing_rules():
     """Read standing approval rules from state."""
     return [r for r in ((jsonio.read_state(paths.kit_path('standing-rules')) or {}).get('rules') or []) if r]
@@ -160,25 +160,36 @@ def local_waiver_rules():
             and not rule_sensitive(_s(r.get('gate')), _s(r.get('question'))) and not rule_never_word(_s(r.get('answer')))]
 
 
-def standing_rules_data(ok):
-    """the data formats/standing-rules.json renders for the approved rules."""
-    return {'rules': [{'id': _s(r.get('id')), 'text': _s(r.get('text')), 'question': _s(r.get('question')), 'answer': _s(r.get('answer')), 'guidance': not r.get('auto'),
-                       'pick': _s(r.get('pick')), 'evidence': [_s(x) for x in _list(r.get('evidence'))], 'approved': _s(r.get('approvedAt'))[:10], 'by': _s(r.get('approvedBy'))} for r in ok]}
+def drop_rules_md():
+    """Delete the old rules/standing-rules.local.md: every session loaded it (owner dec-move-2 2026-12-23: rules reach a step through decide)."""
+    md = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
+    if osp.exists(md):
+        os.remove(md)
+        return True
+    return False
 
 
 def save_standing_rules(rules):
-    """the state file + rules/standing-rules.local.md (approved rules of this person only)."""
+    """Write the rules store; no file in rules/ (drop_rules_md)."""
     jsonio.write_state(paths.kit_path('standing-rules', create=True), {'rules': list(rules)}, 1)
-    me = person_id()
-    md = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
-    ok = [r for r in rules if r.get('status') == 'approved' and r.get('gate') != 'practice' and (not r.get('person') or _s(r.get('person')) == me)]   # practice rules: notes (practice.apply)
-    if not ok:
-        if osp.exists(md):
-            os.remove(md)
-        return
-    os.makedirs(osp.dirname(md), exist_ok=True)
-    with open(md, 'w', encoding='utf-8', newline='') as fh:   # formats/standing-rules.json
-        fh.write(markdown.format_doc('standing-rules', standing_rules_data(ok)))
+    drop_rules_md()
+
+
+def guidance_lines(ask, context='', most=3):
+    """decide ask on a question no rule answers: the owner's own approved rules on the same topic, best match first (never an answer)."""
+    if ask.get('kind') != 'decision' or ask.get('item') == 'standing-rules':
+        return []
+    me, aw = person_id(), topic_words(f"{_s(ask.get('question'))} {context}")
+    mn, hits = util.fparam('similarity.wordOverlap', None, 'ruleMatch'), []
+    for r in read_standing_rules():
+        if r.get('status') != 'approved' or r.get('gate') == 'practice' or (r.get('person') and _s(r['person']) != me):
+            continue
+        rw = to_word_set(r.get('words')) or topic_words(_s(r.get('text')) or f"{_s(r.get('question'))} {_s(r.get('answer'))}")
+        sc = max(overlap(rw, aw), len([w for w in rw if w in aw]) / len(rw) if len(rw) >= 5 else 0)
+        if sc >= mn:
+            hits.append((sc, r))
+    hits.sort(key=lambda x: -x[0])
+    return [f"GUIDANCE {r['id']} (the owner's earlier word, no answer to this ask): {rule_words(r)}" for _sc, r in hits[:most]]
 
 
 def find_standing_rule(rules, gate, words, min_=None):
@@ -327,6 +338,11 @@ def standing_rule_answer(ask, rule_id='', context=''):
     return f"{_s(fit[0][0].get('key'))}: {_s(fit[0][0].get('label'))} (standing rule {r['id']})", r['id']
 
 
+def rule_words(r):
+    """One rule as text: the owner's words, or the question and its answer."""
+    return f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
+
+
 def format_rules_ask(open_, max_words=70):
     """Format rule-approval ask questions within the decision-request cap (trimming quotes and listing trailing ids)."""
     cut = lambda s, n: _cut(s, n, words=True)
@@ -357,7 +373,7 @@ def _decide_ask(args):
 def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
     """Run `bossy.py decide rules`, print its lines, and return the exit code."""
     f = paths.kit_path('standing-rules', create=True)
-    show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
+    show = rule_words
     if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
         if _crew(by):
             print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")

@@ -1,10 +1,10 @@
 """bugbrief: bossy verbs bugbrief (a bug-fix brief + /buildy args for QA-raised [Bug] or failedTesting tasks) and debate (a written
-debate on a trigger; agents/rechy.md kind debate). Port of lib/bugbrief.py.
+debate on a trigger; the TURNS debate start prints). Port of lib/bugbrief.py.
   bugbrief -Task <id> [-Agent B-<task>] [-Repos <repo>[@<branch>],..] [-Hints] [-Range] [-Mandate '<words>' ..] [-Only <ids>] [-Skip '<id>=<why>; ..'] [-Complex]   # brief + <task>.args.json beside it
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-216 bugbrief · L219-343 debate"""
+Sections: L16-216 bugbrief · L219-346 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -216,7 +216,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     return 0
 
 
-# ---- debate: a written debate on a trigger (buildy.js debateRun or agents/rechy.md kind debate runs each turn); the owner decides from its table
+# ---- debate: a written debate on a trigger (buildy.js debateRun or the coordinator starts each turn); the owner decides from its table
 def _cell(s):
     return re.sub(r'[|\r\n]+', ' / ', ' · '.join(str(x) for x in (s if isinstance(s, list) else [s]) if x is not None)).strip()
 
@@ -252,6 +252,9 @@ def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', r
         f = osp.join(d_dir, f'{id_}.json')
         jsonio.write_state(f, {'id': id_, 'run': run, 'agent': agent, 'item': item, 'question': question, 'options': opts, 'trigger': why, 'owner': bool(own)})
         print(f'DEBATE {f}')
+        if agent == 'coordinator':   # a workflow runs the turns itself (buildy p6-ship.js debateRun)
+            print("TURNS (you start each as a fresh agent, told only: kind debate-turn, bossy.py debate brief -File <f> -Side <s> -Round <n>): 1. rechy A and B, round 0, at once "
+                  "(blind) · 2. rechy A and B, round 1, at once · 3. revy -Side revy -Round 1 · 4. only when its settleBy names a check: revy -Round 2. Then: debate ask -File <f>. No argument or option of your own.")
         return 0
     if action == 'brief':
         d = read()

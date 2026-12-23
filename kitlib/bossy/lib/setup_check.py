@@ -332,7 +332,7 @@ def setup_items(layer=(), quick=False):
         f"org layer ({ol['state']}{': ' + ol['repo'] if ol.get('repo') else ''})", 'bossy.py setup (clones / pulls it; SETUP.md "Org layer")')
     rd = osp.join(kit, 'rules')
     lr = any('.local.md' in f for f in (os.listdir(rd) if osp.isdir(rd) else [])) or osp.exists(osp.join(rd, 'org'))
-    add(0, 'L0.rules', 'PASS' if lr else 'WARN', 'rules/org (org layer) or rules/*.local.md (personal, standing rules)', f'bossy.py setup, or {rest}')
+    add(0, 'L0.rules', 'PASS' if lr else 'WARN', 'rules/org (org layer) or rules/*.local.md (personal)', f'bossy.py setup, or {rest}')
     lo = [x for x in (_get(cfg, 'localOnly') or []) if x and not osp.exists(osp.join(kit, x))]
     add(0, 'L0.localOnly', 'WARN' if lo else 'PASS', f"localOnly paths{' missing: ' + ', '.join(lo) if lo else ''}", f'bossy.py {rest}')
     add(0, 'L0.state', 'PASS' if osp.exists(osp.join(kit, '.state', 'learning.jsonl')) else 'WARN', '.state (lessons, decisions, outcomes, params)',

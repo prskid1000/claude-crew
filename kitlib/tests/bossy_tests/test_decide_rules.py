@@ -76,6 +76,27 @@ def test_rule_that_cannot_pick_passes_to_the_next(kit_env, monkeypatch):
     assert outcomes.standing_rule_answer(ask) is None   # no rule picks: the owner is asked
 
 
+def test_rules_reach_a_step_through_ask_not_a_rules_file(kit_env, monkeypatch):
+    """The store writes no rules/ file and removes the old one; an ask on a guidance rule's topic prints it as GUIDANCE, never as the answer."""
+    import os.path as osp
+    from _kit import paths
+    monkeypatch.setattr(decide_rules, 'person_id', lambda: 'me')
+    q = 'Deploy the merged label change to the staging host tonight?'
+    old = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
+    __import__('os').makedirs(osp.dirname(old), exist_ok=True)
+    open(old, 'w', encoding='utf-8').write('old')
+    outcomes.save_standing_rules([
+        {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'person': 'me', 'question': q, 'answer': 'Allow it', 'words': sorted(outcomes.topic_words(q))},
+        {'id': 'rule-words', 'status': 'approved', 'auto': False, 'person': 'me', 'text': 'Deploy the merged label change to the staging host tonight', 'words': []},
+        {'id': 'rule-gone', 'status': 'revoked', 'auto': False, 'person': 'me', 'question': q, 'answer': 'x', 'words': sorted(outcomes.topic_words(q))},
+        {'id': 'rule-other', 'status': 'approved', 'auto': False, 'person': 'you', 'question': q, 'answer': 'x', 'words': sorted(outcomes.topic_words(q))}])
+    assert not osp.exists(old) and len(outcomes.read_standing_rules()) == 4
+    ask = {'kind': 'decision', 'gate': '', 'question': q, 'options': decisions.choices(['A: yes', 'B: no'], 'A')}
+    said = outcomes.guidance_lines(ask)
+    assert outcomes.standing_rule_answer(ask) is None and [x.split()[1] for x in said] == ['rule-guide', 'rule-words'] and 'Allow it' in said[0], said
+    assert outcomes.guidance_lines({**ask, 'question': 'Which colour should the hero title use?'}) == []
+
+
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
     from bossy.lib import decide, decide_rules, launch, outcomes
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-x'}}})

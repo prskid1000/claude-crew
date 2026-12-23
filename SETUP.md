@@ -101,7 +101,7 @@ one option, the kit default first.
 | 0 local files | L0.config | `skills/crafty/kit.local.json` | all org config; `restore-local -In <backup>` or `setup -WriteLocal` |
 | | L0.localfile | `localFiles` (`skills/pokey/targets.local.json`) | test logins, per person, never copied |
 | | L0.org | `org/` ("Org layer") | org settings, rules, role rules, lessons |
-| | L0.rules | `rules/org/`, `rules/*.local.md` | org rules, personal and standing rules |
+| | L0.rules | `rules/org/`, `rules/*.local.md` | org rules, personal rules |
 | | L0.localOnly | every `localOnly` path | org-only skills and rules |
 | | L0.state | `.state/learning.jsonl` | lessons, decisions, outcomes, params; empty on a new machine |
 | 1 base tools | L1.git, L1.python | git, Python 3.8+ (the real `python.exe` first on PATH; cryptography, playwright, Pillow, pywin32 on Windows) | the `winget` / `brew` line printed |

@@ -97,7 +97,8 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   the MR; overrides opt-in; formatters keyed by field; a round-trip test. A fix on one path fixes every path that writes,
   serves or proxies the same data (siblings, other products, render paths) in the same MR; an API status-code change
   drops stale known-bug blocks in its API / e2e specs.
-- **Text files:** pass file paths (MR, commit, test docs: specs).
+- **Text files:** pass file paths (MR, commit, test docs: specs). A code comment is one line that says why; no code in tracker
+  or MR text: `crafty.py tracker attach`, linked.
 - **Migrations** (any tool): only your assigned range; never edit a merged migration; a down / rollback per change;
   append-only changelog conflicts: `python devtools.py keepboth <file>`; before every push `check -Step migrations` = exit 0
   (exit 5 = UNRUN: say so in the MR). Local DB drift: an ENV-FIX (envy Rules).

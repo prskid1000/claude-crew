@@ -43,7 +43,7 @@ you know:
 - Seed shaped like staging: read-only staging queries (counts, nulls, flags, deleted rows, volume; never rows copied out)
   set `data`; never assume a flag or field value.
 - Inline task images: `crafty.py tracker images <task>`. Evidence links (videos, screenshots): `pokey.py evidence index
-  <link>` first; `unread: run vidy` -> spawn `vidy` (R19: the task, its testing doc, your question), use its report.
+  <link>` first; `unread: run vidy` -> `<kit>/skills/vidy/references/media.md` "No vidy yet".
 
 ## Preflight (staging-shaped data, `qa.preflight` set; a gap refuses finish, a non-Draft `mr` and `merge`)
 `preflight` in the cases spec, all four lists (`[]` = the change has none):

@@ -106,8 +106,10 @@ def test_debate_brief_shows_each_turn_what_it_may_see(kit_env, tmp_path, capsys)
     assert len(r2 := sees('revy', 2)) == 3 and r2[-1]['settleBy'] == 't'
 
 
-def test_debate_start_once_per_run_unless_always(kit_env):
+def test_debate_start_once_per_run_unless_always(kit_env, capsys):
     from bossy.lib import bugbrief
+    assert bugbrief.debate('start', item='I-0', question='q?', options=['A: x', 'B: y'], owner=True) == 0 and 'debate-turn' in capsys.readouterr().out   # the coordinator starts the turns
+    assert bugbrief.debate('start', run='r-0', agent='devy-1', item='I-0', question='q?', options=['A: x', 'B: y']) == 0 and 'TURNS' not in capsys.readouterr().out   # a workflow runs its own
     st = dict(run='r-deb', item='I-1', question='q?', options=['A: x', 'B: y'], why='low confidence')   # 1 debate per run, unless -Owner or -Always
     assert [bugbrief.debate('start', **st), bugbrief.debate('start', **st), bugbrief.debate('start', always=True, **st)] == [0, 1, 0]
 

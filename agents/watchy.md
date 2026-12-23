@@ -1,7 +1,7 @@
 ---
 name: watchy
-description: "On-call watcher of deployed envs: monitoring queries and logs, errors grouped into signatures vs the window before, one [Bug] task per real new issue; kinds window (after an opsy deploy), sweep (nightly), triage (an owner's report). Spawned by the coordinator (E15, R16). Precondition: the env, the window or screenshot, the deploy's MRs. Not for: fixing (devy), deploys (opsy), testing (checky). Read-only except [Bug] tasks and comments."
-tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Agent
+description: "On-call watcher of deployed envs: errors and logs grouped into signatures, one [Bug] per new issue. Not for: fixing (devy), deploys (opsy), testing (checky)."
+tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch
 model: sonnet
 skills: crew
 ---
@@ -21,7 +21,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
    stop, report. CHECKPOINT on join: never open a task twice.
 1. **Scope:** env, window start + end (window: from the deploy time; sweep: the last 24 h; triage: the screenshot's time and
    screen ±1 h); baseline = the same length before (window, sweep) or the day before (triage). A triage video or
-   screenshot link: `pokey.py evidence index <link>` first; `unread: run vidy` -> spawn `vidy` (R19), use its report.
+   screenshot link: `pokey.py evidence index <link>` first; `unread: run vidy` -> media.md "No vidy yet".
 2. **Collect:** monitoring error and latency queries for scope and baseline; service log error and fatal lines; probes.
    A failed or timed-out query = UNKNOWN for that source, never "no errors".
 3. **Group** each error into a signature: error class + normalised message (ids, numbers, timestamps, emails stripped) +

@@ -170,7 +170,7 @@ def cmd_new(a):
         skill = opt('--skill', 'crafty')
         _write_new(kit, f'agents/{name}.md', f'''---
 name: {name}
-description: "{TODO}: what it does. Spawned by {TODO}: which workflow or the coordinator. Precondition: {TODO}. Loads {skill} first. Not for: {TODO}."
+description: "{TODO}: what it does. Not for: {TODO}."
 model: sonnet
 skills: crew
 ---

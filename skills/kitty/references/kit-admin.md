@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7-21 Parts · L23-43 Hard rules · L45-66 Shapes · L68-75 Before every push · L77-82 Dashboard · L84-89 kitty steps 1-3 ·
-  L91-93 Kind env · L95-99 kitty step 7 · L101-106 kitty steps 5-6 · L108-114 Flows to trace · L116-128 Audit report
+Sections: L7-21 Parts · L23-43 Hard rules · L45-67 Shapes · L69-76 Before every push · L78-85 Dashboard · L87-92 kitty steps 1-3 ·
+  L94-96 Kind env · L98-103 kitty step 4 · L105-109 kitty step 7 · L111-117 kitty steps 5-6 · L119-131 Audit report
 
 Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: its lint code.
 
@@ -54,7 +54,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   its start time (a reused pid holds nothing).
 - **Skill** [SKILL-DESC, SKILL-BLOCK, SKILL-NAME, FILES-*]: `name` = folder; `description: "Load when: ... Not when: ... ->
   <sibling>."`; blocks Load when, Not when, Hands off to, Files (each with its step), steps, Rules.
-- **Agent** [AGENT-SPAWN, AGENT-SKILL, AGENT-BLOCK, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for";
+- **Agent** [AGENT-SPAWN, AGENT-SKILL, AGENT-BLOCK, TOOLS-SCOPE]: description = what it does + "Not for"; ROUTER.md says who needs what
+  ("needs");
   `tools` = `_manifest` allowlist; body = the `new agent` stub; the shared rest: skills/crew/SKILL.md (`skills: crew`).
   Start docs [FLOW-LITERAL, DUP-FACT]: no flow chain or key value, a fact in one file.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF, WF-TDZ]: `whenToUse` = its router row; every arg in the header; no clock calls; LF;
@@ -77,6 +78,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (only `tick.py` stops it); a changing POST is signed;
   no section value computed in the server [SERVE-SECTION]; files written only when their bytes change.
+- A page generator changed: `kitbag.py ui-check <page>` 0 clipped, then read its shots (overlap, gaps, contrast; never a
+  graph traded for text, every bar labelled).
 - Live: a tab holds `GET /events` (SSE, ping `dashboard.keepAliveSec`).
 - Layout: each fact once, no empty group, in the owner's action order; flags one table, ACT first; short
   items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
@@ -92,6 +95,13 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 Read `<kit>/skills/envy/SKILL.md` Rules (owner verbs), `skills/envy/references/reference.md` (Config, Lanes); phone lanes:
 `skills/phoney/SKILL.md` L2-L4.
 
+## kitty step 4 (audit)
+Read EVERY tracked file (`git -C <wt> ls-files`); trace each flow (`kitbag.py flow --steps dev|test`; the
+coordinator: `bossy.py supervise -Collect` -> board, track, decide, recover, report, cleanup; the kit: settings.json hooks,
+`.githooks`, lint / flow, `kitty` -> `revy` -> main); `$A scan` and `kitbag.py lint --warn`
+add candidates. Only proven findings (`file:line`, the breaking input, the effect); unproven = "candidate". Large: up to 6
+`revy` (kind kit), one per area; verify each.
+
 ## kitty step 7 (audit)
 `$O learn -Stats`, `-Show -Last 300`, `kitbag.py note list --retired`, the newest `<runtime>/logs/retros/*.md`,
 `bossy.py audit -Since 7d`, `kitbag.py faults`; a retired note seen again = a regression finding. Each pattern -> a kit fix
@@ -102,19 +112,12 @@ when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed 
 5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; each hard-coded org
    value ("Generic" above) -> config key with default, org value in report additions.
 6. **Consistency:** Files indexes vs disk; documented config keys vs script keys; manifest vs agents, skills, workflows,
-   Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py budget`), script headers, parity
+   Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py budget`; a test file over its cap: `kitbag.py
+   forget` first, then move a self-contained block to an area file with room), script headers, parity
    (`kitbag.py parity`). Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts.
 
-## Flows to trace (kitty step 4)
-| Flow | Hops |
-|---|---|
-| dev | Router -> bossy -> `buildy.js` (build + local loop, decisions, review, fix, ci, ship, track, deploy batch, learn) -> `devy` -> `revy` -> crafty (`crafty.py wt/check/gate/stack`, `devtools.py mr/doc/merge`) -> local env -> `bossy.py track`, `deploy` |
-| test-only | Router -> `testy.js` (prepare, load-run, test, audit, verify, close) -> `checky` lead / test / verify -> `pokey.py seat/deployed/api/finalize` -> result rule -> `bossy.py supervise` (failedTesting, QA findings Items, [Bug]) -> bugfix /buildy |
-| coordinator | server: `bossy.py supervise -Collect` -> board, track, decide, recover, report, cleanup, fixes; `-Brief` reads it |
-| kit | `settings.json` hooks (`crafty.py guard`, `bossy.py health/guard-sendmessage`, `bossy.py cleanup -IfDue`), `.githooks`, `kitbag.py lint/flow`, `kitty` -> `revy` -> push main |
-
 ## Audit report
-Saved to `<runtime>/logs/kitty-audits/<run>.md` (kitty step 9).
+Saved to `<runtime>/logs/kitty-audits/<run>.md` (kitty step 9); then `$A stamp`.
 ```markdown
 # Kit audit <run> (<date>, <commit>, branch kit/<run>)
 ## Result

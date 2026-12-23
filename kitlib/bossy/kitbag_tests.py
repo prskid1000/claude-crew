@@ -870,7 +870,7 @@ def bad_smokes(src):
     return {n.name: n.lineno for n in ast.walk(tree) if isinstance(n, FN_DEFS) and n.name.startswith('test_') and has(n, 'smoke')
             and (isinstance(n, ast.AsyncFunctionDef) or n not in tree.body or not has(n, 'real'))}
 
-# ---- lint TEST-BUGNAME (owner 2026-12-09): kit tests cover features and their cases, never one test per bug (AGENTS.md "Corrections")
+# ---- lint TEST-BUGNAME (owner 2026-12-09): kit tests cover features and their cases, never one test per bug (agents/kitty.md step 8)
 BUG_NAME = re.compile(r'(?:^|_)(?:regression|regress|hotfix|bugfix|incident|(?:bug|fix|issue|ticket)_?\d+|20\d\d_[01]\d(?:_[0-3]\d)?)(?:_|$)')   # a date, not a number (test_cap_2048_rows)
 BUG_DOC = re.compile(r'^(?:(?:faults|supervise|retro|incident)\s+)?20\d\d-\d\d-\d\d\b'   # an incident date, run id or bug word leads it
                      r'|^(?!(?:utf|sha|iso|rfc|md)-)[a-z]+(?:-[a-z]+)*-\d+(?:\s+[A-Z]\d+)?\s*[:(]|^(?i:regression|bug|hotfix)\b\s*[:(]')
@@ -947,7 +947,7 @@ def lint_hook(k, problems, flags):
         problems += [('TEST-REAL', f'{f}:{ln}', f'{name}: a smoke is a module-level sync test also marked real (kit_tests.py real_smokes reads only those)')
                      for name, ln in bad_smokes(src).items()]
         problems += [('TEST-BUGNAME', f'{f}:{ln}', f'{name} is named or described for one bug: fold its case into the feature\'s test under a '
-                      'behaviour name, or drop it when another test covers it (AGENTS.md "Corrections")')
+                      'behaviour name, or drop it when another test covers it (agents/kitty.md step 8)')
                      for name, ln in bug_named_tests(src).items()]
 
 # ---- command

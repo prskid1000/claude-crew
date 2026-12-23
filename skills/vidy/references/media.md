@@ -1,6 +1,6 @@
 # Evidence media (`pokey.py evidence`, `vidy`)
-Sections: L7-19 Flow · L21-28 Fetchers · L30-42 Detect and index · L44-51 Analysis doc · L53-61 Verify loop and bench ·
-  L63-69 Resources and config
+Sections: L7-21 Flow · L23-30 Fetchers · L32-44 Detect and index · L46-53 Analysis doc · L55-63 Verify loop and bench ·
+  L65-71 Resources and config
 
 Readers: vidy, any agent given a video or screenshot link (pokey "Evidence"), and kitty (detector fixes).
 
@@ -8,8 +8,10 @@ Readers: vidy, any agent given a video or screenshot link (pokey "Evidence"), an
 - A tester's evidence link (video, screen recording, screenshot) becomes a time-indexed text index (~100 tokens per 30 s
   chunk) plus frames on demand; no agent watches a bug video whole.
 - `pokey.py evidence index <link>` fetches, indexes and prints the index. Chunks marked `keyframes (unread: run vidy)` go to
-  `vidy` (ROUTER.md R19: the task, its testing doc, your question), which reads them and writes the screen text back. Later
-  agents use its report or the index's `analysis doc:`, then (one point to check) `pokey.py evidence read-chunk <key>
+  `vidy`, which reads them and writes the screen text back.
+- **No vidy yet:** `board msg -Agent <you> -To coordinator -Text "VIDY <link>: <task, its testing doc, your question>"`, end
+  your turn; vidy sends you its report. Inside a workflow, or with no coordinator: read them yourself (agents/vidy.md steps 3-4).
+- Later agents use its report or the index's `analysis doc:`, then (one point to check) `pokey.py evidence read-chunk <key>
   <start> <end> | -At <m:ss> -Window <s> | -AroundError [-Frames 3] [-Size 1280] [-Item <task>]` for one window's events,
   speech, screen text, unread keyframe paths and JPEG frames to Read. Unreadable: ask the tester for the file.
 - Other verbs: `fetch <link>`, `frames <key> [-Segment <n>]`, `write-vision <key> -File <items>`, `feedback <key> -File

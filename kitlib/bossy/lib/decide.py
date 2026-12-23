@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-134 helpers · L137-223 ask · L226-301 list · L304-374 answer · L377-400 wait · L403-565 record · L568-697 check ·
-  L700-755 verb"""
+Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-567 record · L570-699 check ·
+  L702-757 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -217,6 +217,8 @@ def _ask(d, a):
     from _kit import os_
     os_.prose_check('decision-request', txt)
     _note(a['contracts'], txt)
+    for ln in outcomes.guidance_lines({**o, 'question': q}, a['context']):
+        print(ln)
     it = a['item']
     print(f"DECISION {o['id']} pending: {f'FYI, item {it} goes on' if a['fyi'] else f'item {it} stops (needs decision); continue your other items'}. Wait: bossy.py decide wait -Id {o['id']}")
     _pub(task, False, a['no_publish'], a['link'])   # its open item; the DECISION line stays last
@@ -368,7 +370,7 @@ def _answer(d, a, crew):
         else:
             print(f'scope ask {i} answered without a record / approve pick: no scope word (decide record -Gate scope -Item {sc_item} when the owner allows it)')
     if o.get('item') == 'standing-rules' and not re.search(crew, by):
-        util.emit(outcomes.set_standing_rule_answer(i, ans, by))   # approved -> rules/standing-rules.local.md
+        util.emit(outcomes.set_standing_rule_answer(i, ans, by))   # approved: in force
     if o.get('kind') != 'envfix':
         _pub(str(o.get('task') or ''), False, a['no_publish'], a['link'])   # a known task only
     return 0

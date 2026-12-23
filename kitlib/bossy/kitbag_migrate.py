@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py migrate   # retired install records out, renamed keys, configVersion
 Exit codes: 0 ok · 1 a step failed.
-Sections: L8-274 migrate
+Sections: L8-280 migrate
 """
 
 # ---- migrate: one-time cleanup of the retired local-install path (2026-11-14); .githooks/post-merge runs it after a pull
@@ -41,6 +41,11 @@ def retire_ports(kit):
                 os.rmdir(r)
     os.remove(pm)
     return out + ['ports-deployed.json: removed']
+
+def unload_standing_rules(kit):
+    """The approved rules no longer load in every session (owner dec-move-2): their old rules/ file goes, the store stays."""
+    from bossy.lib import decide_rules
+    return ['rules/standing-rules.local.md: removed (rules stay in force: bossy.py decide rules)'] if decide_rules.drop_rules_md() else []
 
 def stamp_standing_rules(kit):
     """Standing rules approved before they were keyed to a person: this kit's person (owner 2026-12-01: never a teammate's kit)."""
@@ -81,6 +86,7 @@ def cmd_migrate(a):
     done += move_split_installs(kit)
     done += retire_ports(kit)
     done += stamp_standing_rules(kit)
+    done += unload_standing_rules(kit)
     rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude', timeout=20)   # param-ok: hang bound
     lines = read(ex).split('\n') if rc == 0 and ex and osp.isfile(ex) else []
     keep, listed, markers, inside = [], [], set(), False

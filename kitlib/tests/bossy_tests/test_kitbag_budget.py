@@ -53,7 +53,6 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch, ki
     monkeypatch.setattr(kb, 'read', lambda p: 'y' * 400)   # CLAUDE.md, AGENTS.md: 100 tokens each
     monkeypatch.setattr(kb, 'note_tokens', lambda *a, **kw: 0)
     monkeypatch.setattr(kb, 'start_local', lambda k: (None, 0))
-    monkeypatch.setattr(kb, 'start_standing', lambda k: 0)
     monkeypatch.setattr(kb, 'step0_roles', lambda *a: [])
     assert {r: a for r, a, _ in kb.start_rows(k)} == {'devy': 210, 'steppy': 10}   # skill descriptions 10 + CLAUDE.md + AGENTS.md
     # frontmatter `skills: crew` preloads the shared crew contract: its SKILL.md counts in the agent's own tokens
@@ -72,17 +71,16 @@ def test_start_rows_omit_claude_md_keeps_only_skill_descriptions(monkeypatch, ki
 
 
 def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypatch, kitbag):
-    """In a worktree, start_local counts the main clone's local rules and notes; standing rules count apart."""
+    """In a worktree, start_local counts the main clone's local rules and notes."""
     kb = kitbag
     live, wt = tmp_path / 'live', tmp_path / 'wt'
     (live / 'rules' / 'notes').mkdir(parents=True)
     wt.mkdir()
     (live / 'rules' / 'org.local.md').write_text('r' * 400, encoding='utf-8')   # 100 tokens
     (live / 'rules' / 'notes' / 'n.md').write_text('n' * 40, encoding='utf-8')   # 10
-    (live / kb.STANDING_MD).write_text('s' * 80, encoding='utf-8')   # 20, counted apart
     monkeypatch.setattr(kb, 'main_clone', lambda d: str(live))
     k = type('K', (), {'dir': str(wt), 'texts': {}, 'skills': [], 'local_rules': []})()
-    assert kb.start_local(k) == (0, 110) and kb.start_standing(k) == 20
+    assert kb.start_local(k) == (0, 110)
     # an org skill the main clone links: its description counts from the worktree too (worktree cost = live cost), once
     (live / 'skills' / 'db').mkdir(parents=True)
     (live / 'skills' / 'db' / 'SKILL.md').write_text('---\nname: db\ndescription: ' + 'd' * 40 + '\n---\n', encoding='utf-8')

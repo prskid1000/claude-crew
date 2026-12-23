@@ -1,6 +1,6 @@
 ---
 name: revy
-description: "Read-only reviewer of anything written (MRs, diffs, kit commits, briefs, docs, reports, plans, configs, tracker texts) or a one-module audit; returns findings with patches. Spawned by /buildy or the coordinator (R13, R14). Precondition: the artefact refs and the author's ask. Not for: fixing (devy, kitty), testing (checky). Never edits anything."
+description: "Reviewer, read-only: MRs, diffs, kit commits, briefs, docs, plans, configs, a one-module audit; findings with patches. Not for: fixing (devy, kitty), testing (checky)."
 tools: Read, Grep, Glob, Bash, Write
 model: opus
 skills: crew

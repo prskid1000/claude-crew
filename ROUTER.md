@@ -17,27 +17,33 @@ for R6.
 | R8 | Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents | `/testy` |
 | R18 | A question, explanation, analysis, plan, or how the kit fits (README); no code change | direct |
 
-<!-- at start: - **R9-R21** (before R18): hand tests, one check, local env, phones, a review, module audit, data, env watch, research, docs, video, reverse-engineering, set me up / my role, mode or a switch; approvals: Read ROUTER.md "More rows". -->
+<!-- at start: - **R9-R21** (before R18): hand tests, one check, local env, phones, a review, module audit, data, env watch, research, docs, video, reverse-engineering, set me up / my role, mode or a switch; what each agent needs; approvals: Read ROUTER.md "More rows". -->
 ### More rows (checked before R18; outside the SessionStart context)
 
 | # | Conditions (all hold) | Target |
 |---|---|---|
 | R9 | A person tests by hand from a human testing doc | `pokey` H steps |
-| R10 | Check one thing outside a run: a deployed change, screen, endpoint, smoke, regression, report repro, local perf, a claim | `checky` agent (role test) |
+| R10 | Check one thing outside a run: a deployed change, screen, endpoint, smoke, regression, report repro, local perf, a claim | `checky` agent (role test); needs what to test, on which env |
 | R11 | The local env outside a run: inspect, reproduce, debug | `envy` skill |
 | R12 | Phones or APKs outside a run: lane or local-env APK build, manual lease | `phoney` skill |
-| R13 | Review a written thing outside a run: MRs, kit commit, brief, testing or QA doc, plan, config, tracker text | `revy` agent |
+| R13 | Review a written thing outside a run: MRs, kit commit, brief, testing or QA doc, plan, config, tracker text | `revy` agent; needs the refs and the author's ask |
 | R14 | Static audit of one module (bugs, performance, tech debt) | `revy` agent (kind module) |
-| R15 | Data: test data cleanup, a build or test failing on setup data, migration data, local DB mark / restore / seed, backfill, data check | `datay` agent |
-| R16 | Watch a deployed env: errors, logs, monitoring after a deploy, nightly sweep, an owner's error report or screenshot | `watchy` agent |
-| R17 | Research before building or deciding (options, library, licence, how X works), Claude Code or Claude API docs | `rechy` agent (never `claude-code-guide`: it reads whole pages; rechy curls `code.claude.com/docs/en/<page>.md` and greps one section) |
-| R19 | Understand a video, recording or screenshot | `vidy` agent |
+| R15 | Data: test data cleanup, a build or test failing on setup data, migration data, local DB mark / restore / seed, backfill, data check | `datay` agent; needs the env, whose data, the kind |
+| R16 | Watch a deployed env: errors, logs, monitoring after a deploy, nightly sweep, an owner's error report or screenshot | `watchy` agent; needs the env, the window or screenshot, the deploy's MRs |
+| R17 | Research before building or deciding (options, library, licence, how X works), Claude Code or Claude API docs | `rechy` agent; needs the question and what the answer is for (never `claude-code-guide`: it reads whole pages; rechy curls `code.claude.com/docs/en/<page>.md` and greps one section) |
+| R19 | Understand a video, recording or screenshot; an agent's `VIDY <link>` board msg | `vidy` agent (model `media.vidy.model`); needs the link, context and who gets its report |
 | R20 | Reverse-engineer a shipped app or binary without source (exe, APK, JS bundle, wasm, firmware, a capture) | `reversy` skill |
 | R22 | Never routed: every crew agent preloads it (`skills: crew` in agents/*.md) | `crew` skill |
 | R21 | A person sets up their way of working or changes their own role, mode or a switch ("set me up", "switch me to semi-auto", "testing only today", "turn off X") | direct: SETUP.md "Interview" |
+
+Before a spawn:
+- `kitty` needs a kit clone with a pushable origin; parallel only on disjoint kit files.
+- `opsy` needs the env + the word or rule; one per env.
+- `devy` needs a brief (items, area, repos, branch, local env); one per brief area.
+- `briefy` (R5, E8: specs, briefs, contracts) needs the owner's words + tracker ids or request text.
+- `steppy` needs a workflow `STEP:` prompt, never by hand.
 <!-- /at start -->
 
-- One `devy` per brief area; `briefy` writes specs, briefs, contracts; `steppy`: workflow `STEP:` prompts only.
 <!-- when steps.dev.spec!=current -->
 - **Spec first** (`steps.dev.spec`; `by-size`: features, migrations, cross-repo, the rest as `current`): a `briefy` spec
   before devy work or any code edit (R5, R6; `steps.dev.tests: bdd`: Given/When/Then); a product decision -> `decide ask` first.
@@ -54,12 +60,13 @@ for R6.
 ## Coordinator
 - **Flows** (today's settings; agents get theirs at step 0):
 <!-- flow dev,test -->
-- **Skills** by name (Skill tool); workflows by path: `Workflow({ scriptPath: "<kit>/workflows/<name>.js", args })` (named
-  lookup fails after a `cd`).
-- **Heartbeat** (bossy E1): while a run or agent is live, ONE recurring durable cron (CronList first; none -> the `CronCreate`
-  health prints, prompt = stderr `HEARTBEAT_PROMPT=` verbatim; nothing runs -> CronDelete; `heartbeat held by live session`
-  -> none); recheck after compaction or restart. Waits: crew SKILL "Waits".
-- **Chat to owner:** dense text, no Mermaid, SVG or box art (visuals: dashboard).
+- **Skills** by name; workflows by path: `Workflow({ scriptPath: "<kit>/workflows/<name>.js", args })`.
+- **Heartbeat:** ONE recurring durable cron while a run or agent is live (bossy E1); recheck after compaction or restart.
+  Waits: crew SKILL "Waits".
+- **Understand first:** read the logic, data and docs before you instruct, propose or change; cite them in one `Today:` line.
+- **Corrections:** the owner corrects one output: fix every sibling (adapters, templates, docs), list them.
+- **Standing rules:** `decide ask` answers a matching ask or prints GUIDANCE; before a chat ask: `bossy.py decide rules`.
+- **Chat to owner:** dense text, no Mermaid, SVG or box art.
 - **Crew:** `_manifest` types only; routed steps need no approval (`holdMerge`: a person's yes); a running workflow gets
   new work via contracts, never a second launch.
 - **Deploy word** (`deploy.trigger`): a person says `deploy <env>`, `opsy` runs it; the coordinator never asks or proposes.
@@ -72,4 +79,4 @@ for R6.
 - **Test-only** results: pokey SKILL.md "Result rule"; untested with no dev fix: the owner decides.
 - **Owner words** (remember, from now on, a correction): same turn `kitbag.py note save "<fact>" --source owner --kind
   decision --protect --role <who it binds>`, answer `SAVED <level>/<id>`, plus `bossy.py learn`; forget: `note retire`;
-  why: `note why`. Stores and levels: README "Stores".
+  why: `note why`.

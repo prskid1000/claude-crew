@@ -2,7 +2,7 @@
 -Show; kitty's tools -Stats and -Fixed <text> -Ref <sha>: the one open signal with that exact text (or the only one holding it) is fixed in kit.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha> | -Fixed <g-id> -Ref <sha> (a learny ledger group).
 Exit codes: 0 ok · 1 -Fixed matched no open signal or more than one (listed) · 2 usage.
-Sections: L13-32 record · L35-78 admin · L81-111 verb"""
+Sections: L13-32 record · L35-78 admin · L81-112 verb"""
 import json, re
 import os.path as osp
 
@@ -98,6 +98,7 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
         return 2
     if not (skill and kind and text):
         print(f'need -Skill -Kind -Text (Kind: {KINDS}; or -Show; kit-admin: -Stats, -Fixed -Ref; lessons: kitbag.py note)')
+        print('friction: a surprise or workaround · cost: a time or token sink, with its size · observed: a person\'s habit only you saw · a failure code can prevent: name the kit fix in -Text')
         return 2
     if len(text) > (cap := int(util.fparam('learn.maxTextChars'))):
         print(f'learn: -Text is {len(text)} chars, the limit is {cap} (cut {len(text) - cap}+): keep what happened + what fixed it in one line; drop ids, paths, examples and a second cause')
