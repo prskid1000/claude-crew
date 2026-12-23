@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-390 run · L393-405 state · L408-543 resume · L546-639 start"""
+Sections: L17-193 area · L196-390 run · L393-405 state · L408-543 resume · L546-640 start"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -376,7 +376,7 @@ def _runs(hours, pick):
 def _owed(hours):
     """Work due that no run names: QA results never published, leases and handoffs nobody holds, tracker writes that wait."""
     from _kit import tracker
-    from bossy.lib import board, hooks
+    from bossy.lib import board, crash, hooks
     pokey = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
     for q in lch.orphan_qa(hours):
         fl = f" (unverified FAIL in {', '.join(q['fails'])}: checky first)" if q.get('fails') else ''
@@ -385,7 +385,7 @@ def _owed(hours):
             print(f"  python -X utf8 {pokey} finalize -RunDir '{q['dir']}' -Code {c}")
     util.emit(hooks.run('lease_lines'))   # env and phone leases with no live holder
     for b in board.handoffs(hours) or []:
-        print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): no fresh agent yet, brief {b.get('handoffBrief')}")
+        print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): no fresh agent yet, brief {b.get('handoffBrief')}{f'; {why}' if (why := crash.ask_first(b.get('agent'), b.get('run'))) else ''}")
     for ln in tracker.flush_outbox(dry_run=True) or []:
         print(f"== tracker outbox: {ln} (the server's sweep replays it)")
 
@@ -579,7 +579,7 @@ def _agent_lines(rows, mine, goal='', takeover=''):
 @cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'], takeover=['Takeover'])
 def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='', takeover='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
     """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
-    from bossy.lib import crash, launch, units
+    from bossy.lib import board, crash, launch, units
     seen = stops.stops()
     if list_:
         for s in seen:
@@ -595,6 +595,7 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
         print('usage: bossy.py start -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
         return 2
     mine = [s for s in seen if all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower()))]
+    board.set_crashed()   # cut a moment ago: asked too
     crash.refresh()
     if not mine and (n := crash.unanswered(run, task)):   # its question comes first; a stop the owner lifts here is his word already
         print(n)

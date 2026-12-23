@@ -46,6 +46,9 @@ def send_to(agent, transcript='', rows_=None):
         live = sorted([e for e in (rows() if rows_ is None else rows_) if e.get('agent') == agent and e.get('status') != 'left' and e.get('transcript')],
                       key=lambda e: str(e.get('joined') or ''))
         transcript = str(live[-1]['transcript']) if live else ''
+    from bossy.lib import crash
+    if why := crash.ask_first(agent):   # a message by id resumes an agent that has ended
+        return f'NOT NOW ({agent}: {why})'
     m = re.search(r'agent-(a[0-9a-f]{12,})\.jsonl$', str(transcript))
     if m and re.search(r'[\\/]workflows[\\/]', str(transcript)):
         return f'bossy.py board msg -To {agent} -Kind note -Text'

@@ -375,7 +375,7 @@ def set_status_state(r, now=None, stuck_min=0):
     rc = 'bossy.py start -List' + (f" -Run {r['run']}" if r.get('run') else '')
     r['state'] = s
     r['since'] = {'ACTIVE': r.get('started'), 'WAITING': r.get('waitAt'), 'STUCK': r.get('last')}.get(s, r.get('ended'))
-    r['next'] = {'WAITING': r.get('waitNext'), 'STUCK': f'read its transcript tail; resume it or {rc}', 'STOPPED': rc}.get(s, r.get('next'))
+    r['next'] = {'WAITING': r.get('waitNext'), 'STUCK': f'read its transcript tail; {rc}', 'STOPPED': rc}.get(s, r.get('next'))
     return r
 
 

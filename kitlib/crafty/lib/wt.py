@@ -719,6 +719,6 @@ def _remove(o):
     for x in _finish(main, br):
         print(x)
     row = work.caller(session=o.session, dir='' if o.session else d)
-    if work.note(row, 'worktree removed', d, gone=d, revive=False):
-        work.note_kit(row['unit'], 'worktree removed', d)   # its agent ended meanwhile: the next one's key stays good
+    if work.note(row, 'worktree removed', d, br, gone=d, revive=False):
+        work.note_kit(row['unit'], 'worktree removed', d, br)   # its agent ended meanwhile: the next one's key stays good
     print(f'removed {d}')

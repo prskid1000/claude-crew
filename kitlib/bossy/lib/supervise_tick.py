@@ -3,7 +3,7 @@ ACT wake: a new ACT wakes the session once; a coordinator ACT still open next sw
 owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours; gone -> dropped; WATCH never wakes. The sweep writes
 the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
 Usage: imported by bossy.lib.supervise and tick.py (no CLI). Exit codes: none (library).
-Sections: L18-29 keys · L32-72 acts · L75-94 wake file · L97-130 waiter
+Sections: L18-29 keys · L32-72 acts · L75-94 wake file · L97-131 waiter
 """
 import json, os, re
 import os.path as osp
@@ -115,8 +115,9 @@ def wait(poll=2.0, max_seconds=12 * 3600, since=None, out=print):
         seq0 = read_wake()[0] if since is None else int(since)
         got = wait_change(lambda: (lambda w: w if w[0] > seq0 and w[1] else None)(read_wake()), [osp.dirname(wake_file())], max_seconds, poll, min_gap=poll)
         if got:   # the wake file's folder changes when the tick writes it
+            from bossy.lib import crash
             for x in got[1]:
-                out(x)
+                out(crash.gate_line(x))
             out(f'WAKE seq {got[0]}: re-arm with python -X utf8 <kit>/kitlib/bossy/tick.py --wait --since {got[0]}')
             return 0
         out(f'WAITER expired after {int(max_seconds)} s: re-arm (tick.py --wait)')

@@ -59,7 +59,7 @@ def _line(r, me, live):
     except OSError:
         pass
     relay = board.send_to(ag, rows_=live)
-    return '' if relay.startswith('bossy.py board msg') else f'WAKE {ag} {what}: {relay} "WAKE: {what}; read its output, then go on"'
+    return '' if relay.startswith(('bossy.py board msg', 'NOT NOW')) else f'WAKE {ag} {what}: {relay} "WAKE: {what}; read its output, then go on"'
 
 
 def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 10):
