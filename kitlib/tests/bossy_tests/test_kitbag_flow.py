@@ -89,6 +89,10 @@ def test_impact_print_counts_per_file_and_keeps_what_the_author_acts_on(capsys, 
     im.print_impact(dict(r, matched='name', broken=[{'code': 'GAP', 'text': 't'}]), kitbag.Report('impact-t'))
     out = capsys.readouterr().out
     assert 'g1() (b.py:1) calls' in out and 'broken chains: 1\n  GAP t' in out
+    many = [row(f'{c}.py', 1) for c in 'abcde']
+    im.print_impact(dict(r, upstream=many, downstream=many), kitbag.Report('impact-t'))
+    up, down = capsys.readouterr().out.split('downstream')
+    assert 'e.py 1' in up and 'c.py 1, + 2 file(s)' in down   # every caller, the first callees
 
 
 def _linked(fl, texts, parts, refs):

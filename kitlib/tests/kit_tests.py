@@ -31,6 +31,7 @@ import xml.etree.ElementTree as ET
 KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
+from _kit import fmt  # noqa: E402
 from helpers import rm_tree  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in exactly one set, a new one by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
 EXTENDED = ('devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
@@ -812,7 +813,9 @@ def _run(argv, out):
             return 2
         for w in why:
             (out if re.match(r'WARN |GAP |RENAME ', w) else keep)(f'  {w}')
-        out(f'areas: kitbag.py flow --impact-diff picked {len(areas)} for {changed} changed file(s) since {base}' + (f': {",".join(areas)}' if areas else ''))
+        out(f'areas: kitbag.py flow --impact-diff picked {len(areas)} for {changed} changed file(s) since {base}' + (f': {fmt.names(areas)}' if areas else ''))
+        if len(areas) > 6:
+            keep(f'  {",".join(areas)}')
         if not areas:
             out('no area tests what changed: nothing to run')
             return 0

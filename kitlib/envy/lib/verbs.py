@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
-  L123-407 verb helpers · L410-527 the verb · L530-758 verb bodies · L761-1193 service verb bodies · L1196-1216 entry verbs"""
+  L123-409 verb helpers · L412-529 the verb · L532-766 verb bodies · L769-1201 service verb bodies · L1204-1224 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -392,12 +392,14 @@ def _status_text(env1, o, ag):
     if o['holds']:
         yield '  holds: ' + '; '.join(f"{x['who']} [{','.join(map(_s, x['services']))}] {('owner until ' + _s(x['until'])) if x['owner'] else 'while live'}{gr(x)}" for x in o['holds'])
     if o['recent']:
-        yield f"  recent: {'; '.join(o['recent'])}"
+        rq, drops = [x for x in o['recent'] if ' -> ' in x], [x for x in o['recent'] if ' -> ' not in x]
+        rows = [x for x in rq[:-2] if ' -> live' not in x] + rq[-2:] + drops[-1:]   # what went wrong, the newest two, the newest dropped layer
+        yield f"  recent: {'; '.join(rows)}" + (f"; {len(o['recent']) - len(rows)} more: status -Env {env1} -Json" if len(o['recent']) > len(rows) else '')
     mk = o['marks']
     if mk:
         bl = f"{mk['baseline']}, {_s(mk['baselineAgeDays'])} d old" if mk['baseline'] else 'none: seed'
         yield (f"  marks: {mk['count']} (newest {_s(mk['newest'])}; baseline {bl}; binlog keeps {_s(mk['binlogDays'])} d)"
-               f"{'; expired ' + ', '.join(map(_s, mk['expired'])) if mk['expired'] else ''}")
+               f"{'; expired ' + _s(len(mk['expired'])) + ': envy.py mark -Env ' + env1 if mk['expired'] else ''}")
     sd = o['seed']
     if sd and not sd['ok']:
         yield f"  seed: DRIFT {', '.join(map(_s, sd['missing'] + sd['drift']))} ({_hm(sd['at'], '%m-%d %H:%M')}): seed -Env {env1}"
@@ -533,11 +535,17 @@ def _v_envs(p):   # -Json: env, group, lane, ports (pokey.py lane targets)
         _json_out(({'env': n, 'group': config.get_env_cfg(n).get('group'), 'lane': config.get_env_cfg(n).get('lane'),
                     'ports': {s['name']: config._int(s['port']) for s in config.env_services(n) if s.get('port')}} for n in config.env_names()), as_array=True)
         return
+    whole = {}
     for n in config.env_names():
         ln, c = config.lane_names(n), config.get_env_cfg(n)
         lx = f" (lane {_s(c.get('lane'))} of {ln[0]}; deploy -Env {ln[0]} picks one)" if len(ln) > 1 else ''
         _say(f"{n}{lx}{' - ' + _s(c['description']) if c.get('description') else ''}")
-        for s in config.env_services(n):
+        svcs = config.env_services(n)
+        whole[n] = [{k: v for k, v in s.items() if k in ('name', 'repo', 'dir', 'dependsOn', 'hot', 'static', 'artifact', 'aiStack')} for s in svcs] + [c.get('tasks')]
+        if n != ln[0] and whole[n] == whole.get(ln[0]):   # a lane differs by its ports only
+            _say(f"  as {ln[0]}, ports: " + ', '.join(f"{_s(s['name'])} :{_s(s['port'])}{' debug :' + _s(s['debugPort']) if s.get('debugPort') else ''}" for s in svcs if s.get('port')))
+            continue
+        for s in svcs:
             where = f"{_s(s.get('repo'))}/{_s(s.get('dir'))}" if s.get('repo') else 'external'
             kind = ('  hot' if s.get('hot') else '  static (built files)' if s.get('static') else '  runs from artifact' if s.get('artifact') else '') + ('  AI path' if s.get('aiStack') else '')
             _say(f"  {_s(s.get('name')):<14} {where:<28}{'  :' + _s(s['port']) if s.get('port') else ''}{'  debug :' + _s(s['debugPort']) if s.get('debugPort') else ''}"

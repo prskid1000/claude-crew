@@ -2,14 +2,13 @@
 Floats as text, two flavours: show_text '.15g' for display (0.1+0.2 -> 0.3), exact_text repr for values read back (0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L13-24 ps_num · L27-29 num_text · L32-34 text_of · L37-39 first_line · L42-44 as_dict · L47-51 as_list ·
-  L54-57 lower_median · L60-62 tokens · L65-75 value_text · L78-88 show_text · L91-93 exact_text · L96-111 ps_str ·
-  L117-125 fmt_dt · L128-143 json_str · L146-159 json_date · L162-188 json_text"""
+Sections: L11-66 small values · L69-119 value text · L122-194 dates and JSON"""
 import datetime, re
 
 from . import clock
 
 
+# ---- small values: numbers, first lines, dicts, lists
 def ps_num(x, text=False, digits=0):
     """A number as the legacy kit printed it, 90 not 90.0. Value form (text=False): int when integral, else float, a non-number as
     given. Text form: None '', bool 'True', a number str(int) or repr (digits > 0: '{:.<digits>g}'), else str(x)."""
@@ -51,6 +50,11 @@ def as_list(v, drop_empty=False):
     return [x for x in v if x or isinstance(x, dict)] if drop_empty else v
 
 
+def names(v, cap=6, what='area(s)'):
+    """A short list as 'a,b'; over cap names only their count: '31 area(s)'."""
+    return ','.join(v) if len(v) <= cap else f'{len(v)} {what}'
+
+
 def lower_median(v):
     """The lower median of numbers (the middle one, the lower of the two middles); None when empty."""
     s = sorted(v)
@@ -62,6 +66,7 @@ def tokens(text):
     return (len(str(text or '').encode('utf-8')) + 3) // 4
 
 
+# ---- value text: any value for display or read back
 def value_text(v):
     """A value as text: None '', True 'True', 2.0 '2' (no exponent bound, unlike ps_str), a list or tuple space-joined."""
     if v is None:
@@ -114,6 +119,7 @@ def ps_str(v):
 _ISO = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)?$')
 
 
+# ---- dates and JSON: the legacy layout
 def fmt_dt(v):
     """[datetime] of a value ConvertFrom-Json parsed: 'Z' stays UTC (shown as UTC), an offset becomes naive local time, no zone stays naive."""
     if isinstance(v, datetime.datetime):

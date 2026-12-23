@@ -673,3 +673,24 @@ def test_mask_names_stay_on_db_flashback():
     """The mask verb moved to db_mask.py: every moved name still resolves on db_flashback, as the same object."""
     from envy.adapters import db_flashback, db_mask
     assert all(getattr(db_flashback, n) is getattr(db_mask, n) for n in db_flashback._MOVED['db_mask'])
+
+
+def test_status_and_envs_name_only_what_differs(monkeypatch, capsys):
+    """status: a failed and the last two results, expired marks as a count with the verb that lists them; envs: a lane like lane 1 prints its ports only."""
+    from envy.lib import config, verbs
+    o = {k: None for k in ('releasedAt', 'train', 'halfRestored', 'trainDead', 'lanesOpen', 'queue', 'due', 'leases', 'holds', 'seed')}
+    o.update(release=3, loop='stopped', keepFree='10 GB', lastUsed='never', services=[], repos=[],
+             recent=['a: deploy x -> failed', *(f'a: deploy r{i} -> live' for i in range(4)), 'layer l1', 'layer l2'],
+             marks={'count': 2, 'newest': 'm2', 'baseline': None, 'binlogDays': 30, 'expired': ['m0', 'm1']})
+    out = '\n'.join(verbs._status_text('shop', o, ''))
+    assert 'recent: a: deploy x -> failed; a: deploy r2 -> live; a: deploy r3 -> live; layer l2; 3 more: status -Env shop -Json' in out
+    assert 'expired 2: envy.py mark -Env shop' in out and 'm0' not in out
+    svcs = lambda port, **k: [{'name': 'api', 'repo': 'java', 'dir': 'api', 'port': port, **k}]
+    rows = {'shop': svcs(8443), 'shop2': svcs(8543), 'shop3': svcs(8643, hot=True)}
+    monkeypatch.setattr(config, 'env_names', lambda: list(rows))
+    monkeypatch.setattr(config, 'lane_names', lambda n: list(rows))
+    monkeypatch.setattr(config, 'get_env_cfg', lambda n: {'lane': list(rows).index(n) + 1})
+    monkeypatch.setattr(config, 'env_services', rows.get)
+    verbs._v_envs({'json_': False})
+    out = capsys.readouterr().out
+    assert 'as shop, ports: api :8543' in out and out.count('java/api') == 2 and '8643  hot' in out   # a lane that differs is printed whole

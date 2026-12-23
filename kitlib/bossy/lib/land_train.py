@@ -10,7 +10,7 @@ import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, jsonio, locks, notes, paths, proc, stops, work
+from _kit import cli, fmt, jsonio, locks, notes, paths, proc, stops, work
 from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
 from bossy.lib.kit_admin import (LAND, _blobs, _git, _git1, _map_blind, _red_areas, _with_main, area_recs, branch_receipts, head_passes,
@@ -280,7 +280,7 @@ def train_lines():
             if x.get('branch') not in seen:
                 seen.add(x.get('branch'))
                 res.append(f"{x.get('result')} {x.get('branch')} {x.get('sha') or x.get('why') or ''}"
-                           + (' (author run reused: ' + ','.join(x['reused']) + ')' if x.get('reused') else '')
+                           + (f" (author run reused: {fmt.names(x['reused'])})" if x.get('reused') else '')
                            + f" ({util.hhmm(t.get('at'))}, {t.get('minutes')} min)")
     return out + res[::-1]
 

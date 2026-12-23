@@ -37,6 +37,10 @@ def test_diff_parts_keep_every_line_and_stay_under_the_cap():
     assert dp.split_parts('', 1000) == []
     long = dp.split_parts('diff --git a/m.js b/m.js\n+' + 'x' * 9000 + '\n', 1000)
     assert long[-1][-1][3][-1].endswith('[line cut: 9001 characters]')
+    text = ('diff --git a/a.py b/b.py\nsimilarity index 90%\nrename from a.py\nrename to b.py\nindex 1..2 100644\n--- a/a.py\n+++ b/b.py\n@@ -1,2 +1,2 @@\n--- old\n+++ new\n index x\n'
+            'diff --git a/n.py b/n.py\nnew file mode 100644\nindex 0..2\n--- /dev/null\n+++ b/n.py\n@@ -0,0 +1 @@\n+x\n')
+    assert dp.short_heads(text) == ('diff --git a/a.py b/b.py\nrename from a.py\nrename to b.py\n@@ -1,2 +1,2 @@\n--- old\n+++ new\n index x\n'
+                                    'diff --git a/n.py b/n.py\nnew file mode 100644\n@@ -0,0 +1 @@\n+x\n')   # a hunk's own --- line stays
 
 
 # ---- guard write-place (write_place_why): nothing loose at the runtime or work root
