@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1139 private files ·
-  L1142-1177 full-tests"""
+Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1212 private files ·
+  L1215-1250 full-tests"""
 import os
 import re
 import shlex
@@ -338,7 +338,7 @@ def _with_vars(text):
     for m in re.finditer(r'''(?<![\w$.-])\$?(\w+)(\+?)=("[^"\n]*"|'[^'\n]*'|[^\s;&|()]*)''', text):
         v, had = m.group(3).strip('\'"'), vals.setdefault(m.group(1), [])
         had += [x + v for x in had[:16]] if m.group(2) else [v]
-    for m in re.finditer(r'''(?m)(?:^|[;{(])[ \t]*\$(\w+)(?:[ \t]+=[ \t]*|=[ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;&|()]+)''', text):   # ref-ok: a typed `$x = "v"`
+    for m in re.finditer(r'''(?m)(?:^|[;{(])[ \t]*\$(?:env:)?(\w+)(?:[ \t]+=[ \t]*|=[ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;&|()]+)''', text):   # ref-ok: a typed `$x = "v"`
         vals.setdefault(m.group(1), []).append(m.group(2).strip('\'"'))
     texts = [text]
     for _ in range(2):   # a value naming another variable
@@ -761,7 +761,7 @@ def _git_grep(text, bases, full, stores, lost=False):
     git = _g('_git')
     for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b', x)):
         W = _words(_no_targets(st))
-        if any(re.match(r'(?is)(?:alias\.[^=]*|GIT_CONFIG_VALUE_\d+)=(?:.*[^\w-])?(?:grep|diff|show|log\b.*\s-p)\b', x) for x in W) or any(re.match(r'(?i)alias\.', a) and re.search(r'(?<![\w-])(?:grep|diff|show|log\b.*\s-p)\b', b) for a, b in zip(W, W[1:])):
+        if any(re.match(r'(?is)(?:alias\.[^=]*|GIT_CONFIG_VALUE_\d+)=(?:.*[^\w-])?(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', x) for x in W) or any(re.match(r'(?i)alias\.', a) and re.search(r'(?<![\w-])(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', b) for a, b in zip(W, W[1:])):
             return 'a private file a git alias may print (use the git command itself)'
         if 'grep' not in W or not any(re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w) for w in W[:W.index('grep')]):
             continue
@@ -821,10 +821,10 @@ def _git_grep(text, bases, full, stores, lost=False):
 
 
 # a git command that prints a patch: git is asked for the names in it first
-_GP_PATCH = re.compile(r'-[puc]|-U\d*|--(?:pat|un|cc$|bin|wo|color-w|remerge)[\w-]*(?:=.*)?')
+_GP_PATCH = re.compile(r'-[abwRzWms]*[puc][abwRzWmspuc]*|-U\d*|--(?:patch|un|cc$|dd$|bin|wo|color-w|remerge)[\w-]*(?:=.*)?')
 _GP_SHORT = re.compile(r'-s|-X.*|--(?:stat|shortstat|numstat|name-only|name-status|summary|compact-summary|quiet|no-patch|raw|dirstat|cumulative)(?:=.*)?')
 # left out of the question: what writes a file, runs a program, or changes how the names come back
-_GP_DROP = re.compile(r'-[sMC]|-[MC]\d.*|--(?:ou\w*=.*|ext-diff|textconv|check|name-status|name-only|no-patch|quiet|graph|oneline|find-(?:renames|copies)\S*|(?:line-prefix|color|format|pretty)(?:=.*)?|diff-filter=.*[RC].*)')
+_GP_DROP = re.compile(r'-[MC]|-[abwRzWmpuc]*s[abwRzWmspuc]*|-[MC]\d.*|--(?:ou\w*=.*|ext-diff|textconv|check|name-status|name-only|no-patch|quiet|graph|oneline|find-(?:renames|copies)\S*|(?:line-prefix|color|format|pretty)(?:=.*)?|diff-filter=.*[RC].*)')
 _GP_BINARY = re.compile(r'(?i)\.(?:p12|pfx|jks|keystore)$')   # 'Binary files differ', unless --text or --binary
 _GP_LOG = {'log', 'whatchanged', 'reflog', 'format-patch', 'range-diff'}
 _GP_PICK = {'add', 'checkout', 'restore', 'reset', 'commit', 'stash', 'status'}   # with -p (status, commit --dry-run: -v) they print the hunks
@@ -836,15 +836,18 @@ def _patch_query(verb, A):
     A, spec = A[:end], A[end + 1:]
     flags = [x for x in A if x[:1] == '-']
     patch = any(_GP_PATCH.fullmatch(x) for x in flags)
+    if verb == 'difftool':   # -x cat prints both sides
+        verb, A = 'diff', [x for k, x in enumerate(A) if not re.match(r'-[xtyg]|--(?:ext|tool|no-prompt|prompt|gui|dir-diff)', x) and A[k - 1:k] not in (['-x'], ['-t'], ['--extcmd'], ['--tool'])]
+        flags, patch = [], True
     if verb == 'stash' and A[:1] in (['show'], ['list']):
         verb, A = ('stash', A[1:]) if A[0] == 'show' else ('log', ['-g', '-m', '--first-parent', *A[1:], 'refs/stash'])
         if not patch:
             return None
     elif verb in _GP_PICK:
-        rx = r'-\w*v\w*|--verbose' if verb == 'status' or verb == 'commit' and '--dry-run' in A else r'-\w*p\w*|--patch'
+        rx = r'-\w*v\w*|--verbose' if verb == 'status' or verb == 'commit' and ('--dry-run' in A or not any(re.match(r'-[a-zA-Z]*[mFC]|--(?:mess|file|reuse|no-edit)', x) for x in flags)) else r'-\w*p\w*|--patch'
         if not any(re.fullmatch(rx, x) for x in flags):
             return None
-        return ['diff', '--name-only', '-z', 'HEAD', *(x for x in A if x[:1] != '-' and verb not in ('commit', 'stash'))], spec
+        return ['diff', '--name-only', '-z', next((x[9:] for x in flags if x[:9] == '--source='), 'HEAD'), *(x for x in A if x[:1] != '-' and verb not in ('commit', 'stash'))], spec
     elif verb in ('diff', 'show'):
         if '--no-index' in A or not patch and any(_GP_SHORT.fullmatch(x) for x in flags):
             return None
@@ -885,45 +888,104 @@ def _patch_secret(git, b, query, spec, leaves):
     return False
 
 
+def _moved(verb, A):
+    """What an earlier git command of the call changes for a later patch: ('work', its paths, untracked too) | ('ref', commits); None for no change."""
+    end = A.index('--') if '--' in A else len(A)
+    ops, flags = [x for x in A[:end] if x[:1] != '-'], ' '.join(x for x in A if x[:1] == '-')
+    if verb == 'add':
+        return 'work', [] if re.search(r'(?:^| )(?:-\w*[Au]|--all|--update)', flags) else ops + A[end + 1:], True
+    if verb == 'commit':
+        return 'work', [] if re.search(r'(?:^| )(?:-[a-zA-Z]*a|--all)', flags) else ['--cached'], False
+    if verb == 'stash' and A[:1] not in (['show'], ['list'], ['drop']):
+        return 'work', [], False
+    if verb in ('checkout', 'switch', 'merge', 'cherry-pick', 'reset', 'rebase', 'revert'):
+        return 'ref', ops, False
+    return None
+
+
 def _git_patch(text, bases, full, stores, lost=False):
     """The private file whose lines a git diff, show, log -p or stash show -p of the text would print: git names the files of that patch."""
+    import time
     from crafty.lib.guard_basetools import split_shell_statements
-    git, asked = _g('_git'), set()
     if not re.search(r'\bgit\b', text):
         return ''
+    git, asked, moved, until = _g('_git'), set(), [], time.monotonic() + 10   # one limit for all questions: the hook has 30 s
+    known = r'git (?:merge-base|rev-parse)(?: [\w./@^~-]+)+'
+    text = re.sub(rf'`({known})`', r'$(\1)', text)
+    text = re.sub(rf'(?<!["\w$.])((?:\$\({known}\))[\w./@^~-]*)', r'"\1"', text)   # one word
+
+    def names(b, query, spec):
+        """(the private names of the patch, git's exit code); None for them when git did not answer in time."""
+        got = git('-C', b, *query, *(['--', *spec] if spec else []), timeout=max(0.1, min(8, until - time.monotonic())))
+        return (None if got.code < 0 else [f for f in _private_names((got.out or '').replace('\n', '\0'), stores) if whole or not _GP_BINARY.search(f)] if got.code in (0, 1) else []), got.code
     loops = _loops(re.sub(r'\bin\s[^;\n]*[$`][^;\n]*', 'in ', text))   # a list a program computes has no values here
     for st in (x for t in (_with_vars(f'{loops}\n{text}') if loops else [text]) for s in split_shell_statements(t, 'Bash') for x in s if re.search(r'\bgit\b', x)):
         while st.count(')') > st.count('(') and st.rstrip()[-1:] == ')':   # (cd x && git diff)
             st = st.rstrip()[:-1]
-        W = _words(re.sub(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|\d*[<>]+&?\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s<>|;&"'()]+)''', lambda m: m.group(1) or ' ', _no_targets(st)))
+        W = _words(re.sub(r"""("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|\d*[<>]+&?\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s<>|;&"'()]+)""", lambda m: m.group(1) or ' ', _no_targets(st)))
         k = next((k for k, w in enumerate(W) if re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w.lstrip('({'))), len(W))
-        fed, at, k = 'xargs' in W[:k], [], k + 1
+        first = next((w.lower() for w in W[:k] if not re.match(r'\w+=', w)), 'xargs')
+        if first.lstrip('({') and first not in _CL_SKIP | {'find', 'fd', 'watch', 'winpty', 'parallel', 'setsid'}:
+            continue   # a sentence, another program's words
+        fed, at, k = 'xargs' in W[:k] or '--stdin' in W[k:], [], k + 1
+        if any(re.match(r'-(?:exec|ok)', w) for w in W[:k]):
+            W = [w for w in W if w not in ('\\', ';', '+', '\\;')]
+            fed = fed or '{}' in W[k:]
+        shows = any(re.fullmatch(r'(?i)stash\.showpatch=(?:true|1|yes|on)', w) for w in W[k:])
         while k < len(W) and W[k][:1] == '-':
             if W[k] == '-C':
                 at += W[k + 1:k + 2]
             k += 2 if W[k] in ('-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env') else 1
-        if k >= len(W) or not (query := _patch_query(W[k], W[k + 1:])):
+        if k >= len(W):
             continue
-        (query, spec), whole = query, any(re.fullmatch(r'-a|--text|--bin\w*', w) for w in W[k + 1:])
+        A = W[k + 1:] + (['-p'] if shows and W[k:k + 2] == ['stash', 'show'] else [])
+        fed = fed or W[k] == 'fast-export' or W[k] == 'archive' and not any(re.match(r'-o|--ou', x) for x in A)
+        tree = W[k] == 'archive'
+        query = (['log'], A[A.index('--') + 1:] if '--' in A else [x for x in A if x[:1] != '-'][1:] if tree else []) if W[k] in ('fast-export', 'archive') and fed else _patch_query(W[k], A)
+        if not query:
+            if change := _moved(W[k], A):
+                moved.append(change)
+            continue
+        (query, spec), whole = query, any(re.fullmatch(r'-\w*a\w*|--text|--bin\w*', w) for w in A)
         spec = [re.sub(r'\$\([^()]*\)|`[^`]*`|\$\{[^{}]*\}|\$\w+', '*', x) for x in spec]   # a path not known here: any that fits
+        if tree and lost:
+            continue   # tar -C $D: _PRIV_TREE looks at the folders
         if (lost or any(re.search(r'[$`]', c) for c in at)) and not (spec and all(_PRIV_CODE_GLOB.search(x) for x in spec)):
             return 'a private file in a folder not known here (name the folder)'
         for b in bases:
             for c in at:
                 b = full(c, b)
-            if not os.path.isdir(b) or (b, *query, '--', *spec) in asked:
+            if not os.path.isdir(b) or (b, len(moved), *query, '--', *spec) in asked:
                 continue
-            asked.add((b, *query, '--', *spec))
-            ask = [re.sub(r'\$\(git (merge-base|rev-parse)((?: [\w./@^~-]+)+)\)', lambda m: git('-C', b, m.group(1), *m.group(2).split()).out.strip() or m.group(0), x) for x in query]
-            if fed:   # commits a pipe names: any tracked one counts
+            asked.add((b, len(moved), *query, '--', *spec))
+            if fed:   # commits a pipe names, a whole history: any tracked one counts
                 top, held = _tracked(git, b, spec, stores)
                 if held is None:
                     return _PRIV_SLOW
-                if hit := next((f for f in held if (whole or not _GP_BINARY.search(f))), ''):
+                if hit := next((f for f in held if whole or not _GP_BINARY.search(f)), ''):
                     return f'{top}/{hit} (name the commits)'
                 continue
+            ask = [re.sub(rf'\$\(({known})\)', lambda m: git('-C', b, *m.group(1).split()[1:]).out.strip() or m.group(0), x) for x in query]
             if any(re.search(r'[$`]', x) for x in ask):
                 continue   # a commit computed at run time: out of reach, like a computed name
+            for kind, refs, new in moved:   # what an earlier command of the call commits, stages or checks out is not there yet
+                if kind == 'work':
+                    cached = [x for x in refs if x == '--cached']
+                    paths = [x for x in refs if x != '--cached']
+                    held, _ = names(b, ['diff', '--name-only', '-z', '--no-renames', *cached, 'HEAD'], paths)
+                    if new and held is not None:
+                        held = held + (names(b, ['ls-files', '-z', '-o', '--exclude-standard', '--full-name'], paths)[0] or [])
+                    if held and spec:
+                        own = (names(b, ['diff', '--name-only', '-z', '--no-renames', 'HEAD'], spec)[0] or []) + (names(b, ['ls-files', '-z', '-o', '--exclude-standard', '--full-name'], spec)[0] or [])
+                        held = [f for f in held if f in own]
+                    if held is None or held:
+                        return held[0] if held else _PRIV_SLOW
+                for r in refs if kind == 'ref' else ():
+                    if re.search(r'[$`]', r) or ask[0] in ('diff', 'stash') and 'HEAD' not in ' '.join(ask):
+                        continue
+                    there = [re.sub(r'\bHEAD\b', r, x) for x in ask] if 'HEAD' in ' '.join(ask) else [*ask, r]
+                    if held := names(b, there, spec)[0]:
+                        return held[0]
             here = spec
             if ask[0] == 'diff' and not any(x[:1] != '-' or x in ('--cached', '--staged', '--merge-base') for x in ask[1:]):   # the working tree: a look at each file took 0.6 s
                 got = git('-C', b, 'ls-files', '-z', '--full-name', '--', *spec)
@@ -931,16 +993,22 @@ def _git_patch(text, bases, full, stores, lost=False):
                 if not got.code and not held:
                     continue
                 here = [f':(top,literal){f}' for f in held] if not got.code and len(held) < 200 else spec
-            got = git('-C', b, *ask, *(['--', *here] if here else []), timeout=8)
-            if got.code < 0:
+            wide = [x for j, x in enumerate(ask) if not re.match(r'-[SG]|--pickaxe', x) and ask[j - 1] not in ('-S', '-G')]   # -S reads every blob: only for the names found
+            held, code = names(b, wide, here)
+            exact = [f':(top,literal){f}' for f in held or []]
+            narrow = exact and len(exact) <= 200 and ask[0] != 'stash' and not any(x[:10] == '--relative' for x in ask)
+            if held and wide != ask and narrow:
+                held, code = names(b, ask, exact)
+            if held is None:
                 return _PRIV_SLOW
-            names = dict.fromkeys(f for f in re.split(r'[\0\n]+', got.out or '') if f and (whole or not _GP_BINARY.search(f)) and _private_leaf(f, stores)) if got.code in (0, 1) else ()
+            if code == 129 and (left := _tracked(git, b, spec, stores)[1]):   # a form git does not take from here
+                return left[0]
             by_text = []
-            for f in names:
+            for f in held:
                 if private_files.leaf_of(f).lower() in stores or private_files.by_name(f) != 'text':
                     return f
                 by_text.append(f)
-            if by_text and _patch_secret(git, b, ask, spec, [private_files.leaf_of(f) for f in by_text]):
+            if by_text and _patch_secret(git, b, ask, [f':(top,literal){f}' for f in by_text] if narrow else spec, [private_files.leaf_of(f) for f in by_text]):
                 return by_text[0]
     return ''
 
@@ -971,7 +1039,7 @@ _CL_RUN = set('npx bunx pnpx npm pnpm yarn bun start cmd powershell pwsh wsl eva
               'register-scheduledtask new-scheduledtaskaction systemd-run wm''ic wt at crontab sch''tasks'.split())   # they run the words or text they are given; the last line's start it outside the shell, without the mark
 _CL_FREE = re.compile(r'(?i)(?:--version|-v|--help|-h|(?:mcp|plugin) list|auth status|doctor|update)(?:\s|$)')
 _CL_CODE = re.compile(r"""(?i)\b(?:run|popen|call|check_\w+|system|startfile|get(?:status)?output|spawn\w*|exec(?!ut)\w*|\w+_subprocess_\w+)\(""")
-_CL_UNDO = re.compile(r"""(?i)KIT_PRIVATE_READER["']?\s*=(?!=|["']?0)|(?:\bunset|\benv\b[^;&|\n]*\s(?:-u|--unset)|\bremove-item|\bexport\s+-n|\b(?:declare|typeset)\s+\+x)[^;&|\n]*KIT_PRIVATE_READER|\benv\s+(?:-\S+\s+)*(?:-i|--ignore-env\w*)\s[^\n]*(?<![\w.])claude(?!\w)""")
+_CL_UNDO = re.compile(r"""(?i)KIT_PRIVATE_READER["']?\s*=(?!=|["']?0)|(?:\bunset|\s-u|--unset|\bremove-item|\bexport\s+-n|\b(?:declare|typeset)\s+\+x)[^;&|\n]*KIT_PRIVATE_READER|\benv\s+(?:-\S+\s+)*(?:-i|--ignore-env\w*)\s[^\n]*(?<![\w.])claude(?!\w)""")
 
 
 def _claude_word(w):
@@ -1002,7 +1070,7 @@ def _claude_start(text):
         left = text
         for st in split_shell_statements(text, 'Bash'):   # a search for the name undoes nothing
             for i, x in enumerate(st):
-                if re.match(r'(?:[ef]?grep|rg|select-string|sls|git\s+(?:-C\s+\S+\s+)?(?:grep|log))\s', x, re.I) and not re.search(r'\$\(|`|<\(', x) and not any(_PRIV_SHELL.search(_first(y)) for y in st[i + 1:]):
+                if re.match(r'(?:timeout\s+\S+\s+)?(?:[ef]?grep|rg|select-string|sls|git\s+(?:(?:-C\s+(?:"[^"]*"|\S+)|--no-pager|-P)\s+)*(?:grep|log))\s', x, re.I) and not re.search(r'\$\(|`|<\(', x) and not re.search(r'>\s*(?!/dev/null|&)', re.sub(_g('QUOTED_RX'), 'x', x)) and not any(_PRIV_SHELL.search(_first(y)) for y in st[i + 1:]):
                     left = left.replace(x, ' ')
         if m := _CL_UNDO.search(left):
             return m.group(0)[:80]
@@ -1011,7 +1079,7 @@ def _claude_start(text):
 
     def body(line, m, inner, rest):   # a heredoc: a shell's script, a program's code, or a file a shell runs later in the call
         to = re.search(r'>\s*["\']?(?:[^\s<>;&|"\']*[\\/])?([^\s<>;&|"\'\\/]+)', line)
-        if _PRIV_SHELL.search(line) or re.search(r'(?:^|[;&|])\s*(?:at|batch|crontab)\s', line) or to and to.group(1) in rest() and _PRIV_SHELL.search(rest()):
+        if _PRIV_SHELL.search(line) or re.search(r'(?:^|[;&|])\s*(?:sudo\s+(?:-\S+\s+)*)?(?:at|batch|crontab|ssh)\s', line) or to and to.group(1) in rest() and _PRIV_SHELL.search(rest()):
             scripts.append(inner)
         elif re.search(r'(?i)\b(?:python3?|py|node|perl|ruby)\b', line):
             codes.append(inner)
@@ -1068,9 +1136,12 @@ def _claude_start(text):
                 elif prog in ('bash', 'sh', 'zsh', 'source', '.', 'powershell', 'pwsh') and any(re.search(r'(?i)\.(?:sh|ps1)$', w) for w in W[1:4]):   # ref-ok: typed commands
                     W = []   # a script file: the words are its own
                 elif prog in ('docker', 'podman'):   # what it runs in a container
-                    k = W.index('exec') + 1 if 'exec' in W[:3] else len(W)
+                    k = 1
                     while k < len(W) and W[k][:1] == '-':
-                        k += 2 if re.fullmatch(r'-[a-zA-Z]*[euw]|--(?:env|user|workdir|env-file|index)', W[k]) else 1
+                        k += 2 if re.fullmatch(r'-[Hcl]|--(?:context|host|config|log-level)', W[k]) else 1
+                    k = k + 1 if W[k:k + 1] == ['exec'] else k + 2 if W[k:k + 2] in (['compose', 'exec'], ['container', 'exec']) else len(W)
+                    while k < len(W) and W[k][:1] == '-':
+                        k += 2 if re.fullmatch(r'-[a-zA-Z]*[euw]|--(?:env|user|workdir|env-file|index|detach-keys)', W[k]) else 1
                     todo.append((shlex.join(W[k + 1:]), deep + 1))
                     W = []
                 elif prog == 'find':
@@ -1084,6 +1155,8 @@ def _claude_start(text):
                     todo += [(q, deep + 1) for q in quoted if 'claude' in bare(q) and re.search(r'\s', q)]
                 if any(w.lower() in ('where', 'which', 'pgrep') and _claude_word(W[-1]) for w in W[:-1]) or 'systemctl' in W and not re.search(r'(?:^| )(?:re|try-re|reload-or-re)?start |(?:^| )enable ', ' '.join(W)):
                     continue   # a look at a service named claude
+                if 'systemctl' in W:
+                    W = [re.sub(r'\.service$', '', w) for w in W]
                 for j, w in enumerate(W):
                     kind = _claude_word(w.split('=', 1)[1] if prog == 'alias' and '=' in w else w)
                     if j and re.search(r'\s', w) and not re.search(r'(?i)^(?:[a-z]:|[/~.\\&$])|\.(?:exe|cmd|bat|ps1)$', w):
