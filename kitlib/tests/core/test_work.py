@@ -62,6 +62,10 @@ def test_write_safe_cut_at_every_point(tmp_path):
         if rc == 0:
             break
     assert rc == 0 and stop > 5 and seen == sorted(seen) and set(seen) == {2, 3}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_CONFIG_')}   # the test runner turns git's flush off for its own repos
+    ask = "import subprocess, sys; sys.path[:0] = [sys.argv[1]]; from _kit import paths; subprocess.run(['git', 'config', 'core.fsync'])"
+    r = subprocess.run([sys.executable, '-c', ask, osp.join(KIT_DIR, 'kitlib')], capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
+    assert r.stdout.strip() == 'committed,reference', r.stderr   # a kit process: git's own commits are on the disk too
 
 
 def test_write_safe_flushes_each_file_before_and_after_its_rename(tmp_path, monkeypatch):
@@ -72,8 +76,6 @@ def test_write_safe_flushes_each_file_before_and_after_its_rename(tmp_path, monk
     monkeypatch.setattr(jsonio.os, 'replace', lambda a, b: (seen.append(osp.basename(b)), rep(a, b))[1])
     jsonio.write_safe(f, {'v': 2})
     assert seen == ['sync', 'r.json.bak', 'sync', 'sync', 'r.json', 'sync']
-    n = int(os.environ['GIT_CONFIG_COUNT'])   # git's own commits too: set for every kit process and its children
-    assert {os.environ[f'GIT_CONFIG_KEY_{i}']: os.environ[f'GIT_CONFIG_VALUE_{i}'] for i in range(n)}['core.fsync'] == 'committed,reference'
 
 
 def test_read_safe_never_calls_damage_a_first_start(tmp_path, monkeypatch):
