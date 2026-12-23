@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-442 base tools · L445-763 small reads · L766-1161 check"""
+Sections: L16-54 edits · L57-442 base tools · L445-763 small reads · L766-1163 check"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -1108,6 +1108,8 @@ def check_base_tools(a, verb=None):
     if hit['deny']:
         return hit['deny']
     lead = m.end() if (m := re.match(r'''\s*cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|"'()]+)\s*(?:&&|;|\n)\s*''', raw)) else 0   # a first cd stays outside the group: it moves the shell
+    if known and not re.search(r'\b(python3?|timeout)\b', raw):   # cat, sed and grep only read: head may end them early
+        seg_n = 0
     if hit.get('grp') and not seg_n and lead and not re.search(r'(^|[;&|\n(]\s*)cd\s', raw[lead:]):
         hit['cap'] = f"{raw[:lead]}{{ {hit['cap'][2 + lead:]}"
     elif hit.get('grp') and (seg_n or re.search(r'(^|[;&|\n(]\s*)cd\s', raw)):   # a changing step behind head could die mid-way; a grouped cd would not move the shell

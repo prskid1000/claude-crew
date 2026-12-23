@@ -80,7 +80,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
     assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
     assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push') and 'rewrite' not in run('git diff a...b -- x.py; cd r; git status')   # a changing step, a later cd: never grouped
-    assert run('cd r && git diff a...b -- x.py; cat y.py')['rewrite'] == 'cd r && { git diff a...b -- x.py; cat y.py\n} | head -n 200 | head -c 18900'   # a first cd still moves the shell
+    assert run('cd r && git diff a...b -- x.py; git status')['rewrite'] == 'cd r && { git diff a...b -- x.py; git status\n} | head -n 200 | head -c 18900'   # a first cd still moves the shell
     assert run('git -C r diff a...b -- x.py; git -C r push; git -C r diff b -- y.py')['rewrite'].endswith('y.py | head -n 200 | head -c 18900')   # the last statement still capped
     assert all('rewrite' not in x and 'note' in x for x in gd[2:])   # a comment, a prompting mode: the hint alone
     nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
@@ -122,6 +122,8 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
                    ('F=big.txt; cat $F', 'cat $F | head -n 200 | head -c 20000'), ('F=big.txt; cat ${F}; ls', 'cat ${F} | head -n 200 | head -c 20000; ls'),
                    ('sed -n 1,3000p a.py big.txt', ' | head -n 200 | head -c 20000')):
         assert run(c)['rewrite'].endswith(end) and 'capped' in run(c)['why'] and 'base-tool' in run(c, 'default'), c   # a prompting mode: the deny
+    assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000'   # a plain read after the diff: one cap
+    assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
             '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',
             'F=a.py; for F in e/.env; do cat $F; done', 'ls -d * $(cat e/.env)', "find e -name '.e*' | xargs cat", "find s -name '*.json' | xargs grep KEY",
