@@ -514,7 +514,7 @@ def test_cut_work_is_offered_by_no_route_before_the_ask(desk, capsys, monkeypatc
     from bossy.lib import supervise, usage
     tok = join(capsys, type_='kitty', agent='kitty-k', run='kitty-k', items=['abc12345'])[2]
     board.claim_worktree(tok, desk.wt)
-    rec = {'name': 'k-wt', 'kind': 'kit worktree', 'path': desk.wt, 'agent': '' if state == 'no row' else 'kitty-k', 'branch': 'kit/k', 'done': '2 uncommitted', 'since': paths.kit_stamp(), 'idleMin': 130, 'file': 'x', 'relaunch': 'START IT'}
+    rec = {'name': 'k-wt', 'kind': 'kit worktree', 'path': desk.wt, 'agent': '' if state == 'no row' else 'kitty-k', 'branch': 'kit/k', 'done': '2 uncommitted', 'since': paths.kit_stamp(), 'idleMin': 130, 'file': 'x', 'relaunch': orphans.format_agent('kitty', 'go on with kitty-k', 'Work unit kitty-k.kit')}
     monkeypatch.setattr(orphans, 'orphan_records', lambda *a: [rec])
     monkeypatch.setattr(orphans, 'unowned', lambda r, *a: r)
     if route == 'handoff':
@@ -543,6 +543,206 @@ def test_cut_work_is_offered_by_no_route_before_the_ask(desk, capsys, monkeypatc
         supervise.sec_handoffs(sw)
         assert not [f for f in sw.flags if f.get('kind') == 'HANDOFF']
     assert asked() == ([] if state == 'just cut' else ['kitty-k'])
+
+
+@pytest.mark.parametrize('case', ['successor cut', 'branch only', 'handed over', 'two units'])
+def test_an_orphan_record_waits_for_the_unit_it_belongs_to(desk, capsys, monkeypatch, tmp_path, case):
+    """A record keeps the agent of its scan, or none: its unit is found by worktree, then branch, then name."""
+    def flag(**kv):
+        rec = {'name': 'a-wt', 'kind': 'kit worktree', 'path': desk.wt, 'agent': 'kitty-a', 'branch': 'kit/a', 'done': 'x', 'since': paths.kit_stamp(), 'idleMin': 130, 'file': 'x',
+               'relaunch': orphans.format_agent('kitty', 'go on', 'Work unit kitty-a.kit'), **kv}
+        monkeypatch.setattr(orphans, 'orphan_records', lambda *a: [rec])
+        monkeypatch.setattr(orphans, 'unowned', lambda r, *a: r)
+        return orphans.supervise_flags_orphans()[0]['level'], bool(orphans.health_lines_orphans())
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
+
+    def pick():
+        o = crash.refresh()
+        start.start(ask=o['id'])
+        start.start(ask=o['id'], pick='all')
+        return key_of(capsys.readouterr().out)
+    tok = join(capsys, type_='kitty', agent='kitty-a', run='kitty-a', items=['abc12345'])[2]
+    board.claim_worktree(tok, desk.wt)
+    if case == 'successor cut':
+        desk.crash()
+        assert join(capsys, unit=pick(), agent='kitty-b')[0] == 0
+        desk.crash()
+        assert flag() == ('WATCH', False) and asked() == ['kitty-b']
+    elif case == 'branch only':
+        work.note(work.row(tok), 'worktree removed', desk.wt, 'kit/a', gone=desk.wt)
+        desk.crash()
+        assert flag(path='', agent='', kind='kit branch') == ('WATCH', False)
+        pick()
+        assert flag(path='', agent='', kind='kit branch') == ('ACT', True)
+    elif case == 'handed over':
+        board.board('leave', session=tok, handoff='D:/a.md')
+        assert flag() == ('ACT', True)   # its agent wrote it, its session lives: no crash, nobody to ask
+        desk.crash()
+        assert flag() == ('WATCH', False)
+        pick()
+        assert flag() == ('ACT', True)
+    else:
+        desk.crash()
+        pick()
+        assert join(capsys, type_='kitty', agent='kitty-a', run='run-b', items=['abc12346'])[0] == 0   # the same id at work elsewhere
+        assert flag() == ('ACT', True)
+
+
+# start lines that need no gate, each with the reason; a new one: call crash.ask_first, or put it in a sweep flag
+NO_GATE = {
+    '_kit/leases.py:beat_prompt': 'names supervise, whose flags ask',
+    'bossy/kitbag.py:HIDDEN_RX': 'a lint text',
+    'bossy/kitbag.py:tools_named': 'a pattern',
+    'bossy/lib/crash.py:START': 'the pattern itself',
+    'bossy/lib/land_train.py:ensure_conductor': 'a process, no agent',
+    'phoney/lib/phone.py:_ensure': 'an app, no agent',
+    'bossy/lib/board.py:_join_locked': 'the agent that joins runs already',
+    'bossy/lib/budget.py:model_note': 'which model, starts nothing',
+    'bossy/lib/crash.py:start_units': "prints the owner's picks",
+    'bossy/lib/kit_admin.py:health': 'where a step runs, starts nothing',
+    'bossy/lib/launch.py:_launch_self': 'to the workflow that runs now',
+    'bossy/lib/orphans.py:orphan_work': 'saved; supervise_flags_orphans prints it',
+    'bossy/lib/orphans.py:orphan_slot': 'saved; supervise_flags_orphans prints it',
+    'bossy/lib/orphans.py:format_status_agents': 'names supervise, whose flags ask',
+    'bossy/lib/start.py:_run_lines': 'start asked before',
+    'bossy/lib/start.py:_agent_briefs': 'start asked before',
+    'bossy/lib/start.py:_agent_lines': 'start asked before',
+    'bossy/lib/start.py:start_runs': 'says there is nothing to start',
+    'bossy/lib/start.py:step_evidence': 'a line of a brief',
+    'bossy/lib/supervise.py:TRACK_RULES': 'track_flag makes them flags',
+    'bossy/lib/task_clock.py:clock_move': 'supervise_flags_task_clock makes it a flag',
+    'crafty/lib/local_model.py:local': 'to the caller of a step that failed',
+    'pokey/video_bench.py:feedback': 'new work of a live agent',
+}
+
+
+def ungated(root):
+    """{file:function} with a start line outside a sweep flag (gate_flags asks for those) that never asks the gate."""
+    import ast, glob
+    out, called = set(), lambda n: getattr(n.func, 'attr', getattr(n.func, 'id', '')) if isinstance(n, ast.Call) else ''
+    for f in glob.glob(osp.join(root, '**', '*.py'), recursive=True):
+        rel = osp.relpath(f, root).replace('\\', '/')
+        if rel.startswith('tests/'):
+            continue
+        with open(f, encoding='utf-8') as h:
+            tops = ast.parse(h.read()).body
+        for d in [x for t in tops for x in (t.body if isinstance(t, ast.ClassDef) else [t])]:
+            every = list(ast.walk(d))
+            if {called(n) for n in every} & {'ask_first', 'gate_flags', 'gate_line'}:
+                continue
+            skip = {id(n.value) for n in every if isinstance(n, ast.Expr)}   # docstrings
+            for n in every:
+                if called(n) == 'flag' or isinstance(n, ast.Dict) and any(getattr(k, 'value', '') == 'action' for k in n.keys):
+                    skip |= {id(x) for x in ast.walk(n)}
+            if any(id(n) not in skip and (called(n) in ('format_agent', 'prompt') or isinstance(n, ast.Constant) and isinstance(n.value, str) and ' ' in n.value and crash.START.search(n.value)) for n in every):
+                out.add(f"{rel}:{getattr(d, 'name', '') or getattr((getattr(d, 'targets', None) or [d])[0], 'id', d.lineno)}")
+    return out
+
+
+def test_every_start_line_asks_the_gate(tmp_path):
+    root = osp.dirname(osp.dirname(osp.dirname(osp.abspath(crash.__file__))))
+    assert ungated(root) == set(NO_GATE)   # more: a new route without the gate; fewer: drop its row
+    (tmp_path / 'new.py').write_text("def route(a):\n    print(f'{a} was cut: resume it from its checkpoint')\n\n\ndef asks(a):\n    print(ask_first(a) or f'{a}: resume it')\n", encoding='utf-8')
+    assert ungated(str(tmp_path)) == {'new.py:route'}
+
+
+def test_no_route_starts_anything_before_the_answer(desk, capsys, monkeypatch, tmp_path):
+    """Every kind of start line, before the crash ask is answered and after a pick."""
+    from bossy.lib import kit_admin, sessions, supervise, supervise_flags, supervise_tick, usage, waits
+    from _kit import tracker
+    monkeypatch.setattr(tracker, 'flush_outbox', lambda **k: [])
+    monkeypatch.setattr(launch, 'orphan_qa', lambda h: [])
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
+    monkeypatch.setattr(orphans, 'unowned', lambda r, *a: r)
+    monkeypatch.setattr(orphans, 'orphan_records', lambda *a: [{'name': 'k-wt', 'kind': 'kit worktree', 'path': desk.wt, 'agent': 'kitty-k', 'branch': 'kit/k', 'done': 'x', 'since': paths.kit_stamp(),
+                                                               'idleMin': 130, 'file': 'x', 'relaunch': orphans.format_agent('kitty', 'go on', 'Work unit kitty-k.kit')}])
+    monkeypatch.setattr(sessions, 'coordinator_beat', lambda: None)
+    monkeypatch.setattr(supervise, 'ensure_server', lambda: 'UP x')
+    monkeypatch.setattr(supervise, 'owner_flags_now', lambda j: j)
+    monkeypatch.setattr(supervise, '_owner_of', lambda *a: None)
+    monkeypatch.setattr(waits, 'deploy_idle', lambda *a: [{'agent': 'no live opsy', 'to': '', 'name': 'web', 'target': 'dev', 'min': 9, 'notLive': '', 'gate': {'agent': 'opsy-o', 'run': 'ship'}}])
+    for f in ('stalled_waits', 'waits_over_cap', 'qa_slow'):
+        monkeypatch.setattr(waits, f, lambda *a: [])
+    tok = join(capsys, type_='kitty', agent='kitty-k', run='kitty-k', items=['abc12345'])[2]
+    board.claim_worktree(tok, desk.wt)
+    op = join(capsys, type_='opsy', agent='opsy-o', run='ship', items=['abc12349'])[2]
+    checkpoint.checkpoint(agent='opsy-o', run='ship', step='merge', evidence='x', next='verify')
+    ho = join(capsys, type_='kitty', agent='kitty-h', run='kitty-h', items=['abc12347'])[2]
+    board.board('leave', session=ho, handoff='D:/h.md')
+    util.update_entry(osp.join(board.board_dir(), f'{ho}.json'), lambda x: {**x, 'beat': (util.now() - datetime.timedelta(minutes=20)).isoformat()})
+
+    def flags(fill):
+        sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
+        sw.active = []
+        fill(sw)
+        return ' '.join(f['action'] for f in crash.gate_flags(sw.flags))
+
+    def printed(f, *a, **k):
+        capsys.readouterr()
+        f(*a, **k)
+        return capsys.readouterr().out
+
+    def beat(**gate):
+        monkeypatch.setattr(supervise, 'last_report', lambda: {'at': paths.kit_stamp(), 'flags': [{'level': 'ACT', 'what': 'x', 'action': 'Spawn a fresh kitty', **gate}]})
+        return json.loads(printed(supervise.heartbeat, json_=True))['flags'][0]['action']
+    stuck = {'state': 'STUCK', 'name': 'kitty-k', 'run': 'kitty-k', 'task': 't', 'session': tok, 'last': None, 'next': 'read its transcript tail; bossy.py start -List'}
+    kitty = {'orphan flag': lambda: ' '.join(f['action'] for f in orphans.supervise_flags_orphans()),
+             'orphan health': lambda: orphans.health_lines_orphans() or '',
+             'stuck': lambda: flags(lambda sw: [sw.add(x) for x in supervise_flags.stuck_flags([stuck], util.now(), 30)]),
+             'tracker': lambda: flags(lambda sw: supervise.track_flag(sw, 'ATTENTION abc12345: web!1 opened (conflict)')),
+             'message': lambda: re.sub('^SendMessage', 'resume it: SendMessage', board.send_to('kitty-k')),
+             'stored beat': lambda: beat(gate={'agent': 'kitty-k', 'run': 'kitty-k'})}
+    opsy = {'waiting deploy': lambda: flags(lambda sw: [sw.add(x) for x in waits.supervise_flags_waits()])}
+    handed = {'handoff': lambda: flags(supervise.sec_handoffs), 'start -List': lambda: 'spawn' if 'crash' not in printed(start._owed, 168) else ''}
+    new = {'new work': lambda: flags(lambda sw: sw.flag('ACT', 'x', 'Spawn kitty (kind fix)')), 'stored wake': lambda: crash.gate_line('[ACT] x -> Spawn kitty'), 'stored beat, new work': beat}
+    says = lambda routes: {k for k, f in routes.items() if crash.START.search(f())}
+    assert says(handed) == set(handed) and says(new) == set(new)   # its agent wrote the handoff, the session lives: nobody to ask
+    desk.dead.add(1)   # the power cut; no sweep has marked anything yet
+    everything = {**kitty, **opsy, **handed}
+    assert says(everything) == set()
+    desk.crash()
+    assert says({**everything, **new}) == set() and start.start(task='abc12345') == 1 and start.start(all_=True) == 1
+    o = crash.refresh()
+    assert sorted(u['agent'] for u in o['units']) == ['kitty-h', 'kitty-k', 'opsy-o']
+    start.start(ask=o['id'])
+    start.start(ask=o['id'], pick=str(next(u['n'] for u in o['units'] if u['agent'] == 'kitty-k')))
+    assert says({**everything, **new}) == {*kitty, *new}   # only what he picked, and new work
+
+
+@pytest.mark.parametrize('pick', ['all', '1', 'none'])
+@pytest.mark.parametrize('order', ['task', 'run', 'new agent'])
+def test_an_answered_ask_blocks_nothing(desk, capsys, pick, order):
+    """New work is free at once; what he left out waits for his own word only."""
+    items = {'kitty-a': 'abc12345', 'kitty-b': 'abc12346'}
+    for name, item in items.items():
+        join(capsys, type_='kitty', agent=name, run=name, items=[item])
+    desk.crash()
+    o = crash.refresh()
+    assert crash.ask_first() and all(crash.ask_first(n, n) and crash.ask_first(task=i) for n, i in items.items())
+    start.start(ask=o['id'])
+    assert start.start(ask=o['id'], pick=pick) == 0 and crash.ask_first() == ''
+    picked = {u['agent'] for u in crash._asks()[0]['units'] if u.get('picked')}
+    assert len(picked) == {'all': 2, '1': 1, 'none': 0}[pick]
+    for name, item in items.items():
+        if name not in picked:
+            assert crash.ask_first(name, name) and crash.ask_first(task=item)   # not on somebody's guess
+            capsys.readouterr()
+            if order == 'new agent':   # the task as new work, under a new id
+                assert join(capsys, type_='kitty', agent=f'{name}-new', run=f'{name}-new', items=[item])[0] == 0
+                assert not crash.ask_first(f'{name}-new', f'{name}-new') and not crash.ask_first(task=item)
+                continue
+            assert start.start(**{order: item if order == 'task' else name}) == 0
+            assert join(capsys, unit=key_of(capsys.readouterr().out))[0] == 0
+        assert not crash.ask_first(name, name) and not crash.ask_first(task=item)
+    assert crash.refresh() is None
+
+
+def test_a_handoff_in_a_live_session_waits_for_nobody_while_an_ask_is_open(desk, capsys):
+    join(capsys, type_='kitty', agent='kitty-c', run='kitty-c', items=['abc12345'])
+    desk.crash()
+    tok = join(capsys, type_='kitty', agent='kitty-h', run='kitty-h', items=['abc12347'])[2]
+    board.board('leave', session=tok, handoff='D:/h.md')
+    assert asked() == ['kitty-c'] and crash.ask_first('kitty-c', 'kitty-c') and not crash.ask_first('kitty-h', 'kitty-h')
 
 
 @pytest.mark.real

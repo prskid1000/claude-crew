@@ -164,7 +164,7 @@ def last_activity(tx, entry=None, tool=''):
 def sec_workflows(sw):
     """Collect active and recently finished workflow journals and flag stale or error states."""
     from _kit import status as kstatus
-    from bossy.lib import outcomes
+    from bossy.lib import launch, outcomes
     from bossy.lib import supervise_stats as sstats
     from bossy.lib import supervise_report as srep
     st = sw.state
@@ -202,9 +202,10 @@ def sec_workflows(sw):
                 sw.done_at[nm] = max(sw.done_at.get(nm, 0), wrote)
         if name in finished:   # launch -Done closed it: its decision loop is no longer the coordinator's
             continue
-        dec_loops += list(outcomes.decision_loops(ev, w) or [])
         wrec = list(kstatus.workflow_records(w, ev, lnch) or [])
         wsc = next((str(r.get('script')) for r in wrec if r.get('script')), '')
+        whose = {'run': next((n for r in wrec if (n := r.get('run') or launch.launch_run_name(r.get('args')))), name)}
+        dec_loops += [{**c, 'cols': {**(c.get('cols') or {}), 'gate': whose}} for c in outcomes.decision_loops(ev, w) or []]
         done = any(e.get('type') in ('finished', 'completed', 'done') for e in ev)
         if not done and wsc:
             quiet = 10 if any(util.holder_alive(r) is True for r in wrec) else 2
@@ -234,7 +235,7 @@ def sec_workflows(sw):
         for fs in (e for e in ev if e.get('type') == 'failed'):
             fl = lb.get(fs.get('agentId'))
             if fl and fl not in ok_s:
-                sw.flag('ACT', f'step failed: run {name} step {fl}', f'Redo: bossy.py report -Run {name}')
+                sw.flag('ACT', f'step failed: run {name} step {fl}', f'Redo: bossy.py report -Run {name}', gate=whose)
         running = list(srep.running_now(started, list(res), wrec) or [])
         if not done:
             sw.wf_open += 1
@@ -265,13 +266,13 @@ def sec_workflows(sw):
             mrs = [m for m in (rr.get('mrs') or []) if m]
             shipped = bool(mrs) and all(isinstance(m, dict) and m.get('merged') for m in mrs)
             if running and not shipped and outcomes.test_collision(summ):
-                collisions.append({'label': label, 'run': name, 'created': created})
+                collisions.append({'label': label, 'run': name, 'created': created, 'gate': whose})
             if done and no_mrs(started, list(res.values()), label, rr, summ, None):
-                sw.flag('WATCH', f'{label} finished without MRs', 'Resume it (buildy mode resume) unless it was deliberately stopped.', kind='NO MRS', who=f'{label} ({name})', problem='finished without MRs')
+                sw.flag('WATCH', f'{label} finished without MRs', 'Resume it (buildy mode resume) unless it was deliberately stopped.', gate=whose, kind='NO MRS', who=f'{label} ({name})', problem='finished without MRs')
     sel = outcomes.select_open_collisions
     for c in sel(collisions, sw.shipped_at):
         sw.flag('ACT', f"{c['label']} in {c['run']} reported a collision/halt", 'Read its result; resume it alone with RESUME_BRIEF after making sure no other writer is active (bossy.py board check).',
-                kind='COLLISION', who=f"{c['label']} ({c['run']})", problem='reported a collision/halt')
+                gate=c.get('gate'), kind='COLLISION', who=f"{c['label']} ({c['run']})", problem='reported a collision/halt')
     for c in sel(dec_loops, sw.shipped_at):
         sw.flag('ACT', c['what'], c['action'], **(c.get('cols') or {}))
 
@@ -557,16 +558,17 @@ def _owner_of(sw, repo, iid):
 def track_flag(sw, l):
     """Translate a track run output line into a supervise ACT/WATCH/INFO flag."""
     dev = proc.kit_entry('crafty')
+    whose = {'gate': {'task': t[1]}} if (t := re.match(r'(?:ATTENTION|HOLD) ([^\s:]+)', l)) else {}
     for rx, lvl, pre, act in TRACK_RULES:
         if re.match(rx, l):
-            sw.flag(lvl, f'{pre or ""}{l}', act.format(dev=dev))
+            sw.flag(lvl, f'{pre or ""}{l}', act.format(dev=dev), **whose)
             return
     m = re.match(r'^ATTENTION .* (?P<repo>[\w./-]+)!(?P<iid>\d+) opened \((conflict|pipeline \w+)\)', l)
     owner = _owner_of(sw, m.group('repo'), m.group('iid')) if m else None
     if owner:
         sw.flag('INFO', f'{l} - being handled by {owner}', 'An active agent has that MR branch checked out; re-check next round.')
     elif l.startswith('ATTENTION'):
-        sw.flag('ACT', l, 'A tracked MR failed its pipeline, was closed or conflicts (a sibling changed the same lines): get it fixed or rebased (resume its agent with RESUME_BRIEF).')
+        sw.flag('ACT', l, 'A tracked MR failed its pipeline, was closed or conflicts (a sibling changed the same lines): get it fixed or rebased (resume its agent with RESUME_BRIEF).', **whose)
 
 
 def tracking():
@@ -874,15 +876,13 @@ def sec_handoffs(sw):
             p = f"past its handoff point: {e.get('spend')} of {e.get('handoff')} tokens ({e.get('capBy')})"
             sw.flag('WATCH', f"{e.get('agent')} ({e.get('run')}) {p}", 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.py start -List).', kind='BUDGET', who=f"{e.get('agent')} ({e.get('run')})", problem=p)
     by_wf = usage.handoff_by_workflow
-    if hs := usage.handoffs(24, close=sw.auto_fix) or []:
-        crash.refresh()   # cut before it was taken: asked first
-    for h in hs:
+    for h in usage.handoffs(24, close=sw.auto_fix) or []:
         age = int((sw.now - epoch(h.get('beat'))) / 60)
-        if age < 15 or by_wf(h) or crash.held(h.get('agent'), h.get('run') or ''):
+        if age < 15 or by_wf(h) or crash.ask_first(h.get('agent'), h.get('run')):   # cut before it was taken: asked first
             continue
         sw.flag('ACT', f"HANDOFF {h.get('agent')} ({h.get('run')}) {age} min ago, no fresh agent yet",
                 f"Spawn a fresh {h.get('type') or 'agent'} (-Agent {h.get('agent')} -Run {h.get('run')} in its prompt): continue from {h.get('handoffBrief')}",
-                kind='HANDOFF', who=f"{h.get('agent')} ({h.get('run')})", age=f'{age} min', problem='handed off, no fresh agent yet')
+                gate={'agent': h.get('agent'), 'run': h.get('run')}, kind='HANDOFF', who=f"{h.get('agent')} ({h.get('run')})", age=f'{age} min', problem='handed off, no fresh agent yet')
 
 
 def sec_run_budgets(sw):
@@ -1053,6 +1053,8 @@ def _beat(sw, auto_fix):
 
 def _finish(sw, state, now, write):
     """ACT wake lines, next beat, the page, state and log."""
+    from bossy.lib import crash
+    crash.gate_flags(sw.flags)   # every section's and hook's start lines, before one is stored or wakes anybody
     due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours'))
     sw.wake = [tk.act_line(f) for f in due]
     from _kit import params
@@ -1210,6 +1212,8 @@ def heartbeat(brief=False, json_=False, full=False):
         j = owner_flags_now(j)
     except Exception:   # noqa: BLE001 (a stale-line filter never costs the beat)
         pass
+    from bossy.lib import crash
+    crash.gate_flags(j.get('flags'))   # stored before a crash, printed after it
     at = util.parse_at(j.get('at'))
     age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
     head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']

@@ -2,7 +2,7 @@
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
 STALLED (a turn ended on a wait nothing wakes). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L12-132 waits · L135-163 flags"""
+Sections: L12-133 waits · L136-164 flags"""
 import glob, json, os, os.path as osp, re
 
 from _kit import gate, host as khost, jsonio, log, paths
@@ -60,6 +60,7 @@ def deploy_idle(now, min_):
     recs = [r for r in log.read_log(['deploy-log'], now - datetime.timedelta(days=2)) if r.get('event') == 'record']   # param-ok: lookback over one deploy cycle
     from bossy.lib import board
     ops = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy']
+    cut = max((b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('type')) == 'opsy'), key=lambda b: str(b.get('beat') or ''), default={})
     who, to = [b.get('agent') for b in ops], '; '.join(board.send_to(b.get('agent'), str(b.get('transcript') or '')) for b in ops)
     calls, out = 0, []
     for f in glob.glob(osp.join(glob.escape(paths.kit_path('deploys')), 'schedule-*.json')):
@@ -87,7 +88,7 @@ def deploy_idle(now, min_):
             m = int((now - fin).total_seconds() / 60)
             if m < min_ or (m >= 1440 and not (i['status'] == 'running' and i.get('notLive'))) or any(str(r.get('target')) == str(i.get('target')) and (util.parse_at(r.get('at')) or fin) >= fin for r in recs):
                 continue   # m >= 1440: a day-old finish is an earlier batch's (12-12: a touched old plan flagged hm-staging)
-            out.append({'agent': ', '.join(who) if who else 'no live opsy', 'to': to or 'SendMessage no live opsy', 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m,
+            out.append({'agent': ', '.join(who) if who else 'no live opsy', 'to': to or 'SendMessage no live opsy', 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m, 'gate': {'agent': cut.get('agent'), 'run': cut.get('run')},
                         'notLive': str(i.get('notLive') or '') if st == 'success' else ''})   # a retry failed since: the plain row
     return out
 
@@ -147,7 +148,7 @@ def supervise_flags_waits(auto_fix=False, at=None):
             continue
         out.append({'level': 'ACT', 'what': f"DEPLOY IDLE: {d['name']} -> {d['target']} finished {d['min']} min ago, no deploy record (agent: {d['agent']})",
                     'kind': 'DEPLOY IDLE', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': 'verify / record / intest not run',
-                    'action': f"{d['to']}: bossy.py deploy watch -Env {d['target']} (as one background command), then opsy steps 5-7; no live opsy: respawn opsy (kind deploy, resume)"})
+                    'action': f"{d['to']}: bossy.py deploy watch -Env {d['target']} (as one background command), then opsy steps 5-7{'; no live opsy: respawn opsy (kind deploy, resume)' if d['agent'] == 'no live opsy' else ''}", 'gate': d.get('gate') or {}})
     for s in stalled_waits(at, util.fparam('supervise.stalledMinutes')):
         out.append({'level': 'ACT', 'what': f"STALLED: {s['agent']} ended its turn waiting {s['min']} min ago with nothing to wake it: {s['said']}", 'kind': 'STALLED',
                     'who': s['agent'], 'age': f"{s['min']} min", 'problem': 'a wait with no live background command or monitor',

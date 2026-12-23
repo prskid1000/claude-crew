@@ -614,7 +614,7 @@ def cmd_recover(kit, fix):
         elif not r.get('completed'):
             age = (time.time() - osp.getmtime(osp.join(ld, f))) / 3600
             out('WARN', 'RECOVER-LAUNCH', r.get('runId', f), f'workflow launch with no completion, {age:.0f} h old ({osp.basename(str(r.get("script", "")))})',
-             'still running in a live session? leave it; dead -> resume (bossy E3) or bossy.py launch -Done -RunId <id>')
+             'still running in a live session? leave it; dead -> bossy.py start -List (bossy E3) or bossy.py launch -Done -RunId <id>')
     bd, stale_h = kit_path('board', kit=kit), kit_param('audit.boardStaleHours')
     for f in sorted(x for x in os.listdir(bd) if x.endswith('.json')) if osp.isdir(bd) else []:   # entries only: .json.cx context sidecars sit beside them
         p = osp.join(bd, f)
