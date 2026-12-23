@@ -726,5 +726,7 @@ def _remove(o):
                 print(f'left {d} in place: {e}')
     for x in _finish(main, br):
         print(x)
-    work.note(work.caller(session=o.session, dir='' if o.session else d), 'worktree removed', d, gone=d)
+    row = work.caller(session=o.session, dir='' if o.session else d)
+    if work.note(row, 'worktree removed', d, gone=d, revive=False):
+        work.note_kit(row['unit'], 'worktree removed', d)   # its agent ended meanwhile: the next one's key stays good
     print(f'removed {d}')

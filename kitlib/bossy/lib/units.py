@@ -300,8 +300,8 @@ def landed(b):
     have more) and no worktree of it is left: only the leave is missing."""
     rec = unit_of(b)
     parts = [x.get('part') for x in rec.get('parts') or []]
-    after = parts[len(parts) - parts[::-1].index('LANDED'):] if 'LANDED' in parts else ['']
-    return (rec.get('now') or {}).get('next') == 'none' and set(after) <= {'worktree removed', 'done'} and is_open(b) \
+    at = {p: i for i, p in enumerate(parts)}   # the last place of each
+    return at.get('done', -1) > at.get('LANDED', len(parts)) and set(parts[at['done'] + 1:]) <= {'worktree removed'} and (rec.get('now') or {}).get('next') == 'none' and is_open(b) \
         and not any(osp.isdir(w) for w in [*(b.get('worktrees') or []), (rec.get('place') or {}).get('worktree') or ''] if w)
 
 
