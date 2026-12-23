@@ -7,7 +7,7 @@ Each commit -> its MR (the message's ref, else mr.list merge / squash / head sha
 else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploy_intest.mark_in_test imports reached_mrs (intest -Env).
 Outputs: counts + a people table; sidecar <runtime>/deploys/compare-<slug>.json (-Json: that JSON on stdout). Read-only on repos, host and tracker.
 Exit codes: 0 ok · 1 a checkout, ref or git call failed · 2 usage.
-Sections: L20-86 dates and git · L89-166 links · L169-268 compare and env · L271-382 report and verb"""
+Sections: L20-86 dates and git · L89-167 links · L170-269 compare and env · L272-383 report and verb"""
 import datetime, json, os.path as osp, re, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -143,10 +143,11 @@ def _who(v):
 
 def link_tasks(rn, of, det, cs, deadline, statuses=True):
     """{iid: [task ids]}, {sha: [task ids]} for commits without an MR, {task: status} (statuses off: {}): track records first, else tracker.branchRx."""
+    from bossy.lib import deploys
     rev = {}
     for tid, t in ((jsonio.read_tracking() or {}).get('tasks') or {}).items():
         for m in ((t or {}).get('mrs') or []) + ((t or {}).get('routedMrs') or []):
-            rev.setdefault(util.mr_ref(m), []).append(tid)
+            rev.setdefault(deploys.canon_mr(util.mr_ref(m)), []).append(tid)
     rx = tracker.task_tag_rx()
 
     def tags(txt):

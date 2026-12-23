@@ -2,11 +2,12 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L14-99 timing · L102-198 shape · L201-255 migrations · L258-313 pattern · L316-457 schedule · L460-689 watch"""
+Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-314 pattern · L317-458 schedule · L461-690 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths, proc
 from bossy.lib import util
+from bossy.lib.deploys import canon_mr
 
 _ls = functools.partial(config.to_list, drop_blank=True)
 
@@ -345,7 +346,7 @@ def up_to_date(rp, d):
     head = offset(r.out.strip()) if not r.code else None
     last = [offset(l.get('at')) for l in log.read_log(['deploy-log'], log.ALL) if l.get('target') == d.get('target') and (
         (l.get('event') == 'timing' and l.get('repo') == rp.get('name') and l.get('status') == 'success')
-        or (l.get('event') == 'record' and any(util.mr_ref(m).split('!')[0] == rp.get('name') for m in _ls(l.get('mrs')))))]
+        or (l.get('event') == 'record' and any(canon_mr(util.mr_ref(m)).split('!')[0].split('/')[-1] == rp.get('name') for m in _ls(l.get('mrs')))))]
     try:
         ld = deployed.run_deploy_kind(d, 'lastDeploy', {'repo': host.host_project(rp['name'], raw=True), 'name': str(rp['name'])}) or {}
         last.append(offset(ld.get('at')) if isinstance(ld, dict) else None)
@@ -367,7 +368,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
         return 1
     mr_of = {}
     for m in mrs:
-        c = util.mr_ref(m)
+        c = canon_mr(util.mr_ref(m))
         mr_of.setdefault(c.split('!')[0].split('/')[-1], []).append(c)
     want = list(dict.fromkeys(list(mr_of) + [host.repo_name(x) for x in repo_names]))
     edges = {}

@@ -1,7 +1,7 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19-28 time · L31-59 files · L62-84 params · L87-173 tasks"""
+Sections: L19-28 time · L31-59 files · L62-84 params · L87-166 tasks"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -101,19 +101,12 @@ def norm_task(t):
 
 
 def mr_ref(m):
-    """ConvertTo-MrRef: an MR URL -> '<repo>!<n>'; 'group/repo!n' -> 'repo!n'; else trimmed; an alias -> its repo's name."""
+    """ConvertTo-MrRef: an MR URL -> '<repo>!<n>'; 'group/repo!n' -> 'repo!n'; else trimmed."""
     s = str(m or '')
     u = re.match(r'^https?://[^/\s]+/(?P<p>[^\s?#]+?)/(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', s)
     if u and not re.search(r'(^|/)(-|api/v\d+/projects)(/|$)', u.group('p')):   # .../-/project/<id>/...: no repo path
-        return canon_mr(f"{u.group('p').replace('/_git/', '/').split('/')[-1]}!{u.group('n')}")
-    return canon_mr(re.sub(r'^[\w./-]+/(?=[\w.-]+!\d+$)', '', s.strip()))
-
-
-def canon_mr(m):
-    """<alias>!<iid> -> <repo name>!<iid> (config.repo_row: name, alias or checkout folder); any other text as it is."""
-    mm = re.match(r'^(?P<r>[\w.-]+)!(?P<i>\d+)$', str(m or ''))
-    rp = config.repo_row(mm['r']) if mm else None
-    return f"{rp['name']}!{mm['i']}" if rp and rp.get('name') else m
+        return f"{u.group('p').replace('/_git/', '/').split('/')[-1]}!{u.group('n')}"
+    return re.sub(r'^[\w./-]+/(?=[\w.-]+!\d+$)', '', s.strip())
 
 
 def id_alias(i, d):

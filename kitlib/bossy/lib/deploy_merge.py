@@ -289,7 +289,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
     w_env = str(dep.get('target') or to)
-    if why := deploy_word(w_env, decision, agent, use=bool(decision))[1]:
+    if why := deploy_word(w_env, decision, agent if decision else '', use=bool(decision))[1]:   # no id: a spent word never outranks a recorded no
         print(f'REFUSED deploy merge -To {w_env}: {why}; nothing merged')
         return 1
     if direct:
@@ -585,7 +585,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
         print(f"REFUSED deploy pick: -To {to} {'deploys by tag' if dep.get('tag') else 'deploys from ' + from_ + ' itself'}: no deploy branch to pick onto; nothing picked")
         return 1
     wp, why = pin_refusal(decision, refs)
-    if why := why or deploy_word(env_name, decision, agent)[1]:   # before any push; deploy_merge checks again and uses the word
+    if why := why or deploy_word(env_name, decision)[1]:   # no agent: a spent word is refused before any push; deploy_merge uses it
         print(f'REFUSED deploy pick -To {env_name}: {why}; nothing picked')
         return 1
     if not _ok(util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)):
