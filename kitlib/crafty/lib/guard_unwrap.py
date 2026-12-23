@@ -1,19 +1,20 @@
 """guard_unwrap.py: the commands inside loops, blocks, functions and one-line shell strings as plain lines, for the guard's rules (guard.check_inner).
-What cannot be read for certain is handed back as text: the guard refuses it when CARE finds a word of those rules. No disk access.
+What cannot be read for certain is handed back as text: the guard refuses it when CARE finds a word of those rules. What is past the work bounds is
+left out: the rules' answer to the typed command stands. No disk access.
 Usage: from crafty.lib.guard_unwrap import unwrap, CARE. Exit codes: none (library).
-Sections: L31-61 words · L64-259 lexer · L262-773 reader"""
+Sections: L32-83 words · L86-284 lexer · L287-807 reader"""
 import base64, re
 
 from crafty.lib.guard import CD_WORDS, _ps_parse, drive_path, is_rooted
 from crafty.lib.guard_shell import close_paren
 
-DEPTH, LINES, ITEMS = 6, 400, 200   # param-ok: a hook's work bounds, not tunables
+DEPTH, LINES, ITEMS, WORK = 6, 400, 200, 1_000_000   # param-ok: a hook's work bounds, not tunables; WORK: characters read, copied or handed out (x 20)
 _SH, _PS = r'(?:ba|z|da|k)?sh', r'pwsh|powershell'   # ref-ok: typed shell launchers
 _LAUNCH = {'env': '-[uCS]', 'command': '', 'exec': '-a', 'builtin': '', 'nohup': '', 'time': '-[fo]', 'sudo': '-[ughp]', 'setsid': '', 'nice': '-n', 'stdbuf': '-[ioe]',
            'winpty': '', 'xargs': '-[nIPLdsEa]', 'timeout': '-[ks]', 'busybox': '', 'coproc': ''}   # word -> its options that take a value
 # a call with none of these is plain: the rules read it as it is
 WRAP = re.compile(r'''(?i)\b(?=[bcdefiknpstuwxz])(?:for|while|until|if|case|select|function|eval|trap|iex|invoke-expression|foreach(?:-object)?|cmd|''' + '|'.join([_SH, _PS, *_LAUNCH]) + r''')(?:\.exe)?\b(?=["'\s({;|&)<]|$)'''
-                  r'''|`|[$<>]\(|\$\{[ \n|]|\w\s*\(\s*\)|(?:^|[;&|\n(){}])\s*(?:[!({]|\w+=\S*[ \t]+\w)|(?:[-\d&=*}]>{1,2}|>&|>\||<>)(?!\s*(?:&?\d|&-|/dev/null))''')
+                  r'''|`|[$<>]\(|\$\{[ \n|]|\w\s*\(\s*\)|(?:^|[;&|\n(){}])[ \t\r]*(?:[!({]|\w+=\S*[ \t]+\w)|(?:[-\d&=*}]>{1,2}|>&|>\||<>)(?!\s*(?:&?\d|&-|/dev/null))''')
 CARE = re.compile(r'''(?i)(?<![\w-])(?:rm|rmdir|rd|del|erase|ri|cp|mv|copy|cpi|move|mi|ren|tee|touch|clean|push|merge|stash|worktree|commit|reset|p?kill(?:all)?|taskkill|kill-server|mysql\w*|psql|mariadb|sqlcmd|'''   # arch-ok: matches agents' commands, runs none
                   r'''pg_dump|(?:remove|move|copy|new|rename)-item|(?:set|add|clear)-content|out-file|stop-process|deploy|kubectl|--force|--no-verify)(?![\w-])|\.env\b|\.local\.|>\s*["']?[\w./~$]*kitlib''')
 _KEY = {'then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'}
@@ -31,6 +32,27 @@ _ANSI = {'n': '\n', 't': '\t', 'r': '\r', 'a': '', 'b': '', 'e': '', 'E': '', 'f
 # ---- words: one word of a command, ANSI-C text
 class _Lost(Exception):
     """The text cannot be read for certain."""
+
+
+class _Over(Exception):
+    """The text is past the work bounds."""
+
+
+_left = [0]   # what is left of WORK in this unwrap
+
+
+def _pay(n):
+    """Count n characters of work."""
+    _left[0] -= n
+    if _left[0] < 0:
+        raise _Over
+
+
+def _close(s, i):
+    """close_paren, its walk counted."""
+    j = close_paren(s, i)
+    _pay((j if j > 0 else len(s)) - i)
+    return j
 
 
 class _Word:
@@ -66,6 +88,7 @@ class _Lex:
     def __init__(self, text):
         self.s, self.subs, self.toks, self.docs = text.replace('\r\n', '\n'), [], [], []
         self.i, n = 0, len(self.s)
+        _pay(n)
         while self.i < n:
             self.step()
         self.heredocs()
@@ -96,7 +119,7 @@ class _Lex:
                 self.toks.append(['red', op, w, fd])
         elif m := _OP.match(s, i):
             if m[0] == '(' and s.startswith('((', i) and self.at_start():
-                j = close_paren(s, i + 1)
+                j = _close(s, i + 1)
                 if j > 0 and s[j + 1:j + 2] == ')':   # ((arithmetic))
                     self.inner(s[i + 2:j])
                     self.toks.append(['w', _Word(':', ':')])
@@ -108,6 +131,7 @@ class _Lex:
                 self.heredocs()
         else:
             w = self.word()
+            _pay((len(s) - i) // 8 if w.raw == '[[' else 1)
             if w.raw == '[[' and (m := re.compile(r'\s\]\](?=[\s;&|)]|$)').search(s, self.i)):   # [[ a > b ]]: a test, no redirect
                 self.inner(s[self.i:m.start()])
                 self.i = m.end()
@@ -121,6 +145,7 @@ class _Lex:
     def heredocs(self):
         """The bodies of the heredocs opened on the line that ended."""
         for tok in self.docs:
+            _pay((len(self.s) - self.i) // 8)
             m = re.compile(r'(?m)^' + (r'\t*' if tok[3] else '') + re.escape(tok[1]) + r'[ \t]*$').search(self.s, self.i)
             tok[4], self.i = self.s[self.i:m.start() if m else len(self.s)], min(m.end() + 1, len(self.s)) if m else len(self.s)
             if tok[2]:   # an unquoted word: its $(...) run
@@ -151,7 +176,7 @@ class _Lex:
                 raise _Lost
             self.subs.append(re.sub(r'\\([`$\\])', r'\1', s[i + 1:j]))
             return j + 1
-        j = close_paren(s, i + 1)
+        j = _close(s, i + 1)
         if j < 0:
             raise _Lost
         if s.startswith('$((', i) and s[j - 1] == ')':
@@ -242,7 +267,7 @@ class _Lex:
                 put(s[i:j])
                 i = j
             elif ch == '(' and i > at and s[i - 1] in '=?*+@!':   # a=(words), an extglob
-                j = close_paren(s, i)
+                j = _close(s, i)
                 if j < 0:
                     raise _Lost
                 self.inner(s[i + 1:j])
@@ -262,6 +287,7 @@ class _Lex:
 # ---- reader: tokens -> plain lines
 def _fill(line, name, value):
     """line with $name / ${name} (not in single quotes) replaced."""
+    _pay(len(line) + line.count('$') * len(value))
     rx = r'\$(?:' + re.escape(name) + r'(?!\w)|\{' + re.escape(name) + r'\})'
     return re.sub(r"'[^']*'|" + rx + r'|"(?:[^"\\]|\\.)*"', lambda m: m[0] if m[0][0] == "'" else re.sub(rx, lambda _m: value, m[0]), line, flags=re.S)
 
@@ -279,12 +305,13 @@ class _Reader:
     # -- texts
     def text(self, text, lang='sh', scope=True):
         """The plain lines of a nested text; scope: a cd in it ends with it."""
+        _pay(len(self.vars) + len(self.funcs))
         kid = _Reader(self.cwd, self)
+        if kid.depth > DEPTH:
+            return []
         try:
-            if kid.depth > DEPTH:
-                raise _Lost
             out = {'sh': kid.shell, 'ps': kid.ps, 'cmd': kid.cmd}[lang](text)
-        except (_Lost, RecursionError):
+        except _Lost:
             self.top.lost.append(text)
             return []
         if not scope:
@@ -300,9 +327,9 @@ class _Reader:
 
     def add(self, out, lines):
         """Append lines within the bound of one call."""
+        lines = lines[:max(0, LINES - self.top.count)]
         self.top.count += len(lines)
-        if self.top.count > LINES:
-            raise _Lost
+        _pay(20 * sum(map(len, lines)))
         out += lines
 
     def shell(self, text):
@@ -371,6 +398,7 @@ class _Reader:
                 new = self.simple(pipe)
                 if join and len(new) == 1 and out:
                     both = f'{out[-1]} | {new[0]}'
+                    _pay(len(both))
                     if {out[-1], new[0]} <= self.top.plain:
                         self.top.plain.add(both)
                     out[-1] = both
@@ -463,10 +491,7 @@ class _Reader:
             return [f'{name}={v}' for v in vals[:16] if re.fullmatch(r'[\w./:*?-]+', v)] + out
         if not vals or not any(_fill(x, name, '') != x for x in out):
             return out
-        if len(vals) > ITEMS or len(vals) * len(out) > LINES:
-            self.top.lost.append('\n'.join(out))
-            return out
-        return [_fill(x, name, v) for v in vals for x in out]
+        return [_fill(x, name, v) for v in vals[:max(1, min(ITEMS, LINES // len(out)))] for x in out]
 
     def case_(self):
         """case word in (a|b) list;; esac"""
@@ -552,6 +577,7 @@ class _Reader:
 
     def command(self, words, reds=(), fed=None):
         """Lines of one command: its assignments, what its launchers start, what a shell word is told to run."""
+        _pay(20 + len(words))
         out, sets, words = [], [], list(words)
         typed = words
         while words and (m := re.match(r'(\w+)(?:\[[^\]]*\])?\+?=', words[0].raw)):
@@ -640,6 +666,7 @@ class _Reader:
     def unknown(self, word):
         """A command word that is a variable or a substitution: its sources decide."""
         names = re.findall(r'\$\{?(\w+)', word.raw)
+        _pay(sum(len(self.vars[n][1]) for n in names if n in self.vars))
         self.top.lost.append(' '.join([word.src] + [self.vars[n][1] for n in names if n in self.vars]))
 
     def nest(self, word, lang='sh', scope=True):
@@ -650,6 +677,7 @@ class _Reader:
             vals = self.vars.get(name, (None, ''))[0]
             if vals and len(vals) * len(texts) <= ITEMS:
                 rx = r'\$(?:' + name + r'(?!\w)|\{' + name + r'\})'
+                _pay(sum(len(t) * len(vals) + t.count('$') * sum(map(len, vals)) for t in texts))
                 texts = [re.sub(rx, lambda _m, v=v: v, t) for t in texts for v in vals]
         if re.match(r'\s*\$_(?!\w)', word.val):   # eval "$(...)"
             self.unknown(word)
@@ -711,6 +739,7 @@ class _Reader:
     # -- PowerShell and cmd texts   ref-ok: the tool's commands
     def ps(self, text):
         """PowerShell text -> a line per command."""   # ref-ok: the PowerShell tool's commands
+        _pay(len(text))
         p = _ps_parse(text)
         if p is None:
             raise _Lost
@@ -731,6 +760,7 @@ class _Reader:
 
     def cmd(self, text):
         """cmd.exe text -> a line per command."""
+        _pay(len(text))
         out, items = [], None
         for part in re.findall(r'''(?:"[^"]*"|\^.|[^"&|\n^])+''', text):
             part = re.sub(r'\^(.)', r'\1', part).replace('\\', '/').strip(' \t()@')
@@ -741,6 +771,7 @@ class _Reader:
                     for q in re.findall(r"'([^']*)'", m[2]):
                         self.add(out, self.text(q, 'cmd'))
             for v in items[1] if items and len(items[1]) <= ITEMS else [None]:
+                _pay(len(part) + (part.count('%') * len(v) if v else 0))
                 t = re.sub(r'%%?(?:~\w*)?' + items[0], lambda _m, v=v: v, part) if v else part
                 ws = [_Word(x, x.strip('"')) for x in re.findall(r'''(?:"[^"]*"|[^\s"<>])+|\d?>>?(?:&\d)?|<''', t)]
                 reds, k = [], 0
@@ -760,11 +791,14 @@ def unwrap(text, ps=False, cwd='', files=False):
     not judged as typed, with the folders, variables and moves around them."""
     if not WRAP.search(text or ''):
         return '', []
+    _left[0] = WORK
     r = _Reader((cwd or '').replace('\\', '/'), files=files)
     try:
         out = r.ps(text) if ps else r.shell(text)
-    except (_Lost, RecursionError):
+    except _Lost:
         return '', r.lost + [text]
+    except (_Over, RecursionError):
+        return '', r.lost
     if not ps and not (r.changed or r.soft) and not re.search(r'[-\d&=*}]>|>&|>\||<>', text):
         return '', r.lost
     out = out if any(re.match(rf'(?:{CD_WORDS})\b', x) for x in out) else list(dict.fromkeys(out))

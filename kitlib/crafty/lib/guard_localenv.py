@@ -3,11 +3,12 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-244 secrets · L247-1695 private files ·
-  L1698-1733 full-tests"""
+Sections: L20-55 helpers · L58-98 deployed-env · L100-172 large-writes · L174-271 secrets · L274-1734 private files ·
+  L1737-1772 full-tests"""
 import os
 import re
 import shlex
+import time
 
 from _kit import adapters, private_files, proc
 from _kit.fmt import ps_num
@@ -20,7 +21,33 @@ from _kit.vendors.secret_store import secret_paths
 def _g(name):
     """A guard-scope helper of crafty.lib.guard (imported late: guard_scripts imports _g while guard may still load)."""
     from crafty.lib import guard
-    return getattr(guard, name)
+    fn = getattr(guard, name)
+    return _timed(fn, name) if _until and name in ('_git', 'drive_path') else fn
+
+
+class _Slow(Exception):
+    """The look at files inside wrappers took its time."""
+
+
+_INNER_S = 1.5   # param-ok: a hook's work bound; seconds for the private-file rule's second reading (private_inner)
+_until = []   # when that reading ends; empty: a typed command, no limit
+
+
+def _tick():
+    """End the second reading once its time is over; the seconds left."""
+    if _until and (rest := _until[0] - time.monotonic()) <= 0:
+        raise _Slow
+    return rest if _until else 0
+
+
+def _timed(fn, name):
+    """fn inside that time."""
+    def call(*a, timeout=20, **k):
+        rest = _tick()
+        out = fn(*a, **k, timeout=min(rest, timeout)) if name == '_git' else fn(*a, **k)
+        _tick()
+        return out
+    return call
 
 
 def _int(v):
@@ -279,6 +306,7 @@ _PRIV_DOC = re.compile(r'''(?<!<)<<-?\s*(['"]?)(\w+)\1''')
 
 def _private_leaf(f, stores):
     """True for a path that may hold secrets by its name (_kit.private_files.by_name, the login store's names)."""
+    _tick()
     return private_files.leaf_of(f).lower() in stores or bool(private_files.by_name(f))
 
 
@@ -913,7 +941,6 @@ def _moved(verb, A):
 
 def _git_patch(text, bases, full, stores, lost=False):
     """The private file whose lines a git diff, show, log -p or stash show -p of the text would print: git names the files of that patch."""
-    import time
     from crafty.lib.guard_basetools import split_shell_statements
     if not re.search(r'\bgit\b', text):
         return ''
@@ -1650,7 +1677,19 @@ def check_secrets(a, verb=None):
         return why
     if guard_client.private_reader(a.get('hook')):
         return None
-    return private_command(str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or ''), bool(a.get('typed')))
+    return (private_inner if a.get('typed') else private_command)(str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or ''))
+
+
+def private_inner(raw, cwd=''):
+    """private_command for the lines inside wrappers; None when they need too much time or too many files: its answer to the typed command stands."""
+    _until[:] = [time.monotonic() + _INNER_S]
+    try:
+        why = private_command(raw, cwd, True)
+    except _Slow:
+        return None
+    finally:
+        _until.clear()
+    return None if why and re.search(r'\((?:too many|git did not answer)', why) else why
 
 
 def private_command(raw, cwd='', inner=False):

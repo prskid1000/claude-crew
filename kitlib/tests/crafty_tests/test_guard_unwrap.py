@@ -42,11 +42,25 @@ def test_values_folders_and_writes_reach_the_line(lines):
 def test_a_text_out_of_sight_is_handed_back(lines):
     for c in ('X=$(printf "rm -rf x"); eval "$X"', 'base64 -d rm | bash', 'for f in a; do rm x', "bash -c 'rm \"x'"):
         assert any('rm' in x for x in lines(c)[1]), c
+
+
+def test_any_input_is_read_within_the_bounds(lines):
+    import time
+    from crafty.lib import guard_unwrap as u
     deep = 'rm x'
     for _ in range(9):
         deep = 'bash -c "' + deep.replace('\\', '\\\\').replace('"', '\\"') + '"'
-    assert lines(deep)[1]
-    assert lines('for f in ' + ' '.join(map(str, range(300))) + '; do rm $f; done')[1]   # over the bound: never guessed
+    assert lines(deep) == ('', [])   # past a bound: the answer to the typed command stands
+    flat = lines('for f in ' + ' '.join(map(str, range(300))) + '; do rm $f; done')[0].split('\n')
+    assert 'rm 0' in flat and len(flat) == u.ITEMS
+    n = 20000
+    chain = 'f0() { rm "$1$1"; }; ' + ' '.join(f'f{i}() {{ f{i - 1} "$1$1"; }};' for i in range(1, 60)) + ' f59 x'
+    for c in ('(' * n, '((' * n + ' rm', '$(' * n, '${' * n, '`' * n, '{ ' * n, '[[ ' * n, 'if ' * n, '<<a ' * n, '\n' * n + 'if x', 'a() ' * n, 'eval ' * n, 'X=a$X ' * n, 'X+=a; ' * n + 'eval $X', 'rm x | ' * n + 'time y', 'if a; then b; el' * n, chain,
+              'X=' + 'y' * n + '; bash -c "' + '$X' * n + '"', 'for f in ' + 'y' * n + '; do echo ' + '$f ' * n + '; done', 'for a in {1..9}; do ' * n + 'rm x' + '; done' * n, 'cmd /c "for %f in (' + 'a ' * 200 + ') do ' + 'rm %f & ' * n + '"', "bash -c '" + 'rm x; ' * n + "'"):
+        for ps in (False, True):
+            t = time.process_time()
+            flat = lines(c, ps)[0]
+            assert time.process_time() - t < 5 and len(flat) <= u.WORK, c[:40]
 
 
 def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
@@ -72,3 +86,17 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
     for c in ('for f in a b; do cp $f out/; done', 'bash -c "npm run lint > o.txt 2>&1"', 'eval "$(ssh-agent)"', 'if [ -f a ]; then rm a; fi', 'x() { rm -rf build; }; x', 'while read -r l; do echo "$l"; done < a.txt'):
         assert not run(c), c
     assert 'rule wrapped' in run('X=$(printf "git push --force"); eval "$X"')
+
+
+def test_the_second_look_at_files_ends_in_time(tmp_path, monkeypatch):
+    from crafty.lib import guard, guard_localenv as gl
+    (tmp_path / '.env').write_text('K=made-up\n', encoding='utf-8')
+    read, cwd = 'cp .env x', tmp_path.as_posix()
+    assert gl.private_inner(read, cwd)
+    monkeypatch.setattr(gl, '_INNER_S', 0)
+    assert gl.private_inner(read, cwd) is None and gl.private_command(read, cwd)   # out of time: only the second reading gives way
+    monkeypatch.setattr(gl, '_INNER_S', 60)
+    monkeypatch.setattr(gl, '_PRIV_NODES', 1)
+    for i in range(3):
+        (tmp_path / f'{i}.txt').write_text('', encoding='utf-8')
+    assert 'too many' in gl.private_command('grep -r x .', cwd) and gl.private_inner('grep -r x .', cwd) is None
