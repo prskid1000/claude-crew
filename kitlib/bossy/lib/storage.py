@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-645 storage · L648-694 verb · L697-830 orphans · L833-886 starts · L889-1063 logs
+Sections: L22-36 helpers · L39-645 storage · L648-694 verb · L697-851 orphans · L854-907 starts · L910-1084 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -695,9 +695,17 @@ def storage(*, drive='', since='24h', folders: bool = False, scan: bool = False)
 
 
 # ---- orphans: scratch DB servers and suspended git children whose launcher is gone (bossy.py cleanup)
+def _claude_like(p):
+    """Wider than sessions.is_claude (any runtime, the SDK, an extension, an unreadable node): a wrong yes only keeps an orphan."""
+    n, cl = p['Name'] or '', p['CommandLine'] or ''
+    return bool(re.match('(?i)claude', n) or not cl and re.fullmatch(r'(?i)(node|bun|deno)(\.exe)?', n)
+                or re.search(r'(?i)@anthropic-ai[\\/]|anthropic\.claude-code', f"{cl} {p['Path'] or ''}"))
+
+
 def sys_procs():
-    """Get-SysProcs (full): [{id, ppid, name, cmd, created (aware datetime | None)}]."""
-    return [{'id': p.get('pid'), 'ppid': p.get('ppid'), 'name': p.get('name'), 'cmd': p.get('cmd') or '', 'created': util.parse_at(p.get('created'))} for p in os_.sys_procs()]
+    """Get-SysProcs (full): [{id, ppid, name, cmd, created (aware datetime | None), claude}]."""
+    return [{'id': p['Id'], 'ppid': p['ParentId'], 'name': p['Name'], 'cmd': p['CommandLine'] or '', 'created': util.parse_at(p['Created']),
+             'claude': _claude_like(p)} for p in os_.sys_procs()]
 
 
 def _older(par, d):
@@ -706,24 +714,32 @@ def _older(par, d):
 
 
 def scratch_orphans(procs=None, at=None):
-    """Find orphaned mysqld/mariadbd servers under kit runtime work/ whose launcher exited past idle.graceMinutes."""
+    """Find orphaned mysqld/mariadbd servers under kit runtime work/ whose launcher exited past idle.graceMinutes; one in a live
+    board agent's folder is kept. None while any claude process runs: it may own one through a shell that exited, a resumed one too."""
+    from crafty.lib import wt_pool
     procs = sys_procs() if procs is None else procs
+    if any(p['claude'] for p in procs):
+        return
     at = at or util.now()
     rx = re.compile(r'--datadir=("[^"]*|[^" ]*)[\\/]' + re.escape(paths.MAP['runtimeDir']) + r'[\\/]work[\\/]')
-    dbs = [p for p in procs if re.match(r'^(mysqld|mariadbd)(\.exe)?$', p['name'] or '') and rx.search(p['cmd'] or '')]
-    ids = {p['id'] for p in dbs}
+    dbs = [p for p in procs if p['created'] and re.match(r'^(mysqld|mariadbd)(\.exe)?$', p['name'] or '') and rx.search(p['cmd'] or '')]
+    kids = lambda d: [p for p in dbs if p['ppid'] == d['id'] and _older(d, p)]   # an older one had another launcher under this pid
+    sub = {p['id'] for d in dbs for p in kids(d)}
     grace = util.fparam('idle.graceMinutes')
-    for d in (d for d in dbs if d['ppid'] not in ids and d['created']):
+    held = [re.escape(r['agent'].lower()) for r in wt_pool.live_rows() if r.get('agent')] if dbs else []
+    held = re.compile(rf'/work/agents/({"|".join(held)})(?![\w.-])') if held else None
+    for d in (d for d in dbs if d['id'] not in sub):
         par = next((p for p in procs if p['id'] == d['ppid']), None)
-        if _older(par, d) or (at - d['created']).total_seconds() / 60 < grace:
+        if _older(par, d) or (at - d['created']).total_seconds() / 60 < grace or held and held.search(wt_pool.path_key(d['cmd'], cmd=True)):
             continue
         mm = re.search(r'--datadir="?([^" ]+)', d['cmd'] or '')
-        yield {'id': d['id'], 'ids': [d['id']] + [p['id'] for p in dbs if p['ppid'] == d['id']], 'dir': mm.group(1) if mm else None}
+        yield {'procs': [d] + kids(d), 'dir': mm.group(1) if mm else None}
 
 
-def stop_process(pid):
-    """Terminate process tree or process by PID cleanly."""
-    return os_.stop_process(pid)
+def stop_process(p):
+    """Stop one sys_procs row, unless its pid went to another process since the scan."""
+    if p['created'] and proc.pid_alive(p['id'], p['created']):   # no start time: the pid proves nothing
+        os_.stop_process(p['id'])
 
 
 def stop_scratch_orphans(dry_run=False):
@@ -733,9 +749,9 @@ def stop_scratch_orphans(dry_run=False):
     out = []
     for o in list(scratch_orphans()):
         if not dry_run:
-            for i in o['ids']:
-                stop_process(i)   # monitor first (no restart), then its worker found before
-        out.append(f"{'would stop' if dry_run else 'stopped'} orphan scratch DB server pid {'+'.join(map(str, o['ids']))} ({o['dir']})")
+            for p in o['procs']:
+                stop_process(p)   # monitor first (no restart), then its worker found before
+        out.append(f"{'would stop' if dry_run else 'stopped'} orphan scratch DB server pid {'+'.join(str(p['id']) for p in o['procs'])} ({o['dir']})")
     return out
 
 
@@ -782,17 +798,19 @@ def stop_test_mysql_unheld(dry_run=False):
         os.close(lk)
 
 
-def suspended_orphans(procs=None, at=None, is_suspended=None):
-    """Detect suspended git/glab/gh child processes orphaned by killed parents (K86)."""
+def _suspended(pid):
     import psutil
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_STOPPED
+    except psutil.Error:
+        return False
 
-    def susp(pid):
-        try:
-            return psutil.Process(pid).status() == psutil.STATUS_STOPPED
-        except psutil.Error:
-            return False
-    is_suspended = is_suspended or susp
+
+def suspended_orphans(procs=None, at=None):
+    """Detect suspended git/glab/gh child processes orphaned by killed parents (K86); none while any claude process runs (scratch_orphans)."""
     procs = sys_procs() if procs is None else procs
+    if any(p['claude'] for p in procs):
+        return
     at = at or util.now()
     grace = util.fparam('idle.graceMinutes')
     for d in procs:
@@ -800,18 +818,21 @@ def suspended_orphans(procs=None, at=None, is_suspended=None):
             continue
         if _older(next((p for p in procs if p['id'] == d['ppid']), None), d):
             continue   # a live parent (a pid reused later is none)
-        if is_suspended(d['id']):
-            yield {'id': d['id'], 'cmd': d['cmd'] or ''}
+        if _suspended(d['id']):
+            yield d
 
 
 def stop_suspended_orphans(dry_run=False):
     """Kill suspended git/glab/gh orphan processes on Windows (skipped under KIT_KEEP_DAEMONS)."""
     if os.environ.get('KIT_KEEP_DAEMONS') or not IS_WIN:
         return []
-    out = []
-    for o in list(suspended_orphans()):
+    out, found = [], list(suspended_orphans())
+    if found and not dry_run:   # one that runs again was not stuck
+        time.sleep(2)
+        found = [o for o in found if _suspended(o['id'])]
+    for o in found:
         if not dry_run:
-            stop_process(o['id'])
+            stop_process(o)
         out.append(f"{'would stop' if dry_run else 'stopped'} suspended orphan pid {o['id']} ({o['cmd']})")
     return out
 
