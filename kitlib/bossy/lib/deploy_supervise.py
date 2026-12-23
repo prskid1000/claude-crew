@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-470 supervise"""
+Sections: L16-475 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -43,10 +43,15 @@ def auto_due(plan_, at, prev=None):
     return out
 
 
+def answer_text(answer):
+    """The answer without its quote, option key ('B: ', '2) ') or a leading please: 'B: Not today' and 'please hold' read as the no they are."""
+    return re.sub(r"(?i)^[\s\"'‘“*-]*(?:[a-z0-9][:)]\s*)?[\s\"'‘“*-]*(?:(?:please|pls|sorry)\b[\s,]*(?=\w))?", '', str(answer or '')).strip()
+
+
 def proceed_word(answer, question=''):
     """True for a 'no ...' that means go: no problem / worries / issue / objection, don't wait; a bare 'no need' / 'no wait' only when
     the question asks to wait or hold (dec-staging-wait); a negation after the phrase keeps it a no."""
-    a = str(answer or '').strip()
+    a = answer_text(answer)
     m = re.match(r"(?i)^\W*(?:no (?:problems?|worries|issues?|objections?)\b|(?:no need to|do not|d[o]?n['’]?t) wait\b|(no need|no wait)\b(?!\s+(?:to|for)\b))", a)
     if not m or (m.group(1) and not re.search(r'(?i)\b(wait|hold)\b', str(question or ''))):
         return False
@@ -55,7 +60,7 @@ def proceed_word(answer, question=''):
 
 def deploy_word_kind(answer, question=''):
     """Classify deploy decision response word -> wait | no | noAll | yes | unclear."""
-    a = str(answer or '').strip()
+    a = answer_text(answer)
     aw = config.setting('deploy.answerWords', None)
     for k in ('noAll', 'no', 'wait', 'yes'):
         rx = '|'.join(re.escape(str(x)) for x in _ls(_mem(aw, k)))
@@ -65,7 +70,7 @@ def deploy_word_kind(answer, question=''):
         return 'yes'
     if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a)):
         return 'wait'
-    no = re.match(r"(?i)^(no|nope|nah|d[o]?n['’]?t|do not|never|skip|hold|held|not now|stop)\b", a) or \
+    no = re.match(r"(?i)^(no|nope|nah|d[o]?n['’]?t|do not|never|skip|hold|held|not|stop|cancel(l?ed)?|abort(ed)?|withdr[ae]wn?|revoked?)\b", a) or \
         re.search(r"(?i)\b(keep|keeps|stays?|remains?|leave)\b[^.;]*\b(held|on hold)\b|\b(no|never|d[o]?n['’]?t|do not)\s+deploy|\b(hold|held)\s+(all|every|any)\b", a)
     if no:
         return 'noAll' if re.search(r"(?i)\b(all|any|every|never|until)\b|\b(keep|keeps|stays?|remains?|leave)\b[^.;]*\bheld\b", a) else 'no'

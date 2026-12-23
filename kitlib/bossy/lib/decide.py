@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-570 record · L573-713 check ·
-  L716-771 verb"""
+Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-570 record · L573-714 check ·
+  L717-772 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -417,7 +417,7 @@ def _rule_fill(a):
     return ''
 
 
-NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|not now|withdrawn?)\b"   # not "don't ...": standing-rule waivers start so
+NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|abort(ed)?|not (now|today|yet)|withdrawn?)\b"   # not "don't ...": standing-rule waivers start so
 
 
 def _negative(rec):
@@ -428,7 +428,7 @@ def _negative(rec):
         k = deploy_supervise.deploy_word_kind(ans, q)
         return k if k in ('no', 'noAll', 'wait') else ''
     go_gates = ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
-    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) and not deploy_supervise.proceed_word(ans, q) else ''
+    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, deploy_supervise.answer_text(ans)) and not deploy_supervise.proceed_word(ans, q) else ''
 
 
 def full_suite_word(did):
@@ -584,7 +584,7 @@ def _check(d, a, crew):
         print('usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)')
         return 2
     want_mrs = [util.mr_ref(m) for m in config.split_list(mrs_in)]
-    items, gates = config.split_list([a['item']]), config.split_list([a['gate']])
+    items, gates = config.split_list([a['item']]), [g.lower() for g in config.split_list([a['gate']])]
     want_tasks = [t for t in (util.norm_task(x) for x in items) if t]
     item_refs = [util.mr_ref(x) for x in items if re.search(r'!\d+$', x)]
     from bossy.lib import outcomes
@@ -645,7 +645,8 @@ def _check(d, a, crew):
         return all(deploy_supervise.auto_word(t) for t in tg) if tg else deploy_supervise.auto_word(k)
     all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]
     held = False
-    for dd in [r for r in answered if ok(r)]:
+    ask_gate = 'deploy' if 'deploy' in gates else next((g for g in gates if g in ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')), None)
+    for dd in [r if r.get('gate') or not ask_gate else {**r, 'gate': ask_gate} for r in answered if ok(r)]:   # an ask stored with no gate, named by -Id: read as the gate asked for
         if neg := _negative(dd):   # a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
             why.append(f"{dd['id']} answered {neg} (\"{str(dd.get('answer'))[:60]}\"): a hold, never a word; it outranks older words and deploy.triggers auto")
             held = True
@@ -689,7 +690,7 @@ def _check(d, a, crew):
                 if not won:
                     cur.update(usedAt=paths.kit_stamp(), usedBy=used_by, usedFor=items)   # usedFor: the deploy session's envs
                     jsonio.write_state(df, cur, 2)
-            if won and process_gates.word_block(won, [], '', since, agent, items, a['repo']):
+            if won and process_gates.word_block({**won, 'gate': dd.get('gate')}, [], '', since, agent, items, a['repo']):
                 why.append(f"{dd['id']} already used by {won.get('usedBy')} at {won.get('usedAt')} (a deploy word serves one deploy of its env: until deploy record, a rollback or 12 h)")
                 continue
             if not won:

@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-192 helpers · L195-471 merge · L474-582 mr · L585-681 pick · L684-730 resume"""
+Sections: L19-198 helpers · L201-478 merge · L481-589 mr · L592-688 pick · L691-737 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths
@@ -59,6 +59,12 @@ def deploy_word(env, decision, agent='', use=False, repo=''):
     a = ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', env] + (['-Agent', agent] if agent else []) + (['-Repo', repo] if repo else [])
     wd = ' '.join(util.kit_cmd('orch', a + (['-Use'] if use else [])).out.split())
     return (wd, '') if wd.startswith('WORD ') else ('', f"{no}: {wd or 'decide check printed nothing'}")
+
+
+def pin_word(env, decision, repo=''):
+    """The word whose pin limits this deploy: -Decision, else the person's word the auto check picked ('yes but not !2'); '' = the auto word alone."""
+    m = None if decision else re.match(r'WORD (\S+)', deploy_word(env, '', repo=repo)[0])
+    return decision or ('' if not m or m[1] == 'config' else m[1])
 
 
 def _row(c, names=(), claim=False):
@@ -283,7 +289,8 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         src = pin
         print(f'pinned: {pin[:8]} of {from_}')
     # a pinned word deploys only its pin (owner 2026-11-25): a commit at or before its commit, only its MRs
-    wp, why = pin_refusal(decision, mrs, picks)   # a pick MR: the word covers its source MRs
+    pinned_by = pin_word(str(dep.get('target') or to), decision, str(rc.get('name') or ''))
+    wp, why = pin_refusal(pinned_by, mrs, picks)   # a pick MR: the word covers its source MRs
     if why:
         print(f'REFUSED deploy merge: {why}; nothing merged')
         return 1
@@ -294,10 +301,10 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         else:
             bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', pin, wc, cwd=repo))
         if bad:
-            print(f"REFUSED deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else '; pass -Commit <it or an older commit>'}; nothing merged")
+            print(f"REFUSED deploy merge: word {pinned_by} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else '; pass -Commit <it or an older commit>'}; nothing merged")
             return 1
     if wp.get('pinned') and not wp.get('commit') and not pin:
-        print(f"REFUSED deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Commit (the newest commit they need); nothing merged")
+        print(f"REFUSED deploy merge: word {pinned_by} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Commit (the newest commit they need); nothing merged")
         return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
     w_env = str(dep.get('target') or to)
@@ -608,7 +615,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     if dep.get('tag') or tb == from_:
         print(f"REFUSED deploy pick: -To {to} {'deploys by tag' if dep.get('tag') else 'deploys from ' + from_ + ' itself'}: no deploy branch to pick onto; nothing picked")
         return 1
-    wp, why = pin_refusal(decision, refs)
+    wp, why = pin_refusal(pin_word(env_name, decision, str(rc.get('name') or '')), refs)
     if why := why or deploy_word(env_name, decision, repo=str(rc.get('name') or ''))[1]:   # a spent word is refused before any push; deploy_merge uses it
         print(f'REFUSED deploy pick -To {env_name}: {why}; nothing picked')
         return 1

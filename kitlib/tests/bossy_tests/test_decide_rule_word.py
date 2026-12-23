@@ -161,7 +161,9 @@ WAIT_Q = 'wait for the web e2e job before recording and moving tasks to inTest?'
     ('no', 'deploy', '', 'no'), ('no, hold it', 'merge', '', 'no'), ('no need to deploy', 'deploy', WAIT_Q, 'no'), ('no problem, but hold the web part', 'deploy', '', 'no'),
     ('no need', 'rollback', 'Roll back svc-staging?', 'no'), ('no need, already there', 'deploy', 'Deploy web to staging?', 'no'),
     ('no wait, not that one', 'deploy', WAIT_Q, 'no'), ('no problem with the code, do not merge', 'merge', '', 'no'), ('No need - leave it', 'close', WAIT_Q, 'no'),
-    ('no need', 'merge', 'Merge it before the release freeze?', 'no')])
+    ('no need', 'merge', 'Merge it before the release freeze?', 'no'), ('cancel', 'deploy', '', 'no'), ('not today', 'deploy', '', 'no'), ('please hold', 'deploy', '', 'no'),
+    ('Please cancel it', 'merge', '', 'no'), ('B: Not now', 'deploy', '', 'no'), ('"abort"', 'deploy', '', 'no'), ('not yet', 'deploy', '', 'wait'), ('please wait', 'deploy', '', 'wait'),
+    ('A: yes, both', 'deploy', '', ''), ('please deploy it', 'deploy', '', ''), ("'yes: go", 'deploy', '', '')])
 def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
     """decide._negative: 'no need / no problem / no wait' phrases are a go unless the rest of the answer holds or refuses."""
     from bossy.lib import decide
@@ -190,6 +192,10 @@ def test_a_no_beats_an_older_yes_wherever_it_was_given(kit_env, kit_conf, capsys
         assert [check(id_='dec-yes'), check()] == [held] * 2, (item, capsys.readouterr().out)
         jsonio.write_state(osp.join(ddir, 'dec-yes.json'), {'id': 'dec-yes', 'status': 'withdrawn', 'gate': 'deploy'}, 2)
         assert check() == held, (item, capsys.readouterr().out)   # the auto word
+    put('dec-ask', 'svc-test', 'no', 0, gate=None)   # an ask stored with no gate: no go when named, and it beats an older yes
+    put('dec-yes', 'svc-test', 'yes', 1)
+    assert [check(id_='dec-ask'), check(id_='dec-yes'), check()] == [1, 1, 1], capsys.readouterr().out
+    os.remove(osp.join(ddir, 'dec-ask.json'))
     put('dec-yes', 'svc-test', 'yes', 0)
     put('dec-no', 'pycode', 'no', 1)
     assert check(id_='dec-yes') == 0 and check() == 0   # a yes after it

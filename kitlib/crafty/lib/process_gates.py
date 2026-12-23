@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-708 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-710 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -582,6 +582,8 @@ def deploy_no(recs, bad, wants, after=None, gate='deploy'):
     names = [t for w in wants for t in [w, *(str(d.get('target')) for d in (config.repo_row(w) or {}).get('deploys') or [] if isinstance(d, dict) and d.get('target'))]]
     for r in [*recs, *aged.values()]:
         i = r.get('id')
+        if not r.get('gate') and gate == 'deploy' and re.search(r'(?i)\b(deploy|releas)', str(r.get('question') or '')):   # an ask stored with no gate
+            r = {**r, 'gate': gate}
         if r.get('gate') != gate or r.get('status') != 'answered' or not (neg := _negative(r)):
             continue
         at = clock.parse(r.get('answeredAt'), naive=True)
@@ -703,6 +705,6 @@ def deploy_pin_covers(pin, mr):
     def hit(r):
         c = cn(str(r))
         return c == m or (c.startswith('!') and m.endswith(c))
-    if any(hit(x) for x in pin.get('not') or []):
+    if any(hit(x) or (m.startswith('!') and cn(str(x)).endswith(m)) for x in pin.get('not') or []):   # a bare !12 may be the excluded svc!12
         return False
     return not pin.get('mrs') or any(hit(x) for x in pin['mrs'])

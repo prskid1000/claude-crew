@@ -74,7 +74,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     from pokey.lib import deployed
     marks, live = [], []
     with monkeypatch.context() as mp:
-        mp.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD deploy auto', code=0))
+        mp.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD config (deploy env-s): auto', code=0))
         mp.setattr(deploy_supervise, 'auto_word', lambda t: True)
         mp.setattr(deployed, '_merge', lambda a, push=False: live.append(deploy_plan.deploy_running('env-s')) or 'MERGED mc!7')   # in flight: its running file reads alive
         mp.setattr(ds, 'mark_run', lambda *a: marks.append(a))

@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-335 deploy · L338-460 run · L463-561 restart · L564-586 moved"""
+Sections: L20-282 helpers · L285-335 deploy · L338-461 run · L464-562 restart · L565-587 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -402,8 +402,9 @@ def deploy_run(to, repo, mrs, decision, agent):
         cli.stop(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
     from bossy.lib.deploy_merge import deploy_word, pin_refusal
     word, why = deploy_word(to, decision, agent if decision else '', repo=repo)   # checked here and per row, used as a target's deploy starts
-    pin, off = pin_refusal(decision, mrs) if not why else ({}, '')
-    why = why or off or (f"word {decision} is pinned at {pin['commit']}; use deploy merge -Commit" if pin.get('commit') else '')
+    wid = decision or (word.split()[1] if word else '')
+    pin, off = pin_refusal('' if wid == 'config' else wid, mrs) if not why else ({}, '')   # no -Decision: the word the check picked limits it
+    why = why or off or (f"word {wid} is pinned at {pin['commit']}; use deploy merge -Commit" if pin.get('commit') else '')
     if why:
         print(f'REFUSED deploy run -To {to}: {why}; nothing started')
         return 1
