@@ -133,6 +133,7 @@ Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'N
     (False, WEB, 'waive it for the web', ()), (False, WEB, 'waive the app', ()), (True, WEB, 'waive it', ()), (False, Q, 'yes, CI + screens', ()), (False, Q, 'yes, a person tests it now', ()), (False, Q, 'yes, unit + screen tests', ()),
     (False, Q, 'waive it, merge on lane proof', ()), (False, Q, 'yes "but run it first"', ()), (False, Q, 'yes', ['Run it', 'Waive']), (True, Q, 'yes (standing rule rule-x)', ()),
     (True, 'Local env / screen tests today?', 'we want to stop testing part for today, just write code in one go... for all remaining ones (dec-x): waive local tests, merge on CI', ()),
+    (False, Q, 'waive it test it', ()), (False, Q, 'yes, continue checking', ()), (False, Q, 'no need, do it', ()), (False, Q, 'waive it 👎', ()), (True, Q, 'yes, not needed, do it', ()),
     (False, Q, 'yes (owner: run it first)', ()), (False, Q, 'waive it (owner: web only)', ()), (False, Q, 'no need to test X on staging', ()), (False, Q, "don't run unit tests", ()),
     (False, T, 'waive T1 + test T2', ()), (False, T, 'waive "T1"', ()), (False, WEB, 'waive the "web" tests', ()), (False, Q, 'for all remaining but X: waive the local test', ()),
     (False, 'Waive the local test for X, a person checks the screens on staging?', 'waive the person check', ()), (False, Q, 'A', [{'key': 'A', 'label': 'Proceed'}, RUN[1]]),
@@ -177,6 +178,10 @@ def test_only_a_clear_waiver_waives_the_local_proof(want, q, a, opts):
     ('', C, 'skip unit tests'), ('', 'Overnight: how to run?', 'run autonomously the entire night')])
 def test_a_goal_waiver_need_not_say_local_but_waives_only_the_goals_doc(want, q, a):
     assert outcomes.waiver_mark({'question': q, 'answer': a}) == (f'waives {want}; ' if want else '')
+
+
+def test_a_rule_waives_unless_its_text_limits_it():
+    assert outcomes.waives_local(Q, 'A: yes, waive (standing rule rule-review-only)', (), True) and not outcomes.waives_local(Q, 'yes, web only', (), True)
 
 
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):

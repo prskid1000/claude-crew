@@ -3,7 +3,7 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-608 rules
+Sections: L21-123 patterns · L126-610 rules
 """
 import getpass, json, os, re
 import os.path as osp
@@ -179,7 +179,7 @@ def _elsewhere(c, question):
     """A clause on the other checks (merge, unit, CI, review, a person on staging): only its known words, a test or screen only with who or where."""
     if re.search(r'(?i)^(?:so )?a person checks?\b.*\bon (?:[\w-]+-)?staging\b', c):
         return not _HOLDS.search(c)
-    if re.match(r'(?i)(?:for|on|to|at|in|with)\b', c):   # "approved for staging": what the yes is for
+    if re.match(r'(?i)(?:for|on|to|at|in|with|continue (?:the )?check\w*)\b', c):   # "approved for staging": what the yes is for
         return False
     words = re.findall(r"[\w'’-]+", re.sub(r'(?i)\bCI if green\b', 'CI', c).lower())
     asked = set(re.findall(r"[\w'’-]+", question.lower())) if 'staging' in c.lower() or 'person' in c.lower() else set()
@@ -224,7 +224,9 @@ def waives_local(question, answer, options=(), rule=False, goal=False):
         return False
     asks_it = [s for s in q_asks or q_says if orders.search(s) and not _NOT_WAIVE.search(s)]
     if rule:
-        return bool(asks_it) and not re.match(r'(?i)^\W*(?:A\s*[:.)]\s*)?(?:B(?=\W|$)|(?:no(?! local)|wait|declin\w*|deni\w*|nope|nah|never|keep|run|hold|stop|not|refus\w*|reject\w*|cancel\w*|revok\w*|(?:please )?(?:run|test)|always)\b)', answer)
+        return bool(asks_it) and not re.match(r'(?i)^\W*(?:A\s*[:.)]\s*)?(?:B(?=\W|$)|(?:no(?! local)|wait|declin\w*|deni\w*|nope|nah|never|keep|run|hold|stop|not|refus\w*|reject\w*|cancel\w*|revok\w*|(?:please )?(?:run|test)|always)\b)', answer) and not re.search(r'(?i)\b(?:(?<!review-)only|but|except|must|not for)\b', answer)
+    if re.search('[👎❌🚫⛔]', answer) or re.match(r'(?i)^\W*(?:no need(?! to (?:test|run|do)\b)|not (?:needed|worth it))\b', answer):   # "no need, do it": no need of what?
+        return False
     whole = re.sub(r'''(?s)^\s*(["'])(.*)\1\s*$''', r'\2', answer)
     asides = re.findall(r'\(([^()]*)\)', answer) + [x.strip('\\"“”‘’`\'') for x in _QUOTED.findall(re.sub(r'\([^()]*\)', ' ', whole))]
     if any(not (_SOURCE.match(p) or _GO.fullmatch(p) or _ASIDE.match(p) and not _LIMITS.search(p) or _elsewhere(p, question)) for p in (x.strip() for x in asides) if p):   # "yes (web only)"
@@ -243,7 +245,7 @@ def waives_local(question, answer, options=(), rule=False, goal=False):
         yes = yes or bool(go['yes'])
         waive = re.match(r"(?i)(?:let['’]?s |we |I )?(?:waived?\b(.*)|review-only(?: finish)?$)", rest)
         skip = _SKIPS.match(rest) or _SKIPS.match(c)
-        if waive and (not fits(waive[1] or '') or re.search(rf'(?i)(?:\b(?:and|then|now|please)\b|[+&/])\s*(?:test|run|check)\b|{_ID}\s+(?:test|check)\s+{_ID}', waive[1] or '')):
+        if waive and (not fits(waive[1] or '') or re.search(rf'(?i)(?:\b(?:and|then|now|please)\b|[+&/])\s*(?:test|run|check)\b|{_ID}\s+(?:test|check)\s+{_ID}|\b(?:it|them|x)\s+(?:test|check|run)\b|\b(?:test|check|run)\s+(?:the|it|this|these|them|those|that)\b', waive[1] or '')):
             return False
         if waive and before and not orders.search(rest):   # "Ian: waive it"
             return False
