@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
-  L123-409 verb helpers · L412-529 the verb · L532-766 verb bodies · L769-1201 service verb bodies · L1204-1224 entry verbs"""
+  L123-409 verb helpers · L412-532 the verb · L535-778 verb bodies · L781-1215 service verb bodies · L1218-1238 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -468,9 +468,12 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
         else:
             raise RuntimeError(m)
     names_all = config.env_names()
-    named = _named_lane(env_name, names_all)
+    named, typed = _named_lane(env_name, names_all), env_name
     if env_name:
         env_name = config.resolve_env_alias(env_name)
+        lanes = config.lane_names(env_name) if lane else []
+        if lane and typed != config.get_env_cfg(env_name).get('group') and env_name != (lanes[lane - 1:lane] or [env_name])[0]:   # a group name: -Lane picks
+            raise RuntimeError(f'-Env {env_name} and -Lane {lane} ({lanes[lane - 1]}) name different envs: pass only one of them')
     if not env_name and action == 'release':   # release without -Env: the env (lane) the agent leases (retro 2026-11-23)
         held = [n for n in names_all if agent in state.read_state(n)['leases']]
         if len(held) == 1:
@@ -669,6 +672,11 @@ def _git(d, *a):
     return proc.git(d, *a, timeout=60)   # param-ok: hang bound
 
 
+def _head_dirs(p):
+    """The worktrees whose HEAD a call means: -Dir a,b (commas only: a path may hold a space), else for -Branch HEAD the caller's folder."""
+    return kc.split_list(p['dir_'], ',') if p['dir_'] else [os.getcwd()] if str(p['branch']).upper() == 'HEAD' else []
+
+
 def _v_deploy(p):
     e = p['e']
     bad = [r for r in (lane_standard.get_doctor(e) or []) if r.get('level') == 'FAIL']
@@ -679,10 +687,11 @@ def _v_deploy(p):
         raise SystemExit(1)
     state.touch_lease(e, state.AGENT)
     env_repos = config.env_repos(e)
-    br, repo = p['branch'], p['repo']
-    if p['dir_']:   # one worktree per repo (-Dir a,b), all on one branch
+    br, repo, heads = p['branch'], p['repo'], {}
+    dirs = _head_dirs(p)
+    if dirs:   # one worktree per repo (-Dir a,b), all on one branch or all detached
         dir_br, repo = {}, []
-        for dd in kc.split_list(p['dir_'], ','):   # commas only: a path may hold a space
+        for dd in dirs:
             if not osp.exists(dd):
                 raise RuntimeError(f"Cannot find path '{dd}' because it does not exist.")
             dd = osp.abspath(dd)
@@ -694,7 +703,10 @@ def _v_deploy(p):
             hit = next((r for r in env_repos.values() if osp.normcase(osp.abspath(_git(r['cfg'].get('checkout', ''), 'rev-parse', '--path-format=absolute', '--git-common-dir').out.strip() or '?')) == common), None)
             if not hit:
                 raise RuntimeError(f"[{e}] {dd} is not a worktree of a repo this env runs ({', '.join(env_repos)})")
+            if hit['name'] in heads:
+                raise RuntimeError(f"[{e}] -Dir names two worktrees of {hit['name']}: pass one per repo")
             repo.append(hit['name'])
+            heads[hit['name']] = _git(dd, 'rev-parse', 'HEAD').out.strip()
             why = _slot_foreign(dd, state.AGENT)
             if why:
                 print(f'envy.py: [{e}] deploy refused: {why}', file=sys.stderr)
@@ -704,7 +716,7 @@ def _v_deploy(p):
         one = list(dict.fromkeys(dir_br.values()))
         if len(one) > 1:
             raise RuntimeError(f"[{e}] -Dir worktrees are on different branches ({'; '.join(f'{k}: {v}' for k, v in dir_br.items())}): one deploy per branch; deploy one -Dir per call")
-        br = one[0]
+        br = one[0] if one[0] != 'HEAD' else f'detached/{state.AGENT}'   # the layer's name: the agent's next detached deploy replaces it
     if not br:
         raise RuntimeError('deploy needs -Dir <your worktree> or -Branch <branch>')
     if re.match(r'(?i)^(localenv|lane)/', br):
@@ -718,7 +730,7 @@ def _v_deploy(p):
         raise RuntimeError(f"[{e}] branch {br} not found in any repo of this env ({', '.join(env_repos)})")
     shas, mig = {}, {}
     for rn in targets:   # the commit at request time
-        sha = code.resolve_ref(env_repos[rn]['cfg'].get('checkout'), br)
+        sha = heads.get(rn) or code.resolve_ref(env_repos[rn]['cfg'].get('checkout'), br)
         if not sha:
             raise RuntimeError(f'[{e}] {br} not found in {rn}')
         shas[rn] = sha
@@ -1057,15 +1069,17 @@ def _v_task(p):
 def _v_migrations(p):   # live migration layers, or the tables -Branch's migrations touch (what its release mark slices)
     e, br = p['e'], p['branch']
     env_repos, st = config.env_repos(e), state.read_state(e)
-    if p['dir_'] and not br:
-        br = _git(osp.abspath(kc.split_list(p['dir_'], ',')[0]), 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
+    head, dirs = '', _head_dirs(p)
+    if dirs and (not br or br.upper() == 'HEAD'):
+        br, head = (_git(osp.abspath(dirs[0]), 'rev-parse', *a, 'HEAD').out.strip() for a in (['--abbrev-ref'], []))
     if not br:
         for rn in st['release']['repos']:
             for l in [l for l in state.layers(st, rn) if l.get('migrations')]:
                 _say(f"[{e}] {rn} {_s(l.get('branch'))} ({_s(l.get('agent'))}) since release {_s(l.get('since'))}: MIGRATIONS")
         return
     for r in env_repos.values():
-        sha = code.resolve_ref(r['cfg'].get('checkout'), br)
+        d = r['cfg'].get('checkout')
+        sha = _git(d, 'rev-parse', '-q', '--verify', f'{head}^{{commit}}').out.strip() if br == 'HEAD' else code.resolve_ref(d, br)
         if not sha or not code.has_migrations(r['cfg'].get('checkout'), r['target'], sha):
             continue
         tm = code.get_mig_touched(e, r['name'], f"origin/{r['target']}", sha) or {}

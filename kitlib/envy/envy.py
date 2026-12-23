@@ -12,7 +12,7 @@ Verbs: envs · status · doctor [-Fix] · deploy · wait (-Id | -Until up [-Serv
        priority high | normal -Run <run> | -Agent <id,..> (no op: the list; lib/shared_builds.py) · <verb> an adapter registers (kind envy-verb) ·
        _daemon -Env <env> [-Train <id> | -Start <svc> | -Aot <svc>] (controller, workers) · _exec (service wrapper)
 Lanes (envs.<env>.lanes.max > 1): -Env <env> = the agent's lane, else (use / task) that lane, else (deploy) the least busy warm one; a cold one past localEnv.lanes.openAfterMinutes of queue wait, with room;
-  -Lane <k> pins one; -Env <env><k> names one; a deploy onto a lane another agent leases: a free lane with room, if any.
+  -Lane <k> pins one; -Env <env><k> names one (both, for different lanes: refused); a deploy onto a lane another agent leases: a free lane with room, if any.
 In: kit.local.json localEnv (envs inherit localEnv.defaults, then envs.<env>.extends; lanes), .state/localenv/<env>.env (secrets).
 Out: text; status -Json, envs -Json.
 Exit codes: 0 ok · 1 refused / rejected / rolled back / failed / services not up / seed not green or its DB down / db presets missing · 2 usage
