@@ -167,11 +167,14 @@ def end_children():
     """Ends all this run started and left (a child of a test whose parent is gone too); the shared test mysqld (no mark) stays for the other runs."""
     import psutil
     from _kit import proc, test_slots
+    ended = []
     for pid in test_slots.runner_children({'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid())}):
         with contextlib.suppress(psutil.Error, OSError):
             p = psutil.Process(pid)
             if not (p.name().lower().startswith('mysqld') and test_slots.RUN_ENV not in p.environ()):
                 p.kill()
+                ended.append(p)
+    psutil.wait_procs(ended, timeout=10)   # a killed process lives on for a moment (up to 70 ms seen): its slot is freed next
 
 
 def run_pytest(args, out, beat=30, **kw):
