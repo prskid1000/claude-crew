@@ -1,13 +1,14 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-449 base tools · L452-772 small reads · L775-1212 check"""
+Sections: L17-55 edits · L58-450 base tools · L453-773 small reads · L776-1212 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
 from _kit.config import setting
 from _kit.params import param
 from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
+from crafty.lib.guard_kill import KILL_HOW, kill_why
 from crafty.lib.guard_pyread import py_script_miss
 from crafty.lib.guard_scripts import _DOC_BODY, py_truncating_write
 from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _num, _ulen, _var_path, bash_words, ps_case_clash
@@ -817,6 +818,8 @@ def check_base_tools(a, verb=None):
             new['timeout'] = _int('guard.fgTimeoutMaxSec') * 1000
             notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: end your turn, its exit wakes you (base-tool timeout)")
         return True
+    if killed := kill_why(raw, not bash, str(hook.get('cwd') or '')):
+        say('kill', killed, base_tool('TaskStop'), KILL_HOW)
     wf = in_workflow(hook)
     w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
     dbl = re.search(r'(?:[A-Za-z]:|/[A-Za-z])?[\\/][^\s\'"]*?\.claude[\\/]\.claude(?=[\\/\s\'"]|$)[^\s\'"]*', raw)
@@ -965,9 +968,6 @@ def check_base_tools(a, verb=None):
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
                         or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
                     say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
-            if re.match(r'^(kill|pkill|killall|taskkill|stop-process|spps)$', lf) and not [x for x in av if re.match(r'^-(0|l|L)$', x, re.I)]:   # arch-ok: a deny list (any OS)
-                say('kill', f'{lf} stops a process from the shell', base_tool('TaskStop'),
-                    'TaskStop task_id <your background shell id>; a kit service: its kit verb (envy.py down)')   # arch-ok: matches agents' commands, runs none
             first_arg = next((x for x in av if not x.startswith('-')), '')
             if ((lf == 'claude' and [x for x in av if re.match(r'^(-p|--print)$', x, re.I)]) or (lf == 'codex' and first_arg.lower() in ('exec', 'e'))
                     or (re.match(r'^(gemini|cursor-agent)$', lf) and [x for x in av if re.match(r'^(-p|--prompt)$', x, re.I)])

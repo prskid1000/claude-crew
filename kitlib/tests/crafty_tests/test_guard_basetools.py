@@ -1,5 +1,5 @@
 """crafty lib/guard_basetools.py check_base_tools and base_mode: a shell command doing a base tool's job gets that tool's exact call (reads,
-searches, poll loops, long foreground runs, capped git diffs); base tools off on the desktop client; the inline-script cap names a tool the role has.
+searches, poll loops, long foreground runs, capped git diffs, ending processes); base tools off on the desktop client; the inline-script cap names a tool the role has.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-basetools. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import json
@@ -268,3 +268,52 @@ def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
     raw = "python -X utf8 - <<'EOF'\n" + 'print(1)\n' * 30 + 'EOF'
     msg = {t: gs.check_base_tools({'raw': raw, 'hook': {'tool_name': 'Bash', 'agent_type': t, 'tool_input': {'command': raw}}}) or '' for t in ('reader', 'kitty')}
     assert 'crafty.py gate' in msg['reader'] and 'Write, then run' not in msg['reader'] and 'Write, then run' in msg['kitty']
+
+
+KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: none of these runs
+    'Bash': (('pkill -f r.sh', 'killall node', 'sudo pkill node', 'kill 4242', 'kill -9 -4242', 'kill -s TERM 4242', 'kill $(pgrep -f r.sh)', 'kill `pidof node`', "ps aux | grep r.sh | awk '{print $2}' | xargs kill -9",
+              'pgrep node | xargs -r kill', 'for p in $(pgrep node); do kill $p; done', 'pgrep node | while read p; do kill "$p"; done', 'P=$!; P=$(pgrep x); kill $P', 'kill $P', 'x & kill $! 77',
+              'trap "pkill node" EXIT', "bash -c 'pkill -f r.sh'", 'echo "$(pkill node)"', 'wsl -d Ubuntu-24.04 -- pkill -f fuzz.py', 'ssh h pkill node', 'cd a && (kill 12)', 'bash <<E\npkill x\nE',
+              "cat > s.sh <<'E'\npkill x\nE\nbash s.sh", 'taskkill //F //IM node.exe', 'taskkill /PID 12', 'x & taskkill //PID $!', 'cmd //c "taskkill /IM node.exe"', "wmic process where \"commandline like '%r.sh%'\" delete",   # arch-ok: guard input; ref-ok: same
+              'wmic process where processid=5 call terminate', 'docker rm -f $(docker ps -aq --filter name=x)', 'docker ps -q | xargs docker stop', 'IDS=$(docker ps -q); docker kill $IDS',   # arch-ok: guard input; ref-ok: same
+              'for c in $(docker container ls -q); do docker rm $c; done', 'docker ps -q | while read c; do docker stop $c; done',
+              'powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \\$_.CommandLine -like \'*r.sh*\' } | ForEach-Object { taskkill /T /F /PID \\$_.ProcessId }"',   # arch-ok: guard input; ref-ok: same
+              'powershell -Command "Stop-Process -Id 33132,8660 -Force"', 'pwsh -c "Stop-Process -Name node"',   # arch-ok: guard input; ref-ok: same
+              'python -c "import psutil\nfor p in psutil.process_iter():\n  if \'r.sh\' in p.name(): p.kill()"', 'python - <<E\nimport os\nos.kill(4242, 9)\nE',
+              "python -c \"import os; os.system('taskkill /IM node.exe')\"", "node -e \"require('child_process').execSync('pkill node')\""),   # hidden-ok, arch-ok: guard input; ref-ok: same
+             ('x & kill $!', 'x & P=$!; sleep 2; kill $P 2>/dev/null', 'x & P=$!; kill -9 "$P" || true', 'a & P="$P $!"; b & P="$P $!"; for p in $P; do kill $p; done', 'a & A+=($!); kill "${A[@]}"', 'x & kill %1',
+              'kill $(jobs -p)', 'jobs -p | xargs kill', "x & P=$!; trap 'kill $P' EXIT; y", 'x & echo $! > p.pid; kill $(cat p.pid)', 'x & P=$!; pkill -P $P; kill $P', 'kill -0 4242', 'kill -l',
+              'x & W=$(cat /proc/$!/winpid); taskkill //F //T //PID $W', 'if kill -0 $P; then echo up; fi', 'docker rm -f my-box', 'docker stop my-box && docker ps', 'C=$(docker run -d redis); docker rm -f $C',   # arch-ok: guard input; ref-ok: same
+              'docker compose -p mine down', 'timeout -s KILL 5 ls', 'pgrep -f r.sh', 'wmic process where name="x" get processid', 'git commit -m "refuse pkill -f r.sh"', "git log --grep 'taskkill /IM'",   # arch-ok: guard input; ref-ok: same
+              'python kitlib/bossy/bossy.py learn -Text "never pkill node; taskkill /IM"', "cat > notes.md <<'E'\npkill x\nE", "cat > s.sh <<'E'\npkill x\nE", 'powershell -Command "Get-Process node"',   # arch-ok: guard input; ref-ok: same
+              'powershell -c "$p = Start-Process x -PassThru; Stop-Process -Id $p.Id"', 'python -c "import subprocess as s\np = s.Popen([\'x\'])\np.kill()"',   # arch-ok: guard input; ref-ok: same
+              'python -c "import psutil\nprint([p.name() for p in psutil.process_iter()])"', 'echo kill 5', 'npm run kill-port-docs')),
+    'PowerShell': (('Stop-Process -Name node', 'Get-Process node | Stop-Process -Force', 'Get-Process | Where-Object { $_.Path -like "*x*" } | Stop-Process', 'Stop-Process -Id 5', 'kill 5', 'spps -n node',   # arch-ok: guard input; ref-ok: same
+                    '(Get-Process node).Kill()', 'Get-Process node | % { $_.Kill() }', 'Stop-Process -Id (Get-Process node).Id', '$h = Get-CimInstance Win32_Process; $h | % { Stop-Process -Id $_.ProcessId }',   # arch-ok: guard input; ref-ok: same
+                    'Get-CimInstance Win32_Process -Filter "name=\'x\'" | Invoke-CimMethod -MethodName Terminate', 'Get-WmiObject Win32_Process | Remove-WmiObject', 'taskkill /IM node.exe /F',   # arch-ok: guard input; ref-ok: same
+                    'docker rm -f (docker ps -aq)', 'docker ps -q | % { docker rm $_ }', 'bash -c "pkill node"'),
+                   ('$p = Start-Process x -PassThru; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue', '$p = Start-Process x -PassThru; $p | Stop-Process', '$p = Start-Process x -PassThru; $p.Kill()',   # arch-ok: guard input; ref-ok: same
+                    '$p = Start-Process x -PassThru; taskkill /T /F /PID $p.Id', 'Get-Process node', 'Get-Job | Stop-Job', 'Stop-Process -Name node -WhatIf', 'docker rm -f my-box', 'Write-Output "Stop-Process -Name node"')),   # arch-ok: guard input; ref-ok: same
+}
+
+
+def test_a_command_ends_only_what_it_started(monkeypatch, tmp_path):
+    """Refused: ending a process by name, pattern, list or a typed pid, in any nesting; the call's own pid, job or named container passes."""
+    from crafty.lib import guard_basetools as gb
+    monkeypatch.setattr(gb, 'base_mode', lambda cls: 'on' if cls == 'kill' else 'off')
+    bt = lambda c, tool='Bash': str(gb.check_base_tools({'raw': c, 'hook': {'tool_name': tool, 'tool_input': {}, 'cwd': str(tmp_path)}}) or '')
+    for tool, (refused, allowed) in KILLS.items():
+        assert [c for c in refused if 'base-tool kill' not in bt(c, tool)] == [], tool
+        assert [(c, bt(c, tool)) for c in allowed if 'base-tool kill' in bt(c, tool)] == [], tool
+    assert 'TaskStop' in bt('pkill x') and 'kill $P' in bt('pkill x') and 'coordinator' in bt('pkill x')   # the right ways are named
+    work = tmp_path / 'work' / 'agents' / 'a-1'   # the agent's own script is read when it runs, a repo's is not
+    work.mkdir(parents=True)
+    own_child = "import subprocess, psutil\np = subprocess.Popen(['x'])\nseen = [p.pid for p in psutil.process_iter()]\nfor c in psutil.Process(p.pid).children(recursive=True):\n    c.kill()\np.kill()\n"
+    by_list = "import psutil\ndef strays():\n    return [q for q in psutil.process_iter() if 'r.sh' in q.name()]\nfor q in strays():\n    q.terminate()\n"
+    for name, body, run, bad in (('stop.ps1', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*r.sh*' } | ForEach-Object { taskkill /F /PID $_.ProcessId }\n", 'powershell -File ', True),   # arch-ok: guard input; ref-ok: same
+                                 ('stop.sh', 'pkill -f r.sh\n', 'bash ', True), ('list.py', by_list, 'python -X utf8 ', True), ('mine.py', own_child, 'python -X utf8 ', False),
+                                 ('text.py', "CASES = ['pkill -f r.sh', 'taskkill /IM x']\nprint(CASES)\n", 'python ', False),   # arch-ok: guard input; ref-ok: same
+                                 ('saved.py', "import subprocess, pathlib\nsubprocess.run(['taskkill', '/F', '/PID', pathlib.Path('x.pid').read_text()])\n", 'python ', False),   # arch-ok: guard input; ref-ok: same
+                                 ('named.py', "import subprocess\nsubprocess.run(['taskkill', '/F', '/IM', 'x.exe'])\n", 'python ', True)):   # arch-ok: guard input; ref-ok: same
+        (work / name).write_text(body, encoding='utf-8')
+        assert ('base-tool kill' in bt(f'{run}{(work / name).as_posix()}')) is bad and ('base-tool kill' in bt(f'cd {work.as_posix()} && {run}{name}')) is bad, name
