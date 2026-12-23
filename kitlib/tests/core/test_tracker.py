@@ -429,7 +429,7 @@ def test_report_is_a_summary_and_a_drive_link_on_every_tracker(tr, tmp_path, mon
         return SimpleNamespace(out=json.dumps({'files': {osp.basename(p): {'link': 'https://d/1'}}}), err='')
     monkeypatch.setattr(proc, 'run_exe', upload)
     assert T.attach_or_link('T1', str(f), '')['how'] == 'drive' and posts[-1] == 'Report (html): 1 section(s), 2 line(s) [Report](https://d/1)'
-    assert re.fullmatch(r'report-[0-9a-f]{8}\.html', sent[0][0]) and sent[0][1] and not osp.exists(sent[0][2])   # the temp copy is gone
+    assert re.fullmatch(r'report-[0-9A-F]{8}\.html', sent[0][0]) and sent[0][1] and not osp.exists(sent[0][2])   # the temp copy is gone
     assert T.attach_or_link('T1', str(f), 'word ' * 400)['how'] == 'drive' and len(posts[-1]) < 1050
     monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='', err='Acme Jane Doe.html: quota'))
     r = T.attach_or_link('T1', str(f), '2 of 3 pass', native=False)
