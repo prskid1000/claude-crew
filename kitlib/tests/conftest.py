@@ -43,6 +43,40 @@ def pytest_unconfigure(config):
     shutil.rmtree(getattr(config, '_kit_runtime', ''), ignore_errors=True)
 
 
+_LIVE = {'roots': (), 'on': False, 'hits': []}
+
+
+def _live_guard(event, args):
+    """Audit hook: while a test runs, writing, replacing or removing a *.local.* file of the real kit (this checkout or its main clone; the
+    test kits under .runtime are no real kit), or only reading its logins file, raises: test_secret_store wrote its login into the real one."""
+    if _LIVE['on'] and event in ('open', 'os.rename', 'os.remove'):
+        write = event != 'open' or args[2] & (os.O_WRONLY | os.O_RDWR)
+        for p in args[:2] if event == 'os.rename' else args[:1]:
+            if isinstance(p, (str, os.PathLike)) and '.local.' in (n := osp.basename(p)) and (write or n.startswith('targets.')):
+                f = osp.normcase(osp.abspath(p))
+                if any(f.startswith(r) and not f[len(r):].startswith(('.runtime', '.state')) for r in _LIVE['roots']):
+                    _LIVE['hits'].append(f'{event} {f}')
+                    raise AssertionError(f'a test reached the real local file {f}: isolate it (kit_env)')
+
+
+sys.addaudithook(_live_guard)
+
+
+@pytest.fixture(autouse=True)
+def isolated():
+    """Every test: no write to a real *.local.* file, no read of the real logins (_live_guard; a swallowed hit fails here), and no fake
+    run_exe left behind: a module first imported while _kit.proc.run_exe was faked kept the fake, so a later `real` test asked a fake gh."""
+    from _kit import paths, proc
+    real = proc.run_exe
+    _LIVE.update(roots=tuple(osp.normcase(osp.abspath(r)) + os.sep for r in {SRC, paths.main_clone(SRC)}), on=True, hits=[])
+    yield
+    _LIVE['on'] = False
+    for mod in list(sys.modules.values()):
+        if getattr(mod, 'run_exe', real) is not real:
+            mod.run_exe = real
+    assert not _LIVE['hits'], f"real local files reached: {_LIVE['hits'][:3]}"
+
+
 def pytest_collection_modifyitems(items):
     for it in items:
         area = osp.basename(osp.dirname(str(it.fspath))).removesuffix('_tests')
@@ -437,6 +471,7 @@ def kit_env(tmp_path, monkeypatch):
     for f in ('kit.example.json', 'vocab.json'):   # vocab: tracker status roles
         shutil.copyfile(osp.join(SRC, 'kitlib', 'crafty', f), k / 'kitlib' / 'crafty' / f)
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(k))
+    monkeypatch.setattr(_kit.paths, 'SKILLS', str(k / 'skills'))   # the logins file: never the real one
     tr, hst, pm, ls = (sys.modules.get(m) for m in ('_kit.tracker', '_kit.host', '_kit.params', '_kit.leases'))   # type, statuses, host and memos are per process: a test starts clean
     if pm:   # a 60 s param state memo of an earlier test (the live .state) beats this kit's
         monkeypatch.setattr(pm, '_MEMO', {})
@@ -717,13 +752,9 @@ def fake_exe(monkeypatch):
                 bad = [f'{contract}: not JSON: {r.out[:60]!r}']
             breaks.extend(f'{" ".join([name, *args])}: {b}' for b in bad)
         return r
-    fake_run.kit_fake = True   # a module imported mid-test keeps that test's fake: the next test replaces it too
-    real = getattr(real, 'kit_real', real)
     fake_run.kit_real = real
-    monkeypatch.setattr(proc, 'run_exe', fake_run)
-    for mod in list(sys.modules.values()):
-        ex = getattr(mod, 'run_exe', None)
-        if mod is not proc and (ex is real or getattr(ex, 'kit_fake', False)):
+    for mod in list(sys.modules.values()):   # proc too; a module imported mid-test: `isolated` gives it the real one back
+        if getattr(mod, 'run_exe', None) is real:
             monkeypatch.setattr(mod, 'run_exe', fake_run)
 
     def add(name, answer):

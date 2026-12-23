@@ -2,7 +2,7 @@
 adapter on those recordings (fake gh) answers the git-host / ci contracts; fake_host, fake_tracker and fake_exe refuse an answer that
 breaks one; the `real` tests run the same checks on the live gh, the live github adapter and the local tracker.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area contracts. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, shutil, subprocess
+import datetime, json, os, shutil, subprocess
 
 import pytest
 
@@ -90,7 +90,10 @@ def test_real_github_adapter_keeps_contract(kit_conf, name, verb, args):
     slug = _gh_ready()
     kit_conf({'gitHostType': 'github'})
     v = _invoke(verb, args, slug)
-    assert v and contracts.check(name, v) == []
+    from _kit import host, net
+    assert not hasattr(net.run_exe, 'kit_real'), 'a fake gh of an earlier test answered (conftest.py isolated)'
+    assert v, f'{verb}: no answer: {host.LAST_ERROR}'
+    assert contracts.check(name, v) == []
 
 
 @pytest.mark.smoke
@@ -110,6 +113,19 @@ def test_real_local_tracker_keeps_task_contract(kit_conf):
 def test_fake_tracker_fixture(fake_tracker):
     fake_tracker.answers['view'] = lambda a: {'id': a['id'], 'name': 'One', 'status': 'open'}   # the task contract (kitlib/tests/contracts.py)
     assert adapters.invoke('tracker', 'fake', 'view', {'id': 'T1'})['status'] == 'open' and fake_tracker.calls[0][0] == 'view'
+
+
+def test_real_local_files_refused(kit_env):
+    """The logins file resolves inside the test kit; a real one (this checkout's or its main clone's) is refused, even when no such file exists."""
+    import conftest
+    from _kit import paths
+    from _kit.vendors import secret_store
+    assert paths.same(secret_store.secret_file(), f'{kit_env}/skills/pokey/targets.local.json')
+    for kit in {conftest.SRC, paths.main_clone(conftest.SRC)}:
+        for ref, flags in (('skills/pokey/targets.local.json', os.O_RDONLY), ('skills/nosuch/x.local.json', os.O_WRONLY)):   # no O_CREAT: writes nothing
+            with pytest.raises(AssertionError, match='reached the real local file'):
+                os.open(f'{kit}/{ref}', flags)
+    conftest._LIVE['hits'].clear()
 
 
 def test_fakes_fail_closed():
