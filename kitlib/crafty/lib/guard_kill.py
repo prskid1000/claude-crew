@@ -1,7 +1,7 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-42 helpers · L45-643 shell"""
+Sections: L15-64 helpers · L67-695 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
@@ -19,9 +19,11 @@ _HEREDOC = re.compile(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*
 _RED = re.compile(r'(\d*|&)(?:>>?|<)\s*(?:&\d+|[^\s;|&]+)')
 _BOX = r'(docker|podman|nerdctl)(?:\.exe)?\s+(?:container\s+)?'
 _BOX_LIST = re.compile(_BOX + r'(ps|ls|list)\b', re.I)
-_SAME = r'(?:[^;\n|&]|(?<=>)&|&(?=>))'   # a character of one command (2>&1 is no end)
-_BOX_PIPE = re.compile(_BOX + r'(?:ps|ls|list)\b' + _SAME + r'*(?<!\|)\|(?!\|)(?:(?:' + _SAME + r'|(?<!\|)\|(?!\|))*?|\s*while\b(?:(?!\bdone\b).)*?)\b\1(?:\.exe)?\s+(?:container\s+)?(?:rm|stop|kill|restart|pause)\b', re.I | re.S)
+_BOX_END = re.compile(_BOX + r'(?:rm|stop|kill|restart|pause)\b', re.I)
+_PIPE_END = re.compile(r'[;\n]|&&|\|\||(?<![>|])&(?!>)')   # 2>&1, &> and |& end nothing
+_LOOP = re.compile(r'(?:[;\n&|({]|\b(?:do|then|else)\b)\s*(do|done)\b')
 _ARM = r'''\(?(?:"[^"]*"|'[^']*'|[^()\s;|"'])+(?:\s*\|\s*(?:"[^"]*"|'[^']*'|[^()\s;|"'])+)*\)'''   # a case arm's patterns
+_READS = re.compile(r"""(?s)[\s({]*(?:(?:then|do|else)\s+)?(?:(?:cat|tee|ls|chmod|git|rm|wc|head|tail|sed|grep|echo|printf|shellcheck|diff|stat|file)\b(?!.*\|\s*(?:\S*/)?(?:(?:ba|z|da)?sh|python\S*|node|ssh)\b)|(?:ba|z|da)?sh\s+-n\b|\S*py\S*\s.*\bpy_compile\b)""")   # a script's name here runs nothing
 _LANG = {'py': 'py', 'sh': 'sh', 'ps1': 'ps', 'js': 'js', 'mjs': 'js', 'cjs': 'js', 'bat': 'sh', 'cmd': 'sh'}
 
 
@@ -39,6 +41,26 @@ def kill_why(text, ps=False, cwd=''):
         return str(e)
     except RecursionError:   # nested past what can be read: no answer
         return ''
+    return ''
+
+
+def _box_pipe(flat):
+    """The container tool whose list is piped into its own rm / stop / kill, a while loop's body included; '' none."""
+    at = 0
+    while m := _BOX_LIST.search(flat, at):
+        end = _PIPE_END.search(flat, m.end())
+        at = end.start() if end else len(flat)
+        if loop := re.compile(r'\|&?\s*while\b').search(flat, m.end(), at):
+            n, at = 0, len(flat)
+            for d in _LOOP.finditer(flat, loop.end()):
+                n += 1 if d[1] == 'do' else -1
+                if n <= 0:
+                    at = d.end()
+                    break
+        pipe = flat.find('|', m.end(), at)
+        if pipe > 0 and _BOX_END.search(flat, pipe, at):
+            return m[1]
+        at = max(at, m.end())
     return ''
 
 
@@ -97,8 +119,8 @@ class _Call:
         t = inner.strip()
         if m := re.fullmatch(r'cat\s+"?/proc/([^/\s"]+)/winpid"?(\s+2>\S+)?', t):
             return self.own(m[1])
-        if m := re.fullmatch(r'(?s)ps\s+-p\s+(\S+)(\s.*)?', t):
-            return self.own(m[1])
+        if m := re.fullmatch(r"""ps\s+-p\s+(\S+)(?:\s+-o\s+(pid)=|(?:\s+2>\S+)?\s*\|\s*(?:tail\s+\S+(?:\s+\+?\d+)?\s*\|\s*)?awk\s+'[^'$]*\$(\d)[^'$]*')""", t):   # its pid ($1) or winpid ($4), never the parent's
+            return (m[3] == '4' if win else m[2] or m[3] == '1') and self.own(m[1])
         if win:
             return False
         if re.fullmatch(r'jobs\s+-\w*p\w*(\s+%?\w+)*', t) or re.search(r'&\s*echo\s+"?\$!"?$', t):
@@ -124,8 +146,8 @@ class _Call:
             self.heredoc(head, tail, body)
         text, inner = self.cut_subs(text)
         flat = re.sub(QUOTED_RX, '""', text)
-        if m := _BOX_PIPE.search(flat):
-            raise _Foreign(f'{m[1]} ends every container a list prints, other sessions\' too')
+        if box := _box_pipe(flat):
+            raise _Foreign(f'{box} ends every container a list prints, other sessions\' too')
         for m in re.finditer(r'''(?:^|[\s;&|({])(\w+)(?:\[[^\]\s]*\])?\+?=(\([^)]*\)|(?:"[^"]*"|'[^']*'|[^\s;&|"'])*)''', text):
             self.binds.setdefault(m[1], []).append(m[2])
         for m in re.finditer(r'\bfor\s+(\w+)\s+in\s+([^;\n]*)', text):
@@ -133,21 +155,26 @@ class _Call:
         for m in re.finditer(r'\b(?:read|mapfile|readarray)\s+((?:-\w+\s+)*)([\w \t]+)', flat):
             for name in m[2].split():
                 self.binds.setdefault(name, []).append('?')
-        for name in set(re.findall(r'(?:^|[\s;&])([\w-]+)\s*\(\)\s*\{', flat) + re.findall(r'\bfunction\s+([\w-]+)', flat)):
-            for m in re.finditer(r'(?:^|[;&|({\n]|\b(?:then|do|else)\b)[ \t]*' + re.escape(name) + r'[ \t]+([^;&|)\n{(]+)', text):
-                for k, x in enumerate(bash_words(_RED.sub(' ', m[1])), 1):
+        funcs = set(re.findall(r'(?:^|[\s;&])([\w-]+)\s*\(\)\s*\{', flat) + re.findall(r'\bfunction\s+([\w-]+)', flat))
+        for m in re.finditer(r'(?:^|[;&|({\n!]|\b(?:then|do|else|if|elif|while|until|time)\b)(?=[ \t]*([\w-]+)[ \t]+([^;&|)\n{(]+))', text) if funcs else ():
+            if m[1] in funcs:
+                for k, x in enumerate(bash_words(_RED.sub(' ', m[2])), 1):
                     self.binds.setdefault(str(k), []).append(x)
                     self.binds.setdefault('@', []).append(x)
-        text = re.sub(QUOTED_RX + r'|((?<![\w$])\w+\+?=)\([^)]*\)', lambda m: m[1] or m[0], text)   # an array's words run nothing
+        text = re.sub(QUOTED_RX + r'|((?<![\w$])\w+\+?=)\((?:' + QUOTED_RX + r'|[^()"\'])*\)', lambda m: m[1] or m[0], text)   # an array's words run nothing
         if 'esac' in text:   # nor do a case's patterns
             text = re.sub(r';[;&]&?\s*(?!esac)' + _ARM, ' ;; ', re.sub(r'\bcase\s+(?:"[^"]*"|\S+)\s+in\s+' + _ARM, ' ', text))
         for sub in inner:
             self.child('sh', sub)
         from crafty.lib.guard_basetools import split_shell_statements
-        for st in split_shell_statements(text, 'Bash'):
+        sts = split_shell_statements(text, 'Bash')
+        for st in sts:
             for i, c in enumerate(st):
                 c = re.sub(r'''^(case\s.*?\sin\s+)?\(?[\w.*?|"'-]+\)\s+(?=\S)''', '', c)   # a case arm
                 self.command(bash_words(c), c, st[:i])
+        for name in list(self.top.docs):   # run another way: cat s.sh | sh, F=s.sh; sh $F, cp s.sh t.sh; sh t.sh
+            if any(name in c for st in sts for c in st if not _READS.match(' | '.join(st))):
+                self.script(name)
 
     def heredoc(self, head, tail, body):
         """A heredoc fed to an interpreter, or written to a script (script() reads it when this call runs it)."""
@@ -156,19 +183,23 @@ class _Call:
             lang = _LANG.get(m[2].lower())
             self.seen.add(self.full(m[1]))   # the file on disk is the old one
             if lang:
-                self.top.docs[name] = (lang, body)
+                self.top.docs.setdefault(name, []).append((lang, body))
             return
         for part in (re.split(r'[|;&]', head)[-1], *tail.split('|')[1:]):
             w = [re.sub(r'\.exe$', '', re.split(r'[\\/]', x)[-1].lower()) for x in bash_words(_RED.sub(' ', part))]
             at = next((k for k, x in enumerate(w) if re.fullmatch(r'python[\d.]*|py|node|bash|sh|zsh|dash|pwsh|powershell', x)), None)   # ref-ok: interpreters a typed command may feed
-            if w[:1] == ['ssh']:
-                self.child('sh', body)
+            if w[:1] == ['ssh'] and at is None:   # only a login shell reads the text as commands
+                w, k = bash_words(_RED.sub(' ', re.sub(QUOTED_RX, 'x', part))), 1
+                while k < len(w) and w[k].startswith('-'):
+                    k += 2 if re.fullmatch(r'-[bcDEeFIiJLlmOopQRSWw]', w[k]) else 1
+                if len(w) <= k + 1:
+                    self.child('sh', body)
             elif at is not None and ([x for x in w[at + 1:] if x == '-' or not x.startswith('-') and x != 'utf8'] or ['-'])[0] == '-':
                 self.child(_lang_of(w[at]), body)
 
     def cut_subs(self, text):
         """The text with each live $(...) and `...` as a mark, and what those run."""
-        out, i, q, new = [], 0, '', []
+        out, i, q, new, dead = [], 0, '', [], False   # dead: a $( never closed: a syntax error, nothing after it runs
         while i < len(text):
             ch = text[i]
             if ch == '\\' and q != "'":
@@ -181,8 +212,9 @@ class _Call:
             if q != "'" and ch == '`':
                 end = text.find('`', i + 1)
                 inner = text[i + 1:end]
-            elif q != "'" and text.startswith('$(', i) and not text.startswith('$((', i):
+            elif q != "'" and text.startswith('$(', i) and not text.startswith('$((', i) and not dead:
                 end = _close(text, i + 1)
+                dead = end < 0
                 inner = text[i + 2:end]
             if end > 0:
                 n = len(self.subs)
@@ -197,7 +229,7 @@ class _Call:
 
     def command(self, w, raw='', before=()):
         """Check one command's words; before: the pipeline's earlier commands."""
-        w, fed = list(w), False
+        w, fed = bash_words(_RED.sub(' ', raw)) if raw and 'xargs' in w else list(w), False
         while w:
             x = w[0]
             if re.fullmatch(r'do|then|else|elif|if|while|until|function|!|\{|\(|&', x) or re.match(r'\w+\+?=', x) or w[1:2] == ['{']:   # name() { ...
@@ -231,7 +263,7 @@ class _Call:
                 k = bash_words(_RED.sub(' ', re.sub(r'^[\s({]+', '', raw)))
                 av = [a.rstrip(')') for a in k[k.index(w[0]) + 1:]] if w[0] in k else av
             self.kill(lf, [a for a in av if a not in ('}', ')', '')], before if fed else None)
-        elif '--help' in av:
+        elif '--help' in av and lf in ('npx', 'pnpx', 'bunx', 'fuser', 'kill-port', 'pskill', 'docker', 'podman', 'nerdctl'):
             return
         elif lf == 'pskill' or lf == 'fuser' and any(re.match(r'-\w*k|--kill', a) for a in av) or lf == 'kill-port' or lf in ('npx', 'pnpx', 'bunx') and any(
                 re.match(r'(fkill|kill-port)(-cli)?(@|$)', a) for a in av[:3]):
@@ -283,10 +315,9 @@ class _Call:
                     self.child('sh', ' '.join(src[1:]))
                 elif re.search(r'\b(p?kill|killall|taskkill)\b', ' '.join(before)):   # arch-ok: matches agents' commands, runs none
                     raise _Foreign('kill lines piped into a shell end every pid a list prints, other sessions\' too')
-            elif lang == 'sh' and '-n' in av or 'py_compile' in av:
-                return   # a syntax check runs nothing
             elif f := next((a for a in av if re.search(r'\.\w+$', a) and not a.startswith('-')), ''):
-                self.script(f, lang)
+                if not {'-n', 'py_compile'} & set(av[:av.index(f)]):   # a syntax check runs nothing
+                    self.script(f, lang)
         elif re.search(r'\.(sh|ps1|bat|cmd|py)$', w[0], re.I):
             self.script(w[0])
 
@@ -336,11 +367,17 @@ class _Call:
         if av[k:k + 1] and av[k] in ('rm', 'stop', 'kill', 'restart', 'pause') and any(self.listed(a) for a in av[k + 1:]):
             raise _Foreign(f'{lf} {av[k]} ends every container a list prints, other sessions\' too')
 
-    def listed(self, word, hops=4):
+    def listed(self, word, seen=None):
         """True when a word comes from a container list."""
         if any(_BOX_LIST.search(self.subs[int(n)]) for n in re.findall(r'\x01(\d+)\x01', word)):
             return True
-        return hops > 0 and any(self.listed(v, hops - 1) for name in re.findall(r'\$\{?(\w+)', word) for v in self.binds.get(name) or ())
+        seen = set() if seen is None else seen   # each name once: A="$A x" many times stays linear
+        for name in re.findall(r'\$\{?(\w+)', word):
+            if name not in seen:
+                seen.add(name)
+                if any(self.listed(v, seen) for v in self.binds.get(name) or ()):
+                    return True
+        return False
 
     def show(self, word):
         """The word as typed (a substitution mark written out)."""
@@ -358,8 +395,9 @@ class _Call:
     def script(self, f, lang=''):
         """An agent's own script file (its work folder, a temp folder); a repo's or the kit's scripts are reviewed code."""
         path = self.full(f)
-        if doc := self.top.docs.pop(path.rsplit('/', 1)[-1], None):
-            self.child(*doc)
+        if docs := self.top.docs.pop(path.rsplit('/', 1)[-1], None):
+            for doc in docs:   # written twice or in two folders: each body
+                self.child(*doc)
             return
         own = re.search(r'(?i)/work/(agents|qa-runs)/|/scratchpad/', path) or path.lower().startswith(tempfile.gettempdir().replace('\\', '/').lower() + '/')   # arch-ok: an agent's script there is read
         kit = paths.KIT_DIR.replace('\\', '/').lower() + '/kitlib/'
@@ -383,7 +421,14 @@ class _Call:
     # ---- ps text: names, filters, objects from a process list
     def ps_text(self, text):
         """Check the text of a ps command or script."""
-        self.text = text = re.sub(_HS_RX, '""', re.sub(r'`\r?\n\s*', ' ', re.sub(r'(?i)\$(script|global|local|private):', '$', text)))   # one line per command, a here-string is data
+        def hs(m):   # a here-string is data, but not when a shell gets it
+            taker = r'(powershell|pwsh|iex|Invoke-Expression)\b'   # ref-ok: a typed launcher
+            line = m.string[m.string.rfind('\n', 0, m.start()) + 1:m.start()]
+            if re.search(r'(?i)\b' + taker + r'[^|;]*$', line) or re.compile(r'(?i)\s*\|\s*' + taker).match(m.string, m.end()):
+                self.child('ps', m[0][2:-2])
+            return '""'
+        text = re.sub(r'`\r?\n\s*', ' ', re.sub(r'(?i)\$(script|global|local|private):', '$', text))   # one line per command
+        self.text = text = re.sub(_HS_RX, hs, text) if re.search(r'''\n['"]@''', text) else text   # none closed: nothing to scan for
         code = re.sub(r'(?m)(^|\s)#[^\n]*', r'\1', text)
         flat = re.sub(QUOTED_RX, '""', code)
         binds = {}
@@ -431,8 +476,8 @@ class _Call:
                 ids = src if len(src) == 1 else ['']
             if ids and not all(own(x) for x in ids):
                 raise _Foreign(f'{m[2]} {" ".join(ids).strip()[:80]} ends a process this call did not start')
-        if m := _BOX_PIPE.search(flat):
-            raise _Foreign(f'{m[1]} ends every container a list prints, other sessions\' too')
+        if box := _box_pipe(flat):
+            raise _Foreign(f'{box} ends every container a list prints, other sessions\' too')
         if re.search(r'(?i)' + _BOX + r'(rm|stop|kill|restart|pause)\b[^;|\n]*\(\s*' + _BOX + r'(ps|ls|list)\b', flat):
             raise _Foreign('docker ends every container a list prints, other sessions\' too')
         for m in re.finditer(r'(?i)' + _BOX + r'(?:rm|stop|kill|restart|pause)\b([^;|\n]*)', flat):
@@ -459,14 +504,17 @@ class _Call:
     def node(self, text):
         """Check a node program: a pid typed in or taken from a process list, a shell command that ends by name."""
         ran = re.compile(r"""\b(?:exec|execFile|spawn)(?:Sync)?\(\s*(['"`])(.*?)(?<!\\)\1(?:\s*\+\s*([\w.$]+))?""", re.S)
-        lists = 'argv' in text or any(_PS_LIST.search(m[2]) for m in ran.finditer(text))
+        lists = any(_PS_LIST.search(m[2]) for m in ran.finditer(text))
         held = set(re.findall(r'\b(\w+)\s*=\s*[\w.$\[\]]*\.pid\b', text))   # const pid = child.pid
-        typed = set(re.findall(r'\b(\w+)\s*=\s*\d+\b', text)) - held
+        typed = (set(re.findall(r'\b(\w+)\s*=\s*\d+\b', text)) - set(re.findall(r'\b(\w+)\s*=(?![=>])\s*(?![\s\d])', text))   # let pid = 0; pid = start()
+                 | set(re.findall(r'\b(\w+)\s*=(?![=>])[^;\n=]*\bargv\b', text))) - held
 
         def pid(name):   # as in Python: foreign when typed or when the program reads a process list
             name = name.strip()
-            return OWN if name.endswith('.pid') or name in held or name not in typed and not lists else '$_foreign'
-        for m in re.finditer(r'\bprocess\.kill\(\s*-?\s*(\d+|[^,()\s]+)\s*(,\s*0\s*\))?', text):
+            return OWN if re.search(r'\.pid\b', name) or name in held or name not in typed and 'argv' not in name and not lists else '$_foreign'
+        if re.search(r'\bprocess\.kill\([^;\n,]*\bargv\b', text):
+            raise _Foreign('process.kill of a typed pid ends a pid this program did not start')
+        for m in re.finditer(r'\bprocess\.kill\(\s*(?:-\s*)?(\d+|[^,()\s]+)\s*(,\s*0\s*\))?', text):
             if not m[2] and (m[1].isdigit() or pid(m[1]) != OWN):
                 raise _Foreign(f'process.kill({m[1][:40]}) ends a pid this program did not start')
         for m in ran.finditer(text):
@@ -582,17 +630,21 @@ class _Py:
             if top:
                 self.busy.clear()
 
-    def typed(self, e, hops=4):
+    def typed(self, e, hops=40, seen=None):
         """True for a pid written as a number or taken from the command line."""
+        seen = set() if seen is None else seen
+        if id(e) in seen:
+            return False
+        seen.add(id(e))
         if isinstance(e, ast.Constant):
             return isinstance(e.value, int) and e.value > 0 or isinstance(e.value, str) and e.value.isdigit()
         if isinstance(e, (ast.Tuple, ast.List, ast.Set)):
-            return any(self.typed(x, hops) for x in e.elts)
+            return any(self.typed(x, hops, seen) for x in e.elts)
         if isinstance(e, ast.Call) and _leaf(e.func) in ('int', 'str') and e.args:
-            return self.typed(e.args[0], hops)
+            return self.typed(e.args[0], hops, seen)
         if any(isinstance(n, ast.Attribute) and n.attr == 'argv' for n in ast.walk(e)):
             return True
-        return isinstance(e, ast.Name) and hops > 0 and any(self.typed(v, hops - 1) for v in self.values(e))
+        return isinstance(e, ast.Name) and hops > 0 and any(self.typed(v, hops - 1, seen) for v in self.values(e))
 
     def foreign(self, e):
         """True for a pid this program did not start."""

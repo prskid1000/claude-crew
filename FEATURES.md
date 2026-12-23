@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-54 Guard ·
-  L56-67 Notes, resources, dashboard and adapters · L69-75 Roles · L77-85 Modes · L87-182 Switches ·
-  L184-202 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-55 Guard ·
+  L57-68 Notes, resources, dashboard and adapters · L70-76 Roles · L78-86 Modes · L88-183 Switches ·
+  L185-203 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
