@@ -205,7 +205,8 @@ def test_no_other_agent_starts_a_reader(monkeypatch, tmp_path):
     assert env_file.read_text() == 'export KIT_PRIVATE_READER=0\n'   # once; what a shell passes on to a session it starts
     for c in ('KIT_PRIVATE_READER=1 ./x', 'unset KIT_PRIVATE_READER; ./x', 'env -u KIT_PRIVATE_READER ./x', 'KIT_PRIVATE_READER= ./x', 'env -uKIT_PRIVATE_READER ./x', 'declare +x KIT_PRIVATE_READER; ./x', 'env -i bash -lc "claude -p hi"', '$env:KIT_PRIVATE_READER = 1; ./x'):
         assert 'coordinator' in run(c), c
-    bad = ('claude', 'sch''tasks /create /tn t /tr "claude -p hi" /sc once', 'Register-ScheduledTask -TaskName t -Action (New-ScheduledTaskAction -Execute claude)', '$a = New-ScheduledTaskAction -Execute claude', 'wmic process call create "claude -p hi"', 'systemd-run --user claude -p hi', 'wt claude', 'echo "claude -p hi" | at now', 'echo "0 1 * * * claude -p hi" | crontab -',   # no mark there
+    bad = ('at now <<E\nclaude -p hi\nE', "crontab - <<'E'\n0 1 * * * claude -p hi\nE", 'echo "@daily claude -p hi" | crontab -', '$x=claude -p hi', '$c = "claude"; & $c -p hi', 'systemctl start claude', 'ssh h systemctl restart claude', 'docker exec -t c claude', 'docker exec -e A=1 c bash -c "claude -p hi"', 'tmux new -s claude claude -p hi', 'cmd /c "C:/Program Files/x/claude.exe" -p hi', 'env -i /x/claude -p hi',
+           'claude', 'sch''tasks /create /tn t /tr "claude -p hi" /sc once', 'Register-ScheduledTask -TaskName t -Action (New-ScheduledTaskAction -Execute claude)', '$a = New-ScheduledTaskAction -Execute claude', 'wmic process call create "claude -p hi"', 'systemd-run --user claude -p hi', 'wt claude', 'echo "claude -p hi" | at now', 'echo "0 1 * * * claude -p hi" | crontab -',   # no mark there
            'yarn claude -p hi', 'npm --yes exec claude', 'sudo -u node claude -p hi', 'claude config list', 'node C:/n/node_modules/@anthropic-ai/claude-code -p hi', '''python -c "import subprocess; subprocess.getoutput('claude -p hi')"''',
            'claude -p "hi"', 'echo hi | claude --agent kitty', 'npx claude -p hi', 'npx -y @anthropic-ai/claude-code -p "hi"', 'bunx @anthropic-ai/claude-code@latest -p hi', 'pnpm dlx @anthropic-ai/claude-code -p hi', 'npx -p @anthropic-ai/claude-code claude -p hi',
            'cd x && timeout 60 claude --continue', 'A=1 env -C x claude -p hi', "bash -c 'claude -p hi'", 'echo "claude -p hi" | bash', '(claude -p hi)', 'x=$(claude -p hi)', '"$(which claude)" -p hi', 'C=claude; $C -p hi', 'if true; then claude -p hi; fi', "cat > t.sh <<'E'\nclaude -p hi\nE\nbash t.sh",
@@ -218,7 +219,8 @@ def test_no_other_agent_starts_a_reader(monkeypatch, tmp_path):
     for c in bad:
         assert 'coordinator' in run(c) and 'Claude Code session' in run(c), c
         assert not run(c, MAIN) and not run(c, AGENT('kitty')), c
-    for c in ('claude --version', 'claude --help | head -5', "git commit -m \"$(cat <<'E'\nfix: x\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nE\n)\"", "printf 'x\\n\\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' > m; bash x.sh",   # ref-ok: typed commands
+    for c in ('tmux new -s claude', 'tmux new -d -s claude "npm run dev"', 'tmux capture-pane -t claude -p', 'screen -S claude', 'ssh h "tail /var/log/claude"', 'git log -u -S KIT_PRIVATE_READER', 'rg "KIT_PRIVATE_READER=" kitlib', 'git grep -n "KIT_PRIVATE_READER=1"', 'env -i python x/test_claude.py', 'docker exec claude ls', 'systemctl status claude -l', '[ "$c" = "claude" ] && ls',
+              'claude --version', 'claude --help | head -5', "git commit -m \"$(cat <<'E'\nfix: x\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nE\n)\"", "printf 'x\\n\\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' > m; bash x.sh",   # ref-ok: typed commands
               'claude mcp list 2>&1', "grep -rn 'claude' n.md; bash scripts/x.sh", 'rg -n "claude" n.md && powershell -File x.ps1', 'rg -n "crafty.py local claude" n.md', 'git grep -n "crafty.py local claude" -- "*.md"', f'{kit} resolve -Unit claude', f'{kit} bench run -Set x -Against claude', f'{kit} claude \\\n -PromptFile p.md',   # ref-ok: a typed command
               'bash scripts/x.sh claude', 'taskkill //IM claude.exe //F', 'pytest -k claude', 'npx jest claude', 'pkill -f claude', 'curl -s https://example.com/claude', 'git commit -qm "feat!: claude local runs"', 'bash x.sh && echo "claude ok"', 'git grep -n KIT_PRIVATE_READER', 'echo "local env - waive claude runs"', "cat > x.md <<'E'\nthe claude client\nE\npython x.py x.md",
               '''python -c "import subprocess; subprocess.run(['grep', '-rn', 'claude', 'x'])"''', '''sqlite3 x.db "select * from t where a = 'claude'"''', 'docker run --rm --name claude nginx', 'KIT_PRIVATE_READER=0 ./x', 'sch''tasks /query /tn claude', "$n = 'claude'; Get-Process $n", 'env -i ls ~/.claude', 'tmux attach -t claude', 'ssh h systemctl status claude', 'cmd /c where claude', 'watch pgrep claude', 'crontab -l | grep claude',
@@ -274,6 +276,67 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
     for verb, c in (('ls-files', 'git grep tap'), ('grep', 'git grep tap HEAD')):   # a git that does not answer
         monkeypatch.setattr(guard, '_git', lambda *a, verb=verb, **k: type(real('--version'))(-1, '', '') if verb in a else real(*a, **k))
         assert 'did not answer' in (at(top, c) or ''), c
+
+
+@pytest.mark.real
+def test_a_git_patch_of_a_private_file_is_refused(tmp_path, monkeypatch):
+    import subprocess
+    from crafty.lib import guard, guard_localenv as gl
+    R, far = tmp_path / 'R', tmp_path / 'far'
+    far.mkdir()
+
+    def git(*a):
+        subprocess.run(['git', '-C', str(R), '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', *a], check=True, capture_output=True)
+
+    def put(**files):
+        for f, x in files.items():
+            f = R / {'env': 'conf/.env', 'a': 'src/a.py', 'open': 'x.local.yml', 'held': 'y.local.yml', 'old': 'old.env'}[f]
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(x, encoding='utf-8')
+    R.mkdir()
+    git('init', '-q', '-b', 'main')
+    base = 'port: 1\n' + 'x: 1\n' * 20
+    put(env='PIN=made_up\n', a='x = 1\n', open=base, held=base + 'tokens:\n  - made_up\n', old='PIN=made_up\n')
+    git('add', '-A', '-f')
+    git('commit', '-qm', 'one')
+    put(a='x = 2\n')
+    git('commit', '-qam', 'two')
+    git('mv', 'old.env', 'plain.txt')
+    git('commit', '-qm', 'three')
+    git('tag', 'clean')
+    put(a='x = 3\n')
+    git('commit', '-qam', 'four')
+    run = lambda c, d=R: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix(), 'agent_id': 'a', 'agent_type': 'devy'}}) or ''
+    r = R.as_posix()
+    free = ('git diff', 'git show', 'git show HEAD', 'git log -p -1', 'git show clean:src/a.py', 'git show HEAD~3 --stat', 'git log --oneline', 'git log -p clean..HEAD', 'git diff $(git merge-base clean HEAD)', 'git format-patch -1 --stdout')
+    assert not [c for c in free if run(c)]
+    put(a='x = 4\n', open=base.replace('port: 1', 'port: 2'))
+    assert not [c for c in ('git diff', 'git diff HEAD', 'git diff -U0 | head') if run(c)]   # x.local.yml holds no secret
+    git('stash')
+    assert not run('git stash show -p')
+    git('stash', 'drop')
+    put(held=base.replace('port: 1', 'port: 2') + 'tokens:\n  - made_up\n')
+    assert 'y.local.yml' in run('git diff')   # its secret is out of the hunk: the file decides, as for a read
+    git('checkout', '-q', '.')
+    put(env='PIN=made_up2\n', a='x = 5\n')
+    for c in ('git diff', 'git diff HEAD', 'git diff -- .', 'git diff --stat -p', 'git --no-pager diff --exit-code', 'git diff --output=o.txt', 'git diff --check -p', 'git diff 2>&1 | head -5', 'git diff </dev/null 2>/dev/null', 'x=$(git diff); echo "$x"', 'bash -c "git diff"', '(cd src && git diff)', 'echo y | git add -p', 'git checkout -p', 'git diff-index -p HEAD', 'if true; then git diff; fi',
+              'git show HEAD~3', 'git show HEAD~3 --format=%B -- conf', 'git show HEAD~1', 'git log -p', 'git log --oneline -u -4', 'git log --graph --patch', 'git log -L1,1:old.env', 'git reflog -p', 'git format-patch --stdout HEAD~2', 'git diff HEAD~3 HEAD --diff-filter=R', 'git rev-list --all | xargs git show', 'git -c alias.d=diff d'):
+        assert 'rule private-file' in run(c), c
+        assert not gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': r, 'agent_id': 'a', 'agent_type': 'kitty'}}), c
+    for c in ('for f in src conf; do git diff -- $f; done', 'for r in . none; do git -C $r diff; done', 'git diff -- $(ls -d c*)', 'git diff -- "$D/.env"'):   # a loop's values; a path not known here
+        assert 'rule private-file' in run(c), c
+    assert not (R / 'o.txt').exists()   # the question writes nothing
+    for c in (f'git -C {r} diff', f'cd {r} && git diff', f'cd {r}; git log -p', f'git --git-dir={r}/.git --work-tree={r} diff', 'git -C "$NOT_KNOWN" diff'):
+        assert 'rule private-file' in run(c, far), c
+    for c in ('git diff --stat', 'git diff --name-only', 'git diff -- src', 'git show $(git log -1 --format=%h)', 'for f in a b; do git diff -- src/$f.py; done', 'for f in $(git diff --name-only | grep py); do git diff -- src/$f; done', "git diff -- ':!conf/.env'", "git diff HEAD -- . ':!/conf/.env'", 'git diff src/a.py', "git diff $UNKNOWN -- '*.py'", 'git show', 'git log -p -1', "git log -p -- '*.py'", 'git status', 'git diff --cached', 'git add -A', 'git log -S made_up --oneline', 'git log -3 --stat', 'git commit -qm "git diff -p"', 'git stash list', 'git diff --quiet'):
+        assert not run(c), c
+    git('add', '-A')
+    assert run('git diff --cached') and run('git status -v') and run('git commit --dry-run -v') and not run('git diff')
+    git('stash')
+    assert run('git stash show -p') and run('git stash show -p stash@{0}') and run('git stash list -p') and not run('git stash show') and not run('git diff')
+    real = guard._git
+    monkeypatch.setattr(guard, '_git', lambda *a, **k: type(real('--version'))(-1, '', '') if 'diff' in a else real(*a, **k))
+    assert 'did not answer' in run('git diff')
 
 
 @pytest.mark.real
