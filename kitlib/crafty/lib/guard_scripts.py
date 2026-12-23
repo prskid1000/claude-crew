@@ -307,8 +307,8 @@ def check_script_faults(a, verb=None):
         if (is_bash and s_at >= 0 and re.match(r'^(python[\d.]*|py)$', leaf) and 'timeout' in [w.lower() for w in words[:wi]]
                 and 'time' not in [w.lower() for w in words[:wi]]   # VAR=1 time ...: bash no longer reads time as its keyword
                 and '-u' not in words[wi + 1:] and not any(w.startswith('PYTHONUNBUFFERED=1') for w in words[:wi])
-                and not re.search(r'\bexport\b[^;\n]*\bPYTHONUNBUFFERED=1', raw)):   # this segment's own or an exported one
-            jv_ed.append((s_at, 0, 'PYTHONUNBUFFERED=1 ', 'a python that timeout stops loses what it printed but not yet wrote out: PYTHONUNBUFFERED=1 keeps it (script-fault timeout-silent)'))
+                and not re.search(r'\bexport\b[^;\n]*\bPYTHONUNBUFFERED=1', raw) and ((kw := next(k for k, w in enumerate(words) if w not in ('do', 'then'))) == 0 or (ub_at := cmd_word_at(seg, kw, s_at, st)))):   # this segment's own or an exported one; past a do / then (before them no command: script-fault sh-quote)
+            jv_ed.append((ub_at[0] if kw else s_at, 0, 'PYTHONUNBUFFERED=1 ', 'a python that timeout stops loses what it printed but not yet wrote out: PYTHONUNBUFFERED=1 keeps it (script-fault timeout-silent)'))
         # pyflakes - opens a file named '-' (faults 12-21..22: 3 agents' git show | python -m pyflakes -): with no file word it reads stdin
         pf = next((k for k in range(wi, len(words) - 1) if words[k] == 'pyflakes' and (k == wi or (words[k - 1] == '-m' and re.match(r'^(python[\d.]*|py)$', leaf)))), -1) if is_bash and s_at >= 0 else -1
         if pf >= 0 and (dk := next((k for k in range(pf + 1, len(words)) if words[k] == '-'), -1)) > 0 and (cw := cmd_word_at(seg, dk, s_at, st)):
