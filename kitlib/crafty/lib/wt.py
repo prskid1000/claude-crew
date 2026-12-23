@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-589 verb · L592-713 remove
+Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-722 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -403,6 +403,14 @@ def pick_mismatch(d, src, base, conflicts=()):
             and not (f in cf and f in a and f in b and heads(a[f]) == heads(b[f]) and adds_only(a[f]) and adds_only(b[f]) and added(a[f]) == added(b[f]))]
 
 
+def _again(o, stage, msg):
+    """The flags of this commit call, for the agent that repeats it after a cut."""
+    has = (('Paths', ','.join(stage)), ('MessageFile', o.message_file), ('Message', '' if o.message_file else (o.message or '')[:600]), ('Spec', o.spec), ('ScopeOk', o.scope_ok),
+           ('ProseOk', o.prose_ok), ('ExactPick', o.exact_pick), ('Decision', o.decision), ('Conflicts', o.conflicts), ('Next', o.next))
+    flags = ''.join(f' -{k} "{v}"' for k, v in has if v) + ' -NoStage' * bool(o.no_stage) + ' -AllowEmpty' * bool(o.allow_empty)
+    return flags if o.message else f'{flags} ({msg.strip().splitlines()[0][:100]})'
+
+
 def _commit(o):
     from _kit.config import setting, split_list
     from _kit.os_ import prose_check
@@ -516,7 +524,7 @@ def _commit(o):
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
     row = work.caller(agent=o.agent, dir=d)
-    work.note(row, doing=f"wt commit -Dir {d}{f' -MessageFile {o.message_file}' if o.message_file else ''} ({msg.strip().splitlines()[0][:100]}), HEAD was {_out(git(d, 'rev-parse', '--short', 'HEAD'))}")
+    work.note(row, doing=f"wt commit -Dir {d}{_again(o, stage, msg)}, HEAD was {_out(git(d, 'rev-parse', '--short', 'HEAD'))}")
     set_commit_env()   # the process exits after the commit
     nh = ''
     if src:   # hooks off for this commit only: an empty hooks folder, gone after it
@@ -547,7 +555,8 @@ def _commit(o):
     if r.code:
         work.note(row, doing='')
     elif (w := work.note(row, 'commit', _out(git(d, 'rev-parse', '--short', 'HEAD')), msg.strip().splitlines()[0],
-                         {'worktree': d, 'branch': _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}, o.next, doing='')):
+                         {'worktree': d, 'branch': _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}, o.next, revive=False, doing='')):
+        work.note_kit(row['unit'], 'commit', _out(git(d, 'rev-parse', '--short', 'HEAD')), msg.strip().splitlines()[0])   # its agent ended meanwhile: the key of the next one stays good
         print(w)
     return rc
 

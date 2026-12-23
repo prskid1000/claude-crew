@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-94 record · L97-210 claims · L213-308 verbs · L311-329 place"""
+Sections: L20-94 record · L97-210 claims · L213-309 verbs · L312-330 place"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -189,16 +189,16 @@ def join_unit(key, agent, session='', name='', step='', attempt=0):
 
 
 @contextlib.contextmanager
-def change(key):
+def change(key, revive=True):
     """with change(key) as rec: the record under the lock, saved at the end; Held when the key is not the live claim's, so a replaced agent
-    writes nothing. An error in the block saves nothing. Keep the block short: every unit waits for it."""
+    writes nothing; revive=False: not when its agent has ended either. An error in the block saves nothing. Keep the block short: every unit waits for it."""
     unit, role, n, token = parse_key(key)
     if not n:
         raise Held(f'{key}: a write names its claim, <unit>#<n>-<token>')
     with _lock():
         rec = read(unit) or {}
         c = (rec.get('claims') or {}).get(role) or {}
-        if role == 'work' and (n, token) == tuple((rec.get('last') or {}).get(k) for k in ('n', 'token')) and c.get('state') in ('reserved', 'ended'):
+        if revive and role == 'work' and (n, token) == tuple((rec.get('last') or {}).get(k) for k in ('n', 'token')) and c.get('state') in ('reserved', 'ended'):
             c = rec['claims'][role] = {**rec['last'], 'state': 'live'}   # nobody joined since: its verb proves it works; a key printed meanwhile is void
             rec.pop('done', None)
         if (n, token) != (c.get('n'), c.get('token')) or c.get('state') != 'live':
@@ -228,18 +228,19 @@ def caller(session='', agent='', run='', dir=''):
     return max(hit, key=lambda r: str(r.get('beat') or ''), default={})
 
 
-def note(row, part='', proof='', result='', place=None, next_='', gone='', **now):
+def note(row, part='', proof='', result='', place=None, next_='', gone='', revive=True, **now):
     """Write a finished part, the place and the next step into the unit of this board row -> '' or why nothing was written. Never raises: the
     verb has done its work, and row and checkpoint hold it too."""
     if not (row or {}).get('unit'):
         return ''
     try:
-        with change(row['unit']) as rec:
+        with change(row['unit'], revive) as rec:
             h, c = proc.holder(), rec['claims']['work']
             if h.get('holderPid') and (h['holderPid'], h['holderStart']) != (c.get('pid'), c.get('start')) and not proc.pid_alive(c.get('pid'), c.get('start') or None):
                 c.update(pid=h['holderPid'], start=h['holderStart'])   # its session was started again
             if part:
                 add_part(rec, part, proof, result)
+                (rec.get('now') or {}).pop('doing', None)   # its agent went on: that call has ended
             if place:
                 rec['place'] = {k: v for k, v in {**(rec.get('place') or {}), **place}.items() if v}
             at = (rec.get('place') or {}).get('worktree')

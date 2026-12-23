@@ -1,6 +1,6 @@
 """start: the owner's start word, and the answer to the one ask after a crash (crash.py). Reads each stopped or cut run's per-area
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
-Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
+Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
 Sections: L17-193 area · L196-390 run · L393-405 state · L408-543 resume · L546-639 start"""
 import datetime, glob, json, os, re, select, socket
@@ -548,7 +548,7 @@ def no_deploy(b):
     return ' Start or repeat no deploy: read what its target runs and report it.' if b.get('type') == 'opsy' else ''
 
 
-def _agent_lines(rows, mine, goal='', takeover=False):
+def _agent_lines(rows, mine, goal='', takeover=''):
     """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself (takeover: the caller ended it)."""
     from bossy.lib import orphans, units
     out, last = [], {}
@@ -560,8 +560,8 @@ def _agent_lines(rows, mine, goal='', takeover=False):
             continue
         by = [s for s in mine if stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run')))]
         covered, beat = bool(by), util.minutes_since(b.get('beat'), None, 1e9)
-        if not covered and not takeover and b.get('status') != 'left' and util.holder_alive(b) is not False and beat < util.fparam('idle.beatMinutes'):
-            out.append(f'{a} still runs: nothing to start. You ended it (TaskStop): the same call with -Takeover')
+        if not covered and a != takeover and b.get('status') != 'left' and util.holder_alive(b) is not False and beat < util.fparam('idle.beatMinutes'):
+            out.append(f'{a} still runs: nothing to start. You ended it (TaskStop): the same call with -Takeover {a}')
             continue
         if covered and b.get('status') != 'left' and util.holder_alive(b) is True and beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)):   # it may not have seen the stop
             out.append(f'{a} may still run (its last beat is {int(beat)} min old): TaskStop it first, then this call:')
@@ -577,7 +577,7 @@ def _agent_lines(rows, mine, goal='', takeover=False):
 
 
 @cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'], takeover=['Takeover'])
-def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='', takeover=False, wait: float = 0, hours: int = 168, max_seconds: int = 150):
+def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='', takeover='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
     """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
     from bossy.lib import crash, launch, units
     seen = stops.stops()
@@ -592,7 +592,7 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
     if ask:
         return crash.answer(ask, pick, word, wait=wait, max_seconds=max_seconds)
     if bool(run) + bool(task) + bool(all_) != 1:
-        print('usage: bossy.py start -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Takeover: you ended the agent] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
+        print('usage: bossy.py start -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
         return 2
     mine = [s for s in seen if all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower()))]
     crash.refresh()
@@ -632,7 +632,7 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
     crash.start_units(solo, quiet=True)
     lines = _agent_lines([b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if str(b.get('run') or '').lower() not in launched
                           and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b) and (b.get('agent'), b.get('run') or '') not in {(u['agent'], u['run']) for u in solo}
-                          and not crash.held(b.get('agent') or '', b.get('run') or '')], mine, takeover=takeover and bool(run))
+                          and not crash.held(b.get('agent') or '', b.get('run') or '')], mine, takeover=takeover)
     util.emit(lines)   # agents started one by one: no launch record names them
     if (lines or solo) and run:
         return 0

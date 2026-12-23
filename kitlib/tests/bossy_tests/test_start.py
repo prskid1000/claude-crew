@@ -339,7 +339,7 @@ def test_words_and_messages_the_ended_agent_got_reach_the_next_one(desk, capsys,
     board.board('inbox', agent='kitty-w')   # read by the agent that is cut now
     capsys.readouterr()
     assert start.start(task='abc12345') == 0 and 'kitty-w still runs' in capsys.readouterr().out
-    start.start(task='abc12345', takeover=True)   # the coordinator ended it: one call
+    start.start(task='abc12345', takeover='kitty-w')   # the coordinator ended it: one call
     key = key_of(capsys.readouterr().out)
     _, out, two = join(capsys, unit=key)
     assert 'TOLD last, newer than the order: coordinator: Drop item 2, do item 9.' in out
@@ -348,11 +348,64 @@ def test_words_and_messages_the_ended_agent_got_reach_the_next_one(desk, capsys,
     util.update_entry(osp.join(board.board_dir(), f'{two}.json'), lambda x: {**x, 'transcript': str(tx)})
     board.board('msg', from_='coordinator', to='kitty-w', text='And b.py.')   # nobody has read it
     capsys.readouterr()
-    start.start(task='abc12345', takeover=True)
+    start.start(task='abc12345', takeover='kitty-w')
     _, out, _ = join(capsys, unit=key_of(capsys.readouterr().out), agent='kitty-v')   # another id: the hook would never give it that one
-    start.start(task='abc12345', takeover=True)
+    start.start(task='abc12345', takeover='kitty-v')
     assert 'And b.py.' in join(capsys, unit=key_of(capsys.readouterr().out))[1]   # and the one after it
     assert 'TOLD Item 9 only in a.py.' in out and 'order: coordinator: And b.py.' in out and out.count('Drop item 2') == 1 and 'ORDER' not in out
+
+
+def test_no_word_of_the_coordinator_is_lost_or_told_twice(desk, capsys, tmp_path, monkeypatch):
+    from bossy.lib import supervise_report as sr
+    go = lambda agent: join(capsys, unit=key_of(units.prompt('kitty-m.kit')), agent=agent)
+
+    def msg(to, text, sec):
+        os.makedirs(osp.dirname(sr.inbox_file(to)), exist_ok=True)
+        with open(sr.inbox_file(to), 'a', encoding='utf-8') as h:
+            h.write(json.dumps({'at': f'2026-12-24T10:00:{sec:02d}.000Z', 'from': 'coordinator', 'to': to, 'kind': 'note', 'text': text, 'read': False}) + '\n')
+
+    def said(tok, *rows):
+        tx = tmp_path / f'agent-{tok}.jsonl'
+        tx.write_text('\n'.join(json.dumps({'type': 'user', 'timestamp': '2026-12-24T11:00:00.000Z', 'message': {'content': t}}) for t in rows), encoding='utf-8')
+        if tok != 'own':
+            util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, 'transcript': str(tx)})
+        return str(tx)
+    tok = join(capsys, type_='kitty', agent='kitty-m', run='kitty-m', items=['abc12345'])[2]
+    old = said(tok, 'Build it. ' + 'x' * 4000 + ' NEVER PUSH', 'No, keep item 2.')
+    msg('kitty-m', 'Drop item 2.', 1)
+    _, out, tok = go('kitty-v')
+    assert 'the order: No, keep item 2.' in out and f'the first message of {old})' in out   # the newest word last, whoever said it
+    msg('kitty-v', 'M2 for v.', 2)
+    msg('kitty-m', 'M3 for m. ' + 'y' * 1600, 3)
+    _, out, tok = go('kitty-v')   # M2 is unread and its own: the hook gives it
+    assert 'M2 for v.' not in out and '(cut: whole in' in out and 'M2 for v.' in ' '.join(ctx_hook.inbox_lines(work.row(tok), board.board_dir()))
+    said(tok, 'Only a.py.\n' + units.prompt('kitty-m.kit'))
+    _, out, tok = go('kitty-m')
+    assert all(x in out for x in ('M2 for v.', 'Only a.py.', '(older ones) not shown')) and not ctx_hook.inbox_lines(work.row(tok), board.board_dir())   # M3 is told once
+    monkeypatch.setattr(units, 'own_transcript', lambda *a: said('own', units.prompt('kitty-m.kit')))
+    join(capsys, type_='kitty', agent='kitty-m', run='kitty-m', resume=True)
+    assert work.read('kitty-m.kit')['order'].startswith('Build it.')   # its start line is no order
+    monkeypatch.setattr(units, 'own_transcript', lambda *a: said('own', 'A new order.'))
+    join(capsys, type_='kitty', agent='kitty-m', run='kitty-m', resume=True)
+    rec = work.read('kitty-m.kit')
+    assert rec['order'] == 'A new order.' and rec['told'][-1].startswith('(order before) Build it.') and 'last, newer' not in '\n'.join(units.place_lines(rec, 'kitty-m.kit'))
+
+
+def test_a_takeover_names_its_agent_and_a_late_commit_leaves_its_key_good(desk, capsys):
+    tok = join(capsys, type_='kitty', agent='kitty-a', run='r1', items=['abc12345'])[2]
+    join(capsys, type_='kitty', agent='kitty-b', run='r1', items=['def67890'])
+    row = work.row(tok)
+    work.note(row, doing='wt commit')
+    start.start(run='r1', takeover='kitty-a')
+    out = capsys.readouterr().out
+    assert out.count('Work unit') == 1 and 'kitty-b still runs' in out
+    assert work.note(row, 'commit', 'abc', revive=False, doing='')   # its hook ends after the agent was
+    work.note_kit(row['unit'], 'commit', 'abc')
+    rc, out, tok = join(capsys, unit=key_of(out))
+    assert rc == 0 and 'DONE (never again) commit abc' in out
+    work.note(work.row(tok), doing='wt commit B')   # killed, the agent went on
+    work.note(work.row(tok), 'tests', 'abc')
+    assert 'doing' not in work.read(row['unit'])['now']
 
 
 def test_a_new_session_goes_on_by_the_key_alone(desk, capsys, monkeypatch):
@@ -360,7 +413,7 @@ def test_a_new_session_goes_on_by_the_key_alone(desk, capsys, monkeypatch):
     _, _, tok = join(capsys, type_='kitty', agent='kitty-q', run='kitty-q', items=['abc12345'])
     board.claim_worktree(tok, desk.wt)
     work.note(work.row(tok), 'commit', 'abc1', next_='the second case')
-    start.start(task='abc12345', takeover=True)
+    start.start(task='abc12345', takeover='kitty-q')
     key = key_of(capsys.readouterr().out)
     desk.crash()   # the old session's process is gone, days pass, nobody asked or answered
     monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'session-new')

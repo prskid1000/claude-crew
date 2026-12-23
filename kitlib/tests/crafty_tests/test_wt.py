@@ -119,6 +119,13 @@ def test_wt_commit_paths(module_kit, outer):
     assert fmt.returncode == 0 and '2 whitespace-only hunk(s) outnumber the 0 real one(s)' in fmt.stderr
 
 
+def test_a_cut_commit_is_repeated_with_its_flags():
+    from argparse import Namespace
+    from crafty.lib.wt import _again
+    o = Namespace(**dict.fromkeys(('spec', 'scope_ok', 'prose_ok', 'exact_pick', 'decision', 'conflicts', 'next', 'message'), ''), message_file='m.txt', no_stage=False, allow_empty=True)
+    assert _again(o, ['a.py', 'b c.py'], 'fix: it\n\n- why') == ' -Paths "a.py,b c.py" -MessageFile "m.txt" -AllowEmpty (fix: it)'
+
+
 @pytest.mark.smoke
 @pytest.mark.real
 def test_wt_commit_exact_pick(module_kit, outer, tmp_path):
