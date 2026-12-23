@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-235 ask · L238-316 list · L319-394 answer · L397-420 wait · L423-652 record · L655-816 check ·
-  L819-874 verb"""
+Sections: L22-132 helpers · L135-235 ask · L238-316 list · L319-394 answer · L397-420 wait · L423-673 record · L676-845 check ·
+  L848-903 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -173,7 +173,7 @@ def _repeat_say(d, o, q, mrs=(), no_publish=False):
 def _ask(d, a):
     from bossy.lib import deploy_supervise
     word = {**a, 'mrs': config.split_list(a['mrs'])} if a['gate'] in WORD_GATES else {}
-    fixed = (deploy_supervise.fixed_question(word) or (a['question'] if a['question'] and deploy_supervise.asked_fixed({**word, 'options': []}) else '')) if word else ''   # an env option: the caller gives KEY=value
+    fixed = (a['question'] if a['question'] and deploy_supervise.asked_fixed({**word, 'options': []}) else deploy_supervise.fixed_question(word)) if word else ''   # an env option: the caller gives KEY=value
     own = bool(fixed) and a['question'] in ('', fixed) and not (a['context'] or a['options'] or a['diagnostic'])   # the kit's own question, nothing beside it: its bare yes is a go
     if own:
         to, refs = deploy_supervise.word_names(word) or ([], [])
@@ -458,19 +458,21 @@ def _names(rec):
 
 def confirm_ask(rec):
     """The question to ask for a word-gate record: the kit's own, or its form with what the record lacks in <..>."""
-    from bossy.lib.deploy_supervise import fixed_question, option_item
+    from bossy.lib.deploy_supervise import change_word, fixed_question, option_item
     g, item, (to, refs) = rec.get('gate'), rec.get('item'), _names(rec)
     env, mrs = ', '.join(to) or '<target>', ', '.join(refs)
+    if g == 'deploy' and (kv := change_word(rec)):
+        return f'Change {kv} on {item} now?'
     return fixed_question(rec) or (f'Change <KEY=value> on {item} now?' if g == 'deploy' and option_item(item) else
                                    {'rollback': f'Roll back {env} to <sha or version> now?', 'deploy': f"Deploy {env} now: {mrs or '<its MRs>'}?"}.get(g, f"Merge {mrs or '<MR>'} now?"))
 
 
 def confirm_text(rec):
     """What to do with an unclear answer: one confirmation, with a record command that takes it; it is stored neither as a go nor as a no."""
-    from bossy.lib.deploy_supervise import option_item
+    from bossy.lib.deploy_supervise import change_word, option_item
     from crafty.lib import process_gates
     g, item, ans, (to, refs) = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60].replace('"', "'"), _names(rec)
-    merge, opt = 'merge' in str(g), g == 'deploy' and option_item(item)
+    merge, opt = 'merge' in str(g), g == 'deploy' and (option_item(item) or bool(change_word(rec)))
     put = item if opt else ','.join(refs if merge else to) or ('<the MR>' if merge else '<the target>')
     commit = f" -Commit {rec.get('commit') or '<the version in it>'}" if g == 'rollback' or rec.get('commit') else ''
     mrs = '' if merge or opt or g == 'rollback' else f" -Mrs {','.join(refs)}" if refs else ' [-Mrs <the MRs in it>]'
@@ -560,6 +562,8 @@ def _deploy_item(item, neg=''):
     the targets it could mean, production marked (its own named word); an env outside repos[].deploys (an env-option change) passes."""
     from bossy.lib import deploys
     from crafty.lib import process_gates
+    if neg:   # a no on a repo, a stem or a group holds each of its targets (deploy_no)
+        return ''
     ts = deploys.deploy_targets()
     names = [t.lower() for t, _, _ in ts]
     want = [x.strip() for x in str(item).split(',') if x.strip()]
@@ -569,6 +573,20 @@ def _deploy_item(item, neg=''):
     say = ', '.join(f"{t}{' (production: its own named word)' if p else ''}" for t, p in dict.fromkeys(near))
     return (f"REFUSED decide record: -Item {item} is no deploy target, it could mean {say}. Record the word per target the person named "
             f"(-Item {near[0][0]}); a word for staging never counts for production. Deploy targets: {', '.join(dict.fromkeys(t for t, _, _ in ts))}")
+
+
+def _refs(xs):
+    return [x for x in config.split_list(xs) if re.search(r'(!|/)\d+$', str(x))]
+
+
+def _word_form(a):
+    """Why no yes can stand for this word as given: two MRs with one short name, a version that moves, one option on several envs; '' = fine."""
+    from bossy.lib.deploy_supervise import option_item, two_mrs
+    if two_mrs(_refs([a['item']]) + _refs(a['mrs'])):
+        return 'two MRs with one short name (another group or host): one word per MR'
+    if a['commit'] and not re.fullmatch(r'(?=\S*\d)[\w.+-]+', a['commit']):
+        return f"-Commit {a['commit']} is no sha or version (a branch name moves): pass the sha, and ask with it"
+    return f"-Item {a['item']}: an env option change is one env per word" if a['gate'] == 'deploy' and ',' in a['item'] and option_item(a['item']) else ''
 
 
 def _record(d, a, crew):
@@ -597,6 +615,9 @@ def _record(d, a, crew):
     neg = _negative({'gate': g, 'answer': ans, 'question': q})
     if (g == 'deploy' or g == 'rollback' and not neg) and (why := _deploy_item(item, neg)):
         print(why)
+        return 1
+    if g in WORD_GATES and not neg and (why := _word_form(a)):
+        print(f'REFUSED decide record: {why}')
         return 1
     if g == 'deploy' and neg and re.search(r'(?i)\bwithdr|\bdec-[\w-]+\d|\b(take|takes|took) back\b|\brevok', ans):
         print(f'REFUSED decide record: "{ans}" takes back an earlier word; decide withdraw -Id <that id> (logged; check stops counting it). A no is never recorded as a word')
@@ -669,7 +690,7 @@ def _check(d, a, crew):
     items, gates = config.split_list([a['item']]), [g.lower() for g in config.split_list([a['gate']])]
     want_tasks = [t for t in (util.norm_task(x) for x in items) if t]
     item_refs = [util.mr_ref(x) for x in items if re.search(r'!\d+$', x)]
-    from bossy.lib import outcomes
+    from bossy.lib import deploy_supervise, outcomes
     imap = list(outcomes.item_task_map() or []) if items else []   # a run item <-> its task: one answer counts for both
     since = util.now().timestamp() - a['max_hours'] * 3600
     why = []
@@ -721,7 +742,6 @@ def _check(d, a, crew):
     rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
 
     def auto(k):   # deploy.triggers {<env | repo>: auto}; a repo: every target it deploys to; production only under its own key (deploy_supervise.auto_word)
-        from bossy.lib import deploy_supervise
         tg = [dp.get('target') for r in config.repos() if r.get('name') == k
               for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
         return all(deploy_supervise.auto_word(t) for t in tg) if tg else deploy_supervise.auto_word(k)
@@ -771,6 +791,15 @@ def _check(d, a, crew):
         if re.search(crew, str(dd.get('by') or '')):
             why.append(f"{dd['id']} answered by {dd.get('by')}, no person")
             continue
+        if judged and deploy_supervise.two_mrs(_refs([dd.get('item')]) + _refs(items) + _refs(mrs_in)):
+            why.append(f"{dd['id']} names {dd.get('item')}: another group's or host's MR")
+            continue
+        if judged and dd['gate'] in ('deploy', 'rollback') and len(items) > 1 and (miss := [x for x in items if not util.has(x, [*rec_list(dd)['list'], *rec_list(dd)['refs'], *(dd.get('mrs') or [])])]):
+            why.append(f"{dd['id']} names {dd.get('item')}, not {', '.join(miss)}: one check per target")
+            continue
+        if judged and not i and deploy_supervise.change_word(dd):   # an option word counts by its id only
+            why.append(f"{dd['id']} is a yes to one env option, no deploy")
+            continue
         wb = process_gates.word_block(dd, want_mrs + (item_refs if judged and 'merge' in dd['gate'] else []), commit, since, agent, items, a['repo'])
         if wb:
             why += [wb] if isinstance(wb, str) else list(wb)
@@ -790,7 +819,7 @@ def _check(d, a, crew):
                 if not won:
                     cur.update(usedAt=paths.kit_stamp(), usedBy=used_by, usedFor=items)   # usedFor: the deploy session's envs
                     jsonio.write_state(df, cur, 2)
-            if won and process_gates.word_block({**won, 'gate': dd.get('gate')}, [], '', since, agent, items, a['repo']):
+            if won and process_gates.word_block({**won, 'gate': dd.get('gate')}, [], commit if 'deploy' not in dd['gate'] else '', since, agent, items, a['repo']):
                 why.append(f"{dd['id']} already used by {won.get('usedBy')} at {won.get('usedAt')} (a deploy word serves one deploy of its env: until deploy record, a rollback or 12 h)")
                 continue
             if not won:

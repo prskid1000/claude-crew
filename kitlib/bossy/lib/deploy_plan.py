@@ -12,7 +12,7 @@ from _kit.config import uniq as _uniq
 from bossy.lib import util
 from bossy.lib.deploys import (Child, _c, _hhmm_s, _ls, _mem, _nt, _repo_of, _rows, canon_mr, deployed_by_ancestry, mr_deploy_targets, mr_target_branch,
                                mr_tb_memo, no_test_rx, run_alive, run_files)
-from bossy.lib.deploy_supervise import deploy_word_kind
+from bossy.lib.deploy_supervise import change_word, deploy_word_kind
 
 
 # ---- plan: request, record, plan
@@ -31,10 +31,10 @@ def _record_env_change(odd, envs, decision, by, note):
                    if spent else 'one env-option change per call (no repos[].deploys target with it)')
             print(f'REFUSED deploy record: {why}; nothing recorded')
             return 1
-        m = re.fullmatch(r'Change (\S+=\S+) on \S+ now\?', str(w.get('question') or '').strip())
+        kv = change_word(w)
         said = [x.strip('"\'`') for x in re.split(r'[\s,;]+', note) if '=' in x]
-        if m and said != [m[1]]:
-            print(f"REFUSED deploy record: {decision} is a yes to {m[1]}, not to \"{note}\" (-Note '{m[1]}'; another change needs its own word); nothing recorded")
+        if kv and note.strip() != kv and said != [kv]:
+            print(f"REFUSED deploy record: {decision} is a yes to {kv}, not to \"{note}\" (-Note '{kv}'; another change needs its own word); nothing recorded")
             return 1
         w.update(usedAt=w.get('usedAt') or paths.kit_stamp(), usedBy='deploy record', usedFor=odd)
         jsonio.write_state(df, w, 2)

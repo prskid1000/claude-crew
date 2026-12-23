@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-592 supervise"""
+Sections: L16-606 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -75,6 +75,15 @@ REF = rf'https?://\S+?/{host.MR_SEG_RX}/\d+|[\w./-]*!\d+'   # the refs deploy_wo
 SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
 
 
+CHANGE = r'Change (?P<kv>[\w.:-]+=[^\s<>]*) on (?P<env>\S+) now\?'   # the kit's question for one env option
+
+
+def change_word(rec):
+    """KEY=value when the record asks for one env option on one env, else ''; its yes is never a deploy's, not even where the env is a deploy target."""
+    m = re.fullmatch(CHANGE, str(rec.get('question') or '').strip()) if (rec.get('gate') or 'deploy') == 'deploy' else None
+    return m['kv'] if m else ''
+
+
 def option_item(item):
     """True for an item (less its 'deploy-' prefix, as rec_list) that is no deploy target, repo, MR or group: a word for an env option change (decide check before it, deploy record after it)."""
     from crafty.lib import process_gates
@@ -90,7 +99,7 @@ def _own_names(its):
     return {t for x in re.findall(r'[a-z0-9]+', its[0].lower()) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()
 
 
-def _two_mrs(raw):
+def two_mrs(raw):
     """True when two of these MR refs share repo!n but are not one MR: another group or host (a/web!7, b/web!7); a ref that gives neither fits any."""
     from crafty.lib import process_gates
     seen = {}
@@ -107,7 +116,7 @@ def word_names(rec):
     refs = {process_gates.pin_ref(x) for x in [*rl['refs'], *mrs]}
     rest = [x for x in rl['list'] if process_gates.pin_ref(x) not in refs]
     if [x for x in refs if not re.fullmatch(r'[\w.-]+!\d+', x)] or [l for l in (rl['refs'], [process_gates.pin_ref(x) for x in mrs]) if len(set(l)) < len(l)] \
-            or _two_mrs([*(x for x in rl['list'] if process_gates.pin_ref(x) in refs), *mrs]):
+            or two_mrs([*(x for x in rl['list'] if process_gates.pin_ref(x) in refs), *mrs]):
         return None
     tgs = _uniq([str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')])
     hits = [[t for t in tgs if process_gates.deploy_covers(x, t)] for x in rest]
@@ -134,8 +143,9 @@ def asked_fixed(rec):
     q, item = str(rec.get('question') or '').strip(), str(rec.get('item') or '')
     if [c for c in decisions.order(rec) if c.get('label') not in ('Yes', 'No') or c.get('description')]:
         return False
-    if (rec.get('gate') or 'deploy') == 'deploy' and ',' not in item and not rec.get('mrs') and option_item(item):
-        return bool(re.fullmatch(rf'Change [\w.:-]+=[\w.:/@%+-]+ on {re.escape(item)} now\?', q))
+    if change_word(rec) or (rec.get('gate') or 'deploy') == 'deploy' and option_item(item):
+        return bool(change_word(rec)) and re.fullmatch(CHANGE, q)['env'] == item and not rec.get('mrs') and not rec.get('commit') and ',' not in item and \
+            (option_item(item) or item in [d.get('target') for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict)])
     return bool(q) and q == fixed_question(rec)
 
 
@@ -172,6 +182,10 @@ def deploy_word_kind(rec):
                 return k
             own = True
     if own or is_go(answer, gate, str(rec.get('item') or '')):
+        from crafty.lib import process_gates
+        its = [*process_gates.rec_list(rec)['refs'], *_ls(rec.get('mrs'))]
+        if its and [x for x in re.findall(REF, answer_text(answer)) if not process_gates.deploy_pin_covers({'mrs': its}, x) and not (x[0] == '!' and [y for y in its if str(y).endswith(x)])] and not re.search(r'(?i)\b(include|also|plus|add|and)\b', a):
+            return 'unclear'   # 'yes, svc!9' to a question about svc!5: a slip, or another MR
         return 'yes' if asked_fixed(rec) or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'
     if proceed_word(a, rec.get('question')):   # 'no problem, go': no refusal, but no plain yes
         return 'unclear'
@@ -261,7 +275,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     words = {}
     dl = list(log.read_log(['decisions-log'], now - datetime.timedelta(days=wd)))   # a generator: two passes below
     gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
-    rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
+    rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone and not change_word(d)]
     from bossy.lib.decide import confirm_ask
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):

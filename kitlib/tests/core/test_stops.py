@@ -1,5 +1,5 @@
 """stops (_kit/stops.py): every outward write refused under a stop, a stop between check and act, a broken stop file, units by task, branch, MR and run. Usage: python -X utf8 kitlib/tests/kit_tests.py --area stops. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, time
+import datetime, json, os, time
 
 import pytest
 
@@ -328,6 +328,84 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     git(w, 'push', '-q', 'origin', 'HEAD:refs/tags/stg-undone'), git(w, 'revert', '--no-edit', 'HEAD'), git(w, 'push', '-q', 'origin', 'main')
     mr.clear(), mr.update(state='merged', squash_commit_sha=c7), stops.add_stop('task', 'abc12345')
     assert tag() == 1 and 'web!7' in capsys.readouterr().out   # the last deploy's tag, pushed from another machine, had it undone
+
+
+@pytest.mark.real
+def test_a_stop_and_a_left_out_mr_hold_a_full_deploy_together(crew, kit_conf, monkeypatch, tmp_path, capsys):
+    """No -Mrs, a real repo: main brings the stopped task's web!7 and web!8, which a person said no to. Each holds by its own rule: a yes that names the
+    MR lifts the no and never the stop, start lifts the stop and never the no, and a git call that fails holds."""
+    from _kit.proc import ExeResult
+    from helpers import git, set_json
+    from bossy.lib import deploy_merge as dm, util
+    kit_conf({'deploy': {'trigger': 'ask'}, 'repos': [{'name': 'web', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'web-stg', 'branch': 'stg'}]}]})
+    git(tmp_path, 'init', '-q', '--bare', 'o.git'), git(tmp_path, 'init', '-q', '-b', 'main', 'web')
+    w, sha = str(tmp_path / 'web'), {}
+    for n in ('base', '7', '8'):
+        (tmp_path / 'web' / f'f{n}').write_text(n, encoding='utf-8')
+        git(w, 'add', '-A'), git(w, 'commit', '-q', '-m', n)
+        sha[n] = git(w, 'rev-parse', 'HEAD').stdout.strip()
+    git(w, 'remote', 'add', 'origin', str(tmp_path / 'o.git')), git(w, 'push', '-q', 'origin', 'main', f"{sha['base']}:refs/heads/stg"), git(w, 'fetch', '-q', 'origin')
+    asked = []
+    monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: asked.append(v) or ({'state': 'merged', 'squash_commit_sha': sha[a['n']]} if a.get('n') in sha else
+                                                                                 {'state': 'merged' if v == 'mr.merge' else 'opened', 'sha': sha['8'], 'detailed_merge_status': 'mergeable', 'source_branch': 'main'}))
+
+    def word(i, item, answer, h, **k):
+        at = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+        set_json(paths.osp.join(paths.kit_path('decisions', create=True), f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': 'Deploy web-stg now?', 'answer': answer, 'by': 'owner', 'source': 'chat', 'at': at, 'answeredAt': at, 'mrs': [], **k})
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD dec-y', ''))
+
+    def go():
+        asked.clear(), capsys.readouterr()
+        rc = dm._merge_on_green(dict(repo=w, rc=dm.config.repo_row('web'), ha={'repo': 'web'}, to='stg', from_='main', dmm='merge', dmm_text='', wait_minutes=0, env_name='web-stg', decision='dec-y', agent='', mrs=[], heads={}), '900', 'web!900', None, '')
+        out = capsys.readouterr().out
+        assert (rc == 0) is ('mr.merge' in asked), out
+        return '' if rc == 0 else out
+    named = {'mrs': ['web!7', 'web!8'], 'question': 'Deploy web-stg now: web!7, web!8?'}
+    word('dec-n', 'web!8', 'no', 5), word('dec-y', 'web-stg', 'yes', 3)
+    s = stops.add_stop('task', 'abc12345')
+    assert 'leaves out web!8' in go()
+    word('dec-m', 'web-stg', 'yes', 2, **named)
+    assert s['id'] in (out := go()) and 'web!7' in out and 'leaves out' not in out   # the yes names both: the stop still holds its own
+    os.remove(paths.osp.join(paths.kit_path('decisions'), 'dec-m.json')), stops.clear_stops([s['id']])
+    assert 'leaves out web!8' in (out := go()) and 'web!7' not in out   # the plain yes covers no MR a person held
+    real = util.git
+    word('dec-n', 'web!8', 'yes', 1, question='Deploy web-stg now, web!8 later?')
+    assert 'leaves out web!8' in go()
+    git(w, 'push', '-q', 'origin', f"{sha['7']}:refs/heads/safe"), git(w, 'fetch', '-q', 'origin')
+    for verb in ('merge-base', 'log', 'rev-parse', 'fetch'):   # the head does not hold it, but git cannot say so
+        with monkeypatch.context() as mp:
+            carries = lambda: dm.carries_left_out('dec-y', 'web-stg', dm.config.repo_row('web'), w, 'origin/safe', 'stg', 'main')   # noqa: E731
+            assert not carries()
+            mp.setattr(util, 'git', lambda *a, **k: ExeResult(128, '', 'cut') if a[0] == verb else real(*a, **k))
+            assert 'is unknown' in carries(), verb
+
+    def line(name, start, *steps):   # a pushed branch: (message, files it removes) or a git command
+        git(w, 'checkout', '-q', '-B', name, start)
+        for st in steps:
+            if st[0] == 'rm':
+                git(w, 'rm', '-q', *st[2:]), git(w, 'commit', '-q', '-m', st[1])
+            else:
+                git(w, *st)
+        git(w, 'push', '-q', '-f', 'origin', name), git(w, 'fetch', '-q', 'origin')
+    judge = lambda head, tb: dm.carries_left_out('dec-y', 'web-stg', dm.config.repo_row('web'), w, f'origin/{head}', tb, 'main')   # noqa: E731
+    line('s1', sha['base'], ('cherry-pick', '-x', sha['8']))
+    assert not judge('main', 's1')   # its pick is live
+    for why in ('This reverts merge request g/web!8', 'fix: take eight out'):
+        line('s2', 's1', ('rm', why, 'f8'))
+        assert 'carries it' in judge('main', 's2'), why   # undone there: main brings it back
+    line('h1', sha['base'], ('merge', '-q', '--squash', 'main'), ('commit', '-q', '-m', 'all of feat'))
+    assert 'carries it' in judge('h1', 'stg')   # squashed on its way: another sha, no trailer
+    line('s3', 'main', ('revert', '--no-edit', 'HEAD')), line('h2', 's3', ('revert', '--no-edit', 'HEAD'))
+    assert not judge('s3', 'stg') and not judge('s3', 's3') and 'carries it' in judge('h2', 's3')   # the revert is live, its own revert brings it back
+    line('h3', 'main', ('rm', 'Revert eight\n\nThis reverts merge request grp/web!8', 'f8')), line('h4', 'main', ('rm', 'Revert\n\nThis reverts merge request grp/web!88', 'f8'))
+    assert not judge('h3', 'stg') and 'carries it' in judge('h4', 'stg')   # another MR's revert says nothing
+    with monkeypatch.context() as mp:
+        mp.setattr(dm.khost, 'invoke', lambda v, a, **k: [] if v == 'mr.list' else None)
+        for err in ('glab api projects/g%2Fweb/merge_requests/404: exit 1: 502 Bad Gateway', '404 Not found'):   # a number is no status, and web!8 is this repo's
+            mp.setattr(dm.khost, 'LAST_ERROR', err)
+            assert 'is unknown' in judge('main', 'stg'), err
+    word('dec-m', 'web-stg', 'yes', 0, **named)
+    assert go() == ''   # named, and nothing stopped: it goes
 
 
 @pytest.mark.real

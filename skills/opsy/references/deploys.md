@@ -11,7 +11,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 - One word, one deploy: each repo's row of the env goes out once (its deploy MR resumes until merged; closed: a new one may go).
   A newer no on the env, a repo or a group (`staging`) beats every older yes and the auto word, on every route, until a later yes
   or `decide withdraw` (read back `deploy.wordsDays`); a used yes never lifts it for auto. A no on one MR (`-Item svc!5`) or `yes but
-  not svc!5` keeps that MR out until a yes that covers it. An unreadable decision record refuses every deploy.
+  not svc!5` keeps that MR out until a yes that names it; `yes, only svc!5` the others it was asked. An unreadable decision record refuses every deploy.
 - Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
   target has no interval: it deploys on every merge.
 - **Asking:** a bare yes is a go only to the whole question the kit writes: `Deploy <target> now?` (all that waits), `Deploy

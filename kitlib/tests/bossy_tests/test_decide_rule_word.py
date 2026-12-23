@@ -330,9 +330,9 @@ ASK_AGAIN = {   # what the reviews of the word lists let through or argued about
     ('deploy', 'svc-prod'): """|Deploy it?|Deploy?|Deploy svc-prod?|Deploy svc-prod now|deploy it now?|Deploy web-prod now?|Deploy svc-test now?|Deploy svc-prod, svc-test now?|Deploy svc-prod now: svc!5?|Deploy svc-prod now? svc!5 follows later.
 Deploy svc-prod now?\nOnly after QA.|Hold on. Deploy svc-prod now?|Deploy svc-prod now, svc!5 at 18:00?|Deploy svc-prod now, svc!5 on Dec 26?|Deploy svc-prod now, svc!5 provided QA passes?|Deploy svc-prod now and park svc!5?|Deploy svc-prod now and unmerge svc!5?
 Deploy svc-prod now, reject svc!5?|Deploy all MRs bar svc!5 to svc-prod?|Deploy all MRs beside svc!5 to svc-prod?|Deploy only svc!5 to svc-prod?|Deploy svc-prod now, omitting svc!5?|Deploy it? On staging.|Deploy it? Staging, I mean.|Release the lock to fix svc-prod?
-Release the hold to fix svc-prod?|Release the branch protection on svc-prod?|Release notes for svc-prod fine?|Release of svc-prod ok?|Deploy plan for svc-prod?|Deploy svc to staging?|Deploy to staging?|Deploy to UAT?|Deploy main to web?|Deploy production now?
+Release the hold to fix svc-prod?|Release the branch protection on svc-prod?|Release notes for svc-prod fine?|Deploy plan for svc-prod?|Deploy svc to staging?|Deploy to staging?|Deploy to UAT?|Deploy main to web?|Deploy production now?
 Deploy svc to production now?|Deploy svc-prod at 18:00?|Deploy svc-prod, at 18?|Deploy svc-prod in two hours?|Deploy svc-prod this week?|Deploy svc-prod as scheduled?|Deploy svc-prod once svc!9 is merged?|Deploy svc-prod, failed?|Deploy svc-prod (staging only)?
-Deploy svc-prod now? It is running a migration.|Deploy svc-prod now? You said: "at 18:00"|Did the tests pass? Deploy svc-prod.|Merge svc!5 now?|Hold svc-prod until Monday?|Don't deploy svc-prod today?|Is svc-prod fine as it is?|Restart it?|Change X=1 on svc-prod now?
+Deploy svc-prod now? It is running a migration.|Deploy svc-prod now? You said: "at 18:00"|Did the tests pass? Deploy svc-prod.|Merge svc!5 now?|Hold svc-prod until Monday?|Don't deploy svc-prod today?|Is svc-prod fine as it is?|Restart it?|Change X on svc-prod now?
 Deploy the waiting batch to svc-prod?|Deploy MR svc!5 to svc-prod?|OK to merge and deploy svc-prod?|Full deploy of svc-prod?""",
     ('deploy', 'svc-test,svc-prod'): 'Deploy svc-test now?|Deploy svc to staging?|Deploy svc to test?|Deploy both?', ('deploy', 'svc'): 'Deploy svc-test now?|Deploy svc now?', ('deploy', 'svc-prod,T-1'): 'Deploy svc-prod now?|Deploy svc-prod,T-1 now?',
     ('deploy', 'svc-prod,svc!5'): 'Deploy svc-prod now?|Deploy svc-prod now: svc!6?|Deploy svc-prod now: svc!5, svc!6?', ('deploy', 'svc!5'): 'Deploy svc!5 now?|Deploy svc!5 tomorrow?|Release svc!5 from the batch?|Restart it?',
@@ -375,33 +375,61 @@ def test_a_yes_covers_only_what_its_question_named(words, capsys, monkeypatch):
     """A bare yes goes no further than the kit's question: its version, its MRs (fewer when the answer names some), its option value; and each question
     the kit prints, with the command printed beside it, ends in a word for every target it names."""
     from types import SimpleNamespace as NS
-    from bossy.lib import decide, deploys
+    from bossy.lib import decide, deploy_merge as dm, deploys
     from bossy.lib.deploys import deploy
-    from crafty.lib import guard_localenv as gl
+    from crafty.lib import guard_localenv as gl, process_gates as pg
     w, said = words, lambda: capsys.readouterr().out
     monkeypatch.setattr(deploys, 'mr_target_branch', lambda r, fx=None: 'main')
     for asked, used, ok in (('v1.2.3', 'v1.2.3', True), ('v1.2.3', 'v1.2.30', False), ('v1.2.3', 'v1.2.3-rc1', False), ('7', '7abcdef', False), ('7', '7', True), ('1a2b3c4', '1a2b3c4d5e', True), ('1a2b3c4d5e', '1a2b3c4', True), ('1a2b3c4', '1a2b3c5', False)):
         w.put('dec-r', 'svc-prod', 'yes', gate='rollback', commit=asked)
         assert (w.check('dec-r', 'rollback', commit=used) == 0) is ok, (asked, used)
+    assert w.check('dec-r', 'rollback') == 1 and 'pass -Commit' in said()   # which version goes unseen
     w.drop()
     for item, m, ask, ok in (('web!7', [], 'web!7', True), ('web!7', [], 'web!7,web!8', False), ('web!7', ['svc!5'], 'web!7', True), ('web!7', ['svc!5'], 'web!7,svc!5', True)):
         w.put('dec-m', item, 'yes', gate='merge', mrs=m)
         assert (w.check('dec-m', 'merge', ask) == 0) is ok, (item, m, ask)
     w.drop()
-    for a, five, six in (('yes', True, True), ('yes, svc!5 only', True, False), ('just svc!5, go', True, False), ('yes, svc!5', True, False), ('yes, deploy !5', True, False), ('yes, include svc!9', True, True), ('yes, only svc!9', False, False)):
+    for a, five, six in (('yes', True, True), ('yes, svc!5 only', True, False), ('just svc!5, go', True, False), ('yes, svc!5', True, False), ('yes, deploy !5', True, False), ('yes, include svc!9', True, True), ('yes, only svc!9', False, False), ('yes, svc!9', False, False)):
         w.put('dec-y', 'svc-prod', a, mrs=['svc!5', 'svc!6'])
-        assert [not w.no('dec-y', x, env='svc-prod') for x in ('svc!5', 'svc!6')] == [five, six], a
+        assert [not w.no('dec-y', x, env='svc-prod') and w.check('dec-y', item='svc-prod') == 0 for x in ('svc!5', 'svc!6')] == [five, six], a
+        assert ('svc!6' in [x for _, x in pg.deploy_left_out('dec-y', ['svc-prod'])]) is not six, a   # not taken: it stays out
+    w.drop()
+    w.put('dec-n', 'svc-prod', 'yes but not svc!5', 3)
+    w.put('dec-y', 'svc!5', 'yes, deploy', 1, question='Deploy svc!5 to svc-test?')   # a yes for the other env
+    assert [x for _, x in pg.deploy_left_out('', ['svc-prod'])] == ['svc!5'] and not pg.deploy_left_out('', ['svc-test'])
+    w.drop()
+    w.put('dec-n', 'svc!5', 'no', 1, question='Deploy svc!5 to svc-test?')   # a no is not narrowed
+    assert [x for _, x in pg.deploy_left_out('', ['svc-prod'])] == ['svc!5']
+    w.drop()
+    put = lambda item, q, **k: w.decide('record', gate=k.pop('gate', 'deploy'), item=item, question=q, answer='yes', source='chat', by='owner', no_publish=True, **k)   # noqa: E731
+    assert put('a/web!7', 'Merge web!7 now?', gate='merge', mrs=['b/web!7']) == 1 and put('svc-prod', 'Deploy svc-prod at main now?', commit='main') == 1 and put('eb-a,eb-b', 'Change X=1 on eb-a,eb-b now?') == 1
+    w.put('dec-m', 'a/web!7', 'yes', gate='merge')
+    assert [w.check('dec-m', 'merge', x) for x in ('a/web!7', 'web!7', 'b/web!7')] == [0, 0, 1]
+    w.put('dec-y', 'svc-prod', 'yes')
+    assert [w.check('dec-y', item=x) for x in ('svc-prod', 'svc-prod,web-test')] == [0, 1]
+    w.drop()
     w.put('dec-y', 'svc-prod', 'A', options=['A: Deploy only svc!5', 'B: Deploy svc!5 and svc!6', 'C: No'])   # a key: its label's MRs
     assert [w.no('dec-y', x, env='svc-prod') for x in ('svc!5', 'svc!6')] == [False, True]
     w.drop()
     w.put('dec-o', 'eb-env-a', 'yes', question='Change X=1 on eb-env-a now?')
     rec = lambda note: deploy('record', env=['eb-env-a'], decision='dec-o', note=note)   # noqa: E731
     monkeypatch.setattr(gl, 'env_change_rx', lambda: r'(?P<verb>update-environment)')
-    monkeypatch.setattr(gl.proc, 'kit_cmd', lambda *x, **k: (capsys.readouterr(), w.decide('check', id_=x[4], gate=x[6], item=x[8], use='-Use' in x, agent='guard'), NS(out=capsys.readouterr().out))[2])
+    monkeypatch.setattr(gl.proc, 'kit_cmd', lambda *x, **k: (capsys.readouterr(), w.decide('check', id_=x[4], gate=x[6], item=x[8], use='-Use' in x, agent='guard'), NS(out=capsys.readouterr().out, err='', code=0))[2])
     opt = 'KIT_DECISION=dec-o aws elasticbeanstalk update-environment --environment-name eb-env-a --option-settings Namespace=aws:env,OptionName=%s,Value=%s'
     run = lambda c: gl.check_deployed_env({'raw': c})   # noqa: E731
-    for c, why in ((opt % ('X', '2'), 'does not set X=1'), (opt % ('X', '10'), 'does not set X=1'), (opt % ('X', '1') + ' Namespace=aws:env,OptionName=Y,Value=1', 'also sets Y'), (opt % ('Y', '1'), 'does not set X=1')):
+    for c, why in ((opt % ('X', '2'), 'does not set X=1'), (opt % ('X', '10'), 'does not set X=1'), (opt % ('X', '1') + ' Namespace=aws:env,OptionName=Y,Value=1', 'also sets Y'), (opt % ('Y', '1'), 'does not set X=1'),
+                   (opt % ('X', '1') + ' --version-label b9', 'also passes --version-label'), (opt % ('X', '1') + ' && ' + opt % ('X', '1'), 'more than one change'), (opt % ('X', '10') + ' --region 1', 'does not set X=1')):
         assert why in (run(c) or ''), c   # refused before the use: the word stays good
+    for i, q, ok in (('dec-p', 'Deploy svc-prod now?', False), ('dec-q', 'Change X=1 on svc-prod now?', True)):   # neither yes stands for the other
+        w.drop()
+        w.put(i, 'svc-prod', 'yes', question=q)
+        assert (dm.deploy_word('svc-prod', i)[0] != '') is not ok and (w.check(item='svc-prod') == 0) is not ok, q
+        assert (run((opt % ('X', '1')).replace('eb-env-a', 'svc-prod').replace('dec-o', i)) is None) is ok, q
+    w.drop()
+    for v in ('a,b', 'a==', 'https://x.test/?a=1&b=2', ''):
+        w.put('dec-o', 'eb-env-a', 'yes', question=f'Change X={v} on eb-env-a now?')
+        assert decide.word_kind(decide.decisions.records()[0]) == 'yes' and gl._other_change(opt % ('X', v), f'X={v}', 'eb-env-a') == '', v
+    w.put('dec-o', 'eb-env-a', 'yes', question='Change X=1 on eb-env-a now?')
     assert rec('Y=2') == 1 and rec('X=1, Y=2') == 1 and run(opt % ('X', '1')) is None and rec('X=1') == 0
     w.drop()
     ask = lambda **k: decide.decide('ask', agent='opsy-1', no_publish=True, **k)   # noqa: E731
@@ -422,11 +450,17 @@ def test_a_yes_covers_only_what_its_question_named(words, capsys, monkeypatch):
         q, f = re.search(r'exactly "([^"]+)"', text).group(1), dict(re.findall(r'-(Gate|Item|Mrs|Commit) ([^\s\]\[<]+)', text))
         said()
         assert decide.decide('record', gate=f['Gate'], item=f['Item'], mrs=[f['Mrs']] if 'Mrs' in f else [], commit=f.get('Commit', ''), question=q, answer='yes', source='chat', by='owner', no_publish=True) == 0 and 'CONFIRM' not in said(), text
-        assert [w.check('', gate, t) for t in checks] == [0] * len(checks), (text, said())
+        assert [w.check('', gate, t, commit=f.get('Commit', '')) for t in checks] == [0] * len(checks), (text, said())
         w.drop()
     assert 'svc!5, svc!6, named by the old question, stay out' in decide.confirm_text({'id': 'd', 'gate': 'deploy', 'item': 'svc-prod', 'answer': 'yes', 'question': 'Deploy svc-prod now? It carries svc!5 and svc!6.'})
     put = lambda gate, item, a: w.decide('record', gate=gate, item=item, question='Deploy it?', answer=a, source='chat', by='owner', no_publish=True)   # noqa: E731
     assert [put('deploy', 'all', 'yes, deploy'), put('deploy', 'prod', 'yes, deploy'), put('deploy', 'prod', 'no'), put('rollback', 'svc', 'yes, roll back')] == [1, 1, 0, 1]   # a group holds, it never deploys
+    w.drop()
+    for item, k in (('svc-prod web-test', {}), ('svc-prod now', {}), ('svc', {}), ('Merge-web!7', {'gate': 'merge'}), ('!7', {'gate': 'merge'})):   # a late no, however its item is written
+        w.put('dec-y', *(('web!7', 'yes', 3) if k else ('svc-prod', 'yes', 3)), **k)
+        assert w.decide('record', gate=k.get('gate', 'deploy'), item=item, question='Go?', answer='no', source='chat', by='owner', no_publish=True) == 0
+        assert w.check('dec-y', k.get('gate', 'deploy'), 'web!7' if k else 'svc-prod') == 1, item
+        w.drop()
 
 
 def test_a_newer_no_beats_the_standing_auto_word(words, capsys, monkeypatch):
@@ -509,7 +543,7 @@ def test_an_unclear_answer_is_handed_back_once(words, capsys):
         assert w.check('dec-u', gate, item) == 1 and 'Ask the person ONCE' in capsys.readouterr().out, gate
         assert w.check('dec-y', gate, item) == 1 and 'dec-u answered' in capsys.readouterr().out, gate   # an older yes is no way round it
         w.put('dec-c', item, 'yes', 0, gate=gate, commit='1a2b3c4')
-        assert w.check('dec-c', gate, item) == 0, gate
+        assert w.check('dec-c', gate, item, commit='1a2b3c4') == 0, gate
     w.drop()
     w.put('dec-u', 'svc-test', 'Web + all java', 30)
     assert w.check(item='svc-test') == 1   # the auto word waits for it too

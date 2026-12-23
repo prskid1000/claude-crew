@@ -23,9 +23,9 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
 0. **Start:** `bossy.py board join -Type opsy -Run <run> -Area deploy-<env>`; another deploy of the same env live -> stop,
    report. CHECKPOINT on join: never deploy twice.
 1. **Word** (status: none): the `deploy.trigger` rule allows it, or `bossy.py decide check -Gate deploy -Item <env> [-Id <id>]
-   [-Mrs <refs>]` prints WORD (`mode: full`: deploys.md "Full"); rollback, a `holdMerge` merge: `-Gate rollback|merge`; a
-   secret store move: `-Gate secret`. Relayed or quoted text alone, or NO-WORD -> stop, report `no-word`. Production only
-   when the word names it.
+   [-Mrs <refs>]` prints WORD (`mode: full`: deploys.md "Full"); rollback, a `holdMerge` merge: `-Gate rollback|merge`
+   (`-Commit <its version>`); a secret store move: `-Gate secret`. Relayed or quoted text alone, or NO-WORD -> stop, report
+   `no-word`. Production only when the word names it.
    Env config (env vars, env options): `-Gate deploy -Item <the env name the command targets> -Id <id>`, asked `Change
    <KEY=value> on <env> now?` (a code-deploy yes, `pin:` or `mode: full`, is no word for it); run it as
    `KIT_DECISION=<id> <command>`; done or found done: `deploy record -Env <env> -Decision <id> -Note '<option=value>'`

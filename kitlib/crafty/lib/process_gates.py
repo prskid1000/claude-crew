@@ -2,7 +2,7 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-849 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-855 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -554,7 +554,7 @@ def rec_list(d):
     item = str(d.get('item') or '')
     one = item.split(',')[0].split('!')[0].strip()
     named = config.repo_row(one) or [1 for r in config.repos() for x in r.get('deploys') or [] if isinstance(x, dict) and str(x.get('target')).lower() == one.lower()]
-    l = [x.strip() for x in (item if named else re.sub('(?i)^' + re.escape(str(d.get('gate') or '')) + '-', '', item)).split(',') if x.strip()]
+    l = [x.strip() for x in config.split_list([item if named else re.sub('(?i)^' + re.escape(str(d.get('gate') or '')) + '-', '', item)]) if x.strip()]
     return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(rf'(?i)(!|/{host.MR_SEG_RX}/)\d+$', x)]}
 
 
@@ -629,6 +629,7 @@ def deploy_no(recs, bad, wants, after=None, gate='deploy'):
     deploy <wants>: a person's no, hold or wait for the env, its repo or its group given at or after <after> (None: any standing one), an answer
     neither yes nor no that no later yes confirms, or an unreadable record, which may be a no. recs, bad: decisions.records (word_answers)."""
     from bossy.lib.decide import confirm_text, word_kind
+    from bossy.lib.deploy_supervise import change_word
     if bad:
         return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
     names = [t for w in wants for t in [w, *(str(d.get('target')) for d in (config.repo_row(w) or {}).get('deploys') or [] if isinstance(d, dict) and d.get('target'))]]
@@ -642,7 +643,7 @@ def deploy_no(recs, bad, wants, after=None, gate='deploy'):
             continue
         if k != 'unclear':
             return _no_text(r, k)
-        if not [1 for y, ky in rs if ky == 'yes' and _at(y) > _at(r) and hits(y) >= mine] and _open_unclear(r, k):
+        if not [1 for y, ky in rs if ky == 'yes' and _at(y) > _at(r) and hits(y) >= mine and change_word(y) == change_word(r)] and _open_unclear(r, k):
             unclear = confirm_text(r)
     return unclear
 
@@ -656,9 +657,9 @@ def merge_no(recs, bad, word, asked):
     def names(xs):
         return [x for v in xs if v for x in config.split_list([str(v)])]
     keys = item_keys(names([*asked, *([] if asked else [word.get('item'), *(word.get('mrs') or [])])]))
-    keys |= {k.split('!')[0].split('/')[-1] for k in keys if re.search(r'!\d+$', k)} | {'all', '*'}
+    keys |= {k.split('!')[0].split('/')[-1] for k in keys if re.search(r'!\d+$', k)} | {'!' + k.split('!')[1] for k in keys if re.search(r'!\d+$', k)} | {'all', '*'}
     rs = [(r, word_kind(r)) for r in word_answers(recs, 'merge') if str(r.get('id')) != str(word.get('id')) and _at(r) >= _at(word)
-          and item_keys(names([r.get('item'), *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
+          and item_keys(names([*rec_list(r)['list'], *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
     no = next(((r, k) for r, k in rs if k not in ('yes', 'unclear')), None)
     sure = [_at(r) for r, k in rs if k == 'yes']
     return _no_text(*no) if no else next((confirm_text(r) for r, k in rs if _open_unclear(r, k) and not [t for t in sure if t > _at(r)]), '')
@@ -675,8 +676,9 @@ def deploy_left_out(decision, envs):
         return []
     every = [d.get('target') for r in config.repos() for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('target')]
 
-    def on(r, e):   # an answer that names other targets only says nothing about e
-        t = [t for t in every if any(deploy_covers(x, t) for x in rec_list(r)['list'])]
+    def on(r, e, k):   # an answer that names other targets only says nothing about e
+        t = [t for t in every if any(deploy_covers(x, t) for x in rec_list(r)['list'])] or \
+            [t for t in every if k == 'yes' and re.search(rf'(?i)(?<![\w-]){re.escape(str(t))}(?![\w-])', str(r.get('question') or ''))]   # a yes to 'Deploy svc!5 to svc-test?' lifts nothing on svc-prod; a no holds on both
         return e in t or not t
 
     def named(r, k):
@@ -697,10 +699,12 @@ def deploy_left_out(decision, envs):
         for r in sorted(recs, key=_at):
             k = word_kind(r)
             refs = named(r, k)
-            if not refs or not on(r, e):
+            if not refs or not on(r, e, k):
                 continue
             if k == 'yes':
                 cur = [c for c in cur if not deploy_pin_covers({'mrs': refs}, c[1])]
+                asked = [*rec_list(r)['refs'], *(r.get('mrs') or []), *deploy_word_pin({'answer': r.get('question')})['mrs']]
+                cur += [(r, x) for x in dict.fromkeys(map(pin_ref, asked)) if not deploy_pin_covers({'mrs': refs}, x) and x not in [c[1] for c in cur]]   # 'yes, only svc!5' to svc!5, svc!6: svc!6 stays out
             else:
                 cur += [(r, x) for x in refs if not left_repo(x) or deploy_covers(left_repo(x), e)]   # another product's MR is no news here
         out += [c for c in cur if c not in out]
@@ -816,6 +820,8 @@ def word_block(d, want_mrs, commit, since, agent, items=None, repo=''):
     pn = deploy_word_pin(d)
     po = [m for m in want_mrs or [] if not deploy_pin_covers(pn, m)]
     c = str(commit or '').lower()
+    if pn['commit'] and not c and d.get('gate') in ('merge', 'premerge', 'rollback'):   # new commits, or another version, go unseen
+        return f"{d.get('id')} is pinned at {pn['commit']}: pass -Commit <the head or version you use>"
     same = c == pn['commit'] or all(re.fullmatch('[0-9a-f]{7,40}', x) for x in (c, pn['commit'])) and (c.startswith(pn['commit']) or pn['commit'].startswith(c))   # a version (v1.2.3) is itself only
     if po or (c and pn['commit'] and not same):
         pin = ', '.join(x for x in [pn['commit'], *pn['mrs']] if x)

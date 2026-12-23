@@ -520,7 +520,9 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     monkeypatch.setattr(dm.khost, 'LAST_ERROR', 'glab: 404 Not found')
     assert 'is unknown (host unreadable)' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # a 404 with the project unreadable too
     monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: [] if verb == 'mr.list' else None)
+    os.remove(osp.join(dd, f'dec-n-{n[0]}.json')), put('dec-n', '!5', 'no', 1)
     assert not dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # another repo's number
+    put(*left)
     monkeypatch.setattr(dm.khost, 'invoke', host)
     put('dec-m', 'svc!6', 'no', 1)
     with monkeypatch.context() as mp:   # each MR it carries is named, with its reason; a full deploy (no -Mrs) is refused for those only

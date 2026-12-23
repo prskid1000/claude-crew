@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-93 deployed-env · L95-167 large-writes · L169-266 secrets · L269-1438 private files ·
-  L1441-1476 full-tests"""
+Sections: L19-28 helpers · L31-102 deployed-env · L104-176 large-writes · L178-275 secrets · L278-1447 private files ·
+  L1450-1485 full-tests"""
 import os
 import re
 import shlex
@@ -34,6 +34,7 @@ _ENV_TGT = re.compile(r'--(?:environment-name|cluster|function-name|service|name
 _ENV_DEC = re.compile(r'\bKIT_DECISION\s*=\s*[\'"]?(?P<d>dec(?:-[a-z0-9]+)*|d-\d{8,}-[\w-]+)\b', re.I)
 
 
+_ENV_FLAGS = {'--environment-name', '--option-settings', '--function-name', '--environment', '--name', '--namespace', '--app', '--cluster', '--service', '--region', '--profile', '--output', '--query'}   # where, and the option: nothing else changes with one word
 _ENV_META = {'Namespace', 'OptionName', 'Value', 'ResourceName', 'Variables', 'Environment'}   # the CLI's own words, no option
 
 
@@ -41,8 +42,13 @@ def _other_change(raw, asked, tgt):
     """'' when the command makes the one change the word's question names (asked: KEY=value), else what differs."""
     key, val = asked.split('=', 1)
     cmd = re.sub(r'^\s*(?:(?:export\s+|\$env:)?\w+\s*=\s*\S+[\s;&]+)+', '', raw)   # KIT_DECISION=.. in front
-    if not all(re.search(rf'(?<![\w.-]){re.escape(x)}(?![\w.-])', cmd) for x in (key, val)):
+    if len([1 for _ in re.finditer(env_change_rx(), cmd)]) > 1:
+        return 'this command line makes more than one change'
+    if odd := sorted({*re.findall(r'(?<!\S)--[\w-]+', cmd)} - _ENV_FLAGS):
+        return f"this command also passes {', '.join(odd)}"
+    if not re.search(rf'(?<![\w.-]){re.escape(key)}["\']?\s*(?:=|,\s*["\']?Value["\']?\s*[=:])\s*["\']?{re.escape(val)}(?![\w.\-/:=%+&?]|,(?!\s*["\']?\w+["\']?\s*[=:]))', cmd):   # one pair
         return f'this command does not set {asked}'
+    cmd = cmd.replace(val, '') if '=' in val else cmd   # a URL's own a=1
     names = {*re.findall(r'(?<![\w-])([A-Za-z_][\w.:-]*)=', cmd), *re.findall(r'(?i)\bOptionName["\']?\s*[=:]\s*["\']?([\w.:-]+)', cmd)}
     more = sorted(names - _ENV_META - {key, tgt})
     return f"this command also sets {', '.join(more)}" if more else ''
@@ -76,7 +82,10 @@ def check_deployed_env(a, verb=None):
             r = proc.kit_cmd('bossy', 'decide', 'check', '-Id', d_id, '-Gate', 'deploy', '-Item', tgt, '-MaxHours', '12', *use, '-Agent', 'guard', timeout=60)   # param-ok: hang bound
             out = ' '.join(r.out.splitlines())
             return out if re.match(r'^WORD ', out, re.I) else ''
-        q = re.search(r'\| question: \s*Change (\S+=\S+) on \S+ now\?\s*$', said := word())
+        from bossy.lib.deploy_supervise import CHANGE
+        q = re.search(rf'\| question: \s*{CHANGE}\s*$', said := word())
+        if said and not q:
+            return f'kit guard: {d_id} is no yes to an env change: its question is not "Change <KEY=value> on {tgt} now?" (bossy.py decide ask -Gate deploy -Item {tgt} -Question "Change <KEY=value> on {tgt} now?")'
         if q and (why := _other_change(raw, q[1], tgt)):   # before the use: the word stays good for its own change
             return f'kit guard: {d_id} is a yes to {q[1]} on {tgt}; {why}: one change per word (bossy.py decide ask -Gate deploy -Item {tgt} -Question "Change <KEY=value> on {tgt} now?")'
         ok = bool(said and word('-Use'))
