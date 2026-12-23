@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-261 sync · L264-377 pool verb · L380-645 sweep verb"""
+Sections: L21-261 sync · L264-377 pool verb · L380-646 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -581,6 +581,7 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
         rp = reg.get(reg_key(d))
         if r.get('go') and not dry_run:   # what changed while the others were looked at stays
             if rp:
+                fetched[rp] = git_fetch(rp)
                 fresh(rp)
             r = look(d)
         kept += [r['keep']] if r.get('keep') else []

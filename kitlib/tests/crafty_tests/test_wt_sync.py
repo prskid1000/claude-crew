@@ -78,3 +78,71 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
     monkeypatch.setattr(S, 'git', lambda d, *a, **kw: P.git(d, 'no-such-verb') if a[0] == 'status' else real(d, *a, **kw))
     r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
     assert sum('git status failed' in k for k in r['kept']) == 2 and not r['actions'], r   # unknown is never clean
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('change, want', [('held', 'held by a board agent'), ('dirty', 'uncommitted files'), ('moved', 'on no remote branch'),
+                                          ('unfetched', 'git fetch failed')])
+def test_sweep_keeps_a_worktree_that_changed_since_its_first_look(tmp_path, monkeypatch, change, want):
+    """kit_sweep, real run: an agent claims, writes in or commits to a worktree after its first look, or the host no longer answers: it stays."""
+    from crafty.lib import wt as W
+    host, repo, wt, snaps, removed, fetches = tmp_path / 'host.git', tmp_path / 'a', tmp_path / 'wt' / 'w-a', [], [], []
+    git(tmp_path, 'init', '-q', '--bare', '-b', 'main', str(host))
+    git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+    git(repo, 'remote', 'add', 'origin', str(host))
+    git(repo, 'push', '-q', 'origin', 'main')
+    git(repo, 'remote', 'set-head', 'origin', 'main')
+    git(repo, 'worktree', 'add', '-q', '-b', 'g/1', str(wt), 'main')
+    real = P.branch_verdict
+
+    def held_test():
+        snaps.append(1)
+        if change == 'moved' and len(snaps) == 2:
+            git(wt, 'commit', '-q', '--allow-empty', '-m', 'unpushed work')
+        who = 'a board agent' if change == 'held' and len(snaps) > 1 else ''   # fixed now, as a real snapshot is
+        return lambda d: who
+
+    def verdict(rp, branch, ctx, **kw):
+        v = real(rp, branch, ctx, **kw)
+        if change == 'dirty' and kw.get('ignore_checkout'):
+            (wt / 'new.txt').write_text('x')
+        return v
+    monkeypatch.setattr(S, 'repo_dirs', lambda: [str(repo)])
+    monkeypatch.setattr(S, 'wt_held_test', held_test)
+    monkeypatch.setattr(S, 'branch_verdict', verdict)
+    monkeypatch.setattr(S, 'write_atomic', lambda *a, **k: None)
+    for m in (S, P):
+        monkeypatch.setattr(m, 'keep_branch_rx', lambda rp: '^main$')
+    monkeypatch.setattr('_kit.host.merged_mrs', lambda *a, **k: [])
+    monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: fetches.append(d) or not (change == 'unfetched' and len(fetches) > 1))
+    monkeypatch.setattr(W, 'wt', lambda verb, dir='': removed.append(dir))   # a wrong verdict shows here, nothing is deleted
+    r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
+    assert len(r['actions']) == 1 and not removed, r   # the first look says it can go
+    if change == 'dirty':
+        (wt / 'new.txt').unlink()
+    snaps.clear(), fetches.clear()
+    r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0)
+    assert not removed and not r['actions'] and any(want in k for k in r['kept']), r
+
+
+@pytest.mark.parametrize('hosts, n', [(('gitlab.com', 'gitlab.example.com'), 1), (('gitlab.com', 'github.com'), 8), (('gitlab.com', 'gitlab.com'), 8)])
+def test_host_workers_is_one_for_two_gitlab_hosts(monkeypatch, hosts, n):
+    """_host_workers: merged_mrs names the host in one environment variable, so two GitLab hosts are read one by one."""
+    monkeypatch.setattr(S.host, 'origin', lambda d: {'host': d, 'port': ''})
+    monkeypatch.setattr(S.host, 'git_host', lambda: 'gitlab.com')
+    monkeypatch.setattr(S.host, 'host_type', lambda: 'gitlab')
+    assert S._host_workers(list(hosts)) == n
+
+
+def test_once_runs_its_maker_once_for_many_threads():
+    """once: eight threads ask for one key, its maker runs once and each gets the whole value."""
+    import time
+    ctx, made = {}, []
+
+    def make():
+        time.sleep(0.05)
+        made.append(1)
+        return {'whole': True}
+    got = S._side_by_side(lambda _: P.once(ctx, 'refs', make), range(8))
+    assert made == [1] and got == [{'whole': True}] * 8

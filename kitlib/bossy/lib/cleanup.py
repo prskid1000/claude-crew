@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L14-295 context"""
+Sections: L14-296 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -140,7 +140,7 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             detail=False):
     """Clean stale temp artifacts, idle worktrees, logs, and temporary files."""
     memo = os_.PROC_MEMO
-    os_.PROC_MEMO = {} if memo is None else memo   # its hooks share one process scan
+    os_.PROC_MEMO = {} if memo is None and dry_run else memo   # a dry run's hooks share one process scan; a real run stops processes
     try:
         return _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idle_hours, detail)
     finally:
@@ -160,8 +160,9 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
     notes, kept = [], []
     pm = paths.MAP
     idle = util.param('cleanup.worktreeIdleHours', 2) if worktree_idle_hours is None else worktree_idle_hours
-    pool = ThreadPoolExecutor(1)   # beside the rest: worktrees and branches, no folder the steps below touch
-    sweep = pool.submit(lambda: util.kit_cmd('dev', ['wt', 'sweep', '-Root', ','.join(roots), '-IdleHours', str(idle), '-Json'] + (['-DryRun'] if dry_run else [])))
+    ask = lambda: util.kit_cmd('dev', ['wt', 'sweep', '-Root', ','.join(roots), '-IdleHours', str(idle), '-Json'] + (['-DryRun'] if dry_run else []))
+    pool = ThreadPoolExecutor(1)
+    sweep = pool.submit(ask) if dry_run else None   # beside the rest only when nothing goes: a real one removes trees the steps below walk, and the hooks stop daemons in them first
     pool.shutdown(wait=False)
     if not worktrees_only:
         for x in hooks.run('cleanup', ctx=ctx, dry_run=dry_run):   # test browsers, profiles, idle daemons (cleanup.idleDaemons)
@@ -243,7 +244,7 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
                 gone(p, 'kit leftover in the OS temp (legacy)')
     # all repos' worktrees + branches: crafty wt sweep (dirty, unpushed, held stay)
     try:
-        r = sweep.result()
+        r = sweep.result() if sweep else ask()
         if '{' not in r.out:
             raise ValueError((r.out or f'exit {r.code}').splitlines()[0])
         sw = json.loads(r.out[r.out.index('{'):])

@@ -166,11 +166,12 @@ def test_held_test_matches_any_slash_form(monkeypatch, tmp_path):
 
 
 def test_quiet_agent_of_a_running_session_holds_its_worktree(monkeypatch, tmp_path):
-    """wt_held_test: a row a sweep guessed crashed, or one past board.rowHours, holds while its session process runs; a row that left or finished does not."""
+    """wt_held_test: a row a sweep guessed crashed, or one past board.rowHours, holds while its session process runs; a row that left, finished or was taken over does not."""
     from _kit.proc import pid_start
     me = {'holderPid': os.getpid(), 'holderStart': pid_start(os.getpid()), 'beat': '2026-01-01T00:00:00Z'}
     rows = {'crashed': {**me, 'status': 'left', 'crashed': 'x'}, 'old': {**me, 'status': 'working'}, 'left': {**me, 'status': 'left'},
-            'done': {**me, 'status': 'left', 'crashed': 'x', 'finished': 'x'}, 'dead': {**me, 'status': 'working', 'holderStart': '2026-01-01T00:00:00.0000000Z'}}
+            'done': {**me, 'status': 'left', 'crashed': 'x', 'finished': 'x'}, 'taken': {**me, 'status': 'left', 'crashed': 'x', 'takenOverBy': 'y'},
+            'dead': {**me, 'status': 'working', 'holderStart': '2026-01-01T00:00:00.0000000Z'}}
     monkeypatch.setattr(P.status, 'read_json_files', lambda d: [{**r, 'worktrees': [str(tmp_path / k)]} for k, r in rows.items()])
     monkeypatch.setattr(P.os_, 'sys_procs', lambda: [])
     held = P.wt_held_test()

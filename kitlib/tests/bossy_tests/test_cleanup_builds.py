@@ -106,3 +106,27 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
     cleanup.jsonio.write_atomic(cleanup.paths.kit_path('last-cleanup'), cleanup.paths.kit_stamp('stored', cleanup.util.now()))
     sweep.clear()
     assert cleanup.cleanup(if_due=True) == 0 and not sweep
+
+
+def test_worktree_sweep_waits_for_the_other_steps_in_a_real_run(kit_env, monkeypatch, tmp_path):
+    """cleanup: a real run starts the worktree sweep after its hooks stopped the daemons and shares no process scan (a stopped or new process
+    must show); a dry run removes nothing, so both may overlap and share."""
+    import json, time, types
+    seen = []
+
+    def hook(*a, **k):
+        time.sleep(0.3)
+        seen.append(('hooks', cleanup.os_.PROC_MEMO))
+        return []
+    monkeypatch.setattr(cleanup.os_, 'PROC_MEMO', None)
+    monkeypatch.setattr(cleanup.tempfile, 'gettempdir', lambda: str(tmp_path / 'ostmp'))
+    monkeypatch.setattr(cleanup, '_live_builds', lambda dirs: set())
+    monkeypatch.setattr(cleanup, 'root_strays', lambda kit, local_only=(): [])
+    monkeypatch.setattr(cleanup.hooks, 'run', hook)
+    monkeypatch.setattr(cleanup.util, 'kit_cmd', lambda script, args, timeout=900: seen.append(('sweep', None)) or types.SimpleNamespace(code=0, out=json.dumps({})))
+    monkeypatch.setattr(cleanup.proc, 'run_exe', lambda exe, args=(), timeout=60, **kw: types.SimpleNamespace(code=0, out=''))
+    from bossy.lib import storage
+    monkeypatch.setattr(storage, 'log_caps', lambda actions, dry_run=False, gone=None, size=None: ([], 0))
+    assert cleanup.cleanup(quiet=True) == 0 and seen == [('hooks', None), ('sweep', None)]
+    seen.clear()
+    assert cleanup.cleanup(dry_run=True, quiet=True) == 0 and seen == [('sweep', None), ('hooks', {})] and cleanup.os_.PROC_MEMO is None

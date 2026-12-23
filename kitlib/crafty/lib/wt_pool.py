@@ -82,10 +82,10 @@ def live_rows():
 
 def quiet_rows():
     """Board rows no longer live (past board.rowHours, or a sweep's guess `crashed`) whose session process still runs: an agent waiting on a
-    long run beats nothing. A row that left or finished holds nothing: every agent of a session shares its process."""
+    long run beats nothing. A row that left, finished or was taken over holds nothing: every agent of a session shares its process."""
     live = {str(r.get('session')) for r in live_rows() if r.get('session')}
     return [r for r in status.read_json_files(paths.kit_path('board')) if (r.get('status') != 'left' or r.get('crashed')) and not r.get('finished')
-            and str(r.get('session')) not in live and leases.holder_alive(r)]
+            and not r.get('takenOverBy') and str(r.get('session')) not in live and leases.holder_alive(r)]
 
 
 def live_claims(rows=None):
