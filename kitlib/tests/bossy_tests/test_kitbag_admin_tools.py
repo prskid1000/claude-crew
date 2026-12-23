@@ -510,7 +510,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert adm.fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
     assert not adm.fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
-    assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
+    assert [fc(f'cd w && python -X utf8 {s}.py', "NameError: name '_kit' is not defined")[0] for s in ('own', 'kitlib/crafty/crafty')] == ['own-name', 'kit-verb']   # an agent's own bug, never a kit script's
     assert fc('python -X utf8 -c "import os"', "NameError: name 'load_json' is not defined")[0] == 'py-name'
     assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
     two = 'python -X utf8 -c " import sys,runpy sys.path.insert(0,\'w\') import dump runpy.run_path(\'fix.py\')"'   # the script wants another tree's package
