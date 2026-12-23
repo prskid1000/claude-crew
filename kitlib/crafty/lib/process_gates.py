@@ -2,7 +2,7 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-836 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-849 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -493,14 +493,15 @@ def pin_ref(r):
 
 def deploy_word_pin(d):
     """Parse commit/MR/exclusion pins from a deploy decision word (item, -Mrs, answer text) into {commit, mrs, not, pinned, full}."""
-    ans, sha = str(d.get('answer') or ''), str(d.get('commit') or '').strip().lower()
+    from bossy.lib.deploy_supervise import rec_answer
+    ans, sha = rec_answer(d), str(d.get('commit') or '').strip().lower()   # 'A' = its label, as the kind reads it
     rx = rf'(?i)https?://\S+?/{host.MR_SEG_RX}/\d+|[\w./-]*![0-9]+'
     if not sha:
         m = re.search(r'(?i)\b(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+((?=[0-9a-f]*\d)[0-9a-f]{7,40})\b', ans)
         if m:
             sha = m.group(1).lower()
-    inn = [pin_ref(str(x)) for x in [*(rec_list(d)['refs'] if d.get('gate') == 'deploy' else []), *(d.get('mrs') or [])] if x]
-    out = []
+    inn = [pin_ref(str(x)) for x in [*(rec_list(d)['refs'] if d.get('gate') in ('deploy', 'merge', 'premerge') else []), *(d.get('mrs') or [])] if x]
+    said, out = [], []
 
     def refs(s):
         return [pin_ref(m.group(0)) for m in re.finditer(rx, s)]
@@ -509,12 +510,15 @@ def deploy_word_pin(d):
             continue
         ng = re.search(r'(?i)\b(not included|excluded?|left out|skipped|excluding|except|without|leave out|skip|do not deploy|not)\b(?!\s+(wait|urgent|now)\b)', cl)
         if not ng:
-            inn += refs(cl)
+            said += refs(cl)
         elif re.fullmatch(r'(?i)not included|excluded?|left out|skipped', ng.group(0)):
             out += refs(cl)
         else:
-            inn += refs(cl[:ng.start()])
+            said += refs(cl[:ng.start()])
             out += refs(cl[ng.start():])
+    said = [next((y for y in inn if x.startswith('!') and y.endswith(x)), x) for x in said]   # a bare !5: the svc!5 asked about
+    narrow = said and (re.search(r'(?i)\b(only|just)\b', ans) or all(deploy_pin_covers({'mrs': inn}, x) for x in said))
+    inn = said if narrow else inn + said   # 'yes, svc!5' to 'Deploy svc-prod now: svc!5, svc!6?': the MRs the answer names are all it covers
     pd = bool(sha or inn or out)
     full = (not pd and bool(re.search(r'(?i)^\W*(yes\W+)?(deploy\s+\S+\s+)?full\W*$|\bfull\s+deploy', ans))
             and not re.search(r"(?i)\b(not|no|never|don'?t|without|skip|except)\b(\W+\w+){0,3}?\W+full\b", ans))
@@ -546,8 +550,11 @@ def watch_decisions(d, max_minutes):
 
 
 def rec_list(d):
-    """Strip '<gate>-' prefix (any case) from a decision word item and extract MR refs -> {list, refs}."""
-    l = [x.strip() for x in re.sub('(?i)^' + re.escape(str(d.get('gate') or '')) + '-', '', str(d.get('item') or '')).split(',') if x.strip()]
+    """Strip '<gate>-' prefix (any case; not of a repo or target named so) from a decision word item and extract MR refs -> {list, refs}."""
+    item = str(d.get('item') or '')
+    one = item.split(',')[0].split('!')[0].strip()
+    named = config.repo_row(one) or [1 for r in config.repos() for x in r.get('deploys') or [] if isinstance(x, dict) and str(x.get('target')).lower() == one.lower()]
+    l = [x.strip() for x in (item if named else re.sub('(?i)^' + re.escape(str(d.get('gate') or '')) + '-', '', item)).split(',') if x.strip()]
     return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(rf'(?i)(!|/{host.MR_SEG_RX}/)\d+$', x)]}
 
 
@@ -659,7 +666,8 @@ def merge_no(recs, bad, word, asked):
 
 def deploy_left_out(decision, envs):
     """[(record, MR ref)] a person leaves out of envs: each MR that a record other than a yes names (its item, its -Mrs, its answer, an unclear one's question: 'no' on svc!5,
-    'yes but not svc!5'), on the env or on no target, until a later yes names that MR. A plain yes for the env does not take it back in: asked again."""
+    'yes but not svc!5'), on the env or on no target, until a later yes names that MR. A plain yes for the env does not take it back in: asked again.
+    An unclear word a start used served its deploy: only what its answer names, or its question excludes, still stays out."""
     from _kit import decisions
     from bossy.lib.decide import word_kind
     recs = word_answers(decisions.records(), 'deploy', decision)
@@ -674,10 +682,16 @@ def deploy_left_out(decision, envs):
     def named(r, k):
         pin = deploy_word_pin(r)   # its text and -Mrs
         asked = deploy_word_pin({'answer': r.get('question')}) if k == 'unclear' and not r.get('noGate') else {'mrs': [], 'not': []}   # 'Deploy svc-prod now, svc!5 later?' + yes
-        refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not'], *asked['mrs'], *asked['not']]
+        if k == 'yes':   # what it covers: 'yes, only svc!5' takes no other MR back in
+            refs = pin['mrs']
+        elif k == 'unclear' and (r.get('usedAt') or str(r.get('id')) in used):
+            own = deploy_word_pin({**r, 'item': '', 'mrs': []})
+            refs = [*own['mrs'], *own['not'], *asked['not']]
+        else:
+            refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not'], *asked['mrs'], *asked['not']]
         repos = {left_repo(x) for x in refs} - {''}
         return list(dict.fromkeys(x if left_repo(x) or len(repos) != 1 else f"{min(repos)}!{str(x).split('!')[-1]}" for x in refs))   # 'release!4 and !6': its one repo
-    out = []
+    out, used = [], used_words(min([_at(r) for r in recs if r.get('answeredAt')], default=None)) if recs else {}
     for e in envs:
         cur = []
         for r in sorted(recs, key=_at):
@@ -700,14 +714,12 @@ def left_repo(ref):
 
 
 def deploy_mr_no(decision, mrs, envs):
-    """Why these named MRs may not go out (deploy_left_out), '' = nothing excludes them; no -Mrs while an exclusion stands: it cannot be checked.
-    What the code itself carries: deploy_merge.carries_left_out."""
-    out = deploy_left_out(decision, envs)
+    """Why these named MRs may not go out (deploy_left_out), '' = nothing excludes them. What the code itself carries, with -Mrs or without (a full
+    deploy): deploy_merge.carries_left_out, on every route."""
+    out = deploy_left_out(decision, envs) if mrs else []
     for m in mrs:
         if hit := next((r for r, x in out if not deploy_pin_covers({'not': [x]}, m)), None):
             return f"{hit.get('id')} (\"{str(hit.get('answer'))[:60]}\", {hit.get('item')}) leaves out {m}: a newer yes for it, or deploy without it"
-    if not mrs and out:
-        return f"{out[0][0].get('id')} leaves out {out[0][1]}: pass -Mrs without it, or a new word"
     return ''
 
 
@@ -804,7 +816,8 @@ def word_block(d, want_mrs, commit, since, agent, items=None, repo=''):
     pn = deploy_word_pin(d)
     po = [m for m in want_mrs or [] if not deploy_pin_covers(pn, m)]
     c = str(commit or '').lower()
-    if po or (c and pn['commit'] and (len(c) < 7 or not (c.startswith(pn['commit']) or pn['commit'].startswith(c)))):
+    same = c == pn['commit'] or all(re.fullmatch('[0-9a-f]{7,40}', x) for x in (c, pn['commit'])) and (c.startswith(pn['commit']) or pn['commit'].startswith(c))   # a version (v1.2.3) is itself only
+    if po or (c and pn['commit'] and not same):
         pin = ', '.join(x for x in [pn['commit'], *pn['mrs']] if x)
         return f"{d.get('id')} pinned ({pin}), not {', '.join(x for x in [*po, commit] if x)}"
     return ''

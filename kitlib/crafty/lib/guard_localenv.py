@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1418 private files ·
-  L1421-1456 full-tests"""
+Sections: L19-28 helpers · L31-93 deployed-env · L95-167 large-writes · L169-266 secrets · L269-1438 private files ·
+  L1441-1476 full-tests"""
 import os
 import re
 import shlex
@@ -34,6 +34,20 @@ _ENV_TGT = re.compile(r'--(?:environment-name|cluster|function-name|service|name
 _ENV_DEC = re.compile(r'\bKIT_DECISION\s*=\s*[\'"]?(?P<d>dec(?:-[a-z0-9]+)*|d-\d{8,}-[\w-]+)\b', re.I)
 
 
+_ENV_META = {'Namespace', 'OptionName', 'Value', 'ResourceName', 'Variables', 'Environment'}   # the CLI's own words, no option
+
+
+def _other_change(raw, asked, tgt):
+    """'' when the command makes the one change the word's question names (asked: KEY=value), else what differs."""
+    key, val = asked.split('=', 1)
+    cmd = re.sub(r'^\s*(?:(?:export\s+|\$env:)?\w+\s*=\s*\S+[\s;&]+)+', '', raw)   # KIT_DECISION=.. in front
+    if not all(re.search(rf'(?<![\w.-]){re.escape(x)}(?![\w.-])', cmd) for x in (key, val)):
+        return f'this command does not set {asked}'
+    names = {*re.findall(r'(?<![\w-])([A-Za-z_][\w.:-]*)=', cmd), *re.findall(r'(?i)\bOptionName["\']?\s*[=:]\s*["\']?([\w.:-]+)', cmd)}
+    more = sorted(names - _ENV_META - {key, tgt})
+    return f"this command also sets {', '.join(more)}" if more else ''
+
+
 def check_deployed_env(a, verb=None):
     """Guard adapter checking whether a command alters a deployed env without an owner decision (K56)."""
     # 2026-11-17: a tester's env-option toggle restarted a test env twice; quoted text is data, a -c / -Command payload a command
@@ -58,15 +72,21 @@ def check_deployed_env(a, verb=None):
     d_id = m.group('d') if m else None
     ok = False
     if d_id and tgt:
-        r = proc.kit_cmd('bossy', 'decide', 'check', '-Id', d_id, '-Gate', 'deploy', '-Item', tgt, '-MaxHours', '12', '-Use',   # param-ok: hang bound
-                         '-Agent', 'guard', timeout=60)
-        ok = bool(re.match(r'^WORD ', ' '.join(r.out.splitlines()), re.I))
+        def word(*use):
+            r = proc.kit_cmd('bossy', 'decide', 'check', '-Id', d_id, '-Gate', 'deploy', '-Item', tgt, '-MaxHours', '12', *use, '-Agent', 'guard', timeout=60)   # param-ok: hang bound
+            out = ' '.join(r.out.splitlines())
+            return out if re.match(r'^WORD ', out, re.I) else ''
+        q = re.search(r'\| question: \s*Change (\S+=\S+) on \S+ now\?\s*$', said := word())
+        if q and (why := _other_change(raw, q[1], tgt)):   # before the use: the word stays good for its own change
+            return f'kit guard: {d_id} is a yes to {q[1]} on {tgt}; {why}: one change per word (bossy.py decide ask -Gate deploy -Item {tgt} -Question "Change <KEY=value> on {tgt} now?")'
+        ok = bool(said and word('-Use'))
     if not ok:
         verb_txt = re.sub(r'\s+', ' ', hit)
         return (f"kit guard: that changes a deployed env's config or restarts it ({verb_txt}), which restarts it for every run and "
                 "tester on it. A feature behind an env switch that is off there is NOT_TESTED (tool-down) plus bossy.py decide ask; never toggle "
-                "it. With the owner's yes for this one change: bossy.py decide record -Gate deploy -Item <the env / cluster / function name on "
-                "the line> ..., then KIT_DECISION=<decision id> <command> (one use)")
+                "it. With the owner's yes for this one change, asked exactly 'Change <KEY=value> on <env> now?': bossy.py decide record -Gate deploy "
+                "-Item <the env / cluster / function name on the line> -Question '<that text>' -Answer '<their words>' -Source askuser|chat, then "
+                "KIT_DECISION=<decision id> <command> (one use)")
     return None
 
 

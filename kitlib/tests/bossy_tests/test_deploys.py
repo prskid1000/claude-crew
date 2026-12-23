@@ -402,7 +402,7 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
 
     def put(i, item, ans, h):
         at = (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-        set_json(osp.join(dd, f'{i}-{n[0]}.json'), {'id': f'{i}-{n[0]}', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item}?', 'answer': ans, 'by': 'owner', 'source': 'chat', 'answeredAt': at, 'mrs': []})
+        set_json(osp.join(dd, f'{i}-{n[0]}.json'), {'id': f'{i}-{n[0]}', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item} now?', 'answer': ans, 'by': 'owner', 'source': 'chat', 'answeredAt': at, 'mrs': []})
 
     def fresh():
         for f in os.listdir(dd):
@@ -502,7 +502,28 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     put(*left)
     monkeypatch.setattr(dm.khost, 'invoke', lambda *a, **k: None)
     assert 'is unknown (host unreadable)' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
+    monkeypatch.setattr(dm.khost, 'LAST_ERROR', 'glab: 404 Not found')
+    assert 'is unknown (host unreadable)' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # a 404 with the project unreadable too
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: [] if verb == 'mr.list' else None)
+    assert not dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # another repo's number
     monkeypatch.setattr(dm.khost, 'invoke', host)
+    put('dec-m', 'svc!6', 'no', 1)
+    with monkeypatch.context() as mp:   # each MR it carries is named, with its reason; a full deploy (no -Mrs) is refused for those only
+        mp.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: {'state': 'merged', 'squash_commit_sha': 'five5'} if verb == 'mr.get' else host(verb, a, **k))
+        capsys.readouterr()
+        assert dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=[], decision=did, agent='opsy-1') == 1
+        out = capsys.readouterr().out
+        assert '"no", svc!5) leaves out svc!5' in out and '"no", svc!6) leaves out svc!6' in out
+    os.remove(osp.join(dd, f'dec-m-{n[0]}.json'))
+    code['head'] = False
+    assert dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=[], decision=did, agent='opsy-1') == 0, capsys.readouterr().out
+    code['head'] = True
+    with monkeypatch.context() as mp:
+        picks = {'(cherry picked from commit five5)': 'pick5'}   # its pick is live on the deploy branch
+        mp.setattr(dm.util, 'git', lambda *a, **k: NS(out=next((v for t, v in picks.items() if f'--grep={t}' in a), '') if str(a[-1]).endswith('origin/p') else '', err='', code=0) if a[0] == 'log' else git(*a, **k))
+        assert not dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
+        picks['This reverts commit pick5'] = 'rev5'
+        assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
     with monkeypatch.context() as mp:
         mp.setattr(dm.util, 'git', lambda *a, **k: NS(out='', err='', code=1) if a[0] == 'fetch' else git(*a, **k))   # offline: the clone may lack a new merge of it
         assert 'fetch origin p failed' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')

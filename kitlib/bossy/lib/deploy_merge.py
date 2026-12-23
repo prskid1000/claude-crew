@@ -72,13 +72,14 @@ def pin_word(env, decision, repo=''):
 
 def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False):
     """'' when the code that would ship (src: a ref, or a call after the fetch) has none of the MRs a person left out of env (process_gates.deploy_left_out),
-    whatever -Mrs names; else why not. tb: the deploy branch, what is on it already is no news; picks: src's own commits are cherry-picks (same patch counts)."""
+    whatever -Mrs names; else why not, each MR with its reason. tb: the deploy branch, what is on it already (a pick of it too) is no news; picks: src's
+    own commits are cherry-picks (same patch counts)."""
     from crafty.lib import process_gates
     me = str(rc.get('name') or '').lower()
-    left = [(r, x) for r, x in process_gates.deploy_left_out(decision, [env]) if process_gates.left_repo(x) in ('', me)]
+    left = list({str(x).split('!')[-1]: (r, x) for r, x in process_gates.deploy_left_out(decision, [env]) if process_gates.left_repo(x) in ('', me)}.values())   # an MR once, its newest answer
     if not left:
         return ''
-    how = 'a newer yes for it, or deploy a commit without it (deploy merge -Commit)'
+    how = 'a newer yes that names it (decide ask -Gate deploy -Item <env> -Mrs <it>), or deploy a commit without it (deploy merge -Commit)'
     if not repo:
         return f"{left[0][0].get('id')} leaves out {left[0][1]} and {me or 'the repo'} has no checkout to check the code: {how}"
     ha = _host_ha(repo, rc)
@@ -96,21 +97,37 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
     def inside(c):
         rv = said(f'This reverts commit {c}', f'{c}..{head}') if on(c, head) else ''
         return (on(c, head) and not (rv and not said(f'This reverts commit {rv}', f'{rv}..{head}'))) or bool(said(f'(cherry picked from commit {c})', head))
+
+    def live(c):   # on the deploy branch, or a pick of it (its message or its patch says so) is and nobody reverted that
+        if not tb or on(c, br := f'origin/{tb}'):
+            return bool(tb)
+        p = said(f'(cherry picked from commit {c})', br)
+        if not p and util.git('cherry', br, c, f'{c}^', cwd=repo).out.startswith('-'):
+            files = util.git('diff', '--name-only', f'{c}^', c, cwd=repo).out.splitlines()
+            p = next((y for y in util.git('rev-list', '--no-merges', br, f'^{c}', '--', *files, cwd=repo).out.split() if _pid0(repo, y) == _pid0(repo, c)), '')
+        return bool(p) and not said(f'This reverts commit {p}', f'{p}..{br}')
+
+    def none_here():   # the host says 404 and shows this repo's other MRs: a bare !5 of another repo
+        return bool(re.search(r'\b404\b', str(khost.LAST_ERROR))) and khost.invoke('mr.list', {**ha, 'state': 'merged', 'per_page': 1}) is not None
     new = util.git('rev-list', '--no-merges', f'origin/{tb}..{head}', cwd=repo).out.split() if picks and head else []
     body = '\n'.join(util.git('log', '-1', '--format=%B', c, cwd=repo).out for c in new)
+    why = []
     for r, x in left:
         n = str(x).split('!')[-1]
         try:
             g = khost.invoke('mr.get', {**ha, 'n': n}, no_memo=True) or {}
+            if not g and none_here():
+                continue
         except Exception:   # noqa: BLE001 (unreadable: it may be in)
             g = {}
         landed = (_pick_commits(repo, g) or [str((g.get('merge_commit_sha') if g.get('state') == 'merged' else '') or g.get('sha') or '')]) if g else []
         if not head or not [c for c in landed if c]:
-            return f"{r.get('id')} leaves out {x} and whether the code carries it is unknown ({'host unreadable' if head else 'no such commit'}): run it again, or {how}"
+            why.append(f"{r.get('id')} leaves out {x} and whether the code carries it is unknown ({'host unreadable' if head else 'no such commit'}): run it again")
+            continue
         here = [c for c in landed if _rev(repo, c)]   # a commit this clone lacks after the fetch is not in head
-        if [c for c in here if inside(c) and not (tb and on(c, f'origin/{tb}'))] or [c for c in here if new and (c in body or _pid0(repo, c) and _pid0(repo, c) in [_pid0(repo, y) for y in new])]:
-            return f"{r.get('id')} (\"{str(r.get('answer'))[:60]}\", {r.get('item')}) leaves out {x}, and the code to deploy ({head[:8]}) carries it: {how}"
-    return ''
+        if [c for c in here if inside(c) and not live(c)] or [c for c in here if new and (c in body or _pid0(repo, c) and _pid0(repo, c) in [_pid0(repo, y) for y in new])]:
+            why.append(f"{r.get('id')} (\"{str(r.get('answer'))[:60]}\", {r.get('item')}) leaves out {x}, and the code to deploy ({head[:8]}) carries it")
+    return f"{'; '.join(why)}: {how}" if why else ''
 
 
 def _late_no(c, src):

@@ -51,7 +51,7 @@ def request_data(d):
             'mrs': [s_(x) for x in (d.get('mrs') if isinstance(d.get('mrs'), list) else [d.get('mrs')]) if x], 'question': s_(d.get('question')),
             'fyi': _false(d.get('blocking')), 'recommend': s_(d.get('recommend')),
             'options': [{'key': md_cell(f"{s_(c.get('key'))}{' (recommended)' if c.get('recommended') else ''}"), 'label': md_cell(c.get('label')),
-                         'tradeoff': md_cell(c.get('description'))} for c in order(d)]}
+                         'tradeoff': md_cell(c.get('description') or (d.get('beside') if c.get('label') == 'Yes' else ''))} for c in order(d)]}
 
 
 def fyi_list(decisions):
@@ -173,5 +173,5 @@ def ask_payload(decisions, max_=4):
         h = s_(d.get('item')) or 'Decision'
         qs.append({'question': d.get('question'), 'header': h[:12], 'multiSelect': False,
                    'options': [{'label': re.sub(r'^: ', '', f"{s_(c.get('key'))}: {s_(c.get('label'))}{' (Recommended)' if c.get('recommended') else ''}"),
-                                'description': c.get('description')} for c in order(d)[:4]]})
+                                'description': c.get('description') or (d.get('beside') if c.get('label') == 'Yes' else '') or ''} for c in order(d)[:4]]})   # beside: where a merge goes, never part of the question
     return {'ids': [d.get('id') for d in ds], 'questions': qs}

@@ -1,6 +1,7 @@
 # Deploy batch (bossy E5)
 A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -> ask ONCE per env.
-- The env's newest deploy word a no or a wait (`decide record -Gate deploy -Item <env> -Answer "no ..." | "wait: retry HH:mm"`):
+- The env's newest deploy word a no or a wait (`decide record -Gate deploy -Item <env> -Question "Deploy <env> now?" -Answer "no ..." |
+  "wait: retry HH:mm" -Source chat`):
   one muted held / waiting line, no ask, until a later yes or an MR the no did not cover (an env-wide no, "all / never /
   keep ... held", or kit.local.json `deploy.hold: [<env>]` covers new MRs too).
 - A wait past its time, or a yes after it: DEPLOY RETRY. A no / wait `until run <run> done` / `until tasks <ids> merged` (or
@@ -15,9 +16,10 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   target has no interval: it deploys on every merge.
 - **Asking:** a bare yes is a go only to the whole question the kit writes: `Deploy <target> now?` (all that waits), `Deploy
   <target> now: <MRs>?` (only those), `Merge <MRs> now?`, `Roll back <target> to <sha or version> now?`, `Change <KEY=value> on
-  <env> now?` (env option). `decide ask -Agent <id> -Gate deploy|merge|rollback -Item <target | MR> [-Mrs] [-Commit]` writes and records
-  it; never word it by hand: a yes to any other question is asked once more (CONFIRM prints the text), and an MR it names stays
-  out until a yes names it. `yes, deploy` / `yes, merge` / `yes, roll back` always count.
+  <env> now?` (env option: that one change); `-Commit` adds ` at <sha>`. `decide ask -Agent <id> -Gate deploy|merge|rollback -Item
+  <target | MR> [-Mrs] [-Commit]` writes and records it (env option: its text in `-Question`); a merge: show the person its `BESIDE IT`
+  line (the target branch). Never word it by hand: a yes to any other question is asked once more (CONFIRM prints the text), and an MR
+  it names stays out until a yes names it. `yes, svc!5` covers svc!5 only. `yes, deploy` / `yes, merge` / `yes, roll back` always count.
 - The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Question <as asked> -Source chat|askuser`) and
   spawns `opsy` with its id (router R7), which runs these steps at once, end to end, no question back:
 
@@ -81,7 +83,8 @@ Health: `deploys[].health` = a page URL (2xx) | `{url, status}` (an API: 2xx and
 `mode: full`; a pin wins) = the whole source branch, no per-MR batch:
 1. Each repo's `deploys[]` row of the env: `deploy merge -Repo <checkout> -To <target> -Mr -Decision <id>`, no -Mrs (source
    `deploys[].from`, else `repos[].target`: the main line; production: `-From <the previous env's branch>`, required);
-   other kinds `deploy run`.
+   other kinds `deploy run`. REFUSED `leaves out <MR> .. carries it`, per MR: the coordinator asks for those (`decide ask -Mrs`);
+   their yes takes them back in, then the same full word goes.
 2. Kept: no pipeline running on the deploy branch, migrations across repos in order (producers first, `repos[].role`; each
    repo's `git diff --name-only origin/<to>...origin/<from> -- <its migration paths>`), credentials, host, busy check.
    Skipped: the plan's per-MR list, OUT-OF-AREA, MR-body order, per-MR deployed check.

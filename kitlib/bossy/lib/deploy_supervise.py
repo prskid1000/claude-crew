@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-576 supervise"""
+Sections: L16-581 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -90,27 +90,31 @@ def _own_names(its):
     return {t for x in re.findall(r'[a-z0-9]+', its[0].lower()) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()
 
 
+def word_names(rec):
+    """([deploy targets its item covers], [MR refs of its item and -Mrs]), sorted; None when one of its names is neither, or two MRs would read as one (a/web!7, b/web!7)."""
+    from crafty.lib import process_gates
+    rl, mrs = process_gates.rec_list(rec), [x for x in _ls(rec.get('mrs')) if x]
+    refs = {process_gates.pin_ref(x) for x in [*rl['refs'], *mrs]}
+    rest = [x for x in rl['list'] if process_gates.pin_ref(x) not in refs]
+    if [x for x in refs if not re.fullmatch(r'[\w.-]+!\d+', x)] or [l for l in (rl['refs'], [process_gates.pin_ref(x) for x in mrs]) if len(set(l)) < len(l)]:
+        return None
+    tgs = _uniq([str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')])
+    hits = [[t for t in tgs if process_gates.deploy_covers(x, t)] for x in rest]
+    return (sorted({t for h in hits for t in h}), sorted(refs, key=lambda x: (x.split('!')[0], int(x.split('!')[1])))) if all(hits) else None
+
+
 def fixed_question(rec):
     """The one question the kit writes for a word-gate record (its gate, item, MRs, commit), '' when the record does not name what would go out: a target,
     MRs or version missing, a name that is none. Its bare yes covers what it names, so nothing is ever read out of a hand-worded question."""
-    from crafty.lib import process_gates
-    g, rl = rec.get('gate') or 'deploy', process_gates.rec_list(rec)
-    refs = {process_gates.pin_ref(x) for x in [*rl['refs'], *_ls(rec.get('mrs'))] if x}
-    rest = [x for x in rl['list'] if process_gates.pin_ref(x) not in refs]
-    if [x for x in refs if not re.fullmatch(r'[\w.-]+!\d+', x)]:
+    g, v, (to, refs) = rec.get('gate') or 'deploy', str(rec.get('commit') or ''), word_names(rec) or ([], [])
+    if v and not re.fullmatch(r'(?=\S*\d)[\w.+-]+', v):
         return ''
-    mrs = ', '.join(sorted(refs, key=lambda x: (x.split('!')[0], int(x.split('!')[1]))))
+    to, mrs, at = ', '.join(to), ', '.join(refs), f' at {v}' if v else ''
     if g in ('merge', 'premerge'):
-        return f'Merge {mrs} now?' if refs and not rest else ''
-    tgs = _uniq([str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')])
-    hits = [[t for t in tgs if process_gates.deploy_covers(x, t)] for x in rest]
-    if not hits or not all(hits):
-        return ''
-    to = ', '.join(sorted({t for h in hits for t in h}))
+        return f'Merge {mrs}{at} now?' if mrs and not to else ''
     if g == 'rollback':
-        v = str(rec.get('commit') or '')
-        return f'Roll back {to} to {v} now?' if re.fullmatch(r'(?=\S*\d)[\w.+-]+', v) and not refs else ''
-    return f"Deploy {to} now{f': {mrs}' if mrs else ''}?"
+        return f'Roll back {to} to {v} now?' if to and v and not mrs else ''
+    return f"Deploy {to}{at} now{f': {mrs}' if mrs else ''}?" if to else ''
 
 
 def asked_fixed(rec):
@@ -247,6 +251,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     dl = list(log.read_log(['decisions-log'], now - datetime.timedelta(days=wd)))   # a generator: two passes below
     gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
     rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
+    from bossy.lib.decide import confirm_ask
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):
         its = config.split_list([str(d.get('item') or '')])
@@ -300,7 +305,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                     hold[t] = {'target': t, 'state': 'held', 'sid': _sid(old), 'new': [], 'text': f'{t} held: the yes after {_sid(old)} is used; a new yes or decide withdraw'}
                 continue
             if kind == 'unclear':   # decide check hands it back too
-                hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'ask': fixed_question({**d, 'item': t, 'mrs': [*_ls(d.get('mrs')), *process_gates.rec_list(d)['refs']]}), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
+                hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'ask': confirm_ask({**d, 'item': t, 'mrs': [*_ls(d.get('mrs')), *process_gates.rec_list(d)['refs']]}), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
                 continue
             w = [x for x in ws if deploy_word_kind(x) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
             pin = process_gates.deploy_word_pin(d) or {}
@@ -532,7 +537,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 continue
             if stt == 'due':
                 flag('ACT', f"DEPLOY RETRY {h['target']}: {h['why']}, wait {h['sid']} due since {util.hhmm(h['retry'])}",
-                     f"Deploy {h['target']} again per its deploy rules (the busy check runs first); still busy: a new wait with its retry time (decide record -Gate deploy -Item {h['target']} -Answer 'wait: retry HH:mm').")
+                     f"Deploy {h['target']} again per its deploy rules (the busy check runs first); still busy: a new wait with its retry time (decide record -Gate deploy -Item {h['target']} -Question 'Deploy {h['target']} now?' -Answer 'wait: retry HH:mm' -Source chat).")
                 continue
             if stt == 'go':
                 pn = h.get('pin') or {}
@@ -548,7 +553,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             flag('ACT', f"DEPLOY ASK {a} merged, not deployed, window open{f' (new since hold ' + h['sid'] + ': ' + ', '.join(h['new']) + ')' if stt == 'ask' else ''}{ask_stale}",
                  f"python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE, exactly 'Deploy {env} now?'; their yes: decide record -Gate deploy -Item {env} -Question '<that text>' -Source askuser, its id to opsy; after the deploy: deploy record -Env {env} -Mrs <refs>, then deploy intest -Apply.")
         for h in [h for h in holds.values() if h.get('state') == 'unclear']:
-            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE exactly '{h['ask']}' ('yes, deploy' always counts); record their words: decide record -Gate deploy -Item {h['target']} -Question '<that text>', its MRs in -Mrs.")
+            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE exactly '{h['ask']}' ('yes, deploy' always counts); record their words: decide record -Gate deploy -Item {h['target']} -Question '<that text>' -Answer '<their words>' -Source askuser|chat, its MRs in -Mrs, its commit in -Commit.")
         for h in [h for h in holds.values() if h.get('state') == 'met']:
             flag('ACT', f"DEPLOY ASK {h['target']}: {h['why']} (wait {h['sid']}), merged, not deployed",
                  f"python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE, exactly 'Deploy {h['target']} now?'; their yes: decide record -Gate deploy -Item {h['target']} -Question '<that text>' -Source askuser, its id to opsy.")

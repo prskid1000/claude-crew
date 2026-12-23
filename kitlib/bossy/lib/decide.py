@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-229 ask · L232-310 list · L313-388 answer · L391-414 wait · L417-616 record · L619-780 check ·
-  L783-838 verb"""
+Sections: L22-132 helpers · L135-235 ask · L238-316 list · L319-394 answer · L397-420 wait · L423-652 record · L655-816 check ·
+  L819-874 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -12,7 +12,7 @@ from bossy.lib import util
 
 GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'plan', 'other')
 # who checks a recorded word, printed by record: one owner yes was recorded 3 times under secret / deploy (dec-set-website-4..6)
-CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item; record env config as its own word, its question naming the change)",
+CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item; record env config as its own word, asked exactly 'Change <KEY=value> on <env> now?')",
              'secret': " (opsy: a secret store move only; env vars or env options are gate deploy, the guard refuses this word)",
              'scope': " (wt commit -ScopeOk <id>, devtools.py mr --scope-ok <id>: the item's task id, branch or MR)",
              'other': " (a behaviour answer with -Task, always counted; an ask worded waive / scope / merge / start / close is not:spec write with a change line naming this id, or decide nospec -Id <id> -Rationale <why>; PROOF and revy read it)",
@@ -172,13 +172,15 @@ def _repeat_say(d, o, q, mrs=(), no_publish=False):
 
 def _ask(d, a):
     from bossy.lib import deploy_supervise
-    fixed = deploy_supervise.fixed_question({**a, 'mrs': config.split_list(a['mrs'])}) if a['gate'] in WORD_GATES else ''
+    word = {**a, 'mrs': config.split_list(a['mrs'])} if a['gate'] in WORD_GATES else {}
+    fixed = (deploy_supervise.fixed_question(word) or (a['question'] if a['question'] and deploy_supervise.asked_fixed({**word, 'options': []}) else '')) if word else ''   # an env option: the caller gives KEY=value
     own = bool(fixed) and a['question'] in ('', fixed) and not (a['context'] or a['options'] or a['diagnostic'])   # the kit's own question, nothing beside it: its bare yes is a go
     if own:
-        a = {**a, 'question': fixed, 'options': ['A: Yes', 'B: No']}
+        to, refs = deploy_supervise.word_names(word) or ([], [])
+        a = {**a, 'question': fixed, 'options': ['A: Yes', 'B: No'], **({'item': ','.join(to), 'mrs': refs} if to else {})}   # each target by name: a check asks per target
     if not (a['agent'] and a['question']):
         print('usage: decide ask -Run <run> -Agent <id> -Item <item> -Context "today: <what happens now>" -Question "<q>" -Options "A: <label> — <its effect>" "B: .." -Recommend A [-Fyi] [-Contracts <file>]')
-        print('   or, a deploy, merge or rollback word: decide ask -Agent <id> -Gate deploy|merge|rollback -Item <target | MR> [-Mrs <refs>] [-Commit <sha to roll back to>]: the kit writes the whole question')
+        print('   or, a deploy, merge or rollback word: decide ask -Agent <id> -Gate deploy|merge|rollback -Item <target | MR> [-Mrs <refs>] [-Commit <sha or version>]: the kit writes the whole question; an env option: -Gate deploy -Item <env> -Question "Change <KEY=value> on <env> now?"')
         return 2
     parts = option_parts(a['options'])
     opts = decisions.choices(parts, a['recommend'])
@@ -202,6 +204,8 @@ def _ask(d, a):
     if sr:
         o.update(status='answered', answer=sr[0], by=f'standing rule {sr[1]}', source='rule', answeredAt=o['at'])
     o['question'], o['ask'] = shown, q   # standing rules match the bare ask
+    if own and a['gate'] in ('merge', 'premerge'):
+        o['beside'] = merge_into(refs)
     _save(d, o)
     if task:
         _track_decision(task, o['id'])
@@ -224,6 +228,8 @@ def _ask(d, a):
     for ln in outcomes.guidance_lines({**o, 'question': q}, a['context']):
         print(ln)
     it = a['item']
+    if o.get('beside'):
+        print(f"BESIDE IT, for the person: {o['beside']}")
     print(f"DECISION {o['id']} pending: {f'FYI, item {it} goes on' if a['fyi'] else f'item {it} stops (needs decision); continue your other items'}. Wait: bossy.py decide wait -Id {o['id']}")
     _pub(task, False, a['no_publish'], a['link'])   # its open item; the DECISION line stays last
     return 0
@@ -236,7 +242,7 @@ def _merge_ask_moot(o, state):
     q = str(o.get('ask') or o.get('question') or '')
     labels = [str(x.get('label') if isinstance(x, dict) else x) for x in o.get('options') or []]
     if o.get('gate') not in (None, '', 'merge', 'premerge') or re.search(r'(?i)\bdeploy', f'{q} {labels}') or not re.search(r'(?i)\b(merge|hold)\b', q) \
-            or not labels or [x for x in labels if not re.match(r'(?i)\s*(?:[A-Z]\s*:\s*)?(merge|hold|wait|keep|close)\b', x)]:
+            or not labels or [x for x in labels if not re.match(rf"(?i)\s*(?:[A-Z]\s*:\s*)?(merge|hold|wait|keep|close{'|yes|no' if o.get('gate') in ('merge', 'premerge') else ''})\b", x)]:
         return False
     refs = list(dict.fromkeys(util.mr_ref(m) for m in list(o.get('mrs') or []) + re.findall(rf'(?i)\S+/{host.MR_SEG_RX}/\d+|[\w.-]+![0-9]+', str(o.get('item') or ''))))
     return bool(refs) and all(state(r) in ('merged', 'closed') for r in refs)
@@ -337,7 +343,7 @@ def _answer(d, a, crew):
     _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
     print(f"answered {i} ({o.get('agent') or ''}, item {o.get('item') or ''}): {ans}")
     if o.get('gate') in WORD_GATES and o.get('kind') != 'envfix' and word_kind(o) == 'unclear':
-        print(f'CONFIRM {confirm_text(o)}')
+        _confirm(o)
     from _kit import wake
     wake.post(str(o.get('agent') or 'coordinator'), 'decide-answer', None, f'{i}: {ans}')
     opts = o.get('options') or []
@@ -444,20 +450,49 @@ def word_kind(rec):
     return deploy_supervise.deploy_word_kind(rec)
 
 
+def _names(rec):
+    """word_names for a question to repeat: an item that is neither target nor MR (a merge asked on its task) leaves the record's -Mrs."""
+    from bossy.lib.deploy_supervise import word_names
+    return word_names(rec) or word_names({**rec, 'item': ''}) or ([], [])
+
+
 def confirm_ask(rec):
     """The question to ask for a word-gate record: the kit's own, or its form with what the record lacks in <..>."""
     from bossy.lib.deploy_supervise import fixed_question, option_item
-    g, item = rec.get('gate'), rec.get('item')
+    g, item, (to, refs) = rec.get('gate'), rec.get('item'), _names(rec)
+    env, mrs = ', '.join(to) or '<target>', ', '.join(refs)
     return fixed_question(rec) or (f'Change <KEY=value> on {item} now?' if g == 'deploy' and option_item(item) else
-                                   {'rollback': 'Roll back <target> to <sha or version, -Commit> now?', 'deploy': 'Deploy <target, -Item> now: <its MRs, -Mrs>?'}.get(g, 'Merge <MR, -Item> now?'))
+                                   {'rollback': f'Roll back {env} to <sha or version> now?', 'deploy': f"Deploy {env} now: {mrs or '<its MRs>'}?"}.get(g, f"Merge {mrs or '<MR>'} now?"))
 
 
 def confirm_text(rec):
-    """What to do with an unclear answer: one confirmation; it is stored neither as a go nor as a no."""
-    g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60].replace('"', "'")
-    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes to the kit's own question, so no go yet. Ask the person ONCE, exactly \"{confirm_ask(rec)}\" (only some MRs may go: "
-            f"those in it and in -Mrs), nothing added; then decide record -Gate {g} -Item {item} [-Mrs <the MRs in it>] -Question '<that text>' -Answer '<their words>'. "
-            f"'yes, {dict(rollback='roll back', deploy='deploy').get(g, 'merge')}' always counts")
+    """What to do with an unclear answer: one confirmation, with a record command that takes it; it is stored neither as a go nor as a no."""
+    from bossy.lib.deploy_supervise import option_item
+    from crafty.lib import process_gates
+    g, item, ans, (to, refs) = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60].replace('"', "'"), _names(rec)
+    merge, opt = 'merge' in str(g), g == 'deploy' and option_item(item)
+    put = item if opt else ','.join(refs if merge else to) or ('<the MR>' if merge else '<the target>')
+    commit = f" -Commit {rec.get('commit') or '<the version in it>'}" if g == 'rollback' or rec.get('commit') else ''
+    mrs = '' if merge or opt or g == 'rollback' else f" -Mrs {','.join(refs)}" if refs else ' [-Mrs <the MRs in it>]'
+    old = process_gates.deploy_word_pin({'answer': rec.get('question')}) if g == 'deploy' else {'mrs': [], 'not': []}
+    out = [x for x in dict.fromkeys([*old['mrs'], *old['not']]) if x not in refs]
+    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes to the kit's own question, so no go yet. Ask the person ONCE, exactly \"{confirm_ask(rec)}\", nothing added"
+            f"{'' if merge or opt or g == 'rollback' else ' (only some MRs may go: name those in it and in -Mrs)'}; then decide record -Gate {g} -Item {put}{mrs}{commit} -Question '<that text>' "
+            f"-Answer '<their words>' -Source askuser|chat. 'yes, {dict(rollback='roll back', deploy='deploy').get(g, 'merge')}' always counts"
+            + (f". {', '.join(out)}, named by the old question, stay out until a yes names them: 'Deploy {', '.join(to) or '<target>'} now: <MRs>?' with -Mrs" if out else ''))
+
+
+def merge_into(refs):
+    """Where each MR goes, for the person to read beside the merge question (its text names no branch: nothing offline can check one)."""
+    from bossy.lib.deploys import mr_target_branch
+    return ', '.join(f"{r} goes into {mr_target_branch(r) or '<unreadable: look at the MR>'}" for r in refs)
+
+
+def _confirm(rec):
+    """Print the CONFIRM line; a merge: with each MR's target branch to show beside the question."""
+    print(f'CONFIRM {confirm_text(rec)}')
+    if 'merge' in str(rec.get('gate')) and (refs := _names(rec)[1]):
+        print(f'BESIDE IT, for the person: {merge_into(refs)}')
 
 
 def _negative(rec):
@@ -520,14 +555,15 @@ def _nospec(d, a):
     return 0
 
 
-def _deploy_item(item):
-    """A deploy word names its target(s): a repo name or a target's stem (svc for svc-staging) is refused with the
-    targets it could mean, production marked (its own named word); an env outside repos[].deploys (an env-option change) passes."""
+def _deploy_item(item, neg=''):
+    """A deploy word names its target(s): a repo name, a target's stem (svc for svc-staging) or a group (staging, all; a no may name one) is refused with
+    the targets it could mean, production marked (its own named word); an env outside repos[].deploys (an env-option change) passes."""
     from bossy.lib import deploys
+    from crafty.lib import process_gates
     ts = deploys.deploy_targets()
     names = [t.lower() for t, _, _ in ts]
     want = [x.strip() for x in str(item).split(',') if x.strip()]
-    near = [(t, p) for x in want if x.lower() not in names for t, r, p in ts if r.lower() == x.lower() or t.lower().startswith(x.lower() + '-')]
+    near = [(t, p) for x in want if x.lower() not in names for t, r, p in ts if r.lower() == x.lower() or t.lower().startswith(x.lower() + '-') or not neg and process_gates.deploy_covers(x, t)]
     if not near:
         return ''
     say = ', '.join(f"{t}{' (production: its own named word)' if p else ''}" for t, p in dict.fromkeys(near))
@@ -558,10 +594,10 @@ def _record(d, a, crew):
     elif re.search(crew, by) or (a['agent'] and a['agent'] != 'coordinator'):
         print(f'REFUSED decide record: -By names the person who gave the word, never an agent or the coordinator ({by}); omit -By (default owner) or name the person; the coordinator runs it without -Agent')
         return 1
-    if g == 'deploy' and (why := _deploy_item(item)):
+    neg = _negative({'gate': g, 'answer': ans, 'question': q})
+    if (g == 'deploy' or g == 'rollback' and not neg) and (why := _deploy_item(item, neg)):
         print(why)
         return 1
-    neg = _negative({'gate': g, 'answer': ans, 'question': q})
     if g == 'deploy' and neg and re.search(r'(?i)\bwithdr|\bdec-[\w-]+\d|\b(take|takes|took) back\b|\brevok', ans):
         print(f'REFUSED decide record: "{ans}" takes back an earlier word; decide withdraw -Id <that id> (logged; check stops counting it). A no is never recorded as a word')
         return 1
@@ -585,7 +621,7 @@ def _record(d, a, crew):
         print(f'HOLD {o["id"]}: answer {neg}: decide check counts it as no word and it outranks older words for {item}'
               + (f'; WATCH {item} names no deploy target, repo or group: it holds nothing else, record it per target' if lost else ''))
     elif g in WORD_GATES and word_kind(o) == 'unclear':
-        print(f'CONFIRM {confirm_text(o)}')
+        _confirm(o)
     else:
         print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
     _pub(task, bool(a['task']), a['no_publish'], a['link'])

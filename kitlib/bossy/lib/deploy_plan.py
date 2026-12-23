@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-497 plan"""
+Sections: L18-502 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -30,6 +30,11 @@ def _record_env_change(odd, envs, decision, by, note):
                    if kind != 'yes' else f"{decision} already recorded a change at {w.get('usedAt')}: a new change needs a new word"
                    if spent else 'one env-option change per call (no repos[].deploys target with it)')
             print(f'REFUSED deploy record: {why}; nothing recorded')
+            return 1
+        m = re.fullmatch(r'Change (\S+=\S+) on \S+ now\?', str(w.get('question') or '').strip())
+        said = [x.strip('"\'`') for x in re.split(r'[\s,;]+', note) if '=' in x]
+        if m and said != [m[1]]:
+            print(f"REFUSED deploy record: {decision} is a yes to {m[1]}, not to \"{note}\" (-Note '{m[1]}'; another change needs its own word); nothing recorded")
             return 1
         w.update(usedAt=w.get('usedAt') or paths.kit_stamp(), usedBy='deploy record', usedFor=odd)
         jsonio.write_state(df, w, 2)
