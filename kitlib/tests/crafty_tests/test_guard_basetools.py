@@ -50,10 +50,10 @@ def test_bash_hints_name_the_exact_call(tmp_path):
     lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3', 'git -C r log --oneline a..b')]   # a count or a cap passes
     assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
     gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in (
-        'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50', 'git diff', 'git show abc', 'git -C "D:/my dir" show abc', 'git show -n 3')]
+        'git -C r diff origin/main...HEAD', 'git show abc:src/a.ts', 'git diff --stat origin/main...HEAD', 'git diff x -- a.py', 'git diff x | head -50', 'git diff', 'git show abc', 'git -C "D:/my dir" show abc', 'git show -n 3', 'git -C r --no-pager show abc')]
     assert 'crafty.py diff -Repo r -Base origin/main -Head HEAD (' in gd[0]['note'] and "git grep -n '<pattern>' abc -- src/a.ts" in gd[1]['note'] and not any(gd[2:5])   # a hint, never a deny
     assert 'git diff --stat, then' in gd[5]['note'] and 'crafty.py diff -Repo . -Head abc (' in gd[6]['note']   # uncommitted work: no parts
-    assert "-Repo 'D:/my dir' -Head abc (" in gd[7]['note'] and 'crafty.py diff' not in gd[8]['note']   # 3 is a count, no ref
+    assert "-Repo 'D:/my dir' -Head abc (" in gd[7]['note'] and not any('crafty.py diff' in x['note'] for x in gd[8:])   # 3 is a count, no ref; -Repo cannot carry --no-pager
 
 
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file

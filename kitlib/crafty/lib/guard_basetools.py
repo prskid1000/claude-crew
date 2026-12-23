@@ -390,7 +390,7 @@ def big_git_hint(pre, gv):
     r = ''.join(f' {x}' for x in revs) + (f" -- {' '.join(paths)}" if paths else '')
     why = f"git {sub} {'of a folder or glob' if paths else 'with no path'} prints every changed file"
     m = re.fullmatch(r'(.+)\.\.\.(.+)' if sub == 'diff' else r'()([^.]+)', revs[0]) if len(revs) == 1 and len(paths) < 2 and not any(re.fullmatch('-[nSGOL]', x) for x in rest[:cut]) else None
-    c = re.fullmatch(r'git(?: -C (.+?))?(?: -c \S+)*', pre)   # another git option: the --stat hint
+    c = re.fullmatch(r'git(?: -C ((?:(?! -).)+))?(?: -c \S+)*', pre)   # another git option: the --stat hint
     if m and c:   # committed work: the whole diff in parts that each fit a result
         return why, (f"{_dir_call().split(' dir ')[0]} diff -Repo {shlex.quote(c[1] or '.')}{f' -Base {m[1]}' if m[1] else ''} -Head {m[2]}"
                      f"{f' -Path {shlex.quote(paths[0])}' if paths else ''} (lists its parts), then the same with -Part <n>")
