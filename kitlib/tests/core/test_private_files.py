@@ -148,6 +148,16 @@ def test_a_diff_masks_a_secret_only_the_merge_base_holds(tmp_path, capsys):
     assert 'a.local.json' in got and 'hunter' not in got
 
 
+@pytest.mark.parametrize('start', ['AKIA', 'ASIA'])
+def test_an_aws_key_id_is_caught_by_log_mask_precheck_and_view(start):
+    from _kit import log
+    from crafty.adapters import precheck
+    key = start + 'MADEUPKEY0123456'   # split: the kit's own secret scan reads this file
+    assert log.mask({'cmd': [f'run --id {key} x']}) == {'cmd': ['run --id [redacted] x']}
+    assert precheck.secret_hits(f'+++ b/a.txt\n@@ -0,0 +1 @@\n+id {key}\n') == [('a.txt', 1, 'AWS key')]
+    assert pf.SHAPES.search(key) and log.mask('ASIA-PACIFIC ASIA_SOUTHEAST1') == 'ASIA-PACIFIC ASIA_SOUTHEAST1'
+
+
 def test_a_diff_shows_which_private_keys_changed():
     d = 'diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n@@ -1,2 +1,2 @@ X=hunter0\n-DB_PASSWORD=hunter1\n+DB_PASSWORD=hunter2\n+MIIhunterEndsWithEquals1=\n PORT=80\n'
     got = pf.mask_diff(d.format('app/.env') + d.format('a.py'))

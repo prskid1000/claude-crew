@@ -24,8 +24,10 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L37-370 rules · L373-558 diff checks · L561-805 context · L808-880 verb · L883-1083 selftest · L1086-1212 areas"""
+Sections: L39-372 rules · L375-560 diff checks · L563-807 context · L810-882 verb · L885-1085 selftest · L1088-1214 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
+
+from _kit.private_files import AWS_ID
 
 DT = None
 PHASES = {}   # phase -> seconds this run: the timing line + calls log precheck-timing (tidy-17: 4-8 min runs named no phase)
@@ -372,7 +374,7 @@ def r_id_comment(c):
 
 # ---- diff checks: SECRET (gitleaks when installed, else these patterns) and LINT (changed lines + typecheck); a repo whose own commit
 # hook runs one (repos[].ownChecks: secrets, ids, lint) skips the kit's copy (owner 2026-12-03: the repo's tooling first)
-SECRETS = (('private key', r'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----'), ('AWS key', r'\b(?:AKIA|ASIA)[0-9A-Z]{16}\b'),
+SECRETS = (('private key', r'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----'), ('AWS key', rf'\b{AWS_ID}[0-9A-Z]{{16}}\b'),
            ('GitHub token', r'\bgh[pousr]_[A-Za-z0-9]{36,}\b'), ('GitLab token', r'\bglpat-[\w-]{20,}\b'), ('Slack token', r'\bxox[abprs]-[\w-]{10,}\b'),
            ('Google API key', r'\bAIza[\w-]{35}\b'), ('JWT', r'\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}'),
            ('secret literal', r'''(?i)[\w.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w.-]*["']?\s*[:=]\s*["'](?![^"']*(?:\$\{|\{\{|%\(|<[^>]*>|example|changeme|placeholder|dummy|xxx|\*\*\*))(?!/)(?=[^"'\s]*\d)[^"'\s]{8,}["']'''))

@@ -1,15 +1,17 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L17-29 mask · L32-41 log_file · L44-50 claim_holds · L53-83 who · L86-101 write_log · L107-127 _append_nt ·
-  L130-143 append_line · L146-162 read_log"""
+Sections: L19-31 mask · L34-43 log_file · L46-52 claim_holds · L55-85 who · L88-103 write_log · L109-129 _append_nt ·
+  L132-145 append_line · L148-164 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 
 from .paths import MAP, kit_path, kit_stamp, main_clone
+from .private_files import AWS_ID
 
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r)) for p, r in LOG['mask']]   # .NET -replace: case-insensitive
+_MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]'))   # the key alphabet only: ASIA-PACIFIC is a word
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 

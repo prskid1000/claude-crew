@@ -10,7 +10,7 @@ Main session: ROUTER.md. Crew agents: the preloaded `crew` skill.
   reports" JSON is the whole last message. Fill every required key (empty: `[]` or `""`) from tool output. A tool call
   written as text, a fence round it or prose after it fails the step.
 - **Routes:** a skipped step, waiver, override or other route changes who checks or when, never what the output holds or
-  which gate passes. A gap found on one route is fixed on every route.
+  which gate passes. A gap on one route is fixed on every route.
 - Prefer scripts to agents, counts to lists, ranges to whole reads.
 
 ## Tools, files and secrets

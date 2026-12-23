@@ -5,7 +5,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env set -File <f> -Key <k> -Value <v> | -FromStore <secret name> | -FromFile <f2>: sets or adds one key, prints no value
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L13-61 names · L64-146 values · L149-350 view · L353-516 verbs"""
+Sections: L13-61 names · L64-147 values · L150-351 view · L354-517 verbs"""
 import json
 import os
 import re
@@ -72,7 +72,8 @@ REFERENCE = re.compile(r'^[$%<{(\[]|^(?:secret|env):')   # what follows an inlin
 NAMES = re.compile(r'^(?=[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PWD))[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$')   # the name of a variable, not its value
 INLINE = re.compile(r'''(?i)(?:pass(?:word|wd)?|pwd|token|secret|api[-_]?key)["']?\s*[=:]\s*["']?([^\s"',;&)]{4,})|authorization["']?\s*[:=]\s*["']?(?:basic|bearer)\s+([^\s"']{6,})|\s-p(?=\S*\d)(?=\S*[A-Za-z])([^\s"'-]\S{5,})|<(?:\w*(?:password|secret|token|apikey))>([^<\s]{3,})</''')
 USERINFO = re.compile(r'://[^/\s:@"\']*:([^@\s/"\']+)@')
-SHAPES = re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|sk-|sk_live_|rk_live_|pk_|AKIA|ASIA|AIza|NRAK-|ya29\.|eyJ[\w-]{8})[\w.-]{8,}')
+AWS_ID = r'(?:AKIA|ASIA)'   # how an AWS key id starts (lasting, temporary); the log mask and precheck SECRET use it too
+SHAPES = re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|sk-|sk_live_|rk_live_|pk_|' + AWS_ID + r'|AIza|NRAK-|ya29\.|eyJ[\w-]{8})[\w.-]{8,}')
 _WORDY = re.compile(r'[a-z]{0,20}|[A-Z]{0,20}|[A-Z]?[a-z]{2,20}(?:[A-Z][a-z]{2,20}){0,5}|\d{1,5}|v\d{1,3}')
 _PIECE = re.compile(rf'{_WORDY.pattern}|[A-Za-z][a-z]{{0,12}}\d{{1,2}}')
 
