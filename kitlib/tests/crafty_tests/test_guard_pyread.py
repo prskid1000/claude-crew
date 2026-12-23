@@ -31,6 +31,9 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
     assert gs.py_file_read(runs % 1, str(tmp_path), '') is None and "d['scores']" in gs.py_file_read(runs % 2, str(tmp_path), '')['deny']
     plus = "import json\nfor n in ('run1', '%s'):\n    d = json.load(open(n + '.json', encoding='utf-8'))\n    print(n, d['scores'])\n"   # a name + '.json' (faults 2026-12-23)
     assert gs.py_file_read(plus % 'run1', str(tmp_path), '') is None and 'run2.json' in gs.py_file_read(plus % 'run2', str(tmp_path), '')['deny']
+    mid = plus.replace("open(n +", "open('run' + n +").replace("'run1'", "'1'")   # <text> + n + <text>
+    assert gs.py_file_read(mid % '1', str(tmp_path), '') is None and 'run2.json' in gs.py_file_read(mid % '2', str(tmp_path), '')['deny']
+    assert gs.py_file_read(plus % 'run2' + "    if d['scores']: break\n", str(tmp_path), '') is None   # may stop before run2
     two = "import json\nfor i in (1, 2):\n    pass\nfor f in ['run1.json', 'run2.json']:\n    d = json.load(open(f))\n    print(f, d['scores'])\n"
     assert 'run2.json' in gs.py_file_read(two, str(tmp_path), '')['deny']   # a loop that opens nothing comes first
     assert gs.py_file_read("import json\nfor r in (1, 2):\n    print(r)\nd = json.load(open(f'run{r}.json'))\nprint(d['body'])\n", str(tmp_path), '') is None   # an open after the loop: the last item only
@@ -423,6 +426,9 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     bare = f'cd {sub.as_posix()} && python -X utf8 %s.py | cut -c1-9'   # a bare name after its cd (faults 2026-12-23)
     assert 'holds: real.py' in run(bare % 'missing') and run(bare % 'real') is None
     assert run((bare % 'missing').replace('&& ', '&& python real.py && ')) is None   # an earlier step may write it
+    for ok in (f"cd {sub.as_posix()} && python - out.py <<'EOF'\nprint(1)\nEOF", f'cd {sub.as_posix()} && python -mpytest test_x.py',
+               f'cd {sub.as_posix()} || cd {tmp_path.as_posix()}; python real.py', f'cd {sub.as_posix()} & python x.py'):   # an argument, -m, a cwd not known
+        assert run(ok) is None, ok
     nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
     assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None and 'nearest' in run('cd . 2>&1 && ' + nm)   # a missing folder on the way; an earlier step may make it
     nl = f"cd {sub.as_posix()} && python -c \"\nimport glob\nprint(glob.glob('nm/p*'))\nprint(open('nm/p.json').read())\n\""   # code on a new line; a printed glob (faults 2026-12-22)
@@ -490,10 +496,13 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     monkeypatch.setattr(gs.paths, 'kit_path', lambda *a: str(tmp_path / 'board'))
     (tmp_path / 'board').mkdir()
     sent = 'python bossy.py board msg -To b -Text "a <b>"'
-    by = lambda who: gs.check_script_faults({'raw': sent, 'rw': sent, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path), 'agent_id': who, 'transcript_path': str(tmp_path / 's.jsonl')}})
-    for status, want in (('working', sent + ' -Agent k-1'), ('left', None)):
-        (tmp_path / 'board' / 'k-1-ab.json').write_text(json.dumps({'agent': 'k-1', 'status': status}), encoding='utf-8')
-        assert (by('x1') or {}).get('rewrite') == want, status
+    by = lambda who, c=sent: gs.check_script_faults({'raw': c, 'rw': c, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path), 'agent_id': who, 'transcript_path': str(tmp_path / 's.jsonl')}})
+    mine = str(tmp_path / 's' / 'subagents' / 'agent-x1.jsonl')
+    for status, tr, want in (('left', mine, None), ('working', '', None), ('working', 5, None), ('working', mine, sent + ' -Agent k-1')):   # '': maybe another agent's quoted line
+        (tmp_path / 'board' / 'k-1-ab.json').write_text(json.dumps({'agent': 'k-1', 'status': status, 'transcript': tr}), encoding='utf-8')
+        assert (by('x1') or {}).get('rewrite') == want, (status, tr)
+    for ok in (sent + ' -agent x', sent + ' -From:x', 'python bossy.py board msg -To b \\\n -Text "hi"'):   # a named sender; a continued line
+        assert by('x1', ok) is None, ok
     assert by('x2') is None and by('') is None   # no transcript, the main session: the usage line
     monkeypatch.undo()
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value

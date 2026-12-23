@@ -7,7 +7,7 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-590 commands · L592-649 agent id · L651-701 reads · L704-716 moved"""
+Sections: L30-593 commands · L595-652 agent id · L654-704 reads · L707-719 moved"""
 import glob
 import importlib
 import json
@@ -159,14 +159,16 @@ def _py_risky(code):
 
 
 def _msg_sender(ses, hook):
-    """The sender words for a board msg that names none: the call's one board -Session, else the calling subagent's live board row; '' = unknown."""
+    """The sender words for a board msg that names none: the call's one board -Session, else the calling subagent's live board row, bound to
+    its transcript (an unbound one may be a quoted line of another agent); '' = unknown."""
     if ses or not hook.get('agent_id'):
         return f'-Session {next(iter(ses))}' if len(ses) == 1 else ''
     from bossy.ctx_hook import row_of, transcript_of
     try:
-        me = str((row_of(transcript_of(hook), paths.kit_path('board')) or {}).get('agent') or '')
-    except OSError:   # no transcript to read: the script's usage line answers
-        me = ''
+        row = row_of(transcript_of(hook), paths.kit_path('board')) or {}
+    except Exception:   # no transcript, an odd row: the script's usage line answers (a guard crash blocks the call)
+        row = {}
+    me = str(row.get('agent') or '') if row.get('transcript') else ''
     return f'-Agent {me}' if re.fullmatch(r'[\w.@:-]+', me) else ''
 
 
@@ -307,7 +309,7 @@ def check_script_faults(a, verb=None):
                           f'Git Bash misses {leaf} when PATH holds the JDK in Windows form: "$JAVA_HOME/bin/{leaf}" runs the JDK the gated build uses (script-fault jdk-path)'))
         # board msg with no sender: the one -Session a board verb of the call names, else the subagent's own board row (faults 2026-12-21, 12-23: a long message typed twice)
         if (is_bash and s_at >= 0 and (bi := next((k for k in range(wi, min(wi + 5, len(words))) if words[k].endswith('bossy.py')), -1)) >= 0
-                and words[bi + 1:bi + 3] == ['board', 'msg'] and not {'-Agent', '-From', '-Session'} & set(words) and not re.search(r'\b(KIT|CLAUDE)_AGENT=', raw)
+                and words[bi + 1:bi + 3] == ['board', 'msg'] and not any(re.match(r'(?i)--?(ag|fr|se)\w*(?:[:=]|$)', w) for w in words) and not st.endswith('\\') and not re.search(r'\b(KIT|CLAUDE)_AGENT=', raw)
                 and not re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', st))
                 and (who := _msg_sender(set(re.findall(r'\bboard\s+(?:check|beat|leave)\b[^;&|\n]*?\s-Session\s+([\w.@:-]+)(?=\s|$|[;&|)])', body)), hook))):   # appended: positionals after -Session are lost
             jv_ed.append((s_at + len(st), 0, f' {who}', f'board msg had no sender: {who} sends it (script-fault board-msg-sender)'))
@@ -434,9 +436,10 @@ def check_script_faults(a, verb=None):
                     return ch_deny
             if s_at >= 0 and py_arg in words and (ks := bare_kit_script(py_f, cwd if cwd == cwd0 else '')) and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
                 jv_ed.append((cw[0], cw[1], ks, f'{py_arg} is a kit script: {ks} runs (script-fault path-missing)'))   # step prompts name kit scripts bare after the first full path
-            if (py_f.lower().endswith('.py') and ('/' in py_f or cwd and cwd != cwd0 and _alone(raw, raw.find(py_arg)))   # a bare name right after its cd (faults 2026-12-23)
+            if (py_f.lower().endswith('.py') and ('/' in py_f or cwd and cwd != cwd0 and _alone(raw, raw.find(py_arg))
+                                                       and not re.search(r'\|\||(?<![&>|])[&|](?![&|>])', raw[:raw.find(py_arg)]))   # a bare name right after its cd (faults 2026-12-23); cd a || cd b, cd a &, cd a |: cwd unknown
                     and not re.search(r'[$*?~`]', py_f) and not _named_twice(raw, _leaf_name(py_f))
-                    and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
+                    and not any(re.match(r'-(?:$|[bBdEiIOqsSuvx]*[mc])', w) for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
                 py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not is_rooted(py_f) else '')
                 py_up = _split_path(py_abs) if py_abs else ''
                 if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
@@ -446,7 +449,7 @@ def check_script_faults(a, verb=None):
                     if (sk := re.match(r'^(.*)/skills/([^/]+)$', py_up.replace('\\', '/'))) and os.path.isfile(kl := f'{sk[1]}/kitlib/{sk[2]}/{py_leaf}'):
                         deeper.append(kl)   # skills/<s>/x.py -> kitlib/<s>/x.py (tidy-27: skills/crafty/crafty.py named no hint)
                     where = f"it is at {' or '.join(deeper)}" if deeper else f"{py_up} holds: {', '.join(near)}"
-                    if len(deeper) == 1 and ' ' not in deeper[0] and s_at >= 0 and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
+                    if len(deeper) == 1 and '/' in py_f and ' ' not in deeper[0] and s_at >= 0 and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
                         jv_ed.append((cw[0], cw[1], deeper[0], f'python script {py_arg} does not exist: {deeper[0]} runs (script-fault path-missing)'))   # one real script: run it, no round trip (38 denials 2026-12-18)
                     else:
                         return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
