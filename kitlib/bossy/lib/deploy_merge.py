@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-234 helpers · L237-524 merge · L527-641 mr · L644-741 pick · L744-790 resume"""
+Sections: L19-238 helpers · L241-528 merge · L531-645 mr · L648-745 pick · L748-794 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -90,7 +90,11 @@ def stopped_inside(repo, name, head, live='', since=None):
         return ''
     has = lambda sha, tip: _ok(util.git('merge-base', '--is-ancestor', sha, tip, cwd=repo))
     same = lambda c, tip: util.git('cherry', tip, c, f'{c}^', cwd=repo).out.startswith('-')   # an equal patch: a pick has its own sha
-    picked = set(re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', util.git('log', '--format=%B', f'{live}..{head}', cwd=repo).out)) if live and head else set()
+    picked = set(re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', util.git('log', '--format=%B', f'{live}..{head}' if live else head, cwd=repo).out)) if head else set()
+
+    def there(base, c):   # live's files already hold what base..c changed (a pick, a squash deploy), not reverted since; an old git says no: refused
+        r = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={base}', live, c, cwd=repo)
+        return _ok(r) and r.out.split()[:1] == [util.git('rev-parse', f'{live}^{{tree}}', cwd=repo).out.strip()]
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:
         ids = stops.both_ids([*(s.get('tasks') or []), s.get('name') if s.get('scope') == 'task' else ''])
@@ -105,11 +109,11 @@ def stopped_inside(repo, name, head, live='', since=None):
             if g.get('state') in ('opened', 'closed'):
                 continue
             sha, at = str(g.get('merge_commit_sha') or g.get('squash_commit_sha') or ''), parse(g.get('merged_at')) if g.get('merged_at') else None
-            if not sha and g.get('sha') and head and has(str(g['sha']), head):
+            if not sha and g.get('sha') and any(t and has(str(g['sha']), t) for t in (head, f"origin/{g.get('target_branch')}")):
                 sha = str(g['sha'])   # a fast-forward: the MR's head is what landed
             cs = _pick_commits(repo, g) if sha and head else []
-            if since and at and at < since or sha and head and not (has(sha, head) or picked & {sha, *cs} or any(same(c, head) for c in cs)) \
-                    or sha and live and (has(sha, live) or cs and all(has(c, live) or same(c, live) for c in cs)):
+            if not head and since and at and at < since or sha and head and not (has(sha, head) or picked & {sha, *cs} or any(same(c, head) for c in cs)) \
+                    or sha and live and not (since and at and at >= since) and (has(sha, live) or cs and there(f'{cs[0]}^' if cs[-1] == sha else f'{sha}^1', sha)):
                 continue
             return stops.refusal(s, f"deploy of {name or repo} with {ref} in it{'' if sha else ' (its merge commit is unknown)'}") + '; or deploy pick -Mrs <the others>'
     return ''
@@ -422,7 +426,7 @@ def _tag(repo, dep, from_, src, to, push, c):
     if not push:
         print(f'tagged {tag}: git -C {repo} push origin {tag}')
         return 0
-    on = {x.split('refs/tags/')[-1].replace('^{}', '') for x in util.git('ls-remote', '--tags', 'origin', cwd=repo).out.splitlines()}   # a refused run leaves its tag here only: never live
+    on = {x.split('refs/tags/')[-1].replace('^{}', '') for x in util.git('ls-remote', '--tags', 'origin', cwd=repo).out.splitlines()} if stops.stops() else set()   # a refused run leaves its tag here only: never live
     last = [t for t in util.git('tag', '--list', re.sub(r'\{(n|date)\}', '*', tag_t), '--merged', src, '--sort=-creatordate', cwd=repo).out.split() if t != tag and t in on]
     if why := stopped_inside(repo, c['rc'].get('name'), src, last[0] if last else ''):
         print(f'REFUSED deploy merge: {why}; {tag} not pushed')

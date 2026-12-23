@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-339 deploy · L342-483 run · L486-500 health · L503-605 restart · L608-630 moved"""
+Sections: L20-282 helpers · L285-339 deploy · L342-485 run · L488-502 health · L505-607 restart · L610-632 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -403,7 +403,7 @@ def _claim_run(rf, d, me, decision=''):
 
 
 def _stopped_in(r, d):
-    """'' or why this row waits: its head holds a merged MR of stopped work, merged since the target's last deploy."""
+    """'' or why this row waits: its head holds a merged MR of stopped work that the target's last deploy did not."""
     if not stops.stops():
         return ''
     from bossy.lib.deploy_merge import stopped_inside
@@ -414,7 +414,9 @@ def _stopped_in(r, d):
         ld = deployed.run_deploy_kind(d, 'lastDeploy', {'repo': host.host_project(str(r.get('name')), raw=True), 'name': str(r.get('name'))})
     except Exception:
         ld = None
-    return stopped_inside(r.get('checkout') or '.', str(r.get('name')), str(deployed._head(r, d) or ''), since=util.parse_at(ld.get('at')) if isinstance(ld, dict) else None)
+    head, last = str(deployed._head(r, d) or ''), util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
+    live = util.git('rev-list', '-1', '--first-parent', f'--before={last.isoformat()}', head, cwd=r['checkout']).out.strip() if last and head else ''   # what this branch held at the last deploy
+    return stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, live, since=last)
 
 
 def deploy_run(to, repo, mrs, decision, agent):

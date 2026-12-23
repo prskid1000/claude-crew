@@ -1,5 +1,5 @@
 """stops (_kit/stops.py): every outward write refused under a stop, a stop between check and act, a broken stop file, units by task, branch, MR and run. Usage: python -X utf8 kitlib/tests/kit_tests.py --area stops. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json
+import json, time
 
 import pytest
 
@@ -177,6 +177,19 @@ def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
         assert stop.start(**scope) == 0
         out = capsys.readouterr().out
         assert '-Agent devy-2' in out and 'revy-3' not in out, scope
+    row = lambda n, **k: jsonio.write_state(paths.osp.join(paths.kit_path('board'), f's{n}.json'), {**old, 'agent': f'devy-{n}', 'session': f's{n}', **k})
+    row(4, beat='2026-01-01T10:30:00Z')   # on the task, no checkpoint yet
+    for k, two in (({}, True), ({'handoffBrief': 'x'}, False)):   # both work on it; devy-2 handed over to devy-4
+        row(2, **k)
+        assert stop.start(task='def67890') == 0
+        out = capsys.readouterr().out
+        assert '-Agent devy-4' in out and ('-Agent devy-2' in out) is two, k
+    ago = lambda h: time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - h * 3600))
+    live = {**old, 'holderPid': paths.os.getpid()}
+    own, other = {'scope': 'run', 'name': 'r1', 'at': ago(10)}, {'scope': 'run', 'name': 'r2', 'at': ago(0)}
+    for beat, mine, warned in ((ago(0.02), [dict(own, at=ago(0.01))], True), (ago(5), [own, other], True), (ago(20), [own, other], False)):   # silent since just before the stop; beat after its own stop; long silent
+        out = '\n'.join(stop._agent_lines([{**live, 'beat': beat}], mine))
+        assert ('may still run' in out) is warned and '-Agent devy-2' in out, beat
 
 
 def test_a_stopped_agent_leaves_with_its_place_and_no_launch_starts(crew, capsys, tmp_path):
@@ -218,7 +231,8 @@ def test_a_stop_holds_deploys_docs_and_pushes_of_its_work(crew, monkeypatch):
 def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     """A real repo: main holds the stopped task's merged MR, no route ships it (deploy branch, tag, a pick with or without its trailer) until it is live."""
     from helpers import git
-    from bossy.lib import deploy_merge as dm
+    from bossy.lib import deploy_merge as dm, deploys, util
+    from pokey.lib import deployed
     monkeypatch.setenv('KIT_RUN', 'opsy-1')
     git(tmp_path, 'init', '-q', '--bare', 'o.git')
     git(tmp_path, 'init', '-q', '-b', 'main', 'web')
@@ -250,11 +264,23 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     assert dm._merge_on_green(c, '900', 'web!900', None, '') == 1 and 'web!7' in capsys.readouterr().out and 'mr.merge' not in asked   # the pick MR named by hand
     git(w, 'push', '-q', 'origin', 'p1:stg'), git(w, 'fetch', '-q', 'origin')
     assert not inside('origin/main')   # live by its pick: no longer held
-    ff = dict(state='merged', sha=c7)
+    git(w, 'checkout', '-q', 'p1'), git(w, 'revert', '--no-edit', 'HEAD'), git(w, 'push', '-q', 'origin', 'p1:stg'), git(w, 'fetch', '-q', 'origin')
+    assert 'web!7' in inside('origin/main')   # reverted there: main would bring it back
+    git(w, 'checkout', '-q', '-b', 'p3', 'main~3'), git(w, 'commit', '-q', '--allow-empty', '-m', f'x\n\n(cherry picked from commit {c7})')
+    assert 'web!7' in dm.stopped_inside(w, 'web', 'p3')   # a pick with other context lines, nothing known to be live
+    mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long ago; what counts is what the deploy branch held at its last deploy
+    for at, held in (('2026-02-01T00:00:00Z', True), ('2099-01-01T00:00:00Z', False)):
+        monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': at})
+        assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, at
+    ff = dict(state='merged', sha=c7, target_branch='main')
     mr.clear(), mr.update(ff)   # a fast-forward merge names no merge commit
     assert not dm.stopped_inside(w, 'web', 'origin/main', c7) and dm.stopped_inside(w, 'web', 'origin/main', 'main~3')
+    assert not dm.stopped_inside(w, 'web', 'main~2')   # the head does not hold it
     stops.clear_stops([s['id']])
+    real, calls = util.git, []
+    monkeypatch.setattr(util, 'git', lambda *a, **k: calls.append(a[0]) or real(*a, **k))
     assert tag() == 0 and 'refs/tags/stg-' in git(w, 'ls-remote', '--tags', 'origin').stdout
+    assert 'push' in calls and 'ls-remote' not in calls   # no stop open: origin's tags are not listed
 
 
 def test_a_stop_holds_the_mrs_a_deploy_merge_or_pick_carries(crew, monkeypatch, capsys):

@@ -3,7 +3,7 @@ Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; bossy.py 
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
 Exit codes: 0 ok · 1 a merge could not be taken back, or a wider stop still holds · 2 usage.
 
-Sections: L17-174 launch · L177-248 stop · L251-321 start"""
+Sections: L17-174 launch · L177-248 stop · L251-322 start"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -259,12 +259,13 @@ def _agent_lines(rows, mine, goal=''):
         ck = util.checkpoint(a, str(b.get('run') or '')) or {}
         if b.get('type') == 'coordinator' or any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished')) or ck.get('done') or not (ck or goal):
             continue
-        covered = any(stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run'))) for s in mine)
-        if not covered and b.get('status') != 'left' and util.holder_alive(b) is not False and util.minutes_since(b.get('beat'), None, 1e9) < util.fparam('idle.beatMinutes'):
+        by = [s for s in mine if stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run')))]
+        covered, beat = bool(by), util.minutes_since(b.get('beat'), None, 1e9)
+        if not covered and b.get('status') != 'left' and util.holder_alive(b) is not False and beat < util.fparam('idle.beatMinutes'):
             out.append(f'{a} still runs: nothing to start')
             continue
-        if covered and b.get('status') != 'left' and util.holder_alive(b) is True and util.minutes_since(b.get('beat'), None, 1e9) < min(util.minutes_since(s.get('at'), None, 1e9) for s in mine):
-            out.append(f'{a} may still run (it beat after the stop): TaskStop it first, then this call:')
+        if covered and b.get('status') != 'left' and util.holder_alive(b) is True and beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)):   # it may not have seen the stop
+            out.append(f'{a} may still run (its last beat is {int(beat)} min old): TaskStop it first, then this call:')
         g = goal or f'run {b.get("run")}'
         out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {g}', f"Go on with {g}: board join -Agent {a} -Run '{b.get('run')}' -Resume, then your checkpoint's next step; never redo a finished one."))
     return out
@@ -305,8 +306,8 @@ def start(*, run='', task='', all_=False, list_=False, word='', wait: float = 0,
     if task:
         ids = stops.both_ids([task])
         rows = sorted((b for b in util.read_json_files(paths.kit_path('board')) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
-        going = [b for b in rows if (c := util.checkpoint(b.get('agent'), str(b.get('run') or ''))) and not c.get('done')]   # a reviewer that finished later is not the one to start
-        util.emit(_agent_lines(going or rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
+        going = [b for b in rows if not (c := util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}).get('done') and (c or b.get('status') != 'left')]   # no checkpoint yet: open until it leaves
+        util.emit(_agent_lines(going, mine, task) or _agent_lines(rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
         return 0
 
     def recent(b):   # beat within `hours`, counted back from a cleared stop: a stop over a weekend loses nobody
