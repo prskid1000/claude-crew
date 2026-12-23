@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-145 transcript · L148-242 take · L245-311 place · L314-365 go on"""
+Sections: L19-145 transcript · L148-270 take · L273-339 place · L342-393 go on"""
 import json, os, re
 import os.path as osp
 
@@ -158,33 +158,55 @@ def open_for(key):
 
 
 def handed(hos):
-    """The unit of the newest of these handoffs, for the agent that goes on under another id: open, its claim ended, no other start line out; '' when none."""
+    """The unit of the newest of these handoffs, for the agent that goes on under another id: open, nobody went on with it, no start line out; '' when none."""
     for h in sorted(hos, key=lambda h: str(h.get('beat') or ''), reverse=True)[:1]:
         rec = unit_of(h) if h.get('unit') else {}
         last, c = rec.get('last') or {}, (rec.get('claims') or {}).get('work') or {}
-        if rec and not rec.get('done') and last.get('agent') == h.get('session') and c.get('state') == 'ended':
+        if rec and not rec.get('done') and last.get('agent') == h.get('session') and not (c.get('state') == 'reserved' and work.alive(c)):
             return rec['unit']
     return ''
 
 
 def adopt(ho, key):
-    """The finished parts of a handoff's unit, put before those of the unit `key` whose agent goes on with it (it had its own before it took the handoff)."""
+    """The finished parts, rules, order and names of a handoff's unit, put before those of the unit `key` whose agent goes on with it (it had its own before
+    it took the handoff), and printed -> True, or False: nothing was carried over."""
     if not (old := handed([ho])) or not key:
-        return
+        return False
     try:
         was = work.read(old) or {}
         with work.change(key) as rec:
             have = {(x.get('part'), x.get('proof')) for x in rec.get('parts') or []}
             rec['parts'] = [*[x for x in was.get('parts') or [] if (x.get('part'), x.get('proof')) not in have], *(rec.get('parts') or [])]
             rec['now'] = {**{k: v for k, v in (was.get('now') or {}).items() if k == 'next'}, **(rec.get('now') or {})}
+            order = [f"(order before) {was['order'][:TOLD]}"] if was.get('order') else []
+            rec['told'] = [*(was.get('told') or []), *order, *(rec.get('told') or [])][-6:]
+            rec['names'] = list(dict.fromkeys([*(was.get('names') or []), *(rec.get('names') or [])]))[-6:]
+            rec['heard'] = {**(was.get('heard') or {}), **(rec.get('heard') or {})}
     except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError) as e:
         print(f'work record of {old} not carried over: {e}')
+        return False
+    for x in was.get('parts') or []:   # the joiner's place may be printed already
+        print(f"DONE by {ho.get('agent')} (never again) {x.get('part')} {x.get('proof')} {x.get('result') or ''}"[:200])
+    util.emit([f'TOLD {t}' for t in [*(was.get('told') or []), *order]] or None)
+    return True
+
+
+def adopt_tasks(ho, me):
+    """The tasks of the adopted handoff on the unit and the board row of the agent that has it now; only once its old unit is closed: two open ones may not share a task."""
+    items = list(dict.fromkeys(x for r in (ho, me) for x in str(r.get('items') or '').split(',') if x))
+    try:
+        with work.change(me['unit']) as rec:
+            rec['items'], rec['tasks'] = ','.join(items), util.item_tasks(','.join(items))
+    except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError) as e:
+        print(f"the tasks of {ho.get('agent')} are not in the work record: {e}")
+        return
+    util.update_entry(osp.join(paths.kit_path('board'), f"{me['session']}.json"), lambda x: {**x, 'items': ','.join(items)})
 
 
 def take(key, agent, tok, a, old=''):
     """Take the unit `key` (a start line's, or the bare unit) for board session tok; no key: the agent's own, else `old` (a handoff's), else a new one -> (record, key).
     The board has just decided that this agent may have its id, so an own unit is taken from a claim that never ended."""
-    sid, own = os.environ.get('CLAUDE_CODE_SESSION_ID', ''), not key
+    sid, own, items = os.environ.get('CLAUDE_CODE_SESSION_ID', ''), not key, list(a['items'])
     unit = work.parse_key(key)[0] if key else re.sub(r'[^\w.-]', '-', agent) + '.kit'
     was = work.read(unit) or {}
     if own:
@@ -192,14 +214,16 @@ def take(key, agent, tok, a, old=''):
         if hit := next((r for r in work.open_units(skip_lost=True) if (r.get('last') or {}).get('name') == agent and str(r.get('run') or '') == a['run'] and r.get('type') == a['type']), None):
             unit, was = hit['unit'], hit   # its open unit, whatever its number
             old = ''
-        elif old:   # the handoff's unit goes on: its finished parts stay, its tasks stay beside the new ones
+        elif old and not (work.read(old) or {}).get('done'):   # the handoff's unit goes on: its finished parts stay, its tasks stay beside the new ones
             unit, was = old, work.read(old) or {}
-            a['items'] = list(dict.fromkeys([*[x for x in str(was.get('items') or '').split(',') if x], *a['items']]))
+            items = list(dict.fromkeys([*[x for x in str(was.get('items') or '').split(',') if x], *items]))
+        else:   # another agent closed it since
+            old = ''
         while not old and was and not was.get('done') and (str(was.get('run') or '') != a['run'] or work.alive(was['claims'].get('work')) and (was.get('last') or {}).get('name') not in (None, '', agent)):   # another run's work, or another agent went on with it
             k += 1
             unit = re.sub(r'(?:~\d+)?\.kit$', f'-{k}.kit', unit) if k == 2 else re.sub(r'-\d+\.kit$', f'-{k}.kit', unit)
             was = work.read(unit) or {}
-        fields = {'type': a['type'], 'run': a['run'], 'subject': a['subject'], 'area': a['area'], 'items': ','.join(a['items']), 'tasks': util.item_tasks(','.join(a['items'])), 'kind': 'kit'}
+        fields = {'type': a['type'], 'run': a['run'], 'subject': a['subject'], 'area': a['area'], 'items': ','.join(items), 'tasks': util.item_tasks(','.join(items)), 'kind': 'kit'}
         if was.get('done'):   # its id came back for new work: nothing of the finished one stays
             fields.update(parts=[], now={}, place={}, files={}, told=[], names=[], order='', folded=0, last={})
             was = {}
@@ -209,10 +233,12 @@ def take(key, agent, tok, a, old=''):
         else:
             key = unit
     rec, key = work.join_unit(key, agent=tok, session=sid, name=agent)
-    before = rec['from'] if 'from' in rec else was.get('last') or {}   # from: a join before this one was cut before it had read these words
+    a['items'] = items   # only now: the board row names no task of a unit that was not taken
+    before, mid = rec.get('from') or was.get('last') or {}, was.get('last') or {}   # from: the join of `mid` was cut before it had read these words
     if 'from' not in rec and before.get('agent') == tok:   # a second join of the same agent (its context was cut)
         return rec, key
     dig, tx = digest(_tx_of(before)) if before else {}, own_transcript(*([a['unit']] if a['unit'] else ['-Type ' + a['type'], a['run']]))
+    cut = digest(_tx_of(mid)) if mid.get('agent') not in (None, tok, before.get('agent')) else {}   # it may have had an order of its own
     mine = digest(tx).get('order', '').replace(START, '') if tx and own else ''
     with work.change(key) as rec:
         msgs, rec['heard'] = _messages({x for x in [*(rec.get('names') or []), before.get('name') or agent] if x}, agent, rec.get('heard') or {})
@@ -220,6 +246,8 @@ def take(key, agent, tok, a, old=''):
             files = {**(rec.get('files') or {}), **dig.get('files', {})}
             rec['files'] = dict(list(files.items())[-FILES:])
             rec['told'] = _add_told(rec, [*(dig.get('told') or []), *msgs])
+            if cut.get('order') not in (None, '', START):
+                rec['told'] = [*rec['told'], f"{mid.get('name')} was told: {cut['order'][:TOLD]}", *[t for _, t in cut.get('told') or []]][-6:]
             rec['now'] = {**(rec.get('now') or {}), **({'last': dig['last'][-600:]} if dig.get('last') else {}), **({'ran': dig['ran']} if dig.get('ran') else {})}
         if mine and rec.get('order') and mine[:ORDER] != rec['order']:   # its id came back with a new order: the old one stays readable
             rec['told'] = [*(rec.get('told') or []), f"(order before) {rec['order'][:600]}"]

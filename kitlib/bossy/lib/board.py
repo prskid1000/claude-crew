@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-481 helpers · L484-711 check · L714-791 verbs · L794-912 handoffs"""
+Sections: L18-486 helpers · L489-717 check · L720-797 verbs · L800-922 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -147,6 +147,9 @@ def set_crashed():
                 continue
             _set(e['_file'], status='left', crashed=paths.kit_stamp())
             out.append(e)
+        elif e.get('crashed') and e.get('status') == 'left' and not e.get('finished') and units.landed(e):   # marked by another route (audit recover)
+            work.end(e, done=True)
+            _set(e['_file'], finished=paths.kit_stamp())
         elif e.get('crashed') and e.get('status') == 'left' and not any(e.get(k) for k in ('takenOverBy', 'handoffBrief', 'paused', 'stopped', 'finished')) \
                 and _tx_moved(e, every) > (util.parse_at(e['crashed']) or util.now()).timestamp():
             _set(e['_file'], status='working', crashed=None, resumedAt=paths.kit_stamp())
@@ -178,13 +181,15 @@ def _continue(hos, tok):
     from bossy.lib import units
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or util.now())
-        _set(ho['_file'], continuedBy=tok)
         me = work.row(tok)
-        own = (ho.get('agent'), str(ho.get('run') or '')) == (me.get('agent'), str(me.get('run') or ''))   # its own unit, even when the take failed
-        other = bool(me.get('unit')) and not own and str(ho.get('unit') or '').split('#')[0] != str(me['unit']).split('#')[0]
-        if other:   # it had its own unit before it took this handoff
-            units.adopt(ho, me['unit'])
-        work.end(ho, done=other)   # its work goes on in this agent's unit: the old one holds no worktree
+        other = units.is_open(ho)   # the join did not take its unit: its work goes into the unit this agent has, or stays where it is
+        if other and not units.adopt(ho, me.get('unit')):
+            print(f"NOT CONTINUED: the handoff {ho.get('handoffBrief')} of {ho.get('agent')} stays open, its unit was not taken: do none of its work, tell the coordinator")
+            return
+        _set(ho['_file'], continuedBy=tok, **({'takenOverBy': tok, 'takenOverAt': paths.kit_stamp()} if other else {}))   # its messages follow
+        work.end(ho, done=other)   # the old unit holds no worktree and no task now
+        if other:
+            units.adopt_tasks(ho, me)
         print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
 
 
@@ -333,8 +338,7 @@ def _join_locked(a, d, stale):
     mf = osp.join(d, f'{tok}.json')
     with locks.locked(mf):
         jsonio.write_state(mf, me)
-    hos = [*early, *[h for h in heirs(me) if h.get('session') not in {e.get('session') for e in early}]]   # the take has marked its handoff continued
-    _continue(hos, tok)
+    hos = [] if a['unit'] else [*early, *[h for h in heirs(me) if h.get('session') not in {e.get('session') for e in early}]]   # a key names its own work only
     if hos and not ukey and not a['unit'] and typ in work.TYPES:   # the first take failed: once more
         try:
             rec, ukey = units.take('', agent, tok, a, units.handed(hos))
@@ -342,6 +346,7 @@ def _join_locked(a, d, stale):
             notes = [x for x in notes if not x.startswith('no work record: ')]
         except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError):
             pass   # the note already says it
+    _continue(hos, tok)
     ck = util.checkpoint(agent, run)
     if ukey and rec['claims']['work'].get('n') == 1 and not rec.get('parts') and isinstance(ck, dict) and not ck.get('done') and ck.get('next') != 'none' \
             and (not run or not ck.get('run') or ck.get('run') == run) and ck.get('steps'):
@@ -490,7 +495,8 @@ def claim_worktree(session, wt):
         return x
     util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
     me = jsonio.read_json(osp.join(board_dir(), f'{session}.json')) or {}
-    _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me) and not awaited(h)], session)   # claimed after the join
+    with locks.locked(osp.join(board_dir(), 'join')):   # one taker at a time
+        _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me) and not awaited(h)], session)   # claimed after the join
     row = work.caller(session=session)
     from bossy.lib import units
     at = (units.unit_of(row).get('place') or {}).get('worktree')
@@ -825,6 +831,7 @@ def awaited(ho):
 
 def handoffs(hours=48, except_='', close=False):
     """Collect open handoffs and close completed ones (`continuedBy: 'closed: <why>'`)."""
+    from bossy.lib import units
     rows, tr = read_json_files(paths.kit_path('board')), None
     n = util.now()
     out = []
@@ -832,14 +839,17 @@ def handoffs(hours=48, except_='', close=False):
         bt = parse_at(ho.get('beat'))
         if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
             continue
-        succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
-                                     or not awaited(ho) and ((r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r)))
+        rec = units.unit_of(ho)   # it says who went on: no guess from the rows
+        if rec and not units.is_open(ho):   # finished, or another agent has it
+            continue
+        succ = [] if rec else [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
+                                     or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r))
                                     and r.get('session') != except_ and r.get('session') != ho.get('session') and r.get('joined') and parse_at(r['joined']) and parse_at(r['joined']) > bt)]
         if succ:
             continue
         if tr is None:
             tr = jsonio.read_tracking() or {}
-        why = handoff_done(ho, rows, tr, except_)
+        why = handoff_done(ho, [] if rec else rows, tr, except_)
         if why and close and ho.get('_file'):
             util.update_entry(ho['_file'], lambda x, w=why: dict(x, continuedBy=f'closed: {w}'))
         if not why:

@@ -607,9 +607,8 @@ def test_a_finished_unit_of_a_dead_session_is_closed_not_asked_about(desk, capsy
     util.update_entry(osp.join(board.board_dir(), f"{toks['kitty-gone']}.json"), lambda x: {**x, 'beat': '2026-01-01T00:00:00Z'})
     board.board('leave', agent='kitty-gone', force=True)
     assert work.read('kitty-gone.kit')['done']
-    board.board('leave', agent='kitty-rec')   # its crash-marked row: landed, so the leave closes it
-    assert work.read('kitty-rec.kit')['done']
     desk.crash()
+    assert work.read('kitty-rec.kit')['done'] and work.row(toks['kitty-rec'])['finished']   # whichever route marked it
     assert asked() == [] and work.read('kitty-one.kit')['done'] and work.row(toks['kitty-one'])['finished']
 
 
@@ -635,6 +634,43 @@ def test_a_cut_inside_the_join_keeps_the_words_of_the_agent_before(desk, capsys,
     board.board('leave', session=tok)   # finished: its words are not the next work's
     out = join(capsys, type_='kitty', agent='kitty-h', run='kitty-h')[1]
     assert 'Build it.' not in out and not work.read('kitty-h.kit').get('told')
+
+
+def test_a_joiner_cut_inside_its_join_keeps_its_own_order_too(desk, capsys, tmp_path, monkeypatch):
+    """A new kitty, then the heir of a handoff, both cut inside the take: the next agent has their orders, and the owner is asked once per work."""
+    def said(name, text):
+        f = tmp_path / f'agent-{name}.jsonl'
+        f.write_text(json.dumps({'type': 'user', 'message': {'content': text}}), encoding='utf-8')
+        return str(f)
+    tx = {'kitty-one': said('one', 'Only docs.'), 'kitty-two': said('two', 'NEVER push.')}
+    monkeypatch.setattr('bossy.lib.supervise_report.find_transcript', lambda t, *a, **k: next((f for n, f in tx.items() if n in t), ''))
+
+    def dies(*a):
+        raise KeyboardInterrupt
+
+    def cut_join(**kw):
+        with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+            m.setattr(units, 'own_transcript', dies)
+            join(capsys, type_='kitty', area='kit', **kw)
+        capsys.readouterr()
+    cut_join(agent='kitty-one', run='r1', items=['abc12345'])   # nobody was before it
+    out, tok = join(capsys, unit=key_of(units.prompt('kitty-one.kit')))[1:]
+    assert 'ORDER Only docs.' in out
+    board.board('leave', session=tok, handoff='D:/one.md')
+    cut_join(agent='kitty-two', run='r1', items=['abc12346'])
+    desk.crash()
+    assert len(asked()) == 1
+    out = join(capsys, unit=key_of(units.prompt('kitty-one.kit')))[1]
+    assert 'Only docs.' in out and 'kitty-two was told: NEVER push.' in out
+
+
+def test_a_key_takes_only_the_work_it_names(desk, capsys):
+    """The start line of one unit is no answer for a handoff of the same run and area."""
+    join(capsys, type_='kitty', agent='kitty-x', run='r1', items=['abc12345'], area='kit')
+    tok = join(capsys, type_='kitty', agent='kitty-a', run='r1', items=['abc12346'], area='kit')[2]
+    board.board('leave', session=tok, handoff='D:/a.md')
+    assert join(capsys, unit=key_of(units.prompt('kitty-x.kit')))[0] == 0
+    assert [h['agent'] for h in board.handoffs()] == ['kitty-a'] and not work.read('kitty-a.kit').get('done')
 
 
 def test_messages_stay_while_the_unit_is_open_and_follow_its_agent(desk, capsys):
@@ -687,6 +723,8 @@ def test_a_verb_finds_its_unit_by_session_then_name_then_worktree(desk, capsys):
     assert who(session=two, agent='kitty-p') == two and who(agent='kitty-p', run='kitty-p') == two and who(agent='name-of-the-order', dir=desk.wt) == two
     assert who(session=old, agent='kitty-n', dir=desk.wt) == '' and who(agent='devy-z', dir=desk.wt) == ''   # a replaced agent, one with its own row: never the successor's record
     checkpoint.checkpoint(agent='kitty-p', run='kitty-p', step='4c', evidence='abc')
+    checkpoint.checkpoint(agent='devy-z', step='review', evidence='x', dir=desk.wt)   # no -Run: its live row has another one
+    checkpoint.checkpoint(agent='steppy-1', run='kitty-p', step='done', dir=desk.wt)   # a step without a row, in the tree
     for i, kw in enumerate(({'agent': 'kitty-p', 'session': two}, {'agent': 'devy-z'})):
         with open(osp.join(desk.wt, 'a.py'), 'a', encoding='utf-8') as h:
             h.write(f'{i}\n')
@@ -803,7 +841,9 @@ def test_a_handoff_goes_on_in_its_unit_under_another_id_and_a_number_its_own_uni
     assert not str(work.row(third).get('unit') or '').startswith('kitty-a.kit#') and not work.read('kitty-a.kit').get('done')
     assert not work.row(again).get('continuedBy') and [h['agent'] for h in board.handoffs()] == ['kitty-b']   # still open for its own successor
     desk.crash()   # the start line died with its session: nobody is on the way
-    assert not board.awaited(work.row(again))
+    assert not board.awaited(work.row(again)) and [h['agent'] for h in board.handoffs()] == ['kitty-b'] and 'kitty-b' in asked()   # the third agent is no successor
+    _, out, new = join(capsys, type_='kitty', agent='kitty-d', run='r1', items=['aaa11111'], area='kit')
+    assert work.row(new)['unit'].startswith('kitty-a.kit#') and 'commit aaa' in out
     _, _, first = join(capsys, type_='kitty', agent='kitty-n', run='run-a')
     work.note(work.row(first), 'commit', 'a')
     desk.crash()
@@ -818,22 +858,35 @@ def test_a_handoff_goes_on_in_its_unit_under_another_id_and_a_number_its_own_uni
 def test_a_handoff_taken_late_or_after_a_failed_take_keeps_the_work(desk, capsys, monkeypatch, tmp_path):
     wt = tmp_path / 'x-.claude'
     wt.mkdir()
-    _, _, a = join(capsys, type_='kitty', agent='kitty-a', run='r1')
+    _, _, a = join(capsys, type_='kitty', agent='kitty-a', run='r1', items=['abc12345'])
+    with work.change(work.row(a)['unit']) as rec:
+        rec['told'], rec['order'] = ['coordinator: NEVER touch b.py'], 'Build it.'
     board.claim_worktree(a, str(wt))
     work.note(work.row(a), 'commit', 'aaa')
     board.board('leave', session=a, handoff='D:/a.md')
     _, _, b = join(capsys, type_='kitty', agent='kitty-b', run='r2')
+    change = work.change
+    monkeypatch.setattr(work, 'change', lambda k, revive=True: (_ for _ in ()).throw(OSError('busy')))
+    board.claim_worktree(b, str(wt))
+    assert not work.read('kitty-a.kit').get('done') and not work.row(a).get('continuedBy') and 'NOT CONTINUED' in capsys.readouterr().out   # nothing carried over: nothing closed
+    monkeypatch.setattr(work, 'change', change)
     board.claim_worktree(b, str(wt))   # claimed after the join: the old unit ends, this one has the place
+    out, rec = capsys.readouterr().out, work.read('kitty-b.kit')
+    assert 'commit aaa' in out and 'NEVER touch b.py' in out and rec['tasks'] == ['abc12345'] and work.row(b)['items'] == 'abc12345' and 'kitty-a' in rec['names'] and 'Build it.' in str(rec['told'])
     assert work.read('kitty-a.kit')['done'] and board.norm(work.read('kitty-b.kit')['place']['worktree']) == board.norm(wt) and [p['proof'] for p in work.read('kitty-b.kit')['parts']] == ['aaa']   # with its finished parts
     work.note(work.row(b), 'commit', 'bbb')
     board.board('leave', session=b, handoff='D:/b.md')
-    take, fails = units.take, [OSError('busy')]
+    take, fails = units.take, [OSError('busy'), OSError('busy')]
 
     def once(*a, **k):
         if fails:
             raise fails.pop()
         return take(*a, **k)
     monkeypatch.setattr(units, 'take', once)
+    _, out, again = join(capsys, type_='kitty', agent='kitty-c', run='r2', area='', worktrees=[str(wt)])
+    assert not fails and 'NOT CONTINUED' in out and [h['agent'] for h in board.handoffs()] == ['kitty-b'] and not work.row(b).get('continuedBy')   # both takes failed
+    board.board('leave', session=again)
+    fails.append(OSError('busy'))
     _, _, again = join(capsys, type_='kitty', agent='kitty-b', run='r2')
     assert work.row(again)['unit'].startswith('kitty-b.kit#') and [p['proof'] for p in work.read('kitty-b.kit')['parts']][-1] == 'bbb'
 

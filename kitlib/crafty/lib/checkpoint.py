@@ -1,7 +1,7 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L19-39 wip · L42-64 loop · L67-173 verb"""
+Sections: L19-39 wip · L42-64 loop · L67-176 verb"""
 import contextlib, glob, os, re
 import os.path as osp
 
@@ -131,7 +131,10 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
         c['notes'] = [n for n in list(c.get('notes') or []) + [f"{kit_stamp('display', at.astimezone())} {re.sub(r'\s+', ' ', notes)}"] if n]
     c['decisions'] = [d.get('id') for d in status.read_json_files(kit_path('decisions')) if d.get('agent') == agent and d.get('status') == 'pending']
     write_state(jf, c)
-    if w := work.note(work.caller(agent=agent, run=run, dir=dir), step, evidence or s.get('head', ''), item, {'worktree': dir} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
+    row = work.caller(agent=agent, run=run)
+    if not row and (r := work.caller(agent=agent, run=run, dir=dir)) and agent.split('-')[0] == r.get('type'):   # a reviewer or a step in the tree: not its unit
+        row = r
+    if w := work.note(row, step, evidence or s.get('head', ''), item, {'worktree': dir} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
         print(w)
     if gap is not None:   # a handoff at the cap: censored
         cap = float(params.param('budget.stepHours') or 0)
