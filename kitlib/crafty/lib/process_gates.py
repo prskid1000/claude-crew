@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-828 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-829 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -656,6 +656,7 @@ def deploy_left_out(decision, envs):
     'yes but not svc!5'), on the env or on no target, until a later yes names that MR. A plain yes for the env does not take it back in: asked again."""
     from _kit import decisions
     from bossy.lib.decide import word_kind
+    from bossy.lib.deploy_supervise import bare_go
     recs = word_answers(decisions.records(), 'deploy', decision)
     if decision and not [r for r in recs if str(r.get('id')).lower() == str(decision).lower()]:   # decide check refuses it
         return []
@@ -679,7 +680,7 @@ def deploy_left_out(decision, envs):
                 continue
             if k == 'yes':
                 cur = [c for c in cur if not deploy_pin_covers({'mrs': refs}, c[1])]
-            else:
+            elif k != 'unclear' or not bare_go(r):
                 cur += [(r, x) for x in refs if not left_repo(x) or deploy_covers(left_repo(x), e)]   # another product's MR is no news here
         out += [c for c in cur if c not in out]
     return out

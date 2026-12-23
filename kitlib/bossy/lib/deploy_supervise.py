@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-582 supervise"""
+Sections: L16-607 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -75,16 +75,16 @@ REF = r'https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*!
 # what a bare yes says yes to: a question, or a sentence of it, that OPENS with the gate's own verb (an allow-list, as for the answers) ..
 ASK_PRE = r"(?i)(?:^|[.!?;:]\s)\W*(?:(?:is it )?(?:ok(?:ay)?|ready|fine) to |(?:can|may|shall|should) (?:i|we) )?(?:full |(?:cherry[ -]pick|merge) and )?"
 ASK_Q = {'deploy': r'(?<=full )deploy of|(?:re-?)?deploy(?:ing)?|(?:re-?)?releas(?:e|ing)|ship(?:ping)?|roll(?:ing)? ?out|go live', 'merge': r'merg(?:e|ing)', 'premerge': r'merg(?:e|ing)',
-         'rollback': r'roll(?:ing)?(?:,? (?:the|it|this|them|and|deploy|release))* ?back|rollback|revert', 'option': r'turn|set|enable|disable|switch|change|restart|update|add|remove'}
+         'rollback': r'rollback of|roll(?:ing)?(?:,? (?:the|it|this|them|and|deploy|release))* ?back|rollback|revert', 'option': r'turn|set|enable|disable|switch|change|restart|update|add|remove'}
 HOLD_Q = r"(?i)\b(no|not|never|don['’]?t|hold(ing)?|held|wait(?!ing (?:batch|mrs?)\b)\w*|skip\w*|stop\w*|cancel\w*|keep\w*|avoid\w*|leav(e|ing)|stay\w*|remain\w*|postpon\w*|paus\w*|delay\w*|defer\w*|freez\w*|frozen|block\w*|abort\w*|"\
     r"exclud\w*|without|instead|later|until|unless|tonight|tomorrow|weekend|next|after|once|when|if|or|before|following|during|pending|soon|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"\
-    r"morning|afternoon|evening|midnight|noon|lunch|o['’]clock|(?:at|by|around|from|past) (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|\d{1,2}:\d\d\w*|"\
-    r"(?:\d+|an?|half an|one|two|three|few|couple of) ?(?:h|hrs?|hours?|m|mins?|minutes?|days?|weeks?)|\d+ ?[ap]m|\d+(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)\w*|(?:january|february|march|april|may|june|july|august|september|october|november|december) \d+|(?:end|close|start) of|eod|(?:release|maintenance|deploy|change) window)\b"   # .. and holds back or schedules nothing
+    r"morning|afternoon|evening|midnight|noon|lunch|o['’]clock|(?:at|by|around|from|past) (?:\d+(?! (?:merged )?(?:mrs?|commits?)\b)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|\d{1,2}:\d\d\w*|"\
+    r"(?:\d+|an?|half an|one|two|three|few|couple of) ?(?:h|hrs?|hours?|m|mins?|minutes?|days?|weeks?)|\d+ ?[ap]m|\d+(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)\w*|(?:january|february|march|april|may|june|july|august|september|october|november|december) \d+|(?:end|close|start) of|eod|tmrw|overnight|this (?:week|sprint|month|quarter)|in a (?:bit|while)|in (?:january|february|march|april|may|june|july|august|september|october|november|december)|\d{4}-\d\d-\d\d|\d{1,2}/\d{1,2}|(?:mon|tues?|wed|thu(?:rs)?|fri)|except|but|minus|apart from|other than|drop(?!-)\w*|fine(?! to\b)|provided|providing|assuming|as long as|subject to|as planned|fail\w*|finished|done|running|any issues|(?:release|maintenance|deploy|change) window)\b"   # .. and holds back or schedules nothing
 # .. as a verb, not a noun ('Release notes for X', 'Deploy plan'): what follows it, and each name ('it'), is an object, an addition or the end
-ASK_NEXT = r"\W*$|\s*[,()+&/]|:? (?:it|\d+ (?:merged )?mrs?)\b|:? \(| (?:now|this|them|these|both|all|every\w*|full|again|please|to|for|(?:and|on) (?:the )?it|(?:only|just) (?:it|the|to|\d+)|with (?:it|all|every\w*|the|both|\d+))\b"
-ASK_OBJ = rf"(?:{ASK_NEXT}| (?:the|an?) (?:(?:waiting|whole|full|current|latest|new) )*(?:it|batch|mrs?|fix(?:es)?|changes?|build|app)\b| (?:the|an?) .*(?:\bto (?:the )?it|\binto \S+))"
-ASK_IT = rf"(?:{ASK_NEXT}| (?:main|into|onto|via|incl\w*|as)\b| (?:batch|build|version|app|deploy|release)(?:\W*$| (?:to|now|back)\b| ?\())"
-ASK_OPT = r" (?:(?:it|the|an?|on|off)\b|<|\S*[A-Z\d_=]\S*)|\W*$"
+ASK_NEXT = r"\W*$|\s*[,()+&/\n]|\s+[-–—]\s|:? (?:(?:mrs? |prs? )?it|\d+ (?:merged )?mrs?)\b|:? \(| (?:now|this|them|these|both|all(?! (?!(?:it|of|the|to|now|mrs?|merged|waiting|changes)\b)\w)|every\w*|full|again|please|to|for|and (?:run|test|check|verify)|(?:and|on) (?:the )?it|(?:only|just) (?:it|the|to|\d+)|with (?:it|all|every\w*|the|both|squash|\d+))\b"
+ASK_OBJ = rf"(?:{ASK_NEXT}| (?:the|an?) (?:(?:waiting|whole|full|current|latest|new) )*(?:it|batch|mrs?|fix(?:es)?|changes?|build|app)\b| (?:the|an?|main|latest|commit|version|hotfix|my|our|waiting|\S*\d\S*)\b(?!.*\b(?:lock|lease|notes?|plan|pool|hold)\b).*(?:\b(?:to|on) (?:the )?it|\binto (?!it\b)\S+|\bfix(?:es)? it\b)| (?:the )?(?:last )?(?:deploy|release)(?:\W*$| (?:of|on) it))"
+ASK_IT = rf"(?:{ASK_NEXT}| (?:main|at (?:commit|sha)|into|onto|via|incl\w*|as)\b| (?:batch|build|version|app|deploy|release)(?:\W*$| (?:to|now|back)\b| ?\())"
+ASK_OPT = r"(?!.* (?:on|for|in) (?!it\b)(?:\S+-\S|(?!(?:the|an?|on|off|for|now|all|\d+)\b)[a-z]+\b(?![=_])))(?: (?:(?:it|on|off)\b|(?:the|an?)\b.*\bit\b|<|\S*[A-Z\d_=]\S*)|\W*$| (?!of\b|up\b|notes?\b|plan\b).*\b(?:on|for|in) it\b)"
 SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
 
 
@@ -108,10 +108,21 @@ def asks_now(question, gate, item=''):
     from crafty.lib import process_gates
     if not str(question or '').strip():
         return True
-    q = re.sub(r'"[^"]*"', ' ', str(question))   # a quoted answer or MR title asks nothing; nor does its own name: 'Merge fix/stop-button now?'
+    if len(str(question)) > 4000:   # no yes / no question: asked again
+        return False
+    q = re.sub(r"`|\*\*|(?<!\w)'(?=\S+'(?!\w))|(?<=\S)'(?!\w)", '', re.sub(r'"[^"]*"', ' ', str(question)))   # a quoted answer or MR title asks nothing; nor does its own name: 'Merge fix/stop-button now?'
     its = sorted((x.strip() for x in str(item or '').split(',') if x.strip()), key=len, reverse=True)
     tgs = {str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')}
     mine = {t for t in tgs if [x for x in its if process_gates.deploy_covers(x, t)]}   # none: the item is an MR, a task or an option
+    refs = {canon_mr(x) for x in its if re.fullmatch(REF, x)}
+    if refs and [x for x in re.findall(REF, q) if canon_mr(x) not in refs and not (x.startswith('!') and [r for r in refs if r.endswith(x)])]:   # another MR than the item's
+        return False
+    if refs and re.search(r'(?i)\b(all|every\w*)\b', q) and not re.search(REF, q) and not [x for x in its if x in q]:   # 'Merge all MRs?' for one of them
+        return False
+    said = lambda n: re.search(rf'(?i)(?<![\w/-]){re.escape(n)}(?![\w/-])', q)   # noqa: E731
+    part = {t for t in mine if said(t)}
+    if part and part != mine and not [x for x in its if x not in mine and '!' not in x and said(x)]:   # 'Deploy svc-test?' for svc-test,svc-prod or svc: a yes to a part
+        return False
     names = [*its, *sorted({str(n) for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases'))) if n and (not mine or [t for t in mine if process_gates.deploy_covers(n, t)])}, key=len, reverse=True), *_own_names(its)]
     q = re.sub(REF, 'it', re.sub(rf"(?i)(?<![\w/-])(?:{'|'.join(re.escape(x) for x in its)})(?![\w/-])", 'it', q) if its else q)
     for t in sorted(tgs if mine else (), key=len, reverse=True):   # another target, 'web-test' or 'web test': this yes is not for it
@@ -121,6 +132,13 @@ def asks_now(question, gate, item=''):
         q = re.sub(rx, 'it', q)
     q = re.sub(rf"(?i)(?<![\w/])(?:{'|'.join(map(re.escape, names))})(?![\w/!])", 'it', q) if names else q
     q = re.sub(r'\bit(?:[ -]it)+\b', 'it', q)
+    toks = lambda ns: {t for n in ns for t in process_gates._env_tokens(str(n or '').lower())}   # noqa: E731
+    other = toks([*tgs, *(n for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases'))))]) - toks([*mine, *names]) if mine else set()
+    if [w for w in re.findall(r'(?i)\b(?:to|on|in|and)(?: the)? ([a-z0-9]+)', q) if toks([w]) & other]:   # 'Deploy svc to staging?' for svc-prod
+        return False
+    if mine and [r for r in config.repos() if r.get('name') and str(r['name']) not in names and re.search(rf"(?i)\bthe {re.escape(str(r['name']))} (?:build|image|version|release)\b", q)]:
+        return False
+    q = re.sub(r'(?i)\b(?:it|this) takes (?:about |around )?\d+ \w+|\b\d+ \w+ old\b|(?<=version) before (?:the )?it\b', ' ', q)   # how long it runs, how old it is: no time to start
     if re.search(HOLD_Q, q):
         return False
     for verb, opt in ((ASK_Q[gate], False), *([(ASK_Q['option'], True)] if gate == 'deploy' and option_item(item) else [])):
@@ -129,6 +147,13 @@ def asks_now(question, gate, item=''):
             if '?' not in q[:m.start() + 1] and (re.match(ASK_OPT, rest) if opt else re.match(ASK_OBJ, rest, re.I) and all(re.match(ASK_IT, rest[x.end():], re.I) for x in re.finditer(r'\bit\b', rest))):
                 return True
     return False
+
+
+def bare_go(rec):
+    """True for a plain yes to a deploy question that leaves nothing out, whatever else keeps it from being a go (a time, an unknown wording): asked again, it takes no MR out (deploy_left_out)."""
+    q = str(rec.get('question') or '')
+    return bool(is_go(rec_answer(rec), 'deploy', str(rec.get('item') or '')) and re.match(rf"{ASK_PRE}(?:{ASK_Q['deploy']})\b", q) and not re.search(
+        r"(?i)\b(no|not|never|don['’]?t|hold\w*|held|skip\w*|without|exclud\w*|except|but|leav\w*|keep\w*|drop\w*|minus|instead|apart from|other than)\b", q))
 
 
 def is_go(answer, gate='deploy', item=''):
