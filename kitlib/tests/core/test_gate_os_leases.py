@@ -334,6 +334,18 @@ def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):
     assert len(scans) == 2
 
 
+def test_windows_scan_reads_the_parents_once(kit_env, monkeypatch):
+    import types
+    import psutil
+    maps, asked = [{7: 1, 8: 7}, {7: 1, 8: 7, 9: 8}], []
+    monkeypatch.setattr(os_, 'IS_WINDOWS', True)
+    monkeypatch.setattr(os_, 'PROC_MEMO', None)
+    monkeypatch.setattr(psutil, '_ppid_map', lambda: maps.pop(0), raising=False)
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs, **kw: asked.append(attrs) or [types.SimpleNamespace(info={'pid': n, 'name': 'x'}) for n in (7, 8, 9)])
+    assert {p['Id']: p['ParentId'] for p in os_.sys_procs()} == {7: 1, 8: 7, 9: 8}   # 9 started after the first map
+    assert maps == [] and 'ppid' not in asked[0]
+
+
 def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
     src, to = tmp_path / 'rel', tmp_path / 'apps' / 'v1'
     (src / 'sub').mkdir(parents=True)
