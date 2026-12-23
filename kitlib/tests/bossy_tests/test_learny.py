@@ -135,6 +135,8 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     learny._todo_rows('learny-5', [{'proposal': 'fix · it', 'edit': f"e [{row['id']}]"}])
     first = {'proposal': 'fix · it', 'edit': f"e [{row['id']}]"}
     assert learny._todo_rows('learny-5', [{'proposal': 'x', 'edit': 'y'}, first]) == ['TODO learny-5-p2 x', 'TODO learny-5-p1 fix · it'] and len(learny.open_todos()) == 2   # a rerun keeps each row's item, whatever the order
+    more = dict(first, edit=first['edit'] + ' [g-0000000b]')   # the judge adds a group to a row: the same item, both ids
+    assert learny._todo_rows('learny-5', [more]) == ['TODO learny-5-p1 fix · it'] and len(learny.open_todos()) == 2 and any(row['id'] in x and 'g-0000000b' in x for x in learny.open_todos())
     learny._todo('done', learny.todo_file('learny-5-p2'), 'learny-5-p2')
     assert go('part', **dict(kw, part='work'))[0] == 0 and 'no commit part' in go('part', part='review')[1]
     assert go('part', items='learny-5-p1', **kw)[0] == 0 and 'no review' in go('ship')[1]
@@ -146,11 +148,26 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     commit('two')
     assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0   # a fix after the review: a new commit part, the review its ancestor
     real, code = learny.proc.run_exe, [1]
-    fake = lambda exe, a=(), **k: (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else 'LAND BOARDED #1 b', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
+    cherry = ['']   # git cherry of the branch: the test kit may sit inside a real clone
+    fake = lambda exe, a=(), **k: types.SimpleNamespace(code=0, out=cherry[0], err='') if 'cherry' in a else (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else 'LAND BOARDED #1 b', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
     monkeypatch.setattr(learny.proc, 'run_exe', fake)
     monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: (learny.run_learny('ship', prep_run='learny-5', worker=True), os.getpid())[1])   # the job ends before its pid is recorded
     rc, tx = go('ship')
     assert rc == 1 and tx.startswith('RED kit_tests exit 1') and 'FAILED test_x' in tx and learny.open_todos()
+    done, cap, job = learny.os_.start_detached, learny.util.fparam, learny._ship_run
+    monkeypatch.setattr(learny.util, 'fparam', lambda k, *a, **o: 30 if k == 'guard.fgTimeoutMaxSec' else cap(k, *a, **o))
+    monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: os.getpid())   # a job still at work
+    rc, tx = go('ship')
+    assert rc == 3 and tx.startswith('WAIT') and 'a ship job tests this branch' in go('part', **kw)[1]
+    learny.part_write('learny-5', effects=[])
+    monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: -1)   # a job that died
+    rc, tx = go('ship')
+    assert rc == 1 and 'ended without a result' in tx
+    monkeypatch.setattr(learny.util, 'fparam', cap)
+    monkeypatch.setattr(learny.os_, 'start_detached', done)
+    monkeypatch.setattr(learny, '_ship_run', lambda *a: 1 / 0)
+    assert 'RED ship job crashed' in go('ship')[1]
+    monkeypatch.setattr(learny, '_ship_run', job)
     f = learny.state_file('learny-5')
     assert learny.open_run('learny-6') is None   # written a moment ago: its agent may still be at work
     os.utime(f, (1, 1))
@@ -171,6 +188,19 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     assert learny.open_run('learny-6') is None   # boarded: nothing to go on with
     train['trains'] = [{'branches': [{'branch': 'kit/learny-5', 'result': 'BOUNCED', 'why': 'red x'}]}]
     assert learny.open_run('learny-6')['now']['why'] == 'BOUNCED red x'
+    n = []
+    monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: (n.append(k.get('stdout')), done(*a, **k))[1])
+    assert go('ship')[0] == 0 and n == [subprocess.DEVNULL]   # bounced: tested and boarded again, never the old line; the job's own pid on every OS
+    train['trains'], cherry[0] = [], '+ abc'
+    assert learny.bounced('kit/learny-5') == 'BOUNCED (no train result kept)'   # its row scrolled out of the train file
+    cherry[0] = ''
+    learny.part_write('learny-8', 'work', 'x', now={'next': 'commit', 'why': 'cut'}, place={'worktree': str(wt), 'branch': 'kit/learny-8'})
+    os.utime(learny.state_file('learny-8'), (1, 1))
+    assert learny.open_run('learny-9')['run'] == 'learny-8'   # commits without a commit part: gone on with
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    assert learny.open_run('learny-9') is None   # an empty branch: nothing to go on with
+    learny.part_write('learny-8', 'commit', sha, now={'next': 'none', 'why': 'went on in learny-9'}, place={})
+    assert 'went on in learny-9' in go('ship', run='learny-8')[1]   # adopted: a verb line, no traceback
     monkeypatch.setattr(learny, '_head', lambda w: '')
     assert go('ship')[0] == 0   # landed, its worktree gone: still boarded, no refusal
 
