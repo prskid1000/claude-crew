@@ -376,7 +376,7 @@ def promoted_live_check(id):
         jsonio.set_task_fields(id, {'inTestDue': kit_stamp('stored')})
         pf = osp.join(kit_path('deploys', create=True), 'intest-promote.json')
         pj, now = _d(jsonio.read_json(pf)), time.time()
-        busy = now - float(pj.get('at') or 0) < 120 or proc.pid_alive(pj.get('pid'), pj.get('start'))   # POSIX: the pid is the exited sh launcher
+        busy = now - float(pj.get('at') or 0) < 120 or proc.pid_alive(pj.get('pid'), pj.get('start'))   # POSIX: the pid is the exited sh launcher; param-ok: 120 s launch debounce, no tunable
         if not os.environ.get('KIT_TESTS_SNAPSHOT') and not busy:   # one child at a time; a later promote stays due for supervise
             cut = kit_stamp('stored', datetime.datetime.fromtimestamp(now - 3600 * float(param('deploy.inTestDueHours') or 24), datetime.timezone.utc))
             due = sorted(k for k, t in jsonio.read_tracking()['tasks'].items() if str(_d(t).get('inTestDue') or '') > cut) or [id]

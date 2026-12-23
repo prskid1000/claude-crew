@@ -39,7 +39,7 @@ def _kit_mods():
         out.add(d)
         for sub in (osp.join(lib, d), osp.join(lib, d, 'lib')):
             out.update(n[:-3] for n in (os.listdir(sub) if osp.isdir(sub) else []) if re.fullmatch(r'\w+\.py', n))
-    return '|'.join(sorted(out, key=len, reverse=True))
+    return '|'.join(sorted(out, key=lambda n: (-len(n), n)))   # longest first; ties by name: the same text in every process
 FAULT_JSON = osp.join(osp.dirname(osp.abspath(__file__)), 'kitbag_faults.json')
 def _fault_rows():
     """FAULT_CLASSES from kitbag_faults.json: (class, output rx, command rx, prevention, since), each {{NAME}} filled from this module."""

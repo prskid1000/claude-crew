@@ -77,6 +77,14 @@ def test_flow_issue_codes_from_linked_parts(kitbag):
     assert ('UNHANDLED', f'check outcome zork: nothing branches on it ({a}:4)') in got and not [t for c, t in got if 'kept' in t]
     assert ('DEAD-END', f'ask: outcomes lost lead nowhere ({w}:1)') in got and ('FLOW-MODEL', f'{a}: parse failed') in got
     assert any(c == 'GAP' and 'cycle "heartbeat"' in t for c, t in got)
+    import re   # the heartbeat timer is the doc line naming its setting, never another '30 min' row
+    from types import SimpleNamespace as NS
+    timers = []
+    rec = NS(part=lambda *x: timers.append(x) or x[0], ref=lambda *x: None)
+    for line in ('Heartbeat every `supervise.heartbeatMinutes`: bossy.py supervise.', 'Flush the cache every 30 min.'):
+        fl.doc_control(rec, 'ROUTER.md#E1', line, 1)
+    beat = fl.NAMED[0][1][0][1]
+    assert [bool(re.search(beat, x[1])) for x in timers if x[2] == 'timer'] == [True, False]
     assert 'NO-BOUND' not in {c for c, _ in got} and [x['deliberate'] for x in d['deliberate'] if x['code'] == 'NO-BOUND'] == ['polls until killed']
 
 

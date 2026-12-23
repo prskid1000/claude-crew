@@ -256,10 +256,10 @@ def doc_control(p, src, text, ln):
         if m:
             cid = p.part(f'{src}~{kind}', short(m.group(0), 28), kind, ln + text.count('\n', 0, m.start()), text[max(0, m.start() - 60):m.end() + 140])
             p.ref('edge', *((cid, src, 'triggers') if kind in ('human', 'event') else (src, cid, 'has')), short(m.group(0), 40), '')
-    m = re.search(r'every\s+\d+\s*(?:min\w*|h\w*|days?)\b|\b(?:weekly|daily|hourly)\b|\bcron\b[^.\n]*\d', text, re.I)
+    m = re.search(r'every\s+\d+\s*(?:min\w*|h\w*|days?)\b|every\s+`[\w.]+(?:Minutes|Hours|Sec|Days)`|\b(?:weekly|daily|hourly)\b|\bcron\b[^.\n]*\d', text, re.I)   # a number or the setting that holds it
     if m:
         b = doc_bound(text[m.start():m.end() + 40]) or short(m.group(0), 30)
-        cid = p.part(f'{src}~timer', short(m.group(0), 28), 'timer', ln + text.count('\n', 0, m.start()), text[max(0, m.start() - 60):m.end() + 140])
+        cid = p.part(f'{src}~timer', short(m.group(0), 40), 'timer', ln + text.count('\n', 0, m.start()), text[max(0, m.start() - 60):m.end() + 140])   # 40: a setting name stays whole
         p.ref('edge', cid, src, 'triggers', short(m.group(0), 40), '')
         p.ref('edge', src, cid, 'has', 'arms ' + short(m.group(0), 30), '')
         p.ref('edge', cid, cid, 'loop', b, b)
@@ -916,8 +916,8 @@ def link(k, parsed, problems):
 
 # ---- cycles: named flows, hops, branch targets
 # the crew's named cycles: each hop (<= 4 edges) must exist; a missing hop is a GAP, never drawn
-NAMED = [('heartbeat', [('timer', r'(?i)^cron |every \d+ ?min'), ('cmd', r'bossy\.py supervise$'), ('outcome|decision', r'^ACT\b'),
-      ('row', r'^E\d+'), ('timer', r'(?i)^cron |every \d+ ?min')]),
+NAMED = [('heartbeat', [('timer', r'(?i)^cron |^every supervise\.heartbeat'), ('cmd', r'bossy\.py supervise$'), ('outcome|decision', r'^ACT\b'),
+      ('row', r'^E\d+'), ('timer', r'(?i)^cron |^every supervise\.heartbeat')]),   # the real heartbeat: its setting, never another '30 min' row
   ('learn -> retro -> notes', [('cmd', r'bossy\.py learn$'), ('state', r'^signals$'), ('slash', r'^/learny$'),
           ('cmd', r'kitbag\.py note$')]),   # closes through agents: step 0 `note inject` prints the notes /learny saved, then they learn
   ('failedTesting -> dev -> deploy -> QA', [('outcome', r'^failedTesting$'), ('slash', r'^/buildy$'), ('row', r'^E5\b'),   # merged work waits for `deploy <env>`
