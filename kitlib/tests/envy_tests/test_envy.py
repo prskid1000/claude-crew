@@ -279,7 +279,11 @@ TRAIN_WANT = {
                    'notes': ['api does not build on its target + current layers: kept the running release (boom)'],
                    'log': 'sync api b0,b1; build api ERR; sync api b0; build api ERR; sync api b0',
                    'layers': {}},
-    'killed': {'results': {'q1': 'live: '}, 'notes': [], 'log': 'sync api b0,b1; build api ERR; build api ERR; killed api; sync api b0', 'layers': {}},
+    'killed': {'results': {'q1': 'live: '}, 'notes': [], 'log': 'sync api b0,b1; build api ERR; build api ERR; killed api b0,b1; sync api b0', 'layers': {}},
+    'killed-late': {'results': {'q1': 'live: ', 'q2': 'rejected: api : the build fails with this branch (and passes without it): b2 breaks'},
+                    'notes': [],
+                    'log': 'sync api b0,b1,b2; build api ERR; sync api b0; build api; sync api b0,b1,b2; build api ERR; sync api b0,b1; build api; sync api b0,b1; build api; sync api b0,b1; build api ERR; killed api b0,b1; sync api b0',
+                    'layers': {}},
     'other-repo': {'results': {'q1': 'rejected: web : the target + the layers already live do not build either: web breaks'},
                    'notes': ['web does not build on its target + current layers: kept the running release (web breaks)'],
                    'log': 'sync api b0,b1; build api; sync web b1; build web ERR; sync web ; build web ERR; sync web ; sync api b0; build api; start api 2',
@@ -303,7 +307,7 @@ TRAIN_WANT = {
 }
 
 
-@pytest.mark.parametrize('case', ['none', 'same', 'inputs', 'ok', 'culprit', 'base-fails', 'killed', 'other-repo', 'switch-fails', 'dep-down', 'smoke', 'mig'])
+@pytest.mark.parametrize('case', ['none', 'same', 'inputs', 'ok', 'culprit', 'base-fails', 'killed', 'killed-late', 'other-repo', 'switch-fails', 'dep-down', 'smoke', 'mig'])
 def test_run_train_outcomes(monkeypatch, tmp_path, case):
     """daemon run_train: results, notes and build / sync / start calls per case (nothing changed, inputs unchanged, a bisected culprit,
     a request failed in another repo, a failed start or smoke check rolls back, migrations mark, slice and restore the DB).
@@ -316,7 +320,8 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
     repos = {'api': {'name': 'api', 'target': 'main', 'wt': 'w'}, **({'web': {'name': 'web', 'target': 'main', 'wt': 'w2'}} if two else {})}
     svcs = [{'name': n, 'repo': n, 'port': 1} for n in repos]
     dep = lambda q, b, s, **k: {'id': q, 'kind': 'deploy', 'branch': b, 'agent': 'ag', 'shas': {n: s for n in repos}, **k}
-    reqs = {'none': [{'id': 'q1', 'kind': 'drop', 'branch': 'bx'}], 'same': [dep('q1', 'b0', 's0')], 'culprit': [dep('q1', 'b1', 's1'), dep('q2', 'b2', 's2')],
+    two_reqs = [dep('q1', 'b1', 's1'), dep('q2', 'b2', 's2')]
+    reqs = {'none': [{'id': 'q1', 'kind': 'drop', 'branch': 'bx'}], 'same': [dep('q1', 'b0', 's0')], 'culprit': two_reqs, 'killed-late': two_reqs,
             'mig': [dep('q1', 'b1', 's1', migrations={'api': True})]}.get(case) or [dep('q1', 'b1', 's1')]
     st = {'train': {'id': 't1', 'requests': [r['id'] for r in reqs]}, 'requests': reqs, 'release': {'n': 1, 'repos': {'api': {'targetSha': 't0'}}},
           'services': {n: {'status': 'up'} for n in repos}, 'leases': {}, 'holds': {}}
@@ -328,7 +333,10 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
         return {'kept': list(ls), 'targetSha': 't0', 'dropped': []}
 
     def build(e, rn):
-        err = {'base-fails': 'boom', 'killed': 'killed: by owner'}.get(case) or ('b2 breaks' if case == 'culprit' and 'b2' in synced[rn] else '') or ('web breaks' if rn == 'web' else '')
+        if case == 'killed-late' and sum(x.startswith('build') for x in log) == 5:   # the build after the bisect's final sync
+            fakes['code'].KILLED = 'killed: by owner'
+        err = {'base-fails': 'boom', 'killed': 'killed: by owner'}.get(case) or fakes['code'].KILLED or ('b2 breaks' if case in ('culprit', 'killed-late') and 'b2' in synced[rn] else '') \
+            or ('web breaks' if rn == 'web' else '')
         log.append(f"build {rn}{' ERR' if err else ''}")
         return err
 
@@ -348,7 +356,7 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
                          wait_leases=lambda *a: None),
              'shared_builds': ns(JAVA_INC_FULL=False, join_late_requests=lambda e, t: False, get_train_pin_base=lambda *a: None, test_release_artifact=lambda s, a: True,
                                  get_same_inputs=lambda e, rn, x: ['api'] if case == 'inputs' else [], get_restore_plan=lambda e, m, sch, tag: {'steps': []},
-                                 set_killed_build=lambda err, kept, is_new, reqs, cur, rn, res: log.append(f'killed {rn}')),
+                                 set_killed_build=lambda err, kept, is_new, reqs, cur, rn, res: log.append(f"killed {rn} {','.join(l['branch'] for l in kept)}")),
              'procs': ns(stop_svc=lambda e, s, why: log.append(f"stop {s['name']}"), start_svc=start, ensure_db_up=lambda e, n: log.append('db up')),
              'lane_standard': ns(restart_tree_stopped=lambda e, keep=None: None, TREE_STOPPED=set()),
              'db': ns(marks_on=lambda e: mig, test_smoke=lambda e: 'GET / 500' if case == 'smoke' else '', new_mark=lambda e, n, k, c, i: n, find_mark=lambda x, m, i: {'name': m},
@@ -393,10 +401,13 @@ LOOP_WANT = {
               'train': None,
               'services': {},
               'requests': []},
+    'two-ticks': {'log': '_daemon -Env shop -Start api -Release 1 -Artifact ; start of api: worker pid 123; wait 3; '
+                         '_daemon -Env shop -Start api -Release 1 -Artifact ; start of api: worker pid 123; wait 3; loop crashed: stop',
+                  'loop': None, 'train': None, 'services': {'api': ('up', ['lease:ag', 'clients'])}, 'requests': []},
 }
 
 
-@pytest.mark.parametrize('case', ['idle', 'reload', 'train', 'start', 'demand', 'fails'])
+@pytest.mark.parametrize('case', ['idle', 'reload', 'train', 'start', 'demand', 'fails', 'two-ticks'])
 def test_env_loop_ticks(monkeypatch, tmp_path, case):
     """daemon _loop per case: an idle stop then the idle exit, a config change restarts the loop, a queued request starts a train,
     a leased service gets a start worker and a missing build queues a refresh, client traffic and an OOM line, 30 failed ticks give up.
@@ -407,13 +418,15 @@ def test_env_loop_ticks(monkeypatch, tmp_path, case):
     ns, log, st, n = types.SimpleNamespace, [], {}, {'wait': 0, 'stamp': 0, 'idle': 0}
     up = {'status': 'up', 'pid': 1}
     st.update({'requests': [{'id': 'q1', 'kind': 'deploy', 'branch': 'b1', 'status': 'queued', 'at': paths.kit_stamp()}] if case == 'train' else [],
-               'leases': {'ag': {'services': ['api']}} if case in ('start', 'demand') else {}, 'holds': {}, 'release': {'n': 1}, 'train': None,
-               'services': {'api': dict(up)} if case in ('idle', 'demand') else {}})
+               'leases': {'ag': {'services': ['api']}} if case in ('start', 'demand', 'two-ticks') else {}, 'holds': {}, 'release': {'n': 1}, 'train': None,
+               'services': {'api': dict(up)} if case in ('idle', 'demand', 'two-ticks') else {}})
     svcs = [{'name': 'api', 'port': 1}] + ([{'name': 'web', 'repo': 'web', 'artifact': True}] if case == 'start' else [])
 
-    def wait(f, s):
+    def wait(f, s):   # two-ticks: tick 2 skips sampling, the clients need from tick 1 holds
         log.append(f'wait {s}')
-        raise RuntimeError('stop')
+        n['wait'] += 1
+        if case != 'two-ticks' or n['wait'] > 1:
+            raise RuntimeError('stop')
 
     def stamp():
         n['stamp'] += 1
