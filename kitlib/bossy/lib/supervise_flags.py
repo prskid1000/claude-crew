@@ -4,8 +4,8 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-766 supervise"""
-import datetime, glob, json, os, re, sys, time
+Sections: L22-779 supervise"""
+import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
 from _kit import config, gate, jsonio, leases, log, params, paths, proc
@@ -108,20 +108,33 @@ def left_out_link(tid):
     return [] if r.code else mrs
 
 
-def still_in_test(tid, now, every_h, room):
+def still_in_test(tid, now, every_h, room, views=None):
     """False when the live tracker says the task left inTest (a tester closed it there: the kit never saw the write); its inTestAt
-    is dropped. One view per task per every_h hours (inTestSeen) within room(); unreachable or unknown status: True (flag stays)."""
-    seen = _dt((jsonio.read_state(jsonio.task_file(tid)) or {}).get('inTestSeen'))
+    is dropped. One answer per task per every_h hours (inTestSeen) within room(); unreachable or unknown status: True (flag stays).
+    A parent's one view answers all its subtasks still in test (views: this call's parents; 12-23: 33 views, 50 s in one beat)."""
+    ix = jsonio.read_state(jsonio.task_file(tid)) or {}
+    seen = _dt(ix.get('inTestSeen'))
     if (seen and (now - seen).total_seconds() < every_h * 3600) or room() <= 0:
         return True
     from _kit import tracker
+    role = lambda st, t: str(tracker.hook('tracker_status_key')(st, str(t.get('list') or '')) or '') if st else ''   # the list's own status names
+    answered = lambda: jsonio.update_task_index(tid, lambda y: y.__setitem__('inTestSeen', paths.kit_stamp()))   # ask again in an hour
+    views, par = {} if views is None else views, str(ix.get('parent') or '').strip('-')
     try:
-        t = tracker.get_task(tid, fresh=True) or {}
+        if par and par not in views:
+            views[par] = {}   # a failed view is not tried again for the next subtask
+            with contextlib.suppress(Exception):
+                views[par] = tracker.get_task(par, fresh=True) or {}
+        p = views.get(par) or {}
+        if role(next((str(s.get('status') or '') for s in p.get('subtasks') or [] if str(s.get('id')) == tid), ''), p) == 'inTest':
+            answered()
+            return True
+        t = tracker.get_task(tid, fresh=True) or {}   # its own view decides that it left
         st = str(t.get('status') or '')
-        k = str(tracker.hook('tracker_status_key')(st, str(t.get('list') or '')) or '') if st else ''   # the list's own status names
+        k = role(st, t)
         if k == 'inTest' or k not in tracker.statuses():
             if st:
-                jsonio.update_task_index(tid, lambda y: y.__setitem__('inTestSeen', paths.kit_stamp()))   # answered: ask again in an hour
+                answered()
             return True
         jsonio.update_task_index(tid, lambda y: (y.pop('inTestAt', None), y.pop('inTestSeen', None)))
     except Exception:
@@ -185,7 +198,7 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
             yield flag('INFO', f"auto-fixed: LEFT-OUT {i} ({lo['run']}): linked {', '.join(got)} (bossy.py track add)", 'Nothing to do; the next /testy covers it.')
             continue
         yield flag('WATCH', f"LEFT-OUT {i} ({lo['run']}): {lo['reason']}", f"{lo['fix']}; then /testy again (bossy E6)", kind='LEFT-OUT', who=f"{i} ({lo['run']})", problem=lo['reason'])
-    hrs = _p('qa.untestedHours')
+    hrs, views = _p('qa.untestedHours'), {}
     for tf in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('tasks')), '*.json'))):
         x = jsonio.read_state(tf) or {}
         if not x.get('inTestAt') or x.get('notMine'):
@@ -202,7 +215,7 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
             continue
         if any(b in ids and live_run(rn) for rn, ids in run_ids):
             continue   # an item of a run being tested now
-        if not still_in_test(b, now, hrs / 8, room):
+        if not still_in_test(b, now, hrs / 8, room, views):
             continue
         yield flag('WATCH', f'IN TEST UNTESTED {b}: {int(h)} h in test, no QA run since', 'Start /testy for it (ROUTER testy row), or fix its LEFT-OUT line',
                    kind='IN TEST UNTESTED', who=b, age=f'{int(h)} h', problem='no QA run covers it', group='tasks in test with no QA run')

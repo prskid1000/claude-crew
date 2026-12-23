@@ -213,3 +213,15 @@ def test_status_agents_reads_old_pid_rows(kit_env, tmp_path):
     assert [r['agent'] for r in orphans._live_rows([sub, main, dict(sub, agent='c', type='coordinator'), dict(sub, agent='o', callerSession=''), wait], now, 10)] == ['m', 'c', 'o', 'w']
 
 
+def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):
+    """A saved record leaves the flags while a live agent holds its worktree or run, or the train its branch, and is back when the agent dies."""
+    from bossy.lib import land_train
+    now = orphans.util.now()
+    at = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
+    rec = {'name': 'kitty-w-2-.claude', 'path': 'D:/w/kitty-w-2-.claude', 'branch': 'kit/kitty-w-2'}
+    row = {'agent': 'kitty-9', 'run': 'other', 'status': 'working', 'beat': at(1), 'worktrees': ['D:\\w\\kitty-w-2-.claude']}
+    monkeypatch.setattr(land_train, 'land_busy', lambda: (set(), {'kit/boarded'}))
+    left = lambda *rows, r=rec: [o['name'] for o in orphans.unowned([r], now, list(rows))]
+    assert left(row) == [] and left({**row, 'worktrees': [], 'run': 'kitty-w-2'}) == []
+    assert left() == left({**row, 'beat': at(600)}) == left({**row, 'status': 'left'}) == left({**row, 'worktrees': []}) == left({**row, 'paused': at(5)}) == [rec['name']]
+    assert left(r={**rec, 'branch': 'kit/boarded'}) == []

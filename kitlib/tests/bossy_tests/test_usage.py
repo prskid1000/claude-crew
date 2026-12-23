@@ -20,6 +20,11 @@ def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25:
     big = [{**st, 'label': f'devy-{i}', 'tf': f'D:/t/agent-{i}.jsonl', 'cx': {**st['cx'], 'top': ['90000|5|Bash cd D:/k && python -X utf8 D:/k/w/res.py report']}} for i in range(5)]
     act = ' '.join(f['action'] for f in usage.context_flags(big, now) if 'results over' in f['what'])
     assert 'top: Bash res.py 5' in act, act   # the oversized command named by its script, not 'python'
+    sized = lambda n, t: [{**x, 'cx': {**x['cx'], 'top': [f'{t}|5|Bash git diff']}} for x in big[:n]]
+    acts = lambda ss: [f['what'] for f in usage.context_flags(ss, now) if 'results over' in f['what']]
+    monkeypatch.setattr(usage, 'fparam', lambda k, *a, real=usage.fparam: 6394.0 if k == 'usage.context.bigResultTokens' else real(k, *a))
+    assert not acts(sized(5, 7400)) and not acts(sized(2, 8000))   # what the Bash tool lets through; 1,000 tokens over in all
+    assert acts(sized(2, 9000)) and not acts(sized(1, 90000))   # tokens decide, once it repeats
 
 
 def test_reread_meter_counts_unchanged_results_only(kit_env):
@@ -167,7 +172,10 @@ def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
     nx = {'agent': 'briefy-5', 'run': 'r1', 'type': 'briefy', 'session': 's2', 'beat': '2026-12-10T05:09:00Z', 'joined': '2026-12-10T05:07:00Z'}
     monkeypatch.setattr(usage.util, 'now', lambda: datetime.datetime(2026, 12, 10, 6, tzinfo=datetime.timezone.utc))
     monkeypatch.setattr(usage, 'handoff_done', lambda *a: '')
-    for rows, want in (([ho], ['briefy-5']), ([ho, nx], [])):
+    wt = {**ho, 'agent': 'kitty-3', 'run': 'small-5', 'type': 'kitty', 'worktrees': ['D:\\w\\kitty-5b-.claude', 'D:/w/slots/a']}   # another id and run in its kit worktree took it (12-23)
+    heir = {**nx, 'agent': 'kitty-6', 'run': 'small', 'type': 'kitty', 'worktrees': ['D:/w/kitty-5b-.claude'], 'status': 'left'}
+    slot, rev = {**heir, 'worktrees': ['D:/w/slots/a']}, {**heir, 'type': 'revy'}   # a pool slot is leased again; a reviewer continues nothing
+    for rows, want in (([ho], ['briefy-5']), ([ho, nx], []), ([wt, heir], []), ([wt, slot], ['kitty-3']), ([wt, rev], ['kitty-3'])):
         monkeypatch.setattr(usage, 'read_json_files', lambda *a, rows=rows: rows)
         assert [h['agent'] for h in usage.handoffs(24)] == want
 

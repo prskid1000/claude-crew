@@ -290,6 +290,16 @@ def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):
     jsonio.update_task_index('U4', lambda x: x.__setitem__('inTestAt', long_ago))
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: calls.append(i) or {'name': i, 'status': status[i]})
     assert 'U4' in who(held=lambda r: False) and 'U4' in who(held=lambda r: False) and calls.count('U4') == 1
+    calls.clear()   # one view of the parent answers its subtasks in test; one that left is viewed itself (12-23: 33 views a beat)
+    for t in ('S1', 'S2', 'S3'):
+        jsonio.update_task_index(t, lambda x: x.update(inTestAt=long_ago, parent='P1'))
+    jsonio.update_task_index('S4', lambda x: x.update(inTestAt=long_ago, parent='P2'))   # its parent cannot be read
+    status.update(S3='Closed', S4='in test')
+    subs = [{'id': 'S1', 'status': 'in test'}, {'id': 'S2', 'status': 'in test'}, {'id': 'S3', 'status': 'Closed'}]
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: calls.append(i) or ({'name': i, 'status': '', 'subtasks': subs} if i == 'P1' else {'name': i, 'status': status[i]}))
+    got = who(held=lambda r: False)
+    assert {'S1', 'S2', 'S4'} <= set(got) and 'S3' not in got and calls == ['P1', 'S3', 'P2', 'S4']
+    assert calls == ['P1', 'S3', 'P2', 'S4'] and {'S1', 'S2', 'S4'} <= set(who(held=lambda r: False)) and len(calls) == 4   # within the hour: no view
 
 
 def test_stop_learn_signals_findings_once_per_run(kit_env, monkeypatch, tmp_path):

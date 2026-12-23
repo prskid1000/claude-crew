@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-398 helpers · L401-610 check · L613-690 verbs · L693-798 handoffs"""
+Sections: L18-398 helpers · L401-610 check · L613-690 verbs · L693-804 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -709,6 +709,12 @@ def area_heir(ho, row):
                  or bool(set(_claims(row.get('worktrees'))) & set(_claims(ho.get('worktrees'))))))
 
 
+def worktree_heir(ho, row):
+    """True when the same type claims the same kit worktree, whatever id or run it joined under (a kit worktree's name is never reused; a pool slot's path is)."""
+    kit = lambda r: {w for w in _claims(r.get('worktrees')) if w.rstrip('/').endswith('-.claude')}
+    return row.get('agent') != ho.get('agent') and row.get('type') == ho.get('type') and bool(kit(ho) & kit(row))
+
+
 def handoffs(hours=48, except_='', close=False):
     """Collect open handoffs and close completed ones (`continuedBy: 'closed: <why>'`)."""
     rows, tr = read_json_files(paths.kit_path('board')), None
@@ -719,7 +725,7 @@ def handoffs(hours=48, except_='', close=False):
         if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
             continue
         succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
-                                     or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r))
+                                     or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r))
                                     and r.get('session') != except_ and r.get('session') != ho.get('session') and r.get('joined') and parse_at(r['joined']) and parse_at(r['joined']) > bt)]
         if succ:
             continue

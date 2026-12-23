@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-286 rows · L289-575 record · L578-679 ledger · L682-900 summaries · L903-1140 context flags ·
-  L1143-1283 waste
+Sections: L24-51 context · L54-286 rows · L289-575 record · L578-679 ledger · L682-900 summaries · L903-1142 context flags ·
+  L1145-1285 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -929,6 +929,7 @@ _FIX = {BT: 'trim build / test output to the failure lines at the source (crafty
 _FIX_ANY = 'make that command print only what the agent asks (a field filter, a line cap)'
 
 
+BASH_RESULT_TOKENS = 7500   # param-ok: what Claude Code's Bash tool lets through (30,000 chars at 4 a token): below it no kit fix can cut a result
 CTX_FIX_GREP = r'^(fix|perf)\(([a-z-]+,)*context(,[a-z-]+)*\)'   # a multi-scope fix(context,tracker) counts too
 
 
@@ -1023,18 +1024,19 @@ def context_flags(steps, now, observe=False):
         if len(g) >= n_act:
             r, si = name.split('|')
             fl.append({'level': 'ACT', 'what': f'context: {len(g)} live {r} agents over their {CTX_CATS[int(si)][1]} plan', 'action': f'Spawn kitty (kind fix): make it the default for {r}: {_PLAN[int(si)]} (bossy.py usage -Context -Type {r})'})
-    grp_by = {}
+    grp_by, over, line = {}, {}, max(big, BASH_RESULT_TOKENS)   # the repeat ACT alone: the read and git caps keep the learned line
     for s in (s for s in ss if post(s, 'bigresult')):
         for tp in (t for t in _l(s['cx'].get('top')) if t):
             p = (str(tp).split('|', 2) + ['', '', ''])[:3]
-            if _f(p[0]) <= big:
+            if _f(p[0]) <= line:
                 continue
             hd = ' '.join(re.sub(r'^(\S+)\s+(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:export\s+)?(?:\w+=\S*\s+)*(?:cd\s+\S+\s*(?:&&|;)\s*)?', r'\1 ', p[2]).split()[:2])   # export A=x; git ..: the tool is git
             if hd.split()[-1].lower().startswith(('python', 'node')) and (sc := re.search(r'([\w.-]+\.(?:py|js|mjs))\b', p[2])):
                 hd = f'{hd.split()[0]} {sc.group(1)}'   # the script, not 'python': an agent's own res.py read as a kit command (12-21)
             grp_by.setdefault(f'{p[1]}|{hd}', {})[who(s)] = str(s.get('role') or '')
+            over[f'{p[1]}|{hd}'] = over.get(f'{p[1]}|{hd}', 0) + _f(p[0]) - line
     cg = {}
-    for gk in (k for k in grp_by if len(grp_by[k]) >= n_act):
+    for gk in (k for k in grp_by if len(grp_by[k]) >= n_act and over[k] >= sl_min):   # tokens over the line decide, the agents only that it repeats
         cg.setdefault(int(gk.split('|', 1)[0]), []).append(gk)
     for cat in sorted(cg, key=str):
         hs = sorted(cg[cat], key=lambda k: (-len(grp_by[k]), k))
@@ -1042,7 +1044,7 @@ def context_flags(steps, now, observe=False):
         for gk in hs:
             who2.update(grp_by[gk])
         top = ', '.join(f"{k.split('|', 1)[1]} {len(grp_by[k])}" for k in hs[:5]) + (f', +{len(hs) - 5} more' if len(hs) > 5 else '')
-        fl.append({'level': 'ACT', 'what': f'context: {CTX_CATS[cat][1]} results over {int(big)} tokens in {len(who2)} agents',
+        fl.append({'level': 'ACT', 'what': f'context: {CTX_CATS[cat][1]} results over {int(line)} tokens in {len(who2)} agents, {_fz(sum(over[k] for k in hs))} over it',
                    'action': f"Spawn kitty (kind fix): {_FIX.get(cat, _FIX_ANY)} (top: {top}; roles {', '.join(sorted(set(who2.values())))}; bossy.py usage -Context)"})
     lg = [s for s in ss if _i(_l(s['cx'].get('w'))[4]) and post(s, 'buildlog')]
     if len(lg) >= n_act:
