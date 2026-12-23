@@ -987,7 +987,7 @@ class _CommandRules:
         if re.search(r'''crafty\.py["']?\s+gate\b''', cmd, re.I) and not re.search(r'\s-Log\s', cmd, re.I) and gm and '>' not in gm.group(1) and \
                 re.search(r'''(^|[\s"'\\/.])(mvnw?|mvnd|gradlew?|pytest|jest|vitest)(\.cmd|\.bat)?(\s|$)|\b(dotnet|ng)\s+(test|build)\b|\b(npm|yarn|pnpm)\s+(run\s+)?(test|build)\b''', gm.group(1), re.I):
             self.deny('crafty.py gate + a build / test tool needs -Log <file>: it prints a digest + first failures, not the whole log.')
-        kt = sorted({m.replace('_', '-') for m in re.findall(r'(?<!\w)test_(\w+)\.py\b', cmd)}) if re.search(r'kitlib|\.kit-worktrees|[\\/]\.claude\b', cmd + ' ' + self.here.replace('\\', '/')) else []
+        kt = sorted({m.replace('_', '-') for m in re.findall(r'(?<!\w)test_(\w+)\.py\b', cmd)}) if re.search(r'kitlib|\.kit-worktrees[\\/][^\\/\s]*-\.claude\b|[\\/]\.claude\b', cmd + ' ' + self.here.replace('\\', '/')) else []
         if heavy and not gated and kt:   # audit 2026-12-21: 40 kit pytest runs denied with the product hint, some twice
             self.deny(f"Kit tests run per area: python -X utf8 kitlib/tests/kit_tests.py --area {','.join(kt)} from the worktree root (area = the test file's name; "
                       "-k / ::node picks run the whole area).")

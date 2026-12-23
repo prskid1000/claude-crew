@@ -277,6 +277,7 @@ def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 k
         return ''
     assert '--area guard-pyread' in deny('python -m pytest kitlib/tests/crafty_tests/test_guard_pyread.py -k pkg')
     assert '--area guard-read' in deny('python -m pytest crafty_tests/test_guard_read.py', 'D:/w/.kit-worktrees/k-.claude/kitlib/tests')   # the kit cwd
+    assert 'memory gate' in deny('python -m pytest app/tests/test_render.py', 'D:/w/.kit-worktrees/k-app')   # a product worktree (g-0ce7df37)
     assert 'memory gate' in deny('python -m pytest tests/test_orders.py')   # a product run keeps the gate hint
 
 
