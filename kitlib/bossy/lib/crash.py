@@ -3,7 +3,7 @@ until it is answered: a second session or crash adds what it finds, never a seco
 Usage: bossy.py start -Ask <id> (the questions) | -Ask <id> -Pick all|none|1,3 (his answer; start.py calls answer). Used by the session start, start.py, orphans.py, supervise.py.
 Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
-Sections: L20-61 units · L64-180 ask · L183-196 hold · L199-343 whose · L346-421 gate · L424-490 answer"""
+Sections: L20-61 units · L64-191 ask · L194-207 hold · L210-354 whose · L357-431 gate · L434-500 answer"""
 import functools, json, re, types
 import os.path as osp
 
@@ -114,11 +114,23 @@ def _launched():
 
 
 def _said(u, said, names):
-    """The asked unit this one is, or None: its key, or the same agent of the same run cut no later (a lost row is put back with an older time; a
-    cleaned launch record leaves the area's row). said: {key: unit}; names: the runs that have a launch record."""
-    who = lambda x: (_low(x['run']), x['agent'].removeprefix('devy-'))
+    """The asked unit this one is, or None: its key; the same agent of the same run cut no later (a lost row is put back with an older time); a row
+    of any agent of an asked area or run whose launch record was cleaned. said: {key: unit}; names: the runs that have a launch record."""
     at = lambda x: util.parse_at(x['at']) or util.now()
-    return said.get(u['key']) or next((o for o in reversed(list(said.values())) if who(o) == who(u) and (o['kind'] == 'run' and _low(o['run']) not in names or at(o) >= at(u))), None)
+
+    def same(o):
+        if _low(o['run']) != _low(u['run']):
+            return False
+        if o['kind'] == 'run' and _low(o['run']) not in names and not (o.get('picked') and at(u) > (util.parse_at(o.get('pickedAt')) or at(o))):   # cut after he picked it: a new cut
+            return not o['agent'] or u['agent'] == o['agent'] or u['agent'].endswith(f"-{o['agent']}")
+        return o['agent'].removeprefix('devy-') == u['agent'].removeprefix('devy-') and at(o) >= at(u)
+    return said.get(u['key']) or next((o for o in reversed(list(said.values())) if same(o)), None)
+
+
+def _still(asked):
+    """[(asked unit, the open unit it is today)] of these asked units: every reader of an answer goes by this, never by the key alone."""
+    said, names = {u['key']: u for u in asked}, _launched()
+    return [(o, u) for u in units(AGE) if (o := _said(u, said, names))] if asked else []
 
 
 @functools.lru_cache(maxsize=8192)
@@ -156,10 +168,9 @@ def questions(o):
     return [{'questions': qs[i:i + 4]} for i in range(0, len(qs), 4)]
 
 
-def _unstarted(us):
+def _unstarted():
     """Picked by the owner, not running yet: [(ask, units)]; the session died between the answer and the start."""
-    live = {u['key'] for u in us}
-    return [(a, got) for a in _asks() if a['status'] == 'answered' and (got := [u for u in a['units'] if u.get('picked') and u['key'] in live])]
+    return [(a, got) for a in _asks() if a['status'] == 'answered' and (got := [u for o, u in _still(a['units']) if o.get('picked')])]
 
 
 def again(runs):
@@ -175,7 +186,7 @@ def lines(hours=168):
         us = _open(o)
         out.append(f"CRASH: {len(us)} unfinished task(s), start NONE before the owner's answer: bossy.py start -Ask {o['id']} prints the one ask to put to him "
                    f"({'; '.join(map(_name, us[:4]))}{f'; +{len(us) - 4}' if len(us) > 4 else ''})")
-    for a, got in _unstarted(units(hours)):
+    for a, got in _unstarted():
         out.append(f"CRASH: the owner picked {len(got)} task(s) that never started ({'; '.join(map(_name, got[:4]))}): bossy.py start -Ask {a['id']}")
     return out
 
@@ -397,27 +408,26 @@ def gate_line(x, gate=None, once=None):
     return f"{x.split(' -> ')[0]} -> {why}" if START.search(x) and (why := _asked(gate, types.SimpleNamespace() if once is None else once)) else x
 
 
-def _left(hours=168):
-    """[(ask, units)] of the answered asks: not picked, still open."""
-    live = {u['key'] for u in units(hours)} if any(a['status'] == 'answered' for a in _asks()) else ()
-    return [(a, got) for a in _asks() if a['status'] == 'answered' and (got := [u for u in a['units'] if not u.get('picked') and u['key'] in live])]
+def _left():
+    """[(ask, [(asked unit, the open unit it is today)])] of the answered asks: not picked, still open."""
+    return [(a, got) for a in _asks() if a['status'] == 'answered' and (got := [(o, u) for o, u in _still(a['units']) if not o.get('picked')])]
 
 
 def left_lines(hours=168):
     """start -List's lines of what the owner did not pick and no run line names."""
-    return [f"not picked after the crash: {_name(u)}: bossy.py start -Run {u['run'] or u['agent']}" for _, us in _left(hours) for u in us if u['kind'] != 'run']
+    return [f"not picked after the crash: {_name(u)}: bossy.py start -Run {u['run'] or u['agent']}" for _, us in _left() for _, u in us if u['kind'] != 'run']
 
 
 def take(run='', task=''):
     """The owner's later word for units he had not picked -> them, picked now."""
     out, ids = [], stops.both_ids([task]) if task else set()
     with _lock():
-        for a, us in _left(AGE):
-            if hit := [u for u in us if (run and _run(u) == run.lower()) or ids and _on(u, ids)]:
-                for u in hit:
-                    u['picked'] = True
+        for a, us in _left():
+            if hit := [(o, u) for o, u in us if (run and _run(u) == run.lower()) or ids and (_on(u, ids) or _on(o, ids))]:
+                for o, u in hit:
+                    o.update(picked=True, pickedAt=paths.kit_stamp())
+                    out.append(u)
                 _save(a)
-                out += hit
     return out
 
 
@@ -449,14 +459,14 @@ def answer(ask, pick='', word='', wait=0, max_seconds=150):
                 return 1
             for u in shown:
                 u['picked'] = p == 'all' or str(u['n']) in ns
+                u['pickedAt'] = paths.kit_stamp() if u['picked'] else ''
             o['units'] = [u for u in o['units'] if u.get('shown')]   # found after he was asked: the next ask's
             o.update(status='answered', answer=word or pick, by='owner', source='askuser', answeredAt=paths.kit_stamp())
             _save(o)
         elif pick:
             print(f"{ask} is answered already ({o.get('answer')}); what he did not pick: bossy.py start -Run <run> | -Task <id> on his word. Without -Pick it prints the picked ones again")
             return 1
-    live = {u['key'] for u in units()}
-    rc = start_units([u for u in o['units'] if u.get('picked') and u['key'] in live], wait, max_seconds)
+    rc = start_units([u for was, u in _still(o['units']) if was.get('picked')], wait, max_seconds)
     if n := refresh():
         print(f"{len(_open(n))} more found since he was asked: bossy.py start -Ask {n['id']}")
     return rc
@@ -487,4 +497,4 @@ def start_units(us, wait=0, max_seconds=150, quiet=False):
                 print(f"NOT STARTED {u['agent']}: {e}")
                 continue
             print(orphans.format_agent(b.get('type') or 'devy', f"go on with {u['run'] or u['agent']}", go or f"Continue from {b.get('handoffBrief')}: board join -Agent {u['agent']} -Run '{u['run']}' -Resume; never redo a finished step." + start.no_deploy(b)))
-    return start.start_runs(picks=picks, wait=wait, max_seconds=max_seconds) if picks else 0
+    return start.start_runs(picks=picks, wait=wait, hours=AGE, max_seconds=max_seconds) if picks else 0
