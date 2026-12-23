@@ -1,0 +1,516 @@
+"""guard_context.py: guard_client.py's context rules (Read and its images, SQL, Glob, Grep, WebFetch; owner 2026-11-22: big whole-file Reads and
+wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
+state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
+Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
+Sections: L13-234 read (log, images, secrets, ranges, notes) · L236-292 sql · L293-385 glob, grep, fetch · L386-517 runtime index
+"""
+import hashlib, json, os, re, sys, time
+import os.path as osp
+
+gc = None   # the running guard_client module: guard_client.context() sets it after this file runs
+
+
+def seen_lines(who, ext, key, rec=None):
+    """One agent's read log (guard-reads/<who><ext>): its prior lines whose part before a tab equals key; rec (when given) appended; a new session prunes (48 h)."""
+    cache = gc.cache_dir()
+    if not cache:
+        return []
+    log = osp.join(cache, 'guard-reads', re.sub(r'[^\w.-]', '_', who) + ext)
+    try:
+        with open(log, encoding='utf-8') as h:
+            seen = h.read()
+    except OSError:
+        seen = ''
+    if not seen:
+        for d in ('guard-reads', 'shot-view'):
+            try:
+                for x in os.listdir(osp.join(cache, d)):
+                    fx = osp.join(cache, d, x)
+                    if os.stat(fx).st_mtime < time.time() - 172800:
+                        os.unlink(fx)
+            except OSError:
+                pass
+    if rec is not None:
+        try:
+            os.makedirs(osp.dirname(log), exist_ok=True)
+            with open(log, 'a', encoding='utf-8', newline='\n') as h:
+                h.write(rec + '\n')
+        except OSError:
+            pass
+    return [x for x in seen.split('\n') if x.split('\t', 1)[0] == key]
+
+
+def image_rule(f, who, again=False):
+    """A screenshot costs ~2k tokens per read: its browser.viewScale copy first, never the same unchanged image twice in a session;
+    again (limit set): the full image, one more look at an unchanged one (3 checky agents re-read one 3-5x with limit: 1, supervise 2026-12-09)."""
+    cache = gc.cache_dir()
+    if not cache:
+        return
+    try:
+        mt = os.stat(f).st_mtime * 1000
+    except OSError:
+        return
+    rf = osp.abspath(f).lower()
+    view = osp.join(cache, 'shot-view', hashlib.sha1(rf.encode('utf-8')).hexdigest()[:10] + '-' + re.sub(r'\.\w+$', '', re.sub(r'^.*[\\/]', '', f)) + '.jpg')   # ui_checks view_copy: same key
+    if rf != view.lower() and not again:
+        try:
+            if os.stat(view).st_mtime * 1000 >= mt - 5000:
+                vk = f'{osp.abspath(view).lower()}|{int(os.stat(view).st_mtime * 1000 + 0.5)}'   # the copy is counted like an image read: never the same one again
+                if who and seen_lines(who, '.txt', vk):
+                    gc.deny(f'kit guard: you already read this screen ({view}) in this session (unchanged; its image is in your context): use what you saw or noted (crafty.py checkpoint -Notes)')
+                if who:
+                    seen_lines(who, '.txt', vk, vk)
+                gc.REWRITE['file_path'] = view   # runs as the smaller copy: a deny cost 51 retries in 2 h (bossy audit 2026-12-14)
+                return f'kit guard: ran as the smaller copy {view} (browser.viewScale, ~40% fewer image tokens); the full image (small text): the same Read with limit: 1'
+        except OSError:
+            pass
+    key = f'{rf}|{int(mt + 0.5)}'
+    n = len(seen_lines(who, '.txt', key)) if who else 0
+    if n > int(again):
+        gc.deny(f'kit guard: you already read {f} {n}x in this session (unchanged; its image is in your context): use what you saw or noted (crafty.py checkpoint -Notes)'
+             + ('' if again else '; to look again (after a compaction, a detail): Read it with limit: 1, once'))
+    if who:
+        seen_lines(who, '.txt', key, key)
+
+
+SECRET_WAYS = ("Instead: names + tenants: pokey.py user list -Target <t> · a call: pokey.py api -Target <t> -As <login> -Method GET -Path '/...' · "
+               "a browser: b.session(target=..., as_=...) · an app: pokey.py ui login -Target <t> -As <login> · none fits: pokey.py user create -Target <t> "
+               "-Name <login> -Role <role> · keys: kitbag.py audit config")   # rule secrets: lib/guard_localenv.py imports it
+
+
+def secret_paths():
+    """_kit.vendors.secret_store.secret_paths() without the vendor imports: targets.local.json + secrets.<store>.paths, as
+    lowercase '/' paths (a relative one: also under the kit, and any folder's tail); unreadable settings: targets.local.json alone."""
+    ps = ['skills/pokey/targets.local.json']
+    try:
+        kc = gc._kc()
+        cfg_at, cfg = kc.cfg_at, kc.kit_config(gc.KIT)
+        more = cfg_at(cfg, f"secrets.{str(cfg_at(cfg, 'secrets.store') or 'file').lower()}.paths") or []
+        ps += [more] if isinstance(more, str) else list(more)
+    except Exception:   # noqa: BLE001 - the default file stays denied
+        pass
+    ps = [osp.expanduser(str(x)) for x in ps if x]
+    ps += [osp.join(gc.KIT, x) for x in ps if not osp.isabs(x)]   # '../keys.json': next to the kit
+    return [p for p in dict.fromkeys(osp.normpath(x).replace('\\', '/').strip('/').lower() for x in ps) if p not in ('', '.') and not p.startswith('../')]
+
+
+def _scan_range(f, size, frm, upto, cap=0):
+    """(lines, bytes, fit, big) of a range, long lines in full (Read returns them whole: a 41-line range of 35 KB cost 8.9k tokens); fit: its
+    leading lines within cap bytes, big: the first line alone over it (0 none); past KIT_GUARD_SCAN_MB scanned: sized by the mean line seen, fit None."""
+    n, by, lb, lines, seen, done, fit, big = 1, 0, 0, 0, 0, False, 0, 0
+    scan_max = (float(os.environ.get('KIT_GUARD_SCAN_MB') or 0) or 64) * 1024 * 1024
+    with open(f, 'rb') as h:
+        while not done and seen < scan_max:
+            buf = h.read(1 << 20)
+            if not buf:
+                break
+            i = 0
+            while i < len(buf):
+                j = buf.find(b'\n', i)
+                seg = (j if j >= 0 else len(buf) - 1) - i + 1
+                if n >= frm:
+                    lb += seg
+                    if j >= 0:
+                        lines += 1
+                        by += lb
+                        if cap and not big and lb + 8 > cap:
+                            big = n
+                        if cap and fit == lines - 1 and by + 8 * lines <= cap:
+                            fit = lines
+                        lb = 0
+                if j < 0:
+                    break
+                n += 1
+                i = j + 1
+                if n >= upto:
+                    done = True
+                    break
+            seen += len(buf)
+    if not done and seen < size:
+        lines = upto - frm
+        by, lb, fit = round(lines * seen / n), 0, None
+    return lines, by + lb, fit, big
+
+
+def read_rule(ti, who=''):
+    """Enforce read limits on secret files, duplicate screenshot reads, oversized kit scripts, and token budgets."""
+    f = str(ti.get('file_path') or '')
+    # the secret store's files: settings.json's deny covers Claude Code's Read of targets.local.json; this covers every file and CLI
+    forms = {re.sub(r'(::\$\w+|[. ]+)$', '', osp.normpath(x)).replace('\\', '/').lower() for x in ((f, osp.realpath(f)) if f else ())}   # Windows aliases, links
+    if any(x == p or x.endswith('/' + p) for x in forms for p in secret_paths()):
+        gc.deny(f'kit guard: {f} holds test logins and secrets (secrets.store): never read or print it. {SECRET_WAYS}')
+    if f and re.search(r'(?i)\.(png|jpe?g|webp)$', f):
+        note = image_rule(f, who, ti.get('limit') is not None)
+        if note:
+            return note
+    if not f or ti.get('pages') or re.search(r'(?i)\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|ipynb)$', f):
+        return None
+    max_l, max_kb, max_t = gc.param('guard.readMaxLines'), gc.param('guard.readMaxKB'), gc.param('usage.context.bigResultTokens')
+    kb = lines = nbytes = big = 0
+    fit_n = None
+    bpt = 3 if f.lower().endswith('.json') else 4   # JSON tokenizes at ~3 bytes a token (a 22 KB spec.json Read cost 8.3k tokens)
+    cap_b = min(max_t * bpt if max_t else 1e12, max_kb * 1024 if max_kb else 1e12)
+    ranged = ti.get('offset') is not None or ti.get('limit') is not None
+    try:
+        frm = max(1, int(float(ti.get('offset') or 1)))
+        upto = frm + (int(float(ti.get('limit') or 0)) if ti.get('limit') is not None else 2000)   # no limit: the Read tool's 2000 lines
+    except (TypeError, ValueError):
+        frm, upto = 1, 2001
+    rf = osp.abspath(f)
+    # a kit script is run, not read (owner 2026-11-26): the live kit's only (a kit worktree's copy is kitty's and revy's work)
+    whole = ti.get('limit') is None and frm <= 1   # offset 1 with no limit reads it all
+    if whole and rf.lower().startswith(gc.KIT.lower() + os.sep) and re.match(r'(?i)^(skills|kitlib|workflows|scripts)[\\/](?!.*node_modules[\\/]).*\.(ps1|py|m?js)$', rf[len(gc.KIT) + 1:]):
+        cap = gc.param('guard.kitScriptLines')
+        try:
+            with open(f, 'rb') as h:
+                n = h.read().count(b'\n')
+        except OSError:
+            return None
+        if cap and n > cap:
+            gc.deny(f'kit guard: {f} is a kit script ({n} lines): run it, never read it whole: its top 40 lines (Read limit 40) hold the usage, the verbs '
+                 'and the Sections: map; then only the section you need (offset / limit)')
+    try:
+        st = os.stat(f)
+        if not osp.isfile(f):
+            return None
+        if not ranged:
+            nbytes, kb = st.st_size, int(st.st_size / 1024 + 0.5)
+            if not (max_kb and kb > max_kb):   # size first: a huge log is never read here
+                with open(f, 'rb') as h:
+                    lines = h.read().count(b'\n')
+        else:
+            lines, nbytes, fit_n, big = _scan_range(f, st.st_size, frm, upto, int(cap_b))
+            kb = int(nbytes / 1024 + 0.5)
+    except OSError:
+        return None
+    tok = int((nbytes + 8 * lines) / bpt + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / bytes per token
+    fit = int(min(max_l or 1e9, cap_b // (nbytes / lines + 8) if fit_n is None else fit_n)) if ranged and lines and nbytes else 0
+    if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
+        rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
+        long_line = f'line {big} alone is over the cap (Read returns it whole): Grep -o a pattern on it, or kitbag.py shape for a JSON'
+        how = (f'Read offset {frm} with limit {fit} or less' + (f'; {long_line}' if big else '')) if fit else long_line if big else f'kitbag.py shape {f} prints its tree, then Grep the key you need or Read a range (a task spec: devtools.py spec show <task> --rules | --ids S1 | --part <name>)' if f.lower().endswith('.json') else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
+        gc.deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {gc._js(max_l)} lines / {gc._js(max_kb)} KB / {gc._js(max_t)} tokens: "
+             f'usage.context.bigResultTokens, skills/crew/SKILL.md "File inspection"): {how}; note what you need from it once (crafty.py checkpoint -Notes; a lasting fact: kitbag.py note save)')
+    hint, top = None, b''   # a whole Read of a mapped file (owner 2026-12-08: lazy loading): one line, never a block
+    if whole and lines > 40:
+        try:
+            with open(f, 'rb') as h:
+                top = b''.join(h.readline() for _ in range(40))
+        except OSError:
+            pass
+    if re.search(rb'(?m)^(?:#|//)?\s*Sections: L\d+(?:-\d+)? ', top):
+        hint = f'kit guard: {f} has a Sections: map in its top lines: next time Read only the section you need (offset / limit)'
+    # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06);
+    # an open-ended Read (no limit) counts per offset: offset 1 is whole (checky polled task .output files with offset 1, supervise 2026-12-09)
+    rr_w = gc.param('usage.context.rereadWatch')
+    if (ranged and ti.get('limit') is not None) or not who or not rr_w:
+        return hint
+    rr_w = max(3, int(rr_w))   # learned value: a deny never before the 3rd whole read (the note needs the read before)
+    key, what = rf.lower() + (f'@{frm}' if frm > 1 else ''), 'whole Read' if frm <= 1 else f'Read from line {frm}'
+    prev = seen_lines(who, '.whole.txt', key)
+    n, seen_n = len(prev) + 1, ([int(x.split('\t')[1]) for x in prev if re.match(r'^[^\t]*\t\d+$', x)] or [None])[-1]
+    if n >= rr_w:
+        at = f'Read offset {frm + seen_n} (the lines after your last read; {lines} now)' if seen_n is not None else f'Read only its new lines (offset / limit; {lines} now)'
+        gc.deny(f'kit guard: {what} {n} of {f} by you (Reads with a limit are not counted): a growing log or task output: {at}, or wait on it with Monitor; '
+             'any other file: use the facts you noted (crafty.py checkpoint -Notes) or Read the range you need (offset / limit)')
+    seen_lines(who, '.whole.txt', key, f'{key}\t{lines}')
+    if n > 1 and n >= rr_w - 1:
+        return (f'kit guard: {what} {n} of {f} by you ({lines} lines now; whole Read {gc._js(rr_w)} is denied): a growing log: next time Read offset {frm + lines} '
+                'or Monitor; another file: note its facts once (crafty.py checkpoint -Notes), then ranges')
+    return hint
+
+
+def path_notes(f, who, agent_type):
+    """The path notes of a Read (_kit.notes.inject_path); the notes index lists none (or no index yet): no import, ~1 ms; never blocks a Read."""
+    try:
+        with open(osp.join(gc.cache_dir() or '?', 'notes-index.json'), encoding='utf-8') as h:
+            if not f or not who or not json.load(h).get('path'):
+                return ''
+        sys.path.insert(0, osp.dirname(gc.HERE))
+        from _kit import notes
+        return notes.inject_path(f, who, str(agent_type or ''), gc.KIT)
+    except Exception:
+        return ''
+
+
+def _blank(t):
+    """Paren bodies blanked (same length): the top level only (subqueries, CTE bodies return no rows to the agent)."""
+    d, o = 0, []
+    for ch in t:
+        if ch == ')':
+            d -= 1
+        o.append(' ' if d > 0 else ch)
+        if ch == '(':
+            d += 1
+    return ''.join(o)
+
+
+def sql_rule(ti):
+    """Block un-limited SQL SELECT queries or wide SELECT * queries exceeding guard.sqlMaxRows."""
+    q0 = str(ti.get('query') or ti.get('sql') or ti.get('statement') or '')
+    if not q0.strip():
+        return
+    q1 = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`[^`]*`", 'x', q0)
+    q1 = re.sub(r'--[^\n]*|#[^\n]*|/\*[\s\S]*?\*/', ' ', q1).strip()
+    sh = re.match(r'(?i)^show\s+(?:full\s+)?(databases|schemas|tables)\b(.*)$', q1, re.S)   # a bare tenant list was ~12k tokens (223 calls to 12-17)
+    if sh and not re.search(r'(?i)\b(like|where)\b', sh.group(2)):
+        gc.deny(f"kit guard: SHOW {sh.group(1).upper()} lists every one: filter it, e.g. SHOW {sh.group(1).upper()} LIKE '%<part>%'")
+    if not re.match(r'(?i)^\(?\s*(select|with)\b', q1):
+        return
+    base = q1
+    m = _blank(base)
+    if not re.sub(r'[()\s;]', '', m):   # the whole query in parens
+        base = re.sub(r'^\(\s*|\s*\)\s*;?\s*$', '', q1)
+        m = _blank(base)
+    q, mx = re.sub(r'\(\s*\)', '()', m), gc.param('guard.sqlMaxRows')
+    lim = re.search(r'(?i)\blimit\s+(?:\d+\s*,\s*)?(\d+)\s*(?:offset\s+\d+\s*)?(?:for\s+update\s*|lock\s+in\s+share\s+mode\s*)?;?\s*$', q)
+    star = int(gc.param('guard.sqlStarRows'))
+    if re.search(r'(?i)\bselect\s+(?:distinct\s+)?(?:[\w]+\.)?\*', q) and not (lim and int(lim.group(1)) <= star):
+        gc.deny(f'kit guard: SELECT * pulls every column into your context: name the columns you need (DESCRIBE <table> first), or look at a few rows with LIMIT <= {star}')
+    sels = list(re.finditer(r'(?is)\bselect\s+(?:distinct\s+)?([\s\S]*?)\bfrom\b', m))
+    s0, s1 = sels[-1].span(1) if sels else (0, -1)
+    items, tops, at = [], [], s0
+    for i in range(s0, s1 + 1):
+        if i == s1 or m[i] == ',':
+            items.append(base[at:i])
+            tops.append(m[at:i])   # paren bodies blanked: SUM(EXISTS(SELECT ..)) stays one aggregate
+            at = i + 1
+    if lim:
+        if mx and int(lim.group(1)) > mx:
+            gc.deny(f'kit guard: LIMIT {lim.group(1)} is over {gc._js(mx)} rows (guard.sqlMaxRows): aggregate (COUNT, GROUP BY) or page with a smaller LIMIT')
+        cap = int(gc.param('usage.context.bigResultTokens') or 0) // 8   # ~8 tokens a cell: rows x columns past it is a result over the big-result line
+        if cap and int(lim.group(1)) * max(1, len(items)) > cap:
+            return f'kit guard: LIMIT {lim.group(1)} x {len(items)} columns is ~{int(lim.group(1)) * len(items) * 8} tokens (usage.context.bigResultTokens): fewer columns or a smaller LIMIT, or aggregate'
+        return None
+    if not sels or not mx:
+        return None   # no FROM: one row; guard.sqlMaxRows 0: no row cap
+    agg = r'(?i)\b(count|sum|min|max|avg|group_concat|bit_and|bit_or|std|stddev\w*|variance|var_(pop|samp))\s*\('
+    if all(re.search(agg, t) or (re.search(agg, x) and not re.search(r'(?i)\bselect\b', x)) for x, t in zip(items, tops)) and not re.search(r'(?i)\bgroup\s+by\b', q):
+        return   # every item an aggregate and no GROUP BY: one row
+    gc.deny(f'kit guard: a row query without LIMIT can fill your context: add LIMIT <= {gc._js(mx)} (guard.sqlMaxRows), or aggregate (COUNT, GROUP BY ... LIMIT)')
+
+
+def glob_rule(ti, cwd=''):
+    """Deny a Glob matching guard.globMaxHits+ runtime files (from the tree, inside it, or recursive from a folder above it): up to
+    100 long paths, 6-11k tokens a call (usage -Context 12-15..12-21); a small folder lists whole (guard log 12-21: 21 denied **/* of item folders)."""
+    segs = str(ti.get('pattern') or '').replace('\\', '/').split('/')
+    i = next((n for n, s in enumerate(segs) if re.search(r'[*?[{]', s)), len(segs))   # the literal folders before the first wildcard
+    lit = '/'.join(segs[:i])
+    folder = osp.normpath(lit if osp.isabs(lit) else osp.join(str(ti.get('path') or cwd or os.getcwd()), lit)).replace('\\', '/')
+    tail = '/'.join(segs[i:])
+    if not tail:
+        return None
+    if osp.dirname(gc.HERE) not in sys.path:
+        sys.path.append(osp.dirname(gc.HERE))
+    from _kit.paths import runtime_dir
+    rt, at = osp.join(osp.normcase(runtime_dir()), ''), osp.join(osp.normcase(osp.abspath(folder)), '')   # a drive root keeps one separator
+    above = '**' in tail and rt.startswith(at) and not at.startswith(rt)
+    repos = _child_repos(folder) if '**' in tail and re.search(r'[*?[{]', tail.split('/')[-1]) and not at.startswith(rt) else []   # **/<exact name>: one path a repo
+    if len(repos) >= 2:   # a folder above several repos: up to 100 paths, 7-9k tokens (usage -Context 12-21: the workspace root)
+        gc.deny(f'kit guard: Glob {tail} over {folder} walks {len(repos)} repos (~8k tokens): Glob in one, e.g. Glob pattern "{tail}" path {folder}/{repos[0]} '
+             f"(repos: {', '.join(repos[:6])})")
+    if above:
+        import fnmatch
+        down = _fold(osp.relpath(rt[:-1], folder).replace('\\', '/')).split('/')
+        lead = lambda a: [_fold(s) for s in a.split('/')[:next((n for n, s in enumerate(a.split('/')) if '**' in s), None)] if s]   # up to the first segment holding ** (.r**/ is * there)
+        if not any(all(fnmatch.fnmatchcase(d, s) for d, s in zip(down, lead(a))) for a in _brace_alts(tail)):
+            return None   # its fixed lead (repo-*/**) never enters the runtime tree: no runtime hit, no walk
+    if at.startswith(rt) or above:
+        rel = _fold(osp.relpath(folder, rt).replace('\\', '/')) if not above else ''
+        rel = '' if rel == '.' else rel
+        idx = None if rel.count('/') >= 2 else _runtime_index(rt[:-1], _index_stale(rt[:-1], rel))   # 3+ deep or no fresh index: the live walk
+        bound = _index_bound(idx, rel, tail) if idx is not None else None   # an upper bound: index names its last part matches
+        cap = glob_max_hits()
+        if bound is not None and sum(bound.values()) < cap:
+            return None
+        exact = bound is not None and re.fullmatch(r'(\*\*/)+[^/]+', tail) and not rel   # **/<name part> over the whole tree: the bound is the count
+        hits = bound if exact else gc._runtime_hits(folder, tail, rt[:-1] if above else folder)
+        if hits is None or sum(hits.values()) >= cap:   # out of time with a 60+ bound: refused, never let through
+            src = hits if hits is not None else bound
+            top = ', '.join(f'{k} ({n})' for k, n in src.most_common(3)) if src else 'a tree too big to count in time'
+            nameless = not re.search(r'[\w-]', re.sub(r'\.[\w{},]+$', '', tail.split('/')[-1]))
+            fix = (f'that count is the overview: Glob one folder named there with a name part, e.g. Glob pattern "**/*<name>*.json" path {folder}/<folder>'
+                   if nameless else 'narrow the folder (your own: crafty.py dir -Agent <id>) or the name part')
+            gc.deny(f'kit guard: Glob {tail} over {folder} matches {"up to " if hits is None else ""}{cap}+ runtime files (most under {top}; ~8k tokens): {fix}')
+
+
+def glob_max_hits():
+    """guard.globMaxHits: the Glob tool lists up to 100 paths; 60 long runtime paths are ~5k tokens (usage -Context 12-18..12-21)."""
+    return int(gc.param('guard.globMaxHits'))
+
+
+def grep_rule(j):
+    """A content Grep with no head_limit runs capped at guard.grepMaxLines (the tool's own default is 250; the tool prints its pagination line
+    when cut). Lines past 60 were 18M token-calls in 2 days; capped calls paged again in 1% of cases (kitty-ctxcut-4). head_limit 0: all lines."""
+    ti = j.get('tool_input') or {}
+    if ti.get('output_mode') != 'content' or ti.get('head_limit') is not None:
+        return ''
+    p = osp.normpath(osp.abspath(str(ti.get('path') or j.get('cwd') or os.getcwd()))).replace('\\', '/').lower()
+    ws = osp.normpath(osp.dirname(gc.KIT)).replace('\\', '/').lower().rstrip('/') + '/'
+    if not (p + '/').startswith(ws) or any(p == s or p.endswith('/' + s) for s in secret_paths()):
+        return ''   # outside the workspace or a secret file: the allow would skip its permission prompt or deny rule
+    cap = int(gc.param('guard.grepMaxLines'))
+    if cap <= 0:
+        return ''
+    return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': f'guard.grepMaxLines {cap}',
+                                              'updatedInput': dict(ti, head_limit=cap)}}, ensure_ascii=False, separators=(',', ':')) + '\n'
+
+RAW_MD_HOSTS = r'(?:code|docs)\.claude\.com|docs\.anthropic\.com'   # hosts whose .md pages WebFetch passes through whole (usage -Context 12-22); others run the prompt
+
+
+def fetch_rule(j):
+    """A WebFetch of a Markdown or text page (.md, .mdx, .txt) on a host serving raw Markdown comes back whole, its prompt not applied (docs pages: 6-12k tokens,
+    usage -Context 12-22): the first ask per url by an agent with Bash is denied with the file route (curl -o, Grep the headings, Read the range); the same ask again passes."""
+    url = str((j.get('tool_input') or {}).get('url') or '')
+    m = re.match(r'(?i)^https?://(?:' + RAW_MD_HOSTS + r')(?::\d+)?/[^?#\s]*?([^/?#\s]+\.(?:md|mdx|txt))(?:[?#]|$)', url)
+    at = str(j.get('agent_type') or '')
+    if not m or not j.get('session_id') or not re.fullmatch(r'[\w-]*', at) or not gc.cache_dir():   # no read log: a deny could never turn into a pass
+        return
+    if at:   # a built-in agent without a kit file, or a kit agent without Bash: nothing cheaper to offer
+        try:
+            with open(osp.join(gc.KIT, 'agents', f'{at}.md'), encoding='utf-8') as h:
+                if not re.search(r'(?m)^tools:.*\bBash\b', h.read(2000)):
+                    return
+        except OSError:
+            return
+    who = f"{j['session_id']}-{j.get('agent_id') or 'main'}"
+    if seen_lines(who, '.fetch.txt', url, url):
+        return
+    gc.deny(f'kit guard: {url} is a Markdown / text page: WebFetch returns it whole and ignores your prompt (docs pages 6-12k tokens). Read only the section: '
+         f'curl -s {url} -o <dir>/{m.group(1)} (<dir>: crafty.py dir -Agent <your RUN-ID, main in the main session>, written with forward slashes), Grep pattern "^#" -n on that file for its headings, then Read '
+         'that heading\'s range (offset / limit). Asking the same WebFetch again passes')
+# guard.globIndexSec: one ~1.4 s runtime name index walk per 10 min serves every Glob (review 12-21: a walk per Glob, load-dependent).
+# Its gap: files added 5+ levels deep within that age (a folder 3+ deep walks live; _index_stale reads 3 levels).
+
+
+def _child_repos(folder):
+    """The child folders holding a .git, when folder itself is in no repo (a workspace root); [] inside a repo or unreadable."""
+    if gc._in_repo(folder):
+        return []
+    try:
+        with os.scandir(folder) as it:
+            return sorted(e.name for e in it if e.is_dir(follow_symlinks=False) and osp.exists(osp.join(e.path, '.git')))
+    except OSError:
+        return []
+
+
+def _in_repo(folder):
+    up = folder
+    while not osp.exists(osp.join(up, '.git')):
+        if osp.dirname(up) == up:
+            return False
+        up = osp.dirname(up)
+    return True
+
+
+def _fold(p):
+    return p.lower() if os.name == 'nt' else p   # Windows paths match in any case
+
+
+def _brace_alts(s):
+    m = re.search(r'\{([^{}]*)\}', s)
+    return [y for a in m.group(1).split(',') for y in _brace_alts(s[:m.start()] + a + s[m.end():])] if m else [s]
+
+
+def _index_stale(rt, rel):
+    """A folder on the Glob's path, or below it to 3 levels deep in the tree, changed after the index was written: files it has not seen."""
+    try:
+        t = osp.getmtime(osp.join(gc.cache_dir() or '?', 'glob-index.json')) + 1   # +1: its own write in cache/
+        parts = [p for p in rel.split('/') if p]
+        if any(osp.getmtime(osp.join(rt, *parts[:i])) > t for i in range(len(parts) + 1)):
+            return True
+        todo = [(osp.join(rt, *parts), len(parts))]   # the folders below it, to 3 deep in the tree (the index keys): new files there
+        while todo:
+            d, depth = todo.pop()
+            with os.scandir(d) as it:
+                for e in it:
+                    if depth < 3 and e.is_dir(follow_symlinks=False):
+                        if e.stat().st_mtime > t:
+                            return True
+                        todo.append((e.path, depth + 1))
+        return False
+    except OSError:
+        return False   # no index yet: _runtime_index builds it
+
+
+def _runtime_index(rt, fresh=False):
+    """{first three runtime folders ('.' = its top files; Windows: lowercase): {lowercase file name: count}}, rebuilt when older than
+    guard.globIndexSec or fresh (a folder on the Glob's path changed), one process at a time (lock); None: another process rebuilds it
+    and the old one is stale or missing (the caller walks live)."""
+    cache = gc.cache_dir()
+    if not cache:
+        return None   # no cache folder: the caller walks live
+    f = osp.join(cache, 'glob-index.json')
+    old = None
+    try:
+        young = time.time() - osp.getmtime(f) < gc.param('guard.globIndexSec') and not fresh
+        with open(f, encoding='utf-8') as h:
+            old = json.load(h)
+        if young:
+            return old
+        old = None   # stale: never a bound
+    except (OSError, ValueError):
+        pass
+    lock = f + '.lock'
+    try:
+        if osp.isfile(lock) and time.time() - osp.getmtime(lock) > 30:
+            os.remove(lock)   # a rebuild that died
+        os.makedirs(osp.dirname(f), exist_ok=True)
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except OSError:
+        return old   # another process rebuilds it
+    try:
+        idx = {}
+        for root, dirs, files in os.walk(rt):
+            d = idx.setdefault(_fold('/'.join(osp.relpath(root, rt).replace('\\', '/').split('/')[:3])), {})
+            for n in files:
+                d[n.lower()] = d.get(n.lower(), 0) + 1
+        with open(f'{f}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
+            json.dump(idx, h, separators=(',', ':'))
+        os.replace(f'{f}.{os.getpid()}.tmp', f)
+        return idx
+    except OSError:
+        return old
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
+def _index_bound(idx, rel, tail):
+    """Counter(index key: files whose name matches tail's last part) under rel ('': the whole tree, else at most 2 deep): >= the real hits."""
+    import fnmatch
+    from collections import Counter
+    rx = re.compile('|'.join(fnmatch.translate(a.split('/')[-1].lower()) for a in set(_brace_alts(tail))))
+    out = Counter()
+    for k, names in idx.items():
+        if not rel or k == rel or k.startswith(rel + '/'):
+            n = sum(c for name, c in names.items() if rx.match(name))
+            if n:
+                out[k] = n
+    return out
+
+
+def _runtime_hits(folder, tail, base, secs=1.5):   # the live runtime tree (220k files) walks in ~1.3 s
+    """Counter(first folder under base: files under base that Glob tail from folder matches), up to guard.globMaxHits within secs;
+    None: out of time or no translate (no guess)."""
+    import glob
+    from collections import Counter
+    if not hasattr(glob, 'translate'):
+        return None
+    rx = [re.compile(glob.translate(a, recursive=True, include_hidden=True), re.I if os.name == 'nt' else 0) for a in set(_brace_alts(tail))]
+    deep, hits, t0, cap = '**' in tail, Counter(), time.monotonic(), glob_max_hits()
+    for root, dirs, files in os.walk(base):
+        if time.monotonic() - t0 > secs:
+            return None
+        rel = osp.relpath(root, folder).replace('\\', '/')
+        rel = '' if rel == '.' else rel + '/'
+        if not deep and rel.count('/') >= tail.count('/'):
+            dirs[:] = []
+        for f in files:
+            if any(r.match(rel + f) for r in rx):
+                hits[osp.relpath(root, base).replace('\\', '/').split('/')[0]] += 1
+                if sum(hits.values()) >= cap:
+                    return hits
+    return hits

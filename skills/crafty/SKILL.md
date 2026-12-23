@@ -14,7 +14,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `references/testing.md` | steps 2, 4-5 (impact map, proof per channel, local loop, tests) |
 | `references/ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch) |
 | `crafty.py` (`lib/*.py`) | steps 1-5, CI wait (`pipes`), the PreToolUse hook (`guard`) |
-| `guard_client.py`, `guard_server.py`, `kit_config.py`, `../_kit/*.py`, `adapters/*` | loaded by kit scripts (SETUP.md "Wiring"); never by hand |
+| `guard_client.py`, `guard_context.py`, `guard_server.py`, `kit_config.py`, `../_kit/*.py`, `adapters/*` | loaded by kit scripts (SETUP.md "Wiring"); never by hand |
 | `lint_changed.py` | PostToolUse hook (lint on your changed lines), precheck LINT; never by hand |
 | `devtools.py` (parts `devtools_merge.py`, `devtools_publish.py`, `devtools_render.py`, `devtools_selftest.py`) | steps 6-7, rebase conflicts (`keepboth`) |
 | `spec.py`, `spec.mjs` | step 4: `check -Step test` runs them (node) for a web project with no unit-test target (ref-ok: stays JS) |
