@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-468 helpers · L471-698 check · L701-778 verbs · L781-892 handoffs"""
+Sections: L18-475 helpers · L478-705 check · L708-785 verbs · L788-899 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -170,12 +170,16 @@ def area_overlap(typ, run, area, live):
 
 def _continue(hos, tok):
     """Name the newest handoff's resume brief to the session that takes it over, and mark it taken."""
+    from bossy.lib import units
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or util.now())
         _set(ho['_file'], continuedBy=tok)
         me = work.row(tok)
         own = (ho.get('agent'), str(ho.get('run') or '')) == (me.get('agent'), str(me.get('run') or ''))   # its own unit, even when the take failed
-        work.end(ho, done=not own and str(ho.get('unit') or '').split('#')[0] != str(me.get('unit') or '').split('#')[0])   # its work goes on in this agent's unit: the old one holds no worktree
+        other = bool(me.get('unit')) and not own and str(ho.get('unit') or '').split('#')[0] != str(me['unit']).split('#')[0]
+        if other:   # it had its own unit before it took this handoff
+            units.adopt(ho, me['unit'])
+        work.end(ho, done=other)   # its work goes on in this agent's unit: the old one holds no worktree
         print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
 
 
@@ -270,9 +274,14 @@ def _join_locked(a, d, stale):
     else:
         tok, joined = re.sub(r'[\\/:*?"<>|\s]', '-', agent) + '-' + uuid.uuid4().hex[:8], paths.kit_stamp('stored', now)
     ukey, rec = '', {}
+
+    def heirs(row):   # the open handoffs this row goes on with
+        return [h for h in (handoffs(1e6, tok) or [])
+                if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and run_lineage(h, row)) or area_heir(h, row) or worktree_heir(h, row)]
+    early = heirs(dict(agent=agent, type=typ, run=run, area=area, items=','.join(a['items']), worktrees=config.split_list(a['worktrees']))) if typ in work.TYPES and not a['unit'] else []
     if a['unit'] or typ in work.TYPES:   # before any row is taken over: a unit another agent has changes nothing
         try:
-            rec, ukey = units.take(a['unit'], agent, tok, a)
+            rec, ukey = units.take(a['unit'], agent, tok, a, units.handed(early))
         except (work.Held, KeyError) as e:
             if a['unit']:
                 print(f"HELD {e.args[0]}. Stop without writing and tell the coordinator (your own second join: add -Session <your SESSION>)")
@@ -318,13 +327,11 @@ def _join_locked(a, d, stale):
     mf = osp.join(d, f'{tok}.json')
     with locks.locked(mf):
         jsonio.write_state(mf, me)
-    lin, heir = run_lineage, area_heir
-    hos = [h for h in (handoffs(1e6, tok) or [])
-           if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me) or worktree_heir(h, me)]
+    hos = [*early, *[h for h in heirs(me) if h.get('session') not in {e.get('session') for e in early}]]   # the take has marked its handoff continued
     _continue(hos, tok)
-    if hos and not ukey and not a['unit'] and typ in work.TYPES:   # the handed-off unit held this task until now
+    if hos and not ukey and not a['unit'] and typ in work.TYPES:   # the first take failed: once more
         try:
-            rec, ukey = units.take('', agent, tok, a)
+            rec, ukey = units.take('', agent, tok, a, units.handed(hos))
             _set(mf, unit=ukey)
             notes = [x for x in notes if not x.startswith('no work record: ')]
         except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError):

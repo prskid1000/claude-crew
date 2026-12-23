@@ -279,6 +279,7 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     say = lambda t, *use: {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': t}, *({'type': 'tool_use', 'name': n, 'input': i} for n, i in use)]}}
     rows = [{'type': 'user', 'message': {'content': 'Build the thing. Never touch b.py.'}}, {'type': 'user', 'isMeta': True, 'message': {'content': 'skill text'}},
             say('reading', ('Read', {'file_path': f'{desk.wt}/a.py', 'offset': 5, 'limit': 10})), {'type': 'user', 'message': {'content': 'Also do c.py'}},
+            say('', ('Bash', {'command': f"cd {desk.wt}; sed -n 7,9p lib/s.py; cat lib/c.py | head"})),
             say('Half of a.py is done', ('Edit', {'file_path': f'{desk.wt}/a.py'}), ('Bash', {'command': 'python t.py'}))]
     tx.write_text('\n'.join(map(json.dumps, rows)), encoding='utf-8')
     util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, 'transcript': str(tx)})
@@ -298,7 +299,7 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     assert key != first and '-Resume' not in out and join(capsys, unit=first)[0] == 1
     rc, out, tok2 = join(capsys, unit=key, agent='kitty-other')
     assert rc == 0 and len(out) < units.CHARS + 1500 and work.row(tok)['takenOverBy'] == tok2 and desk.wt.lower() in map(str.lower, work.row(tok2)['worktrees'])
-    for has in ('Never touch b.py', 'Also do c.py', 'DONE (never again) commit abc1234', 'a.py:3', 'a.py:5-14 (edited)', 'RAN last python t.py', 'SAID last Half of a.py is done', '+three', 'NEXT write the second case', 'UNDER WAY when it ended: wt commit -MessageFile m2.txt'):
+    for has in ('Never touch b.py', 'Also do c.py', 'DONE (never again) commit abc1234', 'a.py:3', 'a.py:5-14 (edited)', 'lib/s.py:7-9', 'lib/c.py', 'python t.py', 'SAID last Half of a.py is done', '+three', 'NEXT write the second case', 'UNDER WAY when it ended: wt commit -MessageFile m2.txt'):
         assert has in out, has
     assert 'skill text' not in out and crash.refresh() is None
     assert 'not the live claim' in work.note(work.row(tok), 'late') and 'was replaced' in land_train.board_session_refusal('kitty-x', tok)
@@ -684,11 +685,22 @@ def test_one_unreadable_record_keeps_no_handoff_back(desk, capsys):
     assert 'NOT STARTED kitty-h1' in out and 'NOT STARTED kitty-h2' in out
 
 
-def test_a_handoff_with_the_same_task_gets_a_record_and_a_number_its_own_unit(desk, capsys):
+def test_a_handoff_goes_on_in_its_unit_under_another_id_and_a_number_its_own_unit(desk, capsys):
     _, _, tok = join(capsys, type_='kitty', agent='kitty-a', run='r1', items=['abc12345'], area='kit')
+    work.note(work.row(tok), 'commit', 'aaa')
     board.board('leave', session=tok, handoff='D:/a.md')
-    _, out, new = join(capsys, type_='kitty', agent='kitty-b', run='r1', items=['abc12345'], area='kit')
-    assert work.row(new)['unit'].startswith('kitty-b.kit#') and 'no work record' not in out and work.read('kitty-a.kit')['done']
+    _, out, new = join(capsys, type_='kitty', agent='kitty-b', run='r1', items=['def67890'], area='kit')
+    rec = work.read('kitty-a.kit')
+    assert work.row(new)['unit'].startswith('kitty-a.kit#2-') and not rec.get('done') and not work.read('kitty-b.kit') and work.row(tok)['continuedBy'] == new
+    assert all(x in out for x in ('commit aaa', 'read its resume brief D:/a.md', 'NEXT read the handoff D:/a.md')) and set(rec['tasks']) == {'abc12345', 'def67890'} and work.row(new)['items'] == 'abc12345,def67890'
+    assert not work.note(work.row(new), 'commit', 'bbb')
+    desk.crash()   # cut: the new id finds the unit it went on with
+    _, out, again = join(capsys, type_='kitty', agent='kitty-b', run='r1')
+    assert work.row(again)['unit'].startswith('kitty-a.kit#') and 'commit aaa' in out and 'commit bbb' in out
+    board.board('leave', session=again, handoff='D:/b.md')
+    units.prompt('kitty-a.kit')   # a start line for it is out: another joiner leaves it alone
+    _, _, third = join(capsys, type_='kitty', agent='kitty-c', run='r1', area='kit')
+    assert not str(work.row(third).get('unit') or '').startswith('kitty-a.kit#') and not work.read('kitty-a.kit').get('done')
     _, _, first = join(capsys, type_='kitty', agent='kitty-n', run='run-a')
     work.note(work.row(first), 'commit', 'a')
     desk.crash()
@@ -705,10 +717,11 @@ def test_a_handoff_taken_late_or_after_a_failed_take_keeps_the_work(desk, capsys
     wt.mkdir()
     _, _, a = join(capsys, type_='kitty', agent='kitty-a', run='r1')
     board.claim_worktree(a, str(wt))
+    work.note(work.row(a), 'commit', 'aaa')
     board.board('leave', session=a, handoff='D:/a.md')
     _, _, b = join(capsys, type_='kitty', agent='kitty-b', run='r2')
     board.claim_worktree(b, str(wt))   # claimed after the join: the old unit ends, this one has the place
-    assert work.read('kitty-a.kit')['done'] and board.norm(work.read('kitty-b.kit')['place']['worktree']) == board.norm(wt)
+    assert work.read('kitty-a.kit')['done'] and board.norm(work.read('kitty-b.kit')['place']['worktree']) == board.norm(wt) and [p['proof'] for p in work.read('kitty-b.kit')['parts']] == ['aaa']   # with its finished parts
     work.note(work.row(b), 'commit', 'bbb')
     board.board('leave', session=b, handoff='D:/b.md')
     take, fails = units.take, [OSError('busy')]

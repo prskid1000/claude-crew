@@ -31,6 +31,20 @@ def _said(r):
     return '' if t.startswith(('<task-notification', '[Request interrupted', 'KIT STOP')) else t
 
 
+def _touch(files, f, a, b, edited=False):
+    """Note a read (lines a to b, 0: to its end) or an edit of f, newest last; an edit names no lines: the range read before it stays."""
+    old = files.pop(f, None)
+    files[f] = [*(old[:2] if old and edited else [a, b]), bool(old and old[2]) or edited]
+
+
+def _shell_reads(cmd):
+    """[(file, first line, last line)] a shell command reads with `sed -n a,bp` or `cat`: a bypass-mode agent reads code this way."""
+    cd = re.search(r'(?:^|[;&]\s*)cd +["\']?([^\s;&"\']+)', cmd)
+    hits = [(m[3], int(m[1]), int(m[2])) for m in re.finditer(r"\bsed -n +['\"]?(\d+),(\d+)p['\"]? +([^\s;|&<>]+)", cmd)] + [(m[1], 1, 0) for m in re.finditer(r'(?:^|[;&]\s*)cat +([^\s;|&<>-][^\s;|&<>]*)', cmd)]
+    path = lambda f: f if re.match(r'[A-Za-z]:|/', f) or not cd else f'{cd[1].rstrip("/")}/{f}'
+    return [(path(f.strip('"\'').replace('\\', '/')), a, b) for f, a, b in hits]
+
+
 def digest(tx):
     """{order, told, files, last, ran} of a transcript; {} when it cannot be read. files: path -> [first line, last line, edited], newest last."""
     out = {'order': '', 'told': [], 'files': {}, 'last': '', 'ran': []}
@@ -57,10 +71,10 @@ def digest(tx):
             f = str(i.get('file_path') or '').replace('\\', '/')
             if f and x.get('name') in ('Read', 'Edit', 'Write'):
                 a, n = (int(i.get(k)) if str(i.get(k)).isdigit() else v for k, v in (('offset', 1), ('limit', 0)))
-                old = out['files'].pop(f, None)
-                span = old[:2] if old and x['name'] != 'Read' else [a, a + n - 1 if n else 0]   # an edit names no lines: the range read before it stays
-                out['files'][f] = [*span, bool(old and old[2]) or x['name'] != 'Read']
+                _touch(out['files'], f, a, a + n - 1 if n else 0, x['name'] != 'Read')
             elif i.get('command'):
+                for f, a, b in _shell_reads(str(i['command'])):
+                    _touch(out['files'], f, a, b)
                 out['ran'].append(str(i.get('command')).replace('\n', ' ')[:200])
     out['ran'] = out['ran'][-2:]
     return out
@@ -143,8 +157,32 @@ def open_for(key):
     return rec
 
 
-def take(key, agent, tok, a):
-    """Take the unit `key` (a start line's, or the bare unit) for board session tok; no key: the agent's own, new when it has none open -> (record, key).
+def handed(hos):
+    """The unit of the newest of these handoffs, for the agent that goes on under another id: open, its claim ended, no other start line out; '' when none."""
+    for h in sorted(hos, key=lambda h: str(h.get('beat') or ''), reverse=True)[:1]:
+        rec = unit_of(h) if h.get('unit') else {}
+        last, c = rec.get('last') or {}, (rec.get('claims') or {}).get('work') or {}
+        if rec and not rec.get('done') and last.get('agent') == h.get('session') and c.get('state') == 'ended':
+            return rec['unit']
+    return ''
+
+
+def adopt(ho, key):
+    """The finished parts of a handoff's unit, put before those of the unit `key` whose agent goes on with it (it had its own before it took the handoff)."""
+    if not (old := handed([ho])) or not key:
+        return
+    try:
+        was = work.read(old) or {}
+        with work.change(key) as rec:
+            have = {(x.get('part'), x.get('proof')) for x in rec.get('parts') or []}
+            rec['parts'] = [*[x for x in was.get('parts') or [] if (x.get('part'), x.get('proof')) not in have], *(rec.get('parts') or [])]
+            rec['now'] = {**{k: v for k, v in (was.get('now') or {}).items() if k == 'next'}, **(rec.get('now') or {})}
+    except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError) as e:
+        print(f'work record of {old} not carried over: {e}')
+
+
+def take(key, agent, tok, a, old=''):
+    """Take the unit `key` (a start line's, or the bare unit) for board session tok; no key: the agent's own, else `old` (a handoff's), else a new one -> (record, key).
     The board has just decided that this agent may have its id, so an own unit is taken from a claim that never ended."""
     sid, own = os.environ.get('CLAUDE_CODE_SESSION_ID', ''), not key
     unit = work.parse_key(key)[0] if key else re.sub(r'[^\w.-]', '-', agent) + '.kit'
@@ -153,7 +191,11 @@ def take(key, agent, tok, a):
         k = 1
         if hit := next((r for r in work.open_units(skip_lost=True) if (r.get('last') or {}).get('name') == agent and str(r.get('run') or '') == a['run'] and r.get('type') == a['type']), None):
             unit, was = hit['unit'], hit   # its open unit, whatever its number
-        while was and not was.get('done') and (str(was.get('run') or '') != a['run'] or work.alive(was['claims'].get('work')) and (was.get('last') or {}).get('name') not in (None, '', agent)):   # another run's work, or another agent went on with it
+            old = ''
+        elif old:   # the handoff's unit goes on: its finished parts stay, its tasks stay beside the new ones
+            unit, was = old, work.read(old) or {}
+            a['items'] = list(dict.fromkeys([*[x for x in str(was.get('items') or '').split(',') if x], *a['items']]))
+        while not old and was and not was.get('done') and (str(was.get('run') or '') != a['run'] or work.alive(was['claims'].get('work')) and (was.get('last') or {}).get('name') not in (None, '', agent)):   # another run's work, or another agent went on with it
             k += 1
             unit = re.sub(r'(?:~\d+)?\.kit$', f'-{k}.kit', unit) if k == 2 else re.sub(r'-\d+\.kit$', f'-{k}.kit', unit)
             was = work.read(unit) or {}
