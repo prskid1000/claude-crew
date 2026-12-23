@@ -216,10 +216,11 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     s = 'hUnter2abc'
     for form in ('DB_PASSWORD=§', 'MYSQL_PWD=§', 'AWS_SECRET_ACCESS_KEY=§', 'DB_PASS=§', "$env:GITLAB_TOKEN = '§'", 'x --accessToken §', 'x --pass §', 'x --auth=§', 'x --token \\\n §', 'x --password "a §"', 'curl "https://x?a=1&b=2" -u admin:§', "curl -b 'sid=§' x",
                  'mysql -h x -P3306 -e "a;b" -p§', 'mariadb -p§ db', 'sshpass -p § ssh x', 'redis-cli -p 6379 -a §', 'docker login -u x -p § reg', 'Authorization: §', '-H "Authorization: Token §"', 'Set-Cookie: sid=§; Path=/', 'X-Auth: §', 'bearer abcdefghijklmnopqrst§',
-                 '{"clientSecret": "§"}', '{\\"password\\": \\"§\\"}', '{"password": "a\\"§"}', 'redis://:§@h', 'https://§@h/x', 'mysql://u:p@§@h/x', '-----BEGIN RSA PRIVATE KEY-----\n§', 'password => "§"', 'password := §', 'password="a § cut', '<password>§</password>'):
+                 '{"clientSecret": "§"}', '{\\"password\\": \\"§\\"}', '{"password": "a\\"§"}', 'redis://:§@h', 'https://§@h/x', 'mysql://u:p@§@h/x', '-----BEGIN RSA PRIVATE KEY-----\n§', 'password => "§"', 'password := §', 'password="a § cut', '<password>§</password>',
+                 'token = f"§"', '{"password": ["§"]}', 'password=ab"§', 'secret=("§")', 'very-long-name-of-a-service-in-the-cluster-api-token=§', 'Authorization: SSWS §', 'glp' + 'at-§', 'eyJ' + 'hbGciOi.eyJzdWIi.§', 'Basic abcdefgh1§', 'SIGNING_KEY=§', 'sk_' + 'live_§'):
         got = log.redact(form.replace('§', s))
         assert s not in got and s not in log.mask(form.replace('§', s)) and log.redact(got) == got, form
-    for plain in ('budget 91k/400k tokens: 5', 'first-pass: 3 failures', 'test_pass: 12', '--bypass foo', 'pass: 18 passed', 'x --token-file f -p db', 'mkdir -p foo', 'curl x | sort -u names.txt', 'mysql --protocol=tcp -P3306 db', 'Cookie: missing in the response', '<token> then a <b>', 'ASIA-PACIFIC', 'author: kitty', 'the token expired'):
+    for plain in ('budget 91k/400k tokens: 5', 'first-pass: 3 failures', 'test_pass: 12', '--bypass foo', 'pass: 18 passed', 'x --token-file f -p db', 'mkdir -p foo', 'curl x | sort -u names.txt', 'mysql --protocol=tcp -P3306 db', 'Cookie: missing in the response', '<token> then a <b>', 'mysql is up; mvn -q -pl services/api test', 'cd x && mvn -Dx=mysql -pl services/api test', 'docker login ok; mkdir -p foo/bar', 'curl http://x; docker run -u 1000:1000 img', 'redis-cli ping; ls -a /srv', 'npm_config_registry', 'ASIA-PACIFIC', 'author: kitty', 'the token expired'):
         assert log.mask(plain) == plain
     t0 = time.perf_counter()   # every log line goes through it: no form of it takes quadratic time
     for unit in ('-', 'a', 'mysql ', 'curl -u ', 'passw', 'token=\\"', 'eyJaaaaaa-', '://a', 'a@'):
