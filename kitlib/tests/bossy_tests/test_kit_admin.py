@@ -82,7 +82,7 @@ def test_reusable_areas_picks_unmapped_file(monkeypatch):
                                                                                              hub=pick('kitlib/bossy/kitbag.py'), edited=pick('kitlib/bossy/kitbag_x.py')) or [])
     monkeypatch.syspath_prepend(os.path.join(paths.KITLIB, 'bossy'))
     import kitbag
-    fl = kitbag.plugin('flow')
+    fl = kitbag.plugin('impact')
     real = fl.pick_areas   # the hub's hunks faked: no live git diff decides the case
     hunks = {'kitlib/bossy/kitbag.py': ([], []), 'kitlib/bossy/kitbag_x.py': (['area-x'], [])}
     monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, f, mb, **k: hunks[f] if f in hunks else real(kit, data, texts, f, mb, **k))

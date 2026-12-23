@@ -428,7 +428,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     from helpers import kit_import_path
     kit_import_path('bossy')
     import kitbag
-    fc = kitbag.plugin('admin').fault_class
+    adm = kitbag.plugin('faults')
+    fc = adm.fault_class
     assert fc('cd x/kitlib && python -X utf8 -c "from bossy.lib import o"', "ModuleNotFoundError: No module named 'bossy.lib'; 'bossy' is not a package")[0] == 'py-import'
     assert fc('python -X utf8 kitlib/crafty/crafty.py check -Repo x', "ModuleNotFoundError: No module named 'jinja2'")[0] != 'py-import'   # not python -c
     assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
@@ -437,7 +438,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
                                                                                'python -c "import fitz;fitz.open(1);print(1)"', 'python -X utf8 -c "import fitz" 2>&1 | tail -1', 'cd D:/k/work/x && python -c "import fitz"', 'python -c "import fitz"; python s1.py')] == ['py-probe', 'py-probe', 'py-import', 'py-probe', 'py-import', 'py-import']   # imports + at most one print, no work/ path or script: a probe
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
-    adm, log = kitbag.plugin('admin'), tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read
+    log = tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read
     log.write_text(''.join(js.dumps({'at': f'{dt.date.today()}T01:00', 'agent': a, 'cls': 'py-import', 'sig': 'py-import x', 'cmd': c, 'line': f"ModuleNotFoundError: No module named '{m}'"}) + '\n'
                            for a, c, m in (('a1', 'python -c "import fitz;print(1)"', 'fitz'), ('a2', 'python -c "import pokey.lib;print(1)"', 'pokey.lib'))), encoding='utf-8')
     monkeypatch.setattr(adm, 'log_file', lambda s, day=None, create=False: str(log) if day == dt.date.today() else str(tmp_path / 'none.jsonl'))
@@ -456,8 +457,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -c "from services import sd"', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # third-party
     assert fc('cd D:/k/rt/work/evidence/t && "C:/u/mdb/.venv/Scripts/python.exe" -X utf8 dump.py', "ModuleNotFoundError: No module named 'openpyxl'")[0] == 'repo-venv'   # a quoted venv python
     assert fc('r/.venv/Scripts/python.exe -c "from lib import guard"', "ModuleNotFoundError: No module named 'lib'")[0] == 'py-import'   # a kit name
-    assert kitbag.plugin('admin').fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
-    assert not kitbag.plugin('admin').fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
+    assert adm.fault_known('python s1.py 2>&1 | tail', "Traceback (most recent call last):\n  File \"s1.py\"\nModuleNotFoundError: No module named 'pokey.lib'")
+    assert not adm.fault_known('python -c "import bcrypt" 2>&1 || pip install bcrypt', "ModuleNotFoundError: No module named 'bcrypt'")
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
     assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
     assert fc('python -X utf8 -c "import os"', "NameError: name 'load_json' is not defined")[0] == 'py-name'
@@ -466,8 +467,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('cd r && git cat-file -t 707bfbeeb0', 'fatal: Not a valid object name 707bfbeeb0')[0] == 'sha-missing'
     assert fc('git show --stat ed4006ca1', "fatal: ambiguous argument 'ed4006ca1': unknown revision or path not in the working tree.")[0] == 'sha-missing'
     pend, long_cmd = {}, 'python -c "' + 'x=1;' * 1100 + '"; pokey.py api -Path /a | python -c "import sys,json; json.load(sys.stdin)"'
-    list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': long_cmd}}]}}, pend))
-    got = list(kitbag.plugin('admin')._fault_calls('claude', {'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'Exit code 1\njson.decoder.JSONDecodeError: Expecting value'}]}}, pend))
+    list(adm._fault_calls('claude', {'message': {'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': long_cmd}}]}}, pend))
+    got = list(adm._fault_calls('claude', {'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'Exit code 1\njson.decoder.JSONDecodeError: Expecting value'}]}}, pend))
     assert fc(got[0][1], 'json.decoder.JSONDecodeError: Expecting value: line 1')[0] == 'json-pokey-pipe'   # the cue past 4000 chars is kept
     assert fc(adm.fault_mask(got[0][1], 200, 300), 'json.decoder.JSONDecodeError: Expecting value')[0] == 'json-pokey-pipe'   # the stored record: relabel reads its tail
     cut = adm.fault_mask('pokey.py api -Body ' + 'y' * 300 + ' ; ' + 'z' * 900 + ' --password hunter2 | python -c x', 200, 300)

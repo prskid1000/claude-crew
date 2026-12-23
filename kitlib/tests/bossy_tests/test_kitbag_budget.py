@@ -107,8 +107,8 @@ def test_skill_start_counts_the_named_parts(monkeypatch, kitbag):
 def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):
     import json
     import pathlib, shutil
-    ad = kitbag.plugin('admin')
-    if shutil.which('node'):   # the real render: the mock launch CONFIG carries pokey RESULTS, or testy refuses to start (cost --steps had no testy rows)
+    ad = kitbag.plugin('cost')
+    if shutil.which('node'):   # ref-ok: kitbag_cost.mjs stays JS; the real render: the mock launch CONFIG carries pokey RESULTS, or testy refuses to start (cost --steps had no testy rows)
         assert any(c['wf'] == 'testy' and c['label'].startswith('test:') for c in ad.workflow_calls(str(pathlib.Path(__file__).resolve().parents[3])))
     monkeypatch.setattr(ad, 'start_rows', lambda k: [('devy', 210, 1), ('steppy', 10, 1)])
     monkeypatch.setattr(ad, 'load', lambda kit: None)

@@ -1,5 +1,5 @@
-"""kitbag flow (bossy/kitbag_flow.py): the impact pick (edited lines of a moved file, the shared prelude, hub names), pure renames,
-the linked model's issue codes, impact().
+"""kitbag flow (bossy/kitbag_flow.py, kitbag_impact.py): the impact pick (edited lines of a moved file, the shared prelude, hub names),
+pure renames, the linked model's issue codes, impact(), the split plugins' re-exports.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-flow. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
@@ -9,8 +9,8 @@ from helpers import git
 
 @pytest.mark.real
 def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path, kitbag):
-    """kitbag_flow diff_u0: a renamed file, or one copied behind a forwarder at its old path, changes only its edited lines."""
-    fl, r = kitbag.plugin('flow'), str(tmp_path)
+    """kitbag_impact diff_u0: a renamed file, or one copied behind a forwarder at its old path, changes only its edited lines."""
+    fl, r = kitbag.plugin('impact'), str(tmp_path)
     g = lambda *a: git(r, *a).stdout
     body = ''.join(f'line {i} of a body long enough to stay similar\n' for i in range(40))
     for n in ('a.py', 'b.py'):
@@ -30,7 +30,7 @@ def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path, kitbag):
 
 def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch, kitbag):
     """A change to the shared prelude picks the areas of every workflow that bundles it."""
-    fl, sc = kitbag.plugin('flow'), kitbag.plugin('scaffold')
+    fl, sc = kitbag.plugin('impact'), kitbag.plugin('scaffold')
     monkeypatch.setattr(sc, 'bundle_sources', lambda kit, files=None: {'workflows/b.js': ['workflows/b/p1-m.js'], 'workflows/t.js': []})
     orig, by = fl.pick_areas, {'workflows/b.js': ['buildy', 'shared'], 'workflows/t.js': ['tidy']}
     monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, path, mb, r=None, stable=None, cover=True:
@@ -42,7 +42,7 @@ def test_prelude_picks_the_areas_of_every_workflow_carrying_it(monkeypatch, kitb
 def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch, kitbag):
     """pick_areas over kitTests.maxAreas: a changed line names its outermost function, never a nested helper; a name under 5
     characters counts only when no other changed part names an area."""
-    fl, f = kitbag.plugin('flow'), 'kitlib/x/js_tdz.py'
+    fl, f = kitbag.plugin('impact'), 'kitlib/x/js_tdz.py'
     monkeypatch.setattr(fl, 'kit_param', lambda k: 2)
     monkeypatch.setattr(fl, 'pointer_edit', lambda *a: None)
     monkeypatch.setattr(fl, 'hunk_lines', lambda *a: [3, 21])
@@ -83,7 +83,7 @@ def test_flow_issue_codes_from_linked_parts(kitbag):
 def test_flow_impact_walks_callers_and_callees_to_the_tests(kitbag):
     """impact: seeds by file, exact name or substring; callers up and callees down to depth (containment never walked); a test file
     reached is a test, its area picked; an issue on a touched node is broken; a seed nothing reaches is unreachable."""
-    fl = kitbag.plugin('flow')
+    fl = kitbag.plugin('impact')
     files = ['kitlib/x/a.py', 'kitlib/x/b.py', 'kitlib/x/c.py', 'kitlib/tests/core/test_a.py']
     nodes = [['a()', 'fn', 0, 1, 0, 'kitlib/x/a.py#a'], ['b()', 'fn', 1, 5, 0, 'kitlib/x/b.py#b'], ['c()', 'fn', 2, 9, 0, 'kitlib/x/c.py#c'],
              ['test_a_runs()', 'fn', 3, 2, 0, 'kitlib/tests/core/test_a.py#test_a_runs'], ['lone()', 'fn', 0, 9, 0, 'kitlib/x/a.py#lone']]
@@ -100,9 +100,9 @@ def test_flow_impact_walks_callers_and_callees_to_the_tests(kitbag):
 
 @pytest.mark.real
 def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path, kitbag):
-    """kitbag_flow diff_renames / rename_lines: a def renamed with the same signature and its call sites are rename lines (no new
+    """kitbag_impact diff_renames / rename_lines: a def renamed with the same signature and its call sites are rename lines (no new
     test asked); a line that also changes logic, or a def whose signature changed, is not."""
-    fl, r = kitbag.plugin('flow'), str(tmp_path)
+    fl, r = kitbag.plugin('impact'), str(tmp_path)
     g = lambda *a: git(r, *a).stdout
     (tmp_path / 'm.py').write_text('def invoke_shell(cmd, log=None):\n    return cmd\n\n\ndef keep(a):\n    return a\n', encoding='utf-8')
     (tmp_path / 'c.py').write_text('import m\nx = m.invoke_shell("a")\ny = m.invoke_shell("b") + 1\nz = "m:invoke_shell_x"\n', encoding='utf-8')
@@ -124,3 +124,14 @@ def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path, kitbag):
          "+    from a import b as sr\n+    x = sr.pause_flags(1)\n+    y = sr.close_stale_pauses()\n+    z = sr.other_flags(2)\n"
     assert fl.rename_lines(lk, {}) == {2, 3}   # the import line and a different target (other_flags) are not renames
     assert fl.ps_snake('Get-KitPauseFlags') == 'get_pause_flags'
+
+
+def test_flow_split_plugins_reexport(kitbag):
+    """The plugin split: old plugin('flow' | 'tests' | 'admin').<name> callers reach the kitbag_impact, kitbag_cost and
+    kitbag_faults names; the cost renderer is an asset file next to its plugin."""
+    import os.path as osp
+    for old, mods in (('flow', ('impact',)), ('tests', ('impact',)), ('admin', ('cost', 'faults'))):
+        o = kitbag.plugin(old)
+        for m in mods:
+            assert all(getattr(o, n) is getattr(kitbag.plugin(m), n) for n in o._MOVED[m]), (old, m)
+    assert osp.isfile(kitbag.plugin('cost').COST_MJS)

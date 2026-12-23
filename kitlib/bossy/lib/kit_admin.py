@@ -489,14 +489,14 @@ def reusable_areas(root, areas, tree, br):
     cache = {}
 
     def pick(f):
-        """The areas the blast-radius pick (kitbag_flow pick_areas) maps for one unmapped file; None when the pick fails (blocks reuse)."""
+        """The areas the blast-radius pick (kitbag_impact pick_areas) maps for one unmapped file; None when the pick fails (blocks reuse)."""
         if 'm' not in cache:
             try:
                 bd = osp.join(paths.KITLIB, 'bossy')
                 if bd not in sys.path:
                     sys.path.append(bd)
                 import kitbag
-                fl, k = kitbag.plugin('flow'), kitbag.load(root)
+                fl, k = kitbag.plugin('impact'), kitbag.load(root)
                 cache['m'] = (fl, k, fl.page_data(k, []), {x: k.texts.get(x, '') for x in k.files}, fl.merge_base(root))
             except Exception:
                 cache['m'] = None
