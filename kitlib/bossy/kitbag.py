@@ -5,10 +5,10 @@
   python -X utf8 kitbag.py flow [<kit>] --html [<out.html>] | --impact <x>   # on demand: the interactive kit map, the blast radius (kitbag_flow.py)
   python -X utf8 kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use (exit 1: a used tool not allowed); Character blocks + tools lines (kitbag_admin.py)
   python -X utf8 kitbag.py audit stamp | scan [--kit <dir>] [--json <file>]   # stamp resets the audit nudge; scan: kitbag_admin.py
-  python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json] | --waits   # start tokens per agent, workflow prompts; --waits: wait turns a day (kitbag_admin.py)
+  python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json] | --waits   # start tokens per agent, workflow prompts; --waits: wait turns a day (kitbag_cost.py)
   python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code (kitbag_prose.py)
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
-  python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--all] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_admin.py)
+  python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--all] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_faults.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE; kitbag_sections.py)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
   python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs budget.instructions.start (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline

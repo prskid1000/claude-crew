@@ -3,7 +3,7 @@
   python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--json] | --waits   # --waits: wait turns a day
 
 kitbag.py loads it and shares its own names (run, load, manifest, start_rows, frontmatter).
-Sections: L12-76 cost
+Sections: L12-77 cost
 Exit codes: 0 ok · 2 usage error.
 """
 import json, shutil, sys
@@ -19,7 +19,8 @@ def workflow_calls(kit):
     if not node:
         return []
     from pokey.lib.results import RESULTS
-    rc, o, e = run([node, COST_MJS, kit, json.dumps(list(RESULTS))], timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
+    shown = osp.abspath(main_clone(kit))   # a worktree's prompts carry the live clone's path, as runs do (the start rows: wt_org_descs)
+    rc, o, e = run([node, COST_MJS, kit, json.dumps(list(RESULTS)), shown], timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
     try:
         calls = json.loads(o).get('calls', [])
     except ValueError:

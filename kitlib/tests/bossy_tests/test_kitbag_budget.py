@@ -109,7 +109,13 @@ def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):
     import pathlib, shutil
     ad = kitbag.plugin('cost')
     if shutil.which('node'):   # ref-ok: kitbag_cost.mjs stays JS; the real render: the mock launch CONFIG carries pokey RESULTS, or testy refuses to start (cost --steps had no testy rows)
-        assert any(c['wf'] == 'testy' and c['label'].startswith('test:') for c in ad.workflow_calls(str(pathlib.Path(__file__).resolve().parents[3])))
+        kit = str(pathlib.Path(__file__).resolve().parents[3])
+        assert any(c['wf'] == 'testy' and c['label'].startswith('test:') for c in ad.workflow_calls(kit))
+        sums = []
+        for live in ('D:/k', 'D:/' + 'k' * 40):   # a worktree renders with the main clone's path: the prompts carry it, not the worktree's
+            monkeypatch.setattr(ad, 'main_clone', lambda d, live=live: live)
+            sums.append(sum(c['tokens'] for c in ad.workflow_calls(kit)))
+        assert sums[1] > sums[0]
     monkeypatch.setattr(ad, 'start_rows', lambda k: [('devy', 210, 1), ('steppy', 10, 1)])
     monkeypatch.setattr(ad, 'load', lambda kit: None)
     monkeypatch.setattr(ad, 'preload_tokens', lambda k: {'devy': 40})   # devy's `skills: crew` loads whole per step; steppy preloads none
