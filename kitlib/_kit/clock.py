@@ -87,7 +87,7 @@ def since(text, at=None):
     s = str(text or '').strip()
     if not s:
         return None
-    m = re.fullmatch(r'(\d+)([mhd]?)', s)
+    m = re.fullmatch(r'(\d{1,5})([mhd]?)', s)   # 8 digits: a compact date
     if m:
         return (at or now()) - dt.timedelta(minutes=int(m[1]) * {'m': 1, 'h': 60}.get(m[2], 1440))
     t = parse(s)

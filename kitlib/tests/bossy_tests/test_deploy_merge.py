@@ -113,7 +113,14 @@ def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path, monkeypatch
     for go in routes:
         for m, why in ((['svc!5'], 'word d does not cover svc!5 (its pin: svc!4)'), ([], 'word d is pinned to MRs (svc!4); pass -Mrs')):
             assert go(m) == 1 and why in capsys.readouterr().out, (m, why)
-    assert dm.pin_refusal('d', ['s!4'])[1] == '' and deploys.util.mr_ref('https://h.example/g/s/-/merge_requests/4') == 'svc!4'
+    assert dm.pin_refusal('d', ['s!4'])[1] == ''
+    sent = []   # the agent goes to decide check only with a -Decision (its spent word must not outrank a recorded no), never from pick's pre-check
+    monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: sent.append('-Agent' in a) or NS(out='NO-WORD d', code=1))
+    monkeypatch.setattr('bossy.lib.deploy_supervise.auto_word', lambda e: 'auto')
+    for d, want in (('', [False] * 3), ('d', [True, True, False])):
+        sent.clear()
+        assert [deploys.deploy_run('env-a', '', ['svc!4'], d, 'o-1'), dm.deploy_merge(repo=str(tmp_path), to='env-a', from_='main', mrs=['svc!4'], decision=d, agent='o-1'),
+                dm.deploy_pick(repo=str(tmp_path), to='env-a', mrs=['svc!4'], from_='main', decision=d, agent='o-1')] == [1] * 3 and sent == want
     # deploys[].inTest: a production target deploy intest probes; plan, triggers and words still see production
     import re
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'crit', 'production': True, 'inTest': True}, {'target': 'prod', 'production': True}]}]})

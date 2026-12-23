@@ -66,7 +66,15 @@ def qa_run_start(run):
         return util.parse_at(f"{m.group(1)}T{m.group(2) or '00'}:{m.group(3) or '00'}:{m.group(4) or '00'}")
 
 
-canon_mr, _c = util.canon_mr, util.mr_ref
+def canon_mr(m):
+    """Get-CanonMr: <alias>!<iid> -> <repo name>!<iid> (config.repo_row: name, alias or checkout folder)."""
+    mm = re.match(r'^(?P<r>[\w.-]+)!(?P<i>\d+)$', str(m or ''))
+    rp = config.repo_row(mm['r']) if mm else None
+    return f"{rp['name']}!{mm['i']}" if rp and rp.get('name') else m
+
+
+def _c(m):
+    return canon_mr(util.mr_ref(m))
 
 
 def _repo_of(m):
@@ -364,13 +372,13 @@ def _claim_run(rf, d, me):
         elif was and was.get('word') in ('', me['word']):   # never restarted by itself: the cut run's child (ssh, a script) may still run
             ld = ask('lastDeploy')
             last = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
-            why = (f"the run of {was.get('at') or f'an unreadable intent file {rf}'} (agent {was.get('agent') or '?'}, commit {str(was.get('commit') or '?')[:10]}) was cut or ended without a result; "
+            why = (f"the run of {_hhmm_s(util.parse_at(was.get('at'))) or f'an unreadable intent file {rf}'} (agent {was.get('agent') or '?'}, commit {str(was.get('commit') or '?')[:10]}) was cut or ended without a result; "
                    f"the target's last deploy: {_hhmm_s(last) if last else 'it cannot say'}. Check it there; it went out: deploy record -Env {me['target']} -Mrs <refs>; "
                    f"it did not: {'a new word from a person' if was.get('word') not in ('', 'config') else f'delete {rf}'}")   # config: an auto target has no other word
     with locks.locked(rf):
         now = _read_run(rf)
         if run_alive(now):
-            return f"already running since {now.get('at')} (word {now.get('word')}, agent {now.get('agent') or '?'}, MRs {', '.join(now.get('mrs') or []) or 'none named'}, pid {now['pid']})"
+            return f"already running since {_hhmm_s(util.parse_at(now.get('at')))} (word {now.get('word')}, agent {now.get('agent') or '?'}, MRs {', '.join(now.get('mrs') or []) or 'none named'}, pid {now['pid']})"
         if not why and (live or now != was) and not deployed.repeatable(d):   # its checks above did not see this state
             return 'its intent changed while this start was checked: run the same command again'
         if not why:
@@ -384,7 +392,7 @@ def deploy_run(to, repo, mrs, decision, agent):
     if not rows:
         cli.stop(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
     from bossy.lib.deploy_merge import deploy_word, pin_refusal
-    word, why = deploy_word(to, decision, agent)   # checked here, used only once a target's deploy starts
+    word, why = deploy_word(to, decision, agent if decision else '')   # checked here, used only once a target's deploy starts
     pin, off = pin_refusal(decision, mrs) if not why else ({}, '')
     why = why or off or (f"word {decision} is pinned at {pin['commit']}; use deploy merge -Commit" if pin.get('commit') else '')
     if why:

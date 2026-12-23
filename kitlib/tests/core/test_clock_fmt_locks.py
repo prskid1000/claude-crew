@@ -32,7 +32,8 @@ def test_clock_since_ticks(monkeypatch):
     assert clock.since('90m') == at - dt.timedelta(minutes=90) and clock.since('2h') == at - dt.timedelta(hours=2)
     assert clock.since('3') == clock.since('3d') == at - dt.timedelta(days=3) and clock.since('') is None
     assert clock.since('2026-12-01T00:00:00Z') == clock.parse('2026-12-01T00:00:00Z') and clock.since('2026-12-01').tzinfo
-    for bad in ('5w', 'yesterday', '-2h'):
+    assert clock.since('20261201') == clock.since('2026-12-01')   # a date, not a count of days
+    for bad in ('5w', 'yesterday', '-2h', '999999d'):
         with pytest.raises(ValueError):
             clock.since(bad)
     assert clock.net_ticks('1970-01-01T00:00:00Z') == clock.EPOCH_TICKS and clock.net_ticks(1.5) == clock.EPOCH_TICKS + 15000000
