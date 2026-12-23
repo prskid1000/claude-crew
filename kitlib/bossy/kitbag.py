@@ -2484,15 +2484,16 @@ def obs_var_sites(texts):
     """(keys, families) an observation call gets through a variable: a helper's own key argument (_git_timed, take_lock: its
     callers' literals) or a local name (the string literals assigned or looped into it in that function)."""
     name = lambda n: n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, 'id', '')
-    trees, wrap, keys, fams = {}, {}, set(), set()
+    is_obs = lambda n: isinstance(n, ast.Call) and name(n) in ('add_obs', '_add_obs', 'add_elapsed', 'param_obs', '_obs', 'obs')
+    nodes, wrap, keys, fams = {}, {}, set(), set()
 
-    def tree(f):
-        if f not in trees:
+    def walked(f):   # a file's functions and calls, parsed and walked once for all passes
+        if f not in nodes:
             try:
-                trees[f] = ast.parse(texts[f])
+                nodes[f] = [n for n in ast.walk(ast.parse(texts[f])) if isinstance(n, (ast.FunctionDef, ast.Call))]
             except (SyntaxError, ValueError):
-                trees[f] = ast.Module(body=[], type_ignores=[])
-        return trees[f]
+                nodes[f] = []
+        return nodes[f]
 
     def lit(a):
         if isinstance(a, ast.Constant) and isinstance(a.value, str):
@@ -2509,20 +2510,23 @@ def obs_var_sites(texts):
                 elif isinstance(t, ast.Tuple) and isinstance(val, ast.Tuple) and len(t.elts) == len(val.elts):
                     yield from (x for y, x in zip(t.elts, val.elts) if isinstance(y, ast.Name) and y.id == v)
     for f in [f for f, t in texts.items() if re.search(r'(obs|elapsed)\(\w+\s*,', t)]:   # only a variable key needs this
-        for fn in (n for n in ast.walk(tree(f)) if isinstance(n, ast.FunctionDef)):
+        at = [n.lineno for n in walked(f) if is_obs(n)]
+        for fn in (n for n in walked(f) if isinstance(n, ast.FunctionDef)):
+            if not any(min([fn.lineno, *(d.lineno for d in fn.decorator_list)]) <= i <= fn.end_lineno for i in at):   # no such call in it: not walked again
+                continue
             args = [a.arg for a in fn.args.args if a.arg not in ('self', 'cls')]
-            for c in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and name(n) in ('add_obs', '_add_obs', 'add_elapsed', 'param_obs', '_obs', 'obs')):
+            for c in filter(is_obs, ast.walk(fn)):
                 if c.args and isinstance(c.args[0], ast.Name):
                     if c.args[0].id in args:
                         wrap[fn.name] = args.index(c.args[0].id)
                     for val in bound(fn, c.args[0].id):
                         lit(val)
-    defs = Counter(n.name for f in texts if re.search(r'\bdef (' + '|'.join(map(re.escape, wrap)) + r')\(', texts[f]) for n in ast.walk(tree(f))
+    defs = Counter(n.name for f in texts if re.search(r'\bdef (' + '|'.join(map(re.escape, wrap)) + r')\(', texts[f]) for n in walked(f)
                                if isinstance(n, ast.FunctionDef)) if wrap else {}
     wrap = {w: i for w, i in wrap.items() if defs.get(w) == 1}   # a name defined twice credits no caller
     used = re.compile(r'\b(' + '|'.join(map(re.escape, wrap)) + r')\(') if wrap else None
     for f in [f for f, t in texts.items() if used and used.search(t)]:
-        for c in (n for n in ast.walk(tree(f)) if isinstance(n, ast.Call) and name(n) in wrap and len(n.args) > wrap[name(n)]):
+        for c in (n for n in walked(f) if isinstance(n, ast.Call) and name(n) in wrap and len(n.args) > wrap[name(n)]):
             lit(c.args[wrap[name(c)]])
     return keys, fams
 
