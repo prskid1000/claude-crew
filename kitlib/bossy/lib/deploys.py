@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-339 deploy · L342-485 run · L488-502 health · L505-607 restart · L610-632 moved"""
+Sections: L20-282 helpers · L285-339 deploy · L342-488 run · L491-505 health · L508-610 restart · L613-635 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -416,7 +416,10 @@ def _stopped_in(r, d):
         ld = None
     head, last = str(deployed._head(r, d) or ''), util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
     live = util.git('rev-list', '-1', '--first-parent', f'--before={last.isoformat()}', head, cwd=r['checkout']).out.strip() if last and head else ''   # what this branch held at the last deploy
-    return stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, live, since=last)
+    why = stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, live, since=last)
+    if last and not why:   # judged by dates: the target does not say which commit it runs
+        print(f"NOT CHECKED {r.get('name')} -> {d.get('target')}: a stop is open; if the deploy branch was rebuilt, or a merge pushed late, since the last deploy ({last:%Y-%m-%d %H:%M}), stopped work may be in this deploy: compare by hand")
+    return why
 
 
 def deploy_run(to, repo, mrs, decision, agent):

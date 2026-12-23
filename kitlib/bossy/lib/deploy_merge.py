@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-238 helpers · L241-528 merge · L531-645 mr · L648-745 pick · L748-794 resume"""
+Sections: L19-240 helpers · L243-530 merge · L533-647 mr · L650-747 pick · L750-796 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -92,9 +92,10 @@ def stopped_inside(repo, name, head, live='', since=None):
     same = lambda c, tip: util.git('cherry', tip, c, f'{c}^', cwd=repo).out.startswith('-')   # an equal patch: a pick has its own sha
     picked = set(re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', util.git('log', '--format=%B', f'{live}..{head}' if live else head, cwd=repo).out)) if head else set()
 
-    def there(base, c):   # live's files already hold what base..c changed (a pick, a squash deploy), not reverted since; an old git says no: refused
-        r = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={base}', live, c, cwd=repo)
-        return _ok(r) and r.out.split()[:1] == [util.git('rev-parse', f'{live}^{{tree}}', cwd=repo).out.strip()]
+    def there(base, c, tip):   # tip's files already hold what base..c changed (a pick, a squash deploy), not reverted since; a conflict or an old git says no: refused
+        r = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={base}', tip, c, cwd=repo)
+        return _ok(r) and r.out.split()[:1] == [util.git('rev-parse', f'{tip}^{{tree}}', cwd=repo).out.strip()]
+    new = lambda c, tip: f'={c}' in util.git('rev-list', '--cherry-mark', f'{tip}...{c}', f'^{c}^', f'^{live}', cwd=repo).out.split() if live else same(c, tip)   # its patch is among the commits this deploy adds, not in the branch's past
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:
         ids = stops.both_ids([*(s.get('tasks') or []), s.get('name') if s.get('scope') == 'task' else ''])
@@ -112,8 +113,9 @@ def stopped_inside(repo, name, head, live='', since=None):
             if not sha and g.get('sha') and any(t and has(str(g['sha']), t) for t in (head, f"origin/{g.get('target_branch')}")):
                 sha = str(g['sha'])   # a fast-forward: the MR's head is what landed
             cs = _pick_commits(repo, g) if sha and head else []
-            if not head and since and at and at < since or sha and head and not (has(sha, head) or picked & {sha, *cs} or any(same(c, head) for c in cs)) \
-                    or sha and live and not (since and at and at >= since) and (has(sha, live) or cs and there(f'{cs[0]}^' if cs[-1] == sha else f'{sha}^1', sha)):
+            base = '' if not cs else f'{sha}^1' if g.get('merge_commit_sha') and cs[-1] != sha else f'{cs[0]}^' if g.get('merge_commit_sha') or g.get('squash_commit_sha') else str(g['diff_refs']['base_sha'])   # a fast-forward: the MR's own range, its head may be a merge of main
+            if not head and since and at and at < since or sha and head and not (has(sha, head) or picked & {sha, *cs} or any(new(c, head) for c in cs) or live and cs and there(base, sha, head)) \
+                    or sha and live and not (since and at and at >= since) and (has(sha, live) or cs and there(base, sha, live)):
                 continue
             return stops.refusal(s, f"deploy of {name or repo} with {ref} in it{'' if sha else ' (its merge commit is unknown)'}") + '; or deploy pick -Mrs <the others>'
     return ''

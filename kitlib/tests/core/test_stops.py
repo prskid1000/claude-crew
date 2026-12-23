@@ -266,16 +266,26 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     assert not inside('origin/main')   # live by its pick: no longer held
     git(w, 'checkout', '-q', 'p1'), git(w, 'revert', '--no-edit', 'HEAD'), git(w, 'push', '-q', 'origin', 'p1:stg'), git(w, 'fetch', '-q', 'origin')
     assert 'web!7' in inside('origin/main')   # reverted there: main would bring it back
+    git(w, 'cherry-pick', 'main')
+    assert not inside('p1')   # another MR's pick onto that branch: the reverted one is only in its past
     git(w, 'checkout', '-q', '-b', 'p3', 'main~3'), git(w, 'commit', '-q', '--allow-empty', '-m', f'x\n\n(cherry picked from commit {c7})')
     assert 'web!7' in dm.stopped_inside(w, 'web', 'p3')   # a pick with other context lines, nothing known to be live
     mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long ago; what counts is what the deploy branch held at its last deploy
     for at, held in (('2026-02-01T00:00:00Z', True), ('2099-01-01T00:00:00Z', False)):
         monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': at})
         assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, at
+        assert ('NOT CHECKED web' in capsys.readouterr().out) is not held   # it went by dates: it says so
+    mr['merged_at'] = '2099-02-01T00:00:00Z'   # merged after that deploy, its commit dated before it
+    assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})
     ff = dict(state='merged', sha=c7, target_branch='main')
     mr.clear(), mr.update(ff)   # a fast-forward merge names no merge commit
     assert not dm.stopped_inside(w, 'web', 'origin/main', c7) and dm.stopped_inside(w, 'web', 'origin/main', 'main~3')
     assert not dm.stopped_inside(w, 'web', 'main~2')   # the head does not hold it
+    git(w, 'checkout', '-q', '-b', 'f', 'main~1'), commit('feature'), git(w, 'merge', '-q', '--no-edit', 'main')   # main merged into the MR's branch, then landed by fast-forward
+    mr.update(sha=git(w, 'rev-parse', 'f').stdout.strip(), diff_refs={'base_sha': git(w, 'rev-parse', 'main').stdout.strip()})
+    git(w, 'update-ref', 'refs/remotes/origin/main', 'f')
+    assert 'web!7' in dm.stopped_inside(w, 'web', 'f', 'main') and not dm.stopped_inside(w, 'web', 'f', 'f')
+    git(w, 'fetch', '-q', 'origin')
     stops.clear_stops([s['id']])
     real, calls = util.git, []
     monkeypatch.setattr(util, 'git', lambda *a, **k: calls.append(a[0]) or real(*a, **k))
