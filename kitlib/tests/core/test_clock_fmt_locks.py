@@ -45,9 +45,14 @@ def test_paths_glob_tree(tmp_path, monkeypatch):
     exe = tmp_path / 'Google' / 'Chrome' / 'Application' / 'chrome.exe'
     exe.parent.mkdir(parents=True)
     exe.write_text('')
+    edge = tmp_path / 'pf' / 'Microsoft' / 'Edge' / 'Application' / 'msedge.exe'
+    edge.parent.mkdir(parents=True)
+    edge.write_text('')
     monkeypatch.setenv('CHROME_PATH', str(tmp_path / 'none'))
-    monkeypatch.setenv('ProgramFiles', str(tmp_path))
-    assert paths.find_browser() == osp.join(str(tmp_path), 'Google', 'Chrome', 'Application', 'chrome.exe')   # one list: report pdf + pokey
+    monkeypatch.setenv('ProgramFiles', str(tmp_path / 'pf'))
+    monkeypatch.setenv('ProgramFiles(x86)', str(tmp_path / 'pf'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    assert paths.find_browser() == osp.join(str(tmp_path), 'Google', 'Chrome', 'Application', 'chrome.exe')   # one list (report pdf + pokey): Chrome before Edge
     monkeypatch.setenv('CHROME_PATH', str(exe))
     assert paths.find_browser() == str(exe)   # CHROME_PATH first
     import re

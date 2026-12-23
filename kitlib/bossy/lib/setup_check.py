@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-263 machine+presets · L266-506 check · L509-769 services · L772-965 template · L968-1072 backup"""
+Sections: L17-264 machine+presets · L267-507 check · L510-770 services · L773-966 template · L969-1073 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -166,7 +166,8 @@ def size_plan(cfg, mc, preset=''):
                         rec = cap
                         why += f'; RAM cap: {_s(round(avail, 1))} GB x {_s(share)} / {nl} env(s) / {_s(round(gb, 1))} GB a lane'
                 rows.append(dict(key=m['path'], current=cur, rec=rec, why=why, sec=sec))
-    pg = float(cfg_num(cfg, 'gate.kindGB.emulator', None) or params.param('gate.kindGB.emulator'))   # one key (_renamed: devices.phoneGB)
+    ek = ['gate.kindGB.emulator'] + [o for o, n in params._RENAMED.items() if n == 'gate.kindGB.emulator']   # a template's old key too
+    pg = float(next((v for v in (cfg_num(cfg, k, None) for k in ek) if v), None) or params.param('gate.kindGB.emulator'))
     pl = min(int(pr.get('phoneLanes') or 0), math.floor(float(pr.get('phoneShare') or 0.25) * avail / pg))
     if _s(_get(cfg, 'devices', 'type')) not in ('', 'none'):
         sw = osp.join(config.conf().kit, 'skills', 'phoney', 'swarm.config.json')

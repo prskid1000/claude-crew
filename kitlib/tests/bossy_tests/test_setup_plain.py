@@ -122,6 +122,14 @@ def test_template_blanks_secrets_rewrites_paths_and_drops_owner_keys():
         'E:/New', ['E:/New/wt'], 'E:/New/repo/a', 'C:/Users/bob/.ssh', 'env:MY_TOKEN', ['', 'env:S2'], ['tokenish'])
 
 
+def test_size_plan_phone_gb_reads_the_merged_key():
+    """size_plan on a template config: gate.kindGB.emulator, else its _renamed old key devices.phoneGB, sizes phone lanes."""
+    from bossy.lib.setup_check import size_plan
+    mc = {'ramGB': 64, 'freeGB': 500}
+    why = lambda c: next(r['why'] for r in size_plan({'devices': {'type': 'android'}, **c}, mc, 'machine64')['rows'] if r['key'] == 'swarm.config.json lanes')
+    assert '6 GB a phone' in why({'devices': {'type': 'android', 'phoneGB': 6}}) and '5 GB a phone' in why({'gate': {'kindGB': {'emulator': 5}}})
+
+
 def test_restore_keeps_newer_files_and_refuses_paths_outside_the_kit(tmp_path, monkeypatch):
     import shutil, zipfile
     from bossy.lib import setup_check

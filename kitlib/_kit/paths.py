@@ -171,7 +171,7 @@ def find_browser():
     import shutil
     env = [os.environ.get(v) for v in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA')]
     pf = [x for x in env if x] or (['C:/Program Files', 'C:/Program Files (x86)'] if os.name == 'nt' else [])
-    win = [osp.join(x, *y) for x in pf for y in (('Google', 'Chrome', 'Application', 'chrome.exe'), ('Microsoft', 'Edge', 'Application', 'msedge.exe'))]
+    win = [osp.join(x, *y) for y in (('Google', 'Chrome', 'Application', 'chrome.exe'), ('Microsoft', 'Edge', 'Application', 'msedge.exe')) for x in pf]   # Chrome first
     mac = [r + f'/Applications/{a}.app/Contents/MacOS/{a}' for a in ('Google Chrome', 'Microsoft Edge', 'Chromium') for r in ('', osp.expanduser('~'))]
     nix = ['/opt/google/chrome/chrome', '/opt/microsoft/msedge/msedge', '/snap/bin/chromium']
     names = [shutil.which(n) for n in ('chrome', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge',
