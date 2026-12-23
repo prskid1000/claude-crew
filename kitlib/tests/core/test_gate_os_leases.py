@@ -674,13 +674,13 @@ def test_auto_slots_grant_one_new_slot_per_settle_time(tmp_path, monkeypatch):
 
 def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp_path):   # /learny: a broken slot is rebuilt on its next lease
     from _kit import paths, proc, test_slots
-    rt = tmp_path / 'slots'
-    for n in ('1', '2', '7', '0-kit'):
+    rt, past = tmp_path / 'slots', str(test_slots.maximum() + 1)
+    for n in ('1', '2', past, '0-kit'):
         (rt / n / 'git' / '.claude' / '.git' / 'objects' / 'info').mkdir(parents=True)
         (rt / n / 'git' / '.claude' / '.git' / 'objects' / 'info' / 'alternates').write_text(str(tmp_path / 'gone') + '\n', encoding='utf-8')
     os.utime(rt / '0-kit', (1, 1))
     (rt / '2.json').write_text(json.dumps({'slot': 2, 'kind': 'agent', 'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}), encoding='utf-8')
     gone = []
     test_slots.prune(lambda p, why: gone.append((osp.basename(p), why)), rt=str(rt))
-    assert sorted(n for n, _ in gone) == ['0-kit', '1.dead', '7.dead'] and 'alternate object store' in dict(gone)['1.dead'] and 'past kitTests.slots' in dict(gone)['7.dead']
+    assert sorted(n for n, _ in gone) == ['0-kit', '1.dead', f'{past}.dead'] and 'alternate object store' in dict(gone)['1.dead'] and 'past kitTests.slots' in dict(gone)[f'{past}.dead']
     assert test_slots.lines(str(rt))[1].startswith('  test slot 2: agent')
