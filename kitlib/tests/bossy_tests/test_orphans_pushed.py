@@ -38,9 +38,7 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch, or
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[{'agent': 'k', 'run': 'ck2', 'status': 'left', 'holderPid': os.getpid(), 'beat': '2026-01-01T00:00:00Z'}],
                         grace_min=10, rescue_min=10)   # marked left, its session process lives: recorded, never committed or reset
     assert git(c2, 'diff', '--cached', '--name-only').stdout.split() == ['n.txt'] and not git(org, 'branch', '--list', 'kit/ck2').stdout.strip()
-    orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10, may_rescue=lambda: False)   # the sweep's time is up
-    assert not git(org, 'branch', '--list', 'kit/ck2').stdout.strip()   # recorded only: rescued next beat
-    orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10)
+    assert orphans.orphan_work(auto_fix=True, kit=str(kc), board=[], grace_min=10, rescue_min=10)[0].endswith('WIP pushed to origin/kit/ck2')
     assert 'KIT_ORPHAN_T' not in os.environ   # the rescue commit's env is restored
     rf = osp.join(orphans.paths.kit_path('orphans'), 'pushed-.claude.json')
     assert not osp.exists(rf) and not git(org, 'branch', '--list', 'wip/pushed').stdout.strip()
@@ -89,7 +87,7 @@ def test_the_land_train_branch_is_no_orphan(kit_env, origin_clone):
 
 
 @pytest.mark.real
-def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, origin_clone):
+def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, monkeypatch, origin_clone):
     """bossy.py orphan done: a branch checked and kept out of main (pre-rewrite history) leaves the ORPHAN flags; a new commit reopens it."""
     org, kc = origin_clone(seed=True)
     ow = tmp_path / 'old-.claude'
@@ -117,6 +115,16 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, origin_clone
     git(kc, 'fetch', '-q', 'origin')
     orphans.save({'name': 'kit-gone', 'kind': 'kit branch', 'path': '', 'branch': 'kit/gone', 'files': [], 'idleMin': 300, 'done': 'x', 'rescued': False, 'relaunch': ''})
     assert sorted(r['name'] for r in orphans.orphan_records(str(kc))) == ['kit-gone', 'old-.claude']   # open before done
+    git(org, 'update-ref', '-d', 'refs/heads/wip/kit/gone')   # deleted on origin, not pruned here; a second one still there
+    git(kc, 'push', '-q', 'origin', f"{git(kc, 'rev-parse', 'origin/wip/kit/gone').stdout.strip()}:refs/heads/kit/here")
+    git(kc, 'fetch', '-q', '--no-prune', 'origin')
+    orphans.save({'name': 'kit-here', 'kind': 'kit branch', 'path': '', 'branch': 'kit/here', 'files': [], 'idleMin': 300, 'done': 'x', 'rescued': False, 'relaunch': ''})
+    asked, run = [], orphans.proc.run_exe
+    monkeypatch.setattr(orphans.proc, 'run_exe', lambda e, a, **k: (asked.append(a) if 'ls-remote' in a else None) or run(e, a, **k))
+    assert sorted(r['name'] for r in orphans.orphan_records(str(kc))) == ['kit-here', 'old-.claude'] and len(asked) == 1   # one call for the repo's records
+    git(org, 'update-ref', '-d', 'refs/heads/kit/here')
+    git(kc, 'push', '-q', 'origin', 'refs/remotes/origin/wip/kit/gone:refs/heads/wip/kit/gone')
+    orphans.save({'name': 'kit-gone', 'kind': 'kit branch', 'path': '', 'branch': 'kit/gone', 'files': [], 'idleMin': 300, 'done': 'x', 'rescued': False, 'relaunch': ''})
     assert orphans.orphan('done', name='kit/gone', why='on main', kit=str(kc)) == 0
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # retired with no tip: stays out
 
@@ -139,15 +147,16 @@ def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch)
     assert sorted(f['who'] for f in flags if f['level'] == 'ACT') == ['slot-t2', 'slot-t3']   # t3: done, but work only on disk
     assert 'task t3 is promoted but local work' in next(f['what'] for f in flags if f.get('who') == 'slot-t3')
     assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'slot-t1.json'))
-    got = []   # an -AutoFix sweep rescues in prefetch, gated by its deadline (under RESCUE_SEC left: recorded only); its flags step only reads
-    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: got.append(k['may_rescue']() if k.get('may_rescue') else k.get('auto_fix')))
+    got = []   # an auto-fix sweep only starts the rescue, detached, and prints the last one's lines; its flags step only reads
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: got.append(k.get('auto_fix')))
     monkeypatch.setattr(orphans.paths, 'KIT_DIR', str(tmp_path))
-    for left in (150, 300):
-        sw = type('S', (), {'deadline': orphans.time.time() + left, 'auto_fix': True, 'ran': {}, 'within': lambda s, n: True})()
-        orphans.supervise_prefetch_orphans(sw=sw)
-        orphans.supervise_flags_orphans(auto_fix=True, kit=str(tmp_path), board=[], sw=sw)
-    orphans.supervise_flags_orphans(kit=str(tmp_path), board=[], sw=type('S', (), {'deadline': 0, 'auto_fix': False})())   # no -AutoFix: the flags step scans
-    assert got == [False, True, False]
+    sw = type('S', (), {'auto_fix': True, 'ran': {}, 'within': lambda s, n: True, 'background': lambda s, n, k, a: got.append(a) or ['pushed x', 'WATCH hung'],
+                        'line': lambda s, x: got.append(x), 'flag': lambda s, *a: got.append(a[:2])})()
+    orphans.supervise_prefetch_orphans(sw=sw)
+    orphans.supervise_flags_orphans(auto_fix=True, kit=str(tmp_path), board=[], sw=sw)
+    assert got == [['orphan', 'rescue'], 'pushed x', ('WATCH', 'hung')]
+    orphans.supervise_flags_orphans(kit=str(tmp_path), board=[], sw=type('S', (), {'auto_fix': False})())   # no auto-fix: the flags step scans
+    assert got[3:] == [False]
 
 
 def test_status_agents_reads_old_pid_rows(kit_env, tmp_path):

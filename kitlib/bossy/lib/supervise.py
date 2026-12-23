@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-399 board · L402-512 status · L515-642 tracker ·
-  L645-780 QA · L783-820 decisions · L823-876 retro · L879-913 anomalies · L916-1063 sweep · L1066-1103 server ·
-  L1106-1317 heartbeat
+Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-399 board · L402-513 status · L516-643 tracker ·
+  L646-781 QA · L784-821 decisions · L824-877 retro · L880-921 anomalies · L924-1071 sweep · L1074-1111 server ·
+  L1114-1325 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -48,7 +48,7 @@ class Sweep:
         sv = state.get('sweep') if isinstance(state.get('sweep'), dict) else {}
         self.cost = dict(sv.get('cost') or {}) if sv.get('v') == 2 else {}   # seconds per section and call (EWMA 0.3)
         self.starved = [x for x in sv.get('starved') or [] if isinstance(x, str) and x]   # skipped last round
-        self.went, self.hook_secs = set(), {}   # names within() let run; seconds per flags hook
+        self.went, self.hook_secs = set(), {}   # names within() let run; seconds per guard and flags hook
 
     def within(self, name):
         """Within: time is left: a starved name (skipped last round) runs up to 10 s past the deadline; another one also needs
@@ -80,7 +80,7 @@ class Sweep:
         return max(5, int(self.deadline - time.time()))
 
     def phase(self, target):
-        """hooks.run calls it before each hook ('' ends the last): seconds per hook, for the calls log's sweep line."""
+        """hooks.run calls it before each guard and flags hook ('' ends the last): seconds per hook, for the calls log's sweep line."""
         now, (t, t0) = time.time(), getattr(self, '_phase', ('', 0.0))
         if t:
             self.hook_secs[t.split(':')[-1]] = round(now - t0, 2)
@@ -476,8 +476,9 @@ def sec_memory(sw):
 
 def sec_guards(sw):
     """Machine guards first (build gate, cache flush, phones, QA seats, shells), then the RAM ACT."""
-    for x in hooks.run('supervise_guard', auto_fix=sw.auto_fix, sw=sw):
+    for x in hooks.run('supervise_guard', sweep=sw, auto_fix=sw.auto_fix, sw=sw):
         sw.add(x)
+    sw.phase('')
     if sw.pct >= int(config.setting('supervise.ramActPct', 90) or 90):
         sw.flag('ACT', f'RAM {sw.pct}% used', 'Hold new launches; run bossy.py cleanup; check for orphaned java/node/chrome from finished agents.')
 
@@ -911,6 +912,13 @@ SECTIONS = [('workflows', sec_workflows), ('board', sec_board), ('status rows', 
             ('failedTesting tasks', sec_failed_testing), ('decisions', sec_decisions), ('flags', sec_flags),
             ('retro', sec_retro), ('handoffs', sec_handoffs), ('run budgets', sec_run_budgets), ('anomalies', sec_anomalies),
             ('practice', sec_practice)]
+FIRST = ('workflows', 'board', 'status rows', 'memory')   # the others read their rows, labels and memory
+
+
+def due_sections(starved):
+    """SECTIONS with those skipped last round right after FIRST; flags reads the guards' rows, practice reads the whole beat's answers (last)."""
+    early = {*FIRST, *starved, *(['guards'] if 'flags' in starved else [])} - {'practice'}
+    return sorted(SECTIONS, key=lambda s: (s[0] not in FIRST, s[0] not in early))
 
 
 # ---- sweep: prefetch, due sections once, acks, ACT wake, state (L1190-1196, L1465-1479)
@@ -1004,7 +1012,7 @@ def _beat(sw, auto_fix):
                 sw.flag(x['level'], x['what'], x['action'])
         except Exception as e:
             sw.flag('WATCH', f'param learn failed: {e}', 'Look at .state/params.json (bossy.py param show).')
-    for name, f in SECTIONS:
+    for name, f in due_sections(sw.starved):
         _run(sw, name, f)
     late = [s for s in sw.skipped if s not in sw.ran]
     if late or sw.timed_out:

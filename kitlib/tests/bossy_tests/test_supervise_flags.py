@@ -537,6 +537,10 @@ def test_sweep_phase_times_each_flags_hook(monkeypatch):   # Sweep.phase: the ca
     for t in ('bossy.lib.orphans:supervise_flags_orphans', 'bossy.lib.waits:supervise_flags_waits', ''):
         sw.phase(t)
     assert sw.hook_secs == {'supervise_flags_orphans': 3.5, 'supervise_flags_waits': 0.5}
+    monkeypatch.undo()
+    monkeypatch.setattr(sv.hooks, 'targets', lambda p: [(f'm:{p}_x', lambda **k: None)])
+    sv.sec_guards(sw)
+    assert 'supervise_guard_x' in sw.hook_secs   # the guards too
 
 
 def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypatch):
