@@ -217,11 +217,11 @@
    "secretKey": "(?i)token|passw|secret|api[-_]?key|authoriz|cookie|credential|private[-_]?key|^pwd$|^pass$",
    "mask": [
     ["-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?(?:-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|\\Z)", "[redacted]"],
-    ["\\b((?:proxy-)?authorization|x-auth[\\w-]{0,20})(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']?)(?:[\\w-]{2,20}\\s+(?=[\\w.~+/=-]{8,}))?[^\\s\"'\\\\]+", "$1$2[redacted]"],
+    ["\\b((?:proxy-)?authorization|x-auth[\\w-]{0,20})(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']?)(?:(?:bearer|basic|token|digest|apikey|negotiate)\\s+|[\\w-]{2,20}\\s+(?=[\\w.~+/=-]{8,}))?[^\\s\"'\\\\]+", "$1$2[redacted]"],
     ["\\b((?:set-)?cookie)(\\\\?[\"']?\\s*:\\s*\\\\?[\"']?)(?=[^\"'\\r\\n=]{1,200}=)[^\"'\\r\\n]+", "$1$2[redacted]"],
     ["\\b(bearer|basic)\\s+(?=[\\w.~+/=-]*\\d)[\\w.~+/=-]{12,}", "$1 [redacted]"],
     ["\\b(bearer)\\s+[\\w.~+/=-]{20,}", "$1 [redacted]"],
-    ["(?-i:\\b(glpat-|gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|AIza|[srp]k_|whsec_|SG\\.|(?:npm|hf)_(?=\\w{30}))[\\w-]{8,})", "[redacted]"],
+    ["(?-i:\\b(glpat-|gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|AIza|[srp]k_|whsec_|SG\\.(?:[\\w-]{8,80}\\.)?|(?:npm|hf)_(?=\\w{30}))[\\w-]{8,})", "[redacted]"],
     ["\\beyJ[\\w-]{6,2000}\\.[\\w-]{6,}\\.[\\w-]+", "[redacted]"],
     ["<([\\w:.-]{0,40}?(?:token|passw\\w{0,20}|passphrase|pwd|secret|credentials?|(?:api|access|secret|private|auth|signing|encryption|ssh)[-_]?key))>[^<]{1,2000}</\\1>", "<$1>[redacted]</$1>"],
     ["(?<![\\w-])([\\w-]{0,80}?(?:token|passw\\w{0,20}|passphrase|pwd|secret|credentials?|(?:api|access|secret|private|auth|signing|encryption|ssh)[-_]?key|(?<=_)pass(?!\\s*[=:]+\\s*(?:\\d{1,4}|true|false)\\b)))(\\\\?[\"']?\\s*(?:=>|:=|={1,3}|:)\\s*)(?:\\[redacted\\]|\\\\\"[^\\n]{0,2000}?\\\\\"|\"(?:[^\"\\\\]|\\\\.){0,2000}\"|'[^']{0,2000}'|\\\\?\"[^\"\\n]*|'[^'\\n]*|[^\\s&;,\"\\']+(?:[\"\\'][^\\s&;,]*)?)", "$1$2[redacted]"],

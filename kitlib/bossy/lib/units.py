@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L21-87 transcript · L90-342 facts · L345-442 take · L445-516 place · L519-570 go on"""
+Sections: L21-87 transcript · L90-352 facts · L355-452 take · L455-526 place · L529-580 go on"""
 import html, json, os, re
 import os.path as osp
 
@@ -119,6 +119,16 @@ def _line(t, n):
     return t if len(t) <= n else f'{t[:n]} ... (cut)'
 
 
+def _short(cmd, n):
+    """About n characters of a one-line command, with the word that makes it far; a cut is said, a second cut changes nothing."""
+    if len(cmd) <= n + 20:
+        return cmd
+    cmd = re.sub(r'^(?:cd \S+ ?(?:&&|;) ?)+', '', cmd)
+    m = [*FAR.finditer(cmd)]
+    a = max(0, m[-1].start() - 20) if m and m[-1].end() > n else 0
+    return ('... ' if a else '') + cmd[a:a + n] + (' ... (cut)' if len(cmd) > a + n else '')
+
+
 def _torn(tx):
     """The shell commands in a half-written last line, '' for none: they may have started."""
     with open(tx, 'rb') as fh:
@@ -218,11 +228,11 @@ def _started(rec, dig, tx):
     for k, j in (dig.get('jobs') or {}).items():
         if not (COMMIT.fullmatch(j['raw'].strip()) and str((rec.get('now') or {}).get('doing') or '').startswith('wt commit')):   # its UNDER WAY line tells it
             k = f'torn {osp.basename(tx)}' if k == 'torn' else k
-            jobs[k] = {'cmd': _line(log.redact(j['raw']), 200), 'at': j['at'], 'out': j['out'], 'end': j.get('end', ''), 'ask': not _again(j['raw']), 'far': bool(FAR.search(j['raw']))}
+            jobs[k] = {'cmd': _short(_line(log.redact(j['raw']), 10 ** 6), 200), 'at': j['at'], 'out': j['out'], 'end': j.get('end', ''), 'ask': not _again(j['raw']), 'far': bool(FAR.search(j['raw']))}
     for a in sorted((a for a in agents.values() if a['result']), key=lambda a: a['at'])[:-3]:
         a.update(result=a['result'][:200], cut=True)
     for j in [j for j in jobs.values() if j['end']][:-20]:
-        j.update(cmd=j['cmd'][:60], out='')
+        j.update(cmd=_short(j['cmd'], 60), out='')
     return agents, jobs
 
 
@@ -242,7 +252,7 @@ def _when(at):
 
 
 def _job_line(j, short):
-    end, cmd = _ended(j['out']) or j.get('end', ''), j['cmd'] if not short or len(j['cmd']) < 70 else j['cmd'][:60] + ' ... (cut)'
+    end, cmd = _ended(j['out']) or j.get('end', ''), _short(j['cmd'], 60) if short else j['cmd']
     state = f'ended, {end}' if end.startswith('exit') else end or ('no end seen' if j['out'] else 'cut inside the call, result unknown')
     todo = ('ASK FIRST' if j['ask'] else '' if end.startswith('exit') else 'run it again if still needed' if end
             else 'look for its process and whether the output grows: wait for it; gone: run it again')
