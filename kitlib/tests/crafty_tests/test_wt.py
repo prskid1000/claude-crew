@@ -78,7 +78,7 @@ def test_wt_commit_prose(module_kit, outer):
     (o / 'w.txt').write_text('w\n')
     pk += wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'wip: ' + 'pause ' * 20).returncode
     pk += wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: deploy marker', '-AllowEmpty').returncode
-    assert p.returncode == 1 and re.search(r'(?s)commit refused: \d+ prose.*line 1 is \d+ chars', p.stderr) and subj == 'feat: from file' and pk == 0
+    assert p.returncode == 1 and re.search(r'(?s)line 1 is \d+ chars.*commit refused: \d+ prose', p.stderr) and subj == 'feat: from file' and pk == 0
     assert git(o, 'log', '-3', '--format=%s').stdout.splitlines()[2] == lm.strip()
 
 

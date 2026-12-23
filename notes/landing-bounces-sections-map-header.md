@@ -10,5 +10,5 @@ created: 2026-12-23
 updated: 2026-12-23
 hits: 1
 ---
-Landing bounces on Sections-map header-only conflicts after other kits land -> rebase, take HEAD for the header line, then regenerate it with kitbag.py tools --write; never hand-merge it
+Landing bounces on Sections-map header-only conflicts after other kits land -> rebase, take HEAD for the header line, then regenerate it with kitbag.py sections --fix; never hand-merge it
 **Why:** KA8-53 bounced 3x on header conflicts
