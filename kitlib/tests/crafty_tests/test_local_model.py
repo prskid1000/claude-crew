@@ -141,7 +141,10 @@ def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
     assert not lm.local_model_served(cfg, '', force=True)['up'] and len(gets) == 4   # status: fresh
     c = lm.probe(cfg, '')
     assert c['downs'] == 2 and c['until'] - time.time() > lm.params.num('models.local.probeDownSec') * 1.5 and len(gets) == 4
-    # the dashboard tile: the cached state (a model not alive is not loaded), the seats also in mode cloud
+    # the dashboard tile: its failed probe is never cached, a model not alive is not loaded, the seats also in mode cloud
+    pc = osp.join(lm.paths.kit_path('cache'), 'local-probe.json')
+    os.remove(pc)
+    assert not lm.probe(cfg, '', watch=True)['up'] and not osp.exists(pc)
     monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'up': True, 'active': {'alive': False, 'active_model': 'm'}})
     monkeypatch.setattr(lm, 'model_mode', lambda: 'cloud')
     assert lm.local_model_server() == {'up': True, 'model': '', 'error': ''}

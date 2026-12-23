@@ -419,7 +419,7 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
         up, wq, hl = bool(srv and srv['up']), lms['waiting'], lms['holders']
         sv = 'state unknown' if not srv else f"up, {srv['model'] or 'no model'} loaded" if up else f"down ({srv['error']})"
         ro = f"; runOn units {roc['local']} local / {roc['cloud']} cloud, {roc['fallbacks']} fallbacks to the cloud in 24 h{f', last {roc['last']}' if roc['last'] else ''}" if roc else ''
-        ts.append({'v': f"{lms['used']} / {lms['max']}" if up else '—', 't': 'watch' if wq else None,
+        ts.append({'v': f"{lms['used']} / {lms['max']}" if up or lms['used'] else '—', 't': 'watch' if wq else None,
                    'l': 'local model slots' + ('' if up else ' · down' if srv else ' · unknown') + (f' · {wq} waiting' if wq else ''),
                    'tip': f"local model slots (crafty.py local status): {lms['used']} of {lms['max']} in use{' by ' + ', '.join(hl) if hl else ''}; server {sv}; models.mode {lms['mode']}{ro}"})
     ts += [{'v': f"{ps(gs.get('leased'))} / {ps(gs.get('lanes'))}", 'l': 'phone lanes leased'} if gs.get('lanes') else None,

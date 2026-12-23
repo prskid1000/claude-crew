@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] [-DeadlineSec s] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · smoke · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, prompt over the context, client missing), smoke failed · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · 124 no answer in time (client ended) · else the client's (its 1-3 as 11-13).
-Sections: L21-305 config · L308-452 checks · L455-808 verb
+Sections: L21-305 config · L308-454 checks · L457-810 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -315,10 +315,10 @@ def _get(url, token):
         return json.loads(r.read().decode('utf-8-sig'))
 
 
-def probe(cfg, token, force=False):
+def probe(cfg, token, force=False, watch=False):
     """The server's state, one probe a window for every process on the machine (<cache>/local-probe.json under a lock):
     {url, up, error, models, active, props, until, downs}. Up: models.local.probeUpSec; down: probeDownSec, doubled per repeat (x8).
-    force: local status only."""
+    force: local status only. watch: the dashboard; its failed probe is never cached (a render sends no caller to the cloud)."""
     f = osp.join(paths.kit_path('cache', create=True), 'local-probe.json')
     with locked(f):
         c = read_json(f) or {}
@@ -329,6 +329,8 @@ def probe(cfg, token, force=False):
             c = {'url': cfg['baseUrl'], 'up': True, 'error': '', 'models': _get(f"{cfg['baseUrl']}/v1/models", token), 'downs': 0}
         except Exception as e:
             c = {'url': cfg['baseUrl'], 'up': False, 'error': re.sub(r'\s+', ' ', str(e)), 'downs': int(c.get('downs') or 0) + 1 if was_down else 1}
+            if watch:
+                return c
         with contextlib.suppress(Exception):
             params.add_elapsed('models.local.probeSec', time.time() - t0, failed=not c['up'])
         for k, pp in (('active', '/v1/models/active'), ('props', '/props')) if c['up'] else ():
@@ -428,7 +430,7 @@ def local_model_forbidden(cfg, mid):
 def local_model_server():
     """The server for the dashboard, from the cached probe (starts nothing): {up, model (the loaded one, or ''), error}."""
     cfg = local_model_config()
-    c = probe(cfg, local_model_token(cfg['token']))
+    c = probe(cfg, local_model_token(cfg['token']), watch=True)
     ac = c.get('active') if isinstance(c.get('active'), dict) else {}
     return {'up': bool(c.get('up')), 'model': str(ac.get('active_model') or '') if ac.get('alive') else '', 'error': str(c.get('error') or '')}
 
