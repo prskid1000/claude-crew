@@ -92,7 +92,7 @@ def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
     set_json(osp.join(paths.kit_path('board', create=True), 'o1.json'), {'agent': 'opsy-1', 'status': 'working'})
 
     def word(item='env-a'):
-        decide('record', gate='deploy', item=item, question=f'Deploy {item}?', answer='yes', source='chat', by='owner', no_publish=True)
+        decide('record', gate='deploy', item=item, question=f"Deploy {item.replace(',', ', ')} now?", answer='yes', source='chat', by='owner', no_publish=True)
         return re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
     did = word()
     use = lambda run, repo='', env='env-a': decide('check', id_=did, gate='deploy', item=env, use=bool(run), agent=run, repo=repo)
@@ -135,7 +135,7 @@ def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys)
     """A no outranks an older yes, a hold is no word, only a person's withdraw ends a yes, a take-back text is refused; a plan 'no, X' is a choice."""
     from bossy.lib.decide import decide
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a'}]}]})
-    rec = lambda ans: decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer=ans, source='chat', by='owner', no_publish=True)
+    rec = lambda ans: decide('record', gate='deploy', item='env-a', question='Deploy env-a now?', answer=ans, source='chat', by='owner', no_publish=True)
     check = lambda **k: decide('check', gate='deploy', item='env-a', **k)
     assert rec('yes') == 0
     yes = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
@@ -223,7 +223,7 @@ def words(kit_env, kit_conf, monkeypatch):
 
     def put(i, item, answer, h=1, **k):
         at = (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-        r = {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': {'deploy': 'Deploy', 'rollback': 'Roll back'}.get(k.get('gate', 'deploy'), 'Merge') + f' {item}?', 'answer': answer, 'by': 'owner', 'source': 'chat', 'at': at, 'answeredAt': at, 'mrs': [], **k}
+        r = {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': {'deploy': 'Deploy', 'rollback': 'Roll back'}.get(k.get('gate', 'deploy'), 'Merge') + f' {item} now?', 'answer': answer, 'by': 'owner', 'source': 'chat', 'at': at, 'answeredAt': at, 'mrs': [], **k}
         set_json(osp.join(dd, f'{i}.json'), r)
         return r
 
@@ -328,7 +328,7 @@ def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf):
     go = lambda gate, item, q, a='yes': decide.word_kind({'gate': gate, 'answer': a, 'item': item, 'question': q}) == 'yes'   # noqa: E731
     for gate, item in (('deploy', 'svc-test'), ('merge', 'web!7'), ('merge', 'fix/stop-button'), ('rollback', 'svc-test'), ('deploy', 'eb-env-a')):
         rec = {'id': 'dec-u', 'gate': gate, 'item': item, 'answer': 'I said "wait", then go'}
-        ask = decide.confirm_text(rec).split('names it all ("')[1].split('", with its MRs')[0]
+        ask = decide.confirm_text(rec).split('exactly "')[1].split('", nothing added')[0]
         assert go(gate, item, f'{ask} (you said "I said \'wait\', then go")'), ask
     assert go('deploy', 'svc-test', 'Deploy the waiting batch to svc-test?') and go('deploy', 'svc-test', 'OK to merge and deploy svc-test?')
     for q in ('Deploy MR svc!5 to svc-test?', 'Deploy `svc-test` now?', 'Deploy main to svc-test?', 'Deploy svc-test\nMRs: svc!5, svc!6\nOK?', 'Deploy svc-test? It takes 5 minutes.', 'Release svc!5 (driver save fix) to svc-test?', 'Deploy the save fix to svc-test?', 'Deploy svc-test (3 MRs in the batch)?', 'Full deploy of svc-test?', 'Tests are green. Deploy svc-test?', 'Deploy svc-test now? You said: "at 18:00"'):
@@ -395,7 +395,7 @@ def test_a_reused_id_does_not_hide_an_aged_no(words):
 
 def test_a_newer_no_beats_a_merge_word(words):
     w = words
-    m = lambda i, item, ans, h, **k: w.put(i, item, ans, h, gate='merge', question=f'Merge {item}?', **k)   # noqa: E731
+    m = lambda i, item, ans, h, **k: w.put(i, item, ans, h, gate='merge', question=f'Merge {item} now?', **k)   # noqa: E731
     for item, k, held in (('web!7', {}, 1), ('web', {}, 1), ('svc!1,web!7', {}, 1), ('all', {}, 1), ('', {'mrs': ['web!7']}, 1), ('web!8', {}, 0), ('svc', {}, 0)):
         for ans in ('no', 'bad idea'):
             w.drop()
@@ -468,7 +468,7 @@ def test_a_no_beats_an_older_yes_wherever_it_was_given(kit_env, kit_conf, capsys
     ago = lambda h: (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
 
     def put(i, item, answer, h, **k):
-        set_json(osp.join(ddir, f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item}?', 'answer': answer,
+        set_json(osp.join(ddir, f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item} now?', 'answer': answer,
                                                'by': 'owner', 'source': 'chat', 'at': ago(h), 'answeredAt': ago(h), 'mrs': [], **k})
     check = lambda **k: decide('check', gate='deploy', item='svc-test', **k)
     for item, held in (('svc-test', 1), ('pycode', 1), ('py', 1), ('svc', 1), ('test', 1), ('all', 1), ('web-test', 0), ('web', 0), ('svc-app-test', 0)):
@@ -519,7 +519,7 @@ def test_deploy_word_scope_by_group_mr_and_row(kit_env, kit_conf, capsys):
     ago = lambda h: (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
 
     def put(i, item, answer, h, **k):
-        r = {'id': i, 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item}?', 'answer': answer, 'by': 'owner', 'answeredAt': ago(h), **k}
+        r = {'id': i, 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item} now?', 'answer': answer, 'by': 'owner', 'answeredAt': ago(h), **k}
         set_json(osp.join(ddir, f'{i}.json'), r)
         return r
     put('dec-y', 'svc-prod', 'yes', 3)
@@ -555,15 +555,15 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
     assert decide('check', gate='deploy', mrs=['g/svc!5']) == 1   # svc also deploys to the ask target shared
     # a word pinned to svc!1 never shadows auto; on an ask target the pin stays
     for env in ('solo', 'askenv'):
-        decide('record', gate='deploy', item=env, question=f'Deploy {env}?', answer='yes, only svc!1', source='chat', by='owner', no_publish=True)
+        decide('record', gate='deploy', item=env, question=f'Deploy {env} now?', answer='yes, only svc!1', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
     assert decide('check', gate='deploy', item='solo') == 0 and 'WORD config' in capsys.readouterr().out
     assert decide('check', gate='deploy', item='solo', mrs=['g/svc!1']) == 0 and capsys.readouterr().out.startswith('WORD dec-')
     assert decide('check', gate='deploy', item='askenv') == 0 and 'pin: ' in capsys.readouterr().out
-    decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='yes but not svc!2', source='chat', by='owner', no_publish=True)
+    decide('record', gate='deploy', item='solo', question='Deploy solo now?', answer='yes but not svc!2', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
     assert decide('check', gate='deploy', item='solo') == 1 and 'Ask the person ONCE' in capsys.readouterr().out   # an exclusion is no plain yes: asked once
-    decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='hold', source='chat', by='owner', no_publish=True)
+    decide('record', gate='deploy', item='solo', question='Deploy solo now?', answer='hold', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
     assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out
     kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-p', 'production': True}]}]})
@@ -576,7 +576,7 @@ def test_deploy_holds_register_a_wait_and_a_hold_word(kit_env, kit_conf, capsys)
     from bossy.lib.deploy_supervise import deploy_holds
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a'}, {'target': 'env-b'}]}]})
     for env, ans in (('env-a', 'wait'), ('env-b', 'hold')):
-        decide('record', gate='deploy', item=env, question=f'Deploy {env}?', answer=ans, source='chat', by='owner', no_publish=True)
+        decide('record', gate='deploy', item=env, question=f'Deploy {env} now?', answer=ans, source='chat', by='owner', no_publish=True)
     capsys.readouterr()
     got = deploy_holds({'ask': ['env-a: svc!1', 'env-b: svc!2']})
     assert got['env-a']['state'] in ('waiting', 'due') and got['env-b']['state'] == 'held'
@@ -631,7 +631,7 @@ def test_failed_deploy_run_leaves_the_word_unused(run, kit):
     """deploy run of a target that fails before deploying (an awsStack row with no template) does not spend the word."""
     set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), {'repos': [{'name': 'svc', 'deploys': [{'target': 'env-b', 'awsStack': 'stack-b'}]}]})
     call = lambda *a: run('bossy', 'decide', *a, env=ENV)
-    rec = call('record', '-Gate', 'deploy', '-Item', 'env-b', '-Question', 'Deploy env-b?', '-Answer', 'yes', '-Source', 'chat', '-By', 'owner', '-NoPublish')
+    rec = call('record', '-Gate', 'deploy', '-Item', 'env-b', '-Question', 'Deploy env-b now?', '-Answer', 'yes', '-Source', 'chat', '-By', 'owner', '-NoPublish')
     did = re.search(r'RECORDED (\S+) ', _text(rec)).group(1)
     dr = run('bossy', 'deploy', 'run', '-To', 'env-b', '-Decision', did, '-Agent', 'opsy-1', env=ENV)
     assert 'FAILED svc -> env-b' in _text(dr), _text(dr)

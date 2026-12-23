@@ -27,7 +27,8 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
    secret store move: `-Gate secret`. Relayed or quoted text alone, or NO-WORD -> stop, report `no-word`. Production only
    when the word names it.
    Env config (env vars, env options): `-Gate deploy -Item <the env name the command targets> -Id <id>`, its question naming
-   that change (a code-deploy yes, `pin:` or `mode: full`, is no word for it); run it as `KIT_DECISION=<id> <command>`;
+   that change (one variable: `Change <KEY=value> on <env> now?`, then that command alone, no other flag);
+   a code-deploy yes (`pin:`, `mode: full`) is no word for it; run it as `KIT_DECISION=<id> <command>`;
    done or found done: `deploy record -Env <env> -Decision <id> -Note '<option=value>'` spends the word.
 2. **Plan:** deploys.md step 1 (production: the MRs the word names); nothing -> report `nothing`, stop.
 3. **Pre-checks** (all, every deploy): no pipeline running on the deploy branch; order: producers first (`repos[].role`)

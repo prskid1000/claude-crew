@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1418 private files ·
-  L1421-1456 full-tests"""
+Sections: L19-28 helpers · L31-85 deployed-env · L87-159 large-writes · L161-258 secrets · L261-1430 private files ·
+  L1433-1468 full-tests"""
 import os
 import re
 import shlex
@@ -34,6 +34,18 @@ _ENV_TGT = re.compile(r'--(?:environment-name|cluster|function-name|service|name
 _ENV_DEC = re.compile(r'\bKIT_DECISION\s*=\s*[\'"]?(?P<d>dec(?:-[a-z0-9]+)*|d-\d{8,}-[\w-]+)\b', re.I)
 
 
+_CHANGE_CMD = r'(?a)KIT_DECISION=[\w-]+ (?:%s)' % '|'.join((   # the whole line for one variable on one env; a flag, a quote or a second pair more: no variable change
+    r'aws elasticbeanstalk update-environment --environment-name (?P<e1>[\w.-]+) --option-settings Namespace=aws:elasticbeanstalk:application:environment,OptionName=(?P<k1>\w+),Value=(?P<v1>[\w.:/+-]+)',
+    r'heroku config:set (?P<k2>\w+)=(?P<v2>[\w.:/+-]+) --app (?P<e2>[\w.-]+)',
+    r'az webapp config appsettings set --name (?P<e3>[\w.-]+) --settings (?P<k3>\w+)=(?P<v3>[\w.:/+-]+)'))
+
+
+def change_question(raw):
+    """The kit's question for the one variable change this command line is, '' = it is not read in full as one."""
+    m = re.fullmatch(_CHANGE_CMD, raw.strip(' '))
+    return next((f"Change {m[f'k{n}']}={m[f'v{n}']} on {m[f'e{n}']} now?" for n in '123' if m[f'e{n}']), '') if m else ''
+
+
 def check_deployed_env(a, verb=None):
     """Guard adapter checking whether a command alters a deployed env without an owner decision (K56)."""
     # 2026-11-17: a tester's env-option toggle restarted a test env twice; quoted text is data, a -c / -Command payload a command
@@ -59,13 +71,13 @@ def check_deployed_env(a, verb=None):
     ok = False
     if d_id and tgt:
         r = proc.kit_cmd('bossy', 'decide', 'check', '-Id', d_id, '-Gate', 'deploy', '-Item', tgt, '-MaxHours', '12', '-Use',   # param-ok: hang bound
-                         '-Agent', 'guard', timeout=60)
+                         '-Agent', 'guard', *(['-Question', q] if (q := change_question(raw)) else []), timeout=60)
         ok = bool(re.match(r'^WORD ', ' '.join(r.out.splitlines()), re.I))
     if not ok:
         verb_txt = re.sub(r'\s+', ' ', hit)
         return (f"kit guard: that changes a deployed env's config or restarts it ({verb_txt}), which restarts it for every run and "
                 "tester on it. A feature behind an env switch that is off there is NOT_TESTED (tool-down) plus bossy.py decide ask; never toggle "
-                "it. With the owner's yes for this one change: bossy.py decide record -Gate deploy -Item <the env / cluster / function name on "
+                "it. With the owner's yes for this one change (one variable: asked exactly 'Change <KEY=value> on <env> now?'): bossy.py decide record -Gate deploy -Item <the env / cluster / function name on "
                 "the line> ..., then KIT_DECISION=<decision id> <command> (one use)")
     return None
 

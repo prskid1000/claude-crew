@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-607 supervise"""
+Sections: L16-668 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -204,6 +204,67 @@ def deploy_word_kind(answer, question='', gate='deploy', item=''):
     return 'unclear'
 
 
+CHANGE_Q = r'(?a)Change (?P<kv>[A-Za-z_]\w*=[\w.:/+-]+) on (?P<env>[\w.-]+) now\?'   # the form for one env variable (guard_localenv.change_question)
+PLAIN = r'(?:yes|yep|yeah|y|ok|okay|sure)'
+FULL_YES = {'merge': 'merge', 'premerge': 'merge', 'rollback': 'roll back', 'deploy': 'deploy'}
+
+
+def kit_question(gate, items, mrs=(), commit=''):
+    """The kit's fixed question for exactly this deploy, merge or rollback, '' = a name or version the form cannot hold. A deploy's commit is no part of it."""
+    merge = gate in ('merge', 'premerge')
+    its = _uniq([str(x) for x in ([*items, *mrs] if merge else items)])
+    if not its or [x for x in its if not re.fullmatch(r'(?a)[\w./-]*(!\d+)?', x)] or (gate != 'deploy' and commit and not re.fullmatch(r'(?a)v?\d+(\.\d+)+|[0-9a-f]{7,40}', commit)):
+        return ''
+    if merge:
+        return f"Merge {', '.join(its)}{f' at {commit}' if commit else ''} now?"
+    if gate == 'rollback':
+        return f"Roll back {', '.join(its)}{f' to {commit}' if commit else ''} now?" if not mrs else ''
+    return f"Deploy {', '.join(its)} now{': ' + ', '.join(map(str, mrs)) if mrs else ''}?"
+
+
+def asked_form(rec):
+    """kit_question for a record: its gate, item, -Mrs and commit."""
+    return kit_question(rec.get('gate') or 'deploy', config.split_list([str(rec.get('item') or '')]), _ls(rec.get('mrs')), str(rec.get('commit') or ''))
+
+
+def form_yes(rec, command):
+    """THE one exception to main's checks (nothing else may allow what they refuse): a person's plain, unused yes to a question that is letter for letter the
+    fixed form for its record AND for <command>, the form of the one merge, rollback or variable change being checked ('' = that was not read in full)."""
+    from crafty.lib import process_gates
+    gate, item, q = str(rec.get('gate') or ''), str(rec.get('item') or ''), str(rec.get('question') or '')
+    if not command or q != command or gate not in FULL_YES or rec.get('status') != 'answered' or rec.get('kind') == 'envfix' or rec.get('source') not in ('chat', 'askuser') \
+            or not rec.get('by') or re.search(config.crew_rx(), str(rec['by'])) or rec.get('usedAt'):
+        return False
+    if [c for c in _ls(rec.get('options')) if not isinstance(c, dict) or c.get('label') not in ('Yes', 'No') or c.get('description')] or not re.fullmatch(
+            rf'(?i){PLAIN}(?:,? {FULL_YES[gate]})?[.!]?', rec_answer(rec).strip()) or str(rec.get('id')) in process_gates.used_words():
+        return False
+    if gate == 'deploy':
+        m = re.fullmatch(CHANGE_Q, q)
+        return bool(m) and m['env'] == item and not rec.get('mrs') and not rec.get('commit')
+    tgs = [str(d.get('target')) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict)]
+    return q == asked_form(rec) and not [x for x in [*config.split_list([item]), *_ls(rec.get('mrs'))] if (x not in tgs if gate == 'rollback' else not re.fullmatch(r'(?a)[\w.-]+!\d+', x))]
+
+
+def word_no(rec, command='', guard=False):
+    """Why a yes that main's checks take is refused after all, '' = taken; it only ever adds a refusal. A variable change's yes serves its own command; an answer
+    that names MRs is no yes to the others asked about; a bare yes counts only for the kit's own question (an env option's: as before)."""
+    from crafty.lib import process_gates
+    gate, item, q, ans = rec.get('gate') or 'deploy', str(rec.get('item') or ''), str(rec.get('question') or ''), rec_answer(rec)
+    if rec.get('source') == 'rule':
+        return ''
+    if gate == 'deploy' and re.match(r'Change \S+=', q) and (guard or not option_item(item)):
+        return '' if command == q else f'{rec.get("id")} is a yes to "{q}" only: no deploy, and no command but that one change'
+    pin = process_gates.deploy_word_pin({'answer': ans})
+    lost = [x for x in [*process_gates.rec_list(rec)['refs'], *_ls(rec.get('mrs'))] if pin['mrs'] and not re.search(r'(?i)\b(also|plus|add|include)\b', ans)
+            and process_gates.deploy_pin_covers({'not': pin['not']}, x) and not process_gates.deploy_pin_covers({'mrs': pin['mrs']}, x)]
+    if lost:
+        return f'{rec.get("id")} ("{ans[:60]}") names {", ".join(pin["mrs"])}, not {", ".join(lost)}: record it again with only the MRs it names (-Mrs; a merge: -Item)'
+    if deploy_word_kind(ans, q, gate, item) != 'yes' or deploy_word_kind(ans, 'x', gate, item) == 'yes' or option_item(item) or q == asked_form(rec):
+        return ''
+    from bossy.lib.decide import confirm_text
+    return confirm_text(rec)
+
+
 def deploy_run_records():
     """List non-args launch records matching deploy tracking with their run names."""
     out = []
@@ -330,7 +391,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                 elif auto_word(t) and (old := next((x for x in reversed(ws[:-1]) if deploy_word_kind(x.get('answer'), x.get('question'), item=x.get('item')) in ('no', 'noAll', 'wait')), None)):
                     hold[t] = {'target': t, 'state': 'held', 'sid': _sid(old), 'new': [], 'text': f'{t} held: the yes after {_sid(old)} is used; a new yes or decide withdraw'}
                 continue
-            if kind == 'unclear':   # decide check hands it back too
+            if kind == 'unclear' or word_no(d):   # decide check hands it back too
                 hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
                 continue
             w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question'), item=x.get('item')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]

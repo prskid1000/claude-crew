@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-604 record · L607-768 check ·
-  L771-826 verb"""
+Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-612 record · L615-785 check ·
+  L788-843 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -12,7 +12,7 @@ from bossy.lib import util
 
 GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'plan', 'other')
 # who checks a recorded word, printed by record: one owner yes was recorded 3 times under secret / deploy (dec-set-website-4..6)
-CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item; record env config as its own word, its question naming the change)",
+CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item; record env config as its own word, one variable asked as 'Change <KEY=value> on <env> now?')",
              'secret': " (opsy: a secret store move only; env vars or env options are gate deploy, the guard refuses this word)",
              'scope': " (wt commit -ScopeOk <id>, devtools.py mr --scope-ok <id>: the item's task id, branch or MR)",
              'other': " (a behaviour answer with -Task, always counted; an ask worded waive / scope / merge / start / close is not:spec write with a change line naming this id, or decide nospec -Id <id> -Rationale <why>; PROOF and revy read it)",
@@ -330,7 +330,7 @@ def _answer(d, a, crew):
     rn = a['rationale']
     _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
     print(f"answered {i} ({o.get('agent') or ''}, item {o.get('item') or ''}): {ans}")
-    if o.get('gate') in WORD_GATES and o.get('kind') != 'envfix' and word_kind(o) == 'unclear':
+    if o.get('gate') in WORD_GATES and o.get('kind') != 'envfix' and _unsure(o):
         print(f'CONFIRM {confirm_text(o)}')
     from _kit import wake
     wake.post(str(o.get('agent') or 'coordinator'), 'decide-answer', None, f'{i}: {ans}')
@@ -440,12 +440,20 @@ def word_kind(rec):
 
 def confirm_text(rec):
     """What to do with an unclear answer: one confirmation; it is stored neither as a go nor as a no."""
-    from bossy.lib.deploy_supervise import option_item
+    from bossy.lib.deploy_supervise import asked_form, option_item
     g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60].replace('"', "'")
     do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
-    ask = f'Change <the option> on {item} now?' if g == 'deploy' and option_item(item) else f'{do} {item} now?'
-    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{ask}\", with its MRs when the answer limits them), "
-            f"quoting it in \"..\"; their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]; their no: the same with it")
+    ask = f'Change <KEY=value> on {item} now?' if g == 'deploy' and option_item(item) else asked_form(rec) or f'{do} {item} now?'
+    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes to the kit's own question, so no go yet. Ask the person ONCE, exactly \"{ask}\", nothing added (only some MRs may go: name those); "
+            f"their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Question '<that text>' -Answer '<their words>' -Source askuser|chat"
+            f"{' -Commit ' + str(rec['commit']) if rec.get('commit') else ''} [-Mrs <only the MRs that may go>]; their no: the same with it")
+
+
+def _unsure(rec):
+    """True when no check would take this answer as a yes: the person is asked once more."""
+    from bossy.lib import deploy_supervise
+    k, q = word_kind(rec), str(rec.get('question') or '')
+    return k == 'unclear' and not deploy_supervise.form_yes(rec, q) or k == 'yes' and bool(deploy_supervise.word_no(rec, q))
 
 
 def _negative(rec):
@@ -572,10 +580,10 @@ def _record(d, a, crew):
         lost = g == 'deploy' and '!' not in item and not [t for t, _, _ in deploys.deploy_targets() for x in config.split_list([item]) if process_gates.deploy_covers(x, t)]
         print(f'HOLD {o["id"]}: answer {neg}: decide check counts it as no word and it outranks older words for {item}'
               + (f'; WATCH {item} names no deploy target, repo or group: it holds nothing else, record it per target' if lost else ''))
-    elif g in WORD_GATES and word_kind(o) == 'unclear':
+    elif g in WORD_GATES and _unsure(o):
         print(f'CONFIRM {confirm_text(o)}')
     else:
-        print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
+        print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{' -Commit ' + o['commit'] if o['commit'] else ''}{CONSUMERS.get(g, '')}")
     _pub(task, bool(a['task']), a['no_publish'], a['link'])
     return 0
 
@@ -627,6 +635,12 @@ def _check(d, a, crew):
     why = []
     bad = []
     recs = decisions.records(d, bad)
+    from bossy.lib import deploy_supervise
+    command = a['question'] if agent == 'guard' and gates == ['deploy'] and len(items) == 1 and not (mrs_in or commit) else deploy_supervise.kit_question(gates[0], items, config.split_list(mrs_in), commit) if len(gates) == 1 and gates[0] in WORD_GATES and not a['repo'] else ''
+    own = next((r for r in recs if i and [r.get('id'), r.get('gate')] == [i, *gates] and deploy_supervise.form_yes(r, command)), None)
+    if own:   # every check below reads it as the full yes; the version: compared letter for letter
+        recs[recs.index(own)] = {**own, 'answer': f"yes, {deploy_supervise.FULL_YES[own['gate']]}", 'said': own['answer'], 'commit': ''}
+        commit = ''
     answered = [o for o in reversed(recs) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
     from crafty.lib import process_gates
     if set(WORD_GATES) & set(gates):   # by answer time: a use rewrites an older yes's file
@@ -723,6 +737,9 @@ def _check(d, a, crew):
         if re.search(crew, str(dd.get('by') or '')):
             why.append(f"{dd['id']} answered by {dd.get('by')}, no person")
             continue
+        if judged and (no := deploy_supervise.word_no(dd, command, agent == 'guard')):
+            why.append(no)
+            continue
         wb = process_gates.word_block(dd, want_mrs + (item_refs if judged and 'merge' in dd['gate'] else []), commit, since, agent, items, a['repo'])
         if wb:
             why += [wb] if isinstance(wb, str) else list(wb)
@@ -751,7 +768,7 @@ def _check(d, a, crew):
         pin = '' if dd.get('gate') == 'scope' else (process_gates.format_word_pin(dd) or '')
         by_rule = dd.get('source') == 'rule' and dd.get('gate') == 'proof' and str(dd.get('by') or '').removeprefix('standing rule ') in outcomes.local_waiver_rules()
         mark = outcomes.waiver_mark(dd, by_rule)   # read by devtools_merge._loop_waived, buildy noneWordOk and adapters/proof.py _waives
-        print(f"WORD {dd['id']} ({mark}{dd.get('gate') or 'ask'} {dd.get('item') or ''}{mr_s}): \"{dd.get('answer')}\" by {dd.get('by')}"
+        print(f"WORD {dd['id']} ({mark}{dd.get('gate') or 'ask'} {dd.get('item') or ''}{mr_s}): \"{dd.get('said') or dd.get('answer')}\" by {dd.get('by')}"
               f"{' via ' + str(dd.get('source')) if dd.get('source') else ''} at {dd.get('answeredAt')}{pin} | question: {dd.get('question')}")
         return 0
     if 'deploy' in gates and want_mrs and not items:

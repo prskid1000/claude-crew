@@ -13,6 +13,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   not svc!5` keeps that MR out until a yes that covers it. An unreadable decision record refuses every deploy.
 - Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
   target has no interval: it deploys on every merge.
+- A bare yes counts only to the kit's own question, word for word: `Deploy <env> now[: <MRs>]?`, `Merge <MR>[ at <version>]
+  now?`, `Roll back <env> to <version> now?`; `yes, deploy | merge | roll back` to any wording.
 - The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Source chat|askuser`) and spawns `opsy`
   with its id (router R7), which runs these steps at once, end to end, no question back:
 
