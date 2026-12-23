@@ -513,7 +513,7 @@ def test_cue_note_loads_on_its_command_once(kit_env):
 def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch):
     from crafty.lib import guard as gd
     notes = _cue_notes()
-    assert notes.save('review the whole diff first', ['bossy'], load='cue', cues=['!git push(?![^;&|]*\\sorigin/\\S+:)'], nid='main-rule', level='user', new=True)[0] == 0
+    assert notes.save('review the whole diff first', ['bossy'], load='cue', cues=[r'!git push(?! \S+ \W?\W?origin/(main|master):\S+\s*($|[;&|\r\n]|\d?>))'], nid='main-rule', level='user', new=True)[0] == 0
     n = iter(range(99))
 
     def run(cmd, agent, call=''):
@@ -532,9 +532,18 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch
         assert '"deny"' in run(cmd, agent, call='same')   # one call checked twice (a slow warm guard): its refusal may be lost
         assert '"deny"' in run(cmd + ' -v', agent)   # another command at once: a parallel call, not read yet
         assert run(cmd, agent) == '', cmd   # the same command sent again goes through, however fast
+    t0 = notes.time.time()
+    with monkeypatch.context() as m:   # other commands: one window, from the first refusal
+        for dt, refused in ((0, True), (2, True), (4, False)):
+            m.setattr(notes.time, 'time', lambda dt=dt: t0 + dt)
+            assert notes.inject_cue(f'git push -{dt}', 's10-main', call=f'c{dt}')[1] is refused, dt
     monkeypatch.setattr(notes, 'JUST', -1)
     assert run('mycli env update b', 'a') == '' and run('git push -v', '') == ''
-    assert run('git push mirror origin/main:main', '') == '' and notes.inject_cue('git push mirror origin/main:main', 's9-main') == ('', False)   # landed commits only
+    for cmd in ('git push mirror origin/main:main', 'cd x && git push mirror origin/main:main 2>&1 | tail -2', 'git -C "D:/a b" push mirror "+origin/main:main"'):
+        assert notes.inject_cue(cmd, 's9-main') == ('', False), cmd   # landed commits only
+    for i, cmd in enumerate(('git push mirror origin/main:main && git push origin HEAD', 'git push origin HEAD\ngit push mirror origin/main:main',
+                             'git push origin origin/kit/x:main', 'git push mirror origin/main:main HEAD:x', 'git push mirror HEAD:main origin/main:x')):
+        assert notes.inject_cue(cmd, f's11{i}-main')[1], cmd   # own commits go too
     early = run('mycli env list', 'b')
     assert '[hard]' in early and '"deny"' not in early, early   # shown by an earlier command: no refusal later
     assert run('mycli env update a', 'b') == ''

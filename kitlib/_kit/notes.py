@@ -534,12 +534,12 @@ def _key(text):
 
 def _unread(who, call, text, kit=None):
     """Ids shown but maybe not read before this command: the same tool call checked again, or another command within JUST. The same
-    command sent again is the answer to its refusal: read, however fast it comes."""
+    command sent again is the answer to its refusal: read, however fast it comes (so an identical parallel call, or a second check without a call id, passes)."""
     by, k = {}, _key(text)
     for r in [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n')]:
         if len(r) > 4:
             by.setdefault(r[0], []).append(r)
-    return {i for i, rs in by.items() if (call and any(r[3] == call for r in rs)) or (all(r[4] != k for r in rs) and time.time() - float(rs[0][2]) < JUST)}
+    return {i for i, rs in by.items() if (call and any(r[3] == call for r in rs)) or (all(r[4] != k for r in rs) and 0 <= time.time() - float(rs[0][2]) < JUST)}
 
 
 def _show(who, rows, kit=None, call='', text=''):
