@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1260 json walk"""
+Sections: L12-1262 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -989,8 +989,10 @@ def py_loop_files(code):
     if re.search(r'[\'"][wax]\+?b?[\'"]', code):
         return []
     src = code
-    for m in re.finditer(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+(?!\d))\s*,?){2,6})\s*[\])][ \t]*:', code):
+    for m in re.finditer(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+(?!\d))(?:\s*,)?){1,6})\s*[\])][ \t]*:', code):
         v, items = m.group('v'), re.findall(r'([\'"])([^\'"\r\n]+)\1|(\d+)', m.group('l'))
+        if len(items) == 1 and src[m.start('l') - 1] == '(' and not m.group('l').endswith(','):
+            continue   # ('a.json') is no tuple: the loop reads its letters
         code = src[:m.end()] + re.sub(rf'''\bopen\(\s*(?:(['"])(?P<a>[^'"\r\n{{}}\\]*)\1\s*\+\s*)?{v}\s*\+\s*(['"])(?P<b>[^'"\r\n{{}}\\]*)\3(?=\s*[,)])''',
                                        lambda c: f"open(f'{c['a'] or ''}{{{v}}}{c['b']}'", src[m.end():])   # open('e/' + n + '.json') read as its f-string (faults 2026-12-23)
         op = list(re.finditer(rf'\bopen\(\s*(?:{v}|f([\'"])(?P<t>[^\'"\r\n{{}}]*\{{{v}\}}[^\'"\r\n{{}}]*)\1)(?=\s*[,)])', code))
