@@ -7,7 +7,7 @@ asked again; an agent's `learn -Kind observed` signal backs a candidate, never m
 No model; the deploy probe's ci.runs reads are its only network calls; prints nothing.
 Usage: from bossy.lib import practice; practice.prep(dry_run) -> the retro prep step's lines · python -X utf8 practice.py [--json] (a dry mine)
 Exit codes: 0 ok · 2 usage.
-Sections: L19-38 setup · L41-90 backfill · L93-181 mine · L184-220 probes · L223-276 propose · L279-355 apply · L358-398 prep"""
+Sections: L20-35 setup · L38-87 backfill · L90-178 mine · L181-217 probes · L220-273 propose · L276-352 apply · L355-395 prep"""
 import glob, json, re, sys, time
 import os.path as osp
 
@@ -15,6 +15,7 @@ KITLIB = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if KITLIB not in sys.path:
     sys.path.insert(0, KITLIB)
 from bossy.lib import practice_capture as pc   # noqa: E402
+from _kit.clock import epoch as _t   # noqa: E402
 
 # ---- setup: limits (owner plan 2026-12-10), words
 WINDOW_DAYS = 30   # param-ok: the event store's span (practice_capture CAP_BYTES holds 30+ days)
@@ -32,10 +33,6 @@ LEVEL = {'user': 'user', 'machine': 'machine', 'org': 'org', 'project': 'org', '
 
 def _day(at):
     return str(at)[:10]
-
-
-def _t(at):
-    return pc._t(at)
 
 
 # ---- backfill: the owner's turns of the transcripts before capture started (once; a marker row)

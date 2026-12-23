@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-139 helpers · L142-228 ask · L231-306 list · L309-379 answer · L382-405 wait · L408-570 record · L573-702 check ·
-  L705-755 verb"""
+Sections: L22-134 helpers · L137-223 ask · L226-301 list · L304-374 answer · L377-400 wait · L403-565 record · L568-697 check ·
+  L700-750 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -88,11 +88,6 @@ LIST_MAX = 20   # decide list: answered decisions shown (newest); the rest is on
 ROW_MAX = 240   # decide list: chars of a row's question / answer / rationale; decide show <id> prints it whole (2.5k-char rows: 6k-token lists, usage -Context 12-21)
 
 
-def _all(d):
-    fs = sorted((osp.join(d, f) for f in os.listdir(d) if f.endswith('.json')), key=osp.getmtime) if osp.isdir(d) else []
-    return [o for o in (jsonio.read_json(f) for f in fs) if isinstance(o, dict)]
-
-
 def _text(x):
     return '\n'.join(x) if isinstance(x, (list, tuple)) else str(x or '')
 
@@ -151,7 +146,7 @@ def _repeat(d, q, task, item, gate, run=''):
     if gate in REPEAT_NEVER:
         return None
     same = lambda o: (not run or o.get('run') == run) and ((o.get('task') == task) if task and o.get('task') else bool(item and o.get('item') == item))
-    for o in reversed(_all(d)):
+    for o in reversed(decisions.records(d)):
         if o.get('kind') == 'envfix' or o.get('gate') in REPEAT_NEVER or not same(o):
             continue
         if _bare(o.get('ask') or o.get('question')) == _bare(q) and o.get('status') in ('answered', 'pending'):
@@ -242,7 +237,7 @@ def _merge_ask_moot(o, state):
 
 
 def _list(d, a):
-    al = [o for o in _all(d) if not (a['pending'] or a['ask'] or a['fyi']) or o.get('status') == 'pending']
+    al = [o for o in decisions.records(d) if not (a['pending'] or a['ask'] or a['fyi']) or o.get('status') == 'pending']
     if a['id']:   # list / show -Id <id>: that decision only
         al = [o for o in al if o.get('id') == a['id']]
         if not al:
@@ -351,7 +346,7 @@ def _answer(d, a, crew):
         named = {x.lower() for x in re.findall(r'\b(?:dec(?:-[a-z0-9]+)+|d-\d{8,}-[\w-]+)\b', ans, re.I)} - {i.lower()}
         fresh = util.now().timestamp() - util.fparam('decide.scopeWordHours') * 3600   # the -MaxHours of every scope check (wt.py, devtools.py)
         # a named id links even when the quoted label says "No merge." (dec-still-14); an unnamed old word only on a non-deny pick
-        had = next((r for r in reversed(_all(d)) if r.get('gate') == 'scope' and r.get('status') == 'answered' and not re.search(crew, str(r.get('by') or ''))
+        had = next((r for r in reversed(decisions.records(d)) if r.get('gate') == 'scope' and r.get('status') == 'answered' and not re.search(crew, str(r.get('by') or ''))
                     and (util.parse_at(r.get('answeredAt')) or util.now()).timestamp() >= fresh
                     and (str(r.get('id') or '').lower() in named or (not re.search(deny, said) and want & _rec_keys(r)))), None)
         free_yes = re.search(r'(?i)\bscope[- ]?(ok|allowed|approved)\b', ans) and not re.search(deny, ans)
@@ -558,7 +553,7 @@ def _rule_id_word(d, a):
                     f'(steps.dev.localWaiverRule; unset: {",".join(outcomes.local_waiver_rules()) or "none"})')
     by = f'standing rule {rid}'
     since = util.now().timestamp() - a['max_hours'] * 3600
-    old = [o for o in reversed(_all(d)) if o.get('status') == 'answered' and o.get('by') == by and o.get('gate') == 'proof' and util.has(o.get('item'), items)
+    old = [o for o in reversed(decisions.records(d)) if o.get('status') == 'answered' and o.get('by') == by and o.get('gate') == 'proof' and util.has(o.get('item'), items)
            and (at := util.parse_at(o.get('answeredAt'))) and at.timestamp() >= since]
     if old:
         return old[0]['id'], ''
@@ -591,7 +586,7 @@ def _check(d, a, crew):
     imap = list(outcomes.item_task_map() or []) if items else []   # a run item <-> its task: one answer counts for both
     since = util.now().timestamp() - a['max_hours'] * 3600
     why = []
-    answered = [o for o in reversed(_all(d)) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
+    answered = [o for o in reversed(decisions.records(d)) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
     from crafty.lib import process_gates
     rec_list = process_gates.rec_list
     kit_ask = len([g for g in gates if g in GATES])   # the split list, never the raw -Gate string ('deploy,')

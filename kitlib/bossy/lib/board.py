@@ -519,7 +519,7 @@ def _leave(a, d, stale):
         if handoff:
             x['handoffBrief'] = handoff
         if paused:
-            x['paused'] = x['beat']
+            x['paused'], x['pauseWait'] = x['beat'], a['wait']   # recover: still in this wait = no relaunch
         left.update(x)
         return x
     util.update_entry(f, ch)

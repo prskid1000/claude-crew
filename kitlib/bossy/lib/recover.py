@@ -2,7 +2,7 @@
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18-175 area · L178-374 recover · L377-396 pause · L399-541 resume"""
+Sections: L18-175 area · L178-374 recover · L377-396 pause · L399-546 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -201,8 +201,8 @@ def _area_dirs(ag, board, ck, ours):
 
 
 def _pending_decisions(run):
-    from bossy.lib import decide
-    return [o for o in decide._all(paths.kit_path('decisions')) if o.get('status') == 'pending' and o.get('run') == run]
+    from _kit.decisions import records
+    return [o for o in records() if o.get('status') == 'pending' and o.get('run') == run]
 
 
 def _recover_run(s, everyone, wf_dirs):
@@ -439,11 +439,16 @@ def _restore(pauses):
                 jsonio.write_atomic(cf, json.dumps(a['checkpoint'], indent=2, ensure_ascii=False))
 
 
+def _waiting(board):
+    """Board rows still inside their board leave -Status paused wait (its -Wait, 1.5 min by default, twice): no relaunch."""
+    return [b for b in board if b.get('paused') and (util.minutes_since(b.get('paused')) or 1e9) < 2 * float(b.get('pauseWait') or 1.5)]
+
+
 def _resume_run(s):
     """One paused / crashed run: its agents' resume briefs; False when its agents still wait in board leave."""
     from _kit import markdown, status
     board = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('run') == s['run']]
-    waiting = [b for b in board if b.get('paused') and (util.minutes_since(b.get('beat')) or 1e9) < 3]   # paused agents beat every 1.5 min
+    waiting = _waiting(board)
     set_launch_field([s.get('file'), s.get('selfFile')], 'paused', None)
     set_launch_field([s.get('file'), s.get('selfFile')], 'learned', None)   # next stop learns again
     if waiting:

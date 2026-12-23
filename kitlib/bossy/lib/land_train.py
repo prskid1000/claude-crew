@@ -327,7 +327,7 @@ def land_board(agent, session, dir_, br, after, alone):
         return 1
     print(land_wait_line(br), flush=True)
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
-    terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(notes.org_terms())
+    terms = notes.push_terms()
     org = notes.commit_org_terms(_git('rev-list', f'{mb}..HEAD', root=dir_)[1] if mb else [], terms, root=dir_)
     if org:   # the train's push would refuse it (pre-push ORG TERM): refused here, before it boards
         print(f'LAND NOT READY {br}: {len(org)} org term(s) in its commits (the pre-push gate refuses them):', *org[:6], sep='\n  ')

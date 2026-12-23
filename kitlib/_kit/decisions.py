@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (_kit/docs.py render, in process).
 Each def names its old function.
-Sections: L12-73 texts · L76-164 rows
+Sections: L12-73 texts · L76-174 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
@@ -73,14 +73,24 @@ def decision_list_data(decisions, style=''):
     return {'style': style, 'decisions': out}
 
 
-# ---- rows: task decisions, checklist items, ask payloads
+# ---- rows: decision records, task decisions, checklist items, ask payloads
+def records(d=None):
+    """The decision records (<state>/decisions/*.json, or folder d), oldest write first; a broken file skipped."""
+    import os
+    import os.path as osp
+    from .jsonio import read_json
+    from .paths import kit_path
+    d = d or kit_path('decisions')
+    fs = sorted((osp.join(d, f) for f in os.listdir(d) if f.endswith('.json')), key=osp.getmtime) if osp.isdir(d) else []
+    return [o for o in (read_json(f) for f in fs) if isinstance(o, dict)]
+
+
 def task_rows(task):
     """Collect live and logged decision rows for task_id (newest state wins)."""
     from .jsonio import read_state
     from .log import ALL, read_log
-    from .paths import kit_path, kit_stamp, task_file
-    from .status import read_json_files
-    rows, files = {}, read_json_files(kit_path('decisions'))
+    from .paths import kit_stamp, task_file
+    rows, files = {}, records()
     for r in (((read_state(task_file(task)) or {}).get('decisions') or {}).get('rows') or []):
         if isinstance(r, dict) and r.get('id'):
             rows[s_(r['id'])] = r

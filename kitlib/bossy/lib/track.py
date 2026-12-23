@@ -344,8 +344,8 @@ class _Track:
         short = lambda r: re.sub(r'^.*/', '', str(r or '')).lower()
         tasks = {t.get('task') for t in ((tracking or jsonio.read_tracking()).get('tasks') or {}).values() if short(ref) in [short(x) for x in t.get('mrs') or []]}
         if recs is None:
-            from bossy.lib import decide
-            recs = decide._all(paths.kit_path('decisions'))
+            from _kit.decisions import records
+            recs = records()
         return next((str(o.get('id')) for o in recs if o.get('status') == 'pending' and (short(ref) in [short(x) for x in o.get('mrs') or []]
                                                                                       or (o.get('task') and o.get('task') in tasks))), '')
 

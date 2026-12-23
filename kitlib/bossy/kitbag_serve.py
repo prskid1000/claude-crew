@@ -20,7 +20,7 @@ page open or not; the Runs section while a page is open). No request log; files 
 port, started, key} (key: stop only), its lock file (once), dash-server.err (a failed start; supervise_resources.py start_dash_server
 reads it) and dash-sweep.err (a failed sweep's stderr tail).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L28-103 core · L106-237 routes · L240-417 events · L420-683 lifecycle
+Sections: L28-103 core · L106-237 routes · L240-417 events · L420-680 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -442,12 +442,9 @@ def _ask(st, method, path, timeout, headers=None):
 
 
 def _alive(st, timeout=1.0):
-    """True when the state's server answers /health with its own pid (a reused port or a dead pid: no)."""
-    try:
-        code, b = _ask(st, 'GET', '/health', timeout)
-        return code == 200 and json.loads(b).get('pid') == st.get('pid')
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
+    """True when the state's server answers /health with its own pid (_kit.net.server_alive: supervise dash_up too)."""
+    from _kit.net import server_alive
+    return server_alive(st, timeout)
 
 
 def server_url():

@@ -2,7 +2,7 @@
 stacked form) (moved from usage.py; usage re-exports the names). Dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`,
 `task_a`, `mr_a`, `row_c`) are supplied in `h`.
 Usage: from bossy.lib import usage_page; usage_page.format_usage_html(u, h) · legend(keys, info). Exit codes: none (library).
-Sections: L18-319 page · L322-478 split
+Sections: L18-303 page · L306-462 split
 """
 import datetime, html, re
 
@@ -23,23 +23,7 @@ def format_usage_html(u, h, runs_only=False):
     e, n1, table, bar = h['e'], h['n1'], h['table'], h.get('bar')
     fold, when, task_a, mr_a, row_c = h.get('fold'), h.get('when'), h.get('task_a'), h.get('mr_a'), h.get('row_c')
 
-    def tk(v):
-        if v is None:
-            return '—'
-        v = _f(v)
-        if v >= 1e9:
-            return f'{n1(round(v / 1e9, 2))}B'
-        if v >= 1e6:
-            return f'{n1(v / 1e6)}M'
-        if v >= 1e3:
-            return f'{round(v / 1e3)}k'
-        return str(int(v))
-
-    def usd(v):
-        return '—' if v is None else '$' + (f'{_f(v):,.0f}' if _f(v) >= 1000 else f'{_f(v):.2f}')
-
-    def mn(v):
-        return '—' if v is None else (f'{n1(_f(v) / 60)} h' if _f(v) >= 90 else f'{n1(v)} min')
+    tk, usd, mn = (lambda v, k=k: split_num(v, k) for k in ('tokens', 'cost', 'time'))   # one number format: the split cells'
 
     dy = [d for d in u['days'] if d]
     td, prev = dy[-1], dy[:-1]

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-154 model · L157-416 select · L419-589 hook · L592-910 write · L913-1044 tidy · L1047-1058 moved"""
+Sections: L16-154 model · L157-416 select · L419-589 hook · L592-915 write · L918-1049 tidy · L1052-1063 moved"""
 import importlib, json, os, re, time
 import os.path as osp
 
@@ -625,6 +625,11 @@ def org_terms():
             if t and not str(t).startswith('<') and t not in out:
                 out.append(t)
     return out
+
+
+def push_terms():
+    """The pre-push / land list: KIT_ORG_TERMS (comma list), else org_terms()."""
+    return [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or org_terms()
 
 
 def commit_org_terms(revs, terms, root=None):

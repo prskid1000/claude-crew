@@ -69,6 +69,8 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
             c.request('GET', '/health', headers=hd)
             r = c.getresponse()
             assert r.status == 403 and r.read()
+        import os
+        assert sv._alive({'port': srv.server_port, 'pid': os.getpid()}, 5) and not sv._alive({'port': srv.server_port, 'pid': -1})   # one /health check (supervise dash_up)
         c.request('GET', '/events')
         r = c.getresponse()
         assert r.status == 200 and r.getheader('Content-Type') == 'text/event-stream'

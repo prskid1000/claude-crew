@@ -1,7 +1,7 @@
 """The practice ledger (plan P1 / P2 C3): the store (<state>/practice/*.jsonl, each capped at CAP_BYTES with one rotated copy),
 the kit's outward actions (record_action; adapters.invoke writes via adapter_action) and the supervise beat's read answers
 (tap -> the world spool). Owner turns, judging, the poll tick and the hooks: kitlib/bossy/lib/practice_capture.py.
-Sections: L14-56 store · L59-102 actions · L105-181 world (C3)
+Sections: L14-56 store · L59-102 actions · L105-180 world (C3)
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library; fails open: a fault goes to the kit fault log)."""
 import json, os, re, sys, time
 import os.path as osp
@@ -113,9 +113,8 @@ KEEP_DAYS = 4     # param-ok: seen keys and the redo look-back; an older event i
 
 
 def _t(s):
-    from . import clock
-    t = clock.parse(str(s)) if s else None
-    return t.timestamp() if t else 0.0
+    from .clock import epoch   # lazy: the hooks import this module
+    return epoch(s)
 
 
 def _norm(i):

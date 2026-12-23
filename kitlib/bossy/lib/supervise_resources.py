@@ -8,8 +8,8 @@ They return lines and flag dicts. Re-exported here (_MOVED): the resource flags 
 write_supervise_html hands the data to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library).
-Sections: L25-144 helpers · L147-178 land · L181-193 reap · L196-285 builds · L288-354 shared · L357-670 page · L673-712 lines ·
-  L715-754 origin · L757-791 moved
+Sections: L25-144 helpers · L147-178 land · L181-193 reap · L196-285 builds · L288-354 shared · L357-664 page · L667-706 lines ·
+  L709-748 origin · L751-785 moved
 """
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
@@ -361,16 +361,10 @@ def dash_url():
 
 
 def dash_up():
-    """Return True if the dashboard server state names a live process started before the state timestamp."""
+    """True when the dashboard server answers /health with the pid its state names (a hung server or a reused pid: no)."""
+    from _kit.net import server_alive
     st = jsonio.read_json(osp.join(paths.kit_path('cache'), 'dash-server.json')) or {}
-    if not (st.get('port') and st.get('pid')):
-        return False
-    if not proc.pid_alive(st['pid']):
-        return False
-    if not st.get('started'):
-        return True
-    ps = _dt(proc.pid_start(st['pid']))
-    return bool(ps and ps <= _dt(st['started']) + datetime.timedelta(seconds=5))   # param-ok: clock slack, pid start vs record
+    return bool(st.get('port') and st.get('pid')) and server_alive(st, 0.5)
 
 
 def dash_link(path=''):

@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-190 net · L193-276 http
+Sections: L16-48 exe · L51-190 net · L193-291 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -246,6 +246,21 @@ def http(method, uri, body=None, headers=None):
         _fail(err)
         logging.warning('http %s %s failed: %s', method, short, msg)
         return None
+
+
+def server_alive(st, timeout=1.0):
+    """True when the dashboard server state st ({port, pid}) answers GET /health with its own pid (a hung server, a reused port or pid: no)."""
+    import http.client
+    try:
+        c = http.client.HTTPConnection('127.0.0.1', int(st['port']), timeout=timeout)
+        try:
+            c.request('GET', '/health')
+            r = c.getresponse()
+            return r.status == 200 and json.loads(r.read()).get('pid') == st.get('pid')
+        finally:
+            c.close()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def split_command(line, a):

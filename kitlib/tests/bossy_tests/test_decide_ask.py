@@ -11,13 +11,20 @@ from bossy.lib import decide, launch, outcomes
 
 
 def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
-    """decide show -Id lists that one decision; an unknown id exits 1."""
-    monkeypatch.setattr(decide, '_all', lambda d: [{'id': 'dec-a', 'status': 'pending'}, {'id': 'dec-b', 'status': 'pending'}])
+    """decide show -Id lists that one decision; an unknown id exits 1; the one record reader (_kit.decisions.records): oldest write first."""
+    import os
+    rd = tmp_path / 'recs'
+    rd.mkdir()
+    for i, n in enumerate(('dec-z', 'dec-a', 'bad')):
+        (rd / f'{n}.json').write_text('{' if n == 'bad' else json.dumps({'id': n}), encoding='utf-8')
+        os.utime(rd / f'{n}.json', (1000 + i, 1000 + i))
+    assert [o['id'] for o in decide.decisions.records(str(rd))] == ['dec-z', 'dec-a']   # a broken file skipped
+    monkeypatch.setattr(decide.decisions, 'records', lambda d=None:[{'id': 'dec-a', 'status': 'pending'}, {'id': 'dec-b', 'status': 'pending'}])
     assert decide.decide('show', id_='dec-b', json_=True) == 0
     assert [o['id'] for o in json.loads(capsys.readouterr().out)] == ['dec-b']
     assert decide.decide('show', id_='dec-zz') == 1 and 'no decision dec-zz' in capsys.readouterr().out
     rows = [{'id': f'dec-{i}', 'status': 'answered', 'run': 'r1' if i == 0 else 'r2'} for i in range(decide.LIST_MAX + 2)] + [{'id': 'dec-p', 'status': 'pending'}]
-    monkeypatch.setattr(decide, '_all', lambda d: rows)
+    monkeypatch.setattr(decide.decisions, 'records', lambda d=None:rows)
     rows[1].update(item='i1', task='T1')
     for f, want in (({'run': 'r1'}, ['dec-0']), ({'item': 'i1'}, ['dec-1']), ({'task': 'T1'}, ['dec-1'])):   # -Run / -Item / -Task narrow
         assert decide.decide('list', json_=True, **f) == 0 and [o['id'] for o in json.loads(capsys.readouterr().out)] == want
@@ -94,7 +101,7 @@ def test_ask_notes_land_in_the_rendered_contracts_file(tmp_path):
 def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
     """The same ask on the same item: answered -> its answer, pending -> its id; a second scope ask joins the pending one; a merge ask is asked anew."""
     recs = []
-    monkeypatch.setattr(decide, '_all', lambda d: [dict(r) for r in recs])
+    monkeypatch.setattr(decide.decisions, 'records', lambda d=None:[dict(r) for r in recs])
     monkeypatch.setattr(decide, '_save', lambda d, o: recs.__setitem__(slice(None), [r for r in recs if r['id'] != o['id']] + [dict(o)]))
     monkeypatch.setattr(decide, '_pub', lambda *a: None)
     recs += [{'id': 'dec-c2', 'run': 'r1', 'item': 'T1', 'ask': 'Check T1 untested?', 'status': 'answered', 'answer': 'A', 'by': 'owner'},

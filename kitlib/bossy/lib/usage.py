@@ -2,7 +2,7 @@
 "Usage") and bossy.py budget -Usage; board runs; usage limits; dead runs; stats reset. Verb: stats; hook: supervise_flags_usage_limit.
 The page and split cells live in usage_page.py, context and waste in usage_context.py, budgets in budget.py, handoffs in board.py,
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
-Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py stats [show|reset] [-Reset] [-DryRun]
+Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
 Sections: L20-118 helpers · L121-424 usage · L427-562 runs · L566-981 pass · L984-1027 limits · L1030-1040 dead runs ·
   L1043-1160 reset · L1163-1202 moved
@@ -607,8 +607,8 @@ def _roles_line(ss):
     return ' · '.join(f"{k or 'step'} {n}" for k, n in sorted(g.items(), key=lambda kv: -kv[1]))
 
 
-def get_usage(now=None, days=7, seconds=60.0):
-    """Parse recent transcripts within a time budget (using cached offsets) and update usage cache and result."""
+def get_usage(now=None, days=7, seconds=None):
+    """Parse recent transcripts within a time budget (seconds, default usage.passSec; cached offsets) and update usage cache and result."""
     from bossy.lib.outcomes import failed_end, launch_keys, merge_folders, retried_ok, run_launches, step_outcome
     from bossy.lib.usage_context import context_summary, update_context_file
     now = now or clock.now()
@@ -621,7 +621,7 @@ def get_usage(now=None, days=7, seconds=60.0):
         cache.setdefault(ck, cv)   # the hot file wins
     root = transcript_root()
     since = (now.replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(days=days - 1))
-    stop = time.time() + seconds
+    stop = time.time() + (fparam('usage.passSec') if seconds is None else seconds)
     left, seen = [2 * 2 ** 30], {}
     day_keys = [(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days - 1, -1, -1)]
     unp, mcost, ctx_day = {}, {}, {}
