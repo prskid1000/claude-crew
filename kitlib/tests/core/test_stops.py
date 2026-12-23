@@ -285,6 +285,7 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
         monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': at})
         assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, at
         assert ('NOT CHECKED web' in capsys.readouterr().out) is not held   # it went by dates: it says so
+    assert not deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'stg'}) and 'NOT CHECKED' not in capsys.readouterr().out   # that head changes none of its files
     mr['merged_at'] = '2099-02-01T00:00:00Z'   # merged after that deploy, its commit dated before it
     assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})
     ff = dict(state='merged', sha=c7, diff_refs={'base_sha': git(w, 'rev-parse', 'main~2').stdout.strip()})
@@ -299,6 +300,77 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(util, 'git', lambda *a, **k: calls.append(a[0]) or real(*a, **k))
     assert tag() == 0 and 'refs/tags/stg-' in git(w, 'ls-remote', '--tags', 'origin').stdout
     assert 'push' in calls and 'ls-remote' not in calls   # no stop open: origin's tags are not listed
+
+
+@pytest.mark.real
+def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
+    """(what the host says of web!7, head, live) -> held or not; branches of one real repo, `x` = main's base plus an unrelated commit."""
+    from helpers import git
+    from bossy.lib import deploy_merge as dm
+    git(tmp_path, 'init', '-q', '-b', 'main', 'web')
+    w, clock, lines = str(tmp_path / 'web'), iter(range(100, 200)), [f'l{i}' for i in range(12)]
+
+    def do(*a):   # its own second: a pick never gets the source's sha
+        monkeypatch.setenv('GIT_COMMITTER_DATE', f'{1790000000 + next(clock)} +0000')
+        git(w, *a)
+
+    def on(branch, start, name='', text='x'):
+        if not git(w, 'branch', '--list', branch).stdout:
+            do('checkout', '-q', '-b', branch, *([start] if start else []))
+        else:
+            do('checkout', '-q', branch)
+        if name:
+            (tmp_path / 'web' / name).write_text(text, encoding='utf-8')
+            do('add', '--', name)
+            do('commit', '-q', '-m', name)
+        return git(w, 'rev-parse', 'HEAD').stdout.strip()
+
+    def held(head, live='', **says):
+        monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: {'state': 'merged', **says})
+        return dm.stopped_inside(w, 'web', head, live)
+    (tmp_path / 'web' / 'f').write_text('\n'.join(lines), encoding='utf-8')
+    do('add', '-A'), do('commit', '-q', '-m', 'base'), do('tag', 'base')
+    on('x', 'base', 'other')
+    stops.add_stop('task', 'abc12345')
+
+    pay = on('a', 'base', 'pay', '\n'.join(f'pay {i}' for i in range(9)))   # renamed by a later MR
+    do('mv', 'pay', 'billing'), do('commit', '-q', '-m', 'rename')
+    on('xa', 'x'), do('cherry-pick', pay, 'a')
+    on('xl', 'x', 'alike', '\n'.join(f'pay {i}' for i in range(9)))
+    assert not held('xl', 'x', squash_commit_sha=pay)   # an unrelated new file that looks the same
+    assert 'its commit is in' in held('a', 'x', squash_commit_sha=pay) and 'changes billing' in held('xa', 'x', squash_commit_sha=pay)
+    assert not held('x', 'base', squash_commit_sha=pay) and not held('x', squash_commit_sha=pay)   # not in the head, whatever is live
+
+    one, two = on('b', 'base', 'one'), on('b', '', 'two')   # a rebase merge of 2 commits; the host gives their count, or nothing
+    pr = dict(dm.khost.gh_mr({'number': 7, 'merged_at': 'x', 'merge_commit_sha': two, 'commits': 2, 'head': {'sha': 'e' * 40}}))
+    assert 'changes one, as' in held(one, 'x', **pr) and not held('x', 'base', **pr) and 'unknown' in held(one, 'x', **{**pr, 'commits': None})
+
+    feat = on('ff', 'base', 'feat')   # main merged into the MR's branch, then a fast-forward the host calls the merge commit
+    base = on('m1', 'base', 'mine')
+    on('ff', ''), do('merge', '-q', '--no-edit', 'm1')
+    tip = on('ff', '')
+    on('xf', 'x'), do('cherry-pick', feat)
+    assert 'changes feat' in held('xf', 'x', merge_commit_sha=tip, sha=tip, diff_refs={'base_sha': base})
+
+    g1 = on('g', 'base', 'g1')
+    on('g', '', 'g2'), on('gm', 'base'), do('merge', '-q', '--no-ff', '--no-edit', 'g')   # a merge commit, no other field; one of its commits picked
+    on('xg', 'x'), do('cherry-pick', g1)
+    assert 'changes g1' in held('xg', 'x', merge_commit_sha=on('gm', ''))
+
+    top = on('t', 'base', 'f', '\n'.join(['TOP', *lines[1:]]))   # live by its pick; main edits the same file further down
+    on('xt', 'x'), do('cherry-pick', top), on('t', '', 'f', '\n'.join(['TOP', *lines[1:-1], 'END']))
+    assert not held('t', 'xt', squash_commit_sha=top) and held('t', 'x', squash_commit_sha=top)
+
+    back = on('r', 'base', 'back')   # live by merge, reverted there; the head reverts the revert
+    do('revert', '--no-edit', 'HEAD'), on('rr', 'r'), do('revert', '--no-edit', 'HEAD')
+    assert held('rr', 'r', squash_commit_sha=back) and not held('x', back, squash_commit_sha=back)
+
+    sub = lambda n: (do('update-index', '--add', '--cacheinfo', f'160000,{str(n) * 40},lib'), do('commit', '-q', '-m', f'lib {n}'), git(w, 'rev-parse', 'HEAD').stdout.strip())[2]   # a submodule bump git diff is told to hide
+    on('s', 'x', '.gitmodules', '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n'), sub(1)
+    on('sx', 's', 'later'), on('s', '')
+    bump = sub(2)
+    on('sx', ''), do('tag', 'sx0'), sub(2)
+    assert 'changes lib' in held('sx', 'sx0', squash_commit_sha=bump)
 
 
 def test_a_stop_holds_the_mrs_a_deploy_merge_or_pick_carries(crew, monkeypatch, capsys):

@@ -399,7 +399,7 @@ def gh_mr(p):
     state = 'merged' if p.get('merged_at') or p.get('merged') else ('opened' if p.get('state') == 'open' else 'closed')
     return mr_obj({'iid': p['number'], 'title': p.get('title'), 'state': state, 'source_branch': hd.get('ref'), 'target_branch': bs.get('ref'), 'sha': hd.get('sha'),
                    'merge_commit_sha': p.get('merge_commit_sha'), 'merged_at': p.get('merged_at'), 'created_at': p.get('created_at'), 'updated_at': p.get('updated_at'),
-                   'draft': bool(p.get('draft')), 'has_conflicts': p.get('mergeable') is False,
+                   'commits': p.get('commits'), 'draft': bool(p.get('draft')), 'has_conflicts': p.get('mergeable') is False,
                    'detailed_merge_status': 'conflict' if p.get('mergeable_state') == 'dirty' or p.get('mergeable') is False else _s(p.get('mergeable_state')),
                    'merge_when_pipeline_succeeds': bool(p.get('auto_merge')), 'web_url': p.get('html_url'), 'author': (p.get('user') or {}).get('login'),
                    'description': _s(p.get('body'))})
