@@ -3,7 +3,7 @@ until it is answered: a second session or crash adds what it finds, never a seco
 Usage: bossy.py start -Ask <id> (the questions) | -Ask <id> -Pick all|none|1,3 (his answer; start.py calls answer). Used by the session start, start.py, orphans.py, supervise.py.
 Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
-Sections: L16-57 units · L60-148 ask · L151-195 hold · L198-264 answer"""
+Sections: L16-57 units · L60-148 ask · L151-171 hold · L174-258 gate · L261-327 answer"""
 import json, re
 import os.path as osp
 
@@ -157,18 +157,81 @@ def unanswered(run='', task=''):
     return f"NOT STARTED: the owner has not answered the crash ask {o['id']} yet ({'; '.join(map(_name, hit[:4]))}): bossy.py start -Ask {o['id']}, then -Pick {','.join(str(u['n']) for u in hit)} on his word" if hit else ''
 
 
-def held(agent='', run=''):
-    """The ask that keeps this agent's or run's cut work from starting: not answered yet, or not picked; '' = none."""
-    if not (agent or run):
+def held(agent='', run='', task=''):
+    """The ask that keeps this agent's, run's or task's cut work from starting: not answered yet, or not picked; '' = none."""
+    if not (agent or run or task):
         return ''
-    live = None
+    live, ids = None, stops.both_ids([task]) if task else set()
     for a in _asks():
         for u in _open(a):
-            if (not agent or agent in (u['agent'], f"devy-{u['agent']}")) and (not run or u['run'] == run) and not u.get('picked'):
+            if (not agent or agent in (u['agent'], f"devy-{u['agent']}")) and (not run or u['run'] == run) and (not task or ids & {t.lower() for t in u['tasks']}) and not u.get('picked'):
                 live = {x['key'] for x in units()} if live is None else live
                 if u['key'] in live:
-                    return f"cut by the crash, {'not picked by the owner' if a['status'] == 'answered' else 'the owner is not asked or has not answered yet'}: only his word starts it (bossy.py start {'-Ask ' + a['id'] if a['status'] == 'pending' else '-Run ' + (run or agent)})"
+                    return f"cut by the crash, {'not picked by the owner' if a['status'] == 'answered' else 'the owner is not asked or has not answered yet'}: only his word starts it (bossy.py start {'-Ask ' + a['id'] if a['status'] == 'pending' else '-Run ' + (run or u['run'] or agent)})"
     return ''
+
+
+# ---- gate: the one yes or "ask first" of every line that tells someone to start, resume or relaunch work (test_start walks them all)
+START = re.compile(r'\b(?:Agent|Workflow)\(|(?i:\b(?:(?:re)?spawn|relaunch|resume (?:it|its|the)|mode resume|redo)\b)')
+
+
+def ask_first(agent='', run='', path='', branch='', task=''):
+    """'' = this work may start, else what to print instead of its start line: cut and not picked by the owner, its session ended and no sweep
+    has seen it yet, or (nobody can tell whose work it is) any crash ask open. A handoff its agent wrote needs no answer while its session lives."""
+    try:
+        return _ask_first(str(agent or ''), str(run or ''), path, str(branch or ''), str(task or ''))
+    except Exception as e:   # noqa: BLE001 (a gate that cannot answer never says yes)
+        return f'crash gate failed ({type(e).__name__}: {e}): start nothing, look at bossy.py start -List'
+
+
+def _ask_first(agent, run, path, branch, task):
+    from bossy.lib import launch
+    o, full = refresh(), lambda p: osp.normcase(osp.abspath(p)) if p else '-'
+    rows = sorted(wu.rows(util.read_json_files(paths.kit_path('board'))), key=lambda b: str(b.get('beat') or ''))
+    ids = stops.both_ids([task]) if task else set()
+    if by := [b for b in rows if ids & {x.lower() for x in util.item_tasks(b.get('items'))}]:   # the last agent on the task speaks for it: cut and left out, then given to another, it is free
+        agent, run, task = str(by[-1].get('agent') or ''), str(by[-1].get('run') or ''), ''
+    place = lambda r: r.get('place') or {}
+    mine = lambda r: agent and (r.get('last') or {}).get('name') == agent
+    recs = work.open_units(skip_lost=True)
+    rec = next((r for hit in (lambda r: path and full(place(r).get('worktree')) == full(path), lambda r: branch and place(r).get('branch') == branch,
+                              lambda r: branch and any(x.get('part') == 'worktree removed' and x.get('result') == branch for x in r.get('parts') or []),
+                              lambda r: mine(r) and (not run or str(r.get('run') or '') == run)) for r in recs if hit(r)), None)   # the caller may name an agent before the last one
+    last = (rec or {}).get('last') or {}
+    name = last.get('name') or agent
+    if why := held(name, '' if rec else run, task):
+        return why
+    row = next((b for b in reversed(rows) if (b.get('session') == last.get('agent') if rec else name and b.get('agent') == name and (not run or str(b.get('run') or '') == run))), {})
+    gone, left = util.holder_alive(row) is False, row.get('status') == 'left'
+    if rec and not (row.get('crashed') or row.get('handoffBrief')) and (path or branch or left or gone) or not left and gone:
+        return f"{f"its unit {rec['unit']}" if rec else name} is open and not seen as cut yet: nothing starts it; a sweep asks the owner once it is"
+    s = next((s for s in launch.stopped_runs(hours=168) if run.lower() in (str(s.get('run')).lower(), str(s.get('runId') or '').lower())), None) if run and not (rec or row) else None   # param-ok: start's window
+    lrs = [r for f in ((s or {}).get('selfFile'), (s or {}).get('file')) if f and (r := jsonio.read_json(f))]
+    if s and (why := held(run=s['run'])):   # named by its run id
+        return why
+    if s and not s.get('paused') and not any(r.get('crashed') for r in lrs) and any(util.holder_alive(r) is False for r in lrs):
+        return f"run {s['run']} is open and not seen as cut yet: nothing starts it; the next session start asks the owner"
+    return f"the owner has not answered the crash ask yet: nothing starts before (bossy.py start -Ask {o['id']})" if o and not (rec or row or s) else ''
+
+
+def gate_flags(flags):
+    """The sweep's flags, each ACT / WATCH that would start work changed to a WATCH with the reason when it waits; f['gate']: whose work it is
+    (ask_first's names; none: held while any crash ask is open). Asked where flags are stored and again where stored ones are printed."""
+    said = {}
+    for f in flags or []:
+        if f.get('level') in ('ACT', 'WATCH') and START.search(str(f.get('action') or '')):
+            who = f.get('gate') or {}
+            k = json.dumps(who, sort_keys=True, default=str)
+            if k not in said:
+                said[k] = ask_first(**who)
+            if said[k]:
+                f.update(level='WATCH', action=said[k])
+    return flags
+
+
+def gate_line(x):
+    """A stored flag line as it may be printed now."""
+    return f"{x.split(' -> ')[0]} -> {why}" if START.search(x) and (why := ask_first()) else x
 
 
 def _left(hours=168):
