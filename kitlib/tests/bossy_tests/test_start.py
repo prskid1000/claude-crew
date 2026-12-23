@@ -421,11 +421,11 @@ def test_a_replaced_agent_commits_nothing(desk, capsys, monkeypatch, tmp_path):
     sub = tmp_path / 's1' / 'subagents'
     sub.mkdir(parents=True)
 
-    def runs(name, tok, ended=False):   # an agent whose newest call is a commit
+    def runs(name, tok, ended=False, bg=False):   # an agent whose newest call is a commit; bg: its result comes at once
         say = lambda kind, **c: json.dumps({'type': kind, 'message': {'content': [c]}})
         rows = [say('user', type='tool_result', tool_use_id='j', content=f'SESSION {tok}   (pass -Session {tok} to beat / check / leave)'),
-                say('assistant', type='tool_use', id='c', name='Bash', input={'command': 'crafty.py wt commit -Message "wip: x"'})]
-        (sub / f'agent-{name}.jsonl').write_text('\n'.join(rows + [say('user', type='tool_result', tool_use_id='c', content='ok')] * ended), encoding='utf-8')
+                say('assistant', type='tool_use', id='c', name='Bash', input={'command': 'crafty.py wt commit -Message "wip: x"', 'run_in_background': bg})]
+        (sub / f'agent-{name}.jsonl').write_text('\n'.join(rows + [say('user', type='tool_result', tool_use_id='c', content='ok')] * (ended or bg)), encoding='utf-8')
 
     def commit(**kw):
         with open(osp.join(desk.wt, 'a.py'), 'a', encoding='utf-8') as fh:
@@ -448,9 +448,13 @@ def test_a_replaced_agent_commits_nothing(desk, capsys, monkeypatch, tmp_path):
         rc, err = commit(**kw)
         assert rc == 1 and f'kitty-c (session {new}) has your work unit kitty-c.kit' in err, kw
         assert git('rev-parse', 'HEAD') == base and not git('diff', '--cached', '--name-only')
+    runs('old', old, bg=True)
+    assert commit(agent='kitty-c')[0] == 1 and git('rev-parse', 'HEAD') == base   # in the background: still its call
     runs('old', old, ended=True)
     runs('new', new)
     assert commit(agent='kitty-c')[0] == 0 and git('rev-parse', 'HEAD') != base
+    (sub / 'agent-new.jsonl').unlink()   # the main session or a script commits: the ended call is not its own
+    assert commit()[0] == 0 and commit(agent='opsy-1')[0] == 0
     for f in sub.iterdir():
         f.unlink()
     assert commit(agent='devy-z')[0] == 0 and commit()[0] == 0   # no unit, or nobody known
@@ -660,6 +664,8 @@ def test_a_handoff_whose_successor_is_about_to_start_goes_to_nobody_else(desk, c
     _, _, b = join(capsys, type_='kitty', agent='kitty-b', run='r2')
     board.claim_worktree(b, str(wt))   # before the successor joins
     out = capsys.readouterr().out + join(capsys, type_='kitty', agent='kitty-c', run='r3', worktrees=[str(wt)])[1]
+    for name, run in (('kitty-e', 'r1'), ('kitty-f', 'r1b')):   # the same run, a suffixed one
+        out += join(capsys, type_='kitty', agent=name, run=run, worktrees=[str(wt)])[1]
     assert 'CONTINUE' not in out and not work.row(a).get('continuedBy') and not work.read('kitty-a.kit').get('done')
     rc, out, new = join(capsys, unit=key, agent='kitty-d')
     assert rc == 0 and 'read the handoff D:/a.md' in out and work.row(a)['continuedBy'] == new

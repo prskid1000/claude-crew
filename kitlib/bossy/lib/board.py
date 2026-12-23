@@ -324,7 +324,8 @@ def _join_locked(a, d, stale):
         jsonio.write_state(mf, me)
     lin, heir = run_lineage, area_heir
     hos = [h for h in (handoffs(1e6, tok) or [])
-           if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me) or worktree_heir(h, me)]
+           if (h.get('agent') == agent and str(h.get('run') or '') == run)
+           or not awaited(h) and ((str(h.get('run') or '') != run and lin(h, me)) or heir(h, me) or worktree_heir(h, me))]
     _continue(hos, tok)
     if hos and not ukey and not a['unit'] and typ in work.TYPES:   # the handed-off unit held this task until now
         try:
@@ -480,7 +481,7 @@ def claim_worktree(session, wt):
         return x
     util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
     me = jsonio.read_json(osp.join(board_dir(), f'{session}.json')) or {}
-    _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me)], session)   # claimed after the join
+    _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me) and not awaited(h)], session)   # claimed after the join
     row = work.caller(session=session)
     from bossy.lib import units
     at = (units.unit_of(row).get('place') or {}).get('worktree')
@@ -801,14 +802,16 @@ def area_heir(ho, row):
 
 
 def worktree_heir(ho, row):
-    """True when the same type claims the same kit worktree, whatever id or run it joined under (a kit worktree's name is never reused; a pool slot's path is).
-    Never while the unit of the handoff is reserved: a start printed its key, so its successor is on the way."""
-    from bossy.lib import units
+    """True when the same type claims the same kit worktree, whatever id or run it joined under (a kit worktree's name is never reused; a pool slot's path is)."""
     kit = lambda r: {w for w in _claims(r.get('worktrees')) if w.rstrip('/').endswith('-.claude')}
-    if row.get('agent') == ho.get('agent') or row.get('type') != ho.get('type') or not kit(ho) & kit(row):
-        return False
+    return row.get('agent') != ho.get('agent') and row.get('type') == ho.get('type') and bool(kit(ho) & kit(row))
+
+
+def awaited(ho):
+    """True while the unit of the handoff is reserved: a start printed its key, so its successor is on the way and no other agent takes it."""
+    from bossy.lib import units
     c = (units.unit_of(ho).get('claims') or {}).get('work') or {}
-    return not (c.get('state') == 'reserved' and work.alive(c))
+    return c.get('state') == 'reserved' and work.alive(c)
 
 
 def handoffs(hours=48, except_='', close=False):
@@ -821,7 +824,7 @@ def handoffs(hours=48, except_='', close=False):
         if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
             continue
         succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
-                                     or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r))
+                                     or not awaited(ho) and ((r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r)))
                                     and r.get('session') != except_ and r.get('session') != ho.get('session') and r.get('joined') and parse_at(r['joined']) and parse_at(r['joined']) > bt)]
         if succ:
             continue
