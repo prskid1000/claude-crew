@@ -4,7 +4,7 @@ kind: lesson
 load: cue
 roles: [crafty]
 phases: [code]
-cues: [crafty\.py check|\b(yarn|npm|mvn)]
+cues: [crafty\.py check\b|\b(yarn|npm|mvn)]
 short: Typecheck, build or unit tests fail on linked shared deps older than the target: keep the earlier local result, no reinstall, CI decides.
 source: migrated:LESSONS.md
 created: 2026-12-01

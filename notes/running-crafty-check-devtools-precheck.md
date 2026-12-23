@@ -4,7 +4,7 @@ kind: lesson
 load: cue
 roles: [crafty]
 phases: [local, ship]
-cues: [crafty\.py check|devtools\.py precheck]
+cues: [crafty\.py check\b|devtools\.py precheck]
 short: A build, test, `crafty.py check` or `devtools.py precheck` that may pass 120 s: run_in_background unpiped, then end your turn, its exit wakes you (a workflow step: a foreground <= 90 s until-loop on its output); no bare-sleep Monitor, no pipe to tail.
 source: migrated:LESSONS.md
 created: 2026-12-02
