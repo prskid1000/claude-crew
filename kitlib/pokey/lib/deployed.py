@@ -280,14 +280,15 @@ def run_deploy_kind(d, verb, a=None):
 
 def _unless_stopped(verb, a, f):
     """f(a, verb) unless the owner's stop covers the MRs or the agent of this deploy or restart: a deploy answers {notStarted}, a restart raises."""
-    tgt, named = _s(_g(a['d'], 'target')), os.environ.get('KIT_RUN') or os.environ.get('KIT_AGENT')
+    tgt, named, began = _s(_g(a['d'], 'target')), os.environ.get('KIT_RUN') or os.environ.get('KIT_AGENT'), False
     try:
         with stops.acting(f'{verb} {tgt}', agent=a.get('agent'), mrs=_list(a.get('mrs'))):
             if not named:   # its child (deploy merge) pushes for this deploy, checked here
                 os.environ['KIT_RUN'] = f'deploy-{slug(tgt)}'
+            began = True
             return f(a, verb)
     except stops.Stopped as e:
-        if verb != 'deploy':
+        if verb != 'deploy' or began:   # stopped half way: never "not started", its run file stays
             raise
         return {'notStarted': True, 'note': str(e)}
     finally:

@@ -10,7 +10,7 @@ Sections: L20-282 helpers · L285-339 deploy · L342-468 run · L471-485 health 
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
-from _kit import adapters, cli, config, host, jsonio, locks, log, paths, proc
+from _kit import adapters, cli, config, host, jsonio, locks, log, paths, proc, stops
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -558,7 +558,11 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None
         sh.append('echo END=1')
         b64 = base64.b64encode('\n'.join(sh).encode('utf-8')).decode()
         args = (['-i', key] if key else []) + ['-o', 'BatchMode=yes', '-o', f'ConnectTimeout={min(15, sec)}', '-o', 'StrictHostKeyChecking=accept-new', s.get('host'), f'echo {b64} | base64 -d | bash']
-        got = deployed.bounded_ssh(args, sec + 120)
+        try:
+            with stops.acting(f'restart {t}'):   # each try: a stop may come while the host is busy
+                got = deployed.bounded_ssh(args, sec + 120)
+        except stops.Stopped as e:
+            end(f"REFUSED deploy restart {t}: {e}{f' (restarted before: {chr(44).join(done)})' if done else ''}", 1)
         got = got if isinstance(got, list) else str(got or '').splitlines()
         for x in [l for l in got if l.startswith('DONE=')]:
             nm, _, rc = x[5:].partition(' ')

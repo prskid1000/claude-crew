@@ -1,8 +1,8 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19-28 time · L31-59 files · L62-85 params · L88-170 tasks"""
-import datetime, json, os, re
+Sections: L19-28 time · L31-59 files · L62-85 params · L88-173 tasks"""
+import datetime, json, os, re, sys
 import os.path as osp
 
 from _kit import clock, config, jsonio, locks, paths, proc
@@ -139,7 +139,10 @@ def git(*args, cwd=None, timeout=300):
     """git -C <cwd> <args> -> ExeResult (code, out, err); out trimmed. A push asks the owner's stops first."""
     if args[:1] == ('push',):
         from _kit import stops
-        return stops.push(cwd or '.', *args[1:], timeout=timeout)
+        r = stops.push(cwd or '.', *args[1:], timeout=timeout)
+        if r.code and r.err.startswith('STOPPED'):   # a caller that prints only "push FAILED" would hide which stop
+            print(r.err, file=sys.stderr)
+        return r
     return proc.git(cwd, *args, timeout=timeout)
 
 

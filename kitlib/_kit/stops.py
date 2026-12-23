@@ -1,7 +1,7 @@
 """Stops (.state/stops.json): the owner's stop words, and the one answer to "may this unit act?" before every write outside the machine.
 acting() leaves its mark, then reads the stops; a stop is written, then the marks are read: one of the two always sees the other.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Stopped = a stop covers the unit: do nothing.
-Sections: L16-92 stops · L95-159 units · L162-208 act"""
+Sections: L16-95 stops · L98-162 units · L165-211 act"""
 import contextlib, glob, itertools, json, os, os.path as osp, re
 
 from . import log, proc
@@ -82,6 +82,9 @@ def start_words(s):
 
 
 def refusal(s, what=''):
+    if s.get('unnamed'):   # which stops are in the way, how other work passes, who lifts them
+        return (f"STOPPED: {what + ' not done: ' if what else ''}it names no run or task the kit knows, so it may be the work of {'; '.join(names(x) + ', lifted by ' + start_words(x) for x in s['unnamed'])}. "
+                "Other work: set KIT_RUN=<its run> on the command and run it again (a git push: as crafty.py wt push -Dir <worktree>). The stopped work itself: only the owner's word lifts its stop")
     return f"STOPPED: {what + ' not done: ' if what else ''}{names(s)}. Only the owner's word starts it again: {start_words(s)}"
 
 
@@ -156,7 +159,7 @@ def stop_for(**who):
     hit = next((s for s in rows if covers(s, u)), None)
     if hit or u['runs'] or u['tasks']:
         return hit
-    return {**rows[-1], 'word': f"{rows[-1].get('word') or ''} (this call names no run or task, so it may be the stopped work: pass -Run or -Task)".strip()}
+    return {**rows[-1], 'unnamed': rows}
 
 
 # ---- act: the last check before a write, and what is still on its way

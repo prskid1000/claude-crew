@@ -41,13 +41,17 @@ def test_stop_all_lets_reads_through_and_refuses_every_write(fake):
     assert adapters.invoke('tracker', 'fk', 'comment', {'id': 'T1'}) == 'comment'
 
 
-def test_stop_of_a_task_or_run_covers_its_work_only(fake):
+def test_stop_of_a_task_or_run_covers_its_work_only(fake, monkeypatch):
     jsonio.write_state(paths.task_file('T1'), {'task': 'T1', 'track': {'mrs': ['web!7']}})
     a, b = stops.add_stop('task', 'T1'), stops.add_stop('run', 'kitty-x', branches=['f/y'])
     for who, hit in (({'task': 't1'}, a), ({'mr': 'grp/web!7'}, a), ({'branch': 'kit/kitty-x'}, b), ({'run': 'kitty-x'}, b), ({'branch': 'f/y'}, b), ({'task': 'T2'}, None), ({'run': 'other'}, None)):
         got = stops.stop_for(**who)
         assert (got or {}).get('id') == (hit or {}).get('id'), who
-    assert stops.stop_for(branch='somebody')   # names no unit: refused while a stop is open
+    line = stops.refusal(stops.stop_for(branch='somebody'), 'push x')   # names no unit: refused, with every open stop, its lift command and the way for other work
+    assert all(x in line for x in (a['id'], b['id'], 'bossy.py start -Task T1', 'bossy.py start -Run kitty-x', 'KIT_RUN='))
+    monkeypatch.setenv('KIT_RUN', 'other')
+    assert not stops.stop_for(branch='somebody')
+    monkeypatch.delenv('KIT_RUN')
     assert [s['id'] for s in stops.clear_stops([a['id']])] == [b['id']] and stops.stop_for(run='kitty-x')
     assert stops.add_stop('task', 'T3')['id'] == 'stop-3'
 
@@ -122,6 +126,9 @@ def test_a_stop_holds_deploys_docs_and_pushes_of_its_work(crew, monkeypatch):
     with pytest.raises(stops.Stopped):
         deployed.run_deploy_kind(d, 'restart')
     assert deployed.cmd_deploy({'d': {**d, 'command': {'deploy': 'x'}}, 'mrs': ['web!7']})['notStarted']
+    monkeypatch.setitem(adapters.ADAPTERS['deploy-kind']['fk'], 'deploy', lambda a, v: adapters.invoke('tracker', 'fk', 'comment', {'id': 'abc12345'}))
+    with pytest.raises(stops.Stopped):   # stopped half way: never "not started"
+        deployed.run_deploy_kind(d, 'deploy', {'mrs': ['web!8']})
     r = util.git('push', 'origin', 'x', cwd='.')
     assert r.code == 1 and s['id'] in r.err
 
