@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-339 deploy · L342-490 run · L493-507 health · L510-612 restart · L615-637 moved"""
+Sections: L20-282 helpers · L285-339 deploy · L342-493 run · L496-510 health · L513-615 restart · L618-640 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -390,6 +390,9 @@ def _claim_run(rf, d, me, decision=''):
         word, rp = '' if me['word'] == 'config' else me['word'], config.repo_row(me['repo']) or {'name': me['repo']}
         why = deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1] or pin_refusal(word, me['mrs'], envs=[me['target']])[1] or \
             carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or ''))   # -Mrs names what it is for, the code says what ships
+        if (tip := str(deployed._head(rp, d) or '')) and tip != me['commit'] and not why:   # that check fetched
+            why = 'the deploy branch moved after the stop check, and a stop is open: run the same command again' if stops.stops() else ''
+            me['commit'] = tip
     with locks.locked(rf):
         now = _read_run(rf)
         if run_alive(now):

@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-316 helpers · L319-610 merge · L613-727 mr · L730-830 pick · L833-879 resume"""
+Sections: L19-316 helpers · L319-611 merge · L614-728 mr · L731-831 pick · L834-880 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -510,7 +510,8 @@ def _tag(repo, dep, from_, src, to, push, c):
         return 0
     on = {x.split('refs/tags/')[-1].replace('^{}', '') for x in util.git('ls-remote', '--tags', 'origin', cwd=repo).out.splitlines()} if stops.stops() else set()   # a refused run leaves its tag here only: never live
     last = [t for t in util.git('tag', '--list', re.sub(r'\{(n|date)\}', '*', tag_t), '--merged', src, '--sort=-creatordate', cwd=repo).out.split() if t != tag and t in on]
-    if why := _late_no(c, had or f'refs/tags/{tag}') or stopped_inside(repo, c['rc'].get('name'), src, last[0] if last else ''):
+    ships = had or f'refs/tags/{tag}'   # both judge the tag: a fetch in between moves src
+    if why := _late_no(c, ships) or stopped_inside(repo, c['rc'].get('name'), ships, last[0] if last else ''):
         print(f'REFUSED deploy merge: {why}; {tag} not pushed')
         return 1
     if why := _row(c, [f'tag {tag}'], claim=True):

@@ -258,6 +258,11 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     for br, x in (('p1', ['-x']), ('p2', [])):
         git(w, 'checkout', '-q', '-b', br, 'origin/stg'), git(w, 'cherry-pick', *x, c7)
         assert 'web!7' in inside(br), br
+    with monkeypatch.context() as mp:   # the exclusion check fetches: its MR is taken back on main in between, the tag still holds it
+        git(w, 'checkout', '-q', 'main'), git(w, 'update-ref', 'refs/remotes/origin/clean', 'main~2')
+        mp.setattr(dm, '_late_no', lambda c, ref: git(w, 'update-ref', 'refs/remotes/origin/moving', 'refs/remotes/origin/clean') and '')
+        git(w, 'update-ref', 'refs/remotes/origin/moving', 'main')
+        assert dm._tag(w, {'tag': 'stg-{n}'}, 'main', 'origin/moving', 'stg', True, dict(repo=w, rc={'name': 'web'}, env_name='stg', to='', decision='', ha={})) == 1 and 'web!7' in capsys.readouterr().out
     c = dict(repo=w, rc={'name': 'web', 'ci': {'mrPipelines': False}}, ha={'repo': 'web'}, to='stg', from_='main', dmm='merge', dmm_text='', wait_minutes=0, env_name='stg', decision='', agent='', heads={})
     asked, head = [], git(w, 'rev-parse', 'p1').stdout.strip()
     monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: asked.append(v) or ({'state': 'opened', 'sha': head, 'detailed_merge_status': 'mergeable'} if a.get('n') == '900' else mr))

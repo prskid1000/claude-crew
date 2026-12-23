@@ -448,6 +448,17 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
         dm._merge_on_green(c, '77', 'u', None, '')
         assert ('mr.merge' in calls) is not bool(no), (no, capsys.readouterr().out)
     late.clear()
+    heads = iter(())
+    with monkeypatch.context() as mp:   # the branch moves between the stop check and the start: under a stop it starts over, else the intent names what ships
+        mp.setattr(deployed, '_head', lambda r, d: next(heads, 'head2'))
+        mp.setattr(deploys, '_stopped_in', lambda r, d: '')
+        mp.setattr(deploys.jsonio, 'write_atomic', lambda f, t, real=deploys.jsonio.write_atomic: ('running-' in str(f) and intents.append(t), real(f, t))[1])
+        for open_, want in (([{'id': 'stop-1'}], (1, 0)), ([], (0, 1))):
+            intents, heads = [], iter(('head1',))
+            mp.setattr(deploys.stops, 'stops', lambda *a, open_=open_: open_)
+            assert run('svc-run') == want, capsys.readouterr().out
+            assert not open_ or not intents
+        assert '"commit": "head2"' in intents[0]
     left = ('dec-n', 'svc!5', 'no', 1)
     for head, want in ((True, (1, 0)), (False, (0, 1))):   # deploy run -Mrs svc!6: its code carries svc!5 or not
         code['head'] = head

@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-521 supervise"""
+Sections: L16-529 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -72,6 +72,7 @@ GO = r'yes+|yep|yeah|yup|y|sure|ok|okay|go|proceed|approved?|confirm(?:ed)?|lgtm
 GO_VERBS = {'deploy': 'deploy|deployment|ship|include|cherrypick', 'merge': 'merge', 'premerge': 'merge', 'rollback': 'rollback|revert'}
 FILLER = 'it|this|them|now|please|pls|thanks|thank|you|both|all|everything|full|the|a|and|to|on|of|do|ahead|just|only|also|let|mrs?|recommended'
 REF = r'https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*!\d+'
+HOLD_Q = r'(?i)\b(hold|wait|skip|stop|cancel|keep|leave|postpone|pause|delay|abort)\b'   # a bare yes to such a question may mean the hold
 SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
 
 
@@ -79,9 +80,13 @@ def is_go(answer, gate='deploy', item=''):
     """True only when the allow-list covers the whole answer, less the MR refs and the commit (they pin it, deploy_word_pin) and the name of its one item;
     a word that is not on it (no, but, except, another target, a typo) or a question mark: never a go."""
     a = re.sub(r'\(owner(?:\s+(?:said|says|chat|via|askuser\w*|in|at|ist|utc|\d[\w:.~-]*))*\)\W*$', '', answer_text(answer).lower())   # its source at the end: 'yes (owner chat 2026-12-22)'
-    a = re.sub(rf'(?i){REF}|{SHA}', ' ', a)
+    if re.search(r'\b(no|not|except|without)!\d', a):   # 'yes, not!5': no repo of that name
+        return False
+    named, a = re.search(REF, a), re.sub(rf'(?i){REF}|{SHA}', ' ', a)
     for rx, to in ((r'\broll(?:ing)?(?: (?:it|this|them))?[ -]?back\b', 'rollback'), (r'\bcherry[ -]pick\b', 'cherrypick'), (r'\bdo it\b', 'yes'), (r'\bas is\b', ' ')):
         a = re.sub(rx, to, a)
+    if not named and 'cherrypick' in a and re.search(r'\b(only|just)\b', a):   # 'yes, only cherry-pick': which MR?
+        return False
     its = [x for x in str(item or '').lower().split(',') if x.strip()]
     same = {'prod': 'production', 'stage': 'staging', 'stg': 'staging'}
     if len(its) == 1 and re.search(r'\w[-/_]\w', its[0]):
@@ -90,19 +95,22 @@ def is_go(answer, gate='deploy', item=''):
     mine = {t for x in re.findall(r'[a-z0-9]+', its[0]) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()   # several items: a name picks one; a task or branch 'fix-stop-x': its words are no names
     left = [w for w in re.split(r"[\s,.;:!&+()\"'‘’“”*_–—-]+", a) if w and w not in mine and not (len(w) > 4 and [t for t in mine if t.startswith(w)])]   # 'orders' for ordersapi
     verb = GO_VERBS[gate]
-    return all(re.fullmatch(f"{GO}|{verb}|{FILLER}{'|merge' if gate == 'deploy' else ''}", w) for w in left) and any(re.fullmatch(f'{GO}|{verb}', w) for w in left)
+    return all(re.fullmatch(f"{GO}|{verb}|{FILLER}{'|merge' if gate == 'deploy' and re.search(r'(deploy|ship)', a) else ''}", w) for w in left) and any(re.fullmatch(f'{GO}|{verb}', w) for w in left)
 
 
 def deploy_word_kind(answer, question='', gate='deploy', item=''):
     """Classify a word gate's answer (deploy, merge, premerge, rollback) -> yes (is_go) | wait | no | noAll (a clear refusal) | unclear (all else: asked once more, never a go)."""
     a, verb = answer_text(answer), gate if gate in ('deploy', 'rollback') else 'merge'
     aw = config.setting('deploy.answerWords', None) if gate == 'deploy' else None
+    own = False
     for k in ('noAll', 'no', 'wait', 'yes'):
         rx = '|'.join(re.escape(str(x)) for x in _ls(_mem(aw, k)))
         if rx and re.match(f'(?i)^({rx})' + (r'\W*$' if k == 'yes' else r'(?=\W|$)'), a):
-            return k
-    if is_go(answer, gate, item):
-        return 'yes'
+            if k != 'yes':
+                return k
+            own = True
+    if own or is_go(answer, gate, item):
+        return 'unclear' if re.search(HOLD_Q, str(question or '')) and not re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'yes'
     if proceed_word(a, question):   # 'no problem, go': no refusal, but no plain yes
         return 'unclear'
     if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a.split('(')[0])):

@@ -192,7 +192,7 @@ def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
         'ok, stop', "yes, don't do it", 'yes, cancel it', 'deploy? no', 'deploy (no)', 'deploy is cancelled', 'deploy can wait', "ok, let's wait", 'go away', 'full deployment once all is merged', 'yes but not svc!5',
         'yes, leave svc!5 held', "yes, don't deploy svc!5", 'yes, svc!5 later', "let's not wait, deploy", "don't hold it, deploy", 'no problem', 'yes: Web + all java', 'Web + all java', 'bad idea', 'Option B',
         'web broken, kill it', 'do staging deployment if needed', 'deploy to prod?', 'deploy rm-production', 'yes, hm-staging', 'yes, blocked', 'yes unless red', 'ship it after lunch', 'yes. Actually, scrap that', 'do nothing',
-        'it', '!5', '', 'owner said no: deploy window is closed', 'owner declined: deploy is too risky', 'yes (owner chat: hold it)', 'yes (stop)')],
+        'ok, only merge it', 'yes, merge only', 'ok merge', 'yes, not!5', 'yes, only cherry-pick', 'it', '!5', '', 'owner said no: deploy window is closed', 'owner declined: deploy is too risky', 'yes (owner chat: hold it)', 'yes (stop)')],
     ('deploy web', 'deploy', 'svc,web', False),   # a name picks one of several
     ('merge? no', 'merge', '', False), ('merge is blocked', 'merge', '', False), ('deploy it', 'merge', '', False), ('A', 'merge', '', False), ('bad idea', 'premerge', '', False),
     ('rollback? no', 'rollback', '', False), ('bad idea', 'rollback', '', False)])
@@ -278,8 +278,26 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     w.put('dec-t', 'svc-test,svc!5', 'yes', 2)   # a word for another target
     assert left('', 'svc-prod') == ['svc!5']
     w.drop()
+    for a in ('yes but not svc!5', 'deploy all but svc!5', 'yes, everything but svc!5'):   # an ask stored with no gate: what its text leaves out, no more
+        w.put('dec-n', 'svc-prod', a, 3, gate=None, question='Deploy svc-prod now?')
+        w.put('dec-y', 'svc-prod', 'yes', 2)
+        assert left('dec-y', 'svc-prod') == ['svc!5'], a
+    w.put('dec-n', 'svc-prod', 'svc!5 is the old one', 3, gate=None, question='Deploy svc-prod now?')
+    assert left('dec-y', 'svc-prod') == []
+    w.drop()
     w.put('dec-n', 'T-1', 'no', mrs=['svc!5'])   # recorded on the task
     assert w.no('', 'svc!5')
+
+
+def test_a_bare_yes_to_a_hold_question_is_asked_again(kit_env, kit_conf):
+    """'Hold X until the tests pass?' yes = the hold; the answer's own verb, or a question with no hold word, is a go; deploy.answerWords too."""
+    from bossy.lib import decide
+    kind = lambda gate, q, a: decide.word_kind({'gate': gate, 'answer': a, 'item': 'svc-test', 'question': q})   # noqa: E731
+    for own in ({}, {'deploy': {'answerWords': {'yes': ['yes', 'go']}}}):
+        kit_conf(own)
+        for gate, q in (('deploy', 'Hold svc-test until the tests pass?'), ('deploy', 'Tests are red. Should we wait with svc-test?'), ('merge', 'Hold web!7?'), ('rollback', 'Skip the rollback of svc-test?')):
+            assert [kind(gate, q, a) for a in ('yes', 'ok, go')] == ['unclear'] * 2, q
+        assert [kind('deploy', 'Hold svc-test?', 'yes, deploy it'), kind('rollback', 'Skip it?', 'roll it back'), kind('deploy', 'Deploy svc-test?', 'yes')] == ['yes'] * 3
 
 
 def test_a_newer_no_beats_the_standing_auto_word(words, capsys, monkeypatch):
