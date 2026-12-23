@@ -4,7 +4,6 @@ import os.path as osp
 
 import pytest
 
-from conftest import copy_kit
 from helpers import _py, entry, get_json, git, kitfn, save_git_repo, set_json
 
 
@@ -302,13 +301,11 @@ def test_gate_helpers(case, tmp_path, fake_exe):
 
 @pytest.mark.smoke
 @pytest.mark.real
-def test_guard_adapter_note(tmp_path):
-    k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'], store=os.environ.get('KIT_TESTS_STORE'))
-    os.makedirs(tmp_path / 'home', exist_ok=True)
-    na = osp.join(k, 'kitlib', 'crafty', 'adapters', 'note_test.py')
+def test_guard_adapter_note(kit):
+    na = osp.join(kit, 'kitlib', 'crafty', 'adapters', 'note_test.py')
     with open(na, 'w', encoding='utf-8') as fh:   # the Python adapter shape (_kit.adapters.register)
         fh.write("from _kit import adapters\nadapters.register('guard', 'note', {'check': lambda a: {'note': 'lease noted'} if 'notecmd' in a.get('cmd', '') else None})\n")
-    gn = entry(k, 'crafty', 'guard', '-Json', '{"tool_name":"Bash","tool_input":{"command":"notecmd x"}}').out
+    gn = entry(kit, 'crafty', 'guard', '-Json', '{"tool_name":"Bash","tool_input":{"command":"notecmd x"}}').out
     assert '"additionalContext":"lease noted"' in re.sub(r'([:,])\s+', r'\1', gn) and 'permissionDecision' not in gn
 
 

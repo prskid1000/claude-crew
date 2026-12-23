@@ -5,7 +5,7 @@ import os.path as osp
 
 import pytest
 
-from conftest import SRC, copy_kit
+from conftest import SRC
 from helpers import entry, get_json, set_json
 
 TPL = ['[client]', 'port=3317', '[mysqld]', 'sync_binlog=0', 'innodb_doublewrite=OFF', 'port=3317', 'datadir=D:/x/mysql-docs2', 'innodb_buffer_pool_size=1G',
@@ -55,12 +55,9 @@ def mysql_svc(ec, n):
 
 
 @pytest.fixture(scope='module')
-def mk(tmp_path_factory):
-    """A kit copy (skills/) to run mysql_base_move.py from, its test home beside it."""
-    base = tmp_path_factory.mktemp('mbm')
-    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/'])
-    os.makedirs(base / 'home', exist_ok=True)
-    return k
+def mk(module_kit):
+    """The kit copy mysql_base_move.py runs from, its test home beside it."""
+    return module_kit
 
 
 def mbm(k, *args):

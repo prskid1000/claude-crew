@@ -7,21 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SRC, copy_kit
 from helpers import git, write_tree
 
 
 @pytest.fixture(scope='module')
-def kc(tmp_path_factory):
-    base = tmp_path_factory.mktemp('scaffold') / '.claude'
-    copy_kit(str(base))   # copies, never store links: rename rewrites kit .py files
-    git(base, 'init', '-q', '-b', 'main')
-    objects = git(SRC, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip()
-    with open(osp.join(base, '.git', 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:   # add writes only blobs the source lacks
-        fh.write(osp.join(objects, 'objects').replace('\\', '/') + '\n')
-    for a in (['add', '-A'], ['commit', '-q', '-m', 'feat: base']):
-        git(base, *a)
-    return str(base)
+def kc(module_git_kit):
+    return module_git_kit
 
 
 def kb(kc, *args):   # the caller's env, not entry's clean one: L120 needs this run's CLAUDE_RUNTIME and KIT_FLOW_CACHE_RO
