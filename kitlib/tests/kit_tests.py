@@ -42,7 +42,7 @@ ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wi
              'orphans-pushed', 'outcomes-agent-perf', 'outcomes-step-failures', 'params-core', 'phase-steps', 'phone-ios-engine', 'phone-lease-live',
              'practice', 'practice-capture', 'process-gates', 'recover', 'report-nt-reasons', 'results-patch', 'reversy', 'session-history',
              'sessions', 'sessions-section', 'setup-plain', 'status', 'supervise-cards', 'supervise-owner-of', 'supervise-stats', 'supervise-tick',
-             'supervise-verbs', 'task-rollup', 'track', 'tracker', 'ui-matrix', 'util', 'video-doc', 'waits', 'wt', 'wt-lease', 'wt-pool', 'wt-sync')   # --set essential
+             'supervise-verbs', 'task-rollup', 'track', 'tracker', 'ui-matrix', 'util', 'video-doc', 'waits', 'work', 'wt', 'wt-lease', 'wt-pool', 'wt-sync')   # --set essential
 AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
 FAIL_TEMP_HOURS = 24   # a failed run's pytest temp (0.2-0.6 GB) is kept this long for debugging
 def area_print(out_lines, area, cap=AREA_PRINT_LINES):
