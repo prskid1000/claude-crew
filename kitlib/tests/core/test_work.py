@@ -345,6 +345,26 @@ def test_snapshots_stay_apart_and_go_only_when_they_may(tree, tmp_path, monkeypa
     assert 'is checked out in' in wip.repair(work.read('u.kit'))[0] and not tree.exists()
 
 
+def test_the_hook_looks_at_uncommitted_code_every_ten_minutes(tmp_path, monkeypatch):
+    from _kit import os_
+    from bossy import ctx_hook
+    calls, d, cache = [], tmp_path / 'u-.claude', tmp_path / 'cache'
+    d.mkdir()
+    (tmp_path / 'product').mkdir()
+    monkeypatch.setattr(os_, 'start_detached', lambda exe, args, **k: calls.append(args[-3:]))
+    row = {'unit': 'u.kit#1-ab', 'session': 's', 'worktrees': [str(d), str(tmp_path / 'product'), str(tmp_path / 'gone-.claude')]}
+    ctx_hook.save_wip(row, 'Read', str(cache))
+    ctx_hook.save_wip({**row, 'unit': ''}, 'Bash', str(cache))
+    assert calls == []   # changes no file; has no unit
+    ctx_hook.save_wip(row, 'Bash', str(cache))
+    ctx_hook.save_wip(row, 'Edit', str(cache))
+    assert calls == [['--snapshot', 'u.kit', str(d)]]   # the kit's own tree, once
+    at = time.time() - ctx_hook.WIP_SEC - 1
+    os.utime(cache / 's.mark', (at, at))
+    ctx_hook.save_wip(row, 'Write', str(cache))
+    assert len(calls) == 2
+
+
 @pytest.mark.real
 def test_a_damaged_worktree_is_usable_for_the_next_agent(tree):
     rec = work.read('u.kit')

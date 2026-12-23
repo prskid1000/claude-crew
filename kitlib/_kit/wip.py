@@ -1,8 +1,8 @@
 """wip.py: a work unit's uncommitted code: local git snapshots under refs/kit/wip/<unit>/<worktree>/<time> (never pushed, gone with the unit), and the
 repair of a worktree a machine stop damaged, when the unit's next agent joins.
 Usage: import from an entry or a lib module (no CLI; ctx_hook.py takes the snapshots). Exit codes: none (library).
-Sections: L20-121 snapshots · L124-236 repair"""
-import datetime, os, re, shutil, time, zlib
+Sections: L20-126 snapshots · L129-249 repair"""
+import contextlib, datetime, os, re, shutil, time, zlib
 import os.path as osp
 
 from . import paths, proc, work
@@ -54,6 +54,11 @@ def _private(d, f):
     from .host import secret_named
     from .private_files import PUBLIC, SHAPES, by_name
     parts, p, root = f.split('/'), osp.join(d, f), osp.join(osp.realpath(d), '')
+    try:   # one no program may read now must not cost the others their snapshot
+        with open(p, 'rb') if osp.isfile(p) else contextlib.nullcontext():
+            pass
+    except OSError:
+        return True
     if any(secret_named(x, words=False) or LOGIN.search(x) or by_name('/' + '/'.join(parts[:i + 1])) for i, x in enumerate(parts)) or not osp.realpath(p).startswith(root):
         return True
     if PUBLIC.search(parts[-1]) or not osp.isfile(p) or osp.getsize(p) > BIG:
@@ -156,7 +161,7 @@ def _put_back(d, unit):
     ref, sha, _ = have[-1]
     if proc.git_out(d, 'rev-parse', f'{sha}^') != proc.git_out(d, 'rev-parse', 'HEAD'):
         return f'; the snapshot {ref} is older than its last commit: git -C {d} diff {sha}^ {sha}'
-    return f'; uncommitted code NOT put back, take it from {ref}' if proc.git(d, 'restore', f'--source={sha}', '--worktree', '--', '.').code else f'; uncommitted code put back from {ref}'
+    return f'; uncommitted code NOT put back, take it from {ref}' if proc.git(d, 'restore', f'--source={sha}', '--worktree', '--', '.').code else f'; uncommitted code put back from {ref} (never in it: private files, files over {BIG >> 20} MB, those past the size cap)'
 
 
 def _read(f):
@@ -190,8 +195,10 @@ def _git_data(d, b):
         os.remove(lock)
         out.append(f'REPAIRED {d}: index.lock removed, no git process runs')
     bad = proc.git(d, '--no-optional-locks', 'ls-files', '--stage')   # only an index git names as bad: a slow git is no damage
-    if bad.code > 0 and re.search(r'\bindex\b|bad signature', str(bad.err)) and proc.git_out(d, 'rev-parse', '-q', '--verify', 'HEAD') and osp.exists(idx):
-        os.replace(idx, idx + '.damaged')
+    named = bad.code > 0 and re.search(r'\bindex\b|bad signature', str(bad.err)) and 'open failed' not in str(bad.err)   # open failed: another program holds it
+    if (named or not osp.exists(idx)) and proc.git_out(d, 'rev-parse', '-q', '--verify', 'HEAD'):
+        if osp.exists(idx):
+            os.replace(idx, idx + '.damaged')
         proc.git(d, 'reset', '-q')
         out.append(f'REPAIRED {d}: index built again from HEAD, files untouched (what was staged shows as changed)')
     return out if changed(d) is not None else out + [f'REPAIR {d}: git still cannot read it: git -C {d} status']
@@ -213,24 +220,30 @@ def _git_runs():
 
 
 def _files(d, unit, sign):
-    """A NUL-filled file, or one emptied just before the machine stopped, back from the last snapshot that has its text; the damaged one is kept aside."""
-    out, boot = [], None
+    """The damaged files of the worktree, each on its own: one that cannot be read or written stops no other."""
+    out = []
     for f in changed(d) or []:
-        p = osp.join(d, f)
-        if not osp.isfile(p):
-            continue
-        if osp.getsize(p) == 0:
-            boot = boot or boot_time().timestamp()
-            if not sign - 60 * STOP_MIN <= osp.getmtime(p) < boot:
-                continue
-        elif not nul_filled(p):
-            continue
-        src = next((s for _, s, _ in reversed(taken(d, unit)) if _size(d, s, f)), '')
-        if not src:
-            out.append(f'DAMAGED {f}: no snapshot has its text; committed version: git -C {d} show HEAD:{f}')
-            continue
-        aside = osp.join(paths.kit_path('wip-patches', create=True), re.sub(r'[^\w.-]', '_', f'{unit}~{f}') + f'.{int(time.time())}.damaged')
-        shutil.copyfile(p, aside)
-        bad = proc.git(d, 'restore', f'--source={src}', '--worktree', '--', f':(top,literal){f}').code
-        out.append(f"{'DAMAGED' if bad else 'REPAIRED'} {f}: {'could not be put back' if bad else 'put back'} from snapshot {src[:9]}; the damaged file: {aside}")
+        try:
+            out += _file(d, unit, sign, f)
+        except OSError as e:
+            out.append(f'REPAIR {f} not checked: {e}')
     return out
+
+
+def _file(d, unit, sign, f):
+    """A NUL-filled file, or one emptied just before the machine stopped, back from the last snapshot that has its text; the damaged one is kept aside."""
+    p = osp.join(d, f)
+    if not osp.isfile(p):
+        return []
+    if empty := osp.getsize(p) == 0:
+        if not sign - 60 * STOP_MIN <= osp.getmtime(p) < boot_time().timestamp():
+            return []
+    elif not nul_filled(p):
+        return []
+    src, old = next((s for _, s, _ in reversed(taken(d, unit)) if _size(d, s, f)), ''), _size(d, 'HEAD', f)
+    if not src:
+        return [] if empty and not old else [f'DAMAGED {f}: no snapshot has its text' + (f'; committed version: git -C {d} show HEAD:{f}' if old else '')]
+    aside = osp.join(paths.kit_path('wip-patches', create=True), re.sub(r'[^\w.-]', '_', f'{unit}~{f}') + f'.{int(time.time())}.damaged')
+    shutil.copyfile(p, aside)
+    bad = proc.git(d, 'restore', f'--source={src}', '--worktree', '--', f':(top,literal){f}').code
+    return [f"{'DAMAGED' if bad else 'REPAIRED'} {f}: {'could not be put back' if bad else 'put back'} from snapshot {src[:9]}; the damaged file: {aside}"]
