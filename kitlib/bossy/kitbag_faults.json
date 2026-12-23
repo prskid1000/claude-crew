@@ -56,7 +56,7 @@
   ["not-found", "command not found|is not recognized as (the name of )?a|No module named", null, "", ""],
   ["probe", "^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):", null, "accepted: a look at a path that is not there (no fix)", ""],
   ["own-file", "^FileNotFoundError: ", "(?s)^(?!.*\\s-c\\s).*(?:{{FAULT_OWN_PY}})", "accepted: the caller's own script opened a file its run names (a step before it failed, e.g. a subprocess it did not check): no guard knows a run-time name; Python names the line", ""],
-  ["path-missing", "No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError", null, "{{FAULT_PATH}}", "2026-12-22T23:50", "kitty-script-36: 12-21..22 git show | python -m pyflakes - (3 agents)"],
+  ["path-missing", "No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError", null, "{{FAULT_PATH}}", "2026-12-23T16:00", "kitty-fixes-20: 12-23 git diff --name-only | xargs python over a deleted file"],
   ["py-exception", "^Traceback|^[\\w.]+(Error|Exception): ", null, "", ""],
   ["ps-quote", ".", "\\bpwsh\\b[^\\n]*-Command\\s+'[^']*[^']''[^']", "{{FAULT_GUARD}}'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", "2026-12-02", "last: any more specific class wins; ref-ok: classifies agents' past shell faults"]
  ]
