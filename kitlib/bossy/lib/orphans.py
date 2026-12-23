@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-433 flags · L436-468 status agents ·
-  L471-506 verb"""
+Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-437 flags · L440-472 status agents ·
+  L475-510 verb"""
 import datetime, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -414,6 +414,8 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     recs = unowned(orphan_records(kit, dropped), at, board)
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
     from bossy.lib import crash
+    if recs:
+        crash.refresh()   # what this sweep found cut is in the ask, so held, before its work is named
     for o in recs:
         wait = crash.held(_agent_of(o))
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
@@ -425,7 +427,9 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
 def health_lines_orphans(kit=None):
     """Emit SessionStart orphan reminder lines so abandoned work is noticed across sessions."""
     from bossy.lib import crash
-    n = [o for o in unowned(orphan_records(kit)) if not crash.held(_agent_of(o))]
+    if n := unowned(orphan_records(kit)):
+        crash.refresh()
+        n = [o for o in n if not crash.held(_agent_of(o))]
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])

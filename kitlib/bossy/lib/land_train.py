@@ -354,7 +354,9 @@ def land_board(agent, session, dir_, br, after, alone):
         s['boarded'] = b + [e]
         return [x.get('branch') for x in train_order(s['boarded'])].index(br) + 1
     pos = train_state(put)
-    work.note(work.caller(session=session), 'land board', head[:12], br, next_=f'bossy.py land wait -Branch {br} -Agent {agent} (background): 0 LANDED, 1 BOUNCED')
+    row = work.caller(session=session)
+    if work.note(row, 'land board', head[:12], br, next_=f'bossy.py land wait -Branch {br} -Agent {agent} (background): 0 LANDED, 1 BOUNCED', revive=False):
+        work.note_kit(row['unit'], 'land board', head[:12], br)   # its agent ended meanwhile: the next one's key stays good, and it sees the part
     if [x for x in update_land('status') if x.get('session') == session]:   # leave the solo line: the train holds the lock for it
         update_land('release', agent, session)
     started = ensure_conductor()
@@ -817,7 +819,7 @@ def train_record(tid, t0, e, **row):
     train_state(put)
     if key := work.row(e.get('session')).get('unit'):
         ok = row.get('result') == 'LANDED'
-        work.note_kit(key, row.get('result') or 'land', str(row.get('sha') or ''), str(row.get('why') or e['branch']), 'what your ORDER still has open; nothing: crafty.py wt remove, then board leave' if ok else 'fix what bounced it, test, land board again')
+        work.note_kit(key, row.get('result') or 'land', str(row.get('sha') or ''), str(row.get('why') or e['branch']), 'what your ORDER still has open; nothing: crafty.py wt remove, checkpoint -Step done, board leave' if ok else 'fix what bounced it, test, land board again')
 
 
 def run_train(train):
@@ -914,7 +916,7 @@ def run_train(train):
                 _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
             record(e, result='LANDED', sha=e['tip'][:12], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
-            _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}, report, board leave")
+            _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}; ORDER finished: checkpoint -Step done, report, board leave")
         for x in sync_mirrors(main_root()):   # KA9: every kit remote follows main at once, not at the next server sweep
             _say('mirror', x)
         try:   # the live clone follows main at once; held by a live run, supervise retries (upkeep.json 'not pulled')
