@@ -164,6 +164,32 @@ def test_track_dead_hold(tmp_path, monkeypatch):
     assert t.in_flight('grp/web!7') is None
 
 
+def test_rearm_merges_only_the_reviewed_head(monkeypatch):
+    """A dropped merge-when-green is armed again for the head it was set for or a rebase with the same diff, always by sha; a new commit,
+    an unreadable diff or an entry without a head goes back to review."""
+    from _kit import host
+    from bossy.lib import track
+    from crafty.lib import process_gates
+    ch = lambda sha, line, at='@@ -1 +1 @@': {'sha': sha, 'changes': [{'old_path': 'a', 'new_path': 'a', 'diff': f'{at}\n-x\n+{line}\n'}]}
+    cut = {**ch('new', 'y'), 'overflow': True}
+    was = {'at': 't', 'sha': 'old', 'diff': host.diff_key(ch('old', 'y'), 'old')}
+    assert was['diff'] and not host.diff_key(cut, 'new') and not host.diff_key(ch('old', 'y'), 'new') and not host.diff_key({'raw': 'error'}, 'new')
+    monkeypatch.setattr(process_gates, 'merge_held', lambda p: False)
+    for entry, head, now, armed in ((was, 'old', None, True), (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), True), (was, 'new', ch('new', 'z'), False),
+                                    (was, 'new', cut, False), ({'at': 't', 'sha': 'old', 'diff': ''}, 'new', ch('new', 'y'), False), ('2026-12-01 10:00', 'old', None, False)):
+        merges, t = [], object.__new__(track._Track)
+        t.out, t.o = [], {}
+        monkeypatch.setattr(track.jsonio, 'read_tracking', lambda e=entry: {'automerge': {'g/web!7': e}})
+        monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False, head=head, now=now: {'mr.get': {'state': 'opened', 'sha': head, 'head_pipeline': {'status': 'running'}},
+                                                                                                 'mr.changes': now}.get(v) or merges.append(a['sha']) or {'merge_when_pipeline_succeeds': True})
+        for n in ('producer_open', 'in_flight', 'pending_ask'):
+            monkeypatch.setattr(t, n, lambda *a: '', raising=False)
+        said = []
+        monkeypatch.setattr(t, 'say', said.append, raising=False)
+        t.rearm()
+        assert merges == ([head] if armed else []) and ('re-armed' if armed else 'NEEDS REVIEW g/web!7') in said[-1], (entry, head)
+
+
 def test_pending_ask_finds_an_open_ask_by_task_or_mr():
     """An MR's pending ask matches by its task or its MR; answered asks are skipped."""
     from bossy.lib.track import _Track
