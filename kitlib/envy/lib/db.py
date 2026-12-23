@@ -84,10 +84,10 @@ def _x(v):
 def read_only_sql(q, quotes=False):
     """ONE read (select / show / describe / explain / with / pragma, a Mongo find) with no write word (KILL, OUTFILE too) or second
     statement; quotes=False also refuses " and ` (a typed or configured query: the sql verb, cleanup -Quick). A write word anywhere,
-    a comment or hint included, refuses: no comment parsing (a stripped hint hid writes across quotes and line comments)."""
+    a comment or hint included, refuses (the REPLACE() function is no write word): no comment parsing (a stripped hint hid writes across quotes and line comments)."""
     return bool(re.search(r'^\s*(select|show|describe|desc|explain|with|pragma)\b|^\s*db\.\w+\.(find|findOne|count\w*|aggregate|distinct)\(', q, re.I)) \
         and not re.search(r';\s*\S' if quotes else r'["`]|;\s*\S', q) \
-        and not re.search(r'\b(insert|update|delete|drop|alter|create|truncate|replace|merge|grant|revoke|rename|call|exec|execute|set|load|copy|'
+        and not re.search(r'\b(insert|update|delete|drop|alter|create|truncate|replace(?!\s*\()|merge|grant|revoke|rename|call|exec|execute|set|load|copy|'
                           r'attach|into|out|kill|outfile|dumpfile)\b|\.(insert|update|delete|drop|remove)\w*\(', q, re.I)
 
 

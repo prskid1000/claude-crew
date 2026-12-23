@@ -95,7 +95,7 @@ def test_read_log_tail_keeps_the_last_lines_and_entries_since(kit_env, tmp_path)
                                    ('db.orders.find({})', True), ('explain select 1', True), ('DELETE FROM t', False),
                                    ('select 1; drop table t', False), ('select * into out_t from t', False), ('select `a` from t', False),
                                    ('db.orders.deleteMany({})', False), ('update t set a=1', False), ('select 1;', True),
-                                   ('describe t', True), ('select 1 into outfile x', False), ('kill 5', False),
+                                   ('describe t', True), ('select 1 into outfile x', False), ('kill 5', False), ("select replace(a, 'x', 'y') from t", True), ('replace t values (1)', False),
                                    ("select '/*+' a, 1 into outfile '/f' lines terminated by '*/'", False),
                                    ('with -- /*+\n x as (delete from t returning *) select 1 -- */', False)])
 def test_db_read_only_sql_allows_reads_only(q, ok):
