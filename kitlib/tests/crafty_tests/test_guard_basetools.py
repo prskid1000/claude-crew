@@ -133,6 +133,12 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     gg = "git grep -n 'a b' -- d | cut -c1-90"   # uncapped: 18 of 187 printed 100-700 lines (2026-12-23); its cut says what it hid, so no note
     cut = run(gg + '; cat a.py')
     assert cut['rewrite'].startswith(gg + ' | awk ') and cut['rewrite'].endswith("'; cat a.py") and run(gg)['rewrite'].endswith("'; (exit ${PIPESTATUS[@]: -2:1})") and not cut['why'] and run(gg + '; cat a.py', 'default') is None
+    py = lambda c, **ti: ((gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': kit, 'permission_mode': 'bypassPermissions'}}) or {}).get('rewrite') or '')
+    for c in ('cd d; python -X utf8 -c "print(open(1).read())"', "cd d && python -c 'print(1); x()' 2>&1", 'ls; python -X utf8 D:/k/work/agents/a-1/p.py x "a b"'):   # two whole-file prints of 5.8-6.6k (2026-12-23)
+        at = c.index('python')
+        assert py(c).startswith(f'{c[:at]}{{ {c[at:]}\n}} > "') and 'rc=$r' in py(c) and not py(c, run_in_background=True), c
+    for c in ('python -c "x" > o.txt', 'python -c "x" | tail -3', 'python -c "x"; ls d', 'python kitlib/bossy/kitbag.py lint', "python - <<'E'\nx\nE", 'python -c "x" &'):
+        assert 'inline-' not in py(c), c
     from crafty.lib import guard as gd
     ch = gd.changed_part   # 170 notices a day's agents carried echoed the whole command (2026-12-23)
     assert [ch(a, b) for a, b in (('git diff a', 'git diff a | head -n 9'), ('cat a; ls', 'cat a | head -n 9; ls'), ('py x.py', 'python -X utf8 x.py'), ('cat /d/x/a.py y', 'cat D:/x/a.py y'))] == [
