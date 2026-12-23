@@ -3,11 +3,11 @@ idle-resource cleanup hooks (leases, locks, agent dirs, task files, scratch tree
 actions list, gone(path, why), old(path, hours)). Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED), bossy.lib.hooks and bossy.py release; no CLI of its own. Exit codes: none (library).
 
-Sections: L18-117 release · L120-287 cleanup"""
+Sections: L18-117 release · L120-274 cleanup"""
 import datetime, glob, json, os, re
 import os.path as osp
 
-from _kit import config, gate, jsonio, leases, locks, params, paths, proc
+from _kit import config, gate, jsonio, leases, locks, os_, params, paths, proc
 from _kit.clock import parse as _dt
 from bossy.lib import util
 from bossy.lib.supervise_resources import (
@@ -214,19 +214,6 @@ def cleanup_locks(ctx):
                     ctx.gone(lk, 'lock file of a gone file')
 
 
-def _size(p):
-    if osp.isfile(p):
-        return osp.getsize(p)
-    n = 0
-    for dp, _dn, fn in os.walk(p):
-        for f in fn:
-            try:
-                n += osp.getsize(osp.join(dp, f))
-            except OSError:
-                pass
-    return n
-
-
 _SCRATCH_TREE = re.compile(r'^(pytest-of-.+|pytest-\d+|popen-gw\d+|kit-template-.+|kit-test-git)$')   # pytest basetemps, test kit templates and git kit pools
 
 
@@ -253,10 +240,10 @@ def cleanup_agent_dirs(ctx):
         dropped = {}   # top entry -> bytes the scratch sweep took (a dry run keeps them on disk)
         for top in (osp.join(ad, x) for x in os.listdir(ad)):
             for sc in (s for s in scratch_trees(top) if ctx.old(s, 24)):
-                dropped[top] = dropped.get(top, 0) + _size(sc)
+                dropped[top] = dropped.get(top, 0) + os_.tree_size(sc)
                 ctx.gone(sc, 'kit copy or test temp in an agent folder > 24 h')
-        parts = [(top, _size(top) - (dropped.get(top, 0) if ctx.dry_run else 0)) for top in (osp.join(ad, x) for x in os.listdir(ad))
-                 if osp.lexists(top) and not (ctx.dry_run and dropped.get(top) and _size(top) <= dropped[top])]
+        parts = [(top, os_.tree_size(top) - (dropped.get(top, 0) if ctx.dry_run else 0)) for top in (osp.join(ad, x) for x in os.listdir(ad))
+                 if osp.lexists(top) and not (ctx.dry_run and dropped.get(top) and os_.tree_size(top) <= dropped[top])]
         total = sum(s for _p0, s in parts)
         peak = max(peak, total)   # the run's largest folder, before pruning
         if total <= cap:

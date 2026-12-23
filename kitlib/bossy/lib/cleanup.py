@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-264 context"""
+Sections: L13-263 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
@@ -11,12 +11,11 @@ from bossy.lib import hooks, util
 
 
 # ---- context: Size / Gone / Old of the ps1, shared with the cleanup hooks (ctx: now, dry_run, actions, gone, old, freed)
-_size = os_.tree_size
 
 
 def pyc_over(folder, cap_mb):
     """The shared bytecode folder over cleanup.pycMaxMB (0 = no cap; removed checkouts leave theirs): python rebuilds it on use."""
-    return bool(cap_mb) and osp.isdir(folder) and _size(folder) > cap_mb * 2 ** 20
+    return bool(cap_mb) and osp.isdir(folder) and os_.tree_size(folder) > cap_mb * 2 ** 20
 
 
 def _unlock(fn, path, _exc):
@@ -52,7 +51,7 @@ def _ctx(dry_run):
     def gone(path, why):
         if not osp.lexists(path):
             return
-        sz = _size(path)
+        sz = os_.tree_size(path)
         if not dry_run:
             try:
                 shutil.rmtree(path, onerror=_unlock) if osp.isdir(path) and not osp.islink(path) else os.remove(path)
@@ -74,7 +73,7 @@ def _ctx(dry_run):
                     except OSError:
                         pass
         return t < cut
-    ctx.gone, ctx.old, ctx.size = gone, old, _size
+    ctx.gone, ctx.old, ctx.size = gone, old, os_.tree_size
     return ctx
 
 
@@ -207,7 +206,7 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             e = jsonio.read_json(f)
             if isinstance(e, dict) and not proc.pid_alive(e.get('pid'), e.get('start')):
                 gone(f, 'dead gate entry')
-        ct = _size(osp.join(os_tmp, 'claude')) if dry_run and osp.isdir(osp.join(os_tmp, 'claude')) else 0
+        ct = os_.tree_size(osp.join(os_tmp, 'claude')) if dry_run and osp.isdir(osp.join(os_tmp, 'claude')) else 0
         if ct:
             notes.append(f"Claude session temp (outside the kit, not managed): {round(ct / 2 ** 20)} MB in {osp.join(os_tmp, 'claude')}")
         legacy = r'^(kit-|claude-kit-|claude-build-gate$|wfc\.js$|gradletest$|report-preview\.html$|gate-debug\.ps1$|bad-findings\.json$|audit-test$|kitshots$|tsc\d\.log$|claude-wt-selftest$)'   # ref-ok: old temp file names to sweep
@@ -229,7 +228,7 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
         notes.append(f'worktree sweep failed: {e}')
     from bossy.lib import storage
     if not worktrees_only:
-        ln, fr = storage.log_caps(actions, dry_run, gone, _size)   # size and age caps of logs, history and audit
+        ln, fr = storage.log_caps(actions, dry_run, gone, os_.tree_size)   # size and age caps of logs, history and audit
         notes += list(ln or [])
         ctx.freed += int(fr or 0)
         gone(paths.kit_path('tracking') + '.migrated', 'tracking.json.migrated: its tasks live in tasks/')

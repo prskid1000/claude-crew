@@ -39,6 +39,7 @@ def text(kc, rel):
 def test_table_rows_skips_each_tables_header(kitbag):
     two = '| # | C | T |\n|---|---|---|\n| R1 | a | b |\n\n### More\n\n| # | C | T |\n|---|---|---|\n| R9 | c | d |\n'
     assert [r[0] for r in kitbag.table_rows(two)] == ['R1', 'R9']   # the second header and separator skipped
+    assert kitbag.table_rows('| a | b |\n|---|---|\n| `x\\|y` | z |\n') == [['`x|y`', 'z']]   # an escaped pipe stays in its cell
 
 
 @pytest.mark.real

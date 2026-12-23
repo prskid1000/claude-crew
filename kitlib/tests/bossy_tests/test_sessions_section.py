@@ -212,14 +212,14 @@ def test_lazy_split_and_pack_round_trip(tmp_path):
     t = "<tr><td class=tds>a long shared description text</td></tr>" * 2 + "<td class=tds>one single long description text</td>"
     p = dl.sec_pack(t)
     assert p['h'].count('data-tx=0') == 2 and 'one single' in p['h']   # repeats only
-    assert dl.unpack_sec(f"kcSec(\"t\",{dl._js(p['h'])},{dl._js(p['t'])})")[1] == t
+    assert dl.unpack_sec(f"kcSec(\"t\",{dl.jsonio.compact(p['h'])},{dl.jsonio.compact(p['t'])})")[1] == t
     mv, files = dl.lz_shards('runs', m, b)
     assert len(files) == 2 and 'data-lz=1' not in mv + ''.join(files.values())   # one file per group, each nested one versioned
     assert dl.lz_shards('runs', m, {**b, 'b': b['b'] + 'x'})[1].keys().isdisjoint(files)   # a nested change renames it and its parent
     assert dl.lz_shards('runs', m, b) == (mv, files)   # unchanged: the same names, nothing to rewrite
     for f, txt in files.items():
         (tmp_path / f).write_text(txt, encoding='utf-8')
-    (tmp_path / 'runs.js').write_text(f"kcSec(\"runs\",{dl._js(mv)},[])", encoding='utf-8')
+    (tmp_path / 'runs.js').write_text(f"kcSec(\"runs\",{dl.jsonio.compact(mv)},[])", encoding='utf-8')
     assert dl.read_dash_secs(str(tmp_path)) == {'runs': h}   # the page and checks see every row
     import re
     assert re.findall(r"<p class='m kc-miss'([^>]*)>newer data", dl.LZ_JS) == [" style='grid-column:1/-1'"]   # a stale group's note: one full grid row, the cells below keep their columns

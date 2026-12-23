@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-767 supervise"""
+Sections: L22-766 supervise"""
 import datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -14,7 +14,7 @@ from _kit.clock import parse as _dt
 from bossy.lib import util
 from bossy.lib.supervise_resources import (
     UTC, _browser_sweep, _has_playwright, _hm, _json_files, _ledger_entries, _left, _mem, _min, _now, _p, _update_lease, _within,
-    build_failures, builds_over, cache_flush, flag, gate_ledger, kit_cmd, kit_cmd_text, land_line, local_env_status, lock_state,
+    build_failures, builds_over, cache_flush, flag, gate_ledger, kit_cmd, land_line, local_env_status, lock_state,
     resource_rows, run_cmd, send_builds_rule, sweep_procs)
 from bossy.lib.release_cleanup import release_agent
 
@@ -271,7 +271,7 @@ def pause_flags(pauses, active, wf_agents):
         if hit or (p.get('run') == '*' and str(p.get('kind')) != 'kit' and wf_agents):
             who = ', '.join(map(str, hit)) if hit else f'{wf_agents} workflow agent(s)'
             yield flag('ACT', f"pause {osp.basename(str(p.get('_file') or p.get('file') or ''))} ({p.get('reason')}, since {_hm(p.get('at'))}) is active while run(s) work: {who}; their agents stop at the next beat",
-                       f'Reason gone: python -X utf8 {kit_cmd_text("orch")} resume -All (or -Run <run>); else pause those runs again.')
+                       'Reason gone: bossy.py resume -All (or -Run <run>); else pause those runs again.')
 
 
 def _tree_gb(root, kids, seen):
@@ -387,7 +387,6 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         if x:
             out.append(x)
     # phone leases with no live holder (dead emulators reboot on acquire)
-    swarm = kit_cmd_text('swarm')
     for lf in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('phones')), '*.json'))):
         ls = jsonio.read_json(lf)
         if not isinstance(ls, dict):
@@ -395,7 +394,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         age = int(_min(now, _dt(ls.get('since'))))
         if ls.get('agent') == 'manual':
             if age >= 240:
-                out.append(flag('WATCH', f"phone {ls.get('lane')} booted by hand {int(age / 60)} h ago is still up", f'If you are done with it: python -X utf8 {swarm} release -Agent manual'))
+                out.append(flag('WATCH', f"phone {ls.get('lane')} booted by hand {int(age / 60)} h ago is still up", 'If you are done with it: phoney.py release -Agent manual'))
             continue
         if ls.get('agent') == '__stopping__':
             continue
@@ -411,7 +410,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             r = run_cmd('swarm', ['release', '-Agent', str(ls.get('agent'))])
             out.append(flag('INFO', f"auto-fixed: reclaimed phone {ls.get('lane')} of {ls.get('agent')} (no live holder): {(r.out + ' ' + r.err).strip()}", 'Nothing to do.'))
         else:
-            out.append(flag('ACT', f"phone lease {ls.get('lane')} held by {ls.get('agent')}: no live holder", f"python -X utf8 {swarm} release -Agent {ls.get('agent')}"))
+            out.append(flag('ACT', f"phone lease {ls.get('lane')} held by {ls.get('agent')}: no live holder", f"phoney.py release -Agent {ls.get('agent')}"))
     # worktree slot leases with no live holder: released (uncommitted work -> a WIP commit, else parked for its branch)
     for lf in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('wt-slots')), '*.json'))):
         ls = jsonio.read_json(lf)
@@ -434,7 +433,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         if auto_fix:
             out.append(flag('INFO', f"auto-fixed: released slot {ls['slot']} of {ls.get('agent')} (no live holder): {orphans.orphan_slot(ls)}", 'Nothing to do.'))
         else:
-            out.append(flag('ACT', f"slot {ls['slot']} held by {ls.get('agent')}: no live holder", f"python -X utf8 {kit_cmd_text('dev')} wt release -Dir {ls.get('path')}"))
+            out.append(flag('ACT', f"slot {ls['slot']} held by {ls.get('agent')}: no live holder", f"crafty.py wt release -Dir {ls.get('path')}"))
     # env leases: envy status prunes (and logs) holderless ones past the grace, unless the local-env guard ran it
     env_status = getattr(sw, 'env_status', None)
     if auto_fix and env_status is None and _within(sw, 'env leases'):
@@ -758,8 +757,8 @@ def untracked_mr_flag(state, now, within=lambda: True):
     adds = []
     for m in un:
         mt = re.search(tg, f"{m['branch']} {m['title']}") if tg else None
-        adds.append(f"python -X utf8 {kit_cmd_text('orch')} track add -Task {mt.group('id') if mt else '<task>'} -Mrs '{m['repo']}!{m['iid']}'")
-    no_task = f" (no task yet: python -X utf8 {kit_cmd_text('dev')} tracker create -Spec <json> (crafty.py 'task spec'), never free text)" if any('<task>' in a for a in adds) else ''
+        adds.append(f"bossy.py track add -Task {mt.group('id') if mt else '<task>'} -Mrs '{m['repo']}!{m['iid']}'")
+    no_task = " (no task yet: crafty.py tracker create -Spec <json> (crafty.py 'task spec'), never free text)" if any('<task>' in a for a in adds) else ''
     listed = '; '.join(f"{m['repo']}!{m['iid']} ({m['title'][:50]})" for m in un)
     return flag('WATCH', f"{len(un)} MR(s) of {um['user']} merged in {_p('supervise.windowHours'):g} h tracked by no task: {listed}",
                 f"Link each to its task: {'; '.join(adds)}{no_task}; then track run (no task: supervise -Ack '{len(un)} MR(s) of {um['user']} merged' -Reason '<why>'; not the owner's: track ignore -Mrs <MR> -Reason '<why>').",

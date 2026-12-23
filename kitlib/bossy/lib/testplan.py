@@ -3,12 +3,12 @@
   plan -Record -RunDir <dir>    actual against predicted per task into .state/qa-times.jsonl (the next plan learns from it)
 Also: launch_plan_lines (launch -Self for testy.js), supervise_flags_plan (TEST OVER P90), plan_days / plan_day_rows (dashboard).
 Exit codes: 0 ok · 1 problem · 2 usage.
-Sections: L17-261 plan · L264-350 record · L353-419 watch"""
+Sections: L17-258 plan · L261-346 record · L349-415 watch"""
 import datetime, glob, json, os, re
 import os.path as osp
 from typing import Literal
 
-from _kit import config, jsonio, log, params, paths
+from _kit import cli, config, jsonio, log, params, paths
 from bossy.lib import util
 
 KINDS = ('api', 'ui', 'app')
@@ -233,17 +233,14 @@ def plan(*, workflow: Literal['testy'] = 'testy', run_dir='', tasks: list = None
     """Build and display predicted QA run plan (`bossy.py plan`)."""
     if record:
         if not run_dir:
-            print('usage: plan -Record -RunDir <dir>')
-            return 2
+            cli.stop('usage: plan -Record -RunDir <dir>')
         return plan_record(run_dir)
     ids = config.split_list(tasks or [])
     if not run_dir and not ids:
-        print('usage: plan -Workflow testy (-RunDir <dir> | -Tasks <ids>) [-Target <env>] [-Model <m>] [-Devices <n>] [-Capacity web=4] [-Out <file>] [-Json] | -Record -RunDir <dir>')
-        return 2
+        cli.stop('usage: plan -Workflow testy (-RunDir <dir> | -Tasks <ids>) [-Target <env>] [-Model <m>] [-Devices <n>] [-Capacity web=4] [-Out <file>] [-Json] | -Record -RunDir <dir>')
     it = plan_items(run_dir, ids, lane)
     if not it:
-        print('plan: no items (run.json has none, or no task ids)')
-        return 1
+        cli.stop('plan: no items (run.json has none, or no task ids)', 1)
     p = test_plan(it, target, model, devices, capacity)
     out = out or (osp.join(run_dir, 'plan.json') if run_dir else '')
     if out:
@@ -290,8 +287,7 @@ def plan_record(run_dir):
     """Append predicted vs actual duration record to testplan history."""
     rj = jsonio.read_json(osp.join(run_dir, 'run.json'))
     if not isinstance(rj, dict):
-        print('plan -Record: no run.json')
-        return 1
+        cli.stop('plan -Record: no run.json', 1)
     run = osp.basename(osp.normpath(run_dir))
     pj = jsonio.read_json(osp.join(run_dir, 'plan.json'))
     pj = pj if isinstance(pj, dict) else None

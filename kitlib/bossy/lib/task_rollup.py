@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-135 triage · L138-262 render · L265-511 rollup · L514-637 items · L640-734 mrlinks ·
-  L737-776 markers · L779-967 close
+Sections: L28-57 helpers · L60-116 triage · L119-243 render · L246-492 rollup · L495-618 items · L621-715 mrlinks ·
+  L718-757 markers · L760-948 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -58,25 +58,6 @@ def _mr_url(pp, iid):
 
 
 # ---- triage: the brief's item table (columns ID, Area or Owner area; Sev, Decision, Decision id, Ports, Title or the last column) + agents
-def md_tables(text):
-    """ConvertFrom-KitMdTables: [{head: [lower names], rows: [dict]}]."""
-    tables, cur = [], None
-    for ln in re.split(r'\r?\n', str(text or '')):
-        t = ln.strip()
-        if not re.match(r'^\|.*\|$', t):
-            cur = None
-            continue
-        cells = [c.replace('\\|', '|').strip() for c in re.split(r'(?<!\\)\|', t[1:-1])]
-        if not cur:
-            cur = {'head': [c.replace('*', '').strip().lower() for c in cells], 'rows': []}
-            tables.append(cur)
-            continue
-        if re.match(r'^\|[\s:|-]+\|$', t):
-            continue
-        cur['rows'].append({h: cells[i] if i < len(cells) else '' for i, h in enumerate(cur['head'])})
-    return tables
-
-
 def read_triage(frm):
     """Read and merge triage entries across `;`-delimited source specs -> `{source, rows, agents}`."""
     parts = [p.strip() for p in str(frm).split(';') if p.strip()]
@@ -92,7 +73,7 @@ def read_triage(frm):
         return next((x for x in h if re.search(rx, x)), None)
     rows, source = [], ''
     for f in mds:
-        for tb in md_tables(jsonio.read_text(f)):
+        for tb in markdown.parse_tables(jsonio.read_text(f)):
             h = tb['head']
             cid, car = col(h, r'^id$'), col(h, r'^((owner\s+)?area|agent)$')
             if not cid or not car:

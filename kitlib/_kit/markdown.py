@@ -2,8 +2,9 @@
 Each def names its old function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L12-18 s_ · L21-23 md_link · L26-29 md_to_plain · L32-53 from_markdown · L56-74 md_inline · L77-82 md_table ·
-  L85-87 md_cell · L90-92 letters · L95-97 head_text · L100-102 word_set · L105-110 overlap · L113-133 format_doc"""
+Sections: L13-19 s_ · L22-24 md_link · L27-30 md_to_plain · L33-54 from_markdown · L57-75 md_inline · L78-83 md_table ·
+  L86-88 md_cell · L91-109 parse_tables · L112-114 letters · L117-119 head_text · L122-124 word_set · L127-132 overlap ·
+  L135-155 format_doc"""
 import re
 
 TIDY_COMMON = set('that this with from then when what they have were been into only also than after which there does fixed'.split(' '))   # $KitTidyCommon
@@ -85,6 +86,27 @@ def md_table(head, rows):
 def md_cell(text):
     """Flatten table cell text to one line with escaped pipes (empty -> '—')."""
     return re.sub(r'[\r\n]+', ' ', s_(text)).replace('|', '\\|').strip() or '—'
+
+
+def parse_tables(text):
+    """ConvertFrom-KitMdTables: [{head: [lower names], rows: [dict by head], cells: [[cell]]}], one per table; the first row is
+    the head, a |---| rule skipped, an escaped \\| kept in its cell."""
+    tables, cur = [], None
+    for ln in re.split(r'\r?\n', s_(text)):
+        t = ln.strip()
+        if not re.match(r'^\|.*\|$', t):
+            cur = None
+            continue
+        cells = [c.replace('\\|', '|').strip() for c in re.split(r'(?<!\\)\|', t[1:-1])]
+        if not cur:
+            cur = {'head': [c.replace('*', '').strip().lower() for c in cells], 'rows': [], 'cells': []}
+            tables.append(cur)
+            continue
+        if re.match(r'^\|[\s:|-]+\|$', t):
+            continue
+        cur['rows'].append({h: cells[i] if i < len(cells) else '' for i, h in enumerate(cur['head'])})
+        cur['cells'].append(cells)
+    return tables
 
 
 def letters(text):

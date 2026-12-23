@@ -4,8 +4,8 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-34 helpers · L37-95 budget · L98-236 names · L239-372 stopped · L375-415 run id · L418-657 launch ·
-  L660-788 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-232 names · L235-368 stopped · L371-411 run id · L414-653 launch ·
+  L656-784 workflow config"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -24,10 +24,6 @@ _member = jsonio.member
 
 def _at(o, key='at'):
     return util.parse_at((o or {}).get(key))
-
-
-def _dumps(o, ascii_=False):
-    return json.dumps(o, ensure_ascii=ascii_, separators=(',', ':'))
 
 
 def _launches(create=True):
@@ -78,7 +74,7 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
         o = {'run': run, 'spent': int(sum(sp)), 'agents': len(sp), 'cap': int(sf.get('cap') or 0), 'estimate': int(sf.get('estimate') or 0),
              'stopAt': float(sf.get('stopAt') or 0), 'minutes': round((util.now() - (_at(sf) or util.now())).total_seconds() / 60)}
         util.update_entry(sf['_file'], lambda j: {**j, 'wfDir': wf, 'spent': o['spent']})
-        print(_dumps(o) if json_ else f"run {run}: spent {o['spent']} of the cap {o['cap']} ({o['agents']} agents; stop at {round(o['stopAt'] * 100)}%)")
+        print(jsonio.compact(o) if json_ else f"run {run}: spent {o['spent']} of the cap {o['cap']} ({o['agents']} agents; stop at {round(o['stopAt'] * 100)}%)")
         return 0
     from bossy.lib import budget as bud
     b = dict(bud.budget(tool=tool, model=model, window=window))
@@ -86,7 +82,7 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
         c = plan_cap(plan, tool)
         b.update(cap=c['cap'], estimate=c['estimate'])
     if json_:
-        print(_dumps(b))
+        print(jsonio.compact(b))
         return 0
     print(f"budget: {b.get('tool')} {b.get('model') or '(default model)'}: {b.get('budget')} tokens, handoff at {b.get('handoff')} ({b.get('row')}: {b.get('source')})")
     if plan:
@@ -126,7 +122,7 @@ def launch_args_json(r):
         return str(r['argsRaw'])
     if r.get('argsFile') and osp.exists(r['argsFile']):
         return read_args(r['argsFile']).strip()
-    return _dumps(r.get('args'))
+    return jsonio.compact(r.get('args'))
 
 
 def rebook(run, role, n):
@@ -449,12 +445,12 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
         return _launch_done(run_id, run, d, safe)
     if not list_:
         if not run_id or not script:
-            cli.stop('record a launch with -RunId <id> -Script <path> and -ArgsJson <json> or -ArgsFile <file>', 1)
+            cli.stop('record a launch with -RunId <id> -Script <path> and -ArgsJson <json> or -ArgsFile <file>')
         raw = _read(args_file) if args_file else (args_json or '{}')
         try:
             a = json.loads(raw)
         except ValueError as e:
-            cli.stop(f'the args are not valid JSON: {e}', 1)
+            cli.stop(f'the args are not valid JSON: {e}')
         if not run_dir and isinstance(a, dict) and a.get('runDir'):
             run_dir = str(a['runDir'])
         from _kit import proc
@@ -539,7 +535,7 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     rec['steps'] = {k: v for k, v in (wcf.get('steps') or {}).items() if k != 'refused'}   # the run's pinned settings: note inject --run, settings mode use (LIVE)
     if not verify:
         jsonio.write_state(sf, rec)
-    ln = ([f'BUDGET {_dumps(bud)}'] if bud else []) + [f'CONFIG {_dumps(wcf, ascii_=True)}']
+    ln = ([f'BUDGET {jsonio.compact(bud)}'] if bud else []) + [f'CONFIG {json.dumps(wcf, separators=(",", ":"))}']   # ASCII: the workflow reads this line
     print(f'RECORDED {leaf} {run} (fnv {got})')
     util.emit(ln)
     for sr in ((wcf.get('steps') or {}).get('refused') or []):   # the workflow stops before any agent

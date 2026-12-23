@@ -80,6 +80,8 @@ def test_ask_usage_gap_and_standing_rule_then_publish_and_watch(kit_env, monkeyp
     from crafty.lib import process_gates
     monkeypatch.setattr(process_gates, 'watch_decisions', lambda d, m: [f'WATCH {m} min'])
     assert not decide.decide('watch', max_minutes=5) and 'WATCH 5 min' in capsys.readouterr().out
+    monkeypatch.setattr(process_gates, 'watch_decisions', lambda d, m: [])
+    assert decide.decide('watch', max_minutes=5) == 1   # no new ask before the time ran out
 
 
 def test_option_label_keeps_its_comma():
@@ -160,7 +162,8 @@ def test_plan_gate_reads_only_then_asks_once(plan):
                                              ('A: Start (not yet)', 'owner', 'unclear'), ("start? I don't think it's ready", 'owner', 'unclear'),
                                              ('A: Start, no changes', 'owner', 'ok'), ('A: Start (owner AskUserQuestion 2026-12-14; told: Pause / Turn on in row menu, ...)', 'owner', 'ok'),
                                              ('A: Start (but not HM)', 'owner', 'unclear'), ('A: Start (owner AskUserQuestion 2026-12-14: but not HM)', 'owner', 'unclear'), ('A: yes, start once the T9 merge lands, after lunch', 'owner', 'ok'), ('A: yes, start after the freeze', 'owner', 'ok'), ('A: only after I approve the contracts', 'owner', 'unclear'), ('A: show me the contracts first', 'owner', 'unclear'), ('A: Start until I say so', 'owner', 'unclear'), ('B: change the split', 'owner', 'change'),('A: Start', 'briefy', 'crew'),
-                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "yess but lets build tomorrow not today igues", plan files unchanged', 'owner', 'ok'),
+                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "yess but lets build tomorrow not today igues", plan files unchanged', 'owner', 'unclear'),   # yes-but-later holds (dec-reworded-but B)
+                                             ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "yess"', 'owner', 'ok'),
                                              ('A: yes, but change the split. Owner chat 2026-12-14 17:53 IST, verbatim: "yes"', 'owner', 'unclear'),
                                              ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: "yes but change the split first"', 'owner', 'unclear'),
                                              ('A: yes. Owner chat 2026-12-14 17:53 IST, verbatim: “yes but not HM”', 'owner', 'unclear'),

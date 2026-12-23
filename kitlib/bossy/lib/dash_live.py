@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz-<version>.js, one per group, loaded on first open: lazy_split, lz_shards, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15-85 collect · L88-158 json · L161-428 files · L431-485 rows · L488-534 live
+Sections: L15-74 collect · L77-147 json · L150-417 files · L420-474 rows · L477-526 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -13,17 +13,6 @@ from bossy.lib import util
 
 
 # ---- collect: one code path for the sweep and the server's refresh
-def _js(o):
-    """ConvertTo-Json -Compress (one JSON form for the files); a datetime or date a source hands over is its ISO text."""
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=_iso)
-
-
-def _iso(v):
-    if hasattr(v, 'isoformat'):   # datetime, date, time: the page's Date() reads ISO
-        return v.isoformat()
-    raise TypeError(f'Object of type {type(v).__name__} is not JSON serializable')
-
-
 def dash_live():
     """Assemble live board status rows and usage runs snapshot for the dashboard."""
     keys = ('agent', 'type', 'run', 'area', 'transcript', 'joined', 'beat', 'spend', 'tool', 'session')
@@ -101,8 +90,8 @@ def read_dash_roll(d, name):
 def write_dash_roll(d, name, items):
     """Update rolling dashboard rollup entries, preserving the longest existing tail matching the head of `items`."""
     f = osp.join(d, f'supervise-{name}.jsonl')
-    hv = [_js(x) for x in read_dash_roll(d, name)]
-    wv = [_js(x) for x in items if x]
+    hv = [jsonio.compact(x) for x in read_dash_roll(d, name)]
+    wv = [jsonio.compact(x) for x in items if x]
     m = 0
     for i in range(len(hv)):
         if not wv:
@@ -134,7 +123,7 @@ def read_dash_json(path):
         if isinstance(j.get('stats'), dict) and osp.exists(osp.join(d, f'supervise-{fn}.jsonl')):   # the json keeps the open item
             ro = read_dash_roll(d, fn)
             op = [x for x in (j['stats'].get(key) or []) if x]
-            if ro and op and _js(ro[-1]) == _js(op[0]):   # a crash between roll and json: once
+            if ro and op and jsonio.compact(ro[-1]) == jsonio.compact(op[0]):   # a crash between roll and json: once
                 op = []
             j['stats'][key] = ro + op
     return j
@@ -155,13 +144,13 @@ def write_dash_json(path, j):
     sj['usageFile'] = re.sub(r'\.json$', '.result.json', paths.kit_path('usage-cache'))
     jw = {k: v for k, v in j.items() if k not in ('history', 'stats')}
     jw['stats'] = sj
-    jsonio.write_atomic(path, _js(jw))
+    jsonio.write_atomic(path, jsonio.compact(jw))
 
 
 # ---- files: a section's data file and the shell, written on change
 def boot_js(layout):
     """Render dashboard boot JS wiring sections, tooltips, and page title."""
-    lj = _js(layout).replace('<', '\\u003c')
+    lj = jsonio.compact(layout).replace('<', '\\u003c')
     return ("(function(){var L=" + lj + ",S=window.KC_SEC;function ex(s){var t=s[1];return s[0].replace(/ data-ti=(\\d+)/g,function(m,i){return \" title='\"+t[+i]+\"'\"}).replace(/ data-fi=(\\d+)/g,function(m,i){return \" data-f='\"+t[+i]+\"'\"})"
             ".replace(/<td class=tds data-tx=(\\d+)><\\/td>/g,function(m,i){return '<td class=tds>'+t[+i]+'</td>'})"
             ".replace(/\\uE000(\\d+)\\uE001/g,function(m,n){return new Array(+n+1).join('<i></i>')})}"
@@ -227,10 +216,10 @@ def lz_text(sk, bodies):
     """A lazy file's text kcLz(<sk>-lz-<version>, {gid: packed body}, tooltips, version) and its version (a hash of the bodies)."""
     gids = list(bodies)
     lz = sec_pack('\x00'.join(bodies[g] for g in gids))
-    t = f"{_js(dict(zip(gids, lz['h'].split(chr(0)))))},{_js(lz['t'])}"
+    t = f"{jsonio.compact(dict(zip(gids, lz['h'].split(chr(0)))))},{jsonio.compact(lz['t'])}"
     v = paths.hash_text(t)[:10]
     t = t.replace(' data-lz=1 data-g=', f' data-lz={v} data-g=')   # nested groups carry it too
-    return f'kcLz({_js(f"{sk}-lz-{v}")},{t},{_js(v)})', v
+    return f'kcLz({jsonio.compact(f"{sk}-lz-{v}")},{t},{jsonio.compact(v)})', v
 
 
 def lz_shards(sk, html, bodies):
@@ -314,7 +303,7 @@ def write_dash_files(j, d, only=()):
                 if not osp.isfile(osp.join(dd, f)):   # named by its version: an unchanged group's file is never read or rewritten
                     put(osp.join(dd, f), txt)
         tm = sec_pack(html)
-        put(osp.join(dd, f'{sk}.js'), f"kcSec({_js(sk)},{_js(tm['h'])},{_js(tm['t'])})")
+        put(osp.join(dd, f'{sk}.js'), f"kcSec({jsonio.compact(sk)},{jsonio.compact(tm['h'])},{jsonio.compact(tm['t'])})")
         if shards is not None:   # after the section: a page still on the old one reloads a group it cannot fill
             for f in os.listdir(dd):
                 if re.fullmatch(rf'{re.escape(sk)}-lz(-\w+)?\.js', f) and f not in shards:
@@ -369,7 +358,7 @@ def unpack_lz(text):
         return None
     n, bodies, t = parts
     gids = list(bodies)   # one unpack for all: the bodies share one tooltip map
-    hs = unpack_sec(f"kcSec({_js(n)},{_js(chr(0).join(bodies[g] for g in gids))},{_js(t)})")[1].split(chr(0))
+    hs = unpack_sec(f"kcSec({jsonio.compact(n)},{jsonio.compact(chr(0).join(bodies[g] for g in gids))},{jsonio.compact(t)})")[1].split(chr(0))
     return n, dict(zip(gids, hs))
 
 
@@ -469,7 +458,7 @@ def add_dash_row(c, text, html):
     k = dash_row_key(text)
     c['used'].add(k)
     c['h'][k] = html
-    c['add'].append(_js({'k': k, 'h': html}))
+    c['add'].append(jsonio.compact({'k': k, 'h': html}))
     return html
 
 
@@ -478,7 +467,7 @@ def save_dash_row_cache(c, full=False):
     live = [k for k in c['used'] if k in c['h']]
     gone = c['n'] + len(c['add']) - len(live)
     if full and gone > 0 and gone >= len(live):
-        jsonio.write_atomic(c['f'], ''.join(_js({'k': k, 'h': c['h'][k]}) + '\n' for k in live))
+        jsonio.write_atomic(c['f'], ''.join(jsonio.compact({'k': k, 'h': c['h'][k]}) + '\n' for k in live))
         return
     if c['add']:
         with open(c['f'], 'a', encoding='utf-8', newline='') as fh:
@@ -531,4 +520,7 @@ def served_dupes(url):
 
 if __name__ == '__main__':   # kitbag.py ui-check: python -X utf8 -m bossy.lib.dash_live dupes <served url> -> one JSON line [[field, [sections]]]
     import sys
-    print(json.dumps(served_dupes(sys.argv[2]) if sys.argv[1:2] == ['dupes'] and len(sys.argv) == 3 else sys.exit('usage: -m bossy.lib.dash_live dupes <url>')))
+    if sys.argv[1:2] != ['dupes'] or len(sys.argv) != 3:
+        print('usage: -m bossy.lib.dash_live dupes <url>', file=sys.stderr)
+        sys.exit(2)
+    print(json.dumps(served_dupes(sys.argv[2])))
