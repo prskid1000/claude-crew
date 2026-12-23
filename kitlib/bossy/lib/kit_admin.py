@@ -3,9 +3,9 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-651 impact gate ·
-  L654-738 prepush · L741-778 land · L781-899 weekly tests · L902-929 state lint · L932-990 precommit · L993-1205 health verb ·
-  L1208-1227 moved"""
+Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-650 impact gate ·
+  L653-737 prepush · L740-777 land · L780-898 weekly tests · L901-928 state lint · L931-989 precommit · L992-1204 health verb ·
+  L1207-1226 moved"""
 import ast, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
@@ -508,7 +508,8 @@ def area_recs():
 @functools.lru_cache(maxsize=1)
 def _change_pick(root, tree):
     """pick(f, t): the areas the blast-radius pick (kitbag_impact pick_areas) maps for f's change from tree or commit t to root's files (at tree)
-    ([]: none, as when that change landed); None: the pick failed, unknown. One model per tree, one pick per old blob."""
+    ([]: no area knows it); None: unknown (the pick failed, or the file is deleted and no doc or area test). Where it names none of a hub's changed parts:
+    every area that knows the file. It looks one call deep, as every kit pick. One model per tree, one pick per old blob."""
     model, blobs, seen = {}, {}, {}
 
     def pick(f, t):
@@ -525,7 +526,13 @@ def _change_pick(root, tree):
                     import kitbag
                     fl, k = kitbag.plugin('impact'), kitbag.load(root)
                     model.update(fl=fl, data=fl.page_data(k, []), texts={x: k.texts.get(x, '') for x in k.files})
-                seen[key] = model['fl'].pick_areas(root, model['data'], model['texts'], f, t)[0]
+                fl, data, texts = (model[x] for x in ('fl', 'data', 'texts'))
+                got, why = fl.pick_areas(root, data, texts, f, t, stable=set())   # a stable-tier area the branch needs is no reason to skip it
+                if not osp.exists(osp.join(root, f)) and not fl.is_doc(f) and not fl.AREA_RX.match(f):   # its graph is gone: who used it is unknown
+                    got = None
+                elif not got and any(w.startswith('WARN ') for w in why):
+                    got = sorted({*fl.impact(data, f, 1, texts)['areas'], *fl.named_areas(texts, f)})
+                seen[key] = got
             except Exception:
                 seen[key] = None
         return seen[key]
@@ -543,17 +550,9 @@ def main_touched(root, sha, areas):
     new, off = (_git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', x, main, root=root) for x in (base, sha))
     if new[0] or off[0]:
         return set(areas)
-    pick, out = _change_pick(root, _git1('rev-parse', 'HEAD^{tree}', root=root)), set()
-    for f in sorted(set(new[1]) & set(off[1])):   # a file sha already holds as main has it (its landed producer's) was in its run
-        if len(out) == len(set(areas)):
-            break
-        if _same_code(root, base, main, f):
-            continue
-        got = pick(f, base)
-        if got is None:
-            return set(areas)
-        out |= set(got) & set(areas)
-    return out
+    files = [f for f in sorted(set(new[1]) & set(off[1])) if not _same_code(root, base, main, f)]   # a file sha already holds as main has it (its landed producer's) was in its run
+    tree = _git1('rev-parse', 'HEAD^{tree}', root=root)
+    return set(_red_areas(root, list(areas), {}, tree, recs=[{'tree': base, 'areas': dict.fromkeys(areas, 'pass')}], diff=lambda *_: (0, files), pick=_change_pick(root, tree)))   # the gate's own rule
 
 
 def head_passes(sha, branch, recs=None):

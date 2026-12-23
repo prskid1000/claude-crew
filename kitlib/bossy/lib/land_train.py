@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-162 land · L165-911 land train"""
+Sections: L21-162 land · L165-914 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -758,10 +758,13 @@ def train_reuse(wt, kept, red, f_area, recs=None):
     green on the boarded head (same sha: a rebase or new commit runs it) and main's changes since that head's base do not touch it (main_touched); a receipt row (fromAreas: old readers skip it) lets the train's pre-push count it."""
     recs = area_recs() if recs is None and red else recs or []
     left, used = [], {}
-    moved = {e['branch']: main_touched(wt, e.get('head'), red) for e in kept} if red else {}
+    moved = {}   # {branch: areas main changed under its head}, asked only when an author's pass could count
     for a in red:
         by = [e for e in kept if touches(wt, a, e.get('files') or [], f_area)]
-        if len(by) == 1 and a not in moved[by[0]['branch']] and a in head_passes(by[0].get('head'), by[0]['branch'], recs):
+        own = len(by) == 1 and a in head_passes(by[0].get('head'), by[0]['branch'], recs)
+        if own and by[0]['branch'] not in moved:
+            moved[by[0]['branch']] = main_touched(wt, by[0].get('head'), red)
+        if own and a not in moved[by[0]['branch']]:
             used.setdefault(by[0]['branch'], []).append(a)
         else:
             left.append(a)

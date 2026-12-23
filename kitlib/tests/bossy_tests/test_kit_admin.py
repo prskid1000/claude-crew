@@ -77,17 +77,24 @@ def test_change_pick_maps_by_the_old_blob(monkeypatch):
     from _kit import paths
     from bossy.lib import kit_admin as ka
     root, calls = os.path.dirname(paths.KITLIB), []
-    monkeypatch.setattr(ka, '_git', lambda *a, root=None: (0, [f'100644 blob {b}\t{f}' for f, b in (('kitlib/x.py', 'b1' if a[-1] != 'T3' else 'b2'), ('d.md', 'd1'))]))
+    monkeypatch.setattr(ka, '_git', lambda *a, root=None: (0, [f'100644 blob {b}\t{f}' for f, b in (('kitlib/bossy/bossy.py', 'b1' if a[-1] != 'T3' else 'b2'), ('d.md', 'd1'))]))
     monkeypatch.syspath_prepend(os.path.join(paths.KITLIB, 'bossy'))
     import kitbag
     fl = kitbag.plugin('impact')
-    monkeypatch.setattr(kitbag, 'load', lambda r: type('K', (), {'files': [], 'texts': {}})()), monkeypatch.setattr(fl, 'page_data', lambda k, x: {})
-    monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, f, t: calls.append((f, t)) or (['a'] if t == 'T3' else [], []))
+    monkeypatch.setattr(kitbag, 'load', lambda r: type('K', (), {'files': ['d.md'], 'texts': {}})()), monkeypatch.setattr(fl, 'page_data', lambda k, x: {})
+    monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, f, t, **k: calls.append((f, t)) or (['a'] if t == 'T3' else [], []))
     pick = ka._change_pick(root, 'T')
-    assert pick('kitlib/x.py', 'T1') == [] and pick('kitlib/x.py', 'T2') == [] and calls == [('kitlib/x.py', 'T1')]   # the same old blob: one pick
-    assert pick('kitlib/x.py', 'T3') == ['a']
-    monkeypatch.setattr(fl, 'pick_areas', lambda *a: 1 / 0)
-    assert pick('d.md', 'T1') is None   # a failed pick: unknown
+    f = 'kitlib/bossy/bossy.py'
+    assert pick(f, 'T1') == [] and pick(f, 'T2') == [] and calls == [(f, 'T1')]   # the same old blob: one pick
+    assert pick(f, 'T3') == ['a']
+    monkeypatch.setattr(fl, 'pick_areas', lambda *a, **k: ([], ['WARN x: no area names its changed parts']))
+    monkeypatch.setattr(fl, 'impact', lambda *a: {'areas': ['hub']}), monkeypatch.setattr(fl, 'named_areas', lambda texts, f: ['named'])
+    ka._change_pick.cache_clear()
+    assert ka._change_pick(root, 'T')('d.md', 'T1') == ['hub', 'named'] and ka._change_pick(root, 'T')('kitlib/gone.py', 'T1') is None   # a hub's unnamed part; a deleted file
+    monkeypatch.setattr(fl, 'pick_areas', lambda *a, **k: 1 / 0)
+    ka._change_pick.cache_clear()
+    assert ka._change_pick(root, 'T')('d.md', 'T1') is None   # a failed pick: unknown
+    ka._change_pick.cache_clear()
 
 
 def test_lander_red_accepts_a_reusable_area(monkeypatch):
@@ -411,23 +418,27 @@ def test_area_main_changed_under_the_branch_is_not_yet_run(kit_env, git_kit):
 
     def commit(files):
         for f, txt in files.items():
+            if txt is None:
+                os.remove(osp.join(kc, f))
+                continue
             with open(osp.join(kc, f), 'w', encoding='utf-8') as fh:
                 fh.write(txt)
         g('add', '-A'), g('commit', '-qm', 'x', '--no-verify')
         return g('rev-parse', 'HEAD')
-    base = commit({lib + 'zz_rate.py': fn('rate', 2), lib + 'zz_count.py': fn('count', 3), lib + 'zz_other.py': fn('other', 1),
+    base = commit({lib + 'zz_rate.py': fn('rate', 2), lib + 'zz_count.py': fn('count', 3), lib + 'zz_other.py': fn('other', 1), 'kitlib/tests/zz_shared.py': 'A = 1\n',
                    'kitlib/tests/bossy_tests/test_zz_sum.py': 'def test_total():\n    from bossy.lib import (zz_rate,\n                           zz_count)\n    assert zz_count.zz_count() + zz_rate.zz_rate() <= 6\n',
-                   'kitlib/tests/bossy_tests/test_zz_other.py': 'def test_other():\n    from bossy.lib import zz_other\n    assert zz_other.zz_other()\n'})
+                   'kitlib/tests/bossy_tests/test_zz_other.py': 'def test_other():\n    # zz_shared.py\n    from bossy.lib import zz_other\n    assert zz_other.zz_other()\n'})
     head = commit({lib + 'zz_rate.py': fn('rate', 3)})
     row = {'tree': g('rev-parse', 'HEAD^{tree}'), 'sha': head, 'clean': True, 'branch': 'kit/b', 'areas': {'zz-sum': 'pass'}, 'at': 't'}
     fa, kept = {lib + 'zz_rate.py': ['zz-sum']}, [{'branch': 'kit/b', 'head': head, 'files': [lib + 'zz_rate.py']}]
-    for f, red in (('zz_other.py', []), ('zz_count.py', ['zz-sum'])):   # main's change elsewhere keeps the pass; one that reaches the area does not
+    for f, txt, red in ((lib + 'zz_other.py', fn('other', 4), []), (lib + 'zz_count.py', fn('count', 4), ['zz-sum']),   # main's change elsewhere keeps the pass; one that reaches the area does not
+                        (lib + 'zz_count.py', None, ['zz-sum']), ('kitlib/tests/zz_shared.py', 'A = 2\n', ['zz-sum'])):   # nor a deleted file or shared test setup
         g('checkout', '-q', '-B', 'm', base)
-        g('update-ref', 'refs/remotes/origin/main', commit({lib + f: fn(f[3:-3], 4)}))
+        g('update-ref', 'refs/remotes/origin/main', commit({f: txt}))
         g('checkout', '-q', '-B', 'b', head), g('rebase', '-q', 'origin/main')
         tree = g('rev-parse', 'HEAD^{tree}')
         assert ka._red_areas(kc, ['zz-sum'], fa, tree, recs=[row]) == red, f
-        assert ka._red_areas(kc, ['zz-sum'], {**fa, lib + f: []}, tree, recs=[row]) == red, f   # both sides changed the file: the branch's map is not all of it
+        assert ka._red_areas(kc, ['zz-sum'], {**fa, f: []}, tree, recs=[row]) == red, f   # both sides changed the file: the branch's map is not all of it
         assert lt.train_reuse(kc, kept, ['zz-sum'], fa, [row]) == (red, {} if red else {'kit/b': ['zz-sum']}), f   # the author's run of a head on an older main
     assert ka.main_touched(kc, '0' * 40, ['a']) == {'a'} and ka.main_touched(kc, g('rev-parse', 'HEAD'), ['a']) == set()   # unknown head: all; on the newest main: none
 
