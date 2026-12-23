@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L17-74 steps · L77-349 user · L352-398 ui login"""
+Sections: L17-76 steps · L79-353 user · L356-402 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -56,8 +56,10 @@ def user_step(step, vars_, target, as_, tenant):
 
 
 def _gaps(step, vars_):
-    """The {names} in a step's path that have no value yet."""
-    return [k for k in re.findall(r'\{(\w+)\}', str(step.get('path') or '')) if vars_.get(k) is None]
+    """The {names} in a step's path, body or set that have no value yet (a body may send a known name as null)."""
+    names = lambda v: re.findall(r'\{(\w+)\}', v if isinstance(v, str) else json.dumps(v or {}))
+    return list(dict.fromkeys([k for k in names(str(step.get('path') or '')) if vars_.get(k) is None]
+                              + [k for f in ('body', 'set') for k in names(step.get(f)) if k not in vars_]))
 
 
 def _find(steps, vars_, target, as_, tenant):
@@ -151,8 +153,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     except (LookupError, NotImplementedError):
         lp = [None, None]
     vars_ = {'login': name, 'tenant': tenant, 'run': run, 'role': role, 'password': str(lp[1]) if lp[1] else new_test_password()}
-    for k, v in ((made.get(name) or {}).get('ids') or {}).items():
-        vars_[k] = v
+    if mk and not mk.get('deactivated') and str(mk.get('tenant') or '') == tenant:   # else another account's ids
+        vars_.update(mk.get('ids') or {})
     vars_['email'] = expand(rc.get('email') or '{login}@example.invalid', vars_)
     if action == 'reset':
         return _reset(rc, t, target, name, as_, tenant, vars_, role or str((made.get(name) or {}).get('role') or ''))
@@ -276,6 +278,8 @@ def _forget(tf, t, target, name):
             return 1
         pair = (tt.get('users') or {}).get(name)
         ref = str(pair[1]) if isinstance(pair, list) and len(pair) > 1 else ''
+        if not pair and 'created' in rows and secret_store() != 'file':   # deactivate dropped the row that named it
+            ref = f'secret:targets/{target}/{name}/password'
         for k in rows:
             tt[k].pop(name)
         empty = not any(tt.values())

@@ -154,6 +154,21 @@ def test_user_store_rows_off_and_forgotten(tmp_path, monkeypatch, capsys):
     assert run('deactivate', 'b') == 0 and sent[-1] == 'DELETE /u/7' and get()['t']['created']['b']['deactivated']
     assert run('forget', 'nobody') == 2 and run('forget', 'z', 'stray') == 0 and list(get()) == ['t'] and ops == [('delete', 'targets/stray/z/password')]
     assert get()['t']['users'] == {'shared': ['s', 'x']} and '/x' not in capsys.readouterr().out
+    monkeypatch.setattr(users, 'secret_store', lambda: 'vault')   # deactivate dropped the row naming the secret: forget still deletes it
+    assert run('forget', 'b') == 0 and ops[-1] == ('delete', 'targets/t/b/password')
+    monkeypatch.setattr(users, 'secret_store', lambda: 'file')
+    old = {'tenant': 'd', 'ids': {'uid': 7}, 'deactivated': 'x'}
+    f.write_text(json.dumps({'targets': {'t': {'api': 'http://h', 'users': {}, 'created': {'c': old}}}}), encoding='utf-8')
+    recipe = {'name': 'r', 'roles': {'admin': {}}, 'create': [{'method': 'POST', 'path': '/u', 'save': {'uid': 'id'}}],
+              'deactivate': [{'method': 'POST', 'path': '/off', 'body': {'id': '{uid}'}}]}
+    monkeypatch.setattr(users, 'user_recipe', lambda target: recipe)
+    there[:] = [{'login': 'c'}]
+    assert run('create', 'c', role='admin', tenant='e') == 0 and not get()['t']['created']['c']['ids']   # made again elsewhere: never the old account's id
+    recipe['deactivate'] = [{'method': 'POST', 'path': '/off', 'body': {'id': '{nope}'}}]
+    sent.clear()
+    with pytest.raises(cli.Stop):   # an unfilled name in a body is not sent either
+        run('deactivate', 'c')
+    assert not sent
 
 
 def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, monkeypatch):
