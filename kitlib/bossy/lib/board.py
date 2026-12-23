@@ -186,7 +186,7 @@ def _continue(hos, tok):
         if other and not units.adopt(ho, me.get('unit')):
             print(f"NOT CONTINUED: the handoff {ho.get('handoffBrief')} of {ho.get('agent')} stays open, its unit was not taken: do none of its work, tell the coordinator")
             return
-        work.end(ho, done=other)   # the old unit holds no worktree and no task now; before the mark: a cut between them asks once more, never loses it
+        work.end(ho, done=other)   # the old unit holds no worktree and no task now; before the mark: a cut between them leaves one open unit, this agent's, which is asked about
         _set(ho['_file'], continuedBy=tok, **({'takenOverBy': tok, 'takenOverAt': paths.kit_stamp()} if other else {}))   # its messages follow
         if other:
             units.adopt_tasks(ho, me)

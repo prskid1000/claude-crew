@@ -3,7 +3,7 @@ until it is answered: a second session or crash adds what it finds, never a seco
 Usage: bossy.py start -Ask <id> (the questions) | -Ask <id> -Pick all|none|1,3 (his answer; start.py calls answer). Used by the session start, start.py, orphans.py, supervise.py.
 Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
-Sections: L16-58 units · L61-169 ask · L172-216 hold · L219-288 answer"""
+Sections: L16-58 units · L61-170 ask · L173-217 hold · L220-294 answer"""
 import json, re, time
 import os.path as osp
 
@@ -72,8 +72,9 @@ def _save(o):
     decide._save(paths.kit_path('decisions', create=True), o)
 
 
-def refresh(hours=168, us=None):
-    """The open ask with today's units (made when a crash cut something nobody was asked about), or None; us: units() read just now."""
+def refresh(hours=168, us=None, seen=None):
+    """The open ask with today's units (made when a crash cut something nobody was asked about), or None; us: units() read a moment ago, when the asks
+    named the keys `seen`: what another process added since stays."""
     with _lock():
         asks, us = _asks(), units(hours) if us is None else us
         o = next((a for a in asks if a['status'] == 'pending'), None)
@@ -82,7 +83,7 @@ def refresh(hours=168, us=None):
         recent = max(util.now().timestamp() - hours * 3600, first - 24 * 3600)   # param-ok: what was cut a day before the install's first ask is left to start -List
         new = [u for u in us if u['key'] not in known and (t := util.parse_at(u['at'])) and t.timestamp() > recent]
         live = {u['key'] for u in us}
-        moved = [u for u in (o or {}).get('units') or [] if bool(u.get('gone')) != (u['key'] not in live)]
+        moved = [u for u in (o or {}).get('units') or [] if bool(u.get('gone')) != (u['key'] not in live) and (seen is None or u['key'] in seen)]
         for u in moved:
             u['gone'] = u['key'] not in live   # finished, started or stopped since
         if new:
@@ -108,7 +109,7 @@ def drop_finished(seconds, hours=168):
     from bossy.lib import start
     us, t0 = units(hours), time.monotonic()
     refresh(hours, us)
-    live = {u['key'] for u in us}
+    live, seen = {u['key'] for u in us}, {u['key'] for a in _asks() for u in a['units']}
     todo = sorted((u for a in _asks() for u in a['units'] if u['key'] in live), key=lambda u: str(u.get('checked') or ''))   # what an earlier check did not reach comes first
     if got := start.finished(todo, seconds, hours) if todo else {}:
         with _lock():
@@ -118,7 +119,7 @@ def drop_finished(seconds, hours=168):
                         u.update(checked=paths.kit_stamp(), **({'done': True} if got[u['key']] else {}))
                     _save(a)
     us = [u for u in us if not got.get(u['key'])] if time.monotonic() - t0 < 10 else units(hours)   # param-ok: a long check: work may have started since
-    return refresh(hours, us), us
+    return refresh(hours, us, seen), us
 
 
 def _open(o):
@@ -133,10 +134,10 @@ def _name(u):
     return f"{u['what'][:60]} ({' '.join(x for x in (u['run'], u['agent']) if x)})"
 
 
-def questions(o):
-    """AskUserQuestion calls of at most 4 questions with 2-4 options each: All first, every task pickable."""
+def questions(o, us):
+    """AskUserQuestion calls for these units, at most 4 questions with 2-4 options each: All first, every task pickable."""
     opts = [{'label': 'All (Recommended)', 'description': 'Every task listed here goes on'}, {'label': 'None', 'description': 'Nothing starts; each stays listed: bossy.py start -List'}] \
-        + [{'label': f"{u['n']}: {u['what'].split(' · ')[-1][:60]}", 'description': f"{' '.join(x for x in (u['run'], u['agent']) if x)}: {u['what']}"[:200]} for u in _open(o)]
+        + [{'label': f"{u['n']}: {u['what'].split(' · ')[-1][:60]}", 'description': f"{' '.join(x for x in (u['run'], u['agent']) if x)}: {u['what']}"[:200]} for u in us]
     pages = [opts[i:i + 4] for i in range(0, len(opts), 4)]
     if len(pages[-1]) == 1:
         pages[-1].append({'label': 'None of these', 'description': 'This one stays listed'})
@@ -229,10 +230,15 @@ def answer(ask, pick='', word='', wait=0, max_seconds=150):
             return 1
         us = _open(o)
         if o['status'] == 'pending' and not pick:
+            more, us = len(us), [u for u in us if u.get('checked')]
+            if more > len(us):
+                print(f'{more - len(us)} more not checked against host and tracker yet, not asked here: run this again')
+            if not us:
+                return 0
             for u in us:
                 u['shown'] = True
             _save(o)
-            for q in questions(o):
+            for q in questions(o, us):
                 print(f'AskUserQuestion({json.dumps(q, ensure_ascii=False)})')
             print(f"one ask, all questions above (All picked: skip the rest); then bossy.py start -Ask {ask} -Pick all | none | <numbers, e.g. 1,3> -Word \"<his words>\"")
             return 0

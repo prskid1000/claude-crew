@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-204 area · L207-265 run · L268-477 finished · L480-492 state · L495-630 resume · L633-727 start"""
+Sections: L17-227 area · L230-291 run · L294-512 finished · L515-527 state · L530-665 resume · L668-762 start"""
 import datetime, glob, json, os, re, select, socket, sys, threading, time
 import os.path as osp
 
@@ -15,10 +15,15 @@ _ONCE = {}   # per start: one call per task, comment, MR
 
 
 # ---- area: state = least done item; failed call = unknown
+_CHECK = threading.local()   # finished's thread has a memo of its own: it may outlive its time limit
+
+
 def _once(key, get):
-    if key not in _ONCE:
-        _ONCE[key] = get()
-    return _ONCE[key]
+    memo = getattr(_CHECK, 'once', None)
+    memo = _ONCE if memo is None else memo
+    if key not in memo:
+        memo[key] = get()
+    return memo[key]
 
 
 def _sure(fn):
@@ -66,9 +71,26 @@ def online(host_name=None, ms=5000, port=None):
             s.close()
 
 
+def _recent_mrs(t):
+    """A task's MRs without a search per task: each repo's newest 100 and all its open ones (more than one page of them: that repo's full search)."""
+    from _kit import host
+    from bossy.lib import track
+    out, rx = list(track.find_task_mrs(t, recent=True) or []), re.compile(rf'(?i){re.escape(config.conf().tracker_tag)}{re.escape(t)}(?![a-z0-9])')
+    for r in config.conf().tracker_repos or []:
+        if p := track.proj_path(r):
+            rows = _once(f'{p}#open', lambda p=p: _sure(lambda: host.invoke('mr.list', {'repo': p, 'state': 'opened', 'per_page': 100}) or []))
+            if rows[1]:
+                host.FAILS += 1   # the memo hides it from the caller's _sure
+            if len(rows[0]) >= 100:   # param-ok: per_page above
+                out += track.find_task_mrs(t, [r]) or []
+            out += [f"{r}!{m['iid']}" for m in rows[0] if m and m.get('iid') and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
+    return list(dict.fromkeys(out))
+
+
 def area_state(ag, stored=(), wts=(), since=None, others=(), reported=(), recent=False):
     """Reconstruct each item's done steps from MRs, tracker status, and testing doc state (excluding MRs created before `since`);
-    sure: host and tracker answered every question; recent: a task's MRs from one list per repo, no search per task."""
+    sure: host and tracker answered every question; unmerged: every open MR but a
+    sibling's, whatever else is left out here; recent: a task's MRs from lists per repo, no search per task."""
     from _kit import host, tracker
     txt = f"{ag.get('items') or ''} {ag.get('note') or ''}"
     tasks, c, fail = util.item_tasks(ag.get('items')), {}, False
@@ -100,7 +122,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=(), recent
                 add(p, x.get('iid'), 'branch')
             fail = fail or bad
         for t in tasks:
-            refs, bad = _once(f'{t}#mrs', lambda: _sure(lambda: list(track.find_task_mrs(t, **({'recent': True} if recent else {})) or [])))
+            refs, bad = _once(f'{t}#mrs', lambda: _sure(lambda: _recent_mrs(t) if recent else list(track.find_task_mrs(t) or [])))
             fail = fail or bad
             for r in refs:
                 m = re.match(r'^(?P<r>.+)!(?P<n>\d+)$', str(r))
@@ -124,6 +146,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=(), recent
             m['pin'] = bool(m['branch'] and util.has(m['branch'], b))
             return m['pin'] or bool(m['branch'] and not b and not util.has(m['branch'], others))
         return m['by'] in ('pin', 'branch') or not m['branch'] or util.has(m['branch'], b) or (not b and not util.has(m['branch'], others))
+    open_ = [m['ref'] for m in mrs if m['state'] == 'opened' and not (m['branch'] and util.has(m['branch'], others))]
     mrs = [m for m in mrs if keep(m)]
     t0 = util.parse_at(since)   # offsets: host UTC, launches local
     mrs = [m for m in mrs if m['state'] != 'closed' and (m['pin'] or not t0 or not m['created'] or util.parse_at(m['created']) >= t0 - datetime.timedelta(minutes=10))]   # param-ok: clock slack, MR opened just before the run
@@ -182,7 +205,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=(), recent
     area = (sorted(items, key=lambda i: _STATES.index(i['state']))[0]['state'] if items else '') or 'start'
     allm = {m['ref'].lower(): m for i in items for m in i['mrs']}
     return {'state': area, 'skip': [s for s in _STEPS if items and not [i for i in items if s not in i['done']]], 'items': items,
-            'sure': bool(items) and not blind, 'mrs': [allm[k] for k in sorted(allm)], 'loop': _loop_state(items, wts, reg)}
+            'sure': bool(items) and not blind, 'unmerged': open_, 'mrs': [allm[k] for k in sorted(allm)], 'loop': _loop_state(items, wts, reg)}
 
 
 def _loop_state(items, wts, tracked):
@@ -226,6 +249,8 @@ def _area_dirs(ag, board, ck, ours):
         b = proc.git_out(ds[k], 'branch', '--show-current')
         if b and (not at or [t for t in at if re.search(rf'(?i)(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])', b)]):
             out.append({'dir': ds[k], 'branch': b})
+        elif not b and ((r := util.git('status', '--porcelain', cwd=ds[k])).code or r.out.strip() or any(osp.isdir(osp.join(ds[k], proc.git_out(ds[k], 'rev-parse', '--git-path', x) or '-')) for x in ('rebase-merge', 'rebase-apply'))):
+            out.append({'dir': ds[k], 'branch': ''})   # cut inside a rebase, or unreadable: it may hold work; a clean idle slot does not
     return out
 
 
@@ -238,9 +263,9 @@ def _tree(w):
     d = w['dir']
     gd = proc.git_out(d, 'rev-parse', '--absolute-git-dir')
     tf = osp.join(gd, 'claude-target') if gd else ''
-    tg = _read1(tf) if tf and osp.exists(tf) else ''
+    tg, r = _read1(tf) if tf and osp.exists(tf) else '', util.git('status', '--porcelain', cwd=d)
     ahead = proc.git_out(d, 'rev-list', '--count', f'origin/{tg}..HEAD') if tg else '?'
-    return {**w, 'target': tg or '?', 'ahead': ahead, 'dirty': len([x for x in (util.git('status', '--porcelain', cwd=d).out or '').splitlines() if x]),
+    return {**w, 'target': tg or '?', 'ahead': ahead, 'read': r.code == 0, 'dirty': len([x for x in (r.out or '').splitlines() if x]),
             'unpushed': proc.git_out(d, 'rev-list', '--count', '@{u}..HEAD') or ahead,   # no upstream: every commit unpushed
             'last': proc.git_out(d, 'log', '-1', '--format=%h %cr %s'), 'head': proc.git_out(d, 'rev-parse', 'HEAD')}
 
@@ -257,27 +282,32 @@ def _areas(agents, board, lin, want=None, recent=False):
         ck = util.area_checkpoint(ag.get('id'), lin['runs']) or util.checkpoint(ag.get('id')) or {}
         ours = bool(ck) and (not ck.get('run') or ck.get('run') in lin['runs'])
         got.append((ag, ck, ours, _area_dirs(ag, board, ck, ours)))
-    for ix, (ag, ck, ours, dirs) in enumerate(got):
+    nth = {x: n for n, x in enumerate(want or ())}
+    for ix, (ag, ck, ours, dirs) in sorted(enumerate(got), key=lambda g: nth.get(g[1][0].get('id'), 0)):   # in the order of `want`
         if want is not None and ag.get('id') not in want:
             continue
         rep = [u for w in waves for m in ((jsonio.member(w, ag.get('id')) or {}).get('mrs') or []) for u in [m.get('url') if isinstance(m, dict) else None] if u]
-        mine, sib = [_tree(w) for w in dirs], [w['branch'] for j, g in enumerate(got) if j != ix for w in g[3]]
+        mine, sib = [_tree(w) for w in dirs], [w['branch'] for j, g in enumerate(got) if j != ix for w in g[3] if w['branch']]
         yield ag, ck, ours, mine, area_state(ag, _mrs_of(ck) if ours else [], mine, lin['since'], sib, rep, recent)
 
 
 # ---- finished: the one rule of start -List and the crash ask
 def is_finished(leaf, ag, ck, board, since, trees, st):
     """Whether an area's work is over: its checkpoint (ck: this run's) says so; else host and tracker answered, every dev step is done, no MR of
-    it is open, no tree holds work that no MR has, and the agent cut on it began before its tasks were done (after: a fix round)."""
+    it is open, no tree holds work that no MR has, and the agent cut on it began before its tasks were done (after: a fix round). since: the
+    newest launch, an earlier agent's end says nothing about it."""
+    from _kit import tracker
     if ck.get('done'):
         return True
-    if leaf not in ('buildy.js', 'devy') or not st['sure'] or st['state'] != 'done' or any(m['state'] == 'opened' for m in st['mrs']):   # only dev steps can be read there
+    if leaf not in ('buildy.js', 'devy') or not st['sure'] or st['state'] != 'done' or st['unmerged'] \
+            or not all(tracker.status_is(i['tracker'], ['promoted', 'inTest', 'closed']) for i in st['items']):   # only dev steps can be read there
         return False
-    if any(w['dirty'] or str(w['unpushed']) != '0' and w['head'] not in [m['sha'] for m in st['mrs']] for w in trees):   # a squash leaves the branch ahead
+    if any(not w['read'] or w['dirty'] or (str(w['unpushed']), str(w['ahead'])) != ('0', '0') and w['head'] not in [m['sha'] for m in st['mrs']] for w in trees):   # a squash leaves the branch ahead
         return False
-    row = max((b for b in board if b.get('agent') in (ag.get('id'), f"devy-{ag.get('id')}")), key=lambda b: str(b.get('beat') or ''), default={})
+    since = util.parse_at(since)
+    row = max((b for b in board if b.get('agent') in (ag.get('id'), f"devy-{ag.get('id')}") and not (since and (t := util.parse_at(b.get('joined'))) and t < since)), key=lambda b: str(b.get('beat') or ''), default={})
     over = bool(row.get('handoffBrief')) and not row.get('continuedBy')
-    if row.get('status') == 'left' and not row.get('crashed') and not over:
+    if row.get('status') == 'left' and not any(row.get(k) for k in ('crashed', 'paused', 'stopped')) and not over:
         return True   # its last agent ended by itself
     began = util.parse_at(row.get('beat' if over else 'joined')) if row else since
     reg = (jsonio.read_tracking() or {}).get('tasks') or {}
@@ -307,20 +337,25 @@ def finished(us, seconds, hours=168):
             if u['kind'] == 'run' and u['agent']:
                 areas.setdefault(u['run'], {})[u['agent']] = u['key']
         runs, wf_dirs = _runs(hours, lambda s: s['run'] in areas) if areas else ([], [])
-        for s in runs:
+        for u in us:   # its order: what an earlier check did not reach comes first, whatever kind it is
+            s = next((s for s in runs if s['run'] == u['run']), None) if u['kind'] == 'run' else None
+            if u['key'] in out:
+                continue
+            if not s:
+                out[u['key']] = u['kind'] != 'run' and solo(u, board)
+                if time.monotonic() > end:
+                    return
+                continue
             lin, want = lch.lineage(s, wf_dirs), areas[s['run']]
             rows = [b for b in board if b.get('run') in lin['runs']]
             for ag, ck, ours, trees, st in _areas(_agents(lch.run_args(s) or {}, rows), rows, lin, want, recent=True):
-                out[want[ag['id']]] = is_finished(s['leaf'], ag, ck if ours else {}, rows, lin['since'], trees, st)
+                out[want[ag['id']]] = is_finished(s['leaf'], ag, ck if ours else {}, rows, s['at'], trees, st)
                 if time.monotonic() > end:
                     return
-        for u in us:
-            if u['key'] not in out:
-                out[u['key']] = u['kind'] != 'run' and solo(u, board)
-            if time.monotonic() > end:
-                return
+            out.setdefault(u['key'], False)   # an area its run does not name
 
     def run():
+        _CHECK.once = {}
         try:
             read()
         except Exception as e:   # noqa: BLE001 (what it could not read counts as unfinished)
@@ -362,7 +397,7 @@ def _run_lines(s, wf_dirs, go, only=()):
     brief, resume, fin, agents = [], {}, [], _agents(a, board)
     want = [g.get('id') for g in agents if g.get('id') in (only or s.get('left') or [x.get('id') for x in agents])]
     for ag, ck, ours, mine, st in _areas(agents, board, lin):
-        if is_finished(s['leaf'], ag, ck if ours else {}, board, lin['since'], mine, st):
+        if is_finished(s['leaf'], ag, ck if ours else {}, board, s['at'], mine, st):
             fin.append(ag.get('id'))
         for w in mine:
             line = f"{ag.get('id')} {w['dir']}: branch {w['branch']} (target {w['target']}), {w['ahead']} commit(s) not on the target, {w['dirty']} uncommitted file(s); last: {w['last']}"
