@@ -1,4 +1,4 @@
-"""supervise resources (bossy/lib/supervise_resources.py): the untracked-MR WATCH (CI-only MRs need no task, failed changes re-asked, answers kept), the prior's foreign tag, no_mrs.
+"""supervise resources (bossy/lib/supervise_resources.py): the untracked-MR WATCH (CI-only MRs need no task, failed changes re-asked, answers kept), the prior's foreign tag, no_mrs, the split modules' re-exports.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-resources. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt, re
 
@@ -29,7 +29,7 @@ def untracked(kit_conf, monkeypatch):
             return {'changes': [{'new_path': '.gitlab-ci.yml' if str(p.get('n')) == '2' else 'src/a.ts'}]}
     _patch_all(monkeypatch, khost, 'invoke', invoke)
     monkeypatch.setattr(khost, 'host_project', lambda r, raw=False: r, raising=False)
-    st['flag'] = kitfn('bossy.lib.supervise_resources', 'untracked_mr_flag')
+    st['flag'] = kitfn('bossy.lib.supervise_flags', 'untracked_mr_flag')
     st['now'] = dt.datetime.now().astimezone()
     st['s'] = lambda: {'hostUser': {'at': str(st['now']), 'v': 'u'}}
     return st
@@ -97,7 +97,7 @@ def test_untracked_off_without_tracker(kit_conf, monkeypatch):
 
 def test_prior_foreign_tag(kit_conf):
     """tracker.branchTag: a tag-prefixed hit of its own task is no PRIOR; another task's is, unless a live brief names both."""
-    pf = kitfn('bossy.lib.supervise_resources', 'prior_foreign')
+    pf = kitfn('bossy.lib.supervise_flags', 'prior_foreign')
     kit_conf({'tracker': {'branchTag': 'CU-'}})
     own, other = {'task': 'abc1', 'reason': '', 'matched': [{'ref': 'f/CU-abc1-x'}]}, {'ref': 'f/CU-zzz9-y'}
     assert list(pf(own, [])) == [] and list(pf({**own, 'matched': [other]}, [])) == [other]
@@ -119,3 +119,13 @@ def test_no_mrs():
     r9 = {'mrs': [], 'done': ['T9'], 'worktrees': ['D:/w/x-web']}
     assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': {'done': False, 'mrs': ['web!12']}}}) is False
     assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
+
+
+def test_split_modules_reexport():   # KA8-73b R9 move: old supervise_resources callers reach the flags, shells, release and pause names
+    import importlib
+    from bossy.lib import supervise_resources as sr
+    for mod in ('bossy.lib.supervise_flags', 'bossy.lib.supervise_shells', 'bossy.lib.release_cleanup', 'bossy.lib.pause'):
+        m = importlib.import_module(mod)
+        assert all(getattr(sr, n) is getattr(m, n) for n in sr._MOVED[mod]), mod
+    from bossy.lib.supervise_resources import release_agent, start_pause   # from-import reaches them too
+    assert release_agent.__module__ == 'bossy.lib.release_cleanup' and start_pause.__module__ == 'bossy.lib.pause'
