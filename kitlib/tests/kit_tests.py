@@ -952,8 +952,8 @@ def _run(argv, out):
                 out(p if p.startswith('failed area log not') else f'failed area log: {p}')
     except Exception as e:
         out(f'kit-tests: logs not written: {type(e).__name__}: {e}')
-    if cov and not stopped and proc.returncode in (0, 1):   # -x or a pytest crash: a half run would replace whole areas' map rows
-        for d in [*covs, cov]:   # the cut run's hits first: this run's areas replace its half ones
+    if not stopped and proc.returncode in (0, 1):   # -x or a pytest crash: a half run would replace whole areas' map rows
+        for d in filter(None, [*covs, cov]):   # the cut run's hits first: this run's areas replace its half ones
             cov_build(d, tree, out)
     if fails:
         out(f'pytest temp kept {FAIL_TEMP_HOURS} h: {rt}')
