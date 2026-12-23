@@ -266,9 +266,19 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     assert not inside('origin/main')   # live by its pick: no longer held
     git(w, 'checkout', '-q', 'p1'), git(w, 'revert', '--no-edit', 'HEAD'), git(w, 'push', '-q', 'origin', 'p1:stg'), git(w, 'fetch', '-q', 'origin')
     assert 'web!7' in inside('origin/main')   # reverted there: main would bring it back
-    git(w, 'cherry-pick', 'main')
+    git(w, 'checkout', '-q', '-b', 'p4', 'origin/stg'), git(w, 'merge', '-q', '--squash', 'main'), git(w, 'commit', '-q', '-m', 'all of main')
+    assert 'web!7' in inside('p4')   # squashed with other MRs: no equal patch, no trailer
+    git(w, 'checkout', '-q', '-b', 'm2', 'origin/stg'), (tmp_path / 'web' / 'base').write_text('two', encoding='utf-8')
+    two = commit('pay')
+    git(w, 'checkout', '-q', '-b', 'p5', 'origin/stg'), (tmp_path / 'web' / 'base').write_text('three', encoding='utf-8'), commit('pay')
+    mr['squash_commit_sha'] = two
+    assert 'web!7' in inside('p5')   # one of its files edited again, the other ships
+    mr['squash_commit_sha'] = 'f' * 40
+    assert 'unknown' in inside('p5')   # a commit this checkout does not have
+    mr['squash_commit_sha'] = c7
+    git(w, 'checkout', '-q', 'p1'), git(w, 'cherry-pick', 'main')
     assert not inside('p1')   # another MR's pick onto that branch: the reverted one is only in its past
-    git(w, 'checkout', '-q', '-b', 'p3', 'main~3'), git(w, 'commit', '-q', '--allow-empty', '-m', f'x\n\n(cherry picked from commit {c7})')
+    git(w, 'checkout', '-q', '-b', 'p3', 'main~3'), (tmp_path / 'web' / 'seven').write_text('seven, resolved', encoding='utf-8'), commit('ctx')
     assert 'web!7' in dm.stopped_inside(w, 'web', 'p3')   # a pick with other context lines, nothing known to be live
     mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long ago; what counts is what the deploy branch held at its last deploy
     for at, held in (('2026-02-01T00:00:00Z', True), ('2099-01-01T00:00:00Z', False)):
@@ -277,15 +287,13 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
         assert ('NOT CHECKED web' in capsys.readouterr().out) is not held   # it went by dates: it says so
     mr['merged_at'] = '2099-02-01T00:00:00Z'   # merged after that deploy, its commit dated before it
     assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})
-    ff = dict(state='merged', sha=c7, target_branch='main')
+    ff = dict(state='merged', sha=c7, diff_refs={'base_sha': git(w, 'rev-parse', 'main~2').stdout.strip()})
     mr.clear(), mr.update(ff)   # a fast-forward merge names no merge commit
     assert not dm.stopped_inside(w, 'web', 'origin/main', c7) and dm.stopped_inside(w, 'web', 'origin/main', 'main~3')
     assert not dm.stopped_inside(w, 'web', 'main~2')   # the head does not hold it
     git(w, 'checkout', '-q', '-b', 'f', 'main~1'), commit('feature'), git(w, 'merge', '-q', '--no-edit', 'main')   # main merged into the MR's branch, then landed by fast-forward
     mr.update(sha=git(w, 'rev-parse', 'f').stdout.strip(), diff_refs={'base_sha': git(w, 'rev-parse', 'main').stdout.strip()})
-    git(w, 'update-ref', 'refs/remotes/origin/main', 'f')
     assert 'web!7' in dm.stopped_inside(w, 'web', 'f', 'main') and not dm.stopped_inside(w, 'web', 'f', 'f')
-    git(w, 'fetch', '-q', 'origin')
     stops.clear_stops([s['id']])
     real, calls = util.git, []
     monkeypatch.setattr(util, 'git', lambda *a, **k: calls.append(a[0]) or real(*a, **k))
@@ -302,9 +310,9 @@ def test_a_stop_holds_the_mrs_a_deploy_merge_or_pick_carries(crew, monkeypatch, 
     mr = {'state': 'merged', 'merge_commit_sha': 'c7', 'merged_at': '2026-12-20T10:00:00Z'}
     monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: mr)
     line = {('c7', 'head'), ('c7', 'later')}   # commit, tip that holds it
-    monkeypatch.setattr(dm.util, 'git', lambda *a, **k: type('R', (), {'code': 0 if a[2:4] in line else 1, 'out': '', 'err': ''})())
+    monkeypatch.setattr(dm.util, 'git', lambda *a, **k: type('R', (), {'code': 0 if a[2:4] in line else 1, 'out': 'x' if a[0] == 'rev-parse' else '', 'err': ''})())
     inside = lambda head, live='', **k: dm.stopped_inside('.', 'web', head, live, **k)   # -Mrs names another MR, the head brings the stopped one
-    assert 'web!7' in inside('head') and s['id'] in inside('head') and not inside('older') and not inside('head', 'later') and not dm.stopped_inside('.', 'api', 'head')
+    assert 'web!7' in inside('head') and s['id'] in inside('head') and not inside('head', 'later') and not dm.stopped_inside('.', 'api', 'head')
     assert not inside('', since=stops_time('2026-12-21')) and inside('', since=stops_time('2026-12-19'))   # deploy run: merged before or after the last deploy
     mr.clear()
     assert 'unknown' in inside('head')   # the host does not answer

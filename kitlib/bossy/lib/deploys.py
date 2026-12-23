@@ -417,7 +417,7 @@ def _stopped_in(r, d):
     head, last = str(deployed._head(r, d) or ''), util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
     live = util.git('rev-list', '-1', '--first-parent', f'--before={last.isoformat()}', head, cwd=r['checkout']).out.strip() if last and head else ''   # what this branch held at the last deploy
     why = stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, live, since=last)
-    if last and not why:   # judged by dates: the target does not say which commit it runs
+    if last and not why and stopped_inside(r.get('checkout') or '.', str(r.get('name')), head):   # passed by dates only: the target does not say which commit it runs
         print(f"NOT CHECKED {r.get('name')} -> {d.get('target')}: a stop is open; if the deploy branch was rebuilt, or a merge pushed late, since the last deploy ({last:%Y-%m-%d %H:%M}), stopped work may be in this deploy: compare by hand")
     return why
 
