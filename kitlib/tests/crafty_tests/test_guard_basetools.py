@@ -109,6 +109,23 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
               'grep -f a.py b.py d/x.py', 'cat a.py b.py big.txt | sh; cat big.txt &',
               'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st'):
         assert 'base-tool' in str(run(c)), c   # private files, an unknown path, an exit code that decides, a consumer: denied as before
+    held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
+            '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',
+            'F=a.py; for F in e/.env; do cat $F; done', 'ls -d * $(cat e/.env)', "find e -name '.e*' | xargs cat", "find s -name '*.json' | xargs grep KEY",
+            'cat a.py | cat - e/.env', 'ls *.py | cat - e/.env', 'grep -n def a.py b.py | cat - e/.env', 'cat a.py; /bin/rm b.py',
+            'cat a.py; \\rm b.py', 'cat a.py; command rm b.py', 'cat a.py; timeout 5 rm b.py', 'cat a.py; { rm b.py; }', "cat a.py; bash -c 'rm -rf d'",
+            'cat a.py; sh -c "git push origin x"', 'cat a.py; echo d | xargs -n 1 rm', 'cat a.py; python "C:/my kit/bossy.py" deploy merge',
+            "cat a.py; bash -c 'python bossy.py deploy merge -To st'", 'cat a.py; /usr/bin/kubectl delete pod x', 'cat a.py; npm publish', "cat a.py; eval 'rm -rf d'",
+            "bash -c 'python kitlib/tests/kit_tests.py --area x'", "bash -c 'python bossy.py deploy watch -Env st'", "timeout 600 bash -c 'aws s3 sync a s3://b'",
+            "timeout 600 bash -c 'git push origin x'", 'timeout 600 npm publish', '{ cat big.txt; } > out.txt', 'for f in 1; do cat big.txt; done > out.txt',
+            '{ cat big.txt\n} | python x.py', "X=$(cd d; find . -name '*.py'); echo $X", "for f in $(cd d; find . -name '*.py'); do echo $f; done",
+            '{ grep -rn zzz big.txt d; } && echo found', 'head -c 5M big.txt', 'head -n 5k big.txt', 'head -qn 5000 big.txt', 'head --lines 5000 big.txt',
+            'for i in $(seq 900); do cat a.py; done', 'cat big.txt | head -5 | cat big.txt', 'grep -rn zzz d big.txt;\n[ $? = 0 ] && echo found',
+            '{ grep -rn zzz d big.txt; } && echo found', 'cat big.txt | cat - s/kit.local.json', 'head --l=5000 big.txt',
+            'crafty.py gate -Cmd "python kit_tests.py --area x"', 'cat skills/pokey/targets.local.jso[^x] a.py']   # revy 2026-12-23: globs, groups, loops, wrappers and quoted scripts that slipped through
+    for c in held:
+        got = run(c)
+        assert 'base-tool' in str(got) and (isinstance(got, str) or c.startswith('head ') and ' | head -n 200 ' in got['rewrite']), (c, got)   # an unclear count: cut
     assert run('make x', timeout=600000)['set'] == {'timeout': 120000} and run('timeout 300 make x')['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run('./gradlew build', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
     for c in ('python kit_tests.py --area x', 'python bossy.py deploy watch -Env st'):

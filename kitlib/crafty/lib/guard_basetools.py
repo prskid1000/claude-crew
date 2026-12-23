@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-426 base tools · L429-615 small reads · L618-1020 check"""
+Sections: L16-54 edits · L57-426 base tools · L429-635 small reads · L638-1041 check"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -431,9 +431,23 @@ _VIEW = {'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'sort', 'uniq', 'cut', 
 _PRIVATE = re.compile(r'(^|[._-])local\.\w+$|\.local\.|^\.env|^\.netrc$|^\.npmrc$|^\.pypirc$|credential|secret|\.(pem|key|pfx|p12|jks|keystore)$|^id_[a-z0-9]+$', re.I)
 
 # a call that also deploys, pushes, deletes, stops a process, runs SQL or a cloud / test-run command keeps every deny it had: never run on a reworked read
-_ACTS = re.compile(r'(?i)(?:^|[;&|(`\n]|\b(?:do|then|else|xargs|sudo|exec)\s)\s*(?:\w+=\S*\s+)*(?:rm|rmdir|del|unlink|shred|kill|pkill|taskkill|aws|gcloud|az|kubectl|helm|terraform|docker|ssh|scp|'   # arch-ok: matches typed commands, runs none
-                   r'mysql\w*|mariadb\S*|psql|sqlcmd)(?:\.exe)?\s|\bgit\b[^;&|\n]*\s(?:push|reset|clean|stash|rebase)\b|\bbranch\s+-D\b|\bbossy\.py\S*\s+(?:deploy|land)\b|'
-                   r'kit_tests\.py|\s-delete\b|\b(?:gh|glab)\b[^;&|\n]*\s(?:merge|delete)\b')
+_RUN = r'(?:(?:do|then|else|if|elif|while|until|!|\{|command|builtin|env|nohup|time|timeout|sudo|exec|eval|xargs)\s+(?:-\S+\s+|\d+\w?\s+|\w+=\S*\s+)*)*'
+_ACTS = re.compile(r'(?i)(?:^|[;&|(`\n"\'])\s*(?:\w+=\S*\s+)*' + _RUN + r'[\\"\']*(?:[^\s;&|"\']*[\\/])?(?:rm|rmdir|del|unlink|shred|truncate|remove-item|kill|pkill|taskkill|aws|gcloud|az|kubectl|helm|terraform|'   # arch-ok: matches typed commands, runs none
+                   r'docker|ssh|scp|rclone|mysql\w*|mariadb\S*|psql|sqlcmd)(?:\.exe)?["\']?(?=\s|$)|\bgit\b[^;&|\n]*\s(?:push|reset|clean|stash|rebase|restore|checkout)\b|\b(?:branch|tag)\s+(?:-d|--delete)\b|'
+                   r'\bbossy\.py\S*\s+(?:-\S+\s+)*(?:deploy|land)\b|kit_tests\.py|\s-delete\b|\brmtree\b|\b(?:npm|yarn|pnpm)\s+publish\b|\s-X\s*DELETE\b|\b(?:gh|glab)\b[^;&|\n]*\s(?:merge|delete)\b')
+# grouping, substitution, loops, conditions, input redirects, a second cd: what a read names, how often it runs and who takes its output are unclear
+_COMPOUND = re.compile(r'[(){}`]|<|(?:^|[;&|\n])\s*(?:!|if|then|elif|else|for|while|until|case|do|function|exec|eval|read|shopt|trap)\b')
+
+
+def _plain(raw):
+    """True: simple statements only, any cd first."""
+    t = _QUOTED.sub('""', re.sub(r'\\[()]', '', raw))
+    return not _COMPOUND.search(t) and not re.search(rf'(?i)[;&|\n]\s*(?:{CD_WORDS}|popd|pop-location)(?=\s|$)', t)
+
+
+def _viewed(rest):
+    """Every later stage only views its input: no xargs / env before it, no file of its own."""
+    return all(g['leaf'] in _VIEW and g['at'] == 0 and len(read_args(g)[0]) <= (g['leaf'] in ('grep', 'egrep', 'fgrep', 'tr')) for g in rest)
 
 
 def _private(fs):
@@ -451,10 +465,12 @@ def _files(words, cwd, raw, walk=None):
     out, seen = [], 0
     for x in words:
         x = drive_path(_var_path(x.strip('\'"'), raw))
-        if re.search(r'[$`{}~\\]|::', x if os.name != 'nt' else x.replace('\\', '/')):
+        if re.search(r'[$`{}~\\]|::|\[[\^:\[]', x if os.name != 'nt' else x.replace('\\', '/')):
             return None
         x = os.path.abspath(x if is_rooted(x) else os.path.join(cwd, x))
         hits = glob.glob(x, include_hidden=True)[:5001] if re.search(r'[*?\[]', x) else [x]
+        if not hits:
+            return None
         for h in hits:
             if not os.path.isdir(h):
                 out.append(h)
@@ -479,6 +495,8 @@ def _read_size(p, files, script, raw):
     opts = [x for x in p['args'] if re.match(r'^[-+]', x)]
     opt, total = ' '.join(x for x in p['args'] if x not in files), 0
     n, c = re.search(r'(?:^|\s)(?:-n\s*|--lines=|-)(\d+)(?!\S)', opt), re.search(r'(?:^|\s)(?:-c\s*|--bytes=)(\d+)(?!\S)', opt)
+    if p['leaf'] in ('head', 'tail') and not re.fullmatch(r'(\s*(-n\s*\d+|-\d+|-c\s*\d+|--(lines|bytes)=\d+|-[qv])(?!\S))*\s*', ' '.join(x for x in bash_words(_REDIR.sub(' ', p['text']))[p['at'] + 1:] if x not in read_args(p)[0])):
+        return None
     if p['leaf'] == 'sed':
         if set(opts) - {'-n', '-ne', '-e', '-E', '-nE', '-s'} or not re.fullmatch(r'\s*\d+(,\d+)?p(\s*;\s*\d+(,\d+)?p)*[\s;]*', script):
             return None
@@ -524,7 +542,7 @@ def _cut(raw, pipe, lines):
     if len(ms) != 1 or re.search(r'pipefail|PIPESTATUS|\bset\s+-|\btrap\b|<<', raw):
         return None
     pre, post = raw[:ms[0].start()], raw[ms[0].end():]
-    if re.search(r'(\b(if|elif|while|until)\s*|!\s*|[(`]\s*|\w=)$', pre) or not re.match(r'[ \t]*(;(?!;)|\r?\n|$)', post) or re.match(r'[ \t]*[;\n][^;\n]*\$\?', post):
+    if re.search(r'(\b(if|elif|while|until)\s*|!\s*|[(`]\s*|\w=)$', pre) or not re.match(r'[ \t]*(;(?!;)|\r?\n|$)', post) or re.match(r'[;\s]*[^;\n]*\$\?', post):
         return None
     return f'{raw[:ms[0].end()]} | head -n {lines} | head -c {git_cap_chars()}{post}'
 
@@ -537,16 +555,18 @@ def _small_read(p, rest, pipe, files, script, cwd, raw, fits):
     kit = os.path.abspath(paths.KIT_DIR).lower() + os.sep
     if p['leaf'] in ('cat', 'less', 'more', 'nl') and any(f.lower().startswith(kit) and _KIT_RX.search(f) for f in fs):
         return None   # a kit script is run, not read
+    if not _viewed(rest):
+        return None
     size = _read_size(p, fs, script, raw)
     if any(g['leaf'] == 'wc' or g['leaf'] in ('head', 'tail') and _git_limited(g) for g in rest) or size is not None and fits(size):
         return ''
-    return _cut(raw, pipe, git_cap()) if all(g['leaf'] in _VIEW for g in rest) else None
+    return _cut(raw, pipe, git_cap()) if _viewed(rest) else None
 
 
 def _small_grep(p, rest, pipe, cwd, raw):
     """As _small_read, for a grep of files the guard can name (a folder: every file walked, none private)."""
     av, words, inc, deep, pat, i = p['args'], [], [], False, None, 0
-    if p['leaf'] not in ('grep', 'egrep', 'fgrep') or not all(g['leaf'] in _VIEW for g in rest) or _REDIR.search(_QUOTED.sub('""', p['text']).replace('2>&1', '').replace('2>/dev/null', '')):
+    if p['leaf'] not in ('grep', 'egrep', 'fgrep') or not _viewed(rest) or _REDIR.search(_QUOTED.sub('""', p['text']).replace('2>&1', '').replace('2>/dev/null', '')):
         return None
     av = bash_words(re.sub(r'\s2>(&1|/dev/null)', ' ', p['text']))[p['at'] + 1:]
     while i < len(av):
@@ -559,7 +579,7 @@ def _small_grep(p, rest, pipe, cwd, raw):
             inc.append(m.group(1).strip('\'"'))
         elif re.match(r'^--exclude(-dir)?=', x):
             pass
-        elif re.match(r'^-[a-zA-Z]*[fRz]|^--(?!color|line-number|ignore-case|count|files-with|only|word|fixed|extended|no-messages|no-filename|with-filename|recursive)', x):
+        elif re.match(r'^-[a-zA-Z]*[defRz]|^--(?!color|line-number|ignore-case|count|files-with|only|word|fixed|extended|no-messages|no-filename|with-filename|recursive)', x):
             return None   # a pattern file, followed links
         elif x.startswith('-') and len(x) > 1:
             deep = deep or bool(re.match(r'^-[a-zA-Z]*r|^--recursive', x))
@@ -581,7 +601,7 @@ def _small_grep(p, rest, pipe, cwd, raw):
 
 def _small_list(p, rest, pipe, cwd, raw):
     """As _small_read, for ls and find by name (names only, no file is opened): never from a folder above several repos or above the workspace."""
-    if not all(g['leaf'] in _VIEW for g in rest) or p['leaf'] not in ('ls', 'dir', 'find') or [x for x in p['args'] if re.match(r'^-(f(print|ls)|exec|ok|delete)', x)]:
+    if not _viewed(rest) or p['leaf'] not in ('ls', 'dir', 'find') or [x for x in p['args'] if re.match(r'^-(f(print|ls)|exec|ok|delete)', x)]:
         return None
     limited = any(g['leaf'] == 'wc' or g['leaf'] in ('head', 'tail') and _git_limited(g) for g in rest)
     deep = p['leaf'] == 'find' or bool([x for x in p['args'] if re.match(r'^-[a-zA-Z]*R|^--recursive', x)])
@@ -629,7 +649,8 @@ def check_base_tools(a, verb=None):
     bash = tool == 'Bash'
     notes, hit = [], {'deny': None}
     bypass = bash and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions'   # a rewrite prompts in any other mode: the deny there
-    acts = bool(_ACTS.search(_QUOTED.sub(lambda q: q.group(0) if not re.search(r'\s', q.group(0)) else '""', raw)))
+    acts = bool(_ACTS.search(_QUOTED.sub(lambda q: q.group(0) if not re.search(r'\s', q.group(0)) or re.search(r'(?i)(?:\s-\w*c|-command|-cmd|\beval|\bpy(?:thon[\d.]*)?(?:\s+-X\s+\S+)?)\s+$', raw[:q.start()]) else '""', raw)))
+    plain = _plain(raw)
     cuts, new, shown = [], {}, [0]   # cut commands, changed input fields, bytes the free reads print
 
     def fits(n):
@@ -638,7 +659,7 @@ def check_base_tools(a, verb=None):
 
     def free(cls, got, pipe):
         """True: got (_small_*) lets this pipeline run, as typed or cut."""
-        if acts:
+        if acts or not plain:
             return False
         if got and bypass:
             cuts.append((pipe, got))
