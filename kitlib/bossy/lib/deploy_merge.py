@@ -7,7 +7,7 @@ Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Ex
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
 Sections: L19-363 helpers · L366-658 merge · L661-775 mr · L778-878 pick · L881-927 resume"""
-import glob, os.path as osp, re, time
+import collections, glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
 from bossy.lib import util
