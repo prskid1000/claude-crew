@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-440 helpers · L443-646 reads · L649-1121 writes · L1124-1234 prior ·
-  L1237-1246 moved
+Sections: L35-84 hooks · L87-169 setup · L172-440 helpers · L443-646 reads · L649-1165 writes · L1168-1278 prior ·
+  L1281-1290 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1119,6 +1119,50 @@ def add_attachment(task_id, path, text=''):
     if not tr_can('attach'):
         return add_comment(task_id, f'{text} (file {osp.basename(path)} kept with the run: the tracker takes no attachments)'.strip())
     return tr_a('attach', {'id': task_id, 'file': path, 'text': text, 'leaf': osp.basename(path)})
+
+
+_FULL_RX = r'(?i)\b413\b|storage|quota|too large|exceed|size limit|limit (?:reached|exceeded)'
+
+
+def _drive_link(task_id, path, kind):
+    """The file on Drive (devtools evidence --type gdocs) -> (url, why); only under reports.share domain:<d>."""
+    from .paths import KITLIB
+    from .proc import python_exe, run_exe
+    sh, leaf, kind = str(setting('reports.share', '') or ''), osp.basename(path), kind.removeprefix('comment-')   # comment-code: the 'code' key
+    if not re.match(r'^domain:.', sh, re.I):
+        return '', f"reports.share is '{sh or 'anyone (default)'}', Drive files are shared only to the org domain (ASK set reports.share domain:<org domain>)"
+    try:
+        r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'{kind} {task_id}', osp.abspath(path), '--type', 'gdocs',   # param-ok: hang bound
+                                   '--key', f'{task_id}:{kind}'] + (['--dry-run'] if DRY else []), timeout=300)
+        dv = (str(r.out or '') + str(r.err or '')).strip()
+        url = str((((json.loads(dv.splitlines()[-1]).get('files') or {}).get(leaf)) or {}).get('link') or '')
+    except Exception as e:
+        return '', f'Drive upload failed: {tr_short(str(e))}'
+    return (url, '') if url else ('', f'Drive upload failed: {tr_short(dv)}')
+
+
+def attach_or_link(task_id, path, text='', kind='comment', link='', native=True):
+    """The one attach route: the tracker's attachment, else Drive + a comment with its link, else a comment naming why
+    and link (the run folder or doc); the comment is always posted -> {'how': attached | drive | text, 'out', 'why'}."""
+    if not osp.isfile(path):
+        raise FileNotFoundError(f'tracker: no such file {path}')
+    leaf, why, m = osp.basename(path), 'the tracker takes no attachments', ''
+    if native and tr_can('attach'):
+        try:
+            return {'how': 'attached', 'out': add_attachment(task_id, path, text), 'why': ''}
+        except Exception as e:
+            m = tr_short(str(e))
+            why = 'tracker storage full or file too large' if re.search(_FULL_RX, m) else 'the tracker refused the attachment'
+    elif not native:
+        why = 'docs.codeSink drive'
+    url, dwhy = _drive_link(task_id, path, kind)
+    if native or not url:   # a Drive-only sink that reached Drive is no warning
+        print(f"WARN tracker attach: {leaf} not attached to {task_id} ({why}{': ' + m if m else ''}){'' if url else '; ' + dwhy}: "
+              f"{'Drive link' if url else 'text'} comment posted", file=sys.stderr)
+    if url:
+        return {'how': 'drive', 'out': add_comment(task_id, f"{text + ' ' if text else ''}[{leaf}]({url})", kind), 'why': why}
+    tail = f'{leaf} could not be attached ({why})' + (f': {link}' if link else ': kept with the run')
+    return {'how': 'text', 'out': add_comment(task_id, f"{text}\n\n{tail}".strip(), kind), 'why': f'{why}; {dwhy}'}
 
 
 # ---- prior: check before creating (reuse an existing task, branch, MR or doc)

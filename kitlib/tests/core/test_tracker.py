@@ -374,6 +374,22 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     rows = ti.tracker_files('T1', save=True)
     assert [bool(r['file']) for r in rows] == [False, True] and 'HTTP 200 text/html' in rows[0]['why']   # a sign-in page is never kept
     assert (tv._tracker(['files']), tv._tracker(['files', 'T1', '-Save'])) == (2, 1)
+    from types import SimpleNamespace
+    from _kit import proc
+    f, posts = tmp_path / 'r.html', []   # attach_or_link: attached, else Drive + its link, else the text comment; the comment always posts
+    f.write_text('x')
+    monkeypatch.setattr(T, 'tr_can', lambda c: True)
+    monkeypatch.setattr(T, 'setting', lambda k, d=None: 'domain:x.org')
+    monkeypatch.setattr(T, 'add_comment', lambda i, t, k='comment': posts.append(t) or 'c1')
+    monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': 'a1')
+    assert T.attach_or_link('T1', str(f), 'QA')['how'] == 'attached' and not posts
+    monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': (_ for _ in ()).throw(RuntimeError('HTTP 413: storage limit reached')))
+    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='{"files": {"r.html": {"link": "https://d/1"}}}', err=''))
+    r = T.attach_or_link('T1', str(f), 'QA')
+    assert (r['how'], posts[-1]) == ('drive', 'QA [r.html](https://d/1)') and 'storage full' in r['why']
+    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: 1 / 0)
+    r = T.attach_or_link('T1', str(f), 'QA', link='https://run/doc')
+    assert (r['how'], posts[-1]) == ('text', 'QA\n\nr.html could not be attached (tracker storage full or file too large): https://run/doc') and 'division by zero' in r['why']
 
 
 def test_tracker_wait_exits_on_status_or_cap(tr, capsys, monkeypatch):   # tracker wait: 0 at a wanted status, 4 at -MaxMinutes
