@@ -1424,7 +1424,7 @@ adapters.register('guard', 'secrets', {'check': check_secrets})
 
 # ---- private files, moved: a step that gives a private file, or a folder holding one, another name (`mv e z; grep -r KEY z`). Runs after every
 # check of private_command and only adds a refusal. Plain forms only; a text, script or tree over a cap here is let through: the checks above stand.
-_MV_TEXT, _MV_CODE, _MV_NAMES, _MV_DIRS = 8000, 10000, 2000, 150   # characters of a command and of a script; names and folders looked at
+_MV_TEXT, _MV_CODE, _MV_NAMES, _MV_DIRS = 8000, 8000, 2000, 150  # characters of a command and of a script; names and folders looked at
 _MV_SAID = re.compile(r'''(?i)(?<![\w.-])(?:mv|move|ren|rename|ln|mklink|xcopy|mi|rni|ni|(?:move|rename|new)-item)(?:\.exe)?["']?\s|\.py\b|\bshutil\b|\bos\.(?:rename|replace|link|symlink)|\.(?:rename|replace|symlink_to|hardlink_to)\(''')   # ref-ok: typed commands; arch-ok: typed commands
 _MV_LOOK = re.compile(_MV_SAID.pattern.replace(r'|\.py\b', '') + r'|\b(?:cd|pushd|popd|chdir|sl|set-location|eval|cmd|(?:ba|z|da)?sh|pwsh|powershell|py|python[\d.]*)(?:\.exe)?["\']?\s')   # the stages looked at; ref-ok: typed commands
 _MV_SETS = re.compile(r"""(?<![\w$.-])\$?(?:env:)?\w+(?:\+?=|[ \t]+=[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|()"']+)""")
@@ -1443,7 +1443,7 @@ def _private_moved(raw, cwd):
         roots = [re.escape(kit) + '/', re.escape(os.path.dirname(kit)) + r'/\.kit-worktrees/[^/\s]+/'] + ([r'(?<=[\s"\'])'] if at == kit.lower() else [])
         if not _MV_SAID.search(re.sub(rf"(?i)(?:{'|'.join(roots)})kitlib/\w+/\w+\.py", ' ', raw)):
             return ''
-    ctx = {'stores': {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}, 'names': _MV_NAMES, 'dirs': _MV_DIRS, 'steps': 200, 'code': 12000, 'git': 1}
+    ctx = {'stores': {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}, 'names': _MV_NAMES, 'dirs': _MV_DIRS, 'steps': 200, 'code': 10000, 'git': 1}
     try:
         return _mv_shell(raw, [os.path.abspath(cwd)], ctx, 0)
     except (OSError, ValueError, SyntaxError, RecursionError, MemoryError):
@@ -1463,7 +1463,7 @@ def _mv_held(word, at, ctx):
     for b in at:
         if ctx['names'] <= 0:
             break
-        ctx['names'] -= 20   # a look that finds nothing costs something too
+        ctx['names'] -= 400 if re.search(r'[*?]', word) else 20   # a look that finds nothing costs something too
         left = [ctx['names']]
         found = (_expand(_mv_full(word, b), left, False) or [])[:64] if re.search(r'[*?]', word) else [_mv_full(word, b)]
         ctx['names'] = left[0]
