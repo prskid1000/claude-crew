@@ -27,26 +27,32 @@ def _row(pid, parent, name, cmd='', age_min=540):
 
 
 def test_process_cleanups_end_orphans_only(monkeypatch):
-    """Both cleanups on real-shaped rows: an orphan goes, a claude window's process never (its chain of live parents, a live agent's folder)."""
+    """Both cleanups on real-shaped rows: an orphan goes, one that a running claude window may own never."""
     import psutil
     from _kit import os_, paths
     from bossy.lib import storage
     from crafty.lib import wt_pool
     db = lambda who: f'"C:/my sql/mysqld.exe" --no-defaults "--datadir=D:/w/{paths.MAP['runtimeDir']}/work/agents/{who}/data" --port=1'
-    procs = [_row(10, 2, 'claude.exe', age_min=600), _row(11, 10, 'bash.exe'), _row(12, 11, 'git.exe', 'git fetch'), _row(13, 11, 'mysqld.exe', db('devy-1')),   # a window: 10 > 11 > 12, 13
+    procs = [_row(10, 2, 'claude.exe', age_min=300), _row(11, 10, 'bash.exe', age_min=200), _row(12, 11, 'git.exe', 'git fetch', 200), _row(13, 11, 'mysqld.exe', db('devy-1'), 200),   # a window: 10 > 11 > 12, 13
+             _row(14, 998, 'git.exe', 'git fetch', 200), _row(15, 998, 'mysqld.exe', db('no-row'), 200),   # its shell 998 exited
              _row(20, 999, 'git.exe', 'git push'), _row(21, 999, 'git.exe', 'git gc', 1), _row(22, 999, 'node.exe'), _row(23, 24, 'glab.exe', 'glab mr'), _row(24, 1, 'bash.exe', age_min=5),   # 24: a pid reused later
-             _row(30, 999, 'mysqld.exe', db('devy-2')), _row(31, 30, 'mysqld.exe', db('devy-2')), _row(32, 999, 'mysqld.exe', db('devy-9')), _row(33, 999, 'mysqld.exe', '--datadir=D:/prod/data')]
+             _row(30, 999, 'mysqld.exe', db('devy-2')), _row(31, 30, 'mysqld.exe', db('devy-2')), _row(32, 999, 'mysqld.exe', db('devy-9')), _row(33, 999, 'mysqld.exe', '--datadir=D:/prod/data'),
+             _row(34, 30, 'mysqld.exe', db('devy-9'), 700), dict(_row(35, 30, 'mysqld.exe', db('devy-2')), Created=None)]   # 34: older than 30, its launcher had that pid before; 35: no start time
     ended = []
     monkeypatch.setattr(os_, 'sys_procs', lambda *a, **k: procs)
     monkeypatch.setattr(os_, 'stop_process', ended.append)
     monkeypatch.setattr(storage.util, 'fparam', lambda k, *a: 10)
-    monkeypatch.setattr(storage.proc, 'pid_alive', lambda pid, start=None: pid != 31 and start is not None)   # 31: its pid was reused since the scan
+    monkeypatch.setattr(storage.proc, 'pid_alive', lambda pid, start=None: pid != 31)   # 31: its pid was reused since the scan
     monkeypatch.setattr(wt_pool, 'live_rows', lambda: [{'agent': 'devy-9'}])
     monkeypatch.delenv('KIT_KEEP_DAEMONS', raising=False)
     monkeypatch.setattr(storage, 'IS_WIN', True)
-    monkeypatch.setattr(psutil, 'Process', lambda pid: types.SimpleNamespace(status=lambda: psutil.STATUS_STOPPED))   # every process suspended
+    asked = []
+    monkeypatch.setattr(psutil, 'Process', lambda pid: types.SimpleNamespace(status=lambda: asked.append(pid) or (psutil.STATUS_RUNNING if asked.count(23) > 2 else psutil.STATUS_STOPPED)))
+    monkeypatch.setattr(storage.time, 'sleep', lambda s: None)
     assert [x.split(' (')[0] for x in storage.stop_suspended_orphans(dry_run=True)] == [f'would stop suspended orphan pid {i}' for i in (20, 23)] and not ended
-    assert len(storage.stop_suspended_orphans()) == 2 and ended == [20, 23]
+    assert len(storage.stop_suspended_orphans()) == 1 and ended == [20]   # 23 runs again at the second look
     ended.clear()
     assert 'pid 30+31 ' in storage.stop_scratch_orphans(dry_run=True)[0] and not ended
     assert len(storage.stop_scratch_orphans()) == 1 and ended == [30]
+    procs.append(_row(16, 2, 'claude.exe', age_min=900))   # a window of the orphans' time: it may own them
+    assert storage.stop_scratch_orphans() == storage.stop_suspended_orphans() == []
