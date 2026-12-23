@@ -1,8 +1,8 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L17-29 mask · L32-41 log_file · L44-77 who · L80-95 write_log · L101-121 _append_nt · L124-137 append_line ·
-  L140-156 read_log"""
+Sections: L17-29 mask · L32-41 log_file · L44-50 claim_holds · L53-83 who · L86-101 write_log · L107-127 _append_nt ·
+  L130-143 append_line · L146-162 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 
@@ -41,6 +41,15 @@ def log_file(stream, day=None, create=False):
     return p
 
 
+def claim_holds(claim, folder):
+    """True: folder is at or in the claimed worktree. A relative claim holds nothing (it would be read against this caller's cwd), nor does the
+    main checkout or a folder above it: every agent's shell starts there."""
+    if not osp.isabs(str(claim or '')) or not folder:
+        return False
+    c, d, main = (osp.normcase(osp.abspath(str(x))).rstrip('\\/') + os.sep for x in (claim, folder, main_clone()))
+    return d.startswith(c) and not main.startswith(c)
+
+
 def who(named=None):
     """Resolve caller {run, agent, task} metadata from verb flags, board session entry, or KIT_* env vars."""
     n = {str(k).lower(): v for k, v in (named or {}).items()}
@@ -54,9 +63,6 @@ def who(named=None):
             b = None
     d = str(n.get('dir') or n.get('worktree') or '')
     if not b and not w['agent'] and d and osp.isdir(bd):
-        d = osp.normcase(osp.abspath(d)).rstrip('\\/') + os.sep
-        # whole folders only, and never a relative claim: '.' read against this caller's cwd named one agent for every job
-        holds = lambda x: osp.isabs(str(x)) and d.startswith(osp.normcase(osp.abspath(str(x))).rstrip('\\/') + os.sep)
         for name in os.listdir(bd):
             p = osp.join(bd, name)
             if not name.endswith('.json') or time.time() - osp.getmtime(p) > 86400:
@@ -66,7 +72,7 @@ def who(named=None):
                     e = json.load(fh)
             except (OSError, ValueError):
                 continue
-            if e.get('status') != 'left' and any(holds(x) for x in e.get('worktrees') or []):
+            if e.get('status') != 'left' and any(claim_holds(x, d) for x in e.get('worktrees') or []):
                 b = e
                 break
     if b:

@@ -347,14 +347,20 @@ def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, caps
     from _kit import net
     from _kit.proc import ExeResult
     from bossy.lib import deploys
+    from pokey.lib import deployed
     kit_conf({'repos': [{'name': 'svc', 'deploys': [
-        {'target': 'a', 'command': {'restart': 'x'}}, {'target': 'b', 'branch': 'stg', 'job': 'j', 'command': {'restart': 'x'}}, {'target': 'c', 'command': {'deploy': 'x'}}]}]})
-    for r, code, word in ((ExeResult(1, '', 'unit not found'), 1, 'FAILED'), (ExeResult(0, 'ok', ''), None, 'RESTARTED')):
-        monkeypatch.setattr(net, 'net_exe', lambda x, a=(), r=r, **k: r)
-        for t in 'ab':
-            assert deploys.deploy_restart([t]) == code
+        {'target': 'a', 'command': {'restart': 'x'}}, {'target': 'b', 'branch': 'stg', 'job': 'j', 'command': {'restart': 'x'}}, {'target': 'c', 'command': {'deploy': 'x'}},
+        {'target': 'e', 'awsStack': 's', 'ecsService': 'ecs'}]}]})
+    runs = []
+    for r, code, word in ((ExeResult(-1, 'unit not found', '', timed_out=True), 1, 'FAILED'), (ExeResult(1, '', 'unit not found'), 1, 'FAILED'), (ExeResult(0, 'ok', ''), None, 'RESTARTED')):
+        monkeypatch.setattr(net, 'net_exe', lambda x, a=(), r=r, **k: runs.append(x) or r)
+        monkeypatch.setattr(deployed, 'which', lambda x: x)
+        monkeypatch.setattr(deployed, 'run_exe', lambda *a, r=r, **k: r)
+        for t in 'abe':
+            runs.clear()
+            assert deploys.deploy_restart([t]) == code and len(runs) == (t != 'e')   # once: a slow restart is never run again
             o = capsys.readouterr().out
-            assert o.startswith(word) and ('unit not found' in o) == (code == 1), o
+            assert o.startswith(word) and ('unit not found' in o or 'exit -1' in o) == (code == 1), o
     assert deploys.deploy_restart(['c']) == 2 and 'RESTARTED' not in capsys.readouterr().out   # no restart line: nothing ran
 
 

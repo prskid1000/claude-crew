@@ -218,7 +218,7 @@ trigger: owner (default: a person says deploy &lt;env&gt;) / ask (one batched as
 | `deploy.sessionHours` | 12 | number h | Age after which used deploy word no longer serves its own deploy (record or rollback ends it sooner); higher = longer |
 | `deploy.ssh.key` |  | any | Personal private key file for SSH deploys when target sets none; ~ = home |
 | `deploy.ssh.manager` |  | any | Remote service manager when target sets none: systemd, docker, pm2, custom |
-| `deploy.sshDeployTimeoutSec` | 900 | number s | Limit for one ssh deployCmd or command.deploy; past it deploy reports failed or timed out; higher = slow deploys finish |
+| `deploy.sshDeployTimeoutSec` | 900 | number s | Limit for one ssh deployCmd, command.deploy or command.restart; past it the verb reports failed or timed out; higher = slow deploys finish |
 | `deploy.sshTimeoutSec` | 30 | number s | Limit for one ssh call to host (deployed checks, ssh deploys); higher = slow hosts can answer |
 | `deploy.trigger` | "owner" | string | Who starts deploys: owner = only person's 'deploy <env>'; ask = one batched ask per env, its yes is word (mode) |
 | `deploy.triggers` | {} | map | Standing deploy word: env or repo set to auto needs no person's ask; covers <key>-* envs; beats deploy.trigger for its targets |

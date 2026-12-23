@@ -60,7 +60,7 @@ def loop_passed(row):
 
 def owner_passed(ev):
     """Loop evidence 'PASS owner word: <their words>': it holds for any head; the two words elsewhere in the text do not."""
-    return bool(re.search(r'(?i)\bPASS\W+owner word\b', ev or ''))
+    return bool(re.search(r'(?i)\bPASS owner word\s*:\s*\S', ev or ''))
 
 
 # ---- verb: step rows, the resume brief

@@ -281,7 +281,7 @@ def run_command(kind, commands, verb, a):
         logging.warning('%s (command): no commands.%s in kit.local.json', kind, verb)
         return None
     t = split_command(line, a)
-    once = verb == 'deploy'   # its output is the script's own: a refused health check is no proof that nothing ran
+    once = verb in ('deploy', 'restart')   # its output is the script's own: a refused health check is no proof that nothing ran
     from .params import param
     r = net_exe(t[0], t[1:], limit=int(param('deploy.sshDeployTimeoutSec'))) if once else retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish', verb, re.I)))
     if r.code:
