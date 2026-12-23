@@ -388,6 +388,67 @@ def test_finalize_publish_name_stays_on_finalize():
     assert all(getattr(finalize, n) is getattr(finalize_publish, n) for n in finalize._MOVED['pokey.lib.finalize_publish'])
 
 
+def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
+    """_publish: evidence map, report url, one result per subtask (close, failed testing + kids, owner ask, late merge, kept new defect), indexes; a re-run keeps closed records; -NoTracker posts nothing."""
+    from types import SimpleNamespace
+    from _kit import config, host, jsonio, tracker
+    from pokey.lib import common, finalize_publish as fp, prepare
+    d = tmp_path / 'T1'
+    os.makedirs(d / 'evidence')
+    (d / 'evidence' / 'T1-C1_01.png').write_bytes(b'x')
+    (d / 'results.json').write_text('{}', encoding='utf-8')
+    calls, real = [], config.setting
+    over = {'qa.holdCauses': ['access'], 'process.qaResult.newDefect': 'none', 'tracker.list': 'L'}
+    monkeypatch.setattr(config, 'setting', lambda k, dv=None: over.get(k, real(k, dv)))
+    monkeypatch.setattr(config, 'conf', lambda: SimpleNamespace(tracker_type='none'))
+    monkeypatch.setattr(fp, 'take_lock', lambda *a: lambda: None)
+    monkeypatch.setattr(fp, 'step_on', lambda k: True)
+    ev = json.dumps({'folderId': 'F1', 'folderLink': 'FL', 'label': 'Drive', 'files': {'T1-C1_01.png': {'id': 'f1', 'link': 'L1'}}})
+    monkeypatch.setattr(fp, 'py_run', lambda *a: (calls.append(a[1]), (0, [ev] if a[1] == 'evidence' else ['https://doc/1'], []))[1])
+    monkeypatch.setattr(tracker, 'set_status', lambda i, st, *a: calls.append(f'{i}={st}') or 'ok')
+    monkeypatch.setattr(tracker, 'set_comment', lambda i, k, t: calls.append(f'comment {i}'))
+    monkeypatch.setattr(tracker, 'clear_memo', lambda i: None)
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'subtasks': [{'id': 'K1', 'status': 'inTest'}, {'id': 'K2', 'status': 'open'}]})
+    monkeypatch.setattr(tracker, 'status_is', lambda st, ks: st in ks)
+    monkeypatch.setattr(common, 'kit_cmd', lambda *a: (0, ['DECISION', 'dec-1']))
+    monkeypatch.setattr(common, 'task_doc_link', lambda t: False)
+    monkeypatch.setattr(jsonio, 'read_tracking', lambda: {})
+    monkeypatch.setattr(jsonio, 'update_task_index', lambda t, fn: calls.append(f'index {t}'))
+    monkeypatch.setattr(prepare, 'deploy_records', lambda: [])
+    monkeypatch.setattr(host, 'host_project', lambda rp, raw=False: rp)
+    monkeypatch.setattr(host, 'invoke', lambda verb, a: {'merged_at': '2999-01-01T00:00:00+00:00'})
+    checks = [{'id': 'C1', 'subtask_id': 'S1', 'result': 'PASS', 'evidence': ['T1-C1_01.png']}, {'id': 'C2', 'subtask_id': 'S2', 'result': 'FAIL', 'defect': 'own'},
+              {'id': 'C3', 'subtask_id': 'S3', 'result': 'NOT_TESTED', 'cause': 'access', 'observed': 'no login'}, {'id': 'C4', 'subtask_id': 'S4', 'result': 'PASS'},
+              {'id': 'C5', 'subtask_id': 'S5', 'result': 'FAIL', 'defect': 'new', 'signature': 'a.ts:1', 'verify': 'FAIL again'}]
+    item = {'code': 'T1', 'subtasks': [{'id': 'S1'}, {'id': 'S2'}, {'id': 'S3'}, {'id': 'S4', 'mrs': 'g/a!1'}, {'id': 'S5'}]}
+    run = {'title': 'r', 'target': 't', 'items': [item]}
+    x = {'d': str(d), 'code': 'T1', 'item': item, 'res': {'checks': checks}, 'run': run, 'run_dir': str(tmp_path), 'rtype': 'md', 'title': 'r', 'date': 'd1',
+         'run_key': 'r-T1', 'pub_key': 'r:T1', 'h_doc': False}
+    files = [{'path': str(d / 'evidence' / 'T1-C1_01.png'), 'name': 'T1-C1_01.png', 'dir': str(d / 'evidence')}]
+    pub = lambda no_tracker=False, force=False: fp._publish(x, files, [], {}, no_tracker, force)
+    out = pub()
+    row = lambda r: (r['id'], r['closed'], r['failedTesting'], r.get('keptOpen', ''), r.get('decision'), r['late'])
+    assert (out['doc'], out['folderId'], out['files'], out['watch']) == ('https://doc/1', 'F1', {'T1-C1_01.png': {'id': 'f1', 'link': 'L1'}}, [])
+    assert [row(r) for r in out['subtasks']] == [
+        ('S1', True, False, '', None, []), ('S2', False, True, '', None, []),
+        ('S3', False, False, '1 check(s) not tested, no developer can fix: C3  (access): no login. Status kept, the owner decides', 'DECISION dec-1', []),
+        ('S4', False, False, 'status unchanged: g/a!1 merged after this run started (a newer fix round): retest after their deploy', None, ['g/a!1']),
+        ('S5', True, False, '', None, [])]
+    assert calls == ['evidence', 'doc', 'comment S1', 'S1=closed', 'comment S2', 'S2=failedTesting', 'K1=failedTesting', 'comment S3', 'comment S4', 'comment S5', 'S5=closed',
+                     'index S1', 'index S2', 'index S3', 'index S4', 'index S5']
+    assert json.loads((tmp_path / 'index.json').read_text(encoding='utf-8'))['items']['T1']['tasks'] == ['S1', 'S2', 'S3', 'S4', 'S5'] and json.loads((d / 'finalize.json').read_text(encoding='utf-8')) == out
+    calls.clear()
+    idx = ['index S1', 'index S2', 'index S3', 'index S4', 'index S5']
+    assert [row(r) for r in pub()['subtasks']] == [row(r) for r in out['subtasks']] and calls == ['evidence'] + idx   # a re-run: closed / failed kept, the rest re-resolved, no comment, the doc kept
+    calls.clear()
+    assert all(r['noTracker'] for r in pub(no_tracker=True, force=True)['subtasks']) and calls == ['evidence', 'doc'] + idx
+    over['process.qaResult.newDefect'] = 'items'   # recorded: its QA finding Item keeps the task open
+    monkeypatch.setattr(fp, 'file_findings', lambda st, df, done, save, a: calls.append(a['fmt'](df[0], 'QA1')) or {'items': ['QA1'], 'bugs': ['B-1'], 'missing': []})
+    r5 = pub(force=True)['subtasks'][4]
+    assert (r5['findings'], r5['bug'], r5['keptOpen']) == (['QA1'], 'B-1', 'QA findings QA1 are open Items on it: supervise ACT -> bugbrief fix wave, then a retest')
+    assert '### QA1 — \n**Steps:** check T1 C5: \n\n**Saw:** \n\n**Independent re-test:** FAIL again\n\n**Evidence:** none\n' in calls   # the finding text bugbrief parses
+
+
 def test_finalize_bug_needs_an_ask_unless_top_level():
     """A [Bug] with no ask is refused unless it is top-level (finalize files another feature's defect with top=True)."""
     from _kit import tracker

@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-420 publish"""
+Sections: L16-486 publish"""
 import contextlib, datetime as dt, getpass, json, os, os.path as osp, re, sys
 
 from _kit import paths
@@ -15,124 +15,138 @@ from pokey.lib.report import EVIDENCE_EXT, nt_question, nt_reasons, ps as s, rep
 
 # ---- publish: 1 evidence upload, 2 report, 3 tracker per subtask (result rule, SKILL.md step 5), 4 indexes
 def _publish(x, files, v_changed, tr, no_tracker, force):
-    from _kit import tracker
-    from _kit.config import conf, setting, vocab
-    from _kit.jsonio import read_state, update_task_index, write_state
-    from _kit.locks import locked
-    from _kit.markdown import md_link
-    from _kit.os_ import new_temp_file
-    from _kit.markdown import format_doc
-    from pokey.lib.common import kind_prefix, kit_cmd, mem, task_doc_link
-    d, code, item, res, run, run_dir, rtype, title, date = (x[k] for k in ('d', 'code', 'item', 'res', 'run', 'run_dir', 'rtype', 'title', 'date'))
-    leaf, run_key, tt = osp.basename(run_dir), x['run_key'], conf().tracker_type
-    fin = f'{d}/finalize.json'
-    prev = read_json(fin) if osp.exists(fin) and not force else None
-    prev = prev if isinstance(prev, dict) else {}
-    tester = s(run.get('tester')) or getpass.getuser()
-    target = s(item.get('target') or run.get('target'))
+    p = _Publish(x, tr, no_tracker, force)
+    p.upload_evidence(files, v_changed)
+    p.write_report()
+    return p.post_results()
 
-    def try_say(fn, what):
+
+def _cnt(arr, k):
+    return len([c for c in arr if eq(c.get('result'), k)])
+
+
+def _known_bug(c):
+    return bool(s(c.get('knownBug')).strip())
+
+
+class _Publish:
+    """One item's publish: the run item, its evidence map, report url and tracker settings, shared by the steps below."""
+
+    def __init__(self, x, tr, no_tracker, force):
+        from _kit.config import conf
+        self.x, self.tr, self.no_tracker, self.force = x, tr, no_tracker, force
+        self.d, self.code, self.item, self.res, self.run, self.run_dir, self.rtype, self.title, self.date = (
+            x[k] for k in ('d', 'code', 'item', 'res', 'run', 'run_dir', 'rtype', 'title', 'date'))
+        self.leaf, self.run_key, self.tt = osp.basename(self.run_dir), x['run_key'], conf().tracker_type
+        self.fin = f'{self.d}/finalize.json'
+        prev = read_json(self.fin) if osp.exists(self.fin) and not force else None
+        self.prev = prev if isinstance(prev, dict) else {}
+        self.tester = s(self.run.get('tester')) or getpass.getuser()
+        self.target = s(self.item.get('target') or self.run.get('target'))
+
+    def try_say(self, fn, what):
         try:
             return fn()
         except Exception as e:
-            warn(f'tracker ({tt}): {what} failed: {e}')
+            warn(f'tracker ({self.tt}): {what} failed: {e}')
             return None
-    # 1. evidence: report type host (gdocs: Drive) or the run folder; folder per run item, never the task's dev-loop folder
-    map_ = {'folderId': prev.get('folderId'), 'folderLink': prev.get('folderLink'), 'files': {}, 'local': False, 'label': None}
-    if prev.get('folderId'):
-        map_['files'] = {k: v for k, v in (prev.get('files') or {}).items() if k not in v_changed}
-    ea = ['evidence', f'{title} {code} - test evidence ({date})', '--type', rtype, '--key', f'{run_key}:evidence']
-    ea += ['--parent', s(run['driveParent'])] if run.get('driveParent') else []
-    ea += ['--folder', s(prev['folderId'])] if prev.get('folderId') else []
-    lf = new_temp_file('.txt')   # 80+ long paths broke the command-line limit
-    with open(lf, 'w', encoding='utf-8') as h:
-        h.write(''.join(f['path'] + '\n' for f in files if not map_['files'].get(f['name'])))
-    try:
-        ev_rc, ev, ev_err = py_run(tool('devtools'), *ea, '--files-from', lf)
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(lf)
-    for ln in ev_err:
-        print(ln, file=sys.stderr)
-    if ev_rc:
-        raise RuntimeError(f"evidence upload ({rtype}) failed (exit {ev_rc}): {' | '.join((ev_err + ev)[-4:])} - nothing was published")
-    try:
-        evj = json.loads('\n'.join(ev))
-    except ValueError:
-        evj = None
-    evj = evj if isinstance(evj, dict) else {}
-    if evj.get('folderId'):
-        map_.update(folderId=evj['folderId'], label=evj.get('label'))
-        if evj.get('folderLink'):
-            map_['folderLink'] = evj['folderLink']
-        map_['files'].update(evj.get('files') or {})
-    else:
-        map_ = {'folderId': None, 'folderLink': d, 'files': {f['name']: {'id': None, 'link': f"{f['dir']}/{f['name']}", 'path': f['path']} for f in files},
-                'local': True, 'label': 'Run folder'}
-    # 2. report
-    checks = L(res.get('checks'))
-    cnt = lambda arr, k: len([c for c in arr if eq(c.get('result'), k)])
-    guide_url = (item.get('guideUrl') or (f"https://docs.google.com/document/d/{item['guideId']}/edit" if item.get('guideId') and rtype == 'gdocs' else None)
-                 or item.get('guideFile') or None)
-    missing = [f"{s(c.get('id'))}: {s(e)}" for c in checks for e in L(c.get('evidence')) if e and not map_['files'].get(s(e)) and re.match(EVIDENCE_EXT, osp.splitext(s(e))[1], re.I)]
-    if missing:
-        raise RuntimeError(f"{code}: {len(missing)} evidence file(s) cited but not uploaded - nothing was published: {'; '.join(missing)}. Check the upload output above, then re-run.")
-    with open(f'{d}/report.html', 'w', encoding='utf-8', newline='') as h:
-        h.write(s(report_html(title, code, item, res, map_, run, tester, date, guide_url)) + '\n')
-    cells = {}
-    md = report_md(title, code, item, res, map_, run, tester, date, guide_url, cells=cells, d=d)
-    with open(f'{d}/report.md', 'w', encoding='utf-8', newline='') as h:
-        h.write(md + '\n')
-    pd = s(prev.get('doc'))
-    if re.match(r'^https?://', pd, re.I) and '/d//' not in pd and s(prev.get('report')) in ('', rtype):
-        doc_url = pd   # a re-run keeps the posted report
-    elif not step_on('steps.test.report'):   # off on every route (testy, a direct finalize): report.md stays in the run folder, nothing published
-        doc_url = ''
-    else:   # human testing doc: per-row results + '<env> run'; else the report by key
-        if x['h_doc']:
+
+    # ---- 1. evidence: report type host (gdocs: Drive) or the run folder; folder per run item, never the task's dev-loop folder
+    def upload_evidence(self, files, v_changed):
+        from _kit.os_ import new_temp_file
+        prev, rtype = self.prev, self.rtype
+        map_ = {'folderId': prev.get('folderId'), 'folderLink': prev.get('folderLink'), 'files': {}, 'local': False, 'label': None}
+        if prev.get('folderId'):
+            map_['files'] = {k: v for k, v in (prev.get('files') or {}).items() if k not in v_changed}
+        ea = ['evidence', f'{self.title} {self.code} - test evidence ({self.date})', '--type', rtype, '--key', f'{self.run_key}:evidence']
+        ea += ['--parent', s(self.run['driveParent'])] if self.run.get('driveParent') else []
+        ea += ['--folder', s(prev['folderId'])] if prev.get('folderId') else []
+        lf = new_temp_file('.txt')   # 80+ long paths broke the command-line limit
+        with open(lf, 'w', encoding='utf-8') as h:
+            h.write(''.join(f['path'] + '\n' for f in files if not map_['files'].get(f['name'])))
+        try:
+            ev_rc, ev, ev_err = py_run(tool('devtools'), *ea, '--files-from', lf)
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(lf)
+        for ln in ev_err:
+            print(ln, file=sys.stderr)
+        if ev_rc:
+            raise RuntimeError(f"evidence upload ({rtype}) failed (exit {ev_rc}): {' | '.join((ev_err + ev)[-4:])} - nothing was published")
+        try:
+            evj = json.loads('\n'.join(ev))
+        except ValueError:
+            evj = None
+        evj = evj if isinstance(evj, dict) else {}
+        if evj.get('folderId'):
+            map_.update(folderId=evj['folderId'], label=evj.get('label'))
+            if evj.get('folderLink'):
+                map_['folderLink'] = evj['folderLink']
+            map_['files'].update(evj.get('files') or {})
+        else:
+            map_ = {'folderId': None, 'folderLink': self.d, 'files': {f['name']: {'id': None, 'link': f"{f['dir']}/{f['name']}", 'path': f['path']} for f in files},
+                    'local': True, 'label': 'Run folder'}
+        self.map = map_
+
+    # ---- 2. report: report.html + report.md in the run folder, then published (or the posted one kept)
+    def write_report(self):
+        d, code, item, rtype = self.d, self.code, self.item, self.rtype
+        self.checks = checks = L(self.res.get('checks'))
+        self.guide_url = (item.get('guideUrl') or (f"https://docs.google.com/document/d/{item['guideId']}/edit" if item.get('guideId') and rtype == 'gdocs' else None)
+                          or item.get('guideFile') or None)
+        missing = [f"{s(c.get('id'))}: {s(e)}" for c in checks for e in L(c.get('evidence')) if e and not self.map['files'].get(s(e)) and re.match(EVIDENCE_EXT, osp.splitext(s(e))[1], re.I)]
+        if missing:
+            raise RuntimeError(f"{code}: {len(missing)} evidence file(s) cited but not uploaded - nothing was published: {'; '.join(missing)}. Check the upload output above, then re-run.")
+        a = (self.title, code, item, self.res, self.map, self.run, self.tester, self.date, self.guide_url)
+        with open(f'{d}/report.html', 'w', encoding='utf-8', newline='') as h:
+            h.write(s(report_html(*a)) + '\n')
+        cells = {}
+        md = report_md(*a, cells=cells, d=d)
+        with open(f'{d}/report.md', 'w', encoding='utf-8', newline='') as h:
+            h.write(md + '\n')
+        self.doc_url = doc_url = self.report_url(cells)
+        self.report_file = None if not doc_url or re.match(r'^https?://', doc_url, re.I) else doc_url   # a kept file is attached to the task
+
+    def report_url(self, cells):
+        d, rtype, pd = self.d, self.rtype, s(self.prev.get('doc'))
+        if re.match(r'^https?://', pd, re.I) and '/d//' not in pd and s(self.prev.get('report')) in ('', rtype):
+            return pd   # a re-run keeps the posted report
+        if not step_on('steps.test.report'):   # off on every route (testy, a direct finalize): report.md stays in the run folder, nothing published
+            return ''
+        if self.x['h_doc']:   # human testing doc: per-row results + '<env> run'; else the report by key
             with open(f'{d}/cells.json', 'w', encoding='utf-8') as h:
                 json.dump(cells, h, indent=2, ensure_ascii=False)
-            pa = [f'{d}/report.md', '--key', f"{x['pub_key']}:testing-doc", '--run', f'{d}/cells.json', '--run-id', run_key]
+            pa = [f'{d}/report.md', '--key', f"{self.x['pub_key']}:testing-doc", '--run', f'{d}/cells.json', '--run-id', self.run_key]
         else:
-            pa = [f"{d}/report.{'html' if rtype == 'gdocs' else 'md'}", '--key', f"{x['pub_key']}:qa-report"]
-        rc, o, oe = py_run(tool('devtools'), 'doc', f'{title} {code} - Test Results ({date})', pa[0], map_['folderId'] or d, '--type', rtype, *pa[1:], '--label', target)
+            pa = [f"{d}/report.{'html' if rtype == 'gdocs' else 'md'}", '--key', f"{self.x['pub_key']}:qa-report"]
+        rc, o, oe = py_run(tool('devtools'), 'doc', f'{self.title} {self.code} - Test Results ({self.date})', pa[0], self.map['folderId'] or d, '--type', rtype, *pa[1:], '--label', self.target)
         ot = ' '.join(o + oe)
         if not rc and o and not o[-1].startswith('devtools.py doc:'):   # the not-published notice is no report
-            doc_url = o[-1].strip()
-        elif m := re.search(r'(\S+) was uploaded but not shared', ot):
+            return o[-1].strip()
+        if m := re.search(r'(\S+) was uploaded but not shared', ot):
             warn(ot)
-            doc_url = m.group(1)
-        elif re.match(r'^https?://', pd, re.I):
+            return m.group(1)
+        if re.match(r'^https?://', pd, re.I):
             warn(f'report publish ({rtype}) failed - keeping the previous report {pd}: {ot}')
-            doc_url = pd
-        else:
-            raise RuntimeError(f'report publish ({rtype}) failed and there is no previous report (nothing was posted to the tracker): {ot}')
-    report_file = None if not doc_url or re.match(r'^https?://', doc_url, re.I) else doc_url   # a kept file is attached to the task
-    # 3. tracker per subtask
-    rh = results_hash(res.get('checks'))
-    out = {'report': rtype, 'folderId': map_['folderId'], 'folderLink': map_['folderLink'], 'files': map_['files'], 'doc': doc_url, 'subtasks': [], 'watch': [],
-           'resultsHash': rh if not no_tracker and (force or not prev or prev.get('resultsHash') == rh) else prev.get('resultsHash')}   # a kept record keeps its hash: -Check names the correction
-    close_status = tr.get('closeStatus') or 'closed'
-    is_local = s(item.get('localEnv') or run.get('localEnv'))
-    bug_list = s(tr.get('list')) or s(setting('tracker.list', ''))
-    can_create = bool(bug_list) or tt == 'none' or bool(mem(mem((vocab() or {}).get('trackers'), tt), 'listless'))
-    nt_hold = [s(v) for v in L(setting('qa.holdCauses', [])) if v]
-    known_bug = lambda c: bool(s(c.get('knownBug')).strip())
+            return pd
+        raise RuntimeError(f'report publish ({rtype}) failed and there is no previous report (nothing was posted to the tracker): {ot}')
 
-    def evidence(c):
-        return ', '.join(f"[{s(e)}]({map_['files'][s(e)].get('link')})" if isinstance(map_['files'].get(s(e)), dict) else s(e) for e in L(c.get('evidence')) if e)
+    # ---- subtask rules: evidence links, finding text, siblings, new defects, failed testing, late merges, the outcome
+    def evidence(self, c):
+        return ', '.join(f"[{s(e)}]({self.map['files'][s(e)].get('link')})" if isinstance(self.map['files'].get(s(e)), dict) else s(e) for e in L(c.get('evidence')) if e)
 
-    def format_check(c, hid=''):   # bossy.py bugbrief parses '### <id> — <screen>' + '**Saw:**'; hid: the QA<n> item it became
+    def format_check(self, c, hid=''):   # bossy.py bugbrief parses '### <id> — <screen>' + '**Saw:**'; hid: the QA<n> item it became
         cause = f" (cause: {s(c.get('cause'))})" if c.get('cause') else ''
-        src = f"check {code} {s(c.get('id'))}: " if hid else ''
+        src = f"check {self.code} {s(c.get('id'))}: " if hid else ''
         return (f"### {hid or s(c.get('id'))} — {s(c.get('screen'))}{' (flaky)' if c.get('flaky') else ''}\n**Steps:** {src}{s(c.get('what_was_done'))}\n\n**Saw:** {s(c.get('observed'))}{cause}\n\n"
-                f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {evidence(c) or 'none'}\n")
+                f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {self.evidence(c) or 'none'}\n")
 
-    def sibling_hold(tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
+    def sibling_hold(self, tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
+        item, run, code = self.item, self.run, self.code
         h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': []}
         only = [s(v) for v in L(item.get('only')) if v]
         for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
-            fr = read_json(f'{run_dir}/{c}/finalize.json')
+            fr = read_json(f'{self.run_dir}/{c}/finalize.json')
             r = next((t for t in L((fr or {}).get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker')), None) if isinstance(fr, dict) else None
             if not r:
                 continue
@@ -148,28 +162,36 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
         return h
-    def add_new_defects(st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one [Bug] each (bug_parent)
+
+    def add_new_defects(self, st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one [Bug] each (bug_parent)
+        from _kit.config import setting
+        from _kit.markdown import md_link
+        from pokey.lib.common import kind_prefix
         if s(setting('process.qaResult.newDefect', 'items')) == 'none':
             return {'none': True}
-        rel = take_lock('kit-bugs-' + paths.hash_text(run_dir.lower())[:16], 'qa.bugsLockSec')
+        rel = take_lock('kit-bugs-' + paths.hash_text(self.run_dir.lower())[:16], 'qa.bugsLockSec')
         if not rel:
             from _kit.params import param
-            raise RuntimeError(f"bugs.json of {run_dir} is locked by another finalize for {param('qa.bugsLockSec')} s (qa.bugsLockSec): re-run finalize -Code {code}")
+            raise RuntimeError(f"bugs.json of {self.run_dir} is locked by another finalize for {param('qa.bugsLockSec')} s (qa.bugsLockSec): re-run finalize -Code {self.code}")
         try:
-            f = f'{run_dir}/bugs.json'
+            f = f'{self.run_dir}/bugs.json'
             m = read_json(f) if osp.exists(f) else {}
             done = dict((m if isinstance(m, dict) else {}).get('findings') or {})   # '<task>|<code>|<check>' -> its QA<n> item or [Bug] id: a re-run adds nothing twice
 
             def save():   # after each tracker write: a later failure never files it twice
                 with open(f, 'w', encoding='utf-8') as h:
                     h.write(dumps({'findings': done}) + '\n')
-            return file_findings(st, defects, done, save, {'code': code, 'title': title, 'date': date, 'report': md_link(doc_url), 'fmt': format_check,
-                                                           'evidence': evidence, 'list': bug_list, 'owner': s(tr.get('owner')), 'can_create': can_create,
-                                                           'bug': kind_prefix('bug'), 'try': try_say, 'parent': s(tr.get('parent'))})
+            return file_findings(st, defects, done, save, {'code': self.code, 'title': self.title, 'date': self.date, 'report': md_link(self.doc_url), 'fmt': self.format_check,
+                                                           'evidence': self.evidence, 'list': self.bug_list, 'owner': s(self.tr.get('owner')), 'can_create': self.can_create,
+                                                           'bug': kind_prefix('bug'), 'try': self.try_say, 'parent': s(self.tr.get('parent'))})
         finally:
             rel()
 
-    def set_failed_testing(rec, st):   # process.qaResult.fail: role (default) | reopen (inProgress) | none (status kept)
+    def set_failed_testing(self, rec, st):   # process.qaResult.fail: role (default) | reopen (inProgress) | none (status kept)
+        from _kit import tracker
+        from _kit.config import setting
+        from _kit.markdown import format_doc
+        try_say = self.try_say
         qf = s(setting('process.qaResult.fail', 'role'))
         if qf == 'none':
             rec['keptOpen'] = 'process.qaResult.fail none: status kept'
@@ -205,14 +227,14 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         else:
             rec['keptOpen'] = 'the tracker refused the failedTesting status (see warning)'
 
-    def late_merges(st):   # the task's MRs merged after this item started and not deployed to its target before then
+    def late_merges(self, st):   # the task's MRs merged after this item started and not deployed to its target before then
         from _kit import host
         from _kit.jsonio import read_tracking
         from pokey.lib.prepare import deploy_records
-        m = re.match(r'^(\d{4}-\d{2}-\d{2}-\d{6})', leaf)
-        t0 = dt.datetime.strptime(m.group(1), '%Y-%m-%d-%H%M%S').astimezone() if m else when((read_json(f'{run_dir}/run.json') or {}).get('started'))
-        i0 = when(item.get('added')) if item.get('added') else min((dt.datetime.fromtimestamp(osp.getmtime(osp.join(r, f))).astimezone()
-                                                                  for r, _, fs in os.walk(f'{d}/evidence') for f in fs), default=None)
+        m = re.match(r'^(\d{4}-\d{2}-\d{2}-\d{6})', self.leaf)
+        t0 = dt.datetime.strptime(m.group(1), '%Y-%m-%d-%H%M%S').astimezone() if m else when((read_json(f'{self.run_dir}/run.json') or {}).get('started'))
+        i0 = when(self.item.get('added')) if self.item.get('added') else min((dt.datetime.fromtimestamp(osp.getmtime(osp.join(r, f))).astimezone()
+                                                                            for r, _, fs in os.walk(f'{self.d}/evidence') for f in fs), default=None)
         if i0 and (not t0 or i0 > t0):
             t0 = i0
         if not t0:
@@ -220,7 +242,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         trk = ((read_tracking().get('tasks') or {}).get(s(st['id'])) or {})
         refs = list(dict.fromkeys(v for v in re.split(r'[,\s]+', s(st.get('mrs'))) + [s(v) for v in L(trk.get('mrs'))] if re.match(r'^[\w./-]+!\d+$', v)))
         late, records = [], deploy_records()
-        for ref in [r for r in refs if not deployed_before(r, target, t0, records)]:
+        for ref in [r for r in refs if not deployed_before(r, self.target, t0, records)]:
             rp, iid = ref.split('!', 1)
             try:
                 mr = host.invoke('mr.get', {'repo': host.host_project(rp, raw=True), 'n': iid}) or {}
@@ -231,7 +253,10 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 late.append(ref)
         return late
 
-    def resolve_outcome(rec, st, pend):
+    def resolve_outcome(self, rec, st, pend):
+        from _kit import tracker
+        from pokey.lib.common import kit_cmd
+        code, run, run_dir, target, try_say = self.code, self.run, self.run_dir, self.target, self.try_say
         others = [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code and [t for t in L(i.get('subtasks')) if eq(t.get('id'), st['id'])]
                   and not osp.exists(f"{run_dir}/{s(i.get('code'))}/finalize.json")]
         if others:
@@ -246,12 +271,12 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         if not rec['total']:   # 0 of 0 is not a pass
             rec['keptOpen'] = 'no check carries this task id (subtask_id)'
             return
-        sib = sibling_hold(st['id'])
+        sib = self.sibling_hold(st['id'])
         if sib['pending'] and not (rec['fail'] + sib['fail']):
             rec['keptOpen'] = f"{sib['pending']} check(s) of a sibling item pending in another lane"
             return
-        if is_local and not (rec['fail'] + sib['fail']) and (rec['notTested'] + sib['notTested']):   # local env: untested = ENV-FIX
-            rec['keptOpen'] = f"local env {is_local}: {rec['notTested'] + sib['notTested']} check(s) not tested ({'; '.join(rec['ntWhy'] + sib['ntWhy'])}): ENV-FIX + pokey.py retest"
+        if self.is_local and not (rec['fail'] + sib['fail']) and (rec['notTested'] + sib['notTested']):   # local env: untested = ENV-FIX
+            rec['keptOpen'] = f"local env {self.is_local}: {rec['notTested'] + sib['notTested']} check(s) not tested ({'; '.join(rec['ntWhy'] + sib['ntWhy'])}): ENV-FIX + pokey.py retest"
             return
         if not (rec['fail'] + sib['fail'] + sib['notTested']) and rec['undeployed'] and rec['undeployed'] == rec['notTested']:   # every MR N/A here: another product
             from pokey.lib.prepare import deployed_rows, other_target
@@ -261,14 +286,14 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 return
         hold = int(rec['notTestedHold']) + int(sib['notTestedHold'])   # owner decides (close / retest)
         if rec['fail'] + sib['fail'] + rec['notTested'] + sib['notTested'] - hold:
-            set_failed_testing(rec, st)
+            self.set_failed_testing(rec, st)
             return
         if hold:
             why = '; '.join(rec['ntWhy'] + sib['ntWhy'])   # each check's exact blocker, never only its cause class (owner 2026-12-07)
             rec['keptOpen'] = f'{hold} check(s) not tested, no developer can fix: {why}. Status kept, the owner decides'
             rec['decision'] = try_say(lambda: ' '.join(kit_cmd(
-                'bossy', 'decide', 'ask', '-Run', leaf, '-Agent', f'qa-{code}', '-Item', st['id'], '-Task', st['id'],
-                '-Question', nt_question(st['id'], hold, why, doc_url),
+                'bossy', 'decide', 'ask', '-Run', self.leaf, '-Agent', f'qa-{code}', '-Item', st['id'], '-Task', st['id'],
+                '-Question', nt_question(st['id'], hold, why, self.doc_url),
                 '-Options', 'A: close it — testers see it done; the untested checks stay unproven', 'B: keep it open for a retest — it stays in test until the blockers above are fixed and a run covers those checks',
                 '-Recommend', 'B', '-Context', f"the agent run could not test every check of {st['id']}; the rest passed")[1]), f"ask the owner about {st['id']}")
             return
@@ -276,8 +301,8 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         if unp:   # a standing FAIL is no pass: closing hid T4 X1 (testy-intest 2026-12-09)
             rec['keptOpen'] = f"unproven FAIL {', '.join(unp)} (verify inconclusive): watchy triage, then finalize -Force"
             return
-        if orphans:   # never dropped
-            rec['keptOpen'] = f"{len(orphans)} check(s) name no subtask of this item ({', '.join(dict.fromkeys(s(c.get('subtask_id')) or 'none' for c in orphans))}): fix their subtask_id, finalize again"
+        if self.orphans:   # never dropped
+            rec['keptOpen'] = f"{len(self.orphans)} check(s) name no subtask of this item ({', '.join(dict.fromkeys(s(c.get('subtask_id')) or 'none' for c in self.orphans))}): fix their subtask_id, finalize again"
             return
         if rec.get('bugError') or sib['bugError']:   # never close while a defect is untracked
             rec['keptOpen'] = f"new defects have no Item or [Bug] task ({rec.get('bugError') or sib['bugError']})"
@@ -285,7 +310,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         if rec.get('findings'):   # its own open work now: closes after the fix wave and a retest
             rec['keptOpen'] = f"QA findings {', '.join(rec['findings'])} are open Items on it: supervise ACT -> bugbrief fix wave, then a retest"
             return
-        cs = try_say(lambda: s(tracker.set_status(st['id'], close_status)), f"close {st['id']}")
+        cs = try_say(lambda: s(tracker.set_status(st['id'], self.close_status)), f"close {st['id']}")
         if s(cs).startswith('SKIPPED'):
             rec.update(ownPassed=True, keptOpen=f'own checks passed; it closes with its last open subtask (rollup): {cs}')
         elif cs is not None:
@@ -293,109 +318,153 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
         else:
             rec['keptOpen'] = 'the tracker refused the close (see warning)'
 
-    rel = take_lock('kit-finalize-' + paths.hash_text(run_dir.lower())[:16], 'qa.finalizeLockSec')   # one tracker step per run (siblings deadlocked)
-    if not rel:
-        from _kit.params import param
-        raise RuntimeError(f"another finalize of {run_dir} held the tracker step for {param('qa.finalizeLockSec')} s (qa.finalizeLockSec): re-run finalize -Code {code}")
-    save = lambda: write_atomic(fin, dumps(out))
-    try:
-        subs = L(item.get('subtasks'))
-        dups = item.get('dups') if isinstance(item.get('dups'), dict) else {}
-        known = [s(t.get('id')).lower() for t in subs] + [s(v).lower() for v in dups.values()]
-        orphans = [c for c in checks if s(c.get('subtask_id')).lower() not in known and not eq(c.get('result'), 'PASS')] if len(subs) > 1 else []   # no subtask_id: an orphan too
-        for st in subs:
-            mine = [c for c in checks if eq(c.get('subtask_id'), st.get('id'))]
-            if not mine and len(subs) == 1:
-                mine = checks
-            dup_of = s(mem(dups, s(st.get('id'))))   # run.json dups share the primary's checks
-            if not mine and dup_of:
-                mine = [c for c in checks if eq(c.get('subtask_id'), dup_of)]
-            all_fails = [c for c in mine if eq(c.get('result'), 'FAIL')]
-            known_fails = [c for c in all_fails if known_bug(c)]
-            scoped = [(c, own_scope(c, mine, st)) for c in all_fails if new_defect(c)]
-            scoped = [(c, why) for c, why in scoped if why]
-            news = [c for c in all_fails if new_defect(c) and not any(c is o for o, _ in scoped)]
-            unp = [c for c in news if is_unproven(c)]
-            news = [c for c in news if not is_unproven(c)]
-            own = [c for c in all_fails if (not new_defect(c) and not known_bug(c)) or any(c is o for o, _ in scoped)]
-            for c, why in scoped:
-                say(f"{st.get('id')}: {s(c.get('id'))} is the task's own failure ({why}): it fails the task, no [Bug]")
-            nt_checks = [c for c in mine if eq(c.get('result'), 'NOT_TESTED')]
-            nt, pend = len(nt_checks), cnt(mine, 'PENDING')
-            pass_, oos = cnt(mine, 'PASS') + cnt(mine, 'PASS_WITH_NOTE'), cnt(mine, 'OUT_OF_SCOPE')
-            rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news),
-                   'known': [f"{s(c.get('id'))} -> {s(c.get('knownBug')).strip()}" for c in known_fails], 'notTested': nt, 'outOfScope': oos, 'pending': pend,
-                   'bug': None, 'closed': False, 'failedTesting': False, 'notTestedHold': len([c for c in nt_checks if s(c.get('cause')) in nt_hold]),
-                   'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own],
-                   'ntWhy': nt_reasons(nt_checks)}   # the exact blockers: owner ask, keptOpen, comment (owner 2026-12-07)
-            for u in unp:   # supervise reads watch: one WATCH + a watchy triage per unproven finding
-                out['watch'].append({'id': u.get('id'), 'task': st.get('id'), 'screen': u.get('screen'), 'env': target, 'observed': u.get('observed')})
-            prev_rec = next((t for t in L(prev.get('subtasks')) if eq(t.get('id'), st.get('id'))), None) if prev else None
-            if no_tracker:
-                if prev_rec and not prev_rec.get('noTracker'):   # a dry run never overwrites a posted record
-                    out['subtasks'].append(prev_rec)
-                    continue
-                rec['noTracker'] = True
-                out['subtasks'].append(rec)
-                continue
-            if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed')):   # failed comment: post again
-                prev_rec = None
-            if prev_rec and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
+    # ---- 3. tracker per subtask, under one lock per run (siblings deadlocked)
+    def post_results(self):
+        from _kit.config import setting, vocab
+        from pokey.lib.common import mem
+        res, prev, item, tr, tt = self.res, self.prev, self.item, self.tr, self.tt
+        rh = results_hash(res.get('checks'))
+        self.out = {'report': self.rtype, 'folderId': self.map['folderId'], 'folderLink': self.map['folderLink'], 'files': self.map['files'], 'doc': self.doc_url, 'subtasks': [], 'watch': [],
+                    'resultsHash': rh if not self.no_tracker and (self.force or not prev or prev.get('resultsHash') == rh) else prev.get('resultsHash')}   # a kept record keeps its hash: -Check names the correction
+        self.close_status = tr.get('closeStatus') or 'closed'
+        self.is_local = s(item.get('localEnv') or self.run.get('localEnv'))
+        self.bug_list = s(tr.get('list')) or s(setting('tracker.list', ''))
+        self.can_create = bool(self.bug_list) or tt == 'none' or bool(mem(mem((vocab() or {}).get('trackers'), tt), 'listless'))
+        self.nt_hold = [s(v) for v in L(setting('qa.holdCauses', [])) if v]
+        rel = take_lock('kit-finalize-' + paths.hash_text(self.run_dir.lower())[:16], 'qa.finalizeLockSec')   # one tracker step per run (siblings deadlocked)
+        if not rel:
+            from _kit.params import param
+            raise RuntimeError(f"another finalize of {self.run_dir} held the tracker step for {param('qa.finalizeLockSec')} s (qa.finalizeLockSec): re-run finalize -Code {self.code}")
+        try:
+            subs = L(item.get('subtasks'))
+            dups = item.get('dups') if isinstance(item.get('dups'), dict) else {}
+            known = [s(t.get('id')).lower() for t in subs] + [s(v).lower() for v in dups.values()]
+            self.orphans = [c for c in self.checks if s(c.get('subtask_id')).lower() not in known and not eq(c.get('result'), 'PASS')] if len(subs) > 1 else []   # no subtask_id: an orphan too
+            for st in subs:
+                self.post_subtask(st, subs, dups)
+            self.save()
+            self.update_indexes()
+        finally:
+            rel()
+        return self.out
+
+    def save(self):
+        write_atomic(self.fin, dumps(self.out))
+
+    def subtask_counts(self, st, subs, dups):
+        """(rec, c): the subtask's record and its check groups (c: mine, all_fails, known_fails, own, news, unp, nt, pend, pass_, oos)."""
+        from pokey.lib.common import mem
+        checks = self.checks
+        mine = [c for c in checks if eq(c.get('subtask_id'), st.get('id'))]
+        if not mine and len(subs) == 1:
+            mine = checks
+        dup_of = s(mem(dups, s(st.get('id'))))   # run.json dups share the primary's checks
+        if not mine and dup_of:
+            mine = [c for c in checks if eq(c.get('subtask_id'), dup_of)]
+        all_fails = [c for c in mine if eq(c.get('result'), 'FAIL')]
+        known_fails = [c for c in all_fails if _known_bug(c)]
+        scoped = [(c, own_scope(c, mine, st)) for c in all_fails if new_defect(c)]
+        scoped = [(c, why) for c, why in scoped if why]
+        news = [c for c in all_fails if new_defect(c) and not any(c is o for o, _ in scoped)]
+        unp = [c for c in news if is_unproven(c)]
+        news = [c for c in news if not is_unproven(c)]
+        own = [c for c in all_fails if (not new_defect(c) and not _known_bug(c)) or any(c is o for o, _ in scoped)]
+        for c, why in scoped:
+            say(f"{st.get('id')}: {s(c.get('id'))} is the task's own failure ({why}): it fails the task, no [Bug]")
+        nt_checks = [c for c in mine if eq(c.get('result'), 'NOT_TESTED')]
+        nt, pend = len(nt_checks), _cnt(mine, 'PENDING')
+        pass_, oos = _cnt(mine, 'PASS') + _cnt(mine, 'PASS_WITH_NOTE'), _cnt(mine, 'OUT_OF_SCOPE')
+        rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news),
+               'known': [f"{s(c.get('id'))} -> {s(c.get('knownBug')).strip()}" for c in known_fails], 'notTested': nt, 'outOfScope': oos, 'pending': pend,
+               'bug': None, 'closed': False, 'failedTesting': False, 'notTestedHold': len([c for c in nt_checks if s(c.get('cause')) in self.nt_hold]),
+               'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own],
+               'ntWhy': nt_reasons(nt_checks)}   # the exact blockers: owner ask, keptOpen, comment (owner 2026-12-07)
+        return rec, {'mine': mine, 'all_fails': all_fails, 'known_fails': known_fails, 'own': own, 'news': news, 'unp': unp, 'nt': nt, 'pend': pend, 'pass_': pass_, 'oos': oos}
+
+    def post_subtask(self, st, subs, dups):
+        from _kit import tracker
+        out, prev, target, try_say = self.out, self.prev, self.target, self.try_say
+        rec, c = self.subtask_counts(st, subs, dups)
+        news, pend = c['news'], c['pend']
+        for u in c['unp']:   # supervise reads watch: one WATCH + a watchy triage per unproven finding
+            out['watch'].append({'id': u.get('id'), 'task': st.get('id'), 'screen': u.get('screen'), 'env': target, 'observed': u.get('observed')})
+        prev_rec = next((t for t in L(prev.get('subtasks')) if eq(t.get('id'), st.get('id'))), None) if prev else None
+        if self.no_tracker:
+            if prev_rec and not prev_rec.get('noTracker'):   # a dry run never overwrites a posted record
                 out['subtasks'].append(prev_rec)
-                continue
-            rec['late'] = late_merges(st)
-            if prev_rec:   # sibling re-run: re-resolve only
-                rec['bug'], rec['findings'] = prev_rec.get('bug'), prev_rec.get('findings')
-                rec['bugError'] = prev_rec.get('bugError') or ('new defects have no Item or [Bug] task' if news and not (rec['bug'] or rec['findings']) else None)
-                out['subtasks'].append(rec)
-                resolve_outcome(rec, st, pend)
-                save()
-                continue
-            icon = '❌' if all_fails else '⚠️' if nt or pend else '✅'
-            ids = lambda xs: [s(c.get('id')) for c in xs]   # formats/qa-result.json: one line; details live in the doc
-            qa = {'icon': icon, 'retest': bool(item.get('retest')), 'env': target, 'date': date, 'pass': pass_, 'total': len(mine) - oos, 'fails': ids(own),
-                  'untested': rec['ntWhy'], 'oos': oos or '', 'unproven': ids(unp), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
-                  'known': [f"{s(c.get('id'))} ({s(c.get('knownBug')).strip()})" for c in known_fails]}
-            if news:
-                b = try_say(lambda: add_new_defects(st, news), 'record the new defects (Items, [Bug])') or {}
-                oth = [c for c in news if eq(c.get('defect'), 'other')]
-                if b.get('none'):
-                    qa.update(defects=ids(news), kept=True)
-                elif b.get('items') is None or b.get('missing'):
-                    rec['bugError'] = f"new defects {', '.join(b.get('missing') or ids(news))} not recorded (see warning)"
-                    warn(f"{st.get('id')}: new defects {', '.join(b.get('missing') or ids(news))} have no Item or [Bug] - task kept open")
-                if b.get('items'):
-                    rec['findings'] = b['items']
-                    qa['findings'] = b['items']
-                if b.get('bugs'):
-                    rec['bug'] = ', '.join(b['bugs'])
-                    qa.update(defects=ids(oth), bug=rec['bug'])   # one link: the report
-            if x['h_doc'] and task_doc_link(st.get('id')) is True:   # testing doc links live only in the description
-                qa['inDoc'] = True
-            else:
-                qa['doc'] = doc_url
-            try:
-                text = format_doc('qa-result', qa)
-            except Exception as e:   # one bad format never stops the other subtasks
-                warn(f"{st.get('id')}: qa-result format failed: {e}")
-                text = f"{icon} {pass_} of {len(mine) - oos} checks pass. Screenshots and evidence: {doc_url}"
-            if not step_on('steps.test.comment'):   # no result comment or attachment; the status rule below still runs
-                posted = rec['commentOff'] = True
-            elif report_file:
-                posted = try_say(lambda: tracker.add_attachment(st['id'], report_file, text) or True, f"post the report on {st.get('id')}")
-            else:   # edits the last result comment
-                posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
+                return
+            rec['noTracker'] = True
             out['subtasks'].append(rec)
-            if not posted:   # comment failed: post next run
-                rec.update(commentFailed=True, keptOpen='the results comment was not posted (see warning): re-run finalize')
-                save()
-                continue
-            save()
-            resolve_outcome(rec, st, pend)
-            save()
-        save()
-        # 4. indexes (STATE.md) spare re-reading tracker / run folder; tested = results.json time (prepare compares deploys with it)
-        rp = osp.join(d, x.get('results') or 'results.json')
+            return
+        if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed')):   # failed comment: post again
+            prev_rec = None
+        if prev_rec and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
+            out['subtasks'].append(prev_rec)
+            return
+        rec['late'] = self.late_merges(st)
+        if prev_rec:   # sibling re-run: re-resolve only
+            rec['bug'], rec['findings'] = prev_rec.get('bug'), prev_rec.get('findings')
+            rec['bugError'] = prev_rec.get('bugError') or ('new defects have no Item or [Bug] task' if news and not (rec['bug'] or rec['findings']) else None)
+            out['subtasks'].append(rec)
+            self.resolve_outcome(rec, st, pend)
+            self.save()
+            return
+        text = self.qa_text(st, rec, c)
+        if not step_on('steps.test.comment'):   # no result comment or attachment; the status rule below still runs
+            posted = rec['commentOff'] = True
+        elif self.report_file:
+            posted = try_say(lambda: tracker.add_attachment(st['id'], self.report_file, text) or True, f"post the report on {st.get('id')}")
+        else:   # edits the last result comment
+            posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
+        out['subtasks'].append(rec)
+        if not posted:   # comment failed: post next run
+            rec.update(commentFailed=True, keptOpen='the results comment was not posted (see warning): re-run finalize')
+            self.save()
+            return
+        self.save()
+        self.resolve_outcome(rec, st, pend)
+        self.save()
+
+    def qa_text(self, st, rec, c):
+        """The result comment (formats/qa-result.json); new defects are recorded first (Items, [Bug]) so it names them."""
+        from _kit.markdown import format_doc
+        from pokey.lib.common import task_doc_link
+        news, pend, oos = c['news'], c['pend'], c['oos']
+        icon = '❌' if c['all_fails'] else '⚠️' if c['nt'] or pend else '✅'
+        ids = lambda xs: [s(c.get('id')) for c in xs]   # formats/qa-result.json: one line; details live in the doc
+        qa = {'icon': icon, 'retest': bool(self.item.get('retest')), 'env': self.target, 'date': self.date, 'pass': c['pass_'], 'total': len(c['mine']) - oos, 'fails': ids(c['own']),
+              'untested': rec['ntWhy'], 'oos': oos or '', 'unproven': ids(c['unp']), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
+              'known': [f"{s(k.get('id'))} ({s(k.get('knownBug')).strip()})" for k in c['known_fails']]}
+        if news:
+            b = self.try_say(lambda: self.add_new_defects(st, news), 'record the new defects (Items, [Bug])') or {}
+            oth = [n for n in news if eq(n.get('defect'), 'other')]
+            if b.get('none'):
+                qa.update(defects=ids(news), kept=True)
+            elif b.get('items') is None or b.get('missing'):
+                rec['bugError'] = f"new defects {', '.join(b.get('missing') or ids(news))} not recorded (see warning)"
+                warn(f"{st.get('id')}: new defects {', '.join(b.get('missing') or ids(news))} have no Item or [Bug] - task kept open")
+            if b.get('items'):
+                rec['findings'] = b['items']
+                qa['findings'] = b['items']
+            if b.get('bugs'):
+                rec['bug'] = ', '.join(b['bugs'])
+                qa.update(defects=ids(oth), bug=rec['bug'])   # one link: the report
+        if self.x['h_doc'] and task_doc_link(st.get('id')) is True:   # testing doc links live only in the description
+            qa['inDoc'] = True
+        else:
+            qa['doc'] = self.doc_url
+        try:
+            return format_doc('qa-result', qa)
+        except Exception as e:   # one bad format never stops the other subtasks
+            warn(f"{st.get('id')}: qa-result format failed: {e}")
+            return f"{icon} {c['pass_']} of {len(c['mine']) - oos} checks pass. Screenshots and evidence: {self.doc_url}"
+
+    # ---- 4. indexes (STATE.md) spare re-reading tracker / run folder; tested = results.json time (prepare compares deploys with it)
+    def update_indexes(self):
+        from _kit.jsonio import read_state, update_task_index, write_state
+        from _kit.locks import locked
+        d, code, leaf, out, target, doc_url = self.d, self.code, self.leaf, self.out, self.target, self.doc_url
+        rp = osp.join(d, self.x.get('results') or 'results.json')
         tested_at = dt.datetime.fromtimestamp(osp.getmtime(rp)).astimezone().isoformat() if osp.isfile(rp) else ''
         for r in [r for r in out['subtasks'] if r.get('id')]:
             er = {'env': target, 'run': leaf, 'code': code, 'pass': int(r.get('pass') or 0), 'fail': int(r.get('fail') or 0), 'notTested': int(r.get('notTested') or 0),
@@ -404,17 +473,14 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
                 update_task_index(s(r['id']), lambda t, er=er: t.update(envRuns=[e for e in L(t.get('envRuns')) if not (e.get('run') == leaf and e.get('code') == code)] + [er]))
             except Exception as e:
                 warn(f"task index {r['id']}: {e}")
-        rix = osp.join(run_dir, 'index.json')
+        rix = osp.join(self.run_dir, 'index.json')
         try:
             with locked(rix):
                 ri = read_state(rix) or {'run': leaf, 'env': target, 'items': {}}
                 if not isinstance(ri.get('items'), dict):
                     ri['items'] = {}
-                ri['items'][code] = {'tasks': [r.get('id') for r in out['subtasks']], 'doc': doc_url, 'pubKey': x['pub_key'],
+                ri['items'][code] = {'tasks': [r.get('id') for r in out['subtasks']], 'doc': doc_url, 'pubKey': self.x['pub_key'],
                                      'pass': sum(int(r.get('pass') or 0) for r in out['subtasks']), 'fail': sum(int(r.get('fail') or 0) for r in out['subtasks']), 'at': paths.kit_stamp()}
                 write_state(rix, ri)
         except Exception as e:
             warn(f'run index {rix}: {e}')
-    finally:
-        rel()
-    return out

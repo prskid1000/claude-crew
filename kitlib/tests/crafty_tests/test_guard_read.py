@@ -38,6 +38,14 @@ def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branc
     finally:
         os.remove(cfg)
     assert ' '.join(got) == 'True True True True False False False False'
+    import subprocess
+    import sys
+    ws = os.path.dirname(guard_client.KIT)   # the hook itself (__main__): its context rules answer
+    hook = lambda j: subprocess.run([sys.executable, '-X', 'utf8', guard_client.__file__], input=json.dumps(j).encode('utf-8'), capture_output=True, timeout=60)
+    p = hook({'tool_name': 'Read', 'tool_input': {'file_path': f'{ws}/x/skills/pokey/targets.local.json'}})
+    assert p.returncode == 0 and 'holds test logins' in json.loads(p.stdout)['hookSpecificOutput']['permissionDecisionReason']
+    p = hook({'tool_name': 'Grep', 'tool_input': {'pattern': 'x', 'output_mode': 'content', 'path': f'{ws}/repo'}})
+    assert p.returncode == 0 and json.loads(p.stdout)['hookSpecificOutput']['updatedInput']['head_limit'] == 60
 
 
 def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # warm_rule: a one-shot Monitor denied in every session, a stream passes; no re-arm advice
@@ -245,6 +253,8 @@ def test_grep_content_cap(monkeypatch):   # ctxcut 12-22: content lines past 60 
     assert g({'pattern': 'x', 'output_mode': 'content', 'path': guard_client.osp.dirname(ws) + '/elsewhere'}) == ''   # outside: its prompt stays
     monkeypatch.setattr(guard_client, 'param', lambda k: 0)
     assert g({'pattern': 'x', 'output_mode': 'content'}) == ''   # guard.grepMaxLines 0: off
+    other = importlib.import_module('crafty.guard_client')   # crafty.lib.guard's copy keeps its own state: a patch here never reaches it
+    assert other is not guard_client and guard_client.glob_max_hits() == 0 and other.glob_max_hits() == 60 and other.SECRET_WAYS == guard_client.SECRET_WAYS
 
 
 def test_markdown_webfetch_file_route_once(tmp_path, monkeypatch):   # usage -Context 12-22: .md docs pages came back whole, 6-12k tokens, prompt ignored
