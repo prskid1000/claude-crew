@@ -413,7 +413,7 @@ class _Publish:
         if not step_on('steps.test.comment'):   # no result comment or attachment; the status rule below still runs
             posted = rec['commentOff'] = True
         elif self.report_file:
-            posted = try_say(lambda: tracker.add_attachment(st['id'], self.report_file, text) or True, f"post the report on {st.get('id')}")
+            posted = try_say(lambda: tracker.attach_or_link(st['id'], self.report_file, text, 'qa-result', re.sub(r'^(?!https?://).*', '', s(self.map.get('folderLink')))) or True, f"post the report on {st.get('id')}")
         else:   # edits the last result comment
             posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
         out['subtasks'].append(rec)

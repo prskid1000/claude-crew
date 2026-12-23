@@ -449,6 +449,15 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     checks.append({'id': 'C6', 'subtask_id': 'S9', 'result': 'FAIL', 'defect': 'own'})   # an orphan keeps a passing subtask open
     assert pub(force=True)['subtasks'][0]['keptOpen'] == '1 check(s) name no subtask of this item (S9): fix their subtask_id, finalize again'
     assert '### QA1 — \n**Steps:** check T1 C5: \n\n**Saw:** \n\n**Independent re-test:** FAIL again\n\n**Evidence:** none\n' in calls   # the finding text bugbrief parses
+    rf, said = d / 'report.md', []   # a kept report file the tracker refuses (storage full), no Drive: the result is still posted, never commentFailed
+    rf.write_text('r', encoding='utf-8')
+    monkeypatch.setattr(fp, 'py_run', lambda *a: (0, [ev] if a[1] == 'evidence' else [str(rf)], []))
+    monkeypatch.setattr(tracker, 'tr_can', lambda c: True)
+    monkeypatch.setattr(tracker, 'setting', lambda k, dv=None: 'anyone')
+    monkeypatch.setattr(tracker, 'add_attachment', lambda *a: (_ for _ in ()).throw(RuntimeError('HTTP 413: storage limit reached')))
+    monkeypatch.setattr(tracker, 'add_comment', lambda i, t, k='comment': said.append((i, t)))
+    s1 = pub(force=True)['subtasks'][0]
+    assert not s1.get('commentFailed') and said[0][0] == 'S1' and said[0][1].endswith('report.md could not be attached (tracker storage full or file too large): kept with the run')   # FL: no web link
 
 
 def test_finalize_bug_needs_an_ask_unless_top_level():
