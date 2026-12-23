@@ -801,9 +801,14 @@ def area_heir(ho, row):
 
 
 def worktree_heir(ho, row):
-    """True when the same type claims the same kit worktree, whatever id or run it joined under (a kit worktree's name is never reused; a pool slot's path is)."""
+    """True when the same type claims the same kit worktree, whatever id or run it joined under (a kit worktree's name is never reused; a pool slot's path is).
+    Never while the unit of the handoff is reserved: a start printed its key, so its successor is on the way."""
+    from bossy.lib import units
     kit = lambda r: {w for w in _claims(r.get('worktrees')) if w.rstrip('/').endswith('-.claude')}
-    return row.get('agent') != ho.get('agent') and row.get('type') == ho.get('type') and bool(kit(ho) & kit(row))
+    if row.get('agent') == ho.get('agent') or row.get('type') != ho.get('type') or not kit(ho) & kit(row):
+        return False
+    c = (units.unit_of(ho).get('claims') or {}).get('work') or {}
+    return not (c.get('state') == 'reserved' and work.alive(c))
 
 
 def handoffs(hours=48, except_='', close=False):

@@ -600,6 +600,21 @@ def test_a_handoff_taken_late_or_after_a_failed_take_keeps_the_work(desk, capsys
     assert work.row(again)['unit'].startswith('kitty-b.kit#') and [p['proof'] for p in work.read('kitty-b.kit')['parts']][-1] == 'bbb'
 
 
+def test_a_handoff_whose_successor_is_about_to_start_goes_to_nobody_else(desk, capsys, tmp_path):
+    wt = tmp_path / 'y-.claude'
+    wt.mkdir()
+    _, _, a = join(capsys, type_='kitty', agent='kitty-a', run='r1')
+    board.claim_worktree(a, str(wt))
+    board.board('leave', session=a, handoff='D:/a.md')
+    key = key_of(units.prompt('kitty-a.kit'))
+    _, _, b = join(capsys, type_='kitty', agent='kitty-b', run='r2')
+    board.claim_worktree(b, str(wt))   # before the successor joins
+    out = capsys.readouterr().out + join(capsys, type_='kitty', agent='kitty-c', run='r3', worktrees=[str(wt)])[1]
+    assert 'CONTINUE' not in out and not work.row(a).get('continuedBy') and not work.read('kitty-a.kit').get('done')
+    rc, out, new = join(capsys, unit=key, agent='kitty-d')
+    assert rc == 0 and 'read the handoff D:/a.md' in out and work.row(a)['continuedBy'] == new
+
+
 def test_an_id_from_another_run_never_takes_its_cut_unit(desk, capsys):
     _, _, tok = join(capsys, type_='kitty', agent='kitty-r', run='run-a')
     work.note(work.row(tok), 'commit', 'aaa')

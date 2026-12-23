@@ -186,6 +186,28 @@ def test_a_rescue_reads_claims_and_pauses_before_each_worktree(kit_env, tmp_path
     assert pushed == ['kit/aa'] and git(tmp_path / 'bb-.claude', 'status', '--porcelain').stdout.strip() == '?? n.txt'
 
 
+@pytest.mark.real
+def test_a_quiet_kitty_keeps_its_tree_while_its_claim_lives(kit_env, tmp_path, monkeypatch, origin_clone):
+    """Its row is silent for hours, but the claim of its work unit lives: its dirty tree is left alone until the claim has ended."""
+    from _kit import work
+    org, kc = origin_clone(seed=True)
+    wt, tx = tmp_path / 'qq-.claude', tmp_path / 'agent-q.jsonl'
+    git(kc, 'worktree', 'add', '-q', '-b', 'kit/qq', str(wt), 'origin/main')
+    tx.write_text('{}', encoding='utf-8')
+    (wt / 'n.txt').write_text('x', encoding='utf-8')
+    ago = (datetime.datetime.now() - datetime.timedelta(hours=3)).timestamp()
+    for f in (tx, wt / 'n.txt'):
+        os.utime(f, (ago, ago))
+    monkeypatch.setattr(orphans.proc, 'holder', lambda: {'holderPid': os.getpid(), 'holderStart': ''})
+    key = work.join_unit(work.reserve_unit('kitty-q.kit', run='qq', place={'worktree': str(wt), 'branch': 'kit/qq'}), agent='kitty-q-1', name='kitty-q')[1]
+    row = {'agent': 'kitty-q', 'type': 'kitty', 'run': 'qq', 'status': 'working', 'unit': key, 'worktrees': [str(wt)], 'holderPid': os.getpid(), 'callerSession': 'sid',
+           'beat': '2026-01-01T00:00:00Z', 'transcript': str(tx)}
+    sweep = lambda: orphans.orphan_work(auto_fix=True, kit=str(kc), board=[row], grace_min=10, rescue_min=10)
+    assert sweep() == [] and git(wt, 'status', '--porcelain').stdout.strip() == '?? n.txt' and not git(org, 'branch', '--list', 'kit/qq').stdout.strip()
+    work.end(row)
+    assert sweep()[0].endswith('WIP pushed to origin/kit/qq') and git(org, 'ls-tree', '-r', '--name-only', 'kit/qq').stdout.split() == ['n.txt']
+
+
 def test_one_rescue_at_a_time(kit_env, monkeypatch, capsys):
     ran = []
     monkeypatch.setattr(orphans, 'orphan_work', lambda **k: ran.append(k['auto_fix']) or ['orphan rescue kit/a: pushed'][:2 - len(ran)])
