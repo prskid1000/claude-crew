@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L21-87 transcript · L90-352 facts · L355-452 take · L455-526 place · L529-580 go on"""
+Sections: L21-87 transcript · L90-353 facts · L356-453 take · L456-527 place · L530-581 go on"""
 import html, json, os, re
 import os.path as osp
 
@@ -123,10 +123,11 @@ def _short(cmd, n):
     """About n characters of a one-line command, with the word that makes it far; a cut is said, a second cut changes nothing."""
     if len(cmd) <= n + 20:
         return cmd
-    cmd = re.sub(r'^(?:cd \S+ ?(?:&&|;) ?)+', '', cmd)
-    m = [*FAR.finditer(cmd)]
+    body = re.sub(r'^(?:cd \S+ ?(?:&&|;) ?)+', '', cmd)
+    m = [*FAR.finditer(body)]
+    m = [x for x in m if not re.search(r'[/\\>]\s*[\w.-]*$', body[max(0, x.start() - 60):x.start()])] or m   # a file or branch name does not win over the command
     a = max(0, m[-1].start() - 20) if m and m[-1].end() > n else 0
-    return ('... ' if a else '') + cmd[a:a + n] + (' ... (cut)' if len(cmd) > a + n else '')
+    return ('... ' if a or body != cmd else '') + body[a:a + n] + (' ... (cut)' if len(body) > a + n else '')
 
 
 def _torn(tx):

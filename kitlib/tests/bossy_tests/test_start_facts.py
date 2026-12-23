@@ -72,7 +72,7 @@ def test_what_the_cut_agent_had_started_reaches_the_next_one(desk, capsys, tmp_p
     for n in (0, 4, 60):   # the cap holds for any number, and what finds no room is counted
         got = '\n'.join(units.fact_lines({'unit': 'u.kit', 'jobs': {**{str(i): job for i in range(n)}, 'd': {**job, 'cmd': 'deploy it', 'far': True}}, 'agents': {str(i): one for i in range(3)}}))
         assert units.FACTS - 20 <= len(got) + (n > 4) * units.FACTS and len(got) <= units.FACTS and got.count("its last message in") == 3 and '`deploy it`' in got and ('more commands, ASK FIRST' in got) == (n > 4), n
-    far = 'cd D:/a/very/long/path/of/a/worktree/kitty-facts-2 && python -X utf8 kitlib/bossy/bossy.py deploy start -Env prod -Target web'
+    far = 'cd D:/a/very/long/path/of/a/worktree/kitty-facts-2 && python -X utf8 kitlib/bossy/bossy.py deploy start -Env prod -Target web > D:/logs/deploy.log 2>&1'
     rec, dig = {}, {'jobs': {'d': {'raw': far, 'at': '', 'out': '', 'end': 'exit 0'}, 'h': {'raw': 'python x.py ' + 'y' * 400 + '; git push origin main', 'at': '', 'out': '', 'end': 'exit 0'}, **{str(i): {'raw': f'x{i}.py', 'at': '', 'out': '', 'end': 'exit 0'} for i in range(21)}}}
     for dig in (dig, {}, {}):   # shortened over three takeovers, a deploy still says that it is one
         rec['agents'], rec['jobs'] = units._started(rec, dig, str(tx))

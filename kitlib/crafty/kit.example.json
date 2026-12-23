@@ -217,7 +217,7 @@
    "secretKey": "(?i)token|passw|secret|api[-_]?key|authoriz|cookie|credential|private[-_]?key|^pwd$|^pass$",
    "mask": [
     ["-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?(?:-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|\\Z)", "[redacted]"],
-    ["\\b((?:proxy-)?authorization|x-auth[\\w-]{0,20})(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']?)(?:(?:bearer|basic|token|digest|apikey|negotiate)\\s+|[\\w-]{2,20}\\s+(?=[\\w.~+/=-]{8,}))?[^\\s\"'\\\\]+", "$1$2[redacted]"],
+    ["\\b((?:proxy-)?authorization|x-auth[\\w-]{0,20})(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']?)(?:(?:(?:bearer|basic|token|digest|apikey|negotiate)\\s+|[\\w-]{2,20}\\s+(?=[\\w.~+/=-]{8,}))(?![\\w-]{1,40}=\\\\?[\"']))?[^\\s\"'\\\\]+", "$1$2[redacted]"],
     ["\\b((?:set-)?cookie)(\\\\?[\"']?\\s*:\\s*\\\\?[\"']?)(?=[^\"'\\r\\n=]{1,200}=)[^\"'\\r\\n]+", "$1$2[redacted]"],
     ["\\b(bearer|basic)\\s+(?=[\\w.~+/=-]*\\d)[\\w.~+/=-]{12,}", "$1 [redacted]"],
     ["\\b(bearer)\\s+[\\w.~+/=-]{20,}", "$1 [redacted]"],
