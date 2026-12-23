@@ -29,7 +29,7 @@ def test_unheld_test_mysqld_stops_after_the_grace(kit_env, monkeypatch):
     home = os.path.dirname(sf)
     os.makedirs(home, exist_ok=True)
     monkeypatch.setattr(storage.proc, 'run_exe', lambda exe, a, t=None: calls.append(a[-1]))   # the shutdown hangs: the process is ended
-    monkeypatch.setattr(storage, 'stop_process', lambda pid: calls.append(pid))
+    monkeypatch.setattr(storage.os_, 'stop_process', lambda pid: calls.append(pid))
     ticks = iter(range(0, 10 ** 6, 20))
     clock = type('T', (), {'time': staticmethod(lambda: time.time() + next(ticks)), 'sleep': staticmethod(lambda s: None)})
     monkeypatch.setattr(storage, 'time', clock)

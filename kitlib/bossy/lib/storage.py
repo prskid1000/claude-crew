@@ -776,7 +776,7 @@ def stop_test_mysql_unheld(dry_run=False):
             while live(st['server']) and time.time() < end:
                 time.sleep(0.5)
             if live(st['server']):   # no mysqladmin, or a hung shutdown
-                stop_process(int(str(st['server']).split(':')[0]))
+                os_.stop_process(int(str(st['server']).split(':')[0]))
         return [f"{'would stop' if dry_run else 'stopped'} the kit-tests mysqld pid {str(st['server']).split(':')[0]}: no live run holds it"]
     finally:
         os.close(lk)

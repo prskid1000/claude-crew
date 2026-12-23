@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-173 model · L176-440 select · L443-688 hook · L691-1018 write · L1021-1152 tidy · L1155-1166 moved"""
+Sections: L16-175 model · L178-442 select · L445-690 hook · L693-1020 write · L1023-1154 tidy · L1157-1168 moved"""
 import hashlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -22,7 +22,9 @@ PHASES = ('code', 'local', 'ship')
 START_CAP, START_MAX, ROLE_CAP = 1500, 25, 40   # step-0 tokens (default of notes.cap.start) and notes; start notes one role matches per level
 DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
 OWNERS = ('owner', 'retro', 'migrated')   # sources whose notes start reviewed (status ok)
-SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}')
+from _kit.private_files import AWS_ID
+SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}'
+                    rf'|(?-i:\b{AWS_ID}[0-9A-Z]{{16}}\b)')   # an AWS key id: upper case only
 STOP = frozenset('a an the and or of to in on for with is are be it its this that at by as from then than into one each'.split())
 
 

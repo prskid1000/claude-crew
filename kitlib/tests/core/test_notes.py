@@ -365,7 +365,9 @@ def test_org_term_refused_at_kit_and_default_levels(kit_env, monkeypatch):
     assert notes.save('the shop api pages its lists by cursor', ['devy'], project='shop')[1].startswith('SAVED project/')
     assert osp.isdir(osp.join(notes.folder('project', 'shop')[0]))
     assert notes.save('never rebase a shared branch', ['devy'], source='owner')[1].startswith('SAVED user/')
-    assert notes.save('password: hunter22secret', ['devy'])[1].startswith('REFUSED secret')
+    for s in ('password: hunter22secret', *(f'the upload used {a}ABCDEFGHIJKLMNOP' for a in ('AK' 'IA', 'AS' 'IA'))):   # split: the kit's own secret scan reads this file
+        assert notes.save(s, ['devy'])[1].startswith('REFUSED secret')
+    assert not notes.SECRET.search('the asiaabcdefghijklmnop folder and ASIA-PACIFIC')
 
 
 def test_repo_import_render_is_deterministic_and_check_finds_drift(kit_env, tmp_path):
