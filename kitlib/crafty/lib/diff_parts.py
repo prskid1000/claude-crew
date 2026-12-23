@@ -43,8 +43,8 @@ def diff(*, repo='', head='', base='', path='', part: int = 0):
     r = proc.git(repo, '-c', 'core.quotepath=off', *cmd, '--no-color', '--no-ext-diff', '-M', *(['--', path] if path else []))
     if r.code:
         cli.fail('Diff', (r.err or r.out or 'git failed').strip()[:300])
-    # ~3 characters a token: a part stays under the result size supervise flags
-    parts = split_parts(r.out or '', int(params.num('usage.context.bigResultTokens') or 8000) * 3)
+    # ~3 characters a token: under the result size supervise flags, and under the ~30k characters where Bash cuts a result
+    parts = split_parts(r.out or '', min(28000, int(params.num('usage.context.bigResultTokens') or 8000) * 3))   # param-ok: the Bash tool's limit
     if not parts:
         print('no changes')
         return 0
