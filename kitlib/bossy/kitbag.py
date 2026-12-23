@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""kitbag.py: the kit's own tooling in one file - lint, audit stamp, prose, budget; plugins (kitbag_<name>.py) add commands.
+"""kitbag.py: the kit's own tooling - lint, audit stamp, budget, state lint; plugins (kitbag_<name>.py) add commands.
 
   python -X utf8 kitbag.py lint  [<kit>] [--summary] [--warn (+ the uncounted warnings, exit 0)] [--no-flow [--reuse: skip when the same files passed within 30 min]] [--ratchet] [--org-terms <kit.local.json | a,b>] [--json <out>] [--all (every line; else 8 per code)]
   python -X utf8 kitbag.py flow [<kit>] --html [<out.html>] | --impact <x>   # on demand: the interactive kit map, the blast radius (kitbag_flow.py)
   python -X utf8 kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use (exit 1: a used tool not allowed); Character blocks + tools lines (kitbag_admin.py)
   python -X utf8 kitbag.py audit stamp | scan [--kit <dir>] [--json <file>]   # stamp resets the audit nudge; scan: kitbag_admin.py
   python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json] | --waits   # start tokens per agent, workflow prompts; --waits: wait turns a day (kitbag_admin.py)
-  python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code
+  python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code (kitbag_prose.py)
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--all] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_admin.py)
-  python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE)
+  python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE; kitbag_sections.py)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
   python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs budget.instructions.start (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline
   python -X utf8 kitbag.py budget --modes [--json <out>] [--compare <saved>]   # per role x work mode (notes' `when`), the delta against a saved run
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
-  python -X utf8 kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json); next: cells to close first
+  python -X utf8 kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json; kitbag_parity.py); next: cells to close first
   python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
   python -X utf8 kitbag.py doc schema|fill|render|read|check <kind> ...   # the document engine: definitions in skills/bossy/assets/formats.json (kitbag_docs.py)
-  python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
+  python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it; kitbag_migrate.py)
   python -X utf8 kitbag.py state lint [<file> ...] [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state and run files vs STATE.md (drift guard)
   python -X utf8 kitbag.py tests record|stats|audit ...   # kit test history: per-check results, stable / flaky / failing, the stable tier (kitbag_tests.py)
   python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--open id,id] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text; the served dashboard: each fact in one section
@@ -27,10 +27,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
-  L382-1082 load · L1084-1664 lint · L1666-2005 lint command · L2007-2137 audit · L2139-2171 registry · L2173-2228 runOn ·
-  L2230-2316 tools · L2318-3085 parity · L3087-3380 arch lint · L3382-3511 prose · L3513-3710 code · L3712-3952 sections ·
-  L3954-4028 budget · L4030-4294 migrate · L4296-4437 plugins · L4439-4632 state lint · L4634-4710 main"""
+Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-953 load · L955-1536 lint ·
+  L1538-1760 lint command · L1762-1892 audit · L1894-1926 registry · L1928-1983 runOn · L1985-2071 tools · L2073-2507 registries ·
+  L2509-2802 arch lint · L2804-2809 words · L2813-2887 budget · L2890-3054 plugins · L3056-3249 state lint · L3251-3327 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -111,134 +110,6 @@ def next_id(kind):
 NAME_STOP = {'a', 'an', 'the', 'and', 'or', 'of', 'for', 'to', 'in', 'on', 'at', 'by', 'with', 'after', 'before', 'from', 'via', 'all', 'are',
              'is', 'be', 'do', 'does', 'should', 'can', 'this', 'that', 'it', 'now', 'then', 'will', 'what', 'which', 'how', 'when', 'why',
              'who', 'we', 'you', 'every', 'each', 'any', 'some', 'not', 'yes', 'its', 'our', 'your'}
-# ---- the one name normaliser (owner 2026-11-25): every id the kit makes or shows is `<role>-<2-3 topic words>`, its text
-# `<short lowercase plain words>`: words split by single hyphens, codes, waves, versions, dates and padding out; lanes / slots never
-NAME_VOCAB = frozenset('''ai ui ux api qa db sql e2e s3 k8s i18n css js ts img image edit fix test lane env deploy build cart pick wave
-prompt reason cancel order account pay price list page menu run check lint name gate dev prod local data seed mark repo web app mobile
-phone lease slot doc spec brief plan review retro tidy kit audit ask only create other type field lost new old auto merge task bug view
-show hide sync report log user login cost time home flow item role tag key mr branch ship proof rest live envfix typecheck oauth2 http2
-http3 ipv4 ipv6 utf8 sha256 base64 mp4 h264 s3'''.split())
-NAME_DATE = r'(?<!\d)(?:19|20)\d\d-?(?:0[1-9]|1[0-2])-?(?:0[1-9]|[12]\d|3[01])(?:-\d{2,6})?(?!\d)'
-CODE_RX = re.compile(r'(?<![\w-])[A-Za-z]{2,6}-[A-Za-z]{2,6}-\d+(?:\.\d+)?(?![\w-])|[\w.-]+![0-9]+\b|(?<![\w.])!\d+\b|#\d+\b|(?<![\w-])cu-[0-9a-z]{5,}\b'
-                     r'|(?<![\w.])v?\d+(?:\.\d+)+\b|(?<![\w-])v\d+\b'
-                     r'|(?<![a-z])waves?[\s-]*\d+\b|' + NAME_DATE, re.I)
-
-@functools.lru_cache(None)
-def role_words():
-    """The crew and workflow names (_manifest agents + workflows)."""
-    m = (load_json(osp.join(KIT_DIR, 'kitlib', 'crafty', 'kit.example.json'))[0] or {}).get('_manifest') or {}
-    return {str(x).lower() for k in ('agents', 'workflows') for x in (m.get(k) or {})}
-
-@functools.lru_cache(None)
-def name_vocab():
-    """NAME_VOCAB + the crew names + the words of naming.products / naming.areas (kit.local.json): the known words a jam splits into."""
-    c = local_config(KIT_DIR, 'kit.local.json').get('naming') or {}
-    org = {w for k in ('products', 'areas') for v in (c.get(k) or {}).values() for w in re.findall(r'[a-z0-9]+', str(v).lower())}
-    return NAME_VOCAB | role_words() | org
-
-def name_words(text, vocab=None):
-    """Lowercase words of a name: camelCase and jams split (ask011 -> ask 11, aiedit -> ai edit: both halves known), padding off."""
-    vocab = name_vocab() if vocab is None else vocab
-    out = []
-    for w in re.findall(r'[a-z0-9]+', re.sub(r'([a-z])([A-Z])', r'\1 \2', str(text or '')).lower()):
-        m = w not in vocab and re.fullmatch(r'([a-z]{3,})(\d+)', w)
-        for p in ([m[1], m[2]] if m else [w]):
-            if p.isdigit():
-                out.append(str(int(p)))
-                continue
-            cut = next((i for i in range(len(p) - 2, 1, -1) if p not in vocab and len(p) >= 5 and p[:i] in vocab and p[i:] in vocab), 0)
-            out += [p[:cut], p[cut:]] if cut else [p]
-    return out
-
-def name_code(w, vocab):
-    """A word that is a code, not a word: digits only, or letters and digits mixed (t15, s42, x7k9q2m4) and not a known word."""
-    return w.isdigit() or (bool(re.search(r'\d', w)) and w not in vocab)
-
-def name_describe(text, cap=60):
-    """The text after an id (owner 2026-11-25): short lowercase plain words, no task code, wave, version, date or leading role word."""
-    vocab = name_vocab()
-    t = CODE_RX.sub(' ', str(text or ''))
-    t = re.sub(r'\s*[:;|·—–]\s*|\s+-\s+', ' ', t).lower()
-    toks = [' '.join(name_words(w, vocab)) if re.fullmatch(r'[a-z]+\d*', w) else w for w in re.findall(r"[\w'+&/.-]+|,", t)]   # jams split first (ask011 -> ask 11)
-    toks = [w for w in toks if not (re.fullmatch(r'[\w -]+', w) and not w.replace(' ', '').isdigit() and all(name_code(p, vocab) for p in re.split(r'[\s-]+', w.strip('-')) if p))]
-    while toks and (toks[0] in role_words() or toks[0] == ','):
-        toks.pop(0)
-    s = re.sub(r'\s+,', ',', ' '.join(toks))
-    s = re.sub(r'\b(\w+)( \1\b)+', r'\1', re.sub(r'(?:,\s*)+', ', ', s)).strip(' ,.-')
-    if len(s) > cap:   # a summary, never a cut word: the last whole clause, else the last whole word
-        s = (s[:cap].rsplit(', ', 1)[0] if ', ' in s[:cap] else s[:cap].rsplit(' ', 1)[0]).strip(' ,.-')
-    return s
-
-def name_normal(kind, name, topic='', live=(), role=''):
-    """The shown form of an id: words split by single hyphens; numbers and codes give way to <topic> words; a tie suffix
-    (-b, -2) only when another live name has the same base; <role> leads when given. lane / slot: as given (owner)."""
-    if kind in ('lane', 'slot') or not str(name or '').strip():
-        return str(name or '')
-    vocab, roles = name_vocab(), role_words()
-    ws = name_words(re.sub(NAME_DATE, ' ', str(name)), vocab) or name_words(name, vocab)   # a dated old id (buildy-20261123-01) loses the date
-    head = [ws[0]] if ws and ws[0] in roles else [role] if role in roles else []
-    rest = ws[1:] if head and ws and ws[0] == head[0] else ws
-    room = 16 - (len(head[0]) + 1 if head else 0)
-    if topic and (not rest or any(name_code(w, vocab) for w in rest)):
-        tt = CODE_RX.sub(' ', str(topic)).split(':', 1)   # 'Website v2 wave 3: payments, ...': the words after the colon say the work
-        tp = name_slug(tt[1] if len(tt) > 1 and re.search(r'[a-z]{3}', tt[1], re.I) else tt[0], set(head), words=3, room=room, tail=kind == 'agent')
-        rest = tp.split('-') if tp else rest
-    elif len(rest) > 1 and re.fullmatch(r'[a-z]|\d+', rest[-1]):
-        base = '-'.join(head + rest[:-1])
-        if not any(name_normal(kind, o, '', (), role) == base for o in live if o != name and name_words(o, vocab) != ws):
-            rest = rest[:-1]
-    return '-'.join(head + (rest[:3] + rest[-1:] if len(rest) > 3 and re.fullmatch(r'[a-z]|\d+', rest[-1]) else rest[:3]))   # 2-3 topic words (+ a kept tie)
-
-def name_shown(kind, name, topic='', live=(), role=''):
-    """`<id> · <description>`; the description never repeats a word of the id or itself (owner 2026-11-25), under 2 words left: none."""
-    if kind == 'desc':
-        return name_describe(name)
-    n, d = name_normal(kind, name, topic, live, role), name_describe(topic)
-    seen, out = set(n.split('-')), []
-    for tok in d.split(' '):
-        core = tok.rstrip(',')
-        parts = [p for p in core.split('-') if p and p not in seen and not any(w.startswith(p) for w in n.split('-'))]   # kit under kitty-ask
-        seen.update(parts)
-        out += ['-'.join(parts) + tok[len(core):]] if parts else []
-    d = ' '.join(out).strip(' ,')
-    return f'{n} · {d}' if len(re.findall(r'[a-z0-9]+', d)) >= 2 else n   # 'testy-retest · retest-staging rm-staging' -> 'testy-retest · staging rm'
-
-def name_slug(text, drop=(), words=2, room=12, tail=False):
-    """A topic as kebab words (no code, date, stop word or word <drop> says; 3+ letter words first), <= <words> words and <room>
-    characters: too long drops the last word (tail: the first, a product word the run already says); one long word is cut."""
-    vocab = name_vocab()
-    ws = list(dict.fromkeys(w for w in name_words(CODE_RX.sub(' ', str(text or '')), vocab) if w not in drop and not name_code(w, vocab)))
-    ws = [w for w in ws if w not in NAME_STOP] or ws   # only stop words (pause 'all'): they are the topic
-    ws = [w for w in ws if len(w) > 2] or ws
-    ws = ws[-words:] if tail else ws[:words]
-    while len(ws) > 1 and len('-'.join(ws)) > room:
-        ws.pop(0 if tail else -1)
-    return '-'.join(ws)[:max(room + (0 if tail or len(ws) > 1 else 4), 0)].strip('-')   # one word stays whole up to 4 more (no gibberish)
-
-def next_name(kind, topic='', folder='', cap=12):
-    """<kind>-<topic> (owner 2026-11-24: short words, <= 12 characters; 16 for a <role>-<area> agent id); a tie gets -2, -3: against
-    the names in <folder> (a record there), else every name issued before and the live board runs."""
-    if not re.match(r'^[a-z]+(?:-[a-z0-9]+)*$', kind):
-        raise SystemExit(f'naming next name: kind {kind!r}: lowercase words joined by -')
-    slug = next((s for alt in str(topic or '').split(' ~ ') if (s := name_slug(alt, set(kind.split('-')), room=cap - len(kind) - 1, tail=cap > 12 and kind in role_words()))), '')   # 'a ~ b': the first with words; an agent's area: its last words
-    base = '-'.join(x for x in (kind, slug) if x)
-    cands = (base if n == 1 else f'{base}-{n}' for n in range(1, 10000))
-    f, live = kit_path('naming', create=True), set() if folder else board_live('run')
-    with locked(f):
-        x = state_read(f) or {}
-        if folder:   # vs its files, and a name handed out in the last 2 min under this lock (two parallel askers never share one)
-            have, now, fk = {osp.splitext(n)[0] for n in os.listdir(folder)} if osp.isdir(folder) else set(), time.time(), osp.abspath(folder).lower()
-            hold = {k: v for k, v in (x.get('hold') or {}).items() if now - float(v) < 120}
-            name = next(c for c in cands if c not in have and f'{fk}|{c}' not in hold)
-            hold[f'{fk}|{name}'] = now
-            x['hold'] = hold
-        else:
-            used = set(x.get('names') or [])
-            name = next(c for c in cands if c not in used and c not in live)
-            x['names'] = (list(x.get('names') or []) + [name])[-5000:]
-        state_write(f, x)
-    return name
-
 def board_rows(max_age=None):
     """The board's rows not left (dicts; an unreadable file skipped); max_age: only files written within that many seconds."""
     d = kit_path('board')
@@ -396,7 +267,7 @@ def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count 
     t = read(os.path.join(kdir, f))
     if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
         t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
-    if osp.splitext(f)[1] in SEC_GEN and (mp := sec_parse(lines := t.split('\n'))):   # deliberate: a Sections: map is navigation, outside the content cap and the read sum
+    if osp.splitext(f)[1] in plugin('sections').SEC_GEN and (mp := plugin('sections').sec_parse(lines := t.split('\n'))):   # deliberate: a Sections: map is navigation, outside the content cap and the read sum
         i, j, tail = mp[0], mp[1], mp[4]
         t = '\n'.join(lines[:i] + ([tail.strip()] if tail else []) + lines[j + 1 + (f.endswith('.md') and lines[j + 1:j + 2] == ['']):])
     return len(t.encode('utf-8')) // 4
@@ -1497,10 +1368,11 @@ def lint(k, g=None, org_terms=None):
         if not re.search(r'Exit codes?:', head, re.I) or not re.search(r'usage|verbs?:|\bpython\b', head, re.I | re.M):
             bad('SCRIPT-HEADER', f, 'no header block with usage and "Exit codes:" in the first 40 lines (kit-admin.md "Script header")')
     # ---- section maps: "Sections:" line vs markers; every function and verb in a section
-    for f in sec_files(list(counted)):
-        for c, w, m in sec_check(f, read(osp.join(k.dir, f)))[0]:
+    sx = plugin('sections')
+    for f in sx.sec_files(list(counted)):
+        for c, w, m in sx.sec_check(f, read(osp.join(k.dir, f)))[0]:
             bad(c, w, m)
-    for ext in sorted({osp.splitext(f)[1].lower() for f in counted} - set(SEC_GEN) - set(SEC_SKIP)):
+    for ext in sorted({osp.splitext(f)[1].lower() for f in counted} - set(sx.SEC_GEN) - set(sx.SEC_SKIP)):
         bad('HEADER-TYPE', next(f for f in counted if osp.splitext(f)[1].lower() == ext), f'"{ext}" files have no header rule: a generator (SEC_GEN) or a skip reason (SEC_SKIP) in kitbag.py sections')
     # ---- nothing opens on the desktop without --open / -Open
     rx_open = {'.py': r'os\.startfile\(|webbrowser\.open|\[\s*[\'"](?:xdg-open|open)[\'"]',
@@ -1566,7 +1438,7 @@ def lint(k, g=None, org_terms=None):
             kind = 'skill' if f.endswith('/SKILL.md') else 'agent' if f.startswith('agents/') else \
              'rule' if f.startswith('rules/') and f.endswith('.md') else ''
             if kind in wkinds:
-                for p_ in prose_check(kind, k.texts.get(f, ''), wkinds[kind], wbanned):
+                for p_ in plugin('prose').prose_check(kind, k.texts.get(f, ''), wkinds[kind], wbanned):
                     bad('PROSE', f, f'{kind}: {p_} (templates.md "Writing standards")')
     # ---- runtime / durable paths: one map (_paths), resolved only by the helpers
     try:
@@ -1807,124 +1679,7 @@ def ui_check_warns(kit):
                     hits.append(rel)
     return [('UI-CHECK', r, 'page generator changed since the last passing ui-check -> kitbag.py ui-check <its page>, read the 3 shots, then commit') for r in hits]
 
-# the in-page checks, set as window.__uic on every load; pokey/lib/ui_checks.py page_check drives them (Playwright) per width x theme x
-# state (selectors clicked in order, fresh storage): a full-page shot and height as loaded, then every <details> open: a second shot
-# (-open) + the text that is clipped (ellipsis, line-clamp, clip-path, hidden overflow; wider than its box outside a scroll box) or squeezed
-PAGE_JS = r'''(() => {
-// every <details> open; resolves once each one's own toggle event ran (a page re-lays out on toggle: its capture and earlier listeners
-// run first); one the page closed again or removed is not waited for
-const openAll = () => new Promise((done) => { const wait = new Set([...document.querySelectorAll('details')].filter((d) => !d.open)); if (!wait.size) return done()
-  const chk = () => { for (const d of wait) if (!d.open || !d.isConnected) wait.delete(d); if (!wait.size) done() }
-  for (const d of wait) d.addEventListener('toggle', () => { wait.delete(d); chk() }, { once: true })
-  wait.forEach((d) => { d.open = true }); setTimeout(chk, 0) })
-// the page at rest, never a fixed sleep (a loaded machine runs late): fonts in, finite time-based animations / transitions done, the
-// page's own window.uiBusy() false (its pending timers), then 2 frames (250 ms each without rAF); 300 rounds max, then it fails loudly
-const settle = async () => { const frame = () => new Promise((r) => { let n = 0; const f = () => n++ || r(); requestAnimationFrame(() => setTimeout(f, 0)); setTimeout(f, 250) })
-  await document.fonts.ready
-  for (let i = 0; i < 300; i++) { await frame(); await frame()
-    const run = document.getAnimations().filter((a) => a.playState === 'running' && a.timeline instanceof DocumentTimeline && a.effect && a.effect.getComputedTiming().endTime !== Infinity)
-    if (!run.length && !(typeof window.uiBusy === 'function' && window.uiBusy())) return 0 }
-  return 1 }
-const scan = () => {
-  const res = [], name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).join('.') : '')
-  for (const e of document.querySelectorAll('body, body *')) {
-    if (e.closest('svg,script,style,noscript,#tip') || !e.getClientRects().length) continue
-    const cs = getComputedStyle(e), txt = (e.innerText || '').trim().replace(/\s+/g, ' '), fs = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight) || fs * 1.2
-    if (!txt) continue
-    // owner 2026-11-19: a one-line ellipsis passes when it fits, or when a title on it or its tile holds the full text
-    const tip = ((e.closest('[title]') || {}).title || '').replace(/\s+/g, ' ')
-    const why = cs.textOverflow === 'ellipsis' ? (e.scrollWidth <= e.clientWidth + 1 || tip.includes(txt) ? '' : 'text-overflow: ellipsis without a title holding the full text') : cs.webkitLineClamp && cs.webkitLineClamp !== 'none' ? `line-clamp ${cs.webkitLineClamp}`
-      : cs.clipPath !== 'none' ? `clip-path ${cs.clipPath}` : /hidden|clip/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1 ? `scrollHeight ${e.scrollHeight} > clientHeight ${e.clientHeight}`
-      : /auto|scroll/.test(cs.overflowX) || cs.display === 'inline' ? '' : e.scrollWidth > e.clientWidth + 1 ? `scrollWidth ${e.scrollWidth} > clientWidth ${e.clientWidth}`
-      : e.clientWidth > 0 && e.clientWidth < 4 * fs && txt.length > 6 && e.clientHeight > 3 * lh ? `squeezed: ${e.clientWidth} px wide, ${Math.round(e.clientHeight / lh)} lines` : ''
-    if (why) res.push({ el: name(e), why, text: txt.slice(0, 80) })
-  }
-  return res
-}
-// a canvas page exposes window.uiBoxes() = {view: [x0, y0, x1, y1], boxes: [{id, key?, own?, b: [x, y, w, h]}]} (page px): each box inside
-// view, no two boxes meet (a label never against its own node: own === key); 12 listed per kind, then a count
-const layout = () => {
-  if (typeof window.uiBoxes !== 'function') return []
-  const { view: [a, b, c, d], boxes } = window.uiBoxes(), tol = 0.5, hits = { 'off-screen': [], overlap: [] }
-  for (const x of boxes) { const [l, t, w, h] = x.b; if (l < a - tol || t < b - tol || l + w > c + tol || t + h > d + tol) hits['off-screen'].push(x.id) }
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-    const p = boxes[i], q = boxes[j]
-    if ((p.own && p.own === q.key) || (q.own && q.own === p.key)) continue
-    const [pl, pt, pw, ph] = p.b, [ql, qt, qw, qh] = q.b
-    if (pl + tol < ql + qw && ql + tol < pl + pw && pt + tol < qt + qh && qt + tol < pt + ph) hits.overlap.push(`${p.id} x ${q.id}`)
-  }
-  return Object.entries(hits).flatMap(([why, l]) => l.slice(0, 12).map((t) => ({ el: 'layout', why, text: t.slice(0, 120) }))
-    .concat(l.length > 12 ? [{ el: 'layout', why, text: `and ${l.length - 12} more` }] : []))
-}
-// a box marked data-fit (a card) sized to its content: 24+ px blank between its content's bottom and its own padding is a gap
-const fit = () => [...document.querySelectorAll('[data-fit]')].flatMap((e) => {
-  if (!e.getClientRects().length) return []
-  const cs = getComputedStyle(e), r = document.createRange(); r.selectNodeContents(e)
-  const gap = Math.round(e.getBoundingClientRect().bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth) - r.getBoundingClientRect().bottom)
-  return gap >= 24 ? [{ el: 'fit', why: `blank ${gap} px below the content`, text: (e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60) }] : []
-})
-// a card grid or wrapping row (items [data-fit], details, article, figure, .ci, .st) at desktop width, as loaded: a row ending 24+ px short of its box is an empty column (an auto-fill slot, a lone card)
-// a multi-column box (CSS columns) leaves its later columns empty when it holds few cards: the content must reach within 24 px of its right edge
-const cols = () => innerWidth < 1280 ? [] : [...document.querySelectorAll('body *')].flatMap((g) => {
-  const cs = getComputedStyle(g); if ((cs.columnCount === 'auto' && cs.columnWidth === 'auto') || !g.getClientRects().length || !g.children.length) return []
-  const end = g.getBoundingClientRect().right - parseFloat(cs.paddingRight), right = Math.max(...[...g.children].map((c) => c.getBoundingClientRect().right)), short = Math.round(end - right)
-  return short >= 24 ? [{ el: 'rows', why: `CSS columns end ${short} px short of their box (empty columns): use a stretching grid`, text: (g.className || g.tagName).toString().slice(0, 80) }] : []
-})
-// a stray element: absolutely placed outside its parent's box (a class shared by a chart dot and a legend mark), or text cut by a clipping box / the window edge
-const stray = () => [...document.querySelectorAll('body *')].flatMap((e) => {
-  if (e.closest('svg,#tip,script,style') || !e.getClientRects().length) return []   // a closed fold's body has no box; its summary is checked
-  const cs = getComputedStyle(e), r = e.getBoundingClientRect(), out = []
-  if (r.right <= 0 || r.bottom <= 0) return []   // parked off-screen on purpose: screen-reader-only text (.sr)
-  if (cs.position === 'absolute' && cs.zIndex === 'auto' && e.parentElement) { const p = e.parentElement.getBoundingClientRect(), tol = 6   // a z-index = an overlay (menu, popover)
-    if (r.left < p.left - tol || r.right > p.right + tol || r.top < p.top - tol || r.bottom > p.bottom + tol) out.push({ el: 'stray', why: `absolute element ${Math.round(r.left)},${Math.round(r.top)} outside its parent box ${Math.round(p.left)}-${Math.round(p.right)} x ${Math.round(p.top)}-${Math.round(p.bottom)}`, text: `${e.tagName.toLowerCase()}.${String(e.className)} in ${String(e.parentElement.className || e.parentElement.tagName)}`.slice(0, 120) }) }
-  if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) return out
-  if (r.right > innerWidth + 1 && !e.closest('.sc,.tw')) out.push({ el: 'clip', why: `text ends ${Math.round(r.right - innerWidth)} px past the window edge`, text: (e.innerText || '').trim().slice(0, 80) })
-  for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
-    const as = getComputedStyle(a); if (/auto|scroll/.test(as.overflowX + as.overflowY)) break
-    if (/hidden|clip/.test(as.overflowX) && r.right > a.getBoundingClientRect().right + 1) { out.push({ el: 'clip', why: `text cut ${Math.round(r.right - a.getBoundingClientRect().right)} px by ${a.tagName.toLowerCase()}.${String(a.className)} (overflow ${as.overflowX})`, text: (e.innerText || '').trim().slice(0, 80) }); break }
-  }
-  return out
-})
-const rows = () => innerWidth < 1280 ? [] : [...document.querySelectorAll('body *')].flatMap((g) => {
-  const cs = getComputedStyle(g); if (!(/grid/.test(cs.display) || (/flex/.test(cs.display) && cs.flexWrap === 'wrap')) || !g.getClientRects().length || g.closest('details:not([open])') || g.classList.contains('msn')) return []   // packed masonry: own heights by design (the masonry gap check covers it)
-  const kids = [...g.children].filter((c) => c.getClientRects().length && !/absolute|fixed/.test(getComputedStyle(c).position))
-  if (!kids.length || !kids.some((c) => c.matches('[data-fit],details,article,figure,.ci,.st'))) return []
-  if (kids.length < 2) { const r = kids[0].getBoundingClientRect(), short = Math.round(g.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth) - r.right)   // a lone card in a grid row
-    return /grid/.test(cs.display) && short >= 24 ? [{ el: 'rows', why: `a lone card ends ${short} px short of its grid (cards stretch: auto-fit)`, text: (g.className || g.tagName).toString().slice(0, 80) }] : [] }
-  const end = g.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth), rs = []   // a row: items whose heights overlap (a margin shifts one top)
-  const nm = (c) => ((c.querySelector('.k,summary,h3') || {}).textContent || c.id || c.className).trim().replace(/\s+/g, ' ').slice(0, 30)
-  for (const c of kids) { const r = c.getBoundingClientRect(), it = { n: nm(c), h: r.height, k: c.classList[0] || c.tagName }, row = rs.find((x) => r.top < x.bottom - 1 && r.bottom > x.top + 1); if (row) { row.right = Math.max(row.right, r.right); row.bottom = Math.max(row.bottom, r.bottom); row.ids.push(c.id || c.className); row.its.push(it) } else rs.push({ top: r.top, bottom: r.bottom, right: r.right, ids: [c.id || c.className], its: [it] }) }
-  // an even grid (every card one width) that wrapped may end its last row short: leftover, no empty column; one short row still is
-  const ws = kids.map((c) => c.getBoundingClientRect().width), even = /grid/.test(cs.display) && rs.length > 1 && Math.max(...ws) - Math.min(...ws) < 1
-  const last = rs.reduce((a, x) => (x.right < a.right ? x : a)), short = even ? 0 : Math.round(end - last.right)
-  // vertical: like tiles (one class) side by side end within 48 px of each other; tiles of different classes may differ (a fixed-height trend beside flag cards)
-  const tall = rs.flatMap((x) => [...new Set(x.its.map((i) => i.k))].map((k) => x.its.filter((i) => i.k === k)).filter((g) => g.length > 1)).map((g) => ({ g, d: Math.round(Math.max(...g.map((i) => i.h)) - Math.min(...g.map((i) => i.h))) })).filter((y) => y.d > 48)
-  return (short >= 24 ? [{ el: 'rows', why: `a card row ends ${short} px short of its box (an empty column)`, text: `${g.className || g.tagName}: ${last.ids.join(', ')}`.slice(0, 120) }] : [])
-    .concat(tall.map((y) => ({ el: 'rows', why: `card heights in one row differ by ${y.d} px (max 48): restructure the row`, text: y.g.map((i) => `${i.n} ${Math.round(i.h)} px`).join(' | ').slice(0, 160) })))
-})
-// an svg drawn over a sibling tile (a stretched flex tile's svg sized from its aspect ratio), any width: svg boxes vs the other tiles of its grid / flex box
-const svgs = () => [...document.querySelectorAll('body *')].flatMap((g) => {
-  if (!/grid|flex/.test(getComputedStyle(g).display) || !g.getClientRects().length) return []
-  const kids = [...g.children].filter((c) => c.getClientRects().length && !/absolute|fixed/.test(getComputedStyle(c).position)), out = []
-  for (const c of kids) for (const s of c.querySelectorAll('svg')) {
-    if (s.parentElement.closest('svg') || !s.getClientRects().length) continue
-    const r = s.getBoundingClientRect().toJSON()   // what shows: cut by each clipping box up to its tile
-    for (let e = s.parentElement; e; e = e === c ? null : e.parentElement) if (getComputedStyle(e).overflow !== 'visible') { const q = e.getBoundingClientRect(); r.left = Math.max(r.left, q.left); r.top = Math.max(r.top, q.top); r.right = Math.min(r.right, q.right); r.bottom = Math.min(r.bottom, q.bottom) }
-    r.width = r.right - r.left; r.height = r.bottom - r.top; if (r.width <= 0 || r.height <= 0) continue
-    for (const o of kids) { if (o === c) continue; const q = o.getBoundingClientRect()
-      if (r.left + 1 < q.right && q.left + 1 < r.right && r.top + 1 < q.bottom && q.top + 1 < r.bottom) out.push({ el: 'svg', why: `svg ${Math.round(r.width)}x${Math.round(r.height)} px in one tile draws over a sibling tile (size it from its tile: absolute inset 0)`, text: `${String(c.className || c.tagName)} x ${String(o.className || o.tagName)}`.slice(0, 120) }) }
-  }
-  return out
-})
-// links never navigate the page away (owner, 2026-11-17): the kit's own pages (relative, file:) open in the page drawer (data-dw);
-// web URLs (MR, task, doc) in a new tab; '#' anchors and app links (vscode:, mailto:) stay as they are
-const links = () => [...document.querySelectorAll('a[href]')].flatMap((a) => {
-  const h = a.getAttribute('href') || '', web = /^https?:/i.test(h), app = /^[a-z][a-z0-9+.-]*:/i.test(h) && !web && !/^file:/i.test(h)
-  if (h.startsWith('#') || app || a.hasAttribute('data-dw') || (web && a.target === '_blank')) return []
-  return [{ el: 'link', why: web ? 'a web link opens in this tab: target=_blank' : 'a link to a kit page navigates away: open it in the page drawer (data-dw)', text: `${a.textContent.trim().slice(0, 40)} -> ${h.slice(0, 80)}` }]
-})
-window.__uic = { openAll, settle, scan, layout, fit, cols, stray, rows, svgs, links }
-})()'''
+PAGE_JS = osp.join(KIT_DIR, 'kitlib', 'pokey', 'lib', 'ui-checks.js')   # the in-page checks (window.__uic) pokey/lib/ui_checks.py page_check drives
 
 def lane_ids_shown(page, kit=None):
     """K55: bare lane ids in a page's shown text (<product><k> as a word, k >= 2; a base <product> before " · " or after "env " /
@@ -1971,7 +1726,7 @@ def cmd_ui_check(a):
     shots = osp.join(kit_path('shots', create=True), 'ui-check')
     os.makedirs(shots, exist_ok=True)
     stem = 'served' if url else re.sub(r'\.html?$', '', osp.basename(rest[0]), flags=re.I)
-    job = {'fns': PAGE_JS, 'href': rest[0] if url else Path(osp.abspath(rest[0])).as_uri(), 'widths': [int(w) for w in widths.split(',')],
+    job = {'fns': read(PAGE_JS), 'href': rest[0] if url else Path(osp.abspath(rest[0])).as_uri(), 'widths': [int(w) for w in widths.split(',')],
            'states': states, 'out': shots.replace('\\', '/'), 'stem': stem, 'opens': [x.strip() for x in str(flags.get('--open') or '').split(',') if x.strip()]}
     code, out, err = run([sys.executable, '-X', 'utf8', '-m', 'pokey.lib.ui_checks', 'page-check'], cwd=osp.join(KIT_DIR, 'kitlib'),
                          timeout=kit_param('uiCheck.timeoutSec'), param='uiCheck.timeoutSec', stdin=json.dumps(job))
@@ -2315,347 +2070,14 @@ def yaml_problems(text):
         out.append(((mk.line + 1) if mk else 0, str(e).split('\n')[0]))
     return out
 
-# ---- parity: every adapter x its family's verbs (kit-admin.md "Parity", kitlib/crafty/parity.json)
-# a registration: Register-KitAdapter <kind> <name> <@{...} | $var[.Clone()]> (ps1) or ADAPTERS['<kind>']['<name>'] = {...} (py)
-AD_REG = re.compile(r"""\bregister\(\s*['"]([\w-]+)['"],\s*['"]([\w-]+)['"],\s*|ADAPTERS(?:\[['"]([\w-]+)['"]\]|\.setdefault\(['"]([\w-]+)['"],\s*\{\}\))\[['"]([\w-]+)['"]\]\s*=""")
-AD_KEY = re.compile(r"""(['"]?)([\w.*-]+)\1\s*(=(?!=)|:)""")   # a key of an adapter's hashtable / dict
-AD_DELEGATE = re.compile(r"""\$KitAdapters(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])""")   # '*' = another adapter's verbs
-ktext = lambda k, rel: k.texts.get(rel) or read(osp.join(k.dir, rel))   # settings.json: not in every k.texts
-AD_EXT, AD_COMMENT = ('.py',), r'(?m)^[ \t]*(#|//).*$'   # adapters.register(kind, name, {...}) or ADAPTERS['<kind>']['<name>'] = {...} (lib/browser.py)
-kebab = lambda v: re.sub('([A-Z])', r'-\1', v).lower()   # cap commentEdit = verb comment-edit
-# a verb whose whole body only refuses: { [param(..)] throw 'UNSUPPORTED ..' | '..not supported' } (ps1), lambda ..: sys.exit / raise (py)
-AD_STUB = re.compile(r"""(?:\{\s*(?:param\([^)]*\)\s*;?\s*)?throw|lambda[^:\n]*:\s*(?:sys\.exit|raise\s+\w+)\()\s*\(?\s*[f$]?['"][^'"\n]*(?:UNSUPPORTED|not supported)[^\n]*""", re.I)
-AD_ROUTERS = {'Invoke-HostVerb': ('git-host', {'ci.': 'ci'})}   # a dispatcher whose family is computed, not literal: (family, {verb prefix: family})
-
-def adapter_calls(k):
-    """{family: {verb: 'file:line'}} of every literal verb or cap the kit's code dispatches (owner 2026-11-24: cells from code, not
-    only parity.json): Invoke-KitAdapter <fam> <name> <verb>, Test-KitCap <fam> <name> <cap>, any function that forwards $Verb /
-    $Cap to them (found, never listed: __TrA, __TrCan), AD_ROUTERS, and Python `<var> = ADAPTERS['<fam>']...` then <var>['<verb>']
-    / .get('<verb>') within 15 lines."""
-    out, texts = {}, {f: re.sub(AD_COMMENT, '', t) for f, t in k.texts.items() if re.match(r'(skills|kitlib(?!/tests/)|workflows)/', f) and f.endswith(AD_EXT)
-                      and '.local.' not in f and '/kitbag' not in f}
-    def add(fam, v, f, t, i):
-        if fam and re.match(r'^[A-Za-z][\w.-]*$', v or ''):
-            out.setdefault(fam, {}).setdefault(v, f'{f}:{t.count(chr(10), 0, i) + 1}')
-    fwd = {}   # forwarding function -> its family (a literal family, the verb or cap passed through)
-    for f, t in texts.items():
-        for m in re.finditer(r"""(?:Invoke-KitAdapter|Test-KitCap)\s+'?([\w-]+)'?\s+\S+\s+\$(?:Verb|Cap)\b""", t):
-            fn = list(re.finditer(r'(?m)^\s*function\s+([\w-]+)', t[:m.start()]))
-            if fn:
-                fwd[fn[-1].group(1)] = (m.group(1), {})
-    for f, t in texts.items():
-        for m in re.finditer(r"""(?:Invoke-KitAdapter|Test-KitCap)\s+'([\w-]+)'\s+\S+\s+'?([A-Za-z][\w.-]*)'?|(?:Invoke-KitAdapter|Test-KitCap)\s+([a-z][\w-]*)\s+\S+\s+'?([A-Za-z][\w.-]*)'?""", t):
-            add(m.group(1) or m.group(3), m.group(2) or m.group(4), f, t, m.start())
-        for fn, (fam, pre) in {**fwd, **AD_ROUTERS}.items():
-            for m in re.finditer(r"""(?<![\w$-])%s\s+'?([A-Za-z][\w.-]*)'?""" % re.escape(fn), t):
-                p = next((x for x in pre if m.group(1).startswith(x)), None)
-                add(pre[p] if p else fam, m.group(1)[len(p):] if p else m.group(1), f, t, m.start())
-        if f.endswith('.py'):
-            for m in re.finditer(r"""(?:(\w+)\s*=|for\s+\w+\s*,\s*(\w+)\s+in)\s*(?:\w+\.)?ADAPTERS\[['"]([\w-]+)['"]\]""", t):
-                var, win = m.group(1) or m.group(2), t[m.end():m.end() + 15 * 120]
-                for c in re.finditer(r"""(?<![\w.])\(?%s(?:\s+or\s+\{\}\))?(?:\[['"]([\w-]+)['"]\]|\.get\(['"]([\w-]+)['"]\))""" % re.escape(var), win):
-                    add(m.group(3), c.group(1) or c.group(2), f, t, m.end() + c.start())
-    return out
-
-def _str_end(t, x, py):
-    """Index of the closing quote of the string opening at t[x]: py / js backslash escapes; ps1 '..' literal, "..." with ` and ""
-    escapes and $( ) code inside (nested strings), @' / @" here-strings to their '@ / "@ line."""
-    q = t[x]
-    if not py and t[x - 1:x] == '@' and t[x + 1:x + 2] in '\r\n':
-        e = t.find('\n' + q + '@', x)
-        return e + 1 if e >= 0 else len(t)
-    x += 1
-    while x < len(t):
-        c = t[x]
-        if (py and c == '\\') or (not py and q == '"' and c == '`'):
-            x += 1
-        elif c == q and not py and t[x + 1:x + 2] == q:
-            x += 1
-        elif c == q:
-            return x
-        elif not py and q == '"' and t[x:x + 2] == '$(':
-            x, d = x + 2, 1
-            while x < len(t) and d:
-                d += {'(': 1, ')': -1}.get(t[x], 0)
-                x = (_str_end(t, x, py) if t[x] in '\'"' else x) + 1
-            x -= 1
-        x += 1
-    return x
-
-def _braced(t, i, py=False):
-    """t from its first { at or after i to the matching }; braces in strings and trailing comments skipped (a regex '@\\{' in a
-    string broke the match, retro tidy-6)."""
-    j, d, x = t.find('{', i), 0, t.find('{', i)
-    while 0 <= x < len(t):
-        c = t[x]
-        if c in '\'"':
-            x = _str_end(t, x, py)
-        elif not py and t[x:x + 2] == '<#':   # a ps1 block comment
-            e = t.find('#>', x + 2)
-            x = e + 1 if e >= 0 else len(t)
-        elif (c == '#' or (py and t[x:x + 2] == '//')) and t[x - 1:x] in ' \t\n':
-            x = (t.find('\n', x) + 1 or len(t)) - 1
-        else:
-            d += {'{': 1, '}': -1}.get(c, 0)
-            if not d:
-                return t[j:x + 1]
-        x += 1
-    return t[j:] if j >= 0 else ''
-
-PY_VAR = r'(?:dict\(\s*)?([A-Za-z_]\w*)\b(?!\s*\()'   # register(kind, name, VERBS) / dict(VERBS, caps=...): a named dict
-
-
-def _py_var_code(t, name, before, depth=0):
-    """The dict `name` holds before offset `before` (NAME = {...}; NAME = dict(OTHER, ...) follows OTHER), plus later NAME['key'] = sets."""
-    defs = list(re.finditer(r'(?m)^[ \t]*' + name + r'\s*=\s*', t[:before]))
-    if not defs or depth > 3:
-        return ''
-    d = defs[-1]
-    c = None if t[d.end():d.end() + 1] == '{' else re.match(PY_VAR, t[d.end():])
-    base = _py_var_code(t, c.group(1), d.start(), depth + 1) if c else _braced(t, d.end(), True)
-    sets = re.findall(r"""\b%s\[['"]([\w.-]+)['"]\]""" % re.escape(name), t[d.end():before])
-    return base[:-1] + ''.join(f", '{x}': None" for x in sets) + '}' if sets and base.endswith('}') else base
-
-def _top_keys(b, py=False):
-    """{key: its value is code} at brace depth 1 of an adapter's hashtable / dict (scriptblock bodies, nested tables, strings and
-    comments skipped); `$var.<key> = ...` lines after it count too."""
-    out, d, i, last = {}, 0, 0, ''
-    while i < len(b):
-        c = b[i]
-        if d == 1 and last in ('{', ';', ',', '\n') and (m := AD_KEY.match(b, i)) and (not py or (m.group(1) and m.group(3) == ':')):   # py: 'key': only (lambda a, v: is no key)
-            nx = b[m.end():m.end() + 40].lstrip()
-            out[m.group(2)] = nx[:1] == '{' if m.group(3) == '=' else bool(re.match(r'lambda|[A-Za-z_]', nx))
-            i, last = m.end(), '='
-            continue
-        if not py and b[i:i + 2] == '<#':   # a ps1 block comment
-            e = b.find('#>', i + 2)
-            i = e + 2 if e >= 0 else len(b)
-            continue
-        if c == '#' and (d == 1 or b[i - 1:i] in ' \t\n'):   # a trailing comment (an apostrophe in it is no string)
-            i = b.find('\n', i) if '\n' in b[i:] else len(b)
-            continue
-        if c in '\'"':   # a string at any depth: a brace in it is no code (retro tidy-6: '@\{')
-            i, last = _str_end(b, i, py) + 1, c
-            continue
-        d += (c == '{') - (c == '}')
-        if c not in ' \t\r':
-            last = c
-        i += 1
-    out.update({x: False for x in re.findall(r'\$\w+\.(\w+)\s*=', b)})
-    return out
-
-def adapter_code(k, kind):
-    """{name: (code, file)} of every registration of `kind` in the kit's tracked kitlib/**/*.py (local overlays and
-    comment lines excluded)."""
-    out = {}
-    for f, t in k.texts.items():
-        if not (f.startswith('kitlib/') and not f.startswith('kitlib/tests/') and f.endswith(AD_EXT)) or '.local.' in f:
-            continue
-        t = re.sub(AD_COMMENT, '', t)
-        for m in AD_REG.finditer(t):
-            kn, n = (m.group(1), m.group(2)) if m.group(1) else (m.group(3) or m.group(4), m.group(5))
-            if kn != kind:
-                continue
-            v = re.match(PY_VAR, t[m.end():])
-            b = _py_var_code(t, v.group(1), m.start()) if v else _braced(t, m.end(), True)
-            dc = re.match(r"""\{\s*\w+\s*:\s*(\w+)\s+for\s+\w+\s+in\s+(\w+)(?:\s+if\s+\w+\s+not\s+in\s+\(([^)]*)\))?\s*\}$""", b)
-            if dc:   # {v: FN for v in NAMES [if v not in (...)]}: the keys of the NAMES literal
-                lst = re.search(r'(?m)^%s\s*=\s*[(\[]([^)\]]*)' % dc.group(2), t)
-                skip = set(re.findall(r"""['"]([\w.-]+)['"]""", dc.group(3) or ''))
-                b = '{' + ', '.join(f"'{x}': {dc.group(1)}" for x in re.findall(r"""['"]([\w.-]+)['"]""", lst.group(1) if lst else '') if x not in skip) + '}'
-            out[n] = (out.get(n, ('', f))[0] + b, f)
-    return out
-
-def adapter_kinds(k):
-    """Every adapter kind the kit's code registers."""
-    return {kn for f, t in k.texts.items() if f.startswith('kitlib/') and not f.startswith('kitlib/tests/') and f.endswith(AD_EXT) and '.local.' not in f
-            for m in AD_REG.finditer(re.sub(AD_COMMENT, '', t)) for kn in [m.group(1) or m.group(3) or m.group(4)]}
-
-def _gap_keys(gaps):
-    """'a,b/v1,v2' keys -> {(name, verb): (key, why)}."""
-    out = {}
-    for key, why in (gaps or {}).items():
-        ns, _, vs = key.partition('/')
-        out.update({(n.strip(), v.strip()): (key, why) for n in ns.split(',') for v in vs.split(',')})
-    return out
-
-def adapter_matrix(k, fam, a, bad=None):
-    """{name: {verb: native | config | fallback | gap | MISSING}} of one family ({} when its `parity` says why it is not walked);
-    bad() gets each PARITY problem. Each verb, cap and fallback key of every adapter: native, else the family's fallback (same
-    outcome), else a declared gap; capKeys: a cap read from its own keys (supportsMarks = $true, a sizes block)."""
-    bad = bad or (lambda *x: None)
-    if a.get('parity'):
-        return {}
-    verbs, caps, fb, ck = a.get('verbs', '').split(), a.get('caps', '').split(), a.get('fallback') or {}, a.get('capKeys') or {}
-    gaps, used, code, out, delegates = _gap_keys(a.get('gaps')), set(), adapter_code(k, fam), {}, {}
-    allv = list(dict.fromkeys(verbs + caps + [x for x in fb if not x.startswith('_')] + [v for _, v in gaps]))
-    if not hasattr(k, 'ad_calls'):
-        k.ad_calls = adapter_calls(k)
-    known = set(allv) | {kebab(x) for x in allv}
-    for v, at in (k.ad_calls.get(fam) or {}).items():   # a verb code calls that no list names: a cell on every adapter
-        if v not in known:
-            bad('PARITY', at.rsplit(':', 1)[0], f'{fam}: verb {v} is called ({at}) but in no family list: add it to adapters.{fam} verbs (required) or caps (optional) in {PARITY_JSON}')
-            allv.append(v)
-    names = a.get('names', '').split() + a.get('vendors', '').split()
-    for n in sorted(set(code) - set(names)):   # registered in code, not declared: walked too, so its missing cells show
-        bad('PARITY', code[n][1], f'{fam}/{n}: registered in code, but {PARITY_JSON} adapters.{fam} names / vendors do not list it: add it')
-        names.append(n)
-    for n in names:
-        if n not in code:
-            bad('PARITY', PARITY_JSON, f'{fam}/{n}: registered, but no Register-KitAdapter / ADAPTERS entry registers it')
-            continue
-        b, f = code[n]
-        cm = re.search(r"""['"]caps['"]\s*:\s*""", b)
-        lit = bool(cm) and b[cm.end():cm.end() + 1] == '{'   # 'caps': {...} literal; else a function (what the org's commands configure)
-        ct = _braced(b, cm.end(), True) if lit else (re.match(r'[\w.]*', b[cm.end():]).group(0) or 'fn' if cm else '')
-        cs = dict((x, y == 'True') for x, y in re.findall(r"""['"](\w+)['"]\s*:\s*(True|False)""", ct)) if lit else None
-        body = b.replace(ct, '') if lit else b
-        tops = _top_keys(body, True)
-        star = '*' in tops
-        dl = AD_DELEGATE.search(body) if star else None
-        if dl and (dl.group(1) or dl.group(2)) == fam:
-            delegates[n] = dl.group(3) or dl.group(4)
-        has = lambda v: v in tops
-        def state(v):
-            if v in ck:   # bool keys: the last assignment wins (a Clone's override); others: present
-                vals = [re.findall(rf"""['"]{re.escape(x)}['"]\s*:\s*(True|False)\b""", b) or ([None] if has(x) else []) for x in ck[v].split()]
-                return 'native' if any(x and (x[-1] in (None, 'True')) for x in vals) else None
-            if cs is not None and v in cs:
-                return 'native' if cs[v] else None
-            if ct and cs is None and v in caps:
-                return 'config'   # a caps scriptblock: what the org's commands configure
-            if has(v) or has(kebab(v)):
-                return None if any(AD_STUB.match(body, m.end()) for x in (v, kebab(v))
-                                   for m in re.finditer(r"""(['"]?)%s\1\s*[=:]\s*""" % re.escape(x), body)) else 'native'   # throws UNSUPPORTED only: no verb
-            return ('config' if re.search(r'\brun_command\b|\b_cmd\b', body) else 'native') if star else None
-        row = {}
-        for v in allv:
-            s = state(v)
-            if s and (n, v) in gaps and n in delegates:   # a delegate's row is its target's: its own gap entry says why for it
-                used.add(gaps[(n, v)][0])
-            elif s and (n, v) in gaps:
-                bad('PARITY', PARITY_JSON, f'{fam}/{n}/{v}: declared gap "{gaps[(n, v)][0]}", but the adapter has it now: drop it')
-            if not s and (n, v) in gaps:
-                s = 'gap'; used.add(gaps[(n, v)][0])
-            elif not s:
-                s = 'fallback' if v in fb else 'MISSING'
-            if s == 'MISSING':
-                bad('PARITY', f, f'{fam}/{n}/{v}: {"a required verb" if v in verbs else "an optional verb"} with no native code, '
-                    f'fallback or declared gap: add the verb, or a fallback / gaps entry in {PARITY_JSON} adapters.{fam} (kit-admin.md "Parity")')
-            row[v] = s
-        known = set(allv) | {kebab(x) for x in allv} | {x for v in ck.values() for x in v.split()} | {'*', 'caps'}
-        for x in sorted({x for x, code in tops.items() if code} - known):
-            bad('PARITY', f, f'{fam}/{n}: verb {x} is in no family list: add it to adapters.{fam} verbs (every adapter) or fallback (optional) in {PARITY_JSON}, then check every sibling')
-        out[n] = row
-    for n, to in delegates.items():   # '*' -> another adapter: its row (jira-server = jira)
-        if to in out:
-            out[n] = dict(out[to])
-    for v in [x for x in fb if not x.startswith('_')]:   # a declaration the code no longer needs is stale
-        if out and not any(r.get(v) in ('fallback', 'gap') for r in out.values()):   # a gap's adapter runs the fallback too
-            bad('PARITY', PARITY_JSON, f'{fam}: fallback "{v}" is used by no adapter (each is native or config now): drop it')
-    for key in sorted({x[0] for x in gaps.values()} - used):
-        if not any(gaps[g][0] == key and g[0] in out and out[g[0]].get(g[1]) != 'gap' for g in gaps):
-            bad('PARITY', PARITY_JSON, f'{fam}: gaps "{key}" names no adapter or verb of the family: fix or drop it')
-    for (n, v), (key, why) in _gap_keys(a.get('accepted')).items():   # a by-design fallback: its reason, and a cell still open
-        if out.get(n, {}).get(v) not in ('fallback', 'gap'):
-            bad('PARITY', PARITY_JSON, f'{fam}: accepted "{key}": {n}/{v} is {out.get(n, {}).get(v) or "no cell"}, no fallback: drop it')
-        elif not why.strip():
-            bad('PARITY', PARITY_JSON, f'{fam}: accepted "{key}" has no reason: say why the fallback is the design')
-    return out
-
-def adapter_lint(k, man, bad):
-    """PARITY: every adapter family (kit-admin.md "Parity")."""
-    fams = man.get('adapters') or {}
-    for fam, a in fams.items():
-        if isinstance(a, dict):
-            adapter_matrix(k, fam, a, bad)
-            for key, why in (a.get('gaps') or {}).items():   # a gap is open work unless the tool cannot have it (owner 2026-12-05)
-                if not why.startswith('n/a: '):
-                    bad('PARITY', PARITY_JSON, f'{fam}: gaps "{key}" is open: close it natively or with a fallback, else "n/a: <why>" where the tool cannot have it')
-                elif not NA_GAP.match(why) and any(n.strip() != 'none' for n in key.partition('/')[0].split(',')):
-                    bad('PARITY', PARITY_JSON, f'{fam}: gaps "{key}" is n/a without the tool\'s doc link: "n/a: https://<the tool\'s doc> <why>"')
-    for kind in sorted(adapter_kinds(k) - set(fams)):
-        bad('PARITY', PARITY_JSON, f'family {kind}: the code registers it, {PARITY_JSON} adapters has no entry: add it (or "parity": why it is not walked)')
-
-NA_GAP = re.compile(r'^n/a: https?://\S+')   # a gap the tool itself cannot close (its doc says so): kept, never in parity next
-
-def _org_adapters(cfg, spec):
-    """Adapter names kit.local.json picks for a family's config spec ('tracker.type', 'localEnv db.engine', 'repos[].deploys[] (kind)'):
-    every string under the spec's last word whose path holds its other words."""
-    words, out = re.findall(r'\w+', spec), set()
-    def walk(o, path):
-        for key, v in (o.items() if isinstance(o, dict) else enumerate(o) if isinstance(o, list) else ()):
-            if key == words[-1] and isinstance(v, str) and all(w in path for w in words[:-1]):
-                out.add(v.lower())
-            walk(v, path + [key])
-    walk(cfg, [])
-    return out
-
-def parity_next(k, man, cfg):
-    """[(rank key, fam, name, verb, state, line)] of the cells to close next (owner 2026-11-24): adapters the org's config picks first,
-    then the verbs kit code uses most (no use: last), then the cheapest (most sibling adapters native: a pattern to copy). Skipped: native / config
-    cells, `none` adapters (no tool to call), `n/a: <why>` gaps and `accepted` (by-design) fallbacks."""
-    fams = {f: a for f, a in (man.get('adapters') or {}).items() if isinstance(a, dict)}
-    org = {f: _org_adapters(cfg, a.get('config', '')) for f, a in fams.items()}
-    if 'host' in org.get('ci', set()) or not org.get('ci'):   # ci.type host (the default) = the git host's vendor
-        org['ci'] = (org.get('ci', set()) - {'host'}) | org.get('git-host', set())
-    code = {f: re.sub(AD_COMMENT, '', t) for f, t in k.texts.items() if re.match(r'(skills|kitlib(?!/tests/)|workflows)/', f) and f.endswith(AD_EXT + ('.js',)) and '.local.' not in f and '/kitbag' not in f}
-    out = []
-    for fam, a in fams.items():
-        rows, gaps, ok = adapter_matrix(k, fam, a), _gap_keys(a.get('gaps')), _gap_keys(a.get('accepted'))
-        near = [t for t in code.values() if re.search(r"""['"]%s['"]""" % re.escape(fam), t)]
-        for n, row in rows.items():
-            for v, s in row.items():
-                why = gaps.get((n, v), ('', a.get('fallback', {}).get(v, '')))[1]
-                if s not in ('fallback', 'gap') or n == 'none' or (s == 'gap' and why.startswith('n/a: ')) or (n, v) in ok:
-                    continue
-                if '.' in v:   # a dotted git-host verb is its own name: 'mr.parseRef'
-                    uses = sum(len(re.findall(r"""['"]%s['"]""" % re.escape(v), t)) for t in code.values())
-                else:   # a quoted verb or -Cap / -Verb argument in code that names the family; a compared value ($d.kind -eq 'create') is no call
-                    forms = '|'.join(map(re.escape, {v, kebab(v)}))
-                    uses = sum(len(re.findall(r"""['"](?:%s)['"]|-(?:Cap|Verb)\s+(?:%s)\b""" % (forms, forms), t))
-                               - len(re.findall(r"""(?:-c?(?:eq|ne|in|notin)|[=!]=)\s*['"](?:%s)['"]""" % forms, t)) for t in near)
-                sib = sorted(x for x, r in rows.items() if r.get(v) == 'native' and x != 'none')
-                mine = n in org.get(fam, ())
-                out.append(((not uses, not mine, -uses, -len(sib), fam, n, v), fam, n, v, s,   # a verb no code calls: last
-                            f'{fam}/{n}/{v}: {s} -> native{" · org uses it" if mine else ""} · {uses} code use(s) · native in '
-                            f'{len(sib)}/{len(rows)}{" (" + " ".join(sib[:4]) + ")" if sib else ""} · now: {why or "-"}'))
-    return sorted(out)
-
-def cmd_parity(a):
-    """parity [--json] | parity next [--n 3]: the family x adapter x verb matrix (kitlib/crafty/parity.json);
-    next: the cells to close first (kit-admin.md "Parity")."""
-    k = load(KIT_DIR)
-    probs, man = [], manifest(KIT_DIR)
-    if 'next' in a:
-        flags, _ = parse_opts(a, ('--n',))
-        cells = parity_next(k, man, local_config(KIT_DIR, 'kit.local.json'))
-        for c in cells[:int(flags.get('--n') or 3) or None]:   # --n 0: every open cell (learny prep)
-            print(c[5])
-        print(f'parity next: {len(cells)} open cell(s) (fallback or gap; n/a gaps, accepted fallbacks and none adapters excluded)')
-        return 0
-    fams = {f: adapter_matrix(k, f, a) for f, a in (man.get('adapters') or {}).items() if isinstance(a, dict)}
-    adapter_lint(k, man, lambda *x: probs.append(x))
-    if '--json' in a:
-        print(json.dumps({'adapters': fams,
-                          'problems': [f'{c} {w}: {m}' for c, w, m in probs]}, indent=1))
-        return 1 if probs else 0
-    for fam, rows in fams.items():
-        print(f'{fam}: {len(rows)} adapter(s)')
-        for n, row in rows.items():
-            odd = [f'{v}={s}' for v, s in row.items() if s != 'native']
-            print(f'  {n:<14} {"all native" if not odd else " ".join(odd)}')
-    print(f'parity: {len(probs)} problem(s)' + ''.join(f'\n  {c} {w}: {m}' for c, w, m in probs))
-    return 1 if probs else 0
-
-
+# ---- registries: the manifest checks, the param and step registries (the adapter parity: kitbag_parity.py)
 def registry_lint(k, bad):
     """MANIFEST / SCHEMA / OLD-NAME / AGENT-TYPE / TODO-STUB / NON-CREW / DECISION-WORDING / PRACTICE-LINE checks (part of lint)."""
     man = manifest(k.dir)
     if not man:
         bad('MANIFEST', PATHS_JSON, 'no _manifest section (the registry of agents, skills, workflows, Router and Events rows, caps)')
         return
-    adapter_lint(k, man, bad)
+    plugin('parity').adapter_lint(k, man, bad)
     runon_lint(k, man, bad)
     ag, sk, wf = man.get('agents') or {}, man.get('skills') or [], man.get('workflows') or {}
     local = lambda p: '.local.' in p or any(p == x or p.startswith(x + '/') for x in k.local_only)   # the org overlay registers nothing
@@ -3379,577 +2801,14 @@ def _sub_file(kit, rel, fn):   # kitbag_scaffold.py and kitbag_admin.py edit kit
     with open(p, 'w', encoding='utf-8', newline='') as fh:
         fh.write(t.replace('\n', eol))
 
-# ---- prose: check a text against templates.md "Writing standards"
-REQ_RX = {'link': r'https?://\S+|\b[\w.-]+[!#]\d+\b|\b(?:MR|PR)\s*!?#?\d+',
-  'id': r'\b[A-Z][A-Z0-9]*-\d+\b|#\d+\b|\b[A-Z]\d+\b|\b[0-9a-z]{7,}\b|\b[A-Z]{2,}-[A-Za-z0-9]+',   # any tracker tag + id
-  'path': r'[\w./-]+\.(?:md|ps1|py|mjs|js|ts|json|java|xml|ya?ml|cs|go|rs|kt|sql|html?)\b(?::\d+)?|<kit>/\S+',
-  'cmd': r'`[^`]*\b(?:pwsh|python|node|git|crafty\.py|bossy\.py|pokey\.py|phoney\.py|envy\.py|kitbag\.py|devtools\.py|npm|&)\b[^`]*`',   # ref-ok: a product's shell command in a text is still code
-  'evidence': r'\.(?:png|jpe?g|json|log|txt|html?)\b|https?://\S+',
-  'expected': r'(?i)\bexpected\b', 'options': r'(?m)^\s*[-*|]?\s*(?:Option\s+)?A(?:[:)]|\s+(?:\||\())', 'recommended': r'(?i)\brecommended\b',
-  'verdict': r'\b(?:PASS|FAIL|BLOCKED|PASS_WITH_NOTE|NOT_TESTED)\b', 'today': r'(?m)^[^\w\n]*Today:[^\w\n]*\w',   # owner 2026-11-25: understand first
-  'conv': r'^(?:feat|fix|refactor|perf|docs|test|chore|build|ci|style|revert)(?:\([^)]+\))?!?: \S'}
-
+# ---- words: the one word counter and the writing standards reader (prose, naming, notes; the prose checks: kitbag_prose.py)
 from _kit.docs import writing_standards   # noqa: E402  (templates.md limits, one reader: pokey finalize reads them in-process)
-
-def prose_parts(text):
-    """(prose lines without fenced code, sections {name: [lines]}) of a Markdown text."""
-    lines, fence = [], False
-    text = re.sub(r'\A---\n.*?\n---\n', '', text.replace('\r\n', '\n'), flags=re.S)   # front matter: one-line fields
-    text = re.sub(r'\\?<!-- kit:meta -->.*?<!-- /kit:meta -->', '', text, flags=re.S)   # dec-60: the kit table is no prose (out of every cap)
-    for l in text.split('\n'):
-        if l.lstrip().startswith('```'):
-            fence = not fence
-            continue
-        if not fence:
-            lines.append(l)
-    secs, cur = {}, None
-    for l in lines:
-        h = re.match(r'^##\s+(.+?)\s*$', l)
-        if h:
-            cur = h.group(1)
-            secs[cur] = []
-        elif cur:
-            secs[cur].append(l)
-    return lines, secs
 
 def words(s):   # CJK / kana / hangul: a word per character
     s, cjk = re.sub(r'`[^`]*`|https?://\S+', 'x', s), r'[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]'
     return len(re.findall(cjk, s)) + len(re.findall(r"[^\W_][\w'’.-]*", re.sub(cjk, ' ', s)))
 
-NAME_RE = re.compile(r'(?<![^\s(\[,;])(?:\S*[\\/]\S*[\\/]\S*|\S*[\\/]\S*\.\w{1,5}|[\w.-]+\.(?:png|jpe?g|gif|webp|txt|log|json|md|py|ps1|js|mjs|ts|tsx'
-                     r'|java|kt|sql|html|csv|xlsx|pdf|ya?ml))(?=[.!?]?(?:[\s)\],;:]|$))')   # paths, file names; and/or, v1.2 stay words
 
-
-def sentence_words(s):
-    """Words of one sentence; a comma-joined list (3+ items of <= 6 words, each a file, id or code span) counts as its longest item
-    (tidy-27: 64 refusals); comma-chained prose still counts whole. Paths and file names are no words (an evidence list: testy-staging-14)."""
-    n, cnt = 0, lambda p: words(NAME_RE.sub(' ', p))
-    for cl in re.split(r'(?<=[;:])\s+', s):
-        items = [p for p in re.split(r',\s+', cl) if p.strip()]
-        lst = len(items) >= 3 and all(words(p) <= 6 and re.search(r'`|\.\w{2,4}\b|\b[A-Za-z]*\d', p) for p in items)
-        n += max(map(cnt, items)) if lst else cnt(cl)
-    return n
-
-def fixed_words(kind, text):
-    """Words of a rendered kind's text no writer chose, out of its (all) cap: its formats.json fixed text (title, text blocks, headings,
-    list empties, table heads; placeholders stay counted) and links (a spec URL line)."""
-    d = plugin('docs').doc_def(kind)
-    if not d:
-        return 0   # not a formats.json kind: its cap counts every word
-    lab, temps = d.get('labels') or {}, [d.get('title') or '']
-    for b in d.get('blocks') or []:
-        temps += [b.get(k) or '' for k in ('text', 'title', 'empty') if isinstance(b.get(k), str)]
-        cols = lab.get(str(b.get('columnsFrom') or '').removeprefix('labels.')) or []
-        temps += ['| ' + ' | '.join(cols) + ' |'] if b.get('type') == 'table' and cols else []
-    n, text = len(re.findall(r'https?://\S+', text)), re.sub(r'\n(?=[^\n#|*-])', ' ', text)   # a wrapped paragraph: one line
-    for t in temps:
-        lit = re.split(r'\{\{.*?\}\}', t)
-        if not lit[0].split():   # no leading fixed text: no anchor (a lazy group at every start backtracks)
-            continue
-        m = re.search('([^\n]*?)'.join(r'\s+'.join(re.escape(w) for w in p.split()) for p in lit), text)
-        if m:
-            n += max(0, words(m.group(0)) - sum(words(g) for g in m.groups()))
-            text = text[:m.start()] + ' ' + text[m.end():]   # matched once: a shared literal is never subtracted twice
-    return n
-
-def commit_rx():   # commitStyle: conventional | free | <regex>
-    st = local_config(KIT_DIR, 'kit.local.json').get('commitStyle') or 'conventional'
-    return REQ_RX['conv'] if st == 'conventional' else r'\S' if st == 'free' else st
-
-def locale_terms():   # locale.proseTerms: {expected, recommended, ...: regex} for non-English texts
-    return (local_config(KIT_DIR, 'kit.local.json').get('locale') or {}).get('proseTerms') or {}
-
-def prose_check(kind, text, spec, banned):
-    """Findings (strings) for one produced text of one kind."""
-    out = []
-    lines, secs = prose_parts(text)
-    body = [l for l in lines if l.strip()]
-    flat = '\n'.join(lines)
-    own = {(m.group(1).replace('_', ' '), m.group(3)) for t in spec['limits'].replace(';', ' ').split() if (m := re.match(r'^([A-Z][\w ()/-]*?):(\d+)(\w+)$', t))}   # a section's own cap beats each:
-    for tok in spec['limits'].replace(';', ' ').split():
-        m = re.match(r'^(?:(each|first|prose|[A-Z][\w ()/-]*?):)?(\d+)(w|t|l|ch|sw|b)$', tok)
-        if not m:
-            continue
-        scope, n, u = (m.group(1) or '').replace('_', ' ') or None, int(m.group(2)), m.group(3)
-        targets = {'(all)': body} if not scope else {'(first line)': body[:1]} if scope == 'first' else {k: v for k, v in secs.items() if (k, u) not in own} if scope == 'each' else {'(prose)': [l for l in body if not re.match(r'\s*(?:\|.*\||!\[.*\))\s*$', l)]} if scope == 'prose' else {scope: secs.get(scope, [])}   # prose: no table rows (cells have own caps), no image lines
-        for name, ls in targets.items():
-            txt = '\n'.join(ls)
-            v = {'w': lambda: words(txt) - (fixed_words(kind, txt) if name == '(all)' else 0), 't': lambda: tokens(txt), 'l': lambda: len([l for l in ls if l.strip()]),
-             'b': lambda: len([l for l in ls if re.match(r'^(?:[-*]|\d+\.)\s', l)])}.get(u, lambda: 0)()
-            if v > n:
-                out.append(f"{name}: {v} {dict(w='words', t='tokens', l='lines', b='bullets')[u]} (max {n})")
-            elif u == 'ch':
-                for i, l in enumerate(ls, 1):
-                    if len(l) > n and not l.lstrip().startswith('|') and not re.search(r'https?://', l) and not re.fullmatch(r'\s*(?:\*\*[^*]+\*\*\s*)?`[^`]+`\s*', l):   # a lone command cannot wrap
-                        out.append(f'{name}: line {i} is {len(l)} chars (max {n}): {l[:60]}...')   # every one: a fix per run cost 9 runs (2026-12-02)
-            elif u == 'sw':
-                prose = re.sub(r'(?m)^\s*\|.*$', '', txt)
-                cells = [re.sub(r'!?\[[^\]]*\]\([^)]*\)|\bfile:|`[^`]*`|<br>', ' ', c) for l in txt.split('\n') if l.lstrip().startswith('|')
-                         for c in l.strip().strip('|').split('|')]   # table docs: each cell's sentences; links, images not words
-                for s in re.split(r'(?<=[.!?])\s+|\s+[|·]\s+|\n', prose) + [x for c in cells for x in re.split(r'(?<=[.!?])\s+|\s+·\s+', c)]:   # ' · ' joins two rendered fields (tidy-29)
-                    if (sn := sentence_words(s)) > n:
-                        out.append(f'{name}: a sentence of {sn} words (max {n}): {s.strip()[:60]}...')
-    out += section_gaps(spec, secs)
-    for r in spec['required']:
-        rx = commit_rx() if r == 'conv' else (locale_terms().get(r) or REQ_RX.get(r))
-        if rx and not re.search(rx, text if r != 'conv' else (body[0] if body else ''), re.M):
-            out.append(f'required fact missing: {r}')
-    unquoted = re.sub(r'`[^`\n]*`', ' ', flat)   # a backticked app text is evidence, never our filler
-    for b in banned:
-        mm = re.search(b, unquoted, re.I | re.M)
-        if mm:
-            out.append(f'filler: "{mm.group(0).strip()}"')
-    if kind.startswith('testing-'):   # a tester never reconfigures or restarts a deployed env (it restarts it for every run on it)
-        mm = env_change_rx().search(flat)
-        if mm:
-            out.append(f'env change "{mm.group(0).strip()[:60]}": a tester never toggles env config or restarts a deployed env; a feature whose '
-                       'env switch is off there is NOT_TESTED (tool-down) + bossy.py decide ask')
-    if re.match(r'(task|comment)-|decisions$', kind):   # tracker texts: a reader has no access to this machine
-        mm = LOCAL_PATH_RX.search(re.sub(r'https?://\S+', ' ', flat))
-        if mm:
-            out.append(f'local path "{mm.group(0).strip()}": link the doc / MR URL instead, or leave it out')
-    return out + code_findings(kind, text)
-
-# ---- code: docs.<kind>.code none | ref | block (owner 2026-12-01: code lives in the repo or a linked file, never in tracker or MR text)
-CODE_LINE = re.compile(r'^\s*(?:(?:SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|TRIGGER)|DROP\s+(?:TABLE|INDEX|VIEW)|TRUNCATE\s+TABLE)\b'
-                       r'|.*[=(){}\[\]].*;\s*$|[{}\])]+[;,)]*\s*$|(?:def|class|function|import|return|if|for|while|const|let|var|public|private)\b.*(?:[({;=]|\)\s*:)\s*$'
-                       r'|(?:\t| {4,})(?![ \t]*(?:[-*+]|\d+[.)])\s).*[=;(){}<>])')
-CODE_MAX = {'none': 1, 'ref': 3}   # code-looking lines that refuse a text (3+ under ref; owner 2026-12-01)
-
-
-def code_of(kind, target=None):
-    """A text's code value: docs.<kind>.code, else docs.<target>.code (tracker, mr, chat, dashboard, gdoc, file), else block."""
-    reg = steps_registry()
-    for k in (kind, str(kind or '').split('-')[0], target):   # runbook-<name> -> runbook
-        if k and f'docs.{k}.code' in reg:
-            return step(f'docs.{k}.code')
-    return 'block'
-
-
-def code_findings(kind, text, target=None):
-    """'code <value> ...' findings: a fenced block (none, ref), code-looking lines (SQL, `;` ends, braces, deep indents: none 1+, ref 3+),
-    an inline span over 80 chars (ref) or holding code (none). An owner's 'paste it' passes one post (callers: -CodeOk / --code-ok)."""
-    val = code_of(kind, target)
-    if val not in CODE_MAX:
-        return []
-    t = re.sub(r'<!--.*?-->', '', str(text or '').replace('\r\n', '\n'), flags=re.S)
-    where, hint = f'{kind}{"/" + target if target else ""}', 'attach it (crafty.py tracker attach <task> <file>) and link'
-    dg = re.compile(r'(?ms)^\s*(```|~~~)\s*(?:mermaid|dot|graphviz)\b.*?^\s*\1[^\n]*$')   # docs.diagram: raw only where the target renders it
-    raw = step('docs.diagram') == 'source' or ((target == 'mr' or kind.startswith('mr-')) and re.search(r'gitlab|github', ' '.join(str(local_config(KIT_DIR, 'kit.local.json').get(x) or '') for x in ('gitHostType', 'gitHost'))) is not None)
-    out = [] if raw or not dg.search(t) else [f'code {val} ({where}): a diagram source: render it (kitbag.py doc diagram <file>), attach the image and link it']
-    t = dg.sub('', t)
-    out += [f'code {val} ({where}): a fenced code block: {hint}'] if re.search(r'(?m)^\s*(```|~~~)', t) else []
-    rows = re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', '', t).split('\n')   # table cells: one line each
-    lines = [l for l in rows if not l.lstrip().startswith('|')] + [c.strip() for l in rows if l.lstrip().startswith('|') for c in l.strip().strip('|').split('|')]
-    n = sum(1 for l in lines if CODE_LINE.match(re.sub(r'`[^`]*`', lambda m: m.group(0) if val == 'none' else 'x', l)))
-    if n >= CODE_MAX[val]:
-        out.append(f'code {val} ({where}): {n} code-looking line(s) (SQL, `;` ends, braces, deep indents): {hint}')
-    for sp in re.findall(r'`([^`\n]+)`', '\n'.join(lines)):
-        codey = CODE_LINE.match(sp) or re.search(r'[;{}=$]|^\s*(?:&|pwsh|python|node|git|npm|npx|curl|java|mvn|gradle|docker)\b', sp)   # a quoted sentence is no code; ref-ok: a product's shell command is code
-        if (len(sp) > 80 and codey) or (val == 'none' and CODE_LINE.match(sp)):
-            out.append(f'code {val} ({where}): inline `{sp[:40]}`: {f"{len(sp)} chars (names, one-line commands <= 80)" if len(sp) > 80 else "a statement, not a name"}: {hint}')
-    return out
-
-def prose_fit(kind, text, kit=None):
-    """A text whose `##` sections hold more bullets than their cap (`each:Nb`, `<Section>:Nb`): the bullets past the cap are joined
-    to the last allowed one with '; ' (every fact kept, nothing cut), so the generator's call is not refused for the count alone
-    (2026-11-26: 724 of 2755 `devtools.py mr` calls were refused, bullet counts the most frequent finding). Any other finding stays prose_check's."""
-    try:
-        lim = (writing_standards(kit or KIT_DIR)[0].get(kind) or {}).get('limits', '')
-    except OSError:
-        return text
-    caps = {m.group(1).replace('_', ' '): int(m.group(2)) for t in lim.replace(';', ' ').split() if (m := re.match(r'^(each|[A-Z][\w ()/-]*?):(\d+)b$', t))}
-    out, sec, n, fence, joined, at = [], None, 0, False, {}, None   # at: the last line of the last allowed bullet, None once a block follows it
-    for l in text.replace('\r\n', '\n').split('\n'):
-        if l.lstrip().startswith('```'):
-            fence = not fence
-        h = None if fence else re.match(r'^##\s+(.+?)\s*$', l)
-        if h:
-            sec, n, at = h.group(1), 0, None
-        cap = caps.get(sec, caps.get('each')) if sec else None
-        b = None if fence or not cap else re.match(r'^(?:[-*]|\d+\.)\s+(.*)$', l)
-        if b:
-            n += 1
-        if b and n > cap and at is not None:
-            out[at] = out[at].rstrip().rstrip(';.') + '; ' + b.group(1).strip()
-            joined[sec] = n
-            continue
-        out.append(l)
-        if b or (at is not None and l[:1] in (' ', '\t') and l.strip()):   # a bullet, or its indented continuation
-            at = len(out) - 1
-        elif l.strip():   # a fence, table, text line: nothing is joined past it
-            at = None
-    if not joined:
-        return text
-    for s, total in joined.items():
-        print(f'[prose] {kind} fitted: {s} {total} bullets -> {caps.get(s, caps.get("each"))} (the rest joined to the last one; nothing cut)', file=sys.stderr)
-    return '\n'.join(out)
-
-NA_BARE = re.compile(r'(?i)^\s*(?:[-*]\s*)?(?:none|n/?a|-|—|tbd|todo|nothing)\.?\s*$')
-
-
-def section_gaps(spec, secs):
-    """A doc's `##` sections vs its kind's format (templates.md "Writing standards"): every one present, in order, never empty or a
-    bare 'none' (A3: `n/a — <why>` when it does not apply); a name ending in `?` is optional: left out when empty, in order when there."""
-    raw, out = re.findall(r'##\s+([^,#]+?)\s*(?:,|$)', spec['format']), []
-    if not raw:
-        return out
-    want, opt = [w.rstrip('?').strip() for w in raw], {w.rstrip('?').strip() for w in raw if w.endswith('?')}
-    have = list(secs)
-    missing = [w for w in want if w not in have and w not in opt]
-    if missing:
-        out.append(f'missing sections: {", ".join("## " + w for w in missing)} (format: {spec["format"]})')
-    order = [w for w in have if w in want]
-    if not missing and order != [w for w in want if w in have]:
-        out.append(f'sections out of order: {" > ".join(order)} (format: {" > ".join(want)})')
-    for w in [w for w in want if w in secs]:
-        body = [l for l in secs[w] if l.strip()]
-        if not body or (len(body) == 1 and NA_BARE.match(body[0])):
-            out.append(f'section ## {w} is {"empty" if not body else repr(body[0].strip())}: write it, or `n/a — <why it does not apply>`')
-    return out
-
-
-def env_change_rx():
-    """A deployed-env change in a testing doc: a command of crafty/vocab.json envChangeCommands (the guard's list), or words that tell
-    a tester to set / toggle an env variable, option or app setting, or to set an UPPER_CASE switch."""
-    cmds = (load_json(osp.join(KIT_DIR, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('envChangeCommands') or []
-    cmds = cmds + [c for c in ((local_config(KIT_DIR, 'kit.local.json').get('guard') or {}).get('envChangeCommands') or []) if c]   # the guard's org additions
-    words_rx = (r'(?i:\b(?:set|toggle|flip|enable|disable|turn\s+(?:on|off)|change|update|add|remove)\b[^.\n|]{0,60}?\b(?:env(?:ironment)?[ -]'
-                r'var(?:iable)?s?|option[ -]settings?|(?:environment|server|container|pod|lambda|beanstalk)[ -](?:config(?:uration)?|propert(?:y|ies)))\b)'
-                r'|(?i:\b(?:set|toggle|flip|enable|disable|turn\s+(?:on|off))\s+)`?[A-Z][A-Z0-9]*_[A-Z0-9_]+`?\s*(?:=|(?i:\bto\b|\bon\b))')
-    return re.compile('|'.join([words_rx] + [f'(?i:{c})' for c in cmds]))
-
-LOCAL_PATH_RX = re.compile(r'(?<![\w/.-])(?:[A-Za-z]:[\\/]|\\\\\w|~[\\/]|/(?:home|Users)/[\w.-]+/|/(?:tmp|mnt)/[\w.-]+/[\w.-]+|\.{1,2}[\\/]|\.(?:runtime|state|claude|claude-runtime)[\\/])\S*')
-
-def result_notes(obj, at=''):
-    """(field path, note) for every note string in a QA run JSON (results / run / bugs; any depth); a list entry by its id."""
-    if isinstance(obj, dict):
-        for k_, v in obj.items():
-            if k_ in ('note', 'notes', 'finding', 'observed', 'what_was_done') and isinstance(v, str):
-                yield f'{at}.{k_}'.lstrip('.'), v
-            else:
-                yield from result_notes(v, f'{at}.{k_}')
-    elif isinstance(obj, list):
-        for i, v in enumerate(obj):
-            yield from result_notes(v, f'{at}[{v.get("id") or v.get("code") or i if isinstance(v, dict) else i}]')
-
-def notes_fit(path, evdir, code):
-    """results.json rows whose `observed` / `what_was_done` break the result-note cap (words, one line): the field keeps its first
-    words (<= the report's sentence cap too) + ' … (full text: <file>)', the whole text becomes that evidence file. -> 'FIT ...' lines."""
-    ws = writing_standards(KIT_DIR)[0]
-    lim, sw = (ws.get('result-note') or {}).get('limits', ''), re.search(r'(\d+)sw\b', (ws.get('qa-report') or {}).get('limits', ''))
-    m, one = re.search(r'(?<![\w:])(\d+)w\b', lim), bool(re.search(r'(?<![\w:])1l\b', lim))
-    cap = min(int(m.group(1)), int(sw.group(1)) if sw else 99) if m else 0
-    data, out = json.loads(read(path)), []
-    rid_of = lambda c: re.sub(r'[^A-Za-z0-9-]', '', str(c.get('id') or '')) if isinstance(c, dict) else ''
-    ids = [rid_of(c) for c in (data.get('checks') or [])] if isinstance(data, dict) else []
-    for c in (data.get('checks') or []) if m and isinstance(data, dict) else []:
-        for fld, what in (('observed', '90_full-observed'), ('what_was_done', '91_full-steps')):
-            t = c.get(fld) if isinstance(c, dict) else None
-            if not isinstance(t, str) or (words(t) <= int(m.group(1)) and not (one and '\n' in t.strip())):
-                continue
-            rid = rid_of(c)
-            name = f'{code}-{rid}_{what}.txt'
-            if not rid or ids.count(rid) > 1:   # no file of its own: left to the prose stop
-                continue
-            tail, keep = f' … (full text: {name})', []
-            for w in t.split():
-                if words(' '.join(keep + [w]) + tail) > cap:
-                    break
-                keep.append(w)
-            os.makedirs(evdir, exist_ok=True)
-            with open(osp.join(evdir, name), 'w', encoding='utf-8', newline='\n') as f:
-                f.write(f"{c.get('id')} — {c.get('screen') or ''}: {fld} in full\n\n{t}\n")
-            c[fld] = ' '.join(keep) + tail
-            ev = c.get('evidence')
-            c['evidence'] = [e for e in ([ev] if isinstance(ev, str) else list(ev or [])) if e != name] + [name]
-            out.append(f'FIT {osp.basename(path)} checks[{c.get("id")}].{fld}: {words(t)} words -> {words(c[fld])}, the full text in {name} (nothing cut)')
-    if out:
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    return out
-
-def cmd_prose(a):
-    """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds [--json]; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
-    --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (the code-rule assert)."""
-    kinds, banned = writing_standards(KIT_DIR)
-    flags, files = parse_opts(a, PROSE_VALUED)
-    if '--kinds' in flags:
-        if '--json' in flags:   # {kind: limits} for outside callers (pokey finalize reads _kit.docs in-process)
-            print(json.dumps({name: spec['limits'] for name, spec in kinds.items()}))
-            return 0
-        for name, spec in kinds.items():
-            print(f'{name:17} {spec["limits"]:32} {spec["purpose"]}')
-        return 0
-    kind = flags.get('--kind', '')
-    kind = kind if kind in kinds else next((k for k in kinds if '<' in k and re.fullmatch('.+'.join(map(re.escape, re.split(r'<[^>]+>', k))), kind)), kind)   # watch-<env>: watch-staging
-    if files and ('--code-only' in flags or (kind not in kinds and flags.get('--target'))):
-        found = code_findings(kind, sys.stdin.read() if files[0] == '-' else read(files[0]), flags.get('--target'))
-        print(json.dumps({'kind': kind, 'file': files[0], 'findings': found}) if '--json' in flags else '\n'.join(f'PROSE {kind} {files[0]}: {f}' for f in found))
-        return 1 if found else 0
-    if kind not in kinds or not files:
-        miss = ('--kind missing' if not kind else f'--kind {kind!r} unknown') if kind not in kinds else 'file missing'
-        near = difflib.get_close_matches(kind, list(kinds), 1, 0.5) if kind and kind not in kinds else []
-        print(f'kitbag prose: {miss}{f" (nearest: {near[0]})" if near else ""}; use --kind <{"|".join(kinds)}> <file | -> [--json]', file=sys.stderr)
-        return 2
-    src = files[0]
-    if kind == 'result-note' and src.endswith('.json') and flags.get('--fit'):
-        print('\n'.join(notes_fit(src, flags['--fit'], flags.get('--code', ''))))
-    text = sys.stdin.read() if src == '-' else read(src)
-    if kind == 'result-note' and src.endswith('.json'):
-        found = []
-        for at, n in result_notes(json.loads(text)):
-            found += [f'{osp.basename(src)} {at} "{n[:50]}": {f}' for f in prose_check(kind, n, kinds[kind], banned)]
-    else:
-        found = prose_check(kind, text, kinds[kind], banned)
-    if '--json' in flags:
-        print(json.dumps({'kind': kind, 'file': src, 'findings': found}))
-    else:
-        for f in found:
-            print(f'PROSE {kind} {src}: {f}')
-    return 1 if found else 0
-
-# ---- sections: the "Sections:" map in a file's first 40 lines vs its markers (`<comment> ---- <name>: <what>`; a doc: its headings)
-SEC_LINES, SEC_BIG, SEC_WIDTH, SEC_DEFS_MAX = 80, 600, 130, 16   # lines that need a map; lines of a big section (audit WARN); map width; defs a marker-less script maps
-SEC_MD_MIN = 3   # a doc's headings below this: its top lines are map enough
-# a doc loaded whole at start (always-loaded, agent prompt, skill) or a person's: a map there only adds start tokens
-SEC_MD_SKIP = re.compile(r'^(?:CLAUDE|AGENTS|ROUTER|README|LESSONS)\.md$|^(?:agents|rules|notes|assets|docs)/|/SKILL\.md$|\.local\.md$')
-SEC_FN = {'.py': r'(?:async\s+)?(?:def|class)\s+(\w+)',
-  '.js': r'(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)|(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>'}   # column 0 only
-SEC_INDIRECT = re.compile(r'Assert-Kit\w+|Get-Command|Invoke-KitVerb')   # a handler looked up by name (an adapter's function)
-
-def sec_files(files):
-    """The files a Sections: map is generated for: a SEC_TYPES generator, minus path skips (tests: flat lists found by test name;
-    a bundle source: its bundle holds the map; SEC_MD_SKIP docs)."""
-    return [f for f in files if osp.splitext(f)[1].lower() in SEC_GEN and not f.startswith('kitlib/tests/') and not BUNDLE_SRC.match(f)
-            and not (f.endswith('.md') and SEC_MD_SKIP.search(f))]
-
-def sec_marker_rx(ext):
-    return re.escape(SEC_GEN[ext][0]) + r' ---- ([^:·]+):'
-
-def sec_ends(lines, starts):
-    """End line of each start: the line before the next start (or the file's last), trailing blank lines trimmed."""
-    out = []
-    for n, s in enumerate(starts):
-        e = starts[n + 1] - 1 if n + 1 < len(starts) else len(lines)
-        while e > s and not lines[e - 1].strip():
-            e -= 1
-        out.append(e)
-    return out
-
-def sec_defs_py(lines):
-    """[(start, end, name)] of a script's top-level def / class (ast: from its first decorator to its last line)."""
-    try:
-        tree = ast.parse('\n'.join(lines))
-    except (SyntaxError, ValueError):
-        return []
-    return [(min([d.lineno for d in x.decorator_list] + [x.lineno]), x.end_lineno, x.name) for x in tree.body
-            if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
-
-def sec_spans(lines, found):
-    """[(start, end, name)] of [(start, name)]."""
-    return [(s, e, nm) for (s, nm), e in zip(found, sec_ends(lines, [s for s, _ in found]))]
-
-def sec_own(lines, ext):
-    """A script's `<comment> ---- <name>:` markers: [(line, name)]."""
-    return [(i + 1, m.group(1).strip()) for i, l in enumerate(lines) if (m := re.match(sec_marker_rx(ext), l))]
-
-def sec_parts_py(lines):
-    """A .py file's parts: its markers, else its top-level def / class (ast)."""
-    own = sec_own(lines, '.py')
-    return sec_spans(lines, own) if own else sec_defs_py(lines)
-
-def sec_parts_js(lines):
-    """A JS module's parts: its markers, else its column-0 `function` / arrow const lines."""
-    own = sec_own(lines, '.js') or [(i + 1, next(g for g in m.groups() if g)) for i, l in enumerate(lines) if (m := re.match(SEC_FN['.js'], l))]
-    return sec_spans(lines, own)
-
-def sec_parts_md(lines):
-    """A doc's parts: its `#` / `##` headings below the title, outside code fences (name up to ` (` or `:`)."""
-    out, fence = [], ''
-    for i, l in enumerate(lines):
-        if (fm := re.match(r'\s{0,3}(`{3,}|~{3,})', l)) and (not fence or fm.group(1).startswith(fence)):   # ``` / ~~~, closed by its own kind
-            fence = '' if fence else fm.group(1)
-            continue
-        if i and not fence and (m := re.match(r'#{1,2} (.+)', l)):
-            out.append((i + 1, re.split(r' \(|:', m.group(1).replace(' · ', ', ').replace('·', ','))[0].strip()))
-    return sec_spans(lines, out)
-
-# the header registry: type -> (comment prefix, parts parser); sec_render draws the map, sec_check detects drift. A tracked type in
-# neither dict: lint HEADER-TYPE. Skips say why a map does not help there.
-SEC_GEN = {'.py': ('#', sec_parts_py), '.js': ('//', sec_parts_js), '.mjs': ('//', sec_parts_js), '.md': ('', sec_parts_md)}   # ref-ok: spec module is tracked
-SEC_SKIP = {'.json': 'data, no comments: Grep the key (a registry reader loads one entry)', '.yml': 'CI config under SEC_LINES',
-            '.ini': 'test config under SEC_LINES', '': 'plumbing (LICENSE, dotfiles, .githooks/*): PLUMBING-CAP keeps it short'}
-
-def sec_marks(lines, ext):
-    """[(start, end, name)] of a file's parts by its type's parser."""
-    return SEC_GEN[ext][1](lines)
-
-def sec_parse(lines):
-    """(first, last index, prefix, [(start, name)], tail) of the map; a continuation line ends the previous with ' ·' or starts with L<n>."""
-    for i, l in enumerate(lines[:40]):
-        m = re.match(r'((?:#|//)?\s*)Sections:(.*)$', l)
-        if not m:
-            continue
-        pre, body, j = m.group(1), m.group(2), i
-        def strip(s):
-            return s[len(pre):] if s.startswith(pre) else s
-        while j + 1 < len(lines) and (body.rstrip().endswith('·') or re.match(r'\s*L\d+(?:-\d+)? \S', strip(lines[j + 1]))):
-            j += 1
-            body += ' ' + strip(lines[j]).strip()
-        tail = (q.group(0) if (q := re.search(r'\s*("""|\'\'\'|#>)\s*$', body)) else '')   # a docstring / comment closer on the map line stays (retro tidy-3)
-        ents = [x.strip() for x in re.split(r'·|\s(?=L\d+(?:-\d+)? )', body[:len(body) - len(tail)]) if x.strip()]
-        return i, j, pre, [(int(e.group(1)), e.group(2)) if (e := re.match(r'L(\d+)(?:-\d+)? (.+)$', x)) else (0, x) for x in ents], tail
-    return None
-
-def sec_insert(f, ext, lines):
-    """lines with an empty `Sections:` placeholder where the fixer writes a new map, or None: a doc under its title (front matter:
-    none); a script in its module docstring before the closer, else after its leading comment lines."""
-    if ext == '.md':
-        if lines[0] == '---':   # front matter: a map line would break it
-            return None
-        at = 1 if lines[0].startswith('# ') else 0
-        return lines[:at] + ['Sections:'] + ([''] if lines[at:at + 1] != [''] else []) + lines[at:]
-    doc = None
-    if ext == '.py':
-        with contextlib.suppress(SyntaxError, ValueError):
-            body = ast.parse('\n'.join(lines)).body
-            if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], 'value', None), ast.Constant) and isinstance(body[0].value.value, str):
-                doc = body[0].end_lineno - 1
-    q, close = (lines[doc].rstrip()[-3:], lines[doc].rstrip()[:-3]) if doc is not None else ('', '')
-    if doc is not None and doc <= 37 and q in ('"""', "'''"):   # else: a comment map above the code
-        if close.strip():   # text before the closer stays on its line
-            return lines[:doc] + [close, '', 'Sections:' + q] + lines[doc + 1:]
-        return lines[:doc] + ([''] if lines[doc - 1].strip() else []) + ['Sections:' + q] + lines[doc + 1:]
-    cm = SEC_GEN[ext][0]
-    at = next((n for n, l in enumerate(lines) if not (l.startswith(cm) or l.startswith('#!'))), len(lines))
-    return None if at > 38 else lines[:at] + [cm + ' Sections:'] + lines[at:]
-
-def sec_render(pre, ents, tail=''):
-    """The Sections: block of [(start, end, name)]: `L<start>-<end> <name>` (a one-line part: `L<start>`), wrapped at SEC_WIDTH."""
-    out = [pre + 'Sections:']
-    for n, (ln, end, name) in enumerate(ents):
-        item = (f'L{ln}-{end} {name}' if end and end > ln else f'L{ln} {name}') + (' ·' if n + 1 < len(ents) else '')
-        if len(out[-1]) + 1 + len(item) > SEC_WIDTH and out[-1] != out[0][:len(pre) + 9]:
-            out.append(pre + '  ' + item)
-        else:
-            out[-1] += ' ' + item
-    out[-1] += tail
-    return out
-
-def sec_verbs(ext, lines):
-    """[(verb, its dispatch code, line)]: COMMANDS or `cmd == '<verb>':` arms (py)."""
-    arms = []
-    if ext == '.py':
-        for i, l in enumerate(lines):
-            if l.startswith('COMMANDS = {'):
-                return [(v, h, i + 1) for v, h in re.findall(r"'([\w-]+)': (\w+)", l)]
-        arms = [(i, m.group(1)) for i, l in enumerate(lines) if (m := re.match(r"\s+(?:el)?if cmd == '([\w-]+)':", l))]
-    return [(v, '\n'.join(lines[i:arms[n + 1][0] if n + 1 < len(arms) else len(lines)]), i + 1) for n, (i, v) in enumerate(arms) if v]
-
-def sec_check(f, text):
-    """([(code, where, problem)], text with a current map or None) of one script or doc: lint SECTION-MAP, SECTION-UNMAPPED."""
-    ext = osp.splitext(f)[1].lower()
-    if text.startswith(BOM := chr(0xFEFF)):   # BOM: maps and ast work on the text after it; the fix keeps it first
-        probs, fixed = sec_check(f, text[1:])
-        return probs, fixed and BOM + fixed
-    nl, doc = '\r\n' if '\r\n' in text else '\n', ext == '.md'
-    if ext not in SEC_GEN:
-        return [], None
-    lines = [x.rstrip('\r') for x in text.split('\n')]   # mixed endings: read like lint, written with the main one
-    mp = sec_parse(lines)
-    if not mp and len(lines) - (lines[-1] == '') < SEC_LINES:
-        return [], None
-    marks = sec_marks(lines, ext)
-    if doc and not mp and len(marks) < SEC_MD_MIN:
-        return [], None
-    if not marks:
-        return [('SECTION-MAP', f, '"Sections:" line but no `#` / `##` headings: drop the line' if doc else
-                 f'no section markers or top-level functions: a `{SEC_GEN[ext][0]} ---- <name>: <what>` line opens each part (kit-admin.md "Shapes")')], None
-    if not doc and len(marks) > SEC_DEFS_MAX and not sec_own(lines, ext):
-        return [('SECTION-MAP', f, f'{len(marks)} top-level functions (> {SEC_DEFS_MAX}): group them with `{SEC_GEN[ext][0]} ---- <name>: <what>` markers (kit-admin.md "Shapes")')], None
-    if not mp:   # the fixer writes it (a doc: under the title, a blank line before the text; a script: in its header)
-        placed = sec_insert(f, ext, lines)
-        if placed is None:
-            return ([] if doc else [('SECTION-MAP', f, 'no "Sections:" line in the first 40 lines and no header to hold one: add a docstring / top comment')]), None
-        inner, fixed = sec_check(f, nl.join(placed))
-        return ([('SECTION-MAP', f, 'no "Sections:" line -> kitbag.py sections --fix')] if fixed else inner), fixed
-    i, j, pre, have, tail = mp
-    dup = [(ln, nm) for n, (ln, _, nm) in enumerate(marks) if nm in [x for _, _, x in marks[:n]]]
-    if dup:
-        return [('SECTION-MAP', f'{f}:{ln}', f'section name "{nm}" repeats: rename one marker') for ln, nm in dup], None
-    at, named = {nm: ln for ln, nm in have}, {nm for _, _, nm in marks}
-    probs = [('SECTION-UNMAPPED', f'{f}:{ln}', f'section "{nm}" is missing from the Sections: map -> kitbag.py sections --fix')
-             for ln, _, nm in marks if nm not in at]
-    probs += [('SECTION-MAP', f, f'L{at[nm]} {nm} is off: it starts at L{ln} -> kitbag.py sections --fix')
-              for ln, _, nm in marks if nm in at and at[nm] != ln]
-    probs += [('SECTION-MAP', f, f'map entry "{(f"L{ln} " if ln else "") + nm}" has no part -> kitbag.py sections --fix')
-              for ln, nm in have if nm not in named]
-    rows = n = j - i + 1
-    def moved(x):
-        return x + rows - n if x > j + 1 else x
-    for _ in range(4):   # the map's own length shifts every line below it
-        want = sec_render(pre, [(moved(s), moved(e), nm) for s, e, nm in marks], tail)
-        if len(want) == rows:
-            break
-        rows = len(want)
-    legacy = sec_render(pre, [(s, 0, nm) for s, _, nm in marks], tail)   # a start-only map (before end lines): valid; --fix and pre-commit upgrade it
-    if want != lines[i:j + 1] and legacy != lines[i:j + 1] and not probs:
-        probs.append(('SECTION-MAP', f, 'the map differs from its parts (end lines, order, wrapping) -> kitbag.py sections --fix'))
-    fns = {}
-    for ln, l in enumerate([] if doc else lines, 1):
-        if m := re.match(SEC_FN.get(ext, SEC_FN['.js']), l):
-            fns.setdefault(next(g for g in m.groups() if g), ln)
-    probs += [('SECTION-UNMAPPED', f'{f}:{ln}', f'{nm} sits before the first section marker: move it into a section or add a marker above it')
-              for nm, ln in fns.items() if ln < marks[0][0]]
-    for verb, body, ln in sec_verbs(ext, lines):
-        if not SEC_INDIRECT.search(body) and not any(re.search(r'(?<![\w-])' + re.escape(fn) + r'(?![\w-])', body) for fn in fns):
-            probs.append(('SECTION-UNMAPPED', f'{f}:{ln}', f'verb "{verb}" calls no function of this file: give it a handler in a section'))
-    return probs, (nl.join(lines[:i] + want + lines[j + 1:]) if want != lines[i:j + 1] else None)
-
-def sec_sizes(f, text):
-    """[(line, name, lines)] of each section over SEC_BIG lines (audit WARN SECTION-BIG)."""
-    ext = osp.splitext(f)[1].lower()
-    return [(s, nm, e - s + 1) for s, e, nm in (sec_marks(text.split('\n'), ext) if ext in SEC_GEN else []) if e - s + 1 > SEC_BIG]
-
-def sec_main_as_is(kit):
-    """Tracked files of a kit worktree its branch leaves as origin/main holds them (no diff, staged or not); empty set off a worktree
-    or without origin/main."""
-    if not osp.isfile(osp.join(kit, '.git')):
-        return set()
-    g = ['git', '-C', kit, '-c', 'core.quotepath=false']
-    rc, out, _ = run(g + ['diff', '--name-only', 'origin/main...HEAD'])   # the branch's commits, never what only main changed
-    rc2, wd, _ = run(g + ['diff', '--name-only', 'HEAD']) if not rc else (1, '', '')
-    rc3, tracked, _ = run(g + ['ls-files']) if not (rc or rc2) else (1, '', '')
-    return set() if rc or rc2 or rc3 else set(tracked.splitlines()) - set(out.splitlines()) - set(wd.splitlines())
-
-
-def cmd_sections(a):
-    """kitbag.py sections [--fix] [<file> ...]: the Sections: map of each file (default: every counted file with a SEC_GEN generator); --fix rewrites it."""
-    flags, rest = parse_opts(a)
-    left = 0
-    keep = sec_main_as_is(KIT_DIR) if '--fix' in flags and not rest else set()
-    if keep:   # tidy-23: a fresh worktree rewrote 11 files the branch never touched
-        print(f'kitbag sections: {len(keep)} file(s) the branch did not change left as main holds them (name a file to fix it)')
-    for p in [osp.abspath(x) for x in rest] or [osp.join(KIT_DIR, f) for f in sec_files(counted_files(KIT_DIR)) if f not in keep]:
-        rel = (osp.relpath(p, KIT_DIR) if osp.splitdrive(p)[0].lower() == osp.splitdrive(KIT_DIR)[0].lower() else p).replace('\\', '/')
-        if not sec_files([rel]):
-            continue
-        if not osp.isfile(p):
-            print(f'kitbag sections: no such file {p}', file=sys.stderr)
-            left += 1
-            continue
-        text = read(p, raw=True)
-        probs, fixed = sec_check(rel, text)
-        if fixed and '--fix' in flags:
-            with open(p, 'w', encoding='utf-8', newline='') as fh:
-                fh.write(fixed)
-            print(f'fixed {rel}')
-            probs = sec_check(rel, fixed)[0]
-        for c, w, m in probs:
-            print(f'{c:16} {w}: {m}')
-        left += len(probs)
-    return 1 if left else 0
 
 # ---- budget: start tokens per role vs budget.instructions.start; repo and tests totals as INFO
 def budget_modes(k, flags):
@@ -4027,271 +2886,6 @@ def cmd_budget(a):
     print(f'INFO repo total {total} tokens · tests {tests} (no cap: agents load per role, then through pointers)')
     return 0
 
-# ---- migrate: one-time cleanup of the retired local-install path (2026-11-14); .githooks/post-merge runs it after a pull
-BLOCK_LINE = re.compile(r'^# kitbag (\w+) (\S+)$')   # `# kitbag <marker> <part>` ... `# kitbag <marker> end` blocks in .git/info/exclude
-
-def retire_ports(kit):
-    """One-time (owner 2026-11-27: Claude Code only): the workspace copies the retired port deploy wrote, by its manifest
-    <state>/ports-deployed.json: a file whose sha256 still matches goes, an edited one is kept and named; then its skill
-    links, the emptied folders and the manifest. [what it did]."""
-    import hashlib
-    pm, out = osp.join(kit, '.state', 'ports-deployed.json'), []
-    if osp.basename(osp.normpath(kit)) != '.claude' or not osp.isfile(pm):
-        return out
-    ws = osp.dirname(osp.normpath(osp.abspath(kit)))
-    files = (load_json(pm)[0] or {}).get('files') or {}
-    tops = sorted({r.split('/')[0] for r in files if '/' in r and r.startswith('.')} | {'.agents'})   # the port folders it wrote
-    for rel, sha in sorted(files.items()):
-        p = osp.normpath(osp.join(ws, rel))
-        if osp.commonpath([ws, p]) != ws or not osp.isfile(p):
-            continue
-        with open(p, 'rb') as fh:
-            same = hashlib.sha256(fh.read()).hexdigest() == sha
-        if same:
-            os.remove(p)
-            out.append(f'<workspace>/{rel}: removed (retired port)')
-        else:
-            out.append(f'<workspace>/{rel}: kept (edited since the deploy): delete it by hand')
-    sk = osp.join(ws, '.agents', 'skills')
-    for n in (os.listdir(sk) if osp.isdir(sk) else []):
-        q = osp.join(sk, n)
-        if osp.islink(q) or osp.realpath(q) != osp.abspath(q):   # a link or junction only: never the skill it points to
-            os.rmdir(q) if os.name == 'nt' else os.unlink(q)
-    for top in tops:
-        for r, _, _ in sorted(os.walk(osp.join(ws, top)), key=lambda x: -len(x[0])):
-            with contextlib.suppress(OSError):
-                os.rmdir(r)
-    os.remove(pm)
-    return out + ['ports-deployed.json: removed']
-
-def stamp_standing_rules(kit):
-    """Standing rules approved before they were keyed to a person: this kit's person (owner 2026-12-01: never a teammate's kit)."""
-    p = kit_path('standing-rules')
-    d = state_read(p) or {}
-    rules = d.get('rules') or []
-    todo = [r for r in rules if isinstance(r, dict) and not r.get('person')]
-    if not todo:
-        return []
-    from bossy.lib.outcomes import person_id   # O9: the id rule checks read (a kit.local-only owner stamped another id)
-    me = person_id()
-    for r in todo:
-        r['person'] = me
-    state_write(p, {'rules': rules})
-    return [f'standing rules: {len(todo)} keyed to this kit\'s person']
-
-SPLIT_INSTALLS = (('skills/pokey/node_modules', 'kitlib/pokey/node_modules'), ('skills/pokey/package-lock.json', 'kitlib/pokey/package-lock.json'))
-
-def move_split_installs(kit):
-    """The skill split (code -> kitlib/): untracked installs follow their package.json; a held folder (Windows lock) waits for the next run."""
-    done = []
-    for old, new in SPLIT_INSTALLS:
-        src, dst = osp.join(kit, *old.split('/')), osp.join(kit, *new.split('/'))
-        if osp.lexists(src) and not osp.lexists(dst) and osp.isdir(osp.dirname(dst)):
-            try:
-                os.replace(src, dst)
-                done.append(f'{old} -> {new}')
-            except OSError as e:
-                print(f'kitbag migrate: {old} not moved ({e.strerror}): runs again after the next pull', file=sys.stderr)
-    return done
-
-def cmd_migrate(a):
-    """kitbag.py migrate: drops the retired install blocks from .git/info/exclude (shared by every worktree), deletes the
-    files they listed that git no longer tracks (never a kit.local.json localOnly path), the install-use stamps
-    (<state>/extras-used) and this kit's kit.local.json key named after the blocks' marker; the retired port copies
-    (retire_ports). Idempotent; silent when done."""
-    kit, done = KIT_DIR, []
-    done += move_split_installs(kit)
-    done += retire_ports(kit)
-    done += stamp_standing_rules(kit)
-    rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude', timeout=20)   # param-ok: hang bound
-    lines = read(ex).split('\n') if rc == 0 and ex and osp.isfile(ex) else []
-    keep, listed, markers, inside = [], [], set(), False
-    for line in lines:
-        m = BLOCK_LINE.match(line.strip())
-        if m:
-            markers.add(m.group(1))
-            inside = m.group(2) != 'end'
-            continue
-        if inside and line.strip():
-            listed.append(line.strip().lstrip('/'))
-            continue
-        inside = False
-        keep.append(line)
-    cfg_path = osp.join(kit, 'skills', 'crafty', 'kit.local.json')
-    cfg, cfg_err = load_json(cfg_path) if osp.isfile(cfg_path) else ({}, None)
-    rc_ls, ls, _ = git(kit, 'ls-files')
-    if listed and (rc_ls or not ls.strip() or cfg_err or not isinstance(cfg, dict)):   # never guess what is tracked or local-only
-        print('kitbag migrate: git ls-files or kit.local.json unreadable: nothing changed (run it again)', file=sys.stderr)
-        return 1
-    cfg = cfg if isinstance(cfg, dict) else {}
-    local = [str(p).replace('\\', '/').strip('/') for p in (cfg.get('localOnly') or [])]
-    now, root = set(ls.split('\n')), osp.abspath(kit)
-    for rel in sorted(set(listed)):
-        path = osp.abspath(osp.join(kit, rel))
-        if rel in now or any(rel == p or rel.startswith(p + '/') or fnmatch.fnmatch(rel, p) for p in local) or \
-           osp.commonpath([root, path]) != root or not osp.isfile(path):
-            continue
-        os.remove(osp.join(kit, rel))
-        d = osp.dirname(osp.join(kit, rel))
-        while osp.normcase(d) != osp.normcase(kit) and osp.isdir(d) and not os.listdir(d):
-            os.rmdir(d)
-            d = osp.dirname(d)
-        done.append(f'{rel}: removed (no longer part of the kit)')
-    stamps = osp.join(kit, MAP.get('stateDir', '.state'), 'extras-used')
-    if osp.isdir(stamps):
-        shutil.rmtree(stamps, ignore_errors=True)
-        done.append(f'{osp.relpath(stamps, kit)}: removed')
-    keys = [k for k in (x[:-1] + 'ies' if x.endswith('y') else x + 's' for x in sorted(markers)) if k in cfg]   # the list named after a marker
-    if keys:
-        for key in keys:
-            cfg.pop(key)
-            done.append(f'skills/crafty/kit.local.json: key "{key}" removed')
-        jsonio.rewrite_json(cfg_path, cfg)
-    if markers:   # last: a failed step above leaves the blocks for the next run
-        with open(ex + '.tmp', 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write('\n'.join(keep).rstrip('\n') + '\n')
-        os.replace(ex + '.tmp', ex)
-        done.insert(0, f'.git/info/exclude: {len(listed)} install line(s) dropped')
-    if osp.isfile(cfg_path):
-        bad, added = migrate_config(cfg_path)
-        if bad:
-            print(f'kitbag migrate: {bad}: configVersion unchanged (run it again)', file=sys.stderr)
-            return 1
-        done += [f'skills/crafty/kit.local.json: "{k}" set to the pre-{CONFIG_VERSION} default' for k in added]
-    for fname in ('kit.local.json', PERSONAL_JSON):
-        p = local_config_path(kit, fname)
-        done += [f'{fname}: "{o}" renamed to "{n}"' for o, n in (rename_keys(p) if p and osp.isfile(p) else [])]
-    for x in done:
-        print(f'kitbag migrate: {x}')
-    return 0
-
-# Changed defaults: a kit.local.json older than a version gets, once, the value that reproduced the old default for each key it
-# does not set; a new one (setup -WriteLocal: kit.example.json) starts at CONFIG_VERSION. Only kit-shaped rows ship here; an org's
-# own old values (hosts, branch names, stack, tracker patterns) go in the git-ignored LEGACY_LOCAL next to kit.local.json.
-CONFIG_VERSION = 5
-# legacy-defaults:start
-LEGACY_DEFAULTS = {   # version -> {dotted key -> the default before it} (skills/crafty/references/configuration.md has today's)
-    2: {
-        'process.gates': {'promote': 'builtin:testingDocs', 'merge': 'builtin:testingDocs', 'finish': 'builtin:testingDocs', 'mrBody': 'builtin:testingDocs', 'bugFix': 'builtin:reproRow'},
-        'mr.footer': '\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)',
-        'deploy.ssh.manager': 'systemd',
-        'deploy.ssh.sudo': True,
-        'api.tokenFields': ['access_token'],
-        'localEnv.defaultService': 'api',
-        'localEnv.defaults.db.cascadeGuard': True,
-    },
-    3: {
-        'tests.fallbackRunner': 'spec',
-        'build.mavenOffline': True,
-    },
-    4: {
-        'budget.agentCap.devy': 0,
-    },
-    5: {   # owner 2026-12-02: cloud handoff 400k for every role
-        'budget.agentCap.default': 0,
-        'budget.agentCap.devy': 200000,
-    },
-}
-# legacy-defaults:end
-LEGACY_LOCAL = 'migrate.legacy.local.json'   # {"<version>": {"<dotted key>": value}}: merged over LEGACY_DEFAULTS
-
-def legacy_rows(path, since):
-    """[(dotted, value)] of every version above `since`: LEGACY_DEFAULTS, then the org's LEGACY_LOCAL beside `path` (error, rows)."""
-    rows = {}
-    extra, err = load_json(osp.join(osp.dirname(path), LEGACY_LOCAL)) if osp.isfile(osp.join(osp.dirname(path), LEGACY_LOCAL)) else ({}, None)
-    if err or not isinstance(extra, dict):
-        return f'{LEGACY_LOCAL} unreadable', []
-    for ver in sorted({int(v) for v in list(LEGACY_DEFAULTS) + [x for x in extra if str(x).isdigit()]}):
-        if since < ver <= CONFIG_VERSION:
-            for k, v in {**(LEGACY_DEFAULTS.get(ver) or {}), **(extra.get(str(ver)) if isinstance(extra.get(str(ver)), dict) else {})}.items():
-                rows.setdefault(k, v)   # a key two versions changed: the oldest default is the file's
-    return None, list(rows.items())
-
-def rename_keys(path):
-    """[(old, new)] moved in a layer file: a merged setting's old name (params.registry.json _renamed, step leaf aliases) -> its new one; a set new key wins."""
-    from _kit import steps as kit_steps
-    cfg, err = load_json(path)
-    ren = {**kit_steps.renames(KIT_DIR), **((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {})}
-    if err or not isinstance(cfg, dict) or not ren:
-        return []
-    moved = []
-    for old, new in ren.items():
-        *op, ol = old.split('.')
-        par = _dot(cfg, '.'.join(op)) if op else cfg
-        *np_, nl = new.split('.')
-        if not isinstance(par, dict) or ol not in par or not all(isinstance(_dot(cfg, '.'.join(np_[:i + 1])), (dict, type(None))) for i in range(len(np_))):
-            continue   # nothing to move, or a scalar where the new key's object is due: left for SET-RENAMED
-        if _dot(cfg, new) is not None and _dot(cfg, new) != par[ol]:
-            continue   # both set, different: never dropped; SET-RENAMED stays
-        v, cur = par.pop(ol), cfg
-        for part in np_:
-            cur = cur.setdefault(part, {})
-        cur.setdefault(nl, v)
-        for i in range(len(op), 0, -1):   # an emptied old section goes too
-            up = _dot(cfg, '.'.join(op[:i - 1])) if i > 1 else cfg
-            if isinstance(up, dict) and up.get(op[i - 1]) == {}:
-                up.pop(op[i - 1])
-        moved.append((old, new))
-    for old, news in kit_steps.splits(KIT_DIR).items():   # one old key -> each leaf's mapped value (docs.testingDocs -> steps.docs.*)
-        *op, ol = old.split('.')
-        par = _dot(cfg, '.'.join(op)) if op else cfg
-        if not isinstance(par, dict) or par.get(ol) is None:
-            continue
-        got = [(n, v) for n in news if _dot(cfg, n) is None and (v := kit_steps.split_value(n, par[ol], KIT_DIR)) is not None]
-        if any(not isinstance(_dot(cfg, '.'.join(n.split('.')[:i + 1])), (dict, type(None))) for n, _ in got for i in range(n.count('.'))):
-            continue   # a scalar where a leaf's object is due: left for SET-RENAMED
-        par.pop(ol)
-        for n, v in got:
-            *np_, nl = n.split('.')
-            cur = cfg
-            for part in np_:
-                cur = cur.setdefault(part, {})
-            cur[nl] = v
-        for i in range(len(op), 0, -1):
-            up = _dot(cfg, '.'.join(op[:i - 1])) if i > 1 else cfg
-            if isinstance(up, dict) and up.get(op[i - 1]) == {}:
-                up.pop(op[i - 1])
-        moved.append((old, ', '.join(f'{n}={json.dumps(v)}' for n, v in got) or 'the defaults'))
-    if moved:
-        jsonio.rewrite_json(path, cfg)
-    return moved
-
-def migrate_config(path):
-    """(error, [dotted keys added]): the legacy rows of each version above the file's configVersion; keys it sets win."""
-    cfg, err = load_json(path)
-    if err or not isinstance(cfg, dict):
-        return f'{osp.basename(path)} unreadable', []
-    since = int(cfg.get('configVersion') or 1)
-    if since >= CONFIG_VERSION:
-        return None, []
-    err, rows = legacy_rows(path, since)
-    if err:
-        return err, []
-    added = []
-    for dotted, value in rows:
-        if dotted.split('.')[0] in ('localEnv', 'masking') and 'localEnv' not in cfg:   # no local env: nothing used them
-            continue
-        cur, parts = cfg, dotted.split('.')
-        for part in parts[:-1]:
-            if not isinstance(cur.get(part), dict):
-                if part in cur:   # a scalar where an object is due: the clone's own choice, left alone
-                    cur = None
-                    break
-                cur[part] = {}
-            cur = cur[part]
-        if cur is None:
-            continue
-        if parts[-1] not in cur:
-            cur[parts[-1]] = value
-            added.append(dotted)
-        elif isinstance(value, dict) and isinstance(cur[parts[-1]], dict) and dotted not in USER_MAPS:   # a partial object: its missing fields
-            for k, v in value.items():
-                if k not in cur[parts[-1]]:
-                    cur[parts[-1]][k] = v
-                    added.append(f'{dotted}.{k}')
-    cfg['configVersion'] = CONFIG_VERSION
-    jsonio.rewrite_json(path, cfg)
-    return None, added
 
 # ---- plugins: kitlib/bossy/kitbag_<name>.py modules register commands, audit verbs, args, and lint hooks
 PLUGINS = {}      # command -> handler, from the plugins (kitlib/bossy/kitbag_<name>.py)
@@ -4411,6 +3005,29 @@ def plugin(name):
         spec.loader.exec_module(mod)
         _PLUGIN_MODS[name] = mod
     return _PLUGIN_MODS[name]
+
+
+# names moved to plugins; a plugin reads them through plugin('<name>'), never bare
+_MOVED = {
+    'naming': ('CODE_RX', 'NAME_DATE', 'NAME_VOCAB', 'name_code', 'name_describe', 'name_normal', 'name_shown', 'name_slug', 'name_vocab', 'name_words', 'next_name', 'role_words'),
+    'parity': ('AD_COMMENT', 'AD_DELEGATE', 'AD_EXT', 'AD_KEY', 'AD_REG', 'AD_ROUTERS', 'AD_STUB', 'NA_GAP', 'PY_VAR', '_braced', '_gap_keys', '_org_adapters', '_py_var_code',
+               '_str_end', '_top_keys', 'adapter_calls', 'adapter_code', 'adapter_kinds', 'adapter_lint', 'adapter_matrix', 'cmd_parity', 'kebab', 'ktext', 'parity_next'),
+    'prose': ('CODE_LINE', 'CODE_MAX', 'LOCAL_PATH_RX', 'NAME_RE', 'NA_BARE', 'REQ_RX', 'cmd_prose', 'code_findings', 'code_of', 'commit_rx', 'env_change_rx', 'fixed_words',
+              'locale_terms', 'notes_fit', 'prose_check', 'prose_fit', 'prose_parts', 'result_notes', 'section_gaps', 'sentence_words'),
+    'sections': ('SEC_BIG', 'SEC_DEFS_MAX', 'SEC_FN', 'SEC_GEN', 'SEC_INDIRECT', 'SEC_LINES', 'SEC_MD_MIN', 'SEC_MD_SKIP', 'SEC_SKIP', 'SEC_WIDTH', 'cmd_sections', 'sec_check',
+                 'sec_defs_py', 'sec_ends', 'sec_files', 'sec_insert', 'sec_main_as_is', 'sec_marker_rx', 'sec_marks', 'sec_own', 'sec_parse', 'sec_parts_js', 'sec_parts_md',
+                 'sec_parts_py', 'sec_render', 'sec_sizes', 'sec_spans', 'sec_verbs'),
+    'migrate': ('BLOCK_LINE', 'CONFIG_VERSION', 'LEGACY_DEFAULTS', 'LEGACY_LOCAL', 'SPLIT_INSTALLS', 'cmd_migrate', 'legacy_rows', 'migrate_config', 'move_split_installs',
+                'rename_keys', 'retire_ports', 'stamp_standing_rules'),
+}
+
+
+def __getattr__(name):
+    """old `kitbag.<name>` and `from kitbag import <name>` callers of the moved names keep working (devtools, precheck, tests)."""
+    for mod, names in _MOVED.items():
+        if name in names:
+            return getattr(plugin(mod), name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
 def load_plugins():
@@ -4639,7 +3256,7 @@ ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '-
   'budget': ({'--modes'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests', 'note')   # positionals: files, verbs or names, never a kit dir
-COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
+COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'budget': cmd_budget, 'state': cmd_state, 'ui-check': cmd_ui_check}   # parity, prose, sections, migrate: their plugins
 
 def parse_opts(a, valued=()):
     """(flags, positionals) of arguments check_args accepted: a switch maps to True, a value flag to its value."""

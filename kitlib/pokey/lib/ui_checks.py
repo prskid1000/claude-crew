@@ -351,7 +351,7 @@ def view_copy(page, file, scale):
         pass
 
 
-# ---- page check: kitbag.py ui-check's headless render (its in-page checks: kitbag.py PAGE_JS, set as window.__uic)
+# ---- page check: kitbag.py ui-check's headless render (its in-page checks: ui-checks.js, set as window.__uic)
 OPEN_JS = """async (id) => { if (typeof window.uiOpen === 'function') return (await window.uiOpen(id)) || ''
   const e = document.getElementById(id); if (!e) return 'no element #' + id; if ('open' in e) e.open = true; return '' }"""
 

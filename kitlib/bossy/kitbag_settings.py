@@ -32,9 +32,8 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-498 catalog · L501-621 audit · L624-748 features · L751-817 naming · L820-975 noread ·
-  L978-1142 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L1145-1202 drift · L1205-1359 rows ·
-  L1362-1428 check · L1431-1621 write · L1624-1934 edits
+Sections: L53-497 catalog · L500-620 audit · L623-747 features · L750-816 naming · L819-974 noread · L977-983 live ·
+  L986-1043 drift · L1046-1200 rows · L1203-1269 check · L1272-1611 write · L1614-1628 moved
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -975,171 +974,13 @@ def renamed_keys(kit=None):
     return {**steps.renames(kit or KIT_DIR), **((load_json(osp.join(kit or KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {})}
 
 
-# ---- lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time"): /learny prep proposes, the retro kitty applies
-UNIT_WORDS = {'every', 'minutes', 'minute', 'hours', 'days', 'sec', 'seconds', 'ms', 'gb', 'mb', 'max', 'min', 'count'}   # shared units are no kinship
-
-
-def _words(key):
-    return {w.lower() for w in re.findall(r'[A-Z]?[a-z]+|\d+', key.rsplit('.', 1)[-1])} - UNIT_WORDS
-
-
-def lifecycle_pick(cat, readers, sets, changed, first_at, now, months):
-    """{delete, merge, inline, window}: delete = no code reads it; merge = two keys of one group with the same type and
-    unit, defaults within 10% (or equal) and 2+ shared name words; inline = read, set in no layer, never changed, not learned, a real
-    default, over a full window of the params-changes log (rule-data-driven: months = pool.shrinkWindowMonths; a shorter log: none)."""
-    live = [k for k in cat if readers.get(k)]
-    out = {'delete': sorted(k for k in cat if k in readers and not readers[k]), 'merge': [], 'inline': [],
-           'window': f'{months} month(s) from {first_at.date() if first_at else "no log"}'}
-    for i, a in enumerate(sorted(live)):
-        ca = cat[a]
-        for b in sorted(live)[i + 1:]:
-            cb = cat[b]
-            if ca['base'] != cb['base'] or ca.get('unit', '') != cb.get('unit', '') or len(_words(a) & _words(b)) < 2:
-                continue
-            if ca['group'] != cb['group'] or ca.get('learned') or cb.get('learned'):   # a merge loses separate learning
-                continue
-            da, db = ca.get('default'), cb.get('default')
-            near = (da == db) if ca['base'] != 'number' or _num(da) is None or _num(db) is None else abs(_num(da) - _num(db)) <= .1 * max(abs(_num(da)), abs(_num(db)), 1e-9)
-            if da is not None and near:
-                out['merge'].append([a, b])
-    if months > 0 and first_at and first_at <= now - datetime.timedelta(days=30 * months):
-        out['inline'] = sorted(k for k in live if not sets.get(k) and k not in changed and not cat[k].get('learned') and cat[k].get('default') not in (None, '', {}, [])
-                               and cat[k]['base'] not in ('map', 'list') and not k.startswith('guard.') and cat[k]['origin'] != 'step' and not SECRET.search(k))
-    return out
-
-
+# ---- live: the live clone's learned state and the stamp reader (lifecycle, stale, audit: kitbag_settings_lifecycle.py)
 def live_path(name, create=False):
     """A .state entry of the live clone: a kit worktree reads and writes the main clone's learned state (one store per machine)."""
     return kit_path(name, create=create, kit=main_clone(KIT_DIR))
 
 
-def param_history(ly):
-    """(first params-changes 'at' or None, the long window in months: pool.shrinkWindowMonths, default 2) of the live clone."""
-    first, f = None, live_path('params-changes')
-    if osp.isfile(f):
-        with open(f, encoding='utf-8', errors='replace') as fh:
-            try:
-                first = clock.parse(json.loads(fh.readline()).get('at'))   # a naive 'at': local
-            except (ValueError, AttributeError):
-                first = None
-    months = _num(cfg_at(resolve_config(ly), 'pool.shrinkWindowMonths'))
-    return first, 2 if months is None else months
-
-
-def lifecycle(kit=None, now=None):
-    """lifecycle_pick on this kit's catalog, code, layers and the live clone's params-changes log."""
-    kit = kit or KIT_DIR
-    cat, ly = catalog(kit), config_layers(kit)
-    readers = key_readers(kit, [k for k in cat if not judged(cat[k])])
-    sets = {k: [n for n, v in ly if cfg_at(v, k) is not None] for k in cat}
-    first, months = param_history(ly)
-    return lifecycle_pick(cat, readers, sets, set(last_changes()), first, now or datetime.datetime.now(datetime.timezone.utc), months)
-
-
-# plan P6 (learny prep, pure script): a kit-tuned key collecting, never learned or untouched 30+ days -> one cause; fix: kitty to-do
-STALE_CAUSES = {'nosrc': ('no data source', 'wire a source: params.add_obs at the code that measures it'),
-                'norun': ('code path never runs', ''),   # a path this machine never takes (no such build): no fix
-                'learner': ('learner errors or small sample', 'fix the learner or its sample (bossy.py param show)'),
-                'dead': ('dead', 'remove the key: registry, sample and desc rows')}
-
-
 _when = clock.parse   # an ISO stamp -> aware datetime (naive: local); None when unreadable
-
-
-def stale_pick(cat, pst, last, nosrc, dead, now, days=30, fams=(), rare_days=0, first=None):
-    """{cause: [keys]} over learned keys: no person or learner change for days -> nosrc (no obs site, n 0) | norun (no
-    observation in days; a rare path, under 5 learned: in rare_days, once the log since first is that long) | learner (a failure,
-    under 5 observations or no evaluation in days); dead = no code names it. Hidden: a family variant (fams: one site's prefix)
-    with no state while a sibling learns (a stack this machine never builds); a source first read within days (collecting)."""
-    old = lambda ts, w=days: not [t for t in ts if t and (now - t).days < w]
-    learns = lambda k: sum(int(e.get('n') or 0) for e in (pst.get(k) or {}).values() if isinstance(e, dict))
-    out = {c: [] for c in STALE_CAUSES}
-    for key in sorted(cat):
-        if key in dead:
-            out['dead'].append(key)
-            continue
-        cx = [e for e in (pst.get(key) or {}).values() if isinstance(e, dict)]
-        if not cat[key].get('learned') or not old([_when(e.get('changed')) for e in cx] + [_when((last.get(key) or {}).get('at'))]):
-            continue
-        n = learns(key)
-        if key in nosrc and not n:
-            out['nosrc'].append(key)
-            continue
-        fam = next((p for p in fams if key.startswith(p)), '')
-        if not cx and fam and any(learns(k) for k in pst if k.startswith(fam) and k != key):
-            continue
-        w = max(days, rare_days) if n < 5 else days
-        obs = [_when(o[0]) for e in cx for o in (e.get('obs') or [])[-1:] if o] + [_when(max(e['hr'])) for e in cx if isinstance(e.get('hr'), dict) and e['hr']]   # hourly sketches: older obs
-        if w > days and old(obs) and not (old(obs, w) and first and (now - first).days >= w):
-            continue   # a rare path: no reading in days, waiting its long window
-        sn = [t for t in (_when(e.get('since')) for e in cx) if t]
-        if old(obs, w):
-            out['norun'].append(key)
-        elif (not sn or (now - min(sn)).days >= days) and (n < 5 or not old([_when(e.get('lastFail')) for e in cx]) or old([_when(e.get('evalAt')) for e in cx])):
-            out['learner'].append(key)
-    return out
-
-
-def stale(days=30, now=None):
-    """stale_pick on this kit's catalog and code scan and the live clone's param state and change log; None: no param state."""
-    p = live_path('param-state')
-    if not osp.isfile(p):
-        return None
-    dead, dup = candidates()
-    first, months = param_history(config_layers(KIT_DIR))
-    return stale_pick(catalog(), (load_json(p)[0] or {}).get('byKey') or {}, last_changes(),
-                      _CAND.get(KIT_DIR + '|nosrc', set()), set(dead) | set(dup), now or datetime.datetime.now(datetime.timezone.utc), days,
-                      _CAND.get(KIT_DIR + '|fams', set()), 30 * months, first)
-
-
-# plan T5 d (learny prep, weekly, pure script): each key's class (revy settings audit 2026-12-10) and its drift -> ledger rows.
-# Dead keys and duplicate meanings stay with lifecycle (delete, merge) and stale (dead); this adds what they miss.
-AUDIT_DOCS = ('SETUP.md', 'FEATURES.md', 'README.md')   # person docs: a hidden key named there needs `settings explain`
-AUDIT_KINDS = {'board': 'kit-tuned key shown on the board: drop its board=shown, or make it person-owned',
-               'new': 'new since the last audit: confirm its class (A learn rule, B board hidden, C person)',
-               'moved': 'class changed since the last audit: check its board property and the docs naming it',
-               'doc': 'a person doc names a kit-tuned key: add "kit-tuned: `kitbag.py settings explain <key>`" on that line',
-               'doc-b': 'a person doc names a person key off the dashboard: keep what it sets, add `kitbag.py settings explain <key>`; never "kit-tuned"'}
-
-
-def audit_pick(cat, boards, readers, docs, prev):
-    """(classes, [(kind, key, where)]): class A learned | B board hidden, not learned | C person | D no code reads it (readers[k]
-    empty); board = an A key shown; new / moved = a class missing from / unlike prev (no prev: none; D: stale and lifecycle own it);
-    doc / doc-b = a hidden A / B key in backticks on a docs line without `settings explain`, one row per key (where: its files:lines)."""
-    cls = {k: 'D' if k in readers and not readers[k] else 'A' if c.get('learned') else 'B' if boards[k] == 'hidden' else 'C' for k, c in cat.items()}
-    out = [('board', k, '') for k in sorted(cls) if cls[k] == 'A' and boards[k] == 'shown']
-    if prev:
-        out += [('new', k, cls[k]) if k not in prev else ('moved', k, f'{prev[k]} -> {cls[k]}') for k in sorted(cls) if prev.get(k) != cls[k] and cls[k] != 'D']
-    hid, at = {k for k, v in cls.items() if v in ('A', 'B')}, {}
-    for f, text in docs.items():
-        for ln, line in enumerate(text.split('\n'), 1):
-            for k in set(re.findall(r'`([A-Za-z]\w*(?:\.\w+)+)`', line)) & hid if 'settings explain' not in line else ():
-                at.setdefault(k, []).append(f'{f}:{ln}')
-    return cls, out + [('doc' if cls[k] == 'A' else 'doc-b', k, ','.join(w)) for k, w in sorted(at.items())]
-
-
-def audit(days=0, dry_run=False, now=None):
-    """audit_pick on this kit; days > 0 and the last audit under days old: {'skip', 'found': the last audit's}. Keeps .state
-    settings-audit.json (classes, findings, each one's first-seen at = the caller's now, learny prep's t0: a judged ledger row
-    stays judged while it recurs; the live clone's, under its lock); dry_run writes nothing."""
-    now = now or datetime.datetime.now(datetime.timezone.utc)
-    f = live_path('settings-audit')
-    st = load_json(f)[0] or {}
-    last = _when(st.get('at')) if st.get('at') else None
-    if days > 0 and last and (now - last).total_seconds() < days * 86400:
-        return {'skip': f"last audit {str(st['at'])[:10]}, every {_num(days)} d", 'found': st.get('found') or []}
-    cat, fr = catalog(), facet_rules()
-    readers = key_readers(KIT_DIR, [k for k in cat if not judged(cat[k])])
-    docs = {d: read(osp.join(KIT_DIR, d)) for d in AUDIT_DOCS if osp.isfile(osp.join(KIT_DIR, d))}
-    cls, found = audit_pick(cat, {k: board_of(c, fr) for k, c in cat.items()}, readers, docs, st.get('classes') or {})
-    t, seen = now.isoformat(), {f"{r.get('kind')}|{r.get('key')}": r.get('at') for r in st.get('found') or [] if isinstance(r, dict)}
-    rows = [{'kind': k, 'key': key, 'where': w, 'at': seen.get(f'{k}|{key}', t)} for k, key, w in found]
-    if not dry_run:
-        with locked(live_path('settings-audit', create=True)):   # merged with an audit saved since our read: the earliest first-seen stays
-            old = {f"{r.get('kind')}|{r.get('key')}": r.get('at') for r in (load_json(f)[0] or {}).get('found') or [] if isinstance(r, dict)}
-            rows = [dict(r, at=min(r['at'], old.get(f"{r['kind']}|{r['key']}") or r['at'])) for r in rows]
-            write_atomic(f, json.dumps({'at': t, 'classes': cls, 'found': rows}))
-    return {'at': t, 'counts': {c: sum(v == c for v in cls.values()) for c in 'ABCD'}, 'found': rows}
 
 
 # ---- drift: personal (user / machine) values vs the team (supervise, owner 2026-12-15 plan A P2-P3)
@@ -1621,172 +1462,6 @@ def unset_setting(key, layer=None, why='', via='cli'):
     return 0, f'{key}: removed from {osp.basename(layer_file(layer))}' + (f'; {note}' if note else ''), old
 
 
-# ---- edits: the dashboard edits; the page embeds an HMAC token; a save POSTs a signed doc to the local server
-def _edit_secret():
-    """The per-machine signing key (.state, never in a page); made on first use."""
-    s = str(_edits_state().get('key') or '')
-    if len(s) < 64:
-        import secrets
-        s = _save_edits_state({}, {}, secrets.token_hex(32))   # a key another process saved first wins: its pages stay valid
-    return s
-
-
-def _hmac(key, msg):
-    import hashlib, hmac
-    return hmac.new(key.encode('utf-8'), msg.encode('utf-8'), hashlib.sha256).hexdigest()
-
-
-def edit_token(build, exp):
-    """The page's token: HMAC(machine key, build|exp); a Save carries build, exp, tok and sig = HMAC(tok, body)."""
-    return _hmac(_edit_secret(), f'{build}|{exp}')
-
-
-def _edits_state():
-    p = live_path('settings-edits')
-    return (load_json(p)[0] or {}) if osp.isfile(p) else {}
-
-
-def check_edit_file(doc, now=None, seen=()):
-    """'' when a parsed edits file is signed by this machine (sig covers id and body), unexpired and new, else why not."""
-    import hmac
-    now = now or time.time()
-    if not isinstance(doc, dict) or not all(isinstance(doc.get(k), str) for k in ('id', 'build', 'tok', 'body', 'sig')) \
-            or not isinstance(doc.get('exp'), int) or isinstance(doc.get('exp'), bool):
-        return 'not a settings edits file (id, build, exp, tok, body, sig)'
-    if not hmac.compare_digest(doc['tok'], edit_token(doc['build'], doc['exp'])):
-        return 'unsigned: its token is not this machine\'s'
-    if not hmac.compare_digest(doc['sig'], _hmac(doc['tok'], f'{doc["id"]}|{doc["body"]}')):
-        return 'tampered: its id or body does not match its signature'
-    if doc['exp'] < now:
-        return 'stale: its page token expired'
-    if doc['id'] in seen:
-        return 'replayed: this file id was applied already'
-    return ''
-
-
-def _edit_bad(e):
-    """'' when one edit has the shape set_setting takes: a key, a value (none for a reset), a plain kind / repo name."""
-    if not isinstance(e, dict) or not isinstance(e.get('key'), str) or not isinstance(e.get('reset', False), bool):
-        return 'not {key, value | reset: true}'
-    if not e.get('reset') and e.get('value') is None:
-        return f'{e["key"]}: no value (a reset says reset: true)'
-    for f in ('kind', 'repo', 'level'):
-        if e.get(f) is not None and not (isinstance(e[f], str) and re.match(r'^[\w-]*$', e[f])):
-            return f'{e["key"]}: {f} {json.dumps(e[f])[:40]} is not a plain name'
-    if 'layer' in e:   # a page built before the level rename: never saved to the default file unasked
-        return f'{e["key"]}: layer is now level: reload the dashboard page'
-    return ''
-
-
-def _spent(st, now=None):
-    """The state's spent ids {id: its page token's expiry}, expired ones dropped (an old list: kept a full token life)."""
-    now = now or time.time()
-    ids = st.get('ids')
-    ids = ids if isinstance(ids, dict) else dict.fromkeys(ids if isinstance(ids, list) else [], now + 86400)
-    return {i: e for i, e in ids.items() if isinstance(e, (int, float)) and e >= now}
-
-
-def _save_edits_state(keys, seen, key=None):
-    """Merge keys and seen ({id: exp}) into the state under its lock; -> the signing key kept (one already saved wins over key)."""
-    key, p = key or _edit_secret(), live_path('settings-edits', create=True)
-    with locked(p):   # merged with what another process (server / sweep) saved since our read: no spent id is lost
-        cur = _edits_state()
-        key = str(cur.get('key') or '') if len(str(cur.get('key') or '')) >= 64 else key
-        write_atomic(p, json.dumps({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': _spent({'ids': {**_spent(cur), **seen}})}, ensure_ascii=False))
-    return key
-
-
-def check_edits_doc(doc, now=None, seen=()):
-    """(why not, edits) for one signed edits doc (the server's POST body): '' and its edit list when it may apply."""
-    bad, edits = check_edit_file(doc, now, seen), []
-    try:
-        edits = json.loads(doc['body']) if isinstance(doc, dict) and isinstance(doc.get('body'), str) else []
-    except ValueError:
-        bad = bad or 'body: not JSON'
-    if not isinstance(edits, list):
-        edits, bad = [], bad or 'body: not a list of edits'
-    return bad or next((b for b in map(_edit_bad, edits) if b), ''), edits
-
-
-def apply_doc_edits(doc, edits, keys, seen):
-    """Every edit of a checked doc through set_setting (via ui = the owner's click), a status per key; the id spent.
-    -> [(level, line)]; keys and seen ({id: exp}) are updated (the caller saves them)."""
-    seen[doc['id']] = doc['exp']
-    out = []
-    for e in edits:
-        try:
-            rc, msg, _ = set_setting(e['key'], e.get('value'), e.get('kind') or None, e.get('repo') or None, e.get('level') or None, '',
-                                     str(e.get('why') or 'dashboard edit'), 'ui', e.get('reset') is True)
-        except Exception as x:   # one broken layer file never blocks the rest
-            rc, msg = 1, f'{e["key"]}: {type(x).__name__}: {x}'[:300]
-        keys[e['key']] = {'status': 'applied' if rc == 0 else 'refused', 'at': kit_stamp(), 'why': '' if rc == 0 else msg, 'id': doc['id']}
-        out.append(('INFO' if rc == 0 else 'WATCH', f'settings edit {"applied" if rc == 0 else "refused"}: {msg}'))
-    return out
-
-
-def apply_post(doc, now=None):
-    """The server's POST /api/settings: one signed doc applied at once. -> (http code, reply)."""
-    st = _edits_state()
-    keys, seen = st.get('keys') or {}, _spent(st, now)
-    bad, edits = check_edits_doc(doc, now, seen)
-    if bad:
-        return 403 if bad.startswith(('unsigned', 'tampered', 'stale', 'replayed')) else 400, {'error': bad}
-    lines = apply_doc_edits(doc, edits, keys, seen)
-    _save_edits_state(keys, seen)
-    return 200, {'results': [{'key': e['key'], **keys[e['key']]} for e in edits], 'lines': [f'{lv} {ln}' for lv, ln in lines]}
-
-
-def dash_payload(now=None):
-    """The dashboard's Settings data: compact rows (facets, control, layer, lock reason, param rule), the page token, edit statuses."""
-    import secrets
-    now = int(now or time.time())
-    build, exp = f'{kit_stamp("file")}-{secrets.token_hex(3)}', now + 86400   # no ISO stamp: a JSON reader would re-format a date
-    ly, last = config_layers(KIT_DIR), last_changes()
-    rs = []
-    for r in rows():   # with the code scan: the unused chip and collecting (no param_obs site) as settings facets counts them
-        row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
-            ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),
-            ('b', r['base']), ('m', r['modes']), ('mn', r['min']), ('mx', r['max']), ('u', r['unit']), ('lk', r['locked']), ('t', r['target']),
-            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', None if str(r['learn']).startswith('Fixed') else 1), ('lt', (r['last'] or {}).get('at')), ('bh', 1 if r['board'] == 'hidden' else None)) if v not in (None, '', [])}}
-        rs.append(row)
-        if r['base'] == 'map' and not r['secret']:   # owner 2026-12-02: a map = a header row (its entry count) + one editable row per entry
-            ents = map_rows(row, ly, last, r['desc_entry'])
-            row['n'] = len(ents)
-            rs += ents
-    return {'build': build, 'exp': exp, 'tok': edit_token(build, exp), 'org': org_ready(),
-            'edits': _edits_state().get('keys') or {}, 'rows': rs, 'mode': plugin('modes').active_mode()}
-
-
-def map_rows(row, ly, last=None, desc_entry=''):
-    """A map row's entries as rows: key <map>.<entry> (settings set writes it; a learned param reads it as that scope's pin), the
-    value through the layers, its default entry, the layer that sets it, a control for its type; the map's facets and lock."""
-    key = row['k']
-    last = last if last is not None else last_changes()
-    week, out, org_locks = changed_since(7, last), [], dict(ly).get('org', {}).get('_locks') or {}
-
-    def walk(path, d, v):   # a nested map (budget.defaults.<tool>.tokens): one row per leaf
-        d, v = d if isinstance(d, dict) else {}, v if isinstance(v, dict) else {}
-        for e in dict.fromkeys([x for x in list(d) + list(v) if not str(x).startswith('_')]):
-            val, de, p = v.get(e, d.get(e)), d.get(e), path + [str(e)]
-            if isinstance(val, dict) and val and '.' not in str(e):
-                walk(p, de, val)
-                continue
-            sets = [n for n, c in ly if _at(cfg_at(c, key), p) is not None]
-            b = _base(val if val is not None else de)
-            ct = {'number': 'number', 'boolean': 'toggle', 'string': 'text'}.get(b) or \
-                ('chips' if b == 'list' and not any(isinstance(x, (dict, list)) for x in val or []) else 'json')
-            k = f'{key}.{".".join(p)}'
-            lk = row.get('lk') or (org_locks.get(k) and f'locked by the org ({org_locks[k]})') or ('its name has a dot: edit the map in the layer file' if any('.' in x for x in p) else '')
-            if SECRET.search(k):   # a secret entry: never shown
-                val, de, lk = ('(set)' if val not in (None, '') else ''), None, 'a secret: never shown or written here'
-            st = [s for s in row.get('s') or [] if s not in ('changed', 'week')] + (['changed'] if sets and person_changed(sets[-1], last.get(k)) else []) + (['week'] if k in week else [])
-            out.append({'k': k, 'p': key, 'e': ' · '.join(p), 'v': val, 'd': de, 'b': b, 'ct': ct, 'ly': sets[-1] if sets else 'default', 'lys': sets or ['default'],
-                        **{x: row[x] for x in ('c', 'a', 'kd', 't', 'ds', 'u') if x in row}, **{x: y for x, y in (('ds', desc_entry.replace('{entry}', ' · '.join(p))), ('lr', row.get('lr') if str(row.get('lr')).startswith('Learned')
-                                                 else f'Fixed: set by hand (not learned); now from {LAYER_WORDS[sets[-1] if sets else "default"]}'), ('s', st), ('lk', lk), ('lt', (last.get(k) or {}).get('at'))) if y}})
-    walk([], row.get('d'), row.get('v'))
-    return out
-
-
 def _at(o, path):
     """The value at a path of names (a name may hold a dot), else None."""
     for x in path:
@@ -1875,7 +1550,7 @@ def cmd_settings(argv):
             print(f'settings check: {len(found)} problem(s); {len(und)} key(s) read outside the catalog (baseline {facet_rules().get("undeclared")}): ' + ', '.join(f'{k} ({w})' for k, w in sorted(und.items())))
         return 1 if found else 0
     if verb == 'lifecycle':
-        lc = lifecycle()
+        lc = plugin('settings_lifecycle').lifecycle()
         if '--json' in rest:
             print(json.dumps(lc, indent=1))
             return 0
@@ -1886,16 +1561,18 @@ def cmd_settings(argv):
                         + ([f'... {len(lc["inline"]) - 30} more inline (--json)'] if len(lc['inline']) > 30 else [])))
         return 0
     if verb == 'stale':   # learny prep: --json; by hand: one count line per cause
-        st = stale()
+        lf = plugin('settings_lifecycle')
+        st = lf.stale()
         if st is None:
             print(f"settings stale: no param state at {live_path('param-state')}: cannot judge", file=sys.stderr)
             return 1
-        print(json.dumps({'causes': st, 'labels': STALE_CAUSES}) if '--json' in rest else '\n'.join(f'{STALE_CAUSES[c][0]}: {len(k)}' for c, k in st.items()))
+        print(json.dumps({'causes': st, 'labels': lf.STALE_CAUSES}) if '--json' in rest else '\n'.join(f'{lf.STALE_CAUSES[c][0]}: {len(k)}' for c, k in st.items()))
         return 0
     if verb == 'audit':   # learny prep: --json --days <learny.settingsAuditDays>; by hand: the counts and one line per finding
-        au = audit(_num(opt('--days')) or 0, '--dry-run' in rest, _when(opt('--at')) if opt('--at') else None)   # learny prep's t0: first-seen <= judgedAt
+        lf = plugin('settings_lifecycle')
+        au = lf.audit(_num(opt('--days')) or 0, '--dry-run' in rest, _when(opt('--at')) if opt('--at') else None)   # learny prep's t0: first-seen <= judgedAt
         print(json.dumps(au) if '--json' in rest else au.get('skip') or '\n'.join(
-            [' · '.join(f'{c} {n}' for c, n in au['counts'].items())] + [f"{r['kind']} {r['key']} {r['where']}".rstrip() + f": {AUDIT_KINDS[r['kind']]}" for r in au['found']]))
+            [' · '.join(f'{c} {n}' for c, n in au['counts'].items())] + [f"{r['kind']} {r['key']} {r['where']}".rstrip() + f": {lf.AUDIT_KINDS[r['kind']]}" for r in au['found']]))
         return 0
     if verb == 'explain' and pos:
         near = unknown_key(pos[0]) if all(cfg_at(v, pos[0]) is None for _, v in config_layers(KIT_DIR)) else None
@@ -1919,7 +1596,7 @@ def cmd_settings(argv):
     if verb == 'mode':   # work modes: kitbag_modes.py
         return plugin('modes').cmd_mode(rest)
     if verb == 'dash':
-        print(json.dumps(dash_payload(), ensure_ascii=False, default=str))
+        print(json.dumps(plugin('settings_edits').dash_payload(), ensure_ascii=False, default=str))
         return 0
     if verb == 'open':
         url = plugin('serve').server_url()
@@ -1932,3 +1609,20 @@ def cmd_settings(argv):
 
 COMMANDS = {'settings': cmd_settings}
 ARGS = {'settings': ({'--changed', '--json', '--dry-run', '--full'},{'--group', '--kind', '--repo', '--level', '--decision', '--why', '--where', '--q', '--days', '--at'}, False)}
+
+
+# ---- moved: the parts moved to their own plugins, read through plugin('<name>') or this module's re-export
+_MOVED = {
+    'settings_edits': ('_edit_bad', '_edit_secret', '_edits_state', '_hmac', '_save_edits_state', '_spent', 'apply_doc_edits', 'apply_post', 'check_edit_file',
+                       'check_edits_doc', 'dash_payload', 'edit_token', 'map_rows'),
+    'settings_lifecycle': ('AUDIT_DOCS', 'AUDIT_KINDS', 'STALE_CAUSES', 'UNIT_WORDS', '_words', 'audit', 'audit_pick', 'lifecycle', 'lifecycle_pick', 'param_history',
+                           'stale', 'stale_pick'),
+}
+
+
+def __getattr__(name):
+    """old plugin('settings').<name> callers of the moved names keep working (kitbag_serve apply_post, tests)."""
+    for mod, names in _MOVED.items():
+        if name in names:
+            return getattr(plugin(mod), name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')

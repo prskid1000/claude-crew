@@ -165,7 +165,7 @@ def _md_esc(t):
 
 
 def _peek_span(s):
-    """One preview span <= 80 chars (kitbag.py code_findings refuses a longer inline span)."""
+    """One preview span <= 80 chars (kitbag_prose.py code_findings refuses a longer inline span)."""
     s = re.sub(r'[`|]', "'", ps(s))
     return '`' + (s[:79] + '…' if len(s) > 80 else s) + '`'
 

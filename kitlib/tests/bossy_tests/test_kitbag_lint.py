@@ -1,6 +1,6 @@
 """lint: kitbag.py lint checks and their hits (adapter parity, section and script maps, size caps, literal sites, root strays, org
 terms, refused shapes, clock parsing, hidden windows, layer imports, port, workflow TDZ, ampersand, practice lines, the per-code cap,
-poll writes, dangling refs); state lint, prose (every over-long sentence), ui-check --open before clicks.
+poll writes, dangling refs); state lint, prose (every over-long sentence), ui-check --open before clicks, the plugins' re-exports.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-lint. Exit codes: pytest's (0 pass, 1 a test failed).
 The parity cases read the adapters' source text."""
 import io, json, os, re, subprocess, sys
@@ -376,7 +376,7 @@ def test_prose_reports_every_over_long_sentence(tmp_path):
 
 def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
     """ui-check --open a,b: page_check opens each id after every load, before the clicks; a failed open is a finding (exit 1)."""
-    kt, calls = mods[0], []
+    kt, calls, inits = mods[0], [], []
     kit_import_path('pokey')
     from _kit import paths
     from pokey.lib import browser, ui_checks as uc
@@ -391,7 +391,7 @@ def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
                 calls.append(f'open {arg}')
                 return '' if arg == 'runs' else f'no section sec-{arg}'
             return False if 'settle' in js else 900 if 'scrollHeight' in js else 0 if 'scrollWidth' in js else []
-    ctx = type('Ctx', (), {'pages': [Page()], 'add_init_script': lambda self, s: None, 'close': lambda self: None})()
+    ctx = type('Ctx', (), {'pages': [Page()], 'add_init_script': lambda self, s: inits.append(s), 'close': lambda self: None})()
     monkeypatch.setattr(uc.ep, 'playwright', lambda: type('P', (), {'chromium': type('C', (), {'launch_persistent_context': lambda self, *a, **k: ctx})()})())
     monkeypatch.setattr(uc.ep, 'quiet_profile', lambda d: d)
     monkeypatch.setattr(browser, 'CHROME', 'chrome')
@@ -404,3 +404,17 @@ def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
     assert kt.cmd_ui_check([str(tmp_path / 'p.html'), '--widths', '900', '--open', 'runs,nosuch', '--click', '#b']) == 1
     assert calls[:9] == ['goto', 'goto', 'open runs', 'open nosuch'] + ['goto', 'goto', 'open runs', 'open nosuch', 'click #b'] and calls.count('open runs') == 4
     assert 'CLIP #nosuch: open failed: no section sec-nosuch' in out.getvalue() and 'CLIP #runs' not in out.getvalue()
+    assert inits and inits[0] == kt.read(kt.PAGE_JS) and 'const openAll' in inits[0]   # the in-page checks: ui-checks.js, read by path
+
+
+def test_moved_names_reexported(kitbag):
+    """kitbag.py and kitbag_settings.py re-export the names moved to their plugins: attribute and from-import reach them; others raise."""
+    st = kitbag.plugin('settings')
+    assert all(getattr(kitbag, n) is getattr(kitbag.plugin(m), n) for m, ns in kitbag._MOVED.items() for n in ns)
+    assert all(getattr(st, n) is getattr(kitbag.plugin(m), n) for m, ns in st._MOVED.items() for n in ns)
+    from kitbag import name_shown, prose_check   # devtools, precheck, video_doc
+    assert name_shown.__module__ == 'kitbag_naming' and prose_check.__module__ == 'kitbag_prose'
+    with pytest.raises(AttributeError):
+        kitbag.no_such_name
+    with pytest.raises(AttributeError):
+        st.no_such_name

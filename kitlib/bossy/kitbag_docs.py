@@ -308,7 +308,7 @@ DEST_TARGET = {'tracker-comment': 'tracker', 'stdout': 'file'}   # a destination
 def code_check(kind, d, text, dest=None):
     """docs.<kind>.code at render: --to's target, else each of the kind's destinations (the strictest refuses)."""
     tg = [dest] if dest else d.get('destinations') or [None]
-    return next((f for t in tg if (f := code_findings(kind, text, DEST_TARGET.get(t, t)))), [])
+    return next((f for t in tg if (f := plugin('prose').code_findings(kind, text, DEST_TARGET.get(t, t)))), [])
 
 
 DIAGRAM_CMDS = {'mermaid': ['mmdc', '-i', '{{in}}', '-o', '{{out}}'], 'dot': ['dot', '-Tpng', '{{in}}', '-o', '{{out}}']}   # docs.diagramCommands.<lang>

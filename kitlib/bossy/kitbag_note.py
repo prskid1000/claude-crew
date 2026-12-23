@@ -59,7 +59,7 @@ def _note_check(kit):
         wk, wb = writing_standards(kit)
     except OSError:
         wk, wb = {}, []
-    return (lambda body: prose_check('note', body, wk['note'], wb)) if 'note' in wk else None
+    return (lambda body: plugin('prose').prose_check('note', body, wk['note'], wb)) if 'note' in wk else None
 
 
 def cmd_note(a):
