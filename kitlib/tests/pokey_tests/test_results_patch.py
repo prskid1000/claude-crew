@@ -316,6 +316,7 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     dep = lambda mrs, t: rows[t]
     assert live_target(['a!1'], ['rm-st', 'x', 'hm-st'], dep) == 'hm-st' and live_target(['a!1'], ['rm-st', 'x'], dep) == ''
     assert deploy_group('test') and not deploy_group('local') and not deploy_group('no-such-group-zz')
+    assert prepare.task_mrs('see HTTPS://H/G/svc/-/MERGE_REQUESTS/12 and https://h/o/p/_git/web/pullrequest/3', None) == ['svc!12', 'web!3']
     seen = []
     monkeypatch.setattr(dp, 'Probe', lambda: type('P', (), {'memo': {}})())
     monkeypatch.setattr(dp, 'deployed_rows', lambda mrs, t, probe=None: (seen.append(probe), probe.memo.update({'ok': 1, 'bad': None}), rows[t])[2])

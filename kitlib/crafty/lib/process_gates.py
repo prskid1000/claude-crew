@@ -494,7 +494,7 @@ def pin_ref(r):
 def deploy_word_pin(d):
     """Parse commit/MR/exclusion pins from a deploy decision word text into {commit, mrs, not, pinned, full}."""
     ans, sha = str(d.get('answer') or ''), str(d.get('commit') or '').strip().lower()
-    rx = r'(?:https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*![0-9]+)'
+    rx = rf'(?i)https?://\S+?/{host.MR_SEG_RX}/\d+|[\w./-]*![0-9]+'
     if not sha:
         m = re.search(r'(?i)\b(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+((?=[0-9a-f]*\d)[0-9a-f]{7,40})\b', ans)
         if m:
@@ -548,7 +548,7 @@ def watch_decisions(d, max_minutes):
 def rec_list(d):
     """Strip '<gate>-' prefix from a decision word item and extract MR refs -> {list, refs}."""
     l = [x.strip() for x in re.sub('^' + re.escape(str(d.get('gate') or '')) + '-', '', str(d.get('item') or '')).split(',') if x.strip()]
-    return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(r'(!|/merge_requests/|/pull/)\d+$', x)]}
+    return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(rf'(?i)(!|/{host.MR_SEG_RX}/)\d+$', x)]}
 
 
 def env_word_hint(answered, since):
