@@ -2042,7 +2042,7 @@ _MOVED = {
         'decision_patterns', 'env_blame_gap', 'find_standing_rule', 'format_rules_ask', 'local_waiver_rules',
         'person_id', 'read_standing_rules', 'rule_never_rx', 'rule_never_word', 'rule_sensitive', 'same_choice',
         'save_standing_rules', 'set_standing_rule_answer', 'standing_rule_answer', 'standing_rules',
-        'guidance_lines', 'to_word_set', 'topic_words'
+        'guidance_lines', 'to_word_set', 'topic_words', 'waives_local'
     ),
     'bossy.lib.learny': (
         'LEDGER_ID', 'LEDGER_VERDICT', 'SETTINGS_AUDIT_T', '_capture', '_drop_empty',

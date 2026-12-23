@@ -86,15 +86,12 @@ async function ruleWaiver(lt, a, r) {
  if (id) { RULE_WAIVED[a.id] = id; say(a, `localTest NONE without a decisionId: standing rule ${rule} recorded as ${id}`) } else say(a, `localTest NONE, standing rule ${rule} not recorded (${out.slice(0, 200)})`)
 }
 // NONE: a person's word on this area or run (no id: any proof word on them) -> its id, '' when none
-async function noneWordOk(a, r, id, waiver) {
+async function noneWordOk(a, r, id, proof) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), RUN, ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
- const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate ${waiver ? 'proof' : "'merge,scope,other,proof'"}` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
- // no id: only a word whose question waives the local proof (review-only, a -Rule record), never another proof-gate word;
- // waiver (-Gate proof also takes a gateless ask, dec-waive-local-99): its question or answer waives the loop, the answer no 'B' / 'no'
- const [, ans = '', q = ''] = /^WORD \S+ \([^)]*\): "([\s\S]*)" by [\s\S]*?\| question: ([\s\S]*)$/.exec(out) || [], waives = (s) => /\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-only/i.test(s)
- const refused = /^\W*(?:B(?=\W|$)|(?:no|nope|nah|never|keep|run|hold|stop|not)\b)/i.test(ans) && !/^\W*no (problems?|worries|objections?|need to (test|run|wait))\b/i.test(ans)
- const okw = /^WORD /.test(out) && (id ? !waiver || (!refused && (waives(q) || waives(ans))) : /\| question: .*(\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only)/i.test(out))
- if (!okw) say(a, `localTest ${(r.localTest || {}).status || 'NONE'}, ${id ? `decisionId ${id} refused` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)
+ const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate ${proof ? 'proof' : "'merge,scope,other,proof'"}` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ // with or without an id: only a word decide check marks as a clear waiver (decide_rules.waives_local); proof: -Gate proof also takes a gateless ask (dec-waive-local-99)
+ const okw = /^WORD \S+ \(waives local; /.test(out)
+ if (!okw) say(a, `localTest ${(r.localTest || {}).status || 'NONE'}, ${id ? `decisionId ${id} is no clear local-test waiver` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)
  return okw ? (/^WORD (\S+)/.exec(out) || [])[1] || '' : ''
 }
 async function mergeHeld(lt, a, r) {

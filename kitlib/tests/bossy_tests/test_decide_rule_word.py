@@ -122,7 +122,11 @@ def test_run_proof_word_covers_the_runs_tasks(kit_env, kit_conf, capsys):
     decide('record', gate='proof', item='buildy-u-w1', task='U-1', question='Local tests?', answer='waive local tests', source='chat', by='owner', no_publish=True)
     did = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
     assert [decide('check', id_=did, gate='proof', item=t) for t in ('S-1', 'S-2', 'S-9')] == [0, 0, 1]
-    assert decide('check', gate='proof', item='S-2') == 0 and decide('check', gate='merge', item='S-2') == 1
+    capsys.readouterr()
+    assert decide('check', gate='proof', item='S-2') == 0 and f'WORD {did} (waives local; proof ' in capsys.readouterr().out and decide('check', gate='merge', item='S-2') == 1
+    decide('record', gate='proof', item='S-7', question='Is the local test waived?', answer='yes', source='chat', by='owner', no_publish=True)
+    capsys.readouterr()
+    assert decide('check', gate='proof', item='S-7') == 0 and ' (proof S-7)' in capsys.readouterr().out   # a word, never marked a waiver
     decide('record', gate='merge', run='buildy-u-w1', item='A1', question='Go?', answer='yes', source='chat', by='owner', no_publish=True)
     assert decide('check', gate='merge', item='S-1') == 1 and decide('check', gate='deploy', item='S-1') == 1   # only a proof word widens
 

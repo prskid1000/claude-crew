@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-365 merge
+# Sections: L6-359 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -203,16 +203,10 @@ def _repro_row(p):
     return (True, '') if _loop_waived(tid) else (False, f'bug fix of task {tid} with no local reproduction in its AI testing doc')
 
 
-WAIVES_LOCAL = re.compile(r'(?i)\bwaiv\w*\b.*\blocal\b|\blocal\b.*\bwaiv|review-only')   # buildy.js noneWordOk's waives()
-
-
 def _loop_waived(tid):
-    """A proof word on the task (a standing-rule record too) whose question or answer waives the local loop: no repro row is due (tidy-23)."""
+    """A proof word on the task (a standing-rule record too) that decide check marks as a clear local waiver: no repro row is due (tidy-23)."""
     w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', str(int(kit_param('decide.scopeWordHours')))], write=False)
-    m = re.match(r'^WORD \S+ \([^)]*\): "(.*)" by .*?\| question: (.*)$', w, re.S)
-    refused = m and re.match(r'(?i)^\W*(?:B(?=\W|$)|(?:no|nope|nah|never|keep|run|hold|stop|not)\b)', m[1]) and \
-        not re.match(r'(?i)^\W*no (problems?|worries|objections?|need to (test|run|wait))\b', m[1])   # buildy.js noneWordOk's refused
-    return bool(m) and not refused and bool(WAIVES_LOCAL.search(m[1]) or WAIVES_LOCAL.search(m[2]))
+    return bool(re.match(r'WORD \S+ \(waives local; ', w))   # decide_rules.waives_local, as buildy.js noneWordOk
 
 
 def _repro_gap(m, proj, iid):

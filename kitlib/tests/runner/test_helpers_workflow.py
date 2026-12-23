@@ -488,7 +488,7 @@ const cases = JSON.parse(process.argv[3]), res = []
 const run = async (c) => {
   const steps = []
   const body = `${d}\nconst A = ${JSON.stringify(c.A || {})}, CFG = ${JSON.stringify(c.CFG || {})}, RUN = 'run-1', ORCH = 'bossy.py', say = () => {}, ls = (x) => [].concat(x || []), nu = (u) => u, repoNames = () => ['svc'], AREA_TASK = {}, fallbackOk = () => false, stepOf = (k, a, d) => (CFG.steps || {})[k] || d, stepOn = (k, a, d) => !['off', 'none', '', 0, false, null, undefined].includes(stepOf(k, a, d))
-const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + ' (proof run-1) | question: ' + WORDS.q : 'NO-WORD') : (WORDS.ok.includes(id[1]) && (!(WORDS.ask || []).includes(id[1]) || / -Gate proof /.test(cmd)) ? 'WORD ' + id[1] + ' (ask a1): "' + (WORDS.idAns || 'A: yes') + '" by owner at t | question: ' + (WORDS.idQ || 'Allow it?') : 'NO-WORD') } }
+const runStep = async (cmd) => { steps.push(cmd); const m = /decide (record|check)/.exec(cmd), id = /-Id (\\S+)/.exec(cmd); return { output: m[1] === 'record' ? (WORDS.record || 'REFUSED') : !id ? (WORDS.found ? 'WORD ' + WORDS.found + (WORDS.plain ? ' (proof run-1) |' : ' (waives local; proof run-1) |') + ' question: ' + WORDS.q : 'NO-WORD') : (WORDS.ok.includes(id[1]) && (!(WORDS.ask || []).includes(id[1]) || / -Gate proof /.test(cmd)) ? 'WORD ' + id[1] + (WORDS.plain ? ' (ask a1): "' : ' (waives local; ask a1): "') + (WORDS.idAns || 'A: yes') + '" by owner at t | question: ' + (WORDS.idQ || 'Allow it?') : 'NO-WORD') } }
 ${src.slice(a, b)}
 return mergeHeld(LT, AG, { mrs: [] })`
   const fn = new (Object.getPrototypeOf(async function () {}).constructor)('steps', 'WORDS', 'LT', 'AG', body)
@@ -510,19 +510,19 @@ CASES = [   # (case, held, the decide calls in order)
      ['decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
     ({'lt': {**NONE, 'decisionId': 'dec-wrong'}, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': ['dec-made-1'], 'record': 'RECORDED dec-made-1 (proof area-a)'}}, False,
      ['decide check -Id dec-wrong', 'decide check -Id dec-wrong', 'decide check -Gate proof', 'decide record -Rule rule-x', 'decide check -Id dec-made-1']),
-    # a gateless ask passes only as a waiver: its question waives the loop, its answer is no 'B'
+    # a word decide check does not mark as a waiver never merges untested work, an id's too
+    ({'lt': {**NONE, 'decisionId': 'dec-merge-1'}, 'words': {'ok': ['dec-merge-1'], 'plain': 1}}, True,
+     ['decide check -Id dec-merge-1', 'decide check -Id dec-merge-1', 'decide check -Gate proof']),
     ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Waive the local screen check?', 'idAns': 'A: yes, waive'}}, False,
      ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1']),
-    ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Which UI?', 'idAns': 'A: new UI'}}, True,
-     ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1', 'decide check -Gate proof']),
-    ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'idQ': 'Waive the local screen check?', 'idAns': 'B: run it locally'}}, True,
+    ({'lt': {**NONE, 'decisionId': 'dec-ask-1'}, 'words': {'ok': ['dec-ask-1'], 'ask': ['dec-ask-1'], 'plain': 1, 'idQ': 'Which UI?', 'idAns': 'A: new UI'}}, True,
      ['decide check -Id dec-ask-1', 'decide check -Id dec-ask-1', 'decide check -Gate proof']),
     ({'lt': NONE, 'words': {'ok': []}}, True, ['decide check -Gate proof']),
     # a waiver recorded on the area's task or run, not copied by the devy: found, no rule needed
     ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'Review-only finish: waive the local lane proof?'}}, False,
      ['decide check -Gate proof', 'decide check -Id dec-found-1']),
     # another proof-gate word on the task (a repro gate override) is no local-test waiver
-    ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'q': 'merged with the bug-repro gate overridden'}}, True, ['decide check -Gate proof']),
+    ({'lt': NONE, 'words': {'ok': ['dec-found-1'], 'found': 'dec-found-1', 'plain': 1, 'q': 'merged with the bug-repro gate overridden'}}, True, ['decide check -Gate proof']),
     ({'lt': NONE, 'CFG': {'localWaiverRule': 'rule-x'}, 'words': {'ok': []}}, True, ['decide check -Gate proof', 'decide record -Rule rule-x']),
     ({'lt': NONE, 'ag': {'kind': 'doc'}, 'words': {'ok': []}}, False, []),
     ({'lt': NONE, 'CFG': {'steps': {'steps.dev.local': 'off'}}, 'words': {'ok': []}}, False, []),   # no local loop asked for
@@ -579,8 +579,7 @@ WAIVED_CASES = [   # (localTest, answered ids, answer + question, [status, decis
     ({**BLOCKED, 'decisionId': 'dec-waive-local-99', 'blockedReason': 'dec-waive-local-99 answered: waived by rule-local-env'}, ['dec-waive-local-99'], {**WQ, 'ask': ['dec-waive-local-99']}, ['NONE', 'dec-waive-local-99', False]),
     ({**BLOCKED, 'blockedReason': 'dec-waive-local-100 answered: waived by rule-local-env'}, ['dec-waive-local-100'], WQ, ['NONE', 'dec-waive-local-100', False]),
     ({**BLOCKED, 'decisionId': 'dec-open-1', 'blockedReason': 'waits for the owner'}, [], WQ, ['BLOCKED', 'dec-open-1', True]),
-    ({**BLOCKED, 'decisionId': 'dec-waive-local-5'}, ['dec-waive-local-5'], {}, ['BLOCKED', 'dec-waive-local-5', True]),   # a yes that waives nothing: loop still owed
-    ({**BLOCKED, 'decisionId': 'dec-waive-local-6'}, ['dec-waive-local-6'], {**WQ, 'idAns': 'B: run the local loop first'}, ['BLOCKED', 'dec-waive-local-6', True]),
+    ({**BLOCKED, 'decisionId': 'dec-waive-local-5'}, ['dec-waive-local-5'], {'plain': 1}, ['BLOCKED', 'dec-waive-local-5', True]),   # a yes that waives nothing: loop still owed
     ({'status': 'BLOCKED', 'blockedKind': 'remote', 'decisionId': 'dec-x-1'}, ['dec-x-1'], WQ, ['BLOCKED', 'dec-x-1', True]),
 ]
 

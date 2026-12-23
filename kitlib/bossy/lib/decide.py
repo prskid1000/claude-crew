@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-574 record · L577-718 check ·
-  L721-776 verb"""
+Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-574 record · L577-720 check ·
+  L723-778 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -701,7 +701,9 @@ def _check(d, a, crew):
                 log.write_log('decisions-log', 'used', {'id': dd['id'], 'gate': dd.get('gate'), 'usedBy': used_by})   # reuse: no new use
         mr_s = (' ' + ','.join(dd.get('mrs'))) if dd.get('mrs') else ''
         pin = '' if dd.get('gate') == 'scope' else (process_gates.format_word_pin(dd) or '')
-        print(f"WORD {dd['id']} ({dd.get('gate') or 'ask'} {dd.get('item') or ''}{mr_s}): \"{dd.get('answer')}\" by {dd.get('by')}"
+        by_rule = dd.get('source') == 'rule' and dd.get('gate') == 'proof' and str(dd.get('by') or '').removeprefix('standing rule ') in outcomes.local_waiver_rules()
+        mark = 'waives local; ' if outcomes.waives_local(str(dd.get('question') or ''), str(dd.get('answer') or ''), dd.get('options'), by_rule) else ''   # read by devtools_merge._loop_waived and buildy noneWordOk
+        print(f"WORD {dd['id']} ({mark}{dd.get('gate') or 'ask'} {dd.get('item') or ''}{mr_s}): \"{dd.get('answer')}\" by {dd.get('by')}"
               f"{' via ' + str(dd.get('source')) if dd.get('source') else ''} at {dd.get('answeredAt')}{pin} | question: {dd.get('question')}")
         return 0
     if 'deploy' in gates and want_mrs and not items:

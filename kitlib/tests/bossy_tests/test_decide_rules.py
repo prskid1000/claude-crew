@@ -1,6 +1,8 @@
 """decide_rules (bossy/lib/decide_rules.py): ask_gap names the bad option, rule_sensitive, a rule that cannot pick passes on,
 the daily rules ask (one a day, 5 items shown whole), revoke and decision edits, the local waiver rules.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-rules. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import pytest
+
 from _kit import decisions
 from bossy.lib import decide_rules, outcomes
 
@@ -95,6 +97,50 @@ def test_rules_reach_a_step_through_ask_not_a_rules_file(kit_env, monkeypatch):
     said = outcomes.guidance_lines(ask)
     assert outcomes.standing_rule_answer(ask) is None and [x.split()[1] for x in said] == ['rule-guide', 'rule-words'] and 'Allow it' in said[0], said
     assert outcomes.guidance_lines({**ask, 'question': 'Which colour should the hero title use?'}) == []
+
+
+Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'No, run the local test'}, {'key': 'B', 'label': 'Yes, waive it'}]
+
+
+@pytest.mark.parametrize('want, q, a, opts', [
+    (True, Q, 'A', ()), (True, C, 'waive local', ()), (True, Q, 'yes', ()), (True, 'Should we waive the local test?', 'yes', ()),
+    (True, 'Review-only finish: waive the local proof?', 'A: yes, waive', ()), (True, 'Waive the local loop?', 'review-only', ()),
+    (True, 'Local tests?', 'review-only', ()), (True, Q, 'no need to test', ()), (True, Q, 'no problem', ()), (True, 'waive local loop', 'yes', ()),
+    (True, 'Local tests?', 'Yes, waive local tests', ()), (True, Q, 'dont test anything just review, right?', ()), (True, Q, 'waived', ()), (True, Q, 'yeah', ()),
+    (True, Q, 'go', ()), (True, Q, 'fine', ()), (True, Q, 'A: Skip', ()), (True, Q, 'A: Waive it, merge on CI if green', ()),
+    (True, 'Do you waive the local test for X?', 'yes', ()), (True, 'The lane cannot start, so waive the local test for X?', 'A', ()),
+    (True, "'Waive the local test for X?'", "'yes, waive the local test'", ()), (True, Q, 'B', OPTS), (True, Q, 'A: Yes, waive (standing rule rule-review-only)', ()),
+    (True, Q, 'yes, merge', ()), (True, Q, 'A: Waive it, check on staging after deploy', ()), (True, Q, 'yes, test it on staging', ()), (True, Q, 'yes, no need', ()),
+    (True, Q, "yes, don't test it", ()), (True, Q, 'A: Yes, waive - no lane free', ()), (True, Q, 'yes, a person checks after deploy', ()),
+    (True, Q, 'yes, not needed', ()), (True, C, "let's waive the local test", ()), (True, C, "the lane isn't working, waive the local test", ()),
+    (True, C, 'waive local tests, run them on staging', ()),
+    # a question that asks for no waiver; an answer that is a question, a negation, a quote, a condition, another choice or unknown words
+    (False, 'Is the local test waived?', 'A', ()), (False, 'Was a local waiver given?', 'yes', ()), (False, 'Did the owner waive the local test?', 'yes', ()),
+    (False, C, 'is the local test waived?', ()), (False, C, 'should we waive the local test?', ()), (False, Q, 'not waived', ()),
+    (False, C, 'do not waive the local test', ()), (False, C, 'never waive local', ()), (False, C, 'he wrote "waive the local test"', ()),
+    (False, Q, 'he wrote "waive the local test"', ()), (False, C, "he wrote 'waive the local test'", ()), (False, C, 'do not, ever, waive the local test', ()),
+    (False, C, "don't waive local", ()), (False, 'Do not waive the local test?', 'yes', ()), (False, Q, 'yes?', ()),
+    (False, Q, 'yes, but run the phone check first', ()), (False, Q, 'B', ()), (False, Q, 'no', ()), (False, Q, 'A: run it locally', ()), (False, Q, 'waive?', ()),
+    (False, C, 'if CI is green, waive the local test', ()), (False, 'Owner: waive local tests. Which colour?', 'A', ()),
+    (False, 'He asked "waive the local test?" Which colour?', 'yes', ()), (False, Q, '', ()), (False, Q, 'keep it', ()),
+    (False, Q, 'yes. Do not waive the local test', ()), (False, C, 'waive the local test: no', ()), (False, Q, "don't test it on staging, run local", ()),
+    (False, C, 'the local waive is not given', ()), (False, Q, 'yes, run it', ()), (False, Q, 'A. Run it', ()), (False, Q, 'yes, test it locally', ()),
+    (False, Q, 'ok, wait for me', ()), (False, Q, 'sure, once CI is green', ()), (False, Q, 'ok no', ()), (False, Q, 'yes. Run the local test first.', ()),
+    (False, Q, "don't run it yet", ()), (False, 'Did we waive the local test?', 'yes', ()), (False, 'Is it wrong to waive the local test?', 'yes', ()),
+    (False, 'Remove the rule to waive the local test?', 'yes', ()), (False, 'Waive the staging check and keep the local test?', 'yes', ()),
+    (False, 'Local test for X: run it now, waive it?', 'A', ()), (False, C, 'it is forbidden to waive the local test', ()),
+    (False, C, 'Stop trying to waive the local test', ()), (False, C, 'waive the staging test and run the local test', ()), (False, Q, 'A\nB', ()),
+    (False, Q, 'waive review, run local', ()), (False, C, 'waive review, run local', ()), (False, C, 'avoid: waive local', ()),
+    (False, C, 'review-only for docs, test this locally', ()), (False, Q, 'review-only for docs, test this locally', ()),
+    (False, 'Waive the review for the local settings page?', 'yes', ()), (False, 'Waive the local test, or run it?', 'yes', ()), (False, Q, 'A', OPTS),
+    (False, C, 'he said: waive the local test', ()), (False, Q, 'yes, waive staging, not local', ()), (False, Q, 'yes, do the local test', ()),
+    (False, Q, 'yes, do it locally', ()), (False, Q, 'yes, local test', ()), (False, Q, 'ok, test on Falcon', ()), (False, Q, 'yes, test', ()),
+    (False, Q, 'ok, fix the lane and try again', ()), (False, Q, 'go with B', ()), (False, Q, 'yes, B', ()), (False, Q, 'A: Waive T1-T3, run T4', ()),
+    (False, Q, 'skip the review', ()), (False, Q, 'yes, waive the staging check', ()), (False, Q, 'ok, let me check', ()), (False, Q, 'approved for staging', ()),
+    (False, Q, 'yes for the web part', ()), (False, C, 'waive local - no', ()), (False, C, 'waive the local test: denied', ()),
+    (False, C, 'should we waive the local test', ()), (False, C, 'A: waive local, B: run', ())])
+def test_only_a_clear_waiver_waives_the_local_proof(want, q, a, opts):
+    assert outcomes.waives_local(q, a, opts) is want
 
 
 def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
