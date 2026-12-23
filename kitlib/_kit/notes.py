@@ -507,7 +507,7 @@ def _seen_file(who, kit=None, ext='.notes.txt'):
 
 def add_roles(who, cmd, kit=None):
     """The roles an agent's own `note inject --role` named: its later notes follow them too (kept over a compaction)."""
-    got = {r for x in re.findall(r'note inject\b[^;&|\r\n]*?--role[ =]+([\w,.-]+)', cmd) for r in x.split(',') if r}
+    got = {r for x in re.findall(r'note inject\b[^;&|\r\n]*?--role[ =]+["\']?([\w,.-]+)', cmd) for r in x.split(',') if r}
     if got and who:
         f = _seen_file(who, kit, '.notes-roles')
         os.makedirs(osp.dirname(f), exist_ok=True)
@@ -595,7 +595,7 @@ def inject_cue(text, who, agent_type='', kit=None, task=False):
     """(the notes whose cue <text> matches, once per agent; True when one of them must be read before the command runs).
     task: <text> is a prompt or a call's input and output (`task:` cues); else a shell command."""
     if not task:   # one spelling: `git -C <dir> <verb>` and a quoted script path match like the plain form
-        text = re.sub(r'\bgit(?:\s+-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+))+', 'git', re.sub(r'\.py["\']', '.py', text))
+        text = re.sub(r'\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+)|--no-pager|--git-dir=\S+|--work-tree=\S+))*(?=\s)', 'git', re.sub(r'\.py["\']', '.py', text))
     hits, hard = [], set()
     for e in index(kit).get('cue') or []:
         for c in e['cues']:
