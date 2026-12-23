@@ -238,7 +238,7 @@ def desk(kit_env, tmp_path, monkeypatch):
     monkeypatch.setattr(util, 'holder_alive', lambda r: (r.get('holderPid') not in dead) if r.get('holderPid') else None)
     monkeypatch.setattr(start, 'online', lambda: True)
     monkeypatch.setattr(checkpoint.host, 'wip_snapshot', lambda *a: '')
-    monkeypatch.setattr(units, 'own_transcript', lambda *a: '')
+    monkeypatch.setattr(units, 'own_transcript', lambda *a, **k: '')
     d = tmp_path / 'wt'
     d.mkdir()
     (d / 'a.py').write_text('one\ntwo\n', encoding='utf-8')
@@ -406,6 +406,56 @@ def test_a_takeover_names_its_agent_and_a_late_commit_leaves_its_key_good(desk, 
     work.note(work.row(tok), doing='wt commit B')   # killed, the agent went on
     work.note(work.row(tok), 'tests', 'abc')
     assert 'doing' not in work.read(row['unit'])['now']
+
+
+@pytest.mark.real
+def test_a_replaced_agent_commits_nothing(desk, capsys, monkeypatch, tmp_path):
+    from _kit import adapters
+    from crafty.lib import process_gates, wt
+    monkeypatch.setattr(process_gates, 'set_commit_env', lambda: None)   # it changes this process
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 's1')
+    invoke = adapters.invoke
+    monkeypatch.setattr(adapters, 'invoke', lambda *a, **k: {'dir': str(tmp_path)} if a == ('transcript', 'claude', 'root') else invoke(*a, **k))
+    repo(desk.wt)
+    git = lambda *a: subprocess.run(['git', '-C', desk.wt, *a], capture_output=True, text=True, check=True).stdout.strip()
+    sub = tmp_path / 's1' / 'subagents'
+    sub.mkdir(parents=True)
+
+    def runs(name, tok, ended=False):   # an agent whose newest call is a commit
+        say = lambda kind, **c: json.dumps({'type': kind, 'message': {'content': [c]}})
+        rows = [say('user', type='tool_result', tool_use_id='j', content=f'SESSION {tok}   (pass -Session {tok} to beat / check / leave)'),
+                say('assistant', type='tool_use', id='c', name='Bash', input={'command': 'crafty.py wt commit -Message "wip: x"'})]
+        (sub / f'agent-{name}.jsonl').write_text('\n'.join(rows + [say('user', type='tool_result', tool_use_id='c', content='ok')] * ended), encoding='utf-8')
+
+    def commit(**kw):
+        with open(osp.join(desk.wt, 'a.py'), 'a', encoding='utf-8') as fh:
+            fh.write('more\n')
+        try:
+            rc = wt.wt('commit', dir=desk.wt, message='wip: x', **kw)
+        except SystemExit as e:
+            rc = e.code
+        return rc, capsys.readouterr().err
+    old = join(capsys, type_='kitty', agent='kitty-c', run='kitty-c')[2]
+    board.claim_worktree(old, desk.wt)
+    start.start(run='kitty-c', takeover='kitty-c')
+    new = join(capsys, unit=key_of(capsys.readouterr().out))[2]
+    assert work.row(old)['takenOverBy'] == new and work.row(new)['agent'] == 'kitty-c'
+    monkeypatch.setattr(units, 'own_transcript', OWN)
+    base = git('rev-parse', 'HEAD')
+    runs('new', new, ended=True)
+    runs('old', old)   # both just ran it, under one name: the call without a result is the caller's
+    for kw in ({}, {'agent': 'kitty-c'}, {'session': old}):
+        rc, err = commit(**kw)
+        assert rc == 1 and f'kitty-c (session {new}) has your work unit kitty-c.kit' in err, kw
+        assert git('rev-parse', 'HEAD') == base and not git('diff', '--cached', '--name-only')
+    runs('old', old, ended=True)
+    runs('new', new)
+    assert commit(agent='kitty-c')[0] == 0 and git('rev-parse', 'HEAD') != base
+    for f in sub.iterdir():
+        f.unlink()
+    assert commit(agent='devy-z')[0] == 0 and commit()[0] == 0   # no unit, or nobody known
+    util.update_entry(osp.join(board.board_dir(), f'{new}.json'), lambda x: {**x, 'agent': 'kitty-d'})
+    assert commit(agent='kitty-c')[0] == 1   # no transcript: the name, when no live row has it
 
 
 def test_a_new_session_goes_on_by_the_key_alone(desk, capsys, monkeypatch):

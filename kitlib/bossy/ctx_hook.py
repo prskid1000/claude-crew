@@ -85,7 +85,7 @@ def _ms(at):
 
 def row_of(tf, board):
     """The live board row of the SESSION line board join printed into the transcript's first 512 KB."""
-    row = None
+    row, own = None, set()
     GONE.clear()
     for m in re.finditer(r'SESSION ([\w.-]+) {3}\(pass -Session \1 to beat', _chunk(tf, False)):
         r = _json(osp.join(board, f'{m.group(1)}.json'))
@@ -94,6 +94,9 @@ def row_of(tf, board):
         if isinstance(r, dict) and r.get('agent') and r.get('status') != 'left' and (
                 not r.get('transcript') or osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower()):
             row = r   # a row bound to another transcript: a quoted line
+        if isinstance(r, dict) and r.get('transcript') and osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower():
+            own.add(m.group(1))
+    GONE[:] = [r for r in GONE if r['takenOverBy'] not in own]   # it joined again itself
     return row
 
 

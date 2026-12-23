@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-131 transcript · L134-199 take · L202-268 place · L271-320 go on"""
+Sections: L19-156 transcript · L159-224 take · L227-293 place · L296-345 go on"""
 import json, os, re
 import os.path as osp
 
@@ -96,20 +96,24 @@ def _add_told(rec, new):
     return [*([f"{OLDER} not shown: board/inbox of {', '.join(rec.get('names') or [])}, the transcript"] if more else []), *told[-4:]]
 
 
-def _calls(lines):
-    """The shell commands of these transcript lines."""
-    out = []
+def _calls(lines, waiting=False):
+    """The shell commands of these transcript lines; waiting: only those without a result yet."""
+    out, ended = [], set()
     for x in lines:
         try:
             c = (json.loads(x).get('message') or {}).get('content')
         except (ValueError, AttributeError):
             continue
-        out += [str((u.get('input') or {}).get('command') or '') for u in c if isinstance(u, dict) and u.get('type') == 'tool_use'] if isinstance(c, list) else []
-    return out
+        for u in c if isinstance(c, list) else []:
+            if isinstance(u, dict) and u.get('type') == 'tool_use':
+                out.append((u.get('id'), str((u.get('input') or {}).get('command') or '')))
+            elif isinstance(u, dict) and u.get('type') == 'tool_result':
+                ended.add(u.get('tool_use_id'))
+    return [c for i, c in out if not (waiting and i in ended)]
 
 
-def own_transcript(*need):
-    """The caller's transcript: the one agent of this session that just ran a board join with these words; '' when none or two could be meant."""
+def own_transcript(*need, verb='board join'):
+    """The caller's transcript: the one agent of this session that just ran the verb with these words; '' when none or two could be meant."""
     from _kit import adapters
     from bossy.lib import supervise_report as sr
     r, sid = adapters.invoke('transcript', 'claude', 'root') or {}, os.environ.get('CLAUDE_CODE_SESSION_ID', '')
@@ -118,9 +122,30 @@ def own_transcript(*need):
     since, hit = util.now().timestamp() - 120, []   # param-ok: the join call itself was just written
     for d, _, names in os.walk(osp.join(r['dir'], sid, 'subagents')):
         for f in (osp.join(d, n) for n in names if re.fullmatch(r'agent-.*\.jsonl', n)):
-            if osp.getmtime(f) > since and any(all(w.lower() in c.lower() for w in ('board join', *need)) for c in _calls(sr._tail_lines(f, 40))):
-                hit.append(f)
-    return hit[0] if len(hit) == 1 else ''
+            if osp.getmtime(f) > since:
+                hit.append((f, sr._tail_lines(f, 40)))
+    for waiting in (False, True):   # two ran it: the caller's call has no result yet
+        hit = [(f, ls) for f, ls in hit if any(all(w.lower() in c.lower() for w in (verb, *need)) for c in _calls(ls, waiting))]
+        if len(hit) < 2:
+            break
+    return hit[0][0] if len(hit) == 1 else ''
+
+
+def replaced(verb, agent='', session=''):
+    """'' or who goes on with the calling agent's unit. The caller: its board session, else its transcript, else its name when no live row has it."""
+    from _kit import status
+    from bossy import ctx_hook
+    r = work.row(session)
+    if not r and (tx := own_transcript(verb=verb)):
+        r = ctx_hook.row_of(tx, paths.kit_path('board')) or next(reversed(ctx_hook.GONE), {})
+    if not r and agent:
+        rows = [x for x in status.read_json_files(paths.kit_path('board')) if x.get('agent') == agent]
+        r = {} if any(x.get('status') != 'left' for x in rows) else max(rows, key=lambda x: str(x.get('joined') or ''), default={})
+    if not (r.get('unit') and r.get('takenOverBy')):
+        return ''
+    unit = work.parse_key(r['unit'])[0]
+    c = ((work.read(unit) or {}).get('claims') or {}).get('work') or {}
+    return f"{c.get('name') or work.row(r['takenOverBy']).get('agent') or 'another agent'} (session {c.get('agent') or r['takenOverBy']}) has your work unit {unit}"
 
 
 def _tx_of(last):
