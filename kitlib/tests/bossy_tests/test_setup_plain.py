@@ -37,13 +37,16 @@ def test_write_local_and_quiet(run, kit, tmp_path):
 @pytest.mark.real
 def test_allow_keeps_own_entries(run, kit):
     sl = osp.join(kit, 'settings.local.json')
+    own = ['PowerShell(python "D:\\w\\.claude\\skills\\old\\x.py" -Password hunter2)', 'Bash(python D:/w/.claude/kitlib/crafty/crafty.py *)']   # unused, in use
     with open(sl, 'w', encoding='utf-8') as fh:
-        json.dump({'permissions': {'allow': ['Bash(own *)', 'PowerShell(python *.claude\\skills\\*)']}}, fh)   # the second: written by an older setup
+        json.dump({'permissions': {'allow': ['Bash(own *)', 'PowerShell(python *.claude\\skills\\*)', 'PowerShell(python3 *.claude/skills/*)', *own]}}, fh)   # 2 and 3: the kit's old shapes
     r = run('bossy', 'setup', '-Allow')
     assert r.returncode == 0, r.stderr
     allow = json.loads(open(sl, encoding='utf-8').read())['permissions']['allow']
-    assert allow[0] == 'Bash(own *)' and not any('skills' in a for a in allow), allow
-    assert run('bossy', 'setup', '-Allow').stdout == ''   # unchanged: no line
+    assert allow[0] == 'Bash(own *)' and [a for a in allow if '.claude' in a] == own, allow
+    left = 'left: 1 own rule(s) that look unused, yours to drop: skills/old/x.py\n'   # the path, never the rule's arguments
+    assert 'dropped 2 unused: PowerShell(python *' in r.stdout and r.stdout.endswith(left), r.stdout
+    assert run('bossy', 'setup', '-Allow').stdout == f'allow: settings.local.json unchanged; {left}'
 
 
 @pytest.mark.smoke

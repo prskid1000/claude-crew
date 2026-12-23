@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-450 call · L453-489 verb"""
+Sections: L16-103 auth · L106-450 call · L453-496 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
@@ -396,7 +396,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
     if isinstance(content, bytes):
         bts, content = content, f'[binary {len(content)} bytes, {ctype}]'
         if save and not bts:
-            content += ' (empty: no file saved)'
+            content += ' (empty: no .body file)'
         elif save:
             bdir = out_dir or paths.kit_path('evidence')
             os.makedirs(bdir, exist_ok=True)
@@ -451,6 +451,11 @@ def save_body(s, redact=lambda o: o):
 
 
 # ---- verb: api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...')
+def _unsaved(save):
+    """The end of a failure line when the call stopped before an answer: a later step opening the -Save file finds none, or an old one."""
+    return f"; NOTHING SAVED for -Save '{save}' (a file of that name is from an earlier call)" if save else ''
+
+
 def api(path: str = '', path_after_method: str = '', *, method='GET', body='', target='', as_='', tenant='', save='', out_dir='',
         content_type='application/json', timeout_sec: int = 180, anonymous: bool = False):
     """Run `api` CLI verb: print 'HTTP <status>' and response body; exit 1 on HTTP >= 400 or error, 2 on NO-USER."""
@@ -458,22 +463,24 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
         got = ' '.join(f'{k}={str(v)[:40]}' for k, v in (('method', method), ('target', target), ('as', as_), ('save', save)) if v and v != 'GET') + (f' body=<{len(body)} chars>' if body else '')
         cli.stop("usage: pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' (or api <M> '/...'; -Uri / -Url / -Endpoint = -Path) [-Body <json | @file>] "
                  "[-ContentType <type>] [-Tenant <t>] [-Save <name | full path> -OutDir <abs dir>] [-TimeoutSec <s>] [-Anonymous]"
-                 + (f"; received without a path: {got}" if got else ''))
+                 + (f"; received without a path: {got}" if got else '') + _unsaved(save))
     if path_after_method and re.fullmatch(r'GET|POST|PUT|PATCH|DELETE|HEAD', path):
         method, path = path, path_after_method
     elif path_after_method:
-        cli.fail('Api', f"a second positional '{path_after_method}': use -Method <M> -Path '/...'")
+        cli.fail('Api', f"a second positional '{path_after_method}': use -Method <M> -Path '/...'" + _unsaved(save))
     if body.startswith('@') and (osp.isfile(re.sub(r'^/([A-Za-z])/', r'\1:/', body[1:])) or re.search(r'[\\/]|\.json$', body)):   # -Body @<file>: a body over the Windows 32k command line (faults 2026-12-08: WinError 206)
         bf = re.sub(r'^/([A-Za-z])/', r'\1:/', body[1:])
         if not osp.isfile(bf):
-            cli.fail('Api', f'-Body @{bf}: no such file')
+            cli.fail('Api', f'-Body @{bf}: no such file{_unsaved(save)}')
         with open(bf, encoding='utf-8-sig') as fh:
             body = fh.read()
     try:
         lines, rc = call(path, method, body or None, target or None, as_, tenant or None, save or None, out_dir or None, None, content_type,
                          timeout_sec, anonymous, tenant_given=bool(tenant))
     except ApiError as e:
-        cli.fail('Api', str(e))
+        cli.fail('Api', str(e) + _unsaved(save))
+    if rc == 2 and save:   # NO-USER goes to stdout, which a chained read often sends to /dev/null
+        print(f'NO-USER{_unsaved(save)}', file=sys.stderr)
     try:
         for x in lines:
             print(x)

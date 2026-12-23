@@ -88,6 +88,22 @@ def test_api_usage_echoes_the_args_it_received():
     assert 'target=stg' in e.value.msg and 'body=<21 chars>' in e.value.msg and 's3cret' not in e.value.msg and e.value.code == 2
 
 
+def test_api_says_nothing_was_saved_when_the_call_stops_before_an_answer(monkeypatch, capsys):
+    """A refused login, a missing -Body file and NO-USER each name the -Save file they did not write, on stderr; an answered call does not."""
+    from _kit import cli
+    from pokey.lib import api
+    def refused(*a, **k):
+        raise api.ApiError('login refused')
+    monkeypatch.setattr(api, 'call', refused)
+    for kw, there in (({'save': 'T1_01'}, True), ({}, False), ({'save': 'T1_01', 'body': '@no/such.json'}, True)):
+        with pytest.raises(cli.Stop) as e:
+            api.api('/x', **kw)
+        assert ("NOTHING SAVED for -Save 'T1_01'" in e.value.msg) is there, kw
+    for ans, there in ((['NO-USER x'], 2), True), ((['HTTP 404'], 1), False):   # an HTTP error is saved
+        monkeypatch.setattr(api, 'call', lambda *a, **k: ans)
+        assert api.api('/x', save='T1_01') == ans[1] and ('NOTHING SAVED' in capsys.readouterr().err) is there
+
+
 @pytest.mark.parametrize('err', [BrokenPipeError(), OSError(22, 'Invalid argument')])
 def test_api_keeps_rc_when_the_output_pipe_closes(monkeypatch, err):
     """A closed stdout pipe (| head; Windows: OSError 22) ends the print loop through cli.pipe_closed with the call's rc."""
