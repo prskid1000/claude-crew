@@ -914,7 +914,7 @@ class _Guard(_FileRules, _CommandRules):
         if _ieq(_s(self.in_.get('agent_type')), 'revy'):   # each flow call, up to its redirect or the next command
             to = re.sub(r'kitbag\.py\S*\s+flow\b[^;&|\r\n]*?--impact[^;&|\r\n]*?(?=\s+\d?>|\s*[;&|\r\n]|$)',
                         lambda m: m.group(0) if '--no-receipt' in m.group(0) else m.group(0) + ' --no-receipt', cur)
-            self.set_rewrite(to, 'a reviewer\'s impact query writes no receipt (rule review-receipt)')
+            self.set_rewrite(to, '--no-receipt added: a reviewer\'s impact query writes no receipt (rule review-receipt)')
         # Git for Windows opens help in the owner's browser
         if self.win and re.search(r'(?m)(^|[;&|({\n]|\$\()\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(help\s+(?!-[ag]\b)\S|[\w-]+\s+([^|;&\r\n]*\s)?--help\b)', self.cmd, re.I):
             self.deny("git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)")

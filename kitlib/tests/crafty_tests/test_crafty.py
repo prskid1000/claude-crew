@@ -88,10 +88,12 @@ def test_guard_wt_new_of_the_kit_skips_the_pool_rule():
 @pytest.mark.real
 def test_guard_reviewer_impact_no_receipt(module_kit):
     """The guard appends --no-receipt to every flow --impact a revy agent runs, never to other agents' calls."""
-    c = 'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/a.py 2>&1 && python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/b.py'
+    c = 'timeout 60 python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/a.py 2>&1 && python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/b.py'
     hk = lambda at: json.dumps({'tool_name': 'Bash', 'cwd': module_kit, 'tool_input': {'command': c}, **at})
     got = crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'revy'})).out
     assert 'flow --impact kitlib/a.py --no-receipt 2>&1' in got and 'flow --impact kitlib/b.py --no-receipt' in got
+    note = json.loads(got)['hookSpecificOutput']['additionalContext']
+    assert 'PYTHONUNBUFFERED=1 set' in note and 'ran as' not in note and '--no-receipt' in note   # the reason names the flag: the changed part is left out
     assert '--no-receipt' not in crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'kitty'})).out
 
 
