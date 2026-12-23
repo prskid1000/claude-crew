@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-227 probe · L230-640 kinds · L643-1037 deployed"""
+Sections: L20-83 helpers · L86-227 probe · L230-649 kinds · L652-1046 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -354,11 +354,20 @@ def _cmd_running(a, v):
     return True if re.match(r'^(yes|true|running)\b', o, re.I) else (False if o else None)
 
 
+def cmd_deploy(a, v=''):
+    """Run deploys[].command.deploy once: {id}, {notStarted} without a command, or a note alone when it failed or timed out (it may have deployed)."""
+    d, rp = a['d'], a.get('repo')
+    if not _g(_g(d, 'command'), 'deploy'):
+        return {'notStarted': True, 'note': 'no deploys[].command.deploy: a person deploys'}
+    host.LAST_FAILED = None
+    o = _cmd(d, 'deploy', {'sha': _head(rp, d), 'repo': _s(_g(rp, 'name')), 'mr': ','.join(map(str, _list(a.get('mrs'))))})
+    return {'note': 'command.deploy failed or timed out'} if host.LAST_FAILED else {'id': _s(o).strip() or 'command.deploy'}
+
+
 adapters.register('deploy-kind', 'command', {   # adapter:deploy-kind/command
     'isDeployed': _cmd_is_deployed, 'lastDeploy': _cmd_last, 'isRunning': _cmd_running,
     'restart': lambda a, v: _cmd(a['d'], 'restart', {'service': _s(a.get('service'))}),
-    'deploy': lambda a, v: {'id': _cmd(a['d'], 'deploy', {'sha': _head(a.get('repo'), a['d']), 'repo': _s(_g(a.get('repo'), 'name')),
-                                                          'mr': ','.join(map(str, _list(a.get('mrs'))))})},
+    'deploy': cmd_deploy,
     'plan': lambda a, v: f"deploys[].command.deploy runs (bossy.py deploy run -To {_s(_g(a['d'], 'target'))})"})
 
 

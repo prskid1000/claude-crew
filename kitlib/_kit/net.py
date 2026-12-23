@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-190 net · L193-291 http
+Sections: L16-48 exe · L51-190 net · L193-292 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -277,7 +277,8 @@ def run_command(kind, commands, verb, a):
         logging.warning('%s (command): no commands.%s in kit.local.json', kind, verb)
         return None
     t = split_command(line, a)
-    r = retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish|^(deploy|restart)$', verb, re.I)))   # a write runs once: never again after a timeout
+    once = verb in ('deploy', 'restart')   # its output is the script's own: a refused health check is no proof that nothing ran
+    r = net_exe(t[0], t[1:]) if once else retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish', verb, re.I)))
     if r.code:
         _fail(f'{verb} exit {r.code}: {r.err}')
         logging.warning('%s (command) %s failed (exit %s): %s', kind, verb, r.code, r.err)

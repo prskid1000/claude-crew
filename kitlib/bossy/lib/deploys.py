@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-284 helpers · L287-341 deploy · L344-464 run · L467-563 restart · L566-588 moved"""
+Sections: L20-284 helpers · L287-341 deploy · L344-463 run · L466-562 restart · L565-587 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -371,7 +371,8 @@ def _claim_run(rf, d, me):
         except Exception:
             return None
     was, why = _read_run(rf), ''
-    if not run_alive(was) and not deployed.repeatable(d):
+    live = run_alive(was)
+    if not live and not deployed.repeatable(d):
         if ask('isRunning'):
             why = "its deploy kind says one is in flight on this target (maybe another repo's): wait for it; this repo's: deploy record it, else run this again"
         elif was and was.get('word') in ('', me['word']):   # never restarted by itself: the cut run's child (ssh, a script) may still run
@@ -384,7 +385,7 @@ def _claim_run(rf, d, me):
         now = _read_run(rf)
         if run_alive(now):
             return f"already running since {now.get('at')} (word {now.get('word')}, agent {now.get('agent') or '?'}, MRs {', '.join(now.get('mrs') or []) or 'none named'}, pid {now['pid']})"
-        if not why and now != was and not deployed.repeatable(d):
+        if not why and (live or now != was) and not deployed.repeatable(d):   # its checks above did not see this state
             return 'its intent changed while this start was checked: run the same command again'
         if not why:
             jsonio.write_atomic(rf, json.dumps(me))
@@ -436,9 +437,7 @@ def deploy_run(to, repo, mrs, decision, agent):
             continue
         try:
             if not has:
-                host.LAST_FAILED = None
-                co = str(deployed._cmd(d, 'deploy', {'sha': deployed._head(r, d), 'repo': str(r.get('name')), 'mr': ','.join(mrs)}) or '').strip()
-                o = {'note': 'command.deploy failed or timed out'} if host.LAST_FAILED else {'id': co or 'command.deploy'}
+                o = deployed.cmd_deploy({'d': d, 'repo': r, 'mrs': mrs})
             else:
                 o = deployed.run_deploy_kind(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision}) or {}
         except Exception as e:

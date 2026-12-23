@@ -313,12 +313,21 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
         mp.setattr(deploys, '_read_run', cut_between)
         code, n, o = go()
     assert (code, n) == (1, 0) and 'intent changed' in o, o
+    seen = [True, False]   # alive at the first read, killed before the locked one
+    with monkeypatch.context() as mp:
+        mp.setattr(deploys, 'run_alive', lambda j: seen.pop(0))
+        code, n, o = go()
+    assert (code, n) == (1, 0) and 'intent changed' in o, o
     os.remove(rf)
     from _kit import net
     from _kit.proc import ExeResult
     tries = []
-    monkeypatch.setattr(net, 'net_exe', lambda x, a=(), **k: tries.append(x) or ExeResult(124, '', 'timed out', timed_out=True))
-    assert net.run_command('deploy-kind', {'deploy': 'x y'}, 'deploy', {}) is None and len(tries) == 1   # a deploy command is never retried after a timeout
+    row = {'target': 'env-x', 'command': {'deploy': 'x y'}}
+    for r, want in ((ExeResult(-1, '', 'timed out', timed_out=True), ['note']), (ExeResult(1, '', 'connection refused'), ['note']), (ExeResult(1, '', 'http 429'), ['note']), (ExeResult(0, '', ''), ['id'])):
+        tries.clear()
+        monkeypatch.setattr(net, 'net_exe', lambda x, a=(), r=r, **k: tries.append(x) or r)
+        assert list(deployed.cmd_deploy({'d': row, 'mrs': []})) == want and len(tries) == 1   # a deploy command runs once, whatever it says
+    assert deployed.cmd_deploy({'d': {'target': 'env-x'}})['notStarted']
     pf = osp.join(paths.kit_path('deploys'), 'pending.json')
     ask = lambda *m, run='r1': deploy_plan.plan('request', [], list(m), run, '', '', False, None, 14, True, 60)   # noqa: E731
     reqs = lambda: [(q['run'], q['mrs']) for q in jsonio.read_json(pf)['requests']]   # noqa: E731
