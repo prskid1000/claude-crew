@@ -13,10 +13,11 @@ else:
 from _kit import cli
 
 VERBS = {v: 'pending:crafty' for v in ('wt', 'scope', 'stack', 'check', 'gate', 'tracker', 'prior', 'pipes', 'host', 'guard', 'dir', 'checkpoint',
-                                       'runtime', 'local', 'phase', 'diff')}
+                                       'runtime', 'local', 'phase', 'diff', 'env')}
 VERBS['dir'] = 'crafty.lib.dirs:dir_'   # the first ported verb: the pattern every porter follows
 VERBS['checkpoint'] = 'crafty.lib.checkpoint:checkpoint'
 VERBS['host'] = 'crafty.lib.host:host'
+VERBS['env'] = '_kit.private_files:env_'
 VERBS['scope'] = 'crafty.lib.scope:scope'
 VERBS['diff'] = 'crafty.lib.diff_parts:diff'
 VERBS['stack'] = 'crafty.lib.stack:stack'

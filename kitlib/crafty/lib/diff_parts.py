@@ -3,7 +3,7 @@ Usage: crafty.py diff -Repo <checkout> -Head <sha> [-Base <branch | sha>] [-Path
 No -Part: the files and what each part holds. No -Base: the commit's own diff. Exit codes: 0 ok · 1 no such ref · 2 usage."""
 import re
 
-from _kit import cli, params, proc
+from _kit import cli, params, private_files, proc
 
 LINE_MAX = 2000   # param-ok: a longer line (minified, data) is cut with its length named
 
@@ -44,7 +44,7 @@ def diff(*, repo='', head='', base='', path='', part: int = 0):
     if r.code:
         cli.fail('Diff', (r.err or r.out or 'git failed').strip()[:300])
     # ~3 characters a token: under the result size supervise flags, and under the ~30k characters where Bash cuts a result
-    parts = split_parts(r.out or '', min(28000, int(params.num('usage.context.bigResultTokens') or 8000) * 3))   # param-ok: the Bash tool's limit
+    parts = split_parts(private_files.mask_diff(r.out or ''), min(28000, int(params.num('usage.context.bigResultTokens') or 8000) * 3))   # param-ok: the Bash tool's limit
     if not parts:
         print('no changes')
         return 0

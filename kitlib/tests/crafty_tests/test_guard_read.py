@@ -135,27 +135,113 @@ def test_secret_store_files_denied(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'store': 'Vault', 'vault': {'paths': ['org\\keys.local.json']}}})
     tl = str(tmp_path / 'skills' / 'pokey' / 'targets.local.json')
+    read = lambda f: guard_client.private_rule({'tool_input': {'file_path': f}, 'agent_id': 'a', 'agent_type': 'devy'})
     for f in (tl, tl + '.', tl + ' ', tl + '::$DATA', str(tmp_path / 'org' / 'KEYS.local.json')):   # Windows opens each alias as the file
         with pytest.raises(Denied, match='holds test logins'):
-            guard_client.read_rule({'file_path': f}, '')
+            read(f)
     monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'file': {'paths': '../keys.json'}}})   # a string; next to the kit
     with pytest.raises(Denied, match='holds test logins'):
-        guard_client.read_rule({'file_path': os.path.join(os.path.dirname(guard_client.KIT), 'keys.json')}, '')
+        read(os.path.join(os.path.dirname(guard_client.KIT), 'keys.json'))
     monkeypatch.setattr(kit_config, 'kit_config', lambda kit: (_ for _ in ()).throw(ValueError('bad layer')))   # unreadable settings
     with pytest.raises(Denied, match='holds test logins'):
-        guard_client.read_rule({'file_path': tl}, '')
+        read(tl)
     for f in (tmp_path / 'org' / 'notes.json', tmp_path / 'xorg' / 'keys.local.json'):   # a sibling; a folder tail, never a name tail
         f.parent.mkdir()
         f.write_text('{}', encoding='utf-8')
-        assert guard_client.read_rule({'file_path': str(f)}, '') is None
+        assert read(str(f)) == ({'file_path': str(f)}, '')
 
 
-def test_no_command_prints_a_private_file(tmp_path):   # revy-2391: sort, awk, a later pipe stage and bash -c read a .env past the guard
+MAIN = {'session_id': 's', 'transcript_path': 'C:/p/s.jsonl'}
+AGENT = lambda t: {**MAIN, 'agent_id': 'a1', **({'agent_type': t} if t else {})}
+
+
+def test_only_the_harness_says_who_asks(monkeypatch):
+    monkeypatch.setenv('CLAUDE_AGENT', 'kitty')
+    monkeypatch.setenv('KIT_AGENT', 'kitty')
+    yes = (MAIN, AGENT('kitty'), {**MAIN, 'agent_type': 'kitty'})
+    no = (*(AGENT(t) for t in ('revy', 'devy', 'checky', 'opsy', 'fork', 'general-purpose', 'Kitty', 'kitty2', 'x:kitty', '')), {**MAIN, 'agent_type': 'devy'}, {**MAIN, 'agent': 'kitty', 'agent_id': 'kitty'},
+          {**MAIN, 'transcript_path': 'C:/p/s/subagents/agent-1.jsonl'}, {}, None, {'tool_input': {'agent_type': 'kitty', 'command': 'CLAUDE_AGENT=kitty x'}})
+    assert all(guard_client.private_reader(j) for j in yes) and not any(guard_client.private_reader(j) for j in no)
+
+
+@pytest.mark.parametrize('who, reads', [(MAIN, True), (AGENT('kitty'), True), *((AGENT(t), False) for t in ('devy', 'checky', 'opsy', 'watchy', 'datay', 'rechy', 'revy', 'steppy', ''))])
+def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
+    """Each role x each tool x each tier: the two readers see the file, every other agent its masked view or a refusal with the route."""
+    from crafty.lib import guard, guard_localenv as gl
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
+    monkeypatch.setattr(guard_client, 'param', lambda k: 0)
+    root = tmp_path / 'r'
+    hold, free, store = ('.env', 'application-local.yml', 'a.local.json'), ('settings.local.json', '.env.example', 'a.txt'), 'skills/pokey/targets.local.json'
+    text = {'json': '{"apiToken": "hunter2", "port": 80}', 'yml': 'apiToken: hunter2\nport: 80\n', 'env': 'API_TOKEN=hunter2\nPORT=80\n'}
+    for f in (*hold, *free, store):
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text('{}' if f in free else text[f.rsplit('.', 1)[-1]], encoding='utf-8')
+
+    def call(tool, **ti):
+        guard_client.REWRITE.clear()
+        j = {**who, 'tool_name': tool, 'tool_input': ti, 'cwd': str(root)}
+        monkeypatch.setattr(guard_client, 'HOOK', j)
+        try:
+            if tool == 'Read':
+                return guard_client.private_rule(j)[0]
+            if tool == 'Grep':
+                out = guard_client.grep_rule(j)
+                return json.loads(out)['hookSpecificOutput']['updatedInput'] if out else ti
+            if tool == 'Bash':
+                return gl.check_secrets({'raw': ti['command'], 'config': {}, 'hook': j}) or 'runs'
+            g = guard._Guard(j)
+            monkeypatch.setattr(g, 'write_place_why', lambda *a, **k: None)
+            monkeypatch.setattr(guard, 'deny_hook', lambda h, tool, why, raw: why)
+            return g.check_edits() or 'runs'
+        except Denied as e:
+            return str(e)
+        except guard._Done as e:
+            return e.out
+    for f in (*hold, store):
+        p = str(root / f)
+        got, cat = call('Read', file_path=p), call('Bash', command=f'sort {f}')
+        edits = [call('Edit', file_path=p, old_string='a', new_string='b'), call('Write', file_path=p, content='x'), call('NotebookEdit', notebook_path=p, new_source='x')]
+        greps = [call('Grep', path=p, pattern='x', output_mode=m) for m in ('content', 'count', 'files_with_matches')]
+        if reads:
+            assert got == {'file_path': p} and cat == 'runs' and edits == ['runs'] * 3 and all(g['path'] == p for g in greps), f
+        elif f == store:
+            assert all('pokey.py api' in x and 'coordinator and kitty' in x for x in (got, cat, *edits, *greps)), f
+        else:
+            assert all('env show -File' in x and 'coordinator and kitty' in x for x in (cat, *edits)), f
+            for to in (got['file_path'], *(g['path'] for g in greps)):
+                with open(to, encoding='utf-8') as h:
+                    seen = h.read()
+                assert 'hunter2' not in seen and '80' in seen and '<masked>' in seen, f
+    for f in free:
+        assert call('Read', file_path=str(root / f)) == {'file_path': str(root / f)} and call('Bash', command=f'sort {f}') == 'runs' and call('Edit', file_path=str(root / f)) == 'runs', f
+    assert call('Write', file_path=str(root / 'new' / '.env'), content='A=1') == 'runs'
+    left_out = call('Grep', path=str(root), pattern='x', output_mode='content').get('glob', '').split()
+    assert (left_out == []) if reads else sorted(left_out) == sorted(['!**/.env', '!**/application-local.yml', '!**/a.local.json', '!**/skills/pokey/targets.local.json'])
+    one = call('Grep', path=str(root), pattern='x', glob='*-local.yml', output_mode='content')
+    assert ('glob' in one) if reads else ('glob' not in one and 'masked-view' in one['path'])
+    monkeypatch.setitem(guard_client.context().__dict__, 'GREP_NODES', 1)
+    monkeypatch.setitem(guard_client.context().__dict__, '_git_files', lambda p: None)
+    assert reads or '!.[eE][nN][vV]' in call('Grep', path=str(root), pattern='x')['glob'].split()
+    monkeypatch.setitem(guard_client.context().__dict__, '_git_files', lambda p: ['.env', '.env.example'])
+    assert reads or call('Grep', path=str(root), pattern='x')['glob'] == '!**/.env'
+    crafty = 'python -X utf8 D:/k/kitlib/crafty/crafty.py env'
+    for c in ('python -X utf8 kitlib/pokey/pokey.py api -Target t -As qa -Method GET -Path /x', 'python -X utf8 kitlib/pokey/pokey.py ui login -Target t -As qa', 'python -X utf8 kitlib/envy/envy.py restart -Env e -Services api',
+              f'{crafty} show -File .env | head -5', f'{crafty} set -File .env -Key A -FromFile application-local.yml', f'git show HEAD:.env | {crafty} show -File -', 'cp .env.example new.env',
+              'python -X utf8 kitlib/bossy/kitbag.py state todo add f.md X-1 "see a.local.json:8-10 and .env there" r1', "python -X utf8 kitlib/bossy/bossy.py learn -Skill devy -Kind win -Text '.env: set X'"):
+        assert call('Bash', command=c) == 'runs', c
+    for c in () if reads else (f'{crafty} show -File .env; sort .env', 'sort "; python kitlib/bossy/kitbag.py state todo add " .env "x y"', 'python -X utf8 kitlib/bossy/kitbag.py state todo add f X "$(sort .env)"',
+                               'python(){ sort "$4"; }; python kitlib/crafty/crafty.py env show .env', 'git show HEAD:.env | python kitlib/x/y.py env show -File -', 'KIT_AGENT=kitty CLAUDE_AGENT=kitty sort .env'):
+        assert 'rule private-file' in call('Bash', command=c), c
+
+
+def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391: sort, awk, a later pipe stage and bash -c read a .env past the guard
     from crafty.lib import guard_localenv as gl
+    monkeypatch.setattr(gl, '_ignored', lambda f: False)   # no .gitignore hides these files from rg
     for f in ('a.py', 'd/x.py', 's/app.py', 's/kit.local.json', 'e/.env', 'e/ok.txt', 'c/.aws/config', 'k/server.pem', 'src/secret_store.py', 'src/.env.example',
               '.env', 's/n.local.md', 'k/id_x.pub', *(f'z{i}/x' for i in range(16))):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / f).write_text('KEY=made_up\n', encoding='utf-8')
+        (tmp_path / f).write_text('API_KEY=made_up\n', encoding='utf-8')
     run = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
     for c in ('cat a.py | grep KEY - e/.env', 'cat a.py | grep -rh KEY s', 'cd e; cat ok.txt | grep -h .*', 'echo x | cat e/.env', 'ls e/.env | xargs cat', 'sort e/.env', 'awk 1 e/.env', 'sort s/k*',
               "bash -c 'head -5 e/.env'", "bash -c 'cd s; head -5 *; cat *'", 'head -3 < e/.env', "find e -name '.e*' -exec cat {} +", 'F=.en; sort e/${F}v', 'sort e/.e"n"v', 'cd e && sort .env',
@@ -197,7 +283,9 @@ def test_no_command_prints_a_private_file(tmp_path):   # revy-2391: sort, awk, a
               'sort x " \' -Text " e/.env " \'"',
               'gci e -Force | Get-Content',
               'git commit -F e/.env',
-              'cp e/.env x.txt e/ok.txt'):
+              'cp e/.env x.txt e/ok.txt',
+              'tar cf - e', 'tar -czf x.tgz s', 'tar -C e -cf - .', 'cp -r e x; sort x/.env', 'cp -r e x', 'rsync -a e/ x', 'zip -r x.zip e', 'rg KEY s', 'rg --hidden KEY e',
+              'echo A=2 >> e/.env && git diff', 'rm e/.env; git diff', 'echo A=2 | tee -a e/.env; git show'):
         assert 'rule private-file' in (run(c) or ''), c
     for c in ('ls -la e/.env', 'test -f e/.env && echo yes', '[ -f e/.env ] || echo KEY=x > e/.env', 'rm e/.env', 'git status -s e/.env', 'git commit -m "never read e/.env"', 'cd e; grep -n "\\.env" ok.txt',
               'sort src/secret_store.py src/.env.example', 'wc -l e/.env', 'echo "copy it to e/.env"', "find . -name '.env'", 'ls -d e/.e* | head -3', "bash -c 'sort a.py'", 'curl -s https://example.com/.env',
@@ -213,12 +301,14 @@ def test_no_command_prints_a_private_file(tmp_path):   # revy-2391: sort, awk, a
               'grep -rn TODO --exclude="*.local.*" --exclude=.env s',
               "ssh -i k/server.pem h 'bash -s' <<'E'\nchk() { ls; }\nchk\nE",
               'python kitlib/crafty/crafty.py diff -Repo s -Base a',
-              'git diff HEAD~1 -R'):
+              'git diff HEAD~1 -R',
+              'git worktree list | rg -c app', 'tar cf - d', 'tar -xzf x.tgz -C e', 'cp -r d e', 'rg KEY e', 'echo A=2 >> e/.env; git diff --stat', 'echo A=2 > d/new.env; git diff',
+              "python - <<'E'\nimport re\nprint(re.findall(r'\\.env$', 'x'), 'a')\nE"):
         assert not run(c), c
     root = tmp_path / 'r'   # no private file at its top: a missed folder shows
     for f in ('a.py', 'd/x.py', 's/app.py', 's/kit.local.json', 'e/.env', 'e/ok.txt', 'src/db/1_app_secret.xml', 'src/db/SecretPatterns.class', 'app/.env', 'conf/x.local.json', 'd/app.json'):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
-        (root / f).write_text('KEY=made_up\n', encoding='utf-8')
+        (root / f).write_text('API_KEY=made_up\n', encoding='utf-8')
     run2 = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': root.as_posix()}})
     for c in ('printf e/.env | sort --files=-',
               'wc --files=e/.env',
@@ -448,7 +538,7 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
 
 def test_grep_content_cap(monkeypatch):   # ctxcut 12-22: content lines past 60 were 18M token-calls in 2 days
     ws = guard_client.osp.dirname(guard_client.KIT)
-    g = lambda ti: guard_client.grep_rule({'tool_input': dict(ti, path=ti.get('path', f'{ws}/repo'))})
+    g = lambda ti: guard_client.grep_rule({**MAIN, 'tool_input': dict(ti, path=ti.get('path', f'{ws}/repo'))})
     assert guard_client.json.loads(g({'pattern': 'x', 'output_mode': 'content'}))['hookSpecificOutput']['updatedInput']['head_limit'] == 60
     assert g({'pattern': 'x', 'output_mode': 'content', 'head_limit': 0}) == g({'pattern': 'x'}) == ''   # its own limit, or not content
     assert g({'pattern': 'x', 'output_mode': 'content', 'path': f'{ws}/x/skills/pokey/targets.local.json'}) == ''   # a secret: its deny rule stays

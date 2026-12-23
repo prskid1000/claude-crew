@@ -22,5 +22,6 @@ Main session: ROUTER.md. Crew agents: the preloaded `crew` skill.
 - **Files:** write only where `crafty.py dir -Agent <id>` says; never `/tmp`, a main checkout or outside the workspace. No
   bulk data, scratch schemas, full dumps or copied trees; added data under `data.maxRows` / `data.maxMB`, then dropped.
 - Python `-X utf8`; Windows paths `D:/...`.
-- **Secrets:** none in kit files; test logins only in `skills/pokey/targets.local.json`. Never echo, copy or guess a
-  `*.local.*` value: one you cannot derive becomes an ASK line.
+- **Secrets:** none in kit files; test logins only in `skills/pokey/targets.local.json`. Secret values (.env, keys,
+  logins): seen by the coordinator and kitty only; others: `crafty.py env show | set`, logins by script. Never echo, copy or
+  guess one: an ASK line.

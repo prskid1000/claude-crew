@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-286 read · L289-344 sql · L347-438 search · L441-572 index
+Sections: L13-352 read · L355-410 sql · L413-569 search · L572-703 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -23,7 +23,7 @@ def seen_lines(who, ext, key, rec=None):
     except OSError:
         seen = ''
     if not seen:
-        for d in ('guard-reads', 'shot-view'):
+        for d in ('guard-reads', 'shot-view', 'masked-view'):
             try:
                 for x in os.listdir(osp.join(cache, d)):
                     fx = osp.join(cache, d, x)
@@ -76,7 +76,7 @@ def image_rule(f, who, again=False):
 
 SECRET_WAYS = ("Instead: names + tenants: pokey.py user list -Target <t> · a call: pokey.py api -Target <t> -As <login> -Method GET -Path '/...' · "
                "a browser: b.session(target=..., as_=...) · an app: pokey.py ui login -Target <t> -As <login> · none fits: pokey.py user create -Target <t> "
-               "-Name <login> -Role <role> · keys: kitbag.py audit config")   # rule secrets: lib/guard_localenv.py imports it
+               "-Name <login> -Role <role> · keys: kitbag.py audit config")
 
 
 def secret_paths():
@@ -103,6 +103,76 @@ def private_name(f):
     """A file whose text no rewritten or freed read may print: the secret store's (by name), *.local.*, .env, keys."""
     n = re.split(r'[\\/]', str(f))[-1].rstrip('. ').lower()
     return bool(PRIVATE.search(n)) or bool(re.search(r'(?i)[\\/]\.(aws|kube|docker|ssh|gnupg)[\\/]', str(f))) or any(n == p.rsplit('/', 1)[-1] for p in secret_paths())
+
+
+def private_reader(j):
+    """True for the coordinator (the main session, no agent) and a kitty: the only readers of a private file (owner 2026-12-23). Only the harness's own
+    fields count (session_id, agent_id, agent_type, transcript_path: Claude Code 2.1.357 sets the agent fields in every subagent's payload), never an
+    environment variable, the command or a file; a payload without them, or a type it does not know, is no reader."""
+    j = j if isinstance(j, dict) else {}
+    kind = j.get('agent_type')
+    if kind or j.get('agent_id'):
+        return kind == 'kitty'
+    return bool(j.get('session_id')) and not re.search(r'(?i)[\\/]subagents[\\/]', str(j.get('transcript_path') or ''))
+
+
+def private_tier(f):
+    """'store' | 'values' | '' of a file (_kit.private_files.tier); a harmless name costs no import."""
+    if not f or not (private_name(f) or osp.exists(f) and private_name(osp.realpath(f))):
+        return ''
+    return _files().tier(f, secret_paths())
+
+
+def _files():
+    if osp.dirname(gc.HERE) not in sys.path:
+        sys.path.append(osp.dirname(gc.HERE))
+    from _kit import private_files
+    return private_files
+
+
+def private_why(f, tier='values'):
+    """The refusal of every tool: who may read it, and the route for this file."""
+    env = f"python -X utf8 {gc.KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env"
+    if tier == 'store':
+        return f'kit guard: {f} holds test logins and secrets (secrets.store): only the coordinator and kitty read it (rule private-file). {SECRET_WAYS}'
+    return (f'kit guard: this would show {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its keys, plain values and '
+            f'<masked> secrets: Read it (the masked view comes back) or {env} show -File <file> [-Key <key>]; a key: {env} set -File <file> -Key <key> -Value <value> | '
+            '-FromStore <secret name> | -FromFile <file>; a new one: cp its .env.example; a CLI that prints secrets: pipe it into env show -File -. '
+            'Free: ls, test -f, stat, rm, git status / add. A value you need: ask the coordinator to use it, never for the value')
+
+
+def masked_copy(f):
+    """The file's masked view as a cache file (the Read or Grep of an agent that may not see its values runs on it)."""
+    pf = _files()
+    try:
+        text = pf.view(pf._text(f), pf.leaf_of(f))
+    except (OSError, ValueError) as e:
+        text = f'{pf.MASK}: no view ({e if type(e) is ValueError else type(e).__name__})'
+    to = osp.join(gc.cache_dir(), 'masked-view', hashlib.sha1(osp.abspath(f).lower().encode('utf-8')).hexdigest()[:10] + '.txt')
+    os.makedirs(osp.dirname(to), exist_ok=True)
+    tmp = f'{to}.{os.getpid()}'
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as h:
+        h.write(text + '\n')
+    os.replace(tmp, to)
+    return to
+
+
+def _at(f, cwd=''):
+    """A tool's path as it opens it: ~, Git Bash's /d/, relative to the call's folder."""
+    f = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', osp.expanduser(str(f))) if os.name == 'nt' else osp.expanduser(str(f))
+    return osp.normpath(osp.join(cwd or os.getcwd(), f))
+
+
+def private_rule(j):
+    """Read of a private file by any other agent: the store denied, a file with secrets read as its masked view. -> (tool input, note)."""
+    ti = j.get('tool_input') or {}
+    f = str(ti.get('file_path') or '')
+    if not f or private_reader(j) or not (tier := private_tier(_at(f, str(j.get('cwd') or '')))):
+        return ti, ''
+    if tier == 'store' or not gc.cache_dir():
+        gc.deny(private_why(f, tier))
+    gc.REWRITE['file_path'] = masked_copy(_at(f, str(j.get('cwd') or '')))
+    return dict(ti, **gc.REWRITE), f'kit guard: {f} holds secrets: this is its masked view (line numbers are the view\'s); set a key: crafty.py env set -File <file> -Key <key> -Value <value> (rule private-file)'
 
 
 def _scan_range(f, size, frm, upto, cap=0):
@@ -174,10 +244,6 @@ def outline(f):
 def read_rule(ti, who=''):
     """Enforce read limits on secret files, duplicate screenshot reads, oversized kit scripts, and token budgets."""
     f = str(ti.get('file_path') or '')
-    # the secret store's files: settings.json's deny covers Claude Code's Read of targets.local.json; this covers every file and CLI
-    forms = {re.sub(r'(::\$\w+|[. ]+)$', '', osp.normpath(x)).replace('\\', '/').lower() for x in ((f, osp.realpath(f)) if f else ())}   # Windows aliases, links
-    if any(x == p or x.endswith('/' + p) for x in forms for p in secret_paths()):
-        gc.deny(f'kit guard: {f} holds test logins and secrets (secrets.store): never read or print it. {SECRET_WAYS}')
     if f and re.search(r'(?i)\.(png|jpe?g|webp)$', f):
         note = image_rule(f, who, ti.get('limit') is not None)
         if note:
@@ -397,18 +463,83 @@ def glob_max_hits():
 def grep_rule(j):
     """A content Grep with no head_limit runs capped at guard.grepMaxLines (the tool's own default is 250; the tool prints its pagination line
     when cut). Lines past 60 were 18M token-calls in 2 days; capped calls paged again in 1% of cases (kitty-ctxcut-4). head_limit 0: all lines."""
-    ti = j.get('tool_input') or {}
-    if ti.get('output_mode') != 'content' or ti.get('head_limit') is not None:
+    ti, note = private_grep(j)
+    if note is None and (ti.get('output_mode') != 'content' or ti.get('head_limit') is not None):
         return ''
     p = osp.normpath(osp.abspath(str(ti.get('path') or j.get('cwd') or os.getcwd()))).replace('\\', '/').lower()
     ws = osp.normpath(osp.dirname(gc.KIT)).replace('\\', '/').lower().rstrip('/') + '/'
-    if not (p + '/').startswith(ws) or any(p == s or p.endswith('/' + s) for s in secret_paths()):
-        return ''   # outside the workspace or a secret file: the allow would skip its permission prompt or deny rule
-    cap = int(gc.param('guard.grepMaxLines'))
-    if cap <= 0:
+    known = (p + '/').startswith(ws) and not any(p == s or p.endswith('/' + s) for s in secret_paths())   # else the allow would skip a permission prompt or deny rule
+    cap = int(gc.param('guard.grepMaxLines')) if known and ti.get('output_mode') == 'content' and ti.get('head_limit') is None else 0
+    if cap <= 0 and note is None:
         return ''
-    return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': f'guard.grepMaxLines {cap}',
-                                              'updatedInput': dict(ti, head_limit=cap)}}, ensure_ascii=False, separators=(',', ':')) + '\n'
+    why = '; '.join(x for x in (note, f'guard.grepMaxLines {cap}' if cap > 0 else '') if x) or 'rule private-file'
+    return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow' if known or gc.bypass() else 'ask', 'permissionDecisionReason': why,
+                                              'updatedInput': dict(ti, head_limit=cap) if cap > 0 else ti, **({'additionalContext': note} if note else {})}},
+                      ensure_ascii=False, separators=(',', ':')) + '\n'
+
+
+GREP_NODES = 20000   # names one Grep's private-file look walks (~0.2 s); a larger tree: git's list, outside a repo private names are left out by pattern
+_ANY = ['.env', '.env.*', '*.env', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.my.cnf', '.git-credentials', '.htpasswd', '.dockercfg', '.claude.json', '*.pem', '*.key', '*.pfx', '*.p12', '*.jks',
+        '*.keystore', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', 'credentials', 'credentials.*', '*.local.*', '*[-_]local.*', 'local.*', '*token.json', '*tokens.json', '*mcp*.json',
+        '*{secret,credential}*.{json,yml,yaml,properties,txt,env,ini,conf,cfg,toml,csv}', '.aws/**', '.kube/**', '.docker/**', '.ssh/**', '.gnupg/**']
+
+
+def _git_files(p):
+    """The files a search of a git folder sees (tracked, or new and not ignored); None: no repo, a repo inside it, or no answer in 5 s."""
+    import subprocess
+    gc.kit_proc()   # no window
+    try:
+        r = subprocess.run(['git', '-C', p, 'ls-files', '-z', '-c', '-o', '--exclude-standard'], capture_output=True, timeout=5)   # param-ok: hang bound
+    except (OSError, subprocess.SubprocessError):
+        return None
+    names = r.stdout.decode('utf-8', 'replace').split('\0')
+    return None if r.returncode or any(n.endswith(('/', '.gitmodules')) for n in names) else [n for n in names if n]
+
+
+def private_grep(j):
+    """A Grep by an agent that may not read private files: (its tool input, note); note None: nothing changed. One private file: its masked view is
+    searched; a folder: its private files are left out, and named when the call asked for them."""
+    ti = j.get('tool_input') or {}
+    if private_reader(j):
+        return ti, None
+    p = _at(ti.get('path') or '.', str(j.get('cwd') or ''))
+    if osp.isfile(p) or not osp.isdir(p):
+        tier = private_tier(p)
+        if not tier:
+            return ti, None
+        if tier == 'store' or not gc.cache_dir():
+            gc.deny(private_why(p, tier))
+        return {k: v for k, v in dict(ti, path=masked_copy(p)).items() if k not in ('glob', 'type')}, f'kit guard: {p} holds secrets: its masked view was searched (rule private-file)'
+    if private_name(osp.join(p, 'x')):   # ~/.ssh and the like
+        gc.deny(private_why(p))
+    import fnmatch
+    rt, left, found = osp.normcase(osp.join(gc.KIT, gc._paths()['runtimeDir'].strip('/\\'))), GREP_NODES, []
+    for d, subs, files in os.walk(p):
+        subs[:] = [s for s in subs if s not in ('.git', 'node_modules') and osp.normcase(osp.join(d, s)) != rt]   # what the tool skips too
+        left -= len(subs) + len(files)
+        if left < 0:
+            break
+        found += [osp.join(d, n) for n in files if private_name(osp.join(d, n))]
+    if left < 0 and (named := _git_files(p)) is not None:
+        left, found = 0, [osp.join(p, n) for n in named if private_name(osp.join(p, n))]
+    globs = [g for w in str(ti.get('glob') or '').split() for g in (_brace_alts(w) if '{' in w else w.split(',')) if g and g[0] != '!']
+    asked = [g for g in globs if private_name(re.sub(r'[*?]+', 'x', g.rsplit('/', 1)[-1]))]
+    more = ''
+    if left < 0:
+        out = [re.sub('[a-z]', lambda m: f'[{m.group(0)}{m.group(0).upper()}]', g) for g in _ANY]   # the tool's globs mind the case
+        if asked:
+            more = f'kit guard: private-named files are left out of this large tree ({", ".join(asked[:4])}): name the file as path, its masked view is searched (rule private-file)'
+    else:
+        held = [f for f in found if private_tier(f)]
+        out = ['**/' + re.sub(r'[\s,{}\[\]!*]', '?', '/'.join(osp.relpath(f, p).replace('\\', '/').split('/')[-3:])) for f in held]
+        hit = [f for f in held if any(fnmatch.fnmatch(osp.basename(f).lower(), g.rsplit('/', 1)[-1].lower()) for g in asked)]
+        if hit and private_tier(hit[0]) == 'values' and len(hit) == 1 and len(globs) == len(asked) and gc.cache_dir():
+            return {k: v for k, v in dict(ti, path=masked_copy(hit[0])).items() if k not in ('glob', 'type')}, f'kit guard: {hit[0]} holds secrets: its masked view was searched (rule private-file)'
+        if hit:
+            more = f'kit guard: left out, they hold secrets: {", ".join(hit[:4])}: name one as path, its masked view is searched (rule private-file)'
+    if not out:
+        return ti, None
+    return dict(ti, glob=' '.join([*([str(ti['glob'])] if ti.get('glob') else []), *('!' + g for g in out)])), more
 
 RAW_MD_HOSTS = r'(?:code|docs)\.claude\.com|docs\.anthropic\.com'   # hosts whose .md pages WebFetch passes through whole (usage -Context 12-22); others run the prompt
 

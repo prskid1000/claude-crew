@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-479 file rules · L482-1016 command rules"""
+Sections: L16-60 helpers · L63-485 file rules · L488-1022 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -104,6 +104,12 @@ class _FileRules:
             if pw:
                 self.raw = f'{self.tool} {e}'
                 self.deny(f'kit guard: {e} {pw}: {self.place_fix}')
+        # rule private-file: an edit shows and needs the text; a file that is not there yet is free
+        from crafty import guard_client
+        for e in edits_s:
+            if e and not guard_client.private_reader(self.in_) and osp.exists(f := guard_client._at(e, self.here)) and (tier := guard_client.private_tier(f)):
+                self.raw = f'{self.tool} {e}'
+                self.deny(guard_client.private_why(e, tier))
         # shared temp body / desc files got swapped between agents
         tmp_rx = (r'''(?i)(?:^|[\s'"=<>(,@])(?:''' + '|'.join([re.escape(x) for x in self.tmp_roots] + [r'\$env:(?:TEMP|TMP)', '%(?:TEMP|TMP)%', r'\$\{?TMPDIR\}?'])
                   + r''')[\\/](?P<f>[^\s'"\\/;|&)]*(?:body|desc|comment|summary|message|msg)[^\s'"\\/;|&)]*)(?=$|[\s'";|&)])''')

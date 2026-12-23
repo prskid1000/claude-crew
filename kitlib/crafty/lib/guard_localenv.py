@@ -1,14 +1,14 @@
 """Guard rules deployed-env, large-writes, secrets, full-tests.
 deployed-env (K56): no hand change of a deployed env's config or runtime without an owner's decision; large-writes: no bulk
-synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command prints
-a private file (the secret store, .env, keys, *.local.*) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
+synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
+prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-663 private files ·
-  L666-701 full-tests"""
+Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-722 private files ·
+  L725-760 full-tests"""
 import os
 import re
 
-from _kit import adapters, proc
+from _kit import adapters, private_files, proc
 from _kit.fmt import ps_num
 from _kit.jsonio import env_change_rx
 from _kit.params import num as pnum
@@ -248,8 +248,6 @@ def _sql_cli(a, depth=0):
 # ---- private files: a command that names a private file (.env, keys, *.local.*, the secret store's) runs only in the forms below
 # an allow list, never a list of readers: sort, awk, a later pipe stage and bash -c walked past one (revy-2391). A word counts when its
 # file exists, so a pattern or a sentence naming .env passes. Names a program computes, and files a script opens itself, are out of reach.
-PRIVATE_WHY = ('kit guard: this command could print {0}, a private file: never read, copy or print it (rule private-file). Its names and state are free: '
-               'ls, test -f, stat, rm, git status / add / rm, a write with >; a value you need: name the key and the file to the owner')
 _PRIV_FREE = {'ls', 'dir', 'test', '[', '[[', 'stat', 'du', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'wc', 'echo', 'printf', 'tee', 'cd', 'pushd', 'true', 'realpath', 'basename',
               'dirname', 'get-childitem', 'gci', 'test-path', 'remove-item', 'get-item'}   # print names, sizes or their own words, never the file's text
 _PRIV_FILTER = {'grep', 'egrep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'out-null'}   # may follow them: names in, names out
@@ -257,13 +255,19 @@ _PRIV_GIT = {'status', 'add', 'rm', 'ls-files', 'check-ignore', 'restore'}
 # a name reused by another program, or text no split into commands holds: no form is known, every word counts
 _PRIV_MIXED = re.compile(r'''<<|\$\(|`|<\(|\bxargs\b|\bparallel\b|-exec|-ok\b|-okdir|\beval\b|\bread\b|\bmapfile\b|\breadarray\b|\$\{?_|!\$|\bsort\b[^;&|\n]*--fi|!!|files0|\(\)|\bfunction\b|\balias\b|'''
                          r'''-pathspec-from|\bprintf\b[^;&|\n]*-v|\$\{\w+:?=|=~''')
-_PRIV_CODE = r'java|kts?|scala|[mc]?[tj]sx?|pyc?|cs|go|rs|php|rb|swift|dart|vue|sh|ps1|md|html|s?css|sql|log|class|xml'
-_PRIV_PUBLIC = re.compile(rf'(?i)^(?!\.env|credentials\.xml$)(?!.*\.local\.).+\.({_PRIV_CODE})$|\.(example|sample|template|dist)$')   # secret_store.py is code, .env.example a form
-_PRIV_CODE_GLOB = re.compile(rf'(?i)\.({_PRIV_CODE})$')
+_PRIV_CODE_GLOB = re.compile(rf'(?i)\.({private_files.CODE}|md)$')
+# a git verb that prints text: a private file written, staged or deleted in the same call would show in it
+_PRIV_GITSHOW = re.compile(r'\bgit\b[^;&|\n]*\s(?:diff\b(?![^;&|\n]*\s--(?:stat|shortstat|numstat|name-only|name-status)\b)|show|stash|format-patch|whatchanged|cat-file|archive|log\b[^;&|\n]*\s(?:-\w*[pu]|--(?:patch|unified|word-diff|color-words))|commit\b[^;&|\n]*\s-\w*v)\b')
+_PRIV_REDIRECT = r"""(?<![<=\->])(?:\d|&)?>>?\|?[ \t]*(?![&(])((?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'])+)"""
+# kit calls: text arguments of the verbs that only store or send them; env show / set, whose output is masked
+_KIT_PY = r"""(?:\w+=[^\s'"$`]*\s+)*(?:timeout\s+\d+\s+)?python3?(?:\.exe)?\s+(?:-X\s+utf8\s+)?["']?[\w./:~-]*kitlib/"""
+_KIT_ARGS = r"""(?:[ \t]+(?:"[^"$`\\]*"|'[^']*'|[^\s"'`$;&|<>()\\#]+))*"""
+_KIT_SAYS = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*{_KIT_PY}bossy/(?:kitbag\.py["']?\s+(?:state\s+todo|note\s+(?:save|find))|bossy\.py["']?\s+(?:learn|board\s+msg|decide\s+(?:ask|record)))\b({_KIT_ARGS})""")
+_KIT_ENV = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*(?:git(?:\s+-C\s+[\w./:~-]+)?\s+show\s+[\w./~^-]+:[\w./-]+\s*\|\s*)?{_KIT_PY}crafty/crafty\.py["']?\s+env\s+(?:show|set)\b({_KIT_ARGS})(?=[ \t]*(?:$|[;&|\n)]|\d?>))""", re.M)
 _PRIV_SPLIT = re.compile(r'''[\s'"`=@<>;,()|&{}!+]+|(?<![A-Za-z]):|(?<=[A-Za-z]{2}):|:(?![\\/])''')
 _PRIV_URL = re.compile(r'''(?i)\b(?!file:)[a-z][a-z0-9+.-]+://[^\s'"]*''')
-_PRIV_TREE = re.compile(r'''(?<![\w.-])(?:rgrep\b|[ef]?grep\b(?=[^;&|\n]{0,4000}\s["']?(?:-[a-zA-Z0-9]*[rR]|-[a-zA-Z0-9]*d\s*["']?rec|--rec|--deref|--di))|git\b[^;&|\n]{0,4000}--no-index|(?<!mr )(?<!\.py )diff\b(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*r)|--rec))'''
-                        r'''|(?:rg|ag|ack)\b(?=[^;&|\n]{0,4000}\s(?:-\w*[u.]|--hidden|--no-ignore|--unrestricted))|findstr\b(?=[^;&|\n]{0,4000}\s/s))[^;&|\n]*''', re.I)
+_PRIV_TREE = re.compile(r'''(?<![\w.-])(?:rgrep\b|[ef]?grep\b(?=[^;&|\n]{0,4000}\s["']?(?:-[a-zA-Z0-9]*[rR]|-[a-zA-Z0-9]*d\s*["']?rec|--rec|--deref|--di))|git\b[^;&|\n]{0,4000}(?:--no-index|\sarchive\b)|(?<!mr )(?<!\.py )diff\b(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*r)|--rec))'''
+                        r'''|(?:rg|ag|ack)\b(?=[^;&|\n]{0,4000}\s\S)|tar\b(?=\s+(?-i:(?:-(?!-))?\w*[cru])|[^;&|\n]{0,4000}\s(?:(?-i:-(?!-)\w*[cru]\w*)|--create|--append|--update)\b)|(?:zip|7z|scp)\b(?=[^;&|\n]{0,4000}\s(?:-\w*r|a\s))|rsync\b|(?:cp|copy-item)\b(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*[rRa])|--rec|--arch))|robocopy\b|compress-archive\b|findstr\b(?=[^;&|\n]{0,4000}\s/s))[^;&|\n]*''', re.I)
 # quoted text first, then what is dropped: a kit call's message and its lint --org-terms file, the key ssh logs in with (used, never printed)
 _PRIV_WORDS = re.compile(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|(?<=\s)(?:-(?:Text|Body|Notes|Title|Why|Reason)\s+(?:"[^"$`]*"|'[^']*')|--org-terms\s+[\w./:~-]+)(?=\s|$)'''
                          r'''|((?:^|[;&|(\n]|\bdo\b)\s*(?:ssh|scp|sftp)\s(?:-[A-Za-z]+(?:\s+[^\s'"-][^\s'";&|]*)?\s+)*?)-i\s+(?:"[^"\s]+"|'[^'\s]+'|[^\s'";&|<>()$`]+)(?=\s)''')
@@ -274,13 +278,13 @@ _PRIV_DOC = re.compile(r'''(?<!<)<<-?\s*(['"]?)(\w+)\1''')
 
 
 def _private_leaf(f, stores):
-    """True for a path whose text no command prints: guard_context's private names without code files and forms."""
-    from crafty import guard_client
-    p = str(f).replace('\\', '/')
-    leaf = re.sub(r'(::?\$\w+|[. ]+)$', '', p.rsplit('/', 1)[-1])   # Windows: a stream or a trailing dot opens the same file
-    if leaf.lower() in stores or not re.search(r'(?i)^known_hosts|\.pub$', leaf) and re.search(r'(?i)/\.(aws|kube|docker|ssh|gnupg)/[^/]+$', p):
-        return True
-    return bool(guard_client.PRIVATE.search(leaf)) and not _PRIV_PUBLIC.search(leaf)
+    """True for a path that may hold secrets by its name (_kit.private_files.by_name, the login store's names)."""
+    return private_files.leaf_of(f).lower() in stores or bool(private_files.by_name(f))
+
+
+def _holds(f, stores):
+    """True for a file that is there and holds secrets: by its name, or by its text."""
+    return private_files.leaf_of(f).lower() in stores or bool(private_files.tier(f))
 
 
 def _glob_form(w):
@@ -350,6 +354,8 @@ def _free_words(st, i, W, text):
         return None
     if re.search(r'(?<![<=\->])>(?![&(]|\s*/dev/null)', re.sub(_g('QUOTED_RX'), '', st[i])) and _runs(text) and any(re.search(r'[*?]', q) or _private_leaf(q, ()) for x in _words(_no_targets(st[i]))[1:] for q in re.split(r'''[\s'"()|;&<>]+|\\n''', x)):
         return None   # its words land in a file another program reads or runs
+    if leaf in ('tee', 'rm', 'cp', 'touch', 'remove-item') and _PRIV_GITSHOW.search(text):
+        return None   # a tracked file's change would be shown
     if leaf in _PRIV_FREE - ({'tee'} if '<' in st[i] else set()) or leaf == 'find':
         ok = W[1:]
     elif leaf == 'cp' and len(W) > 2 and all(re.fullmatch(r'-[nfpav]+', x) for x in W[1:] if x[:1] == '-'):
@@ -362,7 +368,7 @@ def _free_words(st, i, W, text):
             return W[k + 1:]
         if W[k:k + 1] == ['log'] and all(re.fullmatch(r'-\d+|-n\d*|--(oneline|stat|name-only|name-status|no-patch|follow|all|(format|pretty|since|until|author|date)=.*)?', x) for x in W[k + 1:] if x[:1] == '-'):
             return W[k + 1:]
-        if set(W[k:k + 1]) & {'add', 'commit'} and re.search(r'\bgit\b[^;&|\n]*\s(?:diff|show|stash|format-patch|whatchanged|cat-file|archive|log\b[^;&|\n]*\s(?:-\w*[pu]|--(?:patch|unified|word-diff|color-words))|commit\b[^;&|\n]*\s-\w*v)\b', text):
+        if set(W[k:k + 1]) & {'add', 'commit', 'rm', 'restore'} and _PRIV_GITSHOW.search(text):
             return None   # the staged text could be shown
         if W[k:k + 1] == ['commit'] and all(x in ('-m', '-q', '-qm', '--') for x in W[k + 1:] if x[:1] == '-'):
             return W[k + 1:]
@@ -447,13 +453,19 @@ def _expand(pattern, left, hidden):
     return at
 
 
-def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=()):
+def _ignored(f):
+    """True for a file git ignores: a plain rg skips it."""
+    git = _g('_git')
+    return git('-C', os.path.dirname(f), 'check-ignore', '-q', '--', os.path.basename(f)).code == 0
+
+
+def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=(), skip=None):
     """The first private file under the roots whose name fits one of the patterns ('' none; a tree over the node cap: its folder)."""
     import fnmatch
     code = names and all(_PRIV_CODE_GLOB.search(n) and not n.startswith('.') for n in names)
     for r in roots:
         for d, subs, files in os.walk(r):
-            subs[:] = [s for s in subs if deep and s not in ('.git', 'node_modules')]
+            subs[:] = [s for s in subs if deep and s not in ('.git', 'node_modules') and (hidden or s[0] != '.')]
             left[0] -= len(files) + len(subs)
             if left[0] < 0 and code:   # only an x.local.md could hide here
                 left[0] = 0
@@ -461,7 +473,7 @@ def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=()):
             if left[0] < 0:
                 return f'a private file under {r} (too many files to check: name a smaller folder)'
             for n in files:
-                if (hidden or n[0] != '.') and (not names or any(fnmatch.fnmatch(n.lower(), g.lower()) for g in names)) and not any(fnmatch.fnmatch(n, g) for g in out) and _private_leaf(os.path.join(d, n), stores):
+                if (hidden or n[0] != '.') and (not names or any(fnmatch.fnmatch(n.lower(), g.lower()) for g in names)) and not any(fnmatch.fnmatch(n, g) for g in out) and _private_leaf(os.path.join(d, n), stores) and _holds(os.path.join(d, n), stores) and not (skip and skip(os.path.join(d, n))):
                     return os.path.join(d, n).replace('\\', '/')
     return ''
 
@@ -519,9 +531,39 @@ def _dropped(m):
     return ' ' if re.match(r'\s*(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?python3?(?:\.exe)?\s+(?:-X\s+utf8\s+)?[\w./:~$-]*kitlib/\w+/\w+\.py\s', before) else m.group(0)
 
 
+def _kit_text(raw):
+    """The command without what kit calls only name: the quoted texts of a todo, note, learn or message (naming is not reading), the files of
+    crafty.py env show / set (masked output). Only in a call that starts a statement, outside quotes and heredocs, with nothing renamed."""
+    raw = str(raw or '')
+    if 'kitlib' not in raw or re.search(r'\b(?:python3?|timeout|git)\s*\(\s*\)|\b(?:function|alias)\b', raw):
+        return raw
+
+    def named(m, rx):
+        before = m.string[:m.start()]
+        if '<<' in before or re.search(r"""['"`\\]|\$\(""", re.sub(_g('QUOTED_RX'), '', before)):
+            return m.group(0)
+        if rx is _KIT_ENV:
+            return ' kit-env ' + ' '.join(x for x in _words(m.group(1)) if re.fullmatch(r'-\w+', x))
+        return m.group(0)[:m.start(1) - m.start()] + re.sub(r""""[^"]*\s[^"]*"|'[^']*\s[^']*'""", 'text', m.group(1))
+    for rx in (_KIT_SAYS, _KIT_ENV):
+        raw = rx.sub(lambda m, rx=rx: named(m, rx), raw)
+    return raw
+
+
+def _py_docs(text):
+    """The text with $' split in the body of a quoted heredoc that feeds python or node: no shell reads it there (a regex's '\\.env$')."""
+    def body(line, m, body, rest):
+        if m.group(1) and re.fullmatch(r"""\s*(?:cd\s+[\w./:~-]+\s*(?:&&|;)\s*)?(?:\w+=[\w./:-]*\s+)*(?:python3?|node)(?:\.exe)?(?:\s+-X\s+utf8|\s+-u)*(?:\s+-)?\s*""", line[:m.start()]) \
+                and re.fullmatch(r'[\w\s./:~=&;|-]*', text[:text.index(line)]):
+            body = body.replace("$'", "$ '")
+        return f'{line}\n{body}\n{m.group(2)}'
+    return _docs(text, body)
+
+
 def private_read(raw, cwd):
     """The private file a command could print (its path), '' when none: every word of every stage, redirect and quoted script."""
     text = _docs(re.sub(r'\\\r?\n', '', str(raw or '')).replace('\r\n', '\n'), _written)
+    text = _py_docs(text)
     stores = {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}
     quotes = r"""("(?:[^"\\]|\\.)*"|(?<!\$)'[^']*')|(\$')"""
     left, mixed = [_PRIV_NODES], "$'" in text and bool(re.search(r'(?:^|\s)#|<<', text) or any(m.group(2) for m in re.finditer(quotes, text)))
@@ -555,6 +597,8 @@ def _private_in(text, cwd, stores, left, mixed, most):
     every = _pieces(text, shell) + body
     opened = _open_text(text, mixed)
     words = every if opened == text else _pieces(opened, shell) + body
+    if _PRIV_GITSHOW.search(text):   # a tracked file written here shows in the diff
+        words = words + [(p, False) for t in re.findall(_PRIV_REDIRECT, text) for p, _ in _pieces(t, False)]
     if len(every) > most:
         if any(pat for _, pat in words) or _PRIV_TREE.search(text) or _PRIV_FLOW.search(text):
             return 'a private file a pattern or folder here may hold (too many words to check: split the command)'
@@ -580,7 +624,7 @@ def _private_in(text, cwd, stores, left, mixed, most):
 
     def real(f):
         try:
-            return not host(f) and os.path.isfile(f) and (_private_leaf(f, stores) or _private_leaf(os.path.realpath(f), stores))
+            return not host(f) and os.path.isfile(f) and (_private_leaf(f, stores) or _private_leaf(os.path.realpath(f), stores)) and _holds(f, stores)
         except (OSError, ValueError):
             return False
     for p, pat in words:
@@ -604,7 +648,7 @@ def _private_in(text, cwd, stores, left, mixed, most):
                     return hit.replace('\\', '/')
             continue
         named = _private_leaf(p, stores)
-        if named and ('$' in p[:-1] or re.search(r'(?:^|[;&|\n])\s*(?:mv|ln)\s', text) and not os.path.exists(full(p, bases[0])) or '%' in p or lost or host(p) or os.name == 'nt' and p in whole and re.match(r'/(?![A-Za-z](/|$))', p)) and re.search(r'\.\w|environ$', p.rsplit('/', 1)[-1]):
+        if named and (re.search(r'\$[\w{(@*?!#-]', p) or re.search(r'(?:^|[;&|\n])\s*(?:mv|ln|rsync|tar|cp\s+-\w*[rRa])\s', text) and not os.path.exists(full(p, bases[0])) or '%' in p or lost or host(p) or os.name == 'nt' and p in whole and re.match(r'/(?![A-Za-z](/|$))', p)) and re.search(r'\.\w|environ$', p.rsplit('/', 1)[-1]):
             return p   # an unknown folder, a Git Bash root
         if (cwd or named) and (hit := next((f for b in bases if real(f := full(p, b))), '')):
             return hit.replace('\\', '/')
@@ -614,6 +658,8 @@ def _private_in(text, cwd, stores, left, mixed, most):
             if (v := (_words(w) or [''])[0]) in free and len(src) > 2:
                 free.remove(v)
                 src.remove(w)
+        if re.match(r'(?i)(?:cp|scp|rsync|robocopy|copy-item)$', _first(part)) and len(src) > 2:
+            src = [w for w in src if w[:1] != '-'][:-1]   # its last word is written
         part = ' '.join(src)
         ps = [x for x in _pieces(part, True) if '$' not in x[0] and not host(x[0]) and (x[0].strip('/\\') or x[0] == '/' and '/' in _words(part))]
         dirs = [os.path.abspath(d) for p, pat in ps for b in bases for d in ((_expand(full(p, b), left, False) or []) if pat else [full(p, b)]) if os.path.isdir(d)]
@@ -622,7 +668,10 @@ def _private_in(text, cwd, stores, left, mixed, most):
     for part in (re.sub(_g('QUOTED_RX'), lambda q: 'x' if re.search(r'[\s;&|]', q.group(0)) else q.group(0), s) for s in scripts):
         for m in _PRIV_TREE.finditer(part):
             names = [x for w in re.findall(r'''--include[= ]["']?([^\s"']+)|\s-g\s*["']?([^\s"'!]+)''', m.group(0)) for x in _glob_form((w[0] or w[1]).replace('\\', ''))]
-            if hit := _tree_private(folders(m.group(0)), names, stores, left, out=re.findall(r'''--exclude=["']?([^\s"']+)''', m.group(0))):
+            if re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and re.search(r'(?<!\|)\|\s*$', part[:m.start()]) and len([w for w in _words(m.group(0))[1:] if w[:1] != '-']) < 2:
+                continue   # a pattern alone: it reads the pipe
+            searched = re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and not re.search(r'\s(?:-(?!-)\w*[u.]|--hidden|--no-ignore|--unrestricted)', m.group(0))   # hidden and ignored files stay out
+            if hit := _tree_private(folders(m.group(0)), names, stores, left, hidden=not searched, out=re.findall(r'''--exclude[= ]["']?([^\s"']+)''', m.group(0)), skip=_ignored if searched else None):
                 return hit
         lists = list(re.finditer(r'(?<![\w./-])(?:find|fd|ls|gci|get-childitem|git\s+ls-files)\b[^;|\n)]*', part, re.I))
         ends = [m.end() for m in _PRIV_FLOW.finditer(part) if (m.group(1) or m.group(2) or '?').lower() not in _PRIV_FREE]
@@ -637,10 +686,21 @@ def _private_in(text, cwd, stores, left, mixed, most):
 
 
 def check_secrets(a, verb=None):
-    """Guard rule secrets: no command reads or prints the secret store's files, or runs a SQL client with a password or a remote host."""
+    """Guard rule secrets: no SQL client with a password or a remote host; an agent other than kitty prints no file with secrets."""
+    from crafty import guard_client
     if why := _sql_cli(a):
         return why
-    sec_cmd = str(a.get('raw') or '')
+    if guard_client.private_reader(a.get('hook')):
+        return None
+    return private_command(str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or ''))
+
+
+def private_command(raw, cwd=''):
+    """The deny text of a shell command that could print a file with secrets, else None."""
+    from crafty.guard_client import private_why
+    sec_cmd, most = _kit_text(raw), _int('guard.cmdMaxChars')
+    if most and len(raw) > most and not re.search(r'kitlib[\\/]\w+[\\/]\w+\.py', raw):   # before the look at each word (31,000 characters took 5 s)
+        return f'kit guard: a {len(raw)}-char command (cap {most}: guard.cmdMaxChars): one call per step; long code: Write a file, run it (base-tool chain)'
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:
             sec_cmd = rx.sub(rep, sec_cmd)
@@ -653,10 +713,9 @@ def check_secrets(a, verb=None):
     for part in re.split(r'[;&|\r\n]+', sec_cmd):
         if sec_leaf.search(part) and (_SEC_READ.search(part) or (
                 re.search(r'\b(grep|egrep|rg|findstr|Select-String|sls)\b', part, re.I) and sec_path.search(part))):
-            from crafty.guard_client import SECRET_WAYS   # one text for both guards (the client stays stdlib-only)
-            return f"kit guard: {', '.join(sp)} holds test logins and secrets (secrets.store): never read or print it. {SECRET_WAYS}"
-    if hit := private_read(sec_cmd, str((a.get('hook') or {}).get('cwd') or '') or os.getcwd()):
-        return PRIVATE_WHY.format(hit)
+            return private_why(', '.join(sp), 'store')
+    if hit := private_read(sec_cmd, cwd or os.getcwd()):
+        return private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')
     return None
 
 

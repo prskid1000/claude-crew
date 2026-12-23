@@ -97,7 +97,7 @@ own, no task, named in the result comment · PENDING: open.
 - Data prefixed `QA-<CODE>` (app lanes `QA-L<n>-<CODE>`); delete only what you created; an unexpected change may be
   another agent's.
 - App setting (never env config) only when a check needs it, restored at once, in `setup_changes`.
-- Test logins: `api -As` / `session()` / `ui login` only; never read (`targets.local.json`), deactivated, deleted or
+- Test logins: `api -As` / `session()` / `ui login` only (AGENTS.md "Secrets"); never deactivated, deleted or
   re-passworded (refused on a local lane: ENV-FIX, the fixer runs `user reset`); missing: `user create` (`SETUP_CHANGE`
   -> `setup_changes`); `seat acquire` SEAT_USER `<login>`: yours for the item (`api -As`, `session(as_=)`, `ui login
   -As`) unless the guide names another; SEAT_USER `shared`: the target's default login.

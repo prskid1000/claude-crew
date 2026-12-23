@@ -476,7 +476,7 @@ def deny_hook(h, tool, why, raw):
         one = re.sub(r'[\r\n\t]+', ' // ', raw)
         if len(one) > 2000:
             one = one[:1000] + ' /*...*/ ' + one[-1000:]
-        write_log('guard', 'deny', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'tool': tool, 'why': why, 'cmd': one})
+        write_log('guard', 'deny', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'agentType': _s(h.get('agent_type')), 'tool': tool, 'why': why, 'cmd': one})
         try:
             why, alert, ref = gc.repeat_why(why, raw, _s(h.get('session_id')), _s(h.get('agent_id')), paths.kit_path('cache', create=True))
             if alert:

@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-128 crash · L131-214 plain · L217-284 warm · L287-422 context · L425-560 idle
+Sections: L25-128 crash · L131-214 plain · L217-284 warm · L287-422 context · L425-566 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -342,7 +342,7 @@ def deny(why):
         cmd = f"timeout_ms {ti['timeout_ms']}" if ti.get('timeout_ms') is not None else ''
     cmd = re.sub(r'[\r\n\t]+', ' // ', str(cmd))[:2000]
     if hi.get('session_id'):
-        log_line({'event': 'deny', 'session': str(hi['session_id']), 'agentId': str(hi.get('agent_id') or ''), 'tool': str(hi.get('tool_name') or ''), 'why': why, 'cmd': cmd})
+        log_line({'event': 'deny', 'session': str(hi['session_id']), 'agentId': str(hi.get('agent_id') or ''), 'agentType': str(hi.get('agent_type') or ''), 'tool': str(hi.get('tool_name') or ''), 'why': why, 'cmd': cmd})
         try:
             cache = cache_dir()
             why, alert, ref = repeat_why(why, cmd, str(hi['session_id']), str(hi.get('agent_id') or ''), cache) if cache else (why, '', '')
@@ -531,7 +531,8 @@ def main():
     if tn == 'Read':
         cx = context()
         who = f"{j['session_id']}-{j.get('agent_id') or 'main'}" if j.get('session_id') else ''
-        note = '\n'.join(x for x in (cx.read_rule(j.get('tool_input') or {}, who), cx.path_notes((j.get('tool_input') or {}).get('file_path'), who, j.get('agent_type'))) if x)
+        ti, seen = cx.private_rule(j)
+        note = '\n'.join(x for x in (seen, cx.read_rule(ti, who), cx.path_notes((j.get('tool_input') or {}).get('file_path'), who, j.get('agent_type'))) if x)
         _exit(0, read_out(j, note))
     if tn == 'Glob':
         _exit(0, context().glob_rule(j.get('tool_input') or {}, str(j.get('cwd') or '')) or '')
@@ -542,6 +543,11 @@ def main():
         _exit(0)
     warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':
+        if not context().private_reader(j):   # its command runs in a shell and prints here
+            kit_proc()
+            from crafty.lib.guard_localenv import private_command
+            if why := private_command(str((j.get('tool_input') or {}).get('command') or ''), str(j.get('cwd') or '')):
+                deny(why)
         _exit(0)
     if tn.startswith('mcp__'):
         _exit(0, read_out(j, context().sql_rule(j.get('tool_input') or {})))
