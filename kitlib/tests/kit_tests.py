@@ -875,6 +875,12 @@ def _run(argv, out):
         for d in covs:
             cov_build(d, tree, out)
         out(f'0 failure(s) in 0 area(s), {len(reused)} reused' + (f', {len(saved)} from the save' if saved else ''))
+        try:
+            with open(last_log(), 'w' if o.smoke is None else 'a', encoding='utf-8') as fh:
+                fh.write('\n'.join(kept) + '\n')
+            out(f'full: {last_log()}')
+        except OSError as e:
+            out('\n'.join([*kept, f'(not saved: {e})']))
         return 0
     for a, ids in smokes.items():
         keep(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')

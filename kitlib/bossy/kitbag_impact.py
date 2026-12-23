@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-142 impact · L144-526 receipt · L529-732 coverage
+Sections: L21-140 impact · L142-524 receipt · L527-730 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -134,10 +134,8 @@ def cmd_impact(kit, flags):
         return 0 if r['seeds'] else 1
     rep = Report('impact-' + r['query'], kit, '--all' in flags)   # the whole path: every skill has a SKILL.md
     rc = print_impact(r, rep)
-    if r['matched'] == 'file':
+    if rc == 0 or r['matched'] == 'file':
         rep.say(note)
-    elif rc == 0:
-        rep.keep(note)
     rep.end()
     return rc
 

@@ -41,6 +41,7 @@ def test_diff_parts_keep_every_line_and_stay_under_the_cap():
             'diff --git a/n.py b/n.py\nnew file mode 100644\nindex 0..2\n--- /dev/null\n+++ b/n.py\n@@ -0,0 +1 @@\n+x\n')
     assert dp.short_heads(text) == ('diff --git a/a.py b/b.py\nrename from a.py\nrename to b.py\n@@ -1,2 +1,2 @@\n--- old\n+++ new\n index x\n'
                                     'diff --git a/n.py b/n.py\nnew file mode 100644\n@@ -0,0 +1 @@\n+x\n')   # a hunk's own --- line stays
+    assert 'index 1..2 120000\n@@' in dp.short_heads('diff --git a/l b/l\nindex 1..2 120000\n--- a/l\n+++ b/l\n@@ -1 +1 @@\n-a\n+b\n')   # a link's mode is named here only
 
 
 # ---- guard write-place (write_place_why): nothing loose at the runtime or work root
