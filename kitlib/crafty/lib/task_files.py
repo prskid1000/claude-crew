@@ -1,6 +1,6 @@
 """Task text gaps, track lines, kit key ids, task order and linked files (moved from task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-239 order · L242-386 files"""
+Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-239 order · L242-387 files"""
 import contextlib, io, os, re
 import os.path as osp
 
@@ -277,7 +277,8 @@ def send_code_file(id, file, text=''):
     if sink == 'none':
         raise RuntimeError(f'tracker attach refused: docs.codeSink none: keep {leaf} in the repo and link it')
     r = tracker.attach_or_link(id, file, text, 'comment-code', native=sink == 'attach')
-    return {'attached': f'attached {leaf} to {id}', 'drive': f'attached {leaf} to {id} via Drive (comment links it)'}.get(r['how'], f"{leaf} not attached to {id} ({r['why']}): comment posted")
+    msg = {'attached': f'attached {leaf} to {id}', 'drive': f'attached {leaf} to {id} via Drive (comment links it)'}.get(r['how'], f"{leaf} not attached to {id} ({r['why']}): comment posted")
+    return f'dry run: would have {msg}; nothing uploaded' if tracker.DRY else msg
 
 
 def tracker_image_file(url, file, auth=None, auth_rx='^$', follow_rx='^$'):

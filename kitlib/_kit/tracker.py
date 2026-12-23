@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-440 helpers · L443-646 reads · L649-1165 writes · L1168-1278 prior ·
-  L1281-1290 moved
+Sections: L35-84 hooks · L87-169 setup · L172-440 helpers · L443-646 reads · L649-1166 writes · L1169-1279 prior ·
+  L1282-1291 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1121,7 +1121,8 @@ def add_attachment(task_id, path, text=''):
     return tr_a('attach', {'id': task_id, 'file': path, 'text': text, 'leaf': osp.basename(path)})
 
 
-_FULL_RX = r'(?i)\b413\b|storage|quota|too large|exceed|size limit|limit (?:reached|exceeded)'
+_FULL_RX = (r'(?i)(?:HTTP|status|code|error)\W{0,3}413\b|payload too large|entity too large|file (?:is )?too large|storage (?:is )?full|'
+            r'storage (?:limit|quota)|(?:size|upload|attachment|file) limit|exceeds? (?:the )?(?:max\w* )?(?:file |upload |attachment )?size')
 
 
 def _drive_link(task_id, path, kind):
@@ -1153,10 +1154,10 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True)
         except Exception as e:
             m = tr_short(str(e))
             why = 'tracker storage full or file too large' if re.search(_FULL_RX, m) else 'the tracker refused the attachment'
-    elif not native:
-        why = 'docs.codeSink drive'
     url, dwhy = _drive_link(task_id, path, kind)
-    if native or not url:   # a Drive-only sink that reached Drive is no warning
+    if not native and not url:   # docs.codeSink drive: a config gap, not an attach failure
+        raise RuntimeError(f'tracker attach: {leaf} not on Drive: {dwhy}')
+    if native:
         print(f"WARN tracker attach: {leaf} not attached to {task_id} ({why}{': ' + m if m else ''}){'' if url else '; ' + dwhy}: "
               f"{'Drive link' if url else 'text'} comment posted", file=sys.stderr)
     if url:

@@ -5,6 +5,7 @@ import contextlib
 import importlib
 import json
 import os.path as osp
+import re
 
 import pytest
 
@@ -390,6 +391,22 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: 1 / 0)
     r = T.attach_or_link('T1', str(f), 'QA', link='https://run/doc')
     assert (r['how'], posts[-1]) == ('text', 'QA\n\nr.html could not be attached (tracker storage full or file too large): https://run/doc') and 'division by zero' in r['why']
+    assert not re.search(T._FULL_RX, 'POST issue/PROJ-413/attachments failed: HTTP 404') and not re.search(T._FULL_RX, 'HTTP 429: rate limit exceeded')
+    sink = {'v': 'none'}   # send_code_file: docs.codeSink none refuses; drive skips the attachment; drive refused raises (a config gap); dry says so
+    monkeypatch.setattr(T, 'hook', lambda n: (lambda k: sink['v']) if n == 'get_step' else None)
+    with pytest.raises(RuntimeError, match='docs.codeSink none'):
+        tf.send_code_file('T1', str(f))
+    sink['v'] = 'drive'
+    monkeypatch.setattr(T, 'add_attachment', lambda *a: 1 / 0)
+    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='{"files": {"r.html": {"link": "https://d/2"}}}', err=''))
+    assert tf.send_code_file('T1', str(f)) == 'attached r.html to T1 via Drive (comment links it)'
+    monkeypatch.setattr(T, 'setting', lambda k, d=None: 'anyone')
+    with pytest.raises(RuntimeError, match='not on Drive: reports.share'):
+        tf.send_code_file('T1', str(f))
+    sink['v'] = 'attach'
+    monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': None)
+    monkeypatch.setattr(T, 'DRY', True)
+    assert tf.send_code_file('T1', str(f)) == 'dry run: would have attached r.html to T1; nothing uploaded'
 
 
 def test_tracker_wait_exits_on_status_or_cap(tr, capsys, monkeypatch):   # tracker wait: 0 at a wanted status, 4 at -MaxMinutes
