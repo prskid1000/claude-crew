@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L16-94 transcript · L97-158 take · L161-225 place · L228-258 go on"""
+Sections: L18-107 transcript · L110-172 take · L175-241 place · L244-274 go on"""
 import json, os, re
 import os.path as osp
 
@@ -11,6 +11,8 @@ from bossy.lib import util
 CHARS = 8000   # printed at a join: about 2,000 tokens
 ORDER = 3500   # characters of the order the record keeps; a longer one: its transcript has the rest
 FILES = 20
+TOLD = 1500   # characters kept of one message; an older one prints 400
+START = '(started by its unit key)'
 
 
 # ---- transcript: what the ended agent was told, touched and said
@@ -37,6 +39,9 @@ def digest(tx):
         if t := _said(r):
             if out['order']:
                 out['told'].append(t)
+            elif m := re.match(r'Work unit \S+\. First call: [^\n]*? next step\.', t):   # a start line: its order is in the record, words added to it are new
+                out['order'] = START
+                out['told'] += [t[m.end():].strip()] if t[m.end():].strip() else []
             else:
                 out['order'] = t
         if r.get('type') != 'assistant':
@@ -57,6 +62,14 @@ def digest(tx):
                 out['ran'].append(str(i.get('command')).replace('\n', ' ')[:200])
     out['told'], out['ran'] = out['told'][-3:], out['ran'][-2:]
     return out
+
+
+def _messages(names, agent, heard=''):
+    """(the board messages to a unit's agents newer than `heard`, the newest one's time): their readers' contexts are gone. A join lets the hook
+    show the unread ones again to the same board id; another id would never see them."""
+    from bossy.lib import supervise_report as sr
+    new = sorted((m for n in names for m in jsonio.read_jsonl(sr.inbox_file(n)) if str(m.get('at') or '') > heard and (n != agent or m.get('read'))), key=lambda m: m['at'])
+    return [f"{m.get('from')}: {m.get('text')}" for m in new if m.get('kind') != 'pause'], new[-1]['at'] if new else heard
 
 
 def _calls(lines):
@@ -136,14 +149,15 @@ def take(key, agent, tok, a):
     dig, tx = digest(_tx_of(before)) if before else {}, own_transcript(*([a['unit']] if a['unit'] else ['-Type ' + a['type'], a['run']]))
     mine = digest(tx).get('order', '') if tx and own else ''
     with work.change(key) as rec:
+        msgs, rec['heard'] = _messages({x for x in [*(rec.get('names') or []), before.get('name') or agent] if x}, agent, str(rec.get('heard') or ''))
         if before:
             files = {**(rec.get('files') or {}), **dig.get('files', {})}
             rec['files'] = dict(list(files.items())[-FILES:])
-            rec['told'] = [*(rec.get('told') or []), *(t[:600] for t in dig.get('told') or [])][-4:]
+            rec['told'] = [*(rec.get('told') or []), *(t[:TOLD] for t in [*(dig.get('told') or []), *msgs])][-4:]
             rec['now'] = {**(rec.get('now') or {}), **({'last': dig['last'][-600:]} if dig.get('last') else {}), **({'ran': dig['ran']} if dig.get('ran') else {})}
         if mine and rec.get('order') and mine[:ORDER] != rec['order']:   # its id came back with a new order: the old one stays readable
             rec['told'] = [f"(order before) {rec['order'][:600]}", *(rec.get('told') or [])][:4]
-        rec['order'] = (mine or rec.get('order') or dig.get('order') or '')[:ORDER]
+        rec['order'] = (mine or rec.get('order') or dig.get('order', '').replace(START, ''))[:ORDER]
         if tx:
             rec['claims']['work']['transcript'] = tx
         rec['names'] = list(dict.fromkeys([*(rec.get('names') or []), before.get('name'), agent]))
@@ -209,8 +223,10 @@ def place_lines(rec, key):
         out.append('FILES the agent before had, newest first: ' + ' · '.join(f"{f}{f':{r[0]}-{r[1]}' if r[1] else ''}{' (edited)' if r[2] else ''}" for f, r in seen[:12]))
     for o in _decided(rec):
         out.append(f"{'DECIDED' if o['status'] == 'answered' else 'WAITS'} {o.get('id')}: {str(o.get('question') or '')[:120]}{' -> ' + str(o.get('answer'))[:160] if o['status'] == 'answered' else ''}")
-    for t in rec.get('told') or []:
-        out.append(f'TOLD {t[:600]}')
+    told = rec.get('told') or []
+    out += [f'TOLD {t[:400]}{" ..." if len(t) > 400 else ""}' for t in told[:-1]] + [f'TOLD last, newer than the order: {t}' for t in told[-1:]]
+    if now.get('doing'):
+        out.append(f"UNDER WAY when it ended: {now['doing']}. Look at git log first: not there and no process of it runs: the same call again")
     if now.get('ran'):
         out.append('RAN last ' + ' · '.join(now['ran']))
     if now.get('last'):
