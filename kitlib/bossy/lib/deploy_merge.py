@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-383 helpers · L386-678 merge · L681-802 mr · L805-905 pick · L908-954 resume"""
+Sections: L19-392 helpers · L395-692 merge · L695-822 mr · L825-925 pick · L928-974 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -147,7 +147,9 @@ def stopped_inside(repo, name, head, live='', since=None):
         return ''
     out = lambda *a: r.out.strip() if _ok(r := util.git(*a, cwd=repo)) else None
     has = lambda sha, tip: out('merge-base', '--is-ancestor', sha, tip) is not None
-    files = lambda a, b: None if (t := out('diff', '--name-only', '--no-renames', '--ignore-submodules=none', a, b)) is None else set(t.splitlines())
+    blind = []   # a git call that failed: nothing below may read its empty answer as 'no such file'
+    look = lambda *a: t if (t := out(*a)) is not None else blind.append(a)
+    files = lambda a, b: None if (t := look('diff', '--name-only', '--no-renames', '--ignore-submodules=none', a, b)) is None else set(t.splitlines())
     live = live if live and _rev(repo, live) else ''
 
     def there(base, c, tip):   # tip's files already hold what base..c changed (a pick, a squash deploy), not reverted since; a conflict or an old git says no
@@ -163,7 +165,7 @@ def stopped_inside(repo, name, head, live='', since=None):
 
     def moved(own, *spans, back=False):   # own plus the names later commits gave its files (back: the names from before); by commit: two trees would pair any two files that look alike
         for a, b in spans:
-            for x in (out('log', *([] if back else ['--reverse']), '--format=', '--name-status', '--find-renames', '--diff-filter=R', f'{a}..{b}') or '').splitlines():
+            for x in (look('log', *([] if back else ['--reverse']), '--format=', '--name-status', '--find-renames', '--diff-filter=R', f'{a}..{b}') or '').splitlines():
                 old, new = x.split('\t')[1:][::-1 if back else 1]
                 own = own | {new} if old in own else own
         return own
@@ -175,7 +177,8 @@ def stopped_inside(repo, name, head, live='', since=None):
                          *cmd[1:], '--', *fs[i:i + 100], cwd=repo)
             if not _ok(r):
                 return None
-            for part in r.out.split('\x01\n'):
+            cut_ = ['', *re.split(r'(?m)^\x01(\w*)\n', r.out)]   # at a line's start: a file's own \x01 has a sign before it
+            for sha, part in zip(cut_[::2], cut_[1::2]):
                 n, edits, hunks, body = collections.Counter(), [], [], False
                 for x in part.split('\n'):
                     body = x.startswith('@@') or body and not x.startswith('diff --git ')
@@ -193,26 +196,29 @@ def stopped_inside(repo, name, head, live='', since=None):
                         if not same:
                             e = list(e)
                             edits.append([{x for s_, x in e if s_ == sign} for sign in '-+'])
-                parts.append((n, edits))
+                parts.append((n, edits, sha))
         return parts
 
     def net(a, b, fs, parts=None):
         parts, n = parts or steps(fs, 'diff', a, b), collections.Counter()
-        for p, _ in parts or []:
+        for p, *_ in parts or []:
             n.update(p)
         return None if parts is None else n
 
     def again(base, c, tip):   # the head brings base..c back, in part or edited: a file it added, a line it put in that tip lacks, or one it took out that tip has
         fs, had = moved(files(base, c) or set(), (base, tip), (tip, head)), names(tip)
         new = {f for f in names(c) - names(base) - had if not moved({f}, (c, tip)) & had}   # not one that is live under a later name
-        if new & names(head) or any(x.split('\t')[1] in new and x.split('\t')[2] not in had for x in (out('diff', '--name-status', '--find-renames', '--no-rename-empty', '--diff-filter=R', c, head) or '').splitlines()):
+        if new & names(head) or any(x.split('\t')[1] in new and x.split('\t')[2] not in had for x in (look('diff', '--name-status', '--find-renames', '--no-rename-empty', '--diff-filter=R', c, head) or '').splitlines()):
             return True   # that file, under its own or another name
         if not fs & (files(tip, head) or set()):
             return False
-        void, each = out('hash-object', '-t', 'tree', '--stdin') or '', steps(fs, 'log', '-p', '--format=%x01', '--no-merges', '--full-history', f'{tip}..{head}')   # the empty tree (no input); each commit the head adds, one a merge settled against too: a line that came back and was edited again shows only there
-        lack = steps(fs, 'diff', tip, c)
-        did, lacks, does, pre, left = net(base, c, fs), net(tip, c, fs, lack), net(tip, head, fs), net(void, base, fs), net(void, c, fs)
-        if None in (did, lack, lacks, does, pre, left, each):
+        void, each = out('hash-object', '-t', 'tree', '--stdin') or '', steps(fs, 'log', '-p', '--format=%x01', '--no-merges', f'{tip}..{head}')   # the empty tree (no input); each commit the head adds: a line that came back and was edited again shows only there
+        every, after = steps(fs, 'log', '-p', '--format=%x01%H', '--no-merges', '--full-history', f'{tip}..{head}'), out('rev-list', '--ancestry-path', f'{c}..{head}')
+        after = None if after is None else set(after.split())
+        each = None if None in (each, every, after) else [*each, *(p for p in every if p[2] in after)]   # settled against by a merge: only after it landed (a stacked branch brings the MR's first commits along)
+        lack, goes = steps(fs, 'diff', tip, c), steps(fs, 'diff', tip, head)
+        did, lacks, does, pre, left = net(base, c, fs), net(tip, c, fs, lack), net(tip, head, fs, goes), net(void, base, fs), net(void, c, fs)
+        if None in (did, lack, goes, lacks, does, pre, left, each):
             return True
         own = {x for x, n in did.items() if n and isinstance(x, str)}
         if not own:   # it only moved lines
@@ -220,14 +226,15 @@ def stopped_inside(repo, name, head, live='', since=None):
         word = {x for x in own if re.search(r'\w', x)}
         its = {x for x in word if not (pre if did[x] > 0 else left)[x]}   # lines only it brought, or took out for good; a brace or 'return null;' is anybody's, unless the change has nothing else
         gone = {x for x in its or word or own if did[x] * lacks[x] > 0}
-        if any(did[x] * k[x] > 0 for x in gone for k in [does, *(n for n, _ in each)]):
+        if any(did[x] * k[x] > 0 for x in gone for k in [does, *(n for n, *_ in each)]):
             return True
         fresh = lambda ys: {y for y in ys if did[y] >= 0 and re.search(r'\w', y)}
-        undid = {x for _, edits in lack for cut, put in edits if not fresh(cut) for x in gone & put if did[x] > 0}   # taken out live with nothing in its place: undone there, not edited
-        if any(undid & cut and any(does[y] > 0 for y in fresh(put)) for _, edits in each for cut, put in edits):
+        undid = {x for _, edits, _ in lack for cut, put in edits if not fresh(cut) for x in gone & put if did[x] > 0}   # taken out live with nothing in its place: undone there, not edited
+        if any(undid & cut and any(does[y] > 0 for y in fresh(put)) for _, edits, _ in each for cut, put in edits):
             return True   # undone live only, its line edited on the main line: the edit ships (undone on both: that puts in nothing new)
-        return any(n < 0 and not isinstance(x, str) and re.search(r'\w', x[0]) and not left[x] and lacks[x] < 0 and does[x] < 0 for x, n in did.items())   # a line it took out that stands elsewhere too, told by its neighbour: it goes again at the same place
-    names = lambda t: set((out('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
+        went = {x for _, edits, _ in goes for cut, put in edits if fresh(put) or all(did[y] < 0 for y in cut) for x in cut - put}   # not one that stays (indented anew) or goes with its whole block
+        return any(n < 0 and not isinstance(x, str) and x[0] in went and re.search(r'\w', x[0]) and not left[x] and lacks[x] < 0 and does[x] < 0 for x, n in did.items())   # a line it took out that stands elsewhere too, told by its neighbour: it goes again at the same place
+    names = lambda t: set((look('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:
         ids = stops.both_ids([*(s.get('tasks') or []), s.get('name') if s.get('scope') == 'task' else ''])
@@ -248,7 +255,8 @@ def stopped_inside(repo, name, head, live='', since=None):
                 continue
             one = sha == sq or mc and mc != str(g.get('sha') or '') and len((out('rev-list', '--parents', '-n', '1', mc) or '').split()) > 2   # a squash or a merge commit: its first parent is the line it landed on
             base = f'{sha}^1' if sha and one else str((g.get('diff_refs') or {}).get('base_sha') or '') or (f"{mc}~{g['commits']}" if mc and g.get('commits') else '')   # a rebase merge: as many commits as the MR had
-            if was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and (there(base, sha, head) and undone(base, sha, was) & (files(was, head) or set()) or again(base, sha, was))):
+            blind.clear()
+            if (was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and (there(base, sha, head) and undone(base, sha, was) & (files(was, head) or set()) or again(base, sha, was)))) and not blind:
                 continue   # live; in its history but undone in its files: reverted there, so a head that changes them back brings it back
             hit, inside = None, bool(sha and head and has(sha, head))   # None: unknown
             if head and base:
@@ -256,8 +264,9 @@ def stopped_inside(repo, name, head, live='', since=None):
                 own, ships = files(base, sha), files(low, head) if low else None
                 if own and ships:   # its files under any name: those its own line gave them later (a squash of it and a rename), and those from before (this branch still has the old one)
                     own = own | moved(own, (sha, f"origin/{g.get('target_branch')}")) | moved(own, (low, base), back=True)
+                blind.clear()   # origin/<target> may be missing here: that only finds fewer names
                 hit = None if own is None or ships is None else sorted(moved(own, (base, low), (low, head)) & ships)
-                if hit == [] and not (inside and any(not moved({f}, (base, head)) & names(head) for f in own & names(sha) - names(head))):   # in the head, but a file of it is there under no name git followed: it waits
+                if hit == [] and not (inside and any(not moved({f}, (base, head)) & names(head) for f in own & names(sha) - names(head))) and not blind:   # in the head, but a file of it is there under no name git followed: it waits
                     continue
             why = 'its commit is in this deploy' if inside else f"it changes {', '.join(hit[:3])}{' ..' if len(hit) > 3 else ''}, as {ref} does" if hit else f'git or the host cannot show what {ref} landed: unknown'
             return stops.refusal(s, f'deploy of {name or repo}, which may bring {ref}, not live yet ({why})') + '; or a deploy pick of MRs that change none of its files'
@@ -576,6 +585,11 @@ def _tag(repo, dep, from_, src, to, push, c):
         print(f'tagged {tag}: git -C {repo} push origin {tag}')
         return 0
     on = {x.split('refs/tags/')[-1].replace('^{}', '') for x in util.git('ls-remote', '--tags', 'origin', cwd=repo).out.splitlines()} if stops.stops() else set()   # a refused run leaves its tag here only: never live
+    here = set(util.git('tag', '--list', cwd=repo).out.split())
+    new = [f'refs/tags/{t}:refs/tags/{t}' for t in sorted(on - here) if re.fullmatch('.*'.join(map(re.escape, re.split(r'\{(?:n|date)\}', tag_t))), t)]
+    if any(not _ok(util.git('fetch', '-q', 'origin', *new[i:i + 100], cwd=repo)) for i in range(0, len(new), 100)):   # pushed from another machine: the fetch of a branch brings no tags, and one of them may be what is live
+        print(f'REFUSED deploy merge: a stop is open and git fetch of {len(new)} deploy tag(s) failed: what is live is unknown; run it again; {tag} not pushed')
+        return 1
     last = [t for t in util.git('tag', '--list', re.sub(r'\{(n|date)\}', '*', tag_t), '--merged', src, '--sort=-creatordate', cwd=repo).out.split() if t != tag and t in on]
     ships = had or f'refs/tags/{tag}'   # both judge the tag: a fetch in between moves src
     if why := _late_no(c, ships) or stopped_inside(repo, c['rc'].get('name'), ships, last[0] if last else ''):
@@ -760,7 +774,13 @@ def _merge_on_green(c, iid, url, made, ahead):
         print(f'REFUSED deploy merge: {why}; {url} not merged')
         return 1
     from bossy.lib.deploys import NO_FETCH
-    if stops.stops() and not _ok(util.git('fetch', '-q', 'origin', to, *filter(None, [cur.get('source_branch')]), cwd=c['repo'])):   # what is live and the head to merge: the remote's, not the last fetched ones
+    sha = str(cur.get('sha') or '')
+    if stops.stops() and not _rev(c['repo'], sha):   # a head already here needs no fetch: its branch may be gone or in a fork
+        util.git('fetch', '-q', 'origin', str(cur.get('source_branch') or ''), cwd=c['repo'])
+        if not _rev(c['repo'], sha):
+            print(f"REFUSED deploy merge: a stop is open and the head of {url} ({sha[:8]}) is not in {c['repo']}: what would ship is unknown; fetch it there, then run it again; not merged")
+            return 1
+    if stops.stops() and not _ok(util.git('fetch', '-q', 'origin', to, cwd=c['repo'])):   # what is live and the head to merge: the remote's, not the last fetched ones
         print(f'REFUSED deploy merge: {NO_FETCH}; {url} not merged')
         return 1
     if why := stopped_inside(c['repo'], rc.get('name'), _rev(c['repo'], str(cur.get('sha'))), f'origin/{to}'):   # a stop while it waited; a pick MR named by hand; a head this checkout lacks is unknown

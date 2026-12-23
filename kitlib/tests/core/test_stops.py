@@ -269,7 +269,7 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     heads = {'900': head, '901': git(w, 'rev-parse', 'origin/stg').stdout.strip(), '902': 'e' * 40}
     monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: asked.append(v) or ({'state': 'opened', 'sha': heads[a['n']], 'detailed_merge_status': 'mergeable'} if a.get('n') in heads else mr))
     assert dm._merge_on_green(c, '900', 'web!900', None, '') == 1 and 'web!7' in capsys.readouterr().out and 'mr.merge' not in asked   # the pick MR named by hand
-    assert dm._merge_on_green({**c, 'src': 'origin/stg'}, '902', 'web!902', None, '') == 1 and 'unknown' in capsys.readouterr().out and 'mr.merge' not in asked   # a head this checkout lacks
+    assert dm._merge_on_green({**c, 'src': 'origin/stg'}, '902', 'web!902', None, '') == 1 and 'is not in' in capsys.readouterr().out and 'mr.merge' not in asked   # a head this checkout lacks
     row, me = {'name': 'web', 'checkout': w, 'deploys': []}, {'word': 'dec-1', 'target': 'stg', 'repo': 'web', 'commit': '', 'mrs': [], 'agent': 'a', 'at': 'x'}
     with monkeypatch.context() as mp:   # a fetch that fails: what is live and what would ship is unknown, on every route
         real = util.git
@@ -324,15 +324,20 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(util, 'git', lambda *a, **k: calls.append(a[0]) or real(*a, **k))
     assert tag() == 0 and 'refs/tags/stg-' in git(w, 'ls-remote', '--tags', 'origin').stdout
     assert 'push' in calls and 'ls-remote' not in calls   # no stop open: origin's tags are not listed
+    git(w, 'checkout', '-q', 'main'), git(w, 'revert', '--no-edit', c7, env={'GIT_COMMITTER_DATE': '2090-01-01T00:00:00Z'})
+    git(w, 'push', '-q', 'origin', 'HEAD:refs/tags/stg-undone'), git(w, 'revert', '--no-edit', 'HEAD'), git(w, 'push', '-q', 'origin', 'main')
+    mr.clear(), mr.update(state='merged', squash_commit_sha=c7), stops.add_stop('task', 'abc12345')
+    assert tag() == 1 and 'web!7' in capsys.readouterr().out   # the last deploy's tag, pushed from another machine, had it undone
 
 
 @pytest.mark.real
 def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     """(what the host says of web!7, head, live) -> held or not; branches of one real repo, `x` = main's base plus an unrelated commit."""
+    from _kit.proc import ExeResult
     from helpers import git
     from bossy.lib import deploy_merge as dm
     git(tmp_path, 'init', '-q', '-b', 'main', 'web')
-    w, clock, lines = str(tmp_path / 'web'), iter(range(100, 400)), [f'l{i}' for i in range(12)]
+    w, clock, lines = str(tmp_path / 'web'), iter(range(100, 1000)), [f'l{i}' for i in range(12)]
 
     def do(*a):   # its own second: a pick never gets the source's sha
         monkeypatch.setenv('GIT_COMMITTER_DATE', f'{1790000000 + next(clock)} +0000')
@@ -442,6 +447,8 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     do('revert', '--no-edit', 'HEAD'), do('branch', 'zsl'), do('branch', 'zso')
     on('zs', '', 'f', put('fn a', 'return null;', 'fn b', 'return calc(2);', 'end')), on('zso', '', 'f', put('fn a', 'return calc(2);', 'fn b', 'return null;', 'end'))
     assert held('zs', 'zsl', squash_commit_sha=mine) and not held('zso', 'zsl', squash_commit_sha=mine)   # the other place is another MR's
+    on('zsw', 'zsl', 'f', put('fn a', 'return null;', 'fn b', 'if x {', '  return null;', '}', 'end')), on('zsd', 'zsl', 'f', put('fn a', 'return null;', 'end'))
+    assert not held('zsw', 'zsl', squash_commit_sha=mine) and not held('zsd', 'zsl', squash_commit_sha=mine)   # another MR wraps that line, or takes its whole block out
 
     mine = on('zc', 'base', 'f', put('rate=1'))   # taken back and returned on main; a branch cut before the return edits the same line, the conflict is settled for the branch
     do('revert', '--no-edit', 'HEAD'), do('branch', 'zcl'), on('zcs', 'zc', 'f', put('rate=2')), on('zc', ''), do('revert', '--no-edit', 'HEAD')
@@ -451,13 +458,27 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     mine = on('zd', 'base', 'f', put('rate=1'))   # taken back on the deploy branch only
     on('zdl', 'zd'), do('revert', '--no-edit', 'HEAD'), on('zdb', 'zd'), do('revert', '--no-edit', 'HEAD')
     on('zd', '', 'f', put('rate=2')), on('zdh', 'zdl')   # main edits its one line, the conflict takes main's file
-    git(w, 'merge', '--no-edit', 'zd'), do('checkout', '--theirs', '--', 'f'), do('add', 'f'), do('commit', '-q', '-m', 'deploy')
+    assert git(w, 'merge', '--no-edit', 'zd', check=False).returncode == 1
+    do('checkout', '--theirs', '--', 'f'), do('add', 'f'), do('commit', '-q', '-m', 'deploy')
     assert 'rate=2' in git(w, 'show', 'zdh:f').stdout and held('zdh', 'zdl', squash_commit_sha=mine)
     on('zdb', '', 'f', '\n'.join([*lines[:-1], 'END'])), on('zdo', 'zdl'), do('merge', '-q', '--no-edit', 'zdb')
     assert not held('zdo', 'zdl', squash_commit_sha=mine)   # taken back on main too, its file edited far away
+    with monkeypatch.context() as mp:   # a git call that fails is no 'nothing changed'
+        real = dm.util.git
+        mp.setattr(dm.util, 'git', lambda *a, **k: ExeResult(1, '', 'cut') if a[:2] == ('diff', '--name-only') else real(*a, **k))
+        assert held('zdh', 'zdl', squash_commit_sha=mine)
     mine = on('ze', 'base', 'f', put('rate=1'))   # live and edited live; a branch cut before that edit changes the same line
     on('zes', 'ze', 'f', put('rate=2', 'more')), on('ze', '', 'f', put('rate=5')), do('branch', 'zel'), do('merge', '-q', '--no-edit', '-X', 'theirs', 'zes')
     assert 'rate=2' in git(w, 'show', 'ze:f').stdout and not held('ze', 'zel', squash_commit_sha=mine)
+
+    on('zga', 'base', 'f', put('rate=1')), on('zga', '', 'own')   # a branch stacked on the MR's own branch, merged after its squash went live and was edited there
+    mine = on('zg', 'base', 'f', put('rate=1'))
+    on('zg', '', 'f', put('rate=5')), do('branch', 'zgl'), do('merge', '-q', '--no-edit', '-X', 'ours', 'zga'), on('zg', '', 'f', put('rate=5').replace('l11', 'END'))
+    assert not held('zg', 'zgl', squash_commit_sha=mine)
+    start = on('zx', 'base', 'f', put('  sep\x01', 'tail'))   # a control character ends the line above it; half of the work returns
+    mine = on('zx', '', 'f', put('  sep\x01', 'rate=1', 'tail').replace('l11', 'far=1'))
+    do('revert', '--no-edit', 'HEAD'), do('branch', 'zxl'), on('zx', '', 'f', put('  sep\x01', 'rate=1', 'tail'))
+    assert start and held('zx', 'zxl', squash_commit_sha=mine)
 
     mine = on('zn', 'base', 'zn1', put())   # long live, renamed live, renamed again by this deploy
     do('mv', 'zn1', 'zn2'), do('commit', '-q', '-m', 'zn2'), do('branch', 'znl'), do('mv', 'zn2', 'zn3'), do('commit', '-q', '-m', 'zn3')
