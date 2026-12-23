@@ -481,7 +481,7 @@ def claim_worktree(session, wt):
     from bossy.lib import units
     at = (units.unit_of(row).get('place') or {}).get('worktree')
     if osp.isdir(wt) and not (at and osp.isdir(at) and norm(at) != norm(wt)):   # a second tree is a claim, not the place
-        util.emit(work.note(row, place={'worktree': full(wt), 'branch': proc.git_out(wt, 'branch', '--show-current')}) or None)
+        util.emit(work.note(row, revive=False, place={'worktree': full(wt), 'branch': proc.git_out(wt, 'branch', '--show-current')}) or None)
 
 
 def _check(a, d, stale):
