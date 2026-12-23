@@ -400,9 +400,9 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     kit_conf({'deploy': {'trigger': 'ask'}, 'repos': [{'name': 'svc', 'checkout': '/r', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'svc-run', 'command': {'deploy': 'x'}}, {'target': 'svc-prod', 'branch': 'p'}]}]})
     dd, now, n = paths.kit_path('decisions', create=True), datetime.datetime.now(datetime.timezone.utc), [0]
 
-    def put(i, item, ans, h):
+    def put(i, item, ans, h, **k):
         at = (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-        set_json(osp.join(dd, f'{i}-{n[0]}.json'), {'id': f'{i}-{n[0]}', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item} now?', 'answer': ans, 'by': 'owner', 'source': 'chat', 'answeredAt': at, 'mrs': []})
+        set_json(osp.join(dd, f'{i}-{n[0]}.json'), {'id': f'{i}-{n[0]}', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item} now?', 'answer': ans, 'by': 'owner', 'source': 'chat', 'answeredAt': at, 'mrs': [], **k})
 
     def fresh():
         for f in os.listdir(dd):
@@ -454,16 +454,19 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
         starts.clear()
         return deploys.deploy_run(env, 'svc', list(mrs), did, 'opsy-1'), len(starts)
     for no in ((), ('ENV', 'no'), ('ENV', 'ok, stop'), ('ENV', 'yes, leave svc!5 out'), ('svc!5', 'no'), ('ENV', 'yes but not svc!5')):   # given while the target is asked, or while the MR waits for green
+      for mrs in (['svc!5'], []):   # [] = the full deploy: the code says what it carries
+        code['head'] = not mrs
         late[:] = [x.replace('ENV', 'svc-run') for x in no]
-        assert run('svc-run', mrs=['svc!5']) == ((1, 0) if no else (0, 1)), (no, capsys.readouterr().out)
+        assert run('svc-run', mrs=mrs) == ((1, 0) if no else (0, 1)), (no, mrs, capsys.readouterr().out)
         late[:] = [x.replace('ENV', 'svc-prod') for x in no]
         did = fresh()
         put('dec-y', 'svc-prod', 'yes', 3)
         calls.clear()
-        c = dict(repo='/r', to='p', from_='main', ha={}, dmm='merge', dmm_text='', rc=deploys.config.repo_row('svc'), env_name='svc-prod', decision=did, agent='opsy-1', wait_minutes=1, mrs=['svc!5'])
+        c = dict(repo='/r', to='p', from_='main', ha={}, dmm='merge', dmm_text='', rc=deploys.config.repo_row('svc'), env_name='svc-prod', decision=did, agent='opsy-1', wait_minutes=1, mrs=mrs)
         dm._merge_on_green(c, '77', 'u', None, '')
-        assert ('mr.merge' in calls) is not bool(no), (no, capsys.readouterr().out)
+        assert ('mr.merge' in calls) is not bool(no), (no, mrs, capsys.readouterr().out)
     late.clear()
+    code['head'] = False
     heads = iter(())
     with monkeypatch.context() as mp:   # the branch moves between the stop check and the start: under a stop it starts over, else the intent names what ships
         mp.setattr(deployed, '_head', lambda r, d: next(heads, 'head2'))
@@ -497,6 +500,18 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
             dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=['svc!6'], decision=did, agent='opsy-1', commit=commit)
             out = capsys.readouterr().out
             assert len(reached) == want and (want or 'carries it' in out), (head, live, recs, commit, out)
+    code['live'] = set()
+    for recs, why in (((('dec-n', 'svc!5', 'no', 1),), '"no", svc!5) leaves out svc!5'), ((('dec-n', 'svc!5', 'bad idea', 1),), 'leaves out svc!5'), ((('dec-n', 'svc!5', 'wait', 1),), 'leaves out svc!5'),
+                      ((('dec-n', 'ENV', 'yes but not svc!5', 5),), 'leaves out svc!5'), ((('dec-n', 'ENV', 'yes', 5, {'question': 'Deploy ENV now, svc!5 later?'}),), 'leaves out svc!5'),
+                      ((('dec-y', 'ENV', 'yes', 3, {'mrs': ['svc!6'], 'question': 'Deploy ENV now: svc!6?'}),), 'pinned to MRs (svc!6)'), ((('dec-y', 'ENV', 'yes', 3, {'question': 'Is ENV fine?'}),), 'Ask the person ONCE'), ((('dec-n', 'ENV', 'no', 1),), 'dec-n'), ((), '')):
+        for env in ('svc-run', 'svc-prod'):   # the full deploy, no -Mrs, on both routes: each refused MR with its reason; nothing left out: it starts
+            did, code['head'] = fresh(), True
+            for r in (('dec-y', env, 'yes', 3), *recs):
+                put(*(x.replace('ENV', env) if isinstance(x, str) else x for x in r[:4]), **{a: b.replace('ENV', env) if isinstance(b, str) else b for a, b in (r[4] if len(r) > 4 else {}).items()})
+            reached.clear(), starts.clear(), capsys.readouterr()
+            rc = deploys.deploy_run(env, 'svc', [], did, 'opsy-1') if env == 'svc-run' else dm.deploy_merge(repo='/r', to=env, from_='main', mrs=[], decision=did, agent='opsy-1')
+            out = capsys.readouterr().out
+            assert (rc, len(reached) + len(starts)) == ((1, 0) if recs else (0, 1)) and why in out, (env, recs, out)
     code['head'], code['live'], did = True, set(), fresh()   # the host cannot say: no start
     put('dec-y', 'svc-prod', 'yes', 3)
     put(*left)

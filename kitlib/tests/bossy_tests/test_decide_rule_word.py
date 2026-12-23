@@ -324,7 +324,8 @@ GO_Q = [   # (gate, item, the kit's own question, other fields of the record)
     ('deploy', 'svc-prod,https://x.test/g/svc/-/merge_requests/5', 'Deploy svc-prod now: svc!5?', {}), ('deploy', 'svc-prod,svc-test', 'Deploy svc-prod, svc-test now?', {}), ('deploy', 'svc', 'Deploy svc-prod, svc-test now?', {}),
     ('deploy', 'eb-env-a', 'Change FEATURE_X=on on eb-env-a now?', {}), ('deploy', 'svc-prod', ' Deploy svc-prod now? ', {'options': [{'key': 'A', 'label': 'Yes', 'description': ''}, {'key': 'B', 'label': 'No', 'description': ''}]}),
     ('merge', 'web!7', 'Merge web!7 now?', {}), ('premerge', 'web!7,svc!5', 'Merge svc!5, web!7 now?', {}), ('rollback', 'svc-prod', 'Roll back svc-prod to 1a2b3c4 now?', {'commit': '1a2b3c4'}), ('rollback', 'svc-prod', 'Roll back svc-prod to v1.2.3 now?', {'commit': 'v1.2.3'}),
-    ('deploy', 'svc-prod', 'Deploy svc-prod at 1a2b3c4d now: svc!5?', {'commit': '1a2b3c4d', 'mrs': ['svc!5']}), ('merge', 'merge-bot!7', 'Merge merge-bot!7 now?', {})]
+    ('deploy', 'svc-prod', 'Deploy svc-prod at 1a2b3c4d now: svc!5?', {'commit': '1a2b3c4d', 'mrs': ['svc!5']}), ('merge', 'merge-bot!7', 'Merge merge-bot!7 now?', {}),
+    ('merge', 'https://h.test/a/web/-/merge_requests/7', 'Merge web!7 now?', {'mrs': ['a/web!7']}), ('merge', 'web!7', 'Merge web!7 now?', {'mrs': ['a/web!7']})]
 ASK_AGAIN = {   # what the reviews of the word lists let through or argued about, 2026-12-23: each is asked once more
     ('deploy', 'svc-prod'): """|Deploy it?|Deploy?|Deploy svc-prod?|Deploy svc-prod now|deploy it now?|Deploy web-prod now?|Deploy svc-test now?|Deploy svc-prod, svc-test now?|Deploy svc-prod now: svc!5?|Deploy svc-prod now? svc!5 follows later.
 Deploy svc-prod now?\nOnly after QA.|Hold on. Deploy svc-prod now?|Deploy svc-prod now, svc!5 at 18:00?|Deploy svc-prod now, svc!5 on Dec 26?|Deploy svc-prod now, svc!5 provided QA passes?|Deploy svc-prod now and park svc!5?|Deploy svc-prod now and unmerge svc!5?
@@ -359,6 +360,8 @@ def test_a_bare_yes_is_a_go_only_to_the_kits_own_question(kit_env, kit_conf, cap
                 assert [kind(gate, item, q, a) for a in ('yes', 'ok, go')] == ['unclear'] * 2 and kind(gate, item, q, say.get(gate, 'yes, merge')) == 'yes', (item, q)
     for k in ({'mrs': ['svc!5']}, {'commit': '1a2b3c4d'},{'mrs': ['!5']}, {'mrs': ['later']}, {'options': ['A: Yes — svc!5 tomorrow', 'B: No']}, {'options': ['A: Yes, tonight', 'B: Yes']}):   # what the record holds and the question does not say
         assert kind('deploy', 'svc-prod', 'Deploy svc-prod now?', **k) == 'unclear', k
+    for item, m in (('a/web!7', 'b/web!7'), ('https://h.test/a/web/-/merge_requests/7', 'b/web!7'), ('https://h.test/a/web/-/merge_requests/7', 'https://h2.test/a/web/-/merge_requests/7'), ('a/web!7', 'ba/web!7')):   # two MRs, one short name
+        assert kind('merge', item, 'Merge web!7 now?', mrs=[m]) == 'unclear' and not fixed_question({'gate': 'merge', 'item': item, 'mrs': [m]}), (item, m)
     ask = lambda **k: decide.decide('ask', agent='opsy-1', no_publish=True, **k)   # noqa: E731
     assert ask(gate='deploy', item='svc-prod', mrs=['svc!6,svc!5']) == 0
     did = re.search(r'DECISION (\S+) pending', capsys.readouterr().out).group(1)

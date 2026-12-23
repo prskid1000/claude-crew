@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-581 supervise"""
+Sections: L16-592 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -90,13 +90,24 @@ def _own_names(its):
     return {t for x in re.findall(r'[a-z0-9]+', its[0].lower()) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()
 
 
+def _two_mrs(raw):
+    """True when two of these MR refs share repo!n but are not one MR: another group or host (a/web!7, b/web!7); a ref that gives neither fits any."""
+    from crafty.lib import process_gates
+    seen = {}
+    for x in raw:
+        path = re.sub(rf'(?i)^https?://|/_git(?=/)|/{host.MR_SEG_RX}/\d+.*$|!\d+$', '', str(x).strip()).lower()
+        seen.setdefault(process_gates.pin_ref(x), []).append('/' + path)
+    return any(not a.endswith(b) and not b.endswith(a) for ps in seen.values() for a in ps for b in ps)
+
+
 def word_names(rec):
     """([deploy targets its item covers], [MR refs of its item and -Mrs]), sorted; None when one of its names is neither, or two MRs would read as one (a/web!7, b/web!7)."""
     from crafty.lib import process_gates
     rl, mrs = process_gates.rec_list(rec), [x for x in _ls(rec.get('mrs')) if x]
     refs = {process_gates.pin_ref(x) for x in [*rl['refs'], *mrs]}
     rest = [x for x in rl['list'] if process_gates.pin_ref(x) not in refs]
-    if [x for x in refs if not re.fullmatch(r'[\w.-]+!\d+', x)] or [l for l in (rl['refs'], [process_gates.pin_ref(x) for x in mrs]) if len(set(l)) < len(l)]:
+    if [x for x in refs if not re.fullmatch(r'[\w.-]+!\d+', x)] or [l for l in (rl['refs'], [process_gates.pin_ref(x) for x in mrs]) if len(set(l)) < len(l)] \
+            or _two_mrs([*(x for x in rl['list'] if process_gates.pin_ref(x) in refs), *mrs]):
         return None
     tgs = _uniq([str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')])
     hits = [[t for t in tgs if process_gates.deploy_covers(x, t)] for x in rest]
