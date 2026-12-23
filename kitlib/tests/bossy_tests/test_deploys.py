@@ -76,15 +76,18 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     cv = deploy_intest.config.value
     with monkeypatch.context() as mp:
         mp.setattr(deploy_intest, 'Child', _NA)
-        mp.setattr(deploy_intest.config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage', 'branch': 'stage', 'paths': ['web/**']}]}])
         mp.setattr(deploy_intest.config, 'value', lambda k, d=None, kit=None: [{'pathRegex': '^app/', 'targetRegex': '^app-', 'label': 'app env'}] if k == 'productTargets' else cv(k, d, kit))
-        for f, moved in (('app/x.ts', False), ('docs/x.md', True)):
+        app = [{'target': 'app-stage', 'branch': 'app', 'paths': ['app/src/**']}]   # the product has a row whose paths leave the file out: moves
+        for f, extra, moved, why in (('app/x.ts', [], False, 'not live on: app env'), ('docs/x.md', [], True, 'n/a on every test target'),
+                                     ('app/x.ts', app, True, 'n/a on every test target'), ('', [], False, 'not live on: any test env')):   # '': lookup failed, a row without paths
+            base = {'target': 'stage', 'branch': 'stage', **({'paths': ['web/**']} if f else {})}
+            mp.setattr(deploy_intest.config, 'repos', lambda kit=None, e=extra, b=base: [{'name': 'w', 'deploys': [b] + e}])
             for mod in (deploy_intest, deploys):
-                mp.setattr(mod, 'mr_changes', lambda c, f=f: {'changes': [{'new_path': f}]})
+                mp.setattr(mod, 'mr_changes', lambda c, f=f: {'changes': [{'new_path': f}]} if f else {})
             st['N1'] = 'promoted'
             deploy_intest.mark_in_test(apply=True, task=['N1'])
             o = capsys.readouterr().out
-            assert ('MARKED  N1' in o) == moved and ('w!96 n/a on every test target' in o if moved else 'w!96 not live on: app env' in o), o
+            assert ('MARKED  N1' in o) == moved and f'w!96 {why}' in o, o
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!4']))
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
     deploy_intest.mark_in_test(apply=True, task=['F1'])

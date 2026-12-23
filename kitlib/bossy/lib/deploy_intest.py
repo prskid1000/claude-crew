@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-455 intest"""
+Sections: L16-460 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -169,7 +169,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             rec_of[f"{_c(m)}|{x.get('target')}"] = 1
 
     def mr_paths(mr):
-        return [x.get('new_path') for x in _ls(mr_changes(_c(mr)).get('changes')) if isinstance(x, dict) and x.get('new_path')]
+        """The MR's new paths; None when the lookup failed or the list is cut (a cut list proves no path absent)."""
+        ch = mr_changes(_c(mr))
+        got = [x.get('new_path') for x in _ls(ch.get('changes')) if isinstance(x, dict) and x.get('new_path')]
+        return None if not got or ch.get('overflow') or len(got) >= 100 else got
 
     gone, tally, ready, held_out = [], {}, [], {}
 
@@ -322,8 +325,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             fed = [t for t in mr_deploy_targets(mr, repos) if t in [d['target'] for d in deps]] if (dm or pathy) else []
             tst = [r for r in rows if not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
             pts = mr_paths(mr) if not fed else []
-            prod = any(re.search(pt.get('pathRegex', ''), p) for pt in product_targets for p in pts)
-            # n/a everywhere is live only when no product target owns its files (no deploys[] row for that product = nothing built)
+            # n/a everywhere is live only when no product target without a deploys[] row here owns its files (unknown files: held)
+            prod = bool(product_targets) and (pts is None or any(re.search(pt.get('pathRegex', ''), p) and not any(re.search(pt.get('targetRegex', ''), d['target']) for d in deps)
+                                                                  for pt in product_targets for p in pts))
+            pts = pts or []
             if not fed and not ok and tst and not [r for r in tst if r.get('state') != 'N/A'] and not prod:
                 live.append(f'{mr} n/a on every test target')
                 continue
