@@ -18,7 +18,8 @@ segment (`STEP:` one segment of a long video: steps 3-4 for `-Segment <n>` only,
 ## Steps
 1. Read the given context (task text, testing doc, question, env / app type): it says what to look for. Task images:
    `crafty.py tracker images <task>`, comment files: `tracker files <task> -Save`.
-2. `pokey.py evidence index <link> -Agent <id>`; no unread keyframes -> already read: go to 5.
+2. `pokey.py evidence index <link> -Agent <id>`; header `screen text: <n> frames (vidy ...)` and no unread
+   keyframes -> already read: go to 5.
 3. `pokey.py evidence frames <key>`: read the unread keyframes in the batches it prints, segments in turn (kind segment:
    yours only). Over 3 segments, outside a workflow: `board msg` the coordinator `VIDY <link>: segments <2..n>`, read
    segment 1, end your turn; its answer says which are yours, then 5 on the merged index.
@@ -43,6 +44,7 @@ segment (`STEP:` one segment of a long video: steps 3-4 for `-Segment <n>` only,
 - **Exact text**, any app, UI or terminal, no app-specific rules: ids, amounts, dates, names, commands and error messages as
   written; unreadable -> `?`, never a guess.
 
-**Finish:** the `vidy` JSON (templates.md "Final reports"): `timeline` (`m:ss` action -> result) · `errors` (exact text,
-`m:ss`) · `proof` (claim -> frame path) · `gaps` (unread keyframes, unclear text, what the video lacks); last line the verify
-script's output (NOT APPLIED: the coordinator starts a kitty); learn `-Skill vidy`.
+**Finish:** the `vidy` JSON (templates.md "Final reports"): `answer` (one line) · `timeline` (`m:ss` action -> result) ·
+`steps` (to reproduce) · `errors` (exact text, `m:ss`) · `proof` (claim -> frame path) · `gaps` (unread
+keyframes, unclear text, what the video lacks); last line the verify script's output (NOT
+APPLIED: the coordinator starts a kitty); learn `-Skill vidy`.

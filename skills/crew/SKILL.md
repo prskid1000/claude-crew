@@ -10,8 +10,7 @@ description: "Load when: preloaded (crew agents). Not when: main session -> ROUT
 ## Start
 - `kitbag.py note inject --role <you>` (its `FLOW` line = today's step order), your skill, `bossy.py board join` (DUPLICATE:
   stop; CHECKPOINT: resume at its step).
-- **`STEP:` prompt:** exactly that step, its output returned; no Start, no report shape. Never end the turn on a running
-  command: foreground slices (`guard.fgTimeoutMaxSec`) to a final state.
+- **`STEP:` prompt:** exactly that step, its output returned; no Start, no report shape.
 
 ## Budget and handoff
 Each step ends with `crafty.py checkpoint -Agent <id> -Run <run> -Step <step> [-Evidence <sha|url|result>]`, `board beat`. A
@@ -30,13 +29,14 @@ Each step ends with `crafty.py checkpoint -Agent <id> -Run <run> -Step <step> [-
 - Your Character shapes tone, never a rule.
 
 ## Files and waits
-- **Reads:** a log from the last line seen; a kit script is run, never read whole; a WebFetch prompt names one section; JSON:
-  exit code, then `kitbag.py shape`.
+- **File inspection:** a log from the last line seen; a kit script is run, never read whole; a WebFetch prompt names one
+  section; JSON: exit code, then `kitbag.py shape`.
 - **Resources:** lease only what your item declares; release when done.
 - **Waits:** first every step that needs no result. Over 30 s: Bash `run_in_background: true`, end your turn; its exit or a
   message wakes you. Kit wait verbs take `-Agent <you>`, and `-MaxMinutes 55`: `crafty.py pipes | tracker wait`, `bossy.py
-  decide wait | land wait | wake wait`. None fits: the command the guard prints, plus `learn`. An agent or a time: `board
-  msg`, end your turn. A second timeout: tell the coordinator.
+  decide wait | land wait | wake wait`; `envy.py wait -Id <request> -Wait 55`. None fits: the command the guard prints, plus
+  `learn`. An agent or a time: `board msg`, end your turn. A second timeout: tell the coordinator. A `STEP:` prompt: never
+  end the turn on a running command, foreground slices (`guard.fgTimeoutMaxSec`) to a final state.
 
 ## Learn and end
 - `bossy.py learn -Skill <skill> -Kind <kind> -Text "<what + fix>"`: a surprise, failure, sink or win; a person's habit only

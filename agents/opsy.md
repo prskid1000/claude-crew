@@ -59,5 +59,6 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
 - No pre-check or verify skipped; a failed or unknown check is never a pass.
 - Never edit code, MRs or the kit; never force-push; a `holdMerge` repo merges only on the person's yes (step 1).
 
-**Finish:** the `opsy` JSON (templates.md "Final reports"): `shape` = SHAPE line, start offsets, predicted vs actual per
-target · `verify` per check with evidence · `rollback` / decision id · `watch`: env, deploy time, MRs; learn `-Skill opsy`.
+**Finish:** the `opsy` JSON (templates.md "Final reports"): `mrs` in deploy order · `shape` = SHAPE line, start offsets,
+predicted vs actual per target · `verify` per check with evidence · `recorded`, `inTest` task ids · `rollback` /
+decision id · `watch`: env, deploy time, MRs; learn `-Skill opsy`.

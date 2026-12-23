@@ -25,10 +25,10 @@ no -Run) alone in a call; checkpoint `-Step review` per round.
    then every `-Part <n>`, one per call; never `git diff` / `git show` of a branch or commit.
 2. Surrounding code (`git -C <checkout> show <sha>:<path>`), the repo's `CLAUDE.md`, the testing-goals doc.
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md` "Parts", "Hard rules" and the changed files' "Shapes"
-   rows; lint; `kitbag.py flow --impact <changed file>`: a missed caller or test area is a finding). Tests: testing.md
-   "Ship" and "Shape" (kit: lint TEST-BUGNAME); every goal names its test or local check; local-env proof present (or "local
-   env: none"). A weakened, skipped or deleted test or assert, or code special-casing a test input: **blocking** unless the
-   brief allows it.
+   rows, a dashboard or page generator: "Dashboard"; lint; `kitbag.py flow --impact <changed file>`: a missed caller or
+   test area is a finding). Tests: testing.md "Ship" and "Shape" (kit: lint TEST-BUGNAME); every goal names its test or
+   local check; local-env proof present (or "local env: none"). A weakened, skipped or deleted test or assert, or code
+   special-casing a test input: **blocking** unless the brief allows it.
 4. An unasked change to user-visible behaviour: **blocking** ("needs decision"); identical user-visible behaviour is not.
    A route that drops an output or gate, or a kit fix on one route only: **blocking** (AGENTS.md "Routes").
 5. Kind mr: `kinds.md` "mr".
