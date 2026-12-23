@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-965 private files ·
-  L968-1003 full-tests"""
+Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-967 private files ·
+  L970-1005 full-tests"""
 import os
 import re
 
@@ -878,7 +878,7 @@ def _claude_start(text):
                 if not re.search(r'claude|crafty\.py', bare(x)):
                     continue
                 y = re.sub(r"""(?<![<\w])\d*<\s*(?:"[^"]*"|'[^']*'|[^\s<]+)""", ' ', _no_targets(x))
-                y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)|^\s*\$[\w:]+\s*=\s*|^\s*(?:[\d*/,-]+\s+){5}', ' ', y).lstrip('({! ')
+                y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)|^\s*\$[\w:]+\s*=(?!\s*["\x27][^"\x27]*["\x27]\s*$)\s*|^\s*(?:[\d*/,-]+\s+){5}', ' ', y).lstrip('({! ')
                 W, wrapped, k = [w for w in _words(y) if w], False, 0
                 while k < len(W) and (W[k].lower() in _CL_SKIP or re.match(r'\w+\+?=', W[k]) or wrapped and re.match(r'-|\d+(?:\.\d+)?[smhd]?$', W[k])):
                     k += 1 + (wrapped and bool(re.fullmatch(r'-[ugCkn]', W[k])))   # a flag's value
@@ -889,6 +889,8 @@ def _claude_start(text):
                 if _kit_client(W):
                     return ' '.join(W[-4:])[:80]
                 prog = re.sub(r'(?i)\.(?:exe|cmd|bat)$', '', re.split(r'[\\/]', W[0])[-1]).lower()
+                if prog == 'sch''tasks' and not any(re.fullmatch(r'(?i)/{1,2}(?:create|change|run)', w) for w in W):
+                    continue   # a look at a task, or its end
                 quoted = [(_words(m.group(0)) or [''])[0] for m in re.finditer(_g('QUOTED_RX'), x)]
                 fed = any(_PRIV_SHELL.search(w := (_words(s) or [''])[0]) or w in ('at', 'crontab') for s in st[i + 1:])   # a later stage runs what it prints
                 if re.fullmatch(r'python[\d.]*|py|node|perl|ruby', prog):
@@ -910,7 +912,7 @@ def _claude_start(text):
                     continue
                 if W and (prog in _CL_RUN or fed) or prog in ('npx', 'npm'):
                     todo += [(q, deep + 1) for q in quoted if 'claude' in bare(q) and re.search(r'\s', q)]
-                if any(w.lower() in ('-t', 'where', 'which', 'pgrep', 'systemctl') and _claude_word(W[-1]) for w in W[:-1]):
+                if any((w.lower() in ('where', 'which', 'pgrep', 'systemctl') or w == '-t' and prog == 'tmux') and _claude_word(W[-1]) for w in W[:-1]):
                     continue   # a session or service named claude
                 for j, w in enumerate(W):
                     kind = _claude_word(w.split('=', 1)[1] if prog == 'alias' and '=' in w else w)

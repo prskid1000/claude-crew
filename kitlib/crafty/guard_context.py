@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-353 read · L356-411 sql · L414-569 search · L572-739 index
+Sections: L13-357 read · L360-415 sql · L418-573 search · L576-743 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
