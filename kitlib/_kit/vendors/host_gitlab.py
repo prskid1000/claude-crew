@@ -1,7 +1,7 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-179 ci · L182-411 tracker
+Sections: L13-37 glab · L40-110 git-host · L113-179 ci · L182-424 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
@@ -333,6 +333,18 @@ def _image(a, v):
     return get(url, a.get('file'), {'Authorization': f'Bearer {tk}'} if tk else {}, f'^{re.escape(gh)}$')
 
 
+def _files(a, v):
+    """Uploads (no per-issue list; the uploads API is project-wide, Maintainer): /uploads/<secret>/<file> links in the description
+    and notes, relative to the project; /-/project/<id>/uploads/... (full_path) to the host -> [{name, url, comment}]."""
+    j = tr_gl('GET', tr_gl_path(a['id'])) or {}
+    pu = re.sub(r'/-/issues/\d+$', '', _s(j.get('web_url'))) or f"https://{host.git_host()}/{tracker.tr_ref(a['id'])[0]}"
+    hu = (re.match(r'^https?://[^/]+', pu) or [''])[0]
+    rx = r'\[([^\]]*)\]\(((?:https?://[^)\s]*?)?(?:/-/project/\d+)?/uploads/[0-9a-f]{32}/[^)\s]+)\)'
+    texts = [('', _s(j.get('description')))] + [(_s(c.get('id')), _s(c.get('text'))) for c in _comments(a, v)]
+    return [{'name': m[1], 'url': m[2] if '://' in m[2] else (hu if m[2].startswith('/-/project/') else pu) + m[2], 'comment': cid}
+            for cid, t in texts for m in re.finditer(rx, t)]
+
+
 def _list_issues(a, v):
     q = 'state=closed' if tracker.tr_is_closed(a.get('status')) else f"state=opened&labels={urllib.parse.quote(_lp() + _s(a.get('status')), safe='')}"
     rows = _list(tr_gl('GET', f'projects/{urllib.parse.quote(tracker.tr_repo_of(a.get("list")), safe="")}/issues?{q}&per_page=100'))
@@ -402,6 +414,7 @@ adapters.register('tracker', 'gitlab', {
     'move': _move,
     'attach': lambda a, v: tracker.tr_attach_text(a),
     'image': _image,
+    'files': _files,
     'list': _list_issues,
     'dependencies': _deps,
     'labels': lambda a, v: tr_gl('PUT', tr_gl_path(a['id']), {'add_labels': ','.join(_s(x) for x in _list(a.get('add'))), 'remove_labels': ','.join(_s(x) for x in _list(a.get('remove')))}) and None,

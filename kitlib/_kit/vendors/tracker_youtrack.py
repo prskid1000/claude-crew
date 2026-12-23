@@ -1,6 +1,6 @@
 """tracker-youtrack (_kit/vendors/tracker_youtrack.py): YouTrack REST /api (tracker.type youtrack; YOUTRACK_URL +
 YOUTRACK_TOKEN); fields State / Assignee; changes by commands; list = project short name.
-Sections: L17-51 rest · L54-242 tracker
+Sections: L17-51 rest · L54-262 tracker
 Usage: imported by _kit.tracker.init when tracker.type is youtrack (registers itself). Exit codes: none (library)."""
 import os, re, time
 from urllib.parse import quote
@@ -177,6 +177,26 @@ def attach(a, v=''):
     return [x for x in (f"attached {a.get('leaf')} to {a['id']}", note) if x is not None]
 
 
+def files(a, v=''):
+    """The issue's attachments (comment ones carry comment.id) -> [{name, url, comment}]."""
+    rows = yt('GET', f"issues/{a['id']}/attachments?fields=name,url,comment(id)&$top=500") or []
+    return [{'name': str(x.get('name') or ''), 'url': _abs(x['url']), 'comment': str((x.get('comment') or {}).get('id') or '')}
+            for x in rows if isinstance(x, dict) and x.get('url')]
+
+
+def _abs(u):
+    """A file url is root-relative and holds any context path (/youtrack/api/files/...): the YOUTRACK_URL host joins it."""
+    from urllib.parse import urlparse
+    b = urlparse(R.base('YOUTRACK_URL'))
+    return f'{b.scheme}://{b.netloc}{u}' if str(u).startswith('/') else str(u)
+
+
+def assign(a, v=''):
+    """tracker update -Assignee: the 'for <login>' command (as create); an unknown login fails the command."""
+    cmd(a['id'], f"for {a['assignee']}")
+    return f"assigned {a['id']}"
+
+
 def list_(a, v=''):
     """Query YouTrack issues matching optional project and State name."""
     q = quote(f"{'project: {' + a['list'] + '} ' if a.get('list') else ''}State: {{{a.get('status')}}}", safe='')
@@ -227,9 +247,9 @@ def image(a, v=''):
         return {'why': 'dry run'}
     from urllib.parse import urlparse
     from ..os_ import auth
-    b, u = os.environ.get('YOUTRACK_URL', ''), str(a.get('url') or '')
+    b = os.environ.get('YOUTRACK_URL', '')
     yh = '^' + re.escape(urlparse(b).netloc) + '$' if b.startswith('https://') else '^$'
-    return R.image_file('youtrack', R.base('YOUTRACK_URL') + u if u.startswith('/') else u, a.get('file'),
+    return R.image_file('youtrack', _abs(a.get('url') or ''), a.get('file'),
                         dict(auth('YOUTRACK_TOKEN')) if os.environ.get('YOUTRACK_TOKEN') else {}, yh)
 
 
@@ -238,5 +258,5 @@ adapters.register('tracker', 'youtrack', {
     'url': lambda a, v='': f"{R.base('YOUTRACK_URL')}/issue/{a['id']}",
     'view': view, 'status': status, 'statuses': statuses, 'dependencies': dependencies, 'labels': labels, 'comment': comment, 'comments': comments,
     'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'move': move,
-    'attach': attach, 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
+    'attach': attach, 'files': files, 'assign': assign, 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
 })

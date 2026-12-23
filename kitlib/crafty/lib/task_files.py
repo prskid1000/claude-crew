@@ -1,6 +1,6 @@
 """Task text gaps, track lines, kit key ids, task order and linked files (moved from task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-239 order · L242-403 files"""
+Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-239 order · L242-407 files"""
 import contextlib, io, os, re
 import os.path as osp
 
@@ -372,14 +372,18 @@ FILE_LINK = r'\[([^\]]*)\]\((https?://(?:[^)\s]*/(?:uploads|user-attachments/(?:
 
 
 def tracker_files(id, save=False):
-    """tracker files <task> [-Save]: comment attachments (the adapter's files verb; fallback: links in comment text) -> [{name, url, comment}],
-    -Save: each into evidence/<task>/<task>-file-<n>-<name> (+ file / why; a sign-in page is never kept)."""
+    """tracker files <task> [-Save]: attachments (the adapter's files verb; it fails or lists none: upload links in the description
+    and comment text) -> [{name, url, comment}], -Save: each into evidence/<task>/<task>-file-<n>-<name> (+ file / why; a sign-in page is never kept)."""
     from _kit.paths import slug
+    rows = []
     if tracker.tr_can('files'):
-        rows = [_d(r) for r in tracker.tr_a('files', {'id': id}) or []]
-    else:
-        rows = [{'name': m.group(1), 'url': m.group(2), 'comment': _s(c.get('id'))} for c in map(_d, tracker.get_comments(id) or [])
-                for m in re.finditer(FILE_LINK, _s(c.get('text')))]
+        try:
+            rows = [_d(r) for r in tracker.tr_a('files', {'id': id}) or []]
+        except Exception as e:   # a token without the attachment scope: the text links still list
+            _warn(f'tracker files: {tracker.TYPE} attachment list failed ({e}); upload links in the text only')
+    if not rows:
+        texts = [{'id': '', 'text': _d(tracker.get_task(id)).get('description')}] + list(map(_d, tracker.get_comments(id) or []))
+        rows = [{'name': m.group(1), 'url': m.group(2), 'comment': _s(c.get('id'))} for c in texts for m in re.finditer(FILE_LINK, _s(c.get('text')))]
     if not save:
         return rows
     d = osp.join(kit_path('evidence'), slug(id))
