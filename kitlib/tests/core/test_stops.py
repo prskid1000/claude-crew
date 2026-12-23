@@ -291,6 +291,11 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
         assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, at
         assert ('NOT CHECKED web' in capsys.readouterr().out) is not held   # it went by dates: it says so
     assert not deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'stg'}) and 'NOT CHECKED' not in capsys.readouterr().out   # that head changes none of its files
+    for ran, held in ((c7, False), (git(w, 'rev-parse', 'main~2').stdout.strip(), True), ('f' * 40, True)):   # the target says what it runs: that counts, whatever the dates say (a rebuilt branch, a merge pushed late)
+        monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z', 'commit': ran})
+        assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, ran
+        assert 'NOT CHECKED' not in capsys.readouterr().out
+    monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z'})
     mr['merged_at'] = '2099-02-01T00:00:00Z'   # merged after that deploy, its commit dated before it
     assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})
     ff = dict(state='merged', sha=c7, diff_refs={'base_sha': git(w, 'rev-parse', 'main~2').stdout.strip()})
@@ -396,6 +401,24 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     part = on('h', 'base', 'f', '\n'.join(['TOP', *lines[1:-1], 'END']))   # live, one of its two edits taken back there; the head puts it in again
     on('h', '', 'f', '\n'.join([*lines[:-1], 'END'])), do('branch', 'hl'), do('revert', '--no-edit', 'HEAD')
     assert held('h', 'hl', squash_commit_sha=part)
+
+    mine = on('q', 'base', 'f', '\n'.join(['if a {', '  x', '}', *lines[3:]]))   # live by merge, reverted there; then its revert is reverted with one of its lines edited again
+    do('revert', '--no-edit', 'HEAD'), do('branch', 'ql'), do('branch', 'qo'), do('revert', '--no-edit', 'HEAD')
+    on('q', '', 'f', '\n'.join(['if a {', '  x2', '}', *lines[3:]]))
+    assert 'its commit is in' in held('q', 'ql', squash_commit_sha=mine)
+    on('q', '', 'f', '\n'.join(['if b {', '  y', '}', *lines[3:]]))
+    assert held('q', 'ql', squash_commit_sha=mine)   # each line of it edited: the lines it took out go again
+    on('qo', '', 'f', '\n'.join([*lines[:9], 'if b {', '  y', '}', *lines[9:]]))
+    assert not held('qo', 'ql', squash_commit_sha=mine)   # another block in its file: they share only a brace
+
+    new = on('n', 'base', 'n1', '\n'.join(f'n {i}' for i in range(9)))   # a hand squash of the new file and its later rename: only its own line knows the new name
+    do('mv', 'n1', 'n2'), do('commit', '-q', '-m', 'n2'), do('update-ref', 'refs/remotes/origin/nline', 'n')
+    on('xn', 'x'), do('cherry-pick', new, 'n'), on('xs', 'x'), do('merge', '-q', '--squash', 'xn'), do('commit', '-q', '-m', 'all')
+    assert 'changes n2' in held('xs', 'x', squash_commit_sha=new, target_branch='nline')
+    do('checkout', '-q', '-b', 'o', 'base'), do('mv', 'f', 'g'), do('commit', '-q', '-m', 'g')   # its file was renamed before it; the deploy branch still has the old name
+    late = on('o', '', 'g', '\n'.join(['TOP', *lines[1:]]))
+    on('xo', 'x'), do('cherry-pick', late)
+    assert 'changes f' in held('xo', 'x', squash_commit_sha=late) and not held('xl', 'x', squash_commit_sha=late)
 
     do('checkout', '-q', '-b', 'k', 'base'), do('rm', '-q', 'f'), (tmp_path / 'web' / 'two').write_text('one', encoding='utf-8'), do('add', '-A'), do('commit', '-q', '-m', 'k')
     gone = on('k', '')   # it deletes f; live by pick, a later pick changed its other file

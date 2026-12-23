@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-719 kinds · L722-1116 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-720 kinds · L723-1117 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -537,16 +537,17 @@ def _ssh_deploy(a, v):
 
 
 def _ssh_last(a, v):
-    """The host's own record: ssh.shaFile's write time, else when the host checkout's HEAD last moved (reflog)."""
+    """The host's own record: ssh.shaFile's write time and commit, else when the host checkout's HEAD last moved (reflog) and to which commit ('' = it does not say)."""
     s = _g(a['d'], 'ssh') or {}
     su = 'sudo -n ' if ssh_sudo(s) else ''
     c = (f"{su}stat -c %Y {sq(s['shaFile'])} 2>/dev/null || " if _g(s, 'shaFile') else '') + \
-        f"git -C {sq(_s(_g(s, 'repoDir')).rstrip('/'))} log -g -1 --date=unix --format=%gd HEAD 2>/dev/null"
-    o = ' '.join(bounded_ssh(_ssh_opts(s, ssh_key(s)) + [c], int(param('deploy.sshTimeoutSec'))))
-    n = re.search(r'\b\d{9,11}\b', o)
+        f"git -C {sq(_s(_g(s, 'repoDir')).rstrip('/'))} log -g -1 --date=unix --format=%gd HEAD 2>/dev/null; echo KIT_SHA=$(" + \
+        (f"{su}cat {sq(s['shaFile'])} 2>/dev/null | head -c 64" if _g(s, 'shaFile') else f"git -C {sq(_s(_g(s, 'repoDir')).rstrip('/'))} rev-parse HEAD 2>/dev/null") + ')'   # a set shaFile that gives none: no guess from HEAD
+    o, _, sha = ' '.join(bounded_ssh(_ssh_opts(s, ssh_key(s)) + [c], int(param('deploy.sshTimeoutSec')))).partition('KIT_SHA=')
+    n, sha = re.search(r'\b\d{9,11}\b', o), re.search(r'\b[0-9a-f]{7,40}\b', sha)
     if not n:
         return None
-    return {'at': datetime.datetime.fromtimestamp(int(n.group(0))).astimezone(),
+    return {'at': datetime.datetime.fromtimestamp(int(n.group(0))).astimezone(), 'commit': sha.group(0) if sha else '',
             'source': f"ssh {_s(_g(s, 'host'))} {'HEAD moved' if 'HEAD@' in o else _s(_g(s, 'shaFile'))}"}
 
 

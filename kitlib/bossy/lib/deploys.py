@@ -416,7 +416,7 @@ def _stopped_in(r, d):
     """'' or why this row waits: its head holds a merged MR of stopped work that the target's last deploy did not."""
     if not stops.stops():
         return ''
-    from bossy.lib.deploy_merge import stopped_inside
+    from bossy.lib.deploy_merge import _rev, stopped_inside
     from pokey.lib import deployed
     if r.get('checkout'):   # a deploy ships the remote's head, not the last fetched one
         if util.git('fetch', '-q', 'origin', cwd=r['checkout']).code:
@@ -426,9 +426,10 @@ def _stopped_in(r, d):
     except Exception:
         ld = None
     head, last = str(deployed._head(r, d) or ''), util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
-    live = util.git('rev-list', '-1', '--first-parent', f'--before={last.isoformat()}', head, cwd=r['checkout']).out.strip() if last and head else ''   # what this branch held at the last deploy
+    ran = str(ld.get('commit') or '') if isinstance(ld, dict) else ''   # the commit the target says it runs; one this checkout lacks: nothing is known to be live
+    live = _rev(r['checkout'], ran) if ran and head else util.git('rev-list', '-1', '--first-parent', f'--before={last.isoformat()}', head, cwd=r['checkout']).out.strip() if last and head else ''   # else a guess: what this branch held at the last deploy
     why = stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, live, since=last)
-    if last and not why and stopped_inside(r.get('checkout') or '.', str(r.get('name')), head):   # passed by dates only: the target does not say which commit it runs
+    if last and not ran and not why and stopped_inside(r.get('checkout') or '.', str(r.get('name')), head):   # passed by dates only: the target does not say which commit it runs
         print(f"NOT CHECKED {r.get('name')} -> {d.get('target')}: a stop is open; if the deploy branch was rebuilt, or a merge pushed late, since the last deploy ({last:%Y-%m-%d %H:%M}), stopped work may be in this deploy: compare by hand")
     return why
 

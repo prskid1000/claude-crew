@@ -231,6 +231,22 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)
 
 
+def test_ssh_last_deploy_names_the_commit_the_host_runs(monkeypatch):
+    """shaFile's commit, else the checkout's HEAD; '' when a set shaFile holds none (never a guess from HEAD), and its digits are no time."""
+    from pokey.lib import deployed
+    sent, says = [], []
+    monkeypatch.setattr(deployed, 'bounded_ssh', lambda args, sec: sent.append(args[-1]) or says)
+    monkeypatch.setattr(deployed, 'ssh_key', lambda s: '')
+    for conf, said, want in (({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA=' + 'a' * 40], 'a' * 40), ({}, ['HEAD@{1796122800}', 'KIT_SHA=1234567890'], '1234567890'),
+                             ({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA='], ''), ({'shaFile': '/srv/.sha'}, ['1796122800', 'KIT_SHA=v1.2'], '')):
+        says[:] = said
+        got = deployed._ssh_last({'d': {'ssh': {'host': 'h', 'repoDir': '/srv', **conf}}}, '')
+        assert got['commit'] == want and int(got['at'].timestamp()) == 1796122800, said
+        assert ('rev-parse HEAD' in sent[-1]) is not bool(conf), sent[-1]
+    says[:] = ['KIT_SHA=1796122800']
+    assert deployed._ssh_last({'d': {'ssh': {'host': 'h', 'repoDir': '/srv'}}}, '') is None   # no time: no last deploy
+
+
 def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys):
     """deploy run: the intent (word, target, commit) is on disk before the start and gone at the end; a live run or a cut one that went out,
     or may have, refuses a second start; deploy request: a run's MRs are stored once."""

@@ -134,6 +134,11 @@ def _row(c, names=(), claim=False):
     return process_gates.deploy_row(c['decision'], str(c['rc'].get('name') or osp.basename(c['repo'])), c['env_name'], c['to'], names, claim, state)
 
 
+def _unquoted(n):
+    """A file name as git prints it ("\\305\\274.txt": core.quotepath) -> the name itself."""
+    return n if n[:1] != '"' else n[1:-1].encode('latin-1', 'backslashreplace').decode('unicode_escape').encode('latin-1', 'replace').decode('utf-8', 'replace')
+
+
 def stopped_inside(repo, name, head, live='', since=None):
     """'' or why this deploy waits: its head holds a merged MR of stopped work that is not live yet, or changes one of that MR's files (live: the commit there now; since: the last deploy's time).
     Files, never patches or messages: a pick, a squash or a revert hides a commit, but work that ships changes its files. What git or the host cannot show waits too."""
@@ -156,12 +161,36 @@ def stopped_inside(repo, name, head, live='', since=None):
         part = (files(tip, r[0]) or set()) - set(r[1:]) if r else set()   # some of its lines were taken back: putting them in again is clean and changes the file
         return (set() if own is None or back is None else own - back) | part
 
-    def moved(own, *spans):   # own plus the names later commits gave its files; by commit: two trees would pair any two files that look alike
+    def moved(own, *spans, back=False):   # own plus the names later commits gave its files (back: the names from before); by commit: two trees would pair any two files that look alike
         for a, b in spans:
-            for x in (out('log', '--reverse', '--format=', '--name-status', '--find-renames', '--diff-filter=R', f'{a}..{b}') or '').splitlines():
-                old, new = x.split('\t')[1:]
+            for x in (out('log', *([] if back else ['--reverse']), '--format=', '--name-status', '--find-renames', '--diff-filter=R', f'{a}..{b}') or '').splitlines():
+                old, new = x.split('\t')[1:][::-1 if back else 1]
                 own = own | {new} if old in own else own
         return own
+
+    def net(a, b, fs):   # line -> how many more of it the files fs hold in b than in a, all files together (a renamed one adds nothing); None: git cannot say
+        n, fs = collections.Counter(), sorted(_unquoted(f) for f in fs)
+        for i in range(0, len(fs), 100):
+            r = util.git('--literal-pathspecs', 'diff', '-U0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--ignore-submodules=none',
+                         a, b, '--', *fs[i:i + 100], cwd=repo)
+            if not _ok(r):
+                return None
+            body = False
+            for x in r.out.split('\n'):
+                body = x.startswith('@@') or body and not x.startswith('diff --git ')
+                if body and x[:1] in ('+', '-'):
+                    n[x[1:].rstrip('\r')] += 1 if x[0] == '+' else -1
+        return n
+
+    def again(base, c, tip):   # the head puts in a line of base..c that tip lacks, or takes out one that c took out and tip has: that change comes back, in part or edited
+        fs = moved(files(base, c) or set(), (base, tip), (tip, head))
+        if not fs & (files(tip, head) or set()):
+            return False
+        did, lacks, does = net(base, c, fs), net(tip, c, fs), net(tip, head, fs)
+        if None in (did, lacks, does):
+            return True
+        own = {x for x, n in did.items() if n}
+        return any(did[x] * lacks[x] > 0 and did[x] * does[x] > 0 for x in {x for x in own if re.search(r'\w', x)} or own)   # a brace or a blank line is anybody's, unless the change has nothing else
     names = lambda t: set((out('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:
@@ -183,12 +212,14 @@ def stopped_inside(repo, name, head, live='', since=None):
                 continue
             one = sha == sq or mc and mc != str(g.get('sha') or '') and len((out('rev-list', '--parents', '-n', '1', mc) or '').split()) > 2   # a squash or a merge commit: its first parent is the line it landed on
             base = f'{sha}^1' if sha and one else str((g.get('diff_refs') or {}).get('base_sha') or '') or (f"{mc}~{g['commits']}" if mc and g.get('commits') else '')   # a rebase merge: as many commits as the MR had
-            if was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and there(base, sha, head) and undone(base, sha, was) & (files(was, head) or set())):
+            if was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and (there(base, sha, head) and undone(base, sha, was) & (files(was, head) or set()) or again(base, sha, was))):
                 continue   # live; in its history but undone in its files: reverted there, so a head that changes them back brings it back
             hit, inside = None, bool(sha and head and has(sha, head))   # None: unknown
             if head and base:
                 low = was or out('merge-base', head, base)   # nothing known to be live: all since the head left the MR's line
                 own, ships = files(base, sha), files(low, head) if low else None
+                if own and ships:   # its files under any name: those its own line gave them later (a squash of it and a rename), and those from before (this branch still has the old one)
+                    own = own | moved(own, (sha, f"origin/{g.get('target_branch')}")) | moved(own, (low, base), back=True)
                 hit = None if own is None or ships is None else sorted(moved(own, (base, low), (low, head)) & ships)
                 if hit == [] and not (inside and any(not moved({f}, (base, head)) & names(head) for f in own & names(sha) - names(head))):   # in the head, but a file of it is there under no name git followed: it waits
                     continue
