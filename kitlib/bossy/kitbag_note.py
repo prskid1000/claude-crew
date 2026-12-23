@@ -8,7 +8,7 @@
          [--load cue --cues '<regex>,!<regex>,task:<regex>'] [--short "<step-0 line>"]
          [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; values compared as text,
           booleans true|false; * = set; <list>[].<field>: any row's value; a key set nowhere or unreadable: loads)]
-  python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key> --n <rows>]   # find <words>: best 20 rows (--n 0: all)
+  python -X utf8 kitlib/bossy/kitbag.py note find [<words>] | list [--count | --retired]   [--role --level --kind --load --new --all --when <key> --n <rows>]   # find <words>: best 10 rows (--n 0: all)
   python -X utf8 kitlib/bossy/kitbag.py note show <id> [--level <l>] · bump <id> · retire <id> --why "<why>" [--source owner] · promote <id> --to <level> [--level <from>]
   python -X utf8 kitlib/bossy/kitbag.py note tidy [--apply] [--days <n>]   # /learny: MERGE duplicates, list SIMILAR, EXPIRE notes unused <n> days (default 90,
          once shown-tracking covers them); never a protected, rule or decision note

@@ -11,7 +11,7 @@ LINE_MAX = 2000   # param-ok: a longer line (minified, data) is cut with its len
 def short_heads(text):
     """Each file's header without what its `diff --git` line already says: blob ids, the --- / +++ paths, the similarity."""
     def cut(m):
-        return re.sub(r'(?m)^(?:index |similarity index |--- |\+\+\+ ).*\n', '', m[0])
+        return re.sub(r'(?m)^(?:index [0-9a-f.]+(?: 100644)?\r?|(?:similarity index |--- |\+\+\+ ).*)\n', '', m[0])   # another mode (a link, an executable) stays
     return re.sub(r'(?m)^diff --git .*\n(?:(?!@@|diff --git ).*\n)*', cut, text)
 
 
@@ -72,6 +72,6 @@ def diff(*, repo='', head='', base='', path='', part: int = 0):
         return 0
     print(f"{len({f[0] for p in parts for f in p})} file(s) in {len(parts)} part(s); read each with -Part <n>")
     for n, p in enumerate(parts, 1):
-        print(f'{n}: ' + ', '.join(f"{name} +{sum(x[:1] == '+' and x[:4] != '+++ ' for x in ls)} -{sum(x[:1] == '-' and x[:4] != '--- ' for x in ls)}"
+        print(f'{n}: ' + ', '.join(f"{name} +{sum(x[:1] == '+' for x in ls)} -{sum(x[:1] == '-' for x in ls)}"
                                    + (f' (from line {a})' if a > 1 else '') for name, a, _, ls in p))
     return 0
