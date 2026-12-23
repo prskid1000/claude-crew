@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-450 base tools · L453-773 small reads · L776-1212 check"""
+Sections: L17-55 edits · L58-450 base tools · L453-773 small reads · L776-1209 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -804,7 +804,8 @@ def check_base_tools(a, verb=None):
             fg = _wf_wait()
             use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'
             eg = f"Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat"
-        msg = f'kit guard: {what}: use {use}, e.g. {eg} (base-tool {cls})'
+        what = '' if eg.startswith(f'{use} ') and cls in ('read', 'grep', 'glob') and ' (a symbol: ' not in what else f'{what}: '   # the call says it
+        msg = f'kit guard: {what}use {use}, e.g. {eg} (base-tool {cls})'
         if mode == 'warn':
             notes.append(msg)
         else:
@@ -854,8 +855,7 @@ def check_base_tools(a, verb=None):
     lp = re.search(loop_rx, loop_src)
     if not wf and lp and (not bg and not _short_call(loop_src, ti, lp.start()) or _wait_verb(loop_src)):   # G1: a poll loop
         say('monitor', 'a poll loop (while / until + sleep)' + ('' if bg else ' in the foreground'), 'one background wait',
-            f'{_wait_verb(loop_src) or "the command itself"} with run_in_background true and no loop, then end your turn: its exit wakes you'
-            " (no verb for it: timeout 3300 bash -c 'until <check>; do sleep 20; done' in the background; skills/crew/SKILL.md \"Waits\")")
+            f"{_wait_verb(loop_src) or 'timeout 3300 bash -c ' + chr(39) + 'until <check>; do sleep 20; done' + chr(39)} with run_in_background true, then end your turn")
     elif wf and not bg and re.search(loop_rx, loop_txt):   # a workflow step: bare loops only (its bounded slice is a quoted bash -c)
         say('monitor', 'a poll loop (while / until + sleep) in the foreground', 'a bounded foreground slice',
             f"Bash timeout {_wf_wait()} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat")
@@ -868,7 +868,7 @@ def check_base_tools(a, verb=None):
             notes.append(f'kit guard: {long_.group(0).strip()} runs for minutes: started in the background; end your turn, its exit wakes you (base-tool monitor)')
         else:
             say('monitor', f'{long_.group(0).strip()} runs for minutes in the foreground', 'one background command',
-                'the same call with run_in_background true and no timeout, then end your turn: its exit wakes you')
+                'the same call with run_in_background true and no timeout, then end your turn')
     sts = split_shell_statements(body, tool)
     seg_n, any_kit, slept = 0, False, 0.0
     kr = os.path.abspath(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
@@ -960,11 +960,10 @@ def check_base_tools(a, verb=None):
                 slept += sec or 0   # the call's total: one bounded wait
                 if sec is not None and sec > _int('guard.sleepMaxSec') and not (slept <= _wf_wait() and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
                     say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", 'a background wait',
-                        'the kit wait verb or the command itself with run_in_background true, then end your turn: its exit wakes you (skills/crew/SKILL.md "Waits")')
+                        'the kit wait verb or the command itself with run_in_background true, then end your turn')
                 if p['timeout'] > _int('guard.fgTimeoutMaxSec') and not cap_wait():
                     say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
-                        'a background wait', f"timeout {_int('guard.fgTimeoutMaxSec')} (the cap, not a lower guess), or the same call with run_in_background "
-                        'true and no shell timeout, then end your turn: its exit wakes you')
+                        'a background wait', f"timeout {_int('guard.fgTimeoutMaxSec')}, or the same call with run_in_background true and no shell timeout, then end your turn")
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
                         or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
                     say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
@@ -1105,12 +1104,10 @@ def check_base_tools(a, verb=None):
     tv = ti.get('timeout')
     if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit and not cap_wait():
         say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', 'run_in_background',
-            f'timeout {t_max * 1000} (ms, the cap, not a lower guess) or none; longer: the same {tool} call with run_in_background true and no timeout, then '
-            'end your turn: its exit wakes you')
+            f'timeout {t_max * 1000} (ms); longer: the same call with run_in_background true and no timeout, then end your turn')
     seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
     if seg_max and seg_n > seg_max:
-        say('chain', f'{seg_n} commands that change something in one call (cap {seg_max}: guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, '
-            'grep / sort / uniq / wc / cut on output are free)', 'separate tool calls', 'one Bash call per changing step (split at && and ;), the free ones may stay')
+        say('chain', f'{seg_n} changing commands in one call (cap {seg_max}: guard.chainMaxSegments; ls, echo, grep, git log are free)', 'separate tool calls', f'at most {seg_max} changing steps per Bash call')
     if c_max and _ulen(raw) > c_max and not any_kit:
         say('chain', f'a {_ulen(raw)}-char command (cap {c_max}: guard.cmdMaxChars)', 'separate tool calls, file content via Write',
             'one call per step; long code: Write a file, run it')
