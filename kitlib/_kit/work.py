@@ -71,7 +71,7 @@ def open_units(skip_lost=False):
 def _lock():
     """One lock for all units: a claim is checked against every open unit."""
     if getattr(_MINE, 'on', False):
-        raise RuntimeError('no reserve, join or change inside a change block: the work lock is taken')
+        raise RuntimeError('no reserve_unit, join_unit or change inside a change block: the work lock is taken')
     with locked(osp.join(kit_path('work-units', create=True), '_units')):
         _MINE.on = True
         try:
@@ -132,7 +132,7 @@ def _held(unit, role, c):
     return Held(f"{unit} {role}: held by {c.get('name') or c.get('agent') or 'an agent about to start'} since {c.get('at')}")
 
 
-def reserve(key, takeover=False, **fields):
+def reserve_unit(key, takeover=False, **fields):
     """The next claim of a unit for an agent about to start -> its key, for the agent's prompt. Held: the unit's claim is alive (takeover
     replaces it) or another open unit has the same work. fields: the unit's own (tasks, area, run, place ...), kept when not given."""
     unit, role, _, _ = parse_key(key)
@@ -148,7 +148,7 @@ def reserve(key, takeover=False, **fields):
         return _key(unit, role, rec['claims'][role])
 
 
-def join(key, agent, session='', name='', step='', attempt=0):
+def join_unit(key, agent, session='', name='', step='', attempt=0):
     """Take a unit -> (its record, the claim's key). agent: the hook's agent id, never reused; name: its board id. With a number: the reserved
     claim, once. Without one: no claim is alive, or this is a later attempt of the same workflow step. The caller's own claim: given again."""
     unit, role, n, token = parse_key(key)
@@ -198,7 +198,7 @@ def change(key):
 
 
 # ---- place: where an agent's work stands, the record first, today's files second
-def place(name, run=''):
+def place_of(name, run=''):
     """{unit, step, next, worktrees, mrs, handoff} of a board id: from the open unit it claims, else its checkpoint and board row."""
     rec, role = next(((r, k) for r in open_units(skip_lost=True) if not run or r.get('run') == run
                       for k, c in r['claims'].items() if c.get('name') == name and c.get('state') in ('live', 'restored')), (None, ''))

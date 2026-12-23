@@ -29,7 +29,7 @@ paths.KIT_DIR = sys.argv[2]
 print('READY', flush=True)
 sys.stdin.readline()
 try:
-    print(work.reserve('T1.web', tasks=['T1'], area='web'), flush=True)
+    print(work.reserve_unit('T1.web', tasks=['T1'], area='web'), flush=True)
 except work.Held as e:
     print('HELD', e, flush=True)
 sys.stdin.read()
@@ -113,79 +113,79 @@ def test_two_starts_at_once_give_one_claim(kit_env):
 
 
 def test_claims_roles_and_replaced_agents(units, monkeypatch):
-    k = work.reserve('T1.web', tasks=['T1'], area='web', run='r')
+    k = work.reserve_unit('T1.web', tasks=['T1'], area='web', run='r')
     with pytest.raises(work.Held):   # reserved: the bare unit key does not take it
-        work.join('T1.web', 'a0', 's')
-    assert work.join(k, 'a1', 's', name='devy-1')[1] == k == work.join(k, 'a1', 's')[1] == work.join('T1.web', 'a1', 's')[1]   # a woken agent gets its own again
-    for other in (lambda: work.join(k, 'a2', 's'), lambda: work.reserve('T1.web'), lambda: work.join('T1.web', 'a2', 's')):
+        work.join_unit('T1.web', 'a0', 's')
+    assert work.join_unit(k, 'a1', 's', name='devy-1')[1] == k == work.join_unit(k, 'a1', 's')[1] == work.join_unit('T1.web', 'a1', 's')[1]   # a woken agent gets its own again
+    for other in (lambda: work.join_unit(k, 'a2', 's'), lambda: work.reserve_unit('T1.web'), lambda: work.join_unit('T1.web', 'a2', 's')):
         with pytest.raises(work.Held):
             other()
-    r1, r2 = work.reserve('T1.web/review:code'), work.reserve('T1.web/review:migration')   # beside the work claim
-    work.join(r1, 'b1', 's'), work.join(r2, 'b2', 's')
+    r1, r2 = work.reserve_unit('T1.web/review:code'), work.reserve_unit('T1.web/review:migration')   # beside the work claim
+    work.join_unit(r1, 'b1', 's'), work.join_unit(r2, 'b2', 's')
     for key, part in ((k, 'unit tests'), (r1, 'a.py'), (r2, 'x.sql')):
         with work.change(key) as rec:
             rec.setdefault('parts', []).append({'part': part})
     with pytest.raises(work.Held, match='names its claim'), work.change('T1.web'):
         pass
-    k2 = work.reserve('T1.web', takeover=True)
-    work.join(k2, 'a2', 's', name='devy-1')   # the same board id, another agent
+    k2 = work.reserve_unit('T1.web', takeover=True)
+    work.join_unit(k2, 'a2', 's', name='devy-1')   # the same board id, another agent
     with pytest.raises(work.Held), work.change(k) as rec:
         rec['parts'] = []
     with pytest.raises(work.Held):
-        work.join(k, 'a1', 's')
+        work.join_unit(k, 'a1', 's')
     with pytest.raises(ZeroDivisionError), work.change(k2) as rec:   # an error in the block saves nothing
         rec['parts'] = 1 / 0
     assert [p['part'] for p in work.read('T1.web')['parts']] == ['unit tests', 'a.py', 'x.sql'] and k2.startswith('T1.web#2-')
     with pytest.raises(RuntimeError, match='change block'), work.change(k2):
-        work.reserve('T9.web')
+        work.reserve_unit('T9.web')
     units.add(1)   # its session was started again under a new process: still its own
     monkeypatch.setattr(proc, 'holder', lambda: {'holderPid': 2, 'holderStart': ''})
-    assert work.join('T1.web', 'a2', 's')[1] == k2
+    assert work.join_unit('T1.web', 'a2', 's')[1] == k2
     with pytest.raises(work.Held):
-        work.join('T1.web', 'a3', 's2')
+        work.join_unit('T1.web', 'a3', 's2')
     units.add(2)   # the session is gone: the unit key alone is enough
-    assert work.join('T1.web', 'a3', 's2')[1].startswith('T1.web#3-')
-    with work.change(work.join('T1.web', 'a3', 's2')[1]) as rec:
+    assert work.join_unit('T1.web', 'a3', 's2')[1].startswith('T1.web#3-')
+    with work.change(work.join_unit('T1.web', 'a3', 's2')[1]) as rec:
         rec['claims']['work']['state'] = 'ended'
     units.clear()
-    k4 = work.join('T1.web', 'c1', 's', step='build', attempt=1)[1]
-    assert work.join('T1.web', 'c2', 's', step='build', attempt=2)[1] != k4
+    k4 = work.join_unit('T1.web', 'c1', 's', step='build', attempt=1)[1]
+    assert work.join_unit('T1.web', 'c2', 's', step='build', attempt=2)[1] != k4
     for step, attempt in (('build', 2), ('fix', 3)):   # only a later attempt of the same step
         with pytest.raises(work.Held):
-            work.join('T1.web', 'c3', 's', step=step, attempt=attempt)
+            work.join_unit('T1.web', 'c3', 's', step=step, attempt=attempt)
 
 
 def test_restored_record_and_old_number(units):
     """The newest write is damaged: the copy is used, its open effect is unknown, and the same number with another token is refused."""
-    k = work.join(work.reserve('T1.web'), 'a1', 's')[1]
+    k = work.join_unit(work.reserve_unit('T1.web'), 'a1', 's')[1]
     with work.change(k) as rec:
         rec['effects'] = [{'key': 'deploy', 'state': 'intent'}, {'key': 'mr', 'state': 'done'}]
-    k2 = work.reserve('T1.web', takeover=True)
+    k2 = work.reserve_unit('T1.web', takeover=True)
     f = work.unit_file('T1.web')
     open(f, 'wb').write(b'\0' * 50)
     rec = work.read('T1.web')
     assert rec['restored'] and [e['state'] for e in rec['effects']] == ['unknown', 'done']
-    for refused in (lambda: work.join(k, 'a1', 's'), lambda: work.join('T1.web', 'a1', 's'), lambda: work.change(k).__enter__()):   # the copy still names the replaced a1
+    for refused in (lambda: work.join_unit(k, 'a1', 's'), lambda: work.join_unit('T1.web', 'a1', 's'), lambda: work.change(k).__enter__()):   # the copy still names the replaced a1
         with pytest.raises(work.Held):
             refused()
-    k3 = work.reserve('T1.web', takeover=True)
+    k3 = work.reserve_unit('T1.web', takeover=True)
     assert k3.split('-')[0] == k2.split('-')[0] and k3 != k2
     with pytest.raises(work.Held):
-        work.join(k2, 'a2', 's')
-    assert work.join(k3, 'a3', 's')[0]['restored']
+        work.join_unit(k2, 'a2', 's')
+    assert work.join_unit(k3, 'a3', 's')[0]['restored']
     for x in (f, f + '.bak'):
         open(x, 'wb').write(b'{')
-    for call in (lambda: work.read('T1.web'), lambda: work.reserve('T1.web'), lambda: work.reserve('T2.web')):
+    for call in (lambda: work.read('T1.web'), lambda: work.reserve_unit('T1.web'), lambda: work.reserve_unit('T2.web')):
         with pytest.raises(work.Lost):
             call()
 
 
 def test_no_two_open_units_with_the_same_work(units, tmp_path):
-    k = work.join(work.reserve('A.api', tasks=['A', 'B'], area='api', place={'repo': 'api', 'branch': 'f/x', 'mrs': ['api!1'], 'worktree': str(tmp_path)}), 'a1', 's')[1]
+    k = work.join_unit(work.reserve_unit('A.api', tasks=['A', 'B'], area='api', place={'repo': 'api', 'branch': 'f/x', 'mrs': ['api!1'], 'worktree': str(tmp_path)}), 'a1', 's')[1]
     for f in ({'tasks': ['b'], 'area': 'api'}, {'place': {'mrs': ['api!1']}}, {'place': {'repo': 'api', 'branch': 'f/x'}}, {'place': {'worktree': str(tmp_path) + os.sep}}):
         with pytest.raises(work.Held, match='A.api'):
-            work.reserve('B.x', **f)
-    k2 = work.join(work.reserve('B.web', tasks=['B'], area='web', place={'repo': 'web', 'branch': 'f/x'}), 'a2', 's')[1]   # another area; one branch name in two repos
+            work.reserve_unit('B.x', **f)
+    k2 = work.join_unit(work.reserve_unit('B.web', tasks=['B'], area='web', place={'repo': 'web', 'branch': 'f/x'}), 'a2', 's')[1]   # another area; one branch name in two repos
     with pytest.raises(work.Held), work.change(k2) as rec:
         rec['place']['mrs'] = ['api!1']
     with work.change(k) as rec:
@@ -194,16 +194,16 @@ def test_no_two_open_units_with_the_same_work(units, tmp_path):
         rec['place']['mrs'] = ['api!1']
     assert [r['unit'] for r in work.open_units()] == ['B.web']
     with pytest.raises(work.Held, match='B.web'):   # opened again it holds its work again
-        work.reserve('A.api', takeover=True)
+        work.reserve_unit('A.api', takeover=True)
     with pytest.raises(work.Held, match='B.web'), work.change(k) as rec:
         rec.pop('done')
-    work.join(work.reserve('C.jsonio', place={'mrs': ['c!1']}), 'a3', 's')   # '.json' inside a unit's name
+    work.join_unit(work.reserve_unit('C.jsonio', place={'mrs': ['c!1']}), 'a3', 's')   # '.json' inside a unit's name
     with pytest.raises(work.Held, match='C.jsonio'):
-        work.reserve('D.web', place={'mrs': ['c!1']})
+        work.reserve_unit('D.web', place={'mrs': ['c!1']})
 
 
 def test_record_cap_folds_finished_parts_only(units):
-    k = work.join(work.reserve('T1.web'), 'a1', 's')[1]
+    k = work.join_unit(work.reserve_unit('T1.web'), 'a1', 's')[1]
     with work.change(k) as rec:
         rec['findings'] = [{'id': i, 'text': 'x' * 200, 'state': 'open'} for i in range(20)]
         rec['parts'] = [{'part': i, 'log': 'y' * 200} for i in range(200)]
@@ -226,14 +226,14 @@ def test_place_reads_the_record_first_then_todays_files(units, tmp_path):
         os.makedirs(osp.dirname(f), exist_ok=True)
         with open(f, 'w', encoding='utf-8') as fh:
             json.dump(body, fh)
-    assert work.place('devy-1', 'r') == {'unit': '', 'step': 'mr', 'next': 'review', 'worktrees': [d], 'mrs': ['web!3'], 'handoff': 'b.md'}
-    assert work.place('nobody') == {'unit': '', 'step': '', 'next': '', 'worktrees': [], 'mrs': [], 'handoff': ''}
-    k = work.join(work.reserve('T1.web', run='r', place={'worktree': d, 'mrs': ['web!4']}), 'a1', 's', name='devy-1')[1]
+    assert work.place_of('devy-1', 'r') == {'unit': '', 'step': 'mr', 'next': 'review', 'worktrees': [d], 'mrs': ['web!3'], 'handoff': 'b.md'}
+    assert work.place_of('nobody') == {'unit': '', 'step': '', 'next': '', 'worktrees': [], 'mrs': [], 'handoff': ''}
+    k = work.join_unit(work.reserve_unit('T1.web', run='r', place={'worktree': d, 'mrs': ['web!4']}), 'a1', 's', name='devy-1')[1]
     with work.change(k) as rec:
         rec.update(parts=[{'part': 'ci'}], now={'next': 'merge'})
-    assert work.place('devy-1', 'r') == {'unit': 'T1.web', 'step': 'ci', 'next': 'merge', 'worktrees': [d], 'mrs': ['web!4'], 'handoff': ''}
-    work.join(work.reserve('T1.web/review:code'), 'b1', 's', name='revy-1')   # a review has no place in the unit
-    assert work.place('revy-1') == {'unit': 'T1.web', 'step': '', 'next': '', 'worktrees': [], 'mrs': ['web!4'], 'handoff': ''}
+    assert work.place_of('devy-1', 'r') == {'unit': 'T1.web', 'step': 'ci', 'next': 'merge', 'worktrees': [d], 'mrs': ['web!4'], 'handoff': ''}
+    work.join_unit(work.reserve_unit('T1.web/review:code'), 'b1', 's', name='revy-1')   # a review has no place in the unit
+    assert work.place_of('revy-1') == {'unit': 'T1.web', 'step': '', 'next': '', 'worktrees': [], 'mrs': ['web!4'], 'handoff': ''}
     with work.change(k) as rec:
         rec['claims']['work']['state'] = 'ended'
-    assert work.place('devy-1', 'r')['unit'] == ''
+    assert work.place_of('devy-1', 'r')['unit'] == ''
