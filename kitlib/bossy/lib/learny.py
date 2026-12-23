@@ -66,8 +66,8 @@ def _fault_admin():
     """The kitbag faults plugin (fault_class, fault_norm, FAULT_GUARD)."""
     if osp.join(paths.KITLIB, 'bossy') not in sys.path:
         sys.path.append(osp.join(paths.KITLIB, 'bossy'))
-    import kitbag   # plugin() binds kitbag's names into kitbag_admin (as _kit.decisions does for docs)
-    return kitbag.plugin('admin')
+    import kitbag   # plugin() binds kitbag's names into kitbag_faults (as _kit.decisions does for docs)
+    return kitbag.plugin('faults')
 
 
 def _owned_class(cls, prev):

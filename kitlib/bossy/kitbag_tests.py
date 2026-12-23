@@ -15,11 +15,11 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-328 stability · L330-420 record · L422-585 audit · L587-1031 policy ·
-  L1033-1078 lint TEST-REAL (owner 2026-12-04) · L1080-1098 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L1100-1206 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-328 stability · L330-420 record · L422-585 audit · L587-824 policy ·
+  L826-871 lint TEST-REAL (owner 2026-12-04) · L873-891 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L893-1015 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
-import ast, contextlib, datetime, hashlib, io, json, os, re, statistics, sys, tokenize
+import ast, contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
 
 # ---- store: the one append-only file in the main clone's .state
@@ -719,213 +719,6 @@ def load_map(project='kit', kit=None):
         _MAP[key] = m if isinstance(m, dict) and m.get('units') else None
     return _MAP[key]
 
-def changed_units(kit, data, path, mb, skip=()):
-    """{unit: changed line count} of one code file since mb (lines in skip left out): each line's innermost function (flow graph),
-    else '(main)'."""
-    fl = plugin('flow')
-    files = [f['id'] for f in data['files']]
-    fi = files.index(path) if path in files else -1
-    nodes = data['nodes']
-    fns = fl.fns_of(nodes, fi)
-    out = {}
-    for ln in (x for x in fl.hunk_lines(kit, mb, path) if x not in skip):
-        hold = fl.fns_at(nodes, fns, ln)
-        u = f"{path}#{str(nodes[fl.innermost(nodes, hold)][0]).removesuffix('()')}" if hold else f'{path}#(main)'
-        out[u] = out.get(u, 0) + 1
-    return out
-
-def doc_lines(text):
-    """Line numbers of a Python text that hold only a docstring, a comment or nothing: no code, so the gap never counts them."""
-    norm = text.replace('\r\n', '\n')
-    try:
-        tree = ast.parse(norm)
-    except SyntaxError:
-        return set()
-    lines = norm.split('\n')
-    blines = [ln.encode('utf-8') for ln in lines]   # ast col_offset is UTF-8 byte offset
-    doc_lns, code_lns = set(), set()
-    for n in [tree] + [x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]:
-        d = n.body[0] if n.body else None
-        if isinstance(d, ast.Expr) and isinstance(d.value, ast.Constant) and isinstance(d.value.value, str) \
-                and not blines[d.lineno - 1][:d.col_offset].strip() and blines[d.end_lineno - 1][d.end_col_offset:].strip()[:1] in (b'', b'#'):
-            doc_lns.update(range(d.lineno, d.end_lineno + 1))
-    skip_tok = (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER)
-    try:
-        for t in tokenize.generate_tokens(io.StringIO(norm).readline):
-            if t.type in skip_tok or (t.type == tokenize.STRING and set(range(t.start[0], t.end[0] + 1)) <= doc_lns):
-                continue
-            code_lns.update(range(t.start[0], t.end[0] + 1))
-    except tokenize.TokenError:
-        return set()
-    return (set(range(1, len(lines) + 1)) - code_lns) | doc_lns
-
-
-def doc_skip(new_src, old_src, diff_u0):
-    """New-side hunk lines in diff_u0 whose change only touches docstrings, comments or blanks (deleted / replaced code never skips)."""
-    new_doc, old_doc = doc_lines(new_src), doc_lines(old_src)
-    skip = set()
-    for m in re.finditer(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff_u0, re.M):
-        os_, oc = int(m.group(1)), 1 if m.group(2) is None else int(m.group(2))
-        ns, nc = int(m.group(3)), 1 if m.group(4) is None else int(m.group(4))
-        if set(range(os_, os_ + oc)) <= old_doc:
-            if nc == 0:
-                skip.add(ns)
-            else:
-                skip.update(ln for ln in range(ns, ns + nc) if ln in new_doc)
-    return skip
-
-_GUARD = {}
-
-def guard_areas(kit):
-    """Areas never tiered or removed: guard areas, a guard check, a check citing an owner or hard rule (once per process)."""
-    key = osp.normcase(kit)
-    if key not in _GUARD:
-        _GUARD[key] = {a for a, why in keep_reasons(kit).items() if why != 'names no code file'}
-    return _GUARD[key]
-
-def cover_pick(kit, data, texts, path, mb, cap, whole=()):
-    """Coverage selection for one code file: (areas, why) when every changed unit has covering checks: those areas + the guard
-    areas naming the file + the name / graph areas (whole) the map never ran (a partial map); else None (the name / graph pick)."""
-    m = load_map('kit', kit)
-    if not m or not path.endswith(CODE_EXT) or path.startswith('kitlib/tests/'):
-        return None
-    cu = changed_units(kit, data, path, mb)
-    if not cu or any(u not in m['by'] for u in cu):
-        return None
-    fl = plugin('flow')
-    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {a for f in texts if (a := fl.area_of(f))})
-    named = set(fl.named_areas(texts, path))   # coverage drops only graph-only areas (a child process run is not traced)
-    un = sorted(set(whole) - set(m['area'].values()))
-    if not hit or len(hit) > cap or len(un) > cap:   # nothing ran it / a hub / most areas never captured: the name / graph pick
-        return None
-    g = sorted((named | set(whole)) & guard_areas(kit))   # guards never drop out: a guard the graph reaches stays (child process runs are not traced)
-    return sorted(set(hit) | named | set(un) | set(g)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
-                                                 + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
-
-def def_source(src, fn):
-    """The dedented source of the first def / class named fn (its last dotted part) in a Python text; '' = none or no parse."""
-    norm = (src or '').replace('\r\n', '\n')
-    try:
-        tree = ast.parse(norm)
-    except SyntaxError:
-        return ''
-    kinds, n = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), tree
-    for part in fn.split('.'):   # K.f: f in K's body, never a module-level f
-        n = next((x for x in getattr(n, 'body', []) if isinstance(x, kinds) and x.name == part), None) if n else None
-    n = n or next((x for x in ast.walk(tree) if isinstance(x, kinds) and x.name == fn.split('.')[-1]), None) if '.' not in fn else n
-    lines = norm.split('\n')
-    return '\n'.join(ln[n.col_offset:] for ln in lines[n.lineno - 1:n.end_lineno]) if n else ''
-
-
-def moved_unit(kit, mb, m, f, fn, new_src):
-    """'<old path>#fn' the map holds when fn came unchanged from another file at mb (a split: devtools.py -> devtools_render.py); else ''."""
-    body = def_source(new_src, fn) if f.endswith('.py') and fn != '(main)' else ''
-    for u in [u for u in (m or {}).get('by') or {} if body and u.endswith(f'.py#{fn}') and not u.startswith(f'{f}#')]:
-        op = osp.join(kit, u.split('#', 1)[0])
-        with contextlib.suppress(OSError), open(op, encoding='utf-8-sig', errors='replace') as fh:
-            if def_source(fh.read(), fn):   # still defined there: a copy, never covered by the original's checks
-                continue
-        if def_source(plugin('flow').git(kit, 'show', f"{mb}:{u.split('#', 1)[0]}")[1], fn) == body:
-            return u
-    return ''
-
-
-def moved_as_is(kit, mb, changed, f, fn, new_src, cache):
-    """True when fn's body (signature too) stood the same at mb in a changed .py file, f included: a pure move or de-dup, no new code
-    (a move the coverage map never saw: moved_unit needs a map entry). cache: {path: source at mb}."""
-    body = def_source(new_src, fn) if f.endswith('.py') and fn != '(main)' else ''
-    fl = plugin('flow')
-    for o in [x for x in changed if x.endswith('.py')] if body else []:
-        if o != f:
-            with contextlib.suppress(OSError), open(osp.join(kit, o), encoding='utf-8-sig', errors='replace') as fh:
-                if def_source(fh.read(), fn):
-                    continue   # still defined there: a copy, never a move
-        if o not in cache:
-            cache[o] = fl.git(kit, 'show', f'{mb}:{fl.renamed_from(kit, mb, o) or o}')[1]
-        if def_source(cache[o], fn) == body:
-            return True
-    return False
-
-
-def verb_runs(data, fi, fn, src, at):
-    """True when a test runs a verb within 3 call hops of fn (calls / impl upstream; fn passed as a value, as timed(.., fn) or a
-    module-level RULES = [fn]: the functions of its file naming it or that name): a subprocess run the coverage capture never traces."""
-    fl, nodes, inn = plugin('flow'), data['nodes'], data['_inn']
-    own = {k for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn}
-    todo = {c for k in own for c in inn.get(k, ()) if nodes[c][1] in ('fn', 'cmd')}
-    if own and not todo:
-        lines, rx = (src or '').replace('\r\n', '\n').split('\n'), re.compile(r'(?<![\w.])' + re.escape(fn) + r'(?!\w)')
-        refs = [i for i, ln in enumerate(lines, 1) if rx.search(ln.split('#', 1)[0]) and not re.match(r'\s*(async\s+)?def\s', ln)]
-        for i in [i for i in refs if (m := re.match(r'([A-Z_][A-Z0-9_]*)\s*=', lines[i - 1]))]:   # RULES = [fn]: the readers of RULES
-            refs += [j for j, ln in enumerate(lines, 1) if j != i and re.search(r'(?<![\w.])' + m.group(1) + r'(?!\w)', ln.split('#', 1)[0])]
-        fns = [k for k in fl.fns_of(nodes, fi) if k not in own]
-        todo = {fl.innermost(nodes, hold) for ln in refs if (hold := fl.fns_at(nodes, fns, ln))}
-    seen, depth = set(), {k: 1 for k in todo}
-    while todo and len(seen) < 400:
-        k = todo.pop()
-        seen.add(k)
-        if nodes[k][1] == 'cmd':
-            if any(fl.part_hit(nodes[k], t) for t in at.values()):
-                return True
-            continue
-        if depth[k] < 3:   # a verb further up is no proof it runs fn
-            up = {c for c in inn.get(k, ()) if nodes[c][1] in ('fn', 'cmd')} - seen
-            depth.update({c: depth[k] + 1 for c in up if c not in depth})
-            todo |= up
-    return False
-
-
-def diff_gap(kit, data, texts, changed, mb):
-    """Changed code lines: covered (a check ran the function, or ran it under its old name), named (no map entry: a test names it, a
-    direct caller or the verb it serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold
-    it; a tested verb upstream: verb_runs), renamed (the line only applies function renames, kitbag_flow.py diff_renames: no new test; the impact pick's green run is
-    the rename's one-time proof), gap (none of these). Docstring, comment and blank lines are no code lines (doc_lines)."""
-    m, fl = load_map('kit', kit), plugin('flow')
-    at, nodes, files = fl.area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
-    inn = fl.inbound(data)
-    out = {'lines': 0, 'covered': 0, 'named': 0, 'renamed': 0, 'moved': 0, 'gap': 0, 'units': [], 'renames': {}}
-    code = [f for f in changed if f.endswith(CODE_EXT) and not f.startswith('kitlib/tests/') and osp.isfile(osp.join(kit, f))]
-    was_src = {}
-    rn = fl.diff_renames(kit, mb, code) if mb else {}
-    was = {v: k for k, v in rn.items()}
-    for f in code:
-        fi = files.index(f) if f in files else -1
-        old = fl.renamed_from(kit, mb, f)   # a moved file: the map knows its units by the old path
-        diff = fl.diff_u0(kit, mb, f) if mb else ''
-        rl = fl.rename_lines(diff, rn) if mb else set()
-        if rl:
-            out['lines'] += len(rl)
-            out['renamed'] += len(rl)
-            out['renames'] = rn
-        with open(osp.join(kit, f), encoding='utf-8-sig', errors='replace') as fh:
-            new_src = fh.read()
-            old_src = fl.git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
-            doc = doc_skip(new_src, old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
-        hunks = fl.hunks(diff)
-        gone = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}
-        # a pure deletion of whole defs adds no code line; one inside a surviving body removes logic: still counted
-        cut = {s for s in gone if not any(nd[3] <= s < nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
-        for u, n in changed_units(kit, data, f, mb, rl | doc | cut).items():
-            fn = u.split('#', 1)[1]
-            out['lines'] += n
-            callers = [nodes[c] for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn
-                       for c in inn[k] if nodes[c][1] in ('fn', 'cmd')] if fn != '(main)' else []
-            if m and (u in m['by'] or old and f'{old}#{fn}' in m['by'] or fn in was and f'{old or f}#{was[fn]}' in m['by']
-                      or (mb and moved_unit(kit, mb, m, f, fn, new_src))):   # moved unchanged from another file: covered under its old path
-                out['covered'] += n
-            elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
-                    or any(fl.part_hit(c, t) for c in callers for t in at.values()):
-                out['named'] += n
-            elif mb and moved_as_is(kit, mb, changed, f, fn, new_src, was_src):
-                out['moved'] += n
-            elif fn != '(main)' and verb_runs(data, fi, fn, new_src, at):
-                out['named'] += n
-            else:
-                out['gap'] += n
-                out['units'].append(u)
-    out['pct'] = round(100 * (out['lines'] - out['gap']) / out['lines'], 1) if out['lines'] else 100.0
-    return out
-
 def long_green(rows, w, now=None):
     """Check ids green in every recorded run whose first run is older than stableDays' ceil (the removal window)."""
     now, first, bad = now or datetime.datetime.now(datetime.timezone.utc), {}, set()
@@ -941,7 +734,7 @@ def long_green(rows, w, now=None):
 def proposals(kit, m, rows=None, known=None):
     """Removal proposals (owner list, never automatic): redundant (units a subset of another check's), dead (only deleted code),
     idle (green over stableDays' ceil, no unique unit); guard areas never."""
-    known, guards = known if known is not None else known_units(kit), guard_areas(kit)
+    known, guards = known if known is not None else known_units(kit), plugin('impact').guard_areas(kit)
     us = {i: {m['units'][u] for u in v} for i, v in (m.get('tests') or {}).items()}
     by = {}
     for i, v in us.items():
@@ -1005,7 +798,7 @@ def cmd_policy(flags):
         k = fl.load(d)
         data, texts = fl.page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
         res['select'] = {f: fl.pick_areas(d, data, texts, f, mb)[0] for f in changed}
-        res['gap'] = diff_gap(d, data, texts, changed, mb)
+        res['gap'] = plugin('impact').diff_gap(d, data, texts, changed, mb)
         res['map'] = {'at': m['at'], 'tree': m['tree'], 'pct': round(100 * len(m['units']) / max(1, m['known']), 1)} if m else None
         res['tier'] = stats(d)['tier']
         if m:
@@ -1204,3 +997,19 @@ def cmd_tests(a):
 
 COMMANDS = {'tests': cmd_tests}
 ARGS = {'tests': ({'--json', '--import', '--on'}, {'--out', '--commits', '--project', '--dir', '--base', '--build', '--tree'}, False)}
+
+
+_MOVED = {   # moved to kitbag_impact.py
+    'impact': (
+        '_GUARD', 'changed_units', 'cover_pick', 'def_source', 'diff_gap', 'doc_lines', 'doc_skip', 'guard_areas',
+        'moved_as_is', 'moved_unit', 'verb_runs'
+    ),
+}
+
+
+def __getattr__(name):
+    """old `plugin('tests').<name>` callers of the moved names keep working (loaded on first use)."""
+    for mod, names in _MOVED.items():
+        if name in names:
+            return getattr(plugin(mod), name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')

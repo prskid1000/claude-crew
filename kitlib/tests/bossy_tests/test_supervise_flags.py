@@ -556,8 +556,8 @@ def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypa
     monkeypatch.setattr(ss, 'kitty_on', lambda *a: False)
     monkeypatch.setattr(ss, '_kitbag', lambda *a, **k: NS(out='data-shape KeyError · 3 hit(s)\nfaults next: 2 open script-fault(s)'))
     monkeypatch.setattr(ss.proc, 'run_exe', lambda exe, args, t=0: seen.append(args) or NS(out='abc\n' if 'rev-parse' in args else lag[0] + '\n'))
-    assert [f['level'] for f in ss.supervise_flags_faults(sw=object())] == ['WATCH']   # origin/main changed kitbag_admin.py: its rows may close them
-    assert seen[-1][-4:] == ['--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_admin.py']
+    assert [f['level'] for f in ss.supervise_flags_faults(sw=object())] == ['WATCH']   # origin/main changed kitbag_faults.py: its rows may close them
+    assert seen[-1][-4:] == ['--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_faults.py']
     for got in ('0', ''):   # level with origin; a git error fails open
         lag[0] = got
         assert ss.supervise_flags_faults(sw=object())[0]['level'] == 'ACT'   # cached n: same HEAD
