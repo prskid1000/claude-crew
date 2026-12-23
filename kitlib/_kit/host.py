@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-995 repos
+Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-994 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -830,15 +830,14 @@ def deploy_mr(repo, source, target):
 
 
 def secret_named(leaf, words=True):
-    """A file name that may hold a secret (key / cert / env file / ssh key / login store; words: secret, credential, token), any case: never auto-committed."""
-    return bool(re.search(r'\.(pem|key|p12|pfx|ppk|jks|keystore|kdbx|env)$|^\.env(\.|$)|^id_(rsa|dsa|ed25519|ecdsa)$|^([._]netrc|\.npmrc|\.pypirc|\.pgpass|cookies|login data)$'
-                          r'|^(auth|cookies|logins?|storage[-_]?state)[^/]*\.(json|txt|sqlite|db)$', _s(leaf), re.I)
+    """A file name that may hold a secret (key / cert / .env / ssh key; words: secret, credential, token), any case: never auto-committed."""
+    return bool(re.search(r'\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$', _s(leaf), re.I)
                 or (words and re.search(r'secret|credential|token', _s(leaf), re.I)))
 
 
 def wip_tree(d, files=None):
     """The worktree's code as a git tree, built in a temp index: all of it but new secret-named files, or HEAD with only `files` changed
-    (what else is staged stays out); '' when git failed."""
+    (the caller chose them: what else is staged stays out); '' when git failed."""
     from . import params
     from .proc import run_exe
 
@@ -854,12 +853,12 @@ def wip_tree(d, files=None):
             _git_timed('flow.gitTreeSec', ['-C', d, 'add', '-A'], env=env)
         else:
             g('read-tree', 'HEAD', env=env)
-            if run_exe('git', ['-C', d, '--literal-pathspecs', 'add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], timeout=int(params.param('flow.gitTreeSec')),
+            if run_exe('git', ['-C', d, '--literal-pathspecs', 'add', '-A', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], timeout=int(params.param('flow.gitTreeSec')),
                        env=env, stdin='\0'.join(files)).code:
                 return ''
         added = g('-c', 'core.quotepath=off', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=A', env=env).splitlines()
         sec = [x for x in added if secret_named(osp.basename(x))]
-        if sec:
+        if sec and files is None:
             g('rm', '-q', '--cached', '--', *sec, env=env)
         tree = g('write-tree', env=env)
     except OSError:

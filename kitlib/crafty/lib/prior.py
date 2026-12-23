@@ -59,7 +59,7 @@ def prior(task='', *, repo='', query='', symbol='', json_: bool = False):
             if id_rx.search(b) and re.sub(r'^origin/', '', b) not in claimed + merged_src:
                 add('branch', n, b, '', True)
         nc = 0
-        for c in _git(d, 'log', '--all', '-i', f'--grep={tag}', f'--since={since:%Y-%m-%d}', '--format=%h %s', '-n', '50')[1]:   # a commit on a claimed branch is this task's own
+        for c in _git(d, 'log', '--exclude=refs/kit/*', '--all', '-i', f'--grep={tag}', f'--since={since:%Y-%m-%d}', '--format=%h %s', '-n', '50')[1]:   # a commit on a claimed branch is this task's own
             if nc >= 5:
                 break
             sha = c.split(' ')[0]

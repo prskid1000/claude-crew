@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-184 events · L187-241 search · L244-367 main
+Sections: L23-70 context · L73-183 events · L186-240 search · L243-366 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -112,8 +112,8 @@ def stop_line(row):
 
 def save_wip(row, tool, cache):
     """Every WIP_SEC, after a call that can change a file: a detached look at the unit's worktree, which saves a snapshot when it changed."""
-    d = next((w for w in row.get('worktrees') or [] if osp.isdir(w)), '')
-    if not row.get('unit') or not d or tool not in ('Edit', 'Write', 'Bash'):
+    trees = [w for w in row.get('worktrees') or [] if osp.basename(w).endswith('-.claude') and osp.isdir(w)]   # the kit's own: what wip.repair and drop_ended reach
+    if not row.get('unit') or not trees or tool not in ('Edit', 'Write', 'Bash'):
         return
     mark = osp.join(cache, f"{row['session']}.mark")
     try:
@@ -124,9 +124,8 @@ def save_wip(row, tool, cache):
         os.makedirs(cache, exist_ok=True)
         open(mark, 'w').close()
     from _kit.os_ import start_detached
-    for w in row['worktrees']:
-        if osp.isdir(w):
-            start_detached(sys.executable, ['-X', 'utf8', osp.abspath(__file__), '--snapshot', row['unit'].split('#')[0], w], cwd=HERE)
+    for w in trees:
+        start_detached(sys.executable, ['-X', 'utf8', osp.abspath(__file__), '--snapshot', row['unit'].split('#')[0], w], cwd=HERE)
 
 
 def _take_lock(lock):

@@ -1,12 +1,12 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-279 context"""
+Sections: L13-281 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
 
-from _kit import config, gate, jsonio, log, os_, params, paths, proc, work
+from _kit import config, gate, jsonio, log, os_, params, paths, proc, wip, work
 from bossy.lib import hooks, util
 
 
@@ -247,6 +247,8 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
         ctx.freed += int(fr or 0)
         if not dry_run and (nu := work.forget_done()):
             notes.append(f'{nu} finished work record(s) past {work.KEEP_DAYS} days removed')
+        if not dry_run and (nu := wip.drop_ended()):
+            notes.append(f'{nu} code snapshot(s) of ended or old work units removed')
         gone(paths.kit_path('tracking') + '.migrated', 'tracking.json.migrated: its tasks live in tasks/')
         r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'forget', '--purge'] + (['--dry-run'] if dry_run else []), timeout=300)   # param-ok: hang bound
         for pl in (x for x in (r.out or '').splitlines() if re.match(r'(would delete|deleted) ', x)):   # forgotten items past their kind's retention

@@ -297,13 +297,14 @@ def later(d, name, text, n):
 def test_snapshots_hold_the_last_five_changes_and_go_with_the_unit(tree, monkeypatch):
     assert wip.snapshot('u.kit', str(tree)) == ''   # nothing uncommitted: nothing written
     (tree / 'big.bin').write_bytes(b'x' * (wip.BIG + 1))
-    for f in ('my.key', 'prod.env', 'storageState.json', '.env/x.txt'):   # private, one staged by hand
+    for f in ('my.key', 'prod.env', 'storageState.json', '.env/x.txt', 'AuthKey.p8', '.ssh/deploy', 'mcp.json', 'x.local.json'):   # private, one staged by hand
         (tree / f).parent.mkdir(exist_ok=True)
         (tree / f).write_text('k', encoding='utf-8')
+    (tree / 'notes.txt').write_text('ghp_' + 'a1B2' * 9, encoding='utf-8')   # a key under a harmless name
     git(tree, 'add', 'my.key')
     before = git(tree, 'status', '--porcelain', '-uall').stdout
     stamps = iter(range(100))
-    monkeypatch.setattr(wip, '_stamp', lambda: f'2026010100{next(stamps):04}')
+    monkeypatch.setattr(wip, '_stamp', lambda: f'2099010100{next(stamps):04}')
     for n in range(7):
         later(tree, 'new.py', f'{n}\n', 5 + n)
         assert wip.snapshot('u.kit', str(tree))
@@ -320,6 +321,28 @@ def test_snapshots_hold_the_last_five_changes_and_go_with_the_unit(tree, monkeyp
     rec = work.read('u.kit')
     work._save({**rec, 'done': 'x'})
     assert wip.drop_ended() == wip.KEEP and not wip.taken(str(tree), 'u.kit')
+
+
+@pytest.mark.real
+def test_snapshots_stay_apart_and_go_only_when_they_may(tree, tmp_path, monkeypatch):
+    kc, two = wip.paths.KIT_DIR, tmp_path / 'v-.claude'
+    git(kc, 'worktree', 'add', '-q', '-b', 'kit/v', str(two), 'origin/main')
+    (tree / 'tokens.py').write_text('one\n', encoding='utf-8')
+    (two / 'two.py').write_text('two\n', encoding='utf-8')
+    monkeypatch.setattr(wip, '_stamp', lambda: '20200101000000')   # both in one second
+    a, b = wip.snapshot('u.kit', str(tree)), wip.snapshot('u.kit', str(two))
+    assert a and b and a != b and git(tree, 'ls-tree', '--name-only', a, 'tokens.py', 'two.py').stdout.split() == ['tokens.py']   # code is no secret by its name
+    os.remove(tree / 'a.py')   # a deletion alone is a change
+    monkeypatch.setattr(wip, '_stamp', lambda: '20200101000001')
+    assert wip.snapshot('u.kit', str(tree))
+    monkeypatch.setattr(wip.paths, 'KIT_DIR', str(two))
+    assert wip.drop_ended() == 0   # run from another worktree: it knows no records of these
+    monkeypatch.setattr(wip.paths, 'KIT_DIR', kc)
+    assert wip.drop_ended() == 1 and len(wip.taken(str(tree), 'u.kit')) == len(wip.taken(str(two), 'u.kit')) == 1   # old and open: the newest stays
+    shutil.rmtree(tree)
+    git(kc, 'worktree', 'prune')
+    git(kc, 'worktree', 'add', '-q', str(tmp_path / 'w-.claude'), 'kit/u')
+    assert 'is checked out in' in wip.repair(work.read('u.kit'))[0] and not tree.exists()
 
 
 @pytest.mark.real

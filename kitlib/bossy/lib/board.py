@@ -282,7 +282,10 @@ def _join_locked(a, d, stale):
             if a['unit']:
                 raise
             notes.append(f'no work record: {e}; board row and checkpoint hold your place')
-    fixed = wip.repair(rec) if rec.get('place') else []
+    try:
+        fixed = wip.repair(rec) if rec.get('place') else []
+    except Exception as e:   # the claim is taken: the join goes on
+        fixed = [f'REPAIR not finished: {e}; look at git status in the worktree first']
     on = bool(a['unit'] or rec.get('parts') or rec.get('now') or rec.get('place'))   # it goes on with work begun before
     if (wt := (rec.get('place') or {}).get('worktree')) and osp.isdir(wt):
         a['worktrees'] = [*config.split_list(a['worktrees']), *([] if norm(wt) in mine else [wt])]

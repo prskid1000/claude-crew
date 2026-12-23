@@ -1,17 +1,19 @@
-"""wip.py: a work unit's uncommitted code: local git snapshots under refs/kit/wip/<unit>/<time> (never pushed, gone with the unit), and the repair
-of a worktree a machine stop damaged, when the unit's next agent joins.
+"""wip.py: a work unit's uncommitted code: local git snapshots under refs/kit/wip/<unit>/<worktree>/<time> (never pushed, gone with the unit), and the
+repair of a worktree a machine stop damaged, when the unit's next agent joins.
 Usage: import from an entry or a lib module (no CLI; ctx_hook.py takes the snapshots). Exit codes: none (library).
-Sections: L18-99 snapshots · L102-210 repair"""
-import datetime, os, re, shutil, time
+Sections: L20-121 snapshots · L124-236 repair"""
+import datetime, os, re, shutil, time, zlib
 import os.path as osp
 
 from . import paths, proc, work
 from .leases import boot_time
 
 REFS = 'refs/kit/wip/'
-KEEP = 5   # snapshots of one unit that stay reachable
+KEEP = 5   # snapshots of one worktree of a unit that stay reachable
+OLD_DAYS = 30   # past it a unit nobody ended keeps only its newest one
 BIG = 2 << 20   # bytes: a larger file stays out of a snapshot
 ALL, FILES = 10 << 20, 500   # bytes and files of one snapshot: past them the largest stay out (code is small, data is not)
+LOGIN = re.compile(r'(?i)\.kdbx$|^_netrc$|^(?:cookies|login data)$|^(?:auth|cookies|logins?|passwords?|keys|storage[-_]?state)(?:[-_.]\w+)*\.(?:json|txt|csv|ya?ml|sqlite|db)$')   # login stores by name
 STOP_MIN = 10   # minutes before its agent's last sign of life: a file left empty since then, before the machine started, counts as damaged
 
 
@@ -33,20 +35,37 @@ def nul_filled(f):
     return got
 
 
+def _refs(d, unit):
+    """The ref folder of one worktree of the unit: two of them never mix."""
+    return f'{REFS}{unit}/{zlib.crc32(osp.normcase(osp.abspath(d)).encode()):08x}/'
+
+
 def taken(d, unit):
-    """The unit's snapshots [(ref, commit, its tree)], oldest first."""
-    return [tuple(x.split(' ')) for x in proc.git_out(d, 'for-each-ref', '--sort=refname', '--format=%(refname) %(objectname) %(tree)', f'{REFS}{unit}/').splitlines()]
+    """The snapshots of this worktree of the unit [(ref, commit, its tree)], oldest first."""
+    return [tuple(x.split(' ')) for x in proc.git_out(d, 'for-each-ref', '--sort=refname', '--format=%(refname) %(objectname) %(tree)', _refs(d, unit)).splitlines()]
 
 
 def _stamp():
     return f'{datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M%S}'
 
 
-def chosen(d, names):
-    """The changed files a snapshot takes: no private name in any folder of the path, no large file, the smallest first up to ALL and FILES; a deleted one costs nothing."""
+def _private(d, f):
+    """Not for a snapshot: a private name in any part of the path, a data file that holds a key, or a place outside the worktree (a junction)."""
     from .host import secret_named
+    from .private_files import PUBLIC, SHAPES, by_name
+    parts, p, root = f.split('/'), osp.join(d, f), osp.join(osp.realpath(d), '')
+    if any(secret_named(x, words=False) or LOGIN.search(x) or by_name('/' + '/'.join(parts[:i + 1])) for i, x in enumerate(parts)) or not osp.realpath(p).startswith(root):
+        return True
+    if PUBLIC.search(parts[-1]) or not osp.isfile(p) or osp.getsize(p) > BIG:
+        return False
+    with open(p, encoding='utf-8', errors='replace') as h:
+        return bool(SHAPES.search(h.read(BIG)))
+
+
+def chosen(d, names):
+    """The changed files a snapshot takes: no private one, no large one, the smallest first up to ALL and FILES; a deleted one costs nothing."""
     out, room = [], ALL
-    sized = [(osp.getsize(p) if osp.isfile(p) else 0, f) for f in dict.fromkeys(names) if not osp.isdir(p := osp.join(d, f)) and not any(secret_named(x) for x in f.split('/'))]
+    sized = [(osp.getsize(p) if osp.isfile(p) else 0, f) for f in dict.fromkeys(names) if not osp.isdir(p := osp.join(d, f)) and not _private(d, f)]
     for n, f in sorted(sized)[:FILES]:
         if n > min(BIG, room):
             break
@@ -56,20 +75,21 @@ def chosen(d, names):
 
 
 def snapshot(unit, d):
-    """Save the uncommitted code of worktree d for the unit -> the new ref, or '' when nothing changed since the last one or a file is damaged."""
+    """Save the uncommitted code of worktree d for the unit -> the new ref, or '' when it is as in the last one or a file is damaged."""
     from .host import wip_tree
-    files = chosen(d, changed(d) or [])
-    there = [f for f in files if osp.isfile(osp.join(d, f))]
-    if not changed_since(d, unit, there):
+    files, have = chosen(d, changed(d) or []), taken(d, unit)
+    nul = [f for f in files if osp.isfile(osp.join(d, f)) and nul_filled(osp.join(d, f))]
+    if any(_size(d, rev, f) for f in nul for rev in ('HEAD', *(s for _, s, _ in have))):
+        return ''   # its text was there before: this one would push a clean snapshot out
+    files = [f for f in files if f not in nul]
+    head = proc.git_out(d, 'rev-parse', '-q', '--verify', 'HEAD')
+    tree = wip_tree(d, files) if files and head else ''
+    if not tree or tree == proc.git_out(d, 'rev-parse', f'{head}^{{tree}}') or sorted(chosen(d, files)) != sorted(files):   # a file grew or became a folder meanwhile
         return ''
-    if any(nul_filled(osp.join(d, f)) for f in there):
-        return ''   # it would push a clean one out
-    tree = wip_tree(d, files)
-    head, have = proc.git_out(d, 'rev-parse', '-q', '--verify', 'HEAD'), taken(d, unit)
-    if not tree or not head or tree in (proc.git_out(d, 'rev-parse', f'{head}^{{tree}}'), have[-1][2] if have else ''):
+    if have and tree == have[-1][2] and head == proc.git_out(d, 'rev-parse', f'{have[-1][1]}^'):
         return ''
     sha = proc.git_out(d, 'commit-tree', tree, '-p', head, '-m', f'wip: {unit}')
-    ref = f'{REFS}{unit}/{_stamp()}'
+    ref = _refs(d, unit) + _stamp()
     if not sha or proc.git(d, 'update-ref', ref, sha).code:
         return ''
     for r, _, _ in have[:max(0, len(have) + 1 - KEEP)]:
@@ -77,24 +97,26 @@ def snapshot(unit, d):
     return ref
 
 
-def changed_since(d, unit, files):
-    """A changed file is newer than the last snapshot, or there is none: decided without a write."""
-    have = taken(d, unit)
-    if not files or not have:
-        return bool(files)
-    at = int(proc.git_out(d, 'log', '-1', '--format=%ct', have[-1][1]) or 0)
-    return any(osp.getmtime(osp.join(d, f)) >= at for f in files)
+def _size(d, rev, f):
+    """Bytes of file f in a commit, 0 when it is not there."""
+    return int(proc.git_out(d, 'cat-file', '-s', f'{rev}:{f}') or 0)
 
 
 def drop_ended():
-    """Delete the snapshots of units that are done or have no record -> how many. An unreadable record keeps its own."""
+    """Delete the snapshots of units that are done or have no record, and all but the newest of an open or unreadable unit past OLD_DAYS -> how many."""
     n, d = 0, paths.KIT_DIR
-    for ref in proc.git_out(d, 'for-each-ref', '--format=%(refname)', REFS).splitlines():
+    if not osp.isdir(osp.join(d, '.git')):   # another worktree or a copy: its records are not those of these refs
+        return 0
+    old = f'{datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=OLD_DAYS):%Y%m%d%H%M%S}'
+    refs = proc.git_out(d, 'for-each-ref', '--sort=refname', '--format=%(refname)', REFS).splitlines()
+    for ref, after in zip(refs, [*refs[1:], '']):
         try:
             rec = work.read(ref[len(REFS):].split('/')[0])
+            ended = not rec or bool(rec.get('done'))
         except (work.Lost, ValueError, OSError):
-            continue
-        if not rec or rec.get('done'):
+            ended = False
+        at = ref.rsplit('/', 1)
+        if ended or (at[1] < old and after.rsplit('/', 1)[0] == at[0]):
             n += not proc.git(d, 'update-ref', '-d', ref).code
     return n
 
@@ -108,6 +130,9 @@ def repair(rec):
         return []
     out = []
     if not osp.isdir(d):
+        at = next((x.splitlines()[0][9:] for x in proc.git_out(paths.KIT_DIR, 'worktree', 'list', '--porcelain').split('\n\n') if f'branch refs/heads/{b}' in x.splitlines()), '')
+        if at and osp.isdir(at):
+            return [f'REPAIR {d} is gone and its branch {b} is checked out in {at}: go on there or ask the coordinator']
         r = proc.git(paths.KIT_DIR, 'worktree', 'add', '-f', d, b)
         if r.code:
             return [f"REPAIR {d} was gone and could not be made again: {(str(r.err or r.out or '').strip().splitlines() or ['git failed'])[-1]}"]
@@ -164,7 +189,8 @@ def _git_data(d, b):
     if osp.exists(lock) and time.time() - osp.getmtime(lock) > 60 and not _git_runs():
         os.remove(lock)
         out.append(f'REPAIRED {d}: index.lock removed, no git process runs')
-    if changed(d) is None and proc.git_out(d, 'rev-parse', '-q', '--verify', 'HEAD') and osp.exists(idx):
+    bad = proc.git(d, '--no-optional-locks', 'ls-files', '--stage')   # only an index git names as bad: a slow git is no damage
+    if bad.code > 0 and re.search(r'\bindex\b|bad signature', str(bad.err)) and proc.git_out(d, 'rev-parse', '-q', '--verify', 'HEAD') and osp.exists(idx):
         os.replace(idx, idx + '.damaged')
         proc.git(d, 'reset', '-q')
         out.append(f'REPAIRED {d}: index built again from HEAD, files untouched (what was staged shows as changed)')
@@ -199,12 +225,12 @@ def _files(d, unit, sign):
                 continue
         elif not nul_filled(p):
             continue
-        src = next((s for _, s, _ in reversed(taken(d, unit)) if int(proc.git_out(d, 'cat-file', '-s', f'{s}:{f}') or 0)), '')
+        src = next((s for _, s, _ in reversed(taken(d, unit)) if _size(d, s, f)), '')
         if not src:
             out.append(f'DAMAGED {f}: no snapshot has its text; committed version: git -C {d} show HEAD:{f}')
             continue
         aside = osp.join(paths.kit_path('wip-patches', create=True), re.sub(r'[^\w.-]', '_', f'{unit}~{f}') + f'.{int(time.time())}.damaged')
         shutil.copyfile(p, aside)
-        bad = proc.git(d, 'restore', f'--source={src}', '--worktree', '--', f).code
+        bad = proc.git(d, 'restore', f'--source={src}', '--worktree', '--', f':(top,literal){f}').code
         out.append(f"{'DAMAGED' if bad else 'REPAIRED'} {f}: {'could not be put back' if bad else 'put back'} from snapshot {src[:9]}; the damaged file: {aside}")
     return out
