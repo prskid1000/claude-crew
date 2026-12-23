@@ -33,7 +33,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `tasks` | `_kit.jsonio.update_tracking`, `devtools.py doc --key`, `pokey.py finalize` | `dir v1: task` | keep |
 | `tracking` | none | `json v0: tasks` | until in `tasks` |
 | `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | until its MR merges |
-| `work-units` | `_kit.work` (`write_safe`) | `dir v1: unit claims + hash tasks area run place now parts findings effects folded restored done` | keep |
+| `work-units` | `_kit.work` (`write_safe`) | `dir v1: unit claims last order files tasks area run place now parts findings effects folded restored done` | 14 d |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
 | `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
 | `desc-backups` | `_kit.tracker` | `text v0` | newest 10 per task |

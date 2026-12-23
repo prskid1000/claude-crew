@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-399 board · L402-513 status · L516-643 tracker ·
-  L646-781 QA · L784-822 decisions · L825-878 retro · L881-922 anomalies · L925-1072 sweep · L1075-1112 server ·
-  L1115-1326 heartbeat
+Sections: L27-30 helpers · L33-153 context · L156-283 workflows · L286-402 board · L405-516 status · L519-646 tracker ·
+  L649-784 QA · L787-825 decisions · L828-881 retro · L884-925 anomalies · L928-1075 sweep · L1078-1115 server ·
+  L1118-1329 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -142,6 +142,9 @@ def mark_left(e, as_='crashed'):
         x[as_] = stored()
         return x
     util.update_entry(f, ch)
+    if as_ == 'finished':
+        from _kit import work
+        work.end(e, done=True)
 
 
 def last_activity(tx, entry=None, tool=''):

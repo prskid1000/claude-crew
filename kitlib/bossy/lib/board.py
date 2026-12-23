@@ -3,12 +3,12 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-403 helpers · L406-617 check · L620-697 verbs · L700-811 handoffs"""
+Sections: L18-465 helpers · L468-694 check · L697-774 verbs · L777-888 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, clock, config, jsonio, leases, locks, paths, proc, status
+from _kit import cli, clock, config, jsonio, leases, locks, paths, proc, status, work
 from bossy.lib import hooks, sessions, util
 from bossy.lib.util import fparam, parse_at, read_json_files
 
@@ -173,6 +173,8 @@ def _continue(hos, tok):
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or util.now())
         _set(ho['_file'], continuedBy=tok)
+        now_in = str(work.row(tok).get('unit') or '').split('#')[0]
+        work.end(ho, done=str(ho.get('unit') or '').split('#')[0] != now_in)   # its work goes on in this agent's unit: the old one holds no worktree
         print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
 
 
@@ -182,12 +184,21 @@ def _join(a, d, stale):
 
 
 def _join_locked(a, d, stale):
+    from bossy.lib import units
+    if a['unit']:
+        try:
+            r0 = units.open_for(a['unit'])
+        except (KeyError, ValueError, work.Lost) as e:
+            print(f'REFUSED board join: {e.args[0]}')
+            return 1
+        a.update(agent=a['agent'] or (r0.get('last') or {}).get('name') or '', type=r0.get('type') or a['type'], run=r0.get('run') or a['run'], area=r0.get('area') or '',
+                 subject=r0.get('subject') or a['subject'], items=config.split_list(r0.get('items') or []), resume=True)
     agent, typ, run, area = a['agent'], a['type'], a['run'], a['area']
     if not (agent or typ):
-        print('usage: bossy.py board join -Type <role> [-Run] [-Subject <words>] [-Area] [-Items] [-Claims] (-Agent <id>: legacy)')
+        print('usage: bossy.py board join -Unit <key of your prompt> | -Type <role> [-Run] [-Subject <words>] [-Area] [-Items] [-Claims] (-Agent <id>: legacy)')
         return 2
     notes, every = [], rows()
-    if typ == 'kitty' and area:
+    if typ == 'kitty' and area and not a['unit']:
         notes += area_overlap(typ, run, area, [e for e in every if e.get('type') == 'kitty' and e.get('status') != 'left' and _age(e, util.now()) < stale and util.holder_alive(e) is not False])
     auto = bool(typ) and typ != 'coordinator' and agent in ('', typ)   # one coordinator per session: its role is its name
     from bossy.lib import supervise_report
@@ -224,6 +235,8 @@ def _join_locked(a, d, stale):
     rj = [e for e in same if not a['resume'] and (mine or (a['session'] and e.get('session') == a['session'])) and _age(e, now) < rejoin_m
           and '|'.join(sorted(set(_claims(e.get('worktrees'))))) == '|'.join(mine)]
     rejoin = max(rj, key=lambda e: util.parse_at(e.get('joined')) or now) if rj else None
+    if a['unit'] and a['session'] and (own := next((e for e in same if e.get('session') == a['session'] and e.get('unit')), None)):   # its context was cut: the same agent again
+        rejoin = own
 
     def fresh_tx(e):
         t = e.get('transcript')
@@ -255,6 +268,29 @@ def _join_locked(a, d, stale):
         notes.append(f'REJOIN: same agent, run and claims within {util._num(rejoin_m)} min - reusing session {tok}')
     else:
         tok, joined = re.sub(r'[\\/:*?"<>|\s]', '-', agent) + '-' + uuid.uuid4().hex[:8], paths.kit_stamp('stored', now)
+    ukey, rec = '', {}
+    if a['unit'] or typ in work.TYPES:   # before any row is taken over: a unit another agent has changes nothing
+        try:
+            rec, ukey = units.take(a['unit'], agent, tok, a)
+        except (work.Held, KeyError) as e:
+            if a['unit']:
+                print(f"HELD {e.args[0]}. Stop without writing and tell the coordinator (your own second join: add -Session <your SESSION>)")
+                return 1
+            notes.append(f'no work record: {e.args[0]}; board row and checkpoint hold your place')
+        except (work.Lost, OSError, ValueError, RuntimeError) as e:
+            if a['unit']:
+                raise
+            notes.append(f'no work record: {e}; board row and checkpoint hold your place')
+    on = bool(a['unit'] or rec.get('parts') or rec.get('now') or rec.get('place'))   # it goes on with work begun before
+    if (wt := (rec.get('place') or {}).get('worktree')) and osp.isdir(wt):
+        a['worktrees'] = [*config.split_list(a['worktrees']), *([] if norm(wt) in mine else [wt])]
+        mine = sorted({*mine, norm(wt)})
+    for w in rec.get('trees') or []:   # its other worktrees, unless a live agent has them now
+        if osp.isdir(w) and norm(w) not in mine and not any(norm(w) in _claims(e.get('worktrees')) for e in active(stale) if e.get('session') != tok):
+            a['worktrees'] = [*config.split_list(a['worktrees']), w]
+            mine = sorted({*mine, norm(w)})
+    if rec.get('trees'):   # one a live agent has now is not named as yours
+        rec['trees'] = [w for w in rec['trees'] if norm(w) in mine]
     for o in [o for o in same if o.get('session') != tok]:   # the dead pid is the join shell's: not alone
         alive = o.get('pid') and proc.pid_alive(o['pid'], o.get('pidStart'))
         age = _age(o, now)
@@ -275,7 +311,7 @@ def _join_locked(a, d, stale):
     me = dict(agent=agent, type=typ or os.environ.get('CLAUDE_AGENT_TYPE', ''), session=tok, run=run, subject=a['subject'], area=area,
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
               joined=joined, beat=paths.kit_stamp('stored', now), pid=os.getpid(), pidStart=proc.pid_start(os.getpid()), **(proc.holder() or {}),
-              callerSession=os.environ.get('CLAUDE_CODE_SESSION_ID', ''))   # the session that spawned it: the dashboard's session group with no transcript
+              callerSession=os.environ.get('CLAUDE_CODE_SESSION_ID', ''), **({'unit': ukey} if ukey else {}))   # the session that spawned it: the dashboard's session group with no transcript
     bg = bud.budget(tool=a['tool'], model=a['model'], role=me['type']) or {}
     me.update(tool=bg.get('tool'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'), spend=None)
     mf = osp.join(d, f'{tok}.json')
@@ -285,15 +321,40 @@ def _join_locked(a, d, stale):
     hos = [h for h in (handoffs(1e6, tok) or [])
            if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me) or worktree_heir(h, me)]
     _continue(hos, tok)
+    if hos and not ukey and not a['unit'] and typ in work.TYPES:   # the handed-off unit held this task until now
+        try:
+            rec, ukey = units.take('', agent, tok, a)
+            _set(mf, unit=ukey)
+            notes = [x for x in notes if not x.startswith('no work record: ')]
+        except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError):
+            pass   # the note already says it
     ck = util.checkpoint(agent, run)
-    if isinstance(ck, dict) and not ck.get('done') and ck.get('next') != 'none' and (not run or not ck.get('run') or ck.get('run') == run):
+    if ukey and rec['claims']['work'].get('n') == 1 and not rec.get('parts') and isinstance(ck, dict) and not ck.get('done') and ck.get('next') != 'none' \
+            and (not run or not ck.get('run') or ck.get('run') == run) and ck.get('steps'):
+        try:   # a kitty from before the record: its finished steps go in once
+            with work.change(ukey) as r:
+                for s in ck['steps']:
+                    work.add_part(r, s.get('step') or '', s.get('evidence') or s.get('head') or '')
+                    r['parts'][-1]['at'] = s.get('at') or r['parts'][-1]['at']
+                if ck.get('next'):
+                    r['now'] = {**(r.get('now') or {}), 'next': ck['next']}
+        except (work.Held, work.Lost, OSError, ValueError, RuntimeError) as e:
+            notes.append(f'work record not written: {e}')
+    st = (ck.get('steps') or [{}])[-1] if isinstance(ck, dict) else {}
+    behind = st.get('step') and (st['step'], st.get('evidence') or st.get('head') or '') not in {(x.get('part'), x.get('proof')) for x in rec.get('parts') or []} \
+        and _at(st) > max([clock.parse(x.get('at')) or clock.MIN for x in rec.get('parts') or []], default=clock.MIN)   # a step the record never got, newer than its last part
+    if ukey and on:
+        util.emit(units.place_lines(rec, ukey))
+    if (behind or not (ukey and on)) and isinstance(ck, dict) and not ck.get('done') and ck.get('next') != 'none' and (not run or not ck.get('run') or ck.get('run') == run):
         rb, cf = util.resume_brief_file(agent, run), paths.checkpoint_file(agent, run)
         print(f"CHECKPOINT: start at step '{ck.get('next')}': {f'{rb} (bossy.py start verified it), ' if osp.exists(rb) else ''}{re.sub(r'json$', 'md', cf)}."
               ' Done steps: verify (sha, MR, doc exist), never redo; an uncommitted diff is the interrupted step\'s work: keep it')
     act = [e for e in active(stale) if e.get('session') != tok]
     near = [e for e in act if (run and str(e.get('run') or '') == run) or any(c in mine for c in _claims(e.get('worktrees')))]
     far = [e for e in act if e not in near]
-    if typ == 'coordinator' or not act:
+    if a['unit']:
+        near = []   # its place is printed: no overview
+    elif typ == 'coordinator' or not act:
         _print(act)
     else:   # a crew join: its run's peers one line per run, other runs counted
         util.emit(bud.show_board_rows(near, brief=True)) if near else print('board: nobody else in your run')
@@ -353,6 +414,7 @@ def _beat(a, d, stale):
         print(f"TAKEN OVER: session {t.get('takenOverBy')} replaced {s} at {_hm(t.get('takenOverAt'))}. Stop without writing and tell the coordinator.")
         return 1
     me, ho = got.get('me') or {}, None
+    work.note(me)   # it lives: its claim follows a new session process
     from _kit import adapters, os_, status
     rt = adapters.invoke('transcript', status.transcript_kind(me['tool']), 'root') if me.get('tool') else None
     tf = me.get('transcript')
@@ -404,6 +466,22 @@ def _beat(a, d, stale):
 
 
 # ---- check: a worktree's one writer, or a CONTEXT-CHECK answer
+def claim_worktree(session, wt):
+    """The worktree on the session's row and as the place of its unit."""
+    def ch(x):
+        if norm(wt) not in _claims(x.get('worktrees')):
+            x['worktrees'] = config.split_list(x.get('worktrees') or []) + [full(wt)]
+        return x
+    util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
+    me = jsonio.read_json(osp.join(board_dir(), f'{session}.json')) or {}
+    _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me)], session)   # claimed after the join
+    row = work.caller(session=session)
+    from bossy.lib import units
+    at = (units.unit_of(row).get('place') or {}).get('worktree')
+    if osp.isdir(wt) and not (at and osp.isdir(at) and norm(at) != norm(wt)):   # a second tree is a claim, not the place
+        util.emit(work.note(row, place={'worktree': full(wt), 'branch': proc.git_out(wt, 'branch', '--show-current')}) or None)
+
+
 def _check(a, d, stale):
     from bossy.lib import usage_context
     if a['decision']:
@@ -425,13 +503,7 @@ def _check(a, d, stale):
         util.emit([f"OTHER WRITER: {e.get('agent')} (session {e.get('session')}, status {e.get('status')}, beat {_hm(e.get('beat'))})" for e in others])
         return 1
     if a['session']:   # claimed: cleanup keeps it
-        def ch(x):
-            if mine not in _claims(x.get('worktrees')):
-                x['worktrees'] = config.split_list(x.get('worktrees') or []) + [a['worktree']]
-            return x
-        util.update_entry(osp.join(d, f"{a['session']}.json"), ch)
-        me = jsonio.read_json(osp.join(d, f"{a['session']}.json")) or {}
-        _continue([h for h in handoffs(1e6, a['session']) or [] if worktree_heir(h, me)], a['session'])   # claimed after the join
+        claim_worktree(a['session'], a['worktree'])
     print('ok: no other active agent claims this worktree')
     return 0
 
@@ -452,6 +524,7 @@ def _leave_stopped(a, every):
         return 1
     for e in gone:
         _set(e['_file'], status='left', stopped=paths.kit_stamp(), closedBy='workflow stopped')
+        work.end(e)
     print(f"left (workflow stopped): {len(gone)} row(s) of run {run}{': ' + ', '.join(e.get('agent', '') for e in gone) if gone else ''}; bossy.py start brings them back at their last checkpoint")
     return 0
 
@@ -487,6 +560,7 @@ def _leave_row(a, every):
         return 1
     for e in mine:
         _set(e['_file'], status='left', closedBy=why, **({'paused': at, 'beat': at} if park else {'stopped': at}))
+        work.end(e)
     steps = mark_steps(run, name, {'state': 'paused' if park else 'stopped', 'at': at, 'why': why}, util.read_json_files(paths.kit_path('launches')))
     if not mine and not steps:
         print(f'no open board row or workflow step {name} in run {run}')
@@ -538,6 +612,9 @@ def _leave(a, d, stale):
         return x
     util.update_entry(f, ch)
     la, lr = left.get('agent', ''), str(left.get('run') or '')
+    if handoff:
+        work.note(left, next_=f'read the handoff {handoff}, go on there')
+    work.end(left, done=not paused and not handoff)
     cf = paths.checkpoint_file(la, lr)
     if not paused:   # a handoff: the estimate was too low
         from _kit import params
@@ -622,7 +699,7 @@ def _inbox(a):
 def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg', 'inbox', 'help'] = 'show', *rest, agent='', area='', items: list = None,
           worktrees: list = None, run='', contracts='', session='', status='', worktree='', resume=False, type_='', to='', text='', all_=False,
           model='', tool='', handoff='', force=False, kind='note', ref='', decision: Literal['', 'continue', 'handoff'] = '',
-          reason='', ctx='', subject='', from_=''):
+          reason='', ctx='', subject='', from_='', unit=''):
     """Manage agent coordination board entries, heartbeats, messages, and conflict checks."""
     if from_ and action != 'msg':
         raise cli.Stop(f'board {action}: -From is for msg only (the sender); use -Agent', usage=True)
@@ -644,7 +721,7 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
     from bossy.lib.decide import contracts_name   # the rendered name, as decide ask writes it
     a = dict(agent=agent, area=area, items=list(items or []), worktrees=[full(w) for w in config.split_list(worktrees or [])], run=run, contracts=contracts_name(contracts), session=session,
              status=status, worktree=full(worktree), resume=resume, type=type_, to=to, text=text, all=all_, model=model, tool=tool, handoff=handoff,
-             force=force, kind=kind, ref=ref, decision=decision, reason=reason, ctx=ctx, subject=subject)
+             force=force, kind=kind, ref=ref, decision=decision, reason=reason, ctx=ctx, subject=subject, unit=unit)
     if action == 'join':
         return _join(a, d, stale)
     if action == 'beat':

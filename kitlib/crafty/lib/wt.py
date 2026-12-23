@@ -1,14 +1,14 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-578 verb · L581-701 remove
+Sections: L25-81 helpers · L84-127 deps · L130-585 verb · L588-709 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
 from types import SimpleNamespace
 from typing import Literal
 
-from _kit import cli, host, params, paths, status
+from _kit import cli, host, params, paths, status, work
 from _kit.proc import behind, git, kit_cmd, python_exe, run_exe
 from crafty.lib import wt_pool as P
 from crafty.lib.wt_pool import WtError, g, git_dir, meta, set_meta
@@ -132,13 +132,13 @@ def set_wt_deps(path, rp, tg, from_):
 def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push'], *, repo='', branch='',
        target='', name='', link_from='', root='', dir='', message='', message_file='', spec='', force=False, no_stage=False, paths: list | None = None,
        allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours: float = None, dry_run=False, json=False, agent='',
-       session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts='', takeover=False):
+       session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts='', takeover=False, next=''):
     """Execute a `crafty wt <action>` worktree or pool management command."""
     o = SimpleNamespace(repo=repo, branch=branch, target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(params.num('cleanup.worktreeIdleHours') if idle_hours is None else idle_hours),
                         dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync,
-                        exact_pick=exact_pick, decision=decision, conflicts=conflicts, takeover=takeover)
+                        exact_pick=exact_pick, decision=decision, conflicts=conflicts, takeover=takeover, next=next)
     if action == 'help':
         return WT_HELP
     try:
@@ -214,6 +214,9 @@ def _new(o):
     print(f'branch:   {o.branch} (from origin/{o.target})')
     for x in dep_out:
         print(x)
+    if o.session:   # claimed at once: a cut before `board check` left a tree nobody owns
+        from bossy.lib import board
+        return board.claim_worktree(o.session, path)
 
 
 def _sync(o):
@@ -538,7 +541,11 @@ def _commit(o):
         out = [x for x in out if not x.startswith('!!') or x[3:].strip('/') in named]   # ignored files inside a named folder: not asked for
         if out:
             print(f"WARNING: commit -Paths: {len(out)} named path(s) not committed: {', '.join(out[:8])} (!! = git-ignored, ?? = untracked)", file=sys.stderr)
-    return commit_marker(co, d, r.code)
+    rc = commit_marker(co, d, r.code)
+    if not r.code and (w := work.note(work.caller(agent=o.agent, dir=d), 'commit', _out(git(d, 'rev-parse', '--short', 'HEAD')), msg.strip().splitlines()[0],
+                                      {'worktree': d, 'branch': _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}, o.next)):
+        print(w)
+    return rc
 
 
 def _status(o):
@@ -698,4 +705,5 @@ def _remove(o):
                 print(f'left {d} in place: {e}')
     for x in _finish(main, br):
         print(x)
+    work.note(work.caller(session=o.session, dir='' if o.session else d), 'worktree removed', d, gone=d)
     print(f'removed {d}')

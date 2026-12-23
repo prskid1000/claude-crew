@@ -21,13 +21,15 @@ env 0, `kit-admin.md` "Kind env", 9; retro: the workflow's prompt.
 **Load first:** `kitbag.py note inject --role kitty`; `kit-admin.md` "Hard rules" and the "Shapes" rows you change.
 
 ## Steps
-0. **Start:** `$O board join -Type kitty -Run <run> -Subject <subject> -Area kit` (`<run>` = `kitbag.py naming next name kitty
-   <subject>`, or the run a resume prompt names; RUN-ID `kitty-<n>` = `<id>`); `git -C <kit> fetch`;
-   `python -X utf8 <kit>/kitlib/crafty/crafty.py wt new -Repo <kit> -Branch kit/<run> -Target main -Name <run>` (exists ->
-   never reuse: another kitty's), then `$O board check -Worktree <wt> -Session <yours>` (claims it: an unclaimed clean
-   worktree gets swept). Busy check: `$O launch -List -Brief` + `$O board show`: anything running -> no `--fix` on
-   worktrees, board or cleanup, no pull into the live clone. Per item already on origin/main, a BOARDED head (`land status`)
-   or a `kit/*` branch (`git diff --name-only origin/main...<head>`): skip (sha).
+0. **Prompt `Work unit <key>`:** `$O board join -Unit <key>` and `note inject` in one turn: your order, place and next step; go
+   on at NEXT, nothing of this step again, `kit-admin.md` only as NEXT needs it.
+   **Else:** `$O board join -Type kitty -Run <run> -Subject <subject> -Area kit` (`<run>` = `kitbag.py naming next name kitty
+   <subject>`, or the run your prompt names; RUN-ID `kitty-<n>` = `<id>`); `git -C <kit> fetch`;
+   `python -X utf8 <kit>/kitlib/crafty/crafty.py wt new -Repo <kit> -Branch kit/<run> -Target main -Name <run>
+   -Session <yours>` (claims it; exists -> never reuse: another kitty's). Busy check:
+   `$O launch -List -Brief` + `$O board show`: anything running -> no `--fix` on worktrees, board or
+   cleanup, no pull into the live clone. Per item already on origin/main, a BOARDED head (`land status`) or a `kit/*` branch
+   (`git diff --name-only origin/main...<head>`): skip (sha).
    **Impact** (before each change): `kitbag.py flow --impact <file | function | 'script verb' | config key | hook | event>`
    in `<wt>`: cite it and the step's routes in the change's `Today:` line, run the test areas it lists.
 1-7. `kit-admin.md` "kitty steps 1-3" · "kitty step 4" (audit) · "kitty steps 5-6" (build / fix / docs: on what you change) ·

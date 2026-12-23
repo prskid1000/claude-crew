@@ -17,13 +17,13 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-263 work · L266-285 slot · L288-361 records · L364-429 flags · L432-464 status agents ·
-  L467-502 verb"""
+Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-433 flags · L436-468 status agents ·
+  L471-506 verb"""
 import datetime, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import config, host, jsonio, locks, paths, proc, stops
+from _kit import config, host, jsonio, locks, paths, proc, stops, work
 from bossy.lib import util
 
 
@@ -159,6 +159,8 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         elif ln.startswith('branch refs/heads/') and wts:
             wts[-1]['branch'] = ln[18:]
     from crafty.lib import process_gates
+    from bossy.lib import units
+    units_live = {_full(u['place']['worktree']) for u in work.open_units(skip_lost=True) if (u.get('place') or {}).get('worktree') and work.alive((u.get('claims') or {}).get('work'))}
     for w in wts:
         p, b = w['path'], w['branch']
         if b:
@@ -179,6 +181,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
         held = any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r]))   # a claiming row's own session process lives (a sweep may have marked it left): never touched
+        held = held or _full(p) in units_live   # a quiet agent whose claim lives: its work is not lost
         fix, pf = bool(auto_fix and ts and mins >= rescue and not held), ''
         if fix and board is None:   # a push before this one can take minutes: claims, boardings and pauses as they are now
             all_ = util.read_json_files(paths.kit_path('board'))
@@ -226,7 +229,8 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         if d.get('agent'):
             ag, run, ho = d['agent'], str(d.get('run') or ''), str(d.get('handoff') or '')
             of, dr, hl = (f'run {run} of ' if run else ''), (f' -Run {run}' if run else ''), (f' and its handoff {ho}' if ho else '')
-            rl = format_agent(d.get('type') or 'kitty', f'resume {run or ag}',
+            un = '' if (st := units.state(d)).get('done') else st.get('unit')
+            rl = format_agent(d['type'], f'go on with {run or ag}', f'Work unit {un}. First call: bossy.py board join -Unit {un}; it prints your order, place and next step.') if un else format_agent(d.get('type') or 'kitty', f'resume {run or ag}',
                               f"Resume {of}{ag} ({d.get('subject') or ''}): it died with unlanded work ({said}). "
                               f'Read first: python -X utf8 {_dev()} checkpoint -Agent {ag}{dr} -Read{hl}; its kind and next step are there. '
                               f'Continue in its worktree {p} (branch {b}; board check -Worktree claims it), never a second one; land through bossy.py land take.')

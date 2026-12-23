@@ -5,12 +5,12 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-162 land · L165-910 land train"""
+Sections: L21-165 land · L168-917 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, jsonio, locks, notes, paths, proc, stops
+from _kit import cli, jsonio, locks, notes, paths, proc, stops, work
 from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
 from bossy.lib.kit_admin import (LAND, _blobs, _git, _git1, _map_blind, _red_areas, _with_main, area_recs, branch_receipts, head_passes,
@@ -85,6 +85,9 @@ def board_session_refusal(agent, session):
     (tidy-23: a CLI session id s21720 was taken, board beat failed, the hold was reclaimed)."""
     from _kit import status
     rows = [x for x in status.read_json_files(paths.kit_path('board')) if str(x.get('agent') or '') == agent and x.get('status') != 'left']
+    own = work.row(session)
+    if own.get('takenOverBy') and own.get('unit'):
+        return f"land: {own.get('agent')} was replaced by session {own['takenOverBy']}: stop, it goes on with this work"
     if not rows or any(str(x.get('session') or '') == session for x in rows):
         return ''
     return f"land: -Session {session} is not {agent}'s board session: pass -Session {rows[-1].get('session')} (board join printed SESSION)"
@@ -351,6 +354,7 @@ def land_board(agent, session, dir_, br, after, alone):
         s['boarded'] = b + [e]
         return [x.get('branch') for x in train_order(s['boarded'])].index(br) + 1
     pos = train_state(put)
+    work.note(work.caller(session=session), 'land board', head[:12], br, next_=f'bossy.py land wait -Branch {br} -Agent {agent} (background): 0 LANDED, 1 BOUNCED')
     if [x for x in update_land('status') if x.get('session') == session]:   # leave the solo line: the train holds the lock for it
         update_land('release', agent, session)
     started = ensure_conductor()
@@ -801,6 +805,9 @@ def train_record(tid, t0, e, **row):
         ts[-1]['minutes'] = round((util.now() - t0).total_seconds() / 60)
         s['trains'] = ts[-20:]
     train_state(put)
+    if key := work.row(e.get('session')).get('unit'):
+        ok = row.get('result') == 'LANDED'
+        work.note_kit(key, row.get('result') or 'land', str(row.get('sha') or ''), str(row.get('why') or e['branch']), 'what your ORDER still has open; nothing: crafty.py wt remove, then board leave' if ok else 'fix what bounced it, test, land board again')
 
 
 def run_train(train):
