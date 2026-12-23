@@ -7,7 +7,7 @@ Each commit -> its MR (the message's ref, else mr.list merge / squash / head sha
 else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploy_intest.mark_in_test imports reached_mrs (intest -Env).
 Outputs: counts + a people table; sidecar <runtime>/deploys/compare-<slug>.json (-Json: that JSON on stdout). Read-only on repos, host and tracker.
 Exit codes: 0 ok · 1 a checkout, ref or git call failed · 2 usage.
-Sections: L20-89 dates and git · L92-167 links · L170-269 compare and env · L272-385 report and verb"""
+Sections: L20-89 dates and git · L92-170 links · L173-272 compare and env · L275-388 report and verb"""
 import datetime, json, os.path as osp, re, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -91,6 +91,9 @@ def _fp_set(repo, r, since, until):
 
 # ---- links: commit -> MR -> tasks + status
 def _msg_mr(c):
+    """The MR a commit message names: the host's own text first (host.mr_of_commit), else today's three texts and the squash form (KA8-53d C)."""
+    if n := host.mr_of_commit(c['subject'], c['body']):
+        return n
     txt = f"{c['subject']}\n{c['body']}"
     n = next((m.group(1) for rx in MR_MSG for m in [re.search(rx, txt, re.M)] if m), None)
     if n or host.host_type() not in ('github', 'gitea'):   # '#n' elsewhere is an issue

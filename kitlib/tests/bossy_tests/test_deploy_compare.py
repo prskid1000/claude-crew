@@ -59,6 +59,10 @@ def test_compare_two_branches(repo, monkeypatch, capsys):
     assert 'staging not in main: 1 commit(s), 1 cherry-picked' in o and 'main not in staging: 2 commit(s), 1 cherry-picked' in o
     assert 'merges into: main 1' in o and 'MRs 1' in o and 'tasks 2 (promoted 1, open 1)' in o
     assert '| main only |' in o and 'w!5 | f/CU-abc-thing -> main | bo | abc (promoted)' in o and '| no MR |' in o and 'zz9 (open)' in o
+    mr = lambda s, b='', t='gitlab': monkeypatch.setattr(dc.host, 'host_type', lambda *a, **k: t) or dc._msg_mr({'subject': s, 'body': b})   # noqa: E731
+    assert mr('Merge branch f', 'See merge request g/w!5') == '5' and mr("Merge pull request 'Fix' (#8) from f into main", t='gitea') == '8'   # host form
+    assert mr('Merged PR 9: fix') == '9' and mr('Merge pull request #7 from u/f') == '7'   # fallback: today's texts on any host
+    assert not mr('fix totals (#34)')   # none: on GitLab '(#n)' is an issue
     assert dc.compare(['w'], 'staging', '', [], '', '') == 2 and dc.compare(['w'], 'a', 'b', [], 'soon', '') == 2   # usage
     assert dc.compare(['w'], 'staging', 'nope', [], '', '') == 1 and 'ref nope not found' in capsys.readouterr().out
     monkeypatch.setattr(dc.util, 'fparam', lambda *a, **k: -1)   # deadline gone: no MR list, every task status says why; -Json prints the sidecar
