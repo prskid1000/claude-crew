@@ -143,7 +143,7 @@ def private_why(f, tier='values'):
     return (f'kit guard: this would show {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its keys, plain values and '
             f'<masked> secrets: Read it (the masked view comes back) or {env} show -File <file> [-Key <key>]; a key: {env} set -File <file> -Key <key> -Value <value> | '
             '-FromStore <secret name> | -FromFile <file>; a new one: cp its .env.example; a CLI that prints secrets: pipe it into env show -File -; '
-            "git grep: name the commits, leave the file out (-- ':!<file>'). "
+            "git grep, diff, show, log -p: name the commits, leave the file out (-- ':!<file>', from the repo's top ':!/<file>'); masked: crafty.py diff. "
             'Free: ls, test -f, stat, rm, git status / add. A value you need: ask the coordinator to use it, never for the value' + mark)
 
 
