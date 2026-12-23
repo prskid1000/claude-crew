@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-897 guard state · L900-919 entry"""
+Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-911 guard state · L914-933 entry"""
 import copy, inspect, json, os, re, sys
 import os.path as osp
 
@@ -800,6 +800,20 @@ class _Guard(_FileRules, _CommandRules):
         except Exception:
             return ''
 
+    def cue_notes(self):
+        """The notes this command calls for (_kit.notes.inject_cue), once per agent; one marked ! refuses the command once: read first."""
+        sid = _s(self.in_.get('session_id'))
+        if not sid:
+            return ''
+        try:
+            from _kit import notes
+            txt, hard = notes.inject_cue(self.raw, f"{sid}-{_s(self.in_.get('agent_id')) or 'main'}", _s(self.in_.get('agent_type')))
+        except Exception:
+            return ''
+        if hard:
+            self.deny(f'kit guard: read this first, then send the same command again if it still fits.\n{txt}')
+        return txt
+
     def guard_path(self, word, base):
         """Normalize word as a file path inside base for guard rule checks."""
         if not word or re.search(r'[$*?<>|`]', word):
@@ -890,7 +904,7 @@ class _Guard(_FileRules, _CommandRules):
         bg = self.bg_note()
         notes = self.run_adapters()
         self.layout_check()
-        notes = [x for x in notes + [self.layout_note, bg] if x]
+        notes = [x for x in notes + [self.layout_note, bg, self.cue_notes()] if x]
         self.send_rewrite(notes)
         if notes:
             raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': '\n'.join(notes)}}))

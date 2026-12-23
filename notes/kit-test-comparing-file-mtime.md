@@ -1,7 +1,7 @@
 ---
 id: kit-test-comparing-file-mtime
 kind: lesson
-load: start
+load: find
 roles: [kitty]
 source: agent
 created: 2026-12-23

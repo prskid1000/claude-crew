@@ -487,6 +487,89 @@ def test_path_notes_stop_at_the_session_cap(kit_env):
     assert notes.inject_path(f, 's2-a', 'devy', session_cap=room) == ''   # the session is full, the unseen note waits
 
 
+def _cue_notes():
+    from _kit import notes
+    save = lambda text, nid, cues, **kw: notes.save(text, ['devy'], load='cue', nid=nid, cues=cues, new=True, **dict(dict(level='user', source='owner'), **kw))
+    assert save('read the plan before a stack check', 'soft', ['stack (check|sync)'])[0] == 0
+    assert save('one env at a time, then restore the policy', 'hard', ['env list', '!env update'], kind='decision', protect=True)[0] == 0
+    assert save('keep both screens of the tenant work', 'topic', ['task:abc-77|tenant.{0,20}work'], kind='decision', protect=True)[0] == 0
+    assert save('measure before a fold', 'filed', [], globs_=['kitlib/fold/**'])[0] == 0
+    return notes
+
+
+def test_cue_note_loads_on_its_command_once(kit_env):
+    notes = _cue_notes()
+    head = notes.start_text(['devy'])
+    assert '- [' not in head and '4 load when their command, file or task comes up' in head, head   # nothing at start but the count
+    txt, hard = notes.inject_cue('x.py stack check -Run a', 's5-a', 'devy')
+    assert '[soft]' in txt and not hard and 'hard' not in txt, txt
+    assert notes.inject_cue('x.py stack check', 's5-a', 'devy') == ('', False)   # once per agent
+    assert notes.inject_cue('x.py stack check', 's5-b', 'revy') == ('', False)   # another role
+    assert '[filed]' in notes.inject_path('D:/r/kitlib/fold/a.py', 's5-a', 'devy')
+
+
+def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path):
+    from crafty.lib import guard as gd
+    _cue_notes()
+
+    def run(cmd, agent):
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': str(tmp_path), 'session_id': 's6', 'agent_id': agent, 'agent_type': 'devy'})
+        g.run_adapters = lambda: []
+        try:
+            g.run()
+        except gd._Done as d:
+            return d.out
+        return ''
+    first = run('mycli env update a', 'a')
+    assert '"deny"' in first and '[hard]' in first, first   # the rule comes instead of the run
+    assert run('mycli env update a', 'a') == ''   # the same command goes through
+    early = run('mycli env list', 'b')
+    assert '[hard]' in early and '"deny"' not in early, early   # shown by an earlier command: no refusal later
+    assert run('mycli env update a', 'b') == ''
+
+
+def test_cue_rule_survives_the_caps(kit_env, monkeypatch):
+    notes = _cue_notes()
+    monkeypatch.setattr(notes, 'INJECT_CAP', 1)
+    assert '[hard]' in notes.inject_cue('mycli env list', 's7-a', 'devy')[0] and notes.inject_cue('stack check', 's7-a', 'devy')[0] == ''   # owner words: never cut
+
+
+def test_task_cue_reads_the_prompt_then_each_call(kit_env, tmp_path, monkeypatch):
+    import json
+    from bossy import ctx_hook
+    notes = _cue_notes()
+    monkeypatch.setattr(ctx_hook, 'KIT', notes.paths.KIT_DIR)
+
+    def call(agent, prompt, **j):
+        tf = tmp_path / 's8' / 'subagents' / f'agent-{agent}.jsonl'
+        tf.parent.mkdir(parents=True, exist_ok=True)
+        tf.write_text(json.dumps({'type': 'user', 'message': {'content': prompt}}, separators=(',', ':')) + '\n', encoding='utf-8')
+        out = []
+        ctx_hook.check(dict(j, session_id='s8', agent_id=agent, agent_type='devy', transcript_path=str(tmp_path / 's8.jsonl')), out)
+        return '\n'.join(out)
+    assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'board join'})   # the first call: the prompt's words
+    assert '[topic]' not in call('a', 'Build ABC-77', tool_input={'command': 'board join'})
+    assert '[topic]' not in call('b', 'Build it', tool_input={'command': 'kitbag.py note find x'}, tool_response='abc-77')   # a list of notes is no task
+    assert '[topic]' in call('b', 'Build it', tool_input={'file_path': 'brief.md'}, tool_response='the tenant onboarding work')
+    notes.reset_seen('s8-a')   # a compaction: the prompt counts again
+    assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'ls'})
+
+
+def test_cue_shape_short_line_and_retired_id(kit_env, kitbag, capsys):
+    notes = _cue_notes()
+    for load, cues in (('cue', []), ('cue', ['a(']), ('start', ['x'])):
+        assert notes.save('some new fact here', ['devy'], load=load, cues=cues)[0] == 2
+    _note('long', 'owner words at length with the date and the case', level='user', protect=True, source='owner')
+    assert notes.edit('long', by='owner', short='Say "done" only when done')[0] == 0
+    n = notes.get('long')
+    assert n['body'] == 'owner words at length with the date and the case' and notes.start(['devy'])[0] == ['- [long] Say "done" only when done + · user']
+    assert notes.get('topic')['cues'] == ['task:abc-77|tenant.{0,20}work']   # a comma inside braces is the regex's
+    assert notes.edit('soft', by='owner', load='find')[0] == 0 and notes.get('soft')['cues'] == []
+    assert notes.retire('soft', 'the day has passed', by='owner')[0] == 0
+    capsys.readouterr()
+    assert kitbag.cmd_note(['find', 'soft']) == 0 and 'the day has passed' in capsys.readouterr().out   # a dropped note is still found by its id
+
+
 def test_live_note_once_after_start(kit_env):
     import os, time
     from _kit import notes
