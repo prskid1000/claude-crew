@@ -89,7 +89,7 @@ def read_only_sql(q, quotes=False):
         and not re.search(r';\s*\S' if quotes else r'["`]|;\s*\S', q) \
         and not re.search(r'\b(insert|update|delete|drop|alter|create|truncate|replace|merge|grant|revoke|rename|call|exec|execute|set|load|copy|'
                           r'attach|into|out|kill|outfile|dumpfile)\b|\.(insert|update|delete|drop|remove)\w*\(',
-                          re.sub(r'/\*\+.*?\*/|\breplace\s*\(', ' ', q, flags=re.I | re.S), re.I)
+                          re.sub(r'/\*\+[^\'"`]*?\*/|\breplace\s*\(', ' ', q, flags=re.I | re.S), re.I)   # a hint never spans a quote
 
 
 # ---- hooks: db query / exec / rollback / applied / tag, smoke checks; db.timeoutSec = seconds for every hook or { <hook>: seconds }
