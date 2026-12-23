@@ -6,8 +6,8 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-363 helpers · L366-658 merge · L661-775 mr · L778-878 pick · L881-927 resume"""
-import collections, glob, os.path as osp, re, time
+Sections: L19-383 helpers · L386-678 merge · L681-802 mr · L805-905 pick · L908-954 resume"""
+import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
 from bossy.lib import util
@@ -168,25 +168,37 @@ def stopped_inside(repo, name, head, live='', since=None):
                 own = own | {new} if old in own else own
         return own
 
-    def steps(fs, *cmd):   # per commit (log) or once (diff): line (spaces squeezed: a moved block is indented anew) -> how many more of it the files fs hold, all files together (a renamed one adds nothing); None: git cannot say
+    def steps(fs, *cmd):   # per commit (log) or once (diff): (line (spaces squeezed: a moved block is indented anew) -> how many more of it the files fs hold, all files together (a renamed one adds nothing); (line, 0 or 1, the line before or after it) the same), its edits as (lines out, lines in); None: git cannot say
         fs, parts = sorted(_unquoted(f) for f in fs), []
         for i in range(0, len(fs), 100):
-            r = util.git('--literal-pathspecs', *cmd[:1], '-U0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--ignore-submodules=none',
+            r = util.git('--literal-pathspecs', *cmd[:1], '-U1', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--ignore-submodules=none',
                          *cmd[1:], '--', *fs[i:i + 100], cwd=repo)
             if not _ok(r):
                 return None
             for part in r.out.split('\x01\n'):
-                n, body = collections.Counter(), False
+                n, edits, hunks, body = collections.Counter(), [], [], False
                 for x in part.split('\n'):
                     body = x.startswith('@@') or body and not x.startswith('diff --git ')
-                    if body and x[:1] in ('+', '-'):
-                        n[' '.join(x[1:].split())] += 1 if x[0] == '+' else -1
-                parts.append(n)
+                    if x.startswith('@@'):
+                        hunks.append([])
+                    elif body and x[:1] in ('+', '-', ' '):
+                        hunks[-1].append((x[0], ' '.join(x[1:].split())))
+                for h in hunks:
+                    for sign, by in (('-', -1), ('+', 1)):
+                        side = [('', None), *(x for x in h if x[0] in (sign, ' ')), ('', None)]
+                        for (_, a), (s_, x), (_, b) in zip(side, side[1:], side[2:]):
+                            if s_ == sign:
+                                n.update({x: by, (x, 0, a): by, (x, 1, b): by})
+                    for same, e in itertools.groupby(h, lambda x: x[0] == ' '):
+                        if not same:
+                            e = list(e)
+                            edits.append([{x for s_, x in e if s_ == sign} for sign in '-+'])
+                parts.append((n, edits))
         return parts
 
-    def net(a, b, fs):
-        parts, n = steps(fs, 'diff', a, b), collections.Counter()
-        for p in parts or []:
+    def net(a, b, fs, parts=None):
+        parts, n = parts or steps(fs, 'diff', a, b), collections.Counter()
+        for p, _ in parts or []:
             n.update(p)
         return None if parts is None else n
 
@@ -197,16 +209,24 @@ def stopped_inside(repo, name, head, live='', since=None):
             return True   # that file, under its own or another name
         if not fs & (files(tip, head) or set()):
             return False
-        void, each = out('hash-object', '-t', 'tree', '--stdin') or '', steps(fs, 'log', '-p', '--format=%x01', '--no-merges', f'{tip}..{head}')   # the empty tree (no input); each commit the head adds: a line that came back and was edited again shows only there
-        did, lacks, does, pre, left = net(base, c, fs), net(tip, c, fs), net(tip, head, fs), net(void, base, fs), net(void, c, fs)
-        if None in (did, lacks, does, pre, left, each):
+        void, each = out('hash-object', '-t', 'tree', '--stdin') or '', steps(fs, 'log', '-p', '--format=%x01', '--no-merges', '--full-history', f'{tip}..{head}')   # the empty tree (no input); each commit the head adds, one a merge settled against too: a line that came back and was edited again shows only there
+        lack = steps(fs, 'diff', tip, c)
+        did, lacks, does, pre, left = net(base, c, fs), net(tip, c, fs, lack), net(tip, head, fs), net(void, base, fs), net(void, c, fs)
+        if None in (did, lack, lacks, does, pre, left, each):
             return True
-        own = {x for x, n in did.items() if n}
+        own = {x for x, n in did.items() if n and isinstance(x, str)}
         if not own:   # it only moved lines
             return bool(undone(base, c, tip) & files(tip, head))
         word = {x for x in own if re.search(r'\w', x)}
         its = {x for x in word if not (pre if did[x] > 0 else left)[x]}   # lines only it brought, or took out for good; a brace or 'return null;' is anybody's, unless the change has nothing else
-        return any(did[x] * lacks[x] > 0 and any(did[x] * k[x] > 0 for k in [does, *each]) for x in its or word or own)
+        gone = {x for x in its or word or own if did[x] * lacks[x] > 0}
+        if any(did[x] * k[x] > 0 for x in gone for k in [does, *(n for n, _ in each)]):
+            return True
+        fresh = lambda ys: {y for y in ys if did[y] >= 0 and re.search(r'\w', y)}
+        undid = {x for _, edits in lack for cut, put in edits if not fresh(cut) for x in gone & put if did[x] > 0}   # taken out live with nothing in its place: undone there, not edited
+        if any(undid & cut and any(does[y] > 0 for y in fresh(put)) for _, edits in each for cut, put in edits):
+            return True   # undone live only, its line edited on the main line: the edit ships (undone on both: that puts in nothing new)
+        return any(n < 0 and not isinstance(x, str) and re.search(r'\w', x[0]) and not left[x] and lacks[x] < 0 and does[x] < 0 for x, n in did.items())   # a line it took out that stands elsewhere too, told by its neighbour: it goes again at the same place
     names = lambda t: set((out('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:
@@ -667,7 +687,10 @@ def _open_mr(c, wt, br, old_head, ahead):
     if why := _row(c):   # its first deploy MR merged or is open elsewhere: a second one is a second deploy
         print(f'REFUSED deploy merge: {why}; nothing pushed, worktree kept: {wt}')
         return 1
-    util.git('fetch', '-q', 'origin', to, cwd=wt)
+    from bossy.lib.deploys import NO_FETCH
+    if not _ok(util.git('fetch', '-q', 'origin', to, cwd=wt)) and stops.stops():
+        print(f'REFUSED deploy merge: {NO_FETCH}; nothing pushed, worktree kept: {wt}')
+        return 1
     if not _ok(util.git('merge-base', '--is-ancestor', f'origin/{to}', 'HEAD', cwd=wt)):
         print(f'origin/{to} moved while merging - re-run')
         return 1
@@ -736,7 +759,11 @@ def _merge_on_green(c, iid, url, made, ahead):
     if why := _late_no(c, str(cur.get('sha') or '')):   # a no, on the env or on one MR, given while it waited for green
         print(f'REFUSED deploy merge: {why}; {url} not merged')
         return 1
-    if why := stopped_inside(c['repo'], rc.get('name'), str(cur.get('sha')) if _rev(c['repo'], str(cur.get('sha'))) else c.get('src') or '', f'origin/{to}'):   # a stop while it waited; a pick MR named by hand
+    from bossy.lib.deploys import NO_FETCH
+    if stops.stops() and not _ok(util.git('fetch', '-q', 'origin', to, *filter(None, [cur.get('source_branch')]), cwd=c['repo'])):   # what is live and the head to merge: the remote's, not the last fetched ones
+        print(f'REFUSED deploy merge: {NO_FETCH}; {url} not merged')
+        return 1
+    if why := stopped_inside(c['repo'], rc.get('name'), _rev(c['repo'], str(cur.get('sha'))), f'origin/{to}'):   # a stop while it waited; a pick MR named by hand; a head this checkout lacks is unknown
         print(f'REFUSED deploy merge: {why}; {url} not merged')
         return 1
     t0 = time.time()
