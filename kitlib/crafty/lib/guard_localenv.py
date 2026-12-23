@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1418 private files ·
-  L1421-1456 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-244 secrets · L247-1416 private files ·
+  L1419-1454 full-tests"""
 import os
 import re
 import shlex
@@ -41,16 +41,14 @@ def check_deployed_env(a, verb=None):
     if not env_chg:
         return None
     raw = str(a.get('raw') or '')
-    env_doc = _ENV_DOC.sub(r' \1', _g('strip_docs')(raw))
-    env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
     rx = re.compile(env_chg)
-    hit = None
-    for et in env_txt:
-        em = rx.search(et)
-        if em:
-            hit = em.group('verb')
-            break
-    if hit is None:
+
+    def change(text):
+        env_doc = _ENV_DOC.sub(r' \1', _g('strip_docs')(text))
+        env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
+        return next((em.group('verb') for em in map(rx.search, env_txt) if em), None)
+    hit = change(raw)
+    if hit is None or a.get('typed') and change(a['typed']):   # typed: judged already, its decision is used
         return None
     m = _ENV_TGT.search(raw)
     tgt = (m.group('t1') or m.group('t2')) if m else ''
