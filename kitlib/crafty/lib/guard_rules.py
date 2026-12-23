@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-485 file rules · L488-1022 command rules"""
+Sections: L16-60 helpers · L63-485 file rules · L488-1026 command rules"""
 import os, re, time
 import os.path as osp
 
