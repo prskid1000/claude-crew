@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-608 verbs · L611-709 refs · L712-939 repos
+Sections: L30-59 basics · L62-184 kinds · L187-424 helpers · L427-624 verbs · L627-725 refs · L728-955 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -292,6 +292,22 @@ def diff_file(new, old=None):
 def files(fs):
     """__Files: GitHub-shaped files -> [{new_path, old_path}]."""
     return [{'new_path': f.get('filename'), 'old_path': f.get('previous_filename') or f.get('filename')} for f in (fs or []) if isinstance(f, dict)]
+
+
+def diff_key(ch, sha):
+    """A hash of an mr.changes answer for that head sha, equal after a clean rebase (line numbers left out); '' when the answer is for
+    another head or a file's change is not readable whole (cut, binary, no diff text)."""
+    import hashlib
+    fs = ch.get('changes') if isinstance(ch, dict) else None
+    if not sha or not fs or ch.get('sha') != sha or ch.get('overflow'):
+        return ''
+    rows = []
+    for f in fs:
+        d = _s(f.get('diff'))
+        if f.get('too_large') or f.get('collapsed') or re.search(r'(?m)^(Binary files |GIT binary patch)', d) or not (d or f.get('renamed_file')):
+            return ''
+        rows.append([f.get('old_path'), f.get('new_path'), f.get('a_mode'), f.get('b_mode'), re.sub(r'(?m)^@@ .*$', '@@', d)])
+    return hashlib.sha1(repr(sorted(rows, key=repr)).encode('utf-8')).hexdigest()
 
 
 def ci_word(w):

@@ -18,15 +18,15 @@ def bb(path, method='GET', body=None, probe=False):
     return host.rest('https://api.bitbucket.org/2.0', 'BITBUCKET_TOKEN', 'auto', method, path, body, probe)
 
 
-def kit_auto(repo, n, drop=False):
-    """__KitAuto: the kit's own merge-when-green list (tracking automerge)."""
+def kit_auto(repo, n, drop=False, sha=''):
+    """__KitAuto: the kit's own merge-when-green list (tracking automerge), with the head it was set for."""
     from ..jsonio import update_tracking
 
     def ch(t):
         if drop:
             t['automerge'].pop(f'{repo}!{n}', None)
         else:
-            t['automerge'][f'{repo}!{n}'] = now(naive=True).strftime('%Y-%m-%dT%H:%M:%S')
+            t['automerge'][f'{repo}!{n}'] = {'at': now(naive=True).strftime('%Y-%m-%dT%H:%M:%S'), 'sha': sha}
     update_tracking(ch)
 
 
@@ -70,7 +70,7 @@ def _merge(a, v):
     if a.get('auto'):
         sha = a.get('sha') or (bb_mr(bb(_pr(a))) or {}).get('sha')
         if (host.invoke('ci.status', {'repo': a.get('repo'), 'sha': sha}, no_memo=True) or {}).get('status') != 'success':
-            kit_auto(a.get('repo'), a.get('n'))
+            kit_auto(a.get('repo'), a.get('n'), sha=sha)
             m = bb_mr(bb(_pr(a)))
             if m:
                 m['auto_merge'] = 'kit'

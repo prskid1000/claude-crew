@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-128 refs · L131-1095 track · L1098-1142 rebuild · L1145-1159 verb"""
+Sections: L16-54 helpers · L57-128 refs · L131-1100 track · L1103-1147 rebuild · L1150-1164 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -718,7 +718,8 @@ class _Track:
         return out
 
     def rearm(self):
-        """A later push cancels merge-when-green: re-armed unless held, conflicting, red or waiting for its producer."""
+        """A later push cancels merge-when-green: re-armed unless held, conflicting, red or waiting for its producer; only for the head it was
+        set for or a rebase with the same diff, any other head was not reviewed."""
         am = jsonio.read_tracking().get('automerge') or {}
         if not am:
             return
@@ -746,7 +747,11 @@ class _Track:
             if ask := self.pending_ask(ref):   # an open owner question on this MR or its task (lesson 2026-12-05)
                 self.say(f'HOLD {ref}: decision {ask} is pending: no re-arm until it is answered')
                 continue
-            r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': None, 'auto': hp != 'success'}) or {}
+            sha, was = str(h.get('sha') or ''), am[ref] if isinstance(am[ref], dict) else {}
+            if not sha or sha != was.get('sha') and not (was.get('diff') and was['diff'] == host.diff_key(host.invoke('mr.changes', {'repo': m['proj'], 'n': m['iid']}, no_memo=True), sha)):
+                self.say(f'NEEDS REVIEW {ref}: head {sha[:8] or "?"} is not the one set to merge ({str(was.get("sha") or "not recorded")[:8]}): no re-arm; review it, then devtools.py merge')
+                continue
+            r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': sha, 'auto': hp != 'success'}) or {}
             st = 'merged' if r.get('state') == 'merged' else 'scheduled' if r.get('merge_when_pipeline_succeeds') else 'FAILED - check the MR'
             self.say(f're-armed merge-when-green for {ref} (it was dropped, probably by a push after scheduling): {st}')
         gone = [r for r in am if r not in keep]
