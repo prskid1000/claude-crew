@@ -428,6 +428,7 @@ def _rule_fill(a):
 NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|abort(ed)?|not (now|today|yet)|withdrawn?)\b"   # not "don't ...": standing-rule waivers start so
 
 
+WAIVE_NO = r"(?i)^\W*(n(?!\w)|(wait|later|never|(i'?d )?rather not|(do not|d[o]?n['’]?t) waive)\b)"   # a waiver not given; "don't test it" gives it
 WORD_GATES = ('deploy', 'merge', 'premerge', 'rollback')   # an answer that is no clear yes is asked once more
 
 
@@ -436,14 +437,15 @@ def word_kind(rec):
     from bossy.lib import deploy_supervise
     if rec.get('source') == 'rule' and rec.get('gate') != 'deploy':
         return 'yes'
-    return deploy_supervise.deploy_word_kind(deploy_supervise.rec_answer(rec), str(rec.get('question') or ''), rec['gate'])
+    return deploy_supervise.deploy_word_kind(deploy_supervise.rec_answer(rec), str(rec.get('question') or ''), rec['gate'], str(rec.get('item') or ''))
 
 
 def confirm_text(rec):
     """What to do with an unclear answer: one confirmation; it is stored neither as a go nor as a no."""
     g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60]
-    return (f"{rec.get('id')} answered \"{ans}\" for {item}: neither a clear yes nor a no, so no go yet. Ask the person ONCE \"{ {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')} {item} now?\", "
-            f"quoting it; record their words (decide record -Gate {g} -Item {item}): \"yes: {ans}\" keeps the limits it names")
+    do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
+    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{do} {item} now?\", with its MRs when the answer limits them), "
+            f"quoting it; their plain yes: decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]; their no: the same with it")
 
 
 def _negative(rec):
@@ -685,6 +687,14 @@ def _check(d, a, crew):
             held = True
             break
         at = util.parse_at(dd.get('answeredAt'))
+        if not judged and dd.get('gate') in ('merge', 'premerge'):
+            keys = item_keys(items + want_mrs or [dd.get('item')])
+            hold = next((o for o in answered if o.get('gate') in ('merge', 'premerge') and process_gates._at(o) >= process_gates._at(dd) and keys & _rec_keys(o)
+                         and (_negative({**o, 'gate': 'close'}) or re.match(WAIVE_NO, str(o.get('answer') or '')))), None)
+            if hold:
+                why.append(process_gates._no_text(hold, 'no'))
+                held = True
+                break
         no = '' if not judged else process_gates.merge_no(recs, bad, dd, items + want_mrs) if 'merge' in dd['gate'] else \
             process_gates.deploy_no(recs, bad, items or rec_list(dd)['list'] + rps, clock.parse(dd.get('answeredAt'), naive=True), dd['gate'])
         if judged and not no and not re.search(crew, str(dd.get('by') or '')):   # newest first: a yes seen before an unclear answer confirmed it
@@ -713,7 +723,7 @@ def _check(d, a, crew):
         if re.search(crew, str(dd.get('by') or '')):
             why.append(f"{dd['id']} answered by {dd.get('by')}, no person")
             continue
-        wb = process_gates.word_block(dd, want_mrs, commit, since, agent, items, a['repo'])
+        wb = process_gates.word_block(dd, want_mrs + (item_refs if judged and 'merge' in dd['gate'] else []), commit, since, agent, items, a['repo'])
         if wb:
             why += [wb] if isinstance(wb, str) else list(wb)
             continue

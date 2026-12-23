@@ -437,7 +437,7 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
             put(*r)
         starts.clear()
         return deploys.deploy_run(env, 'svc', list(mrs), did, 'opsy-1'), len(starts)
-    for no in ((), ('ENV', 'no'), ('svc!5', 'no'), ('ENV', 'yes but not svc!5')):   # given while the target is asked, or while the MR waits for green
+    for no in ((), ('ENV', 'no'), ('ENV', 'ok, stop'), ('ENV', 'yes, leave svc!5 out'), ('svc!5', 'no'), ('ENV', 'yes but not svc!5')):   # given while the target is asked, or while the MR waits for green
         late[:] = [x.replace('ENV', 'svc-run') for x in no]
         assert run('svc-run', mrs=['svc!5']) == ((1, 0) if no else (0, 1)), (no, capsys.readouterr().out)
         late[:] = [x.replace('ENV', 'svc-prod') for x in no]
@@ -470,12 +470,21 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
             dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=['svc!6'], decision=did, agent='opsy-1', commit=commit)
             out = capsys.readouterr().out
             assert len(reached) == want and (want or 'carries it' in out), (head, live, recs, commit, out)
-    code['head'], did = True, fresh()   # the host cannot say: no start
+    code['head'], code['live'], did = True, set(), fresh()   # the host cannot say: no start
     put('dec-y', 'svc-prod', 'yes', 3)
     put(*left)
     monkeypatch.setattr(dm.khost, 'invoke', lambda *a, **k: None)
     assert 'is unknown (host unreadable)' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
-    monkeypatch.setattr(dm.khost, 'invoke', host)   # a cherry-pick of it under another sha
+    monkeypatch.setattr(dm.khost, 'invoke', host)
+    with monkeypatch.context() as mp:
+        mp.setattr(dm.util, 'git', lambda *a, **k: NS(out='', err='', code=1) if a[0] == 'fetch' else git(*a, **k))   # offline: the clone may lack a new merge of it
+        assert 'fetch origin p failed' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
+        said = {'This reverts commit five5': 'rev1'}
+        mp.setattr(dm.util, 'git', lambda *a, **k: NS(out=next((v for t, v in said.items() if f'--grep={t}' in a), ''), err='', code=0) if a[0] == 'log' else git(*a, **k))
+        assert not dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # merged, then reverted
+        said['This reverts commit rev1'] = 'rev2'
+        assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
+    # a cherry-pick of it under another sha
     code['head'] = False
     monkeypatch.setattr(dm.util, 'git', lambda *a, **k: NS(out='(cherry picked from commit five5)', err='', code=0) if a[0] == 'log' else NS(out='pick1', err='', code=0) if a[0] == 'rev-list' else git(*a, **k))
     assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'pick1', 'p', picks=True)

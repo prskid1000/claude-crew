@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-499 supervise"""
+Sections: L16-521 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -45,7 +45,7 @@ def auto_due(plan_, at, prev=None):
 
 def answer_text(answer):
     """The answer without its quote, option key ('B: ', '2) ') or a leading please: 'B: Not today' and 'please hold' read as the no they are."""
-    a = re.sub(r"(?i)^[\s\"'‘“*-]*owner\b[^\n]{0,60}?:\s+", '', str(answer or ''))   # 'owner 2026-11-20: hold' is the hold
+    a = re.sub(r"(?i)^[\s\"'‘“*-]*owner(?:\s+(?:said|says|chat|via|askuser\w*|in|at|ist|utc|\d[\w:.~-]*))*\s*:\s+", '', str(answer or ''))   # 'owner 2026-11-20: hold' is the hold
     return re.sub(r"(?i)^[\s\"'‘“*-]*(?:(?:option\s+)?\(?[a-z0-9][.:)]+\s*(?=[\s\"'‘“*-]*\w))?[\s\"'‘“*-]*(?:(?:please|pls|sorry)\b[\s,]*(?=\w))?", '', a).strip()
 
 
@@ -61,38 +61,60 @@ def proceed_word(answer, question=''):
     """True for a 'no ...' that means go: no problem / worries / issue / objection, don't wait; a bare 'no need' / 'no wait' only when
     the question asks to wait or hold (dec-staging-wait); a negation after the phrase keeps it a no."""
     a = answer_text(answer)
-    m = re.match(r"(?i)^\W*(?:no (?:problems?|worries|issues?|objections?)\b|(?:no need to|do not|d[o]?n['’]?t) wait\b|(no need|no wait)\b(?!\s+(?:to|for)\b))", a)
+    m = re.match(r"(?i)^\W*(?:no (?:problems?|worries|issues?|objections?)\b|(?:no need to|do not|d[o]?n['’]?t) (?:wait|hold (?:it|back|off))\b|(no need|no wait)\b(?!\s+(?:to|for)\b))", a)
     if not m or (m.group(1) and not re.search(r'(?i)\b(wait|hold)\b', str(question or ''))):
         return False
     return not re.search(r"(?i)\b(but|except|however|hold|held|keep|until|tomorrow|later|not|do not|d[o]?n['’]?t|never|stop|leave|cancel)\b", a[m.end():])
 
 
-YES = r"yes+|yep|yeah|yup|y|sure|proceed|please|confirmed?|ok|okay|go|approved?|lgtm|ship it|do it|let['’]?s not wait"
-VERBS = {'deploy': r"deploy|let it deploy|allow(?!-)|merge(?: by hand)?(?: and|,? then|\s*[+&,])\s*deploy|do (?!.*\b(?:if|once|when|after|until|unless|before|hold|skip|stop|cancel|no|nothing)\b)(?:[\w-]+ ){0,4}deploy\w*",
-         'merge': 'merge', 'premerge': 'merge', 'rollback': r'roll(?:ing)?[ -]?back|revert'}
+# the only answers that are a go: each word is on these lists, one of them a GO word (the coordinator, 2026-12-23: deny patterns missed a new wording in each of three reviews)
+GO = r'yes+|yep|yeah|yup|y|sure|ok|okay|go|proceed|approved?|confirm(?:ed)?|lgtm'
+GO_VERBS = {'deploy': 'deploy|deployment|ship|include|cherrypick', 'merge': 'merge', 'premerge': 'merge', 'rollback': 'rollback|revert'}
+FILLER = 'it|this|them|now|please|pls|thanks|thank|you|both|all|everything|full|the|a|and|to|on|of|do|ahead|just|only|also|let|mrs?|recommended'
+REF = r'https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*!\d+'
+SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
 
 
-def deploy_word_kind(answer, question='', gate='deploy'):
-    """Classify a word gate's answer (deploy, merge, premerge, rollback) -> wait | no | noAll | yes | unclear (neither: asked once more, never a go)."""
-    a, verb = answer_text(answer), VERBS[gate]
+def is_go(answer, gate='deploy', item=''):
+    """True only when the allow-list covers the whole answer, less the MR refs and the commit (they pin it, deploy_word_pin) and the name of its one item;
+    a word that is not on it (no, but, except, another target, a typo) or a question mark: never a go."""
+    a = re.sub(r'\(owner(?:\s+(?:said|says|chat|via|askuser\w*|in|at|ist|utc|\d[\w:.~-]*))*\)\W*$', '', answer_text(answer).lower())   # its source at the end: 'yes (owner chat 2026-12-22)'
+    a = re.sub(rf'(?i){REF}|{SHA}', ' ', a)
+    for rx, to in ((r'\broll(?:ing)?(?: (?:it|this|them))?[ -]?back\b', 'rollback'), (r'\bcherry[ -]pick\b', 'cherrypick'), (r'\bdo it\b', 'yes'), (r'\bas is\b', ' ')):
+        a = re.sub(rx, to, a)
+    its = [x for x in str(item or '').lower().split(',') if x.strip()]
+    same = {'prod': 'production', 'stage': 'staging', 'stg': 'staging'}
+    if len(its) == 1 and re.search(r'\w[-/_]\w', its[0]):
+        a = re.sub(rf'(?<![\w/-]){re.escape(its[0].strip())}(?![\w/-])', ' ', a)
+    known = {t for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases')), *(d.get('target') for d in r.get('deploys') or [] if isinstance(d, dict))) for t in re.findall(r'[a-z0-9]+', str(n or '').lower())}
+    mine = {t for x in re.findall(r'[a-z0-9]+', its[0]) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()   # several items: a name picks one; a task or branch 'fix-stop-x': its words are no names
+    left = [w for w in re.split(r"[\s,.;:!&+()\"'‘’“”*_–—-]+", a) if w and w not in mine and not (len(w) > 4 and [t for t in mine if t.startswith(w)])]   # 'orders' for ordersapi
+    verb = GO_VERBS[gate]
+    return all(re.fullmatch(f"{GO}|{verb}|{FILLER}{'|merge' if gate == 'deploy' else ''}", w) for w in left) and any(re.fullmatch(f'{GO}|{verb}', w) for w in left)
+
+
+def deploy_word_kind(answer, question='', gate='deploy', item=''):
+    """Classify a word gate's answer (deploy, merge, premerge, rollback) -> yes (is_go) | wait | no | noAll (a clear refusal) | unclear (all else: asked once more, never a go)."""
+    a, verb = answer_text(answer), gate if gate in ('deploy', 'rollback') else 'merge'
     aw = config.setting('deploy.answerWords', None) if gate == 'deploy' else None
     for k in ('noAll', 'no', 'wait', 'yes'):
         rx = '|'.join(re.escape(str(x)) for x in _ls(_mem(aw, k)))
-        if rx and re.match(f'(?i)^({rx})(?=\\W|$)', a):
+        if rx and re.match(f'(?i)^({rx})' + (r'\W*$' if k == 'yes' else r'(?=\W|$)'), a):
             return k
-    if proceed_word(a, question):
+    if is_go(answer, gate, item):
         return 'yes'
+    if proceed_word(a, question):   # 'no problem, go': no refusal, but no plain yes
+        return 'unclear'
     if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a.split('(')[0])):
         return 'wait'
+    others = r'(?! (all )?(the )?(others?|rest)\b)'
     no = re.match(r"(?i)^(no|nope|nah|d[o]?n['’]?t|do not|never|skip|hold|held|not|stop|cancel(l?ed)?|abort(ed)?|withdr[ae]wn?|revoked?)\b", a) or \
-        re.search(rf"(?i)\b(keep|keeps|stays?|remains?|leave)\b(?! (all )?(the )?(others?|rest)\b)[^.;]*\b(held|on hold)\b|\b(no|never|d[o]?n['’]?t|do not)\s+({'deploy' if gate == 'deploy' else verb})|\b(hold|held)\b(?! (all )?(the )?(others?|rest)\b)\s+(all|every|any)\b", a)
+        re.search(rf"(?i)\b(keep|keeps|stays?|remains?|leave)\b{others}[^.;]*\b(held|on hold)\b|\b(no|never|d[o]?n['’]?t|do not)\s+{verb}|\b(hold|held)\b{others}\s+(all|every|any)\b", a)
     if no:
         return 'noAll' if re.search(r"(?i)\b(all|any|every|never|until)\b|\b(keep|keeps|stays?|remains?|leave)\b[^.;]*\bheld\b", a) else 'no'
     if re.match(r"(?i)^(n(?!\w)|(pause|postpone|delay|freeze(?! is over)|on hold|put (it |this )?on hold|absolutely not|(i'?d )?rather not|let['’]?s (not(?! wait)|wait|hold)|let us (not(?! wait)|wait|hold))\b)", a) or \
-            re.match(rf"(?i)^({YES}|{verb})\b[\s,.:;-]*((but|it|do it|please|just|actually|sorry)[\s,]+)*(hold(?!-)|pause|wait|later|no(?=\W*$|[,.;!])|not (now|today|yet))\b(?! (all )?(the )?(others?|rest)\b)(?!\s+\S*!\d)", a):   # 'yes but not today', 'ok, no'; never a hold quoted further on, of the others, or of one named MR (deploy_word_pin)
+            re.match(rf"(?i)^({GO}|{verb})\b[\s,.:;-]*((but|it|do it|please|just|actually|sorry)[\s,]+)*(hold(?!-)|pause|wait|later|no(?=\W*$|[,.;!])|not (now|today|yet))\b{others}(?!\s+\S*!\d)", a):   # 'yes but not today', 'ok, no'
         return 'wait'
-    if re.match(rf'(?i)^({YES})\b', a) or (re.match(rf'(?i)^({verb})\b', a) and not re.fullmatch(r'[^.;\n]*\?\W*', a)):   # 'deploy it?' asks back
-        return 'yes'
     return 'unclear'
 
 
@@ -173,7 +195,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):
         its = config.split_list([str(d.get('item') or '')])
-        wide = deploy_word_kind(d.get('answer'), d.get('question')) != 'yes'   # a no on the repo or a group holds each target (deploy_no)
+        wide = deploy_word_kind(d.get('answer'), d.get('question'), item=d.get('item')) != 'yes'   # a no on the repo or a group holds each target (deploy_no)
         for t in [t for t in tgs if t in its or (wide and any(process_gates.deploy_covers(x, t) for x in its))]:
             words.setdefault(t, []).append(d)
     cfg_hold = config.split_list(_ls(config.setting('deploy.hold', [])))
@@ -199,7 +221,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         if not ws:
             continue
         d = ws[-1]
-        sid, kind = _sid(d), deploy_word_kind(d.get('answer'), d.get('question'))
+        sid, kind = _sid(d), deploy_word_kind(d.get('answer'), d.get('question'), item=d.get('item'))
         cond = deploy_condition(d.get('answer')) if kind in ('wait', 'no', 'noAll') else None
         if cond:
             asked_id = str(_mem(cache.get('condAsked'), t) or '')
@@ -219,13 +241,13 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                 ub = used[str(d.get('id'))]
                 if ub and any(str(b.get('agent')) == ub and b.get('status') != 'left' for b in util.read_json_files(paths.kit_path('board'))):
                     hold[t] = {'target': t, 'state': 'held', 'sid': sid, 'new': [], 'text': f'{t} deploying: word {sid} used by {ub}'}
-                elif auto_word(t) and (old := next((x for x in reversed(ws[:-1]) if deploy_word_kind(x.get('answer'), x.get('question')) in ('no', 'noAll', 'wait')), None)):
+                elif auto_word(t) and (old := next((x for x in reversed(ws[:-1]) if deploy_word_kind(x.get('answer'), x.get('question'), item=x.get('item')) in ('no', 'noAll', 'wait')), None)):
                     hold[t] = {'target': t, 'state': 'held', 'sid': _sid(old), 'new': [], 'text': f'{t} held: the yes after {_sid(old)} is used; a new yes or decide withdraw'}
                 continue
             if kind == 'unclear':   # decide check hands it back too
                 hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
                 continue
-            w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
+            w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question'), item=x.get('item')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
             pin = process_gates.deploy_word_pin(d) or {}
             covers = covers or process_gates.deploy_pin_covers
             mrs = _ls(_mem(cache.get('mrsOf'), t))

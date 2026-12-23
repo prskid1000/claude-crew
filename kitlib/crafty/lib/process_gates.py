@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-821 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-828 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -501,10 +501,10 @@ def deploy_word_pin(d):
     for cl in re.split(r'[;\r\n,]|\bbut\b', ans):
         if not refs(cl):
             continue
-        ng = re.search(r'(?i)\b(not included|excluded?|left out|skipped|held|on hold|excluding|except|without|leave out|skip|hold(?:ing)?|minus|do not deploy|d[o]?n[\x27’]?t(?= (?:deploy|ship|include|release|send|take)\b| \S*!\d)|no(?= \S*!\d)|not)\b(?!\s+(wait|urgent|now|problems?|issues?)\b)', cl)
+        ng = re.search(r'(?i)\b(not included|excluded?|left out|skipped|excluding|except|without|leave out|skip|do not deploy|not)\b(?!\s+(wait|urgent|now)\b)', cl)
         if not ng:
             inn += refs(cl)
-        elif re.fullmatch(r'(?i)not included|excluded?|left out|skipped|held|on hold', ng.group(0)):
+        elif re.fullmatch(r'(?i)not included|excluded?|left out|skipped', ng.group(0)):
             out += refs(cl)
         else:
             inn += refs(cl[:ng.start()])
@@ -542,7 +542,7 @@ def watch_decisions(d, max_minutes):
 def rec_list(d):
     """Strip '<gate>-' prefix from a decision word item and extract MR refs -> {list, refs}."""
     l = [x.strip() for x in re.sub('^' + re.escape(str(d.get('gate') or '')) + '-', '', str(d.get('item') or '')).split(',') if x.strip()]
-    return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(r'!\d+$', x)]}
+    return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(r'(!|/merge_requests/|/pull/)\d+$', x)]}
 
 
 def env_word_hint(answered, since):
@@ -570,7 +570,7 @@ def deploy_covers(item, target):
     return x in ('all', '*') or (rp is not None and t in [n for r, n in rows if r is rp or r.get('name') == rp.get('name')]) or bool(_env_tokens(x)) and _env_tokens(x) <= _env_tokens(t)
 
 
-WORD_ASKS = {'deploy': r'(?i)\b(deploy|releas|ship|roll ?out|go live)', 'merge': r'(?i)\bmerge\b[^?]{0,60}(!\d|\bMRs?\b|\bnow\b)|\bmerge (it|them)\b', 'rollback': r'(?i)\broll(ing)? ?back'}
+WORD_ASKS = {'deploy': r'(?i)\b(deploy|releas|ship|roll ?out|go live)', 'merge': r'(?i)\bmerge\b[^?]{0,60}(!\d|\bMRs?\b)|\bmerge (it|them|now)\b', 'rollback': r'(?i)\broll(ing)? ?back'}
 
 
 def word_answers(recs, gate, keep=''):
@@ -579,7 +579,7 @@ def word_answers(recs, gate, keep=''):
     from _kit import log
     from bossy.lib.decide import _negative
     gates = ('merge', 'premerge') if gate in ('merge', 'premerge') else (gate,)
-    filed, aged = {(r.get('id'), k) for r in recs for k in (r.get('answeredAt'), (r.get('question'), r.get('item')))}, {}   # an aged-out id is given again; the same question on the same item = its answer corrected
+    filed, aged = {(r.get('id'), k) for r in recs if r.get('status') != 'pending' and (_negative(r) or not re.search(config.crew_rx(), str(r.get('by') or ''))) for k in (r.get('answeredAt'), (r.get('question'), r.get('item')))}, {}   # an aged-out id is given again; the same question on the same item = its answer corrected
     for l in log.read_log(['decisions-log'], dt.datetime.now() - dt.timedelta(days=params.num('deploy.wordsDays'))):
         if l.get('event') == 'withdrawn':
             aged = {k: r for k, r in aged.items() if k[0] != l.get('id') or l.get('answeredAt', k[1]) != k[1]}
@@ -647,33 +647,40 @@ def merge_no(recs, bad, word, asked):
     rs = [(r, word_kind(r)) for r in word_answers(recs, 'merge') if str(r.get('id')) != str(word.get('id')) and _at(r) >= _at(word)
           and item_keys(names([r.get('item'), *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
     no = next(((r, k) for r, k in rs if k not in ('yes', 'unclear')), None)
-    return _no_text(*no) if no else next((confirm_text(r) for r, k in rs if _open_unclear(r, k)), '')
+    sure = [_at(r) for r, k in rs if k == 'yes']
+    return _no_text(*no) if no else next((confirm_text(r) for r, k in rs if _open_unclear(r, k) and not [t for t in sure if t > _at(r)]), '')
 
 
 def deploy_left_out(decision, envs):
-    """[(record, MR ref)] a person still leaves out of envs: a no (or an unconfirmed answer) on the MR itself (-Item svc!5), or 'yes but not svc!5' for
-    the env, given with or after the word (the auto word: any); a later yes that covers the MR, on it or on the env, takes it back in."""
+    """[(record, MR ref)] a person leaves out of envs: each MR that an answer other than a plain yes names (its item, its -Mrs or its text: 'no' on svc!5,
+    'yes but not svc!5'), on the env or on no target, until a later yes names that MR. A plain yes for the env does not take it back in: asked again."""
     from _kit import decisions
     from bossy.lib.decide import word_kind
-    recs = sorted(word_answers(decisions.records(), 'deploy', decision), key=_at)
-    own = next((r for r in recs if str(r.get('id')).lower() == str(decision).lower()), None) if decision else None
-    if decision and not own:   # decide check refuses it
+    recs = word_answers(decisions.records(), 'deploy', decision)
+    if decision and not [r for r in recs if str(r.get('id')).lower() == str(decision).lower()]:   # decide check refuses it
         return []
+    every = [d.get('target') for r in config.repos() for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('target')]
 
-    def ships(x, e):   # another product's MR is no news here
-        return not left_repo(x) or deploy_covers(left_repo(x), e)
+    def on(r, e):   # an answer that names other targets only says nothing about e
+        t = [t for t in every if any(deploy_covers(x, t) for x in rec_list(r)['list'])]
+        return e in t or not t
+
+    def named(r):
+        pin = deploy_word_pin(r)   # its text and -Mrs
+        refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not']]
+        repos = {left_repo(x) for x in refs} - {''}
+        return list(dict.fromkeys(x if left_repo(x) or len(repos) != 1 else f"{min(repos)}!{str(x).split('!')[-1]}" for x in refs))   # 'release!4 and !6': its one repo
     out = []
     for e in envs:
         cur = []
-        for r in [*([own] if own else []), *(r for r in recs if r is not own and (not own or _at(r) >= _at(own)))]:
-            k, refs = word_kind(r), rec_list(r)['refs']
-            if k == 'yes' and (r is own or any(deploy_covers(x, e) for x in rec_list(r)['list'])):
-                pin = deploy_word_pin(r)
-                cur = [c for c in cur if not deploy_pin_covers(pin, c[1])] + [(r, x) for x in pin['not'] if ships(x, e)]
-            elif k == 'yes' and refs:
+        for r in sorted(recs, key=_at):
+            k, refs = word_kind(r), named(r)
+            if not refs or not on(r, e) or (k == 'unclear' and r.get('noGate')):
+                continue
+            if k == 'yes':
                 cur = [c for c in cur if not deploy_pin_covers({'mrs': refs}, c[1])]
-            elif refs and k != 'yes' and (k != 'unclear' or _open_unclear(r, k)):
-                cur += [(r, x) for x in refs if ships(x, e)]
+            else:
+                cur += [(r, x) for x in refs if not left_repo(x) or deploy_covers(left_repo(x), e)]   # another product's MR is no news here
         out += [c for c in cur if c not in out]
     return out
 

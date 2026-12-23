@@ -181,13 +181,25 @@ def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
     assert decide._negative({'gate': 'deploy', 'answer': 'B', 'options': [{'key': 'A', 'label': 'Yes'}, {'key': 'B', 'label': 'Not now'}]}) == 'no'
 
 
-@pytest.mark.parametrize('ans, gate, kind', [
-    *[(a, 'deploy', 'yes') for a in ('y.', 'yess', "let's not wait, deploy", 'do full staging deployment', "owner 2026-12-18 chat: 'do full staging deployment'", 'Merge and deploy it', 'Let it deploy', 'yes: Web + all java', 'no problem')],
-    *[(a, 'deploy', 'unclear') for a in ('Web + all java', 'bad idea', 'Option B', 'web broken, kill it', 'do staging deployment if needed', 'deploy to prod?', 'do nothing', '')],
-    ('merge as is', 'merge', 'yes'), ('A', 'merge', 'unclear'), ('bad idea', 'premerge', 'unclear'), ('roll back', 'rollback', 'yes'), ('bad idea', 'rollback', 'unclear')])
-def test_an_answer_is_a_go_only_when_it_says_so(kit_env, ans, gate, kind):
+@pytest.mark.parametrize('ans, gate, item, go', [
+    *[(a, 'deploy', 'rm-staging', True) for a in ('y.', 'yess', 'Yes, deploy it now', 'do full staging deployment', "owner 2026-12-18 chat: 'do full staging deployment'", 'yes (owner chat 2026-12-22)',
+                                                  'Merge and deploy it', 'Let it deploy', 'Include !9643 (Recommended)', 'Cherry-pick now', 'full staging deployment of rm', 'deploy rm-staging', 'yes, svc!5 and svc!6',
+                                                  'yes, pinned at 1a2b3c4d')],
+    ('deploy prod', 'deploy', 'rm-production', True), ('deploy orders', 'deploy', 'ordersapi', True), ('merge fix-stop-button', 'merge', 'fix-stop-button', True),
+    ('ok, stop', 'merge', 'fix-stop-button', False), ('yes, hold', 'deploy', 'hold-fix', False), ('merge fix-stop', 'merge', 'fix-stop-button', False),   # a branch or task name's words are no names
+('merge as is', 'merge', '', True), ('roll back', 'rollback', '', True), ('roll it back', 'rollback', '', True),
+    *[(a, 'deploy', 'rm-staging', False) for a in (   # one word off the list: never a go
+        'ok, stop', "yes, don't do it", 'yes, cancel it', 'deploy? no', 'deploy (no)', 'deploy is cancelled', 'deploy can wait', "ok, let's wait", 'go away', 'full deployment once all is merged', 'yes but not svc!5',
+        'yes, leave svc!5 held', "yes, don't deploy svc!5", 'yes, svc!5 later', "let's not wait, deploy", "don't hold it, deploy", 'no problem', 'yes: Web + all java', 'Web + all java', 'bad idea', 'Option B',
+        'web broken, kill it', 'do staging deployment if needed', 'deploy to prod?', 'deploy rm-production', 'yes, hm-staging', 'yes, blocked', 'yes unless red', 'ship it after lunch', 'yes. Actually, scrap that', 'do nothing',
+        'it', '!5', '', 'owner said no: deploy window is closed', 'owner declined: deploy is too risky', 'yes (owner chat: hold it)', 'yes (stop)')],
+    ('deploy web', 'deploy', 'svc,web', False),   # a name picks one of several
+    ('merge? no', 'merge', '', False), ('merge is blocked', 'merge', '', False), ('deploy it', 'merge', '', False), ('A', 'merge', '', False), ('bad idea', 'premerge', '', False),
+    ('rollback? no', 'rollback', '', False), ('bad idea', 'rollback', '', False)])
+def test_an_answer_is_a_go_only_when_every_word_says_so(kit_env, kit_conf, ans, gate, item, go):
     from bossy.lib import decide
-    assert decide.word_kind({'gate': gate, 'answer': ans, 'question': 'Now?'}) == kind
+    kit_conf({'repos': [{'name': 'ordersapi', 'deploys': [{'target': 'rm-staging'}, {'target': 'rm-production'}, {'target': 'hm-staging'}]}, {'name': 'svc'}, {'name': 'web'}]})
+    assert (decide.word_kind({'gate': gate, 'answer': ans, 'item': item, 'question': 'Now?'}) == 'yes') is go
 
 
 @pytest.fixture
@@ -240,8 +252,34 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     w.put('dec-l', 'svc!5', 'yes', 1)
     assert not w.no('dec-y', 'svc!5', env='svc-prod')   # taken back in
     from crafty.lib import process_gates as pg
-    assert [pg.deploy_word_pin({'answer': a})['not'] for a in ('yes, hold svc!5, ship the rest', "yes, don't ship svc!5", 'yes, svc!5 on hold')] == [['svc!5']] * 3
-    assert pg.deploy_word_pin({'answer': 'yes, no problem with svc!5'})['mrs'] == ['svc!5']
+    w.drop()
+    for a in ('yes, hold svc!5, ship the rest', "yes, don't ship svc!5", 'yes, svc!5 on hold', 'yes, leave svc!5 out', 'deploy all but svc!5', 'yes but svc!5 stays out', 'yes, svc!5 later', 'yes; svc!5: no',
+              'yes, drop svc!5', 'yes, svc!5 is not ready', 'yes but not svc!6, svc!5'):   # an MR any answer but a yes names stays out
+        w.put('dec-n', 'svc-prod', a, 2)
+        w.put('dec-y', 'svc-prod', 'yes', 1)
+        assert w.no('dec-y', 'svc!5', env='svc-prod'), a
+    w.put('dec-n', 'https://x.test/g/svc/-/merge_requests/5', 'no', 2)
+    assert w.no('dec-y', 'svc!5', env='svc-prod')
+    w.put('dec-n', 'T-1', 'no: svc!5 and !6', 2)   # a bare !6 is of the one repo it names
+    assert [x for _, x in pg.deploy_left_out('', ['svc-prod'])] == ['svc!5', 'svc!6'] and pg.deploy_left_out('', ['web-test']) == []
+    w.drop()
+    left = lambda word, env: [x for _, x in pg.deploy_left_out(word, [env])]   # noqa: E731
+    w.put('dec-n', 'svc!5', 'no', 4)
+    w.put('dec-y', 'svc-prod', 'yes, svc!6', 3)
+    assert left('dec-y', 'svc-prod') == ['svc!5']   # an older no the word does not cover stands
+    w.put('dec-y', 'svc-prod', 'yes', 3)
+    assert left('dec-y', 'svc-prod') == ['svc!5']   # nor does a plain yes take it back in
+    w.put('dec-y', 'svc-prod', 'yes, svc!5', 3)
+    assert left('dec-y', 'svc-prod') == []
+    w.put('dec-h', 'svc!5', 'ok, hold svc!5', 1)   # about that MR itself: a no
+    assert left('dec-y', 'svc-prod') == ['svc!5']
+    w.drop()
+    w.put('dec-n', 'svc-prod', 'yes but not svc!5', 3)
+    w.put('dec-t', 'svc-test,svc!5', 'yes', 2)   # a word for another target
+    assert left('', 'svc-prod') == ['svc!5']
+    w.drop()
+    w.put('dec-n', 'T-1', 'no', mrs=['svc!5'])   # recorded on the task
+    assert w.no('', 'svc!5')
 
 
 def test_an_option_key_reads_as_its_label(kit_env):
@@ -257,6 +295,9 @@ def test_a_reused_id_does_not_hide_an_aged_no(words):
     assert w.check(item='svc-test') == 1
     w.put('dec-now', 'web-test', 'yes', question='Deploy now?')   # another target
     assert w.check(item='svc-test') == 1
+    for k in ({'status': 'pending'}, {'by': 'opsy-1'}):   # asked again and still open, or an agent's yes
+        w.put('dec-now', 'svc-test', 'yes', question='Deploy now?', **k)
+        assert w.check(item='svc-test') == 1, k
     w.put('dec-now', 'svc-test', 'yes', question='Deploy now?')   # its answer corrected
     assert w.check(item='svc-test') == 0
 
@@ -272,6 +313,18 @@ def test_a_newer_no_beats_a_merge_word(words):
             assert [w.check('dec-y', 'merge', 'web!7'), w.check('', 'merge', 'web!7')] == [held] * 2, (item, ans)
     m('dec-n', 'web!7', 'no', 4)
     assert w.check('dec-y', 'merge', 'web!7') == 0   # the yes is newer
+    m('dec-n', 'web', 'yes but not web!7', 1)
+    assert w.check('dec-y', 'merge', 'web!7') == 1
+    w.drop('dec-n')
+    m('dec-y', 'web!7,web!8', 'yes but not web!8', 3)
+    assert [w.check('dec-y', 'merge', x) for x in ('web!7', 'web!8')] == [1, 1]   # asked once more
+    m('dec-y', 'web!7', 'ok, hold web!7', 3)
+    assert w.check('dec-y', 'merge', 'web!7') == 1
+    m('dec-y', 'web!7', 'yes', 3)
+    w.put('dec-g', 'web', 'no', gate=None, question='Merge the two config files into one now?')   # no merge ask
+    m('dec-u', 'web!7', 'bad idea', 2)
+    m('dec-c', 'web!7', 'yes', 1)
+    assert w.check('dec-y', 'merge', 'web!7') == 0   # the unclear answer was confirmed
 
 
 def test_an_unclear_answer_is_handed_back_once(words, capsys):
@@ -284,7 +337,7 @@ def test_an_unclear_answer_is_handed_back_once(words, capsys):
         capsys.readouterr()
         assert w.check('dec-u', gate, item) == 1 and 'Ask the person ONCE' in capsys.readouterr().out, gate
         assert w.check('dec-y', gate, item) == 1 and 'dec-u answered' in capsys.readouterr().out, gate   # an older yes is no way round it
-        w.put('dec-c', item, 'yes: Web + all java', 0, gate=gate)
+        w.put('dec-c', item, 'yes', 0, gate=gate)
         assert w.check('dec-c', gate, item) == 0, gate
     w.drop()
     w.put('dec-u', 'svc-test', 'Web + all java', 30)
@@ -292,7 +345,7 @@ def test_an_unclear_answer_is_handed_back_once(words, capsys):
     w.put('dec-c', 'svc-test', 'yes', 20)
     assert w.check(item='svc-test') == 0
     w.put('dec-u', 'svc-prod', 'Web + all java', 3)
-    w.put('dec-c', 'svc-prod', 'yes: Web + all java', 2, usedAt=w.put('x', '', '', 1)['at'], usedBy='deploy record')
+    w.put('dec-c', 'svc-prod', 'yes', 2, usedAt=w.put('x', '', '', 1)['at'], usedBy='deploy record')
     assert w.check() == 1   # the confirming yes is used up: the answer it confirmed is no second word
     w.drop()
     w.put('dec-u', 'svc-prod', 'Web + all java', usedAt=w.put('x', '', '', 0.5)['at'], usedBy='opsy-1', usedFor=['svc-prod'])
@@ -302,6 +355,9 @@ def test_an_unclear_answer_is_handed_back_once(words, capsys):
     assert [w.check('dec-w', 'merge,scope,other,proof', 'web!7'), w.check('dec-w', 'merge', 'web!7')] == [0, 1]
     w.put('dec-w', 'web!7', "don't test it, just review", gate='merge', question='Waive the local tests?')
     assert w.check('dec-w', 'merge,scope,other,proof', 'web!7') == 0
+    for a in ('wait', 'do not waive it', 'never'):
+        w.put('dec-v', 'web!7', a, 0.5, gate='merge')
+        assert w.check('dec-w', 'merge,scope,other,proof', 'web!7') == 1, a
     capsys.readouterr()
     assert w.decide('record', gate='deploy', item='svc-prod', question='Which?', answer='Web + all java', source='chat', no_publish=True) == 0
     out = capsys.readouterr().out
@@ -383,8 +439,9 @@ def test_deploy_word_scope_by_group_mr_and_row(kit_env, kit_conf, capsys):
         put('dec-z', 'svc-prod', 'yes, svc!5', 0)
         assert not no('dec-z', 'svc!5') and not no('', 'svc!5')   # a newer yes for it
         os.remove(osp.join(ddir, 'dec-z.json'))
-    put('dec-n', 'other', 'yes but not svc!5', 1)
+    put('dec-n', 'web_live', 'yes but not svc!5', 1)
     assert not no('dec-y', 'svc!5')   # another env's exclusion
+    os.remove(osp.join(ddir, 'dec-n.json'))
     used = put('dec-w', 'web_live', 'yes', 2, usedAt=ago(1), usedBy='o', usedFor=['web_live'], rows={'web>web_live>a': ['4']})
     log.write_log('deploy-log', 'record', {'target': 'web_live', 'mrs': ['web!4']})
     assert pg.deploy_session_open(used, ['web_live'], 'web') and not pg.deploy_session_open({**used, 'rows': {}}, ['web_live'], 'web')
@@ -414,7 +471,7 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
     assert decide('check', gate='deploy', item='askenv') == 0 and 'pin: ' in capsys.readouterr().out
     decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='yes but not svc!2', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
-    assert decide('check', gate='deploy', item='solo') == 0 and '; not svc!2 only' in capsys.readouterr().out   # an exclusion stays the limit
+    assert decide('check', gate='deploy', item='solo') == 1 and 'Ask the person ONCE' in capsys.readouterr().out   # an exclusion is no plain yes: asked once
     decide('record', gate='deploy', item='solo', question='Deploy solo?', answer='hold', source='chat', by='owner', no_publish=True)
     capsys.readouterr()
     assert decide('check', gate='deploy', item='solo') == 1 and 'WORD config' not in capsys.readouterr().out

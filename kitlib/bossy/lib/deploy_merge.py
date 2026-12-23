@@ -83,11 +83,19 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         return f"{left[0][0].get('id')} leaves out {left[0][1]} and {me or 'the repo'} has no checkout to check the code: {how}"
     ha = _host_ha(repo, rc)
     for b in dict.fromkeys(x for x in (fetch, tb) if x) or ['']:
-        util.git('fetch', '-q', 'origin', *([b] if b else []), cwd=repo)
+        if not _ok(util.git('fetch', '-q', 'origin', *([b] if b else []), cwd=repo)):   # a stale clone lacks a new merge of it
+            return f"{left[0][0].get('id')} leaves out {left[0][1]} and whether the code carries it is unknown (fetch origin {b} failed): run it again"
     head = _rev(repo, src() if callable(src) else src)
 
     def on(c, ref):
         return _ok(util.git('merge-base', '--is-ancestor', c, ref, cwd=repo))
+
+    def said(text, ref):   # a commit of ref whose message says so
+        return util.git('log', '-1', '--format=%H', '-F', f'--grep={text}', ref, cwd=repo).out.strip()
+
+    def inside(c):
+        rv = said(f'This reverts commit {c}', f'{c}..{head}') if on(c, head) else ''
+        return (on(c, head) and not (rv and not said(f'This reverts commit {rv}', f'{rv}..{head}'))) or bool(said(f'(cherry picked from commit {c})', head))
     new = util.git('rev-list', '--no-merges', f'origin/{tb}..{head}', cwd=repo).out.split() if picks and head else []
     body = '\n'.join(util.git('log', '-1', '--format=%B', c, cwd=repo).out for c in new)
     for r, x in left:
@@ -100,7 +108,7 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         if not head or not [c for c in landed if c]:
             return f"{r.get('id')} leaves out {x} and whether the code carries it is unknown ({'host unreadable' if head else 'no such commit'}): run it again, or {how}"
         here = [c for c in landed if _rev(repo, c)]   # a commit this clone lacks after the fetch is not in head
-        if [c for c in here if on(c, head) and not (tb and on(c, f'origin/{tb}'))] or [c for c in here if new and (c in body or _pid0(repo, c) and _pid0(repo, c) in [_pid0(repo, y) for y in new])]:
+        if [c for c in here if inside(c) and not (tb and on(c, f'origin/{tb}'))] or [c for c in here if new and (c in body or _pid0(repo, c) and _pid0(repo, c) in [_pid0(repo, y) for y in new])]:
             return f"{r.get('id')} (\"{str(r.get('answer'))[:60]}\", {r.get('item')}) leaves out {x}, and the code to deploy ({head[:8]}) carries it: {how}"
     return ''
 
