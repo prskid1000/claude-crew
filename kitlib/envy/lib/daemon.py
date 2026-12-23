@@ -1,7 +1,7 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-538 train worker · L541-730 restore and record · L733-1075 entry"""
-import contextlib, datetime, json, math, os, sys, time, traceback, uuid
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-672 train worker · L675-864 restore and record · L867-1278 entry"""
+import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
 from _kit import clock, config as kc, gate, jsonio, params, paths, proc, os_
@@ -147,184 +147,265 @@ def run_train():
     if len(reqs) == 1 and reqs[0].get('kind') == 'restore':
         run_restore(st, reqs[0], reqs)
         return
-    own = _uniq(r.get('agent') for r in reqs if r.get('agent'))
-    env_repos = config.env_repos(e)
-    results = {r['id']: {'outcome': 'live', 'message': ''} for r in reqs}
-    notes, mig_note, drop_why = [], {}, {}   # drop_why: "<repo>|<branch>" -> why Sync-Repo dropped it
-    cur, want = {}, {}
-    for rn in env_repos:
-        cur[rn] = state.layers(st, rn)
-        want[rn] = list(cur[rn])
-    affected, by_branch = [], {}
-    shared_builds.JAVA_INC_FULL = False
-    marks_on = db.marks_on(e)
-    for r in reqs:
-        kind = r.get('kind')
-        if kind == 'deploy':
-            for rn in list((r.get('shas') or {}).keys()):
-                l = {'branch': r.get('branch'), 'agent': r.get('agent'), 'sha': r['shas'][rn], 'at': r.get('at'), 'migrations': bool((r.get('migrations') or {}).get(rn)),
-                     'request': r.get('id')}
-                if l['migrations']:
-                    mig_note[r['id']] = f"{rn} MIGRATIONS: they change the shared DB{' (the release mark keeps what their DDL destroys: restore -Release undoes them)' if marks_on else ''}"
-                want[rn] = [x for x in want.get(rn, []) if x.get('branch') != r.get('branch')] + [l]
-                cur.setdefault(rn, [])
-                if rn not in affected:
-                    affected.append(rn)
-                by_branch[f"{rn}|{r.get('branch')}"] = r['id']
-        elif kind == 'drop':
-            for rn in env_repos:
-                if r.get('branch') in [x.get('branch') for x in want[rn]]:
-                    want[rn] = [x for x in want[rn] if x.get('branch') != r.get('branch')]
-                    if rn not in affected:
-                        affected.append(rn)
-        elif kind == 'refresh':
-            if r.get('agent') != 'controller':
-                shared_builds.JAVA_INC_FULL = True   # a person's refresh: javaIncremental builds run clean and full
-            for rn in env_repos:
-                if rn not in affected:
-                    affected.append(rn)
-    new_n = int(_rel(st).get('n') or 0) + 1
-    tag = f'r{new_n}-{TRAIN}'
-    repo_out, artifacts, new_layers, no_switch, skipped_repos = {}, {}, {}, [], []   # no_switch: services whose inputs did not change keep running
-    ok = []
-    t = {'repo_out': repo_out, 'artifacts': artifacts, 'new_n': new_n, 'notes': notes, 'mig_note': mig_note, 'results': results, 'reqs': reqs, 'drop_why': drop_why}
-    if not affected:
+    c = _train_plan(e, st, reqs)
+    t = {'repo_out': c.repo_out, 'artifacts': c.artifacts, 'new_n': c.new_n, 'notes': c.notes, 'mig_note': c.mig_note, 'results': c.results, 'reqs': reqs, 'drop_why': c.drop_why}
+    if not c.affected:
         record_train(t)
         return
+    if not _train_code_leases(c):
+        return run_train()
+    for rn in c.affected:
+        _train_repo(c, rn)
+    _train_take_out_failed(c)
+    _train_switch_plan(c)
+    _train_mig_notes(c)
+    _train_db_steps(c)
+    _train_mig_checks(c)
+    _train_switch_over(c)
+    _train_smoke(c)
+    _train_cascade_guard(c)
+    if c.flag['fallback']:
+        fbn = db.restore_fallback(e)
+        if fbn:
+            c.notes.append(fbn)
+    record_train(t)
 
-    svcs = config.env_services(e)
+
+def _train_plan(e, st, reqs):
+    """The train's working state: live and wanted layers per repo, the affected repos, the request results and the release number."""
+    c = types.SimpleNamespace(e=e, st=st, reqs=reqs, own=_uniq(r.get('agent') for r in reqs if r.get('agent')), env_repos=config.env_repos(e))
+    c.results = {r['id']: {'outcome': 'live', 'message': ''} for r in reqs}
+    c.notes, c.mig_note, c.drop_why = [], {}, {}   # drop_why: "<repo>|<branch>" -> why Sync-Repo dropped it
+    c.cur, c.want = {}, {}
+    for rn in c.env_repos:
+        c.cur[rn] = state.layers(st, rn)
+        c.want[rn] = list(c.cur[rn])
+    c.affected, c.by_branch = [], {}
+    shared_builds.JAVA_INC_FULL = False
+    c.marks_on = db.marks_on(e)
+    for r in reqs:
+        _train_request_layers(c, r)
+    c.new_n = int(_rel(st).get('n') or 0) + 1
+    c.tag = f'r{c.new_n}-{TRAIN}'
+    c.repo_out, c.artifacts, c.new_layers, c.no_switch, c.skipped_repos = {}, {}, {}, [], []   # no_switch: services whose inputs did not change keep running
+    c.ok = []
+    return c
+
+
+def _train_request_layers(c, r):
+    """One request's effect on the wanted layers: a deploy adds or replaces its branch, a drop removes it, a refresh touches every repo."""
+    want, affected = c.want, c.affected
+    kind = r.get('kind')
+    if kind == 'deploy':
+        for rn in list((r.get('shas') or {}).keys()):
+            l = {'branch': r.get('branch'), 'agent': r.get('agent'), 'sha': r['shas'][rn], 'at': r.get('at'), 'migrations': bool((r.get('migrations') or {}).get(rn)),
+                 'request': r.get('id')}
+            if l['migrations']:
+                c.mig_note[r['id']] = f"{rn} MIGRATIONS: they change the shared DB{' (the release mark keeps what their DDL destroys: restore -Release undoes them)' if c.marks_on else ''}"
+            want[rn] = [x for x in want.get(rn, []) if x.get('branch') != r.get('branch')] + [l]
+            c.cur.setdefault(rn, [])
+            if rn not in affected:
+                affected.append(rn)
+            c.by_branch[f"{rn}|{r.get('branch')}"] = r['id']
+    elif kind == 'drop':
+        for rn in c.env_repos:
+            if r.get('branch') in [x.get('branch') for x in want[rn]]:
+                want[rn] = [x for x in want[rn] if x.get('branch') != r.get('branch')]
+                if rn not in affected:
+                    affected.append(rn)
+    elif kind == 'refresh':
+        if r.get('agent') != 'controller':
+            shared_builds.JAVA_INC_FULL = True   # a person's refresh: javaIncremental builds run clean and full
+        for rn in c.env_repos:
+            if rn not in affected:
+                affected.append(rn)
+
+
+def _train_code_leases(c):
+    """Wait for the leases on the services the code change touches, then stop adopted ones; False when late requests joined (start over)."""
+    e, st, affected = c.e, c.st, c.affected
+    c.svcs = svcs = config.env_services(e)
     live_svcs = [s['name'] for s in svcs if s.get('repo') and not s.get('artifact') and config.repo_of(e, s) in affected]
     adopted = [s['name'] for s in svcs if s.get('artifact') and config.repo_of(e, s) in affected and _sv(st, s['name']).get('status') == 'up'
                and not _sv(st, s['name']).get('artifact')]
     code_svcs = _uniq(live_svcs + adopted)
-    code_block = _uniq(code_svcs + list(config.dependents(e, code_svcs) or []))
-    phase('waiting for leases (code)', code_block, affected)
-    state.wait_leases(e, code_block, list(affected), own)
+    c.code_block = _uniq(code_svcs + list(config.dependents(e, code_svcs) or []))
+    phase('waiting for leases (code)', c.code_block, affected)
+    state.wait_leases(e, c.code_block, list(affected), c.own)
     if shared_builds.join_late_requests(e, TRAIN):
-        return run_train()
+        return False
     for n in adopted:
         print(f'[{e}] {n} runs from its build output (started before run-from-copy): stopping it for the build')
         procs.stop_svc(e, config.svc(e, n), 'rebuilt: restarts from a staged copy')
-    phase('merging and building', code_block, affected)
+    phase('merging and building', c.code_block, affected)
+    return True
 
-    for rn in affected:
-        r = env_repos[rn]
-        prev_keys = _keys(cur[rn])
 
-        def is_new(l, prev_keys=prev_keys):
-            return key(l) not in prev_keys
-        # warm lane (owner 2026-11-25): unchanged layers, no refresh -> stays on its live target commit; a target move alone rebuilds nothing
-        pin_base = shared_builds.get_train_pin_base(st, rn, _keys(want[rn]), prev_keys, [q.get('kind') for q in reqs])
-        res = code.sync_repo(e, r, list(want[rn]), base=pin_base) if pin_base else code.sync_repo(e, r, list(want[rn]))
-        for d in res.get('dropped') or []:
-            dl = d.get('layer') or {}
-            rid = by_branch.get(f"{rn}|{dl.get('branch')}")
-            drop_why.setdefault(f"{rn}|{dl.get('branch')}", d.get('why'))
-            if rid and is_new(dl):
-                results[rid] = {'outcome': 'refused', 'message': f"{rn} : {d.get('why')}"}
-            else:
-                mig = ''
-                if dl.get('migrations'):
-                    mig = ' - the DB keeps its migrations' + (f" (restore -Release {dl.get('since')} undoes them)" if marks_on and dl.get('since') else '')
-                notes.append(f"dropped layer {dl.get('branch')} ({dl.get('agent')}) from {rn} : {d.get('why')}{mig}")
-        kept = list(res.get('kept') or [])
-        target_sha = res.get('targetSha')
-        live = _rel_repo(st, rn)
-        missing = [s for s in svcs if s.get('artifact') and config.repo_of(e, s) == rn and not shared_builds.test_release_artifact(s, _sv(st, s['name']).get('artifact'))]
-        if int(_rel(st).get('n') or 0) > 0 and live and live.get('targetSha') == target_sha and not missing and '|'.join(_keys(kept)) == '|'.join(prev_keys):
-            pin = f"; kept on {str(pin_base)[:9]}, not the moved {r.get('target')}: refresh moves it" if pin_base else ''
-            print(f'[{e}] {rn} unchanged (same target commit and layers{pin}): no build')
-            for l in kept:
-                if l.get('request') and (results.get(l['request']) or {}).get('outcome') == 'live':
-                    results[l['request']]['message'] = 'already live'
-            continue
-        repo_svcs = [s for s in svcs if config.managed(s) and config.repo_of(e, s) == rn]
-        same = list(shared_builds.get_same_inputs(e, rn, st) or []) if int(_rel(st).get('n') or 0) > 0 and not missing else []
-        if repo_svcs and len(same) == len(repo_svcs) and not [l for l in kept if is_new(l) and l.get('migrations')]:   # inputs unchanged, no new migrations: the running release is this code
-            print(f"[{e}] {rn} : inputs of {', '.join(same)} unchanged (services[].inputs): no build, no restart")
-            config.event(e, 'build-skip', {'repo': rn, 'services': same})
-            for l in kept:
-                if l.get('request') and (results.get(l['request']) or {}).get('outcome') == 'live':
-                    results[l['request']]['message'] = f"inputs of {', '.join(same)} unchanged: no restart"
-            new_layers[rn] = [l for l in kept if is_new(l)]
-            repo_out[rn] = {'target': r.get('target'), 'targetSha': target_sha, 'layers': list(kept)}
-            ok.append(rn)
-            no_switch += same
-            skipped_repos.append(rn)
-            continue
+def _train_repo(c, rn):
+    """Sync one repo to its wanted layers and build it: unchanged code or inputs skip the build, a failed build drops its culprits."""
+    e, st, r = c.e, c.st, c.env_repos[rn]
+    prev_keys = _keys(c.cur[rn])
+
+    def is_new(l):
+        return key(l) not in prev_keys
+    # warm lane (owner 2026-11-25): unchanged layers, no refresh -> stays on its live target commit; a target move alone rebuilds nothing
+    pin_base = shared_builds.get_train_pin_base(st, rn, _keys(c.want[rn]), prev_keys, [q.get('kind') for q in c.reqs])
+    res = code.sync_repo(e, r, list(c.want[rn]), base=pin_base) if pin_base else code.sync_repo(e, r, list(c.want[rn]))
+    _train_dropped(c, rn, res, is_new)
+    kept = list(res.get('kept') or [])
+    target_sha = res.get('targetSha')
+    missing = [s for s in c.svcs if s.get('artifact') and config.repo_of(e, s) == rn and not shared_builds.test_release_artifact(s, _sv(st, s['name']).get('artifact'))]
+    if _train_unchanged(c, rn, kept, prev_keys, target_sha, missing, pin_base) or _train_same_inputs(c, rn, kept, is_new, target_sha, missing):
+        return
+    kept = _train_build(c, rn, kept, is_new)
+    if kept is None:
+        return
+    c.new_layers[rn] = [l for l in kept if is_new(l)]
+    c.artifacts.update(code.stage_artifacts(e, rn, c.tag) or {})
+    c.repo_out[rn] = {'target': r.get('target'), 'targetSha': target_sha, 'layers': list(kept)}
+    c.ok.append(rn)
+
+
+def _train_dropped(c, rn, res, is_new):
+    """Layers the sync dropped: a new one refuses its request, a live one becomes a note (with its migrations' way back)."""
+    for d in res.get('dropped') or []:
+        dl = d.get('layer') or {}
+        rid = c.by_branch.get(f"{rn}|{dl.get('branch')}")
+        c.drop_why.setdefault(f"{rn}|{dl.get('branch')}", d.get('why'))
+        if rid and is_new(dl):
+            c.results[rid] = {'outcome': 'refused', 'message': f"{rn} : {d.get('why')}"}
+        else:
+            mig = ''
+            if dl.get('migrations'):
+                mig = ' - the DB keeps its migrations' + (f" (restore -Release {dl.get('since')} undoes them)" if c.marks_on and dl.get('since') else '')
+            c.notes.append(f"dropped layer {dl.get('branch')} ({dl.get('agent')}) from {rn} : {d.get('why')}{mig}")
+
+
+def _train_unchanged(c, rn, kept, prev_keys, target_sha, missing, pin_base):
+    """Same target commit and layers as the live release: no build, its requests are 'already live'."""
+    st = c.st
+    live = _rel_repo(st, rn)
+    if not (int(_rel(st).get('n') or 0) > 0 and live and live.get('targetSha') == target_sha and not missing and '|'.join(_keys(kept)) == '|'.join(prev_keys)):
+        return False
+    pin = f"; kept on {str(pin_base)[:9]}, not the moved {c.env_repos[rn].get('target')}: refresh moves it" if pin_base else ''
+    print(f'[{c.e}] {rn} unchanged (same target commit and layers{pin}): no build')
+    for l in kept:
+        if l.get('request') and (c.results.get(l['request']) or {}).get('outcome') == 'live':
+            c.results[l['request']]['message'] = 'already live'
+    return True
+
+
+def _train_same_inputs(c, rn, kept, is_new, target_sha, missing):
+    """Every service of the repo has unchanged inputs and no new migrations: the running release is this code (no build, no restart)."""
+    e, st = c.e, c.st
+    repo_svcs = [s for s in c.svcs if config.managed(s) and config.repo_of(e, s) == rn]
+    same = list(shared_builds.get_same_inputs(e, rn, st) or []) if int(_rel(st).get('n') or 0) > 0 and not missing else []
+    if not (repo_svcs and len(same) == len(repo_svcs) and not [l for l in kept if is_new(l) and l.get('migrations')]):
+        return False
+    print(f"[{e}] {rn} : inputs of {', '.join(same)} unchanged (services[].inputs): no build, no restart")
+    config.event(e, 'build-skip', {'repo': rn, 'services': same})
+    for l in kept:
+        if l.get('request') and (c.results.get(l['request']) or {}).get('outcome') == 'live':
+            c.results[l['request']]['message'] = f"inputs of {', '.join(same)} unchanged: no restart"
+    c.new_layers[rn] = [l for l in kept if is_new(l)]
+    c.repo_out[rn] = {'target': c.env_repos[rn].get('target'), 'targetSha': target_sha, 'layers': list(kept)}
+    c.ok.append(rn)
+    c.no_switch += same
+    c.skipped_repos.append(rn)
+    return True
+
+
+def _train_build(c, rn, kept, is_new):
+    """Build the repo (a failed build finds its culprits); the layers that build, or None: a kill or no good build keeps the running release."""
+    e = c.e
+    err = code.build_repo(e, rn)
+    if _killed() and 'PAUSE' not in _killed():
         err = code.build_repo(e, rn)
-        if _killed() and 'PAUSE' not in _killed():
-            err = code.build_repo(e, rn)
-        try:
-            if _killed():
-                raise RuntimeError(err)
-            if err:
-                base = [l for l in kept if not is_new(l)]
-                cands = [l for l in kept if is_new(l)]
-                bst = {'err': err}
+    bst = {'err': err, 'kept': kept}   # kept: the layer set a kill reports
+    try:
+        if _killed():
+            raise RuntimeError(err)
+        if err:
+            return _train_culprits(c, rn, is_new, bst)
+    except RuntimeError as ex:
+        if not str(ex).lower().startswith('killed:'):
+            raise
+        shared_builds.set_killed_build(str(ex), bst['kept'], is_new, c.reqs, c.cur, rn, c.results)
+        code.sync_repo(e, c.env_repos[rn], list(c.cur[rn]), no_fetch=True)
+        return None
+    return kept
 
-                def try_(set_, r=r, rn=rn, bst=bst):
-                    code.sync_repo(e, r, list(set_), no_fetch=True)
-                    bst['err'] = code.build_repo(e, rn)
-                    if _killed():
-                        raise RuntimeError(bst['err'])
-                    return not bst['err']
-                phase(f'build failed in {rn} : finding the culprit among {len(cands)} new layer(s)', code_block, affected)
-                if not cands or not try_(base):
-                    for l in cands:
-                        if l.get('request'):
-                            results[l['request']] = {'outcome': 'rejected', 'message': f"{rn} : the target + the layers already live do not build either: {bst['err']}"}
-                    notes.append(f"{rn} does not build on its target + current layers: kept the running release ({bst['err']})")
-                    cur_br = [x.get('branch') for x in cur[rn]]
-                    for q in [q for q in reqs if q.get('kind') == 'drop' and q.get('branch') in cur_br]:
-                        results[q['id']] = {'outcome': 'failed', 'message': f"{rn} does not build without it either: the layer stays ({bst['err']})"}
-                    code.sync_repo(e, r, list(cur[rn]), no_fetch=True)   # worktree back on the live code
-                    continue
-                for _ in range(len(cands)):   # each pass drops one culprit
-                    if not cands or try_(base + cands):
-                        break
-                    lo, hi, fail_log = 1, len(cands), bst['err']
-                    while lo < hi:
-                        mid = (lo + hi) // 2
-                        if try_(base + cands[:mid]):
-                            lo = mid + 1
-                        else:
-                            hi, fail_log = mid, bst['err']
-                    bad = cands[lo - 1]
-                    if bad.get('request'):
-                        results[bad['request']] = {'outcome': 'rejected', 'message': f'{rn} : the build fails with this branch (and passes without it): {fail_log}'}
-                    print(f"[{e}] culprit in {rn} : {bad.get('branch')} ({bad.get('agent')})")
-                    cands = [c for c in cands if key(c) != key(bad)]
-                kept = base + cands
-                code.sync_repo(e, r, kept, no_fetch=True)
-                err = code.build_repo(e, rn)
-                if _killed():
-                    raise RuntimeError(err)
-                if err:
-                    notes.append(f'{rn} still does not build after removing culprits: kept the running release ({err})')
-                    for l in [l for l in kept if is_new(l)]:
-                        if l.get('request'):
-                            results[l['request']] = {'outcome': 'rejected', 'message': f'{rn} : {err}'}
-                    code.sync_repo(e, r, list(cur[rn]), no_fetch=True)
-                    continue
-        except RuntimeError as ex:
-            if not str(ex).lower().startswith('killed:'):
-                raise
-            shared_builds.set_killed_build(str(ex), kept, is_new, reqs, cur, rn, results)
-            code.sync_repo(e, r, list(cur[rn]), no_fetch=True)
-            continue
-        new_layers[rn] = [l for l in kept if is_new(l)]
-        artifacts.update(code.stage_artifacts(e, rn, tag) or {})
-        repo_out[rn] = {'target': r.get('target'), 'targetSha': target_sha, 'layers': list(kept)}
-        ok.append(rn)
-    failed = [k for k, v in results.items() if v.get('outcome') != 'live']
+
+def _train_culprits(c, rn, is_new, bst):
+    """A failed build: the target + live layers must build, then each pass drops one culprit; the layers that build, or None."""
+    e, r, results, notes = c.e, c.env_repos[rn], c.results, c.notes
+    base = [l for l in bst['kept'] if not is_new(l)]
+    cands = [l for l in bst['kept'] if is_new(l)]
+
+    def try_(set_):
+        code.sync_repo(e, r, list(set_), no_fetch=True)
+        bst['err'] = code.build_repo(e, rn)
+        if _killed():
+            raise RuntimeError(bst['err'])
+        return not bst['err']
+    phase(f'build failed in {rn} : finding the culprit among {len(cands)} new layer(s)', c.code_block, c.affected)
+    if not cands or not try_(base):
+        for l in cands:
+            if l.get('request'):
+                results[l['request']] = {'outcome': 'rejected', 'message': f"{rn} : the target + the layers already live do not build either: {bst['err']}"}
+        notes.append(f"{rn} does not build on its target + current layers: kept the running release ({bst['err']})")
+        cur_br = [x.get('branch') for x in c.cur[rn]]
+        for q in [q for q in c.reqs if q.get('kind') == 'drop' and q.get('branch') in cur_br]:
+            results[q['id']] = {'outcome': 'failed', 'message': f"{rn} does not build without it either: the layer stays ({bst['err']})"}
+        code.sync_repo(e, r, list(c.cur[rn]), no_fetch=True)   # worktree back on the live code
+        return None
+    kept = base + _train_bisect(c, rn, base, cands, try_, bst)
+    bst['kept'] = kept
+    code.sync_repo(e, r, kept, no_fetch=True)
+    err = code.build_repo(e, rn)
+    if _killed():
+        raise RuntimeError(err)
+    if err:
+        notes.append(f'{rn} still does not build after removing culprits: kept the running release ({err})')
+        for l in [l for l in kept if is_new(l)]:
+            if l.get('request'):
+                results[l['request']] = {'outcome': 'rejected', 'message': f'{rn} : {err}'}
+        code.sync_repo(e, r, list(c.cur[rn]), no_fetch=True)
+        return None
+    return kept
+
+
+def _train_bisect(c, rn, base, cands, try_, bst):
+    """Bisect the new layers: each pass rejects the first one whose addition breaks the build; the candidates left."""
+    for _ in range(len(cands)):   # each pass drops one culprit
+        if not cands or try_(base + cands):
+            break
+        lo, hi, fail_log = 1, len(cands), bst['err']
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if try_(base + cands[:mid]):
+                lo = mid + 1
+            else:
+                hi, fail_log = mid, bst['err']
+        bad = cands[lo - 1]
+        if bad.get('request'):
+            c.results[bad['request']] = {'outcome': 'rejected', 'message': f'{rn} : the build fails with this branch (and passes without it): {fail_log}'}
+        print(f"[{c.e}] culprit in {rn} : {bad.get('branch')} ({bad.get('agent')})")
+        cands = [x for x in cands if key(x) != key(bad)]
+    return cands
+
+
+def _train_take_out_failed(c):
+    """A request that failed in one repo leaves the others too: those repos rebuild without its layers (a skipped repo only drops them)."""
+    e, ok, repo_out, artifacts, new_layers = c.e, c.ok, c.repo_out, c.artifacts, c.new_layers
+    failed = [k for k, v in c.results.items() if v.get('outcome') != 'live']
     for rn in list(ok):
         if not [l for l in repo_out[rn]['layers'] if l.get('request') in failed]:
             continue
         keep = [l for l in repo_out[rn]['layers'] if l.get('request') not in failed]
         print(f'[{e}] {rn} : taking out layers whose request failed in another repo')
-        code.sync_repo(e, env_repos[rn], keep, no_fetch=True)
-        if rn in skipped_repos:   # skipped (inputs unchanged): fewer layers, still no build
+        code.sync_repo(e, c.env_repos[rn], keep, no_fetch=True)
+        if rn in c.skipped_repos:   # skipped (inputs unchanged): fewer layers, still no build
             repo_out[rn]['layers'] = keep
             new_layers[rn] = [l for l in new_layers.get(rn) or [] if l.get('request') not in failed]
             continue
@@ -334,168 +415,216 @@ def run_train():
             repo_out.pop(rn, None)
             for s in [s for s in list(artifacts) if config.repo_of(e, config.svc(e, s)) == rn]:
                 artifacts.pop(s, None)
-            notes.append(f'{rn} : rebuild without the failed requests failed, kept the running release ({err})')
-            code.sync_repo(e, env_repos[rn], list(cur[rn]), no_fetch=True)
+            c.notes.append(f'{rn} : rebuild without the failed requests failed, kept the running release ({err})')
+            code.sync_repo(e, c.env_repos[rn], list(c.cur[rn]), no_fetch=True)
             continue
         repo_out[rn]['layers'] = keep
         new_layers[rn] = [l for l in new_layers.get(rn) or [] if l.get('request') not in failed]
-        for k, v in (code.stage_artifacts(e, rn, tag) or {}).items():
+        for k, v in (code.stage_artifacts(e, rn, c.tag) or {}).items():
             artifacts[k] = v
-            no_switch = [x for x in no_switch if x != k]
+            c.no_switch = [x for x in c.no_switch if x != k]
 
-    lane_standard.restart_tree_stopped(e, keep=[x for x in ok if x not in skipped_repos])   # the sync stopped them, no switch-over starts them: back before smoke checks
-    st2 = state.read_state(e)
+
+def _train_switch_plan(c):
+    """The services that switch over (up ones, a tree-stopped one, a down one a lease needs) and the leases they wait for."""
+    e, ok = c.e, c.ok
+    lane_standard.restart_tree_stopped(e, keep=[x for x in ok if x not in c.skipped_repos])   # the sync stopped them, no switch-over starts them: back before smoke checks
+    c.st2 = st2 = state.read_state(e)
     # up services switch over; a down one a lease needs starts on the new release here too (verified now, rolled back on failure)
     wanted = _uniq(n for l in list(st2['leases'].values()) + list(st2['holds'].values()) for n in config.closure(e, [x for x in (l or {}).get('services') or [] if x]))
     ts = _tree_stopped()
-    switch = [s for s in svcs if config.repo_of(e, s) in ok and s['name'] not in no_switch and config.managed(s) and not (s.get('hot') and not s.get('artifact'))
-              and (_sv(st2, s['name']).get('status') == 'up' or s['name'] in ts or (s.get('artifact') and s['name'] in wanted))]
-    verify_down = [s['name'] for s in switch if _sv(st2, s['name']).get('status') != 'up']
-    switch_names = [s['name'] for s in switch if s['name'] not in verify_down]   # leases wait only for what runs
-    block = _uniq(switch_names + list(config.dependents(e, switch_names) or []))
+    c.switch = switch = [s for s in c.svcs if config.repo_of(e, s) in ok and s['name'] not in c.no_switch and config.managed(s) and not (s.get('hot') and not s.get('artifact'))
+                         and (_sv(st2, s['name']).get('status') == 'up' or s['name'] in ts or (s.get('artifact') and s['name'] in wanted))]
+    c.verify_down = [s['name'] for s in switch if _sv(st2, s['name']).get('status') != 'up']
+    switch_names = [s['name'] for s in switch if s['name'] not in c.verify_down]   # leases wait only for what runs
+    c.block = _uniq(switch_names + list(config.dependents(e, switch_names) or []))
     if switch:
-        phase('waiting for leases (switch-over)', block, affected)
-        state.wait_leases(e, block, [], own)
+        phase('waiting for leases (switch-over)', c.block, c.affected)
+        state.wait_leases(e, c.block, [], c.own)
+    c.prev_svc = {s['name']: _sv(st2, s['name']) for s in switch}
+    c.flag = {'restored': False, 'reverted': [], 'fallback': False}
+    c.kept_repos, c.rel_mark = [], None
+
+
+def _train_mig_notes(c):
+    """Migration layers that leave a repo keep their DB changes; the repos this release migrates (no marks: no way back)."""
+    e, ok = c.e, c.ok
 
     def undo(l):
-        return f" (envy.py restore -Env {e} -Release {l.get('since')} undoes it)" if marks_on and l.get('since') else ''
+        return f" (envy.py restore -Env {e} -Release {l.get('since')} undoes it)" if c.marks_on and l.get('since') else ''
     for rn in list(ok):
-        keep_keys = _keys(repo_out[rn]['layers'])
-        for l in [l for l in cur[rn] if l.get('migrations') and key(l) not in keep_keys]:
-            notes.append(f"migration layer {l.get('branch')} left {rn} : the DB keeps its changes{undo(l)}")
-    rel_mark = None
-    mig_repos = [rn for rn in ok if code.release_migrates(env_repos[rn], _rel_repo(st, rn).get('targetSha'), repo_out[rn].get('targetSha'), new_layers.get(rn))]
-    if mig_repos and not marks_on:
-        notes.append(f"migrations in {', '.join(mig_repos)} change the shared DB: no marks (an engine with marks: binlog or snapshot), no way back")
+        keep_keys = _keys(c.repo_out[rn]['layers'])
+        for l in [l for l in c.cur[rn] if l.get('migrations') and key(l) not in keep_keys]:
+            c.notes.append(f"migration layer {l.get('branch')} left {rn} : the DB keeps its changes{undo(l)}")
+    c.mig_repos = [rn for rn in ok if code.release_migrates(c.env_repos[rn], _rel_repo(c.st, rn).get('targetSha'), c.repo_out[rn].get('targetSha'), c.new_layers.get(rn))]
+    if c.mig_repos and not c.marks_on:
+        c.notes.append(f"migrations in {', '.join(c.mig_repos)} change the shared DB: no marks (an engine with marks: binlog or snapshot), no way back")
 
-    prev_svc = {s['name']: _sv(st2, s['name']) for s in switch}
-    flag = {'restored': False, 'reverted': [], 'fallback': False}
-    kept_repos = []
 
-    def rollback(repos, why):
-        sel = []
-        for x in repos:
+def _train_rollback(c, repos, why):
+    """Take repos out of the release: their requests roll back, migrations restore the DB to the release mark, the previous code restarts."""
+    e, ok = c.e, c.ok
+    restore = c.rel_mark and not c.flag['restored']
+    sel = []
+    for x in repos:
+        if x in ok and x not in sel:
+            sel.append(x)
+    if restore and [x for x in sel if x in c.mig_repos]:
+        for x in c.mig_repos:
             if x in ok and x not in sel:
                 sel.append(x)
-        if rel_mark and not flag['restored'] and [x for x in sel if x in mig_repos]:
-            for x in mig_repos:
-                if x in ok and x not in sel:
-                    sel.append(x)
-        for rn in sel:
-            print(f'[{e}] rolling back {rn} : {why}')
-            for l in new_layers.get(rn) or []:
-                if l.get('request'):
-                    results[l['request']] = {'outcome': 'rolled back', 'message': why}
-            repo_out.pop(rn, None)
-            if rn in ok:
-                ok.remove(rn)
-            for s in [s for s in list(artifacts) if config.repo_of(e, config.svc(e, s)) == rn]:
-                artifacts.pop(s, None)
-        rsvcs = [s for s in switch if config.repo_of(e, s) in sel]
-        if rel_mark and not flag['restored'] and [x for x in sel if x in mig_repos]:
-            for s in rsvcs:
-                procs.stop_svc(e, s, 'rollback: DB restore')
-            rm = db.find_mark(state.read_state(e), rel_mark, 0)
-            try:
-                sch = list(db.get_mark_scopes(e, rm))
-            except Exception:
-                sch = list(db.get_data_scopes(e))
-            try:
-                rp = shared_builds.get_restore_plan(e, rm, sch, f'rb-{tag}')
-                if rp.get('refused'):
-                    err = f"the restore plan refuses it: {'; '.join(list(rp['refused'])[:3])}"
-                else:
-                    err = db.restore_db(e, rm, sch, rp)
-            except Exception as ex:
-                err = first_line(ex)
-            notes.append(f"db restore to mark {rel_mark} FAILED, the DB keeps the migrations' changes: {err}" if err else
-                         f'db restored to mark {rel_mark} (structure from its slices, rows by flashback)')
-            flag['restored'] = True
-            flag['fallback'] = not err and bool(list(getattr(db, 'RESTORE_FALLBACK', []) or []))
-        for rn in sel:
-            rs = [s for s in rsvcs if config.repo_of(e, s) == rn]
-            no_copy = [s for s in rs if s.get('artifact') and not ((prev_svc.get(s['name']) or {}).get('artifact') and osp.exists(prev_svc[s['name']]['artifact']))]
-            prev_art = {}
-            if [s for s in rs if not s.get('artifact')] or env_repos[rn].get('live') or no_copy:
-                code.sync_repo(e, env_repos[rn], list(cur[rn]), no_fetch=True)
-                berr = code.build_repo(e, rn)
-                if berr:
-                    notes.append(f'rollback build of {rn} failed: {berr}')
-                elif no_copy:
-                    prev_art = code.stage_artifacts(e, rn, f"r{_rel(st).get('n')}-rb{TRAIN}") or {}
-            for s in rs:
-                p = prev_svc.get(s['name']) or {}
-                if prev_art.get(s['name']):
-                    art = prev_art[s['name']]
-                elif s.get('artifact') and p.get('artifact') and osp.exists(p['artifact']):
-                    art = p['artifact']
-                else:
-                    art = None
-                if s.get('artifact') and not art:
-                    notes.append(f"rollback of {s['name']}: no build of the previous release, left stopped")
-                    continue
-                try:
-                    if s.get('artifact'):   # a failed restart never leaves the rolled-back copy for the next lease
-                        def ch(z, s=s, art=art, p=p):
-                            z['services'].setdefault(s['name'], {})
-                            z['services'][s['name']]['artifact'] = art
-                            z['services'][s['name']]['release'] = int(p.get('release') or 0)
-                        state.update_state(e, ch)
-                    procs.start_svc(e, s, int(p.get('release') or 0), art or '')
-                except Exception as ex:
-                    notes.append(f"rollback of {s['name']} failed too: {first_line(ex)}")
+    for rn in sel:
+        print(f'[{e}] rolling back {rn} : {why}')
+        for l in c.new_layers.get(rn) or []:
+            if l.get('request'):
+                c.results[l['request']] = {'outcome': 'rolled back', 'message': why}
+        c.repo_out.pop(rn, None)
+        if rn in ok:
+            ok.remove(rn)
+        for s in [s for s in list(c.artifacts) if config.repo_of(e, config.svc(e, s)) == rn]:
+            c.artifacts.pop(s, None)
+    rsvcs = [s for s in c.switch if config.repo_of(e, s) in sel]
+    if restore and [x for x in sel if x in c.mig_repos]:
+        _train_restore_mark(c, rsvcs)
+    for rn in sel:
+        _train_restart_previous(c, rn, [s for s in rsvcs if config.repo_of(e, s) == rn])
 
-    if ok and (marks_on or mig_repos):
-        phase('db up for the release marks and checks', block, affected)
-        try:
-            procs.ensure_db_up(e, new_n)
-        except Exception as ex:
-            notes.append(f"db service did not start for the release's DB steps: {first_line(ex)}")
-    if ok and marks_on:   # the DB before this release's code first runs: restore -Release / a rollback come back here
-        code_ = dict(_rel(st2).get('repos') or {})
-        code_.update(repo_out)
-        try:
-            rel_mark = db.new_mark(e, f'release-{new_n}', 'release', code_, new_n)
-        except Exception as ex:
-            notes.append(f'mark release-{new_n} failed (no restore point): {first_line(ex)}')
-            rel_mark = None
-        if rel_mark and mig_repos and code.test_mig_tool_rollback(e):   # opt-in tool rollback: its tag
-            te = code.mig_tag_rollback(e, 'tag', f'release-{new_n}')
-            if te:
-                notes.append(f'{code.get_mig_tool(e)} tag release-{new_n} failed (restore -UseToolRollback cannot use it): {te}')
-        if rel_mark and mig_repos:
-            phase(f"slices before the migrations of {', '.join(mig_repos)}", block, affected)
-            try:
-                by = {}
-                for rn in mig_repos:
-                    old = _rel_repo(st, rn).get('targetSha')
-                    head = proc.git(env_repos[rn].get('wt'), 'rev-parse', 'HEAD', timeout=60).out.strip()   # param-ok: hang bound
-                    by[rn] = code.get_mig_touched(e, rn, str(old) if old else f"origin/{env_repos[rn].get('target')}", head)
-                sl = code.save_slices(e, rel_mark, by)
-                vias = ', '.join(_uniq((v or {}).get('via') for v in by.values()))
-                unk = list(sl.get('unknown') or [])
-                unk_t = f"; tables not found in {', '.join(unk)}: a restore past their DDL is refused (seed restores the data)" if unk else ''
-                notes.append(f"mark {rel_mark}: {len(list(sl.get('tables') or []))} touched table(s) sliced ({round(float(sl.get('bytes') or 0) / 1024)} KB; via {vias}){unk_t}")
-            except Exception as ex:
-                notes.append(f"slices for {rel_mark} failed: a restore past this release's DDL is refused ({first_line(ex)})")
-    mig_live = [x for x in ok if x in mig_repos]
-    if mig_live:   # a layer's changeSet above the target's newest: a "latest changeSet" marker would skip it
-        phase(f"migration checks before the switch-over ({', '.join(mig_live)})", block, affected)
-        sub = {rn: new_layers[rn] for rn in new_layers if rn in mig_live}
-        try:
-            reset = list(code.reset_edited_checksums(e, env_repos, cur, sub) or [])
-        except Exception as ex:
-            reset = [f'checksum reset failed: {first_line(ex)}']
-        for n in reset + list(code.restore_after(e, f'release-{new_n}', migrations=True, purge=bool(rel_mark)) or []):
-            notes.append(n)
-            with open(config.log_file(e, 'migrations'), 'a', encoding='utf-8') as fh:
-                fh.write(f'== {config.now()} {n}\n')
-    phase('switching over', block, affected)
-    for s in switch:
-        rn = config.repo_of(e, s)
-        if rn not in ok:
+
+def _train_restore_mark(c, rsvcs):
+    """Stop the rolled-back services and restore the DB to the release mark (its slices and row flashback)."""
+    e, rel_mark = c.e, c.rel_mark
+    for s in rsvcs:
+        procs.stop_svc(e, s, 'rollback: DB restore')
+    rm = db.find_mark(state.read_state(e), rel_mark, 0)
+    try:
+        sch = list(db.get_mark_scopes(e, rm))
+    except Exception:
+        sch = list(db.get_data_scopes(e))
+    try:
+        rp = shared_builds.get_restore_plan(e, rm, sch, f'rb-{c.tag}')
+        if rp.get('refused'):
+            err = f"the restore plan refuses it: {'; '.join(list(rp['refused'])[:3])}"
+        else:
+            err = db.restore_db(e, rm, sch, rp)
+    except Exception as ex:
+        err = first_line(ex)
+    c.notes.append(f"db restore to mark {rel_mark} FAILED, the DB keeps the migrations' changes: {err}" if err else
+                   f'db restored to mark {rel_mark} (structure from its slices, rows by flashback)')
+    c.flag['restored'] = True
+    c.flag['fallback'] = not err and bool(list(getattr(db, 'RESTORE_FALLBACK', []) or []))
+
+
+def _train_restart_previous(c, rn, rs):
+    """Restart a rolled-back repo's services on the previous release: its staged copy, or the live code rebuilt."""
+    e, notes, prev_svc = c.e, c.notes, c.prev_svc
+    no_copy = [s for s in rs if s.get('artifact') and not ((prev_svc.get(s['name']) or {}).get('artifact') and osp.exists(prev_svc[s['name']]['artifact']))]
+    prev_art = {}
+    if [s for s in rs if not s.get('artifact')] or c.env_repos[rn].get('live') or no_copy:
+        code.sync_repo(e, c.env_repos[rn], list(c.cur[rn]), no_fetch=True)
+        berr = code.build_repo(e, rn)
+        if berr:
+            notes.append(f'rollback build of {rn} failed: {berr}')
+        elif no_copy:
+            prev_art = code.stage_artifacts(e, rn, f"r{_rel(c.st).get('n')}-rb{TRAIN}") or {}
+    for s in rs:
+        p = prev_svc.get(s['name']) or {}
+        if prev_art.get(s['name']):
+            art = prev_art[s['name']]
+        elif s.get('artifact') and p.get('artifact') and osp.exists(p['artifact']):
+            art = p['artifact']
+        else:
+            art = None
+        if s.get('artifact') and not art:
+            notes.append(f"rollback of {s['name']}: no build of the previous release, left stopped")
             continue
-        if s['name'] not in verify_down and _sv(state.read_state(e), s['name']).get('status') != 'up':
+        try:
+            if s.get('artifact'):   # a failed restart never leaves the rolled-back copy for the next lease
+                def ch(z, s=s, art=art, p=p):
+                    z['services'].setdefault(s['name'], {})
+                    z['services'][s['name']]['artifact'] = art
+                    z['services'][s['name']]['release'] = int(p.get('release') or 0)
+                state.update_state(e, ch)
+            procs.start_svc(e, s, int(p.get('release') or 0), art or '')
+        except Exception as ex:
+            notes.append(f"rollback of {s['name']} failed too: {first_line(ex)}")
+
+
+def _train_db_steps(c):
+    """The DB up for marks and checks, then the release mark (the DB before this release's code runs)."""
+    if c.ok and (c.marks_on or c.mig_repos):
+        phase('db up for the release marks and checks', c.block, c.affected)
+        try:
+            procs.ensure_db_up(c.e, c.new_n)
+        except Exception as ex:
+            c.notes.append(f"db service did not start for the release's DB steps: {first_line(ex)}")
+    if c.ok and c.marks_on:   # the DB before this release's code first runs: restore -Release / a rollback come back here
+        _train_release_mark(c)
+
+
+def _train_release_mark(c):
+    """Mark release-<n>, tag it in the migration tool (opt-in) and slice the tables the migrations touch."""
+    e, new_n, notes = c.e, c.new_n, c.notes
+    code_ = dict(_rel(c.st2).get('repos') or {})
+    code_.update(c.repo_out)
+    try:
+        c.rel_mark = db.new_mark(e, f'release-{new_n}', 'release', code_, new_n)
+    except Exception as ex:
+        notes.append(f'mark release-{new_n} failed (no restore point): {first_line(ex)}')
+        c.rel_mark = None
+    if c.rel_mark and c.mig_repos and code.test_mig_tool_rollback(e):   # opt-in tool rollback: its tag
+        te = code.mig_tag_rollback(e, 'tag', f'release-{new_n}')
+        if te:
+            notes.append(f'{code.get_mig_tool(e)} tag release-{new_n} failed (restore -UseToolRollback cannot use it): {te}')
+    if c.rel_mark and c.mig_repos:
+        _train_slices(c)
+
+
+def _train_slices(c):
+    """Slice the tables the migrations touch into the release mark (a restore past their DDL needs them)."""
+    e, env_repos, rel_mark = c.e, c.env_repos, c.rel_mark
+    phase(f"slices before the migrations of {', '.join(c.mig_repos)}", c.block, c.affected)
+    try:
+        by = {}
+        for rn in c.mig_repos:
+            old = _rel_repo(c.st, rn).get('targetSha')
+            head = proc.git(env_repos[rn].get('wt'), 'rev-parse', 'HEAD', timeout=60).out.strip()   # param-ok: hang bound
+            by[rn] = code.get_mig_touched(e, rn, str(old) if old else f"origin/{env_repos[rn].get('target')}", head)
+        sl = code.save_slices(e, rel_mark, by)
+        vias = ', '.join(_uniq((v or {}).get('via') for v in by.values()))
+        unk = list(sl.get('unknown') or [])
+        unk_t = f"; tables not found in {', '.join(unk)}: a restore past their DDL is refused (seed restores the data)" if unk else ''
+        c.notes.append(f"mark {rel_mark}: {len(list(sl.get('tables') or []))} touched table(s) sliced ({round(float(sl.get('bytes') or 0) / 1024)} KB; via {vias}){unk_t}")
+    except Exception as ex:
+        c.notes.append(f"slices for {rel_mark} failed: a restore past this release's DDL is refused ({first_line(ex)})")
+
+
+def _train_mig_checks(c):
+    """Before the switch-over: reset checksums of edited changeSets and run restore.after for the migrated repos."""
+    e = c.e
+    mig_live = [x for x in c.ok if x in c.mig_repos]
+    if not mig_live:   # a layer's changeSet above the target's newest: a "latest changeSet" marker would skip it
+        return
+    phase(f"migration checks before the switch-over ({', '.join(mig_live)})", c.block, c.affected)
+    sub = {rn: c.new_layers[rn] for rn in c.new_layers if rn in mig_live}
+    try:
+        reset = list(code.reset_edited_checksums(e, c.env_repos, c.cur, sub) or [])
+    except Exception as ex:
+        reset = [f'checksum reset failed: {first_line(ex)}']
+    for n in reset + list(code.restore_after(e, f'release-{c.new_n}', migrations=True, purge=bool(c.rel_mark)) or []):
+        c.notes.append(n)
+        with open(config.log_file(e, 'migrations'), 'a', encoding='utf-8') as fh:
+            fh.write(f'== {config.now()} {n}\n')
+
+
+def _train_switch_over(c):
+    """Start each switching service on the new release: a failure rolls its repo back, a down dependency keeps the release stopped."""
+    e, new_n, artifacts = c.e, c.new_n, c.artifacts
+    phase('switching over', c.block, c.affected)
+    for s in c.switch:
+        rn = config.repo_of(e, s)
+        if rn not in c.ok:
+            continue
+        if s['name'] not in c.verify_down and _sv(state.read_state(e), s['name']).get('status') != 'up':
             print(f"[{e}] {s['name']} stopped idle while the train waited: it starts on release {new_n} at its next lease")
             continue
         try:
@@ -503,7 +632,7 @@ def run_train():
         except Exception as ex:
             sw = first_line(ex)
             if ': dependency down: ' not in sw:
-                rollback([rn], f"{s['name']} did not come up with it: {sw}")
+                _train_rollback(c, [rn], f"{s['name']} did not come up with it: {sw}")
                 continue
             # not the code: the release stays, the service waits stopped; the loop starts it once its dependency is up
             def ch(z, s=s):
@@ -513,29 +642,34 @@ def run_train():
                     z['services'][s['name']]['artifact'] = artifacts[s['name']]
             state.update_state(e, ch)
             procs.stop_svc(e, s, f'waits for its dependency: {sw}')
-            notes.append(f"{s['name']} kept release {new_n} but is not up ({sw}): it starts when its dependency is up (no rollback)")
-            kept_repos.append(rn)
-    if switch and ok and (config.get_env_cfg(e) or {}).get('smoke'):
-        phase('smoke checks', block, affected)
-        sf = db.test_smoke(e)
-        if sf:
-            rb = [x for x in ok if x not in kept_repos]
-            if rb:
-                rollback(rb, f'smoke check failed: {sf}')
-            if kept_repos:
-                notes.append(f"smoke check failed with {', '.join(kept_repos)} waiting for a dependency (kept): {sf}")
-    if mig_repos and marks_on and db_presets.test_cascade_guard(e):   # migrations may add / change cascading foreign keys
-        try:
-            g = db_presets.install_db_guard(e) or {}
-            if g.get('installed') or g.get('removed'):
-                notes.append(f"cascade guard after the migrations: {g.get('installed')} trigger(s) installed, {g.get('removed')} removed")
-        except Exception as ex:
-            notes.append(f'cascade guard re-install failed (a restore past a cascading delete seeds the child tables): {first_line(ex)}')
-    if flag['fallback']:
-        fbn = db.restore_fallback(e)
-        if fbn:
-            notes.append(fbn)
-    record_train(t)
+            c.notes.append(f"{s['name']} kept release {new_n} but is not up ({sw}): it starts when its dependency is up (no rollback)")
+            c.kept_repos.append(rn)
+
+
+def _train_smoke(c):
+    """The env's smoke checks after a switch-over: a failure rolls back every repo not waiting for a dependency."""
+    if not (c.switch and c.ok and (config.get_env_cfg(c.e) or {}).get('smoke')):
+        return
+    phase('smoke checks', c.block, c.affected)
+    sf = db.test_smoke(c.e)
+    if sf:
+        rb = [x for x in c.ok if x not in c.kept_repos]
+        if rb:
+            _train_rollback(c, rb, f'smoke check failed: {sf}')
+        if c.kept_repos:
+            c.notes.append(f"smoke check failed with {', '.join(c.kept_repos)} waiting for a dependency (kept): {sf}")
+
+
+def _train_cascade_guard(c):
+    """Migrations may add or change cascading foreign keys: re-install the cascade guard."""
+    if not (c.mig_repos and c.marks_on and db_presets.test_cascade_guard(c.e)):
+        return
+    try:
+        g = db_presets.install_db_guard(c.e) or {}
+        if g.get('installed') or g.get('removed'):
+            c.notes.append(f"cascade guard after the migrations: {g.get('installed')} trigger(s) installed, {g.get('removed')} removed")
+    except Exception as ex:
+        c.notes.append(f'cascade guard re-install failed (a restore past a cascading delete seeds the child tables): {first_line(ex)}')
 
 
 # ---- restore and record: run_restore, record_train, say
@@ -837,239 +971,308 @@ def _loop(e):
         return
     pid = os.getpid()
     say(f'loop started (pid {pid})')
-    cfg_at, reload = procs.get_loop_stamp(), False   # kit.local.json and the scripts as read at start
-    quiet_since, tick, client_need, starters, misses, log_pos, fails, last_err = time.time(), 0, {}, {}, {}, {}, 0, None
-    beat_at, ram_at = 0.0, 0.0
-    chore_at = {'temp': datetime.datetime.min, 'pool': datetime.datetime.min, 'marks': datetime.datetime.min}
+    lp = types.SimpleNamespace(pid=pid, cfg_at=procs.get_loop_stamp(), reload=False,   # kit.local.json and the scripts as read at start
+                               quiet_since=time.time(), tick=0, client_need={}, starters={}, misses={}, log_pos={}, fails=0, last_err=None, beat_at=0.0, ram_at=0.0,
+                               chore_at={'temp': datetime.datetime.min, 'pool': datetime.datetime.min, 'marks': datetime.datetime.min})
     try:
         while True:   # write-ok: update_state skips an unchanged state; loop.beat once a minute; a state-file change wakes it
-            tick += 1
-            busy, pressure = False, ''
+            lp.tick += 1
             try:   # a failing tick is logged and retried with backoff; the controller keeps running
-                beat = time.time() - beat_at >= 60
-
-                def ch(x):
-                    if x.get('train') and (x.get('loop') or {}).get('beat') and _ago(x['loop']['beat']) >= 3:
-                        x['train']['phaseAt'] = config.now()   # asleep or a new loop: the stall clock restarts
-                    state.prune(x, e)
-                    if beat or not x.get('loop') or x['loop'].get('pid') != pid:   # a write only on change or once a minute
-                        x['loop'] = {**state.mine(pid), 'beat': config.now()}
-                state.update_state(e, ch)
-                if beat:
-                    beat_at = time.time()
-                if time.time() - ram_at >= 60:
-                    procs.add_ram_sample(gate.gate_avail_gb(gate.sys_mem()))
-                    ram_at = time.time()
-                st = state.read_state(e)
-                # ---- config or env scripts edited: between trains a fresh loop takes over (all else stays)
-                cfg_now = procs.get_loop_stamp()
-                if not st.get('train') and cfg_now != cfg_at and _cfg_readable():   # a half-written file waits
-                    say('kit.local.json or the env scripts changed: the loop restarts with them')
-                    config.event(e, 'loop-reload', {'pid': pid})
-                    reload = True
-                    break
-
-                # ---- trains: one worker takes all queued requests
-                queued = [r for r in st['requests'] if r.get('status') == 'queued']
-                rq = next((r for r in queued if r.get('kind') == 'restore'), None)
-                queued = [rq] if rq else [r for r in queued if r.get('kind') != 'restore']   # a restore runs alone
-                if not st.get('train') and queued:
-                    tid = uuid.uuid4().hex[:6]
-                    ids = [r.get('id') for r in queued]
-
-                    def ch(x):
-                        x['train'] = {'id': tid, 'pid': None, 'phase': 'starting', 'requests': ids, 'at': config.now(), 'blockServices': [], 'blockRepos': []}
-                        for r in x['requests']:
-                            if r.get('id') in ids:
-                                r['status'] = 'in-train'
-                    state.update_state(e, ch)
-                    wp = procs.start_pwsh(['_daemon', '-Env', e, '-Train', tid], ENVY_DIR, f'_daemon -Env {e} -Train {tid}', config.log_file(e, f'train-{tid}'))
-
-                    def ch(x):
-                        if x.get('train') and x['train'].get('id') == tid:
-                            m = state.mine(wp)
-                            x['train']['pid'], x['train']['pstart'] = m['pid'], m['pstart']
-                    state.update_state(e, ch)
-                    what = '; '.join(f"{q.get('kind')} {q.get('branch') or ''}" for q in queued)
-                    say(f'train {tid} started for {len(ids)} request(s): {what}')
-                    for q in [q for q in queued if q.get('kind') == 'deploy' and q.get('at')]:   # queue waits teach Select-Lane's cold-lane threshold
-                        params.add_obs('localEnv.lanes.openAfterMinutes', _ago(q['at']))
-                    st = state.read_state(e)
-
-                # ---- demand; every 5th tick: client traffic, lease use, peak RAM, out-of-memory lines
-                snap = os_.proc_snap()
-                env_pids = [p for s in config.env_services(e) for p in (procs.svc_pids(e, s, st, snap) or [])]
-                if tick % 5 == 1:
-                    client_need, used = {}, {}
-                    for s in [s for s in config.env_services(e) if config.managed(s) and _sv(st, s['name']).get('status') == 'up']:
-                        x = _sv(st, s['name'])
-                        if s.get('port') and state.client_pids(int(s['port']), env_pids, any_=True):
-                            used[s['name']] = True
-                            sup = st.get('suppress') or {}
-                            suppressed = sup and s['name'] in (sup.get('services') or []) and _ago(sup.get('until')) < 0
-                            if not suppressed and state.client_pids(int(s['port']), env_pids):
-                                client_need[s['name']] = True
-                        gb = procs.tree_gb(procs.svc_pids(e, s, st, snap), snap)
-                        if gb > float(x.get('peakGB') or 0) + 0.05:
-                            def ch(z, n=s['name'], gb=gb):
-                                if z['services'].get(n):
-                                    z['services'][n]['peakGB'] = gb
-                            state.update_state(e, ch)
-                        oom = procs.find_new_log_line(config.log_file(e, s['name']), config.OOM_PATTERN, log_pos)
-                        if oom:
-                            say(f"{s['name']} ran out of memory ({oom}): restarting it")
-                            config.event(e, 'oom', {'service': s['name'], 'line': oom})
-                            procs.stop_svc(e, s, f'out of memory: {oom}')
-
-                            def ch(z, n=s['name']):
-                                z['services'][n]['status'] = 'failed'
-                            state.update_state(e, ch)
-                    used_names = list(used)
-                    if used_names:
-                        def ch(z):
-                            for l in z['leases'].values():
-                                if not l.get('owner') and [n for n in config.closure(e, list(l.get('services') or [])) if n in used_names] and \
-                                        not (l.get('lastTraffic') and _ago(l['lastTraffic']) * 60 < 60):
-                                    l['lastUse'] = config.now()
-                                    l['lastTraffic'] = l['lastUse']
-                        state.update_state(e, ch)
-                    st = state.read_state(e)
-                need = {}
-
-                def add_need(names, why):
-                    for n in config.closure(e, list(names or [])):
-                        need.setdefault(n, []).append(why)
-                for a in st['leases']:
-                    add_need((st['leases'][a] or {}).get('services'), f'lease:{a}')
-                for a in st['holds']:
-                    add_need((st['holds'][a] or {}).get('services'), f'hold:{a}')
-                for n in client_need:
-                    add_need([n], 'clients')
-                block = list((st.get('train') or {}).get('blockServices') or [])
-                need_names = list(need)
-
-                def ch(z):   # reasons that ended
-                    for n in list(z['services']):
-                        if z['services'][n].get('need') and n not in need_names:
-                            z['services'][n]['need'] = []
-                state.update_state(e, ch)
-
-                # ---- stop first: every service idle past its grace, or idle under pressure (dependents first, biggest first)
-                pressure = procs.pressure()
-                idle_block = state.get_idle_block(st, e)
-                for _ in range(20):
-                    idle = list(state.get_idle_services(e, st, need, idle_block, pressure) or [])
-                    if not idle:
-                        break
-                    for s in (idle[:1] if pressure else idle):
-                        why = state.idle_why(procs.grace_min(e, s), pressure)
-                        say(f"stopping {s['name']}: {why}")
-                        procs.stop_svc(e, s, why)
-                    st = state.read_state(e)
-                    if pressure:
-                        break   # under pressure the biggest idle one per tick, then pressure is measured again
-
-                # ---- start needed (a start worker each), restart crashes with backoff
-                needs_build = False
-                for s in [s for s in config.env_services(e) if config.managed(s)]:
-                    n = s['name']
-                    x = _svcs(st).get(n)
-                    if not need.get(n):
-                        continue
-                    nw = list(need[n])
-                    if not x or not x.get('lastNeed') or _ago(x['lastNeed']) * 60 >= 60 or ','.join(map(str, x.get('need') or [])) != ','.join(nw):
-                        def ch(z, n=n, nw=nw):
-                            z['services'].setdefault(n, {'status': 'down'})
-                            z['services'][n]['lastNeed'], z['services'][n]['need'] = config.now(), nw
-                        state.update_state(e, ch)
-                    x = x or {}
-                    if n in block:
-                        continue
-                    if state.owned(starters.get(n)):
-                        continue   # its start worker runs
-                    if procs.healthy(e, s):
-                        misses[n] = 0
-                        if x.get('status') != 'up':
-                            def ch(z, n=n):
-                                z['services'][n]['status'] = 'up'
-                            state.update_state(e, ch)
-                        continue
-                    if x.get('status') == 'up' and state.owned(x):
-                        misses[n] = misses.get(n, 0) + 1
-                        if misses[n] < 3:
-                            continue   # a busy service: 3 health misses in a row first
-                    if not state.leased(need[n]):
-                        continue
-                    if x.get('status') == 'starting' and state.owned(x) and x.get('startedAt') and _ago(x['startedAt']) < procs.start_min(s):
-                        continue
-                    if x.get('status') == 'waiting' and x.get('waitPid') and proc.pid_alive(x['waitPid'], x.get('waitStart')):
-                        continue   # a worker of an earlier controller waits for RAM
-                    if [d for d in s.get('dependsOn') or [] if d and not procs.healthy(e, config.svc(e, d))]:
-                        continue   # dependencies first
-                    recent = [r for r in x.get('restarts') or [] if r and _ago(r) < 30]
-                    if x.get('status') == 'failed' and len(recent) >= 3:
-                        continue   # backoff: 3 tries / 30 min
-                    if x.get('status') == 'failed' and ': config: ' in str(x.get('why') or '') and str(x.get('why') or '') == str(lane_standard.get_svc_config_error(e, s) or ''):
-                        continue   # a config error: once, until the config changes
-                    if s.get('repo') and (int(_rel(st).get('n') or 0) == 0 or (s.get('artifact') and not (x.get('artifact') and osp.exists(x['artifact'])))):
-                        needs_build = True
-                        continue
-                    wpid = procs.start_pwsh(['_daemon', '-Env', e, '-Start', n, '-Release', str(int(_rel(st).get('n') or 0)), '-Artifact', str(x.get('artifact') or '')],
-                                            ENVY_DIR, f'_daemon -Env {e} -Start {n}', config.log_file(e, f'start-{n}'))
-                    starters[n] = state.mine(wpid)
-                    say(f"start of {n}: worker pid {starters[n]['pid']}")
-                    st = state.read_state(e)
-                if needs_build and not st.get('train') and not [r for r in st['requests'] if r.get('status') not in ('done', 'deferred')]:
-                    rid = uuid.uuid4().hex[:8]
-
-                    def ch(z):
-                        z['requests'] = list(z['requests']) + [{'id': rid, 'kind': 'refresh', 'agent': 'controller', 'at': config.now(), 'status': 'queued'}]
-                    state.update_state(e, ch)
-                    say('queued a refresh: a needed service has no build yet')
-
-                for k in list(procs.db_chores(e, st, chore_at) or []):
-                    say(k)
-
-                # ---- exit when idle
-                st = state.read_state(e)
-                busy = bool(st.get('train') or [r for r in st['requests'] if r.get('status') not in ('done', 'deferred')] or st['leases'] or st['holds']
-                            or [v for v in starters.values() if state.owned(v)]
-                            or [s for s in config.env_services(e) if config.managed(s) and _sv(st, s['name']).get('status') in ('up', 'starting')])
-                if busy:
-                    quiet_since = time.time()
-                elif (time.time() - quiet_since) / 60 >= config.LOOP_EXIT_M:
-                    if hasattr(db_presets, 'run_db_pool') and not db.db_svc_down(e):
-                        try:
-                            for k in kc.to_list(db_presets.run_db_pool(e, now=True)):
-                                say(k)
-                        except Exception:
-                            pass
-                    say('idle: loop exits')
-                    break
+                wait = _loop_tick(e, lp)
             except Exception as ex:
-                fails += 1
-                m = first_line(ex)
-                if m != last_err:
-                    say(f"tick {tick} failed ({fails} in a row, retrying): {ex} {traceback.format_exc().strip()}")
-                    last_err = m
-                if fails >= 30:
-                    say('loop gives up after 30 failed ticks in a row (the next request starts it again)')
+                if _loop_tick_failed(lp, ex):
                     break
-                time.sleep(min(60.0, 3 * math.pow(2, min(fails, 5))))
                 continue
-            fails, last_err = 0, None
-            _wait_file_change(state.state_file(e), 3 if busy or pressure else 15)   # idle: 15 s, a request wakes it
+            if wait is None:
+                break
+            lp.fails, lp.last_err = 0, None
+            _wait_file_change(state.state_file(e), wait)   # idle: 15 s, a request wakes it
     except Exception as ex:
         say(f'loop crashed: {ex} {traceback.format_exc().strip()}')
     finally:
-        def ch(x):
-            if x.get('loop') and x['loop'].get('pid') == pid:
-                x['loop'] = None
-        try:
+        _loop_end(e, lp, mx)
+
+
+def _loop_tick(e, lp):
+    """One tick: beat, reload check, trains, demand, idle stops, starts, chores; the seconds to wait, or None when the loop ends."""
+    _loop_beat(e, lp)
+    st = state.read_state(e)
+    # ---- config or env scripts edited: between trains a fresh loop takes over (all else stays)
+    cfg_now = procs.get_loop_stamp()
+    if not st.get('train') and cfg_now != lp.cfg_at and _cfg_readable():   # a half-written file waits
+        say('kit.local.json or the env scripts changed: the loop restarts with them')
+        config.event(e, 'loop-reload', {'pid': lp.pid})
+        lp.reload = True
+        return None
+    st = _loop_train(e, st)
+    st = _loop_demand(e, lp, st)
+    need, block = _loop_need(e, lp, st)
+    pressure = procs.pressure()
+    st = _loop_stop_idle(e, st, need, pressure)
+    st, needs_build = _loop_start_needed(e, lp, st, need, block)
+    if needs_build:
+        _loop_queue_refresh(e, st)
+    for k in list(procs.db_chores(e, st, lp.chore_at) or []):
+        say(k)
+    # ---- exit when idle
+    st = state.read_state(e)
+    busy = bool(st.get('train') or [r for r in st['requests'] if r.get('status') not in ('done', 'deferred')] or st['leases'] or st['holds']
+                or [v for v in lp.starters.values() if state.owned(v)]
+                or [s for s in config.env_services(e) if config.managed(s) and _sv(st, s['name']).get('status') in ('up', 'starting')])
+    if busy:
+        lp.quiet_since = time.time()
+    elif (time.time() - lp.quiet_since) / 60 >= config.LOOP_EXIT_M:
+        if hasattr(db_presets, 'run_db_pool') and not db.db_svc_down(e):
+            try:
+                for k in kc.to_list(db_presets.run_db_pool(e, now=True)):
+                    say(k)
+            except Exception:
+                pass
+        say('idle: loop exits')
+        return None
+    return 3 if busy or pressure else 15
+
+
+def _loop_tick_failed(lp, ex):
+    """A failed tick: logged once per distinct error, backoff up to 60 s; True after 30 in a row (the loop gives up)."""
+    lp.fails += 1
+    m = first_line(ex)
+    if m != lp.last_err:
+        say(f"tick {lp.tick} failed ({lp.fails} in a row, retrying): {ex} {traceback.format_exc().strip()}")
+        lp.last_err = m
+    if lp.fails >= 30:
+        say('loop gives up after 30 failed ticks in a row (the next request starts it again)')
+        return True
+    time.sleep(min(60.0, 3 * math.pow(2, min(lp.fails, 5))))
+    return False
+
+
+def _loop_beat(e, lp):
+    """The loop's beat (once a minute or a new pid), the stall clock of a train after a sleep, and a RAM sample once a minute."""
+    pid = lp.pid
+    beat = time.time() - lp.beat_at >= 60
+
+    def ch(x):
+        if x.get('train') and (x.get('loop') or {}).get('beat') and _ago(x['loop']['beat']) >= 3:
+            x['train']['phaseAt'] = config.now()   # asleep or a new loop: the stall clock restarts
+        state.prune(x, e)
+        if beat or not x.get('loop') or x['loop'].get('pid') != pid:   # a write only on change or once a minute
+            x['loop'] = {**state.mine(pid), 'beat': config.now()}
+    state.update_state(e, ch)
+    if beat:
+        lp.beat_at = time.time()
+    if time.time() - lp.ram_at >= 60:
+        procs.add_ram_sample(gate.gate_avail_gb(gate.sys_mem()))
+        lp.ram_at = time.time()
+
+
+def _loop_train(e, st):
+    """No train running and requests queued: one train worker takes them all (a restore runs alone); the state after."""
+    queued = [r for r in st['requests'] if r.get('status') == 'queued']
+    rq = next((r for r in queued if r.get('kind') == 'restore'), None)
+    queued = [rq] if rq else [r for r in queued if r.get('kind') != 'restore']   # a restore runs alone
+    if st.get('train') or not queued:
+        return st
+    tid = uuid.uuid4().hex[:6]
+    ids = [r.get('id') for r in queued]
+
+    def ch(x):
+        x['train'] = {'id': tid, 'pid': None, 'phase': 'starting', 'requests': ids, 'at': config.now(), 'blockServices': [], 'blockRepos': []}
+        for r in x['requests']:
+            if r.get('id') in ids:
+                r['status'] = 'in-train'
+    state.update_state(e, ch)
+    wp = procs.start_pwsh(['_daemon', '-Env', e, '-Train', tid], ENVY_DIR, f'_daemon -Env {e} -Train {tid}', config.log_file(e, f'train-{tid}'))
+
+    def ch2(x):
+        if x.get('train') and x['train'].get('id') == tid:
+            m = state.mine(wp)
+            x['train']['pid'], x['train']['pstart'] = m['pid'], m['pstart']
+    state.update_state(e, ch2)
+    what = '; '.join(f"{q.get('kind')} {q.get('branch') or ''}" for q in queued)
+    say(f'train {tid} started for {len(ids)} request(s): {what}')
+    for q in [q for q in queued if q.get('kind') == 'deploy' and q.get('at')]:   # queue waits teach Select-Lane's cold-lane threshold
+        params.add_obs('localEnv.lanes.openAfterMinutes', _ago(q['at']))
+    return state.read_state(e)
+
+
+def _loop_demand(e, lp, st):
+    """Every 5th tick: client traffic, lease use, peak RAM and out-of-memory lines of the up services; the state after."""
+    snap = os_.proc_snap()
+    env_pids = [p for s in config.env_services(e) for p in (procs.svc_pids(e, s, st, snap) or [])]
+    if lp.tick % 5 != 1:
+        return st
+    lp.client_need, used = {}, {}
+    for s in [s for s in config.env_services(e) if config.managed(s) and _sv(st, s['name']).get('status') == 'up']:
+        _loop_sample(e, lp, st, s, snap, env_pids, used)
+    used_names = list(used)
+    if used_names:
+        def ch(z):
+            for l in z['leases'].values():
+                if not l.get('owner') and [n for n in config.closure(e, list(l.get('services') or [])) if n in used_names] and \
+                        not (l.get('lastTraffic') and _ago(l['lastTraffic']) * 60 < 60):
+                    l['lastUse'] = config.now()
+                    l['lastTraffic'] = l['lastUse']
+        state.update_state(e, ch)
+    return state.read_state(e)
+
+
+def _loop_sample(e, lp, st, s, snap, env_pids, used):
+    """One up service: its port's clients (used, needed unless suppressed), its peak RAM, a new out-of-memory line (restart)."""
+    x = _sv(st, s['name'])
+    if s.get('port') and state.client_pids(int(s['port']), env_pids, any_=True):
+        used[s['name']] = True
+        sup = st.get('suppress') or {}
+        suppressed = sup and s['name'] in (sup.get('services') or []) and _ago(sup.get('until')) < 0
+        if not suppressed and state.client_pids(int(s['port']), env_pids):
+            lp.client_need[s['name']] = True
+    gb = procs.tree_gb(procs.svc_pids(e, s, st, snap), snap)
+    if gb > float(x.get('peakGB') or 0) + 0.05:
+        def ch(z, n=s['name'], gb=gb):
+            if z['services'].get(n):
+                z['services'][n]['peakGB'] = gb
+        state.update_state(e, ch)
+    oom = procs.find_new_log_line(config.log_file(e, s['name']), config.OOM_PATTERN, lp.log_pos)
+    if oom:
+        say(f"{s['name']} ran out of memory ({oom}): restarting it")
+        config.event(e, 'oom', {'service': s['name'], 'line': oom})
+        procs.stop_svc(e, s, f'out of memory: {oom}')
+
+        def ch2(z, n=s['name']):
+            z['services'][n]['status'] = 'failed'
+        state.update_state(e, ch2)
+
+
+def _loop_need(e, lp, st):
+    """(need: service -> reasons from leases, holds and clients; the services the train blocks); ended reasons are cleared."""
+    need = {}
+
+    def add_need(names, why):
+        for n in config.closure(e, list(names or [])):
+            need.setdefault(n, []).append(why)
+    for a in st['leases']:
+        add_need((st['leases'][a] or {}).get('services'), f'lease:{a}')
+    for a in st['holds']:
+        add_need((st['holds'][a] or {}).get('services'), f'hold:{a}')
+    for n in lp.client_need:
+        add_need([n], 'clients')
+    block = list((st.get('train') or {}).get('blockServices') or [])
+    need_names = list(need)
+
+    def ch(z):   # reasons that ended
+        for n in list(z['services']):
+            if z['services'][n].get('need') and n not in need_names:
+                z['services'][n]['need'] = []
+    state.update_state(e, ch)
+    return need, block
+
+
+def _loop_stop_idle(e, st, need, pressure):
+    """Stop every service idle past its grace, or under pressure the biggest idle one (dependents first); the state after."""
+    idle_block = state.get_idle_block(st, e)
+    for _ in range(20):
+        idle = list(state.get_idle_services(e, st, need, idle_block, pressure) or [])
+        if not idle:
+            break
+        for s in (idle[:1] if pressure else idle):
+            why = state.idle_why(procs.grace_min(e, s), pressure)
+            say(f"stopping {s['name']}: {why}")
+            procs.stop_svc(e, s, why)
+        st = state.read_state(e)
+        if pressure:
+            break   # under pressure the biggest idle one per tick, then pressure is measured again
+    return st
+
+
+def _loop_start_needed(e, lp, st, need, block):
+    """A start worker for each needed service that is down (crashes restart with backoff); (the state after, a service needs a build)."""
+    needs_build = False
+    for s in [s for s in config.env_services(e) if config.managed(s)]:
+        n = s['name']
+        x = _svcs(st).get(n)
+        if not need.get(n):
+            continue
+        x = _loop_need_mark(e, x, n, list(need[n]))
+        go = _loop_start_gate(e, lp, st, s, x, need[n], block)
+        needs_build = needs_build or go == 'build'
+        if go != 'start':
+            continue
+        wpid = procs.start_pwsh(['_daemon', '-Env', e, '-Start', n, '-Release', str(int(_rel(st).get('n') or 0)), '-Artifact', str(x.get('artifact') or '')],
+                                ENVY_DIR, f'_daemon -Env {e} -Start {n}', config.log_file(e, f'start-{n}'))
+        lp.starters[n] = state.mine(wpid)
+        say(f"start of {n}: worker pid {lp.starters[n]['pid']}")
+        st = state.read_state(e)
+    return st, needs_build
+
+
+def _loop_need_mark(e, x, n, nw):
+    """Stamp the service's need reasons (a write once a minute or on a change); its state, {} when it has none."""
+    if not x or not x.get('lastNeed') or _ago(x['lastNeed']) * 60 >= 60 or ','.join(map(str, x.get('need') or [])) != ','.join(nw):
+        def ch(z):
+            z['services'].setdefault(n, {'status': 'down'})
+            z['services'][n]['lastNeed'], z['services'][n]['need'] = config.now(), nw
+        state.update_state(e, ch)
+    return x or {}
+
+
+def _loop_start_gate(e, lp, st, s, x, nw, block):
+    """'start' a needed service, 'build' when it has no build yet, or 'skip' (blocked, starting, healthy, backoff, dependencies down)."""
+    n = s['name']
+    if n in block:
+        return 'skip'
+    if state.owned(lp.starters.get(n)):
+        return 'skip'   # its start worker runs
+    if procs.healthy(e, s):
+        lp.misses[n] = 0
+        if x.get('status') != 'up':
+            def ch(z):
+                z['services'][n]['status'] = 'up'
             state.update_state(e, ch)
-        finally:
-            with contextlib.suppress(Exception):
-                mx.release()
-                mx.close()
-            if reload:   # after the mutex: the new loop owns it
-                procs.start_pwsh(['_daemon', '-Env', e], ENVY_DIR, f'_daemon -Env {e}', config.log_file(e, 'loop'))
+        return 'skip'
+    if x.get('status') == 'up' and state.owned(x):
+        lp.misses[n] = lp.misses.get(n, 0) + 1
+        if lp.misses[n] < 3:
+            return 'skip'   # a busy service: 3 health misses in a row first
+    if not state.leased(nw):
+        return 'skip'
+    if x.get('status') == 'starting' and state.owned(x) and x.get('startedAt') and _ago(x['startedAt']) < procs.start_min(s):
+        return 'skip'
+    if x.get('status') == 'waiting' and x.get('waitPid') and proc.pid_alive(x['waitPid'], x.get('waitStart')):
+        return 'skip'   # a worker of an earlier controller waits for RAM
+    if [d for d in s.get('dependsOn') or [] if d and not procs.healthy(e, config.svc(e, d))]:
+        return 'skip'   # dependencies first
+    recent = [r for r in x.get('restarts') or [] if r and _ago(r) < 30]
+    if x.get('status') == 'failed' and len(recent) >= 3:
+        return 'skip'   # backoff: 3 tries / 30 min
+    if x.get('status') == 'failed' and ': config: ' in str(x.get('why') or '') and str(x.get('why') or '') == str(lane_standard.get_svc_config_error(e, s) or ''):
+        return 'skip'   # a config error: once, until the config changes
+    if s.get('repo') and (int(_rel(st).get('n') or 0) == 0 or (s.get('artifact') and not (x.get('artifact') and osp.exists(x['artifact'])))):
+        return 'build'
+    return 'start'
+
+
+def _loop_queue_refresh(e, st):
+    """A needed service has no build yet and nothing is queued or running: queue a controller refresh."""
+    if st.get('train') or [r for r in st['requests'] if r.get('status') not in ('done', 'deferred')]:
+        return
+    rid = uuid.uuid4().hex[:8]
+
+    def ch(z):
+        z['requests'] = list(z['requests']) + [{'id': rid, 'kind': 'refresh', 'agent': 'controller', 'at': config.now(), 'status': 'queued'}]
+    state.update_state(e, ch)
+    say('queued a refresh: a needed service has no build yet')
+
+
+def _loop_end(e, lp, mx):
+    """Clear this loop's state entry, release the mutex, and start the new loop after a reload."""
+    def ch(x):
+        if x.get('loop') and x['loop'].get('pid') == lp.pid:
+            x['loop'] = None
+    try:
+        state.update_state(e, ch)
+    finally:
+        with contextlib.suppress(Exception):
+            mx.release()
+            mx.close()
+        if lp.reload:   # after the mutex: the new loop owns it
+            procs.start_pwsh(['_daemon', '-Env', e], ENVY_DIR, f'_daemon -Env {e}', config.log_file(e, 'loop'))
