@@ -10,7 +10,7 @@ import pytest
 from _kit import jsonio, paths, proc, work
 from bossy.lib import board, crash, launch, orphans, start, util
 from crafty.lib import checkpoint
-from helpers import asked, join, key_of, sweep_after
+from helpers import answer, asked, cut_runs, join, key_of, launched, sweep_after
 
 
 def test_area_state_merged_open_unknown_and_done(kit_env, monkeypatch):
@@ -463,29 +463,6 @@ def test_a_handoff_in_a_live_session_waits_for_nobody_while_an_ask_is_open(desk,
     tok = join(capsys, type_='kitty', agent='kitty-h', run='kitty-h', items=['abc12347'])[2]
     board.board('leave', session=tok, handoff='D:/h.md')
     assert asked() == ['kitty-c'] and crash.ask_first('kitty-c', 'kitty-c') and not crash.ask_first('kitty-h', 'kitty-h')
-
-
-def launched(name, **k):
-    """A workflow launch record of the session that runs now."""
-    jsonio.write_state(osp.join(paths.kit_path('launches', create=True), f'self-{name}.json'), {'run': name, 'at': paths.kit_stamp(), **proc.holder(), **k})
-    launch._ARGS.clear()
-
-
-def cut_runs(desk):
-    """The session dies; its runs and agents are seen as cut."""
-    desk.crash()
-    for r in util.read_json_files(paths.kit_path('launches')):
-        if util.holder_alive(r) is False:
-            util.update_entry(r['_file'], lambda x: {**x, 'crashed': paths.kit_stamp()})
-    launch._ARGS.clear()
-
-
-def answer(*picked):
-    o = crash.refresh()
-    for u in o['units']:
-        u['picked'] = (u['agent'], u['run']) in picked
-    o['status'] = 'answered'
-    crash._save(o)
 
 
 # every way to name one unit of work: (kind, the names)

@@ -298,3 +298,32 @@ def asked():
     """The agents the open crash ask names."""
     from bossy.lib import crash
     return [u['agent'] for u in (crash.refresh() or {'units': []})['units'] if not u.get('gone')]
+
+
+def launched(name, **k):
+    """A workflow launch record of the session that runs now."""
+    from _kit import jsonio, paths, proc
+    from bossy.lib import launch
+    jsonio.write_state(osp.join(paths.kit_path('launches', create=True), f'self-{name}.json'), {'run': name, 'at': paths.kit_stamp(), **proc.holder(), **k})
+    launch._ARGS.clear()
+
+
+def cut_runs(desk):
+    """The session dies; its runs and agents are seen as cut."""
+    from _kit import paths
+    from bossy.lib import launch, util
+    desk.crash()
+    for r in util.read_json_files(paths.kit_path('launches')):
+        if util.holder_alive(r) is False:
+            util.update_entry(r['_file'], lambda x: {**x, 'crashed': paths.kit_stamp()})
+    launch._ARGS.clear()
+
+
+def answer(*picked):
+    """The owner's answer to the open ask: (agent, run) of each pick."""
+    from bossy.lib import crash
+    o = crash.refresh()
+    for u in o['units']:
+        u['picked'] = (u['agent'], u['run']) in picked
+    o['status'] = 'answered'
+    crash._save(o)
