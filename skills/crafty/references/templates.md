@@ -1,6 +1,6 @@
 # Templates (crafty)
-Sections: L7-57 Writing standards · L58-81 Wave brief · L83-89 Spec · L91-101 Bug-fix brief · L103-106 Resume brief ·
-  L108-115 Test cases · L117-122 MR spec · L124-126 Decision request · L128-145 Final reports
+Sections: L7-57 Writing standards · L58-81 Wave brief · L83-89 Spec · L91-101 Bug-fix brief · L103-107 Resume brief ·
+  L109-116 Test cases · L118-123 MR spec · L125-127 Decision request · L129-146 Final reports
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
@@ -103,7 +103,8 @@ gap, a rule not as-written with no decision, an answered decision no `change` li
 ## Resume brief
 Rendered: `bossy.py recover` (crash) or the HANDOFF checkpoint (skills/crew/SKILL.md "Budget and handoff"; `-Next <step>`). The
 next agent joins with the same id + `-Resume` (TAKEOVER), `wt lease -Branch <b>` + `wt status`, reads the task and MRs;
-files changing under it: stop, report. `<run>.resume.md`: per area, done (skip) / missing (run) steps.
+files changing under it: stop, report. `<run>.resume.md`: per area, done (skip) / missing (run) steps; an open MR's local loop as
+recorded for its head, else `not proven` (the loop runs).
 
 ## Test cases (goals file, AI doc, human doc)
 devy writes ONE spec per task (crafty step 4), never the three docs: fill `cases-goals` with `kitbag.py doc fill`; schema:

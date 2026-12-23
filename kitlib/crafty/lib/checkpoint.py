@@ -1,8 +1,8 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L19-38 wip · L41-145 verb"""
-import contextlib, os, re
+Sections: L19-38 wip · L41-58 loop · L61-165 verb"""
+import contextlib, glob, os, re
 import os.path as osp
 
 from _kit import clock, host, leases, markdown, params, status
@@ -36,6 +36,26 @@ def remove_wip_snapshot(d, br, why, tip=''):
         last = ((r.out or '') + '\n' + (r.err or '')).strip().splitlines()
         return f"wip: delete of origin/wip/{br} refused: {(last[-1] if last else '').strip()}"
     return f'wip: origin/wip/{br} deleted ({why})'
+
+
+# ---- loop: a task's recorded local loop (the merge gate and bossy recover read the same row)
+def newest_loop(task, tracked, folder=''):
+    """The newest `-Step loop` row of any agent for the task, or for a task sharing a tracked MR with it (retro 1124); None: no loop recorded."""
+    mrs = set((tracked.get(task) or {}).get('mrs') or [])
+    ids = {task} | {t for t, o in tracked.items() if mrs & set((o or {}).get('mrs') or [])}
+    at = lambda s: clock.parse(s.get('at')) or clock.MIN   # an instant: text order put +05:30 after a newer Z
+    last = None
+    for f in glob.glob(osp.join(glob.escape(folder or kit_path('agents')), '*', 'resume*.json')):   # resume-<run>.json; old resume.json
+        c = read_json(f)
+        for s in (c.get('steps') or [] if isinstance(c, dict) else []):
+            if str(s.get('step', '')).lower() == 'loop' and ids & set(re.split(r'[\s,;]+', str(s.get('item', '')))) and (not last or at(s) >= at(last)):
+                last = s
+    return last
+
+
+def loop_passed(row):
+    ev = str((row or {}).get('evidence', ''))
+    return bool(re.search(r'\bPASS\b', ev) and not re.search(r'\b(FAIL|BLOCKED)\b', ev))
 
 
 # ---- verb: step rows, the resume brief

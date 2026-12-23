@@ -2,7 +2,7 @@
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18-175 area · L178-374 recover · L377-396 pause · L399-546 resume"""
+Sections: L18-194 area · L197-395 recover · L398-417 pause · L420-567 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -104,7 +104,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
         h = (_once(f'mr:{k}', lambda: _try(lambda: host.invoke('mr.get', dict(v)))) if up else None) or {}
         mrs.append({'ref': k, 'url': h.get('web_url') or k, 'repo': v['repo'].split('/')[-1], 'state': str(h.get('state') or 'UNKNOWN'),
                     'text': f"{h.get('source_branch') or ''} {h.get('title') or ''}", 'body': f"{h.get('description') or ''}{h.get('body') or ''}",
-                    'pin': v['by'] in ('pin', 'report'), 'by': v['by'], 'branch': str(h.get('source_branch') or ''), 'rp': v['repo'], 'created': h.get('created_at')})
+                    'pin': v['by'] in ('pin', 'report'), 'by': v['by'], 'branch': str(h.get('source_branch') or ''), 'rp': v['repo'], 'created': h.get('created_at'), 'sha': str(h.get('sha') or '')})
     for m in [m for m in mrs if m['by'] in ('pin', 'branch') and m['branch']]:   # area branch MRs only (task ids span areas)
         kb.setdefault(m['rp'], []).append(m['branch'])
     any_ = [x for x in [ag.get('branch')] + list(ag.get('branches') or []) if x]
@@ -156,7 +156,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
             done = list(_STEPS)
         else:
             done = []
-            if known and mine and not (opn and wip):   # MRs open only after the local loop passed
+            if known and mine and not (opn and wip):   # the code is there; an open MR proves no local loop (_loop_state)
                 done.append('build')
             if known and mine and not opn:
                 done += ['review', 'ci', 'merge']
@@ -167,12 +167,31 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
             if known and mine and not opn and not rt.get('holdPromotion') and not [m for m in mine if not util.has(nr(m['ref']), tr)]:   # resume releases a HELD promotion
                 done.append('tracker')
         st = 'done' if len(done) == len(_STEPS) else 'merged' if 'merge' in done else 'open' if 'build' in done else 'unknown' if not known else 'build' if wip else 'start'
-        items.append({'item': it['item'], 'state': st, 'done': done, 'mrs': mine, 'tracker': ts, 'doc': doc,
+        items.append({'item': it['item'], 'task': t, 'state': st, 'done': done, 'mrs': mine, 'tracker': ts, 'doc': doc,
                       'deployed': bool(ts and tracker.status_is(ts, ['inTest', 'closed']))})
     area = (sorted(items, key=lambda i: _STATES.index(i['state']))[0]['state'] if items else '') or 'start'
     allm = {m['ref'].lower(): m for i in items for m in i['mrs']}
     return {'state': area, 'skip': [s for s in _STEPS if items and not [i for i in items if s not in i['done']]], 'items': items,
-            'mrs': [allm[k] for k in sorted(allm)]}
+            'mrs': [allm[k] for k in sorted(allm)], 'loop': _loop_state(items, wts, reg)}
+
+
+def _loop_state(items, wts, tracked):
+    """{status, evidence} of the open items' recorded local loops, the worst one: PASS or FAIL only when it ran on the code the open MR
+    holds (or PASS on the owner's word), else NONE = not proven; {} = no open item."""
+    from crafty.lib.checkpoint import loop_passed, newest_loop
+    out = []
+    for i in [i for i in items if i['state'] == 'open']:
+        rec = newest_loop(i['task'], tracked) if i['task'] else None
+        ev, hd = str((rec or {}).get('evidence') or ''), str((rec or {}).get('head') or '')
+        heads = [m['sha'] for m in i['mrs'] if m['state'] == 'opened' and m['sha']]
+        same = bool(hd) and any(s.startswith(hd) or [w for w in wts if util.git('diff', '--quiet', hd, s, cwd=w['dir']).code == 0] for s in heads)
+        if loop_passed(rec) and (same or re.search(r'(?i)\bowner word\b', ev)):
+            out.append(('PASS', f"{i['item']}: {ev}"))
+        elif same and re.search(r'\bFAIL\b', ev):
+            out.append(('FAIL', f"{i['item']}: {ev}"))
+        else:
+            out.append(('NONE', f"{i['item']}: " + (f"last loop '{ev[:80]}' at {hd or 'no head'}, MR head {', '.join(s[:10] for s in heads) or 'unknown'}" if rec else 'no local loop recorded')))
+    return dict(zip(('status', 'evidence'), min(out, key=lambda x: ['FAIL', 'NONE', 'PASS'].index(x[0])))) if out else {}
 
 
 # ---- recover: stopped runs; area state from host, tracker, worktrees
@@ -262,6 +281,8 @@ def _recover_run(s, everyone, wf_dirs):
             mine.append({'dir': d, 'branch': br, 'dirty': dirty, 'unpushed': up})
         st = area_state(ag, own[ix], mine, lin['since'], [b for j in sib if j != ix for b in sib[j]], rep[ix])
         sl =f"{ag.get('id')} state: {st['state']}" + (f" (skip: {', '.join(st['skip'])})" if st['skip'] else '')
+        if st['loop']:
+            sl += f"; local loop {'not proven' if st['loop']['status'] == 'NONE' else st['loop']['status']} ({st['loop']['evidence']})"
         out(f'  {sl}')
         brief += [f'- {sl}', '', f"| {ag.get('id')} item | State | Done: skipped | Missing: runs | MRs | Tracker | Testing doc | Deployed |", '|---|---|---|---|---|---|---|---|']
         for i in st['items']:
@@ -271,7 +292,7 @@ def _recover_run(s, everyone, wf_dirs):
             out(f"    item {i['item']}: {i['state']}; runs: {miss or 'nothing'}{f'; MRs: {mx}' if mx else ''}{tk}")
             brief.append(f"| {i['item']} | {i['state']} | {', '.join(i['done'])} | {miss} | {mx} | {i['tracker']} | {i['doc'] or ''} | {'yes' if i['deployed'] else 'no'} |")
         brief.append('')
-        resume[ag.get('id')] = {'state': st['state'], 'skip': st['skip'], 'doc': next((i['doc'] for i in st['items'] if i['doc']), ''),
+        resume[ag.get('id')] = {'state': st['state'], 'skip': st['skip'], 'loop': st['loop'], 'doc': next((i['doc'] for i in st['items'] if i['doc']), ''),
                                 'mrs': [{'url': m['url'], 'repo': m['repo'], 'merged': m['state'] == 'merged'} for m in st['mrs']],
                                 'worktrees': [w['dir'] for w in mine], 'uncommitted': [f"{w['dir']} ({w['dirty']} file(s))" for w in mine if w['dirty']]}
         if ours[ix] and not ck.get('done'):

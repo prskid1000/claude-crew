@@ -6,11 +6,11 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-284 helpers · L287-341 deploy · L344-410 run · L413-509 restart · L512-534 moved"""
-import base64, contextlib, datetime, functools, importlib, json, os, re, subprocess, sys, threading, time
+Sections: L20-284 helpers · L287-341 deploy · L344-460 run · L463-559 restart · L562-584 moved"""
+import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
-from _kit import adapters, cli, config, host, jsonio, log, paths, proc
+from _kit import adapters, cli, config, host, jsonio, locks, log, paths, proc
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -342,6 +342,53 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
 
 
 # ---- run: each deploys[] row of a target through its kind's deploy verb, on a person's word
+def run_files(to, repo=''):
+    """The intent files of a target's deploy runs (repo: that row's one, there or not)."""
+    dd = paths.kit_path('deploys', create=True)
+    return [osp.join(dd, f'running-{paths.slug(to)}@{paths.slug(repo)}.json')] if repo else glob.glob(osp.join(glob.escape(dd), f'running-{glob.escape(paths.slug(to))}@*.json'))
+
+
+def run_alive(j):
+    return isinstance(j, dict) and bool(j.get('pid')) and bool(proc.pid_alive(int(j['pid']), j.get('start')))
+
+
+def _read_run(rf):
+    """The intent, {} when there is none; a file that does not parse (NUL-filled by a power cut) = {word: ''}: unknown, never none."""
+    if not osp.exists(rf):
+        return {}
+    j = jsonio.read_json(rf)
+    return j if isinstance(j, dict) and j.get('word') else {'word': ''}
+
+
+def _claim_run(rf, d, me):
+    """'' once this row's intent is on disk, else why it may not start: a deploy in flight, or a run cut on the same word (an unreadable
+    intent: any word). A row that is safe to repeat (deployed.repeatable) only waits for a live run."""
+    from pokey.lib import deployed
+
+    def ask(verb):   # None: no such verb or no answer = unknown
+        try:
+            return deployed.run_deploy_kind(d, verb, {'repo': host.host_project(me['repo'], raw=True), 'name': me['repo']})
+        except Exception:
+            return None
+    was, why = _read_run(rf), ''
+    if not run_alive(was) and not deployed.repeatable(d):
+        if ask('isRunning'):
+            why = "its deploy kind says one is in flight: wait for it, then deploy record"
+        elif was and was.get('word') in ('', me['word']):   # never restarted by itself: the cut run's child (ssh, a script) may still run
+            ld = ask('lastDeploy')
+            last = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
+            why = (f"the run of {was.get('at') or f'an unreadable intent file {rf}'} (agent {was.get('agent') or '?'}, commit {str(was.get('commit') or '?')[:10]}) was cut; "
+                   f"the target's last deploy: {_hhmm_s(last) if last else 'it cannot say'}. Check it there; it went out: deploy record -Env {me['target']} -Mrs <refs>; "
+                   f"it did not: {'a new word from a person' if was.get('word') else 'delete that file'}")
+    with locks.locked(rf):
+        now = _read_run(rf)
+        if run_alive(now):
+            return f"already running since {now.get('at')} (word {now.get('word')}, agent {now.get('agent') or '?'}, MRs {', '.join(now.get('mrs') or []) or 'none named'}, pid {now['pid']})"
+        if not why:
+            jsonio.write_atomic(rf, json.dumps(me))
+    return why
+
+
 def deploy_run(to, repo, mrs, decision, agent):
     """Execute one scheduled deploy run entry."""
     from bossy.lib.deploy_supervise import auto_word
@@ -378,9 +425,13 @@ def deploy_run(to, repo, mrs, decision, agent):
         if not has and not cmd_deploy:
             print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({deployed.run_deploy_kind(d, 'plan')}), then deploy record -Env {to}")
             continue
-        rf = osp.join(paths.kit_path('deploys', create=True), f'running-{paths.slug(to)}.json')
-        t0 = util.now().astimezone().isoformat()
-        jsonio.write_atomic(rf, json.dumps({'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'kind': kd, 'repo': str(r.get('name'))}))
+        rf, t0 = run_files(to, str(r.get('name')))[0], util.now().astimezone().isoformat()
+        why = _claim_run(rf, d, {'word': word.split()[1], 'target': to, 'repo': str(r.get('name')), 'commit': str(deployed._head(r, d) or ''), 'mrs': mrs, 'agent': agent,
+                                 'at': t0, 'kind': kd, 'pid': os.getpid(), 'start': proc.pid_start(os.getpid())})
+        if why:
+            failed += 1
+            print(f"REFUSED deploy run {r.get('name')} -> {to}: {why}; nothing started")
+            continue
         try:
             if not has:
                 co = str(deployed._cmd(d, 'deploy', {'sha': deployed._head(r, d), 'repo': str(r.get('name')), 'mr': ','.join(mrs)}) or '').strip()
@@ -389,9 +440,6 @@ def deploy_run(to, repo, mrs, decision, agent):
                 o = deployed.run_deploy_kind(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision}) or {}
         except Exception as e:
             o = {'note': str(e)}
-        finally:
-            with contextlib.suppress(OSError):
-                os.remove(rf)
         o = o if isinstance(o, dict) else {'id': str(o)}
         ref = next((x for x in (o.get('url'), o.get('id')) if x), '')
         note = f" · {o['note']}" if o.get('note') else ''
@@ -407,6 +455,8 @@ def deploy_run(to, repo, mrs, decision, agent):
                 mark_run(to, str(r.get('name')), t0, bool(o.get('id')))
             except (OSError, ValueError, TimeoutError) as e:
                 print(f'deploy run: schedule not updated ({e}): deploy watch -Finished {r.get("name")}=success|failed')
+        with contextlib.suppress(OSError):   # last: a cut before here leaves the intent for the next start to read
+            os.remove(rf)
     return 1 if failed else 0
 
 

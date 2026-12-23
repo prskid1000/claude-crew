@@ -360,9 +360,9 @@ ${a.note || ''}
 ${depNote(a)}${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}`
 }
 function synth(a) {
- const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open'
+ const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open', lp = s.loop || {}   // lp: bossy.py recover's loop record; none = not proven, never a PASS
  return { mrs: (s.mrs || []).map((m) => ({ ...m, merged: !!m.merged, mergeState: m.merged ? 'MERGED' : 'OPEN' })), worktrees: uniqPath(s.worktrees || []), done: String(a.items || '').split(',').map((x) => x.trim()).filter(Boolean),
-  deferred: [], needsDecision: [], needsEnvFix: [], localTest: { status: 'PASS', env: `before the stop (resume: ${stage})`, rounds: 0, failing: [], goalsDoc: '' }, needsLiveCheck: [], seed: [], foreignHooks: [],
+  deferred: [], needsDecision: [], needsEnvFix: [], localTest: { status: lp.status || 'NONE', env: `${['PASS', 'FAIL'].includes(lp.status) ? 'recorded' : 'not proven'} (resume: ${stage}): ${lp.evidence || 'no local loop recorded'}`, rounds: 0, failing: lp.status === 'FAIL' ? [lp.evidence] : [], goalsDoc: '' }, needsLiveCheck: [], seed: [], foreignHooks: [],
   summary: `resumed: skipped ${ls(s.skip).join(', ')}`, testerGuide: s.doc || '', resumed: stage }
 }
 function postMergePrompt(a, r) {
@@ -574,7 +574,7 @@ async function localLoop(a, r, retries, stage) {
  const failing = () => ltOf(r).status === 'FAIL' && holdsMerge(r.localTest)
  if (retries && cnt(r.mrs) && (r.localTest || { status: 'NONE' }).status === 'NONE' && await mergeHeld({ status: 'NONE', ...r.localTest }, a, r)) {
   if (!(await gate(stage))) return halt(r)
-  await go('reported done with no local loop - local round before review', 'You reported done without the local test loop (localTest NONE). Run it now on the local env: every goal, then report localTest.', 'local', 'Local loop round')
+  await go(`${r.resumed ? 'resumed, local loop not proven' : 'reported done with no local loop'} - local round before review`, `${r.resumed ? `RESUMED: the local test loop of this code is ${ltOf(r).env}.` : 'You reported done without the local test loop (localTest NONE).'} Run it now on the local env: every goal, then report localTest.`, 'local', 'Local loop round')
  }
  for (let i = 0; i < retries && failing(); i++) {
   if (!(await gate(stage))) return halt(r)
@@ -602,7 +602,7 @@ const results = await pipeline(
   if (skips(a, 'build')) {
    const r0 = synth(a)
    say(a, `resumed, skipped: ${[].concat(RES[a.id].skip).join(', ')}`)
-   if (r0.resumed === 'open' && ridesCi(a, r0)) OWED.add(a.id)   // the stopped run may have ended before its release
+   if (r0.resumed === 'open') return releasing(a, 'Build', () => localLoop(a, r0, stepOf('steps.dev.localRounds', a, 1), 'Build'), true)   // no recorded PASS: the loop runs now; the stopped run may have ended before its release
    if (r0.resumed !== 'merged' || skips(a, 'testing-doc') || DV(a)) return r0
    const r2 = await agent(postMergePrompt(a, r0), dvo(a, 'postmerge', 'Build'))
    return { ...mergeReports(r0, r2, 'Post-merge'), mrs: r0.mrs, localTest: r0.localTest, resumed: 'merged' }
@@ -975,7 +975,7 @@ const ansOf = (id) => BACK.filter((p) => p.agent === id).map((p) => `${p.kind} $
 const backIds = uniq(BACK.map((p) => p.agent)).filter((id) => orig(id) && out.some((x) => x.id === id && x.report && !x.budgetStopped))
 if (backIds.length) log(`PICKUP: answered while parked: ${BACK.map((p) => `${p.kind} ${p.id} (${p.agent})`).join(', ')}`)
 const leftover = [...out.filter((x) => x.budgetStopped).map((x) => orig(x.id)).filter(Boolean), ...backIds.map(orig), ...(BATCH ? A0.agents.slice(BATCH) : [])]
-const resMap = Object.fromEntries([...out.filter((x) => x.budgetStopped).map((x) => { const r = x.report || {}; return [x.id, { ...(RES[x.id] || {}), state: 'budget stop', skip: [...new Set([].concat((RES[x.id] || {}).skip || [], cnt(r.mrs) && ltOf(r).status === 'PASS' && !ansOf(x.id).length ? ['build'] : []))], mrs: r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(x.id) }] }),
+const resMap = Object.fromEntries([...out.filter((x) => x.budgetStopped).map((x) => { const r = x.report || {}; return [x.id, { ...(RES[x.id] || {}), state: 'budget stop', skip: [...new Set([].concat((RES[x.id] || {}).skip || [], cnt(r.mrs) && ltOf(r).status === 'PASS' && !ansOf(x.id).length ? ['build'] : []))], loop: { status: ltOf(r).status, evidence: ltOf(r).env }, mrs: r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(x.id) }] }),
  // the answered items are built; the others stay done (never redone), merged MRs named
  ...backIds.map((id) => { const r = out.find((x) => x.id === id).report; return [id, { ...(RES[id] || {}), state: 'answered while parked', skip: [], mrs: r.mrs.filter((m) => !m.merged), merged: r.mrs.filter((m) => m.merged).map((m) => m.url), done: ls(r.done).filter((i) => !BACK.some((p) => p.agent === id && p.item === i)), doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(id) }] })])
 if (leftover.length) { outcome.next = nextCall(leftover, Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }

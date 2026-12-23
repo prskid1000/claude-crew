@@ -113,6 +113,12 @@ print('MR', pipe == [True, True, False, False, False] and draft and spec and sok
       and hrc == 0 and 'cases add T1 cases-t1.json' in ho.getvalue() and aga and mrc == 0 and d.NO_DOCS == '' and ' merge <worktree>' in mo.getvalue())
 bl = pc.merge_loop_gap({'description': 'Summary'}, 'g/r', '7', '')
 ok = pc.merge_loop_gap({'description': 'Summary\nCustomer-visible change: No'}, 'g/r', '7', '')
+step0, body, lgap = d.step, {'description': 'Customer-visible change: No', 'sha': 'abc1234def'}, {}   # a task with no recorded loop: refused under block, whatever a workflow report claims
+d._mr_task, d.local_pass, d.OVERRIDE = (lambda *a: 'T1'), (lambda t: (None, '')), ''
+for pol in ('block', 'warn', 'off'):
+    d.step = lambda k, *a, pol=pol, **kw: pol if k == 'steps.dev.local' else step0(k, *a, **kw)
+    lgap[pol] = pc.merge_loop_gap(body, 'g/r', '7', '')
+d.step, d._mr_task = step0, (lambda *a: '')
 lp = lambda t: (True, '')
 lp.last = {'dir': TMP + '/gone', 'head': 'abc1234'}
 d.local_pass, d.OVERRIDE, d.kitlog = lp, '', (lambda *a: None)
@@ -141,7 +147,8 @@ d._run = lambda cmd, **k: words[cmd[cmd.index('-Item') + 1]]
 from devtools import _repro_row
 rep = [_repro_row({'task': t})[0] for t in ('T1', 'T2', 'T3', 'T4')]
 print('REP', rep == [False, True, False, False])
-print('BL', 'precheck BODY-LINES' in bl and bl.endswith('NOT_MERGED') and ok == '')
+print('BL', 'precheck BODY-LINES' in bl and bl.endswith('NOT_MERGED') and ok == ''
+      and 'no local loop checkpoint' in lgap['block'] and lgap['block'].endswith('NOT_MERGED') and lgap['warn'] == lgap['off'] == '')
 print('FIN', 'not readable' in closed and passed == '' and gone == '' and dcalls == [('mb123456', 'HEAD', True), ('origin/main', 'mb123456', False)])
 print('CH', miss == ['C2'])
 print('RND', 'no case result in round 1' in rnd)

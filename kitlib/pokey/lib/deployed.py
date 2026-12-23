@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-227 probe · L230-634 kinds · L637-1031 deployed"""
+Sections: L20-83 helpers · L86-227 probe · L230-640 kinds · L643-1037 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -285,6 +285,12 @@ def _merge(a, push=False):
     if code:
         raise RuntimeError('\n'.join(out).strip())
     return (out or [''])[-1].strip()
+
+
+def repeatable(d):
+    """A row whose deploy verb starts nothing twice: a deploy merge (resumes its open MR, else nothing to merge), a person's deploy, the local lane APK build."""
+    s = _g(d, 'ssh') or {}
+    return deploy_kind(d) in ('ci-job', 'branch-mr', 'manual', 'laneApk') or (deploy_kind(d) == 'ssh' and not _g(s, 'deployCmd'))
 
 
 def _lock(d):

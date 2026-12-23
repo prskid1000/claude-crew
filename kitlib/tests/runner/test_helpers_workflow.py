@@ -317,8 +317,18 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
     for rep in ({'needsDecision': [{'item': 'T-1', 'decisionId': 'dec-1', 'question': 'q'}]}, {'localTest': {'status': 'BLOCKED', 'blockedKind': 'remote', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}}):
         out, labels = buildy({'build:a': built(1, **rep)})   # an owner wait or a held merge follows: the leases never wait for it
         assert labels[labels.index('build:a') + 1] == 'release:a', labels
-    out, labels = buildy({}, mode='resume', resume={'a': {'skip': ['build'], 'mrs': built(1)['mrs']}})   # resumed past the build: the stopped run may still hold leases
-    assert 'PART release' in step(out, 'ci:a')['prompt'] and 'build:a' not in labels and 'release:a' not in labels and 'ship:a' in labels, labels
+    resume = lambda **k: {'mode': 'resume', 'resume': {'a': {'skip': ['build'], 'mrs': built(1)['mrs'], **k}}}   # noqa: E731
+    out, labels = buildy({}, **resume(loop={'status': 'PASS', 'evidence': 'round 2 PASS'}))   # resumed past the build: the stopped run may still hold leases
+    assert 'PART release' in step(out, 'ci:a')['prompt'] and not {'build:a', 'local:a', 'release:a'} & set(labels) and 'ship:a' in labels, labels
+    assert 'local test: PASS on recorded (resume: open): round 2 PASS' in step(out, 'review:a')['prompt']
+    for loop in ({}, {'loop': {'status': 'NONE', 'evidence': 'T-1: no local loop recorded'}}):   # never a made-up PASS: the loop runs, its own result counts
+        out, labels = buildy({'local:a': built(1), 'none-word:a': {'ok': False, 'output': 'NO-WORD'}}, **resume(**loop))
+        assert labels.index('local:a') < labels.index('review:a') < labels.index('ship:a') and 'build:a' not in labels, labels
+        assert 'is not proven (resume: open)' in step(out, 'local:a')['prompt'] and 'local test: PASS on e.' in step(out, 'review:a')['prompt'], out
+    out, labels = buildy({'local:a': built(1, localTest={'status': 'NONE'}), 'none-word:a': {'ok': False, 'output': 'NO-WORD'}}, **resume())   # still none: not reviewed, not merged
+    assert 'local:a' in labels and not {'review:a', 'ship:a'} & set(labels), labels
+    out, labels = buildy({}, config={'steps': {'_': {'steps.dev.local': 'off'}, 'by': {}}}, **resume())   # the loop switched off: nothing runs, the review reads what is true
+    assert 'local:a' not in labels and 'ship:a' in labels and 'local test: NONE on not proven' in step(out, 'review:a')['prompt'], labels
 
 
 @pytest.mark.real
