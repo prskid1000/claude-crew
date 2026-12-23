@@ -325,7 +325,8 @@ def test_push_takes_migrated_rule_deletions_only(kit_env, monkeypatch, tmp_path)
         calls.append(a)
         return type('R', (), {'code': 0, 'out': out if 'status' in a else '', 'err': ''})()
     monkeypatch.setattr(notes.proc, 'git', git)
-    assert notes.push() == (0, 'note push: 3 note file(s) pushed to the org repo')
+    monkeypatch.setattr(notes.stops, 'push', lambda d, **who: git(d, 'push'))   # the one push helper
+    assert notes.push() == (0, 'note push: 3 note file(s) pushed to the org repo') and calls[-1] == ('push',)
     assert calls[1] == ('add', '-A', '--', 'notes', 'rules/moved.md', 'rules/a b.md')   # the edited rule file stays out
     out = ' M rules/edited.md\n'
     assert notes.push() == (0, 'note push: nothing to commit')
