@@ -280,8 +280,22 @@ KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by 
               'powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \\$_.CommandLine -like \'*r.sh*\' } | ForEach-Object { taskkill /T /F /PID \\$_.ProcessId }"',   # arch-ok: guard input; ref-ok: same
               'powershell -Command "Stop-Process -Id 33132,8660 -Force"', 'pwsh -c "Stop-Process -Name node"',   # arch-ok: guard input; ref-ok: same
               'python -c "import psutil\nfor p in psutil.process_iter():\n  if \'r.sh\' in p.name(): p.kill()"', 'python - <<E\nimport os\nos.kill(4242, 9)\nE',
-              "python -c \"import os; os.system('taskkill /IM node.exe')\"", "node -e \"require('child_process').execSync('pkill node')\""),   # hidden-ok, arch-ok: guard input; ref-ok: same
-             ('x & kill $!', 'x & P=$!; sleep 2; kill $P 2>/dev/null', 'x & P=$!; kill -9 "$P" || true', 'a & P="$P $!"; b & P="$P $!"; for p in $P; do kill $p; done', 'a & A+=($!); kill "${A[@]}"', 'x & kill %1',
+              "python -c \"import os; os.system('taskkill /IM node.exe')\"", "node -e \"require('child_process').execSync('pkill node')\"",   # hidden-ok, arch-ok: guard input; ref-ok: same
+              "node -e \"require('child_process').execSync('pgrep x').toString().split(' ').forEach(p => process.kill(p))\"",   # hidden-ok: guard input
+              "cat > s.sh <<'E'\npkill x\nE\nchmod +x s.sh && ./s.sh", 'stop() { kill "$1"; }; stop 4242', 'pgrep x | xargs -I % kill %', "pgrep x | xargs -I% sh -c 'kill %'", 'case $1 in\n a) pkill x;;\nesac',
+              "ssh h <<'E'\npkill x\nE", "tee s.sh <<'E'\npkill x\nE\nbash s.sh", 'pgrep x | parallel kill', 'start taskkill /IM x', "python -c \"import subprocess; subprocess.run(args=['pkill', 'node'])\"",   # arch-ok: guard input; ref-ok: same
+              "node -e \"const pid = 4242; require('child_process').execSync('kill ' + pid)\"",   # hidden-ok: guard input
+              'docker ps -q 2>&1 | head -3 | xargs docker rm', 'python -c "from os import kill; kill(4242, 9)"', 'python -c "import psutil, os\nfor c in psutil.net_connections(): os.kill(c.pid, 9)"'),   # hidden-ok, arch-ok: guard input; ref-ok: same
+             ('x & kill $!', 'x & P=$!; sleep 2; kill $P 2>/dev/null',
+              'docker ps | grep my-box && docker rm -f my-box', 'docker ps --filter name=my-box -q | grep -q . && docker stop my-box', 'docker ps | while read l; do echo $l; done; docker stop my-box',   # a list, then one named box
+              'case "$1" in\n  "")\n    echo none;;\n  pkill|killall) echo k;;\nesac', 'A=(pkill killall); echo "${A[@]}"', 'echo \x015\x01; docker rm -f my-box',
+              'kill -s 0 4242', 'npx kill-port --help', 'stop() { for p in "$@"; do kill $p; done; }; x & P=$!; stop $P', "x & P=$!; W=$(ps -p $P | awk 'NR==2{print $4}'); taskkill //PID $W //F",   # arch-ok: guard input; ref-ok: same
+              "node - <<'E'\nconst pid = p.pid; const c = require('child_process'); c.execSync(`taskkill /pid ${pid} /T`); c.execSync('taskkill /pid ' + pid)\nE",   # arch-ok, hidden-ok: guard input; ref-ok: same
+              'stop() { kill "$1"; }; x & stop $!', 'x & P[0]=$!; kill ${P[0]}', 'x & P=$!; kill ${P:-}', 'x & echo $! | tee p.pid; kill $(cat p.pid)', "x & printf '%s' $! > p.pid; kill $(cat p.pid)",
+              "cat > s.sh <<'E'\npkill x\nE\nbash -n s.sh", "cat > s.py <<'E'\nimport os\nos.kill(7, 9)\nE\npython -m py_compile s.py",
+              "python - <<'E'\nimport os, subprocess\npid = subprocess.Popen('x').pid\ndone = {}\ndone[pid] = 1\nos.kill(pid, 9)\nE",
+              "python - <<'E'\nimport os\ns = os.environ['P']\n" + 's = s + s\n' * 14 + 'os.kill(int(s), 9)\nE',   # linear, not factorial
+              "node -e \"const c = require('child_process'); c.execSync('ps aux'); const k = c.spawn('x'); process.kill(k.pid)\"", 'x & P=$!; kill -9 "$P" || true', 'a & P="$P $!"; b & P="$P $!"; for p in $P; do kill $p; done', 'a & A+=($!); kill "${A[@]}"', 'x & kill %1',
               'kill $(jobs -p)', 'jobs -p | xargs kill', "x & P=$!; trap 'kill $P' EXIT; y", 'x & echo $! > p.pid; kill $(cat p.pid)', 'x & P=$!; pkill -P $P; kill $P', 'kill -0 4242', 'kill -l',
               'x & W=$(cat /proc/$!/winpid); taskkill //F //T //PID $W', 'if kill -0 $P; then echo up; fi', 'docker rm -f my-box', 'docker stop my-box && docker ps', 'C=$(docker run -d redis); docker rm -f $C',   # arch-ok: guard input; ref-ok: same
               'docker compose -p mine down', 'timeout -s KILL 5 ls', 'pgrep -f r.sh', 'wmic process where name="x" get processid', 'git commit -m "refuse pkill -f r.sh"', "git log --grep 'taskkill /IM'",   # arch-ok: guard input; ref-ok: same
@@ -291,8 +305,12 @@ KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by 
     'PowerShell': (('Stop-Process -Name node', 'Get-Process node | Stop-Process -Force', 'Get-Process | Where-Object { $_.Path -like "*x*" } | Stop-Process', 'Stop-Process -Id 5', 'kill 5', 'spps -n node',   # arch-ok: guard input; ref-ok: same
                     '(Get-Process node).Kill()', 'Get-Process node | % { $_.Kill() }', 'Stop-Process -Id (Get-Process node).Id', '$h = Get-CimInstance Win32_Process; $h | % { Stop-Process -Id $_.ProcessId }',   # arch-ok: guard input; ref-ok: same
                     'Get-CimInstance Win32_Process -Filter "name=\'x\'" | Invoke-CimMethod -MethodName Terminate', 'Get-WmiObject Win32_Process | Remove-WmiObject', 'taskkill /IM node.exe /F',   # arch-ok: guard input; ref-ok: same
+                    'C:\\Windows\\System32\\taskkill.exe /IM node.exe', 'Invoke-Expression "Stop-Process -Name x"', '"Stop-Process -Name x" | iex', 'Start-Process taskkill -ArgumentList "/F /IM x"', 'Get-Process node | % Kill', 'Get-Process node | ForEach-Object -MemberName Kill', 'wsl pkill node', 'Get-Process node | `\n  Stop-Process',   # arch-ok: guard input; ref-ok: same
+                    'foreach ($p in Get-Process node) { Stop-Process -Id $p.Id }', '$c = docker ps -aq; docker rm -f $c', '$p = @(); $p += Get-Process node; $p | Stop-Process',   # arch-ok: guard input; ref-ok: same
                     'docker rm -f (docker ps -aq)', 'docker ps -q | % { docker rm $_ }', 'bash -c "pkill node"'),
                    ('$p = Start-Process x -PassThru; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue', '$p = Start-Process x -PassThru; $p | Stop-Process', '$p = Start-Process x -PassThru; $p.Kill()',   # arch-ok: guard input; ref-ok: same
+                    '$ps = @(); $ps += Start-Process x -PassThru; $ps += Start-Process y -PassThru; foreach ($p in $ps) { Stop-Process -Id $p.Id }', '$i = (Start-Process x -PassThru).Id; Stop-Process -Id $i',   # arch-ok: guard input; ref-ok: same
+                    "$t = @'\nStop-Process -Name x\n'@; Set-Content a.txt $t", '$p = Start-Process x -PassThru; $p | % Kill', '$script:p = Start-Process x -PassThru; Stop-Process -Id $script:p.Id', '$h = @{\n kill = 5\n}', '$p = Start-Process x -PassThru; C:\\Windows\\System32\\taskkill.exe /F /PID $p.Id',   # arch-ok: guard input; ref-ok: same
                     '$p = Start-Process x -PassThru; taskkill /T /F /PID $p.Id', 'Get-Process node', 'Get-Job | Stop-Job', 'Stop-Process -Name node -WhatIf', 'docker rm -f my-box', 'Write-Output "Stop-Process -Name node"')),   # arch-ok: guard input; ref-ok: same
 }
 
