@@ -80,6 +80,8 @@ def test_clock_epoch_fmt_num_text():
     assert num_text(12.0) == '12' and num_text(1.5) == '1.5' and num_text(None) == 'None' and num_text('12.0') == '12.0'
     assert text_of(None) == '' and text_of(2.0) == '2.0' and text_of(False) == 'False'
     assert value_text(None) == '' and value_text([2.0, True, (1.5, None)]) == '2 True 1.5 ' and value_text(1e20) == str(10 ** 20)
+    assert fmt.show_text(0.1 + 0.2) == '0.3' and fmt.show_text([7.0, None, True]) == '7  True' and fmt.show_text(1e20, 'E') == '1E+20'
+    assert fmt.exact_text(0.1 + 0.2) == '0.30000000000000004' and fmt.exact_text(7.0) == '7' and fmt.exact_text(1e20) == '1e+20'
     assert fmt.tokens('') == 0 and fmt.tokens('abcde') == 2 and fmt.tokens('é') == 1 and fmt.tokens(None) == 0   # bytes, rounded up
     assert fmt.first_line(ValueError('a\r\nb')) == 'a' and fmt.first_line(None) == ''
     assert fmt.as_list(None) == [] and fmt.as_list((1, 2)) == [1, 2] and fmt.as_list('x') == ['x'] and fmt.as_dict([1]) == {}

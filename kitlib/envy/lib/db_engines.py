@@ -3,8 +3,8 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
 verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L19-26 private stand-ins · L29-81 mysql / mariadb ·
-  L84-107 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L110-411 engines"""
+Sections: L19-26 private stand-ins · L29-79 mysql / mariadb ·
+  L82-105 other clients (postgres, sqlserver, sqlite, oracle, mongodb) · L108-409 engines"""
 import glob, os, re, time
 import os.path as osp
 
@@ -66,9 +66,7 @@ def mysql_statement(e, sql, sec=120):
     """One statement through the mysql client (MYSQL_PWD from the env file) -> rows of fields; raises on failure.
     A lost end marker: a read retries, a write raises."""
     c = db_conn(e)
-    read = bool(re.match(r'^\s*(SELECT|SHOW|WITH)\b', sql, re.I)) and not re.search(
-        r'(?i)\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|TRUNCATE|CALL|KILL|SET|OUTFILE|DUMPFILE)\b|;\s*\S', sql)
-    t = 1
+    read, t = db.read_only_sql(sql, quotes=True), 1
     while True:
         r, lines = mysql_lines(c['mysql'], ['-h', c['host'], '-P', c['port'], *c['userArgs']], sql, sec, config.env_vars(e, {}))
         if r.code:

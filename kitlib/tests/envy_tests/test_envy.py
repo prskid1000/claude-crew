@@ -94,11 +94,14 @@ def test_read_log_tail_keeps_the_last_lines_and_entries_since(kit_env, tmp_path)
 @pytest.mark.parametrize('q, ok', [('SELECT * FROM t', True), ('  show tables', True), ('with x as (select 1) select * from x', True),
                                    ('db.orders.find({})', True), ('explain select 1', True), ('DELETE FROM t', False),
                                    ('select 1; drop table t', False), ('select * into out_t from t', False), ('select `a` from t', False),
-                                   ('db.orders.deleteMany({})', False), ('update t set a=1', False), ('select 1;', True)])
-def test_cleanup_read_only_sql_allows_reads_only(q, ok):
-    """cleanup queries -Quick runs unasked: a read (select / show / explain / with / a Mongo find) with no write word, quote or second statement."""
-    from envy.lib import cleanup
-    assert cleanup.test_read_only_sql(q) is ok
+                                   ('db.orders.deleteMany({})', False), ('update t set a=1', False), ('select 1;', True),
+                                   ('describe t', True), ('select 1 into outfile x', False), ('kill 5', False)])
+def test_db_read_only_sql_allows_reads_only(q, ok):
+    """One check for the sql verb and the mysql retry: a read (select / show / describe / explain / with / a Mongo find) with no
+    write word or second statement; a typed query also no quote, a kit-built one (quotes=True) keeps its backtick ids."""
+    from envy.lib import db
+    assert db.read_only_sql(q) is ok
+    assert db.read_only_sql(q.replace('`a`', '`a b`'), quotes=True) is (ok or '`' in q)
 
 
 @pytest.mark.real

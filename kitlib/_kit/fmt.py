@@ -1,10 +1,10 @@
 """Values as text and shapes: num_text, first_line, as_dict, as_list, tokens; "$x" as the legacy shell kit printed it, ConvertTo-Json (its layout).
-Flavours stay per caller until a golden run shows what the legacy script printed (0.1+0.2: digits=15 -> 0.3, repr -> 0.30000000000000004).
+Floats as text, two flavours: show_text '.15g' for display (0.1+0.2 -> 0.3), exact_text repr for values read back (0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Sections: L13-24 ps_num · L27-29 num_text · L32-34 text_of · L37-39 first_line · L42-44 as_dict · L47-51 as_list ·
-  L54-57 lower_median · L60-62 tokens · L65-75 value_text · L78-93 ps_str · L99-107 fmt_dt · L110-125 json_str ·
-  L128-141 json_date · L144-170 json_text"""
+  L54-57 lower_median · L60-62 tokens · L65-75 value_text · L78-88 show_text · L91-93 exact_text · L96-111 ps_str ·
+  L117-125 fmt_dt · L128-143 json_str · L146-159 json_date · L162-188 json_text"""
 import datetime, re
 
 from . import clock
@@ -73,6 +73,24 @@ def value_text(v):
     if isinstance(v, (list, tuple)):
         return ' '.join(value_text(x) for x in v)
     return str(v)
+
+
+def show_text(v, exp='e', float_text=lambda f: format(f, '.15g')):
+    """A value for display: a float '.15g' (0.1+0.2 -> 0.3, 7.0 -> 7); None '', True 'True', a list or tuple space-joined; exp: the exponent letter."""
+    if v is None:
+        return ''
+    if isinstance(v, bool):
+        return 'True' if v else 'False'
+    if isinstance(v, float):
+        return float_text(v).replace('e', exp)
+    if isinstance(v, (list, tuple)):
+        return ' '.join(show_text(x, exp, float_text) for x in v)
+    return str(v)
+
+
+def exact_text(v, exp='e'):
+    """A value read back: a float repr (0.30000000000000004), integral below 1e15 as int (7.0 -> 7); else as show_text."""
+    return show_text(v, exp, lambda f: str(int(f)) if f.is_integer() and abs(f) < 1e15 else repr(f))
 
 
 def ps_str(v):

@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-81 base · L84-205 hooks · L208-464 marks · L467-602 seed"""
+Sections: L26-90 base · L93-214 hooks · L217-473 marks · L476-611 seed"""
 import copy, json, os, re, subprocess, time
 import os.path as osp
 
@@ -79,6 +79,15 @@ def _at_key(m):
 
 def _x(v):
     return [x for x in (v if isinstance(v, list) else [v]) if x]
+
+
+def read_only_sql(q, quotes=False):
+    """ONE read (select / show / describe / explain / with / pragma, a Mongo find) with no write word (KILL, OUTFILE too) or second
+    statement; quotes=False also refuses " and ` (a typed or configured query: the sql verb, cleanup -Quick)."""
+    return bool(re.search(r'^\s*(select|show|describe|desc|explain|with|pragma)\b|^\s*db\.\w+\.(find|findOne|count\w*|aggregate|distinct)\(', q, re.I)) \
+        and not re.search(r';\s*\S' if quotes else r'["`]|;\s*\S', q) \
+        and not re.search(r'\b(insert|update|delete|drop|alter|create|truncate|replace|merge|grant|revoke|rename|call|exec|execute|set|load|copy|'
+                          r'attach|into|out|kill|outfile|dumpfile)\b|\.(insert|update|delete|drop|remove)\w*\(', q, re.I)
 
 
 # ---- hooks: db query / exec / rollback / applied / tag, smoke checks; db.timeoutSec = seconds for every hook or { <hook>: seconds }
