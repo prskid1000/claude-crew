@@ -52,7 +52,8 @@ python -X utf8 $L release -Env <env> -Agent <id>   # 6. always, also on early st
 ## Local testing (dev flow step 5; when `steps.dev.local` and `repos[].localTest` allow it)
 1. Write the testing-goals doc (crafty templates.md): each goal with its check, Expected and proof. Deploy.
 2. Data: `seed -Check -Env <env>` (drift: ENV-FIX). Verify by id; create only what is missing through the env's API
-   (`pokey.py api -Target <local target>`), never SQL; prefix it with your agent id, note it in the goals doc.
+   (`pokey.py api -Target <local target>`), never SQL; prefix it with your agent id, note it in the goals doc;
+   limits: db.md "Test data".
 3. Check each goal with the tool its proof names: `pokey.py api -Save`, `lib/browser.py`, or `phoney` (`build -Local`,
    `acquire -Apk local`). Evidence: pokey "Evidence".
 4. A failed goal, log error or 5xx: Debug locally, fix, commit, deploy, re-run ALL goals. After `steps.dev.localRounds`

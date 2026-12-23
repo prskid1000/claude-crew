@@ -105,7 +105,7 @@ def context_cmd_cat(c):
     read = _READ.search(c)
     if not read and re.search(r'note\s+inject', c):
         return KI, 'note inject' + (' +' if any('inject' not in m.group(2) for m in _kit_runs(c)) else '')
-    if not read and (m := re.search(r'sections\s+--show\s+["\']?(?:\S*?/)??([\w-]+/SKILL|[\w-]+)\.md', c)):   # a doc's parts: an instruction read
+    if not read and '.kit-worktrees' not in c and _kit_runs(c) and (m := re.search(r'sections\s+--show\s+["\']?(?:\S*?/)??([\w-]+/SKILL|[\w-]+)\.md', c)):   # a doc's parts: an instruction read
         return KI, f'show {m.group(1)}.md'
     vs = []
     for m in () if read else _kit_runs(c):

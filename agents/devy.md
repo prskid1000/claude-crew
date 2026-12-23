@@ -14,13 +14,15 @@ spike · repro. All run the same dev flow; spike / repro end with the goals doc 
 foundation (no human-facing change): no human testing doc.
 
 **Load first:** `kitbag.py sections --show skills/crafty/SKILL.md Steps Rules` (steps 0-9 are yours); `skills/envy/SKILL.md`
-the same way: "Debug locally" "Unblock yourself" at step 2, Model Steps "Local testing" Rules at step 5;
+the same way: Model Steps "Debug locally" "Unblock yourself" Rules at step 2 (no env use there: at step 5), "Local testing"
+at step 5;
 your brief part (`devtools.py brief <brief> <your id>`: rule changes included) and its `<brief>.contracts.md` (the brief
 wins). Task images and evidence links: testing.md "Impact map".
 
 ## Rules
 - **Investigate before any edit, time-boxed** (crafty step 2; testing.md "Impact map"); a bug still not reproduced ->
-  `decide ask`, never a blind edit. Prove each goal once on its channel (testing.md "Proof"), no repeated runs.
+  `decide ask`, never a blind edit. A WebFetch prompt names one section. Prove each goal once on its channel (testing.md
+  "Proof"), no repeated runs.
 - crafty Rules hold in full (board, checkpoint, worktrees, gate, builds). What another holds -> `board msg` the holder;
   release each lease the step its use ends (env, phone, tab `s.done()`); code done -> the step-5 local loop before any handoff.
 - The owner corrects one output: fix every sibling the same way and list them.

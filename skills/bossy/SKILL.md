@@ -18,7 +18,7 @@ audit / setup alone), the owner (decisions, debates).
 | `lib/*` | bossy's code |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.py setup` sets core.hooksPath) |
 | `kitbag.py` (+ its `kitbag_*` plugins and assets, `lint-vocab.json`, `py-port-map.json`), `<kit>/skills/bossy/assets/formats.json`, `tests/formats.json`, `<kit>/README.md`, `<kit>/kitlib/tests/kit_tests.py`, `<kit>/workflows/_shared/prelude.js` | K1-K3 |
-| `<kit>/skills/kitty/references/kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` step 0, `revy` kind kit, setup |
+| `<kit>/skills/kitty/references/kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` steps 0-9 (each part at its step), `revy` kind kit, setup |
 | `<kit>/skills/opsy/references/deploys.md` | E5: `opsy` deploy steps |
 
 ## Steps (you = the coordinator)

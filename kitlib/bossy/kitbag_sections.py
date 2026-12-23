@@ -112,7 +112,7 @@ def sec_part(lines, name):
                 heads.append((i, len(m.group(1)), m.group(2)))
     if name == 'top':
         return 0, heads[1][0] if len(heads) > 1 else len(lines)
-    if hit := next((h for h in heads if re.match(nm, h[2])), None):
+    if hit := next((h for rx in (nm + r'\s*$', nm, r'.* / ' + nm) for h in heads if re.match(rx, h[2])), None):   # exact, first words, `doc / qa`
         return hit[0], next((i for i, lv, _ in heads if i > hit[0] and lv <= hit[1]), len(lines))
     for rx in (rf'(\s*)((?:[-*] |\d+\. )?)\*\*{nm}', rf'(\s*)(- ){nm}\.', rf'()()\|\s*{nm}\s*\|'):
         for i in free:

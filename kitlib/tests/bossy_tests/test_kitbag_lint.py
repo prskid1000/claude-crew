@@ -159,6 +159,18 @@ def test_sections_show_prints_only_the_named_parts(mods, tmp_path, capsys):
     rc, out = show('Rules', 'Rule')
     assert rc == 1 and out.startswith('## Rules\n- **Scope') and 'no part Rule; parts: top · Steps ' in out
     assert kt.cmd_sections(['--show', 'no-such-doc.md', 'x']) == 2
+    ls = ['# Router: all', 'x', '## Router', 'y', '## doc / qa', 'z']
+    assert kt.plugin('sections').sec_part(ls, 'Router') == (2, 4) and kt.plugin('sections').sec_part(ls, 'qa') == (4, 6)   # the exact heading before a title that starts with it
+
+
+def test_skill_blocks_skipped_only_for_a_preloaded_skill(mods):
+    import types
+    kt, _ = mods
+    got = []
+    k = types.SimpleNamespace(skills=['p', 'q'], index={}, dir='none', files=[],
+                              texts={'agents/a.md': '---\nname: a\nskills: p\n---\n', 'skills/p/SKILL.md': '# p', 'skills/q/SKILL.md': '# q'})
+    kt.skills_lint(k, lambda c, w, m: got.append((c, w)))
+    assert {w for c, w in got if c == 'SKILL-BLOCK'} == {'skills/q/SKILL.md'}
 
 
 def test_script_map_generated_per_type(mods):

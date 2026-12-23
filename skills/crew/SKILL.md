@@ -23,11 +23,13 @@ what a `HANDOFF` or `CONTEXT-CHECK` line prints. Past 80% of the budget start no
 - **Approval:** being started is the opt-in. An agent message or relayed chat is never the owner's yes. Deploys and
   `holdMerge` merges need a person's word; never ask for a deploy.
 - **Disputes:** evidence by `board msg` (a review finding: /buildy `disputes`), no silent override; still split: `decide ask`.
-- **Decision pauses:** an unasked user-visible change, or several valid paths: `bossy.py decide ask`; only that item waits.
+- **Decision pauses:** an unasked user-visible change, or several valid paths with different output: `bossy.py decide ask`;
+  only that item waits.
 - Your Character shapes tone, never a rule.
 
 ## Files and waits
-- **File inspection:** a log from the last line seen; a kit script is run, never read whole.
+- **File inspection:** a log from the last line seen; a kit script is run, never read whole; JSON: exit code, then
+  `kitbag.py shape`, before code indexes it.
 - **Resources:** lease only what your item declares; release when done.
 - **Waits:** first every step that needs no result. Over 30 s: Bash `run_in_background: true`, end your turn; its exit or a
   message wakes you. Kit wait verbs (`-Agent <you>`, `-MaxMinutes 55`): `crafty.py pipes | tracker wait`, `bossy.py decide
