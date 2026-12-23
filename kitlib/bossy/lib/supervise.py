@@ -874,7 +874,9 @@ def sec_handoffs(sw):
             p = f"past its handoff point: {e.get('spend')} of {e.get('handoff')} tokens ({e.get('capBy')})"
             sw.flag('WATCH', f"{e.get('agent')} ({e.get('run')}) {p}", 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.py start -List).', kind='BUDGET', who=f"{e.get('agent')} ({e.get('run')})", problem=p)
     by_wf = usage.handoff_by_workflow
-    for h in usage.handoffs(24, close=sw.auto_fix) or []:
+    if hs := usage.handoffs(24, close=sw.auto_fix) or []:
+        crash.refresh()   # cut before it was taken: asked first
+    for h in hs:
         age = int((sw.now - epoch(h.get('beat'))) / 60)
         if age < 15 or by_wf(h) or crash.held(h.get('agent'), h.get('run') or ''):
             continue
