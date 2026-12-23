@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-165 setup · L167-443 config · L445-653 recover · L656-705 release · L707-799 scan ·
-  L801-834 characters · L836-967 tools · L969-1086 org layer
+Sections: L20-56 helpers · L58-165 setup · L167-447 config · L449-657 recover · L660-709 release · L711-803 scan ·
+  L805-838 characters · L840-971 tools · L973-1090 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -382,6 +382,10 @@ def config_rules(kit, c):
                 out('ASK', 'CONFIG-NEED', dw, f'no way to check it: kind ({" / ".join(dks)}) or its keys (branch + job, awsStack + region, ssh {{...}}, probe, tag, manual, command, laneApk)')
             elif kind not in dks:
                 out('ACT', 'CONFIG-VALUE', f'{dw}.kind', f'{kind} is not one of {" / ".join(dks)}')
+            hl = d.get('health')
+            if kind != 'laneApk' and not re.match(r'(?i)https?://|none:\s*\S', str(hl or '')) and not (
+                    isinstance(hl, dict) and re.match(r'(?i)https?://', str(hl.get('url') or '')) and hl.get('status')):
+                out('ASK', 'CONFIG-NEED', f'{dw}.health', "no health check after a deploy: a page URL, {url, status} (an API: its JSON status, e.g. UP) or 'none: <why>' (bossy.py deploy health)")
             if kind == 'ci-job' and not d.get('job'):
                 out('ASK', 'CONFIG-NEED', f'{dw}.job', 'branch deploys need the CI job name')
             if kind != 'laneApk' and d.get('production') is None and not cfg_at(c, 'deploy.productionPattern'):

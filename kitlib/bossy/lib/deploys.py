@@ -2,11 +2,11 @@
   deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · request -Mrs <refs> -Run <run> [-Note] [-Json] [-Quiet] · record -Env <t,..>
   [-Mrs] [-By] [-Note] · intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14] (-Env: + MRs that reached the env branches, deploy_compare.py) ·
   compare -Repo -From -To | -Env [-Since] [-Until] [-Json] (deploy_compare.py) · merge · pick -Repo -To -Mrs (one fix onto a deploy branch; deploy_merge.py) · run -To t [-Repo] [-Mrs]
-  [-Decision -Agent] · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes] [-RecheckSeconds] [-Ungated] [-Agent].
+  [-Decision -Agent] · health -Env <t,..> (deploys[].health of each row) · schedule / watch (deploy_schedule.py) · restart -Env <t,..> [-Service] [-WaitMinutes] [-RecheckSeconds] [-Ungated] [-Agent].
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-335 deploy · L338-464 run · L467-565 restart · L568-590 moved"""
+Sections: L20-282 helpers · L285-339 deploy · L342-468 run · L471-485 health · L488-586 restart · L589-611 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -290,7 +290,7 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
            strict: list = None, mode='', started: list = None, finished: list = None, apply=False, quiet=False, task: list = None,
            timeout_sec: int = None, since='', until=''):
     """Trigger or poll deployment (`bossy.py deploy`)."""
-    acts = ('plan', 'request', 'record', 'merge', 'pick', 'intest', 'restart', 'run', 'schedule', 'watch', 'compare')
+    acts = ('plan', 'request', 'record', 'merge', 'pick', 'intest', 'restart', 'run', 'schedule', 'watch', 'compare', 'health')
     if action not in acts:
         cli.stop(f"deploy: unknown action '{action}' ({' | '.join(acts)})")
     envs = _uniq(config.split_list(env or []))
@@ -305,6 +305,10 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
             return ds.schedule(envs, mrs_l, config.split_list(repo or []), config.split_list(after or []), config.split_list(strict or []), mode, decision, json_)
         return ds.watch(envs, config.split_list(started or []), config.split_list(finished or []),
                         wait_minutes if wait_minutes is not None else util.fparam('deploy.pipelineWaitMinutes'), json_, note)
+    if action == 'health':
+        if not envs:
+            cli.stop('usage: deploy health -Env <target>[,<target>..]')
+        return deploy_health(envs)
     if action == 'restart':
         if not envs:
             cli.stop('usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes <deploy.restartWaitMinutes>] [-Ungated] [-Agent <ids>]')
@@ -462,6 +466,23 @@ def deploy_run(to, repo, mrs, decision, agent):
             with contextlib.suppress(OSError):
                 os.remove(rf)
     return 1 if failed else 0
+
+
+# ---- health: each deploys[] row's health URL, one read-only GET
+def deploy_health(targets):
+    """Print one HEALTH line per deploys[] row of each target; exit 1 on a failed, missing or unknown one."""
+    from pokey.lib import deployed
+    bad = 0
+    for t in targets:
+        rows = [(r, d) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target') == t and not d.get('laneApk')]
+        if not rows:
+            print(f'HEALTH UNKNOWN {t}: no repos[].deploys[] row with this target')
+        bad += not rows
+        for r, d in rows:
+            st, line = deployed.health(d)
+            print(f"HEALTH {st.upper()} {t} {r.get('name')}: {line}")
+            bad += st not in ('ok', 'na')
+    return 1 if bad else 0
 
 
 # ---- restart: an ssh deploy's services, gated by its busy check right before each restart

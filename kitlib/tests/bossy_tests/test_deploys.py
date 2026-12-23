@@ -393,6 +393,21 @@ def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, caps
     assert deploys.deploy_restart(['c']) == 2 and 'RESTARTED' not in capsys.readouterr().out   # no restart line: nothing ran
 
 
+def test_deploy_health_needs_the_api_status(kit_env, kit_conf, monkeypatch, capsys):   # deploy health: a page 2xx, an API its status, none: n/a, no row or URL fails
+    from bossy.lib import deploys
+    from pokey.lib import deployed
+    api = {'url': 'https://api.example/health', 'status': 'UP'}
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'a', 'branch': 'b', 'health': api}, {'target': 'c', 'branch': 'b'}]},
+                        {'name': 'web', 'deploys': [{'target': 'a', 'branch': 'b', 'health': 'https://web.example/'}, {'target': 'n', 'branch': 'b', 'health': 'none: no server'},
+                                                    {'target': 'p', 'laneApk': True}]}]})
+    for answer, code, word in (((200, '{"status": "UP"}'), 0, 'OK a svc'), ((200, '{"status": "DOWN"}'), 1, 'FAIL a svc'), ((200, '<html>'), 1, 'FAIL a svc'),
+                               ((503, ''), 1, 'FAIL a web'), ((0, 'timed out'), 1, 'FAIL a web')):
+        monkeypatch.setattr(deployed, 'http_get', lambda u, answer=answer: answer)
+        assert deploys.deploy_health(['a']) == code and f'HEALTH {word}' in capsys.readouterr().out, answer
+    assert deploys.deploy_health(['n']) == 0
+    assert [deploys.deploy_health([t]) for t in ('c', 'p', 'zz')] == [1, 1, 1] and 'HEALTH MISSING c svc' in capsys.readouterr().out
+
+
 def test_split_modules_reexport():   # KA8-73b move: old deploys callers reach the intest, plan and supervise names
     import importlib
     import pytest

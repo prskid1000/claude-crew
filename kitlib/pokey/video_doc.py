@@ -147,7 +147,7 @@ def publish_doc(key, md, imgs, title, item='', mr=''):
     line = f"Video analysis: {res['doc'] if url else osp.basename(md)}"   # templates.md comment-video; the doc's title names the video
     if item:
         rc, o, e = _kit_cmd('crafty.py', 'tracker', 'comment', item, '-Kind', 'comment-video', line) if url else \
-            _kit_cmd('crafty.py', 'tracker', 'attach', item, res['doc'], '-Text', 'Video analysis')   # attach: the tracker's file, else Drive, then a link
+            _kit_cmd('crafty.py', 'tracker', 'attach', item, res['doc'], '-Text', 'Video analysis')   # attach: a Drive link, else the attachment (tracker.attach_or_link)
         res['tracker'] = f"{item}: {'linked' if url else 'attached'}" if rc == 0 else f'{item}: not linked (exit {rc}): {clip(e or o, 200)}'
     if mr:   # a note on the MR / PR (git-host mr.note, else a body line); a local file is no link its readers can open
         rc, o, e = _kit_cmd('devtools.py', 'note', mr, line) if url else (1, '', 'the doc is a local file (media.vidy.docTarget file)')

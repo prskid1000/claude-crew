@@ -273,5 +273,5 @@ adapters.register('tracker', 'linear', {
     'url': lambda a, v='': f"https://linear.app/{setting('tracker.org', '<tracker.org>')}/issue/{a['id']}",
     'view': view, 'dependencies': dependencies, 'labels': labels, 'status': status, 'statuses': statuses, 'comment': comment, 'comments': comments,
     'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'assign': assign, 'move': move,
-    'attach': lambda a, v='': T.tr_attach_text(a), 'files': files, 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
+    'files': files, 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
 })

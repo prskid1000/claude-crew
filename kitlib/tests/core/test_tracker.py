@@ -377,7 +377,7 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     assert (tv._tracker(['files']), tv._tracker(['files', 'T1', '-Save'])) == (2, 1)
     from types import SimpleNamespace
     from _kit import proc
-    f, posts = tmp_path / 'r.html', []   # attach_or_link: attached, else Drive + its link, else the text comment; the comment always posts
+    f, posts = tmp_path / 'r.log', []   # attach_or_link: attached, else Drive + its link, else the text comment; the comment always posts
     f.write_text('x')
     monkeypatch.setattr(T, 'tr_can', lambda c: True)
     monkeypatch.setattr(T, 'setting', lambda k, d=None: 'domain:x.org')
@@ -385,12 +385,12 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': 'a1')
     assert T.attach_or_link('T1', str(f), 'QA')['how'] == 'attached' and not posts
     monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': (_ for _ in ()).throw(RuntimeError('HTTP 413: storage limit reached')))
-    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='{"files": {"r.html": {"link": "https://d/1"}}}', err=''))
+    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='{"files": {"r.log": {"link": "https://d/1"}}}', err=''))
     r = T.attach_or_link('T1', str(f), 'QA')
-    assert (r['how'], posts[-1]) == ('drive', 'QA [r.html](https://d/1)') and 'storage full' in r['why']
+    assert (r['how'], posts[-1]) == ('drive', 'QA [r.log](https://d/1)') and 'storage full' in r['why']
     monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: 1 / 0)
     r = T.attach_or_link('T1', str(f), 'QA', link='https://run/doc')
-    assert (r['how'], posts[-1]) == ('text', 'QA\n\nr.html could not be attached (tracker storage full or file too large): https://run/doc') and 'division by zero' in r['why']
+    assert (r['how'], posts[-1]) == ('text', 'QA\n\nr.log could not be attached (tracker storage full or file too large): https://run/doc') and 'division by zero' in r['why']
     assert not re.search(T._FULL_RX, 'POST issue/PROJ-413/attachments failed: HTTP 404') and not re.search(T._FULL_RX, 'HTTP 429: rate limit exceeded')
     sink = {'v': 'none'}   # send_code_file: docs.codeSink none refuses; drive skips the attachment; drive refused raises (a config gap); dry says so
     monkeypatch.setattr(T, 'hook', lambda n: (lambda k: sink['v']) if n == 'get_step' else None)
@@ -398,15 +398,44 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
         tf.send_code_file('T1', str(f))
     sink['v'] = 'drive'
     monkeypatch.setattr(T, 'add_attachment', lambda *a: 1 / 0)
-    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='{"files": {"r.html": {"link": "https://d/2"}}}', err=''))
-    assert tf.send_code_file('T1', str(f)) == 'attached r.html to T1 via Drive (comment links it)'
+    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='{"files": {"r.log": {"link": "https://d/2"}}}', err=''))
+    assert tf.send_code_file('T1', str(f)) == 'attached r.log to T1 via Drive (comment links it)'
     monkeypatch.setattr(T, 'setting', lambda k, d=None: 'anyone')
     with pytest.raises(RuntimeError, match='not on Drive: reports.share'):
         tf.send_code_file('T1', str(f))
     sink['v'] = 'attach'
     monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': None)
     monkeypatch.setattr(T, 'DRY', True)
-    assert tf.send_code_file('T1', str(f)) == 'dry run: would have attached r.html to T1; nothing uploaded'
+    assert tf.send_code_file('T1', str(f)) == 'dry run: would have attached r.log to T1; nothing uploaded'
+
+
+@pytest.mark.parametrize('kind', ['clickup', 'github', 'gitlab', 'linear', 'jira', 'youtrack', 'azure'])
+def test_report_is_a_summary_and_a_drive_link_on_every_tracker(tr, tmp_path, monkeypatch, capsys, kind):
+    """A report document (owner 2026-12-23): a short summary + its Drive link, uploaded under a neutral name; a failed upload says so.
+    Never its text, its file name or the native attachment."""
+    from types import SimpleNamespace
+    from _kit import proc
+    tr(kind)
+    f, posts, sent = tmp_path / 'Acme Jane Doe.html', [], []
+    f.write_text('<h1>Acme</h1>\n<p>Jane Doe raw body</p>\n', encoding='utf-8')
+    monkeypatch.setattr(T, 'DRY', False)
+    monkeypatch.setattr(T, 'setting', lambda k, d=None: 'domain:x.org' if k == 'reports.share' else d)
+    monkeypatch.setattr(T, 'add_comment', lambda i, t, k='comment': posts.append(t) or 'c1')
+    monkeypatch.setattr(T, 'add_attachment', lambda *a: pytest.fail('native attachment'))
+
+    def upload(exe, a, **k):
+        p = next(x for x in a if x.endswith('.html'))
+        sent.append((osp.basename(p), osp.isfile(p), p))
+        return SimpleNamespace(out=json.dumps({'files': {osp.basename(p): {'link': 'https://d/1'}}}), err='')
+    monkeypatch.setattr(proc, 'run_exe', upload)
+    assert T.attach_or_link('T1', str(f), '')['how'] == 'drive' and posts[-1] == 'Report (html): 1 section(s), 2 line(s) [Report](https://d/1)'
+    assert re.fullmatch(r'report-[0-9a-f]{8}\.html', sent[0][0]) and sent[0][1] and not osp.exists(sent[0][2])   # the temp copy is gone
+    assert T.attach_or_link('T1', str(f), 'word ' * 400)['how'] == 'drive' and len(posts[-1]) < 1050
+    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='', err='Acme Jane Doe.html: quota'))
+    r = T.attach_or_link('T1', str(f), '2 of 3 pass', native=False)
+    assert r['how'] == 'text' and posts[-1] == '2 of 3 pass\n\nThe report file could not be linked (the Drive upload failed): kept with the run'
+    assert not re.search('Acme|Jane|raw body', ' '.join(posts))
+    assert T.tr_can('attach') == (kind not in ('github', 'gitlab', 'linear'))   # no adapter posts a file's text
 
 
 def test_tracker_wait_exits_on_status_or_cap(tr, capsys, monkeypatch):   # tracker wait: 0 at a wanted status, 4 at -MaxMinutes

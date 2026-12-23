@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-227 probe · L230-659 kinds · L662-1056 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-688 kinds · L691-1085 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -155,6 +155,42 @@ def ssh_script(s, sha):
     return '\n'.join(lines)
 
 
+def http_get(u):
+    """One bounded GET, redirects followed -> (HTTP status, body); (0, why) when nothing answers."""
+    import urllib.error, urllib.request
+    from _kit.os_ import test_mark
+    pm = test_mark()   # a probe is env traffic too: it names its sender
+    hd = {**pm['headers'], 'User-Agent': pm['ua']} if pm else {}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers=hd), timeout=30) as res:   # param-ok: hang bound
+            return res.status, res.read().decode('utf-8', errors='replace')
+    except urllib.error.HTTPError as e:
+        return e.code, ''
+    except Exception as e:   # noqa: BLE001 (any failure = no answer)
+        return 0, str(e)[:120]
+
+
+def health(d):
+    """deploys[].health -> (state, line). A URL: any 2xx; {url, status}: also the JSON answer's `status` (an API: UP);
+    'none: <why>': no server to ask. States: ok | fail | na | missing (no usable value)."""
+    h = _g(d, 'health')
+    if re.match(r'none:\s*\S', _s(h), re.I):
+        return 'na', _s(h)
+    u, want = (_s(_g(h, 'url')), _s(_g(h, 'status'))) if isinstance(h, dict) else (_s(h), '')
+    if not re.match(r'https?://', u, re.I) or isinstance(h, dict) and not want:
+        return 'missing', "no deploys[].health: a URL, {url, status} (an API) or 'none: <why>'"
+    code, body = http_get(u)
+    if not 200 <= code < 300:
+        return 'fail', f"{u}: {f'HTTP {code}' if code else f'no answer ({body})'}"
+    if not want:
+        return 'ok', f'{u}: HTTP {code}'
+    try:
+        got = _s(_g(json.loads(body), 'status'))
+    except ValueError:
+        got = ''
+    return 'ok' if got.lower() == want.lower() else 'fail', f"{u}: HTTP {code}, status {got or 'missing'}{'' if got.lower() == want.lower() else f' (want {want})'}"
+
+
 def probe(d, r):
     """Probe: the live commit from a tag (newest matching), a URL or a command (probeField, probeRegex); '' when none."""
     if _g(d, 'tag'):
@@ -163,15 +199,8 @@ def probe(d, r):
         return next((t for t in _git(co, 'tag', '--sort=-creatordate').out.splitlines() if re.search(d['tag'], t, re.I)), None)
     pr = _s(_g(d, 'probe'))
     if re.match(r'^https?://', pr, re.I):
-        import urllib.request
-        from _kit.os_ import test_mark
-        pm = test_mark()   # a version probe is env traffic too: it names its sender
-        hd = {**pm['headers'], 'User-Agent': pm['ua']} if pm else {}
-        try:
-            with urllib.request.urlopen(urllib.request.Request(pr, headers=hd), timeout=30) as res:   # param-ok: hang bound
-                o = res.read().decode('utf-8', errors='replace')
-        except Exception:   # any failure = no answer (Invoke-WebRequest catch)
-            o = ''
+        code, o = http_get(pr)
+        o = o if 200 <= code < 300 else ''
     else:
         o = '\n'.join(sh(pr))
     if _g(d, 'probeField'):

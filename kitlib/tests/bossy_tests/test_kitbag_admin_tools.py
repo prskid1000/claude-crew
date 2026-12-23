@@ -251,6 +251,11 @@ def test_config_tracker_type_names_a_vendor(tmp_path, mods, monkeypatch):
         rows[:] = []
         pt.config_rules(pt.KIT_DIR, {'tracker': {'type': 'clickup'}, 'gitHostType': 'gitlab', 'orgTerms': ['x'], **({'reports': {'type': rep}} if rep else {})})
         assert any(r[2] == 'kit.local.json driveParent' for r in rows) == asks
+    rows[:] = []   # every deploy row but a phone lane names its health check
+    hl = [None, 'https://w.example/', {'url': 'https://a.example/h', 'status': 'UP'}, {'url': 'https://a.example/h'}, 'none: no server', 'none:']
+    ds = [{'target': f't{i}', 'branch': 'b', 'job': 'j', 'production': False, 'health': h} for i, h in enumerate(hl)] + [{'target': 'l', 'laneApk': True}]
+    pt.config_rules(pt.KIT_DIR, {'gitHostType': 'gitlab', 'orgTerms': ['x'], 'repos': [{'name': 'r', 'deploys': ds}]})
+    assert [r[2] for r in rows if r[2].endswith('.health')] == [f'kit.local.json repos[0].deploys[{i}].health' for i in (0, 3, 5)]
     assert pt.host_token_envs({'gitHostApi': {'tokenEnv': 'MY_TOK'}}, 'gitea') == ['MY_TOK'] and pt.host_token_envs({}, 'gitea') == ['GITEA_TOKEN']
     assert pt.host_token_envs({'gitHostApi': {'tokenEnv': 'MY_TOK'}}, 'github') == []   # a CLI host: its own auth status
 

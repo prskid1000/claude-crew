@@ -97,10 +97,10 @@
    "bench": { "set": "standard-200", "withinPoints": 15, "judge": "", "env": null } } },
  "repos": [
   { "name": "backend", "aliases": ["api"], "checkout": "<workspace>/repos/backend", "target": "main", "ci": { "mrPipelines": true }, "mergeMethod": "squash", "migrations": { "check": "<e.g. flyway validate>" }, "regenerate": [{ "path": "docs/cov.xlsx", "run": "python cov.py --mr {mr}" }],
-   "deploys": [ { "target": "staging", "branch": "staging", "job": "deploy-staging" } ] },
+   "deploys": [ { "target": "staging", "branch": "staging", "job": "deploy-staging", "health": { "url": "<https URL of the API's health endpoint>", "status": "UP" } } ] },
   { "name": "web", "aliases": ["ui"], "checkout": "<workspace>/repos/web", "target": "main", "linkFrom": "<store of target>",
    "deploys": [
-    { "target": "staging", "branch": "staging", "job": "deploy-staging" },
+    { "target": "staging", "branch": "staging", "job": "deploy-staging", "health": "<https URL of a page>" },
     { "target": "<test phones of an app repo>", "laneApk": true }
    ],
    "linkFromByTarget": { "<other target branch>": "<store _deps-<repo>-<target>[-<product>], or a list>" },

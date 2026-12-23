@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-281 tracker · L284-397 git-host · L400-473 ci
+Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-472 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import html, os, re
 
@@ -270,7 +270,6 @@ adapters.register('tracker', 'github', {
     'rename': lambda a, v: (lambda rn: gh_cli(['issue', 'edit', rn[1], '-R', rn[0], '--title', a.get('name')]))(tracker.tr_ref(a['id'])),
     'assign': lambda a, v: _assign(a),
     'move': _move,
-    'attach': lambda a, v: tracker.tr_attach_text(a),
     'image': _image,
     'list': _list_issues,
     'dependencies': _deps,

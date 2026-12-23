@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-440 helpers · L443-646 reads · L649-1175 writes · L1178-1288 prior ·
-  L1291-1300 moved
+Sections: L35-84 hooks · L87-169 setup · L172-432 helpers · L435-638 reads · L641-1208 writes · L1211-1321 prior ·
+  L1324-1333 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -20,7 +20,7 @@ from .config import conf, setting, tracker_type, value, vocab
 from .jsonio import read_state, read_text, update_task_index, write_atomic
 from .locks import locked
 from .log import write_log
-from .paths import kit_path, kit_stamp
+from .paths import hash_text, kit_path, kit_stamp
 
 TYPE = ''              # $__trType (init sets it)
 DRY = False            # $__trDry (-DryRun / KIT_TRACKER_DRYRUN=1)
@@ -310,14 +310,6 @@ def tr_part_of(a):
 def tr_note(a):
     if a.get('text'):
         return add_comment(a['id'], f"{a['text']} (attached: {a.get('leaf')})")
-
-
-def tr_attach_text(a):
-    """Post attachment file contents as a tracker comment (truncating past 60 KB)."""
-    b = read_text(a['file']) or ''
-    if len(b) > 60000:
-        b = b[:60000] + f"\n\n_(truncated: the full {a.get('leaf')} is in the QA run folder)_"
-    return add_comment(a['id'], (f"{a['text']}\n\n" if a.get('text') else '') + b)
 
 
 def tr_ref(i):
@@ -1128,24 +1120,55 @@ _FULL_RX = (r'(?i)(?:HTTP|status|code|error)\W{0,3}413\b|payload too large|entit
 _DRIVE_DONE = {}   # (key, path, mtime, size) -> url
 
 
-def _drive_link(task_id, path, kind, key=''):
-    """The file on Drive (devtools evidence --type gdocs) -> (url, why); only under reports.share domain:<d>."""
+_REPORT_RX = r'(?i)\.(md|markdown|html?|pdf|docx?|rtf)$'   # a report document; other files take attach_or_link's native route
+
+
+def _drive_on():
+    """Drive files are shared only to the org domain: reports.share domain:<d>."""
+    return bool(re.match(r'^domain:.', str(setting('reports.share', '') or ''), re.I))
+
+
+def _report_summary(path, text):
+    """The report comment's summary: the caller's text cut at 1000 characters, else counts only (the report's own words may name a customer)."""
+    t = str(text or '').strip()
+    if len(t) > 1000:
+        t = re.sub(r'\s+\S*$', '', t[:1000]) + ' ...'
+    if t:
+        return t
+    ext = osp.splitext(path)[1].lstrip('.').lower()
+    if not re.match(r'(md|markdown|html?)$', ext):
+        return f'Report ({ext})'
+    b = read_text(path) or ''
+    return f"Report ({ext}): {len(re.findall(r'(?im)^#{1,6} |<h[1-6][ >]', b))} section(s), {len(b.splitlines())} line(s)"
+
+
+def _drive_link(task_id, path, kind, key='', name=''):
+    """The file on Drive (devtools evidence --type gdocs) -> (url, why); only under reports.share domain:<d>. name: its name there (a temp copy)."""
+    import shutil
     from .paths import KITLIB
     from .proc import python_exe, run_exe
     sh, leaf, kind = str(setting('reports.share', '') or ''), osp.basename(path), kind.removeprefix('comment-')   # comment-code: the 'code' key
-    if not re.match(r'^domain:.', sh, re.I):
+    if not _drive_on():
         return '', f"reports.share is '{sh or 'anyone (default)'}', Drive files are shared only to the org domain (ASK set reports.share domain:<org domain>)"
     st = os.stat(path)
     memo = (key, osp.abspath(path), st.st_mtime_ns, st.st_size) if key else None
     if memo in _DRIVE_DONE:   # devtools evidence uploads a new copy per call: one per key and file version
         return _DRIVE_DONE[memo], ''
+    td = ''
     try:
+        if name:
+            td, leaf = osp.join(kit_path('tmp'), f'report-{uuid.uuid4().hex[:12]}'), name
+            os.makedirs(td)
+            path = shutil.copyfile(path, osp.join(td, name))
         r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'{kind} {task_id}', osp.abspath(path), '--type', 'gdocs',   # param-ok: hang bound
                                    '--key', key or f'{task_id}:{kind}'] + (['--dry-run'] if DRY else []), timeout=300)
         dv = (str(r.out or '') + str(r.err or '')).strip()
         url = str((((json.loads(dv.splitlines()[-1]).get('files') or {}).get(leaf)) or {}).get('link') or '')
     except Exception as e:
         return '', f'Drive upload failed: {tr_short(str(e))}'
+    finally:
+        if td:
+            shutil.rmtree(td, ignore_errors=True)
     if url and memo:
         _DRIVE_DONE[memo] = url
     return (url, '') if url else ('', f'Drive upload failed: {tr_short(dv)}')
@@ -1153,10 +1176,20 @@ def _drive_link(task_id, path, kind, key=''):
 
 def attach_or_link(task_id, path, text='', kind='comment', link='', native=True, key=''):
     """The one attach route: the tracker's attachment, else Drive + a comment with its link, else a comment naming why
-    and link (the run folder or doc); the comment is always posted -> {'how': attached | drive | text, 'out', 'why'}."""
+    and link (the run folder or doc); the comment is always posted -> {'how': attached | drive | text, 'out', 'why'}.
+    A report document with Drive on (owner 2026-12-23): on every tracker a summary + its Drive link, never the attachment."""
     if not osp.isfile(path):
         raise FileNotFoundError(f'tracker: no such file {path}')
     leaf, why, m = osp.basename(path), 'the tracker takes no attachments', ''
+    if re.search(_REPORT_RX, leaf) and _drive_on() and _ensure() not in ('none', 'local'):   # no tracker: nothing leaves the machine
+        say = _report_summary(path, text)
+        name = f"report-{hash_text(key or f'{task_id}:{osp.abspath(path)}')[:8]}{osp.splitext(leaf)[1].lower()}"   # never the file's own name
+        url, dwhy = _drive_link(task_id, path, kind, key, name)
+        if url:
+            return {'how': 'drive', 'out': add_comment(task_id, f'{say} [Report]({url})', kind), 'why': ''}
+        print(f'WARN tracker attach: {leaf} not linked to {task_id} ({dwhy}): summary comment posted', file=sys.stderr)
+        return {'how': 'text', 'why': dwhy,
+                'out': add_comment(task_id, f"{say}\n\nThe report file could not be linked (the Drive upload failed): {link or 'kept with the run'}", kind)}
     if native and tr_can('attach'):
         try:
             return {'how': 'attached', 'out': add_attachment(task_id, path, text), 'why': ''}

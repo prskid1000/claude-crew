@@ -10,6 +10,7 @@
       "names": "command none",
       "vendors": "clickup github gitlab jira jira-server linear youtrack azure",
       "fallback": {
+        "attach": "tracker attach: a Drive link in a comment (reports.share domain:<d>), else a comment naming the file and why; never the file's text (a report document takes the Drive link on every tracker)",
         "files": "tracker files: the absolute upload links in the description and comment text (/uploads/, user-attachments, uploads.linear.app), also when the files verb fails (token scope) or lists none; the adapters list them natively (azure AttachedFile relations, youtrack attachments, gitlab and linear upload links by API, relative ones resolved)",
         "image": "tracker images: a plain GET of each inline image (public hosts); one the host refuses is listed with its why, never a sign-in page saved",
         "images": "tracker images: the inline image URLs of the description (Markdown / HTML image tags); only a tracker that keeps inline images as attachment nodes with no URL (Jira ADF / wiki) lists its image attachments",
@@ -27,6 +28,7 @@
         "jira-server/tagPrune": "n/a: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center has no label resource to delete: labels live on issues only, an unused one is gone on its own"
       },
       "accepted": {
+        "github,gitlab,linear/attach": "owner 2026-12-23: a file on a task is a summary comment with a Drive link, never its raw text",
         "clickup,github,gitlab,linear,youtrack,azure/images": "their descriptions keep each inline image as a Markdown / HTML image URL, which tracker images already reads; the image verb fetches it",
         "github/files": "https://docs.github.com/en/rest/issues/comments?apiVersion=2022-11-28 no REST endpoint lists issue or comment files: an upload is a github.com/user-attachments link in the body text, which the fallback reads"
       }

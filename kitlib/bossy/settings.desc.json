@@ -111,7 +111,7 @@
   "devices.buildWaitMinutes": "How long phoney build waits for its memory gate turn; higher = builds queue longer, lower = fail sooner",
   "devices.simulatorGB": "Free RAM memory gate must find to boot one iOS Simulator lane; higher = fewer boot, lower = OOM",
   "docs.*.code": "Code in {entry} texts: none = no code; ref = no blocks, <= 2 lines, inline <= 80 ch; block = any; tracker, mr, chat, dashboard, file, gdoc rows cover kinds with no own row (mode)",
-  "docs.codeSink": "Where tracker attach puts code files: attach = tracker attachment, else Drive; drive = Drive only; none = refused, link repo (mode)",
+  "docs.codeSink": "Where tracker attach puts code files: attach = tracker attachment, else Drive; drive = Drive only; none = refused, link repo; reports: Drive link under reports.share domain:<d> (mode)",
   "docs.diagram": "Diagram sources in texts limiting code: image = render, attach, link picture (raw kept in GitLab/GitHub MRs); source = raw (mode)",
   "flow.gitTimeoutSec": "Short git reads; higher = slow repos finish",
   "flow.gitTreeSec": "WIP snapshot git steps; higher = large trees finish",
