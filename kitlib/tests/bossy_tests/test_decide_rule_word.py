@@ -290,6 +290,7 @@ def test_a_newer_no_beats_the_standing_auto_word(words, capsys, monkeypatch):
     w = words
 
     def child(s, a, **k):   # the decide check child, in this process
+        capsys.readouterr()
         code = w.check(a[a.index('-Id') + 1] if '-Id' in a else '', item=a[a.index('-Item') + 1])
         return NS(out=capsys.readouterr().out, code=code)
     monkeypatch.setattr(dm.util, 'kit_cmd', child)
