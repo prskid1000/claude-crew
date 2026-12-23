@@ -217,6 +217,62 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path):   # a whole r
     assert shas == ['s1', None, None] and kt.same_tree_passes('t13', ['a'], str(tmp_path)) == []
 
 
+def test_a_test_file_is_done_only_when_every_test_ended_green(kt, tmp_path):
+    """DonePlugin: a failure in any phase or a crashed worker ('???') keeps the file out."""
+    import types
+    runs, done = dict(a=['', ''], b=['call', ''], c=['teardown'], d=['???']), tmp_path / 'done'
+    pl, node = kt.DonePlugin(str(done)), 'crafty/test_{}.py::t{}'.format
+    for _worker in range(2):   # each reports the same list
+        pl.pytest_xdist_node_collection_finished(None, [node(f, i) for f, ts in runs.items() for i in range(len(ts))])
+    for f, ts in runs.items():
+        for i, bad in enumerate(ts):
+            for when in ('???',) if bad == '???' else ('setup', 'call', 'teardown'):
+                pl.pytest_runtest_logreport(types.SimpleNamespace(nodeid=node(f, i), when=when, failed=when == bad))
+    assert done.read_text(encoding='utf-8').splitlines() == ['crafty/test_a.py']
+
+
+def test_a_saved_pass_counts_for_the_same_code_and_settings_only(kt, tmp_path, monkeypatch):
+    """Saves: a changed file, --slow, env setting, config layer or Python voids the save; a cut or broken file counts as not run; an edit mid-run saves nothing."""
+    from _kit import config
+    kit, saved, tree, layers = tmp_path / 'kit', tmp_path / 'x-kit-tests-saved.json', ['t1'], {'pin': 1}
+    kit.mkdir()
+    monkeypatch.setattr(kt, 'last_log', lambda kit=None: str(tmp_path / 'x-kit-tests-last.txt'))
+    monkeypatch.setattr(kt, 'work_tree', lambda kit=None: (tree[0], True))
+    monkeypatch.setattr(config, 'layers', lambda kit=None: [('machine', dict(layers))])
+    new = lambda t='t1', slow=False: kt.Saves(t, slow, str(kit))
+
+    def ended(s, *files):   # one sweep of a run of the areas a, b (two files) and c
+        s.done, s.need, s.open = str(tmp_path / 'done'), {'a': {'crafty/test_a.py'}, 'b': {'crafty/test_b.py', 'envy/test_b.py'}, 'c': {'envy/test_c.py'}}, ['a']
+        (tmp_path / 'done').write_text(''.join(f'{f}\n' for f in files), encoding='utf-8')
+        s.sweep()
+    ended(new(), 'crafty/test_a.py', 'crafty/test_b.py')
+    assert {a: r['smoke'] for a, r in new().read().items()} == {'a': True}   # b: its second file still runs
+    assert new('t2').read() == new(slow=True).read() == new('').read() == {}
+    layers['pin'] = 2
+    assert new().read() == {}
+    layers['pin'] = 1
+    for obj, name, val, want in ((None, 'KIT_PARAM_X', '1', []), (None, 'KIT_AGENT', 'kitty-next', ['a']), (kt.sys, 'version', 'other', [])):   # another agent goes on with it
+        with monkeypatch.context() as m:
+            m.setattr(obj, name, val) if obj else m.setenv(name, val)
+            assert list(new().read()) == want, name
+    s = new()
+    for tree[0] in ('t2', 't1'):   # an edit while c ran, then taken back: this run saves nothing more
+        ended(s, 'envy/test_c.py')
+    assert s.moved and list(new().read()) == ['a']
+    ended(new(), 'envy/test_c.py')
+    assert sorted(new().read()) == ['a', 'c']
+    new().change(drop=['a'])   # a runs again: its old pass goes first
+    whole = saved.read_bytes()
+    for cut in (whole[:len(whole) // 2], b'', b'\0' * len(whole), whole.replace(b'"c"', b'"d"')):
+        saved.write_bytes(cut)
+        assert new().read() == {}, cut[:20]
+    saved.unlink()   # only the older copy is left: it still names a
+    assert new().read() == {}
+    new().change(add={'c': {'at': 'x', 'smoke': False}})
+    new().change(drop=['c'])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['done', 'kit']   # nothing saved: no file
+
+
 def test_tested_hint_names_a_head_already_green(kt, monkeypatch):
     from bossy.lib import kit_admin
     monkeypatch.setattr(kit_admin, 'head_passes', lambda sha, br: {'a': '2026-12-11T09:00', 'b': '2026-12-11T10:00'} if sha == 's1' else {})
@@ -474,6 +530,61 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     assert len(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()) == len(receipts)
     chunk = _run(mini_kit, tmp_path, '--area', 'g', '--no-reuse', '--smoke', '')   # a pick's next chunk adds its rows to the same log
     assert chunk.returncode == 0 and re.findall(r'(?m)^== (\w) \(', Path(last).read_text(encoding='utf-8')) == ['m', 'g'], chunk.stdout + chunk.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.real   # a killed process tree and what the next run reads
+def test_end_to_end_a_cut_run_goes_on_with_the_rest(mini_kit, tmp_path):
+    """Killed after area sa: the next run runs only sb and the smoke of sa's folder, a red smoke fails the saved sa; changed code runs sa again."""
+    import psutil
+    tests, flags, logs = Path(mini_kit, 'kitlib', 'tests'), Path(mini_kit, '.runtime', 'flags'), Path(mini_kit, '.runtime', 'logs')
+    flags.mkdir(parents=True)
+    save = logs / 'check-logs' / '.claude-kit-tests-saved.json'
+
+    def area(rel, name, body='', mark=''):
+        (tests / rel).parent.mkdir(exist_ok=True)
+        (tests / rel).write_text(f'import pathlib, time\nimport pytest\nD = pathlib.Path({str(flags)!r})\n\n\n{mark}def test_x():\n    with open(D / "ran", "a") as fh:\n'
+                                 f'        fh.write("{name} ")\n{body}', encoding='utf-8')
+    area('crafty/test_sa.py', 'sa')
+    area('crafty/test_sm.py', 'sm', '    assert not (D / "red").exists()\n', '@pytest.mark.smoke\n')
+    hold = '    while (D / "hold").exists():\n        time.sleep(0.1)\n'
+    area('envy_tests/test_sb.py', 'sb', hold)
+    rows = lambda: [x['areas'] for x in map(json.loads, (logs / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines())] if (logs / 'kit-tests-areas.jsonl').exists() else []
+    argv = ['--area', 'sa,sb', '--smoke', 'sa,sb']   # as a pick's first chunk
+
+    def ran():
+        names = (flags / 'ran').read_text().split()
+        (flags / 'ran').unlink()
+        return names
+
+    def cut():
+        (flags / 'hold').touch()
+        env = clean_env(str(tmp_path / 'home'), {'KIT_TESTS_WORKERS': '0', 'KIT_TESTS_QUEUE_MINUTES': '1'})
+        p = subprocess.Popen([sys.executable, '-X', 'utf8', str(tests / 'kit_tests.py'), *argv], cwd=mini_kit, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            end = time.time() + 90
+            while not (save.exists() and (flags / 'ran').read_text().split() == ['sa', 'sb']) and time.time() < end:
+                time.sleep(0.1)
+        finally:
+            for c in [*psutil.Process(p.pid).children(recursive=True), p]:
+                c.kill()
+            p.wait(30)
+            (flags / 'hold').unlink()
+        assert save.exists() and ran() == ['sa', 'sb']
+    before = rows()
+    cut()
+    assert rows() == before   # no gate counts the saved area yet
+    (flags / 'red').touch()
+    r = _run(mini_kit, tmp_path, *argv)
+    assert r.returncode == 1 and ran() == ['sb', 'sm'], r.stdout + r.stderr
+    assert re.search(r'(?m)^from the save, not run now: 1 area\(s\).*: sa \(.*\); running now: sb$', r.stdout) and '1 area(s) from the save' in r.stdout
+    assert rows()[-1] == {'sa': 'fail', 'sb': 'pass'} and not save.exists()
+    (flags / 'red').unlink()
+    area('envy_tests/test_sb.py', 'sb', hold + '    assert D\n')   # other code: sb's receipt no longer covers it
+    cut()
+    area('crafty/test_sa.py', 'sa2')
+    r = _run(mini_kit, tmp_path, *argv)
+    assert r.returncode == 0 and ran() == ['sa2', 'sb', 'sm'] and 'from the save' not in r.stdout, r.stdout + r.stderr
 
 
 @pytest.mark.real

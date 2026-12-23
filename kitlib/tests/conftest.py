@@ -34,6 +34,10 @@ def pytest_configure(config):
     os.environ.setdefault('KIT_FLOW_CACHE_RO', paths.kit_path('kit-flow-cache', kit=paths.main_clone(SRC)))
     config._kit_runtime = os.environ['CLAUDE_RUNTIME'] = tempfile.mkdtemp(prefix='kit-tests-rt-')
     os.environ['KIT_TESTS_SNAPSHOT'] = '1'   # in-process supervise: no weekly kit-tests run, no land conductor (kit_admin)
+    done = os.environ.pop('KIT_TESTS_DONE', '')   # the main process only: neither a worker nor a test's own pytest run inherits it
+    if done and not hasattr(config, 'workerinput'):
+        from kit_tests import DonePlugin
+        config.pluginmanager.register(DonePlugin(done), 'kit-done')
     if os.environ.get('KIT_COV_DIR') and (hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0)):   # a capture run's test process (xdist's controller replays logstart)
         from kit_tests import CovPlugin
         config.pluginmanager.register(CovPlugin(os.environ['KIT_COV_DIR']), 'kit-cov')
