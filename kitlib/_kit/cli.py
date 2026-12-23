@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L19-74 verbs · L77-213 parse · L216-326 run · L329-356 dispatch"""
+Sections: L19-74 verbs · L77-213 parse · L216-327 run · L330-357 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -273,6 +273,7 @@ def run_verb(script, verb, fn, tokens, usage=''):
         use = re.search(rf'(?m)^\s+{re.escape(verb.lower())}\b[^\r\n]*', usage or '') if e.usage else None
         if use:
             msg += f' Usage: {use.group(0).strip()}'
+        msg += getattr(fn, '__kit_stop_note__', lambda t: '')(tokens)   # a verb's own ending (pokey api: nothing saved)
         if logon:
             log.CALL['who'] = log.who()
             log.write_log('calls', 'end', {'pid': os.getpid(), 'rc': 2, 'ms': int((time.time() - t0) * 1000), 'error': msg})

@@ -102,6 +102,15 @@ def test_api_says_nothing_was_saved_when_the_call_stops_before_an_answer(monkeyp
     for ans, there in ((['NO-USER x'], 2), True), ((['HTTP 404'], 1), False):   # an HTTP error is saved
         monkeypatch.setattr(api, 'call', lambda *a, **k: ans)
         assert api.api('/x', save='T1_01') == ans[1] and ('NOTHING SAVED' in capsys.readouterr().err) is there
+    def crash(*a, **k):
+        raise OSError('stalled mid-body')
+    monkeypatch.setattr(api, 'call', crash)
+    with pytest.raises(OSError):
+        api.api('/x', save='T1_01')
+    assert "NOTHING SAVED for -Save 'T1_01'" in capsys.readouterr().err
+    for flag in (['-Save', 'T1_01'], ['-Save:T1_01']):   # a flag error stops before api() runs
+        assert cli.run_verb('pokey', 'api', api.api, ['-Path', '/x', *flag, '-TimeoutSec', 'abc']) == 2
+        assert "NOTHING SAVED for -Save 'T1_01'" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('err', [BrokenPipeError(), OSError(22, 'Invalid argument')])

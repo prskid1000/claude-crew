@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-450 call · L453-496 verb"""
+Sections: L16-103 auth · L106-450 call · L453-510 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
@@ -472,13 +472,20 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
         bf = re.sub(r'^/([A-Za-z])/', r'\1:/', body[1:])
         if not osp.isfile(bf):
             cli.fail('Api', f'-Body @{bf}: no such file{_unsaved(save)}')
-        with open(bf, encoding='utf-8-sig') as fh:
-            body = fh.read()
+    else:
+        bf = ''
     try:
+        if bf:
+            with open(bf, encoding='utf-8-sig') as fh:
+                body = fh.read()
         lines, rc = call(path, method, body or None, target or None, as_, tenant or None, save or None, out_dir or None, None, content_type,
                          timeout_sec, anonymous, tenant_given=bool(tenant))
     except ApiError as e:
         cli.fail('Api', str(e) + _unsaved(save))
+    except Exception:   # a crash (an answer that stalls mid-body, a missing cert): run_verb prints the error
+        if save:
+            print(f'Api{_unsaved(save)}', file=sys.stderr)
+        raise
     if rc == 2 and save:   # NO-USER goes to stdout, which a chained read often sends to /dev/null
         print(f'NO-USER{_unsaved(save)}', file=sys.stderr)
     try:
@@ -493,4 +500,11 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
     return rc
 
 
+def _stop_note(tokens):
+    """cli.run_verb's flag errors stop before api() runs: the same ending, -Save read from the raw tokens."""
+    t = [str(x) for x in tokens]
+    return _unsaved(next((x.split(':', 1)[1] if ':' in x else ''.join(t[i + 1:i + 2]) for i, x in enumerate(t) if re.match(r'(?i)-save(:|$)', x)), ''))
+
+
+api.__kit_stop_note__ = _stop_note
 api.__kit_aliases__ = {'path': ['uri', 'url', 'endpoint'], 'timeout_sec': ['timeoutseconds']}

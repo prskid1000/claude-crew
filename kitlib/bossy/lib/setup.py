@@ -2,7 +2,7 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-69 local settings · L72-123 allow-list · L126-177 exclude · L180-252 setup"""
+Sections: L12-69 local settings · L72-126 allow-list · L129-180 exclude · L183-255 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -86,11 +86,14 @@ _RETIRED = re.compile(r"PowerShell\((?:& '?|python3? )\*\.claude[\\/]skills[\\/]
 
 def _unused_path(kit, rule):
     """The kit path a person's own shell rule names when no kit command needs it (not Bash on skills/, or a script that is gone), else None."""
-    m = re.match(r'''(PowerShell|Bash)\(.*?\.claude[\\/]((?:skills|kitlib)[\\/][^\s"'()*]*)(\*?)''', rule)
+    m = re.match(r'''(PowerShell|Bash)\(.*?([^\s"'()=]*\.claude)[\\/]((?:skills|kitlib)[\\/][\w.\\/-]*)(\*?)''', rule)   # path characters only: what follows can be a secret
     if not m:
         return None
-    rel = m.group(2).replace('\\', '/')
-    gone = not m.group(3) and not osp.exists(osp.join(kit, rel))
+    root = re.sub(r'^/([A-Za-z])/', r'\1:/', m.group(2).replace('\\', '/'))
+    if re.match(r'[~$/%]|[A-Za-z]:', root) and osp.normcase(osp.normpath(root)) != osp.normcase(osp.normpath(kit)):
+        return None   # another .claude folder (the person's own skills)
+    rel = m.group(3).replace('\\', '/')
+    gone = not m.group(4) and not osp.exists(osp.join(kit, rel))
     return rel if gone or (m.group(1) != 'Bash' and rel.startswith('skills/')) else None
 
 
