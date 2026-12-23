@@ -103,7 +103,7 @@ adapters.register('git-host', 'gitea', {
     'mr.get': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}")),
     'mr.list': _mr_list,
     'mr.update': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')})),
-    'mr.changes': lambda a, v: {'changes': host.files(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?limit=100"))},
+    'mr.changes': lambda a, v: {'changes': host.files(host.mr_rows(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?limit=100")))},
     'mr.create': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')})),
     'mr.note': lambda a, v: {'note': (gt(f"repos/{a.get('repo')}/issues/{a.get('n')}/comments", 'POST', {'body': a.get('body')}) or {}).get('id')},   # a PR is an issue
     'mr.merge': _merge,

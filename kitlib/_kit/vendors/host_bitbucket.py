@@ -83,7 +83,7 @@ def _merge(a, v):
 
 
 def _changes(a, v):
-    vals = _list((bb(_pr(a, '/diffstat?pagelen=100')) or {}).get('values'))
+    vals = host.mr_rows(bb(_pr(a, '/diffstat?pagelen=100')), 'values')
     return {'changes': [{'new_path': _g(x, 'new', 'path') if x.get('new') else _g(x, 'old', 'path'),
                          'old_path': _g(x, 'old', 'path') if x.get('old') else _g(x, 'new', 'path')} for x in vals]}
 

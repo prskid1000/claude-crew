@@ -197,7 +197,7 @@ def retry(call, tries=None, connect=False):
 # ---- http: HTTP and config commands
 def _fail(msg):
     from . import host
-    host.LAST_FAILED, host.LAST_ERROR, host.FAILS = True, msg, host.FAILS + 1
+    host._fail(msg)
 
 
 def http(method, uri, body=None, headers=None):

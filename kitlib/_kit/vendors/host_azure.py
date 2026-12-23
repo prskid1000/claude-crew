@@ -70,9 +70,9 @@ def _mr_list(a, v):
 
 
 def _changes(a, v):
-    its = _list((az(a.get('repo'), _pr(a, '/iterations').replace('pullrequests', 'pullRequests')) or {}).get('value'))
+    its = host.mr_rows(az(a.get('repo'), _pr(a, '/iterations').replace('pullrequests', 'pullRequests')), 'value')
     it = its[-1].get('id') if its else None
-    ce = _list((az(a.get('repo'), _pr(a, f'/iterations/{it}/changes').replace('pullrequests', 'pullRequests')) or {}).get('changeEntries'))
+    ce = host.mr_rows(az(a.get('repo'), _pr(a, f'/iterations/{it}/changes').replace('pullrequests', 'pullRequests')), 'changeEntries')
     return {'changes': [{'new_path': _s(_g(x, 'item', 'path')).lstrip('/'), 'old_path': _s(x.get('originalPath') or _g(x, 'item', 'path')).lstrip('/')} for x in ce]}
 
 

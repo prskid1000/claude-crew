@@ -378,7 +378,7 @@ def _compare(a, v):
 adapters.register('git-host', 'github', {
     'mr.get': lambda a, v: gh_pr(a),
     'mr.list': _mr_list,
-    'mr.changes': lambda a, v: {'changes': host.files(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?per_page=100"))},
+    'mr.changes': lambda a, v: {'changes': host.files(host.mr_rows(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?per_page=100")))},
     'mr.create': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')}, json_=True)),
     'mr.update': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')}, json_=True)),
     'mr.labels': lambda a, v: (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))}, json_=True), {'labels': _list(a.get('labels'))})[1],

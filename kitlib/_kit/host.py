@@ -2,9 +2,9 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L31-60 basics · L63-200 kinds · L203-454 helpers · L457-657 verbs · L660-758 refs · L761-1011 repos
+Sections: L32-66 basics · L69-206 kinds · L209-460 helpers · L463-675 verbs · L678-776 refs · L779-1029 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import fnmatch, importlib, json, os, re, sys, time
+import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
 import urllib.parse
 
@@ -12,9 +12,10 @@ from . import adapters, paths
 from .config import conf, setting, split_list, value
 from .fmt import as_list
 
-FAILS = 0   # failed calls of this process: LAST_FAILED is the last one's only
+_TL = threading.local()   # .n: this thread's failed calls
 LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
 LAST_ERROR = ''       # $global:KitHostError
+FAILED = {}           # a read that failed on the network, by verb + args -> (at, error): asked again after 60 s, never an answer
 MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
 FETCHED = {}          # $global:KitFetched: git fetch memo (10 min)
 _ST = {'ctx': None, 'warned': False, 'names': None}
@@ -46,8 +47,13 @@ _list = as_list   # an API field that is one item or many (vendors import it)
 
 
 def _fail(msg):
-    global LAST_FAILED, LAST_ERROR, FAILS
-    LAST_FAILED, LAST_ERROR, FAILS = True, msg, FAILS + 1
+    global LAST_FAILED, LAST_ERROR
+    LAST_FAILED, LAST_ERROR, _TL.n = True, msg, fails() + 1
+
+
+def fails():
+    """This thread's failed calls so far: a caller of many compares it (LAST_FAILED: the last call of any thread)."""
+    return getattr(_TL, 'n', 0)
 
 
 def _git_timed(key, args, env=None):
@@ -480,10 +486,11 @@ def _crafty(fn):
 
 
 def invoke(verb, a=None, no_memo=False):
-    """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR. A list whose read
-    failed is None (no answer), never [] (none there); no failed read is kept."""
+    """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR. A list or
+    mr.changes whose read failed is None (no answer), never [] (none there), and never kept as an answer."""
+    from . import net
     global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR, fails = False, '', FAILS
+    LAST_FAILED, LAST_ERROR, n = False, '', fails()
     a = a if a is not None else {}
     t = _s(a.get('type') or host_type()).lower()
     ci = ci_type(a.get('repo'), t) if t else str(setting('ci.type', '')).lower()
@@ -506,11 +513,15 @@ def invoke(verb, a=None, no_memo=False):
     bf, t0 = _beat_memo(mk) if verb in BEAT_SHARED and not no_memo else '', time.time()
     if verb in _WRITES:
         MEMO.clear()
+        FAILED.clear()
         _beat_drop()
     elif not no_memo:
         c = MEMO.get(mk)
         if c and time.time() - c['at'] < 90 and c['v'] is not None:
             return c['v']
+        if (x := FAILED.get(mk)) and time.time() - x[0] < 60:   # param-ok: a host that is down is not asked again by each caller of a sweep
+            _fail(x[1])
+            return None
         try:
             if bf and osp.isfile(bf) and time.time() - osp.getmtime(bf) < 90 and osp.getmtime(bf) > _drop_at():   # the MEMO's 90 s; none from before a write
                 with open(bf, encoding='utf-8') as h:
@@ -526,10 +537,17 @@ def invoke(verb, a=None, no_memo=False):
         v = parse_mr_ref(_s(a.get('ref')))
     else:
         v = adapters.invoke(kind, name, v2, a)
-    if isinstance(v, list) and verb not in _WRITES and FAILS != fails:   # any thread's: at worst read once more
+    if verb == 'mr.get' and v is not None and not (isinstance(v, dict) and (v.get('iid') or v.get('state'))):
+        _fail(f'no MR in the answer: {_s(v)[:200]}')
         v = None
+    if (isinstance(v, list) or verb == 'mr.changes') and verb not in _WRITES and fails() != n:
+        v = None
+        if not no_memo and net.transient(LAST_ERROR):
+            FAILED[mk] = (time.time(), LAST_ERROR)
     if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and (t != 'gitlab' or ci != 'gitlab'):
         v['head_pipeline'] = invoke('ci.status', {'type': t, 'repo': a.get('repo'), 'sha': v.get('sha'), 'ref': v.get('source_branch'), 'n': a.get('n')}, no_memo)
+        if not net.transient(LAST_ERROR):
+            n = fails()   # a lasting refusal of its CI: kept without a pipeline
     if verb in ('ci.runs', 'ci.jobs', 'ci.status'):
         _host_state(v)
     elif verb in ('mr.get', 'mr.list'):
@@ -538,7 +556,7 @@ def invoke(verb, a=None, no_memo=False):
                 _host_state(m['head_pipeline'])
     if verb in _WRITES:
         _beat_drop()   # again once the write landed: a read in between saved pre-write data
-    elif v is not None and FAILS == fails:
+    elif v is not None and fails() == n:
         MEMO[mk] = {'at': time.time(), 'v': v}
         merged = isinstance(v, dict) and (v.get('state') == 'merged' or (verb == 'mr.changes' and adapters.ttl_get(_memo_name(mk.replace('|mr.changes|', '|mr.get|', 1))) is not None))
         if verb in _FINAL and merged and t0 > _drop_at():   # a merged MR's changes: final too (its state, or its merged mr.get kept)

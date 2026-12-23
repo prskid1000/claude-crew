@@ -16,6 +16,7 @@ from helpers import _commit, _repo, _wip_refs, git
 def hst(kit_env, monkeypatch):
     """host module state reset per test; ctx = (git host, type) set by the test."""
     monkeypatch.setattr(host, 'MEMO', {})
+    monkeypatch.setattr(host, 'FAILED', {})
     monkeypatch.setattr(host, 'FETCHED', {})
     monkeypatch.setattr(host, 'LAST_FAILED', False)
     monkeypatch.setattr(host, 'LAST_ERROR', '')
@@ -139,8 +140,11 @@ def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
     monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'mr.get': lambda a, v: {'iid': 1, 'state': 'opened', 'sha': 's', 'source_branch': 'b'}})
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 2})['head_pipeline'] == {'id': 9, 'status': 'failed', 'state': 'failed'}
     with monkeypatch.context() as mp:   # its pipeline could not be read: read again, not kept without it
-        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('down')})
+        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('HTTP 502')})
         assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline'] is None
+        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('HTTP 403')})   # no right to read it: kept, not asked three times
+        assert hst.invoke('mr.get', {'repo': 'r', 'n': 4})['iid'] == 1
+    assert hst.invoke('mr.get', {'repo': 'r', 'n': 4})['head_pipeline'] is None
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline']['id'] == 9
     assert hst.invoke('mr.parseRef', {'ref': 'https://github.com/a/b/pull/7'}) == {'repo': 'a/b', 'n': '7', 'type': 'github'}
 
@@ -179,6 +183,9 @@ def test_gitlab_cli_paths_and_failure(hst, exe, monkeypatch):
     assert exe.calls[-1][1] == ['api', 'projects/g%2Fr/merge_requests?in=title&state=merged']
     exe.answer = proc.ExeResult(1, '', '404 Project Not Found')
     assert hst.invoke('mr.get', {'repo': 'g/r', 'n': 8}) is None and hst.LAST_FAILED and '404 Project Not Found' in hst.LAST_ERROR
+    exe.answer = proc.ExeResult(0, '{"message": "502"}', '')
+    assert hst.invoke('mr.get', {'repo': 'g/r', 'n': 9}) is None and hst.LAST_FAILED   # an error object is no MR
+    exe.answer = proc.ExeResult(1, '', '404 Project Not Found')
     assert hst.invoke('whoami', {}) == ''   # former-shell "$(...)": a failed lookup is ''
     from _kit.vendors import host_gitlab
     assert [host_gitlab.gl_reason(r) for r in ('', 'script_failure', 'job_execution_timeout', 'runner_system_failure', 'canceled', 'zz')] == \
@@ -198,10 +205,11 @@ def test_a_failed_list_is_no_answer_and_is_not_kept(hst, exe, monkeypatch, kind,
     else:
         monkeypatch.setattr(proc, 'which', lambda *n: None)
     for verb in verbs * 2:   # the second read: from no memo
-        n = hst.FAILS
-        assert hst.invoke(verb, dict(q)) is None and hst.LAST_FAILED and hst.FAILS > n, verb
+        n = hst.fails()
+        assert hst.invoke(verb, dict(q)) is None and hst.LAST_FAILED and hst.fails() > n, verb
     monkeypatch.setattr(proc, 'which', lambda *n: n[0])
     exe.answer = proc.ExeResult(0, '[]', '')
+    hst.FAILED.clear()   # a minute later
     assert hst.invoke('mr.list', dict(q)) == [] and not hst.LAST_FAILED   # none there
 
 
@@ -213,7 +221,33 @@ def test_a_rest_answer_without_a_list_is_no_answer(hst, web, monkeypatch, kind, 
         web.answer = bad
         assert hst.invoke('mr.list', dict(q)) is None and hst.LAST_FAILED, bad
     web.answer = none
+    hst.FAILED.clear()   # a minute later
     assert hst.invoke('mr.list', dict(q)) == [] and not hst.LAST_FAILED
+
+
+def test_a_failed_read_reaches_no_store_and_a_down_host_is_asked_once(hst, web, monkeypatch, tmp_path):
+    import threading
+    monkeypatch.setitem(hst._ST, 'ctx', ('gitea.example', 'gitea'))
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    q, pr = {'repo': 'o/r', 'state': 'opened', 'search': 'x'}, lambda n: {'number': n, 'state': 'open', 'title': 'x', 'head': {'ref': 'a'}, 'base': {'ref': 'main'}}
+    shared = lambda: [f for _, _, fs in os.walk(tmp_path) for f in fs if f.startswith('host-') and f.endswith('.json')]
+    monkeypatch.setattr(hst.paths, 'kit_path', lambda n, *a, **k: str(tmp_path / n))
+    down = lambda m, u, b: net._fail('HTTP 502') if 'page=2' in u else [pr(i) for i in range(1, 51)]
+    web.answer = down   # page 1 is there, page 2 is not
+    for _ in range(3):
+        hst.MEMO.clear()
+        assert hst.invoke('mr.list', dict(q)) is None and hst.LAST_FAILED
+    assert len(web.calls) == 2 and not hst.MEMO and not shared()   # asked once, then the failure is told
+    hst.FAILED.clear()   # a minute later
+    other = threading.Thread(target=hst._fail, args=('a tracker call',))
+    web.answer = lambda m, u, b: other.start() or other.join() or [pr(7)]
+    assert [m['iid'] for m in hst.invoke('mr.list', dict(q))] == [7] and len(shared()) == 1   # another thread's failure is not this read's
+    for bad in ({'message': '502'}, ''):
+        web.answer = bad
+        assert hst.invoke('mr.changes', {'repo': 'o/r', 'n': 7}) is None and hst.invoke('mr.get', {'repo': 'o/r', 'n': 7}) is None
+    web.answer = [{'filename': 'a.py'}]
+    hst.FAILED.clear()
+    assert hst.invoke('mr.changes', {'repo': 'o/r', 'n': 7})['changes'] == [{'new_path': 'a.py', 'old_path': 'a.py'}]
 
 
 def test_github_parse_ref_and_ci_url(hst, exe, monkeypatch):
