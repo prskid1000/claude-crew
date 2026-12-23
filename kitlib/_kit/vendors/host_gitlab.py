@@ -1,7 +1,7 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-179 ci · L182-424 tracker
+Sections: L13-37 glab · L40-110 git-host · L113-179 ci · L182-425 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
@@ -341,8 +341,9 @@ def _files(a, v):
     hu = (re.match(r'^https?://[^/]+', pu) or [''])[0]
     rx = r'\[([^\]]*)\]\(((?:https?://[^)\s]*?)?(?:/-/project/\d+)?/uploads/[0-9a-f]{32}/[^)\s]+)\)'
     texts = [('', _s(j.get('description')))] + [(_s(c.get('id')), _s(c.get('text'))) for c in _comments(a, v)]
-    return [{'name': m[1], 'url': m[2] if '://' in m[2] else (hu if m[2].startswith('/-/project/') else pu) + m[2], 'comment': cid}
+    rows = [{'name': m[1], 'url': m[2] if '://' in m[2] else (hu if m[2].startswith('/-/project/') else pu) + m[2], 'comment': cid}
             for cid, t in texts for m in re.finditer(rx, t)]
+    return list({r['url']: r for r in rows}.values())   # one row per upload, as linear
 
 
 def _list_issues(a, v):

@@ -367,8 +367,8 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     from _kit.vendors import host_gitlab as GL   # relative uploads resolve: /uploads/ to the project, full_path /-/project/ to the host
     h = 'a' * 32
     monkeypatch.setattr(GL, 'tr_gl', lambda m, p, b=None: {'web_url': 'https://gl.example/g/p/-/issues/3', 'description': f'[a.log](/uploads/{h}/a.log) [MR](/g/p/-/merge_requests/1)'})
-    monkeypatch.setattr(GL, '_comments', lambda a, v: [{'id': '8', 'text': f'[b.mp4](/-/project/5/uploads/{h}/b.mp4)'}])
-    assert [(r['url'], r['comment']) for r in GL._files({'id': 'g/p#3'}, '')] == [(f'https://gl.example/g/p/uploads/{h}/a.log', ''), (f'https://gl.example/-/project/5/uploads/{h}/b.mp4', '8')]
+    monkeypatch.setattr(GL, '_comments', lambda a, v: [{'id': '8', 'text': f'[b.mp4](/-/project/5/uploads/{h}/b.mp4) [a.log](/uploads/{h}/a.log)'}])
+    assert [(r['url'], r['comment']) for r in GL._files({'id': 'g/p#3'}, '')] == [(f'https://gl.example/g/p/uploads/{h}/a.log', '8'), (f'https://gl.example/-/project/5/uploads/{h}/b.mp4', '8')]   # one row per upload
     monkeypatch.setattr(tf, 'kit_path', lambda k: str(tmp_path))
     monkeypatch.setattr(tf, 'tracker_image_file', lambda u, f: open(f, 'w').close() or {'code': 200, 'type': 'text/html' if 'v.mp4' in u else 'image/png'})
     rows = ti.tracker_files('T1', save=True)
