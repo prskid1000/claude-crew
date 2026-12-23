@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [kitty]
 cues: [flow --impact]
+short: Before removing a private helper: grep all of kitlib and tests for module._name (quoted setattr forms too), then run the flow --impact areas.
 source: agent
 created: 2026-12-22
 updated: 2026-12-23

@@ -1,5 +1,5 @@
 """pokey.py: pokey commands (SKILL.md tester steps 1-6, lead L1-L3). python -X utf8 <kit>/kitlib/pokey/pokey.py <verb> [args]
-A verb maps to 'pokey.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former pokey entry.
+A verb maps to 'pokey.lib.<module>:<function>'.
 Exit codes: 0 ok · 1 problem · 2 usage, api NO-USER · 3 seat ALREADY · 4 seat still waiting.
 """
 import os, sys

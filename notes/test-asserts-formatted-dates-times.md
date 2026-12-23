@@ -5,6 +5,7 @@ load: cue
 roles: [crafty]
 phases: [code]
 paths: [**/*.spec.ts, **/*Test.java, **/test_*.py]
+short: A test on formatted dates, times or currency: pin the locale in the test or assert the locale-independent value.
 source: migrated:LESSONS.md
 created: 2026-12-05
 updated: 2026-12-23

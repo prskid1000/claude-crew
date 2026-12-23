@@ -1020,7 +1020,7 @@ def _health_kit_lines(kit):
     head = st[0] if st else ''
     parts = [f'{x} (pre-push refused them)' for x in ex if x.startswith('dropped ')]
     if len(st) > 1:
-        parts.append(f'{len(st) - 1} uncommitted change(s) (commit + push them, or list org-only paths in kit.local.json localOnly)')
+        parts.append(f'{len(st) - 1} uncommitted change(s) (commit + push; org-only paths: kit.local.json localOnly)')
     m = re.search(r'\.\.\.(\S+)', head)
     if m:
         b, a = re.search(r'behind (\d+)', head), re.search(r'ahead (\d+)', head)

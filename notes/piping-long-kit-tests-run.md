@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [kitty]
 cues: [kit_tests\.py]
+short: A long kit-tests run: redirect it to a file and read that after, never pipe it.
 source: migrated:LESSONS.md
 created: 2026-11-24
 updated: 2026-12-23

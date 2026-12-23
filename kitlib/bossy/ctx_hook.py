@@ -154,7 +154,7 @@ def inbox_lines(row, board):
 
         def hm(at):
             return time.strftime('%H:%M', time.localtime(_ms(at) / 1000))
-        return [f"MESSAGE for {row.get('agent')} (board inbox; follow it; a rule holds for the rest of your run): {hm(m.get('at'))} from {m.get('from')}"
+        return [f"MESSAGE for {row.get('agent')} (follow it; a rule holds for your whole run): {hm(m.get('at'))} from {m.get('from')}"
                 f"{' [' + str(m['kind']) + ']' if m.get('kind') and m.get('kind') != 'note' else ''}: {m.get('text')}{' (ref ' + str(m['ref']) + ')' if m.get('ref') else ''}"
                 for m in fresh if m.get('kind') != 'pause']
     finally:
@@ -311,9 +311,9 @@ def ask_line(tf, ctx, first, every, cache):
         return None
     orch = osp.join(HERE, 'bossy.py').replace('\\', '/')
     k = lambda n: f'{int(n / 1000 + 0.5)}k'
-    return (f"CONTEXT-CHECK: context {k(ctx)} (self-check at {k(th)}, next at {k(th + every)}): decide now: continue when the rest of this "
-            f"phase fits (reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, "
-            f"a fresh agent); record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
+    return (f"CONTEXT-CHECK: context {k(ctx)} (next check at {k(th + every)}): continue if the rest of this phase fits (ranged reads, "
+            f"no new phase), else hand off at its end (crafty.py checkpoint -Brief, board leave -Handoff, a fresh agent); "
+            f"record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
 
 
 def main():

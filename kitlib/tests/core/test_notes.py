@@ -482,6 +482,14 @@ def test_path_note_once_per_agent(kit_env):
     assert '[liq-tag]' in notes.inject_path(f, 's1-a', 'devy')
 
 
+def test_a_hook_shows_the_rule_and_marks_what_it_left_out(kit_env):
+    from _kit import notes
+    n = {'id': 'a', 'level': 'kit', 'status': 'ok', 'source': 'agent', 'body': 'pin the tag\n**Why:** it broke\n**How to apply:** first changeset'}
+    assert notes.hook_line(n) == '- [a] pin the tag **How to apply:** first changeset +'   # only the reason goes
+    assert notes.hook_line(dict(n, source='owner')).endswith('**Why:** it broke **How to apply:** first changeset')   # owner words stay whole
+    assert notes.hook_line(dict(n, short='pin it')) == '- [a] pin it +' and notes.hook_line(dict(n, body='pin it')) == '- [a] pin it'
+
+
 def test_path_notes_stop_at_the_session_cap(kit_env):
     from _kit import notes
     f = _path_notes()

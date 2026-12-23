@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-468 helpers · L471-698 check · L701-778 verbs · L781-892 handoffs"""
+Sections: L18-467 helpers · L470-697 check · L700-777 verbs · L780-891 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -375,8 +375,7 @@ def _join_locked(a, d, stale):
         with open(c, encoding='utf-8', errors='replace') as fh:
             nl = len(fh.read().splitlines())
         print(f'CONTRACTS: {c} ({nl} lines): Read it if your task uses it, and again before every push')
-    print(f"budget: {bg.get('tool')} {bg.get('model') or '(default model)'} {bg.get('budget')} tokens, handoff at {bg.get('handoff')} ({bg.get('capBy')}),"
-          f" never earlier; instructions cap {bg.get('instrCap')}; design window {bg.get('design')} (no stop)")
+    print(f"budget: {bg.get('budget')} tokens, handoff at {bg.get('handoff')} ({bg.get('capBy')}), never earlier")
     if bg.get('mismatch'):
         print(bg['mismatch'])
     print(f'SESSION {tok}   (pass -Session {tok} to beat / check / leave)')   # last: a cut tail keeps it (learny-5 p8)

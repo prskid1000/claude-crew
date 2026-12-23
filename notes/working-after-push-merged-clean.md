@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [kitty]
 cues: [bossy\.py land |wt remove]
+short: After a push, in a merged clean worktree: absolute paths into it in every later command, never cd first (a swept tree sends the command to the live clone).
 source: migrated:LESSONS.md
 created: 2026-11-19
 updated: 2026-12-23

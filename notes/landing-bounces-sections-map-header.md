@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [kitty]
 cues: [bossy\.py land |git rebase]
+short: A landing bounces on a Sections-map header conflict: rebase, take HEAD's header line, regenerate it (kitbag.py sections --fix), never hand-merge it.
 source: agent
 created: 2026-12-23
 updated: 2026-12-23

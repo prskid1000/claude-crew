@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [kitty]
 cues: [flow --impact]
+short: A new edit helper or kit function: check its full name first with `git grep 'def <name>'`.
 source: migrated:LESSONS.md
 created: 2026-12-04
 updated: 2026-12-23
