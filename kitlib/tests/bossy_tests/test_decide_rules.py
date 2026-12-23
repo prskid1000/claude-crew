@@ -133,7 +133,10 @@ Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'N
     (False, WEB, 'waive it for the web', ()), (False, WEB, 'waive the app', ()), (True, WEB, 'waive it', ()), (False, Q, 'yes, CI + screens', ()), (False, Q, 'yes, a person tests it now', ()), (False, Q, 'yes, unit + screen tests', ()),
     (False, Q, 'waive it, merge on lane proof', ()), (False, Q, 'yes "but run it first"', ()), (False, Q, 'yes', ['Run it', 'Waive']), (True, Q, 'yes (standing rule rule-x)', ()),
     (True, 'Local env / screen tests today?', 'we want to stop testing part for today, just write code in one go... for all remaining ones (dec-x): waive local tests, merge on CI', ()),
-    (False, Q, 'Ian: waive it', ()), (False, Q, "don't test it on staging", ()),
+    (False, Q, 'yes (owner: run it first)', ()), (False, Q, 'waive it (owner: web only)', ()), (False, Q, 'no need to test X on staging', ()), (False, Q, "don't run unit tests", ()),
+    (False, T, 'waive T1 + test T2', ()), (False, T, 'waive "T1"', ()), (False, WEB, 'waive the "web" tests', ()), (False, Q, 'for all remaining but X: waive the local test', ()),
+    (False, 'Waive the local test for X, a person checks the screens on staging?', 'waive the person check', ()), (False, Q, 'A', [{'key': 'A', 'label': 'Proceed'}, RUN[1]]),
+    (False, Q, 'yes', {'A': 'Run it'}), (False, 'Waive the local test for X vs wait?', 'yes', ()), (False, Q, 'Ian: waive it', ()), (False, Q, "don't test it on staging", ()),
     (False, Q, 'A: ok', RUN), (False, Q, 'ok', RUN), (True, Q, 'B: ok', RUN), (True, Q + ' Not sure? The default is A.', 'yes', ()),
     (True, Q, 'Yes, waive and continue', ()), (True, Q, 'needed today: waive local tests, merge on unit tests + review + CI', ()),
     # a question that asks for no waiver; an answer that is a question, a negation, a quote, a condition, another choice or unknown words
