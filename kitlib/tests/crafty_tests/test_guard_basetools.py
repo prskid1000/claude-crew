@@ -90,6 +90,11 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert [bool(x) for x in lim] == [False] * 4 + [True] * 4, lim   # CTX-2: a limiter counts when it keeps <= the cap's lines
     wp = run('git -C r show a -- x.py | sed -n 15,300p')   # a pipe past the cap: capped (revy 12-22: 5.6-7.1k-token results), a note outside bypass mode
     assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200 | head -c 18900' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
+    for c in ('{ cd s; git status; }', 'true && ! cd s; git status', 'cd'):   # a later cd in any form moves the shell: never behind a pipe
+        assert 'rewrite' not in run(f'cd r && git diff a...b -- x.py; {c}'), c
+    assert 'rewrite' not in run('cd "$X" && git diff a...b -- x.py; git status')   # a cd that may fail
+    assert 'run it alone' in run('cd r && git diff a...b; git log -n 3 --oneline')['why']   # what the shared cap may drop is told
+    assert run("git show a:x.py | sed -n '1,900p;2000,100p'")['rewrite'].endswith('head -c 18900')   # a reversed range takes nothing off the sum
     assert run("git show a:x.py | sed -n '1,100p;200,400p'")['rewrite'].endswith("400p' | head -n 200 | head -c 18900") and 'rewrite' not in (run("git show a:x.py | sed -n '1,50p;60,90p'") or {})   # two ranges in one quote: their sum
     assert 'more than 200 lines' in run('git -C r diff a...b -- x.py | head -n 300', 'default')['note']
     assert not any(run('git -C r diff a...b -- x.py ' + t) for t in ('| grep x', '| head -n 50', '--stat | cat', '| sed -n 1,200p'))   # harmless pipes: none

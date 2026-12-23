@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-442 base tools · L445-763 small reads · L766-1163 check"""
+Sections: L16-54 edits · L57-443 base tools · L446-764 small reads · L767-1166 check"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -400,6 +400,7 @@ _HS_RUN = re.compile(r'\|\s*&?\s*(python[\d.]*|py|node|pwsh|powershell|bash|sh)\
 _TO_FILE = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]', re.I)
 _WRITE_RX = re.compile(_TO_FILE.pattern + r'|\btee\b|\b(Set-Content|Add-Content|Out-File)\b|::(Write|Append)All', re.I)
 _QUOTED = re.compile(QUOTED_RX)
+_CD = re.compile(r'(?<![\w./-])(cd|pushd|popd)(?![\w./=-])')   # a cd anywhere in a call, also in braces or after a !
 _UNIT = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
 _TASK_OUT = re.compile(r'[\\/]tasks[\\/][\w-]+\.output$', re.I)   # the harness's background-command output
 _REDIR = re.compile(r'\d*(?:<<<|>>|>|<)\s*(?:&\d+|"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s;|&]+)')
@@ -1085,8 +1086,8 @@ def check_base_tools(a, verb=None):
                             and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
                         gc, hit['grp'] = git_cap(), hit.get('grp') or st is not sts[-1]   # an earlier statement (git diff a; git diff b): the whole call is capped (revy 12-23: 6.6k)
                         hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
-                        hit['more'] = ('the narrower call above shows the rest' if big_git else 'more: one diff per call' if hit['grp']
-                                       else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
+                        hit['more'] = ('more: one diff per call; the cap covers the whole call, so a later command may be cut or missing: run it alone' if hit['grp']
+                                       else 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                         if st is sts[-1]:   # the last statement alone: the fallback when the group cannot run
                             hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}', 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                     elif bash and len(pipe) > 1 and not big_git and not to_file:   # a prompting mode: the note alone
@@ -1108,11 +1109,13 @@ def check_base_tools(a, verb=None):
     if hit['deny']:
         return hit['deny']
     lead = m.end() if (m := re.match(r'''\s*cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|"'()]+)\s*(?:&&|;|\n)\s*''', raw)) else 0   # a first cd stays outside the group: it moves the shell
+    if '$' in raw[:lead] and '&&' in raw[:lead]:   # a cd that may fail would skip the whole group
+        lead = 0
     if known and not re.search(r'\b(python3?|timeout)\b', raw):   # cat, sed and grep only read: head may end them early
         seg_n = 0
-    if hit.get('grp') and not seg_n and lead and not re.search(r'(^|[;&|\n(]\s*)cd\s', raw[lead:]):
+    if hit.get('grp') and not seg_n and lead and not _CD.search(raw[lead:]):
         hit['cap'] = f"{raw[:lead]}{{ {hit['cap'][2 + lead:]}"
-    elif hit.get('grp') and (seg_n or re.search(r'(^|[;&|\n(]\s*)cd\s', raw)):   # a changing step behind head could die mid-way; a grouped cd would not move the shell
+    elif hit.get('grp') and (seg_n or _CD.search(raw)):   # a changing step behind head could die mid-way; a grouped cd would not move the shell
         hit['cap'], hit['more'], hit['grp'] = *(hit.get('last') or (None, '')), False   # the plan's own cuts still apply
         say('bigdiff', 'a git diff / show before another statement prints in full', 'one diff per call', f'<the diff> | sed -n 1,{git_cap()}p')
     if hit.get('cap'):
@@ -1156,8 +1159,8 @@ def _git_limited(g):
         m = re.search(r'(?:^|\s)(?:-n\s*|--lines[=\s]|-)([+-]?)(\d+)\b', t)
         return not m.group(1) and int(m.group(2)) <= cap_n if m else not re.search(r'(^|\s)-c\b', t)   # default 10 lines; tail -n +N, head -n -N, -c bytes: no line count
     if lf == 'sed':
-        rs = re.findall(r'(\d+)\s*,\s*(\d+)\s*p', t) if re.search(r'(^|\s)-n\b', t) else []
-        return bool(rs) and sum(int(b) - int(a) + 1 for a, b in rs) <= cap_n
+        rs = re.findall(r'(\d+)(?:\s*,\s*(\d+))?\s*p', t) if re.search(r'(^|\s)-n\b', t) else []
+        return bool(rs) and sum(max(1, int(b or a) - int(a) + 1) for a, b in rs) <= cap_n   # 9,1p prints line 9
     m = re.search(r'-(?:First|Last)\s+(\d+)', t, re.I) if lf in ('select-object', 'select') else None
     return bool(m) and int(m.group(1)) <= cap_n
 adapters.register('guard', 'base-tools', {'check': check_base_tools})

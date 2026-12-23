@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-276 read · L279-334 sql · L337-428 search · L431-562 index
+Sections: L13-286 read · L289-344 sql · L347-438 search · L441-572 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -144,21 +144,31 @@ def _scan_range(f, size, frm, upto, cap=0):
 
 
 def outline(f):
-    """(lines before the first function, 'name a..b' of every function) of a Python file, None for another file or under 5 functions: a whole Read
+    """(lines before the first function, 'name a..b' of every function and of longer code outside them) of a Python file, None for another file or under 5 functions: a whole Read
     over the cap printed its first lines, 60% of them functions the agent never named again (kitty-read-cut, 12-23)."""
-    if not f.lower().endswith('.py'):
+    if not f.lower().endswith('.py') or osp.getsize(f) > 500_000:   # ast.parse: ~250 MB of memory a MB of source
         return None
     if osp.dirname(gc.HERE) not in sys.path:
         sys.path.append(osp.dirname(gc.HERE))
     try:
         from bossy.ctx_hook import spans
         ds = spans(f)
+        with open(f, 'rb') as h:
+            total = len(h.read().splitlines())
     except Exception:   # noqa: BLE001 - no outline: the capped Read as before
         return None
-    text = ' · '.join(f'{n} {a}..{b}' for a, b, n in ds)
+    head = min(max(ds[0][0] - 1, 1), 60) if ds else 0
+    parts, end = [], head
+    for a, b, n in [*ds, (total + 1, 0, '')]:
+        if a - end > 10:   # a table, a long head, functions under an if: told, never silent
+            parts.append(f'(other code) {end + 1}..{a - 1}')
+        if n:
+            parts.append(f'{n} {a}..{b}')
+        end = max(end, b)
+    text = ' · '.join(parts)
     if len(ds) < 5 or len(text) > 7000:   # a hook's text is cut at 10,000 characters
         return None
-    return min(max(ds[0][0] - 1, 1), 60), text
+    return head, text
 
 
 def read_rule(ti, who=''):
@@ -224,7 +234,7 @@ def read_rule(ti, who=''):
             byp = len(seen_lines(who, '.whole.txt', key, key)) + 1 < again
         if fit and byp and whole and (o := outline(f)) and o[0] < fit:
             gc.REWRITE['limit'] = o[0]
-            return (f'kit guard: lines 1-{o[0]} shown of {f} (whole: ~{tok} tokens, cap {gc._js(max_t)}). Its functions, name first..last line: {o[1]}. '
+            return (f'kit guard: lines 1-{o[0]} shown of {f} (whole: ~{tok} tokens, cap {gc._js(max_t)}). The rest, name first..last line: {o[1]}. '
                     'Read the ranges you need (offset / limit), several in one message')
         if fit and byp:   # a deny cost a turn and the same Read again (24 h: 97 of them)
             gc.REWRITE['limit'] = fit

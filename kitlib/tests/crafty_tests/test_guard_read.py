@@ -367,6 +367,12 @@ def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
     (tmp_path / 'd.py').write_text('import os\n\n' + ''.join(f'def f{n}():\n' + f"    x = '{'y' * 60}'\n" * 99 for n in range(6)), encoding='utf-8')
     note = guard_client.read_rule({'file_path': str(tmp_path / 'd.py')}, '')   # a whole Python file over the cap: its head and every function's range
     assert guard_client.REWRITE.pop('limit') == 2 and 'f0 3..102 · f1 103..202' in note and 'f5 503..602' in note
+    code = (tmp_path / 'd.py').read_text(encoding='utf-8')
+    (tmp_path / 'e.py').write_text('A = 1\n' * 80 + code + 'T = [\n' + '    1,\n' * 40 + ']\n', encoding='utf-8')   # code outside functions is named: a long head, a table
+    note = guard_client.read_rule({'file_path': str(tmp_path / 'e.py')}, '')
+    assert guard_client.REWRITE.pop('limit') == 60 and '(other code) 61..82' in note and '(other code) 683..724' in note, note
+    (tmp_path / 'g.py').write_text(code + '# ' + 'z' * 500_000 + '\n', encoding='utf-8')   # too big to parse: the capped Read as before
+    assert 'go on with Read' in guard_client.read_rule({'file_path': str(tmp_path / 'g.py')}, '') and guard_client.REWRITE.pop('limit') > 100
     assert 'go on with Read' in guard_client.read_rule({'file_path': str(tmp_path / 'd.py'), 'limit': 700}, '') and guard_client.REWRITE.pop('limit') > 400   # a range asked for is shown
     for ti in ({'file_path': str(tmp_path / 'a.json')}, {'file_path': str(tmp_path / 'b.txt'), 'offset': 6, 'limit': 1}):   # a JSON's tree, one line over the cap: denied
         with pytest.raises(Denied):
