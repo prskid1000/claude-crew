@@ -661,11 +661,11 @@ def test_a_handoff_taken_late_or_after_a_failed_take_keeps_the_work(desk, capsys
 def test_a_handoff_whose_successor_is_about_to_start_goes_to_nobody_else(desk, capsys, tmp_path):
     wt = tmp_path / 'y-.claude'
     wt.mkdir()
-    _, _, a = join(capsys, type_='kitty', agent='kitty-a', run='r1')
+    _, _, a = join(capsys, type_='kitty', agent='kitty-a', run='r1', subject='pilot')
     board.claim_worktree(a, str(wt))
     board.board('leave', session=a, handoff='D:/a.md')
     key = key_of(units.prompt('kitty-a.kit'))
-    _, _, b = join(capsys, type_='kitty', agent='kitty-b', run='r2')
+    _, _, b = join(capsys, type_='kitty', agent='kitty-b', run='r2', subject='pilot')
     board.claim_worktree(b, str(wt))   # before the successor joins
     out = capsys.readouterr().out + join(capsys, type_='kitty', agent='kitty-c', run='r3', worktrees=[str(wt)])[1]
     for name, run in (('kitty-e', 'r1'), ('kitty-f', 'r1b')):   # the same run, a suffixed one
