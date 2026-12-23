@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L52-91 config · L93-178 run · L181-384 tracker · L387-694 process · L697-765 git host · L768-887 scope · L890-1149 MR ·
-  L1152-1253 republish · L1256-1591 artefact verbs · L1594-1609 plugins · L1612-1756 CLI
+Sections: L52-91 config · L93-178 run · L181-384 tracker · L387-665 process · L668-736 git host · L739-858 scope · L861-1120 MR ·
+  L1123-1224 republish · L1227-1562 artefact verbs · L1565-1580 plugins · L1583-1727 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -384,17 +384,11 @@ def set_status(tid, status):
     return _tracker('status', tid, status)
 
 
-# ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; configuration.md process)
+# ---- process: gates + testing docs (crafty lib/process_gates.py over this run's CFG; configuration.md process)
 def docs():
-    """process.docs (an empty list = none), else vocab.json docs, minus those a docs step switch turns off (steps.docs.*) -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
-    pc, off = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}, off_under('steps.docs.', cfg=CFG)
-    out = []
-    for d in (pc['docs'] if 'docs' in pc else VOCAB.get('docs')) or []:
-        if isinstance(d, dict) and d.get('key') and d.get('label') and d['key'] not in off:
-            out.append({'key': d['key'], 'label': d['label'], 'mrLabel': d.get('mrLabel') or d['label'], 'linkRx': d.get('linkRx') or re.escape(d['label']),
-                        'headerRx': py_rx(d.get('headerRx') or ''), 'required': d.get('required') is not False,
-                        'columns': [str(c) for c in d.get('columns') or []], 'urlOnly': bool(d.get('urlOnly'))})
-    return out
+    """process_gates.process_docs, headerRx in Python's form -> [{key, label, mrLabel, linkRx, headerRx, required, columns, urlOnly}]."""
+    from crafty.lib.process_gates import process_docs
+    return [{**d, 'headerRx': py_rx(d['headerRx'])} for d in process_docs(cfg=CFG)]
 
 
 def human_head():
@@ -439,33 +433,10 @@ def gate_fail(gate, why):
 
 
 def process_gate(gate, payload):
-    """Evaluate process gate gate against payload -> (ok, why, how) under steps.dev.gate.<gate> (block | warn | off)."""
-    pol = gate_mode(gate)
-    ok, why, how = (True, f'steps.dev.gate.{gate} off', 'off') if pol == 'off' else _gate_run(gate, payload)
-    return (True, f'WARN (steps.dev.gate.{gate} warn): {why}', how) if not ok and pol == 'warn' else (ok, why, how)
-
-
-def _gate_run(gate, payload):
-    """unset = pass; builtin:<name>; else the command, payload JSON on stdin (exit 0 = pass, stdout = why); callables: built-ins only."""
-    how = gate_how(gate)
-    if not how:
-        return True, '', 'none'
-    m = re.match(r'^builtin:([\w-]+)$', how)
-    if m:
-        fn = (BUILTIN_GATES.get(m.group(1)) or {}).get(gate)
-        if not fn:
-            return False, f'steps.policy.gates.{gate} = {how}: no such built-in for this gate in devtools.py', how
-        ok, why = fn(payload)
-        return bool(ok), str(why or ''), how
-    argv = [a or b or c for a, b, c in re.findall(r'"([^"]*)"|\'([^\']*)\'|(\S+)', how)]
-    exe = shutil.which(argv[0]) or argv[0]
-    try:
-        r = subprocess.run([exe] + argv[1:], input=json.dumps({**{k: v for k, v in payload.items() if not callable(v)}, 'gate': gate}, default=str),
-                           capture_output=True, text=True, encoding='utf-8', timeout=120)
-    except (OSError, subprocess.SubprocessError) as e:
-        return False, f'steps.policy.gates.{gate} hook failed: {e}', how
-    out = (r.stdout or '').strip()
-    return r.returncode == 0, out or ('' if r.returncode == 0 else f'steps.policy.gates.{gate} hook exit {r.returncode}: {(r.stderr or "").strip()[:300]}'), how
+    """process_gates.process_gate over this run's CFG and BUILTIN_GATES -> (ok, why, how)."""
+    from crafty.lib import process_gates
+    r = process_gates.process_gate(gate, payload, gate_mode(gate), gate_how(gate), BUILTIN_GATES)
+    return r['ok'], r['why'], r['how']
 
 
 def link_line_rx():

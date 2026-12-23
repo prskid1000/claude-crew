@@ -45,7 +45,7 @@ def stale_line(stl, sidecar, dry_run, py):
 
 def _mr_repo(m):
     """The repo leaf of an MR ref (shop-web!12, org/shop-api#3) or MR / PR URL ('' = none)."""
-    x = re.match(r'^([\w./-]+?)[!#]\d+$', _s(m)) or re.search(r'https?://[^/]+/(.+?)/(?:-/)?(?:merge_requests|pull)/\d+', _s(m))
+    x = re.match(r'^([\w./-]+?)[!#]\d+$', util.mr_ref(_s(m)))
     return x.group(1).rsplit('/', 1)[-1] if x else ''
 
 

@@ -2,14 +2,14 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-720 kinds · L723-1117 deployed"""
-import base64, datetime, fnmatch, json, os, re, subprocess, time
+Sections: L20-83 helpers · L86-256 probe · L259-720 kinds · L723-1124 deployed"""
+import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
 from _kit import adapters, clock, host, log, stops
 from _kit.config import setting, split_list, value
 from _kit.fmt import text_of as _s
-from _kit.jsonio import read_json, read_text, write_atomic
+from _kit.jsonio import compact, read_json, read_jsonl, write_atomic
 from _kit.locks import locked
 from _kit.params import add_elapsed, param
 from _kit.paths import KIT_DIR, hash_text, kit_path, kit_stamp, slug
@@ -721,21 +721,23 @@ adapters.register('deploy-kind', 'laneApk', {   # adapter:deploy-kind/laneApk
 
 
 # ---- deployed: is a merged MR live per test env (one Probe per call: memo, cross-beat cache)
+def cached_rows(path):
+    """deployed-rows.json: line 1 = the whole cache, each later line = keys added since (a cut line is skipped)."""
+    return {k: v for o in read_jsonl(path) for k, v in o.items()}
+
+
 class Probe:
     """Stateful probe cache holding memoized host/SSH checks, cross-beat rcache (KIT_API_BEAT), and current MR context."""
 
     def __init__(self):
-        self.memo, self.dirty, self.beat = {}, False, bool(os.environ.get('KIT_API_BEAT'))
+        self.memo, self.new, self.beat = {}, {}, bool(os.environ.get('KIT_API_BEAT'))
         self.rcf = osp.join(kit_path('cache', create=True), 'deployed-rows.json')
-        rc = None
-        if self.beat:
-            try:
-                rc = json.loads(read_text(self.rcf) or 'null')
-            except ValueError:
-                rc = None
-        self.rcache = rc if isinstance(rc, dict) else {}
+        self.rcache = cached_rows(self.rcf) if self.beat else {}
         self.r = self.mr = None
         self.p = self.ref = self.sha = self.s8 = ''
+
+    def remember(self, k, v):
+        self.rcache[k] = self.new[k] = {'at': kit_stamp(), **v}
 
     def row(self, d, s, x):
         mr = self.mr if isinstance(self.mr, dict) else {}
@@ -822,7 +824,7 @@ class Probe:
             return True
         on = self.is_ancestor(sha, ref) or self.via_deploy_mr(sha, ref, branch) or self.content_on(sha, ref)
         if on and ok:
-            self.rcache[ok], self.dirty = {'at': kit_stamp()}, True
+            self.remember(ok, {})
         return on
 
     def mr_changes(self, iid):
@@ -834,9 +836,8 @@ class Probe:
         ch = self.hv('mr.changes', {'n': iid})
         if self.beat and ch and _g(self.mr, 'state') == 'merged':
             chs = _list(_g(ch, 'changes'))
-            self.rcache[k] = {'at': kit_stamp(), 'overflow': bool(_g(ch, 'overflow')) or len(chs) >= 100,
-                              'files': list(dict.fromkeys(x for c in chs for x in (_g(c, 'new_path'), _g(c, 'old_path')) if x))}
-            self.dirty = True
+            self.remember(k, {'overflow': bool(_g(ch, 'overflow')) or len(chs) >= 100,
+                              'files': list(dict.fromkeys(x for c in chs for x in (_g(c, 'new_path'), _g(c, 'old_path')) if x))})
         return ch
 
     def ssh_state(self, s, sha):
@@ -933,17 +934,23 @@ class Probe:
         return None
 
     def save(self):
-        """Parallel probes: merged under the lock; rows past deploy.keepHours.deployed and month-old MRs dropped."""
-        if not (self.beat and self.dirty):
+        """This probe's new keys as one added line, under the lock (parallel probes). The whole file (rows past deploy.keepHours.deployed and
+        month-old MRs dropped) only when the added lines would pass half of line 1, or the last line was cut."""
+        if not (self.beat and self.new):
             return
         keep, now = float(param('deploy.keepHours', None, 'deployed')), datetime.datetime.now(datetime.timezone.utc)
         with locked(self.rcf):
-            try:
-                al = json.loads(read_text(self.rcf) or 'null')
-            except ValueError:
-                al = None
-            al = al if isinstance(al, dict) else {}
-            al.update(self.rcache)
+            add, room = (compact(self.new) + '\n').encode('utf-8'), 0
+            with contextlib.suppress(OSError), open(self.rcf, 'rb') as fh:
+                head, size = len(fh.readline()), fh.seek(0, 2)
+                fh.seek(-1, 2)
+                room = head // 2 - (size - head) if fh.read() == b'\n' else 0
+            if len(add) <= room:
+                with open(self.rcf, 'ab') as fh:
+                    fh.write(add)
+                self.new = {}
+                return
+            al = {**cached_rows(self.rcf), **self.new}
             for k in list(al):
                 try:
                     age = (now - _dt(_g(al[k], 'at'))).total_seconds() / 3600
@@ -951,7 +958,8 @@ class Probe:
                     continue
                 if (k.startswith('row|') and age >= keep) or (re.match(r'^(mr|chg|on)\|', k) and age > 24 * 30):
                     del al[k]
-            write_atomic(self.rcf, json.dumps(al, ensure_ascii=False, separators=(',', ':'), default=str))
+            write_atomic(self.rcf, compact(al) + '\n')
+            self.new = {}
 
 
 def _mr_ref(m):
@@ -997,9 +1005,8 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
         cm = c.rcache.get(f'mr|{ref}')
         c.mr = mr = cm['mr'] if _g(cm, 'mr') else c.hv('mr.get', {'n': iid})
         if _g(mr, 'state') == 'merged' and not cm:   # a merged MR never changes
-            c.rcache[f'mr|{ref}'] = {'at': kit_stamp(), 'mr': {k: _g(mr, k) for k in ('iid', 'state', 'merged_at', 'target_branch', 'source_branch',
-                                                                                        'squash_commit_sha', 'merge_commit_sha', 'sha')}}
-            c.dirty = True
+            c.remember(f'mr|{ref}', {'mr': {k: _g(mr, k) for k in ('iid', 'state', 'merged_at', 'target_branch', 'source_branch',
+                                                                   'squash_commit_sha', 'merge_commit_sha', 'sha')}})
         if not _g(mr, 'iid'):   # a failed call is not 'not merged'
             emit({'mr': ref, 'target': '', 'state': 'UNKNOWN', 'detail': 'git host did not answer (glab/gh auth status?)'})
             continue
@@ -1054,7 +1061,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
                               'no deploy kind: set deploys[].kind or branch + job, ssh, probe, tag, awsStack, manual, command')
             # NOT-DEPLOYED only while the merge is not on the branch: on it, a deploy job or host install finishes with the head unchanged
             if k_row['state'] == 'DEPLOYED' or (k_row['state'] == 'NOT-DEPLOYED' and fnmatch.fnmatch(_s(k_row['detail']).lower(), 'not on * yet')):
-                c.rcache[ck], c.dirty = {'at': kit_stamp(), 'head': hd, 'row': k_row}, True
+                c.remember(ck, {'head': hd, 'row': k_row})
             emit(k_row)
     c.save()
     return out

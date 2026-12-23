@@ -238,6 +238,7 @@ def test_scope_word_counts_for_task_branch_and_mr(scope_rec, capsys):
     chk = lambda did, **k: decide.decide('check', id_=did, gate='scope', max_hours=720, **k)
     a, b = scope_rec('T-7'), scope_rec('https://h/g/svc/-/merge_requests/13')
     assert [chk(a, item='f/T-7-fix-x'), chk(a, mrs=['svc!12']), chk(a, item='https://h/g/svc/-/merge_requests/12')] == [0, 0, 0]
+    assert [chk(a, item=u) for u in ('HTTPS://H/G/SVC/-/MERGE_REQUESTS/12', 'https://h/o/p/_git/svc/pullrequest/12')] == [0, 0]
     assert [chk(a, item='f/T-8-other'), chk(a, mrs=['svc!13']), chk(a, item='T-8')] == [1, 1, 1]
     assert [chk(b, item='T-8'), chk(b, item='f/T-8-other'), chk(b, item='T-7')] == [0, 0, 1]
     def other(ans, **k):   # an owner answer under another gate (dec-today-2): its scopeId links the scope word; a bare yes / no under that gate is none
@@ -275,7 +276,7 @@ def test_ask_list_leaves_out_merge_asks_of_done_mrs(kit_env, capsys, monkeypatch
     from bossy.lib.track import _Track
     import os.path as osp
     monkeypatch.setattr(_Track, '_mr_state', staticmethod(lambda r: {'svc!1': 'merged', 'svc!2': 'closed'}.get(r, 'opened')))
-    for i, item, q in (('dec-m1', 'https://h/g/svc/-/merge_requests/1 https://h/g/svc/-/merge_requests/2', 'Merge or hold?'), ('dec-m2', 'svc!1 svc!3', 'Merge or hold?'),
+    for i, item, q in (('dec-m1', 'https://h/g/svc/-/Merge_Requests/1 https://h/o/p/_git/svc/pullrequest/2', 'Merge or hold?'), ('dec-m2', 'svc!1 svc!3', 'Merge or hold?'),
                        ('dec-m3', 'svc!1', 'Merged MRs outside the area: allow them into the next deploy?'), ('dec-m4', 'svc!1', 'Merge stops: one card or two?')):
         ops = [{'key': 'A', 'label': 'one card'}, {'key': 'B', 'label': 'two'}] if i == 'dec-m4' else [{'key': 'A', 'label': 'A: merge by hand'}, {'key': 'B', 'label': 'hold'}]
         jsonio.write_state(osp.join(paths.kit_path('decisions', create=True), f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'pending', 'blocking': True,

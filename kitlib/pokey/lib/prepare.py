@@ -46,10 +46,10 @@ def guide_doc_url(description, track, spec):
 
 def task_mrs(description, track):
     """The task's MRs: tracking file first, else MR links in its text."""
-    from _kit.host import mr_url_parts
+    from _kit.host import MR_SEG_RX, mr_url_parts
     mrs = [x for x in (((track or {}).get('track') or {}).get('mrs') or []) if x]
     if not mrs:
-        mrs = list(dict.fromkeys(f"{mu['repo'].split('/')[-1]}!{mu['n']}" for u in re.findall(r'https?://\S+?/(?:(?:-/)?merge_requests|pulls?|pull-requests)/\d+', description or '')
+        mrs = list(dict.fromkeys(f"{mu['repo'].split('/')[-1]}!{mu['n']}" for u in re.findall(rf'(?i)https?://\S+?/{MR_SEG_RX}/\d+', description or '')
                                  if (mu := mr_url_parts(u))))
     return mrs
 
