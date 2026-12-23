@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-920 guard state · L923-942 entry"""
+Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-931 guard state · L934-953 entry"""
 import copy, inspect, json, os, re, sys
 import os.path as osp
 
@@ -503,6 +503,15 @@ def _pool_size(repo):
 from crafty.lib.guard_rules import _CommandRules, _FileRules   # noqa: E402  imports this module's helpers above
 
 
+def changed_part(old, new):
+    """The part of a rewritten command that differs, from a word's start, its middle cut past 200 chars (the agent has the rest: it typed it)."""
+    a = osp.commonprefix([old, new])
+    a = len(a) if new[len(a):len(a) + 1].isspace() else a.rfind(' ') + 1
+    b = len(osp.commonprefix([old[a:][::-1], new[a:][::-1]]))
+    mid = new[a:len(new) - b].strip()
+    return ('... ' if a else '') + (mid if len(mid) <= 200 else f'{mid[:80]} ... {mid[-110:]}') + (' ...' if b else '')
+
+
 class _Guard(_FileRules, _CommandRules):
     def __init__(self, hook):
         self.in_ = hook
@@ -615,7 +624,9 @@ class _Guard(_FileRules, _CommandRules):
         if same and not self.rw_set:   # a rewrite that changes nothing is not one
             return
         h = self.in_
-        why = f"kit guard rewrote your command ({'; '.join(_uniq(self.rw_why))}); it ran as: {self.rw_cmd}" if not same else '; '.join(_uniq(self.rw_why))
+        said = '; '.join(x for x in _uniq(self.rw_why) if x)
+        why = said if same else f"kit guard rewrote your command{f' ({said})' if said else ''}; it ran as: {self.rw_cmd}"   # whole in the log and a person's prompt
+        note = f'kit guard rewrote your command ({said}): {changed_part(self.cmd_in, self.rw_cmd)}' if said and not same else said   # none: the cut reports itself
         if h.get('session_id'):
             write_log('guard', 'rewrite', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'tool': self.tool, 'why': why,
                                            'cmd': re.sub(r'[\r\n\t]+', ' // ', self.cmd_in)})
@@ -625,7 +636,7 @@ class _Guard(_FileRules, _CommandRules):
         # owner 2026-11-30: a kit command runs rewritten with no prompt in any mode; other commands: the person sees the rewrite
         dec = 'allow' if _ieq(h.get('permission_mode'), 'by' + 'passPermissions') or self.kit_command(ti['command']) else 'ask'
         raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': dec, 'permissionDecisionReason': why,
-                                               'updatedInput': ti, 'additionalContext': '\n'.join(x for x in [why] + list(notes) if x)}}))
+                                               'updatedInput': ti, 'additionalContext': '\n'.join(x for x in [note] + list(notes) if x)}}))
 
     # ---- paths: live clone, runtime kinds, write places
     def in_live(self, p, base):
