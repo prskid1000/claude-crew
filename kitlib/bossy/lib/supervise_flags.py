@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-779 supervise"""
+Sections: L22-781 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -128,6 +128,8 @@ def still_in_test(tid, now, every_h, room, views=None):
         p = views.get(par) or {}
         if role(next((str(s.get('status') or '') for s in p.get('subtasks') or [] if str(s.get('id')) == tid), ''), p) == 'inTest':
             answered()
+            return True
+        if par and room() <= 0:   # the parent's view was the beat's last call
             return True
         t = tracker.get_task(tid, fresh=True) or {}   # its own view decides that it left
         st = str(t.get('status') or '')

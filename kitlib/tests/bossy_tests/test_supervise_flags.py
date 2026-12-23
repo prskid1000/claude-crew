@@ -300,6 +300,10 @@ def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):
     got = who(held=lambda r: False)
     assert {'S1', 'S2', 'S4'} <= set(got) and 'S3' not in got and calls == ['P1', 'S3', 'P2', 'S4']
     assert calls == ['P1', 'S3', 'P2', 'S4'] and {'S1', 'S2', 'S4'} <= set(who(held=lambda r: False)) and len(calls) == 4   # within the hour: no view
+    calls.clear()   # room for one call: the parent's view is it, the task is asked on a later beat
+    jsonio.update_task_index('S5', lambda x: x.update(inTestAt=long_ago, parent='P1'))
+    status['S5'] = 'Closed'
+    assert sfl.still_in_test('S5', sfl.util.now(), 1, lambda: 1 - len(calls)) and calls == ['P1']
 
 
 def test_stop_learn_signals_findings_once_per_run(kit_env, monkeypatch, tmp_path):

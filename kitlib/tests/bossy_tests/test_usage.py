@@ -6,7 +6,7 @@ import os.path as osp
 
 import pytest
 
-from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
+from bossy.lib import supervise_stats as ss, supervise_tick   # supervise_stats.py: its page CSS is checked by ui-check, not here
 from helpers import kitfn, set_json
 
 
@@ -21,10 +21,11 @@ def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25:
     act = ' '.join(f['action'] for f in usage.context_flags(big, now) if 'results over' in f['what'])
     assert 'top: Bash res.py 5' in act, act   # the oversized command named by its script, not 'python'
     sized = lambda n, t: [{**x, 'cx': {**x['cx'], 'top': [f'{t}|5|Bash git diff']}} for x in big[:n]]
-    acts = lambda ss: [f['what'] for f in usage.context_flags(ss, now) if 'results over' in f['what']]
+    acts = lambda ss: [supervise_tick.flag_key(f['what']) for f in usage.context_flags(ss, now) if 'results over' in f['what']]
     monkeypatch.setattr(usage, 'fparam', lambda k, *a, real=usage.fparam: 6394.0 if k == 'usage.context.bigResultTokens' else real(k, *a))
     assert not acts(sized(5, 7400)) and not acts(sized(2, 8000))   # what the Bash tool lets through; 1,000 tokens over in all
     assert acts(sized(2, 9000)) and not acts(sized(1, 90000))   # tokens decide, once it repeats
+    assert acts(sized(2, 9000)) == acts(sized(3, 12000))   # one flag while its numbers move: an ack holds
 
 
 def test_reread_meter_counts_unchanged_results_only(kit_env):
@@ -178,6 +179,20 @@ def test_a_handoff_with_no_run_closes_when_its_id_rejoins(kit_env, monkeypatch):
     for rows, want in (([ho], ['briefy-5']), ([ho, nx], []), ([wt, heir], []), ([wt, slot], ['kitty-3']), ([wt, rev], ['kitty-3'])):
         monkeypatch.setattr(usage, 'read_json_files', lambda *a, rows=rows: rows)
         assert [h['agent'] for h in usage.handoffs(24)] == want
+
+
+def test_the_agent_that_claims_a_handed_over_worktree_gets_its_brief(kit_env, capsys):
+    """At its join or by a later board check, under another id and run: the brief is named once and the handoff taken."""
+    from bossy.lib import board
+    d, stamp = usage.paths.kit_path('board', create=True), usage.paths.kit_stamp()
+    for n, claim_at_join in ((1, True), (2, False)):
+        wt, f = f'D:/w/kitty-h{n}-.claude', usage.osp.join(d, f'old{n}.json')
+        usage.jsonio.write_state(f, {'agent': f'kitty-3{n}', 'type': 'kitty', 'session': f'old{n}', 'run': f'small-{n}', 'status': 'left', 'beat': stamp, 'joined': stamp, 'handoffBrief': f'D:/h{n}.md', 'worktrees': [wt]})
+        assert board.board('join', agent=f'kitty-6{n}', type='kitty', run=f'late-{n}', subject='x', session=f'new{n}', worktrees=[wt] if claim_at_join else []) == 0
+        out = capsys.readouterr().out
+        assert (f'D:/h{n}.md' in out) is claim_at_join, out
+        assert board.board('check', worktree=wt, session=f'new{n}') == 0
+        assert (f'D:/h{n}.md' in capsys.readouterr().out) is not claim_at_join and usage.jsonio.read_json(f)['continuedBy'] == f'new{n}'
 
 
 def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):

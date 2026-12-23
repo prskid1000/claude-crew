@@ -224,4 +224,6 @@ def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):
     left = lambda *rows, r=rec: [o['name'] for o in orphans.unowned([r], now, list(rows))]
     assert left(row) == [] and left({**row, 'worktrees': [], 'run': 'kitty-w-2'}) == []
     assert left() == left({**row, 'beat': at(600)}) == left({**row, 'status': 'left'}) == left({**row, 'worktrees': []}) == left({**row, 'paused': at(5)}) == [rec['name']]
+    small = {**rec, 'path': 'D:/w/kitty-small-.claude', 'branch': 'kit/kitty-small'}   # same run, other work: a claim elsewhere, a reviewer
+    assert left({**row, 'run': 'kitty-small'}, r=small) == left({**row, 'run': 'kitty-small', 'type': 'revy', 'worktrees': []}, r=small) == [rec['name']]
     assert left(r={**rec, 'branch': 'kit/boarded'}) == []

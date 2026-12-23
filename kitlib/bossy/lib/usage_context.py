@@ -1044,8 +1044,8 @@ def context_flags(steps, now, observe=False):
         for gk in hs:
             who2.update(grp_by[gk])
         top = ', '.join(f"{k.split('|', 1)[1]} {len(grp_by[k])}" for k in hs[:5]) + (f', +{len(hs) - 5} more' if len(hs) > 5 else '')
-        fl.append({'level': 'ACT', 'what': f'context: {CTX_CATS[cat][1]} results over {int(line)} tokens in {len(who2)} agents, {_fz(sum(over[k] for k in hs))} over it',
-                   'action': f"Spawn kitty (kind fix): {_FIX.get(cat, _FIX_ANY)} (top: {top}; roles {', '.join(sorted(set(who2.values())))}; bossy.py usage -Context)"})
+        fl.append({'level': 'ACT', 'what': f'context: {CTX_CATS[cat][1]} results over {int(line)} tokens in {len(who2)} agents',
+                   'action': f"Spawn kitty (kind fix): {_FIX.get(cat, _FIX_ANY)} ({_fz(sum(over[k] for k in hs))} tokens over the line; top: {top}; roles {', '.join(sorted(set(who2.values())))}; bossy.py usage -Context)"})
     lg = [s for s in ss if _i(_l(s['cx'].get('w'))[4]) and post(s, 'buildlog')]
     if len(lg) >= n_act:
         fl.append({'level': 'ACT', 'what': f'context: full build / test logs pasted by {len(lg)} agents', 'action': f"Spawn kitty (kind fix): {_FIX[BT]} (roles {', '.join(sorted({str(s.get('role')) for s in lg}))})"})

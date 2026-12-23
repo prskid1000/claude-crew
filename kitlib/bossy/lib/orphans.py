@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-263 work · L266-285 slot · L288-361 records · L364-428 flags · L431-463 status agents ·
-  L466-501 verb"""
+Sections: L30-134 helpers · L137-263 work · L266-285 slot · L288-361 records · L364-429 flags · L432-464 status agents ·
+  L467-502 verb"""
 import datetime, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -370,8 +370,9 @@ def unowned(recs, now=None, board=None):
         boarded = land_train.land_busy()[1]
     except Exception:
         boarded = set()
-    rows = [r for r in rows if not r.get('paused')]   # a stopped agent's record stays listed, as held
-    return [o for o in recs if o.get('branch') not in boarded and not orphan_live(o.get('path'), o.get('branch'), rows)]
+    rows = [r for r in rows if not r.get('paused') and r.get('type') != 'revy']   # a stopped agent's record stays listed, as held; a reviewer owns no work
+    claims = [{**r, 'run': ''} if r.get('worktrees') else r for r in rows]   # its worktrees say what it works on, its run only when it claims none
+    return [o for o in recs if o.get('branch') not in boarded and not orphan_live(o.get('path'), o.get('branch'), claims if o.get('path') else rows)]
 
 
 NO_RESCUE = 'orphan rescue: nothing to push'

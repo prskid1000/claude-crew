@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-398 helpers · L401-610 check · L613-690 verbs · L693-804 handoffs"""
+Sections: L18-403 helpers · L406-617 check · L620-697 verbs · L700-811 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -168,6 +168,14 @@ def area_overlap(typ, run, area, live):
     return out
 
 
+def _continue(hos, tok):
+    """Name the newest handoff's resume brief to the session that takes it over, and mark it taken."""
+    if hos:
+        ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or util.now())
+        _set(ho['_file'], continuedBy=tok)
+        print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
+
+
 def _join(a, d, stale):
     with locks.locked(osp.join(d, 'join')):   # one join at a time picks its id: parallel spawns of one run saw no peer, all took kitty-78 (learny-5)
         return _join_locked(a, d, stale)
@@ -275,11 +283,8 @@ def _join_locked(a, d, stale):
         jsonio.write_state(mf, me)
     lin, heir = run_lineage, area_heir
     hos = [h for h in (handoffs(1e6, tok) or [])
-           if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me)]
-    if hos:
-        ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or now)
-        _set(ho['_file'], continuedBy=tok)
-        print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
+           if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me) or worktree_heir(h, me)]
+    _continue(hos, tok)
     ck = util.checkpoint(agent, run)
     if isinstance(ck, dict) and not ck.get('done') and ck.get('next') != 'none' and (not run or not ck.get('run') or ck.get('run') == run):
         rb, cf = util.resume_brief_file(agent, run), paths.checkpoint_file(agent, run)
@@ -425,6 +430,8 @@ def _check(a, d, stale):
                 x['worktrees'] = config.split_list(x.get('worktrees') or []) + [a['worktree']]
             return x
         util.update_entry(osp.join(d, f"{a['session']}.json"), ch)
+        me = jsonio.read_json(osp.join(d, f"{a['session']}.json")) or {}
+        _continue([h for h in handoffs(1e6, a['session']) or [] if worktree_heir(h, me)], a['session'])   # claimed after the join
     print('ok: no other active agent claims this worktree')
     return 0
 
