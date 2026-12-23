@@ -56,7 +56,8 @@ def test_views_show_keys_and_plain_values_only():
     j = json.loads(pf.view(json.dumps({'Settings': [{'OptionName': 'DB_PASSWORD', 'Value': 'hunter'}, {'OptionName': 'PORT', 'Value': '80'}], 'auth': {'password': {'a': 'hunter'}}, 'on': True}), ''))   # a CLI's output
     assert [x['Value'] for x in j['Settings']] == [pf.MASK, '80'] and j['auth']['password']['a'] == pf.MASK and j['on'] is True
     for text, leaf in (('DB_PW=hunter\nWIFI_PSK=hunter\nSEED=hunter\nAUTH_CODE=hunter\nMNEMONIC="witch hunter"\nDB_CREDS=hunter\nA_TOKEN=x1Yz # was hunter\n', '.env'), ('[passwords]\ndb = "hunter"\n', 'secrets.toml'), ('- name: API_TOKEN\n  value: hunter\n', ''),
-                       ('passwords:\n  db: hunter\n', ''), ('items:\n  - kind: Secret\n    data:\n      db: hunter\n', 'x.yml'), ('{"args": ["--password", "hunter"]}', 'credentials.json'), ('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa')):
+                       ('passwords:\n  db: hunter\n', ''), ('items:\n  - kind: Secret\n    data:\n      db: hunter\n', 'x.yml'), ('{"args": ["--password", "hunter"]}', 'credentials.json'), ('tokens:  # per env\n  db: hunter\n', ''), ('tokens: &p\n  db: hunter\n', 'secrets.yml'), ('[tokens] # x\ndb = "hunter"\n', 'secrets.toml'), ('[secrets/prod]\ndb = hunter\n', 'secrets.ini'),
+                       ('args:\n  - --api-token\n  - hunter\n', 'x.yml'), ('DBPW=hunter\n# old psk hunter\n', '.env'), ('dbPw: hunter\njwtKey: hunter\n', 'x.yml'), ('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa')):
         assert 'hunter' not in pf.view(text, leaf), leaf
 
 
@@ -68,7 +69,7 @@ def test_views_show_keys_and_plain_values_only():
     ('application-local.yml', 'db:\n  password: ${DB_PASSWORD:hunter}\n', 'values'), ('rules.local.md', '# Rules\n- Never print a password or a token.\n', ''), ('x.local.json', '{broken', 'values'),
     ('a.local.json', '{"secret_key": "hunter"}', 'values'), ('a.local.yml', 'tokens:\n  - hunter\n', 'values'), ('id_rsa_work', 'x', 'values'), ('secrets.yml', 'a: hunter\n', 'values'), ('k.p8', 'x', 'values'),
     ('a.local.md', '| env | password |\n|---|---|\n| qa | hunter |\n', 'values'), ('a.local.md', '**Password**: hunter\n', 'values'), ('a.local.md', 'the password is hunter\n', 'values'), ('app.local.config', '<add key="DbPassword" value="hunter"/>', 'values'),
-    ('a.local.properties', 'db.password hunter\n', 'values'), ('design-tokens.json', '{"tokens": {"color": "blue"}}', ''), ('credential-check.yaml', 'steps:\n  - tap: Login\n', ''), ('x.local.txt', 'https://bob:hunter2@example.com\n', 'values')])
+    ('a.local.properties', 'db.password hunter\n', 'values'), ('design-tokens.json', '{"tokens": {"color": "blue"}}', ''), ('a.local.yml', 'args:\n  - --api-token\n  - hunter\n', 'values'), ('a.local.toml', '[tokens] # x\ndb = "hunter"\n', 'values'), ('a.local.md', 'db pw: hunter\n', 'values'), ('client_secret.xml', 'x', 'values'), ('credential-check.yaml', 'steps:\n  - tap: Login\n', ''), ('x.local.txt', 'https://bob:hunter2@example.com\n', 'values')])
 def test_the_text_decides_for_local_files(tmp_path, name, text, want):
     f = tmp_path / name
     f.write_text(text, encoding='utf-8')
@@ -113,15 +114,38 @@ def test_env_set_shows_no_value(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize('leaf, text, key, value, want', [
+    ('x.yml', 'a:\n# n\n\n    b: 1\n', 'a.c', 'z', 'a:\n    c: z\n# n\n\n    b: 1\n'), ('x.yml', 'a:  # n\n  b: 1\n', 'a.c', 'y', 'a:  # n\n  c: "y"\n  b: 1\n'), ('x.yml', 'a: 1.5\n', 'a', '2.5', 'a: 2.5\n'),
+    ('x.json', '{\n  "rate": 1.2\n}', 'rate', '1.5', '{\n  "rate": 1.5\n}'),
     ('a.properties', 'db.password=old #x\n', 'db.password', 'C:\\new', 'db.password=C:\\\\new\n'), ('.env', 'B="x\nA=in\n"\nA=1\nA=2\n', 'A', 'p;w&x', 'B="x\nA=in\n"\nA=1\nA=\'p;w&x\'\n'),
     ('x.yml', 'pin: "054"\n', 'pin', '12', 'pin: "12"\n'), ('x.yml', 'on: false\n', 'on', 'true', 'on: true\n'), ('x.yml', 'a:\n  b: 1\n', 'a.c', 'x', 'a:\n  c: x\n  b: 1\n')])
 def test_a_set_keeps_the_format(leaf, text, key, value, want):
     assert pf.with_key(text, leaf, key, value)[0] == want
 
 
-def test_an_anchor_is_not_set():
+@pytest.mark.parametrize('text, key', [('token: &p old\n', 'token'), ('a: {b: 1}\n', 'a.c'), ('a: &p\n  b: 1\n', 'a.c'), ('a:\n  - x\n', 'a.c'), ('a:\n- x\nd: 1\n', 'a.c'), ('a:  # n\n  b: 1\n', 'a'), ('a: |\n  b\n', 'a')])
+def test_what_one_line_cannot_set_is_refused(text, key):
     with pytest.raises(ValueError):
-        pf.with_key('token: &p old\n', 'x.yml', 'token', 'new')
+        pf.with_key(text, 'x.yml', key, 'new')
+
+
+@pytest.mark.real
+def test_a_diff_masks_a_secret_only_the_merge_base_holds(tmp_path, capsys):
+    import subprocess
+    from crafty.lib import diff_parts
+    f = tmp_path / 'a.local.json'
+
+    def git(*a):
+        subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=t', '-c', 'user.email=t@example.com', *a], check=True, capture_output=True)
+    git('init', '-q', '-b', 'main')
+    for branch, text in (('', '{"token": "hunter"}'), ('f', '{"port": 2}'), ('main', '{"port": 3}')):
+        if branch:
+            git('checkout', '-q', *(['-b'] if branch == 'f' else []), branch)
+        f.write_text(text + '\n', encoding='utf-8')
+        git('add', '-A', '-f')
+        git('commit', '-qm', 'x', '--no-gpg-sign')
+    diff_parts.diff(repo=str(tmp_path), head='f', base='main', part=1)
+    got = capsys.readouterr().out
+    assert 'a.local.json' in got and 'hunter' not in got
 
 
 def test_a_diff_shows_which_private_keys_changed():

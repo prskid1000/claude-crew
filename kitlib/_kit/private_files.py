@@ -5,7 +5,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env set -File <f> -Key <k> -Value <v> | -FromStore <secret name> | -FromFile <f2>: sets or adds one key, prints no value
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L13-61 names · L64-146 values · L149-339 view · L342-503 verbs"""
+Sections: L13-61 names · L64-146 values · L149-350 view · L353-516 verbs"""
 import json
 import os
 import re
@@ -13,7 +13,7 @@ import re
 # ---- names: the holders by name, the names whose text decides, the forms anyone reads
 MASK = '<masked>'
 CODE = r'java|kts?|scala|[mc]?[tj]sx?|pyc?|cs|go|rs|php|rb|swift|dart|vue|sh|ps1|html|s?css|sql|log|class|xml|png|jpe?g|webp|gif|svg|ico|pdf'
-PUBLIC = re.compile(rf'(?i)^(?!\.env|credentials\.xml$)(?!.*\.local\.).+\.(?:{CODE}|md)$|\.(?:example|sample|template|dist)$')   # secret_store.py is code, .env.example a form
+PUBLIC = re.compile(rf'(?i)^(?!\.env|(?:client[-_.]?)?(?:secrets?|credentials?)\.xml$)(?!.*\.local\.).+\.(?:{CODE}|md)$|\.(?:example|sample|template|dist)$')   # secret_store.py is code, .env.example a form
 HOLDER = re.compile(r'(?i)^\.env|\.env$|\.env\.|^\.(netrc|npmrc|pypirc|pgpass|my\.cnf|git-credentials|htpasswd|dockercfg|claude\.json)$|^environ$|'
                     r'\.(pem|key|pfx|p12|p8|ppk|jks|keystore)$|^id_(rsa|dsa|ecdsa|ed25519)[a-z0-9_]*$|'
                     r'^(?:client[-_.]?)?(?:secrets?|credentials?)(?:\.(?:json|ya?ml|toml|ini|txt|properties|conf|cfg|csv|xml))?$')
@@ -63,7 +63,7 @@ def _text(f):
 
 # ---- values: what looks like a secret; what is plain enough to show
 KEY = re.compile(r'(?i)(?<!by)pass(?!ed|es\b|ing|age|ive|through|port|criteria)|pwd|secret|token|credential|bearer|cookie|webhook|(?:api|private|access|signing|encrypt\w*|licen[cs]e|master|client|shared|auth|account)[-_. ]?key|'
-                 r'(?:^|[-_.])(?:key|dsn|salt|otp|pin|auth|authorization)$|conn(?:ection)?[-_.]?str|stringdata|pswd|passes$|(?:^|[-_.])(?:pw|psk|hmac|creds?)$|mnemonic|seed[-_. ]?(?:phrase|words)|(?:access|auth|recovery|backup)[-_]?codes?$')
+                 r'(?:^|[-_.])(?:key|dsn|salt|otp|pin|auth|authorization)$|conn(?:ection)?[-_.]?str|stringdata|pswd|passes$|(?:^|[-_.])(?:hmac|creds?)$|pw(?![a-z])|(?<![a-z])psk(?![a-z])|mnemonic|seed[-_. ]?(?:phrase|words)|(?:access|auth|recovery|backup)[-_]?codes?$|jwt[-_]?key')
 STRONG = re.compile(r'(?i)pass|pwd|token|api[-_. ]?key|stringdata|(?:^|[-_.])(?:otp|pin)$')   # everything under such a key is one
 WEAK = re.compile(r'(?i)(?<!api)(?<!secret)(?<!private)(?<!access)(?<!encryption)(?<!signing)(?<!master)(?<!client)(?<!shared)(?<!auth)[-_.]key$|^key$|(?:dir|path|file|field|name|env|url|header)$')   # an id or a pointer more often than a secret: its value decides
 COUNT = re.compile(r'(?i)(?:tokens|max|limit|min|ttl|sec|days|size|count|length)$')
@@ -165,9 +165,9 @@ def _format(leaf):
         r'^\.env|\.env$|\.env\.|\.(properties|ini|conf|cfg|toml)$|^\.?(npmrc|pypirc|my\.cnf|credentials)$', low) else ''
 
 
-SECTION = re.compile(r'\s*\[+([\w .:"-]+)\]+\s*')
+SECTION = re.compile(r'\s*\[+([^\[\]]+)\]+\s*(?:[#;].*)?')
 KIND_SECRET = re.compile(r'(?m)^\s*(?:-\s+)?kind:\s*Secret\b')
-SAYS = re.compile(r"""(?i)(?:pass(?:word|wd|phrase)?|pwd|token|secret|api[-_ ]?key|credentials?)\w*["']?\s*(?:\b(?:is|are)\b|[:=])\s*["']?([^\s"']{3,})|(?:password|passwd|secret|token)\s+["'`]([^\s"'`]{3,})""")
+SAYS = re.compile(r"""(?i)(?:pass(?:word|wd|phrase)?|pwd|pw|token|secret|api[-_ ]?key|credentials?)\w*["']?\s*(?:\b(?:is|are)\b|[:=])\s*["']?([^\s"']{3,})|(?:password|passwd|secret|token)\s+["'`]([^\s"'`]{3,})""")
 
 
 def text_secret(text, leaf):
@@ -183,7 +183,7 @@ def text_secret(text, leaf):
     if kind == 'md':
         said = [next(g for g in m.groups() if g) for m in SAYS.finditer(re.sub(r'\*+', '', text))]
         return any(not REFERENCE.search(x) for x in said) or any(KEY.search(a) and '|' in a and re.fullmatch(r'[\s|:-]*-[\s|:-]*', b) for a, b in zip(text.splitlines(), text.splitlines()[1:]))
-    under, name = [], ''   # (indent, key) of the open secret-named parents; the last name: of a name / value row
+    under, name, flag = [], '', ''   # (indent, key) of the open secret-named parents; the last name: of a name / value row
     for ln in text.splitlines():
         if s := SECTION.fullmatch(ln):
             under = [(-1, s.group(1))] if KEY.search(s.group(1)) else []
@@ -191,6 +191,9 @@ def text_secret(text, leaf):
         m = re.match(r"""^([\s#;*>-]*)(?:export\s+)?["'`]?([A-Za-z_][\w.$ -]{0,60}?)["'`]?\s*[:=]\s*(.*)$""", ln) or leaf.lower().endswith('.properties') and re.match(r'^(\s*)([\w.-]+)\s+(\S.*)$', ln)
         if not m:
             li = re.match(r'^\s*-\s+(.*)$', ln)
+            last, flag = flag, _flag(li.group(1).strip('"\'')) if li else ''
+            if li and last and is_secret(last, li.group(1).strip('"\'')):
+                return True
             if li and under and is_secret(under[-1][1], li.group(1).strip('"\''), under[-1][1]):
                 return True
             continue
@@ -247,9 +250,13 @@ def _split_value(rest):
     return m.group(1), m.group(2) or '', ''
 
 
+def _flag(v):
+    return v if re.fullmatch(r'--?[\w-]+', v) and KEY.search(v) else ''
+
+
 def _show_lines(text, yaml):
     """KEY=value, ini, properties (yaml False) or YAML lines; a line no rule knows is masked whole."""
-    out, quote, more, block, under, name = [], '', False, None, [], {}
+    out, quote, more, block, under, name, flag = [], '', False, None, [], {}, ''
     for ln in text.splitlines():
         at = len(ln) - len(ln.lstrip())
         if quote:   # a value that goes on: a key block, a wrapped token
@@ -264,7 +271,7 @@ def _show_lines(text, yaml):
             block = None
         if (s := SECTION.fullmatch(ln)) or not ln.strip() or ln.strip() in ('---', '...'):
             under = ([(-1, s.group(1))] if KEY.search(s.group(1)) else []) if s and not yaml else under
-            out.append(ln if not s or _key(s.group(1)) != MASK and not yaml else MASK)
+            out.append((ln[:ln.rindex(']') + 1] if s else ln) if not s or _key(s.group(1)) != MASK and not yaml else MASK)
             continue
         if ln.lstrip()[0] in '#;':
             out.append(_comment(ln))
@@ -274,9 +281,13 @@ def _show_lines(text, yaml):
             li = re.match(r'^(\s*-\s+)(.*)$', ln) if yaml else None
             val, note, quote = _split_value(li.group(2)) if li else (None, '', '')
             under = [u for u in under if u[0] < at or u[0] == at and li]
-            out.append(f"{li.group(1)}{show_value(under[-1][1] if under else '', val) if not quote else MASK}" if li else f'{" " * at}{MASK} (a line of no known form)')
+            last, flag = flag, _flag(val or '')
+            out.append(f"{li.group(1)}{show_value(last or (under[-1][1] if under else ''), val) if not quote else MASK}" if li else f'{" " * at}{MASK} (a line of no known form)')
             continue
         pre, key, (val, note, quote) = m.group(1), m.group(2), _split_value(m.group(3) or '')
+        flag = ''
+        if yaml and val[:1] == '#':
+            val, note = '', val
         at = len(pre)
         under = [u for u in under if u[0] < at]
         name = {i: n for i, n in name.items() if i <= at and not (i == at and '-' in pre)}
@@ -288,7 +299,7 @@ def _show_lines(text, yaml):
         if yaml and re.fullmatch(r'[|>][+-]?\d*[+-]?', val):
             block, val = at, 'secret block'
             real = 'secret'
-        elif yaml and not val:
+        elif yaml and (not val or re.fullmatch(r'[&!]\S*', val)):
             under.append((at, 'secret' if key == 'data' and KIND_SECRET.search(text) else key))
         shown = MASK if quote or more else show_value(real, val, up)
         note = note and ('  # ' + MASK if shown == MASK else '  ' + _comment(note))   # "was <the old one>"
@@ -344,7 +355,7 @@ def _line_value(leaf, v, old=''):
     """A value as its format writes it; old: what stood there (a quoted YAML text stays one)."""
     if _format(leaf) == 'yaml':
         flag = v in ('true', 'false') and old in ('', 'true', 'false')
-        bare = flag or re.fullmatch(r'0|[1-9]\d{0,14}', v) or re.fullmatch(r'[A-Za-z][\w./-]*', v) and not re.fullmatch(r'(?i)y|n|yes|no|on|off|null|true|false', v)
+        bare = flag or re.fullmatch(r'0|[1-9]\d{0,14}', v) or re.fullmatch(r'-?\d+\.\d+', v) and re.fullmatch(r'-?\d+\.\d+', old) or re.fullmatch(r'[A-Za-z][\w./-]*', v) and not re.fullmatch(r'(?i)y|n|yes|no|on|off|null|true|false', v)
         return v if bare and old[:1] not in ('"', "'") else json.dumps(v, ensure_ascii=False)
     if leaf.lower().endswith('.properties'):
         return re.sub(r'^(?=[ \t])', r'\\', v.replace('\\', '\\\\'))
@@ -377,7 +388,7 @@ def with_key(text, leaf, key, value, literal=False):
         for p in parts[:-1]:
             at = at.setdefault(p, {})
         had, old = parts[-1] in at, at.get(parts[-1])
-        at[parts[-1]] = json.loads(value) if not literal and not isinstance(old, str) and re.fullmatch(r'true|false|null|-?(0|[1-9]\d{0,14})', value) else value
+        at[parts[-1]] = json.loads(value) if not literal and not isinstance(old, str) and re.fullmatch(r'true|false|null|-?(0|[1-9]\d{0,14})' + (r'(\.\d+)?' if isinstance(old, float) else ''), value) else value
         ind = re.search(r'\n([ \t]+)"', text)
         return json.dumps(doc, indent=ind.group(1) if ind else 2, ensure_ascii=False).replace('\n', nl) + (nl if text.endswith('\n') else ''), 'set' if had else 'added'
     lines, rows = text.splitlines(keepends=True), list(_lines_of(text, leaf))
@@ -385,7 +396,7 @@ def with_key(text, leaf, key, value, literal=False):
     if hit:
         i, m = hit[0] if kind == 'yaml' else hit[-1]   # a shell uses the last
         val, note, quote = (m.group(5), '', '') if leaf.lower().endswith('.properties') else _split_value(m.group(5))
-        if quote or val.endswith('\\') or kind == 'yaml' and (re.match(r'[|>&*!{\[]', val) or not val and any(p.startswith(key + '.') for _, _, p in rows)):
+        if quote or val.endswith('\\') or kind == 'yaml' and (re.match(r'[|>&*!{\[]', val) or any(p.startswith(key + '.') for _, _, p in rows)):
             raise ValueError(f'{key} is no plain one-line value: only such a one is set here')
         sep = ': ' if kind == 'yaml' else m.group(4)
         lines[i] = f"{m.group(1)}{m.group(2) or ''}{m.group(3)}{sep}{_line_value(leaf, value, m.group(5))}{'  ' + note if note else ''}{m.group(6) or ''}"
@@ -394,9 +405,11 @@ def with_key(text, leaf, key, value, literal=False):
     if kind != 'yaml':
         return f'{text}{key}={_line_value(leaf, value)}{nl}', 'added'
     lines, parts = text.splitlines(keepends=True), key.split('.')
-    up = max(((n, i, m) for n in range(1, len(parts)) for i, m, p in rows if p == '.'.join(parts[:n]) and not _split_value(m.group(5))[0]), key=lambda x: x[0], default=None)
+    up = max(((n, i, m) for n in range(1, len(parts)) for i, m, p in rows if p == '.'.join(parts[:n])), key=lambda x: x[0], default=None)
     n, i, pad = (up[0], up[1] + 1, len(up[2].group(1))) if up else (0, len(lines), -2)
-    under = re.match(r'( *)\S', lines[i]) if up and i < len(lines) else None
+    under = next((x for x in (re.match(r'( *)[^\s#]', y) for y in lines[i:]) if x), None) if up else None
+    if up and (up[2].group(5)[:1] not in ('', '#') or under and lines[i:] and under.string.lstrip()[:2] in ('- ', '-\n') and len(under.group(1)) >= pad):
+        raise ValueError(f"{'.'.join(parts[:n])} is no plain map: set {key} by hand")
     pad = len(under.group(1)) if under and len(under.group(1)) > pad else pad + 2
     new = [f"{' ' * (pad + 2 * d)}{p}:{'' if d < len(parts) - n - 1 else ' ' + _line_value(leaf, value)}{nl}" for d, p in enumerate(parts[n:])]
     return ''.join(lines[:i] + new + lines[i:]), 'added'
@@ -471,7 +484,7 @@ def env_(do='', *, file='', key='', value=None, from_store='', from_file=''):
                     bom = h.read(3) == b'\xef\xbb\xbf'
             new, how = with_key(text, leaf, key, str(value), copied)
             shown = view(new, leaf)
-            if copied and not (KEY.search(key.rsplit('.', 1)[-1]) and by_name(file) and (by_name(file) == 'holder' or text_secret(new, leaf)) and str(value) not in shown and json.dumps(str(value))[1:-1] not in shown):
+            if copied and not (KEY.search(key.rsplit('.', 1)[-1]) and by_name(file) and (by_name(file) == 'holder' or text_secret(new, leaf)) and view(with_key(text, leaf, key, 'Zq9' + os.urandom(12).hex(), True)[0], leaf) == shown):
                 return refused('a copied secret goes only into a private file (.env, *.local.*) under a key that says so (..._PASSWORD, ..._TOKEN, ..._KEY): else the next reader sees it')
             tmp = f'{file}.{os.getpid()}.env'   # a holder's name: the half-written copy is as private
             try:

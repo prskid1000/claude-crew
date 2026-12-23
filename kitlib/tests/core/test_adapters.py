@@ -255,7 +255,7 @@ def _sec_fake(s, kit_conf, check):
     if check == 'fake':
         s['set_secret']('targets/x/u/password', 'F-2')
         return s['get_secret']('targets/x/u/password') == 'F-2' and len(s['secret_names']()) == 1
-    return 'vault.local.txt holds test logins and secrets' in _guard(r'type C:\v\vault.local.txt') and 'never read' in _guard('cat skills/pokey/targets.local.json')
+    return 'vault.local.txt holds test logins and secrets' in _guard(r'type C:\v\vault.local.txt') and 'rule private-file' in _guard('cat skills/pokey/targets.local.json')
 
 
 def _sec_command(s, kit_conf, tmp_path):   # set gets the value through env KIT_SECRET_VALUE (not argv), get prints it raw
@@ -301,7 +301,7 @@ def test_secret_store(sec, kit_conf, kit_env, fake_exe, monkeypatch, tmp_path, c
     if check in ('set', 'get', 'shape', 'names'):
         assert _sec_file(sec, kit_env, check)
     elif check == 'guardFile':
-        assert 'never read' in _guard('cat skills/pokey/targets.local.json')
+        assert 'rule private-file' in _guard('cat skills/pokey/targets.local.json')
     elif check in ('env', 'envRO', 'missing'):
         assert _sec_env(sec, kit_conf, monkeypatch, check)
     elif check in ('fake', 'guardStore'):

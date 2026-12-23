@@ -45,7 +45,8 @@ def diff(*, repo='', head='', base='', path='', part: int = 0):
         cli.fail('Diff', (r.err or r.out or 'git failed').strip()[:300])
 
     def held(names):   # a *.local.* file: its text on either side decides
-        olds = [proc.git(repo, 'show', f'{rev}:{n}') for n in names for rev in (head, base or f'{head}~1')]
+        old = (proc.git(repo, 'merge-base', base, head).out or '').strip() or base if base else f'{head}~1'
+        olds = [proc.git(repo, 'show', f'{rev}:{n}') for n in names for rev in (head, old)]
         return any(private_files.text_secret(x.out or '', private_files.leaf_of(n)) for x, n in zip(olds, [n for n in names for _ in (0, 1)]) if not x.code)
     # ~3 characters a token: under the result size supervise flags, and under the ~30k characters where Bash cuts a result
     parts = split_parts(private_files.mask_diff(r.out or '', held), min(28000, int(params.num('usage.context.bigResultTokens') or 8000) * 3))   # param-ok: the Bash tool's limit
