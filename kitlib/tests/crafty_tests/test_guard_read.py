@@ -37,7 +37,7 @@ def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branc
                for c in cmds]
         from _kit import jsonio, paths
         sf = paths.kit_path('stops', kit=module_kit)   # the owner's stop: a push typed by hand gets the answer the verbs give
-        jsonio.write_state(sf, {'schemaVersion': 1, 'last': 1, 'stops': [{'id': 'stop-1', 'scope': 'run', 'name': 'r1', 'branches': ['feature/a']}]})
+        jsonio.write_safe(sf, {'schemaVersion': 1, 'last': 1, 'stops': [{'id': 'stop-1', 'scope': 'run', 'name': 'r1', 'branches': ['feature/a']}]})
         halt = ['STOPPED: stop-1' in crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(od), 'tool_input': {'command': c}})).out
                 for c in ('git push origin HEAD:feature/a', 'git status')]
         os.remove(sf)

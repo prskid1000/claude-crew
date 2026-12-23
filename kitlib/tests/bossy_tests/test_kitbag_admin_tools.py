@@ -187,6 +187,8 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
             return 124, '', 'timed out'
         return 1 if a[0] == 'merge-base' else 0, '' if where != kit else answers.get(a[0], ''), ''
     monkeypatch.setattr(pt, 'git', fake_git)
+    from _kit import proc, stops
+    monkeypatch.setattr(stops, 'push', lambda d, *a, **kw: calls.append('push') or proc.ExeResult(0, '', ''))   # the one push helper
     monkeypatch.setattr(pt, 'out', lambda *a: rows.append(a))
     monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: (0, '', ''))
     monkeypatch.setattr(pt, 'tracked', lambda k: [])
