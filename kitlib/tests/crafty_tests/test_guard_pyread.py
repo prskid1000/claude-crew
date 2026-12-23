@@ -505,8 +505,11 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run('sort -m pyflakes -') is None   # -m of another program
     xa = 'git diff HEAD --name-only{} -- "*.py" | grep -v x | xargs -r python -X utf8 a.py'   # faults 2026-12-23: a deleted file's name reached open()
     assert run(xa.format(''))['rewrite'] == xa.format(' --diff-filter=d')
-    for ok in (xa.format(' --diff-filter=AM'), 'git diff --name-only | xargs git add', 'git diff --name-only; ls | xargs cat', 'git diff -- --name-only | xargs cat'):
-        assert run(ok) is None, ok   # filtered, a step that takes deleted names, another pipe, a path
+    for bad in ('git diff --name-only{} | xargs cat', 'git -C . diff --name-only{} | grep -E "\\.(py|js)$" | xargs -P 4 cat x'):
+        assert run(bad.format(''))['rewrite'] == bad.format(' --diff-filter=d')
+    for ok in (xa.format(' --diff-filter=AM'), 'git diff --name-only | xargs git add', 'git diff --name-only; ls | xargs cat x', 'git diff -- --name-only | xargs cat x',
+               'git ls-tree -r --name-only HEAD diff | xargs cat x', 'git diff -R --name-only | xargs cat x'):
+        assert run(ok) is None, ok   # filtered, a step that takes deleted names, another pipe, a path, another git command, a reversed diff
     pipe = 'python -X utf8 kitbag.py flow --json 2>&1 | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
     assert 'script-fault json-stderr' in run(pipe) and 'i.e. 2>/dev/null | python -X utf8 -c' in run(pipe)   # the rewritten pipe, not a hint
     assert run(pipe.replace('2>&1', '2>/dev/null')) is None

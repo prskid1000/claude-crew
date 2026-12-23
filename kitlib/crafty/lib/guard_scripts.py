@@ -7,7 +7,7 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-576 commands · L578-635 agent id · L637-687 reads · L690-702 moved"""
+Sections: L30-577 commands · L579-636 agent id · L638-688 reads · L691-703 moved"""
 import glob
 import importlib
 import json
@@ -37,7 +37,7 @@ _MS_LEAF = re.compile(r'^(node|python[\d.]*|py|pwsh|powershell|java|javac|mvnw?|
 _MS_AT = r'(^|^[^=]*=|")/'
 
 
-_XARGS_READ = re.compile(r'\s*(?:\|\s*(?:grep|sort|head)\b[^|;&\n]*)*\|\s*xargs\s+(?:-(?:0|r|d\s*\S+|n\s*\d+|I\s*\S+)\s+)*(?:python[\d.]*|py|node|cat|grep|wc|sed|head|tail)\s')   # xargs into a program that opens each name
+_XARGS_READ = re.compile(r'''\s*(?:\|\s*(?:grep|sort|head)\b(?:'[^']*'|"(?:\\.|[^"\\])*"|[^|;&\n'"])*)*\|\s*xargs\s+(?:-(?:0|r|d\s*\S+|[nPL]\s*\d+|I\s*\S+)\s+)*(?:python[\d.]*|py|node|cat|grep|wc|sed|head|tail)(?=[\s;|&)]|$)''')   # xargs into a program that opens each name
 _PY_TRUNC = re.compile(r'''\bopen\(\s*(?:[^,()]|\([^()]*\))+,\s*(?:mode\s*=\s*)?['"]w\+?b\+?['"][^()]*\)\s*\.write\(''')   # binary: a byte-exact scripted edit (testy.js still writes 'w' run.json)
 _PY_DOC = re.compile(r'''(?ms)^[^\n]*\bpython[^\n]*?<<-?\s*(['"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$''')   # python - <<EOF: its body
 
@@ -315,7 +315,8 @@ def check_script_faults(a, verb=None):
         if pf >= 0 and (dk := next((k for k in range(pf + 1, len(words)) if words[k] == '-'), -1)) > 0 and (cw := cmd_word_at(seg, dk, s_at, st)):
             jv_ed.append((cw[0] - 1, cw[1] + 1, '', "pyflakes reads a file named '-': without it pyflakes reads its file words, or stdin when there are none (script-fault path-missing)"))
         # git diff --name-only | xargs python: a deleted file's name stops the reader (faults 2026-12-23): the diff leaves those names out
-        nk = next((k for k in range(wi + 1, len(words)) if words[k] in ('--name-only', '--')), -1) if is_bash and s_at >= 0 and leaf == 'git' and 'diff' in words else -1
+        gi = next((k for k in range(wi + 1, len(words)) if not words[k].startswith('-') and words[k - 1] not in ('-C', '-c')), -1) if is_bash and s_at >= 0 and leaf == 'git' else -1   # git's subcommand
+        nk = next((k for k in range(gi + 1, len(words)) if words[k] in ('--name-only', '--')), -1) if gi > 0 and words[gi] == 'diff' and '-R' not in words else -1   # -R swaps added and deleted
         if (nk > 0 and words[nk] == '--name-only' and not any(w.startswith('--diff-filter') for w in words) and _XARGS_READ.match(rw[s_at + len(st):])
                 and (cw := cmd_word_at(seg, nk, s_at, st))):
             jv_ed.append((cw[0] + cw[1], 0, ' --diff-filter=d', 'git diff --name-only also names deleted files, which the xargs command cannot open: --diff-filter=d leaves them out (script-fault path-missing)'))
