@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-173 model · L176-440 select · L443-670 hook · L673-1000 write · L1003-1134 tidy · L1137-1148 moved"""
-import importlib, json, os, re, time
+Sections: L16-173 model · L176-440 select · L443-681 hook · L684-1011 write · L1014-1145 tidy · L1148-1159 moved"""
+import hashlib, importlib, json, os, re, time
 import os.path as osp
 
 from _kit import config, fmt, jsonio, locks, log, paths, proc
@@ -520,24 +520,33 @@ def _roles(who, agent_type, kit=None):
 
 
 def _seen(who, kit=None):
-    """(ids this agent was shown, path-note tokens it got): its seen file, '<id>\\t<tokens | live | must>\\t<epoch>' per line."""
+    """(ids this agent was shown, path-note tokens it got): its seen file, '<id>\\t<tokens | live | must>\\t<epoch>\\t<call id>\\t<its text's key>' per line."""
     rows = [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n') if '\t' in x]
     return {r[0] for r in rows}, sum(int(r[1]) for r in rows if r[1].isdigit())
 
 
-JUST = 3   # seconds: a note shown this recently may not be read yet (parallel calls of one message)
+JUST = 3   # seconds: another command this soon after a note may be a parallel call of the same message
 
 
-def _just_shown(who, kit=None):
-    rows = [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n')]
-    return {r[0] for r in rows if len(r) > 2 and time.time() - float(r[2]) < JUST}
+def _key(text):
+    return hashlib.sha1(text.encode('utf-8', 'replace')).hexdigest()[:12]
 
 
-def _show(who, rows, kit=None):
+def _unread(who, call, text, kit=None):
+    """Ids shown but maybe not read before this command: the same tool call checked again, or another command within JUST. The same
+    command sent again is the answer to its refusal: read, however fast it comes."""
+    by, k = {}, _key(text)
+    for r in [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n')]:
+        if len(r) > 4:
+            by.setdefault(r[0], []).append(r)
+    return {i for i, rs in by.items() if (call and any(r[3] == call for r in rs)) or (all(r[4] != k for r in rs) and time.time() - float(rs[0][2]) < JUST)}
+
+
+def _show(who, rows, kit=None, call='', text=''):
     f = _seen_file(who, kit)
     os.makedirs(osp.dirname(f), exist_ok=True)
     with open(f, 'a', encoding='utf-8', newline='\n') as h:
-        h.write(''.join(f'{i}\t{t}\t{time.time():.2f}\n' for i, t in rows))
+        h.write(''.join(f'{i}\t{t}\t{time.time():.2f}\t{call}\t{_key(text)}\n' for i, t in rows))
     mark_shown([i for i, _ in rows], kit)
 
 
@@ -591,9 +600,10 @@ def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
     return f'NOTES for {osp.basename(p)} (path notes, once per agent):\n' + '\n'.join(e['line'] for e in got)
 
 
-def inject_cue(text, who, agent_type='', kit=None, task=False):
+def inject_cue(text, who, agent_type='', kit=None, task=False, call=''):
     """(the notes whose cue <text> matches, once per agent; True when one of them must be read before the command runs).
-    task: <text> is a prompt or a call's input and output (`task:` cues); else a shell command."""
+    task: <text> is a prompt or a call's input and output (`task:` cues); else a shell command; call: its tool call id."""
+    raw = text
     if not task:   # one spelling: `git -C <dir> <verb>` and a quoted script path match like the plain form
         text = re.sub(r'\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+)|--no-pager|--git-dir=\S+|--work-tree=\S+))*(?=\s)', 'git', re.sub(r'\.py["\']', '.py', text))
     hits, hard = [], set()
@@ -606,11 +616,12 @@ def inject_cue(text, who, agent_type='', kit=None, task=False):
     if not hits or not who:
         return '', False
     seen, used = _seen(who, kit)
-    seen -= hard & _just_shown(who, kit) if hard else set()
+    again = seen & hard & _unread(who, call, raw, kit) if hard else set()   # refused once more; the window runs from their first mark, so it ends
+    seen = seen - again
     got = _pick([dict(e, must=True) if e['id'] in hard else e for e in hits], _roles(who, agent_type, kit), seen, INJECT_CAP, INJECT_MAX, SESSION_CAP - used)
     if not got:
         return '', False
-    _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit)
+    _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit, call, raw)
     return f"NOTES for this {'task' if task else 'command'} (they bind like your step-0 notes, once per agent):\n" + '\n'.join(e['line'] for e in got), any(e['id'] in hard for e in got)
 
 

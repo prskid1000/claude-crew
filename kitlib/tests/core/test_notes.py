@@ -513,20 +513,28 @@ def test_cue_note_loads_on_its_command_once(kit_env):
 def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch):
     from crafty.lib import guard as gd
     notes = _cue_notes()
+    assert notes.save('review the whole diff first', ['bossy'], load='cue', cues=['!git push(?![^;&|]*\\sorigin/\\S+:)'], nid='main-rule', level='user', new=True)[0] == 0
+    n = iter(range(99))
 
-    def run(cmd, agent):
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': str(tmp_path), 'session_id': 's6', 'agent_id': agent, 'agent_type': 'devy'})
+    def run(cmd, agent, call=''):
+        who = {'agent_id': agent, 'agent_type': 'devy'} if agent else {}   # none: the main session
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': str(tmp_path), 'session_id': 's6', 'tool_use_id': call or f't{next(n)}', **who})
         g.run_adapters = lambda: []
+        g.check_push = lambda: None
         try:
             g.run()
         except gd._Done as d:
             return d.out
         return ''
-    first = run('mycli env update a', 'a')
-    assert '"deny"' in first and '[hard]' in first, first   # the rule comes instead of the run
-    assert '"deny"' in run('mycli env update b', 'a')   # a parallel call: not read yet
+    for agent, cmd, nid in (('a', 'mycli env update a', '[hard]'), ('', 'cd x && git push', '[main-rule]')):
+        first = run(cmd, agent, call='same')
+        assert '"deny"' in first and nid in first, first   # the rule comes instead of the run
+        assert '"deny"' in run(cmd, agent, call='same')   # one call checked twice (a slow warm guard): its refusal may be lost
+        assert '"deny"' in run(cmd + ' -v', agent)   # another command at once: a parallel call, not read yet
+        assert run(cmd, agent) == '', cmd   # the same command sent again goes through, however fast
     monkeypatch.setattr(notes, 'JUST', -1)
-    assert run('mycli env update a', 'a') == ''   # the same command goes through
+    assert run('mycli env update b', 'a') == '' and run('git push -v', '') == ''
+    assert run('git push mirror origin/main:main', '') == '' and notes.inject_cue('git push mirror origin/main:main', 's9-main') == ('', False)   # landed commits only
     early = run('mycli env list', 'b')
     assert '[hard]' in early and '"deny"' not in early, early   # shown by an earlier command: no refusal later
     assert run('mycli env update a', 'b') == ''

@@ -809,7 +809,7 @@ class _Guard(_FileRules, _CommandRules):
             from _kit import notes
             who = f"{sid}-{_s(self.in_.get('agent_id')) or 'main'}"
             notes.add_roles(who, self.raw)
-            txt, hard = notes.inject_cue(self.raw, who, _s(self.in_.get('agent_type')))
+            txt, hard = notes.inject_cue(self.raw, who, _s(self.in_.get('agent_type')), call=_s(self.in_.get('tool_use_id')))
         except Exception:
             return ''
         if hard:
