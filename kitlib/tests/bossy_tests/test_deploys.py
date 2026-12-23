@@ -78,12 +78,13 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
         mp.setattr(deploy_intest, 'Child', _NA)
         mp.setattr(deploy_intest.config, 'value', lambda k, d=None, kit=None: [{'pathRegex': '^app/', 'targetRegex': '^app-', 'label': 'app env'}] if k == 'productTargets' else cv(k, d, kit))
         app = [{'target': 'app-stage', 'branch': 'app', 'paths': ['app/src/**']}]   # the product has a row whose paths leave the file out: moves
-        for f, extra, moved, why in (('app/x.ts', [], False, 'not live on: app env'), ('docs/x.md', [], True, 'n/a on every test target'),
-                                     ('app/x.ts', app, True, 'n/a on every test target'), ('', [], False, 'not live on: any test env')):   # '': lookup failed, a row without paths
-            base = {'target': 'stage', 'branch': 'stage', **({'paths': ['web/**']} if f else {})}
+        for f, extra, moved, why, cut in (('app/x.ts', [], False, 'not live on: app env', 0), ('docs/x.md', [], True, 'n/a on every test target', 0),
+                                          ('app/x.ts', app, True, 'n/a on every test target', 0), ('', [], False, 'not live on: any test env', 0),
+                                          ('docs/x.md', [], False, 'not live on: any test env', 1)):   # '': lookup failed; cut: overflowed list (rows without paths)
+            base = {'target': 'stage', 'branch': 'stage', **({'paths': ['web/**']} if f and not cut else {})}
             mp.setattr(deploy_intest.config, 'repos', lambda kit=None, e=extra, b=base: [{'name': 'w', 'deploys': [b] + e}])
             for mod in (deploy_intest, deploys):
-                mp.setattr(mod, 'mr_changes', lambda c, f=f: {'changes': [{'new_path': f}]} if f else {})
+                mp.setattr(mod, 'mr_changes', lambda c, f=f, k=cut: {'changes': [{'new_path': f}], 'overflow': bool(k)} if f else {})
             st['N1'] = 'promoted'
             deploy_intest.mark_in_test(apply=True, task=['N1'])
             o = capsys.readouterr().out
