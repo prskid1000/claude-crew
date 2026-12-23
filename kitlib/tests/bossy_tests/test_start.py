@@ -225,6 +225,188 @@ def test_the_first_ask_keeps_its_window(cut, capsys):
         assert 'kitty-5' not in [u['agent'] for u in crash.refresh()['units']]
 
 
+def _world(monkeypatch, mrs=(), status=(), trees=()):
+    """What host, tracker and git say: {task: MR state}, {task: tracker status} (else in test), {area: its tree}."""
+    from _kit import host, tracker
+    from bossy.lib import track
+    mrs, status, trees = dict(mrs), dict(status), dict(trees)
+    monkeypatch.setattr(start, '_ONCE', {})
+    monkeypatch.setattr(track, 'find_task_mrs', lambda t, *a, **k: [f'web!{t}'.replace('aaaa', '')] if t in mrs else [])
+    monkeypatch.setattr(host, 'invoke', lambda v, a=None, **k: [] if v != 'mr.get' else {'state': mrs[f"aaaa{a['n']}"], 'title': f"aaaa{a['n']}", 'sha': 'abc', 'source_branch': f"f/{a['n']}"})
+    monkeypatch.setattr(tracker, 'get_task', lambda t, fresh=False: {'status': status.get(t, 'in test')} if status.get(t) != 'gone' else None)
+    monkeypatch.setattr(start, '_area_dirs', lambda ag, *a: [{'dir': 'D:/t', 'branch': 'f/x'}] if ag['id'] in trees else [])
+    monkeypatch.setattr(start, '_tree', lambda w: next(iter(trees.values())) | w)
+
+
+def _row(name, of, **k):
+    jsonio.write_state(osp.join(paths.kit_path('board'), f's-{name}.json'), {'agent': name, 'type': 'devy', 'session': f's-{name}', 'run': of, 'status': 'left', 'joined': paths.kit_stamp(), 'beat': paths.kit_stamp(), **DEAD, **k})
+
+
+def _done_at(**at):
+    f = paths.kit_path('tracking', create=True)
+    jsonio.write_state(f, {'tasks': {t: {'done': True, 'doneAt': x} for t, x in at.items()}})
+
+
+def test_the_ask_never_names_finished_work(cut, capsys, monkeypatch):
+    """The checkpoint, else host and tracker, the same rule as start -List: what is over, and each sign that it is not."""
+    before, after = '2020-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
+    tree = {'read': True, 'dirty': 0, 'unpushed': '0', 'head': 'zzz', 'target': 'main', 'ahead': '0', 'last': ''}
+    _world(monkeypatch, mrs={'aaaa0001': 'merged', 'aaaa0005': 'opened'}, status={'aaaa0007': 'in progress'}, trees={'a6': {**tree, 'unpushed': '2'}})
+    cut_ = {'crashed': paths.kit_stamp()}
+    for n, k in {1: {}, 3: cut_, 4: cut_, 5: {}, 6: {}}.items():   # a2: no agent of it ever joined
+        _row(f'devy-a{n}', 'wave', **k)
+    _row('devy-s', 'solo', items='aaaa0008', **cut_)
+    _done_at(aaaa0002=after, aaaa0003=after, aaaa0004=before, aaaa0006=after, aaaa0008=after)
+    over, open_ = ('a1', 'a2', 'a3', 'devy-s'), ('a4', 'a5', 'a6', 'a7', 'kitty-1')   # a4: cut in a later round; a5: its MR is open; a6: commits no MR has; a7: not in test
+    line, = crash.lines()
+    assert '6 unfinished task(s)' in line   # with the /testy run
+    assert [a for a in (*over, *open_) if crash.held(a if '-' in a else f'devy-{a}')] == list(open_)
+    out = _ask(capsys)[1]
+    assert [f'aaaa000{n}' in out for n in range(1, 9)] == [False] * 3 + [True] * 4 + [False]
+    start.start(list_=True)
+    out = capsys.readouterr().out
+    assert '3 of 7 area(s) done: a1, a2, a3;' in out and 'devy-s' not in out
+
+
+OVER = {'read': True, 'dirty': 0, 'unpushed': '0', 'ahead': '0', 'head': 'zzz', 'branch': 'f/x', 'dir': 'D:/t'}
+SIGNS = {'nothing': {}, 'an open MR that names no task': {'mr': {'title': 'follow-up'}, 'pin': True}, 'an open MR older than the run': {'mr': {'created_at': '2026-11-01T00:00:00Z'}, 'refs': ['web!9']},
+         'an open MR behind the newest 100': {'mr': {'title': 'aaaa0001'}, 'open': True}, 'more open MRs than a page': {'mr': {'title': 'aaaa0001'}, 'pages': 2}, 'and a host that does not page': {'mr': {'title': 'aaaa0001'}, 'pages': 1},
+         'failed testing': {'status': 'failed testing', 'mr': {'state': 'merged', 'title': 'aaaa0001'}, 'refs': ['web!9']}, 'paused': {'row': {'paused': 'x', 'joined': '2026-12-01T13:00:00Z'}},
+         'a relaunch before its agent joined': {'since': '2026-12-02T00:00:00Z'}, 'a tree git cannot read': {'tree': {'read': False}}, 'a pushed commit no MR has': {'tree': {'ahead': '1'}}}
+
+
+@pytest.mark.parametrize('sign', SIGNS)
+def test_each_sign_that_work_is_left(kit_env, monkeypatch, sign):
+    from _kit import config, host, tracker
+    from bossy.lib import track
+    k = {'since': '2026-12-01T00:00:00Z', 'status': 'in test', **SIGNS[sign]}
+    mr = {'iid': 9, 'state': 'opened', 'source_branch': 'f/y', 'sha': 'abc', **k.get('mr', {})}
+    conf = config.conf()
+    mine = type('C', (), {'tracker_repos': ['web'], 'tracker_tag': '', '__getattr__': lambda s, n: getattr(conf, n)})()
+    monkeypatch.setattr(start, 'config', type('M', (), {'conf': staticmethod(lambda: mine)}))
+    monkeypatch.setattr(start, '_ONCE', {})
+    monkeypatch.setattr(start, 'online', lambda *a, **kw: True)
+    monkeypatch.setattr(host, 'host_project', lambda r, raw=False: f'g/{r}')
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    searched, full = [], [{'iid': i} for i in range(100, 200)]
+    monkeypatch.setattr(track, 'find_task_mrs', lambda t, repos=None, recent=False: k.get('refs', []) if recent else searched.append(t) or ['web!9'])
+    opened = lambda pg: [mr] if k.get('open') or k.get('pages') == 2 and pg == 2 else full if k.get('pages') else []
+    monkeypatch.setattr(host, 'invoke', lambda v, a=None, **kw: mr if v == 'mr.get' else opened(a.get('page', 1)) if a.get('state') == 'opened' else [])
+    monkeypatch.setattr(tracker, 'get_task', lambda t, fresh=False: {'status': k['status'], 'description': 'Testing doc: https://d/x'})
+    monkeypatch.setattr(tracker, 'get_comments', lambda *a, **kw: [])
+    monkeypatch.setattr(tracker, 'status_is', lambda s, logical, scope='': s == 'in test')
+    monkeypatch.setattr(jsonio, 'read_tracking', lambda strict=False: {'tasks': {'aaaa0001': {'mrs': ['web!9'], 'done': True, 'doneAt': '2026-12-01T12:00:00Z'}}})
+    ag, trees = {'id': 'a1', 'items': 'aaaa0001 x, aaaa0002 y' if k.get('pin') else 'aaaa0001 x'}, [{**OVER, **k['tree']}] if 'tree' in k else []
+    st = start.area_state(ag, ['https://gitlab.com/g/web/-/merge_requests/9'] if k.get('pin') else [], trees, '2026-12-01T00:00:00Z', recent=True)
+    assert bool(searched) == (k.get('pages') == 1)   # about 10 s a task: only where the open list cannot be read to its end
+    if k.get('pin'):
+        assert st['unmerged'] and st['mrs'] == []   # else it is another case
+    row = {'agent': 'devy-a1', 'status': 'left', 'joined': '2026-12-01T01:00:00Z', 'beat': '2026-12-01T02:00:00Z', **k.get('row', {})}
+    assert start.is_finished('buildy.js', ag, {}, [row], k['since'], trees, st) is (sign == 'nothing')
+
+
+@pytest.mark.real
+def test_a_tree_cut_inside_a_rebase_is_seen(kit_env, monkeypatch, tmp_path):
+    from _kit import config
+    d, conf = tmp_path / 'wts' / 'a1-x', config.conf()
+    d.mkdir(parents=True)
+    (d / 'a.py').write_text('one\n', encoding='utf-8')
+    repo(str(d))
+    mine = type('C', (), {'worktree_roots': [str(tmp_path / 'wts')], '__getattr__': lambda s, n: getattr(conf, n)})()
+    monkeypatch.setattr(start, 'config', type('M', (), {'conf': staticmethod(lambda: mine)}))
+    trees = lambda: [start._tree(w) for w in start._area_dirs({'id': 'a1', 'items': 'aaaa0001 x'}, [], {}, False)]
+    proc.git_out(str(d), 'checkout', '-q', '--detach')
+    assert trees() == []   # an idle slot
+    (d / 'a.py').write_text('two\n', encoding='utf-8')
+    assert [(t['branch'], t['dirty'], t['read']) for t in trees()] == [('', 1, True)]
+    (d / '.git' / 'index').write_bytes(b'0' * 40)
+    assert [t['read'] for t in trees()] == [False]
+
+
+def test_tasks_are_read_side_by_side(cut, monkeypatch):
+    import threading
+    from _kit import tracker
+    _world(monkeypatch)
+    all_, met = threading.Barrier(3, timeout=10), []
+    monkeypatch.setattr(tracker, 'get_task', lambda t, **k: all_.wait() and None or met.append(t) or 1 / 0)   # what fails here fails again where it is used
+    start._warm(['a', 'b', 'c'])
+    assert sorted(met) == ['a', 'b', 'c']
+
+
+def test_a_check_out_of_time_goes_on_where_it_stopped(cut, capsys, monkeypatch):
+    """Every area gets its turn, what was not reached is not in the questions, work cut meanwhile stays, a late thread writes in no memo but its own."""
+    import time
+    from _kit import tracker
+    _world(monkeypatch, status={f'aaaa000{n}': 'in progress' for n in range(1, 8)})
+    slow = tracker.get_task
+    monkeypatch.setattr(tracker, 'get_task', lambda t, **k: time.sleep(0.25) or slow(t))
+    i = crash.refresh()['id']
+    start.start(ask=i, max_seconds=0.9)   # the reads side by side, then area by area
+    out = capsys.readouterr().out
+    assert 'more not checked' in out and 'aaaa0001' in out and 'aaaa0007' not in out
+    fin = start.finished
+
+    def meanwhile(us, seconds, hours=168):
+        if not osp.exists(osp.join(paths.kit_path('board'), 's-devy-late.json')):
+            _row('devy-late', 'late', items='aaaa0009', crashed=paths.kit_stamp())
+            crash.refresh()   # another process asks about it
+        return fin(us, seconds, hours)
+    monkeypatch.setattr(start, 'finished', meanwhile)
+    for _ in range(15):
+        start._ONCE.clear()
+        line, = crash.lines(seconds=0.9)
+        assert not [u for u in crash._asks()[0]['units'] if u.get('gone')]
+        time.sleep(0.4)
+        assert start._ONCE == {}
+        if 'not checked' not in line:
+            break
+    assert 'not checked' not in line
+
+
+@pytest.mark.parametrize('why', ['offline', 'tracker', 'host', 'slow'])
+def test_work_nobody_could_check_counts_as_unfinished(cut, capsys, monkeypatch, why):
+    import threading, time
+    from _kit import host, tracker
+    from bossy.lib import track
+    _world(monkeypatch, status={f'aaaa000{n}': 'gone' for n in range(1, 8)} if why == 'tracker' else {})
+    for n in range(1, 8):
+        _row(f'devy-a{n}', 'wave')
+    hang = threading.Event()
+
+    def fails(*a, **k):
+        host._fail('one repo is down')
+        host.LAST_FAILED = False   # the next one answers
+        return []
+    if why == 'offline':
+        monkeypatch.setattr(start, 'online', lambda: False)
+    elif why == 'host':
+        monkeypatch.setattr(track, 'find_task_mrs', fails)
+    elif why == 'slow':
+        monkeypatch.setattr(tracker, 'get_task', lambda *a, **k: hang.wait(20) and {})
+    t0 = time.monotonic()
+    line, = crash.lines(seconds=0.5 if why == 'slow' else 20)
+    hang.set()
+    assert '9 unfinished task(s)' in line and time.monotonic() - t0 < 10
+    assert ('not checked' in line and 'aaaa' not in line) if why == 'slow' else 'aaaa0001' in line
+
+
+def test_an_ask_left_with_finished_work_only_closes_itself(cut, capsys, monkeypatch):
+    for d in ('launches', 'board'):
+        for f in os.listdir(paths.kit_path(d)):
+            os.remove(osp.join(paths.kit_path(d), f))
+    _world(monkeypatch, status={'aaaa0008': 'in progress'})
+    _row('devy-s', 'solo', items='aaaa0008', crashed=paths.kit_stamp())
+    _done_at(aaaa0008='2099-01-01T00:00:00.000Z')
+    assert '1 unfinished' in crash.lines()[0]
+    i = crash.refresh()['id']
+    _world(monkeypatch)   # it was merged and closed meanwhile
+    assert start.start(ask=i) == 1 and 'AskUserQuestion' not in capsys.readouterr().out
+    with open(osp.join(paths.kit_path('decisions'), f'{i}.json'), encoding='utf-8') as h:
+        o = json.load(h)
+    assert o['status'] == 'withdrawn' and 'moot' in o['withdrawnWhy'] and not {'answer', 'by', 'answeredAt'} & set(o)
+    assert crash.lines() == [] and crash.refresh() is None and not crash.held('devy-s')   # no second ask about it
+
+
 # ---- units: a kitty works from its work record
 OWN = units.own_transcript   # desk stubs it
 

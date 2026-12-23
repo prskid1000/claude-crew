@@ -122,6 +122,11 @@ def test_refs_links_keys(hst, monkeypatch):
     assert len(hst.merged_since('g/web', 'x', enough=lambda g: True)) == 100 and hst.merged_since('g/web', 'x', deadline=1) == {} and calls == [1, 2, 1]
     monkeypatch.setattr(hst, 'invoke', lambda v, a: calls.append(a['page']) or [{'iid': 1}])
     assert list(hst.merged_since('g/web', 'x')) == ['1'] and calls == [1, 2, 1, 1]   # a short page ends it
+    for size, last, want in ((100, 7, (207, True, 3)), (50, 0, (100, True, 3)), (100, None, (100, False, 2))):   # a host's page cap may be 50; last None: it does not page
+        calls.clear()
+        monkeypatch.setattr(hst, 'invoke', lambda v, a: calls.append(a['page']) or [{'iid': 1 + i + (0 if last is None else a['page'] * 1000)} for i in range(last if a['page'] == 3 else size)])
+        rows, whole = hst.open_mrs('g/web')
+        assert (len(rows), whole, len(calls)) == want
 
 
 def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
@@ -139,6 +144,8 @@ def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
     monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'mr.get': lambda a, v: {'iid': 1, 'state': 'opened', 'sha': 's', 'source_branch': 'b'}})
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 2})['head_pipeline'] == {'id': 9, 'status': 'failed', 'state': 'failed'}
     assert hst.invoke('mr.parseRef', {'ref': 'https://github.com/a/b/pull/7'}) == {'repo': 'a/b', 'n': '7', 'type': 'github'}
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'mr.list': lambda a, v: hst._fail('down') or []})
+    assert [(hst.invoke('mr.list', {'repo': 'r'}), hst.LAST_FAILED) for _ in range(2)] == [([], True)] * 2   # a failed list is no answer, the second time neither
 
 
 def test_invoke_resets_failure_and_vendor_loads_hyphen_kinds(hst, monkeypatch):

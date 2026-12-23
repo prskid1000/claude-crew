@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-994 repos
+Sections: L31-60 basics · L63-200 kinds · L203-441 helpers · L444-641 verbs · L644-742 refs · L745-1009 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -12,6 +12,7 @@ from . import adapters, paths
 from .config import conf, setting, split_list, value
 from .fmt import as_list
 
+FAILS = 0   # failed calls of this process: a caller of many sees one that a later success hides
 LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
 LAST_ERROR = ''       # $global:KitHostError
 MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
@@ -45,8 +46,8 @@ _list = as_list   # an API field that is one item or many (vendors import it)
 
 
 def _fail(msg):
-    global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR = True, msg
+    global LAST_FAILED, LAST_ERROR, FAILS
+    LAST_FAILED, LAST_ERROR, FAILS = True, msg, FAILS + 1
 
 
 def _git_timed(key, args, env=None):
@@ -468,7 +469,7 @@ def _crafty(fn):
 def invoke(verb, a=None, no_memo=False):
     """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR."""
     global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR = False, ''
+    LAST_FAILED, LAST_ERROR, fails = False, '', FAILS
     a = a if a is not None else {}
     t = _s(a.get('type') or host_type()).lower()
     ci = ci_type(a.get('repo'), t) if t else str(setting('ci.type', '')).lower()
@@ -521,7 +522,7 @@ def invoke(verb, a=None, no_memo=False):
                 _host_state(m['head_pipeline'])
     if verb in _WRITES:
         _beat_drop()   # again once the write landed: a read in between saved pre-write data
-    elif v is not None:
+    elif v is not None and FAILS == fails:   # a failed list is []: kept, the next caller took it for an answer (FAILS: LAST_FAILED is any thread's)
         MEMO[mk] = {'at': time.time(), 'v': v}
         merged = isinstance(v, dict) and (v.get('state') == 'merged' or (verb == 'mr.changes' and adapters.ttl_get(_memo_name(mk.replace('|mr.changes|', '|mr.get|', 1))) is not None))
         if verb in _FINAL and merged and t0 > _drop_at():   # a merged MR's changes: final too (its state, or its merged mr.get kept)
@@ -778,6 +779,20 @@ def merged_since(project, after, deadline=None, enough=None, pages=5):
         if len(page) < 100 or not new or (enough and enough(got)):
             break
     return got
+
+
+def open_mrs(project, pages=20):
+    """(project's open MRs, whether that is all of them): not past `pages`, nor on a host without paging (it repeats page 1)."""
+    got = {}
+    for pg in range(1, pages + 1):
+        page = [x for x in _list(invoke('mr.list', {'repo': project, 'state': 'opened', 'per_page': 100, 'page': pg})) if isinstance(x, dict) and x.get('iid')]
+        new = {str(x['iid']): x for x in page if str(x['iid']) not in got}
+        got.update(new)
+        if len(page) % 50 or not page:   # param-ok: a full page is 100, on some hosts 50
+            return list(got.values()), True
+        if not new:
+            break
+    return list(got.values()), False
 
 
 def mr_ignore(mrs, reason):
