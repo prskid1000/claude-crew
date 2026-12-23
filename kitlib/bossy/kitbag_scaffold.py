@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
     from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARAMS_JSON, PARITY_JSON, PATHS_JSON, PERSONAL_JSON, PLUGINS, TEXT_EXT, TODO, _sub_file, cfg_at,
                         defaultdict, load_json, local_config, local_config_path, manifest, old_name_rx, org_dir, parse_opts, read, role_tools,
-                        sec_check, section, set_tools_line, tracked)
+                        section, set_tools_line, tracked)
 
 # ---- helpers: manifest and config edits
 def _edit_manifest(kit, change):
@@ -506,7 +506,7 @@ def bundle_text(kit, rel, srcs):
         parts[0] = re.sub(r'\A(?:export )?const meta\b', 'export const meta', parts[0])   # p1 holds `const meta`: no source registers as a workflow
         text = ''.join(p if p.endswith('\n') else p + '\n' for p in parts[:1]) + BUNDLE_NOTE.format(rel[:-3]) + '\n// Sections:\n' + shared + \
             ''.join(p if p.endswith('\n') else p + '\n' for p in parts[1:])
-    probs, fixed = sec_check(rel, text)
+    probs, fixed = plugin('sections').sec_check(rel, text)
     out = fixed if fixed and (srcs or probs) else text   # a one-file workflow's valid start-only map stays (pre-commit upgrades it)
     return out.replace('\n', '\r\n') if '\r\n' in raw[0] else out
 
@@ -526,7 +526,7 @@ def alias_text(kit, rel, target):
         if not n:   # a silent miss would ship a second workflow named like its target
             raise SystemExit(f'kitbag bundle: {target} meta has no one-line {key}: the alias {rel} cannot be built')
     body = body.replace(f'-Script {new}.js', f'-Script {old}.js')   # the alias records its own file name: launch pairs records by it
-    probs, fixed = sec_check(rel, head + sep + body)
+    probs, fixed = plugin('sections').sec_check(rel, head + sep + body)
     return fixed if probs and fixed else head + sep + body
 
 def bundle_stale(kit, files=None):

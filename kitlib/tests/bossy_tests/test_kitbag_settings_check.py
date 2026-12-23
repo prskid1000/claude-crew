@@ -277,7 +277,7 @@ def test_prose_forget_hint_skips_value_flags(monkeypatch, kitbag):
     fg, seen = kitbag.plugin('forget'), []
     prot = [x['protected'] for x in fg._prose(['a rule (owner 2026-12-01)', 'a rule per dec-owner-28', 'plain text'])]
     assert prot == [True, True, False], prot
-    monkeypatch.setattr(fg, 'cmd_prose', lambda a: 1)
+    monkeypatch.setattr(kitbag.plugin('prose'), 'cmd_prose', lambda a: 1)
     monkeypatch.setattr(fg, 'plan', lambda f, o: seen.append(f) or {'error': 'x'})
     fg.cmd_prose_forget(['--kind', 'testing-ai', '--target', 't', '--fit', '9', 'f.md'])
     assert seen == ['f.md']
@@ -373,16 +373,16 @@ def test_stale_pick(monkeypatch, tmp_path, capsys, kitbag):
     assert cls == {'t.k': 'A', 't.shown': 'A', 'b.k': 'B', 'c.k': 'C', 'd.k': 'D', 'n.k': 'C'}   # a key not scanned (judgement:) is read
     assert found == [('board', 't.shown', ''), ('doc-b', 'b.k', 'SETUP.md:3'), ('doc', 't.k', 'SETUP.md:1,SETUP.md:4')]   # no last audit: no new / moved; a B key: its own hint
     assert au(cat, bd, {'d.k': ''}, {}, {'t.k': 'A', 't.shown': 'A', 'b.k': 'C', 'c.k': 'C', 'd.k': 'C'})[1] == [('board', 't.shown', ''), ('moved', 'b.k', 'C -> B'), ('new', 'n.k', 'C')]   # to D: stale owns it
-    st = kitbag.plugin('settings')   # once per days; a finding keeps its first-seen time (a judged ledger row stays judged)
-    live = st.live_path
+    st, lf = kitbag.plugin('settings'), kitbag.plugin('settings_lifecycle')   # once per days; a finding keeps its first-seen time (a judged ledger row stays judged)
+    live = lf.live_path
     for n, v in (('live_path', lambda name, create=False: str(tmp_path / 'sa.json')), ('catalog', lambda: {'t.shown': {'key': 't.shown', 'learned': True, 'entry': {}, 'spec': {'board': 'shown'}}}),
                  ('facet_rules', lambda: {}), ('key_readers', lambda kit, keys: {})):
-        monkeypatch.setattr(st, n, v)
+        monkeypatch.setattr(lf, n, v)   # audit reads them in kitbag_settings_lifecycle.py
     a1 = st.audit(7, now=now)
     assert a1['found'] == [{'kind': 'board', 'key': 't.shown', 'where': '', 'at': now.isoformat()}] and (s6 := st.audit(7, now=now + dt.timedelta(days=6)))['found'] == a1['found'] and 'skip' in s6   # a skipped week keeps the last findings
     assert st.audit(7, True, now + dt.timedelta(days=7))['found'][0]['at'] == now.isoformat() and 'skip' not in st.audit(7, now=now + dt.timedelta(days=7))   # a dry run writes nothing
     main = str(tmp_path / 'main')   # a kit worktree: audit, rows, stale and the dashboard read and write the main clone's .state
-    monkeypatch.setattr(st, 'live_path', live)
+    monkeypatch.setattr(lf, 'live_path', live)
     monkeypatch.setattr(st, 'main_clone', lambda d: main)
     assert st.cmd_settings(['stale']) == 1 and st.kit_path('param-state', kit=main) in capsys.readouterr().err   # no main state: its path, exit 1
     st.audit(0, now=now)
@@ -399,7 +399,7 @@ def test_stale_pick(monkeypatch, tmp_path, capsys, kitbag):
         with open(st.kit_path('settings-audit', kit=main), 'w', encoding='utf-8') as fh:
             json.dump({'at': early, 'found': [{'kind': 'board', 'key': 't.shown', 'at': early}]}, fh)
         return pick0(*a)
-    monkeypatch.setattr(st, 'audit_pick', racing)
+    monkeypatch.setattr(lf, 'audit_pick', racing)
     assert st.audit(0, now=now + dt.timedelta(days=9))['found'][0]['at'] == early
 
 
