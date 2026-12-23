@@ -364,6 +364,10 @@ def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
         note = guard_client.read_rule({'file_path': str(tmp_path / 'c.txt'), **ti}, '')
         fit = guard_client.REWRITE.pop('limit')
         assert 500 < fit < 600 and f'lines {frm}-{frm + fit - 1} shown' in note and f'Read offset {frm + fit} ' in note, note
+    (tmp_path / 'd.py').write_text('import os\n\n' + ''.join(f'def f{n}():\n' + f"    x = '{'y' * 60}'\n" * 99 for n in range(6)), encoding='utf-8')
+    note = guard_client.read_rule({'file_path': str(tmp_path / 'd.py')}, '')   # a whole Python file over the cap: its head and every function's range
+    assert guard_client.REWRITE.pop('limit') == 2 and 'f0 3..102 · f1 103..202' in note and 'f5 503..602' in note
+    assert 'go on with Read' in guard_client.read_rule({'file_path': str(tmp_path / 'd.py'), 'limit': 700}, '') and guard_client.REWRITE.pop('limit') > 400   # a range asked for is shown
     for ti in ({'file_path': str(tmp_path / 'a.json')}, {'file_path': str(tmp_path / 'b.txt'), 'offset': 6, 'limit': 1}):   # a JSON's tree, one line over the cap: denied
         with pytest.raises(Denied):
             guard_client.read_rule(ti, '')
