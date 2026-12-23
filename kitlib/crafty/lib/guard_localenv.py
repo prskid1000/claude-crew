@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1697 private files ·
-  L1700-1735 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-244 secrets · L247-1695 private files ·
+  L1698-1733 full-tests"""
 import os
 import re
 import shlex
@@ -41,16 +41,14 @@ def check_deployed_env(a, verb=None):
     if not env_chg:
         return None
     raw = str(a.get('raw') or '')
-    env_doc = _ENV_DOC.sub(r' \1', _g('strip_docs')(raw))
-    env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
     rx = re.compile(env_chg)
-    hit = None
-    for et in env_txt:
-        em = rx.search(et)
-        if em:
-            hit = em.group('verb')
-            break
-    if hit is None:
+
+    def change(text):
+        env_doc = _ENV_DOC.sub(r' \1', _g('strip_docs')(text))
+        env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
+        return next((em.group('verb') for em in map(rx.search, env_txt) if em), None)
+    hit = change(raw)
+    if hit is None or a.get('typed') and change(a['typed']):   # typed: judged already, its decision is used
         return None
     m = _ENV_TGT.search(raw)
     tgt = (m.group('t1') or m.group('t2')) if m else ''
@@ -1652,14 +1650,14 @@ def check_secrets(a, verb=None):
         return why
     if guard_client.private_reader(a.get('hook')):
         return None
-    return private_command(str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or ''))
+    return private_command(str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or ''), bool(a.get('typed')))
 
 
-def private_command(raw, cwd=''):
+def private_command(raw, cwd='', inner=False):
     """The deny text of a shell command that could print a file with secrets, else None."""
     from crafty.guard_client import private_why
     sec_cmd, most = _kit_text(raw), _int('guard.cmdMaxChars')
-    if most and len(raw) > most and not re.search(r'kitlib[\\/]\w+[\\/]\w+\.py', raw):   # before the look at each word (31,000 characters took 5 s)
+    if most and len(raw) > most and not inner and not re.search(r'kitlib[\\/]\w+[\\/]\w+\.py', raw):   # before the look at each word (31,000 characters took 5 s)
         return f'kit guard: a {len(raw)}-char command (cap {most}: guard.cmdMaxChars): one call per step; long code: Write a file, run it (base-tool chain)'
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:
