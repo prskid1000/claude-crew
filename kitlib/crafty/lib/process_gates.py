@@ -2,15 +2,15 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-612 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-695 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
 from _kit import paths
 from _kit.config import setting, vocab
-from _kit.jsonio import read_json, write_atomic
+from _kit.jsonio import read_json, write_atomic, write_state
 from _kit.locks import locked
-from _kit import clock, host, markdown, params, status, steps
+from _kit import clock, config, host, markdown, params, status, steps
 
 
 # ---- steps: step / policy switches (kitlib/bossy/steps.registry.json through _kit/steps.py)
@@ -553,29 +553,112 @@ def env_word_hint(answered, since):
     return [f'env word {words}: add -Item <env>'] if ew else []
 
 
-def deploy_session_open(d, items):
-    """A used deploy word still serves its own deploy: the asked envs are the ones it was first used for (every target of
-    their schedule, any run id), with no deploy record or rollback word for them since and under deploy.sessionHours."""
+def deploy_covers(item, target):
+    """A deploy answer's item names <target>: the target itself, a repo (name, alias) that deploys to it, or a group (staging, mcpmagic-staging, all)."""
+    x, t = str(item or '').strip().lower(), str(target or '').strip().lower()
+    rows = [(r, str(d.get('target')).lower()) for r in config.repos() for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('target')]
+    if not x or not t or x == t:
+        return bool(x) and x == t
+    if x in [n for _, n in rows]:   # another target's own name is no group
+        return False
+    rp = config.repo_row(x)
+    return x in ('all', '*') or (rp is not None and t in [n for r, n in rows if r is rp or r.get('name') == rp.get('name')]) or set(x.split('-')) <= set(t.split('-'))
+
+
+def deploy_no(recs, bad, wants, after=None, gate='deploy'):
+    """THE rule of every deploy route (merge, run, pick, auto, scheduled, resumed), asked by decide check: why no older yes nor the auto word may
+    deploy <wants>: a person's no, hold or wait for the env, its repo or its group given at or after <after> (None: any standing one), or an
+    unreadable record, which may be one. recs, bad: decisions.records; the log adds answers whose file aged out (deploy.wordsDays, as deploy_holds)."""
+    from _kit import log
+    from bossy.lib.decide import _negative
+    if bad:
+        return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
+    filed, aged = {(r.get('id'), r.get('answeredAt')) for r in recs}, {}   # an aged-out id is given again: the time tells them apart
+    for l in log.read_log(['decisions-log'], dt.datetime.now() - dt.timedelta(days=params.num('deploy.wordsDays'))):
+        if l.get('event') == 'withdrawn':
+            aged = {k: r for k, r in aged.items() if k[0] != l.get('id') or l.get('answeredAt', k[1]) != k[1]}
+        elif l.get('event') == 'answered' and (l.get('id'), l.get('answeredAt')) not in filed:
+            aged[(l.get('id'), l.get('answeredAt'))] = {**l, 'status': 'answered'}
+    names = [t for w in wants for t in [w, *(str(d.get('target')) for d in (config.repo_row(w) or {}).get('deploys') or [] if isinstance(d, dict) and d.get('target'))]]
+    for r in [*recs, *aged.values()]:
+        i = r.get('id')
+        if r.get('gate') != gate or r.get('status') != 'answered' or not (neg := _negative(r)):
+            continue
+        at = clock.parse(r.get('answeredAt'), naive=True)
+        if (after and at and at < after) or not [1 for x in rec_list(r)['list'] for t in names if deploy_covers(x, t)]:
+            continue
+        return (f"{i} answered {neg} (\"{str(r.get('answer'))[:60]}\") for {r.get('item')}: a hold, never a word; it outranks older words and "
+                f"deploy.triggers auto until a newer yes or decide withdraw -Id {i}")
+    return ''
+
+
+def deploy_session_open(d, items, repo=''):
+    """A used deploy word still serves its own deploy: the asked envs are its own, under deploy.sessionHours, with no rollback word since and the
+    row (repo > env; no repo: some row of the env) not recorded since (deploy record; with -Mrs only their repos)."""
     from _kit import log
     want = [str(x).lower() for x in items or [] if x]
-    envs = [str(x).lower() for x in (d.get('usedFor') or rec_list(d)['list'])]
+    envs = [str(x).lower() for x in [*(d.get('usedFor') or []), *rec_list(d)['list']]]
     at = clock.parse(d.get('usedAt'), naive=True) if d.get('usedAt') else None
-    if d.get('gate') != 'deploy' or not at or not want or [x for x in want if x not in envs] or (dt.datetime.now() - at).total_seconds() > params.num('deploy.sessionHours') * 3600:
+    if d.get('gate') != 'deploy' or d.get('usedBy') in ('guard', 'deploy record') or not at or not want or [x for x in want if x not in envs] \
+            or (dt.datetime.now() - at).total_seconds() > params.num('deploy.sessionHours') * 3600:
         return False
-    if [l for l in log.read_log(['deploy-log'], at) if l.get('event') == 'record' and str(l.get('target') or '').lower() in want]:
+    if [f for f in status.read_json_files(paths.kit_path('decisions')) if f.get('gate') == 'rollback' and f.get('status') == 'answered'
+            and [x for x in rec_list(f)['list'] if x.lower() in want] and (clock.parse(f.get('answeredAt'), naive=True) or dt.datetime.min) > at]:
         return False
-    return not [f for f in status.read_json_files(paths.kit_path('decisions')) if f.get('gate') == 'rollback' and f.get('status') == 'answered'
-                and [x for x in rec_list(f)['list'] if x.lower() in want] and (clock.parse(f.get('answeredAt'), naive=True) or dt.datetime.min) > at]
+    recs = [l for l in log.read_log(['deploy-log'], at) if l.get('event') == 'record']
+
+    def name(r):
+        return str((config.repo_row(r) or {}).get('name') or r).lower()
+
+    def over(env, rp):
+        for l in [l for l in recs if str(l.get('target') or '').lower() == env]:
+            named = {name(str(m).split('!')[0].split('/')[-1]) for m in l.get('mrs') or []}
+            if not rp or not named or '' in named or name(rp) in named:
+                return True
+        return False
+    for env in want:
+        rps = [repo] if repo else [r.get('name') for r in config.repos() if env in [str(x.get('target')).lower() for x in r.get('deploys') or [] if isinstance(x, dict)]]
+        if all(over(env, rp) for rp in rps or ['']):
+            return False
+    return True
 
 
-def word_block(d, want_mrs, commit, since, agent, items=None):
-    """Return reason an otherwise matching decision word cannot apply (session mismatch or MR/commit outside pin), else ''."""
+def deploy_row(decision, repo, env, branch='', names=(), claim=False, state=None):
+    """'' while the word may still deploy this row, else why not: one word deploys a row once. names: what this start ships (deploy MR iids, a tag,
+    'run <time>'); the same names again = the same deploy, resumed; an MR that state(iid) calls closed never went out. claim: write names down."""
+    if not decision:   # the auto word: every merge
+        return ''
+    f = osp.join(paths.kit_path('decisions'), f'{decision}.json')
+    key, names = f'{repo}>{env}>{branch}'.lower(), [str(n) for n in names]   # branch: one repo may have two rows in one env
+
+    def read():
+        d = read_json(f)
+        return (d.get('rows') or {}).get(key) or [] if isinstance(d, dict) and isinstance(d.get('rows') or {}, dict) else None
+    had = read()
+    if had is None:
+        return f'word {decision}: its record is unreadable ({f})'
+    if not (names and set(names) <= set(had)):
+        out = [n for n in had if not (n.isdigit() and state and state(n) == 'closed')]
+        if out:
+            return (f"word {decision} already serves {repo} -> {env} ({', '.join('!' + n if n.isdigit() else n for n in out)}): one word, one deploy; "
+                    "finish that one, or a new word from a person")
+        if claim:
+            with locked(f):
+                if read() != had:
+                    return f'word {decision} was taken for {repo} -> {env} by another start: run it again'
+                cur = read_json(f)
+                write_state(f, {**cur, 'rows': {**(cur.get('rows') or {}), key: names}}, 2)
+    return ''
+
+
+def word_block(d, want_mrs, commit, since, agent, items=None, repo=''):
+    """Return reason an otherwise matching decision word cannot apply (used up or MR/commit outside pin), else ''."""
     ub = used_words(since).get(str(d.get('id')))
     if d.get('usedAt') and not ub:
         ub = str(d.get('usedBy') or '')
-    own = bool(agent) and agent not in ('unknown', 'guard') and ub == agent and any(
+    own = d.get('gate') not in ('deploy', 'rollback') and bool(agent) and agent not in ('unknown', 'guard') and ub == agent and any(   # a deploy: one, whoever asks
         str(b.get('agent')) == agent and b.get('status') != 'left' for b in status.read_json_files(paths.kit_path('board')))
-    if (d.get('usedAt') or ub is not None) and not own and not deploy_session_open(d, items):
+    if (d.get('usedAt') or ub is not None) and not own and (agent == 'guard' or not deploy_session_open(d, items, repo)):
         return f"{d.get('id')} already used" + (f" by {d.get('usedBy')} at {d.get('usedAt')}" if d.get('usedAt') else '')
     pn = deploy_word_pin(d)
     po = [m for m in want_mrs or [] if not deploy_pin_covers(pn, m)]

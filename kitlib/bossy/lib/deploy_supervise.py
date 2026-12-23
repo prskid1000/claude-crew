@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-468 supervise"""
+Sections: L16-470 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -148,8 +148,11 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     dl = list(log.read_log(['decisions-log'], now - datetime.timedelta(days=wd)))   # a generator: two passes below
     gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
     rows = [d for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
+    from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):
-        for t in config.split_list([str(d.get('item') or '')]):
+        its = config.split_list([str(d.get('item') or '')])
+        wide = deploy_word_kind(d.get('answer'), d.get('question')) in ('no', 'noAll', 'wait')   # a no on the repo or a group holds each target (deploy_no)
+        for t in [t for t in tgs if t in its or (wide and any(process_gates.deploy_covers(x, t) for x in its))]:
             words.setdefault(t, []).append(d)
     cfg_hold = config.split_list(_ls(config.setting('deploy.hold', [])))
 
@@ -166,7 +169,6 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         return {'target': t, 'state': 'waiting' if now < retry else 'due', 'sid': _sid(d), 'why': why, 'retry': retry, 'text': f'{t} waiting: {why}, retry {util.hhmm(retry)} ({_sid(d)})'}
     dirty, used = False, None
     covers = None
-    from crafty.lib import process_gates
     for t in tgs:
         if t in cfg_hold:
             hold[t] = {'target': t, 'state': 'held', 'sid': 'deploy.hold', 'new': [], 'text': f'{t} held by config: deploy.hold'}
