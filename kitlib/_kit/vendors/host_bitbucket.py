@@ -62,8 +62,8 @@ def _mr_list(a, v):
         q.append(f'({sq} OR source.branch.name~"{_bq(a["search"])}")' if 'source_branch' in _s(a.get('searchIn')) else sq)
     if a.get('updated_after'):
         q.append(f"updated_on>{a['updated_after']}")
-    p = bb(f"repositories/{a.get('repo')}/pullrequests?pagelen=50{''.join(f'&state={s}' for s in st)}{('&q=' + enc(' AND '.join(q))) if q else ''}") or {}
-    return [m for m in (bb_mr(x) for x in _list(p.get('values'))) if m and (not a.get('author_username') or m.get('author') == a['author_username'])]
+    p = bb(f"repositories/{a.get('repo')}/pullrequests?pagelen=50{''.join(f'&state={s}' for s in st)}{('&q=' + enc(' AND '.join(q))) if q else ''}")
+    return [m for m in (bb_mr(x) for x in host.mr_rows(p, 'values')) if m and (not a.get('author_username') or m.get('author') == a['author_username'])]
 
 
 def _merge(a, v):

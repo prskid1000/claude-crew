@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-994 repos
+Sections: L31-60 basics · L63-200 kinds · L203-454 helpers · L457-657 verbs · L660-758 refs · L761-1011 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -12,6 +12,7 @@ from . import adapters, paths
 from .config import conf, setting, split_list, value
 from .fmt import as_list
 
+FAILS = 0   # failed calls of this process: LAST_FAILED is the last one's only
 LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
 LAST_ERROR = ''       # $global:KitHostError
 MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
@@ -45,8 +46,8 @@ _list = as_list   # an API field that is one item or many (vendors import it)
 
 
 def _fail(msg):
-    global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR = True, msg
+    global LAST_FAILED, LAST_ERROR, FAILS
+    LAST_FAILED, LAST_ERROR, FAILS = True, msg, FAILS + 1
 
 
 def _git_timed(key, args, env=None):
@@ -236,11 +237,12 @@ def host_set(key, default=None):
 
 
 def cli(exe, path, method='GET', fields=None, json_=False, res=False):
-    """__Cli: '<exe> api <path>' (gh / glab) through net.retry + net.net_exe; res: the ExeResult; exe missing: None; a failure:
-    LAST_FAILED / LAST_ERROR, None; .../trace and .../logs: raw text, else parsed JSON."""
+    """__Cli: '<exe> api <path>' (gh / glab) through net.retry + net.net_exe; res: the ExeResult; a failure (exe missing,
+    a GET without JSON too): LAST_FAILED / LAST_ERROR, None; .../trace and .../logs: raw text, else parsed JSON."""
     from . import net, proc
     from .os_ import new_temp_file
     if not proc.which(exe):
+        _fail(f'{exe}: not on PATH')
         return None
     a, f = ['api'] + (['-X', method] if method != 'GET' else []) + [path], None
     fields = fields or {}
@@ -269,7 +271,10 @@ def cli(exe, path, method='GET', fields=None, json_=False, res=False):
         return None
     if re.search(r'/(trace|logs)$', path):
         return r.out
-    return host_json(r.out)
+    o = host_json(r.out)
+    if o is None and method == 'GET' and r.out.strip() != 'null':
+        _fail(f'{exe} api {path}: exit 0 without JSON')
+    return o
 
 
 def rest(base, env, auth, method, path, body=None, probe=False):
@@ -302,6 +307,15 @@ def protect_fail(repo):
 def diff_file(new, old=None):
     """__DiffFile: {new_path, old_path}."""
     return {'new_path': _s(new), 'old_path': _s(old if old else new)}
+
+
+def mr_rows(o, key=''):
+    """The rows of an MR list's answer (under key); an answer without that list (a web page, blank, an error object) is a failed read."""
+    v = o.get(key) if key and isinstance(o, dict) else o
+    if isinstance(v, list):
+        return v
+    _fail(LAST_ERROR or f'no list of MRs in the answer: {_s(o)[:200]}')
+    return []
 
 
 def files(fs):
@@ -466,9 +480,10 @@ def _crafty(fn):
 
 
 def invoke(verb, a=None, no_memo=False):
-    """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR."""
+    """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR. A list whose read
+    failed is None (no answer), never [] (none there); no failed read is kept."""
     global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR = False, ''
+    LAST_FAILED, LAST_ERROR, fails = False, '', FAILS
     a = a if a is not None else {}
     t = _s(a.get('type') or host_type()).lower()
     ci = ci_type(a.get('repo'), t) if t else str(setting('ci.type', '')).lower()
@@ -476,7 +491,7 @@ def invoke(verb, a=None, no_memo=False):
         if not _ST['warned']:
             _ST['warned'] = True
             _warn('githost: unknown git host: set gitHostType (gitlab | github | bitbucket | gitea | azure | command) in kit.local.json')
-        LAST_FAILED = True
+        _fail('unknown git host')
         return None
     if verb == 'mr.merge':
         dm, f = a.get('deployMr'), _crafty('assert_merge_allowed')
@@ -511,6 +526,8 @@ def invoke(verb, a=None, no_memo=False):
         v = parse_mr_ref(_s(a.get('ref')))
     else:
         v = adapters.invoke(kind, name, v2, a)
+    if isinstance(v, list) and verb not in _WRITES and FAILS != fails:   # any thread's: at worst read once more
+        v = None
     if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and (t != 'gitlab' or ci != 'gitlab'):
         v['head_pipeline'] = invoke('ci.status', {'type': t, 'repo': a.get('repo'), 'sha': v.get('sha'), 'ref': v.get('source_branch'), 'n': a.get('n')}, no_memo)
     if verb in ('ci.runs', 'ci.jobs', 'ci.status'):
@@ -521,7 +538,7 @@ def invoke(verb, a=None, no_memo=False):
                 _host_state(m['head_pipeline'])
     if verb in _WRITES:
         _beat_drop()   # again once the write landed: a read in between saved pre-write data
-    elif v is not None:
+    elif v is not None and FAILS == fails:
         MEMO[mk] = {'at': time.time(), 'v': v}
         merged = isinstance(v, dict) and (v.get('state') == 'merged' or (verb == 'mr.changes' and adapters.ttl_get(_memo_name(mk.replace('|mr.changes|', '|mr.get|', 1))) is not None))
         if verb in _FINAL and merged and t0 > _drop_at():   # a merged MR's changes: final too (its state, or its merged mr.get kept)

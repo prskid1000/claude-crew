@@ -55,7 +55,7 @@ def _mr_list(a, v):
          f"{('&searchCriteria.sourceRefName=refs/heads/' + enc(a['source_branch'])) if a.get('source_branch') else ''}"
          f"{('&searchCriteria.targetRefName=refs/heads/' + enc(a['target_branch'])) if a.get('target_branch') else ''}")
     out = []
-    for m in (az_mr(x) for x in _list((az(a.get('repo'), f'git/repositories/{{repo}}/pullrequests?{q}') or {}).get('value'))):
+    for m in (az_mr(x) for x in host.mr_rows(az(a.get('repo'), f'git/repositories/{{repo}}/pullrequests?{q}'), 'value')):
         if not m:
             continue
         q = _s(a.get('search')).lower()   # searchIn title,source_branch: the branch name matches too

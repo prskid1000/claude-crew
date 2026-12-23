@@ -21,7 +21,7 @@ def _mr_list(a, v):
     sb, tb = _s(a.get('source_branch')), _s(a.get('target_branch'))
     prs = []   # a branch or text filter pages on (MAX_RESPONSE_ITEMS 50): a client filter on one page missed older PRs
     for pg in range(1, 21 if sb or a.get('search') else 2):   # param-ok: page bound (20 x 50 PRs)
-        pl = [p for p in _list(gt(f"repos/{a.get('repo')}/pulls?state={st}&limit=50{f'&page={pg}' if pg > 1 else ''}")) if p]
+        pl = [p for p in host.mr_rows(gt(f"repos/{a.get('repo')}/pulls?state={st}&limit=50{f'&page={pg}' if pg > 1 else ''}")) if p]
         prs += pl
         if len(pl) < 50:   # Gitea's default MAX_RESPONSE_ITEMS; a lower server cap stops at page 1 (settings/api would tell)
             break

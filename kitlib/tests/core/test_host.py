@@ -138,6 +138,10 @@ def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
     assert hst.invoke('ci.status', {'repo': 'r', 'sha': 's'}) == {'id': 9, 'status': 'failed', 'state': 'failed'}
     monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'mr.get': lambda a, v: {'iid': 1, 'state': 'opened', 'sha': 's', 'source_branch': 'b'}})
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 2})['head_pipeline'] == {'id': 9, 'status': 'failed', 'state': 'failed'}
+    with monkeypatch.context() as mp:   # its pipeline could not be read: read again, not kept without it
+        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('down')})
+        assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline'] is None
+    assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline']['id'] == 9
     assert hst.invoke('mr.parseRef', {'ref': 'https://github.com/a/b/pull/7'}) == {'repo': 'a/b', 'n': '7', 'type': 'github'}
 
 
@@ -179,6 +183,37 @@ def test_gitlab_cli_paths_and_failure(hst, exe, monkeypatch):
     from _kit.vendors import host_gitlab
     assert [host_gitlab.gl_reason(r) for r in ('', 'script_failure', 'job_execution_timeout', 'runner_system_failure', 'canceled', 'zz')] == \
         ['', 'script', 'timeout', 'infra', 'canceled', 'unknown']
+
+
+BAD_READS = {'no CLI': None, 'exit 1': (1, '', '404 Not Found'), 'a web page': (0, '<html>', ''), 'blank': (0, '', ''), 'an error object': (0, '{"message": "502"}', '')}
+
+
+@pytest.mark.parametrize('bad', BAD_READS)
+@pytest.mark.parametrize('kind', ['gitlab', 'github'])
+def test_a_failed_list_is_no_answer_and_is_not_kept(hst, exe, monkeypatch, kind, bad):
+    monkeypatch.setitem(hst._ST, 'ctx', (f'{kind}.com', kind))
+    q, verbs = {'repo': 'g/r', 'state': 'opened'}, ['mr.list'] + ['ci.runs'] * (bad != 'an error object')
+    if BAD_READS[bad]:
+        exe.answer = proc.ExeResult(*BAD_READS[bad])
+    else:
+        monkeypatch.setattr(proc, 'which', lambda *n: None)
+    for verb in verbs * 2:   # the second read: from no memo
+        n = hst.FAILS
+        assert hst.invoke(verb, dict(q)) is None and hst.LAST_FAILED and hst.FAILS > n, verb
+    monkeypatch.setattr(proc, 'which', lambda *n: n[0])
+    exe.answer = proc.ExeResult(0, '[]', '')
+    assert hst.invoke('mr.list', dict(q)) == [] and not hst.LAST_FAILED   # none there
+
+
+@pytest.mark.parametrize('kind,none', [('gitea', []), ('bitbucket', {'values': []}), ('azure', {'value': []})])
+def test_a_rest_answer_without_a_list_is_no_answer(hst, web, monkeypatch, kind, none):
+    monkeypatch.setitem(hst._ST, 'ctx', (f'{kind}.example', kind))
+    q = {'repo': 'o/p/r', 'state': 'opened'}
+    for bad in ('<html>', '', {'message': '502'}):
+        web.answer = bad
+        assert hst.invoke('mr.list', dict(q)) is None and hst.LAST_FAILED, bad
+    web.answer = none
+    assert hst.invoke('mr.list', dict(q)) == [] and not hst.LAST_FAILED
 
 
 def test_github_parse_ref_and_ci_url(hst, exe, monkeypatch):

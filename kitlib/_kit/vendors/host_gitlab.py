@@ -44,7 +44,7 @@ def _mr_list(a, v):
         q['in'] = q['searchIn']   # searchIn: title | title,source_branch (GitLab in=)
     q.pop('searchIn', None)
     ks = sorted((k for k in q if k not in ('repo', 'type')), key=str.lower)
-    return _list(gp(a, '/merge_requests?' + '&'.join(f'{k}={enc(q[k])}' for k in ks)))
+    return host.mr_rows(gp(a, '/merge_requests?' + '&'.join(f'{k}={enc(q[k])}' for k in ks)))
 
 
 def _mr_merge(a, v):
