@@ -3,7 +3,7 @@ id: layout-fix-test-smallest-largest
 kind: lesson
 load: cue
 roles: [pokey]
-cues: [task:layout|scroll]
+cues: [task:(layout|scroll)\w* (bug|fix|issue)]
 source: migrated:LESSONS.md
 created: 2026-11-13
 updated: 2026-12-23
