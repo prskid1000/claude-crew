@@ -6,7 +6,7 @@ import os.path as osp
 
 from _kit import paths
 
-from bossy.lib import supervise_resources as sr
+from bossy.lib import pause, release_cleanup, supervise_flags as sfl, supervise_resources as sr
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
 
 
@@ -70,7 +70,7 @@ def _question(run_id):
 
 
 def test_qa_question_only_for_a_held_run(kit_env, monkeypatch):
-    monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.questionWatchMinutes': 30, 'supervise.windowHours': 48}.get(k, d))
+    monkeypatch.setattr(sfl, '_p', lambda k, d=0.0: {'qa.questionWatchMinutes': 30, 'supervise.windowHours': 48}.get(k, d))
     _question('testy-parity-3')
     assert list(sr.qa_question_flags(held=lambda run: False)) == []   # stopped run, no board row: dropped
     fl = list(sr.qa_question_flags(held=lambda run: run == 'testy-parity-3'))
@@ -91,7 +91,7 @@ def test_left_out_rechecks_the_live_task(kit_env, monkeypatch):
             {'id': 'C3', 'reason': 'no MRs (tracking or task links)', 'fix': 'devy'}]
     with open(osp.join(d, 'run.json'), 'w', encoding='utf-8') as f:
         json.dump({'started': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'items': [], 'left': left}, f)
-    monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.untestedHours': 9999}.get(k, d))
+    monkeypatch.setattr(sfl, '_p', lambda k, d=0.0: {'qa.untestedHours': 9999}.get(k, d))
     assert [x['who'] for x in sr.qa_left_out_flags(cleared=lambda i, r: False)] == ['A1 (testy-lo-1)', 'B2 (testy-lo-1)', 'C3 (testy-lo-1)']   # real gaps flag
     assert [x['who'] for x in sr.qa_left_out_flags(cleared=lambda i, r: i == 'B2')] == ['A1 (testy-lo-1)', 'C3 (testy-lo-1)']
     # the real check: MRs in the tracking file / links in the text, doc link in the text
@@ -207,7 +207,7 @@ def test_agent_builds_match_whole_folders(monkeypatch, tmp_path):
     """release stops the builds inside an agent's worktree: kitty-1 and its subfolders, never kitty-10."""
     w = tmp_path / 'kitty-1'
     rows = [{'owner': 'a', 'dir': str(tmp_path / 'kitty-10')}, {'owner': 'b', 'dir': str(w / 'sub')}, {'owner': 'c', 'dir': str(w) + os.sep}, {'owner': 'd'}]
-    monkeypatch.setattr(sr, '_ledger_entries', lambda live: rows)
+    monkeypatch.setattr(release_cleanup, '_ledger_entries', lambda live: rows)
     assert [t['owner'] for t in sr.agent_builds('nobody', [str(w)])] == ['b', 'c']
 
 
@@ -273,7 +273,7 @@ def test_in_test_untested_skips_closed_and_live_run_items(kit_env, monkeypatch):
     os.makedirs(d, exist_ok=True)
     with open(osp.join(d, 'run.json'), 'w', encoding='utf-8') as f:   # started before U3 entered test again: only a live run covers it
         json.dump({'started': (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=40)).isoformat(), 'items': [{'task': 'U3'}], 'left': []}, f)
-    monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.untestedHours': 8}.get(k, d))
+    monkeypatch.setattr(sfl, '_p', lambda k, d=0.0: {'qa.untestedHours': 8}.get(k, d))
     status = {'U1': 'Closed', 'U2': 'in test', 'U3': 'in test'}
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'name': i, 'status': status[i]})
     real_hook = tracker.hook
@@ -307,7 +307,7 @@ def test_stop_learn_signals_findings_once_per_run(kit_env, monkeypatch, tmp_path
     got = []
     monkeypatch.setattr(status, 'workflow_dirs', lambda: [str(wf)])
     monkeypatch.setattr(log, 'write_log', lambda *a, **k: got.append(a[2]))
-    monkeypatch.setattr(sr, 'run_cmd', lambda *a, **k: '')
+    monkeypatch.setattr(pause, 'run_cmd', lambda *a, **k: '')
     from bossy.lib import launch, recover
     for mod, fn in ((launch, 'stopped_runs'), (launch, 'resolve_run_id'), (recover, 'set_launch_field'), (recover, 'wt_state')):
         monkeypatch.setattr(mod, fn, lambda *a, **k: None)
@@ -454,7 +454,7 @@ def test_af_leftout_links_found_mrs_once_a_day(kit_env, monkeypatch):
     with open(osp.join(d, 'run.json'), 'w', encoding='utf-8') as f:
         json.dump({'started': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'items': [],
                    'left': [{'id': 'B2', 'reason': 'no MRs (tracking or task links)', 'fix': 'devy'}, {'id': 'A1', 'reason': 'no "Doc" link', 'fix': 'devy'}]}, f)
-    monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.untestedHours': 9999}.get(k, d))
+    monkeypatch.setattr(sfl, '_p', lambda k, d=0.0: {'qa.untestedHours': 9999}.get(k, d))
     monkeypatch.setattr(track, 'find_task_mrs', lambda t: ['repo-a!9'])
     calls = []
     monkeypatch.setattr(proc, 'run_exe', lambda exe, a, timeout=None: calls.append(a[a.index('track'):]) or proc.ExeResult(0, 'ok', ''))

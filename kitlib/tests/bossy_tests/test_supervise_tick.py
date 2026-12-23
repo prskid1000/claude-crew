@@ -6,6 +6,7 @@ import os.path as osp
 import pytest
 
 from bossy.lib import supervise_resources as sr
+from bossy.lib import supervise_shells as shells
 from bossy.lib import supervise_tick as tk
 from helpers import kit_import_path
 
@@ -238,7 +239,7 @@ def test_leave_stops_only_own_shells(kit_env, tmp_path, monkeypatch):
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: made is None)   # pid 11 reused since its start
     assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board[:2], land_state=land) == [] and killed == []
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
-    monkeypatch.setattr(sr, '_transcript_root', lambda kind: {'dir': str(tmp_path / 'p')})   # tx is the coordinator's transcript
+    monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': str(tmp_path / 'p')})   # tx is the coordinator's transcript
     assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board[:2], land_state=land) == [] and killed == []
 
 
@@ -250,7 +251,7 @@ def test_leave_shell_by_holder_process_and_unshared_command(kit_env, monkeypatch
              {'pid': 11, 'ppid': 1, 'name': 'bash.exe', 'cmd': "bash -c 'python x.py'", 'created': now}]
     me = {'agent': 'kitty-9', 'session': 's9', 'transcript': tx, 'joined': (now - datetime.timedelta(minutes=5)).isoformat()}
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
-    monkeypatch.setattr(sr, '_transcript_root', lambda kind: {'dir': 'D:/p'})
+    monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': 'D:/p'})
     go = lambda e, h: (lambda k: (sr.stop_left_shells(e, procs=procs, hits={'11': h}, kill=k.append, board=[]), k)[1])([])  # noqa: E731
     assert go(dict(me, holderPid=1), {'file': tx, 'bg': True}) == [11]   # child of its holder: stopped
     assert go(dict(me, holderPid=2), {'file': tx, 'bg': True}) == []     # another agent process's shell
@@ -263,7 +264,7 @@ def test_shell_transcripts_flag_a_shared_command(kit_env, tmp_path, monkeypatch)
     now = datetime.datetime.now(datetime.timezone.utc)
     line = lambda: json.dumps({'timestamp': now.isoformat().replace('+00:00', 'Z'), 'message': {'content': [  # noqa: E731
         {'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': 'python -X utf8 long_job.py --all', 'run_in_background': True}}]}})
-    monkeypatch.setattr(sr, '_transcript_root', lambda kind: {'dir': str(tmp_path), 'filter': '*.jsonl'})
+    monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': str(tmp_path), 'filter': '*.jsonl'})
     (tmp_path / 'a.jsonl').write_text(line() + '\n', encoding='utf-8')
     want = {'11': {'cmd': 'python -X utf8 long_job.py --all', 'created': now}}
     assert sr.find_shell_transcripts(want)['11']['shared'] is False
