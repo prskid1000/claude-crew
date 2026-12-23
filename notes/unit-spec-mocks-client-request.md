@@ -5,6 +5,7 @@ load: cue
 roles: [crafty]
 phases: [code]
 paths: [**/*.spec.ts, **/*Test.java]
+short: A unit spec mocks the client request: assert its shape against the server's reader (field names, multipart keys) or run one lane call before merge.
 source: migrated:LESSONS.md
 created: 2026-12-04
 updated: 2026-12-23

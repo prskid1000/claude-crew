@@ -67,7 +67,7 @@ def show_board_rows(act, brief=False):
             if re.sub(' · .*$', '', al) != str(a.get('agent')):
                 al = f"{al} ({a.get('agent')})"
             hp = f"s{a['holderPid']}" if a.get('holderPid') else ''
-            out.append(f"    {al:<24} {hp:<8} {task[:30]:<30} {cl[:22]:<22} {a.get('status')} | beat {util.hhmm(a.get('beat'))}{f' | spend {board_spend(a)}' if a.get('budget') else ''}")
+            out.append(f"    {' '.join(x for x in (al, hp, task[:30], cl[:22], str(a.get('status'))) if x)} | beat {util.hhmm(a.get('beat'))}{f' | spend {board_spend(a)}' if a.get('budget') else ''}")
     return out
 
 

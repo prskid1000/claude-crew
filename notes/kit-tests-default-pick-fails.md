@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [kitty]
 cues: [kit_tests\.py]
+short: A kit-tests FAIL on a loaded machine: rerun only the failing areas alone before calling it a regression.
 source: migrated:LESSONS.md
 created: 2026-12-01
 updated: 2026-12-23

@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [crafty, kitty]
 cues: [sed -i|perl -[pi]|newline=]
+short: A CRLF or mixed-ending file: the Edit tool, then `git diff`; a block over line ends: old_string holds the whole lines; scripted: python with newline='' and absolute paths, never sed -i; then check the file parses.
 source: migrated:LESSONS.md
 created: 2026-12-01
 updated: 2026-12-23

@@ -3,7 +3,8 @@ id: reviewing-mr-main-checkout-read
 kind: lesson
 load: cue
 roles: [revy]
-cues: [git (diff|show|log|checkout)]
+cues: [git (checkout|switch|reset|pull)]
+short: Reviewing in a main checkout: `git show <sha>:path` or `git diff <base>...<sha>`, never git checkout there.
 source: migrated:LESSONS.md
 created: 2026-11-13
 updated: 2026-12-23

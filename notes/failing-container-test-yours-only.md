@@ -5,6 +5,7 @@ load: cue
 roles: [crafty]
 phases: [local]
 cues: [crafty\.py check|testcontainers]
+short: A failing container test is yours only once it passes on the target: start the container runtime and rerun, run the class on origin/<target>, name that baseline in the MR.
 source: migrated:LESSONS.md
 created: 2026-12-01
 updated: 2026-12-23

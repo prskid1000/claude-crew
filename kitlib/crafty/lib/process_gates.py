@@ -111,7 +111,7 @@ def set_commit_env():
     elif st['missing']:   # a repo hook strict by default fails on a missing tool (tidy-24: semgrep, pmd): skipped, said once
         import sys
         vars_[st['var']] = '0'
-        print(f"precommit: {', '.join(m['tool'] for m in st['missing'])} not installed: {st['var']}=0, the hook skips them (health ACT names the install)", file=sys.stderr)
+        print(f"precommit: {', '.join(m['tool'] for m in st['missing'])} not installed: skipped ({st['var']}=0)", file=sys.stderr)
     prev = {}
     for n, v in vars_.items():
         prev[n] = os.environ.get(n)

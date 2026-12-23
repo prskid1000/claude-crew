@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-175 model · L178-442 select · L445-690 hook · L693-1020 write · L1023-1154 tidy · L1157-1168 moved"""
+Sections: L16-175 model · L178-442 select · L445-700 hook · L703-1030 write · L1033-1164 tidy · L1167-1178 moved"""
 import hashlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -446,6 +446,16 @@ def protected_cut(roles, phase='', projects=(), kit=None, over=None):
 INJECT_CAP, INJECT_MAX, SESSION_CAP, LIVE_CAP, LIVE_MAX = 400, 5, 4000, 300, 3   # tokens, notes: one Read / Edit; one agent session; one tool call
 
 
+def hook_line(n):
+    """A note as a hook shows it: its one-line form, else its rule without the reasons (owner words whole); ' +' = `note show` has more."""
+    bd = ' '.join(n['body'].split())
+    one = n.get('short') or (bd if owner_text(n) else rule_part(bd))
+    return f"- [{n['id']}] " + ('[new] ' if n['status'] == 'new' else '') + one + (' +' if one != bd else '')
+
+
+HEAD = '(binding; + = more: kitbag.py note show <id>):\n'
+
+
 def globs(n):
     """A note's area as globs from the workspace root: its repo-relative paths under each repo folder ('<name>-<repo>' worktrees too)."""
     ps = [p.lstrip('/') for p in n.get('paths') or []] or ['**']
@@ -481,11 +491,11 @@ def index(kit=None):
     if isinstance(old, dict) and 'cue' in old and old.get('dirs') == ds and max(map(_mt, ds), default=0) < old.get('built', 0):
         return old
     u = use(kit)
-    ent = lambda n: dict(id=n['id'], roles=n['roles'], line=line(n, u), tok=fmt.tokens(line(n, u)), at=_mt(n['path']), day=n['created'],
+    ent = lambda n: dict(id=n['id'], roles=n['roles'], line=hook_line(n), tok=fmt.tokens(hook_line(n)), at=_mt(n['path']), day=n['created'],
                          **({'must': True} if n['load'] == 'cue' and n['protect'] else {}))   # moved owner words: no cap drops them
     top = sorted((n for n in live_notes(kit) if n['body']), key=lambda n: rank(n, u))   # the hooks run in the kit's workspace
     idx = {'dirs': ds, 'built': t0, 'path': [dict(ent(n), globs=globs(n)) for n in top if (n['load'] == 'cue' or n['load'] == 'path' and n['kind'] != 'rule') and globs(n)],
-           'cue': [dict(ent(dict(n, body=n['short'] + ' +') if n.get('short') else n), cues=n['cues']) for n in top if n['load'] == 'cue' and n['cues']],
+           'cue': [dict(ent(n), cues=n['cues']) for n in top if n['load'] == 'cue' and n['cues']],
            'live': [ent(n) for n in top if n['load'] in ('always', 'start') and not n['repos']]}   # a repo's always notes: its generated CLAUDE.md
     os.makedirs(osp.dirname(f), exist_ok=True)
     jsonio.write_atomic(f, json.dumps(idx, ensure_ascii=False))
@@ -606,7 +616,7 @@ def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
     if not got:
         return ''
     _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit)
-    return f'NOTES for {osp.basename(p)} (path notes, once per agent):\n' + '\n'.join(e['line'] for e in got)
+    return f'NOTES for {osp.basename(p)} {HEAD}' + '\n'.join(e['line'] for e in got)
 
 
 def inject_cue(text, who, agent_type='', kit=None, task=False, call=''):
@@ -631,7 +641,7 @@ def inject_cue(text, who, agent_type='', kit=None, task=False, call=''):
     if not got:
         return '', False
     _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit, call, raw)
-    return f"NOTES for this {'task' if task else 'command'} (they bind like your step-0 notes, once per agent):\n" + '\n'.join(e['line'] for e in got), any(e['id'] in hard for e in got)
+    return f"NOTES for this {'task' if task else 'command'} {HEAD}" + '\n'.join(e['line'] for e in got), any(e['id'] in hard for e in got)
 
 
 def task_due(who, kit=None):
@@ -660,7 +670,7 @@ def inject_live(who, agent_type='', kit=None):
     if not got:
         return ''
     _show(who, [(e['id'], 'live') for e in got], kit)
-    return 'NOTES saved since you started (they bind like your step-0 notes):\n' + '\n'.join(e['line'] for e in got)
+    return f'NOTES saved since you started {HEAD}' + '\n'.join(e['line'] for e in got)
 
 
 def reset_seen(who, kit=None):

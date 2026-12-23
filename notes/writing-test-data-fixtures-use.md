@@ -4,6 +4,7 @@ kind: lesson
 load: cue
 roles: [kitty]
 paths: [kitlib/tests/**]
+short: Test data and fixtures: invented paths and ids, never a real repo path or cloud resource id.
 source: migrated:LESSONS.md
 created: 2026-11-20
 updated: 2026-12-23

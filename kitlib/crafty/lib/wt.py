@@ -499,7 +499,7 @@ def _commit(o):
     pf = prose_check('merge-commit' if is_merge else 'commit', msg, drop='missing: conv' if str(host.repo_conf(P.checkout_name(co), 'commitStyle', '') or '') else '')
     pf = [x for x in pf or [] if 'missing: conv' not in str(x)]
     if pf and not o.prose_ok and not wip and not src:   # a pick keeps the source's message
-        why.append(f"{len(pf)} prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: {'; '.join(map(str, pf))}")
+        why.append(f"{len(pf)} prose finding(s) above: rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes")
     if not is_merge:
         own = src and not (o.message or o.message_file or o.spec)   # -ExactPick with the source's own message: its target took it already
         csw = '' if own else commit_style(co, msg) or commitlint_why(d, msg)   # a hook that ignores commitlint (|| true) let a wrong prefix in
