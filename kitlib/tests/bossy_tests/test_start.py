@@ -459,7 +459,7 @@ def test_a_replaced_agent_commits_nothing(desk, capsys, monkeypatch, tmp_path):
         f.unlink()
     assert commit(agent='devy-z')[0] == 0 and commit()[0] == 0   # no unit, or nobody known
     util.update_entry(osp.join(board.board_dir(), f'{new}.json'), lambda x: {**x, 'agent': 'kitty-d'})
-    assert commit(agent='kitty-c')[0] == 1   # no transcript: the name, when no live row has it
+    assert commit(agent='kitty-c')[0] == 0   # no session, no transcript: the name of a replaced agent alone refuses nothing
 
 
 def test_a_new_session_goes_on_by_the_key_alone(desk, capsys, monkeypatch):

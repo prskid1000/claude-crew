@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-159 transcript · L162-227 take · L230-296 place · L299-348 go on"""
+Sections: L19-155 transcript · L158-223 take · L226-292 place · L295-344 go on"""
 import json, os, re
 import os.path as osp
 
@@ -134,16 +134,12 @@ def own_transcript(*need, verb='board join', running=False):
     return hit[0][0] if len(hit) == 1 else ''
 
 
-def replaced(verb, agent='', session=''):
-    """'' or who goes on with the calling agent's unit. The caller: its board session, else its transcript, else its name when no live row has it."""
-    from _kit import status
+def replaced(verb, session=''):
+    """'' or who goes on with the calling agent's unit. The caller: its board session, else its transcript; neither known: not replaced (a name proves nothing)."""
     from bossy import ctx_hook
     r = work.row(session)
     if not r and (tx := own_transcript(verb=verb, running=True)):
         r = ctx_hook.row_of(tx, paths.kit_path('board')) or next(reversed(ctx_hook.GONE), {})
-    if not r and agent:
-        rows = [x for x in status.read_json_files(paths.kit_path('board')) if x.get('agent') == agent]
-        r = {} if any(x.get('status') != 'left' for x in rows) else max(rows, key=lambda x: str(x.get('joined') or ''), default={})
     if not (r.get('unit') and r.get('takenOverBy')):
         return ''
     unit = work.parse_key(r['unit'])[0]

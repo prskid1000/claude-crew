@@ -419,7 +419,7 @@ def _commit(o):
     from crafty.lib.stack_presets import test_runners
     d = resolve_wt(o.dir)
     from bossy.lib import units
-    if by := units.replaced('wt commit', o.agent, o.session):   # first: the other agent works in this tree
+    if by := units.replaced('wt commit', o.session):   # first: the other agent works in this tree
         _err(f'commit refused: {by}: stop, nothing was staged')
     P.assert_slot_own(d, o.agent, 'commit')
     if wt_rebasing(d):
