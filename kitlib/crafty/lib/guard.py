@@ -2,8 +2,8 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-932 guard state · L935-954 entry"""
-import copy, inspect, json, os, re, sys
+Sections: L31-214 helpers · L217-267 shell parse · L270-473 ps parse · L476-995 guard state · L998-1017 entry"""
+import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
 from _kit import cli, config, host, paths, proc
@@ -190,8 +190,23 @@ def git_common(d):
     return None
 
 
+class _Spent(Exception):
+    """check_inner used up its git calls."""
+
+
+_git_left = []   # check_inner alone: the git calls left, the time they end; empty: no limit
+
+
 def _git(*args, timeout=20):
-    return proc.git('', *args, timeout=timeout)
+    if _git_left:
+        _git_left[0] -= 1
+        timeout = min(timeout, _git_left[1] - time.monotonic())
+        if _git_left[0] < 0 or timeout <= 0:
+            raise _Spent
+    r = proc.git('', *args, timeout=timeout)
+    if _git_left and r.timed_out:
+        raise _Spent
+    return r
 
 
 def _git_out(*args):
@@ -521,7 +536,7 @@ class _Guard(_FileRules, _CommandRules):
         self.tool = _s(hook.get('tool_name'))
         self.cmd = str(self.ti.get('command')) if self.ti.get('command') else ''
         self.cmd_in = self.cmd
-        self.raw = None
+        self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands
         self.rw_cmd, self.rw_why, self.rw_set = None, [], {}
         self.layout_note = None
         self.off = []
@@ -558,7 +573,7 @@ class _Guard(_FileRules, _CommandRules):
     # ---- answers: deny, rewrite, notes
     def deny(self, why):
         """Record a guard deny event to audit log and print JSON deny payload to stdout."""
-        raise _Done(deny_hook(self.in_, self.tool, why, _s(self.raw)))
+        raise _Done(deny_hook(self.in_, self.tool, why, _s(self.typed or self.raw)))
 
     def set_rewrite(self, to, why):
         """A fix the guard knows exactly: the command runs rewritten (updatedInput); later rules still check the original."""
@@ -900,8 +915,7 @@ class _Guard(_FileRules, _CommandRules):
         # Git for Windows opens help in the owner's browser
         if self.win and re.search(r'(?m)(^|[;&|({\n]|\$\()\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(help\s+(?!-[ag]\b)\S|[\w-]+\s+([^|;&\r\n]*\s)?--help\b)', self.cmd, re.I):
             self.deny("git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)")
-        if re.search(r'\badb(\.exe)?\b[^|;&]*\bkill-server\b', self.cmd, re.I):
-            self.deny('Never adb kill-server: it drops every lane other agents test on. Reconnect your phone only (adb -s <serial> ...) or ask the lead (phoney.py avd reset).')
+        self.check_adb()
         # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root twice)
         gws = [m.group(0) for m in re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?\s(?:'[^']*'|"[^"]*"|[^|;&\r\n'"])*''', self.raw, re.I)]   # each gws call, quoted params whole
         if any(re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I) and not re.search(r'\s(-o|--output)([\s=]|$)|\s(-h|--help|--dry-run)\b', c) for c in gws):
@@ -916,20 +930,69 @@ class _Guard(_FileRules, _CommandRules):
             self.deny(f"the git-host CLI's --web, -w and browse open the owner's browser: read it in the terminal (its view verb, --json). {self.hl}")
         self.check_merges()
         self.check_open()
-        if re.search(r'--no-verify|core\.hooksPath=(/dev/null|nul\b|\s|$)|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or \
-                re.search(r'\bgit\b[^|;&\r\n]*\bcommit\b[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
-            self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
+        self.check_hooks()
         self.check_push()
         self.check_live_writes()
         self.check_heavy()
         bg = self.bg_note()
         notes = self.run_adapters()
+        self.check_inner()
         self.layout_check()
         notes = [x for x in notes + [self.layout_note, bg, self.cue_notes()] if x]
         self.send_rewrite(notes)
         if notes:
             raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': '\n'.join(notes)}}))
         return None
+
+    def check_adb(self):
+        """No adb kill-server."""
+        if re.search(r'\badb(\.exe)?\b[^|;&]*\bkill-server\b', self.cmd, re.I):
+            self.deny('Never adb kill-server: it drops every lane other agents test on. Reconnect your phone only (adb -s <serial> ...) or ask the lead (phoney.py avd reset).')
+
+    def check_hooks(self):
+        """No commit or push past the hooks."""
+        if re.search(r'--no-verify|core\.hooksPath=(/dev/null|nul\b|\s|$)|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or \
+                re.search(r'\bgit\b[^|;&\r\n]*\bcommit\b[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
+            self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
+
+    def check_inner(self):
+        """The delete, git, merge, push, hook, live-write, kill, deploy and SQL rules once more, over the commands inside loops, blocks,
+        functions and one-line shell strings (guard_unwrap); text that cannot be read for certain is refused when it holds a word of theirs.
+        It only adds a refusal: what main's pass left (command, notes) is put back; out of git calls or time, its answer stands."""
+        from crafty.lib import guard_unwrap
+        flat, lost = guard_unwrap.unwrap(self.raw, self.tn != 'Bash', self.here)
+        if bad := next((x for x in lost if guard_unwrap.CARE.search(x)), None):
+            self.deny(f'kit guard: what this part runs cannot be read for certain: {re.sub(chr(10), " // ", bad.strip())[:160]}: send its commands as plain calls, '
+                      'or Write a script file and run that (rule wrapped)')
+        if not flat:
+            return
+        was = self.raw, self.cmd, self.off
+        self.typed, self.raw, self.cmd, self.off = self.raw, flat, strip_data(flat), []
+        _git_left[:] = [60, time.monotonic() + 5]
+        try:
+            self.judge_lines(flat)
+        except _Spent:
+            pass
+        finally:
+            _git_left.clear()
+            self.raw, self.cmd, self.off = was
+            self.typed = None
+
+    def judge_lines(self, flat):
+        """check_inner's rules over its lines: those that ask no git first, the one that uses up a decision last."""
+        from crafty.lib import guard_basetools as gb, guard_localenv as gl
+        a = {'cmd': self.cmd, 'raw': flat, 'config': self.kc, 'hook': self.in_, 'rw': flat, 'typed': self.typed}
+        self.check_adb()
+        self.check_hooks()
+        if why := gl._sql_cli(a):
+            self.deny(why)
+        kills = '\n'.join(re.findall(r'(?im)^(?:p?kill|killall|taskkill|stop-process)(?:\.exe)?\s[^$%\n]*$', flat))   # arch-ok: matches agents' commands; $P, %1: the typed text shows whose it is
+        if kills and gb.base_mode('kill') == 'on' and (why := gb.kill_why(kills, self.tn != 'Bash', self.here)):
+            self.deny(f'kit guard: {why}: {gb.KILL_HOW} (base-tool kill)')
+        for check in (self.check_merges, self.check_deletes, self.check_live_writes, self.check_git, self.check_push):
+            check()
+        if why := gl.check_deployed_env(a):
+            self.deny(str(why))
 
 
 # ---- entry: crafty.py guard

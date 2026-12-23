@@ -1,7 +1,7 @@
 """Guard rule helpers: guard scope, Windows paths, bash words and shell variables, the python shim, Git Bash, parsers (moved from
 guard_scripts.py; the rule modules import them from here, guard_scripts re-exports them).
 Usage: imported by the guard rule modules (no CLI). Exit codes: none (library).
-Sections: L17-465 helpers"""
+Sections: L17-484 helpers"""
 import base64, json, os, re, time
 
 from _kit import paths
@@ -175,6 +175,25 @@ def _bash_word(text, at):
             sb.append(ch)
             i += 1
     return ''.join(sb), i
+
+
+def close_paren(text, i):
+    """The index of the ) that closes the ( at i (quotes skipped), -1 none."""
+    n, q = 0, ''
+    while i < len(text):
+        ch = text[i]
+        if ch == '\\' and q != "'":
+            i += 1
+        elif q:
+            q = '' if ch == q else q
+        elif ch in '\'"':
+            q = ch
+        elif ch in '()':
+            n += 1 if ch == '(' else -1
+            if not n:
+                return i
+        i += 1
+    return -1
 
 
 def bash_words(text, source=False):
