@@ -49,8 +49,7 @@ const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { S
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
 const releaseCmd = (ids) => `python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`
 const releaseAll = (ids, phaseName) => runStep(releaseCmd(ids), `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0 ("no lease held" is ok: nothing to free)' })
- .then((r) => relWarn(ids, r)).catch(() => null)
-const relWarn = (ids, r) => { if (!r || (!r.ok && (/\bFAILED\b/.test(r.output || '') || !/no lease held/.test(r.output || '')))) log(`WARNING release of ${ids} failed (${r ? r.output : 'no answer'}): the server's sweep reclaims after the grace`) }
+ .then((r) => { if (!r || (!r.ok && (/\bFAILED\b/.test(r.output || '') || !/no lease held/.test(r.output || '')))) log(`WARNING release of ${ids} failed (${r ? r.output : 'no answer'}): the server's sweep reclaims after the grace`) }).catch(() => null)
 // OWED: a clean build goes straight to review + CI, so its release runs first in the CI step (revy reads by sha, needs no lease); no wait on a person or fix between
 const OWED = new Set(), ciOn = (a) => stepOn('steps.dev.ci', a, 'with-review')
 const ridesCi = (a, o) => { const lt = (o && o.localTest) || { status: 'NONE' }

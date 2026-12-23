@@ -107,6 +107,9 @@ const agent = async (prompt, o = {}) => {
   const r = replies[o.label], k = used[o.label] = (used[o.label] || 0) + 1
   const got = Array.isArray(r) ? r[k - 1] : k === 1 ? r : undefined
   if (got === undefined) { missing.push(o.label); throw new NoReply(`NO-REPLY ${o.label}`) }
+  if (got && got.__after) {   // answers only once that step was called: proves the two run side by side
+    for (let i = 0; !calls.some((c) => c.label === got.__after); i++) { if (i > 5000) throw new Error(`${o.label} waits for ${got.__after}`); await new Promise((r) => setImmediate(r)) }
+    return got.reply }
   return got
 }
 const parallel = (fns) => Promise.all(fns.map((f) => (typeof f === 'function' ? f() : f)))
@@ -123,7 +126,7 @@ fn(args, agent, parallel, pipeline, phase, log).then((result) => out({ result })
 
 def run_workflow(script, args, replies, timeout=60):
     """workflows/<script> (or an absolute path) under node with stubbed agent / parallel / phase / pipeline / log (WORKFLOW_JS). args: the
-    workflow's args (a str stays a string); replies: {label: reply | [reply, ...]} (a list answers that label's calls in turn). A call with no
+    workflow's args (a str stays a string); replies: {label: reply | [reply, ...]} (a list answers that label's calls in turn; {__after: label, reply} answers once that label was called). A call with no
     reply left throws NO-REPLY: stopped = the first such label (even when the workflow caught it), missing = all of them.
     -> {'result' | 'error', 'stopped', 'missing', 'calls': [{<agent options>, prompt}], 'logs': [...], 'phases': [...]}; the envelope goes on stdin."""
     from conftest import SRC

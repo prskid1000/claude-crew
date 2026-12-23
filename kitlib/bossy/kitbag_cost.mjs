@@ -12,7 +12,7 @@ function mock(label) {
  switch (kind) {
   case 'build': case 'fix': case 'ship': return report(id)
   case 'review': return { findings: id === 'X2' ? [{ mr: MR('api', 2).url, file: 'src/Order.java', line: 10, severity: 'blocking', problem: 'null check missing', fix: 'add it' }] : [] }
-  case 'ci': return { done: true, mrs: [{ mr: MR('api', 1).url, status: 'success' }] }
+  case 'ci': return { done: true, findings: [], output: 'no lease held\nPART release exit 0' }
   case 'learn': return { signals: 1, lessonsChanged: [] }
   case 'test': case 'retest': return { code: id, checks: [
    { id: 'T1', subtask_id: 't1', screen: 'Orders', result: 'PASS', what_was_done: 'saved', observed: 'saved', evidence: [`${id}-T1_01_saved.jpeg`] },

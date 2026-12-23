@@ -6,6 +6,7 @@ const results = await pipeline(
   if (skips(a, 'build')) {
    const r0 = synth(a)
    say(a, `resumed, skipped: ${[].concat(RES[a.id].skip).join(', ')}`)
+   if (r0.resumed === 'open' && ridesCi(a, r0)) OWED.add(a.id)   // the stopped run may have ended before its release
    if (r0.resumed !== 'merged' || skips(a, 'testing-doc') || DV(a)) return r0
    const r2 = await agent(postMergePrompt(a, r0), dvo(a, 'postmerge', 'Build'))
    return { ...mergeReports(r0, r2, 'Post-merge'), mrs: r0.mrs, localTest: r0.localTest, resumed: 'merged' }

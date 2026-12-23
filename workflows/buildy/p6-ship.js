@@ -1,12 +1,13 @@
 // ---- ship: CI gate, merge, outcome
-// part (ciPrompt's pre): done(null) = no answer. An owed release is the part, else the caller's
+// part (ciPrompt's pre): an owed release, else the caller's; ok() on its PART line with exit 0, anything else: named, then solo() runs it as its own step
 async function ciGate(a, r, part) {
  if (!r.mrs.some((m) => !m.merged) || !ciOn(a)) return []   // steps.dev.ci off: no pipeline wait here
- const pre = OWED.delete(a.id) ? { name: 'release', cmd: releaseCmd(a.id), done: (p) => (p ? relWarn(a.id, p) : releaseAll(a.id, 'Review')) } : part
+ const pre = OWED.delete(a.id) ? { name: 'release', cmd: releaseCmd(a.id), ok: () => {}, solo: () => releaseAll(a.id, 'Review') } : part
  let ci = null
  try { ci = await agent(ciPrompt(r, a, pre), { label: `ci:${a.id}`, phase: 'Review', schema: pre ? CI_PRE : CI_SCHEMA, agentType: 'steppy', model: MODELS.ci || MODELS.step, effort: 'low' }) } finally {
-  const o = unwrap(ci && ci.output), x = pre && new RegExp(`^PART ${pre.name} exit (\\d+)`, 'm').exec(o)
-  if (pre) await pre.done(ci && { ok: x ? x[1] === '0' : ci.ok === true, output: o }) }
+  if (ci && !Array.isArray(ci.findings)) ci = null   // refused before it ran: no CI answer
+  const o = unwrap(ci && ci.output).trim(), x = pre && new RegExp(`^PART ${pre.name} exit (\\d+)`, 'm').exec(o)
+  if (x && x[1] === '0') pre.ok(); else if (pre) { say(a, `CI step part ${pre.name} ${x ? `FAILED (${o})` : 'not proven (no PART line)'}: run alone`); await pre.solo() } }
  if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
  return ls(ci && ci.findings)   // crafty.py pipes -Findings: failed pipelines as blocking findings
 }
@@ -17,21 +18,19 @@ function followUpPart(a, r, soft) {
  if (stepOf('steps.dev.followUps', a, 'on') === 'off') return { out: un() }   // listed in outcome.followUps only
  for (const m of mrs) say(a, `${m.url}: ${soft.filter((f) => has(f, m.url) || !mrs.some((o) => has(f, o.url))).map((f) => `${f.severity} ${fkey(f)}`).join(', ') || 'no'} finding(s) -> Follow-ups`)
  const p = { name: 'followups', out: un(), cmd: `python -X utf8 ${DT} followups ${file} ${urls(mrs, ' ')}`,
-  lead: `write the line between the markers to ${file} with the Write tool, byte for byte (one line of JSON; no markers); read it back: it parses:
+  lead: `Write the line between the markers to ${file} with the Write tool, byte for byte (one line of JSON; no markers); read it back: it parses:
 <<<JSON
 ${JSON.stringify(soft)}
 JSON>>>`,
-  done: (st) => { if (st && st.ok) p.out = soft; else say(a, `WARNING Follow-ups not written (${st ? st.output : 'the step returned nothing'}): add them by hand`) } }
- return p
-}
-async function followUps(a, r, soft) {
- const p = followUpPart(a, r, soft)
- if (p.cmd) p.done(await agent(`STEP: put review follow-ups into the MR descriptions. Do exactly this, nothing else:${PATHS}
+  ok: () => { p.out = soft },
+  solo: async () => { const st = await agent(`STEP: put review follow-ups into the MR descriptions. Do exactly this, nothing else:${PATHS}
 1. ${p.lead}
 2. Run in Bash: ${p.cmd}
-Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:${a.id}`, 'Fix'), agentType: 'devy' }))
- return p.out
+Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:${a.id}`, 'Fix'), agentType: 'devy' })
+   if (st && st.ok) p.ok(); else say(a, `WARNING Follow-ups not written (${st ? st.output : 'the step returned nothing'}): add them by hand`) } }
+ return p
 }
+async function followUps(a, r, soft) { const p = followUpPart(a, r, soft); if (p.cmd) await p.solo(); return p.out }
 // blocking after steps.dev.fixRounds rounds: owner decision
 async function askBlocking(a, r, open, decided) {
  const pend = open.map((f) => decided.get(fkey(f))).filter((v) => v && !['A', 'B'].includes(v))
