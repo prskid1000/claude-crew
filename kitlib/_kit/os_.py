@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-83 files · L86-167 watch · L170-287 processes · L290-355 spend · L358-505 links · L508-569 tools · L572-612 env ·
-  L615-680 flagged
+Sections: L20-90 files · L93-174 watch · L177-294 processes · L297-362 spend · L365-512 links · L515-576 tools · L579-619 env ·
+  L622-687 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -73,13 +73,20 @@ def tree_size(p):
     """Bytes of a file, or of every file under a folder (an unreadable file counts 0)."""
     if osp.isfile(p):
         return osp.getsize(p)
-    n = 0
-    for root, _, files in os.walk(p):
-        for f in files:
-            try:
-                n += osp.getsize(osp.join(root, f))
-            except OSError:
-                pass
+    n, todo = 0, [p]
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as es:
+                for e in es:   # the folder listing already holds each size on Windows: no call per file
+                    try:
+                        if not e.is_dir():
+                            n += e.stat().st_size
+                        elif not e.is_symlink() and not e.is_junction():
+                            todo.append(e.path)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
     return n
 
 

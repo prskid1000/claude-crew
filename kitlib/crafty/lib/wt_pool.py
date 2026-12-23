@@ -2,9 +2,9 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-72 slots · L75-128 worktrees · L131-449 lanes · L452-660 names · L663-756 helpers ·
-  L759-1218 branches · L1221-1251 sweep · L1254-1337 pool · L1340-1393 progress · L1396-1411 moved
+  L759-1225 branches · L1228-1258 sweep · L1261-1344 pool · L1347-1400 progress · L1403-1418 moved
 """
-import contextlib, importlib, json, os, re, sys
+import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
 
 from _kit import clock, config, host, leases, os_, params, paths, status
@@ -841,6 +841,15 @@ def keep_branch_rx(repo):
     return '^(' + '|'.join(re.escape(str(x)).replace(r'\*', '.+') for x in dict.fromkeys(b for b in allb if b)) + ')$'
 
 
+def once(ctx, key, f):
+    """ctx[key], made by f() when it is None: once, whole, also when several threads ask."""
+    if ctx.get(key) is None:
+        with ctx.setdefault('lock', threading.RLock()):
+            if ctx.get(key) is None:
+                ctx[key] = f()
+    return ctx[key]
+
+
 def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
     """Decide whether a local branch can be pruned -> {branch, delete, why} using cached repo refs and MR state; idle_hours default: cleanup.worktreeIdleHours."""
     import time
@@ -849,23 +858,28 @@ def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
 
     def v(go, why):
         return {'branch': branch, 'delete': bool(go), 'why': why}
-    if not ctx.get('keep'):
-        ctx['keep'] = keep_branch_rx(repo)
-    if ctx.get('out') is None:
-        ctx['out'] = {w['branch']: w['path'] for w in worktrees(repo) if w['branch']}
-    if ctx.get('bases') is None:
+
+    def bases():
         tg = host.repo_conf(_origin_name(repo), 'target', '')
         bs = [git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip(), f'origin/{tg}' if tg else '']
-        ctx['bases'] = list(dict.fromkeys(b for b in bs if b and git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/{b}').out.strip()))
+        return list(dict.fromkeys(b for b in bs if b and git(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/{b}').out.strip()))
+
+    def refs():
+        rows = (l.partition('\t') for l in _lines(git(repo, 'for-each-ref', '--format=%(refname)%09%(objectname)%09%(upstream:short)%09%(upstream:track)', 'refs/heads')))
+        return {n[11:]: rest for n, _, rest in rows}
+
+    def mr_refs():
+        r = git(repo, 'ls-remote', 'origin', 'refs/merge-requests/*/head', 'refs/pull/*/head', timeout=30)   # param-ok: hang bound
+        rows = (l.strip().partition('\t' if '\t' in l else ' ') for l in ((r.out or '').split('\n') if not r.code else []))
+        return {sha: ref.strip() for sha, _, ref in rows if ref.strip()}
+    once(ctx, 'keep', lambda: keep_branch_rx(repo))
+    once(ctx, 'out', lambda: {w['branch']: w['path'] for w in worktrees(repo) if w['branch']})
+    once(ctx, 'bases', bases)
     if re.search(ctx['keep'], branch, re.I):   # case ignored, as the sweep and pool checks of keep_branch_rx
         return v(False, 'protected (default, target or deploy branch)')
     if not ignore_checkout and ctx['out'].get(branch):
         return v(False, f"checked out in {ctx['out'][branch]}")
-    if ctx.get('refs') is None:
-        ctx['refs'] = {}
-        for l in _lines(git(repo, 'for-each-ref', '--format=%(refname)%09%(objectname)%09%(upstream:short)%09%(upstream:track)', 'refs/heads')):
-            n, _, rest = l.partition('\t')
-            ctx['refs'][n[11:]] = rest
+    once(ctx, 'refs', refs)
     tip, up, track = (str(ctx['refs'].get(branch) or '').split('\t') + ['', '', ''])[:3]
     if not tip:
         return v(False, 'no such branch')
@@ -875,22 +889,14 @@ def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
         age = (time.time() - int(t)) / 3600
         if age < idle_hours:
             return v(False, f'moved {round(age * 60)} min ago')
-    if ctx.get('merged') is None:
-        ctx['merged'] = {b: _lines(git(repo, 'for-each-ref', f'--merged=refs/remotes/{b}', '--format=%(refname)', 'refs/heads')) for b in ctx['bases']}
+    once(ctx, 'merged', lambda: {b: _lines(git(repo, 'for-each-ref', f'--merged=refs/remotes/{b}', '--format=%(refname)', 'refs/heads')) for b in ctx['bases']})
     for b in ctx['bases']:
         if f'refs/heads/{branch}' in ctx['merged'][b]:
             return v(True, f'merged into {b}')
     # a wip snapshot (origin/wip/*) holds unmerged work, never a push: release deleted a handoff's only copy (tidy-24)
     on = next((x for x in _lines(git(repo, 'for-each-ref', '--contains', tip, '--format=%(refname:short)', 'refs/remotes/origin')) if not x.startswith('origin/wip/')), '')
     if not on:   # MR / PR refs keep pushed work after its branch is deleted
-        if ctx.get('mrRefs') is None:
-            ctx['mrRefs'] = {}
-            r = git(repo, 'ls-remote', 'origin', 'refs/merge-requests/*/head', 'refs/pull/*/head', timeout=30)   # param-ok: hang bound
-            for l in (r.out or '').split('\n') if not r.code else []:
-                s, _, ref = l.strip().partition('\t') if '\t' in l else l.strip().partition(' ')
-                if ref.strip():
-                    ctx['mrRefs'][s] = ref.strip()
-        on = ctx['mrRefs'].get(tip, '')
+        on = once(ctx, 'mrRefs', mr_refs).get(tip, '')
     mi = re.match(r'^(?:mr|pr)[-_]?(\d+)$', branch)
     iid = mi.group(1) if mi else ''
     if not on and re.match(r'^(lane|localenv)/', branch):
@@ -905,7 +911,8 @@ def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
                 ok = True
             else:
                 if git(repo, 'cat-file', '-e', f'{sha}^{{commit}}').code:
-                    git(repo, 'fetch', '-q', 'origin', sha)
+                    with ctx['lock']:   # two fetches into one git store can refuse each other
+                        git(repo, 'fetch', '-q', 'origin', sha)
                 ok = git(repo, 'merge-base', '--is-ancestor', tip, sha).code == 0 or test_kit_rebased_copy(repo, tip, sha)
             if ok:
                 return v(True, f"MR merged, tip in its head ({f'!{iid}' if iid else sha[:8]})")

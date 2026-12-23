@@ -37,3 +37,40 @@ def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
     monkeypatch.setattr(S, '_walk_files', lambda d, depth=None: (seen.append(f) or f for f in walk(d, depth)))
     monkeypatch.setattr(S, 'dep_stores', lambda links=False: [])
     assert P.leftover_verdict(str(big), [])['why'] == 'over 500 files: check by hand' and len(seen) == 501
+
+
+@pytest.mark.real
+def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
+    """kit_sweep: two repos' branch reads overlap, a failing fetch is asked once, and a branch that moved since its verdict stays."""
+    import threading
+    repos = [str(tmp_path / n) for n in ('a', 'b')]
+    for r in repos:
+        git(tmp_path, 'init', '-q', '-b', 'main', r)
+        git(r, 'commit', '-q', '--allow-empty', '-m', 'one')
+        git(r, 'branch', 'f/x')
+    monkeypatch.setattr(S, 'repo_dirs', lambda: repos)
+    monkeypatch.setattr(S, 'wt_held_test', lambda: lambda d: '')
+    meet, looked, asked = threading.Barrier(2, timeout=10), [], []
+    has = lambda r: bool(git(r, 'branch', '--list', 'f/x').stdout.strip())
+
+    def verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
+        if branch != 'f/x':
+            return {'branch': branch, 'delete': False, 'why': 'protected (main)'}
+        looked.append(repo)
+        if looked.count(repo) == 1:
+            meet.wait()   # one repo after the other breaks the barrier
+        moved = looked.count(repo) > 1 and repo == repos[1]
+        return {'branch': branch, 'delete': not moved, 'why': 'moved 0 min ago' if moved else 'merged into origin/main'}
+    monkeypatch.setattr(S, 'branch_verdict', verdict)
+    monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: True)
+    r = P.kit_sweep([], idle_hours=1, dry_run=True)
+    assert [a['path'] for a in r['actions']] == ['f/x in a: merged into origin/main', 'f/x in b: merged into origin/main'] and has(repos[0]) and has(repos[1])
+    looked.clear()
+    r = P.kit_sweep([], idle_hours=1)
+    assert [a['path'] for a in r['actions']] == ['f/x in a: merged into origin/main'] and r['kept'] == ['f/x in b: moved 0 min ago']
+    assert not has(repos[0]) and has(repos[1])
+    monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: asked.append(d))   # None: the fetch failed
+    for k in (1, 2):
+        git(repos[0], 'worktree', 'add', '-q', '-b', f'g/{k}', str(tmp_path / 'wt' / f'w{k}-a'), 'main')
+    r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
+    assert sorted(asked) == repos and sum('git fetch failed' in k for k in r['kept']) == 2 and len(r['notes']) == 2 and not r['actions'], r

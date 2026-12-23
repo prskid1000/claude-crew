@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-261 sync · L264-377 pool verb · L380-613 sweep verb"""
+Sections: L21-261 sync · L264-377 pool verb · L380-642 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -11,7 +11,7 @@ from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 from crafty.lib.wt_pool import (
     _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name,
-    dep_link_defaults, dep_stores, format_dep_store, keep_branch_rx, path_key, pool_size, read_slot_lease, repo_dirs,
+    dep_link_defaults, dep_stores, format_dep_store, keep_branch_rx, once, path_key, pool_size, read_slot_lease, repo_dirs,
     resolve_wt_repo, save_branch_backup, set_meta, slot_leaf, slot_name, slots, test_slot_dir, use_pool_total,
     worktrees, wt_dirty, wt_held_test,
 )
@@ -455,8 +455,25 @@ def _tree_bytes(p):
     return sum(os.path.getsize(f) for f in _walk_files(p) if osp.exists(f))
 
 
+def _side_by_side(f, items, workers=8):
+    """[f(x) for x in items], in that order, on threads: a sweep waits for git and the host, one answer at a time took 80 s for 11 repos."""
+    from concurrent.futures import ThreadPoolExecutor
+    items = list(items)
+    if workers < 2 or len(items) < 2:
+        return [f(x) for x in items]
+    with ThreadPoolExecutor(min(workers, len(items))) as pool:
+        return list(pool.map(f, items))
+
+
+def _host_workers(repos):
+    """Threads for host reads: 1 with two GitLab hosts (host.merged_mrs names the host in one environment variable), else 8."""
+    names = {f"{o['host']}{o['port']}" for o in _side_by_side(host.origin, repos) if o and o['host']}
+    return 1 if sum((host.host_type() if n == host.git_host() else host.host_kind(n)) == 'gitlab' for n in names) > 1 else 8
+
+
 def kit_sweep(roots, idle_hours=None, dry_run=False):
-    """Sweep stale unregistered worktrees and merged branches -> {actions [{bytes, why, path}], kept, notes}; idle_hours default: cleanup.worktreeIdleHours."""
+    """Sweep stale unregistered worktrees and merged branches -> {actions [{bytes, why, path}], kept, notes}; idle_hours default: cleanup.worktreeIdleHours.
+    Looks run side by side; removals one by one, each after a second look."""
     idle_hours = float(params.num('cleanup.worktreeIdleHours') or 2) if idle_hours is None else idle_hours   # a bad pin (0) never drops the age guard
     import datetime as dt
     from _kit.host import git_fetch
@@ -467,21 +484,17 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
     def act(b, why, path):
         actions.append({'bytes': int(b), 'why': why, 'path': path})
 
-    def keep(what, why):
-        kept.append(f'{what}: {why}')
-
     def cat(w):   # one action group per reason
         return re.sub(r'^merged into \S+', 'merged', re.sub(r' \(.*$', '', re.sub(r'^(upstream) \S+ (gone).*', r'\1 \2, tip on the host', w)))
-    holder_of = wt_held_test()
     ctx, reg = {}, {}
 
-    def add_repo(rp):
-        if rp and rp not in ctx:
+    def add_repos(rps):
+        rps = [rp for rp in dict.fromkeys(rps) if rp and rp not in ctx]
+        for rp, wts in zip(rps, _side_by_side(worktrees, rps)):
             ctx[rp] = {}
-            for x in worktrees(rp):
+            for x in wts:
                 reg[x['path'].lower()] = rp
-    for rp in repo_dirs():
-        add_repo(rp)
+    add_repos(repo_dirs())
     ftime = lambda p: dt.datetime.fromtimestamp(_mtime(p))
     for root in roots:   # a loose file in a root is an agent's scratch: gone once idle
         for n in (sorted(os.listdir(root)) if osp.isdir(root) else []):
@@ -490,7 +503,7 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
                 continue
             idle_f = (now - ftime(lf)).total_seconds() / 3600
             if idle_f < idle_hours:
-                keep(lf, f'loose file in a worktree root, changed {int(idle_f * 60)} min ago')
+                kept.append(f'{lf}: loose file in a worktree root, changed {int(idle_f * 60)} min ago')
                 continue
             act(osp.getsize(lf), 'loose file in a worktree root (only worktrees live there)', lf)
             if not dry_run:
@@ -498,106 +511,122 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
                     os.remove(lf)
                 except OSError as e:
                     act(0, 'FAILED loose file', f'{lf}: {e}')
-    for root in roots:
-        for name in (sorted(os.listdir(root)) if osp.isdir(root) else []):
-            d = osp.join(root, name)
-            if not osp.isdir(d):
-                continue
-            key = d.replace('\\', '/').lower()
-            if test_slot_dir(d):   # pool slots stay (wt release frees them; supervise reaps their leases)
-                continue
-            if key not in reg and osp.exists(osp.join(d, '.git')):   # a submodule's common dir is no checkout
-                add_repo(re.sub(r'^worktree ', '', (_lines(git(d, 'worktree', 'list', '--porcelain')) or [''])[0]))
-            nf = [f for f in _walk_files(d, depth=3) if not re.search(r'[\\/](node_modules|\.git|target|build)[\\/]', f)]
-            newest = max((ftime(f) for f in nf), default=None)
-            idle_h = (now - (newest or ftime(d))).total_seconds() / 3600   # no file (a skeleton): the folder's own time
-            old = idle_h >= 24 * wt_days
-            who = holder_of(d)
-            if who:
-                keep(d, f'held by {who}')
-                continue
-            rp = reg.get(key)
-            if not rp:   # no repo lists it: a remove git half did (junctions + files)
-                if idle_h < idle_hours:
-                    keep(d, f'no repo lists it, changed {int(idle_h * 60)} min ago')
-                    continue
-                lv = leftover_verdict(d, list(ctx))
-                if not lv['delete']:
-                    keep(d, f"no repo lists it; {lv['why']}")
-                    notes.append(f"folder {d}: no worktree or slot, {lv['why']}: kept (move what you need, then delete it)")
-                    continue
-                act(_tree_bytes(d), 'leftover folder no repo lists (links unlinked, never followed)', f"{d} ({lv['why']})")
-                if not dry_run:
-                    try:
-                        remove_leftover(d)
-                    except Exception as e:
-                        act(0, 'FAILED leftover folder', f'{d}: {e}')
-                continue
-            br = git(d, 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
-            br = '' if br == 'HEAD' else br
-            if not ctx[rp].get('keep'):
-                ctx[rp]['keep'] = keep_branch_rx(rp)
-            if br and re.search(ctx[rp]['keep'], br, re.I):   # env / default worktrees: their owners'
-                continue
-            if _lines(git(d, 'status', '--porcelain')):
-                keep(d + (f' ({br})' if br else ''), 'uncommitted files')
-                if old:
-                    notes.append(f'worktree {d} ({br}): uncommitted files, idle {int(idle_h / 24)} d: kept (never deleted; commit or remove it by hand)')
-                continue
-            if name.lower().startswith('deploymerge-') and not old:   # the next merge resets it (deploy_merge.deploy_reusable): a new one rewrites 0.6 GB
-                keep(f'{d} ({br})', f'deploy merge worktree, reused by the next merge (idle {int(idle_h)} h of {wt_days:g} d)')
-                continue
+    dirs = [osp.join(root, n) for root in roots for n in (sorted(os.listdir(root)) if osp.isdir(root) else [])]
+    dirs = [d for d in dirs if osp.isdir(d) and not test_slot_dir(d)]   # pool slots stay (wt release frees them; supervise reaps their leases)
+    reg_key = lambda d: d.replace('\\', '/').lower()
+    for d in dirs:
+        if reg_key(d) not in reg and osp.exists(osp.join(d, '.git')):   # a submodule's common dir is no checkout
+            add_repos([re.sub(r'^worktree ', '', (_lines(git(d, 'worktree', 'list', '--porcelain')) or [''])[0])])
+    holder_of = wt_held_test()   # before the first git child names a worktree on its command line
+    store = {rp: str(paths.common_dir(rp) or rp).lower() for rp in ctx}
+    one = {store[rp]: rp for rp in reversed(list(ctx))}   # one fetch per git store, a failed one never asked again
+    got = dict(zip(one, _side_by_side(git_fetch, one.values())))
+    fetched = {rp: got[store[rp]] for rp in ctx}
+    workers = _host_workers(ctx)
+
+    def look(d):
+        """One folder of a worktree root, read only -> {keep: line, note, go: why, br}; {} = nothing to say."""
+        nf = [f for f in _walk_files(d, depth=3) if not re.search(r'[\\/](node_modules|\.git|target|build)[\\/]', f)]
+        newest = max((ftime(f) for f in nf), default=None)
+        idle_h = (now - (newest or ftime(d))).total_seconds() / 3600   # no file (a skeleton): the folder's own time
+        old = idle_h >= 24 * wt_days
+        who = holder_of(d)
+        if who:
+            return {'keep': f'{d}: held by {who}'}
+        rp = reg.get(reg_key(d))
+        if not rp:   # no repo lists it: a remove git half did (junctions + files)
             if idle_h < idle_hours:
-                keep(f'{d} ({br})', f'active, changed {int(idle_h * 60)} min ago')
-                continue
-            if not git_fetch(d):
-                keep(d, 'git fetch failed')
-                continue
-            if br:
-                bv = branch_verdict(rp, br, ctx[rp], idle_hours=0, ignore_checkout=True)
-                if bv['delete'] and (idle_h >= 24 or not bv['why'].lower().startswith('local copy')):
-                    why = bv['why']
-                elif old and re.search(r'upstream \S+ gone', bv['why'], re.I):
-                    why = f"upstream gone, idle {wt_days:g} d+ (branch kept: {bv['why']})"
-                else:
-                    keep(f'{d} ({br})', bv['why'])
-                    why = None
-            else:
-                hd = git(d, 'rev-parse', 'HEAD').out.strip()
-                dep = [x['dir'] for x in dep_link_defaults() if osp.exists(osp.join(d, x['dir'])) and not _is_link(osp.join(d, x['dir'])) and not osp.exists(osp.join(d, x['dir'], '.kit-farm.json'))]
-                if dep:
-                    keep(d, f"detached, its own {' + '.join(dep)} install (a dependency store)")
-                    why = None
-                elif idle_h >= 24 and git(d, 'for-each-ref', '--contains', hd, '--count=1', '--format=%(refname)', 'refs/remotes/origin').out.strip():
-                    why = 'detached HEAD on the host'
-                else:
-                    keep(d, 'detached: HEAD on no remote branch, or idle < 24 h')
-                    why = None
-            if not why:
-                continue
-            act(_tree_bytes(d), f'worktree: {cat(why)} (clean, idle, no holder)', d + (f' ({br})' if br else '') + f': {why}')
-            if not dry_run and osp.exists(d):
-                with contextlib.suppress(Exception):
-                    from crafty.lib import wt as W
-                    _capture(W.wt, 'remove', dir=d)
-                if osp.exists(d):
-                    act(0, 'FAILED worktree remove', d)
-    counts = []
-    for rp in list(ctx):
-        leaf = osp.basename(_full(rp))
-        pr = [x for x in ((lambda r: (r.out or '') + '\n' + (r.err or ''))(git(rp, 'worktree', 'prune', '-n', '-v'))).splitlines() if x.strip()]
-        if pr:
-            act(0, 'worktree record of a missing folder pruned', f'{len(pr)} in {leaf}')
+                return {'keep': f'{d}: no repo lists it, changed {int(idle_h * 60)} min ago'}
+            lv = leftover_verdict(d, list(ctx))
+            if not lv['delete']:
+                return {'keep': f"{d}: no repo lists it; {lv['why']}",
+                        'note': f"folder {d}: no worktree or slot, {lv['why']}: kept (move what you need, then delete it)"}
+            return {'go': lv['why'], 'leftover': True}
+        br = git(d, 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
+        br = '' if br == 'HEAD' else br
+        if br and re.search(once(ctx[rp], 'keep', lambda: keep_branch_rx(rp)), br, re.I):   # env / default worktrees: their owners'
+            return {}
+        if _lines(git(d, 'status', '--porcelain')):
+            return {'keep': d + (f' ({br})' if br else '') + ': uncommitted files',
+                    'note': f'worktree {d} ({br}): uncommitted files, idle {int(idle_h / 24)} d: kept (never deleted; commit or remove it by hand)' if old else ''}
+        if osp.basename(d).lower().startswith('deploymerge-') and not old:   # the next merge resets it (deploy_merge.deploy_reusable): a new one rewrites 0.6 GB
+            return {'keep': f'{d} ({br}): deploy merge worktree, reused by the next merge (idle {int(idle_h)} h of {wt_days:g} d)'}
+        if idle_h < idle_hours:
+            return {'keep': f'{d} ({br}): active, changed {int(idle_h * 60)} min ago'}
+        if not fetched[rp]:
+            return {'keep': f'{d}: git fetch failed'}
+        if br:
+            bv = branch_verdict(rp, br, ctx[rp], idle_hours=0, ignore_checkout=True)
+            if bv['delete'] and (idle_h >= 24 or not bv['why'].lower().startswith('local copy')):
+                return {'go': bv['why'], 'br': br}
+            if old and re.search(r'upstream \S+ gone', bv['why'], re.I):
+                return {'go': f"upstream gone, idle {wt_days:g} d+ (branch kept: {bv['why']})", 'br': br}
+            return {'keep': f"{d} ({br}): {bv['why']}"}
+        hd = git(d, 'rev-parse', 'HEAD').out.strip()
+        dep = [x['dir'] for x in dep_link_defaults() if osp.exists(osp.join(d, x['dir'])) and not _is_link(osp.join(d, x['dir'])) and not osp.exists(osp.join(d, x['dir'], '.kit-farm.json'))]
+        if dep:
+            return {'keep': f"{d}: detached, its own {' + '.join(dep)} install (a dependency store)"}
+        if idle_h >= 24 and git(d, 'for-each-ref', '--contains', hd, '--count=1', '--format=%(refname)', 'refs/remotes/origin').out.strip():
+            return {'go': 'detached HEAD on the host'}
+        return {'keep': f'{d}: detached: HEAD on no remote branch, or idle < 24 h'}
+
+    fresh = lambda rp: ctx[rp].update(out=None, refs=None, merged=None)
+    looks = _side_by_side(look, dirs, workers)
+    if not dry_run and any(r.get('go') for r in looks):
+        now, holder_of = clock.now(naive=True), wt_held_test()
+    for d, r in zip(dirs, looks):
+        rp = reg.get(reg_key(d))
+        if r.get('go') and not dry_run:   # what changed while the others were looked at stays
+            if rp:
+                fresh(rp)
+            r = look(d)
+        kept += [r['keep']] if r.get('keep') else []
+        notes += [r['note']] if r.get('note') else []
+        if not r.get('go'):
+            continue
+        why, br = r['go'], r.get('br')
+        if r.get('leftover'):
+            act(_tree_bytes(d), 'leftover folder no repo lists (links unlinked, never followed)', f'{d} ({why})')
             if not dry_run:
-                git(rp, 'worktree', 'prune')
-        ctx[rp].update(out=None, refs=None, merged=None)
-        dels, kept_n = 0, 0
-        brs = _lines(git(rp, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'))
-        if not git_fetch(rp):
+                try:
+                    remove_leftover(d)
+                except Exception as e:
+                    act(0, 'FAILED leftover folder', f'{d}: {e}')
+            continue
+        act(_tree_bytes(d), f'worktree: {cat(why)} (clean, idle, no holder)', d + (f' ({br})' if br else '') + f': {why}')
+        if not dry_run and osp.exists(d):
+            with contextlib.suppress(Exception):
+                from crafty.lib import wt as W
+                _capture(W.wt, 'remove', dir=d)
+            if osp.exists(d):
+                act(0, 'FAILED worktree remove', d)
+    heads = lambda rp: _lines(git(rp, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'))
+
+    def records(rp):
+        r = git(rp, 'worktree', 'prune', '-n', '-v')
+        return [x for x in f"{r.out or ''}\n{r.err or ''}".splitlines() if x.strip()]
+    pruned = dict(zip(ctx, _side_by_side(records, ctx)))
+    for rp in ctx:
+        if pruned[rp] and not dry_run:
+            git(rp, 'worktree', 'prune')
+        fresh(rp)
+    brs = dict(zip(ctx, _side_by_side(lambda rp: heads(rp) if fetched[rp] else [], ctx)))
+    judge = lambda x: branch_verdict(x[0], x[1], ctx[x[0]], idle_hours=max(1, idle_hours))
+    turns = itertools.zip_longest(*([(rp, b) for b in brs[rp]] for rp in ctx))   # repos in turn: in repo order every thread waits for one repo's MR refs
+    asks = [x for t in turns for x in t if x]
+    verdicts = dict(zip(asks, _side_by_side(judge, asks, workers)))
+    tally = {}
+    for rp in ctx:
+        leaf, dels, kept_n = osp.basename(_full(rp)), 0, 0
+        if pruned[rp]:
+            act(0, 'worktree record of a missing folder pruned', f'{len(pruned[rp])} in {leaf}')
+        if not fetched[rp]:
             notes.append(f'git fetch failed in {rp}: its branches not swept')
-            brs = []
-        for b in brs:
-            bv = branch_verdict(rp, b, ctx[rp], idle_hours=max(1, idle_hours))
+        for b in brs[rp]:
+            bv = verdicts[rp, b]
+            if bv['delete'] and not dry_run:
+                fresh(rp)
+                bv = judge((rp, b))
             if bv['delete']:
                 dels += 1
                 act(0, f"local branch: {cat(bv['why'])}", f"{b} in {leaf}: {bv['why']}")
@@ -605,9 +634,9 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
                     git(rp, 'branch', '-D', b)
             elif not re.match(r'^(protected|checked out)', bv['why'], re.I):
                 kept_n += 1
-                keep(f'{b} in {leaf}', bv['why'])
-        counts.append({'repo': leaf, 'branches': len(_lines(git(rp, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'))),
-                       'worktrees': max(0, len(worktrees(rp)) - 1), 'removable': dels if dry_run else 0, 'kept': kept_n})
+                kept.append(f"{b} in {leaf}: {bv['why']}")
+        tally[rp] = {'removable': dels if dry_run else 0, 'kept': kept_n}
+    counts = _side_by_side(lambda rp: {'repo': osp.basename(_full(rp)), 'branches': len(heads(rp)), 'worktrees': max(0, len(worktrees(rp)) - 1), **tally[rp]}, ctx)
     write_atomic(paths.kit_path('repo-sweep', create=True), json.dumps({'at': paths.kit_stamp('stored', now), 'dryRun': bool(dry_run), 'repos': counts}, indent=2),
                  volatile=r'"at":\s*"[^"]*"')
     return {'actions': actions, 'kept': kept, 'notes': notes}

@@ -1,9 +1,10 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-281 context"""
+Sections: L14-295 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 from _kit import config, gate, jsonio, log, os_, params, paths, proc, wip, work
@@ -110,12 +111,12 @@ def qa_run_parts(r, skip=()):
     total, media, mb, pub = 0, [], 0, False
     under = lambda root, ds: any(osp.join(root, '').startswith(osp.join(m, '')) for m in ds)
     for root, dirs, files in os.walk(r):
-        pub = pub or 'report.md' in files
+        pub, in_media = pub or 'report.md' in files, under(root, media)
         for n in files if not under(root, skip) else []:   # already going: counted nowhere
             with contextlib.suppress(OSError):
                 sz = osp.getsize(osp.join(root, n))
                 total += sz
-                if under(root, media):
+                if in_media:
                     mb += sz
         media += [osp.join(root, d) for d in dirs if d in MEDIA and osp.join(root, d) not in skip]
     return total, media, mb, pub
@@ -138,6 +139,15 @@ def qa_runs_over_cap(runs, cap_bytes, held, is_idle):
 def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, worktree_root: Optional[list] = None, worktree_idle_hours: Optional[float] = None,
             detail=False):
     """Clean stale temp artifacts, idle worktrees, logs, and temporary files."""
+    memo = os_.PROC_MEMO
+    os_.PROC_MEMO = {} if memo is None else memo   # its hooks share one process scan
+    try:
+        return _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idle_hours, detail)
+    finally:
+        os_.PROC_MEMO = memo
+
+
+def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idle_hours, detail):
     os_tmp = tempfile.gettempdir().rstrip('\\/')   # arch-ok: reads the OS temp (Claude's own temp, kit leftovers from before <runtime>/tmp)
     roots = config.split_list(worktree_root) if worktree_root else config.conf().worktree_roots
     mark = paths.kit_path('last-cleanup', create=True)
@@ -149,6 +159,10 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
     gone, old, actions = ctx.gone, ctx.old, ctx.actions
     notes, kept = [], []
     pm = paths.MAP
+    idle = util.param('cleanup.worktreeIdleHours', 2) if worktree_idle_hours is None else worktree_idle_hours
+    pool = ThreadPoolExecutor(1)   # beside the rest: worktrees and branches, no folder the steps below touch
+    sweep = pool.submit(lambda: util.kit_cmd('dev', ['wt', 'sweep', '-Root', ','.join(roots), '-IdleHours', str(idle), '-Json'] + (['-DryRun'] if dry_run else [])))
+    pool.shutdown(wait=False)
     if not worktrees_only:
         for x in hooks.run('cleanup', ctx=ctx, dry_run=dry_run):   # test browsers, profiles, idle daemons (cleanup.idleDaemons)
             actions.append(x if isinstance(x, dict) else {'mb': 0, 'why': str(x), 'path': ''})
@@ -229,7 +243,7 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
                 gone(p, 'kit leftover in the OS temp (legacy)')
     # all repos' worktrees + branches: crafty wt sweep (dirty, unpushed, held stay)
     try:
-        r = util.kit_cmd('dev', ['wt', 'sweep', '-Root', ','.join(roots), '-IdleHours', str(util.param('cleanup.worktreeIdleHours', 2) if worktree_idle_hours is None else worktree_idle_hours), '-Json'] + (['-DryRun'] if dry_run else []))
+        r = sweep.result()
         if '{' not in r.out:
             raise ValueError((r.out or f'exit {r.code}').splitlines()[0])
         sw = json.loads(r.out[r.out.index('{'):])
