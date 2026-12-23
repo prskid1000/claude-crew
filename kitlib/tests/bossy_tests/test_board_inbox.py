@@ -79,7 +79,7 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     assert wake.wake(max_minutes=0) == 4   # re-armed: a handled row never prints again
 
 
-def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
+def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
     from bossy.lib.wake import stop_verdict, H1, H2, H3
     shell = {'type': 'shell', 'status': 'running', 'command': 'python bossy.py wake wait -MaxMinutes 55'}
     live = [{'agent': 'devy-1'}]
@@ -100,6 +100,11 @@ def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (St
     assert stop_verdict({'agent_id': 'a1', 'agent_type': 'kitty', 'last_assistant_message': '{"v": 1}', 'background_tasks': [me]}, 'subagent') == ''
     assert stop_verdict({'agent_id': 'a1', 'agent_type': 'kitty', **said, 'background_tasks': [me]}, 'subagent') == H2
     assert stop_verdict({'agent_type': 'kitty', **said, 'background_tasks': [me, revy]}, 'subagent') == H3
+    tr = tmp_path / 'agent-a1.jsonl'   # its transcript names what it started: the coordinator's wait shell and other agents are not its wakers
+    tr.write_text('{"agentId":"a1","text":"Async agent launched. agentId: a2 (internal)"}\n', encoding='utf-8')
+    mine = {'agent_id': 'a1', 'agent_type': 'kitty', 'agent_transcript_path': str(tr), **said}
+    assert stop_verdict({**mine, 'background_tasks': [shell, me, revy, dict(revy, id='a9', agent_type='devy')]}, 'subagent') == H3
+    assert stop_verdict({**mine, 'background_tasks': [shell, me]}, 'subagent') == H2
     assert stop_verdict({'last_assistant_message': '{"verdict": "ok"}', 'background_tasks': [revy]}, 'subagent') == H3
     assert stop_verdict({'last_assistant_message': 'Waiting for revy.', 'background_tasks': [revy, shell]}, 'subagent') == ''   # an armed wait
     assert stop_verdict({'last_assistant_message': 'waiting for revy', 'background_tasks': []}, 'subagent') == H2

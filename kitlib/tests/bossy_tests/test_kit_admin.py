@@ -428,6 +428,7 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     assert ka.run_train([dict(e) for e in ents]) is True and synced   # every kit remote follows the landed main at once
     with monkeypatch.context() as mp:   # kitMirrors unset: every remote but origin
         mp.setattr(kit_admin, '_git', lambda *a, **k: (0, ['origin', 'gitlab'] if a[0] == 'remote' else []))
+        mp.setattr(kit_admin, '_git1', lambda *a, **k: 'same')
         assert [m['remote'] for m in kit_admin.mirror_state('k')] == ['gitlab']
     assert sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'] and not ka.train_state()['boarded']   # a retried once, then blamed alone
     assert [x['result'] for x in ka.train_state()['trains'][-1]['branches']] == ['BOUNCED', 'LANDED']

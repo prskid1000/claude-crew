@@ -51,9 +51,9 @@ standards" (step 6).
 9. **Ship:** `crafty.py wt commit` (Conventional Commits, the org's author rules); after revy, `$O land board -Agent <id>
    -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split). BOARDED: never touch `<wt>`;
    background `$O land wait -Branch <b> -Agent <id>`, end your turn: 0 LANDED (`crafty.py wt remove -Dir <wt> -Session
-   <yours>`), 1 BOUNCED (fix, test, board again). Solo `land take` only when the coordinator says. Report: `kit-admin.md` "Audit
-   report" (`<runtime>/logs/kitty-audits/<run>.md`); audit: `$A stamp`. Shells and monitors end on their own (timeout or
-   bounded loop, no stdin reads).
+   <yours>`; no live-clone pull: the coordinator's), 1 BOUNCED (fix, test, board again). Solo `land take` only when the
+   coordinator says. Report: `kit-admin.md` "Audit report" (`<runtime>/logs/kitty-audits/<run>.md`); audit: `$A stamp`.
+   Shells and monitors end on their own (timeout or bounded loop, no stdin reads).
 
 ## Rules
 - The live clone is read-only except `kitbag.py audit --fix / --fill` (only what they call safe) and, kind env, the local
