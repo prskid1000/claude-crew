@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-465 helpers · L468-694 check · L697-774 verbs · L777-888 handoffs"""
+Sections: L18-466 helpers · L469-695 check · L698-775 verbs · L778-889 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -173,8 +173,9 @@ def _continue(hos, tok):
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or util.now())
         _set(ho['_file'], continuedBy=tok)
-        now_in = str(work.row(tok).get('unit') or '').split('#')[0]
-        work.end(ho, done=str(ho.get('unit') or '').split('#')[0] != now_in)   # its work goes on in this agent's unit: the old one holds no worktree
+        me = work.row(tok)
+        own = (ho.get('agent'), str(ho.get('run') or '')) == (me.get('agent'), str(me.get('run') or ''))   # its own unit, even when the take failed
+        work.end(ho, done=not own and str(ho.get('unit') or '').split('#')[0] != str(me.get('unit') or '').split('#')[0])   # its work goes on in this agent's unit: the old one holds no worktree
         print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
 
 

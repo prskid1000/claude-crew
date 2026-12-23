@@ -419,6 +419,28 @@ def test_a_handoff_with_the_same_task_gets_a_record_and_a_number_its_own_unit(de
     assert work.row(again)['unit'].startswith('kitty-n-2.kit#') and 'commit b' in out
 
 
+def test_a_handoff_taken_late_or_after_a_failed_take_keeps_the_work(desk, capsys, monkeypatch, tmp_path):
+    wt = tmp_path / 'x-.claude'
+    wt.mkdir()
+    _, _, a = join(capsys, type_='kitty', agent='kitty-a', run='r1')
+    board.claim_worktree(a, str(wt))
+    board.board('leave', session=a, handoff='D:/a.md')
+    _, _, b = join(capsys, type_='kitty', agent='kitty-b', run='r2')
+    board.claim_worktree(b, str(wt))   # claimed after the join: the old unit ends, this one has the place
+    assert work.read('kitty-a.kit')['done'] and board.norm(work.read('kitty-b.kit')['place']['worktree']) == board.norm(wt)
+    work.note(work.row(b), 'commit', 'bbb')
+    board.board('leave', session=b, handoff='D:/b.md')
+    take, fails = units.take, [OSError('busy')]
+
+    def once(*a, **k):
+        if fails:
+            raise fails.pop()
+        return take(*a, **k)
+    monkeypatch.setattr(units, 'take', once)
+    _, _, again = join(capsys, type_='kitty', agent='kitty-b', run='r2')
+    assert work.row(again)['unit'].startswith('kitty-b.kit#') and [p['proof'] for p in work.read('kitty-b.kit')['parts']][-1] == 'bbb'
+
+
 def test_an_id_from_another_run_never_takes_its_cut_unit(desk, capsys):
     _, _, tok = join(capsys, type_='kitty', agent='kitty-r', run='run-a')
     work.note(work.row(tok), 'commit', 'aaa')
