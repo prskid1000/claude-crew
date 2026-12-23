@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-52 Guard ·
-  L54-65 Notes, resources, dashboard and adapters · L67-73 Roles · L75-83 Modes · L85-180 Switches ·
-  L182-200 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-53 Guard ·
+  L55-66 Notes, resources, dashboard and adapters · L68-74 Roles · L76-84 Modes · L86-181 Switches ·
+  L183-201 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -45,8 +45,9 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
   credentials; a `*.local.*` or secret-named file whose text holds one, unsure counts) is refused to Edit, Write and
   shell commands, and Read or Grep runs on its masked view; a `*.local.*` without secrets is open. A folder Grep leaves such
   files out. Only those two start a kitty or a Claude Code session; a session started from an agent's shell has no such right. Free: ls, test, stat, rm, wc, git status / add / rm, a write with `>`, `ssh -i`, a name in a todo, note or
-  message. `crafty.py env show | set` (`-FromStore`, `-FromFile`), `crafty.py diff`: masked. Not covered: a name a program
-  computes, a file a script opens itself, a tracked `.env` changed in an earlier call and shown by `git diff`.
+  message. `crafty.py env show | set` (`-FromStore`, `-FromFile`), `crafty.py diff`: masked. A `git diff`, `show`, `log -p` or
+  `stash show -p` whose patch holds such a file is refused. Not covered: a file name or commit computed at run time, a file a
+  script opens itself.
 - **Write places** (`guard.layout`): an agent's write into `.runtime` / `.state` outside its named place is noted (`warn`)
   or refused (`block`). `guard.writeRoots` adds folders agents may create files in.
 - **Env flags:** see "Switches outside the settings catalog".
