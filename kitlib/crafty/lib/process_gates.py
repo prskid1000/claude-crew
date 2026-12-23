@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-695 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-708 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -623,9 +623,9 @@ def deploy_session_open(d, items, repo=''):
     return True
 
 
-def deploy_row(decision, repo, env, branch='', names=(), claim=False, state=None):
+def deploy_row(decision, repo, env, branch='', names=(), claim=False, state=None, by=''):
     """'' while the word may still deploy this row, else why not: one word deploys a row once. names: what this start ships (deploy MR iids, a tag,
-    'run <time>'); the same names again = the same deploy, resumed; an MR that state(iid) calls closed never went out. claim: write names down."""
+    'run <time>'); the same names again = the same deploy, resumed; an MR that state(iid) calls closed never went out. claim: write names down, which uses the word (by)."""
     if not decision:   # the auto word: every merge
         return ''
     f = osp.join(paths.kit_path('decisions'), f'{decision}.json')
@@ -647,8 +647,21 @@ def deploy_row(decision, repo, env, branch='', names=(), claim=False, state=None
                 if read() != had:
                     return f'word {decision} was taken for {repo} -> {env} by another start: run it again'
                 cur = read_json(f)
-                write_state(f, {**cur, 'rows': {**(cur.get('rows') or {}), key: names}}, 2)
+                use = {} if cur.get('usedAt') else {'usedAt': paths.kit_stamp(), 'usedBy': by or 'unknown', 'usedFor': [env], 'usedRow': key}
+                write_state(f, {**cur, **use, 'rows': {**(cur.get('rows') or {}), key: names}}, 2)
     return ''
+
+
+def deploy_row_free(decision, repo, env, branch=''):
+    """Give a claimed row back: its start is known to have deployed nothing; the word is unused again when that claim was its first use."""
+    f, key = osp.join(paths.kit_path('decisions'), f'{decision}.json'), f'{repo}>{env}>{branch}'.lower()
+    if not decision:
+        return
+    with locked(f):
+        if isinstance(cur := read_json(f), dict) and key in (cur.get('rows') or {}):
+            rows = {k: v for k, v in cur['rows'].items() if k != key}
+            drop = ('usedAt', 'usedBy', 'usedFor', 'usedRow') if cur.get('usedRow') == key and not rows else ()
+            write_state(f, {**{k: v for k, v in cur.items() if k not in drop}, 'rows': rows}, 2)
 
 
 def word_block(d, want_mrs, commit, since, agent, items=None, repo=''):

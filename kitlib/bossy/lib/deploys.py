@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-335 deploy · L338-458 run · L461-557 restart · L560-582 moved"""
+Sections: L20-282 helpers · L285-335 deploy · L338-460 run · L463-559 restart · L562-584 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -387,9 +387,9 @@ def _claim_run(rf, d, me, decision=''):
             return f"already running since {_hhmm_s(util.parse_at(now.get('at')))} (word {now.get('word')}, agent {now.get('agent') or '?'}, MRs {', '.join(now.get('mrs') or []) or 'none named'}, pid {now['pid']})"
         if not why and (live or now != was) and not deployed.repeatable(d):   # its checks above did not see this state
             return 'its intent changed while this start was checked: run the same command again'
-        if not why and not by_merge(d):   # read inside the lock: a start that just ended marked its row before its intent went
+        if not why and not by_merge(d):   # taken before the start: a cut or timed-out run spends the word, deploy record never gives it back
             from crafty.lib import process_gates
-            why = process_gates.deploy_row(decision, me['repo'], me['target'], str(d.get('branch') or ''))
+            why = process_gates.deploy_row(decision, me['repo'], me['target'], str(d.get('branch') or ''), [f"run {me['at']}"], claim=True, by=me['agent'])
         if not why:
             jsonio.write_atomic(rf, json.dumps(me))
     return why
@@ -401,7 +401,7 @@ def deploy_run(to, repo, mrs, decision, agent):
     if not rows:
         cli.stop(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
     from bossy.lib.deploy_merge import deploy_word, pin_refusal
-    word, why = deploy_word(to, decision, agent if decision else '', repo=repo)   # checked here and per row, used only once a target's deploy starts
+    word, why = deploy_word(to, decision, agent if decision else '', repo=repo)   # checked here and per row, used as a target's deploy starts
     pin, off = pin_refusal(decision, mrs) if not why else ({}, '')
     why = why or off or (f"word {decision} is pinned at {pin['commit']}; use deploy merge -Commit" if pin.get('commit') else '')
     if why:
@@ -441,9 +441,11 @@ def deploy_run(to, repo, mrs, decision, agent):
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
         if o.get('id') and o.get('id') != 'manual':   # manual: only waits for a person
             deploy_word(to, decision, agent, use=True, repo=str(r.get('name')))
-            if not by_merge(d):
-                from crafty.lib import process_gates
-                process_gates.deploy_row(decision, str(r.get('name')), to, str(d.get('branch') or ''), [f'run {t0}'], claim=True)
+        if not by_merge(d) and not o.get('id') and (o.get('notStarted') or deployed.repeatable(d)):
+            from crafty.lib import process_gates
+            process_gates.deploy_row_free(decision, str(r.get('name')), to, str(d.get('branch') or ''))
+        elif not by_merge(d) and decision:   # its claim used the word: the log line supervise reads
+            log.write_log('decisions-log', 'used', {'id': decision, 'gate': 'deploy', 'usedBy': agent or 'unknown'})
         if o.get('merged'):   # its branch pipeline deploys: watch confirms the commit live
             print(f"Next: bossy.py deploy watch -Env {to} -Started {r.get('name')}=<merge sha>")
         elif o.get('id') != 'manual':   # no CI run to poll: the schedule item takes this run's own clock

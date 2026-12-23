@@ -306,7 +306,7 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     assert (code, n) == (1, 0) and 'ended without a result' in o, o
     says['out'] = {'notStarted': True, 'note': 'no template'}
     word[0] = 'dec-3'
-    assert [go()[1], go()[1]] == [1, 1]
+    assert [go()[1], go(new=False)[1]] == [1, 1] and 'usedAt' not in jsonio.read_json(osp.join(paths.kit_path('decisions'), 'dec-3.json'))   # nothing started: the word is whole
     says.clear()
     real, reads = deploys._read_run, []
 
@@ -325,6 +325,12 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
         code, n, o = go()
     assert (code, n) == (1, 0) and 'intent changed' in o, o
     os.remove(rf)
+    says['out'], word[0] = {'note': 'timed out'}, 'dec-4'   # it may have gone out: its record clears the intent, never the word
+    assert go()[:2] == (1, 1)
+    os.remove(rf)
+    code, n, o = go(new=False)
+    assert (code, n) == (1, 0) and 'one word, one deploy' in o, o
+    says.clear()
     from _kit import net
     from _kit.proc import ExeResult
     tries, limits = [], []
