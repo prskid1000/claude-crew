@@ -148,8 +148,8 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     commit('two')
     assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0   # a fix after the review: a new commit part, the review its ancestor
     real, code = learny.proc.run_exe, [1]
-    cherry = ['']   # git cherry of the branch: the test kit may sit inside a real clone
-    fake = lambda exe, a=(), **k: types.SimpleNamespace(code=0, out=cherry[0], err='') if 'cherry' in a else (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else 'LAND BOARDED #1 b', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
+    head = ['']   # the branch in the main clone: the test kit may sit inside a real one
+    fake = lambda exe, a=(), **k: types.SimpleNamespace(code=0, out=head[0], err='') if '--verify' in a else (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else 'LAND BOARDED #1 b', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
     monkeypatch.setattr(learny.proc, 'run_exe', fake)
     monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: (learny.run_learny('ship', prep_run='learny-5', worker=True), os.getpid())[1])   # the job ends before its pid is recorded
     rc, tx = go('ship')
@@ -191,9 +191,11 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     n = []
     monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: (n.append(k.get('stdout')), done(*a, **k))[1])
     assert go('ship')[0] == 0 and n == [subprocess.DEVNULL]   # bounced: tested and boarded again, never the old line; the job's own pid on every OS
-    train['trains'], cherry[0] = [], '+ abc'
-    assert learny.bounced('kit/learny-5') == 'BOUNCED (no train result kept)'   # its row scrolled out of the train file
-    cherry[0] = ''
+    train['trains'], head[0], landed = [], 'abc', [False]   # its row scrolled out of the train file
+    monkeypatch.setattr(land_train, 'on_main', lambda e, *a, **k: landed[0])
+    assert learny.bounced('kit/learny-5') == 'BOUNCED (no train result kept)'
+    landed[0] = True
+    assert learny.bounced('kit/learny-5') is None   # landed, its commits rewritten by the train
     learny.part_write('learny-8', 'work', 'x', now={'next': 'commit', 'why': 'cut'}, place={'worktree': str(wt), 'branch': 'kit/learny-8'})
     os.utime(learny.state_file('learny-8'), (1, 1))
     assert learny.open_run('learny-9')['run'] == 'learny-8'   # commits without a commit part: gone on with

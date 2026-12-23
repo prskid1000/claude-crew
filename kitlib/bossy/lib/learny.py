@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-552 learny · L555-733 the issue ledger · L736-1016 the run record
+Sections: L21-552 learny · L555-733 the issue ledger · L736-1020 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -794,8 +794,9 @@ def bounced(branch):
         return None
     x = next((x for t in reversed(s.get('trains') or []) for x in t.get('branches') or [] if x.get('branch') == branch), {})
     if not x:   # the train file keeps its last 20 trains, hours only: ask git
-        out = proc.run_exe('git', ['-C', paths.KIT_DIR, 'cherry', 'origin/main', branch], timeout=60).out   # param-ok: hang bound
-        return 'BOUNCED (no train result kept)' if re.search(r'^\+', out or '', re.M) else None
+        root = land_train.main_root()
+        h = _s(proc.run_exe('git', ['-C', root, 'rev-parse', '-q', '--verify', f'refs/heads/{branch}'], timeout=60).out).strip()   # param-ok: hang bound
+        return 'BOUNCED (no train result kept)' if h and not land_train.on_main({'head': h}, root) else None
     return f"BOUNCED {_s(x.get('why'))}" if x.get('result') == 'BOUNCED' else None
 
 
@@ -839,7 +840,7 @@ def learny_part(run, part, wt, agent, session, items, file):
     old = jsonio.read_json(state_file(s['adopts'])) if s.get('adopts') else None
     owed = list(dict.fromkeys([x.strip() for x in items.split(',') if x.strip()] + s['owed'] + ((old or {}).get('owed') or [])))
     part_write(run, 'commit', sha, br, owed=owed, claim={'n': 1, 'agent': agent, 'session': session}, place=place,
-               now={'next': 'review', 'why': ''})
+               now={'next': 'review', 'why': ''}, effects=[])   # the old commit's job has its result
     if old:
         part_write(s['adopts'], now={'next': 'none', 'why': f'went on in {run}'}, owed=[], place={})
     print(f"PART commit {sha[:9]} {br}: {len(owed)} item(s)")
@@ -937,7 +938,10 @@ def learny_ship(run, worker=False):
                 _ship_marks(s, c['proof']['key'])
             print(s['now']['why'])
             return 0
-        s = part_write(run, effects=[], now={'next': 'ship', 'why': why})   # bounced: tested and boarded again
+        with locks.locked(state_file(run) + '.start'):   # a second caller never wipes the job the first one started
+            old, s = s['now'], jsonio.read_json(state_file(run)) or s
+            if s['now'] == old:
+                s = part_write(run, effects=[], now={'next': 'ship', 'why': why})   # bounced: tested and boarded again
     if not s['place'].get('worktree'):   # another run adopted the branch
         print(f"REFUSED learny ship: {_s(s['now'].get('why'))}: nothing left to ship here")
         return 1
