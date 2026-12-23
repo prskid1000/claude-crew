@@ -2,7 +2,7 @@
 // args (`.args.json`: devtools.py render writes it; unknown keys refused, badArgs): brief (required), agents[] (the spec's,
 //   no repos / services; migrationRange -> migrations, startAfter -> dependsOn / note; + kind, branch(es), debate), mode
 //   (feature | bugfix | resume), mandate, task, openQuestions, holdMerge, kitDir, label, debateModels, resume + config
-//   (bossy.py recover), complex, phases, learn (+ 'auto'), batch, runtimeDir, run, argsFile, steps (class b: + stepsDecision;
+//   (bossy.py start), complex, phases, learn (+ 'auto'), batch, runtimeDir, run, argsFile, steps (class b: + stepsDecision;
 //   c: refused), localWaiver
 // returns: outcome, { resumedDone } / { refused, batch | taskGaps, next } / { spikeOpen, next }
 const ARG0 = argsOf('pass the args object (workflows/buildy.js "args" comment), e.g. the content of briefy\'s <brief>.args.json')
@@ -35,7 +35,7 @@ const BLOCK = (mrs, problem, fix) => ({ mr: urls(mrs), file: '-', severity: 'blo
 const consumersOf = (id) => A.agents.filter((c) => DEPS[c.id].includes(id)).map((c) => c.id)
 const MODE = A.mode || 'feature'
 const RES = MODE === 'resume' && A.resume && typeof A.resume === 'object' ? A.resume : {}
-const DONE_STEPS = ['build', 'review', 'ci', 'merge', 'testing-doc', 'tracker']   // recover's per-area skip list (STEPS: the leaf values)
+const DONE_STEPS = ['build', 'review', 'ci', 'merge', 'testing-doc', 'tracker']   // bossy.py start's per-area skip list (STEPS: the leaf values)
 const skips = (a, s) => [].concat((RES[a.id] || {}).skip || []).includes(s)
 const allDone = (a) => DONE_STEPS.every((s) => skips(a, s))
 if (!['feature', 'bugfix', 'resume'].includes(MODE)) throw new Error(`args.mode '${MODE}' is not supported`)

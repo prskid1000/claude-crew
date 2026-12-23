@@ -39,7 +39,7 @@ def remove_wip_snapshot(d, br, why, tip=''):
     return f'wip: origin/wip/{br} deleted ({why})'
 
 
-# ---- loop: a task's recorded local loop (the merge gate and bossy recover read the same row)
+# ---- loop: a task's recorded local loop (the merge gate and bossy start read the same row)
 def newest_loop(task, tracked, folder=''):
     """The newest `-Step loop` row of any agent for the task, or for a task sharing a tracked MR with it (retro 1124); None: no loop recorded."""
     mrs = set((tracked.get(task) or {}).get('mrs') or [])

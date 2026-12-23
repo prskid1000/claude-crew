@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-574 record · L577-720 check ·
-  L723-778 verb"""
+Sections: L22-134 helpers · L137-225 ask · L228-306 list · L309-382 answer · L385-408 wait · L411-580 record · L583-726 check ·
+  L729-784 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -267,6 +267,9 @@ def _list(d, a):
         if moot:
             print(f"left out: {', '.join(o['id'] for o in moot)} (merge asks whose MRs are all merged or closed)", file=sys.stderr)
             al = [o for o in al if o not in moot]
+        for o in [o for o in al if o.get('units')]:
+            print(f"left out: {o['id']} (the crash ask: bossy.py start -Ask {o['id']} prints it)", file=sys.stderr)
+        al = [o for o in al if not o.get('units')]
         if a['json']:
             print(jsonio.dumps(decisions.ask_payload(al, a['max'])))
         else:
@@ -311,6 +314,9 @@ def _answer(d, a, crew):
         print(f'no decision {i}')
         return 1
     ans, by = a['answer'], a['by']
+    if o.get('units'):
+        print(f"REFUSED decide answer: {i} is the crash ask; bossy.py start -Ask {i} -Pick all | none | <numbers> records the answer and starts what he picked")
+        return 1
     if not ans:
         print('usage: decide answer -Id <id> -Answer "<words>" [-Supersedes <ids>] [-Link <plan url>] [-NoPublish]')
         return 2

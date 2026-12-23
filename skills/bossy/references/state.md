@@ -102,7 +102,7 @@ WARN in `work/docs`, `work/agents/<id>/` or loose in `work/`.
 | `wave-brief` | `devtools.py render wave-brief` | `work/briefs/*.md` | `md ^# (Wave brief\|Bugfix wave\|Contracts)` |
 | `bug-brief` | `bossy.py bugbrief` | `work/briefs/*.md` | `md ^# Bug-fix brief:` |
 | `buildy-args` | `bossy.py bugbrief` | `work/briefs/*args.json` | `json brief agents` |
-| `resume-brief` | `crafty.py checkpoint`, `bossy.py recover` | `work/briefs/*.md` | `md ^# Resume brief:` |
+| `resume-brief` | `crafty.py checkpoint`, `bossy.py start` | `work/briefs/*.md` | `md ^# Resume brief:` |
 | `handoff` | `crafty.py checkpoint -Brief` | `work/briefs/handoff-*.md` | `md ^# Resume brief:` |
 | `testing-goals` | `devtools.py cases render` | `work/docs/*-goals.md` | `md ^# Testing goals:` |
 | `testing-doc` | `devtools.py cases render` | `work/docs/*-human.md` | `md ^# Testing:` |

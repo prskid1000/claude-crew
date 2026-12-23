@@ -101,7 +101,7 @@ gap, a rule not as-written with no decision, an answered decision no `change` li
 ```
 
 ## Resume brief
-Rendered: `bossy.py recover` (crash) or the HANDOFF checkpoint (skills/crew/SKILL.md "Budget and handoff"; `-Next <step>`). The
+Rendered: `bossy.py start` (stop, crash) or the HANDOFF checkpoint (skills/crew/SKILL.md "Budget and handoff"; `-Next <step>`). The
 next agent joins with the same id + `-Resume` (TAKEOVER), `wt lease -Branch <b>` + `wt status`, reads the task and MRs;
 files changing under it: stop, report. `<run>.resume.md`: per area, done (skip) / missing (run) steps; an open MR's local loop as
 recorded for its head, else `not proven` (the loop runs).

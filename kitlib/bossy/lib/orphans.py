@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-263 work · L266-285 slot · L288-361 records · L364-407 flags · L410-442 status agents ·
-  L445-480 verb"""
+Sections: L30-134 helpers · L137-263 work · L266-285 slot · L288-361 records · L364-416 flags · L419-451 status agents ·
+  L454-489 verb"""
 import datetime, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -273,7 +273,7 @@ def orphan_slot(ls):
         tf = _g1(path, 'rev-parse', '--path-format=absolute', '--git-path', 'claude-target')
         tgt = ((jsonio.read_text(tf) or '').splitlines() or [''])[0].strip() if tf and osp.exists(tf) else re.sub(r'^origin/', '', _g1(repo, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'))
         m, rn = re.match(r'^([a-z]+)-', agent), osp.basename(repo.rstrip('\\/'))
-        save({'name': re.sub(r'\W+', '-', f"{ls.get('slot')}-{br}"), 'kind': 'pool slot', 'path': '', 'slot': path, 'repo': repo, 'branch': br, 'target': tgt,
+        save({'name': re.sub(r'\W+', '-', f"{ls.get('slot')}-{br}"), 'kind': 'pool slot', 'agent': agent, 'path': '', 'slot': path, 'repo': repo, 'branch': br, 'target': tgt,
               'files': [x[3:] for x in _g(path, 'status', '--porcelain')[1]], 'idleMin': int(float(ls.get('graceMin') or 0)), 'done': wip,
               'rescued': 'refused' not in wip, 'patch': '',
               'relaunch': format_agent(m.group(1) if m else 'devy', f'resume {agent}',
@@ -380,6 +380,12 @@ def supervise_prefetch_orphans(sw=None):
             sw.ran['orphans'] = round(time.time() - t0, 2)   # its learned cost and the calls log's sweep line
 
 
+def _agent_of(o):
+    """The agent whose work a record holds (an older pool slot record names it only in its relaunch line)."""
+    m = re.search(r'-Agent ([\w-]+)', str(o.get('relaunch') or ''))
+    return str(o.get('agent') or (m[1] if m else ''))
+
+
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):
     """Emit ACT ORPHAN flags for every open orphan record during supervise sweep (an auto-fix sweep's scan runs detached)."""
     kit, at = kit or paths.KIT_DIR, at or util.now()
@@ -390,16 +396,19 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     dropped = []
     recs = orphan_records(kit, dropped)
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
+    from bossy.lib import crash
     for o in recs:
+        wait = crash.held(_agent_of(o))
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
-        out.append({'level': 'ACT', 'what': f"ORPHAN: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
-                    'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{o.get('relaunch')} (record {o['file']})"})
+        out.append({'level': 'WATCH' if wait else 'ACT', 'what': f"ORPHAN: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
+                    'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': wait or f"{o.get('relaunch')} (record {o['file']})"})
     return out
 
 
 def health_lines_orphans(kit=None):
     """Emit SessionStart orphan reminder lines so abandoned work is noticed across sessions."""
-    n = orphan_records(kit)
+    from bossy.lib import crash
+    n = [o for o in orphan_records(kit) if not crash.held(_agent_of(o))]
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])

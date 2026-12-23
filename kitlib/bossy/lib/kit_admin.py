@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-616 impact gate ·
-  L619-703 prepush · L706-743 land · L746-864 weekly tests · L867-894 state lint · L897-955 precommit · L958-1167 health verb ·
-  L1170-1189 moved"""
+  L619-703 prepush · L706-743 land · L746-864 weekly tests · L867-894 state lint · L897-955 precommit · L958-1170 health verb ·
+  L1173-1192 moved"""
 import ast, datetime, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
@@ -1088,28 +1088,31 @@ def health(*, flow=False, fetch=False, checks=False):
     msgs = _health_kit_lines(kit)
     stopped = []
     if not isinstance(hook, dict) or hook.get('source') != 'compact':
-        from bossy.lib import board, launch
+        from bossy.lib import board, crash, launch
         crashed = board.set_crashed()   # crash or power loss: a gone process -> crashed
         closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
         if closed:
             msgs.append(f'closed {len(closed)} finished run record(s) nobody closed')
-        for s in [s for s in launch.stopped_runs(hours=24) if not s.get('paused')]:   # param-ok: start -All's 24 h window
+        for s in [s for s in launch.stopped_runs(hours=168) if not s.get('paused')]:   # param-ok: start's window
+            at = launch.last_life(s)   # when it was cut, not when somebody noticed
             for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
                 try:
-                    util.update_entry(x, lambda j: None if j.get('crashed') else {**j, 'crashed': paths.kit_stamp()})
+                    util.update_entry(x, lambda j: None if j.get('crashed') else {**j, 'crashed': at})
                 except Exception:
                     pass
-        listed = launch.list_lines(hours=24, brief=True)   # start -All's window; param-ok: 24 h
+        listed = launch.list_lines(hours=168, brief=True)   # param-ok: start's window
         owned = [x for x in listed if x.startswith('owned by ')]
         stopped = [x for x in listed if not x.startswith('owned by ')]
         if owned:
-            msgs.append(f"runs of other live sessions: {len(owned)} ({'; '.join(owned)}): no start or recover here")
+            msgs.append(f"runs of other live sessions: {len(owned)} ({'; '.join(owned)}): no start here")
         if stopped:
             orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py')
             cr = f'; {len(crashed)} board agent(s) marked crashed' if crashed else ''
-            msgs.append(f"unfinished runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Start none yet: ask the owner ONCE which go on (one question, options: All first, then each run), "
-                        f"then python -X utf8 '{orch}' start -Run <run> per pick, -All for every one (bossy E3); "
+            msgs.append(f"unfinished runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Only the owner's word starts one: python -X utf8 '{orch}' start -List (bossy E3); "
                         'finished ones: bossy.py launch -Done -RunId <id>.')
+        ask = crash.lines()
+        msgs += ask
+        stopped += ask
     if with_py:
         try:
             from bossy.lib import supervise_report

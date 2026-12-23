@@ -1,7 +1,7 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19-28 time · L31-59 files · L62-85 params · L88-173 tasks"""
+Sections: L19-28 time · L31-59 files · L62-90 params · L93-178 tasks"""
 import datetime, json, os, re, sys
 import os.path as osp
 
@@ -79,6 +79,11 @@ def active_pause(run, agent=''):
 def checkpoint(agent, run=''):
     """Read latest checkpoint JSON for agent/run, or None."""
     return jsonio.read_json(paths.checkpoint_file(agent, run))
+
+
+def area_checkpoint(area, runs):
+    """The checkpoint of a workflow area in one of these runs: its devy joins as devy-<area> (buildy RID)."""
+    return next((c for r in runs for a in (f'devy-{area}', area) if (c := checkpoint(a, str(r))) and c.get('run') in runs), None) or {}
 
 
 def resume_brief_file(agent, run=''):

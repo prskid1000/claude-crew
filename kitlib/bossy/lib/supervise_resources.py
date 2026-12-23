@@ -1,7 +1,7 @@
 """Supervise resources: the machine's shared resources for bossy.py: helpers the split modules share (time, params, kit
 commands, process snapshot, gate ledger), the land queue, reap checks, repeated build failures, the file cache flush
 (gate.cacheFlush), lease rows and the browser sweep, the dashboard data (write_supervise_html), seats and leases in board show
-and recover, the kit origin's branch protection.
+and start -List, the kit origin's branch protection.
 Hooks (bossy.lib.hooks) take keywords: auto_fix, sw (bossy.lib.supervise.Sweep: now epoch, state, board_active, deadline), quiet.
 They return lines and flag dicts. Re-exported here (_MOVED): the resource flags (supervise_flags), background shells
 (supervise_shells), release and cleanup (release_cleanup), pause and launch releases (pause), the page HTML (dash_page);
@@ -664,7 +664,7 @@ def _params_rows():
     return out
 
 
-# ---- lines: board show and recover
+# ---- lines: board show and start -List
 def board_lines_resources():
     """Format active QA seats, kit test slots and local-env leases for board show."""
     from _kit import test_slots
@@ -689,7 +689,7 @@ def local_env_status():
     return v if isinstance(v, list) else [v] if isinstance(v, dict) else []
 
 
-def recover_lines_resources():
+def lease_lines_resources():
     """Report env and phone leases whose holder process is no longer live."""
     out = []
     for ev in local_env_status():

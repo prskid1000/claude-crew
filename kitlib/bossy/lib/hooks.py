@@ -12,8 +12,8 @@ HOOKS = {
     'board_lines': [            # extra lines after board beat
         'bossy.lib.supervise_resources:board_lines_resources',
     ],
-    'recover_lines': [
-        'bossy.lib.supervise_resources:recover_lines_resources',
+    'lease_lines': [
+        'bossy.lib.supervise_resources:lease_lines_resources',
     ],
     'close_finished_runs': [
         'bossy.lib.stop:close_finished_runs',

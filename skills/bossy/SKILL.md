@@ -28,7 +28,7 @@ deployBatch?, decisions?, retroDue }`. Who called what: `bossy.py audit -Run <id
 never journals. Tunables learn live: never a fixed cap or `maxMinutes`.
 
 0. `kitbag.py note inject --role bossy`; facts: the brief, run.json, notes, the repo's CLAUDE.md. Several coordinator sessions:
-   `recover` acts on your runs (`-Takeover`: all); a task another run works on is refused.
+   a task another run works on is refused.
 1. **Scope:** group by area (disjoint screens / packages per agent), not item count; the local env per repo. **Whose work:**
    only `tracker.owner`'s tasks / MRs (others': drop, ack; another's report: read-only triage, ask before fixing); a new
    task's assignee = the asker.
@@ -60,14 +60,14 @@ tracker create -Spec`, never free text.
   lists?, tasks?, exclude? }, target, kitDir, mandate }` (Prepare = lead.md L1 Selection; `target`: an env or a `qa.targets`
   group) or `{ runDir, kitDir }` (lead.md "testy.js args") -> `launch` -> E1. Its log lists the tasks left out.
 - Results: pokey SKILL.md "Result rule" (failedTesting, [Bug]: E6); a local-env item still NOT_TESTED -> ENV-FIX (E4), then
-  held, never failedTesting; unpublished -> `pokey.py finalize` (`bossy.py recover`).
+  held, never failedTesting; unpublished -> `pokey.py finalize` (`bossy.py start -List`).
 
 ## Events (check this table whenever something happens)
 | # | Event | Action |
 |---|---|---|
 | E1 | Workflow/agent launched or active runs found, no heartbeat runs, no health line `heartbeat held by` | ONE recurring durable cron: CronList first; none -> the `CronCreate` health prints, nothing runs -> CronDelete; every `supervise.heartbeatMinutes` runs `bossy.py supervise`, prompt = stderr `HEARTBEAT_PROMPT=` word for word (`unchanged`: `-Brief -Full`). No session: `bossy.py heartbeat install` (OS timer); Claude Code: + one background `bossy.py wake wait -MaxMinutes 55` (WAKE lines: relay each, asks -> E4 at once; rerun on exit) |
 | E2 | supervise prints ACT / WATCH | do each printed action (WATCH too), no ask; reply per `ACCOUNT FOR` group: done / held (why, until) / needs you. Stale board rows: cross-check; errors: 5xx / startup / connection act, QA 4xx ignore; setup-data build failure -> `datay` kind fixture. Owner: real decisions only (E4); healthy agents: leave. Answered or false: `supervise -Ack '<flag or cell text>' -Reason '<why>'` (24 h). 2+ rounds or context waste: root fix (`param`, config; script: `kitty`) |
-| E3 | The owner says stop or start, or agents / a workflow ended early (crash, limits, restart, power loss) | stop: `bossy.py stop -Task <id>` / `-Run <run>` / `-All`, then TaskStop what it names (`-All`: the heartbeat too). Only the owner's word starts it: `bossy.py start` with the same flag, then run the lines it prints; then E1. After a crash: `start -List`, ask ONCE which go on (All first), start none before the answer. A run you drop: `launch -Done -RunId <id>` |
+| E3 | The owner says stop or start, or agents / a workflow ended early (crash, limits, restart, power loss) | stop: `bossy.py stop -Task <id>` / `-Run <run>` / `-All`, then TaskStop what it names (`-All`: the heartbeat too). Only the owner's word starts it: `bossy.py start` with the same flag, then run the lines it prints; then E1. After a crash (health line CRASH): put the questions of `start -Ask <id>` to him, start none before the answer, then `start -Ask <id> -Pick ..` and run the lines it prints. All done and left work: `start -List`. A run you drop: `launch -Done -RunId <id>` |
 | E4 | DECISION <id> (supervise, decisions, debates) · ENV-FIX <id> (local-env fix for kitty/coordinator; `envFixes`) | Ask about testing, deploying or a task's state: first `pokey.py deployed -Mrs <MRs>` + `crafty.py tracker view <id>`, both in the ask; all live and in test: no ask, route (R8). Blocking: the one question-tool call its flag names; FYI: numbered (`decide list -Fyi`), owner answers "1 A, 2 B"; then `decide answer -Id <id> -Answer '<choice>'` each; debate: its table first; close ask (every subtask closed): `A` closes the parent. ENV-FIX: you or `kitty` (kind env; shared DB: `datay` kind localdb) fix it, then `decide answer -Id <id> -By kitty -Answer 'done: <what>'`; never ask the owner. Held after cycles: fix + `pokey.py retest` |
 | E5 | A person's `deploy <env>`, supervise DEPLOY ASK or AUTO DEPLOY DUE | at once, no ask: one `opsy` per env (kind deploy, the `decide record` id of the word or the DEPLOY ASK pick; deploys.md); its `watch` -> E15; in test: testers or /testy; a word revoked: `decide withdraw -Id <id>` |
 | E6 | failedTesting / new [Bug] tasks; LEFT-OUT, IN TEST UNTESTED: its fix at once, then /testy | `bossy.py bugbrief -Tasks <id>:B-<code>,... -Run <name> -Repos <r>` (ONE args file; per task `-Task -Agent [-Only -Skip]`), then ONE /buildy `mode: 'bugfix'` (reproduce first; retest: an "<env> run" section); fixed elsewhere: `track route -From <id> -To <task or run>`; unlinked: `-Ack` with a decision id or MR (2 h) |

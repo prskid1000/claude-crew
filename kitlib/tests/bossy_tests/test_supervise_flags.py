@@ -308,10 +308,10 @@ def test_stop_learn_signals_findings_once_per_run(kit_env, monkeypatch, tmp_path
     monkeypatch.setattr(status, 'workflow_dirs', lambda: [str(wf)])
     monkeypatch.setattr(log, 'write_log', lambda *a, **k: got.append(a[2]))
     monkeypatch.setattr(stop, 'run_cmd', lambda *a, **k: '')
-    from bossy.lib import launch, recover
-    for mod, fn in ((launch, 'stopped_runs'), (launch, 'resolve_run_id'), (recover, 'set_launch_field'), (recover, 'wt_state')):
+    from bossy.lib import launch, start
+    for mod, fn in ((launch, 'stopped_runs'), (launch, 'resolve_run_id'), (start, 'set_launch_field'), (start, 'wt_state')):
         monkeypatch.setattr(mod, fn, lambda *a, **k: None)
-    sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'recover')
+    sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'start')
     assert any(g['kind'] == 'defect-missed' for g in got)
     n, rec2 = len(got), tmp_path / 'rec2.json'
     rec2.write_text('{}', encoding='utf-8')
