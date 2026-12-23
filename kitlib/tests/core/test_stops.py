@@ -133,6 +133,24 @@ def test_a_stop_holds_deploys_docs_and_pushes_of_its_work(crew, monkeypatch):
     assert r.code == 1 and s['id'] in r.err
 
 
+def test_a_stop_holds_the_mrs_a_deploy_merge_or_pick_carries(crew, monkeypatch, capsys):
+    from bossy.lib import deploy_merge as dm
+    monkeypatch.setenv('KIT_RUN', 'opsy-1')   # named, so only the MRs tie it to the stopped task
+    s = stops.add_stop('task', 'abc12345')
+    for verb in (dm.deploy_merge, dm.deploy_pick):   # refused before the checkout is read or the word is used
+        assert verb(repo='no-such-checkout', to='stg', mrs=['web!8', 'web!7']) == 1 and s['id'] in capsys.readouterr().out
+    ran = []
+
+    @stops.carries_mrs('ship')
+    def ship(*, mrs=None):
+        ran.append('begun')
+        stops.add_stop('task', 'def67890')   # it comes while the verb waits for green
+        adapters.invoke('git-host', 'fk', 'mr.merge', {'repo': 'web', 'n': '99'})   # the deploy MR: no task of its own
+        ran.append('merged')
+    assert ship(mrs=['web!8']) == 1 and ran == ['begun'] and 'STOPPED: git-host mr.merge' in capsys.readouterr().out
+    assert not stops._MRS
+
+
 @pytest.mark.parametrize('damage', ['nul', 'gone'])
 def test_a_broken_stop_file_stops_everything_until_start_all(fake, damage):
     a = stops.add_stop('task', 'T1')

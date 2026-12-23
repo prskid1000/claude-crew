@@ -63,9 +63,9 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `last-retro` | `bossy.py learny done` | `text v0` | keep |
 | `retro-ledger` | `learny`, `learn` | `jsonl v0: id src sig status + n w first last again retro verdict judgedAt ref jn` | `logs.keepDays` |
 | `last-kitty-audit` | `kitbag.py audit stamp` | `text v0` | keep |
-| `stops` | `_kit.stops` (`write_safe`) | `json v1: stops + last hash` | keep |
+| `stops` | `_kit.stops` | `json v1: stops + last hash` | keep |
 | `acting` | `_kit.stops` | `dir v0: what pid` | its call |
-| `pauses` | none (legacy) | `dir v1: at run state` | keep |
+| `pauses` | none | `dir v1: at run state` | keep |
 | `programs` | `bossy.py program` | `dir v1: updated` | keep |
 | `browser-ports` | `lib/browser.py` | `json v0` | keep |
 | `owner-apps` | `bossy.py supervise` | `json v0` | keep |

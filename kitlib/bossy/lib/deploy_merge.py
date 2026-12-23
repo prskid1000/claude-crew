@@ -6,10 +6,10 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-201 helpers · L204-485 merge · L488-596 mr · L599-695 pick · L698-744 resume"""
+Sections: L19-201 helpers · L204-486 merge · L489-597 mr · L600-697 pick · L700-746 resume"""
 import glob, os.path as osp, re, time
 
-from _kit import cli, config, host as khost, jsonio, log, markdown, paths
+from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
 from bossy.lib import util
 
 # detailed_merge_status while the host still computes mergeability (GitLab, GitHub 'unknown', Azure 'queued' / 'notSet')
@@ -245,6 +245,7 @@ def _target(repo, to, branch, from_, verb='deploy merge'):
     return rc, dep, from_
 
 
+@stops.carries_mrs('deploy merge')
 def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=False, mr=False, mrs: list = None, decision='',
                  wait_minutes: int = None, history: int = 300, agent='', prose_ok='', picks: dict = None):
     """Merge feature branch or cherry-pick commit into deploy target branch cleanly (handling MRs and decision pins); picks: {pick MR ref: its source MR refs} (deploy pick)."""
@@ -608,6 +609,7 @@ def _pick_commits(repo, g):
     return util.git('rev-list', '--reverse', '--no-merges', f'{base}..{tip}', cwd=repo).out.split() if base and tip else []
 
 
+@stops.carries_mrs('deploy pick')
 def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wait_minutes: int = None):
     """deploy pick: main-line MRs cherry-picked onto the env's deploy branch (merge-tree + commit-tree: no worktree), pushed as
     <prefix><env>-pick-<iids>, the MR into the deploy branch opened (or resumed), then merged by deploy_merge's cherry-pick path."""

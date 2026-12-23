@@ -1,8 +1,8 @@
 """Stops (.state/stops.json): the owner's stop words, and the one answer to "may this unit act?" before every write outside the machine.
 acting() leaves its mark, then reads the stops; a stop is written, then the marks are read: one of the two always sees the other.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Stopped = a stop covers the unit: do nothing.
-Sections: L16-95 stops · L98-162 units · L165-211 act"""
-import contextlib, glob, itertools, json, os, os.path as osp, re
+Sections: L17-96 stops · L99-163 units · L166-235 act"""
+import contextlib, functools, glob, itertools, json, os, os.path as osp, re
 
 from . import log, proc
 from .jsonio import read_json, read_safe, read_state, read_tracking, write_safe
@@ -11,6 +11,7 @@ from .paths import kit_path, kit_stamp, main_clone
 
 BROKEN = 'broken'   # the id of the stop a broken file stands for
 _SEQ = itertools.count()
+_MRS = []   # the MRs the running deploy carries (carries_mrs)
 
 
 # ---- stops: the owner's words, one file for the machine (a kit worktree reads the main clone's)
@@ -170,6 +171,8 @@ def _marks():
 @contextlib.contextmanager
 def acting(what, **who):
     """with acting('push x', branch=..): Stopped when a stop covers the unit, else the write may go. While it runs `stop` sees it (in_flight)."""
+    if _MRS:
+        who['mrs'] = [*(who.get('mrs') or []), *_MRS]
     h = proc.holder()
     f = osp.join(_marks(), f'{os.getpid()}-{next(_SEQ)}.json')
     with open(f, 'w', encoding='utf-8') as fh:   # before the read: a stop written from here on sees this mark
@@ -182,6 +185,27 @@ def acting(what, **who):
     finally:
         with contextlib.suppress(OSError):
             os.remove(f)
+
+
+def carries_mrs(what):
+    """Decorator of a verb(mrs=[..]) that ships MRs on a shared branch or tag: a stop that covers one of them refuses it before it begins (its
+    deploy word stays unused) and at each write inside -> 1, the refusal printed."""
+    def wrap(f):
+        @functools.wraps(f)
+        def g(**kw):
+            n = len(_MRS)
+            _MRS.extend(str(x) for x in kw.get('mrs') or [])
+            try:
+                if s := stop_for(mrs=list(_MRS)):
+                    raise Stopped(refusal(s, what))
+                return f(**kw)
+            except Stopped as e:
+                print(e)
+                return 1
+            finally:
+                del _MRS[n:]
+        return g
+    return wrap
 
 
 def in_flight(s):
