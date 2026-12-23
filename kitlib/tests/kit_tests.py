@@ -161,6 +161,17 @@ def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, ba
     return args
 
 
+def end_children():
+    """Ends all this run started and left (a child of a test whose parent is gone too); the shared test mysqld (no mark) stays for the other runs."""
+    import psutil
+    from _kit import proc, test_slots
+    for pid in test_slots.runner_children({'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid())}):
+        with contextlib.suppress(psutil.Error, OSError):
+            p = psutil.Process(pid)
+            if not (p.name().lower().startswith('mysqld') and test_slots.RUN_ENV not in p.environ()):
+                p.kill()
+
+
 def run_pytest(args, out, beat=30, **kw):
     """pytest with a progress line every `beat` s (lesson 2026-12-05: a 45 min run printed nothing); its stdout / stderr kept whole."""
     import threading, types
@@ -186,10 +197,12 @@ def run_pytest(args, out, beat=30, **kw):
         else:
             raise TimeoutError('pytest ran past 6 h: killed (hung)')
     except BaseException:   # Ctrl-C, a hung run: pytest never outlives its slots
-        proc.kill_tree(p.pid)
+        p.kill()
+        end_children()
         p.wait(30)
         raise
     finally:
+        end_children()   # before its slots are freed
         proc.children_end_with_me(False)
     for t in rd:
         t.join(10)

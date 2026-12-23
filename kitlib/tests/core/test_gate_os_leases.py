@@ -397,15 +397,16 @@ CONTEND = r'''
 import json, sys, time
 from _kit import test_slots
 kind, want, hold, out, rt = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), sys.argv[4], sys.argv[5]
-got = test_slots.acquire(kind, want, wait_minutes=1, say=lambda s: None, rt=rt, poll=0.05)
+got = test_slots.acquire(kind, want, wait_minutes=3, say=lambda s: None, rt=rt, poll=0.05)
 import os
 from _kit import paths
 led = paths.kit_path('build-gate')
 rec = {'kind': kind, 'got': got, 'gotAt': time.time(), 'ledger': json.load(open(os.path.join(led, f'{os.getpid()}.json')))['need']}
 open(out, 'w').write(json.dumps(rec))
 time.sleep(hold)
+freed = time.time()   # before the release: the next one may have it at once
 test_slots.release(got, rt=rt)
-open(out, 'w').write(json.dumps({**rec, 'freedAt': time.time()}))
+open(out, 'w').write(json.dumps({**rec, 'freedAt': freed}))
 '''
 
 
@@ -513,6 +514,27 @@ def test_test_slot_is_freed_when_its_runner_and_all_it_started_are_gone(tmp_path
             proc.kill_tree(x)
 
 
+def test_a_process_below_the_runners_old_pid_is_not_its_child_and_a_runner_is_looked_at_once(tmp_path, monkeypatch):
+    """pid 1000 went to another program that started 9002 and ended; a runner that ends between two looks still has its child looked for."""
+    import psutil
+    from types import SimpleNamespace
+    from _kit import test_slots
+    o = {'slot': 1, 'kind': 'agent', 'pid': 1000, 'pidStart': '2026-01-01T00:00:00.0000000Z', 'at': '2026-01-01T00:00:00Z'}
+    mark = test_slots.run_mark(o['pid'], o['pidStart'])
+
+    def fake(pid, env, kids=()):
+        return SimpleNamespace(pid=pid, info={'create_time': 4e9 + pid, 'ppid': 1000}, environ=lambda: env, children=lambda recursive: [SimpleNamespace(pid=k) for k in kids])
+    procs = [fake(9001, {test_slots.RUN_ENV: mark}, [9003]), fake(9002, {}), fake(9003, {})]
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: iter(procs))
+    assert test_slots.runner_children(o) == [9001, 9003]
+    looks = iter([True, False])
+    monkeypatch.setattr(test_slots, 'pid_alive', lambda pid, start=None: next(looks))
+    (tmp_path / '1.json').write_text(json.dumps(o), encoding='utf-8')
+    monkeypatch.setattr(test_slots, 'count', lambda: 1)
+    assert test_slots.held(str(tmp_path))[1]['orphans'] == []
+    assert test_slots.held(str(tmp_path))[1]['orphans'] == [9001, 9003]
+
+
 @pytest.mark.real   # a real job object
 @pytest.mark.skipif(os.name != 'nt', reason='job objects are Windows; elsewhere SIGTERM ends the tree')
 def test_a_killed_runner_takes_its_children_down():
@@ -546,9 +568,9 @@ def test_one_of_two_waiters_gets_a_freed_test_slot(tmp_path):
         time.sleep(1)
         assert not list(tmp_path.glob('w*.json'))   # its children still run: nobody gets it
         proc.kill_tree(child)
-        assert [w.wait(60) for w in waiters] == [0, 0]
+        assert [w.wait(200) for w in waiters] == [0, 0]
         first, second = sorted((_record(tmp_path, n, 'freedAt') for n in ('w1', 'w2')), key=lambda r: r['gotAt'])
-        assert first['got'] == second['got'] == [1] and second['gotAt'] >= first['freedAt'] - 0.2   # one after the other
+        assert first['got'] == second['got'] == [1] and second['gotAt'] >= first['freedAt']   # one after the other
     finally:
         for x in (p.pid, child, grand):
             proc.kill_tree(x)

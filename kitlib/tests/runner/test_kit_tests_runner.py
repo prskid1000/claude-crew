@@ -224,6 +224,52 @@ def test_tested_hint_names_a_head_already_green(kt, monkeypatch):
     assert kt.tested_hint('s1', 'kit/x', ['a', 'c'], True) == kt.tested_hint('s1', 'kit/x', ['a'], False) == kt.tested_hint('s2', 'kit/x', ['a'], True) == ''
 
 
+def test_the_run_mark_is_the_lease_and_reaches_a_test_child(tmp_path, monkeypatch):
+    from _kit import leases, proc, test_slots
+    lease, mark = leases.new_lease('t', pid=os.getpid()), test_slots.run_mark(os.getpid(), proc.pid_start(os.getpid()))
+    assert mark == test_slots.run_mark(lease['pid'], lease['pidStart'])
+    monkeypatch.setenv(test_slots.RUN_ENV, mark)
+    assert clean_env(str(tmp_path / 'h'))[test_slots.RUN_ENV] == mark
+
+
+@pytest.mark.real   # real processes: a stopped run and what a test left
+def test_a_run_ends_what_it_started_before_its_slots_are_freed(kt, monkeypatch):
+    """A child whose parent has ended is ended too, on a normal end and on a stop; the shared mysqld is spared (end_children)."""
+    from _kit import proc, test_slots
+    env = {**os.environ, test_slots.RUN_ENV: test_slots.run_mark(os.getpid(), proc.pid_start(os.getpid()))}
+    left = 'import subprocess, sys; print(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid, flush=True)'
+    monkeypatch.setattr(proc, 'children_end_with_me', lambda on=True: True)   # this worker joins no job
+    r = kt.run_pytest([sys.executable, '-c', left], lambda s: None, env=env)
+    assert r.returncode == 0 and not proc.pid_alive(int(r.stdout))
+    seen = []
+
+    def stop(line):   # the first progress line: Ctrl-C
+        seen.extend(test_slots.runner_children({'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid())}))
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        kt.run_pytest([sys.executable, '-c', left + '; import time; time.sleep(60)'], stop, beat=2, env=env)
+    assert len(seen) >= 2 and not [p for p in seen if proc.pid_alive(p)]
+
+
+@pytest.mark.real
+@pytest.mark.skipif(os.name == 'nt', reason='Windows: a kill, see test_a_killed_runner_takes_its_children_down')
+def test_sigterm_ends_the_pytest_tree(mini_kit, tmp_path):
+    import signal
+    from _kit import proc, test_slots
+    slow = Path(mini_kit, 'kitlib', 'tests', 'crafty', 'test_slow_stop.py')
+    slow.write_text('import time\n\n\ndef test_s():\n    time.sleep(60)\n', encoding='utf-8')
+    p = subprocess.Popen([sys.executable, '-X', 'utf8', osp.join(mini_kit, 'kitlib', 'tests', 'kit_tests.py'), '--area', 'slow-stop'], cwd=mini_kit,
+                         env=clean_env(str(tmp_path / 'home'), {'KIT_TESTS_WORKERS': '0'}), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    lease, end = {'pid': p.pid, 'pidStart': proc.pid_start(p.pid)}, time.time() + 60
+    while not test_slots.runner_children(lease) and time.time() < end:
+        time.sleep(0.2)
+    kids = test_slots.runner_children(lease)
+    p.send_signal(signal.SIGTERM)
+    p.wait(60)
+    slow.unlink()
+    assert kids and not [k for k in kids if proc.pid_alive(k)]
+
+
 def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatch):
     from _kit import paths
     monkeypatch.setattr(paths, 'kit_path', lambda name, create=False, kit=None: str(tmp_path / '.runtime' / name))   # never the caller's runtime
@@ -432,7 +478,7 @@ def mini_kit(tmp_path_factory):
         shutil.copyfile(osp.join(SRC, rel), base / rel)
     shutil.copytree(osp.join(SRC, 'kitlib', '_kit'), base / 'kitlib' / '_kit', ignore=shutil.ignore_patterns('__pycache__'))
     (base / 'kitlib' / 'tests' / 'crafty').mkdir()
-    (base / 'kitlib' / 'tests' / 'crafty' / 'test_g.py').write_text('def test_ok():\n    assert True\n', encoding='utf-8')
+    (base / 'kitlib' / 'tests' / 'crafty' / 'test_g.py').write_text('import os\n\n\ndef test_ok():\n    assert os.environ["KIT_TESTS_RUN"].startswith(os.environ["KIT_TESTS_RUNNER"] + "|")\n', encoding='utf-8')
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_c.py').write_text('def test_boom():\n    assert False, "boom"\n', encoding='utf-8')
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_m.py').write_text('import pathlib\n\n\ndef test_edits():\n    pathlib.Path(__file__).with_name("m.txt").write_text("x")\n', encoding='utf-8')   # an edit mid-run
     for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base']):
