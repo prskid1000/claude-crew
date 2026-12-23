@@ -75,7 +75,7 @@ REF = rf'https?://\S+?/{host.MR_SEG_RX}/\d+|[\w./-]*!\d+'   # the refs deploy_wo
 SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
 
 
-CHANGE = r'Change (?P<kv>[\w.:-]+=[^\s<>]*) on (?P<env>\S+) now\?'   # the kit's question for one env option
+CHANGE = r'Change (?P<kv>[\w./:-]+=[^\r\n<>]*?) on (?P<env>\S+) now\?'   # the kit's question for one env option
 
 
 def change_word(rec):
@@ -184,7 +184,7 @@ def deploy_word_kind(rec):
     if own or is_go(answer, gate, str(rec.get('item') or '')):
         from crafty.lib import process_gates
         its = [*process_gates.rec_list(rec)['refs'], *_ls(rec.get('mrs'))]
-        if its and [x for x in re.findall(REF, answer_text(answer)) if not process_gates.deploy_pin_covers({'mrs': its}, x) and not (x[0] == '!' and [y for y in its if str(y).endswith(x)])] and not re.search(r'(?i)\b(include|also|plus|add|and)\b', a):
+        if its and [x for x in re.findall(REF, answer_text(answer)) if not process_gates.deploy_pin_covers({'mrs': its}, x) and not (x[0] == '!' and [y for y in its if str(y).endswith(x)])] and not re.search(r'(?i)\b(include|also|plus|add)\b', a):
             return 'unclear'   # 'yes, svc!9' to a question about svc!5: a slip, or another MR
         return 'yes' if asked_fixed(rec) or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'
     if proceed_word(a, rec.get('question')):   # 'no problem, go': no refusal, but no plain yes
@@ -275,7 +275,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     words = {}
     dl = list(log.read_log(['decisions-log'], now - datetime.timedelta(days=wd)))   # a generator: two passes below
     gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
-    rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone and not change_word(d)]
+    rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone and not (change_word(d) and deploy_word_kind(d) == 'yes')]   # a no to one holds, as decide check says
     from bossy.lib.decide import confirm_ask
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):

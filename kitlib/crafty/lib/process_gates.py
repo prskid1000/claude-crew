@@ -2,7 +2,7 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-855 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-859 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -517,7 +517,7 @@ def deploy_word_pin(d):
             said += refs(cl[:ng.start()])
             out += refs(cl[ng.start():])
     said = [next((y for y in inn if x.startswith('!') and y.endswith(x)), x) for x in said]   # a bare !5: the svc!5 asked about
-    narrow = said and (re.search(r'(?i)\b(only|just)\b', ans) or all(deploy_pin_covers({'mrs': inn}, x) for x in said))
+    narrow = said and (re.search(r'(?i)\b(only|just)\b', ans) or any(deploy_pin_covers({'mrs': inn}, x) for x in said))
     inn = said if narrow else inn + said   # 'yes, svc!5' to 'Deploy svc-prod now: svc!5, svc!6?': the MRs the answer names are all it covers
     pd = bool(sha or inn or out)
     full = (not pd and bool(re.search(r'(?i)^\W*(yes\W+)?(deploy\s+\S+\s+)?full\W*$|\bfull\s+deploy', ans))
@@ -671,15 +671,19 @@ def deploy_left_out(decision, envs):
     An unclear word a start used served its deploy: only what its answer names, or its question excludes, still stays out."""
     from _kit import decisions
     from bossy.lib.decide import word_kind
+    from bossy.lib.deploy_supervise import FILLER, GO, GO_VERBS, REF
     recs = word_answers(decisions.records(), 'deploy', decision)
     if decision and not [r for r in recs if str(r.get('id')).lower() == str(decision).lower()]:   # decide check refuses it
         return []
     every = [d.get('target') for r in config.repos() for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('target')]
 
     def on(r, e, k):   # an answer that names other targets only says nothing about e
-        t = [t for t in every if any(deploy_covers(x, t) for x in rec_list(r)['list'])] or \
-            [t for t in every if k == 'yes' and re.search(rf'(?i)(?<![\w-]){re.escape(str(t))}(?![\w-])', str(r.get('question') or ''))]   # a yes to 'Deploy svc!5 to svc-test?' lifts nothing on svc-prod; a no holds on both
-        return e in t or not t
+        t = [t for t in every if any(deploy_covers(x, t) for x in rec_list(r)['list'])]
+        if t or k != 'yes':   # a no holds on every env
+            return e in t or not t
+        # what a yes to one MR lifts: 'Deploy svc!5 to staging?' says where; a word that is no env, repo or plain deploy word may be a place or a condition: lifts nothing
+        place = [w for w in re.findall(r"[\w'-]+", re.sub(REF, ' ', str(r.get('question') or '')).lower()) if not re.fullmatch(f"{GO}|{GO_VERBS['deploy']}|{FILLER}", w) and not config.repo_row(w)]
+        return not place or all(any(deploy_covers(w, y) for y in every) for w in place) and any(deploy_covers(w, e) for w in place)
 
     def named(r, k):
         pin = deploy_word_pin(r)   # its text and -Mrs

@@ -644,7 +644,7 @@ def _record(d, a, crew):
     elif g in WORD_GATES and word_kind(o) == 'unclear':
         _confirm(o)
     else:
-        print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
+        print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{f" -Commit {o['commit']}" if o['commit'] else ''}{CONSUMERS.get(g, '')}")
     _pub(task, bool(a['task']), a['no_publish'], a['link'])
     return 0
 

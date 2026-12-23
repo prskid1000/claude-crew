@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-102 deployed-env · L104-176 large-writes · L178-275 secrets · L278-1447 private files ·
-  L1450-1485 full-tests"""
+Sections: L19-28 helpers · L31-113 deployed-env · L115-187 large-writes · L189-286 secrets · L289-1458 private files ·
+  L1461-1496 full-tests"""
 import os
 import re
 import shlex
@@ -34,7 +34,7 @@ _ENV_TGT = re.compile(r'--(?:environment-name|cluster|function-name|service|name
 _ENV_DEC = re.compile(r'\bKIT_DECISION\s*=\s*[\'"]?(?P<d>dec(?:-[a-z0-9]+)*|d-\d{8,}-[\w-]+)\b', re.I)
 
 
-_ENV_FLAGS = {'--environment-name', '--option-settings', '--function-name', '--environment', '--name', '--namespace', '--app', '--cluster', '--service', '--region', '--profile', '--output', '--query'}   # where, and the option: nothing else changes with one word
+_ENV_FLAGS = {'--environment-name', '--option-settings', '--function-name', '--environment', '--name', '--namespace', '--app', '--cluster', '--service', '--region', '--profile', '--output', '--query', '--no-cli-pager', '--application-name', '--resource-group', '--settings', '--update-env-vars', '--context', '--kubeconfig'}   # where, and the option: nothing else changes with one word
 _ENV_META = {'Namespace', 'OptionName', 'Value', 'ResourceName', 'Variables', 'Environment'}   # the CLI's own words, no option
 
 
@@ -44,9 +44,20 @@ def _other_change(raw, asked, tgt):
     cmd = re.sub(r'^\s*(?:(?:export\s+|\$env:)?\w+\s*=\s*\S+[\s;&]+)+', '', raw)   # KIT_DECISION=.. in front
     if len([1 for _ in re.finditer(env_change_rx(), cmd)]) > 1:
         return 'this command line makes more than one change'
-    if odd := sorted({*re.findall(r'(?<!\S)--[\w-]+', cmd)} - _ENV_FLAGS):
+    bare = cmd.replace(val, '') if len(val) > 1 else cmd
+    flags = [{'-n': '--name', '-e': '--environment-name', '-g': '--resource-group'}.get(x, x) for x in re.findall(r'(?<!\S)(?:--[\w-]+|-[neg](?=\s))', bare)]
+    if odd := sorted({x for x in flags if x.startswith('--')} - _ENV_FLAGS):
         return f"this command also passes {', '.join(odd)}"
-    if not re.search(rf'(?<![\w.-]){re.escape(key)}["\']?\s*(?:=|,\s*["\']?Value["\']?\s*[=:])\s*["\']?{re.escape(val)}(?![\w.\-/:=%+&?]|,(?!\s*["\']?\w+["\']?\s*[=:]))', cmd):   # one pair
+    if len(flags) != len(set(flags)):   # a second env
+        return 'this command names a flag twice'
+    if re.search(r'\bfileb?://|\s#', bare) or re.search(r'\s[A-Za-z_][\w.]*-(?=[\s"\']|$)', bare):   # a file or a comment hides the change; kubectl's KEY- takes one out
+        return f'this command does more than set {asked}, or sets it out of sight'
+    pair = rf'(?<![\w.-]){re.escape(key)}["\']?\s*(?:=|,\s*["\']?Value["\']?\s*[=:])\s*["\']?{re.escape(val)}'
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        words = [cmd]
+    if not re.search(pair + r'(?![\w.\-/:=%+&?]|,(?!\s*["\']?\w+["\']?\s*[=:]))', cmd) or any(re.search(pair + r'\s+\S', w) for w in words if w != cmd):   # one pair, its value whole: "X=1 2" is not X=1
         return f'this command does not set {asked}'
     cmd = cmd.replace(val, '') if '=' in val else cmd   # a URL's own a=1
     names = {*re.findall(r'(?<![\w-])([A-Za-z_][\w.:-]*)=', cmd), *re.findall(r'(?i)\bOptionName["\']?\s*[=:]\s*["\']?([\w.:-]+)', cmd)}

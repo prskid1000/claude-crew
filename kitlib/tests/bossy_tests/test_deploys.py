@@ -422,7 +422,9 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     def git(*a, **k):
         if a[0] == 'merge-base':
             return NS(out='', err='', code=int(a[2] == 'five5' and not (a[3] in code['live'] if a[3].startswith('origin/p') else code['head'])))
-        return NS(out=a[-1].removesuffix('^{commit}') if a[0] == 'rev-parse' else '', err='', code=0)
+        if a[0] == 'merge-tree':   # every put on or taken out changes nothing: the trace alone says what it carries
+            return NS(out=f'{a[-2]}^{{tree}}', err='', code=0)
+        return NS(out=a[-1].removesuffix('^{commit}') if a[0] == 'rev-parse' else 'five.txt' if a[0] == 'diff' and '--raw' not in a else ':0 1 0 1 A\tfive.txt' if a[0] == 'diff' else '', err='', code=0)
 
     def host(verb, a=None, **k):
         calls.append(verb)
@@ -553,6 +555,58 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     code['head'] = False
     monkeypatch.setattr(dm.util, 'git', lambda *a, **k: NS(out='(cherry picked from commit five5)', err='', code=0) if a[0] == 'log' else NS(out='pick1', err='', code=0) if a[0] == 'rev-list' else git(*a, **k))
     assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'pick1', 'p', picks=True)
+
+
+def test_a_yes_goes_no_further_than_its_question(kit_env, kit_conf, monkeypatch, capsys):
+    """A yes to one MR lifts a hold only where its question says; an answer that names MRs covers those; an env option's yes takes the clear command of each vendor and nothing beside it."""
+    from types import SimpleNamespace as NS
+    from _kit import paths
+    from helpers import set_json
+    from bossy.lib import decide, deploy_supervise as ds
+    from crafty.lib import guard_localenv as gl, process_gates as pg
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc-test': 'auto'}}, 'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-test', 'branch': 't'}, {'target': 'svc-prod', 'branch': 'p', 'production': True}]}]})
+    dd, now = paths.kit_path('decisions', create=True), datetime.datetime.now(datetime.timezone.utc)
+
+    def put(i, item, answer, question, h=1, **k):
+        at = (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+        r = {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': question, 'answer': answer, 'by': 'owner', 'source': 'chat', 'at': at, 'answeredAt': at, 'mrs': [], **k}
+        set_json(osp.join(dd, f'{i}.json'), r)
+        return r
+    left = lambda env, d='': [x for _, x in pg.deploy_left_out(d, [env])]   # noqa: E731
+    put('dec-n', 'svc-prod', 'yes but not svc!5', 'Deploy svc-prod now?', 5)
+    bad = []   # every wrong one, by its text
+    for q, lifted in (('Deploy svc!5 to staging?', False), ('Deploy svc!5 to test?', False), ('Deploy svc!5 to svc-test?', False), ('Deploy svc!5 to the demo box?', False), ('Deploy svc!5 of svc to staging?', False), ('Deploy svc!5 once QA is done?', False),
+                      ('Deploy svc!5 to svc-prod?', True), ('Deploy svc!5 to production?', True), ('Deploy svc!5 to svc-test and svc-prod?', True), ('Deploy svc!5 now?', True), ('Deploy it?', True)):
+        put('dec-y', 'svc!5', 'yes, deploy', q)
+        bad += [q] * ((left('svc-prod') == []) is not lifted)
+    os.remove(osp.join(dd, 'dec-n.json'))
+    for a, kind, out in (('yes, svc!5 and svc!9', 'unclear', ['svc!6']), ('yes, svc!5 and also svc!9', 'yes', ['svc!6']), ('yes, svc!5 and svc!6', 'yes', []), ('yes, also svc!9', 'yes', [])):
+        r = put('dec-y', 'svc-prod', a, 'Deploy svc-prod now: svc!5, svc!6?', mrs=['svc!5', 'svc!6'])
+        bad += [a] * ((decide.word_kind(r), [x for x in left('svc-prod', 'dec-y') if x == 'svc!6']) != (kind, out))
+    os.remove(osp.join(dd, 'dec-y.json'))
+    for a, state in (('yes', ''), ('no', 'held')):   # the sweep shows the hold decide check gives
+        assert decide.decide('record', gate='deploy', item='svc-test', question='Change X=1 on svc-test now?', answer=a, source='chat', by='owner', no_publish=True) == 0
+        assert (ds.deploy_holds({'ask': ['svc-test: svc!5'], 'ready': []}).get('svc-test') or {}).get('state', '') == state or bad.append(f'sweep {a}') is None
+        assert (decide.decide('check', gate='deploy', item='svc-test') == 1) is bool(state)
+        for f in os.listdir(dd):
+            if f.endswith('.json'):
+                os.remove(osp.join(dd, f))
+    capsys.readouterr()
+    assert decide.decide('record', gate='rollback', item='svc-prod', question='Roll back svc-prod to v1.2 now?', answer='yes', commit='v1.2', source='chat', by='owner', no_publish=True) == 0
+    bad += ['CHECKED AS'] * ('decide check -Id dec-roll-back -Gate rollback -Item svc-prod -Commit v1.2' not in capsys.readouterr().out)   # as printed, it passes
+    for kv in ('X=a b', '/app/prod/X=1', 'X=-Xmx512m -Da=b'):   # a value or key with these characters still ends in a word
+        q = f'Change {kv} on eb-env-a now?'
+        bad += [q] * (decide.word_kind({'gate': 'deploy', 'item': 'eb-env-a', 'question': q, 'answer': 'yes'}) != 'yes' or ds.change_word({'question': q}) != kv)
+    eb = 'aws elasticbeanstalk update-environment --environment-name app-a --option-settings Namespace=n,OptionName=X,Value=%s'
+    kube, fn = 'kubectl set env deployment/api X=1 -n app-a', 'aws lambda update-function-configuration --function-name app-a --environment %s'
+    for asked, cmd, why in (
+            ('X=1', eb % 1, ''), ('X=1', (eb % 1).replace('aws ', 'aws --no-cli-pager ') + ' --application-name shop', ''), ('X=1', 'az webapp config appsettings set --resource-group rg --name app-a --settings X=1', ''),
+            ('X=1', 'gcloud run services update --service app-a --update-env-vars X=1', ''), ('X=1', 'kubectl --context c --kubeconfig k set env deployment/api X=1 --namespace app-a', ''), ('X=1', kube, ''), ('X=1', fn % '"Variables={X=1}"', ''),
+            ('X=a b', 'kubectl set env deployment/api "X=a b" -n app-a', ''), ('X=a', 'kubectl set env deployment/api "X=a b" -n app-a', 'does not set'), ('X=1', eb % 1 + ' --environment-name app-b', 'twice'), ('X=1', kube + ' -n app-b', 'twice'),
+            ('X=1', kube.replace('X=1', 'X=1 Y-'), 'does more'), ('X=1', fn % 'file://e.json  # X=1', 'does more'), ('X=1', 'az webapp config appsettings set --name app-a --settings X=1 Y=2', 'also sets Y'), ('X=1', eb % 1 + ' --version-label b9', 'also passes')):
+        got = gl._other_change(f'KIT_DECISION=dec-o {cmd}', asked, 'app-a')
+        bad += [(asked, cmd, got)] * (not (why in got if why else not got))
+    assert not bad, '\n'.join(map(str, bad))
 
 
 def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, capsys):   # deploys.deploy_restart, both command routes

@@ -270,6 +270,78 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not apply cleanly' in capsys.readouterr().out and len(made) == 2
 
 
+@pytest.mark.real
+def test_a_left_out_mr_goes_out_only_when_git_proves_it_is_not_in(kit_env, monkeypatch, origin_clone):
+    """carries_left_out: each shape of svc!5 in main (p = the deploy branch) -> 'out' it ships without it, 'in' the code has it, 'held' neither can be proven and the refusal says why."""
+    from bossy.lib import deploy_merge as dm
+    from crafty.lib import process_gates as pg
+    from helpers import git
+    _, co = origin_clone()
+    g, mr = lambda *a: git(co, *a).stdout.strip(), {}   # noqa: E731
+    put = lambda name, text, msg='x': ((co / name).write_text(text, encoding='utf-8'), g('add', '-A'), g('commit', '-q', '-m', msg), g('rev-parse', 'HEAD'))[3]   # noqa: E731
+    cut = lambda msg, *names: (g('rm', '-q', *names), g('commit', '-q', '-m', msg))   # noqa: E731
+    base = put('a.txt', ''.join(f'l{i}\n' for i in range(30)), 'base')
+    monkeypatch.setattr(pg, 'deploy_left_out', lambda d, envs: [({'id': 'dec-n', 'answer': 'no', 'item': 'svc!5'}, 'svc!5')])
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
+    monkeypatch.setattr(dm.khost, 'invoke', lambda v, a=None, **k: dict(mr))
+
+    def five(text='five\n', name='five.txt', **k):   # svc!5 squashed into the branch checked out
+        b, c = g('rev-parse', 'HEAD'), put(name, text, 'feat: five (!5)')
+        mr.clear(), mr.update({'state': 'merged', 'squash_commit_sha': c, 'sha': c, 'target_branch': g('rev-parse', '--abbrev-ref', 'HEAD'), 'diff_refs': {'base_sha': b}, **k})
+        return c
+
+    def stacked(*then, more=''):   # svc!5 merged into feat, feat squashed into main as svc!9
+        g('checkout', '-q', '-B', 'feat'), five()
+        if more:
+            put('five.txt', more)
+        g('checkout', '-q', 'main'), g('merge', '-q', '--squash', 'feat'), g('commit', '-q', '-m', 'feat: nine (!9)')
+        for t in then:
+            t()
+    undo, edit = lambda n=5, repo='g/svc': cut(f'Revert\n\nThis reverts merge request {repo}!{n}', 'five.txt'), lambda: put('five.txt', 'five!\n')   # noqa: E731
+    again = lambda: put('five.txt', 'five\n', 'Reapply\n\nThis reverts merge request g/svc!6')   # noqa: E731
+
+    def open_mr(here):   # svc!5 not merged, main merged into it; here: its commits are in this clone
+        g('checkout', '-q', '-B', 'feat'), five(), g('checkout', '-q', 'main'), put('k.txt', 'k\n'), g('checkout', '-q', 'feat'), g('merge', '-q', '--no-edit', 'main')
+        mr.update(state='opened', squash_commit_sha=None, sha=g('rev-parse', 'HEAD') if here else 'b' * 40, target_branch='main' if here else 'dev', diff_refs=None if here else {'base_sha': 'c' * 40})
+        g('checkout', '-q', 'main')
+
+    def picked(whole):   # a pick of svc!5 is on p; whole: all of it
+        c = five('five\nsix\n')
+        g('checkout', '-q', 'p'), g('cherry-pick', '-x', c) if whole else put('five.txt', 'five\n', f'half\n\n(cherry picked from commit {c})'), g('checkout', '-q', 'main')
+
+    def live_then(*steps):   # svc!5 went live; then these on p
+        five(), g('checkout', '-q', 'p'), g('merge', '-q', '--no-ff', '--no-edit', 'main')
+        for t in steps:
+            t()
+        g('checkout', '-q', 'main')
+    bad = []
+    for name, steps, want in (
+            ('merged', (five,), 'in'), ('merged, edited', (five, edit), 'in'), ('reverted by its MR text', (five, undo), 'out'),
+            ('reverted, that revert reverted by MR text', (five, undo, again), 'in'), ('the same, then edited', (five, undo, again, edit), 'held'),
+            ('reverted, back, taken out by hand', (five, undo, again, lambda: cut('tidy', 'five.txt')), 'held'),
+            ('reverted twice by sha, edited', (five, lambda: g('revert', '--no-edit', 'HEAD'), lambda: g('revert', '--no-edit', 'HEAD'), edit), 'in'),
+            ("another repo's !5 named", (five, lambda: undo(repo='g/web')), 'in'), ("another repo's !5 named, edited", (five, lambda: put('q.txt', 'q', 'chore: sync\n\nThis reverts merge request g/web!5'), edit), 'in'),
+            ('another file edited after the revert', (five, undo, lambda: put('q.txt', 'q')), 'out'), ('taken out by hand', (five, lambda: cut('tidy', 'five.txt')), 'in'),
+            ('squashed in through feat', (stacked,), 'in'), ('squashed in through feat, edited', (lambda: stacked(edit),), 'held'), ('squashed in with a later edit of feat', (lambda: stacked(more='five!\n'),), 'held'),
+            ('squashed in through feat, renamed and edited', (lambda: stacked(lambda: (g('mv', 'five.txt', 'n.txt'), put('n.txt', 'other\n'))),), 'held'),
+            ('open, its commit nowhere here', (lambda: open_mr(False),), 'out'), ('open, main merged into it', (lambda: open_mr(True),), 'out'),
+            ('open, main changed its line', (lambda: (g('checkout', '-q', '-B', 'feat'), five('main5\n', 'a.txt', state='opened', squash_commit_sha=None), g('checkout', '-q', 'main'), put('a.txt', 'other\n')),), 'held'),
+            ('a file name git quotes', (lambda: (g('checkout', '-q', '-B', 'feat'), five(name='\u017c.txt'), g('checkout', '-q', 'main'), put('\u017c.txt', 'six\n')),), 'held'),
+            ('landed on feat as it is, its base unknown', (lambda: (g('checkout', '-q', '-B', 'feat'), five(squash_commit_sha=None, diff_refs={'base_sha': 'c' * 40}), g('checkout', '-q', 'main')),), 'held'),
+            ('merged into a branch this clone lacks', (lambda: (five(), g('reset', '-q', '--hard', base), mr.update(squash_commit_sha='a' * 40, target_branch='feat')),), 'held'),
+            ('live as a whole pick', (lambda: picked(True),), 'out'), ('live as half a pick', (lambda: picked(False),), 'in'),
+            ('live', (live_then, edit), 'out'), ('live, taken out there only', (lambda: live_then(undo), edit), 'in'),
+            ('live, its revert live too, back through main', (lambda: live_then(), undo, lambda: (g('checkout', '-q', 'p'), g('merge', '-q', '--no-ff', '--no-edit', 'main'), g('checkout', '-q', 'main')), again), 'in')):
+        g('checkout', '-q', '-B', 'main', base), g('branch', '-f', 'p', base)
+        for s in steps:
+            s()
+        g('push', '-q', '-f', 'origin', 'main', 'p'), g('fetch', '-q', 'origin')
+        got = dm.carries_left_out('dec-y', 'svc-prod', {'name': 'svc'}, str(co), 'origin/main', 'p', 'main')
+        if (is_ := 'out' if not got else 'held' if 'carries it is unknown (' in got else 'in' if 'carries it' in got else got) != want:
+            bad.append((name, want, is_))
+    assert not bad, '\n'.join(map(str, bad))
+
+
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
     from bossy.lib import deploy_merge as dm
     calls = []

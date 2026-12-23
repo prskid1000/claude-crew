@@ -11,7 +11,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 - One word, one deploy: each repo's row of the env goes out once (its deploy MR resumes until merged; closed: a new one may go).
   A newer no on the env, a repo or a group (`staging`) beats every older yes and the auto word, on every route, until a later yes
   or `decide withdraw` (read back `deploy.wordsDays`); a used yes never lifts it for auto. A no on one MR (`-Item svc!5`) or `yes but
-  not svc!5` keeps that MR out until a yes that names it; `yes, only svc!5` the others it was asked. An unreadable decision record refuses every deploy.
+  not svc!5` keeps that MR out until a yes that names it; `yes, only svc!5` the others it was asked. A yes to `Deploy svc!5
+  to <place>?` counts for that place only. An unreadable decision record refuses every deploy.
 - Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
   target has no interval: it deploys on every merge.
 - **Asking:** a bare yes is a go only to the whole question the kit writes: `Deploy <target> now?` (all that waits), `Deploy
@@ -83,8 +84,9 @@ Health: `deploys[].health` = a page URL (2xx) | `{url, status}` (an API: 2xx and
 `mode: full`; a pin wins) = the whole source branch, no per-MR batch:
 1. Each repo's `deploys[]` row of the env: `deploy merge -Repo <checkout> -To <target> -Mr -Decision <id>`, no -Mrs (source
    `deploys[].from`, else `repos[].target`: the main line; production: `-From <the previous env's branch>`, required);
-   other kinds `deploy run`. REFUSED `leaves out <MR> .. carries it`, per MR: the coordinator asks for those (`decide ask -Mrs`);
-   their yes takes them back in, then the same full word goes.
+   other kinds `deploy run`. REFUSED `leaves out <MR> .. carries it`, or `is unknown (<why>)` where git cannot
+   prove it out (its lines edited since), per MR: the coordinator asks for those (`decide ask -Mrs`); their yes takes them back
+   in, then the same full word goes.
 2. Kept: no pipeline running on the deploy branch, migrations across repos in order (producers first, `repos[].role`; each
    repo's `git diff --name-only origin/<to>...origin/<from> -- <its migration paths>`), credentials, host, busy check.
    Skipped: the plan's per-MR list, OUT-OF-AREA, MR-body order, per-MR deployed check.

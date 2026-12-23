@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-448 helpers · L451-748 merge · L751-878 mr · L881-981 pick · L984-1030 resume"""
+Sections: L19-505 helpers · L508-805 merge · L808-935 mr · L938-1038 pick · L1041-1087 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -75,7 +75,9 @@ def pin_word(env, decision, repo=''):
 def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False):
     """'' when the code that would ship (src: a ref, or a call after the fetch) has none of the MRs a person left out of env (process_gates.deploy_left_out),
     whatever -Mrs names; else why not, each MR with its reason. tb: the deploy branch, what is on it already (a pick of it too) is no news; picks: src's
-    own commits are cherry-picks (same patch counts)."""
+    own commits are cherry-picks (same patch counts).
+    ONE rule: an MR is out only when git proves it: each commit of it in the code was reverted by name, undoing it changes nothing in what ships, and no
+    commit since then brought it back. Anything else (lines edited since, a conflict, a failed call) holds and says so; never add a pass per git shape."""
     from crafty.lib import process_gates
     me = str(rc.get('name') or '').lower()
     left = list({str(x).split('!')[-1]: (r, x) for r, x in process_gates.deploy_left_out(decision, [env]) if process_gates.left_repo(x) in ('', me)}.values())   # an MR once, its newest answer
@@ -115,27 +117,76 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         t = ask('merge-tree', '--write-tree', '--no-messages', f'origin/{tb}', head)
         ships = _ok(t) and t.out.strip() and ask('commit-tree', t.out.split()[0], '-p', f'origin/{tb}', '-p', head, '-m', 'what ships').out.strip() or head
 
-    def brings(cs):   # by content: the squash of a stacked MR, a pick undone by hand and a revert taken back have other shas and messages
-        b, c = f'{cs[0]}^', cs[-1]
-        return holds(b, c, ships) and not (tb and holds(b, c, f'origin/{tb}'))
+    def gone(b, c, tip):   # taking b..c out of tip changes nothing: tip has none of it
+        return holds(c, b, tip)
 
-    def undone(c, g, n):   # the commit of head that takes c back: by its sha, its merge's, or the MR
-        at = f'{c}..{head}'
-        return said(f'This reverts commit {c}', at) or (mc := str(g.get('merge_commit_sha') or '')) and said(f'This reverts commit {mc}', at) or \
-            ask('log', '-1', '--format=%H', '-E', f'--grep=This reverts merge request [^ ]*!{n}([^0-9]|$)', at).out.strip()
+    def undone(c, g, n):   # the commit of head that takes c back: by its sha, its merge's, or this repo's MR
+        at, mc = f'{c}..{head}', str(g.get('merge_commit_sha') or '')
+        mine = '|'.join(re.escape(x) for x in {me, str(ha.get('repo') or '').split('/')[-1].lower()} if x)
+        rv = said(f'This reverts commit {c}', at) or mc and said(f'This reverts commit {mc}', at) or \
+            ask('log', '-1', '--format=%H', '-i', '-E', f'--grep=This reverts merge request (([^ ]*/)?({mine}))?!{n}([^0-9]|$)', at).out.strip()
+        return '' if rv and said(f'This reverts commit {rv}', f'{rv}..{head}') else rv
 
-    def inside(c, g, n):
-        rv = undone(c, g, n) if on(c, head) else ''
-        return (on(c, head) and not (rv and not said(f'This reverts commit {rv}', f'{rv}..{head}'))) or bool(said(f'(cherry picked from commit {c})', head))
+    def touched(names):   # as pathspecs; a list too long for one command line: their folders, else the whole tree (more commits looked at, never fewer)
+        names = [_unquoted(x) for x in names]
+        return next((x for x in (names, sorted({osp.dirname(y) or '.' for y in names})) if sum(map(len, x)) + 3 * len(x) < 16000), ['.'])
 
-    def live(c):   # on the deploy branch, or a pick of it (its message or its patch says so) is and nobody reverted that
-        if not tb or on(c, br := f'origin/{tb}'):
-            return bool(tb)
+    def stays(p, b, c, files):   # p of the deploy branch brought b..c: it is live unless that branch stood without it since and head touches its files
+        br = f'origin/{tb}'
+        return holds(b, c, br) or not ask('diff', '--name-only', br, ships, '--', *files).out.strip() or \
+            not [y for y in ask('rev-list', '--first-parent', '--ancestry-path', f'{p}..{br}', '--', *files).out.split() if gone(b, c, y)]
+
+    def live(c):   # on the deploy branch, or a whole pick of it (its message or its patch says so) is, and nobody took it out there
+        if not tb:
+            return False
+        br, files = f'origin/{tb}', touched(ask('diff', '--name-only', '--no-renames', f'{c}^', c).out.splitlines())
+        if on(c, br):
+            return stays(c, f'{c}^', c, files)
         p = said(f'(cherry picked from commit {c})', br)
         if not p and ask('cherry', br, c, f'{c}^').out.startswith('-'):
-            files = ask('diff', '--name-only', f'{c}^', c).out.splitlines()
             p = next((y for y in ask('rev-list', '--no-merges', br, f'^{c}', '--', *files).out.split() if pid(y) == pid(c)), '')
-        return bool(p) and not said(f'This reverts commit {p}', f'{p}..{br}') and not holds(c, f'{c}^', br)   # nor by hand: br stands as before c
+        return bool(p) and holds(f'{c}^', c, p) and not said(f'This reverts commit {p}', f'{p}..{br}') and stays(p, f'{c}^', c, files)
+
+    def span(cs, g):   # (before, after) the MR as a whole
+        mc = str(g.get('merge_commit_sha') or '')
+        if g.get('state') != 'merged' and not on(cs[-1], ships):   # still open: less what it merged in from the main line
+            tip = str(g.get('sha') or cs[-1])
+            return ask('merge-base', tip, ships).out.strip(), tip
+        if not g.get('squash_commit_sha') and mc and len(ask('rev-list', '--parents', '-n', '1', mc).out.split()) > 2:
+            return f'{mc}^1', mc
+        if g.get('state') == 'merged' and not g.get('squash_commit_sha') and not _rev(repo, str((g.get('diff_refs') or {}).get('base_sha') or '-')):   # its commits landed as they are, the first one unknown
+            return '', cs[-1]
+        return f'{cs[0]}^', cs[-1]
+
+    def verdict(cs, g, n):
+        """'' = proven out, 'in' = the code has it, else why neither can be told."""
+        cs = [c for c in cs if not live(c)]
+        if not cs:
+            return ''
+        if new and [c for c in cs if c in body or pid(c) and pid(c) in [pid(y) for y in new]] or [c for c in cs if said(f'(cherry picked from commit {c})', head)]:
+            return 'in'
+        b, c = span(cs, g)
+        backs = [undone(x, g, n) for x in cs if on(x, head)]
+        if not all(backs) or b and holds(b, c, ships) and not gone(b, c, ships):
+            return 'in'
+        if not b:
+            return 'where it starts is unknown'
+        raw = [x.split(None, 5) for x in ask('diff', '--raw', '--no-abbrev', '--no-renames', b, c).out.splitlines()]
+        files, blobs = [x[5] for x in raw if len(x) > 5], {x[3] for x in raw if len(x) > 5 and x[3].strip('0')} - {x[2] for x in raw if len(x) > 5}
+        if not files and not blind:   # nothing in it
+            return ''
+        since = [ships, f'^{b}', *(f'^{x}' for x in backs)]
+        came = ask('rev-list', '--full-history', *since, '--', *touched(files)).out.split()
+        if not backs and not came and not blobs & {x.split()[0] for x in ask('rev-list', '--objects', *since).out.splitlines() if x.strip()}:   # older than the MR, or beside it
+            return ''
+        if not (gone(b, c, ships) or all(gone(f'{x}^', x, ships) for x in cs)):
+            return 'lines it changes were changed by other commits too'
+        parts = {(b, c), *((f'{x}^', x) for x in cs)}
+        if y := next((y for y in came if not (tb and on(y, f'origin/{tb}')) and [1 for q in parts if holds(*q, y) and not gone(*q, y)]), ''):
+            return f'commit {y[:8]} has it, no revert names that one'
+        if not backs and blobs & {x.split()[0] for x in ask('rev-list', '--objects', *since, *([f'^origin/{tb}'] if tb else [])).out.splitlines() if x.strip()}:
+            return 'a file of it is in the history under another name or commit'
+        return ''
 
     def none_here():   # the host says 404 and shows this repo's other MRs: a bare !5 of another repo
         return bool(re.search(r'(?<![/\d])404\b', str(khost.LAST_ERROR))) and khost.invoke('mr.list', {**ha, 'state': 'merged', 'per_page': 1}) is not None
@@ -155,14 +206,20 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         if not head or not [c for c in landed if c]:
             why.append(f"{r.get('id')} leaves out {x} and whether the code carries it is unknown ({'host unreadable' if head else 'no such commit'}): run it again")
             continue
-        here = [c for c in landed if ask('rev-parse', '-q', '--verify', f'{c}^{{commit}}').out.strip()]   # a commit this clone lacks after the fetch is not in head
-        if not (here and brings(here) or [c for c in here if inside(c, g, n) and not live(c)] or [c for c in here if new and (c in body or pid(c) and pid(c) in [pid(y) for y in new])]):
-            if len(here) < len(landed) and str(g.get('target_branch') or tb) not in ('', tb, fetch):
-                why.append(f"{r.get('id')} leaves out {x}, merged into {g.get('target_branch')}, and whether the code carries it is unknown (its commit is not in this clone): fetch that branch, then run it again")
-            elif blind:
-                why.append(f"{r.get('id')} leaves out {x} and whether the code carries it is unknown (git {blind[0]} failed): run it again")
-        else:
+        def have(c):   # in this clone, else asked of the host by its sha
+            q = ('rev-parse', '-q', '--verify', f'{c}^{{commit}}')
+            return ask(*q).out.strip() or (_ok(util.git('fetch', '-q', 'origin', c, cwd=repo)) and ask(*q).out.strip())
+        here = [c for c in landed if have(c)]
+        merged = g.get('state') == 'merged'
+        v = verdict(here, g, n) if here else ''
+        if v != 'in' and merged and len(here) < len(landed) and str(g.get('target_branch') or tb) not in ('', tb, fetch):   # one still open and nowhere here is not in head
+            v = f"merged into {g.get('target_branch')}, its commit is not in this clone: fetch that branch, then run it again"
+        elif not v and blind:
+            v = f'git {blind[0]} failed: run it again'
+        if v == 'in':
             why.append(f"{r.get('id')} (\"{str(r.get('answer'))[:60]}\", {r.get('item')}) leaves out {x}, and the code to deploy ({head[:8]}) carries it")
+        elif v:
+            why.append(f"{r.get('id')} leaves out {x} and whether the code carries it is unknown ({v})")
     return f"{'; '.join(why)}: {how}" if why else ''
 
 
