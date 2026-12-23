@@ -10,11 +10,11 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  tree passed ("cached PASS <tree>"); --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
  A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses a clean run's sha: owner 2026-12-11).
  Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
-Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, GAP, RENAME), per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons, reused areas and slots: only in kit-tests-last.txt, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
+Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, GAP, RENAME), per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons, reused areas and slots: only in the log its `full:` line names, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in that log), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
  their .py / .pyc from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); each worker's
  kit copies and git kit live in its test slot (KIT_TESTS_SLOTS; git_kit: a checkout reset to KIT_TESTS_TREE, conftest.py slot_git).
- Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none when the files changed during the run: TREE-MOVED) and the
+ Every run writes <check-logs>/<kit folder>-kit-tests-last.txt (a pick's chunks add to one), the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none when the files changed during the run: TREE-MOVED) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
  holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (kit copies hard-link read-only .py / git objects; KitTemplate.check guards writes).
  Coverage (tests.policy.kit, crafty testing.md Test policy): a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions
@@ -50,7 +50,7 @@ def area_print(out_lines, area, cap=AREA_PRINT_LINES):
     shown = [x[:200] for t in out_lines for x in t.splitlines()]
     if cap is None or len(shown) <= cap:
         return shown
-    return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: the failed-area log under kit-tests-fail/ or kit-tests-last.txt (read a range)']
+    return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: its failed-area log or the full: file below (read a range)']
 
 
 # ---- areas and pick
@@ -274,6 +274,12 @@ def parse_junit(xml_path):
 def logs_dir(kit=KIT):
     from _kit import paths
     return paths.kit_path('logs', create=True, kit=paths.main_clone(kit))
+
+
+def last_log(kit=KIT):
+    """The run's full output, one file per checkout: another worktree's run never replaces it."""
+    from _kit import paths
+    return osp.join(paths.kit_path('check-logs', create=True, kit=paths.main_clone(kit)), f'{osp.basename(kit)}-kit-tests-last.txt')
 
 
 def ask_full(kit=KIT):
@@ -575,7 +581,7 @@ def _run(argv, out):
     if o.ask_full:
         out(ask_full())
         return 0
-    kept = []   # lines only kit-tests-last.txt holds (--detail: printed too)
+    kept = []   # lines only the last_log file holds (--detail: printed too)
 
     def keep(line):
         kept.append(line)
@@ -648,6 +654,8 @@ def _run(argv, out):
     areas = [a for a in areas if a not in reused]
     msg = refuse_wide(False, '', len(areas), False) if narrow else ''
     if msg and kind == 'pick':   # the refusal's own advice, done here (6x friction: agents split picks by hand)
+        with contextlib.suppress(OSError), open(last_log(), 'w', encoding='utf-8') as fh:   # the chunks add their rows
+            fh.write('\n'.join(kept) + '\n')
         return run_chunks(areas, o, out)
     if msg:
         out(msg)
@@ -709,6 +717,7 @@ def _run(argv, out):
             continue
         r = res.get(a) or {'s': 0, 'pass': 0, 'fail': 1, 'pending': 0, 'out': ['no test result (collection error or crash)']}
         fails += r['fail']
+        log_lines += [f'== {a} real smoke', *r['out']] if r['fail'] else []
         (out if r['fail'] else keep)(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else '')
             + (f', {r.get("pending")} pending' if r.get('pending') else ''))
         for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
@@ -754,9 +763,9 @@ def _run(argv, out):
     # logs, receipt, history, failed-area logs (a write problem is a line, never a failed run)
     try:
         logs = logs_dir()
-        with open(osp.join(logs, 'kit-tests-last.txt'), 'w', encoding='utf-8') as fh:
+        with open(last_log(), 'w' if o.smoke is None else 'a', encoding='utf-8') as fh:   # --smoke: a chunk of a pick
             fh.write('\n'.join([*kept, *log_lines]) + '\n')
-        out(f"full: {osp.join(logs, 'kit-tests-last.txt')}")
+        out(f'full: {last_log()}')
         if tree and not moved:
             write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha)
         rows = []

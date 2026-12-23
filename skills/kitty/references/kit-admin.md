@@ -98,13 +98,13 @@ Read `<kit>/skills/envy/SKILL.md` Rules (owner verbs), `skills/envy/references/r
 ## kitty step 4 (audit)
 Read EVERY tracked file (`git -C <wt> ls-files`); trace each flow (`kitbag.py flow --steps dev|test`; the
 coordinator: `bossy.py supervise -Collect` -> board, track, decide, recover, report, cleanup; the kit: settings.json hooks,
-`.githooks`, lint / flow, `kitty` -> `revy` -> main); `$A scan` and `kitbag.py lint --warn`
+`.githooks`, lint / flow, `kitty` -> `revy` -> main); `$A scan` and `kitbag.py lint --warn --all`
 add candidates. Only proven findings (`file:line`, the breaking input, the effect); unproven = "candidate". Large: up to 6
 `revy` (kind kit), one per area; verify each.
 
 ## kitty step 7 (audit)
 `$O learn -Stats`, `-Show -Last 300`, `kitbag.py note list --retired`, the newest `<runtime>/logs/retros/*.md`,
-`bossy.py audit -Since 7d`, `kitbag.py faults`; a retired note seen again = a regression finding. Each pattern -> a kit fix
+`bossy.py audit -Since 7d`, `kitbag.py faults --all`; a retired note seen again = a regression finding. Each pattern -> a kit fix
 when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed '<signal>' -Ref <sha>`, `note retire <id>
 --why "fixed in kit <sha>"`), else `note save` with the reason.
 
@@ -114,7 +114,7 @@ when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed 
 6. **Consistency:** Files indexes vs disk; documented config keys vs script keys; manifest vs agents, skills, workflows,
    Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py budget`; a test file over its cap: `kitbag.py
    forget` first, then move a self-contained block to an area file with room), script headers, parity
-   (`kitbag.py parity`). Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts.
+   (`kitbag.py parity --all`). Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts.
 
 ## Audit report
 Saved to `<runtime>/logs/kitty-audits/<run>.md` (kitty step 9); then `$A stamp`.

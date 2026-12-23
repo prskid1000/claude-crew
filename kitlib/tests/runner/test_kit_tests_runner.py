@@ -472,6 +472,8 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     moved = _run(mini_kit, tmp_path, '--area', 'm')   # its test edits the kit: the green it ran belongs to no tree
     assert moved.returncode == 5 and 'TREE-MOVED' in moved.stdout, moved.stdout + moved.stderr
     assert len(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()) == len(receipts)
+    chunk = _run(mini_kit, tmp_path, '--area', 'g', '--no-reuse', '--smoke', '')   # a pick's next chunk adds its rows to the same log
+    assert chunk.returncode == 0 and re.findall(r'(?m)^== (\w) \(', Path(last).read_text(encoding='utf-8')) == ['m', 'g'], chunk.stdout + chunk.stderr
 
 
 @pytest.mark.real

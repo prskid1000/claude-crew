@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-160 state · L162-252 kitlog · L254-946 load · L948-1136 lint ·
-  L1138-1610 lint areas · L1612-1646 report · L1648-1873 lint command · L1875-2005 audit · L2007-2039 registry ·
-  L2041-2096 runOn · L2098-2184 tools · L2186-2620 registries · L2622-2915 arch lint · L2917-2922 words · L2926-3007 budget ·
-  L3010-3174 plugins · L3176-3409 state lint · L3411-3487 main"""
+  L1138-1610 lint areas · L1612-1640 report · L1642-1867 lint command · L1869-1999 audit · L2001-2033 registry ·
+  L2035-2090 runOn · L2092-2178 tools · L2180-2614 registries · L2616-2909 arch lint · L2911-2916 words · L2920-3001 budget ·
+  L3004-3168 plugins · L3170-3407 state lint · L3409-3485 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1610,14 +1610,11 @@ def cmd_flow(a):
     return 2
 
 # ---- report: a check prints its result and problems, the rest goes to a file
-CHECK_LOGS = 80   # newest files kept in <runtime>/logs/checks
-
 class Report:
-    """say: a printed line; keep: a line only the file holds (every: printed too); end: writes <runtime>/logs/checks/<name>-<kit folder>.txt
-    and names it when lines were kept back. A failed write prints them instead."""
+    """say: a printed line; keep: a line only the file holds (every: printed too); end: writes <check-logs>/<kit folder>-<name>.txt (72 h) and
+    names it when lines were kept back. A failed write prints them instead."""
     def __init__(self, name, kit=KIT_DIR, every=False):
-        self.dir = osp.join(kit_path('logs', kit=main_clone(kit)), 'checks')
-        self.file = osp.join(self.dir, re.sub(r'[^\w.-]+', '-', f'{osp.basename(osp.abspath(kit))}-{name}')[:100] + '.txt').replace('\\', '/')
+        self.file = osp.join(kit_path('check-logs', kit=main_clone(kit)), re.sub(r'[^\w.-]+', '-', f'{osp.basename(osp.abspath(kit))}-{name}')[:180] + '.txt').replace('\\', '/')
         self.every, self.rows, self.kept = every, [], []
 
     def say(self, line):
@@ -1634,16 +1631,13 @@ class Report:
         if not self.kept:
             return
         try:
-            os.makedirs(self.dir, exist_ok=True)
+            os.makedirs(osp.dirname(self.file), exist_ok=True)
             with open(self.file, 'w', encoding='utf-8') as fh:
                 fh.write('\n'.join(self.rows) + '\n')
         except OSError as e:
             print('\n'.join([*self.kept, f'(not saved: {e})']))
             return
         print(f'full: {self.file}')
-        with contextlib.suppress(OSError):   # another run prunes too
-            for f in sorted(Path(self.dir).glob('*.txt'), key=lambda f: -f.stat().st_mtime)[CHECK_LOGS:]:
-                f.unlink()
 
 # ---- lint command: print, --json, exit code
 def org_term_rx(terms):
@@ -3239,7 +3233,11 @@ def todo_row(lines, code):
     return next((i for i, x in enumerate(lines) if re.match(rf'^- \[[ x]\] {re.escape(code)} · ', x)), None)
 
 def todo_lines(f):
-    return read(f).replace('\r\n', '\n').split('\n') if osp.isfile(f) else []
+    """A list's lines, [] without a file; an unreadable one raises (read() gives '': the next save would drop every row)."""
+    if not osp.isfile(f):
+        return []
+    with open(f, encoding='utf-8-sig') as fh:
+        return fh.read().split('\n')
 
 def todo_save(f, lines):
     """Writes the list; one over TODO_SPLIT_BYTES first moves its done rows to the archive (written first: a cut leaves a row twice, never lost)."""

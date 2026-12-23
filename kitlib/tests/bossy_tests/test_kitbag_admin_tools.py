@@ -145,7 +145,7 @@ def test_state_todo_bare_name_lands_in_the_kitty_work_dir(tmp_path, mods, monkey
     assert kt.todo_cmd(['add', str(tmp_path / 'y.md'), 'p1', 'two', 'b']) == 0 and (tmp_path / 'y.md').is_file()
 
 
-def test_state_todo_show_list_and_archive(tmp_path, mods, capsys):
+def test_state_todo_show_list_and_archive(tmp_path, mods, capsys, monkeypatch):
     """state todo: show prints whole rows, list the open ones cut; a list over the size cap moves its done rows to <name>.done.md, still shown,
     never added or lost twice."""
     kt, _ = mods
@@ -166,6 +166,12 @@ def test_state_todo_show_list_and_archive(tmp_path, mods, capsys):
     for a in (['add', f, 'a', 'again', 'r:2'], ['done', f, 'a']):   # a done code is taken
         with pytest.raises(SystemExit, match='big.done.md'):
             kt.todo_cmd(a)
+    real, before = open, (tmp_path / 'big.md').read_bytes() + arc.read_bytes()
+    monkeypatch.setattr('builtins.open', lambda p, *x, **k: (_ for _ in ()).throw(PermissionError(p)) if str(p) == str(arc) else real(p, *x, **k))
+    with pytest.raises(PermissionError):   # an unreadable archive is never replaced
+        kt.todo_cmd(['done', f, 'b'])
+    monkeypatch.undo()
+    assert (tmp_path / 'big.md').read_bytes() + arc.read_bytes() == before
 
 
 def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch):

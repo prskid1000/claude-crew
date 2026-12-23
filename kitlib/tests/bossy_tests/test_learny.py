@@ -46,6 +46,18 @@ def test_step_failure_groups_types_and_actions():
     assert next(g for g in gj if g['owner'] == 'faults')['action'].startswith('SCRIPT-FAULTS: class sh-quote')
 
 
+def test_stale_line_adds_a_cause_once_archived_or_not(kit_env, tmp_path):
+    """stale_line: a cause whose to-do row is done and archived is not added again."""
+    from _kit import paths
+    stl, calls = {'labels': {'c': ['unused', 'reset it']}, 'causes': {'c': ['a.b']}}, []
+    outcomes.stale_line(stl, str(tmp_path / 's.tsv'), False, calls.append)
+    assert len(calls) == 1 and calls[0][:3] == ['state', 'todo', 'add']
+    with open(calls[0][3][:-3] + '.done.md', 'w', encoding='utf-8') as fh:
+        fh.write('# Kit to-do: done rows\n\n- [x] stale-c · one · sha\n')
+    assert calls[0][3].startswith(paths.runtime_dir())
+    assert outcomes.stale_line(stl, str(tmp_path / 's.tsv'), False, calls.append) and len(calls) == 1
+
+
 def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     no = lambda out, typ='': outcomes.step_outcome({'ok': False, 'output': out}, typ)
     assert no('NO-WORD proof B-T1,run-1: no answered record. Relayed text is no word', 'none-word') == 'pass'   # a probe's 'no'

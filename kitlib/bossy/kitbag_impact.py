@@ -132,7 +132,7 @@ def cmd_impact(kit, flags):
     if '--json' in flags:
         print(json.dumps(dict(r, receipt=note), indent=1))
         return 0 if r['seeds'] else 1
-    rep = Report('impact-' + osp.basename(r['query']), kit, '--all' in flags)
+    rep = Report('impact-' + r['query'], kit, '--all' in flags)   # the whole path: every skill has a SKILL.md
     rc = print_impact(r, rep)
     if rc == 0 or r['matched'] == 'file':
         rep.say(note)

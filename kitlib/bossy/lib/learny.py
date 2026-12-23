@@ -36,7 +36,7 @@ def stale_line(stl, sidecar, dry_run, py):
             fh.write(''.join(f'{word(c)}\t{k}\n' for c, ks in hit.items() for k in ks))
         td = osp.join(paths.kit_path('agents', create=True), 'kitty', 'kit-settings-stale.md')
         os.makedirs(osp.dirname(td), exist_ok=True)
-        have = jsonio.read_text(td) if osp.isfile(td) else ''
+        have = ''.join(jsonio.read_text(x) or '' for x in (td, td[:-3] + '.done.md') if osp.isfile(x))   # a long list's done rows sit in the archive
         for c, ks in hit.items():
             if (labels.get(c) or ['', ''])[1] and f' stale-{c} · ' not in have:
                 py(['state', 'todo', 'add', td, f'stale-{c}', f'{len(ks)} kit-tuned key(s), {word(c)}: {labels[c][1]}', sidecar])

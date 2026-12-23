@@ -1,6 +1,6 @@
 """kitbag_parity.py (plugin): every adapter x its family's verbs: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json).
 
-  python -X utf8 kitlib/bossy/kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # next: cells to close first
+  python -X utf8 kitlib/bossy/kitbag.py parity [--all: the whole matrix] [--json] | parity next [--n 3; 0 = all]   # next: cells to close first
 Exit codes: 0 ok · 1 parity problems.
 Sections: L8-345 parity
 """
