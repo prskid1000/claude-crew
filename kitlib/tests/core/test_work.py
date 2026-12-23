@@ -1,0 +1,201 @@
+"""work (_kit/work.py, jsonio write_safe / read_safe): a write cut at every point, claims of two starts at once, roles, replaced agents, overlap, the size cap, the place read. Usage: python -X utf8 kitlib/tests/kit_tests.py --area work. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json, os, subprocess, sys
+import os.path as osp
+
+import pytest
+
+from _kit import jsonio, proc, work
+from _kit.paths import KIT_DIR, checkpoint_file, kit_path
+
+CUT = '''import os, sys
+sys.path[:0] = [sys.argv[1]]
+from _kit import jsonio
+stop, real, seen = int(sys.argv[3]), {n: getattr(os, n) for n in ('replace', 'fsync', 'close')}, [0]
+def cut(name):
+    def f(*a):
+        seen[0] += 1
+        if seen[0] == stop:
+            os._exit(9)
+        return real[name](*a)
+    return f
+for n in real:
+    setattr(os, n, cut(n))
+jsonio.write_safe(sys.argv[2], {'v': 3, 'x': 'y' * 9000})
+'''
+START = '''import sys
+sys.path[:0] = [sys.argv[1]]
+from _kit import paths, work
+paths.KIT_DIR = sys.argv[2]
+sys.stdin.readline()
+try:
+    print(work.reserve('T1.web', tasks=['T1'], area='web'), flush=True)
+except work.Held as e:
+    print('HELD', e, flush=True)
+sys.stdin.read()
+'''
+
+
+@pytest.fixture
+def units(kit_env, monkeypatch):
+    """Claims of this test live until dead names their pid."""
+    dead = set()
+    monkeypatch.setattr(proc, 'pid_alive', lambda pid, start=None: pid not in dead)
+    monkeypatch.setattr(proc, 'holder', lambda: {'holderPid': 1, 'holderStart': ''})
+    return dead
+
+
+@pytest.mark.real
+def test_write_safe_cut_at_every_point(tmp_path):
+    """The writing process ends at each flush, rename and close: the old or the new version is read, never half of one or none."""
+    seen = []
+    for stop in range(1, 40):
+        f = str(tmp_path / f'r{stop}.json')
+        jsonio.write_safe(f, {'v': 1})
+        jsonio.write_safe(f, {'v': 2})
+        rc = subprocess.run([sys.executable, '-c', CUT, osp.join(KIT_DIR, 'kitlib'), f, str(stop)], timeout=60).returncode
+        d, state = jsonio.read_safe(f)
+        assert state == 'ok' and d['v'] in (2, 3), (stop, state)
+        seen.append(d['v'])
+        jsonio.write_safe(f, {'v': 4})   # what a cut write left behind stops no later one
+        assert jsonio.read_safe(f) == ({'v': 4}, 'ok')
+        if rc == 0:
+            break
+    assert rc == 0 and stop > 5 and seen == sorted(seen) and set(seen) == {2, 3}
+
+
+def test_read_safe_never_calls_damage_a_first_start(tmp_path, monkeypatch):
+    f = str(tmp_path / 'r.json')
+    assert jsonio.read_safe(f) == (None, 'new')
+    jsonio.write_safe(f, {'v': 1})
+    jsonio.write_safe(f, {'v': 2})
+    good = open(f, 'rb').read()
+    for bad in (b'', b'\0' * len(good), good[:-9], good.replace(b'"v": 2', b'"v": 7'), None):
+        os.remove(f) if bad is None else open(f, 'wb').write(bad)
+        assert jsonio.read_safe(f) == ({'v': 1}, 'bak'), bad
+    open(f, 'wb').write(b'\0')
+    jsonio.write_safe(f, {'v': 3})   # the broken main does not replace the good copy
+    assert jsonio.read_safe(f) == ({'v': 3}, 'ok') and jsonio.read_safe(f + '.bak') == ({'v': 1}, 'ok')
+    for x in (f, f + '.bak'):
+        open(x, 'wb').write(b'\0')
+    assert jsonio.read_safe(f) == (None, 'lost')
+    was = os.stat(f).st_mtime_ns
+    monkeypatch.setattr(jsonio.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(jsonio.os, 'replace', lambda a, b: (_ for _ in ()).throw(PermissionError('held')))
+    with pytest.raises(PermissionError):   # a refused rename is a failed write
+        jsonio.write_safe(f, {'v': 5})
+    assert os.stat(f).st_mtime_ns == was
+
+
+@pytest.mark.real
+def test_two_starts_at_once_give_one_claim(kit_env):
+    kids = [subprocess.Popen([sys.executable, '-c', START, osp.join(KIT_DIR, 'kitlib'), kit_env], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8') for _ in range(4)]
+    try:
+        for k in kids:
+            k.stdin.write('go\n')
+            k.stdin.flush()
+        out = [k.stdout.readline().strip() for k in kids]
+    finally:
+        for k in kids:
+            k.communicate(timeout=60)
+    assert len([x for x in out if x.startswith('T1.web#1-')]) == 1 and len([x for x in out if x.startswith('HELD')]) == 3, out
+
+
+def test_claims_roles_and_replaced_agents(units):
+    k = work.reserve('T1.web', tasks=['T1'], area='web', run='r')
+    with pytest.raises(work.Held):   # reserved: the bare unit key does not take it
+        work.join('T1.web', 'a0', 's')
+    assert work.join(k, 'a1', 's', name='devy-1')[1] == k == work.join(k, 'a1', 's')[1] == work.join('T1.web', 'a1', 's')[1]   # a woken agent gets its own again
+    for other in (lambda: work.join(k, 'a2', 's'), lambda: work.reserve('T1.web'), lambda: work.join('T1.web', 'a2', 's')):
+        with pytest.raises(work.Held):
+            other()
+    r1, r2 = work.reserve('T1.web/review:code'), work.reserve('T1.web/review:migration')   # beside the work claim
+    work.join(r1, 'b1', 's'), work.join(r2, 'b2', 's')
+    for key, part in ((k, 'unit tests'), (r1, 'a.py'), (r2, 'x.sql')):
+        with work.change(key) as rec:
+            rec.setdefault('parts', []).append({'part': part})
+    with pytest.raises(work.Held, match='names its claim'), work.change('T1.web'):
+        pass
+    k2 = work.reserve('T1.web', takeover=True)
+    work.join(k2, 'a2', 's', name='devy-1')   # the same board id, another agent
+    with pytest.raises(work.Held), work.change(k) as rec:
+        rec['parts'] = []
+    with pytest.raises(work.Held):
+        work.join(k, 'a1', 's')
+    with pytest.raises(ZeroDivisionError), work.change(k2) as rec:   # an error in the block saves nothing
+        rec['parts'] = 1 / 0
+    assert [p['part'] for p in work.read('T1.web')['parts']] == ['unit tests', 'a.py', 'x.sql'] and k2.startswith('T1.web#2-')
+    units.add(1)   # the session is gone: the unit key alone is enough
+    assert work.join('T1.web', 'a3', 's2')[1].startswith('T1.web#3-')
+    with work.change(work.join('T1.web', 'a3', 's2')[1]) as rec:
+        rec['claims']['work']['state'] = 'ended'
+    units.clear()
+    k4 = work.join('T1.web', 'c1', 's', step='build', attempt=1)[1]
+    assert work.join('T1.web', 'c2', 's', step='build', attempt=2)[1] != k4
+    for step, attempt in (('build', 2), ('fix', 3)):   # only a later attempt of the same step
+        with pytest.raises(work.Held):
+            work.join('T1.web', 'c3', 's', step=step, attempt=attempt)
+
+
+def test_restored_record_and_old_number(units):
+    """The newest write is damaged: the copy is used, its open effect is unknown, and the same number with another token is refused."""
+    k = work.join(work.reserve('T1.web'), 'a1', 's')[1]
+    with work.change(k) as rec:
+        rec['effects'] = [{'key': 'deploy', 'state': 'intent'}, {'key': 'mr', 'state': 'done'}]
+    k2 = work.reserve('T1.web', takeover=True)
+    f = work.unit_file('T1.web')
+    open(f, 'wb').write(b'\0' * 50)
+    rec = work.read('T1.web')
+    assert rec['restored'] and [e['state'] for e in rec['effects']] == ['unknown', 'done']
+    k3 = work.reserve('T1.web', takeover=True)
+    assert k3.split('-')[0] == k2.split('-')[0] and k3 != k2
+    with pytest.raises(work.Held):
+        work.join(k2, 'a2', 's')
+    assert work.join(k3, 'a3', 's')[0]['restored']
+    for x in (f, f + '.bak'):
+        open(x, 'wb').write(b'{')
+    for call in (lambda: work.read('T1.web'), lambda: work.reserve('T1.web'), lambda: work.reserve('T2.web')):
+        with pytest.raises(work.Lost):
+            call()
+
+
+def test_no_two_open_units_with_the_same_work(units, tmp_path):
+    k = work.join(work.reserve('A.api', tasks=['A', 'B'], area='api', place={'repo': 'api', 'branch': 'f/x', 'mrs': ['api!1'], 'worktree': str(tmp_path)}), 'a1', 's')[1]
+    for f in ({'tasks': ['b'], 'area': 'api'}, {'place': {'mrs': ['api!1']}}, {'place': {'repo': 'api', 'branch': 'f/x'}}, {'place': {'worktree': str(tmp_path) + os.sep}}):
+        with pytest.raises(work.Held, match='A.api'):
+            work.reserve('B.x', **f)
+    k2 = work.join(work.reserve('B.web', tasks=['B'], area='web', place={'repo': 'web', 'branch': 'f/x'}), 'a2', 's')[1]   # another area; one branch name in two repos
+    with pytest.raises(work.Held), work.change(k2) as rec:
+        rec['place']['mrs'] = ['api!1']
+    with work.change(k) as rec:
+        rec['done'] = 'now'
+    with work.change(k2) as rec:   # a done unit holds nothing
+        rec['place']['mrs'] = ['api!1']
+    assert [r['unit'] for r in work.open_units()] == ['B.web']
+
+
+def test_record_cap_folds_finished_parts_only(units):
+    k = work.join(work.reserve('T1.web'), 'a1', 's')[1]
+    with work.change(k) as rec:
+        rec['findings'] = [{'id': i, 'text': 'x' * 200, 'state': 'open'} for i in range(20)]
+        rec['parts'] = [{'part': i, 'log': 'y' * 200} for i in range(200)]
+    rec, size = work.read('T1.web'), osp.getsize(work.unit_file('T1.web'))
+    assert size < work.MAX + 200 and len(rec['findings']) == 20 and rec['folded'] + len(rec['parts']) == 200 and rec['parts'][-1]['part'] == 199
+    was = os.stat(work.unit_file('T1.web')).st_mtime_ns
+    with work.change(k):
+        pass
+    assert os.stat(work.unit_file('T1.web')).st_mtime_ns == was   # nothing changed: no write
+
+
+def test_place_reads_the_record_first_then_todays_files(units, tmp_path):
+    d = str(tmp_path)
+    old = {'agent': 'devy-1', 'run': 'r', 'next': 'review', 'steps': [{'step': 'commit', 'dir': d}, {'step': 'mr', 'evidence': 'web!3', 'dir': d}]}
+    for f, body in ((checkpoint_file('devy-1', 'r', write=True), old), (osp.join(kit_path('board', create=True), 'x.json'), {'agent': 'devy-1', 'run': 'r', 'beat': '2', 'handoffBrief': 'b.md'})):
+        os.makedirs(osp.dirname(f), exist_ok=True)
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump(body, fh)
+    assert work.place('devy-1', 'r') == {'unit': '', 'step': 'mr', 'next': 'review', 'worktrees': [d], 'mrs': ['web!3'], 'handoff': 'b.md'}
+    assert work.place('nobody') == {'unit': '', 'step': '', 'next': '', 'worktrees': [], 'mrs': [], 'handoff': ''}
+    k = work.join(work.reserve('T1.web', run='r', place={'worktree': d, 'mrs': ['web!4']}), 'a1', 's', name='devy-1')[1]
+    with work.change(k) as rec:
+        rec.update(parts=[{'part': 'ci'}], now={'next': 'merge'})
+    assert work.place('devy-1', 'r') == {'unit': 'T1.web', 'step': 'ci', 'next': 'merge', 'worktrees': [d], 'mrs': ['web!4'], 'handoff': ''}

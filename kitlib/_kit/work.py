@@ -1,0 +1,190 @@
+"""The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
+A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`. Fields: state.md `work-units`.
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
+Sections: L16-76 record · L79-173 claims · L176-190 place"""
+import contextlib, glob, json, os.path as osp, re, secrets
+
+from . import proc
+from .jsonio import dumps, read_safe, read_state, write_safe
+from .locks import locked
+from .paths import checkpoint_file, kit_path, kit_stamp
+
+MAX = 32 << 10   # bytes of one record: the oldest finished parts are dropped past it (counted in `folded`; they run again), open rows never
+KEY = re.compile(r'(?P<unit>\w[\w.-]*)(?:/(?P<role>review:[\w-]+))?(?:#(?P<n>\d+)-(?P<token>[0-9a-f]{8}))?')
+
+
+# ---- record: one file per unit
+class Held(Exception):
+    """The claim is another agent's (or the key is an older claim's): stop, do not work on the unit."""
+
+
+class Lost(Exception):
+    """A record and its copy are unreadable: rebuild it from git, host and tracker, never read it as a first start."""
+
+
+def parse_key(key):
+    """'<unit>[/<role>][#<n>-<token>]' -> (unit, role, n, token); n 0 and token '' without a number."""
+    m = KEY.fullmatch(str(key or ''))
+    if not m:
+        raise ValueError(f'not a work unit key: {key!r}')
+    return m['unit'], m['role'] or 'work', int(m['n'] or 0), m['token'] or ''
+
+
+def unit_file(unit):
+    return osp.join(kit_path('work-units'), parse_key(unit)[0].lower() + '.json')
+
+
+def read(unit):
+    """A unit's record, None when there is none; both copies unreadable: Lost. Read from the copy before the last write it carries `restored`:
+    an open effect is unknown and a missing one may have happened, so ask the real state."""
+    rec, state = read_safe(unit_file(unit))
+    if state == 'lost':
+        raise Lost(f'{unit_file(unit)} and its .bak are unreadable')
+    if state == 'bak':
+        rec.update(restored=rec.get('restored') or kit_stamp(), effects=[{**e, 'state': 'unknown'} if e.get('state') == 'intent' else e for e in rec.get('effects') or []])
+    return rec
+
+
+def open_units(skip_lost=False):
+    """The records not done. An unreadable one raises Lost (it may hold the work asked for); skip_lost: a reader that only looks."""
+    out = []
+    for name in sorted({osp.basename(f).split('.json')[0] for f in glob.glob(osp.join(glob.escape(kit_path('work-units')), '*.json*'))}):
+        try:
+            rec = read(name)
+        except Lost:
+            if not skip_lost:
+                raise
+            continue
+        if rec and not rec.get('done'):   # None: only the temp file of a cut first write
+            out.append(rec)
+    return out
+
+
+def _lock():
+    """One lock for all units: a claim is checked against every open unit."""
+    return locked(osp.join(kit_path('work-units', create=True), '_units'))
+
+
+def _save(rec, was=None):
+    n = 0
+    while len(dumps(rec).encode('utf-8')) > MAX and rec.get('parts'):
+        rec['parts'].pop(0)
+        n += 1
+    if n:
+        rec['folded'] = int(rec.get('folded') or 0) + n
+    if rec != was:
+        write_safe(unit_file(rec['unit']), {**rec, 'schemaVersion': 1, 'updated': kit_stamp()})
+
+
+# ---- claims: who works on a unit
+def alive(c):
+    """A claim that is reserved or taken and whose session runs (not known: it runs). A dead agent of a live session counts as alive: its
+    coordinator knows better (takeover)."""
+    return bool(c) and c.get('state') in ('reserved', 'live') and (not c.get('pid') or proc.pid_alive(c['pid'], c.get('start') or None))
+
+
+def _work_keys(rec):
+    """What two open units may not share: task + area, MR, branch in one repo, worktree."""
+    p = rec.get('place') or {}
+    out = {('task', str(t).lower(), str(rec.get('area') or '').lower()) for t in rec.get('tasks') or []} | {('mr', str(x).lower()) for x in p.get('mrs') or []}
+    if p.get('branch'):
+        out.add(('branch', str(p.get('repo') or '').lower(), p['branch']))
+    if p.get('worktree'):
+        out.add(('worktree', osp.normcase(osp.abspath(p['worktree']))))
+    return out
+
+
+def _no_overlap(rec):
+    mine = _work_keys(rec)
+    for o in open_units():
+        if o['unit'].lower() != rec['unit'].lower() and (hit := mine & _work_keys(o)):
+            raise Held(f"{rec['unit']}: the open unit {o['unit']} has the same {' and '.join(sorted(k[0] for k in hit))}")
+
+
+def _claim(c, state, **who):
+    h = proc.holder()
+    return {'n': int(c.get('n') or 0) + 1, 'token': secrets.token_hex(4), 'state': state, 'agent': '', 'name': '', 'session': '', 'step': '', 'attempt': 0, **who,
+            'pid': h['holderPid'], 'start': h['holderStart'], 'at': kit_stamp()}
+
+
+def _key(unit, role, c):
+    return f"{unit}{'' if role == 'work' else '/' + role}#{c['n']}-{c['token']}"
+
+
+def _held(unit, role, c):
+    return Held(f"{unit} {role}: held by {c.get('name') or c.get('agent') or 'an agent about to start'} since {c.get('at')}")
+
+
+def reserve(key, takeover=False, **fields):
+    """The next claim of a unit for an agent about to start -> its key, for the agent's prompt. Held: the unit's claim is alive (takeover
+    replaces it) or another open unit has the same work. fields: the unit's own (tasks, area, run, place ...), kept when not given."""
+    unit, role, _, _ = parse_key(key)
+    with _lock():
+        rec = {'unit': unit, 'claims': {}, **(read(unit) or {}), **fields}
+        c = rec['claims'].get(role) or {}
+        if alive(c) and not takeover:
+            raise _held(unit, role, c)
+        _no_overlap(rec)
+        rec['claims'][role] = _claim(c, 'reserved')
+        _save(rec)
+        return _key(unit, role, rec['claims'][role])
+
+
+def join(key, agent, session='', name='', step='', attempt=0):
+    """Take a unit -> (its record, the claim's key). agent: the hook's agent id, never reused; name: its board id. With a number: the reserved
+    claim, once. Without one: no claim is alive, or this is a later attempt of the same workflow step. The caller's own claim: given again."""
+    unit, role, n, token = parse_key(key)
+    if not agent:
+        raise ValueError(f'{key}: a claim needs its agent id')
+    with _lock():
+        rec = read(unit)
+        if not rec:
+            raise KeyError(f'no work unit {unit}')
+        c = rec['claims'].get(role) or {}
+        known = (n, token) == (c.get('n'), c.get('token'))
+        if c.get('state') == 'live' and (agent, session) == (c.get('agent'), c.get('session')) and (known or not n):
+            return rec, _key(unit, role, c)
+        if n and not (known and c.get('state') == 'reserved'):
+            raise _held(unit, role, c)
+        if not n and alive(c) and not (step and (step, session) == (c.get('step'), c.get('session')) and attempt > int(c.get('attempt') or 0)):
+            raise _held(unit, role, c)
+        new = _claim(c, 'live', agent=agent, name=name, session=session, step=step, attempt=attempt)
+        rec['claims'][role] = {**new, 'n': n, 'token': token} if n else new
+        _save(rec)
+        return rec, _key(unit, role, rec['claims'][role])
+
+
+@contextlib.contextmanager
+def change(key):
+    """with change(key) as rec: the record under the lock, saved at the end; Held when the key is not the live claim's, so a replaced agent
+    writes nothing. An error in the block saves nothing. Keep the block short: every unit waits for it."""
+    unit, role, n, token = parse_key(key)
+    if not n:
+        raise Held(f'{key}: a write names its claim, <unit>#<n>-<token>')
+    with _lock():
+        rec = read(unit) or {}
+        c = (rec.get('claims') or {}).get(role) or {}
+        if (n, token) != (c.get('n'), c.get('token')) or c.get('state') != 'live':
+            raise Held(f"{key}: not the live claim (now {c.get('n')}, {c.get('state') or 'none'}, {c.get('name') or c.get('agent') or 'nobody'}): stop")
+        was = json.loads(dumps(rec))
+        yield rec
+        if _work_keys(rec) - _work_keys(was):
+            _no_overlap(rec)
+        _save(rec, was)
+
+
+# ---- place: where an agent's work stands, the record first, today's files second
+def place(name, run=''):
+    """{unit, step, next, worktrees, mrs, handoff} of a board id: from the open unit it claims, else its checkpoint and board row."""
+    rec = next((r for r in open_units(skip_lost=True) if (not run or r.get('run') == run) and any(c.get('name') == name for c in r['claims'].values())), None)
+    if rec:
+        p, parts = rec.get('place') or {}, rec.get('parts') or []
+        return {'unit': rec['unit'], 'step': str(parts[-1].get('part') or '') if parts else '', 'next': str((rec.get('now') or {}).get('next') or ''),
+                'worktrees': [p['worktree']] if p.get('worktree') else [], 'mrs': list(p.get('mrs') or []), 'handoff': ''}
+    ck = read_state(checkpoint_file(name, run)) or {}
+    steps = [s for s in ck.get('steps') or [] if isinstance(s, dict)]
+    rows = [r for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json')) for r in [read_state(f) or {}] if r.get('agent') == name and (not run or r.get('run') == run)]
+    return {'unit': '', 'step': str(steps[-1].get('step') or '') if steps else '', 'next': str(ck.get('next') or ''),
+            'worktrees': list({osp.normcase(osp.abspath(s['dir'])): s['dir'] for s in steps if s.get('dir')}.values()),
+            'mrs': [s['evidence'] for s in steps if s.get('step') == 'mr' and s.get('evidence')],
+            'handoff': str(max(rows, key=lambda r: str(r.get('beat') or ''), default={}).get('handoffBrief') or '')}

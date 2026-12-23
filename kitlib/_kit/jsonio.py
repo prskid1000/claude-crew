@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-177 io · L180-225 state · L228-314 tracking
+Sections: L10-250 io · L253-298 state · L301-387 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -127,6 +127,79 @@ def write_atomic(path, text, volatile=None):
                 os.remove(tmp)
                 raise
             time.sleep(0.05)
+
+
+def _unheld(do):
+    """do(), tried again for 2 s while another process holds the file (Windows: a reader, a scanner); a missing file raises at once."""
+    for i in range(41):
+        try:
+            return do()
+        except PermissionError:
+            if i == 40:
+                raise
+            time.sleep(0.05)
+
+
+def _flushed(path, text):
+    """text on the disk at path: temp, flush, rename, flush. A refused rename raises (no copy over: a cut copy is half a file)."""
+    tmp = path + '.tmp'   # one name: the caller holds the lock, a cut write's rest is written over
+    with open(tmp, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    _unheld(lambda: os.replace(tmp, path))
+    at, how = (path, os.O_RDWR) if os.name == 'nt' else (osp.dirname(path), os.O_RDONLY)   # the rename: Windows flushes it with the file, POSIX with its folder
+    fd = _unheld(lambda: os.open(at, how))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _hashed(data):
+    from .paths import hash_text
+    return hash_text(json.dumps(data, sort_keys=True, ensure_ascii=False), 'SHA1')
+
+
+def _safe_one(path):
+    """(data, exists) of one safe file; data None when it is missing, cut or changed by hand. One that cannot be opened raises: read as
+    missing it would be a first start."""
+    def load():
+        with open(path, 'rb') as fh:
+            return fh.read()
+    try:
+        o = json.loads(_unheld(load).decode('utf-8'))
+    except FileNotFoundError:
+        return None, False
+    except ValueError:   # not JSON, not UTF-8 or NUL-filled
+        return None, True
+    h = o.pop('hash', None) if isinstance(o, dict) else None
+    return (o if h and h == _hashed(o) else None), True
+
+
+def read_safe(path):
+    """A write_safe file -> (data, state): 'ok' · 'new' no file yet · 'bak' the version before (main missing or broken) · 'lost' broken, no
+    copy. A caller never takes 'bak' or 'lost' for a first start. A file that cannot be opened raises."""
+    path = osp.abspath(path)
+    d, there = _safe_one(path)
+    if d is not None:
+        return d, 'ok'
+    b, copy = _safe_one(path + '.bak')
+    return (b, 'bak') if b is not None else (None, 'lost' if there or copy else 'new')
+
+
+def write_safe(path, data):
+    """A dict that must outlive a power cut, with its hash; the version before stays as a flushed copy in <path>.bak. The caller holds
+    locked(path); unchanged data: no write. After a cut at any point read_safe gives the old or the new version."""
+    path = osp.abspath(path)
+    data = json.loads(dumps({k: v for k, v in data.items() if k != 'hash'}))
+    old, state = read_safe(path)
+    if state == 'ok' and old == data:
+        return
+    os.makedirs(osp.dirname(path), exist_ok=True)
+    if state == 'ok':   # a broken main never replaces the good copy
+        _flushed(path + '.bak', dumps({**old, 'hash': _hashed(old)}))
+    _flushed(path, dumps({**data, 'hash': _hashed(data)}))
 
 
 def rewrite_json(path, data):
