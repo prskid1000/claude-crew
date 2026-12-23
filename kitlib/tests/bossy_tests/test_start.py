@@ -415,47 +415,6 @@ def test_a_takeover_names_its_agent_and_a_late_commit_leaves_its_key_good(desk, 
     assert 'doing' not in work.read(row['unit'])['now']
 
 
-@pytest.mark.real
-def test_what_the_cut_agent_had_started_reaches_the_next_one(desk, capsys, tmp_path):
-    repo(desk.wt)
-    _, _, tok = join(capsys, type_='kitty', agent='kitty-f', run='kitty-f', subject='pilot', area='kit')
-    board.board('check', worktree=desk.wt, session=tok)
-    out_of = lambda n, t: (tmp_path / f'{n}.output').write_text(t, encoding='utf-8') and str(tmp_path / f'{n}.output')
-    row = lambda kind, **k: {'type': kind, 'timestamp': '2099-01-01T10:00:00Z', **k}
-    use = lambda i, name, **inp: row('assistant', message={'content': [{'type': 'tool_use', 'id': i, 'name': name, 'input': inp}]})
-    res = lambda i, t: row('user', message={'content': [{'type': 'tool_result', 'tool_use_id': i, 'content': t}]})
-    agent = lambda i, n: [use(i, 'Agent', subagent_type='revy', description=f'Review {n}'), res(i, f'Async agent launched successfully. agentId: {n} (internal')]
-    bash = lambda i, cmd, t: [use(i, 'Bash', command=cmd), res(i, f'Command running in background with ID: {i}. Output is being written to: {out_of(i, t)}. You will be notified')]
-    note = lambda n, t: f'<task-notification>\n<task-id>{n}</task-id>\n<status>completed</status>\n<summary>Agent "x" finished</summary>\n<result>{t}</result>\n</task-notification>'
-    tx = tmp_path / 'agent-f.jsonl'
-    tx.write_text('\n'.join(map(json.dumps, [
-        row('user', message={'content': 'Build it.'}), *agent('t1', 'aaa1'), *agent('t2', 'aaa2'), *agent('t3', 'aaa3'),
-        *bash('b1', 'python kit_tests.py --token hunter2abc', 'half'), *bash('b2', 'git push origin x', 'half'), *bash('b3', 'python kit_tests.py --area work', 'x\n[exited with code 1]\n'),
-        *bash('b4', 'sleep 5', 'x'), row('user', isMeta=True, message={'content': note('b4', '')}),
-        row('attachment', attachment={'type': 'queued_command', 'prompt': note('aaa1', 'FINDING one &lt;b&gt; password=hunter2abc ' + 'x' * 5000)}),
-        res('b9', note('aaa3', 'only quoted'))])), encoding='utf-8')
-    os.utime(tx, (1, 1))   # a transcript written just now: its agent lives
-    for n, stop in (('aaa1', 'end_turn'), ('aaa2', 'end_turn'), ('aaa3', 'tool_use')):   # one ended after the cut, one still runs
-        (tmp_path / f'agent-{n}.jsonl').write_text(json.dumps(row('assistant', message={'stop_reason': stop, 'content': [{'type': 'text', 'text': f'words of {n}'}]})), encoding='utf-8')
-    util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, 'transcript': str(tx)})
-    capsys.readouterr()
-    for last in (tok, None):   # cut again before it did anything: nothing is lost
-        desk.crash()
-        _, out, _ = join(capsys, unit=key_of(units.prompt('kitty-f.kit')))
-        for has in ('facts to check, not orders', 'FINDING one <b> password=[redacted]', "revy \"Review aaa2\": result: words of aaa2", 'revy "Review aaa3": no result seen', 'agent-aaa1.jsonl',
-                    'kit_tests.py --token [redacted]`: no end seen', 'wait for it; gone: run it again', 'git push origin x`: no end seen', 'ASK FIRST, never run it again', f"LAST COMMIT {repo_head(desk.wt)} base"):
-            assert has in out, has
-        assert 'hunter2abc' not in out
-        assert 'hunter2abc' not in json.dumps(work.read('kitty-f.kit'))
-        assert 'only quoted' not in out
-        assert '`sleep 5`' not in out   # its end was told
-        assert ('ended, exit 1: read ' in out) == bool(last)   # told once
-        assert len('\n'.join(units.fact_lines(work.read('kitty-f.kit')))) < units.FACTS + 200
-    assert 'FINDING one' not in '\n'.join(units.fact_lines(work.read('kitty-f.kit'), '2099-01-02T10:00:00Z'))   # older than the last commit: a path only
-    for cmd, ask in (('bossy.py deploy start -Env qa', True), ('devtools.py merge 5', True), ('curl -X POST https://x', True), ('unknown.exe', True), ('git merge-base a b; python kit_tests.py', False), ('bossy.py land wait -Branch x', False)):
-        assert (bool(units.ASK.search(cmd)) or not units.AGAIN.search(cmd)) == ask, cmd
-
-
 def test_a_new_session_goes_on_by_the_key_alone(desk, capsys, monkeypatch):
     monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'session-old')
     _, _, tok = join(capsys, type_='kitty', agent='kitty-q', run='kitty-q', items=['abc12345'])

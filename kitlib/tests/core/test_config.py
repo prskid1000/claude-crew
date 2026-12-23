@@ -1,6 +1,6 @@
 """kitlib/_kit shared core: config layers, paths, state io, kitlog, the CLI flag parser.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area config. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
+import json, os, time
 import os.path as osp
 from typing import Literal
 
@@ -213,7 +213,18 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     assert rows and rows[-1]['agent'] == 'a1' and rows[-1]['verb'] == 'dir' and rows[-1]['token'] == '[redacted]'
     kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
     assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]
-    assert log.redact('mysql -uroot -pabc1 db; x --api-key abc1 --token-file f -p db') == 'mysql -uroot -p[redacted] db; x --api-key [redacted] --token-file f -p db'
+    s = 'hUnter2abc'
+    for form in ('DB_PASSWORD=§', 'MYSQL_PWD=§', 'AWS_SECRET_ACCESS_KEY=§', 'DB_PASS=§', "$env:GITLAB_TOKEN = '§'", 'x --accessToken §', 'x --pass §', 'x --auth=§', 'x --token \\\n §', 'x --password "a §"', 'curl "https://x?a=1&b=2" -u admin:§', "curl -b 'sid=§' x",
+                 'mysql -h x -P3306 -e "a;b" -p§', 'mariadb -p§ db', 'sshpass -p § ssh x', 'redis-cli -p 6379 -a §', 'docker login -u x -p § reg', 'Authorization: §', '-H "Authorization: Token §"', 'Set-Cookie: sid=§; Path=/', 'X-Auth: §', 'bearer abcdefghijklmnopqrst§',
+                 '{"clientSecret": "§"}', '{\\"password\\": \\"§\\"}', '{"password": "a\\"§"}', 'redis://:§@h', 'https://§@h/x', 'mysql://u:p@§@h/x', '-----BEGIN RSA PRIVATE KEY-----\n§', 'password => "§"', 'password := §', 'password="a § cut', '<password>§</password>'):
+        got = log.redact(form.replace('§', s))
+        assert s not in got and s not in log.mask(form.replace('§', s)) and log.redact(got) == got, form
+    for plain in ('budget 91k/400k tokens: 5', 'first-pass: 3 failures', 'test_pass: 12', '--bypass foo', 'pass: 18 passed', 'x --token-file f -p db', 'mkdir -p foo', 'curl x | sort -u names.txt', 'mysql --protocol=tcp -P3306 db', 'Cookie: missing in the response', '<token> then a <b>', 'ASIA-PACIFIC', 'author: kitty', 'the token expired'):
+        assert log.mask(plain) == plain
+    t0 = time.perf_counter()   # every log line goes through it: no form of it takes quadratic time
+    for unit in ('-', 'a', 'mysql ', 'curl -u ', 'passw', 'token=\\"', 'eyJaaaaaa-', '://a', 'a@'):
+        log.mask(unit * (50000 // len(unit)))
+    assert time.perf_counter() - t0 < 6
     import threading
     f = osp.join(str(kit_env), 'torn.jsonl')   # writers at once: each line lands whole (calls.jsonl had torn lines)
     put = lambda w: [log.append_line(f, (json.dumps({'w': w, 'i': i, 'pad': 'x' * (i * 37 % 900)}) + '\n').encode()) for i in range(150)]
