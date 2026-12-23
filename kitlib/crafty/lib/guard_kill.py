@@ -6,7 +6,7 @@ import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
 from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
-from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _join_path, bash_words, py_code
+from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _join_path, bash_words, close_paren, py_code
 
 KILL_HOW = ('TaskStop task_id <your background shell id>; in the call that starts it: <cmd> & P=$!; ...; kill $P; your own container by its name; '   # arch-ok: a hint text, runs none
             "a kit service: its kit verb (envy.py down). Another session's process: leave it, bossy.py board msg -To coordinator")
@@ -213,7 +213,7 @@ class _Call:
                 end = text.find('`', i + 1)
                 inner = text[i + 1:end]
             elif q != "'" and text.startswith('$(', i) and not text.startswith('$((', i) and not dead:
-                end = _close(text, i + 1)
+                end = close_paren(text, i + 1)
                 dead = end < 0
                 inner = text[i + 2:end]
             if end > 0:
@@ -527,25 +527,6 @@ class _Call:
 def _lang_of(exe):
     """The language an interpreter runs."""
     return 'py' if exe.lower().startswith('py') else 'js' if re.match(r'(?i)node|deno|bun', exe) else 'ps' if re.match(r'(?i)pwsh|powershell', exe) else 'sh'   # ref-ok: a typed launcher
-
-
-def _close(text, i):
-    """The index of the ) that closes the ( at i (quotes skipped), -1 none."""
-    n, q = 0, ''
-    while i < len(text):
-        ch = text[i]
-        if ch == '\\' and q != "'":
-            i += 1
-        elif q:
-            q = '' if ch == q else q
-        elif ch in '\'"':
-            q = ch
-        elif ch in '()':
-            n += 1 if ch == '(' else -1
-            if not n:
-                return i
-        i += 1
-    return -1
 
 
 _PS_LIST = re.compile(r'(?i)\b(tasklist|pgrep|pidof|lsof|fuser|netstat|wmic|Get-Process|Win32_Process|ps\s+-?[aefuxw]+)\b')   # arch-ok: matches a program's text, runs none

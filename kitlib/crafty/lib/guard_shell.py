@@ -177,6 +177,25 @@ def _bash_word(text, at):
     return ''.join(sb), i
 
 
+def close_paren(text, i):
+    """The index of the ) that closes the ( at i (quotes skipped), -1 none."""
+    n, q = 0, ''
+    while i < len(text):
+        ch = text[i]
+        if ch == '\\' and q != "'":
+            i += 1
+        elif q:
+            q = '' if ch == q else q
+        elif ch in '\'"':
+            q = ch
+        elif ch in '()':
+            n += 1 if ch == '(' else -1
+            if not n:
+                return i
+        i += 1
+    return -1
+
+
 def bash_words(text, source=False):
     """Tokenize one bash command segment into unquoted values and original raw word slices."""
     out, i, text = [], 0, text or ''

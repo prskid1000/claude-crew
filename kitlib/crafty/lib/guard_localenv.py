@@ -41,16 +41,14 @@ def check_deployed_env(a, verb=None):
     if not env_chg:
         return None
     raw = str(a.get('raw') or '')
-    env_doc = _ENV_DOC.sub(r' \1', _g('strip_docs')(raw))
-    env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
     rx = re.compile(env_chg)
-    hit = None
-    for et in env_txt:
-        em = rx.search(et)
-        if em:
-            hit = em.group('verb')
-            break
-    if hit is None:
+
+    def change(text):
+        env_doc = _ENV_DOC.sub(r' \1', _g('strip_docs')(text))
+        env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
+        return next((em.group('verb') for em in map(rx.search, env_txt) if em), None)
+    hit = change(raw)
+    if hit is None or a.get('typed') and change(a['typed']):   # typed: judged already, its decision is used
         return None
     m = _ENV_TGT.search(raw)
     tgt = (m.group('t1') or m.group('t2')) if m else ''
