@@ -168,7 +168,9 @@ def stopped_inside(repo, name, head, live='', since=None):
                 own = own | {new} if old in own else own
         return own
 
-    def net(a, b, fs):   # line -> how many more of it the files fs hold in b than in a, all files together (a renamed one adds nothing); None: git cannot say
+    void = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'   # git's empty tree
+
+    def net(a, b, fs):   # line (spaces squeezed: a moved block is indented anew) -> how many more of it the files fs hold in b than in a, all files together (a renamed one adds nothing); None: git cannot say
         n, fs = collections.Counter(), sorted(_unquoted(f) for f in fs)
         for i in range(0, len(fs), 100):
             r = util.git('--literal-pathspecs', 'diff', '-U0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--ignore-submodules=none',
@@ -179,18 +181,25 @@ def stopped_inside(repo, name, head, live='', since=None):
             for x in r.out.split('\n'):
                 body = x.startswith('@@') or body and not x.startswith('diff --git ')
                 if body and x[:1] in ('+', '-'):
-                    n[x[1:].rstrip('\r')] += 1 if x[0] == '+' else -1
+                    n[' '.join(x[1:].split())] += 1 if x[0] == '+' else -1
         return n
 
-    def again(base, c, tip):   # the head puts in a line of base..c that tip lacks, or takes out one that c took out and tip has: that change comes back, in part or edited
-        fs = moved(files(base, c) or set(), (base, tip), (tip, head))
+    def again(base, c, tip):   # the head brings base..c back, in part or edited: a file it added, a line it put in that tip lacks, or one it took out that tip has
+        fs, had = moved(files(base, c) or set(), (base, tip), (tip, head)), names(tip)
+        new = names(c) - names(base) - had
+        if new & names(head) or any(x.split('\t')[1] in new and x.split('\t')[2] not in had for x in (out('diff', '--name-status', '--find-renames', '--diff-filter=R', c, head) or '').splitlines()):
+            return True   # that file, under its own or another name
         if not fs & (files(tip, head) or set()):
             return False
-        did, lacks, does = net(base, c, fs), net(tip, c, fs), net(tip, head, fs)
-        if None in (did, lacks, does):
+        did, lacks, does, pre, left = net(base, c, fs), net(tip, c, fs), net(tip, head, fs), net(void, base, fs), net(void, c, fs)
+        if None in (did, lacks, does, pre, left):
             return True
         own = {x for x, n in did.items() if n}
-        return any(did[x] * lacks[x] > 0 and did[x] * does[x] > 0 for x in {x for x in own if re.search(r'\w', x)} or own)   # a brace or a blank line is anybody's, unless the change has nothing else
+        if not own:   # it only moved lines
+            return bool(undone(base, c, tip) & files(tip, head))
+        word = {x for x in own if re.search(r'\w', x)}
+        its = {x for x in word if not (pre if did[x] > 0 else left)[x]}   # lines only it brought, or took out for good; a brace or 'return null;' is anybody's, unless the change has nothing else
+        return any(did[x] * lacks[x] > 0 and did[x] * does[x] > 0 for x in its or word or own)
     names = lambda t: set((out('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:

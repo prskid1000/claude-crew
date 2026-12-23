@@ -411,6 +411,22 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     on('qo', '', 'f', '\n'.join([*lines[:9], 'if b {', '  y', '}', *lines[9:]]))
     assert not held('qo', 'ql', squash_commit_sha=mine)   # another block in its file: they share only a brace
 
+    put = lambda *ls: '\n'.join([*lines[:6], *ls, *lines[6:]])   # live by merge, reverted there; it comes back changed: inside an if, a new file edited, that file under another name
+    for i, (name, was, now, then) in enumerate((('f', put('calc one', 'calc two'), put('if on {', '    calc one', '    calc two', '}'), 'f'), ('conf', 'rate=1', 'rate=2', 'conf'), ('pay', put(), put(), 'bill'),
+                                                ('f', '\n'.join([lines[1], lines[0], *lines[2:]]), '\n'.join([lines[1], lines[0], 'edited', *lines[3:]]), 'f'))):
+        mine = on(f'y{i}', 'base', name, was)
+        do('revert', '--no-edit', 'HEAD'), do('branch', f'yl{i}'), do('branch', f'yo{i}')
+        on(f'y{i}', '', then, now), on(f'yo{i}', '', 'unrelated')
+        assert held(f'y{i}', f'yl{i}', squash_commit_sha=mine) and not held(f'yo{i}', f'yl{i}', squash_commit_sha=mine), (name, then)
+    mine = on('j', 'base', 'f', put('return null;', 'one more', 'return null;', 'its own'))   # long live; another MR dropped a common line of it, a third puts such a line in
+    on('j', '', 'f', put('one more', 'return null;', 'its own')), do('branch', 'jl')
+    on('j', '', 'f', put('one more', 'return null;', 'its own', 'third', 'return null;'))
+    assert held('j', 'jl', squash_commit_sha=mine)   # 'return null;' was no line of the file before it: cannot be told from its return
+    twice = on('jj', 'base', 'f', put('return null;'))
+    mine = on('jj', '', 'f', put('return null;', 'its own', 'return null;'))
+    on('jj', '', 'f', put('return null;', 'its own')), do('branch', 'jjl'), on('jj', '', 'f', put('return null;', 'its own', 'third', 'return null;'))
+    assert twice and not held('jj', 'jjl', squash_commit_sha=mine)   # a line the file had before is anybody's
+
     new = on('n', 'base', 'n1', '\n'.join(f'n {i}' for i in range(9)))   # a hand squash of the new file and its later rename: only its own line knows the new name
     do('mv', 'n1', 'n2'), do('commit', '-q', '-m', 'n2'), do('update-ref', 'refs/remotes/origin/nline', 'n')
     on('xn', 'x'), do('cherry-pick', new, 'n'), on('xs', 'x'), do('merge', '-q', '--squash', 'xn'), do('commit', '-q', '-m', 'all')
