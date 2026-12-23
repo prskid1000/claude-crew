@@ -29,8 +29,8 @@ a non-kit dir).
 
 Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-915 load · L917-1111 lint ·
   L1113-1588 lint areas · L1590-1618 report · L1620-1845 lint command · L1847-1977 audit · L1979-2011 registry ·
-  L2013-2068 runOn · L2070-2156 tools · L2158-2569 registries · L2571-2864 arch lint · L2866-2871 words · L2875-2956 budget ·
-  L2959-3092 plugins · L3094-3331 state lint · L3333-3409 main"""
+  L2013-2068 runOn · L2070-2156 tools · L2158-2573 registries · L2575-2868 arch lint · L2870-2875 words · L2879-2960 budget ·
+  L2963-3096 plugins · L3098-3335 state lint · L3337-3413 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
