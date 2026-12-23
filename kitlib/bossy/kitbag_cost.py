@@ -1,9 +1,9 @@
 """kitbag_cost.py (plugin): start tokens per agent type and each workflow run's prompts (kitty step 8 after a workflow change).
 
-  python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--json] | --waits   # --waits: wait turns a day
+  python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--all] [--json] | --waits   # --all: every row; --waits: wait turns a day
 
 kitbag.py loads it and shares its own names (run, load, manifest, start_rows, frontmatter).
-Sections: L12-77 cost
+Sections: L12-88 cost
 Exit codes: 0 ok · 2 usage error.
 """
 import json, shutil, sys
@@ -50,9 +50,15 @@ def cmd_cost(a):
         return 0
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
     calls = workflow_calls(kit)
+    wfs = {wf: [c for c in calls if c['wf'] == wf] for wf in sorted({c['wf'] for c in calls})}
     if '--steps' in flags:
+        rep = Report('cost-steps', kit, '--all' in flags)
         for c in calls:
-            print(f"{c['wf']:15} {c['label']:18} {c['agentType']:12} {c['model']:7} {c['effort']:6} {c['tokens']:6}")
+            rep.keep(f"{c['wf']:15} {c['label']:18} {c['agentType']:12} {c['model']:7} {c['effort']:6} {c['tokens']:6}")
+        for wf, cs in wfs.items():
+            top = sorted({c['label']: c['tokens'] for c in cs}.items(), key=lambda x: -x[1])[:3]
+            rep.say(f"{wf}: {len(cs)} steps, {sum(c['tokens'] for c in cs)} prompt tokens; largest {', '.join(f'{n} {t}' for n, t in top)}")
+        rep.end()
         return 0
     k = load(kit)
     starts = start_rows(k)   # the same numbers as lint START-BUDGET
@@ -60,18 +66,23 @@ def cmd_cost(a):
     pre = preload_tokens(k)
     by_agent = {agent: al + pre.get(agent, 0) for agent, al, _ in starts}   # an omitClaudeMd agent (steppy) loads less
     rows = [{'agent': f'{agent} (start)', 'always': al, 'files': own} for agent, al, own in starts]
-    for wf in sorted({c['wf'] for c in calls}):
-        cs = [c for c in calls if c['wf'] == wf]
+    for wf, cs in wfs.items():
         rows.append({'agent': f'run: {wf} ({len(cs)} steps)', 'always': sum(by_agent.get(c['agentType'], always) for c in cs), 'files': sum(c['tokens'] for c in cs)})
     for row in rows:
         row['total'] = row['always'] + row['files']
     if '--json' in flags:
         print(json.dumps(rows, indent=1))
         return 0
-    print('| Agent / run | always-loaded | start files / prompts | total |\n|---|---:|---:|---:|')
+    rep, n = Report('cost', kit, '--all' in flags), len(starts)
+    rep.keep('| Agent / run | always-loaded | start files / prompts | total |\n|---|---:|---:|---:|')
     for row in rows:
-        print(f"| {row['agent']} | {row['always']} | {row['files']} | {row['total']} |")
+        rep.keep(f"| {row['agent']} | {row['always']} | {row['files']} | {row['total']} |")
+    if not rep.every:   # the same totals, one line per kind
+        rep.say(f"start tokens (always-loaded {always}): " + ', '.join(f"{r['agent'].split()[0]} {r['total']}" for r in rows[:n]))
+        if rows[n:]:
+            rep.say('run tokens (start + prompts): ' + ', '.join(f"{r['agent'][5:].split(' (')[0]} {r['total']}" for r in rows[n:]))
+    rep.end()
     return 0
 
 COMMANDS = {'cost': cmd_cost}
-ARGS = {'cost': ({'--steps', '--json', '--waits'}, set(), True)}
+ARGS = {'cost': ({'--steps', '--json', '--waits', '--all'}, set(), True)}

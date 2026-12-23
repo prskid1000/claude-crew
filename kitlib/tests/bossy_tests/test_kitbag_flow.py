@@ -54,6 +54,22 @@ def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch,
     assert pick(t('walk(x)\n', 'run(y)\n', "[py, 'js_tdz.py', 'selftest']\n")) == ['beta', 'gamma']   # the file's own selftest rides any change
 
 
+def test_impact_print_counts_per_file_and_keeps_what_the_author_acts_on(capsys, kitbag):
+    """print_impact: a file's callers are counted per file (rows in the report file), a part's few are rows; of the reasons only WARN, GAP and RENAME print."""
+    im = kitbag.plugin('impact')
+    row = lambda f, n: {'depth': 1, 'kind': 'fn', 'label': f'g{n}()', 'file': f, 'line': n, 'edge': 'calls', 'via': 'x'}
+    r = {'query': 'a.py', 'matched': 'file', 'depth': 1, 'seeds': [{}], 'files': ['a.py'], 'upstream': [row('b.py', 1), row('b.py', 2), row('c.py', 3)], 'downstream': [],
+         'tests': [], 'areas': [], 'why': ['a.py: 2 area(s) name it', 'WARN a.py: no area'], 'broken': [], 'unreachable': [], 'unhandled': [], 'cycles': []}
+    rep = kitbag.Report('impact-t')
+    assert im.print_impact(r, rep) == 0
+    out = capsys.readouterr().out
+    assert ': 3: b.py 2, c.py 1' in out and 'g1()' not in out and 'WARN a.py: no area' in out and 'area(s) name it' not in out and 'broken chains' not in out
+    assert any('g1()' in x for x in rep.kept) and any('area(s) name it' in x for x in rep.kept)
+    im.print_impact(dict(r, matched='name', broken=[{'code': 'GAP', 'text': 't'}]), kitbag.Report('impact-t'))
+    out = capsys.readouterr().out
+    assert 'g1() (b.py:1) calls' in out and 'broken chains: 1\n  GAP t' in out
+
+
 def _linked(fl, texts, parts, refs):
     from types import SimpleNamespace as NS
     k = NS(files=list(texts), fileset=set(texts), texts=texts, skills=[], agents={}, workflows={}, dir=SRC)

@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """kitbag.py: the kit's own tooling - lint, audit stamp, budget, state lint; plugins (kitbag_<name>.py) add commands.
 
-  python -X utf8 kitbag.py lint  [<kit>] [--summary] [--warn (+ the uncounted warnings, exit 0)] [--no-flow [--reuse: skip when the same files passed within 30 min]] [--ratchet] [--org-terms <kit.local.json | a,b>] [--json <out>] [--all (every line; else 8 per code)]
+  python -X utf8 kitbag.py lint  [<kit>] [--summary] [--warn (+ the uncounted warnings, exit 0)] [--no-flow [--reuse: skip when the same files passed within 30 min]] [--ratchet] [--org-terms <kit.local.json | a,b>] [--json <out>] [--all (every line; else 8 per code, 2 per WARN code, the rest in a file)]
   python -X utf8 kitbag.py flow [<kit>] --html [<out.html>] | --impact <x>   # on demand: the interactive kit map, the blast radius (kitbag_flow.py)
   python -X utf8 kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use (exit 1: a used tool not allowed); Character blocks + tools lines (kitbag_admin.py)
   python -X utf8 kitbag.py audit stamp | scan [--kit <dir>] [--json <file>]   # stamp resets the audit nudge; scan: kitbag_admin.py
-  python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json] | --waits   # start tokens per agent, workflow prompts; --waits: wait turns a day (kitbag_cost.py)
+  python -X utf8 kitbag.py cost  [<kit>] [--steps] [--all] [--json] | --waits   # start tokens per agent, workflow prompts (--steps: per step; --all: the whole table); --waits: wait turns a day (kitbag_cost.py)
   python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code (kitbag_prose.py)
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--all] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_faults.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE; kitbag_sections.py)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
-  python -X utf8 kitbag.py budget [show] [--accept "<why>"]   # start tokens per role vs budget.instructions.start (lint START-BUDGET: local rules count too); repo and tests totals (INFO); --accept: the START-GROWTH baseline
+  python -X utf8 kitbag.py budget [show] [--all] [--accept "<why>"]   # the roles over budget.instructions.start (lint START-BUDGET: local rules count too); --all: every role, repo and tests totals; --accept: the START-GROWTH baseline
   python -X utf8 kitbag.py budget --modes [--json <out>] [--compare <saved>]   # per role x work mode (notes' `when`), the delta against a saved run
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
-  python -X utf8 kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # adapter x verb: native / fallback / gap (lint PARITY; kitlib/crafty/parity.json; kitbag_parity.py); next: cells to close first
+  python -X utf8 kitbag.py parity [--all] [--json] | parity next [--n 3; 0 = all]   # adapter x verb: the problems (--all: native / fallback / gap) (lint PARITY; kitlib/crafty/parity.json; kitbag_parity.py); next: cells to close first
   python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
   python -X utf8 kitbag.py doc schema|fill|render|read|check <kind> ...   # the document engine: definitions in skills/bossy/assets/formats.json (kitbag_docs.py)
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it; kitbag_migrate.py)
-  python -X utf8 kitbag.py state lint [<file> ...] [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state and run files vs STATE.md (drift guard)
+  python -X utf8 kitbag.py state lint [<file> ...] [--since <min>] [--json] | state writers | state todo add|done|show|list|lint <file> ...   # state and run files vs STATE.md (drift guard)
   python -X utf8 kitbag.py tests record|stats|audit ...   # kit test history: per-check results, stable / flaky / failing, the stable tier (kitbag_tests.py)
   python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--open id,id] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text; the served dashboard: each fact in one section
 
@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-160 state · L162-252 kitlog · L254-946 load · L948-1136 lint ·
-  L1138-1610 lint areas · L1612-1834 lint command · L1836-1966 audit · L1968-2000 registry · L2002-2057 runOn · L2059-2145 tools ·
-  L2147-2581 registries · L2583-2876 arch lint · L2878-2883 words · L2887-2960 budget · L2963-3127 plugins ·
-  L3129-3322 state lint · L3324-3400 main"""
+  L1138-1610 lint areas · L1612-1646 report · L1648-1873 lint command · L1875-2005 audit · L2007-2039 registry ·
+  L2041-2096 runOn · L2098-2184 tools · L2186-2620 registries · L2622-2915 arch lint · L2917-2922 words · L2926-3007 budget ·
+  L3010-3174 plugins · L3176-3409 state lint · L3411-3487 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1609,6 +1609,42 @@ def cmd_flow(a):
     print(__doc__)
     return 2
 
+# ---- report: a check prints its result and problems, the rest goes to a file
+CHECK_LOGS = 80   # newest files kept in <runtime>/logs/checks
+
+class Report:
+    """say: a printed line; keep: a line only the file holds (every: printed too); end: writes <runtime>/logs/checks/<name>-<kit folder>.txt
+    and names it when lines were kept back. A failed write prints them instead."""
+    def __init__(self, name, kit=KIT_DIR, every=False):
+        self.dir = osp.join(kit_path('logs', kit=main_clone(kit)), 'checks')
+        self.file = osp.join(self.dir, re.sub(r'[^\w.-]+', '-', f'{osp.basename(osp.abspath(kit))}-{name}')[:100] + '.txt').replace('\\', '/')
+        self.every, self.rows, self.kept = every, [], []
+
+    def say(self, line):
+        self.rows.append(line)
+        print(line)
+
+    def keep(self, line):
+        if self.every:
+            return self.say(line)
+        self.rows.append(line)
+        self.kept.append(line)
+
+    def end(self):
+        if not self.kept:
+            return
+        try:
+            os.makedirs(self.dir, exist_ok=True)
+            with open(self.file, 'w', encoding='utf-8') as fh:
+                fh.write('\n'.join(self.rows) + '\n')
+        except OSError as e:
+            print('\n'.join([*self.kept, f'(not saved: {e})']))
+            return
+        print(f'full: {self.file}')
+        with contextlib.suppress(OSError):   # another run prunes too
+            for f in sorted(Path(self.dir).glob('*.txt'), key=lambda f: -f.stat().st_mtime)[CHECK_LOGS:]:
+                f.unlink()
+
 # ---- lint command: print, --json, exit code
 def org_term_rx(terms):
     """One regex per org term: whole words; capitalised = case-sensitive; trailing * = prefix; <placeholders> skipped; a hyphenated term
@@ -1658,16 +1694,16 @@ def lint_reused(stamp, key):
     except (OSError, ValueError, TypeError):
         return False
 
-LINT_PER_CODE = 8   # lines printed per code; a long run of one code pasted ~5k tokens (supervise context ACT 2026-12-06)
+LINT_PER_CODE, WARN_PER_CODE = 8, 2   # lines printed per code; a long run of one code pasted ~5k tokens (supervise context ACT 2026-12-06)
 
-def lint_cap(rows, every=False):
-    """(code, where, problem) rows, at most LINT_PER_CODE per code (every: all), then one ('', '', '  ... N more <code>') line per cut code."""
+def lint_cap(rows, every=False, cap=LINT_PER_CODE):
+    """(code, where, problem) rows, at most cap per code (every: all), then one ('', '', '  ... N more <code>') line per cut code."""
     seen, out = {}, []
     for c, w, m in rows:
         seen[c] = seen.get(c, 0) + 1
-        if every or seen[c] <= LINT_PER_CODE:
+        if every or seen[c] <= cap:
             out.append((c, w, m))
-    return out + [('', '', f'  ... {n - LINT_PER_CODE} more {c} (all: lint --all > <file>, then Read a range)') for c, n in seen.items() if n > LINT_PER_CODE and not every]
+    return out + [('', '', f'  ... {n - cap} more {c}') for c, n in seen.items() if n > cap and not every]
 
 def cmd_lint(a):
     """CLI handler for `kitbag.py lint` supporting --warn, --all, --no-flow, --json, and --org-terms."""
@@ -1699,17 +1735,20 @@ def cmd_lint(a):
             c, w, m = problems[0]
             print(f'kitbag lint: {len(problems)} problem(s), e.g. {c} {w}: {m} (list: python {osp.abspath(__file__)} lint)')
     else:
-        for c, w, m in lint_cap(problems, '--all' in flags):
-            print(f'{c:15} {w}: {m}' if w else m)
-        for c, w, m in lint_cap(warns if '--warn' in flags else [], '--all' in flags):   # standing warnings: a count unless asked (they re-read as tokens on every run)
-            print(f'WARN {c:10} {w}: {m}' if w else m)
-        if warns and '--warn' not in flags:
-            print(f'kitbag lint: {len(warns)} warning(s) not counted (--warn lists them)')
+        rep, every = Report('lint', kit), '--all' in flags
+        shown = [(f'{c:15} {w}: {m}' if w else m) for c, w, m in lint_cap(problems, every)]
+        if '--warn' in flags:   # standing warnings: a count unless asked (they re-read as tokens on every run)
+            shown += [(f'WARN {c:10} {w}: {m}' if w else m) for c, w, m in lint_cap(warns, every, WARN_PER_CODE)]
+        for x in shown:
+            print(x)
+        if any(x.startswith('  ... ') for x in shown):   # the file: every problem and warning
+            rep.kept = rep.rows = [f'{c:15} {w}: {m}' for c, w, m in problems] + [f'WARN {c:10} {w}: {m}' for c, w, m in warns]
+            rep.end()
         unmerged = {x.split('\t', 1)[-1] for x in git(kit, 'ls-files', '-u')[1].splitlines() if x}
         if unmerged:   # said once, not per stage entry
             print(f'kitbag lint: rebase / merge in progress: {len(unmerged)} unmerged file(s), each counted once; resolve, then lint again')
-        print(f'kitbag lint: {len(problems)} problem(s) in {kit} ({len(k.files)} files, {len(k.skills)} skills, '
-         f'{len(k.workflows)} workflows, {len(k.agents)} agents)')
+        print(f'kitbag lint: {len(problems)} problem(s) in {kit} ({len(k.files)} files)'
+              + (f', {len(warns)} warning(s) not counted (--warn)' if warns and '--warn' not in flags else ''))
     for c, w, m in ui_check_warns(kit) + desc_near_warns(kit):   # stderr: the pre-commit hook drops lint's stdout
         print(f'WARN {c:10} {w}: {m}', file=sys.stderr)
     return 1 if problems and '--warn' not in flags else 0
@@ -2920,8 +2959,8 @@ def caps_replace(text, caps):
     return text[:at.start()] + '"caps": ' + json.dumps(caps, ensure_ascii=False, separators=(', ', ': ')) + text[end:] if end > 0 else ''
 
 def cmd_budget(a):
-    """kitbag.py budget [show] [--modes [--json <out>] [--compare <saved json>]]: start tokens per role (always-loaded + own) vs budget.instructions.start,
-    then INFO lines: repo and tests totals; --modes: per role x work mode (a note's `when`), the delta against a saved run;
+    """kitbag.py budget [show] [--all] [--modes [--json <out>] [--compare <saved json>]]: the roles over budget.instructions.start or the every-read
+    target, then the fullest ones; --all: every role (always-loaded + own), repo and tests totals; --modes: per role x work mode (a note's `when`), the delta against a saved run;
     --accept "<why>": the kit-file start tokens per role become the START-GROWTH baseline (_manifest.caps.start, a kit worktree)."""
     flags, rest = parse_opts(a, {'--json', '--compare', '--accept'})
     if rest and rest[0] != 'show':
@@ -2949,14 +2988,22 @@ def cmd_budget(a):
         return budget_modes(k, flags)
     sizes = {f: size_tokens(KIT_DIR, f) for f in counted_files(KIT_DIR)}
     reads, start_cap = {r: t for r, t, _ in read_rows(k, sizes)}, instr_cap(KIT_DIR, 'start')
+    rep, rows = Report('budget', every='--all' in flags), []
     for role, always, own in phase_rows(k):
-        print(f'{role:10} start {always + own:6} of {start_cap} (always-loaded {always} + own {own}: phase lessons, entry docs)')
+        rows.append((role, always + own, 0))
+        (rep.say if always + own > start_cap else rep.keep)(f'{role:10} start {always + own:6} of {start_cap} (always-loaded {always} + own {own}: phase lessons, entry docs)')
+    target = instr_target(KIT_DIR)
     for role, always, own in start_rows(k):
-        print(f'{role:8} start {always + own:6} of {start_cap} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {instr_target(KIT_DIR)} (live max {instr_cap(KIT_DIR)})')
+        rows.append((role, always + own, reads.get(role, 0)))
+        (rep.say if always + own > start_cap or reads.get(role, 0) > target else rep.keep)(
+            f'{role:8} start {always + own:6} of {start_cap} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {target} (live max {instr_cap(KIT_DIR)})')
     loc_skills, loc_rules = start_local(k)
-    print(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md + rules/org {loc_rules} tokens')
+    rep.keep(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md + rules/org {loc_rules} tokens')
     total, tests = split_total(sizes)
-    print(f'INFO repo total {total} tokens · tests {tests} (no cap: agents load per role, then through pointers)')
+    rep.keep(f'INFO repo total {total} tokens · tests {tests} (no cap: agents load per role, then through pointers)')
+    over, top = sum(s > start_cap or r > target for _, s, r in rows), sorted(rows, key=lambda x: -x[1])[:3]
+    rep.say(f"budget: {over} of {len(rows)} role start(s) over {start_cap} (every read: {target}); fullest: {', '.join(f'{n} {s}' for n, s, _ in top)}")
+    rep.end()
     return 0
 
 
@@ -3184,10 +3231,31 @@ def shape_ok(shape, f):
 
 TODO_ITEM = re.compile(r'^- \[[ x]\] [\w.-]+ · [^·\n]+ · \S[^\n]*$')   # - [ ] <code> · <desc> · <ref>
 
+TODO_SPLIT_BYTES = 6000   # a list over this moves its done rows to <name>.done.md: agents read the open rows, not the history (kit-full-audit.md 40 KB, 80 of 108 rows done)
+TODO_LINE = 90   # todo list: characters printed per open row
+
+def todo_row(lines, code):
+    """The index of a code's row, None when it has none."""
+    return next((i for i, x in enumerate(lines) if re.match(rf'^- \[[ x]\] {re.escape(code)} · ', x)), None)
+
+def todo_lines(f):
+    return read(f).replace('\r\n', '\n').split('\n') if osp.isfile(f) else []
+
+def todo_save(f, lines):
+    """Writes the list; one over TODO_SPLIT_BYTES first moves its done rows to the archive (written first: a cut leaves a row twice, never lost)."""
+    text = '\n'.join(lines).rstrip('\n') + '\n'
+    done = [x for x in lines if TODO_ITEM.match(x) and x.startswith('- [x]')]
+    if done and len(text.encode('utf-8')) > TODO_SPLIT_BYTES:
+        arc = osp.splitext(f)[0] + '.done.md'
+        old = todo_lines(arc) or ['# Kit to-do: done rows', '']
+        jsonio.write_atomic(arc, '\n'.join(old).rstrip('\n') + '\n' + ''.join(x + '\n' for x in done if x not in old))
+        text = '\n'.join(x for x in lines if x not in done).rstrip('\n') + '\n'
+    jsonio.write_atomic(f, text)
+
 def todo_cmd(a):
-    """state todo add <file> <code> "<desc>" <ref> | done <file> <code> [<ref>] | lint <file>: a kitty to-do list; a bare name:
-    <runtime>/work/agents/kitty/."""
-    if len(a) < 2 or a[0] not in ('add', 'done', 'lint'):
+    """state todo add <file> <code> "<desc>" <ref> | done <file> <code> [<ref>] | show <file> <code> ... (whole rows, done ones too) |
+    list <file> (open rows, cut) | lint <file>: a kitty to-do list; a bare name: <runtime>/work/agents/kitty/."""
+    if len(a) < 2 or a[0] not in ('add', 'done', 'show', 'list', 'lint') or (a[0] == 'show' and len(a) < 3):
         print(todo_cmd.__doc__, file=sys.stderr)
         return 2
     verb, f = a[0], a[1]
@@ -3195,28 +3263,47 @@ def todo_cmd(a):
         f = osp.join(runtime_dir(), 'work', 'agents', 'kitty', f)
         f = f + '.md' if not osp.splitext(f)[1] and osp.isfile(f + '.md') else f   # kit-full-audit names kit-full-audit.md
         os.makedirs(osp.dirname(f), exist_ok=True)
-    lines = read(f).replace('\r\n', '\n').split('\n') if osp.isfile(f) else ['# Kit to-do', '', '']
+    if verb in ('add', 'done'):   # two agents marking rows at once: one waits
+        with locked(f):
+            return todo_write(verb, f, a)
+    if not osp.isfile(f):
+        raise SystemExit(f'state todo {verb}: no file {f}')
+    lines, arc = todo_lines(f), todo_lines(osp.splitext(f)[0] + '.done.md')
+    if verb == 'show':
+        hits = [(c, next((src[i] for src in (lines, arc) if (i := todo_row(src, c)) is not None), '')) for c in a[2:]]
+        for c, x in hits:
+            print(x or f'no item {c} in {f}')
+        return 0 if all(x for _, x in hits) else 1
+    if verb == 'list':
+        rows = [x[6:] for x in lines if x.startswith('- [ ]')]
+        for x in rows:
+            print(x if len(x) <= TODO_LINE else x[:TODO_LINE].rstrip() + '...')
+        print(f"{len(rows)} open, {sum(x.startswith('- [x]') for x in lines + arc)} done (a whole row: state todo show {osp.basename(f)} <code>)")
+        return 0
     if verb == 'lint':
         bad = [x for x in lines if x.startswith('- [') and not TODO_ITEM.match(x)]
         for x in bad:
             print(f'TODO-SHAPE {x[:100]} (want "- [ ] <code> · <desc> · <ref>")')
         return 1 if bad else 0
+
+def todo_write(verb, f, a):
+    """todo add / done on list f (its lock held)."""
+    lines, arc = todo_lines(f) or ['# Kit to-do', '', ''], osp.splitext(f)[0] + '.done.md'
     code = a[2] if len(a) > 2 else ''
-    at = next((i for i, x in enumerate(lines) if re.match(rf'^- \[[ x]\] {re.escape(code)} · ', x)), None)
+    at, old = todo_row(lines, code), todo_row(todo_lines(arc), code)
     if verb == 'add':
         why = ('missing ' + ', '.join(['code', 'desc', 'ref'][len(a) - 2:]) if len(a) < 5 else 'desc holds a ·' if '·' in a[3]
-               else f'code {code} is already in {f}' if at is not None else '')
+               else f'code {code} is already in {f if at is not None else arc}' if at is not None or old is not None else '')
         if why:   # name the slip and show a filled line: agents guessed the shape 3x
             raise SystemExit(f'state todo add: {why}; usage: state todo add <file> <code> "<desc, no ·>" <ref> (task, commit, file:line)\n'
                              '  e.g. kitbag.py state todo add todo.md L1 "lint skips unmerged entries" kitbag.py:812')
         lines.insert(len(lines) - (1 if lines[-1] == '' else 0), f'- [ ] {code} · {a[3]} · {a[4]}')
     elif at is None:
-        raise SystemExit(f'state todo done: no item {code} in {f}')
+        raise SystemExit('state todo done: ' + (f'{code} is done already, in {arc}' if old is not None else f'no item {code} in {f}'))
     else:
         x = '- [x]' + lines[at][5:]
         lines[at] = x.rsplit(' · ', 1)[0] + f' · {a[3]}' if len(a) > 3 else x
-    with open(f, 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write('\n'.join(lines).rstrip('\n') + '\n')
+    todo_save(f, lines)
     print(f'{verb} {code}: {f}')
     return 0
 
@@ -3326,8 +3413,8 @@ def cmd_state(a):
 PROSE_VALUED = {'--kind', '--fit', '--code', '--target'}   # prose's value flags: also its forget hint (kitbag_forget.py)
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, PROSE_VALUED, False),
-  'budget': ({'--modes'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
-  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json'}, {'--n'}, False)}
+  'budget': ({'--modes', '--all'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
+  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json', '--all'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests', 'note')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'budget': cmd_budget, 'state': cmd_state, 'ui-check': cmd_ui_check}   # parity, prose, sections, migrate: their plugins
 

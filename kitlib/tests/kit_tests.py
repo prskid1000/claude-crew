@@ -10,7 +10,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  tree passed ("cached PASS <tree>"); --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
  A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses a clean run's sha: owner 2026-12-11).
  Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
-Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
+Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, GAP, RENAME), per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons, reused areas and slots: only in kit-tests-last.txt, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
  their .py / .pyc from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); each worker's
  kit copies and git kit live in its test slot (KIT_TESTS_SLOTS; git_kit: a checkout reset to KIT_TESTS_TREE, conftest.py slot_git).
@@ -169,15 +169,18 @@ def run_pytest(args, out, beat=30, **kw):
     rd = [threading.Thread(target=lambda s, b: b.extend(iter(s.readline, '')), args=(s, bufs[k]), daemon=True) for k, s in (('out', p.stdout), ('err', p.stderr))]
     for t in rd:
         t.start()
-    t0 = time.time()
+    t0, told = time.time(), 0
     try:
         for _ in range(int(6 * 3600 / beat)):   # a run past 6 h is hung: killed below
             try:
                 p.wait(timeout=beat)
                 break
             except subprocess.TimeoutExpired:
+                if time.time() - t0 < 2 * told:   # each line at twice the time of the last: 5 lines in 10 min, not 20
+                    continue
+                told = time.time() - t0
                 pct = re.findall(r'\[\s*(\d+)%\]', ''.join(bufs['out'][-20:]))
-                out(f'  kit-tests: running {int(time.time() - t0)} s' + (f', {pct[-1]} % done' if pct else ''))
+                out(f'  kit-tests: running {int(told)} s' + (f', {pct[-1]} % done' if pct else ''))
         else:
             raise TimeoutError('pytest ran past 6 h: killed (hung)')
     except BaseException:   # Ctrl-C, a hung run: pytest never outlives its slots
@@ -198,7 +201,8 @@ class Slots:
     def __init__(self, tree, wide):
         self.tree, self.wide, self.held, self.dirs, self.slot, self.par = tree, wide, [], [], 0, 1
 
-    def take(self, say=print):
+    def take(self, say=print, keep=None):
+        """Takes the slots; say: a printed line, keep: one only the log needs (default: printed)."""
         from _kit import test_slots
         branch = head_line()[0]
         kind = 'train' if branch == 'kit/train' else 'wide' if self.wide else 'agent'
@@ -216,7 +220,7 @@ class Slots:
             raise SystemExit(3)
         self.held, self.slot = got, got[0]
         self.dirs = [test_slots.slot_dir(s) for s in got]
-        say(f"kit-tests: {kind} run, test slot(s) {','.join(map(str, got))} of {self.par}, queue wait {int(time.time() - since)} s")
+        (keep or say)(f"kit-tests: {kind} run, test slot(s) {','.join(map(str, got))} of {self.par}, queue wait {int(time.time() - since)} s")
 
     def release(self):
         if self.held:
@@ -571,10 +575,17 @@ def _run(argv, out):
     if o.ask_full:
         out(ask_full())
         return 0
+    kept = []   # lines only kit-tests-last.txt holds (--detail: printed too)
+
+    def keep(line):
+        kept.append(line)
+        if o.detail:
+            out(line)
     if o.slow:
         os.environ['KIT_TESTS_SLOW'] = '1'
     if o.smoke is None:   # a chunk of a pick: printed once by the pick
-        out(root_line())
+        root = root_line()
+        (out if 'WARN' in root else keep)(root)
     have = area_files()
     full = o.full or 'all' in o.area or o.set_ == 'all' or (bool(os.environ.get('KIT_TESTS_FULL')) and not o.area and not o.set_ and not o.marker)
     named = [a for x in o.area for a in x.split(',') if a]
@@ -607,7 +618,7 @@ def _run(argv, out):
             out(str(e))
             return 2
         for w in why:
-            out(f'  {w}')
+            (out if re.match(r'WARN |GAP |RENAME ', w) else keep)(f'  {w}')
         out(f'areas: kitbag.py flow --impact-diff picked {len(areas)} for {changed} changed file(s) since {base}' + (f': {",".join(areas)}' if areas else ''))
         if not areas:
             out('no area tests what changed: nothing to run')
@@ -631,9 +642,9 @@ def _run(argv, out):
     narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
     reused = [] if o.no_reuse else reusable(tree, areas) if narrow else same_tree_passes(tree, areas) if kind == 'set' else []
     if reused and narrow:
-        out(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
+        keep(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
     elif reused:
-        out(f'reused: {len(reused)} area(s): cached PASS {tree[:8]} (their newest run on this exact tree passed): {",".join(reused)}')
+        keep(f'reused: {len(reused)} area(s): cached PASS {tree[:8]} (their newest run on this exact tree passed): {",".join(reused)}')
     areas = [a for a in areas if a not in reused]
     msg = refuse_wide(False, '', len(areas), False) if narrow else ''
     if msg and kind == 'pick':   # the refusal's own advice, done here (6x friction: agents split picks by hand)
@@ -652,11 +663,11 @@ def _run(argv, out):
     else:
         smokes = real_smokes(files, skip={f for a in reused for f in have[a]}) if kind == 'pick' else {}
     for a, ids in smokes.items():
-        out(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
+        keep(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
     slots = None
     if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
         slots = Slots(tree, wide=wide_ok())
-        slots.take(out)
+        slots.take(out, keep)
     roots0, ram0 = drive_roots(), ram_used_pct()
     rt = run_temp()
     junit = osp.join(rt, 'junit.xml')
@@ -669,13 +680,13 @@ def _run(argv, out):
             slots.release()
     ram1 = ram_used_pct()
     res = parse_junit(junit)
-    fails, state, log_lines = 0, {}, []
+    fails, state, log_lines, unfinished = 0, {}, [], []
     wall = time.time() - started
     stopped = kind == 'pick' and proc.returncode in (1, 2) and any(r['fail'] for r in res.values())   # -x (xdist: exit 2 Interrupted): the other areas did not finish
     for a in areas:
         r = res.get(a)
         if stopped and not (r or {}).get('fail'):
-            out(f'== {a}: stopped (-x: a check failed first; not recorded, runs next time)')
+            unfinished.append(a)
             continue
         if not r:
             state[a] = 'fail'
@@ -687,23 +698,26 @@ def _run(argv, out):
         state[a] = 'fail' if bad else 'pass'
         line = f'== {a} ({int(r["s"])} s): {r["pass"]} passed' + (f', {bad} failed' if bad else '') + (f', {r["pending"]} pending' if r['pending'] else '')
         log_lines += [line, *r['out']]
-        out(line)
+        if bad or o.detail:   # a green row is only in the log
+            out(line)
         if bad or o.detail:
             for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES):
                 out(x)
     for a in smokes:
         if stopped and a not in res:
-            out(f'== {a} real smoke: stopped (-x)')
+            unfinished.append(f'{a} real smoke')
             continue
         r = res.get(a) or {'s': 0, 'pass': 0, 'fail': 1, 'pending': 0, 'out': ['no test result (collection error or crash)']}
         fails += r['fail']
-        out(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else '')
+        (out if r['fail'] else keep)(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else '')
             + (f', {r.get("pending")} pending' if r.get('pending') else ''))
         for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
             out(x)
         if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
             for p in smoke_areas(smokes[a], areas if o.smoke is None else [x for x in o.smoke.split(',') if x in have], have):   # a chunk's smokes: the whole pick's
                 state[p] = 'fail'
+    if unfinished:
+        out(f'stopped (-x: a check failed first; not recorded, run next time): {",".join(unfinished)}')
     if not stopped and (proc.returncode not in (0, 1) or (not res and proc.returncode)):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if proc.returncode not in (0, 1):
@@ -731,7 +745,9 @@ def _run(argv, out):
         out('Failed checks:')
         for a, n in failed:
             out(f'  [{a}] {n}')
-    out(f'{fails} failure(s) in {len(areas)} area(s), {int(wall)} s, tree {tree[:9]}')
+    n_pass, n_wait = (sum(r[key] for r in res.values()) for key in ('pass', 'pending'))
+    out(f'{fails} failure(s) in {len(areas)} area(s), {n_pass} passed' + (f', {n_wait} pending' if n_wait else '') + (f', {len(reused)} area(s) reused' if reused else '')
+        + f', {int(wall)} s, tree {tree[:9]}')
     moved = bool(tree) and work_tree()[0] != tree
     if moved:   # the receipt keys results by tree: files edited during the queue or run make them another tree's
         out(f'TREE-MOVED the working files changed since this run read tree {tree[:9]}: no receipt written (push gate, reuse, land train); rerun once the edits stop')
@@ -739,8 +755,8 @@ def _run(argv, out):
     try:
         logs = logs_dir()
         with open(osp.join(logs, 'kit-tests-last.txt'), 'w', encoding='utf-8') as fh:
-            fh.write('\n'.join(log_lines) + '\n')
-        out(f"every area's output: {osp.join(logs, 'kit-tests-last.txt')}")
+            fh.write('\n'.join([*kept, *log_lines]) + '\n')
+        out(f"full: {osp.join(logs, 'kit-tests-last.txt')}")
         if tree and not moved:
             write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha)
         rows = []

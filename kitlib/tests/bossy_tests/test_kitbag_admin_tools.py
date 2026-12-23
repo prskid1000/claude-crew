@@ -145,6 +145,29 @@ def test_state_todo_bare_name_lands_in_the_kitty_work_dir(tmp_path, mods, monkey
     assert kt.todo_cmd(['add', str(tmp_path / 'y.md'), 'p1', 'two', 'b']) == 0 and (tmp_path / 'y.md').is_file()
 
 
+def test_state_todo_show_list_and_archive(tmp_path, mods, capsys):
+    """state todo: show prints whole rows, list the open ones cut; a list over the size cap moves its done rows to <name>.done.md, still shown,
+    never added or lost twice."""
+    kt, _ = mods
+    f, arc = str(tmp_path / 'big.md'), tmp_path / 'big.done.md'
+    for c in ('a', 'b', 'c'):
+        assert kt.todo_cmd(['add', f, c, f'{c} ' + 'x' * 1500, 'r:1']) == 0
+    assert kt.todo_cmd(['done', f, 'a', 'sha1']) == 0 and not arc.exists()   # a small list stays one file
+    assert kt.todo_cmd(['add', f, 'd', 'd ' + 'x' * 3000, 'r:1']) == 0
+    assert '[x]' not in (tmp_path / 'big.md').read_text(encoding='utf-8') and arc.read_text(encoding='utf-8').count('- [x] a · ') == 1
+    capsys.readouterr()
+    assert kt.todo_cmd(['show', f, 'a', 'b']) == 0
+    got = capsys.readouterr().out.splitlines()
+    assert got[0].startswith('- [x] a · ') and got[0].endswith(' · sha1') and got[1] == '- [ ] b · b ' + 'x' * 1500 + ' · r:1'
+    assert kt.todo_cmd(['show', f, 'zz']) == 1 and 'no item zz' in capsys.readouterr().out
+    assert kt.todo_cmd(['list', f]) == 0
+    got = capsys.readouterr().out.splitlines()
+    assert len(got) == 4 and all(len(x) < 100 for x in got[:3]) and got[3].startswith('3 open, 1 done')
+    for a in (['add', f, 'a', 'again', 'r:2'], ['done', f, 'a']):   # a done code is taken
+        with pytest.raises(SystemExit, match='big.done.md'):
+            kt.todo_cmd(a)
+
+
 def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch):
     """audit recover: one ls-remote for all branches, exact names (a wip/ copy is not the branch); a timed-out status skips that worktree only."""
     _, pt = mods
@@ -455,12 +478,14 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(adm, 'log_file', lambda s, day=None, create=False: str(log) if day == dt.date.today() else str(tmp_path / 'none.jsonl'))
     assert sorted(g['cls'] for g in adm.fault_items(2)) == ['py-import', 'py-probe']
     row = lambda n, due, rec: {'sig': f'c{n} ' + 'x' * 200, 'cls': 'c', 'hits': 3, 'agents': 2, 'days': 2, 'due': due, 'recurring': rec, 'prevent': 'guard script-faults: x (y)'}
-    monkeypatch.setattr(adm, 'fault_scan', lambda days=1: 0)   # default: open + 10 recurring rows, the prevention's kind; --all: every row whole
+    monkeypatch.setattr(adm, 'fault_scan', lambda days=1: 0)   # default: the open rows, the prevention's kind, the rest in the named file; --all: every row whole
     monkeypatch.setattr(adm, 'fault_items', lambda days=7: [row(i, i < 2, True) for i in range(14)] + [row(14, False, False)])
     capsys.readouterr()
     adm.cmd_faults([])
     out_l = capsys.readouterr().out.splitlines()
-    assert len(out_l) == 13 and 'c14 ' not in '\n'.join(out_l) and all('[guard script-faults]' in x and len(x) < 170 for x in out_l[:-1]) and out_l[-1].endswith('--all)')
+    assert len(out_l) == 4 and all(x.startswith('OPEN') and '[guard script-faults]' in x and len(x) < 170 for x in out_l[:2]) and out_l[2].endswith('--all)')
+    full = Path(out_l[3].removeprefix('full: ')).read_text(encoding='utf-8')
+    assert 'c14 ' in full and out_l[0] in full
     adm.cmd_faults(['--all'])
     assert sum('[guard script-faults: x (y)]' in x for x in capsys.readouterr().out.splitlines()) == 15
     assert fc('cd r/app && ../mcp/.venv/Scripts/python.exe -X utf8 -m pytest t.py; cd D:/k/rt/work/agents/a && ls', "ModuleNotFoundError: No module named 'google.adk'")[0] == 'repo-venv'   # faults 2026-12-09

@@ -454,7 +454,9 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     fail_dir = osp.join(mini_kit, '.runtime', 'logs', 'kit-tests-fail')
     green = _run(mini_kit, tmp_path, '--area', 'g')
     assert green.returncode == 0, green.stdout + green.stderr
-    assert re.search(r'(?m)^== g \(\d+ s\): 1 passed$', green.stdout) and '0 failure(s) in 1 area(s)' in green.stdout and not osp.exists(fail_dir)
+    assert '0 failure(s) in 1 area(s), 1 passed' in green.stdout and '== g ' not in green.stdout and not osp.exists(fail_dir)   # a green row: only in the log it names
+    last = re.search(r'(?m)^full: (.+)$', green.stdout).group(1)
+    assert re.search(r'(?m)^== g \(\d+ s\): 1 passed$', Path(last).read_text(encoding='utf-8'))
     assert 'TREE-MOVED' not in green.stdout
     temps = osp.join(mini_kit, '.runtime', 'tmp', 'kit-tests')
     assert os.listdir(temps) == []   # a passed run's pytest temp is gone
@@ -462,7 +464,7 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     assert red.returncode == 1, red.stdout + red.stderr
     assert len(os.listdir(temps)) == 1 and 'pytest temp kept' in red.stdout
     logs = [f for f in os.listdir(fail_dir) if re.fullmatch(r'c-\d{8}-\d{6}-\d+\.txt', f)]
-    assert len(logs) == 1 and 'failed area log: ' in red.stdout and '[c] test_boom' in red.stdout
+    assert len(logs) == 1 and 'failed area log: ' in red.stdout and '[c] test_boom' in red.stdout and 'assert False' in red.stdout and re.search(r'(?m)^== c \(\d+ s\): 0 passed, 1 failed$', red.stdout)
     body = Path(fail_dir, logs[0]).read_text(encoding='utf-8')
     assert re.match(r'area c: exit 1, \d+ s of a \d+ s run, .*RAM (\d+%|not measured) at start / (\d+%|not measured) at end', body) and 'FAIL test_boom' in body
     receipts = [json.loads(x) for x in Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]

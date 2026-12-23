@@ -120,6 +120,37 @@ def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):
     monkeypatch.setattr(ad, 'workflow_calls', lambda kit: [{'wf': 'buildy', 'agentType': t, 'tokens': 5} for t in ('devy', 'steppy', 'steppy')])
     assert ad.cmd_cost(['--json']) == 0
     assert json.loads(capsys.readouterr().out)[-1] == {'agent': 'run: buildy (3 steps)', 'always': 270, 'files': 15, 'total': 285}
+    assert ad.cmd_cost([]) == 0   # the totals in two lines, the table in the file
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == 'start tokens (always-loaded 210): devy 211, steppy 11' and out[1] == 'run tokens (start + prompts): buildy 285'
+    assert '| run: buildy (3 steps) | 270 | 15 | 285 |' in pathlib.Path(out[2].removeprefix('full: ')).read_text(encoding='utf-8')
+
+
+def test_budget_prints_only_the_roles_over_a_cap(monkeypatch, capsys, kitbag):
+    kb = kitbag
+    for name, fake in (('load', lambda kit: None), ('counted_files', lambda d: []), ('instr_cap', lambda *a: 100), ('instr_target', lambda *a: 200), ('phase_rows', lambda k: []),
+                       ('start_rows', lambda k: [('devy', 60, 50), ('revy', 60, 20), ('kitty', 10, 5)]), ('read_rows', lambda k, s: [('revy', 201, 0), ('kitty', 9, 0)]),
+                       ('start_local', lambda k: (0, 0))):
+        monkeypatch.setattr(kb, name, fake)
+    assert kb.cmd_budget([]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [x.split()[0] for x in out] == ['devy', 'revy', 'budget:', 'full:'] and out[2].startswith('budget: 2 of 3 role start(s) over 100')
+    assert kb.cmd_budget(['--all']) == 0
+    out = capsys.readouterr().out
+    assert 'kitty    start' in out and 'INFO repo total' in out and 'full: ' not in out
+
+
+def test_report_prints_what_it_could_not_save(monkeypatch, capsys, kitbag):
+    """Report: kept lines go to the named file; a failed write prints them (nothing is lost)."""
+    rep = kitbag.Report('x/y z')
+    rep.keep('green row')
+    rep.say('verdict')
+    rep.end()
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == 'verdict' and out[1].endswith('-x-y-z.txt') and open(out[1].removeprefix('full: '), encoding='utf-8').read() == 'green row\nverdict\n'
+    monkeypatch.setattr(kitbag.os, 'makedirs', lambda *a, **k: (_ for _ in ()).throw(OSError('disk full')))
+    rep.end()
+    assert capsys.readouterr().out.splitlines() == ['green row', '(not saved: disk full)']
 
 
 def test_lint_names_the_agent_whose_skill_rule_is_cut(kit_conf, kitbag):

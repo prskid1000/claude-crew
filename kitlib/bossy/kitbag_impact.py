@@ -1,21 +1,22 @@
 """kitbag_impact.py (plugin): the blast radius of a kit change - the impact query, the branch receipt the git hooks check, the
 test-area pick per changed file and its coverage gap (moved from kitbag_flow.py and kitbag_tests.py; both re-export the names).
 
-  python -X utf8 kitlib/bossy/kitbag.py flow [<kit>] --impact <x> | --impact-diff   # kitbag_flow.py cmd_flow runs it (usage there)
+  python -X utf8 kitlib/bossy/kitbag.py flow [<kit>] --impact <x> | --impact-diff [--all]   # --all: every row, else the rest in a file; kitbag_flow.py cmd_flow runs it (usage there)
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L20-128 impact · L130-510 receipt · L513-716 coverage
+Sections: L21-140 impact · L142-522 receipt · L525-728 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
 import os.path as osp
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from _kit import proc
 
 _FL, _TS = plugin('flow'), plugin('tests')
 STR, TESTF, page_data, short = _FL.STR, _FL.TESTF, _FL.page_data, _FL.short
 CODE_EXT, keep_reasons, load_map = _TS.CODE_EXT, _TS.keep_reasons, _TS.load_map
+WHY_ACT = re.compile(r'WARN |GAP |RENAME ')   # a pick reason the author acts on
 
 # ---- impact: the blast radius of one part, from the model (kitty step 0, revy kind kit)
 def impact_seeds(data, q):
@@ -74,31 +75,39 @@ def impact(data, q, depth=2, texts=None):
             'tests': tfiles, 'areas': areas, 'broken': [{'code': it['code'], 'text': it['text']} for it in broken],
             'unreachable': orphan, 'unhandled': deaf, 'cycles': cyc}
 
-def print_impact(r, cap=40):
-    """Format and print flow impact analysis summary and test-area recommendations."""
+def by_file(rows, cap=8):
+    """'a.py 3, b.py 1, + N file(s)': impact rows counted per file, the most first."""
+    n = Counter(x['file'] for x in rows).most_common()
+    return ', '.join(f'{f} {c}' for f, c in n[:cap]) + (f', + {len(n) - cap} file(s)' if len(n) > cap else '')
+
+def print_impact(r, rep, cap=12):
+    """Prints an impact: a file's callers and callees counted per file, a part's as rows (cap a side); every row goes to the report file."""
     if not r['seeds']:
         print(f"impact {r['query']}: no node matches (a file path or name, a function, a command such as 'bossy.py supervise', a config key, a hook or an event)")
         return 1
     print(f"impact {r['query']}: {len(r['seeds'])} node(s) by {r['matched']} in {', '.join(r['files'][:6]) or '(pseudo)'}{' ...' if len(r['files']) > 6 else ''}; depth {r['depth']}")
     for title, rows in (('upstream (what triggers, calls or reads it)', r['upstream']), ('downstream (what it calls, writes or affects)', r['downstream'])):
-        print(f'{title}: {len(rows)}')
-        for x in sorted(rows, key=lambda x: (x['depth'], x['file'], x['line']))[:cap]:
-            print(f"  {x['depth']} {x['kind']} {x['label']} ({x['file']}:{x['line']}) {x['edge']} · via {x['via']}")
-        if len(rows) > cap:
-            print(f'  + {len(rows) - cap} more (--json lists all)')
-    print(f"tests: {len(r['tests'])} file(s){': python -X utf8 kitlib/tests/kit_tests.py --area ' + ','.join(r['areas']) if r['areas'] else ''}")
-    for w in r.get('why', []):
-        print(f'  {w}')
+        whole = r['matched'] == 'file' or len(rows) > cap
+        rep.say(f'{title}: {len(rows)}' + (f': {by_file(rows)}' if whole and rows else ''))
+        for x in sorted(rows, key=lambda x: (x['depth'], x['file'], x['line'])):
+            (rep.keep if whole else rep.say)(f"  {x['depth']} {x['kind']} {x['label']} ({x['file']}:{x['line']}) {x['edge']} · via {x['via']}")
+    rep.say(f"tests: {len(r['tests'])} file(s){': python -X utf8 kitlib/tests/kit_tests.py --area ' + ','.join(r['areas']) if r['areas'] else ''}")
+    say_why(rep, r.get('why', []))
     for x in [t for t in r['tests'] if not AREA_RX.match(t)][:8]:
-        print(f'  {x}')
+        rep.say(f'  {x}')
     for title, rows, fmt in (('broken chains', r['broken'], lambda x: f"{x['code']} {x['text']}"),
                              ('unreachable (nothing triggers it)', r['unreachable'], lambda x: f"{x['kind']} {x['label']} ({x['file']}:{x['line']})"),
                              ('a trigger with no handler', r['unhandled'], lambda x: f"{x['kind']} {x['label']} ({x['file']}:{x['line']})"),
                              ('cycles through it', r['cycles'], lambda x: f"{x['kind']} {x['label']}{' bound ' + x['bound'] if x['bound'] else ''} ({x['nodes']} nodes)")):
-        print(f'{title}: {len(rows)}')
-        for x in rows[:cap]:
-            print('  ' + fmt(x))
+        (rep.say if rows else rep.keep)(f'{title}: {len(rows)}')
+        for i, x in enumerate(rows):
+            (rep.say if i < cap else rep.keep)('  ' + fmt(x))
     return 0
+
+def say_why(rep, why):
+    """A pick's reasons: what the author must act on is printed, one plain reason per file goes to the report file."""
+    for w in why:
+        (rep.say if WHY_ACT.match(w) else rep.keep)(f'  {w}')
 
 def cmd_impact(kit, flags):
     """Execute `--impact` / `--impact-diff` query against kit flow graph and write branch receipt."""
@@ -123,8 +132,11 @@ def cmd_impact(kit, flags):
     if '--json' in flags:
         print(json.dumps(dict(r, receipt=note), indent=1))
         return 0 if r['seeds'] else 1
-    rc = print_impact(r)
-    print(note)
+    rep = Report('impact-' + osp.basename(r['query']), kit, '--all' in flags)
+    rc = print_impact(r, rep)
+    if rc == 0 or r['matched'] == 'file':
+        rep.say(note)
+    rep.end()
     return rc
 
 # ---- receipt: what the kit's git hooks check (.githooks; bossy kit-admin.md "Before every push")
@@ -157,7 +169,7 @@ def write_receipt(kit, query, file_areas, downstream, gap=None):
     os.makedirs(osp.dirname(p), exist_ok=True)
     with open(p, 'w', encoding='utf-8') as fh:
         json.dump({'branch': branch, 'receipts': rows[-60:]}, fh, indent=1)
-    return f"receipt: {p} ({len(files)} file(s), areas {','.join(areas) or 'none'})"
+    return f"receipt: {p} ({len(files)} file(s))"
 
 def cmd_impact_diff(kit, flags):
     """--impact-diff [--base <ref>] [--json] [--no-receipt (a reviewer; the guard adds it for revy)]: every file changed since the merge-base (+ untracked), one receipt, its picked areas
@@ -199,11 +211,11 @@ def cmd_impact_diff(kit, flags):
     if '--json' in flags:
         print(json.dumps({'base': base, 'changed': len(changed), 'areas': areas, 'why': why, 'receipt': note, 'gap': gap}))
         return 0
-    print(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests: "
-          + (f"python -X utf8 kitlib/tests/kit_tests.py --area {','.join(areas)}" if areas else 'no area'))
-    for w in why:
-        print(f'  {w}')
-    print(note)
+    rep = Report('impact-diff', kit, '--all' in flags)
+    rep.say(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests (kitlib/tests/kit_tests.py picks them): {','.join(areas) or 'no area'}")
+    say_why(rep, why)
+    rep.say(note)
+    rep.end()
     return 0
 
 def is_doc(path):

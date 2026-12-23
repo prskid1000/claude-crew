@@ -18,7 +18,7 @@ import hashlib, json, os, re, subprocess, sys, time
 import os.path as osp
 from collections import defaultdict, deque
 
-ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff', '--no-receipt'}, {'--out', '--impact', '--depth', '--base', '--steps', '--repo', '--mode'}, True)}
+ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff', '--no-receipt', '--all'}, {'--out', '--impact', '--depth', '--base', '--steps', '--repo', '--mode'}, True)}
 
 # ==== the flow model
 # ---- rules: patterns for refs, control flow, loops, outcomes

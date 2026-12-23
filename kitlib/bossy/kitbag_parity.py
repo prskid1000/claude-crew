@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py parity [--json] | parity next [--n 3; 0 = all]   # next: cells to close first
 Exit codes: 0 ok · 1 parity problems.
-Sections: L8-341 parity
+Sections: L8-345 parity
 """
 
 # ---- parity: every adapter x its family's verbs (kit-admin.md "Parity", kitlib/crafty/parity.json)
@@ -313,7 +313,7 @@ def parity_next(k, man, cfg):
     return sorted(out)
 
 def cmd_parity(a):
-    """parity [--json] | parity next [--n 3]: the family x adapter x verb matrix (kitlib/crafty/parity.json);
+    """parity [--all] [--json] | parity next [--n 3]: the problems and gaps; --all: the family x adapter x verb matrix (kitlib/crafty/parity.json);
     next: the cells to close first (kit-admin.md "Parity")."""
     k = load(KIT_DIR)
     probs, man = [], manifest(KIT_DIR)
@@ -330,12 +330,16 @@ def cmd_parity(a):
         print(json.dumps({'adapters': fams,
                           'problems': [f'{c} {w}: {m}' for c, w, m in probs]}, indent=1))
         return 1 if probs else 0
+    rep = Report('parity', every='--all' in a)
     for fam, rows in fams.items():
-        print(f'{fam}: {len(rows)} adapter(s)')
+        rep.keep(f'{fam}: {len(rows)} adapter(s)')
         for n, row in rows.items():
             odd = [f'{v}={s}' for v, s in row.items() if s != 'native']
-            print(f'  {n:<14} {"all native" if not odd else " ".join(odd)}')
-    print(f'parity: {len(probs)} problem(s)' + ''.join(f'\n  {c} {w}: {m}' for c, w, m in probs))
+            rep.keep(f'  {n:<14} {"all native" if not odd else " ".join(odd)}')
+    cells = [s for rows in fams.values() for row in rows.values() for s in row.values()]
+    rep.say(f'parity: {len(probs)} problem(s) in {len(fams)} families, {cells.count("fallback")} fallback and {cells.count("gap")} gap cell(s) (parity next: the open ones)'
+            + ''.join(f'\n  {c} {w}: {m}' for c, w, m in probs))
+    rep.end()
     return 1 if probs else 0
 
 COMMANDS = {'parity': cmd_parity}

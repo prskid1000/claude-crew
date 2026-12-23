@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-313 faults · L315-438 popups
+Sections: L16-314 faults · L316-439 popups
 Exit codes: 0 ok · 1 faults next: an open item · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -214,12 +214,13 @@ def cmd_faults(a):
             print(f"{g['sig']} · {g['hits']} hit(s), {g['agents']} agent(s), {g['days']} day(s) · {'leak: ' + g['prevent'] if g['prevent'] else 'no prevention'}\n  e.g. {g['examples'][0]}")
         print(f'faults next: {len(op)} open script-fault(s) ({new} new failed call(s) captured)')
         return 0
-    full = '--all' in flags   # default: open + 10 recurring rows, the prevention's kind only (an 18k-char list per call, ctx round 7)
-    rows = items[:40] if full else [g for g in items if g['due']] + [g for g in items if g['recurring'] and not g['due']][:10]
-    for g in rows:
+    full = '--all' in flags   # default: the open rows; a recurring one with its prevention goes to the file (an 18k-char list per call, ctx round 7)
+    rep = Report('faults', every=full)
+    for g in items[:40] if full else sorted(items, key=lambda g: not g['due']):
         p = g['prevent'] if full else g['prevent'].split(':')[0].split(' (')[0]
-        print(f"{'OPEN' if g['due'] else 'rec ' if g['recurring'] else '    '} {g['hits']:>4} {g['agents']:>3}a {g['days']}d  {g['sig'] if full else g['sig'][:120]}{'  [' + p + ']' if p else ''}")
-    print(f"faults: {len(items)} signature(s), {sum(g['recurring'] for g in items)} recurring, {sum(g['due'] for g in items)} open, {new} new call(s)" + ('' if full else ' (every row, whole prevention: --all)'))
+        (rep.say if g['due'] else rep.keep)(f"{'OPEN' if g['due'] else 'rec ' if g['recurring'] else '    '} {g['hits']:>4} {g['agents']:>3}a {g['days']}d  {g['sig'] if full else g['sig'][:120]}{'  [' + p + ']' if p else ''}")
+    rep.say(f"faults: {len(items)} signature(s), {sum(g['recurring'] for g in items)} recurring, {sum(g['due'] for g in items)} open, {new} new call(s)" + ('' if full else ' (every row, whole prevention: --all)'))
+    rep.end()
     return 0
 
 def json_shape(v, depth, pad=''):
