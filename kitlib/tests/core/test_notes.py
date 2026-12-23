@@ -537,6 +537,20 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch
         for dt, refused in ((0, True), (0.001, True), (2, True), (4, False)):
             m.setattr(notes.time, 'time', lambda dt=dt: t0 + dt)
             assert notes.inject_cue(f'git push -{dt}', 's10-main', call=f'c{dt}')[1] is refused, dt
+    import json
+    from crafty import guard_client   # a refusal recorded, then the hook timed out: never shown, so the resend gets it
+    for who, event in (('z', 'timeout'), ('y', 'crash')):
+        cmd = f'mycli env update {who}'
+        lost = {'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'session_id': 's6', 'agent_id': who, 'tool_use_id': who + '1'}
+        assert '"deny"' in run(cmd, who, call=who + '1')
+        with monkeypatch.context() as m:
+            m.setattr(guard_client, 'INPUT', json.dumps(lost))
+            m.setattr(guard_client, '_dying', False)
+            m.setattr(guard_client, 'log_line', lambda *a, **k: None)
+            m.setattr(guard_client, '_exit', lambda code, out='', err='': (_ for _ in ()).throw(SystemExit(code)))
+            with pytest.raises(SystemExit) as e:
+                guard_client.crashed(event, 'slow', event)
+        assert e.value.code == 2 and '[hard]' in run(cmd, who, call=who + '2') and run(cmd, who, call=who + '3') == '', event
     monkeypatch.setattr(notes, 'JUST', -1)
     assert run('mycli env update b', 'a') == '' and run('git push -v', '') == ''
     for cmd in ('git push mirror origin/main:main', 'cd x && git push mirror origin/main:main 2>&1 | tail -2', 'git -C "D:/a b" push mirror "+origin/main:main"'):

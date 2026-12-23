@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-426 base tools · L429-735 small reads · L738-1130 check"""
+Sections: L16-54 edits · L57-442 base tools · L445-763 small reads · L766-1158 check"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -133,9 +133,25 @@ def _dir_call():
     return f"python -X utf8 {paths.KIT_DIR.replace(chr(92), '/')}/kitlib/crafty/crafty.py dir -Agent <your RUN-ID> -Name <name>.py (prints the path)"
 
 
+def _file_edit(code):
+    """True for a program that writes back the file it read (guard log 12-21: 9 of 31 over the cap): read + replace + write, or one path opened for both."""
+    if re.search(r'(?<!stdin)\.read\(|read_text\(', code) and re.search(r'(?<!stdout)\.write\(|write_text\(', code) and re.search(r'\.replace\(|\.index\(|re\.sub\(', code) or re.search(r"""\bopen\([^\n]*?['"]r[bt]?\+""", code):
+        return True
+    a = r"""((?:[^,()]|\([^()]*\))+?)"""
+    rd = [*re.findall(r'\bopen\(\s*' + a + r"""\s*(?:,\s*(?:encoding|newline|errors|['"]r[bt]?['"])[^()]*)?\)""", code), *re.findall(r'(\w+|Path\([^()]*\))\.read_(?:text|bytes)\(', code), *re.findall(r'readFileSync\(\s*([^,()]+)', code)]
+    wr = [*re.findall(r'\bopen\(\s*' + a + r"""\s*,\s*(?:mode\s*=\s*)?['"](?:[wa]|r[bt]?\+)""", code), *re.findall(r'(\w+|Path\([^()]*\))\.write_(?:text|bytes)\(', code), *re.findall(r'writeFileSync\(\s*([^,()]+)', code)]
+    return bool({x.strip() for x in rd} & {x.strip() for x in wr})
+
+
+def _inline_over(code, cap):
+    """The cap an inline program breaks, as text ('' none): a scripted edit keeps the old cap (dec-raise-guard raised it for other code)."""
+    n = _size(code)[0]
+    return f'(cap {cap}: guard.inlineMaxLines)' if n - code.endswith('\n') > cap else '(it edits a file)' if n > 8 and _file_edit(code) else ''
+
+
 def _inline_use(code, run):
-    """(use, e.g.) of an over-cap program: one that reads a file, replaces text and writes it back is an edit (guard log 12-21: 9 of 31)."""
-    if re.search(r'(?<!stdin)\.read\(|read_text\(', code) and re.search(r'(?<!stdout)\.write\(|write_text\(', code) and re.search(r'\.replace\(|\.index\(|re\.sub\(', code):
+    """(use, e.g.) of an over-cap program: an edit's is the Edit tool."""
+    if _file_edit(code):
         return 'Edit (one call per change)', 'Edit file_path <file> old_string <exact text> new_string <new text>'
     return 'Write, then run the file', f'{_dir_call()}, Write the program there, then {run} <that path>'
 
@@ -434,6 +450,11 @@ _VAR = re.compile(r'''(?:^|(?<=[;\n]))[ \t]*([A-Z][A-Z0-9]?|WT|DIR|OUT|LOG|KIT|R
 _KIT_VERBS = {'kitbag.py': 'note|cost|lint|budget|flow|paths|prose|shape|sections|naming|parity|state', 'bossy.py': 'board|audit|usage|decide|learn',
               'crafty.py': 'dir|checkpoint|config|prior|pipes|check|tracker', 'devtools.py': 'spec|brief'}
 
+# read-only git verbs: what each of their arguments may be
+_GIT_READS = {**dict.fromkeys(('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'merge-base', 'ls-tree', 'rev-list', 'show-ref'), r'(?s:.*)'),
+              'grep': r'-[nioEFPwcHhlLsv]+|-[ABC]\d+|--cached|--|(?!-)(?s:.*)', 'blame': r'-[wsl]+|-L[\d,+]*|--|(?!-).*', 'check-ignore': r'-[vqn]+|--|(?!-).*',
+              'branch': r'--show-current|-[arv]+|--list', 'worktree': r'list|--porcelain', 'tag': r'-l|--list'}
+
 
 class _Unplain(Exception):
     """The call leaves the known forms: every deny stays."""
@@ -703,6 +724,9 @@ def read_plan(raw, cwd):
                 continue
             if re.fullmatch(_VAR.pattern.split('[ \\t]*', 1)[1].split('=', 1)[0] + r'=[\w./:-]+', head) and not args:
                 continue
+            if head == 'export':   # the crew's own name, before or after its cd
+                _need(len(stages) == 1 and len(args) == 1 and re.fullmatch(r'CLAUDE_AGENT=[\w.-]+', args[0][0]))
+                continue
             moved = True   # a cd after a command could be skipped by it
             if head in ('python', 'python3', 'timeout'):
                 _kit_call(stages[0], cwd, made)
@@ -713,7 +737,11 @@ def read_plan(raw, cwd):
                 continue
             if head == 'git':
                 i = 2 if plain[:1] and plain[0][0] == '-C' else 0
-                _need(len(plain) > i and plain[i][0] in ('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files') and not any(re.match(r'--(o|e|t)|-O', x) for x, _, _ in plain))
+                _need(len(plain) > i and plain[i][0] in _GIT_READS and all(re.fullmatch(_GIT_READS[plain[i][0]], x) for x, _, _ in plain[i + 1:]) and not any(re.match(r'--(o|e|t)|-O', x) for x, _, _ in plain))
+                continue
+            if head == 'wc':
+                n = len(_paths_of(_opts(plain, r'-[lcwm]+')[1], cwd, made, seen))
+                _need(bound or n <= _int('guard.globMaxHits'))   # a line a file
                 continue
             if head in ('cat', 'head', 'tail', 'sed'):
                 size = _view_size(head, plain, cwd, made, seen)
@@ -795,15 +823,15 @@ def check_base_tools(a, verb=None):
             if n[0] > w_max_l or n[1] > w_max_c:
                 say('write', f'a heredoc writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c}: guard.writeMaxLines, guard.writeMaxChars)', 'Write',
                     'Write file_path <file> content <the text>')
-        elif _STDIN_PROG.search(opn) and n[0] > code_max:
-            say('inline', f'a {n[0]}-line program on stdin (cap {code_max}: guard.inlineMaxLines)', *_inline_use(hd.group(5), 'python -X utf8'))
+        elif _STDIN_PROG.search(opn) and (over := _inline_over(hd.group(5), code_max)):
+            say('inline', f'a {n[0] - 1}-line program on stdin {over}', *_inline_use(hd.group(5), 'python -X utf8'))
     for hs in re.finditer(r'(?s)@([\'"])\r?\n(.*?)\r?\n\1@', raw):
         n = _size(hs.group(2))
         if _WRITE_RX.search(raw):
             if n[0] > w_max_l or n[1] > w_max_c:
                 say('write', f'a here-string writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c})', 'Write', 'Write file_path <file> content <the text>')
-        elif _HS_RUN.search(raw) and n[0] > code_max:
-            say('inline', f'a {n[0]}-line here-string program (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
+        elif _HS_RUN.search(raw) and (over := _inline_over(hs.group(2), code_max)):
+            say('inline', f'a {n[0]}-line here-string program {over}', 'Write, then run the file',
                 'Write <file>.py, then python -X utf8 <file>')
     body = re.sub(_HS_RX, '""', _DOC_BODY.sub(r'<<doc\3', raw))
     loop_txt = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', body))   # loop syntax only: comments and quoted text dropped
@@ -978,8 +1006,8 @@ def check_base_tools(a, verb=None):
             code_arg = None
             if re.match(r'^(python[\d.]*|py|node|deno|bun|perl|ruby|php|bash|sh|zsh|pwsh|powershell)$', lf):   # ref-ok: interpreters a typed command may start
                 code_arg = next((av[j + 1] for j in range(len(av) - 1) if re.match(r'^(-c|-e|--eval|-p|--print|-Command|-command|-r)$', av[j])), None)
-            if code_arg and (n := _size(code_arg))[0] > code_max:
-                say('inline', f'{lf} runs {n[0]} lines of inline code (cap {code_max}: guard.inlineMaxLines)', *_inline_use(code_arg, lf))
+            if code_arg and (over := _inline_over(code_arg, code_max)):
+                say('inline', f'{lf} runs {_size(code_arg)[0]} lines of inline code {over}', *_inline_use(code_arg, lf))
             if p is not head:
                 continue   # only a pipeline's own first command reads, finds or searches for you
             lsp_hit = (re.match(r'^(grep|egrep|rg|ag|ack|select-string|sls)$', lf)
@@ -1076,7 +1104,7 @@ def check_base_tools(a, verb=None):
             'grep / sort / uniq / wc / cut on output are free)', 'separate tool calls', 'one Bash call per changing step (split at && and ;), the free ones may stay')
     if c_max and _ulen(raw) > c_max and not any_kit:
         say('chain', f'a {_ulen(raw)}-char command (cap {c_max}: guard.cmdMaxChars)', 'separate tool calls, file content via Write',
-            'one call per step; code over 8 lines: Write a file, run it')
+            'one call per step; long code: Write a file, run it')
     if hit['deny']:
         return hit['deny']
     if hit.get('grp') and (seg_n or re.search(r'(^|[;&|\n(]\s*)cd\s', raw)):   # a changing step behind head could die mid-way; a grouped cd would not move the shell

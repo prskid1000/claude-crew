@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-417 context · L420-555 idle
+Sections: L25-128 crash · L131-214 plain · L217-284 warm · L287-422 context · L425-560 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -99,6 +99,11 @@ def crashed(rc, err, event='crash', path='plain'):
         j = json.loads(INPUT)
         key = json.dumps([j.get('tool_name'), j.get('tool_input'), j.get('cwd')], separators=(',', ':'), ensure_ascii=False)   # the call, not its ids
         tool, session = str(j.get('tool_name') or ''), str(j.get('session_id') or '')
+        if event in ('timeout', 'crash') and session and j.get('tool_use_id') and cache_dir():   # its refusal may be recorded but was never seen (_kit.notes._rows)
+            who = re.sub(r'[^\w.-]', '_', f"{session}-{j.get('agent_id') or 'main'}")
+            os.makedirs(osp.join(cache_dir(), 'guard-reads'), exist_ok=True)
+            with open(osp.join(cache_dir(), 'guard-reads', who + '.notes-lost'), 'a', encoding='utf-8') as f:
+                f.write(f"{j['tool_use_id']}\n")
     except Exception:
         pass
     h = hashlib.sha1(key.encode('utf-8')).hexdigest()[:12]

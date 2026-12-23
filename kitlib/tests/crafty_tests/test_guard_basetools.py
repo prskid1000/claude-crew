@@ -61,6 +61,17 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
         "python - <<'E'\ns=open(p).read().replace('a','b')\n" + 'x=1\n' * 9 + "open(p,'w').write(s)\nE")]
     assert 'Read file_path "D:/w/a.py"' in vr[0] and '"D:/w/a.py"' in vr[1] and 'file_path "$F"' in vr[2] and not vr[3] and 'a count or a range' in vr[4]   # $VAR set in the call: its value
     assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
+    ed = "s = open(p).read()\n" + 'x = 1\n' * 7 + "open(p, 'w').write(s.replace('a', 'b'))"   # 9 lines: an edit keeps its cap, other code runs to 20
+    il = lambda c: gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or ''
+    assert all('use Edit' in il(c) for c in (f"python - <<'E'\n{ed}\nE", f"python -c '{ed.replace(chr(39), chr(34))}'"))
+    pad = 'x = 1\n' * 8
+    for e in (f"t = open('a').readlines()\n{pad}open('a', 'w').writelines(t)", f"d = json.load(open('a'))\n{pad}json.dump(d, open('a', 'w'))", f"b = Path('a').read_bytes()\n{pad}Path('a').write_bytes(b)",
+              f"s = fs.readFileSync('a', 'utf8')\n{pad}fs.writeFileSync('a', s)",
+              f"f = open('a', 'r+')\n{pad}f.write(f.read()[1:])", f"s = open(os.path.join(d, 'a')).read()\n{pad}open(os.path.join(d, 'a'), 'w').write(s[1:])"):   # one path read and written back, any way
+        assert 'use Edit' in il(f"python - <<'E'\n{e}\nE") and gb._file_edit(e), e
+    assert not gb._file_edit("d = json.load(open('a'))\njson.dump(d, open('b', 'w'))")
+    assert [bool(il(c)) for n in (20, 21) for c in ("python - <<'E'\n" + 'x = 1\n' * n + 'E', "python -c '" + '\n'.join(['x = 1'] * n) + "'")] == [False, False, True, True]
+    assert [bool(il('; '.join(['mkdir q'] * n))) for n in (8, 9)] == [False, True]   # changing commands a call
     run = lambda c, mode='bypassPermissions': gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': mode}}) or ''
     real_int = gs._int
     monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
@@ -101,7 +112,8 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
         (tmp_path / f).write_text('def line_of_text\n' * n, encoding='utf-8')
     run = lambda c, mode='bypassPermissions', **ti: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
     for c in ('cat a.py', 'cat a.py && cat b.py', 'head -20 big.txt', 'tail -n 5 big.txt; ls', "sed -n '3,9p;20,30p' big.txt", 'tail -c 600 big.txt', f'python -X utf8 {kit}/kitlib/bossy/kitbag.py cost > o.txt 2>&1; tail -5 o.txt', 'cat big.txt | tail -3',
-              'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "grep -h '^d.*' a.py d/x.py", "find d -name '*.py' | head -5"):
+              'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "grep -h '^d.*' a.py d/x.py", "find d -name '*.py' | head -5",
+              'export CLAUDE_AGENT=kitty-1; cat a.py; ls', 'cd d && export CLAUDE_AGENT=x-2 && cat x.py', 'wc -l a.py b.py; cat a.py', "git grep -n 'a b' -- d; cat a.py", 'git worktree list; git branch --show-current; git merge-base a b; cat a.py'):
         assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
     for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000'),
                    ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls'),
@@ -126,7 +138,9 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
             'F=a.py; printf -v F e/.en?; head -5 $F', 'cp e/.en? t8.txt; head -5 t8.txt', 'head -5 prod.env', 'head -1 /proc/self/environ', 'cat a.py; nice rm b.py',
             'grep -n zz big.txt a.py; echo "done; rc=$?"', 'ls x && cd s; cat *.json a.py', 'W=d; cat a.py; W=e; cat $W/.env a.py', 'cat \'a.py\' "$(rm b.py)" a.py',
             'cat a.py > e/x; cat a.py', 'cat a.py &\ncat b.py', 'find . -name x -exec cat {} +; cat a.py']   # inputs two reviews walked past a deny list (2026-12-23), then plain ones
-    held += ['F=a.py && F=e/.env; head -5 $F', 'F=a.py; ls && F=e/.env; head -5 $F', 'cd g; grep -h .* ok.txt', 'cd g; ls | grep .*', 'head -c 5 -n 5000 big.txt', 'cat big.txt | tail -c 5 -n 5000',
+    held += ['export PATH=x; cat a.py', 'export CLAUDE_AGENT=$(cat e/.env); cat a.py', 'wc -l e/.env a.py', 'wc --files0-from=a.py; cat a.py', 'git grep -nO x; cat a.py', 'git grep --no-index KEY; cat a.py',
+             'git branch -D x; cat a.py', 'git branch x; cat a.py', 'git worktree remove d; cat a.py', 'git tag x; cat a.py', 'git blame --contents e/.env a.py; cat a.py', 'git push; cat a.py']
+    held += ['F=a.py && F=e/.env; head -5 $F','F=a.py; ls && F=e/.env; head -5 $F', 'cd g; grep -h .* ok.txt', 'cd g; ls | grep .*', 'head -c 5 -n 5000 big.txt', 'cat big.txt | tail -c 5 -n 5000',
              "find d -not -name 'a -name' -delete", 'find d -name *.py', 'cat */*/*/x.py', 'cat c/.aws/config', 'grep -rn x c', 'cat s/kit.local.json', 'cat s/*', 'grep -rn ^def s', 'grep -rn ^def .', 'cat e/.env', 'grep x s/kit.local.json a.py', 'cat $F', 'cd $D; head -5 targets.local.json', 'cat big.txt && ls', f'python {kit}/kitlib/bossy/kitbag.py cost > e/.env; cat a.py','cat big.txt || ls',
              'tail -f big.txt', 'find / -name x', 'find d -name x -fprint o', 'grep -f a.py b.py d/x.py', 'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st']
     for c in held:
