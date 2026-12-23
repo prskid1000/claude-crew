@@ -348,7 +348,7 @@ def setup_items(layer=(), quick=False):
         add(1, 'L1.ffmpeg', 'PASS' if has('ffmpeg') else 'WARN', 'ffmpeg (optional: evidence videos, pokey media)', f'{inst} Gyan.FFmpeg')
         add(1, 'L1.jq', 'PASS' if has('jq') else 'WARN', 'jq (optional)', f'{inst} jqlang.jq')
     # L2 CLIs: the git host's CLI + its login; setup.checks adds the org's (tracker, gws, aws, ...)
-    hx = getattr(host, '_HOST_CLI', {}).get(host.host_type() if on(2) else '') or {}
+    hx = host.builtin_cli().get(host.host_type() if on(2) else '') or {}
     if hx.get('exe'):
         ok = has(hx['exe'])
         add(2, 'L2.host', pf(ok), f"{hx['exe']} (git host CLI)", f"{inst} {hx['exe']}")
@@ -371,7 +371,7 @@ def setup_items(layer=(), quick=False):
             'crafty.py tracker roles, then tracker.statuses.<role> (org layer) or tracker.statusMap.<list>.<role>')
     # L3 Claude Code wiring
     if on(3):
-        add(3, 'L3.hooks', pf(proc.git_out(kit, 'config', 'core.hooksPath', timeout=15) == '.githooks'), 'git hooks (core.hooksPath .githooks)', 'python -X utf8 kitlib/bossy/bossy.py setup')
+        add(3, 'L3.hooks', pf(setup.hooks_on(kit)), 'git hooks (core.hooksPath .githooks)', 'python -X utf8 kitlib/bossy/bossy.py setup')
         sj = _read(osp.join(kit, 'settings.json'))
         add(3, 'L3.settings', pf(_get(sj, 'hooks', 'PreToolUse') and _get(sj, 'hooks', 'SessionStart')), 'settings.json hooks (PreToolUse guard, SessionStart health)',
             'git -C <kit> checkout settings.json')
@@ -601,7 +601,7 @@ def service_found(fixture='', want=None):
                     pths.setdefault(str(pt), '')
         ports.sort()
         try:
-            svc = [s.name() for s in psutil.win_service_iter() if re.search(r'(?i)mysql|maria|redis|redis-|memurai|elastic|opensearch|rabbit|kafka', s.name())
+            svc = [s.name() for s in psutil.win_service_iter() if any(re.search(rx, s.name()) for rx in SVC_WIN.values())
                    and s.status() == 'running']
         except Exception:
             svc = []
@@ -930,8 +930,8 @@ def setup_template(from_template, root='', preset='', machine='', apply=False):
 
 
 def _fresh(*args):
-    """bossy.py in a fresh process (reads the config just written); output streams."""
-    return subprocess.call([sys.executable, '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), *args])
+    """bossy.py in a fresh process (reads the config just written); output streams (interactive: not proc.run_exe, which captures)."""
+    return subprocess.call([proc.python_exe(), '-X', 'utf8', proc.kit_entry('bossy'), *args])
 
 
 def setup_onboard(template='', root='', preset='', machine=''):
@@ -948,7 +948,7 @@ def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, ap
           undo=False, clean=False, interview=False, answers='', name=''):
     """Dispatch `setup` machine modes (-Check, -Size, -Services, -FromTemplate, -Onboard, -Interview) or fallback plain setup."""
     if interview:   # SETUP.md "Interview": kitbag.py settings mode interview (the next question round; --plan / --apply there)
-        cmd = [sys.executable, '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'settings', 'mode', 'interview']
+        cmd = [proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'settings', 'mode', 'interview']   # streams: a question round
         return subprocess.run(cmd + (['--answers', answers] if answers else []), timeout=120).returncode   # param-ok: hang bound
     if check:
         return setup_check(layer, quick, json_)

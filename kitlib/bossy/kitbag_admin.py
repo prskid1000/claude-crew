@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-167 setup · L169-445 config · L447-655 recover · L658-707 release · L709-801 scan ·
-  L803-836 characters · L838-989 tools · L991-1108 org layer
+Sections: L20-56 helpers · L58-165 setup · L167-443 config · L445-653 recover · L656-705 release · L707-799 scan ·
+  L801-834 characters · L836-987 tools · L989-1106 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -62,9 +62,9 @@ def cmd_setup(kit, fix):
         out('ACT', 'SETUP-CLONE', kit, 'not a git clone of the kit repo', 'README "Quick start": git clone <kit repo> <workspace>/.claude')
         return
     setup_ps = osp.join(kit, 'kitlib', 'bossy', 'bossy.py')
+    from bossy.lib import setup as setup_state
     need_setup = []
-    rc, hp, _ = git(kit, 'config', 'core.hooksPath')
-    if hp != '.githooks':
+    if not setup_state.hooks_on(kit):
         need_setup.append('core.hooksPath is not .githooks (pre-push gate off)')
     cfg = local_config(kit, 'kit.local.json')   # org < personal < machine: an org-only tracker / git host still gets its CLI check
     rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')
@@ -77,17 +77,15 @@ def cmd_setup(kit, fix):
         ln = ln.strip()
         if not ln or ln.startswith('#'):
             continue
-        rc, hid, _ = git(kit, 'ls-files', '-c', '-i', f'--exclude={ln}')
-        if rc == 0 and hid.strip():
-            need_setup.append(f'.git/info/exclude line {ln} hides tracked file(s) {", ".join(hid.split()[:3])} (pre-push refuses them)')
+        hid = setup_state.hides_tracked(kit, ln)
+        if hid:
+            need_setup.append(f'.git/info/exclude line {ln} hides tracked file(s) {", ".join(hid[:3])} (pre-push refuses them)')
         else:
             out('INFO', 'SETUP-EXCLUDE', ex, f'line {ln} is not in kit.local.json localOnly', 'add it to localOnly, or delete the line')
     for n in ('work', 'cache', 'logs'):
         if not osp.isdir(kit_path(n, kit=kit)):
             need_setup.append(f'runtime folder {n}/ missing')
-    pf = kit_path('kit-protect', kit=kit)   # bossy.py setup records the kit origin's main branch protection
-    st = [x for x in read(pf).split('\n') if x.strip()] if osp.isfile(pf) else []
-    bad = [x for x in st if not re.match(r'^\S+ (ok|set|skip)', x)] if st else ['unchecked']
+    bad = setup_state.protect_bad(kit)   # bossy.py setup records the kit origin's main branch protection
     if bad:
         need_setup.append('origin main protection: ' + ', '.join(bad))
     if need_setup:

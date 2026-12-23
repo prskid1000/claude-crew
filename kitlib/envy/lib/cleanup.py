@@ -1,10 +1,10 @@
 """envy cleanup: remove unused worktrees, logs, runs, old releases, and dataRoots orphans.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-198 base"""
+Sections: L14-185 base"""
 import glob, json, os, re, shutil, time
 import os.path as osp
 
-from _kit import config as kc, paths, proc
+from _kit import config as kc, os_, paths, proc
 from envy.lib import config, state, db, shared_builds
 
 MB = 1024 ** 2
@@ -90,19 +90,6 @@ def get_env_orphans():
     return out
 
 
-def _size(p):
-    if osp.isfile(p):
-        return osp.getsize(p)
-    t = 0
-    for d, _, fs in os.walk(p):
-        for f in fs:
-            try:
-                t += osp.getsize(osp.join(d, f))
-            except OSError:
-                pass
-    return t
-
-
 def _line(verb, b, p, why):
     return f'  {verb} {b / MB:>9,.1f} MB  {p} ({why})'
 
@@ -122,7 +109,7 @@ def env_cleanup(quick=False, dry_run=False):
     freed = [0]
 
     def gone(p, why):
-        b = _size(p)
+        b = os_.tree_size(p)
         if not dry_run:
             try:
                 if osp.isdir(p) and not osp.islink(p):
@@ -139,7 +126,7 @@ def env_cleanup(quick=False, dry_run=False):
             if o['dirty']:
                 print(f"  KEPT {o['path']}: uncommitted files (never deleted; commit or remove by hand)")
                 continue
-            b = _size(o['path'])
+            b = os_.tree_size(o['path'])
             if not dry_run:
                 rm = proc.kit_cmd('crafty', 'wt', 'remove', '-Dir', o['path'], timeout=600)   # param-ok: hang bound
                 if rm.code:   # refused (a live agent's claim, a locked file): kept, never counted as freed

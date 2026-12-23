@@ -2,7 +2,7 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-52 local settings · L55-91 allow-list · L94-145 exclude · L148-220 setup"""
+Sections: L12-69 local settings · L72-108 allow-list · L111-162 exclude · L165-237 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -14,6 +14,23 @@ def _linked(kit):
     """A linked kit worktree (git-dir != common dir): generated files live only in the main clone."""
     gd, cd = proc.git_out(kit, 'rev-parse', '--path-format=absolute', '--git-dir'), proc.git_out(kit, 'rev-parse', '--path-format=absolute', '--git-common-dir')
     return bool(gd and cd and gd != cd)
+
+
+def hooks_on(kit):
+    """core.hooksPath is .githooks (the pre-commit / pre-push gates run)."""
+    return proc.git_out(kit, 'config', 'core.hooksPath', timeout=15) == '.githooks'
+
+
+def protect_bad(kit=None):
+    """The kit-protect rows setup recorded that are not ok / set / skip; ['unchecked'] when it recorded none."""
+    pf = paths.kit_path('kit-protect', kit=kit)
+    rows = [x for x in (jsonio.read_text(pf) or '').splitlines() if x.strip()] if osp.exists(pf) else []
+    return [x for x in rows if not re.match(r'^\S+ (ok|set|skip)', x)] if rows else ['unchecked']
+
+
+def hides_tracked(kit, line):
+    """The tracked files one .git/info/exclude line hides (pre-push refuses them)."""
+    return proc.git_lines(kit, 'ls-files', '-c', '-i', f'--exclude={line}')
 
 
 def _read_local(sl):
@@ -28,8 +45,8 @@ def _read_local(sl):
 
 
 def _write_json(f, o, final_newline=False):
-    with open(f, 'w', encoding='utf-8') as fh:   # text mode: CRLF on Windows, as ConvertTo-Json there
-        fh.write(json.dumps(o, indent=2, ensure_ascii=False) + ('\n' if final_newline else ''))
+    text = json.dumps(o, indent=2, ensure_ascii=False) + ('\n' if final_newline else '')
+    jsonio.write_atomic(f, text.replace('\n', os.linesep))   # os.linesep: CRLF on Windows, as ConvertTo-Json there
 
 
 def set_memory(kit):
@@ -55,9 +72,9 @@ def set_memory(kit):
 # ---- allow-list: vendor CLI + OS-only allows into settings.local.json from the configured adapters
 def allow_catalogue():
     """Build default command allow-list entries for configured git host CLI, report backend, and OS."""
-    cat = {}
+    cat, builtin = {}, host.builtin_cli()
     for hx in host.host_cli():
-        own = next((k for k, v in host._HOST_CLI.items() if v == hx), '')
+        own = next((k for k, v in builtin.items() if v == hx), '')
         allow = hx.get('allow') or [f"{hx.get('noun')} *", 'auth status*']
         cat[f"host:{own or hx.get('type') or host.host_type()}"] = [f"PowerShell({hx.get('exe')} {a})" for a in (allow if isinstance(allow, list) else [allow])]
     cat['report:gdocs'] = ['PowerShell(gws drive files export *)']
@@ -127,7 +144,7 @@ def update_exclude(kit):
     hit = any(b and proc.git_out(kit, 'ls-files', '-c', '-i', *b) for b in batches)   # per-line calls only when a batch hides a tracked file
     for ln in re.split(r'\r?\n', rest):   # a line outside the block hiding a tracked file blocks pushes (pre-push LOCAL FILE)
         t = ln.strip()
-        if hit and t and not t.startswith('#') and proc.git_out(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
+        if hit and t and not t.startswith('#') and hides_tracked(kit, t):
             dropped.append(t)
         else:
             keep.append(ln)
@@ -190,7 +207,7 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
     if not osp.exists(osp.join(kit, '.git')):
         print(f'WARNING: {kit} is not a git clone: install per README "Quick start"', file=sys.stderr)
     else:
-        if proc.git_out(kit, 'config', 'core.hooksPath') != '.githooks':
+        if not hooks_on(kit):
             proc.git(kit, 'config', 'core.hooksPath', '.githooks')
             say('git: core.hooksPath = .githooks (pre-commit, pre-push, post-merge, post-rewrite on)')
         for x in _origin_protection():

@@ -1104,13 +1104,13 @@ def rebuild(t):
         t.say(f'tracking holds {have} task(s): nothing to rebuild (-Force merges discovered tasks into it)')
         return
     c = config.conf()
-    tag, repos, days = c.tracker_tag, list(c.tracker_repos), util.param('track.rebuildDays', 14)
+    tag, repos, days = c.tracker_tag, list(c.tracker_repos), util.fparam('track.rebuildDays', 14)
     if not tag or not repos:
         jsonio.update_tracking(lambda x: None)
         t.say(f'rebuilt {tf} with no tasks: discovery needs "trackerRepos" and a tracker tag (tracker.branchTag) in kit.local.json. '
               'Re-add open tasks with: bossy.py track add -Task <id> -Discover')
         return
-    since = (util.now() - datetime.timedelta(days=util.fparam('track.rebuildDays', 14))).strftime('%Y-%m-%dT%H:%M:%SZ')
+    since = (util.now() - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
     found = {}
     for r in repos:
         pp = proj_path(r)

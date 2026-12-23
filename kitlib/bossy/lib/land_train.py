@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-167 land · L170-911 land train"""
+Sections: L21-162 land · L165-906 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -29,13 +29,8 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
 
     def body():
         with locks.locked(gate.lock_file()):
-            gate.LAND_SWEEP = True   # only here: a land entry past its grace is dropped
-            try:
-                st = gate.lock_state()
-            finally:
-                gate.LAND_SWEEP = False
-            gone = [x for x in gate._LOCK['dropped'] if x.get('lock') == LAND]
-            gate._LOCK['dropped'] = [x for x in gate._LOCK['dropped'] if x.get('lock') != LAND]
+            st = gate.lock_state(land_sweep=True)   # only here: a land entry past its grace is dropped
+            gone = gate.take_dropped(LAND)
             hd0, back = st['held'].get(LAND), None
             t0, cap = util.parse_at((hd0 or {}).get('at')), util.fparam('kitTests.landHoldMinutes', 20)
             if t0 and cap > 0 and len(land_line(st)) > 1 and (util.now() - t0).total_seconds() / 60 > cap and not hd0.get('pid') \

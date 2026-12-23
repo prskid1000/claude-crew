@@ -2,7 +2,7 @@
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
 Sections: L22-134 helpers · L137-223 ask · L226-301 list · L304-374 answer · L377-400 wait · L403-565 record · L568-697 check ·
-  L700-750 verb"""
+  L700-755 verb"""
 import os, re, sys
 import os.path as osp
 from typing import Literal
@@ -727,7 +727,10 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     from bossy.lib import outcomes
     if action == 'rules':
         rc = outcomes.standing_rules(propose=propose, approve=approve, revoke=revoke, by=by, json_=json_, rule=rule, pick=pick_rx, text=text)
-        return rc if isinstance(rc, int) else util.emit(rc)   # it prints its lines and returns the exit code
+        if isinstance(rc, int):   # it printed its lines and returned the exit code
+            return rc
+        util.emit(rc)
+        return 0
     if action == 'publish':
         pt = util.norm_task(task)
         if not pt:
@@ -740,7 +743,9 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
         return _wait(d, a)
     from crafty.lib import process_gates
     if action == 'watch':
-        return util.emit(process_gates.watch_decisions(d, max_minutes))   # lib/process_gates.py
+        new = process_gates.watch_decisions(d, max_minutes)
+        util.emit(new)
+        return 0 if new else 1   # 1: no new ask before the time ran out
     if action == 'record':
         return _record(d, a, crew)
     if action == 'withdraw':

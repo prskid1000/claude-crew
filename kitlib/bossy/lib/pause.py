@@ -306,7 +306,7 @@ def pause_count(rec, opn):
            (f"; gone without a pause (workflow killed or crashed): {', '.join(str(a.get('agent')) for a in gone)} (resume starts them at their last checkpoint)" if gone else '')]
     wf = list(dict.fromkeys(a['run'] for a in opn if a.get('run')))
     if wf:
-        out.append(f"a workflow you stopped keeps its rows working: python -X utf8 {kit_cmd_text('orch')} board leave -Run <run> -Status stopped ({', '.join(wf)})")
+        out.append(f"a workflow you stopped keeps its rows working: bossy.py board leave -Run <run> -Status stopped ({', '.join(wf)})")
     return out
 
 

@@ -7,9 +7,9 @@ Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L24-156 helpers · L159-441 outcomes · L444-754 summary · L757-792 retro due · L795-825 collisions · L828-920 decisions ·
-  L923-1091 run end · L1094-1617 decision loops · L1620-1725 params · L1728-1818 ci tasks · L1821-1885 planned · L1888-1933 qa ·
-  L1936-2036 step results · L2039-2065 moved
+Sections: L24-153 helpers · L156-438 outcomes · L441-751 summary · L754-789 retro due · L792-822 collisions · L825-917 decisions ·
+  L920-1088 run end · L1091-1615 decision loops · L1618-1723 params · L1726-1816 ci tasks · L1819-1883 planned · L1886-1931 qa ·
+  L1934-2034 step results · L2037-2063 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -70,9 +70,10 @@ def _fresh(v, minutes):
     return m is not None and m < minutes
 
 
-def _repo_name(n):
-    """Map a repo alias or path to its configured repos[] name."""
-    return host.repo_name(n)
+def _mr_repo(m):
+    """An MR ref or URL's repos[] name (host.parse_mr_ref; an unparsed ref: its text before ! or #)."""
+    pr = host.parse_mr_ref(_s(m))
+    return host.repo_name((pr['repo'] if pr else re.split(r'[!#]', _s(m))[0]).split('/')[-1])
 
 
 def _add_obs(key, value, context='', result='ok'):
@@ -81,10 +82,6 @@ def _add_obs(key, value, context='', result='ok'):
 
 def _json_files(name, pattern='*.json', max_age_hours=0):
     return util.read_json_files(paths.kit_path(name), pattern, max_age_hours)
-
-
-def _compact(o):
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=str)
 
 
 def _cut(s, n=140, words=False):
@@ -191,7 +188,7 @@ def owner_answers():
 
 
 def _args_raw(l):
-    return f"{_s(l.get('argsRaw'))}{'' if l.get('argsRaw') else _compact(l.get('args'))}"
+    return f"{_s(l.get('argsRaw'))}{'' if l.get('argsRaw') else jsonio.compact(l.get('args'))}"
 
 
 def workflow_run_names(u=None):
@@ -307,7 +304,7 @@ def task_outcome(ix, ctx):
     starts = sorted(x for x in [ctx['startAt'].get(t), created] if x)
     return {
         'task': t, 'kind': _s((ix.get('spec') or {}).get('kind')), 'parent': _s(ix.get('parent')),
-        'area': ','.join(sorted(set(_repo_name(re.split(r'[!#]', str(m))[0].split('/')[-1]) for m in mrs))),
+        'area': ','.join(sorted(set(_mr_repo(m) for m in mrs))),
         'agents': _list(ctx['agents'].get(t)), 'stage': stage, 'mrs': len(mrs), 'qaRuns': len(runs),
         'qaFirstPass': _clean(runs[0]) if runs else None, 'qaFails': fails, 'bugs': bugs,
         'cameBack': bool(why), 'backWhy': why, 'backChecks': ','.join(_uniq([str(i) for r in own for i in _list(r.get('failIds'))])),
@@ -437,7 +434,7 @@ def mr_spread_flags():
                 out.append({'level': 'WATCH', 'what': f"MR-SPREAD {_s(o.get('task'))}: its repos' first MRs opened {sp} min apart (over {_s(lim)}; {', '.join(sorted(first))})",
                             'action': 'devy opens every MR of a task together and merges each, producers first, once green (crafty ship.md); retro: why the late MR'})
     if new or op['flagged']:
-        jsonio.write_atomic(cf, _compact(op))
+        jsonio.write_atomic(cf, jsonio.compact(op))
     return out
 
 
@@ -662,7 +659,7 @@ def outcome_stats(days=None, stats_from=None):
                 {'id': _s(x.get('task')), 'stage': _s(x.get('stage'))} for x in as_of.values() if (_at(x.get('seen') or x.get('at')) or MIN) >= win_from]
     rows = list(last.values())
     for r in rows:   # rows written before alias names
-        r['area'] = ','.join(sorted(set(_repo_name(a) for a in _s(r.get('area')).split(',') if a)))
+        r['area'] = ','.join(sorted(set(host.repo_name(a) for a in _s(r.get('area')).split(',') if a)))
     qa = [r for r in rows if _int(r.get('qaRuns')) > 0]
     hp = sorted(float(r['hPromoted']) for r in rows if r.get('hPromoted') is not None)
     groups = {}
@@ -1160,7 +1157,7 @@ def plan_gate(a, ask=False):
     find = lambda: next((x for x in sorted(_json_files('decisions'), key=lambda x: (_s(x.get('at')), x.get('status') == 'pending'), reverse=True)
                          if x.get('gate') == 'plan' and not _s(x.get('answer')).startswith('superseded') and (_s(x.get('item')) == item or kin(x))), None)
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
-    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d(?:\s+\d\d:\d\d(?:\s+[a-z]{2,4})?)?,?\s*verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b(?:,?\s+but\s+(?:let'?s\s+)?(?:build|start|launch)(?:\s+it)?\s+tomorrow(?:,?\s+not\s+today)?)?(?:\s+i\s?gues+)?[\s.!]*[\"”]",
+    nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d(?:\s+\d\d:\d\d(?:\s+[a-z]{2,4})?)?,?\s*verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b[\s.!]*[\"”]",
                                                  ' ', re.sub(r'(?i)\bafter\b(?!\s+(?:I|we|you|my|our|the owner)\b)' if re.match(r'(?i)\s*A\s*[:.)]\s*(?:yes\b[\s,]*)?(?:start|launch|go)\b', _s(x.get('answer'))) else r'(?!)', ' ', _s(x.get('answer')).replace('’', "'"))))   # "A: yes, start after X" = the Start option, its words are no hold; provenance and 'no changes' are no no-word
     yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not _crew(x.get('by')) and pick(x, 'A', 'start') and not nogo(x)
     o, said = find(), ''
@@ -1405,7 +1402,8 @@ def new_area_tasks(a, run_name, rec_file):
     rc = {}
     brief = _s(a.get('brief'))
     if brief and osp.exists(brief):
-        tables = task_rollup.md_tables(jsonio.read_text(brief) or '')
+        from _kit import markdown
+        tables = markdown.parse_tables(jsonio.read_text(brief) or '')
         for tb in tables:
             if 'agent' in tb.get('head', []) and 'repos' in tb.get('head', []):
                 for r in tb.get('rows', []):
@@ -1626,7 +1624,7 @@ def param_verb(action, key='', value='', context='', json_=False):
     if action == 'history':
         h = [x for x in _list(st.get('history')) if not key or x.get('key') == key][-30:]
         if json_:
-            return _compact(h)
+            return jsonio.compact(h)
         return [f"{_at(x['at']).astimezone().strftime('%Y-%m-%d %H:%M')} {x.get('key')} [{x.get('ctx')}] {_s(x['from']) if x.get('from') is not None else 'default'} -> {_s(x['to']) if x.get('to') is not None else 'default'}: {_s(x.get('why'))}" for x in h]
     if action == 'show':
         rows = []
@@ -1659,7 +1657,7 @@ def param_verb(action, key='', value='', context='', json_=False):
                              'cadence': cad.get('min'), 'due': cad.get('due'), 'trigger': f"queued: {','.join(_s(x) for x in _list(q.get('why')))}" if q else re.sub(r' \S+$', '', _s(cad.get('lastTrig'))),
                              'byLoad': bl, 'loadP90': ', '.join(f"{x} {_s((bl[x] or {}).get('p90'))}" for x in sorted(bl)), 'state': state})
         if json_:
-            return _compact(rows)
+            return jsonio.compact(rows)
         when = ['What learns when (a pass every 15 min; a key is evaluated when due):', '| Trigger | Effect |', '|---|---|', '| fail: timeout, OOM, short | one step to the safe side now; evaluated within 15 min |',
                 '| new context or rule, drift, load bucket change, wake, reboot, deploy | evaluated within 15 min; its cadence back to 15 min |',
                 '| an hour of new data, 5 new observations, its cadence due | evaluated (cadence 15 min, x2 per 3 stable passes, max 1 d) |', '| how config | never learned: its default or a kit.local.json pin |', ''] if not key else []
@@ -1720,7 +1718,7 @@ def param_verb(action, key='', value='', context='', json_=False):
         why = f"{action} by {log.who().get('agent') or ''}"
         to = float(value) if action == 'pin' else None
         s['history'] = (_list(s.get('history')) + [{'at': stamp_now, 'key': key, 'ctx': cx, 'from': None, 'to': to, 'why': why}])[-200:]
-        jsonio.write_atomic(file, _compact(s))
+        jsonio.write_atomic(file, jsonio.compact(s))
         params.write_change(key, cx, None, to, why, who=log.who().get('agent') or 'cli')
     return f"param {key}{f' [{context}]' if context else ''}: {action}{f' {value}' if action == 'pin' else ''} done"
 

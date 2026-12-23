@@ -75,8 +75,8 @@ def net_timeout(cli=''):
     return int(param('net.timeoutSec', None, cli))
 
 
-def net_exe(exe, args=(), bucket=''):
-    """Run executable bounded by net.timeoutSec per CLI/bucket, applying 1.5x backoff after timeouts."""
+def net_exe(exe, args=(), bucket='', env=None):
+    """Run executable bounded by net.timeoutSec per CLI/bucket, applying 1.5x backoff after timeouts; env: the child's whole env."""
     global _BACKOFF
     from .params import add_obs
     cli = bucket or osp.splitext(osp.basename(exe))[0].lower()
@@ -84,7 +84,7 @@ def net_exe(exe, args=(), bucket=''):
     t = int(round(t0 * (1.5 if _BACKOFF else 1)))
     _BACKOFF = False
     t1 = time.monotonic()
-    r = run_exe(exe, args, t)
+    r = run_exe(exe, args, t, env=env)
     net_count()
     if not r.timed_out and r.code != 127:
         add_obs('net.timeoutSec', time.monotonic() - t1, cli, default=60)

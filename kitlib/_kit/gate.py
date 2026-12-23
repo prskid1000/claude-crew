@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L22-172 memory · L175-339 gpu · L342-424 locks
+Sections: L22-172 memory · L175-339 gpu · L342-439 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -382,8 +382,16 @@ def dir_tests_running(d, h=None):
     return on
 
 
-def lock_state():
-    """Load named lock state {held, waiting} pruning dead holders (save_lock_state logs releases)."""
+def lock_state(land_sweep=False):
+    """Load named lock state {held, waiting} pruning dead holders (save_lock_state logs releases); land_sweep: pid-less
+    holders are checked by their dir's tests / lease (only the land verb)."""
+    global LAND_SWEEP
+    if land_sweep:
+        LAND_SWEEP = True
+        try:
+            return lock_state()
+        finally:
+            LAND_SWEEP = False
     s = read_json(lock_file())
     s = s if isinstance(s, dict) else {}
     h = s['held'] if isinstance(s.get('held'), dict) else {}
@@ -392,6 +400,13 @@ def lock_state():
         if not lock_holder_ok(h[k]):
             _LOCK['dropped'].append(h.pop(k))
     return {'held': h, 'waiting': [w for w in s.get('waiting') or [] if w and lock_holder_ok(w)]}
+
+
+def take_dropped(name):
+    """Pop and return the holders of lock `name` the last lock_state dropped (the caller logs them)."""
+    gone = [x for x in _LOCK['dropped'] if x.get('lock') == name]
+    _LOCK['dropped'] = [x for x in _LOCK['dropped'] if x.get('lock') != name]
+    return gone
 
 
 def save_lock_state(st):

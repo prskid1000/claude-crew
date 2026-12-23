@@ -27,9 +27,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-956 load · L958-1539 lint ·
-  L1541-1763 lint command · L1765-1895 audit · L1897-1929 registry · L1931-1986 runOn · L1988-2074 tools · L2076-2510 registries ·
-  L2512-2805 arch lint · L2807-2812 words · L2816-2890 budget · L2893-3057 plugins · L3059-3252 state lint · L3254-3330 main"""
+Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-951 load · L953-1534 lint ·
+  L1536-1758 lint command · L1760-1890 audit · L1892-1924 registry · L1926-1981 runOn · L1983-2069 tools · L2071-2505 registries ·
+  L2507-2800 arch lint · L2802-2807 words · L2811-2885 budget · L2888-3052 plugins · L3054-3247 state lint · L3249-3325 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -601,13 +601,8 @@ def norm(s):
 
 def table_rows(text):
     """Data rows of the Markdown tables in text, as lists of cells (each table's header row and separator skipped)."""
-    rows = [l for l in (text or '').splitlines() if l.startswith('|')]
-    out, sep = [], lambda l: re.match(r'^\|[\s:|-]+\|?$', l)
-    for i, l in enumerate(rows[1:], 1):
-        if sep(l) or (i + 1 < len(rows) and sep(rows[i + 1])):
-            continue
-        out.append([c.strip() for c in l.strip().strip('|').split('|')])
-    return out
+    from _kit import markdown
+    return [c for t in markdown.parse_tables(text) for c in t['cells']]
 
 class Kit:
     """Everything load() reads (annotated for editors and type checkers)."""
@@ -1551,7 +1546,7 @@ def org_terms_of(value):
     no kit.local.json): the pre-push list (KIT_ORG_TERMS, else every settings layer's orgTerms)."""
     if value.lower().endswith('.json') and not osp.isfile(value):   # a mistyped path as a "term" passes every file
         from _kit import notes
-        terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or notes.org_terms()
+        terms = notes.push_terms()
         if not terms:
             print(f'kitbag lint: --org-terms {value}: no such file and no pre-push orgTerms', file=sys.stderr); sys.exit(2)
         print(f'kitbag lint: --org-terms {value}: no such file; the pre-push list ({len(terms)} terms)', file=sys.stderr)

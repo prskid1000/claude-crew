@@ -3,9 +3,9 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-51 helpers · L54-70 health · L73-144 mirrors · L147-315 org layer · L318-407 browser policy · L410-621 impact gate ·
-  L624-708 prepush · L711-748 land · L751-869 weekly tests · L872-899 state lint · L902-960 precommit · L963-1162 health verb ·
-  L1165-1184 moved"""
+Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-616 impact gate ·
+  L619-703 prepush · L706-743 land · L746-864 weekly tests · L867-894 state lint · L897-955 precommit · L958-1156 health verb ·
+  L1159-1178 moved"""
 import ast, datetime, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
@@ -87,32 +87,29 @@ def mirror_state(kit=None):
     return out
 
 
+def _no_prompt_env():
+    """A git child's env: stored credentials or a refusal, never a login prompt (per call: this process's env stays)."""
+    return {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
+
+
 def sync_mirrors(kit=None):
     """A behind / never-seen mirror gets origin/main, fast-forward only; a refusal fetches its main; one try per sync.everyMinutes."""
     kit, lines = kit or _root(), []
     sf = osp.join(paths.kit_path('cache', create=True), 'kit-mirror-fail.txt')
     if osp.exists(sf) and (util.now().timestamp() - osp.getmtime(sf)) / 60 < util.fparam('sync.everyMinutes'):
         return lines
-    gp = os.environ.get('GIT_TERMINAL_PROMPT')
-    os.environ['GIT_TERMINAL_PROMPT'] = '0'   # stored credentials or a refusal, never a login prompt
-    try:
-        for ms in [m for m in mirror_state(kit) if m['state'] in ('behind', 'unknown')]:
-            r = proc.run_exe('git', ['-C', kit, 'push', ms['remote'], 'refs/remotes/origin/main:refs/heads/main'], timeout=120)   # param-ok: hang bound
-            if r.code:
-                proc.run_exe('git', ['-C', kit, 'fetch', '-q', ms['remote'], 'main'], timeout=120)   # param-ok: hang bound
-                with open(sf, 'w', encoding='utf-8') as fh:
-                    fh.write(paths.kit_stamp())
-                last = [x for x in f'{r.out}\n{r.err}'.splitlines() if x.strip()]
-                lines.append(f"FAILED {ms['remote']}: {last[-1] if last else ''}")
-            else:
-                if osp.exists(sf):
-                    os.remove(sf)
-                lines.append(f"pushed {ms['remote']}: origin/main{f' (+{ms['behind']} commit(s))' if ms['behind'] else ''}")
-    finally:
-        if gp is None:
-            os.environ.pop('GIT_TERMINAL_PROMPT', None)
+    for ms in [m for m in mirror_state(kit) if m['state'] in ('behind', 'unknown')]:
+        r = proc.run_exe('git', ['-C', kit, 'push', ms['remote'], 'refs/remotes/origin/main:refs/heads/main'], timeout=120, env=_no_prompt_env())   # param-ok: hang bound
+        if r.code:
+            proc.run_exe('git', ['-C', kit, 'fetch', '-q', ms['remote'], 'main'], timeout=120, env=_no_prompt_env())   # param-ok: hang bound
+            with open(sf, 'w', encoding='utf-8') as fh:
+                fh.write(paths.kit_stamp())
+            last = [x for x in f'{r.out}\n{r.err}'.splitlines() if x.strip()]
+            lines.append(f"FAILED {ms['remote']}: {last[-1] if last else ''}")
         else:
-            os.environ['GIT_TERMINAL_PROMPT'] = gp
+            if osp.exists(sf):
+                os.remove(sf)
+            lines.append(f"pushed {ms['remote']}: origin/main{f' (+{ms['behind']} commit(s))' if ms['behind'] else ''}")
     return lines
 
 
@@ -150,7 +147,7 @@ def _no_cred(u):
 
 
 def _net(args, bucket=''):
-    return net.net_exe('git', args, bucket)
+    return net.net_exe('git', args, bucket, env=_no_prompt_env())   # an unknown repo must fail, never prompt for a login
 
 
 def resolve_org_repo():
@@ -158,7 +155,6 @@ def resolve_org_repo():
     s = str(config.setting('org.repo', '') or '')
     if s:
         return '' if s == 'none' else s
-    os.environ['GIT_TERMINAL_PROMPT'] = '0'   # an unknown repo must fail, never prompt for a login
     for rn in _git('remote')[1]:
         u = _git1('remote', 'get-url', rn.strip())
         if u:
@@ -283,7 +279,6 @@ def setup_lines_org(undo=False, clean=False):
     if _in_worktree():
         return []
     d, out = config.org_dir(), []
-    os.environ['GIT_TERMINAL_PROMPT'] = '0'
     if not osp.exists(osp.join(d, '.git')):
         repo = resolve_org_repo()
         if not repo:   # no org layer: nothing to say
@@ -988,11 +983,10 @@ def _health_kit_lines(kit):
         b, a = re.search(r'behind (\d+)', head), re.search(r'ahead (\d+)', head)
         parts += [f'{b.group(1)} commit(s) behind {m.group(1)} (git -C {kit} pull --rebase once no agents run)'] if b else []
         parts += [f'{a.group(1)} commit(s) ahead of {m.group(1)} (push them)'] if a else []
-    if _git1('config', 'core.hooksPath', root=kit) != '.githooks':
+    from bossy.lib import setup as setup_state
+    if not setup_state.hooks_on(kit):
         parts.append(f"pre-push gate off (run: python -X utf8 {osp.join(paths.KITLIB, 'bossy', 'bossy.py')} setup)")
-    pf = paths.kit_path('kit-protect')
-    rows = [x for x in (jsonio.read_text(pf) or '').splitlines() if x] if osp.exists(pf) else []
-    bad = ['unchecked'] if not rows else [x for x in rows if not re.match(r'^\S+ (ok|set|skip)', x)]
+    bad = setup_state.protect_bad()
     if bad:
         parts.append(f"origin main protection: {', '.join(bad)} (run: bossy.py setup)")
     return [f"kit: {'; '.join(parts)}"] if parts else []
@@ -1050,7 +1044,7 @@ def health(*, flow=False, fetch=False, checks=False):
                 _git('fetch', '--quiet', root=kit, timeout=120)   # param-ok: hang bound
                 od = config.org_dir(kit)
                 if od and osp.exists(osp.join(od, '.git')):   # the org layer's behind count (health)
-                    proc.run_exe('git', ['-C', od, 'fetch', '--quiet'], timeout=120, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})   # param-ok: hang bound
+                    proc.run_exe('git', ['-C', od, 'fetch', '--quiet'], timeout=120, env=_no_prompt_env())   # param-ok: hang bound
             try:
                 from _kit import params
                 params.wake_due()   # reboot or wake: re-evaluate learned params

@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-608 verbs · L611-704 refs · L707-934 repos
+Sections: L30-59 basics · L62-184 kinds · L187-408 helpers · L411-608 verbs · L611-709 refs · L712-939 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -697,6 +697,11 @@ def mr_keys(mrs):
         m = re.match(r'^(?P<r>.+?)!(?P<n>\d+)$', r)
         out.append(f"{repo_name(m['r'])}!{m['n']}".lower() if m else r.lower())
     return out
+
+
+def builtin_cli():
+    """The kit's own host CLIs by host type (setup's allow-list and checks)."""
+    return {k: dict(v) for k, v in _HOST_CLI.items()}
 
 
 def host_cli():

@@ -4,10 +4,10 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-118 helpers · L121-424 usage · L427-562 runs · L566-981 pass · L984-1027 limits · L1030-1040 dead runs ·
-  L1043-1160 reset · L1163-1202 moved
+Sections: L20-114 helpers · L117-420 usage · L423-558 runs · L562-977 pass · L980-1023 limits · L1026-1036 dead runs ·
+  L1039-1156 reset · L1159-1198 moved
 """
-import contextlib, datetime, glob, importlib, json, math, os, re, time
+import contextlib, datetime, glob, importlib, math, os, re, time
 import os.path as osp
 from typing import Literal
 
@@ -52,10 +52,6 @@ def _i(v):
 
 def _l(v):
     return v if isinstance(v, list) else ([] if v is None else [v])
-
-
-def _dump(o):
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=str)
 
 
 def compact_num(v):
@@ -361,7 +357,7 @@ def show_usage(seconds, json_=False):
     """the one summary line, or the result JSON."""
     u = get_usage(seconds=seconds) or {}
     if json_:
-        print(_dump(u))
+        print(jsonio.compact(u))
         return
     d0 = (u.get('days') or [{}])[-1]
     cs = d0.get('cs')
@@ -558,7 +554,7 @@ def write_board_run_budget(run, json_=False):
         print(f'no launch record or board agent for run {run}')
         return 1
     o = {'run': run, 'spent': int(brs[0]['spend']), 'agents': int(brs[0]['agents']), 'cap': 0, 'workflow': False}
-    print(_dump(o) if json_ else f"run {run}: spent {o['spent']} ({o['agents']} board agents, no workflow: no cap)")
+    print(jsonio.compact(o) if json_ else f"run {run}: spent {o['spent']} ({o['agents']} board agents, no workflow: no cap)")
     return 0
 
 
@@ -937,11 +933,11 @@ def get_usage(now=None, days=7, seconds=None):
             mt = _mtime(ck)
             (cold if mt and mt < today0 else hot)[ck] = cache[ck]
         with contextlib.suppress(Exception):
-            jsonio.write_atomic(cf, _dump({'files': hot, 'host': host_mrs}))
-            jsonio.write_atomic(cf_cold, _dump({'files': cold}))
+            jsonio.write_atomic(cf, jsonio.compact({'files': hot, 'host': host_mrs}))
+            jsonio.write_atomic(cf_cold, jsonio.compact({'files': cold}))
             rf = re.sub(r'\.json$', '.result.json', cf)   # runs apart: 4.7 of 5.9 MB, mostly the same between passes (0.87 GB a day, 2026-12-08)
             write_runs(re.sub(r'\.json$', '.runs.json', rf), usage_out['runs'], today0)
-            jsonio.write_atomic(rf, _dump({k: v for k, v in usage_out.items() if k != 'runs'}), volatile=r'^\{"at":"[^"]*","since":"[^"]*"')
+            jsonio.write_atomic(rf, jsonio.compact({k: v for k, v in usage_out.items() if k != 'runs'}), volatile=r'^\{"at":"[^"]*","since":"[^"]*"')
         return usage_out
     finally:
         os.close(lkh)
@@ -956,8 +952,8 @@ def write_runs(f, runs, today0):
     """Runs last active before today0 -> <f>.cold (rewritten only when they change), the rest + their slots -> f (0.41 GB a day, 2026-12-09)."""
     cold_at = [i for i, x in enumerate(runs) if (parse_at(x.get('lastAt')) or today0) < today0]
     cold, skip = [runs[i] for i in cold_at], frozenset(cold_at)
-    jsonio.write_atomic(re.sub(r'\.json$', '.cold.json', f), _dump({'runs': cold}))
-    jsonio.write_atomic(f, _dump({'runs': [x for i, x in enumerate(runs) if i not in skip], 'coldAt': cold_at, 'coldIds': [x.get('id') for x in cold]}))
+    jsonio.write_atomic(re.sub(r'\.json$', '.cold.json', f), jsonio.compact({'runs': cold}))
+    jsonio.write_atomic(f, jsonio.compact({'runs': [x for i, x in enumerate(runs) if i not in skip], 'coldAt': cold_at, 'coldIds': [x.get('id') for x in cold]}))
 
 
 def read_runs(f):

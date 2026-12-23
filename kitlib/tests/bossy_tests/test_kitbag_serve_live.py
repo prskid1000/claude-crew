@@ -35,14 +35,12 @@ def test_sweep_stale_osnext_and_checked(sv, kitbag):
 
 @pytest.mark.usefixtures('kitbag')
 def test_dash_files_take_a_datetime_as_iso(tmp_path):
-    """write_supervise_html's data (dash_live _js, every section file): a datetime a source hands over is ISO, never a crash."""
+    """write_supervise_html's data (jsonio.compact, every section file): a datetime a source hands over is ISO, never a crash."""
     import datetime
-    from bossy.lib.dash_live import _js, _iso
+    from _kit.jsonio import compact
     t = datetime.datetime(2026, 12, 4, 15, 39, tzinfo=datetime.timezone.utc)
-    assert json.loads(_js({'at': t, 'day': t.date()})) == {'at': '2026-12-04T15:39:00+00:00', 'day': '2026-12-04'}
-    assert _iso(t.date()) == '2026-12-04'
-    with pytest.raises(TypeError):
-        _js({'x': object()})
+    assert json.loads(compact({'at': t, 'day': t.date(), 'set': {1}})) == {'at': '2026-12-04T15:39:00+00:00', 'day': '2026-12-04', 'set': [1]}
+    assert json.loads(compact({'x': type('Odd', (), {'__str__': lambda s: 'odd'})()})) == {'x': 'odd'}   # any other value: its text
 
 
 @pytest.mark.usefixtures('kitbag')
