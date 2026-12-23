@@ -328,6 +328,20 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
         code, n, o = go()
     assert (code, n) == (1, 0) and 'intent changed' in o, o
     os.remove(rf)
+    word[0], real_kind = 'dec-5', kind   # the word is withdrawn, or a no comes, while the target is asked: nothing starts
+
+    def withdraws(d, verb, a=None):
+        if verb == 'isRunning':
+            jsonio.write_atomic(osp.join(paths.kit_path('decisions'), 'dec-5.json'), json.dumps({'id': 'dec-5', 'status': 'withdrawn'}))
+        return real_kind(d, verb, a)
+    with monkeypatch.context() as mp:
+        mp.setattr(deployed, 'run_deploy_kind', withdraws)
+        code, n, o = go()
+        assert (code, n) == (1, 0) and 'was withdrawn or used while' in o, o
+        asked = []
+        mp.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: asked.append(a) or NS(out='WORD dec-5 (deploy env-x): "yes"' if len(asked) == 1 else 'NO-WORD dec-6 answered no', code=0))
+        code, n, o = go()
+    assert (code, n) == (1, 0) and 'dec-6 answered no' in o and not osp.exists(rf), o
     says['out'], word[0] = {'note': 'timed out'}, 'dec-4'   # it may have gone out: its record clears the intent, never the word
     assert go()[:2] == (1, 1)
     os.remove(rf)

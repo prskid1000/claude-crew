@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-710 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-762 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -553,6 +553,11 @@ def env_word_hint(answered, since):
     return [f'env word {words}: add -Item <env>'] if ew else []
 
 
+def _env_tokens(s):
+    same = {'prod': 'production', 'stage': 'staging', 'stg': 'staging'}
+    return {same.get(p, p) for p in re.split(r'[^a-z0-9]+', s) if p}
+
+
 def deploy_covers(item, target):
     """A deploy answer's item names <target>: the target itself, a repo (name, alias) that deploys to it, or a group (staging, mcpmagic-staging, all)."""
     x, t = str(item or '').strip().lower(), str(target or '').strip().lower()
@@ -562,7 +567,7 @@ def deploy_covers(item, target):
     if x in [n for _, n in rows]:   # another target's own name is no group
         return False
     rp = config.repo_row(x)
-    return x in ('all', '*') or (rp is not None and t in [n for r, n in rows if r is rp or r.get('name') == rp.get('name')]) or set(x.split('-')) <= set(t.split('-'))
+    return x in ('all', '*') or (rp is not None and t in [n for r, n in rows if r is rp or r.get('name') == rp.get('name')]) or bool(_env_tokens(x)) and _env_tokens(x) <= _env_tokens(t)
 
 
 def deploy_no(recs, bad, wants, after=None, gate='deploy'):
@@ -573,24 +578,62 @@ def deploy_no(recs, bad, wants, after=None, gate='deploy'):
     from bossy.lib.decide import _negative
     if bad:
         return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
-    filed, aged = {(r.get('id'), r.get('answeredAt')) for r in recs}, {}   # an aged-out id is given again: the time tells them apart
+    filed, aged = {(r.get('id'), k) for r in recs for k in (r.get('answeredAt'), r.get('question'))}, {}   # an aged-out id is given again; the same question = its answer corrected
     for l in log.read_log(['decisions-log'], dt.datetime.now() - dt.timedelta(days=params.num('deploy.wordsDays'))):
         if l.get('event') == 'withdrawn':
             aged = {k: r for k, r in aged.items() if k[0] != l.get('id') or l.get('answeredAt', k[1]) != k[1]}
-        elif l.get('event') == 'answered' and (l.get('id'), l.get('answeredAt')) not in filed:
+        elif l.get('event') == 'answered' and not {(l.get('id'), l.get('answeredAt')), (l.get('id'), l.get('question'))} & filed:
             aged[(l.get('id'), l.get('answeredAt'))] = {**l, 'status': 'answered'}
     names = [t for w in wants for t in [w, *(str(d.get('target')) for d in (config.repo_row(w) or {}).get('deploys') or [] if isinstance(d, dict) and d.get('target'))]]
     for r in [*recs, *aged.values()]:
         i = r.get('id')
-        if not r.get('gate') and gate == 'deploy' and re.search(r'(?i)\b(deploy|releas)', str(r.get('question') or '')):   # an ask stored with no gate
+        q = str(r.get('question') or '')
+        if r.get('kind') == 'envfix':
+            continue
+        if not r.get('gate') and gate == 'deploy' and re.search(r'(?i)\b(deploy|releas|ship|roll ?out|go live)', q) and not re.search(config.crew_rx(), str(r.get('by') or '')):   # an ask stored with no gate
             r = {**r, 'gate': gate}
         if r.get('gate') != gate or r.get('status') != 'answered' or not (neg := _negative(r)):
             continue
         at = clock.parse(r.get('answeredAt'), naive=True)
-        if (after and at and at < after) or not [1 for x in rec_list(r)['list'] for t in names if deploy_covers(x, t)]:
+        if (after and at and at < after) or not [1 for x in rec_list(r)['list'] or re.findall(r'[\w-]+', q) for t in names if (deploy_covers(x, t) if r.get('item') else x.lower() == t.lower())]:
             continue
         return (f"{i} answered {neg} (\"{str(r.get('answer'))[:60]}\") for {r.get('item')}: a hold, never a word; it outranks older words and "
                 f"deploy.triggers auto until a newer yes or decide withdraw -Id {i}")
+    return ''
+
+
+def deploy_mr_no(decision, mrs, envs):
+    """Why these MRs may not go out: a no on the MR itself (-Item svc!5), or 'yes but not svc!5' for the env, given at or after the word; for the auto
+    word, one with no later yes that covers it. '' = nothing excludes them. No -Mrs and a newer exclusion: it cannot be checked."""
+    from _kit import decisions
+    from bossy.lib.decide import _negative
+    recs = [r for r in decisions.records() if r.get('gate') == 'deploy' and r.get('status') == 'answered']
+    own = next((r for r in recs if str(r.get('id')).lower() == str(decision).lower()), None) if decision else None
+    if decision and not own:   # decide check refuses it
+        return ''
+
+    def at(r):
+        return clock.parse(r.get('answeredAt'), naive=True) or dt.datetime.max
+
+    def on_env(r):
+        return any(deploy_covers(x, e) for x in rec_list(r)['list'] for e in envs)
+
+    def left(r):   # the MRs it leaves out
+        return rec_list(r)['refs'] if _negative(r) else deploy_word_pin(r)['not'] if on_env(r) else []
+    newer = sorted((r for r in recs if r is not own and (not own or at(r) >= at(own))), key=at)
+    for m in mrs:
+        no = None
+        for r in newer:
+            if left(r) and not deploy_pin_covers({'not': left(r)}, m):
+                no = r
+            elif not _negative(r) and on_env(r) and deploy_pin_covers(deploy_word_pin(r), m) and not own:
+                no = None
+        if no:
+            return f"{no.get('id')} (\"{str(no.get('answer'))[:60]}\", {no.get('item')}) leaves out {m}: a newer yes for it, or deploy without it"
+    if own and not mrs:
+        no = next((r for r in newer if [x for x in left(r) if on_env(r) or any(deploy_covers(str(x).split('!')[0], e) for e in envs)]), None)
+        if no:
+            return f"{no.get('id')} leaves out {', '.join(left(no))} and is newer than {decision}: pass -Mrs without it, or a new word"
     return ''
 
 
@@ -598,6 +641,7 @@ def deploy_session_open(d, items, repo=''):
     """A used deploy word still serves its own deploy: the asked envs are its own, under deploy.sessionHours, with no rollback word since and the
     row (repo > env; no repo: some row of the env) not recorded since (deploy record; with -Mrs only their repos)."""
     from _kit import log
+    from bossy.lib.decide import _negative
     want = [str(x).lower() for x in items or [] if x]
     envs = [str(x).lower() for x in [*(d.get('usedFor') or []), *rec_list(d)['list']]]
     at = clock.parse(d.get('usedAt'), naive=True) if d.get('usedAt') else None
@@ -605,17 +649,23 @@ def deploy_session_open(d, items, repo=''):
             or (dt.datetime.now() - at).total_seconds() > params.num('deploy.sessionHours') * 3600:
         return False
     if [f for f in status.read_json_files(paths.kit_path('decisions')) if f.get('gate') == 'rollback' and f.get('status') == 'answered'
-            and [x for x in rec_list(f)['list'] if x.lower() in want] and (clock.parse(f.get('answeredAt'), naive=True) or dt.datetime.min) > at]:
+            and not _negative(f) and any(deploy_covers(x, w) for x in rec_list(f)['list'] for w in want) and (clock.parse(f.get('answeredAt'), naive=True) or dt.datetime.min) > at]:
         return False
     recs = [l for l in log.read_log(['deploy-log'], at) if l.get('event') == 'record']
 
     def name(r):
         return str((config.repo_row(r) or {}).get('name') or r).lower()
 
+    def half(env, rp):   # a repo with two rows in the env (branches), one of them out on this word: its record is not the other's
+        keys = [f"{r.get('name')}>{env}>{x.get('branch') or ''}".lower() for r in config.repos() if name(r.get('name')) == name(rp)
+                for x in r.get('deploys') or [] if isinstance(x, dict) and str(x.get('target')).lower() == env]
+        out = [k for k in keys if (d.get('rows') or {}).get(k)]
+        return bool(out) and len(out) < len(keys)
+
     def over(env, rp):
         for l in [l for l in recs if str(l.get('target') or '').lower() == env]:
             named = {name(str(m).split('!')[0].split('/')[-1]) for m in l.get('mrs') or []}
-            if not rp or not named or '' in named or name(rp) in named:
+            if not rp or not named or '' in named or (name(rp) in named and not half(env, rp)):
                 return True
         return False
     for env in want:
@@ -649,6 +699,8 @@ def deploy_row(decision, repo, env, branch='', names=(), claim=False, state=None
                 if read() != had:
                     return f'word {decision} was taken for {repo} -> {env} by another start: run it again'
                 cur = read_json(f)
+                if cur.get('status') != 'answered' or cur.get('usedBy') in ('guard', 'deploy record'):
+                    return f'word {decision} was withdrawn or used while this start was checked'
                 use = {} if cur.get('usedAt') else {'usedAt': paths.kit_stamp(), 'usedBy': by or 'unknown', 'usedFor': [env], 'usedRow': key}
                 write_state(f, {**cur, **use, 'rows': {**(cur.get('rows') or {}), key: names}}, 2)
     return ''

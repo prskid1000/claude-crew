@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-570 record · L573-714 check ·
-  L717-772 verb"""
+Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-574 record · L577-718 check ·
+  L721-776 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -422,8 +422,8 @@ NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|abort(ed)?|not (now
 
 def _negative(rec):
     """'' for a go; else the kind of a no: a deploy answer by deploy_word_kind (no, noAll, wait), a yes / no gate by NEG_RX."""
-    ans, q = str(rec.get('answer') or ''), str(rec.get('question') or '')
     from bossy.lib import deploy_supervise
+    ans, q = deploy_supervise.rec_answer(rec), str(rec.get('question') or '')
     if rec.get('gate') == 'deploy':
         k = deploy_supervise.deploy_word_kind(ans, q)
         return k if k in ('no', 'noAll', 'wait') else ''
@@ -449,7 +449,7 @@ def _withdraw(d, a, crew):
         print(f"REFUSED decide withdraw: a withdraw is a person's word ({a['by']}); the coordinator runs it without -Agent, -By names the person")
         return 1
     f = osp.join(d, f"{a['id']}.json")
-    if not osp.isfile(f):
+    if not isinstance(jsonio.read_json(f), dict):   # aged out, or torn
         aged = [r for r in log.read_log(['decisions-log'], log.ALL) if r.get('event') == 'answered' and r.get('id') == a['id']]
         if not aged:
             print(f"decide withdraw: no decision {a['id']}")
@@ -539,7 +539,11 @@ def _record(d, a, crew):
     _note(a['contracts'], f"DECISION {o['id']} RECORDED ({g} {item}) by {by} via {src}: {ans}")
     print(f'RECORDED {o["id"]} ({g} {item}): "{ans}" by {by} via {src} at {now}. Pass the id to the agent (decide check -Id)')
     if neg:
-        print(f'HOLD {o["id"]}: answer {neg}: decide check counts it as no word and it outranks older words for {item}')
+        from bossy.lib import deploys
+        from crafty.lib import process_gates
+        lost = g == 'deploy' and '!' not in item and not [t for t, _, _ in deploys.deploy_targets() for x in config.split_list([item]) if process_gates.deploy_covers(x, t)]
+        print(f'HOLD {o["id"]}: answer {neg}: decide check counts it as no word and it outranks older words for {item}'
+              + (f'; WATCH {item} names no deploy target, repo or group: it holds nothing else, record it per target' if lost else ''))
     else:
         print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
     _pub(task, bool(a['task']), a['no_publish'], a['link'])

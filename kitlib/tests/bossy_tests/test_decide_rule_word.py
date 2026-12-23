@@ -163,11 +163,14 @@ WAIT_Q = 'wait for the web e2e job before recording and moving tasks to inTest?'
     ('no wait, not that one', 'deploy', WAIT_Q, 'no'), ('no problem with the code, do not merge', 'merge', '', 'no'), ('No need - leave it', 'close', WAIT_Q, 'no'),
     ('no need', 'merge', 'Merge it before the release freeze?', 'no'), ('cancel', 'deploy', '', 'no'), ('not today', 'deploy', '', 'no'), ('please hold', 'deploy', '', 'no'),
     ('Please cancel it', 'merge', '', 'no'), ('B: Not now', 'deploy', '', 'no'), ('"abort"', 'deploy', '', 'no'), ('not yet', 'deploy', '', 'wait'), ('please wait', 'deploy', '', 'wait'),
+    ('pause', 'deploy', '', 'wait'), ('put it on hold', 'deploy', '', 'wait'), ('yes but not today', 'deploy', '', 'wait'), ('ok, hold it', 'deploy', '', 'wait'),
+    ('(B) no', 'deploy', '', 'no'), ('rather not', 'deploy', '', 'wait'), ('n', 'deploy', '', 'wait'), ('Web + all java', 'deploy', '', ''), ("yes, don't hold it", 'deploy', '', ''), ('deploy later', 'deploy', '', 'wait'), ('yes, same image (the dec-1 hold stays for code)', 'deploy', '', ''),
     ('A: yes, both', 'deploy', '', ''), ('please deploy it', 'deploy', '', ''), ("'yes: go", 'deploy', '', '')])
 def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
     """decide._negative: 'no need / no problem / no wait' phrases are a go unless the rest of the answer holds or refuses."""
     from bossy.lib import decide
     assert decide._negative({'gate': gate, 'answer': ans, 'question': q}) == neg
+    assert decide._negative({'gate': 'deploy', 'answer': 'B', 'options': [{'key': 'A', 'label': 'Yes'}, {'key': 'B', 'label': 'Not now'}]}) == 'no'
 
 
 def test_a_no_beats_an_older_yes_wherever_it_was_given(kit_env, kit_conf, capsys):
@@ -196,6 +199,11 @@ def test_a_no_beats_an_older_yes_wherever_it_was_given(kit_env, kit_conf, capsys
     put('dec-yes', 'svc-test', 'yes', 1)
     assert [check(id_='dec-ask'), check(id_='dec-yes'), check()] == [1, 1, 1], capsys.readouterr().out
     os.remove(osp.join(ddir, 'dec-ask.json'))
+    put('dec-ask', '', 'no', 0, gate=None, question='Ship svc-test now?')
+    assert check(id_='dec-yes') == 1
+    put('dec-ask', 'svc-test', 'no change needed', 0, gate=None, by='coordinator', kind='envfix', question='Fix the env, then deploy?')
+    assert check(id_='dec-yes') == 0, capsys.readouterr().out   # an env fix is no deploy answer
+    os.remove(osp.join(ddir, 'dec-ask.json'))
     put('dec-yes', 'svc-test', 'yes', 0)
     put('dec-no', 'pycode', 'no', 1)
     assert check(id_='dec-yes') == 0 and check() == 0   # a yes after it
@@ -212,6 +220,47 @@ def test_a_no_beats_an_older_yes_wherever_it_was_given(kit_env, kit_conf, capsys
         fh.write(b'\0' * 80)
     capsys.readouterr()
     assert [check(id_='dec-yes'), check()] == [1, 1] and 'unreadable decision record' in capsys.readouterr().out
+
+
+def test_deploy_word_scope_by_group_mr_and_row(kit_env, kit_conf, capsys):
+    """Group names across spellings; a no or an exclusion on one MR; two rows of a repo in one env; a refused rollback; deploy.hold; a torn no withdrawn."""
+    from _kit import log, paths
+    from bossy.lib import deploy_merge as dm
+    from bossy.lib.decide import decide
+    from crafty.lib import process_gates as pg
+    kit_conf({'deploy': {'hold': ['web_live'], 'triggers': {'web_live': 'auto'}}, 'repos': [
+        {'name': 'svc', 'deploys': [{'target': 'svc-prod'}]}, {'name': 'web', 'deploys': [{'target': 'web_live', 'branch': 'a'}, {'target': 'web_live', 'branch': 'b'}]}]})
+    assert [pg.deploy_covers(x, t) for x, t in (('production', 'svc-prod'), ('live', 'web_live'), ('web_live', 'svc-prod'), ('-', 'svc-prod'))] == [True, True, False, False]
+    assert dm.deploy_word('web_live', '') == ('', 'web_live is held by config: deploy.hold')
+    ddir = paths.kit_path('decisions', create=True)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ago = lambda h: (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
+    def put(i, item, answer, h, **k):
+        r = {'id': i, 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item}?', 'answer': answer, 'by': 'owner', 'answeredAt': ago(h), **k}
+        set_json(osp.join(ddir, f'{i}.json'), r)
+        return r
+    put('dec-y', 'svc-prod', 'yes', 3)
+    no = lambda word, *m: dm.pin_refusal(word, list(m), envs=['svc-prod'])[1]
+    for item, ans in (('svc!5', 'no'), ('svc-prod', 'yes but not svc!5')):
+        put('dec-n', item, ans, 1)
+        assert 'dec-n' in no('dec-y', 'svc!5') and 'dec-n' in no('dec-y') and 'dec-n' in no('', 'svc!5') and not no('dec-y', 'svc!6'), (item, ans)
+        put('dec-z', 'svc-prod', 'yes, svc!5', 0)
+        assert not no('dec-z', 'svc!5') and not no('', 'svc!5')   # a newer yes for it
+        os.remove(osp.join(ddir, 'dec-z.json'))
+    put('dec-n', 'other', 'yes but not svc!5', 1)
+    assert not no('dec-y', 'svc!5')   # another env's exclusion
+    used = put('dec-w', 'web_live', 'yes', 2, usedAt=ago(1), usedBy='o', usedFor=['web_live'], rows={'web>web_live>a': ['4']})
+    log.write_log('deploy-log', 'record', {'target': 'web_live', 'mrs': ['web!4']})
+    assert pg.deploy_session_open(used, ['web_live'], 'web') and not pg.deploy_session_open({**used, 'rows': {}}, ['web_live'], 'web')
+    used = put('dec-y', 'svc-prod', 'yes', 2, usedAt=ago(1), usedBy='o', usedFor=['svc-prod'])
+    for item, ans, open_ in (('svc-prod', 'no, keep it', True), ('svc', 'yes', False)):
+        put('dec-rb', item, ans, 0, gate='rollback')
+        assert pg.deploy_session_open(used, ['svc-prod'], 'svc') is open_
+    log.write_log('decisions-log', 'answered', put('dec-torn', 'svc-prod', 'no', 0))
+    with open(osp.join(ddir, 'dec-torn.json'), 'wb') as fh:
+        fh.write(b'\0' * 80)
+    assert decide('withdraw', id_='dec-torn') == 0 and json.load(open(osp.join(ddir, 'dec-torn.json'), encoding='utf-8'))['item'] == 'svc-prod', capsys.readouterr().out
 
 
 def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):

@@ -363,7 +363,7 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
         cli.stop(f'deploy schedule: mode {mode} unknown (auto | parallel | serial)')
     from bossy.lib.deploy_merge import deploy_word, pin_refusal
     from bossy.lib.deploy_supervise import auto_word
-    sp, why = pin_refusal(decision, mrs)
+    sp, why = pin_refusal(decision, mrs, envs=envs)
     why = why or next((w for t in envs if decision or auto_word(t) for w in [deploy_word(t, decision)[1]] if w), '')   # no word at all: a plan only
     if why:
         print(f'REFUSED deploy schedule: {why}; nothing scheduled')

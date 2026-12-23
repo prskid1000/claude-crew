@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-335 deploy · L338-461 run · L464-562 restart · L565-587 moved"""
+Sections: L20-282 helpers · L285-335 deploy · L338-464 run · L467-565 restart · L568-590 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -381,6 +381,9 @@ def _claim_run(rf, d, me, decision=''):
             why = (f"the run of {_hhmm_s(util.parse_at(was.get('at'))) or f'an unreadable intent file {rf}'} (agent {was.get('agent') or '?'}, commit {str(was.get('commit') or '?')[:10]}) was cut or ended without a result; "
                    f"the target's last deploy: {_hhmm_s(last) if last else 'it cannot say'}. Check it there; it went out: deploy record -Env {me['target']} -Mrs <refs>; "
                    f"it did not: {'a new word from a person' if was.get('word') not in ('', 'config') else f'delete {rf}'}")   # config: an auto target has no other word
+    if not why and not by_merge(d):   # a no, a withdraw or another use while the target was asked
+        from bossy.lib.deploy_merge import deploy_word
+        why = deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1]
     with locks.locked(rf):
         now = _read_run(rf)
         if run_alive(now):
@@ -403,7 +406,7 @@ def deploy_run(to, repo, mrs, decision, agent):
     from bossy.lib.deploy_merge import deploy_word, pin_refusal
     word, why = deploy_word(to, decision, agent if decision else '', repo=repo)   # checked here and per row, used as a target's deploy starts
     wid = decision or (word.split()[1] if word else '')
-    pin, off = pin_refusal('' if wid == 'config' else wid, mrs) if not why else ({}, '')   # no -Decision: the word the check picked limits it
+    pin, off = pin_refusal('' if wid == 'config' else wid, mrs, envs=[to]) if not why else ({}, '')   # no -Decision: the word the check picked limits it
     why = why or off or (f"word {wid} is pinned at {pin['commit']}; use deploy merge -Commit" if pin.get('commit') else '')
     if why:
         print(f'REFUSED deploy run -To {to}: {why}; nothing started')
@@ -417,7 +420,7 @@ def deploy_run(to, repo, mrs, decision, agent):
         if not has and not cmd_deploy:
             print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({deployed.run_deploy_kind(d, 'plan')}), then deploy record -Env {to}")
             continue
-        if len(rows) > 1 and (why := deploy_word(to, decision, agent if decision else '', repo=str(r.get('name')))[1]):   # a no given while an earlier row ran
+        if len(rows) > 1 and (why := deploy_word(to, decision, agent if decision else '', repo=str(r.get('name')), started=True)[1]):   # a no given while an earlier row ran
             failed += 1
             print(f"REFUSED deploy run {r.get('name')} -> {to}: {why}; nothing started")
             continue
@@ -440,7 +443,7 @@ def deploy_run(to, repo, mrs, decision, agent):
         note = f" · {o['note']}" if o.get('note') else ''
         failed += not o.get('id')
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
-        if o.get('id') and o.get('id') != 'manual':   # manual: only waits for a person
+        if decision and o.get('id') and o.get('id') != 'manual':   # manual: only waits for a person; auto spends no person's word
             deploy_word(to, decision, agent, use=True, repo=str(r.get('name')))
         if not by_merge(d) and not o.get('id') and (o.get('notStarted') or deployed.repeatable(d)):
             from crafty.lib import process_gates

@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-475 supervise"""
+Sections: L16-488 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -45,7 +45,15 @@ def auto_due(plan_, at, prev=None):
 
 def answer_text(answer):
     """The answer without its quote, option key ('B: ', '2) ') or a leading please: 'B: Not today' and 'please hold' read as the no they are."""
-    return re.sub(r"(?i)^[\s\"'‘“*-]*(?:[a-z0-9][:)]\s*)?[\s\"'‘“*-]*(?:(?:please|pls|sorry)\b[\s,]*(?=\w))?", '', str(answer or '')).strip()
+    return re.sub(r"(?i)^[\s\"'‘“*-]*(?:(?:option\s+)?\(?[a-z0-9][.:)]+\s*)?[\s\"'‘“*-]*(?:(?:please|pls|sorry)\b[\s,]*(?=\w))?", '', str(answer or '')).strip()
+
+
+def rec_answer(rec):
+    """A record's answer; a bare option key ('B', '(b)') = that option's label."""
+    from _kit import decisions
+    a = str(rec.get('answer') or '')
+    key = a.strip(' .:)(').lower()
+    return next((str(c.get('label') or a) for c in decisions.order(rec) if isinstance(c, dict) and key and str(c.get('key') or '').lower() == key), a)
 
 
 def proceed_word(answer, question=''):
@@ -74,6 +82,9 @@ def deploy_word_kind(answer, question=''):
         re.search(r"(?i)\b(keep|keeps|stays?|remains?|leave)\b[^.;]*\b(held|on hold)\b|\b(no|never|d[o]?n['’]?t|do not)\s+deploy|\b(hold|held)\s+(all|every|any)\b", a)
     if no:
         return 'noAll' if re.search(r"(?i)\b(all|any|every|never|until)\b|\b(keep|keeps|stays?|remains?|leave)\b[^.;]*\bheld\b", a) else 'no'
+    if re.match(r"(?i)^(n$|pause|postpone|delay|freeze|on hold|put (it |this )?on hold|absolutely not|(i'?d )?rather not|let'?s (not|wait|hold)|let us (not|wait|hold))\b", a) or \
+            re.match(r'(?i)^(yes|y|ok|okay|sure|deploy)\b[\s,.;-]*((but|it|do it|please|just)\s+)*(hold|pause|later|not (now|today|yet))\b', a):   # 'yes but not today'; never a hold quoted further on
+        return 'wait'
     if re.match(r'(?i)^(yes|y|sure|proceed|please|confirmed?|ok|okay|go|approved?|deploy)\b', a):
         return 'yes'
     return 'unclear'
@@ -152,7 +163,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     words = {}
     dl = list(log.read_log(['decisions-log'], now - datetime.timedelta(days=wd)))   # a generator: two passes below
     gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
-    rows = [d for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
+    rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):
         its = config.split_list([str(d.get('item') or '')])
@@ -202,6 +213,8 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                 ub = used[str(d.get('id'))]
                 if ub and any(str(b.get('agent')) == ub and b.get('status') != 'left' for b in util.read_json_files(paths.kit_path('board'))):
                     hold[t] = {'target': t, 'state': 'held', 'sid': sid, 'new': [], 'text': f'{t} deploying: word {sid} used by {ub}'}
+                elif auto_word(t) and (old := next((x for x in reversed(ws[:-1]) if deploy_word_kind(x.get('answer'), x.get('question')) in ('no', 'noAll', 'wait')), None)):
+                    hold[t] = {'target': t, 'state': 'held', 'sid': _sid(old), 'new': [], 'text': f'{t} held: the yes after {_sid(old)} is used; a new yes or decide withdraw'}
                 continue
             w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
             pin = process_gates.deploy_word_pin(d) or {}
