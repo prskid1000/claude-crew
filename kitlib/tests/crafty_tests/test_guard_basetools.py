@@ -30,11 +30,11 @@ def test_poll_loops_and_long_commands_name_the_background_one_shot(monkeypatch, 
 
 def test_bash_hints_name_the_exact_call(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
-    ls_cmd = 'ls -d q q/*Codebase* 2>&1'
+    ls_cmd = 'ls -dR q q/*Codebase* 2>&1'
     hint = gs.check_base_tools({'raw': ls_cmd, 'rw': ls_cmd, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}})
     assert '/2/' not in hint and '/q"' in hint and 'q/q' not in hint   # 2>&1 is no folder; no q/q
     hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}   # tidy-19: the exact call, never '<regex> <dir>' (122 repeats)
-    names = gs.check_base_tools({'raw': 'ls q | grep -E fault', 'rw': '', 'hook': hook})
+    names = gs.check_base_tools({'raw': 'ls -R q | grep -E fault', 'rw': '', 'hook': hook})
     body = gs.check_base_tools({'raw': 'find q -name "*.py" | xargs grep -l fault', 'rw': '', 'hook': hook})
     assert 'use Glob' in names and '*fault*' in names and 'q"' in names and 'Grep pattern "fault"' in body
     inv = gs.check_base_tools({'raw': 'ls q | grep -v test | xargs rm', 'rw': '', 'hook': hook})   # -v: no literal glob; xargs rm is no content search
@@ -54,7 +54,7 @@ def test_bash_hints_name_the_exact_call(tmp_path):
 def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard log 2026-12-21: hints named a sed script and /dev/null as the file
     from crafty.lib import guard_basetools as gb, guard_scripts as gs
     rd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
-        "sed -n '3,5p;9,10p' q/a.py", "sed -n '/^R/,/^E/p' q/d.sh", 'cat 2>/dev/null q/x.md', 'cat > /dev/null <<< ""', 'S=$(sed -n 1p q/d.sh)', 'S=$(cat q/x.md); echo "$S"')]
+        "sed -n '3,5p;9,9000p' q/a.py", "sed -n '/^R/,/^E/p' q/d.sh", 'cat 2>/dev/null q/x.md', 'cat > /dev/null <<< ""', 'S=$(sed -n 1p q/d.sh)', 'S=$(cat q/x.md); echo "$S"')]
     assert 'q/a.py" offset 3 limit 3' in rd[0] and 'Grep pattern "^R"' in rd[1] and 'q/x.md"' in rd[2] and not rd[3] and not rd[4] and 'q/x.md"' in rd[5]   # a redirect, a capture: no read; a printed capture is one
     vr = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
         'W=D:/w; cat $W/a.py', 'W=D:/w; cd $W; cat a.py', 'for F in a b; do cat "$F"; done', 'git log --oneline origin/main..$S', "git log --format='%h..%s' -- a/../b",
@@ -84,9 +84,36 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
     wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
                            f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]
-    assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file, too many lines: Read
+    assert not wt[0] and [bool(x) for x in wt[1:]] == [True, False, False, True, False]   # the whole file or too many lines: cut
+    assert wt[4]['rewrite'] == f'{wait}; tail -n 4000 {out} | head -n 200 | head -c 18900'
     sl = [run(c) for c in ('sleep 60', 'sleep 200', 'sleep 60; sleep 60')]
     assert not sl[0] and 'base-tool monitor' in sl[1] and 'base-tool monitor' in sl[2]
+
+
+def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, monkeypatch):   # 24 h to 2026-12-23: 1,768 denied calls, 816 of them reads and searches
+    from crafty.lib import guard_basetools as gb
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: False)
+    monkeypatch.setattr(gb, 'git_cap_chars', lambda: 20000)
+    monkeypatch.setattr(gb, 'git_cap', lambda: 200)
+    for f, n in (('a.py', 50), ('b.py', 50), ('big.txt', 3000), ('d/x.py', 5), ('s/app.py', 5), ('s/kit.local.json', 5), ('e/.env', 5)):
+        (tmp_path / f).parent.mkdir(exist_ok=True)
+        (tmp_path / f).write_text('def line_of_text\n' * n, encoding='utf-8')
+    run = lambda c, mode='bypassPermissions', **ti: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
+    for c in ('cat a.py', 'cat a.py && cat b.py', 'head -20 big.txt', 'tail -n 5 big.txt; ls', "sed -n '3,9p;20,30p' big.txt", 'tail -c 600 big.txt', 'make x > o.txt; tail -5 o.txt', 'cat big.txt | tail -3',
+              'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "find d -name '*.py' | head -5"):
+        assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
+    for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000')):
+        assert run(c)['rewrite'].endswith(end) and 'capped at' in run(c)['why'] and 'base-tool' in run(c, 'default'), c   # a prompting mode: the deny
+    for c in ('cat s/kit.local.json', 'cat s/*', 'grep -rn ^def s', 'grep -rn ^def .', 'cat e/.env', 'grep x s/kit.local.json a.py', 'cat $F', 'head -5 "$F"', 'cd $D; head -5 targets.local.json',
+              'cat big.txt && rm a.py', 'cat big.txt || ls', 'grep -n ^def big.txt a.py; echo $?', 'tail -f big.txt', 'find / -name x', "find d -name x -fprint o",
+              'grep -f a.py b.py d/x.py', 'cat a.py b.py big.txt | sh; cat big.txt &',
+              'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st'):
+        assert 'base-tool' in str(run(c)), c   # private files, an unknown path, an exit code that decides, a consumer: denied as before
+    assert run('make x', timeout=600000)['set'] == {'timeout': 120000} and run('timeout 300 make x')['set'] == {'timeout': 120000}   # past it the command moves to the background
+    assert run('./gradlew build', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
+    for c in ('python kit_tests.py --area x', 'python bossy.py deploy watch -Env st'):
+        assert 'base-tool' in run(c, timeout=600000), c   # a test run, a deploy: never started by a rewrite
+    assert 'base-tool timeout' in run('make x', 'default', timeout=600000)
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed

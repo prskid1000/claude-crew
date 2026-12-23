@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-234 read · L237-292 sql · L295-386 search · L389-520 index
+Sections: L13-241 read · L244-299 sql · L302-393 search · L396-527 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -168,8 +168,10 @@ def read_rule(ti, who=''):
         except OSError:
             return None
         if cap and n > cap:
-            gc.deny(f'kit guard: {f} is a kit script ({n} lines): run it, never read it whole: its top 40 lines (Read limit 40) hold the usage, the verbs '
-                 'and the Sections: map; then only the section you need (offset / limit)')
+            if gc.bypass():
+                gc.REWRITE['limit'] = 40
+                return f'kit guard: a kit script ({n} lines) is run, not read whole: its top 40 lines shown (usage, verbs, Sections: map); then Read only the section you need'
+            gc.deny(f'kit guard: {f} is a kit script ({n} lines): run it, never read it whole: Read limit 40 (usage, verbs, Sections: map), then only the section you need')
     try:
         st = os.stat(f)
         if not osp.isfile(f):
@@ -187,11 +189,16 @@ def read_rule(ti, who=''):
     tok = int((nbytes + 8 * lines) / bpt + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / bytes per token
     fit = int(min(max_l or 1e9, cap_b // (nbytes / lines + 8) if fit_n is None else fit_n)) if ranged and lines and nbytes else 0
     if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
+        if not ranged and not f.lower().endswith('.json') and gc.bypass():   # a JSON's first lines say little: its tree instead
+            fit = int(min(max_l or 1e9, _scan_range(f, st.st_size, 1, int(max_l or 2000) + 1, int(cap_b))[2] or 0))
+        if fit and gc.bypass():   # a deny cost a turn and the same Read again (24 h: 97 of them)
+            gc.REWRITE['limit'] = fit
+            return (f'kit guard: lines {frm}-{frm + fit - 1} shown (cap {gc._js(max_l)} lines / {gc._js(max_kb)} KB / {gc._js(max_t)} tokens; you asked for ~{tok} tokens): '
+                    f'go on with Read offset {frm + fit} limit {fit}, only if you need it')
         rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
         long_line = f'line {big} alone is over the cap (Read returns it whole): Grep -o a pattern on it, or kitbag.py shape for a JSON'
         how = (f'Read offset {frm} with limit {fit} or less' + (f'; {long_line}' if big else '')) if fit else long_line if big else f'kitbag.py shape {f} prints its tree, then Grep the key you need or Read a range (a task spec: devtools.py spec show <task> --rules | --ids S1 | --part <name>)' if f.lower().endswith('.json') else "read its section map (top 40 lines; a .md without one: Grep '^#' for its headings) then the range you need (offset / limit)"
-        gc.deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {gc._js(max_l)} lines / {gc._js(max_kb)} KB / {gc._js(max_t)} tokens: "
-             f'usage.context.bigResultTokens, skills/crew/SKILL.md "File inspection"): {how}; note what you need from it once (crafty.py checkpoint -Notes; a lasting fact: kitbag.py note save)')
+        gc.deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {gc._js(max_l)} lines / {gc._js(max_kb)} KB / {gc._js(max_t)} tokens): {how}")
     hint, top = None, b''   # a whole Read of a mapped file (owner 2026-12-08: lazy loading): one line, never a block
     if whole and lines > 40:
         try:
