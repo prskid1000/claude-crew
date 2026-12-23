@@ -2,7 +2,7 @@
 store: merged, open, unknown (offline or an unreadable MR), done (tracker past dev); after a crash one ask, only the picks start; a cut run goes on;
 a cut kitty goes on from its unit key alone (bossy/lib/units.py). Usage: python -X utf8 kitlib/tests/kit_tests.py --area start.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, re, subprocess
+import datetime, json, os, re, subprocess
 import os.path as osp
 
 import pytest
@@ -424,6 +424,41 @@ def test_a_new_session_goes_on_by_the_key_alone(desk, capsys, monkeypatch):
     assert work.note(work.row(two), 'tests', 'abc2') == '' and 'not the live claim' in work.note(work.row(tok), 'late')
     assert join(capsys, unit=key, agent='kitty-late')[0] == 1   # the line pasted a second time: refused, nothing taken
     assert work.read('kitty-q.kit')['claims']['work']['agent'] == two
+
+
+def test_a_quiet_unit_is_cut_and_offered_never_closed(desk, capsys):
+    """12-24: 30 quiet minutes with all run mates gone closed an open unit as done, and no start offered it again."""
+    from bossy.lib import outcomes, supervise
+    tok = {}
+
+    def quiet(name, hours):   # its last sign of life, then a sweep
+        at = (util.now() - datetime.timedelta(hours=hours)).isoformat()
+        util.update_entry(osp.join(board.board_dir(), f'{tok[name]}.json'), lambda x: {**x, 'joined': at, 'beat': at, 'transcript': ''})
+        sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
+        supervise.sec_board(sw)
+        return work.row(tok[name]), work.read(f'{name}.kit')
+    asked = lambda: [u['agent'] for u in (crash.refresh() or {'units': []})['units'] if not u.get('gone')]
+    for name, item in (('mate', ''), ('kitty-q', 'abc12345'), ('kitty-n', 'abc12346'), ('kitty-f', 'abc12347')):
+        tok[name] = join(capsys, type_='kitty', agent=name, run='r1', items=[item] if item else [])[2]
+        work.note(work.row(tok[name]), 'commit', 'abc', next_='the second case')
+    util.update_entry(osp.join(board.board_dir(), f"{tok['mate']}.json"), lambda x: {**x, 'joined': '2026-01-01T00:00:00Z'})
+    for name in ('mate', 'kitty-n', 'kitty-f'):   # every run mate gone; only an agent's own leave closes its unit
+        board.board('leave', session=tok[name])
+    assert work.read('mate.kit')['done'] and asked() == []
+    row, rec = quiet('kitty-q', 31 / 60)
+    assert row['status'] == 'working' and not row.get('finished') and not rec.get('done') and supervise.mark_left(row, 'finished') is False
+    capsys.readouterr()
+    assert start.start(task='abc12345') == 0 and 'Work unit kitty-q.kit#' in capsys.readouterr().out
+    row, rec = quiet('kitty-q', 24)   # a night with no sweep between
+    assert row['status'] == 'left' and row['crashed'] and not rec.get('done') and asked() == ['kitty-q']
+    tok['kitty-n'] = join(capsys, type_='kitty', agent='kitty-n', run='r1', items=['abc12346'])[2]
+    tok['kitty-f'] = join(capsys, type_='kitty', agent='kitty-f', run='r1', items=['abc12347'])[2]
+    util.update_entry(osp.join(board.board_dir(), f"{tok['kitty-f']}.json"), lambda x: {**x, 'beat': '2026-01-01T00:00:00Z'})
+    assert board.board('leave', agent='kitty-f', force=True) == 0 and not work.read('kitty-f.kit').get('done')   # forced by another: cut
+    assert outcomes.leave_miss('', 'kitty-f', '', True, board.rows(), 30)['code'] == 0 and not work.read('kitty-f.kit').get('done')
+    desk.crash()   # the session is gone, a new one asks
+    board.set_crashed()
+    assert sorted(asked()) == ['kitty-f', 'kitty-n', 'kitty-q'] and not work.read('kitty-n.kit').get('done')
 
 
 def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys):

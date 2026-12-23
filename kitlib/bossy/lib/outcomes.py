@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-751 summary · L754-789 retro due · L792-822 collisions · L825-917 decisions ·
-  L920-1092 run end · L1095-1619 decision loops · L1622-1727 params · L1730-1820 ci tasks · L1823-1887 planned · L1890-1935 qa ·
-  L1938-2038 step results · L2041-2067 moved
+  L920-1091 run end · L1094-1618 decision loops · L1621-1726 params · L1729-1819 ci tasks · L1822-1886 planned · L1889-1934 qa ·
+  L1937-2037 step results · L2040-2066 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -942,7 +942,7 @@ def close_run_rows(files, rows=False, by='launch -Done'):
     wfs = _list(status.workflow_dirs())
     dir_of = lambda r: _s(r.get('wfDir')) if r.get('wfDir') else (next((w for w in wfs if osp.basename(_s(w)) == _s(r.get('runId'))), '') if r.get('runId') else '')
     busy = []
-    from bossy.lib import supervise_resources
+    from bossy.lib import supervise_resources, units
     for l in _json_files('launches'):
         if l.get('script') and not l.get('completed') and l.get('_file') not in [r['file'] for r in recs]:
             d = dir_of(l)
@@ -957,17 +957,15 @@ def close_run_rows(files, rows=False, by='launch -Done'):
     fresh = time.time() - bm * 60   # an agent still writing its transcript works: kept
     working = lambda r: bool(_s(r.get('transcript'))) and osp.exists(_s(r.get('transcript'))) and osp.getmtime(_s(r.get('transcript'))) > fresh
     gone = [e for e in allb if e.get('status') != 'left' and _s(e.get('run')) in names and _s(e.get('run')) not in busy and _s(e.get('type')) != 'coordinator'
-            and past(e.get('beat')) and (not end or past(e.get('joined'))) and not working(e)]
+            and past(e.get('beat')) and (not end or past(e.get('joined'))) and not working(e) and not units.is_open(e)]   # its agent never said it is done
     if not gone:
         return []
 
     def leave(x):
         x.update(status='left', finished=_stamp(), closedBy=by)
         return x
-    from _kit import work
     for e in gone:
         util.update_entry(e['_file'], leave)
-        work.end(e, done=True)
     out = [f"board: {len(gone)} row(s) of the closed run left ({', '.join(_s(e.get('agent')) + ' [' + _s(e.get('run')) + ']' for e in gone)})"]
     if rows:
         return out
@@ -1007,7 +1005,8 @@ def leave_miss(session, agent, run, force, rows, stale_min):
         why = next((w for w in ('crashed', 'finished', 'takenOverAt', 'paused', 'stopped') if r.get(w)), '')
         why_tx = ', ' + re.sub('At$', '', why) if why else ''
         by_tx = f" by {r['closedBy']}" if r.get('closedBy') else ''
-        if r.get('crashed') and r.get('_file'):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
+        from bossy.lib import units
+        if r.get('crashed') and r.get('_file') and not (force and units.is_open(r)):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
             util.update_entry(r['_file'], lambda x: {**x, 'finished': paths.kit_stamp()})
             from _kit import work
             work.end(r, done=True)

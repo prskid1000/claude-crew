@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-153 context · L156-283 workflows · L286-402 board · L405-516 status · L519-646 tracker ·
-  L649-784 QA · L787-825 decisions · L828-881 retro · L884-925 anomalies · L928-1075 sweep · L1078-1115 server ·
-  L1118-1329 heartbeat
+Sections: L27-30 helpers · L33-155 context · L158-285 workflows · L288-401 board · L404-515 status · L518-645 tracker ·
+  L648-783 QA · L786-824 decisions · L827-880 retro · L883-924 anomalies · L927-1074 sweep · L1077-1114 server ·
+  L1117-1328 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -133,8 +133,12 @@ class Sweep:
                          background=mode == 'background', detached=mode == 'detached') or [])
 
 
-def mark_left(e, as_='crashed'):
-    """Update-BoardEntry: status left + <as_> stamp."""
+def mark_left(e, as_='crashed', guess=False):
+    """Update-BoardEntry: status left + <as_> stamp -> True. Never `finished` for an open work unit (guess: nor an open checkpoint): the row
+    stays, is cut (crashed) after its two silent hours or with its session, and is offered at the next start."""
+    from bossy.lib import units
+    if as_ == 'finished' and (units.is_open(e) or guess and (ck := units.state(e)) and not ck.get('done')):
+        return False
     f = e.get('_file') or osp.join(paths.kit_path('board'), f"{e.get('session')}.json")
 
     def ch(x):
@@ -142,9 +146,7 @@ def mark_left(e, as_='crashed'):
         x[as_] = stored()
         return x
     util.update_entry(f, ch)
-    if as_ == 'finished':
-        from _kit import work
-        work.end(e, done=True)
+    return True
 
 
 def last_activity(tx, entry=None, tool=''):
@@ -288,7 +290,7 @@ def sec_board(sw):
     """Sweep board entries for dead holders, quiet timeouts, stale heartbeats, and active pauses."""
     entries = json_files('board')
     sw.entries = entries
-    from bossy.lib import board
+    from bossy.lib import board, units
     for e in entries:
         if board.holder_gone(e, entries):
             if sw.auto_fix:
@@ -303,7 +305,7 @@ def sec_board(sw):
         return (sw.now - (x or epoch(e.get('beat')))) / 60
     live = [e for e in entries if e.get('status') != 'left']
     sw.active = active = [e for e in live if quiet(e) < bm]
-    sw.stale = stale = [e for e in live if quiet(e) >= bm and (sw.now - epoch(e.get('beat'))) / 3600 < 6]
+    sw.stale = stale = [e for e in live if quiet(e) >= bm and ((sw.now - epoch(e.get('beat'))) / 3600 < 6 or units.is_open(e))]   # open work: also after a night with no sweep
     groups = {}
     for e in active:
         groups.setdefault(f"{e.get('run')}/{e.get('agent')}", []).append(e)
@@ -334,8 +336,7 @@ def sec_board(sw):
     jsonio.write_atomic(paths.kit_path('live-steps', create=True), json.dumps({'at': stored(sw.now), 'running': sw.running_labels, 'labels': labels}, indent=2), volatile=r'"at":\s*"[^"]*"')
     for s in stale:   # an older result never closes a newer entry
         a = s.get('agent')
-        if a in done_n and (not sw.done_at.get(a) or not s.get('joined') or epoch(s.get('joined')) <= sw.done_at[a]) and sw.auto_fix:
-            mark_left(s, 'finished')
+        if a in done_n and (not sw.done_at.get(a) or not s.get('joined') or epoch(s.get('joined')) <= sw.done_at[a]) and sw.auto_fix and mark_left(s, 'finished'):
             sw.flag('INFO', f"auto-fixed: board entry {a} ({s.get('run')}) left: its workflow step has a journal result", 'Nothing to do.')
     waits = waiting_tx(sw)   # quiet while its own background command runs (kit tests, the land train): alive
     rest = [s for s in stale if s.get('agent') not in live_n and s.get('agent') not in done_n and _norm_tx(s.get('transcript') or '') not in waits]
@@ -348,13 +349,11 @@ def sec_board(sw):
         sib = [e for e in entries if e.get('run') == run and e.get('session') != s.get('session')]
         mine = min(epoch(e.get('joined')) for e in sib + [s] if e.get('agent') == a)   # a re-join keeps the agent's first join
         first = all(mine <= epoch(e.get('joined')) for e in sib if e.get('agent') != a)   # the run's owner: its reviewers joined and left after it (12-22: 6 live kitties left)
-        if sw.auto_fix and run and sib and not first and all(e.get('status') == 'left' for e in sib):
-            mark_left(s, 'finished')
+        if sw.auto_fix and run and sib and not first and all(e.get('status') == 'left' for e in sib) and mark_left(s, 'finished', guess=True):
             sw.flag('INFO', f'auto-fixed: board entry {a} ({run}) left: every other agent of its run left', 'Nothing to do.')
             continue
         m = re.match(r'^(.+)-\d+$', str(a or ''))
-        if sw.auto_fix and m and any(e.get('agent') == m.group(1) and e.get('run') == run and e.get('status') != 'left' and (sw.now - epoch(e.get('beat'))) / 60 < bm for e in entries):
-            mark_left(s, 'finished')
+        if sw.auto_fix and m and any(e.get('agent') == m.group(1) and e.get('run') == run and e.get('status') != 'left' and (sw.now - epoch(e.get('beat'))) / 60 < bm for e in entries) and mark_left(s, 'finished', guess=True):
             sw.flag('INFO', f'auto-fixed: board entry {a} ({run}) left: a stale duplicate of {m.group(1)}, which beats', 'Nothing to do.')
             continue
         if a in calls:
@@ -454,8 +453,8 @@ def sec_status_rows(sw):
     for x in list(sr.stuck_flags(rows, sw.dt, sw.idle_min) or []) + list(sr.qa_question_flags(sw.dt) or []) + list(sr.qa_left_out_flags(sw.dt, link=link) or []):
         sw.add(x)
     for e in returned(sw, rows) if sw.auto_fix else []:
-        mark_left(e, 'finished')
-        sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) left: its agent returned", 'Nothing to do.')
+        if mark_left(e, 'finished'):
+            sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) left: its agent returned", 'Nothing to do.')
     live = kstatus.live_transcripts
     sw.n_act = max(len(sw.active), len(list(live(sw.dt, 10, '*') or [])))
 

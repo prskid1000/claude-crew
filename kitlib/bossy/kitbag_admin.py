@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-165 setup · L167-447 config · L449-658 recover · L661-715 release · L717-809 scan ·
-  L811-844 characters · L846-977 tools · L979-1096 org layer
+Sections: L20-56 helpers · L58-165 setup · L167-447 config · L449-660 recover · L663-717 release · L719-811 scan ·
+  L813-846 characters · L848-979 tools · L981-1098 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -620,6 +620,8 @@ def cmd_recover(kit, fix):
         if e.get('status') != 'left' and age_h > 20 / 60:
             if fix and age_h > stale_h:
                 e['status'] = 'left'
+                if e.get('unit'):   # its work is cut, not done: the crash ask offers it
+                    e['crashed'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
                 e['leftBy'] = f'kitbag audit recover (no heartbeat > {stale_h:g} h)'
                 with open(p, 'w', encoding='utf-8') as fh:
                     json.dump(e, fh, indent=2)

@@ -576,7 +576,7 @@ def _leave(a, d, stale):
         return _leave_stopped(a, every)
     s, agent, run = a['session'], a['agent'], a['run']
     mine = [e for e in every if e.get('agent') == agent and e.get('status') != 'left' and (not run or e.get('run') == run)] if not s and agent else []
-    from bossy.lib import supervise_report
+    from bossy.lib import supervise_report, units
     from crafty.lib import wt_pool
     if mine and not a['force']:   # token lost: the agent's newest live row
         s = sorted(mine, key=lambda e: (util.holder_alive(e) is not False, str(e.get('beat') or '')), reverse=True)[0]['session']
@@ -601,10 +601,10 @@ def _leave(a, d, stale):
         if ck:
             util.emit(ck)
             return 1
-    left = {}
+    left, cut = {}, bool(a['force'] and not a['session'] and not handoff and not paused and units.is_open(mine))   # forced for a quiet or gone agent: its open unit is cut, not done
 
     def ch(x):
-        x['status'], x['beat'], x['crashed'] = 'left', paths.kit_stamp(), None   # a leave ends a crash mark: never revived
+        x['status'], x['beat'], x['crashed'] = 'left', paths.kit_stamp(), paths.kit_stamp() if cut else None   # a leave ends a crash mark: never revived
         if handoff:
             x['handoffBrief'] = handoff
         if paused:
@@ -615,12 +615,12 @@ def _leave(a, d, stale):
     la, lr = left.get('agent', ''), str(left.get('run') or '')
     if handoff:
         work.note(left, next_=f'read the handoff {handoff}, go on there')
-    work.end(left, done=not paused and not handoff)
+    work.end(left, done=not paused and not handoff and not cut)
     cf = paths.checkpoint_file(la, lr)
     if not paused:   # a handoff: the estimate was too low
         from _kit import params
         params.add_spend_obs(left, 'short' if handoff else 'ok')
-    if not paused and not handoff and osp.exists(cf):   # next join starts fresh
+    if not paused and not handoff and not cut and osp.exists(cf):   # next join starts fresh
         try:
             with locks.locked(cf):
                 c = jsonio.read_json(cf)

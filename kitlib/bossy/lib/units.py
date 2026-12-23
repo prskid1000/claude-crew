@@ -284,6 +284,17 @@ def state(b):
     return util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}
 
 
+def is_open(b):
+    """The row's unit is unfinished and no other agent went on with it (unreadable: open). Only its agent's own leave closes it: what a sweep sees is a guess."""
+    if not (b or {}).get('unit'):
+        return False
+    try:
+        rec = work.read(work.parse_key(b['unit'])[0]) or {}
+    except (work.Lost, ValueError, OSError):
+        return True
+    return bool(rec) and not rec.get('done') and (rec.get('last') or {}).get('agent') == b.get('session')
+
+
 def prompt(unit):
     """Reserve the unit for the agent about to start -> its whole prompt. A key printed before and not used is void."""
     return f"Work unit {work.reserve_unit(unit, takeover=True)}. First call: bossy.py board join -Unit <that key>; it prints your order, place and next step."
