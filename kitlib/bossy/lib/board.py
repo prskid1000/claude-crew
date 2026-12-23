@@ -46,7 +46,7 @@ def send_to(agent, transcript='', rows_=None):
               key=lambda e: (e.get('status') != 'left', bool(e.get('transcript')), str(e.get('joined') or '')), default={})
     transcript = transcript or (str(row.get('transcript') or '') if row.get('status') != 'left' else '')
     from bossy.lib import crash
-    if why := crash.ask_first(agent, row.get('run')):   # a message by id resumes an agent that has ended
+    if why := crash.ask_first(agent, row.get('run') or (crash.NO_RUN if row else '')):   # a message by id resumes an agent that has ended
         return f'NOT NOW ({agent}: {why})'
     m = re.search(r'agent-(a[0-9a-f]{12,})\.jsonl$', str(transcript))
     if m and re.search(r'[\\/]workflows[\\/]', str(transcript)):
@@ -405,6 +405,7 @@ def _beat(a, d, stale):
         x['beat'] = paths.kit_stamp()
         h = proc.holder()
         if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True and (_tx_moved(x) or not x.get('transcript')):
+            x.pop('resumedAt', None)   # its new process says from here whether it lives
             x.update(h)   # resumed in a new session process: the row follows it (a dead holder had each health mark it crashed again)
         if a['status']:
             x['status'] = a['status']
@@ -851,7 +852,7 @@ def handoff_done(ho, rows, tr, except_=''):
                 hd = fh.readline()
         except OSError:
             hd = ''
-        its = [t for t in tasks if re.search(('(?i)(?:tasks?\\s+|#)' if re.fullmatch(r'\d+', str(t)) else '(?<![A-Za-z0-9-])') + re.escape(str(t)) + '(?![A-Za-z0-9-])', hd)]
+        its = [t for t in tasks if str(t) in hd and re.search(('(?i)(?:tasks?\\s+|#)' if re.fullmatch(r'\d+', str(t)) else '(?<![A-Za-z0-9-])') + re.escape(str(t)) + '(?![A-Za-z0-9-])', hd)]
     if its and all(tasks.get(t) and (tasks[t].get('done') or tasks[t].get('allMergedAt') or re.fullmatch(r'closed|promoted|inTest|merged', str(tasks[t].get('status') or ''))) for t in its):
         return f"items {','.join(its)} merged"
     bt = parse_at(ho.get('beat'))

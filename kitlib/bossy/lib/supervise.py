@@ -296,7 +296,9 @@ def sec_board(sw):
     """Sweep board entries for dead holders, quiet timeouts, stale heartbeats, and active pauses."""
     entries = json_files('board')
     sw.entries = entries
-    from bossy.lib import board, units
+    from bossy.lib import board, launch, units
+    if sw.auto_fix:
+        launch.mark_cut()
     for e in entries:
         if board.holder_gone(e, entries):
             if sw.auto_fix:
@@ -712,7 +714,7 @@ def sec_qa_bugs(sw):
         note = f' (run {open_runs[tid]} is still testing)' if open_runs.get(tid) else ''
         sw.flag('ACT', f"QA findings on {tid} not being fixed{note}: {', '.join(f)}",
                 f"ONE wave: python -X utf8 {orch} bugbrief -Task {tid} -Only {','.join(f)} -Agent B-<code> -Repos <repos> -Mandate '<owner words>' (several tasks: -Tasks); "
-                f"fixed in a running wave instead: python -X utf8 {orch} track route -From {tid} -To <task | run> -Items {','.join(f)}.", ackNeeds='ref')
+                f"fixed in a running wave instead: python -X utf8 {orch} track route -From {tid} -To <task | run> -Items {','.join(f)}.", ackNeeds='ref', gate={'task': tid})
     read = []
     for par in parents:
         if not sw.within('QA bug tasks'):
@@ -726,7 +728,7 @@ def sec_qa_bugs(sw):
         lst = '; '.join(f"{s.get('id')} {str(s.get('name'))[:70]}" for s in new)
         note = f' (run {open_runs[par]} is still testing: later bugs go into the next wave)' if open_runs.get(par) else ''
         sw.flag('ACT', f'{len(new)} new QA bug task(s) not being fixed{note}: {lst}',
-                f"ONE wave now: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' [-Hints ...] per task (brief, tracking, /buildy args), the briefs in one file (a section per agent), one /buildy; fixed in a running wave instead: python -X utf8 {orch} track route -From <id> -To <task | run>.", ackNeeds='ref')
+                f"ONE wave now: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' [-Hints ...] per task (brief, tracking, /buildy args), the briefs in one file (a section per agent), one /buildy; fixed in a running wave instead: python -X utf8 {orch} track route -From <id> -To <task | run>.", ackNeeds='ref', gate={'task': par})
     for v in (qb.get('views') or {}).values():   # cut short: no view outlives the sweep
         if v and v['p'].poll() is None:
             proc.kill_tree(v['p'].pid)
@@ -797,12 +799,16 @@ def sec_failed_testing(sw):
             fs[m.group(1)] = {'at': m.group(2), 'st': m.group(3)}
     live_ids = list(task_items.failed_live(ids, trk, fs) or [])
     routed = route_failed(sw, live_ids) if sw.auto_fix else []
-    back = [f'{i} ({ft[i]})' for i in live_ids if i not in routed]
+    from bossy.lib import crash
+    waits = {i: why for i in live_ids if i not in routed and (why := crash.ask_first(task=i, once=sw))}
+    if waits:
+        sw.flag('WATCH', f"{len(waits)} task(s) failed testing, their cut work waits: {', '.join(waits)}", next(iter(waits.values())), kind='FAILED TESTING', who=', '.join(waits))
+    back = [f'{i} ({ft[i]})' for i in live_ids if i not in routed and i not in waits]
     if back:
         orch = proc.kit_entry('bossy')
         sw.flag('ACT', f"{len(back)} task(s) failed testing, back to the dev flow, no fix MR linked: {'; '.join(back)}",
                 f"Fixed in another task's or run's wave: python -X utf8 {orch} track route -From <id> -To <task | run> [-Items <check ids>] [-Mrs <its fix MRs>], or python -X utf8 {orch} track add -Task <id> -Mrs <fix MRs>; not fixed yet: ONE /buildy mode 'bugfix' for all: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' per task (reproduce locally first), then launch.",
-                kind='FAILED TESTING', who=', '.join(b.split(' ')[0] for b in back), problem=f"no fix MR linked: {'; '.join(back)}", ackNeeds='ref')
+                kind='FAILED TESTING', who=', '.join(b.split(' ')[0] for b in back), problem=f"no fix MR linked: {'; '.join(back)}", ackNeeds='ref', gate={'task': ','.join(b.split(' ')[0] for b in back)})
     for w in task_items.scope_watch() or []:   # live status names of no role
         sw.flag('WATCH', w['what'], w['action'])
 
@@ -878,11 +884,11 @@ def sec_handoffs(sw):
     by_wf = usage.handoff_by_workflow
     for h in usage.handoffs(24, close=sw.auto_fix) or []:
         age = int((sw.now - epoch(h.get('beat'))) / 60)
-        if age < 15 or by_wf(h) or crash.ask_first(h.get('agent'), h.get('run')):   # cut before it was taken: asked first
+        if age < 15 or by_wf(h) or crash.ask_first(h.get('agent'), h.get('run') or crash.NO_RUN, once=sw):   # cut before it was taken: asked first
             continue
         sw.flag('ACT', f"HANDOFF {h.get('agent')} ({h.get('run')}) {age} min ago, no fresh agent yet",
                 f"Spawn a fresh {h.get('type') or 'agent'} (-Agent {h.get('agent')} -Run {h.get('run')} in its prompt): continue from {h.get('handoffBrief')}",
-                gate={'agent': h.get('agent'), 'run': h.get('run')}, kind='HANDOFF', who=f"{h.get('agent')} ({h.get('run')})", age=f'{age} min', problem='handed off, no fresh agent yet')
+                gate={'agent': h.get('agent'), 'run': h.get('run') or crash.NO_RUN}, kind='HANDOFF', who=f"{h.get('agent')} ({h.get('run')})", age=f'{age} min', problem='handed off, no fresh agent yet')
 
 
 def sec_run_budgets(sw):
@@ -1054,7 +1060,7 @@ def _beat(sw, auto_fix):
 def _finish(sw, state, now, write):
     """ACT wake lines, next beat, the page, state and log."""
     from bossy.lib import crash
-    crash.gate_flags(sw.flags)   # every section's and hook's start lines, before one is stored or wakes anybody
+    crash.gate_flags(sw.flags, sw)   # every section's and hook's start lines, before one is stored or wakes anybody; what prints a stored one asks again
     due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours'))
     sw.wake = [tk.act_line(f) for f in due]
     from _kit import params

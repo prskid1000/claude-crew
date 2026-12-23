@@ -1144,13 +1144,7 @@ def health(*, flow=False, fetch=False, checks=False):
         closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
         if closed:
             msgs.append(f'closed {len(closed)} finished run record(s) nobody closed')
-        for s in [s for s in launch.stopped_runs(hours=168) if not s.get('paused')]:   # param-ok: start's window
-            at = launch.last_life(s)   # when it was cut, not when somebody noticed
-            for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
-                try:
-                    util.update_entry(x, lambda j: None if j.get('crashed') else {**j, 'crashed': at})
-                except Exception:
-                    pass
+        launch.mark_cut()
         listed = launch.list_lines(hours=168, brief=True)   # param-ok: start's window
         owned = [x for x in listed if x.startswith('owned by ')]
         stopped = [x for x in listed if not x.startswith('owned by ')]

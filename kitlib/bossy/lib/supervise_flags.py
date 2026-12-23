@@ -199,7 +199,7 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
         if got:
             yield flag('INFO', f"auto-fixed: LEFT-OUT {i} ({lo['run']}): linked {', '.join(got)} (bossy.py track add)", 'Nothing to do; the next /testy covers it.')
             continue
-        yield flag('WATCH', f"LEFT-OUT {i} ({lo['run']}): {lo['reason']}", f"{lo['fix']}; then /testy again (bossy E6)", kind='LEFT-OUT', who=f"{i} ({lo['run']})", problem=lo['reason'])
+        yield flag('WATCH', f"LEFT-OUT {i} ({lo['run']}): {lo['reason']}", f"{lo['fix']}; then /testy again (bossy E6)", gate={'task': i}, kind='LEFT-OUT', who=f"{i} ({lo['run']})", problem=lo['reason'])
     hrs, views = _p('qa.untestedHours'), {}
     for tf in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('tasks')), '*.json'))):
         x = jsonio.read_state(tf) or {}
@@ -220,7 +220,7 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
         if not still_in_test(b, now, hrs / 8, room, views):
             continue
         yield flag('WATCH', f'IN TEST UNTESTED {b}: {int(h)} h in test, no QA run since', 'Start /testy for it (ROUTER testy row), or fix its LEFT-OUT line',
-                   kind='IN TEST UNTESTED', who=b, age=f'{int(h)} h', problem='no QA run covers it', group='tasks in test with no QA run')
+                   gate={'task': b}, kind='IN TEST UNTESTED', who=b, age=f'{int(h)} h', problem='no QA run covers it', group='tasks in test with no QA run')
 
 
 def set_flag_age(flags, state, now):

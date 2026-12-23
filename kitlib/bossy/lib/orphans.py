@@ -17,9 +17,9 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-437 flags · L440-472 status agents ·
-  L475-510 verb"""
-import datetime, json, os, re, sys, time
+Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-438 flags · L441-473 status agents ·
+  L476-511 verb"""
+import datetime, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
 
@@ -423,13 +423,14 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
         out.append({'level': 'ACT', 'what': f"ORPHAN: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
                     'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{o.get('relaunch')} (record {o['file']})", 'gate': _gate(o)})
-    return crash.gate_flags(out)
+    return crash.gate_flags(out, sw)
 
 
 def health_lines_orphans(kit=None):
     """Emit SessionStart orphan reminder lines so abandoned work is noticed across sessions."""
     from bossy.lib import crash
-    n = [o for o in unowned(orphan_records(kit)) if not crash.ask_first(**_gate(o))]
+    once = types.SimpleNamespace()
+    n = [o for o in unowned(orphan_records(kit)) if not crash.ask_first(**_gate(o), once=once)]
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])

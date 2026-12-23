@@ -1,7 +1,7 @@
 """units (bossy/lib/units.py, _kit/work.py): a cut kitty goes on from its unit key alone; joins, takeovers, handoffs, landings and late verbs keep one
 record per unit. Usage: python -X utf8 kitlib/tests/kit_tests.py --area units.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os, subprocess
+import datetime, json, os, subprocess, time
 import os.path as osp
 
 import pytest
@@ -10,7 +10,7 @@ from _kit import jsonio, paths, work
 from bossy import ctx_hook
 from bossy.lib import board, crash, land_train, orphans, start, units, util
 from crafty.lib import checkpoint
-from helpers import asked, join, key_of, repo, sweep_after
+from helpers import answer, asked, cut_runs, join, key_of, launched, repo, sweep_after
 
 
 OWN = units.own_transcript   # desk stubs it
@@ -501,3 +501,199 @@ def test_other_types_and_rows_without_a_unit_work_as_before(desk, capsys, monkey
     start.start(ask=o['id'], pick='all')
     out = capsys.readouterr().out
     assert 'board join -Agent kitty-old' in out and '-Resume' in out and 'Work unit' not in out
+
+
+# ---- the gate over time: what he left out, a cut nobody has marked, an agent resumed, who takes a task over
+def _row(tok, **k):
+    util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, **k})
+
+
+def _swept(*sections, auto_fix=True):
+    from bossy.lib import supervise
+    sw = supervise.Sweep(time.time(), {}, auto_fix, 'server')
+    sw.active = []
+    for f in sections:
+        f(sw)
+    return sw
+
+
+def test_a_no_outlives_the_records_it_was_about(desk, capsys, monkeypatch):
+    """Launch record cleaned, handoff a week old, board row gone: what he left out is neither offered nor asked again."""
+    launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'a1', 'items': 'abc12345 x', 'area': 'x'}]})
+    ho = join(capsys, type_='kitty', agent='kitty-h', run='rh', items=['abc12346'])[2]
+    board.board('leave', session=ho, handoff='D:/h.md')
+    kt = join(capsys, type_='kitty', agent='kitty-r', run='rr', items=['abc12347'])[2]
+    cut_runs(desk)
+    assert sorted(asked()) == ['a1', 'kitty-h', 'kitty-r']
+    answer()
+    for r in util.read_json_files(paths.kit_path('launches')):
+        os.remove(r['_file'])
+    os.remove(osp.join(board.board_dir(), f'{kt}.json'))
+    names = [{'run': 'wave'}, {'agent': 'devy-a1', 'run': 'wave'}, {'task': 'abc12345'}, {'agent': 'kitty-r', 'run': 'rr'}, {'task': 'abc12347'}]
+    assert crash.refresh() is None and [k for k in names if not crash.ask_first(**k)] == []
+    now = util.now
+    monkeypatch.setattr(util, 'now', lambda: now() + datetime.timedelta(days=8))
+    assert [k for k in [{'agent': 'kitty-h', 'run': 'rh'}, {'task': 'abc12346'}] if not crash.ask_first(**k)] == []
+
+
+def test_work_cut_long_before_the_first_ask_starts_on_his_word_only(desk, capsys):
+    old = join(capsys, type_='kitty', agent='kitty-o', run='ro', items=['abc12345'])[2]
+    desk.crash()
+    long_ago = (util.now() - datetime.timedelta(days=3)).isoformat()
+    _row(old, crashed=long_ago, beat=long_ago)
+    join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12346'])
+    desk.crash()
+    assert asked() == ['kitty-n']
+    answer(('kitty-n', 'rn'))
+    assert 'never asked' in crash.ask_first(task='abc12345')
+    capsys.readouterr()
+    assert start.start(run='ro') == 0 and key_of(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize('how', [{'run': 'rk'}, {'task': 'abc12345'}, {'all_': True}])
+def test_start_never_goes_past_a_cut_nobody_has_marked(desk, capsys, monkeypatch, how):
+    """Its transcript moved a minute ago, so no sweep marks it yet: start says so and starts nothing."""
+    join(capsys, type_='kitty', agent='kitty-k', run='rk', items=['abc12345'])
+    desk.dead.add(1)
+    monkeypatch.setattr(board, '_tx_moved', lambda *a: time.time())
+    assert start.start(**how) == 1
+    out = capsys.readouterr().out
+    assert 'NOT STARTED' in out and 'Agent(' not in out
+
+
+@pytest.mark.parametrize('route', ['start', 'sweep'])
+def test_a_cut_run_is_asked_about_without_a_new_session(desk, capsys, route):
+    from bossy.lib import supervise
+    launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'a1', 'items': 'abc12345 x', 'area': 'x'}]})
+    desk.dead.add(1)
+    if route == 'start':
+        assert start.start(run='wave') == 1 and 'Workflow(' not in capsys.readouterr().out
+    else:
+        _swept(supervise.sec_board)
+    assert asked() == ['a1']
+
+
+def test_a_resumed_agent_lives_before_its_first_beat(desk, capsys, tmp_path):
+    tx = tmp_path / 't.jsonl'
+    tx.write_text('x', encoding='utf-8')
+    os.utime(tx, (time.time() - 90000,) * 2)
+    tok = join(capsys, type_='devy', agent='devy-r', run='rr', items=['abc12345'])[2]
+    _row(tok, transcript=str(tx))
+    desk.crash()
+    assert crash.ask_first('devy-r', 'rr')
+    os.utime(tx, (time.time() + 5,) * 2)   # resumed: it writes again
+    board.set_crashed()
+    assert not crash.ask_first('devy-r', 'rr') and not board.send_to('devy-r').startswith('NOT NOW')
+    board.board('beat', session=tok)
+    desk.dead.add(2)
+    assert crash.ask_first('devy-r', 'rr')   # cut again: the old resume says nothing about now
+
+
+def test_a_task_goes_by_the_last_beat_not_by_the_mark(desk, capsys, monkeypatch):
+    """One who joined and ended in the dead session takes nothing over; one who joined after the cut does, though the mark came later."""
+    join(capsys, type_='kitty', agent='kitty-a', run='ra', items=['abc12345'], area='api')
+    tok = join(capsys, type_='kitty', agent='kitty-b', run='rb', items=['abc12345'], area='tests')[2]
+    work.note(work.row(tok), 'done', next_='none')
+    board.board('leave', session=tok)
+    with monkeypatch.context() as m:
+        m.setattr(board, 'set_crashed', lambda: [])
+        desk.crash()
+        assert crash.ask_first(task='abc12345')
+        join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12345'], area='docs')
+    board.set_crashed()
+    assert asked() == ['kitty-a'] and not crash.ask_first(task='abc12345')
+
+
+@pytest.mark.parametrize('who', [('revy', 'revy-1', 'rv'), ('checky', 'checky-1', 'rc'), ('kitty', 'kitty-b', 'rb')])
+def test_a_helper_or_an_old_mate_takes_no_task_over(desk, capsys, who):
+    join(capsys, type_='kitty', agent='kitty-a', run='ra', items=['abc12345'], area='api')
+    tok = join(capsys, type_='kitty', agent='kitty-b', run='rb', items=['abc12345'], area='tests')[2]
+    work.note(work.row(tok), 'done', next_='none')
+    board.board('leave', session=tok)
+    desk.crash()
+    crash.refresh()
+    answer()
+    typ, name, run = who
+    join(capsys, type_=typ, agent=name, run=run, items=['abc12345'], area='tests')
+    assert crash.ask_first(task='abc12345')
+    join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12345'], area='docs')
+    assert not crash.ask_first(task='abc12345')
+
+
+def test_a_living_row_without_a_run_is_not_its_namesake(desk, capsys):
+    join(capsys, type_='opsy', agent='opsy-1', run='r1', items=['abc12345'])
+    checkpoint.checkpoint(agent='opsy-1', run='r1', step='merge', evidence='x', next='verify')
+    desk.crash()
+    assert asked() == ['opsy-1']
+    answer()
+    _row(join(capsys, type_='opsy', agent='opsy-1', run='r2', items=['abc12346'])[2], run='')
+    assert not board.send_to('opsy-1').startswith('NOT NOW') and crash.ask_first('opsy-1', 'r1') and crash.ask_first('opsy-1')
+
+
+def test_a_task_id_of_digits_only_is_a_task(desk, capsys):
+    join(capsys, type_='kitty', agent='kitty-a', run='ra', items=['48213'])
+    desk.crash()
+    join(capsys, type_='kitty', agent='kitty-l', run='rl', items=['48214'])
+    assert asked() == ['kitty-a'] and crash.unanswered(task='48213') and not crash.ask_first(task='48214')
+    answer()
+    assert crash.ask_first(task='48213')
+    capsys.readouterr()
+    assert start.start(task='48213') == 0 and key_of(capsys.readouterr().out)
+
+
+def test_a_place_nobody_knows_waits_while_a_record_is_unreadable(desk, capsys):
+    join(capsys, type_='kitty', agent='kitty-a', run='ra', items=['abc12345'])
+    desk.crash()
+    crash.refresh()
+    answer()
+    assert not crash.ask_first(branch='kit/x')
+    f = work.unit_file('kitty-a.kit')
+    for x in (f, f + '.bak'):
+        with open(x, 'w', encoding='utf-8') as h:
+            h.write('{')
+    assert crash.ask_first(branch='kit/x') and not crash.ask_first(task='abc99999')
+
+
+def test_a_held_flag_shows_the_reason_and_a_bad_gate_says_no(desk):
+    flags = [{'level': 'ACT', 'what': 'x', 'action': 'Spawn a fresh kitty', 'next': 'Spawn it', 'gate': g} for g in ({'agent': 'a', 'color': 'red'}, 'kitty-a')]
+    assert [(f['level'], 'next' in f, 'gate failed' in f['action']) for f in crash.gate_flags(flags)] == [('WATCH', False, True)] * 2
+
+
+def test_qa_offers_no_fix_of_a_task_whose_work_is_cut(desk, capsys, monkeypatch, tmp_path):
+    from bossy.lib import supervise
+    from crafty.lib import process_gates as gates, task_items
+    f = tmp_path / 'qa' / 'i1' / 'finalize.json'
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps({'subtasks': [{'id': i, 'failedTesting': True} for i in ('abc12345', 'abc12346')]}), encoding='utf-8')
+    monkeypatch.setattr(gates, 'qa_run_files', lambda *a: [str(f)])
+    monkeypatch.setattr(gates, 'QA_BUGS', {'recent': [], 'parents': []}, raising=False)
+    monkeypatch.setattr(supervise, 'qa_findings', lambda: {'abc12345': ['QA1'], 'abc12346': ['QA2']})
+    monkeypatch.setattr(supervise.Sweep, 'bounded', lambda *a, **k: [])
+    monkeypatch.setattr(task_items, 'failed_live', lambda ids, *a: ids)
+    monkeypatch.setattr(task_items, 'scope_watch', lambda: [])
+
+    def offered():
+        fl = crash.gate_flags(_swept(supervise.sec_qa_bugs, supervise.sec_failed_testing, auto_fix=False).flags)
+        assert all(any(i in x['what'] for x in fl) for i in ('abc12345', 'abc12346'))   # each is named, offered or waiting
+        return sorted((x.get('kind') or 'QA', i) for x in fl if x['level'] == 'ACT' for i in ('abc12345', 'abc12346') if i in x['what'])
+    both = lambda *ids: sorted((k, i) for k in ('FAILED TESTING', 'QA') for i in ids)
+    assert offered() == both('abc12345', 'abc12346')
+    join(capsys, type_='devy', agent='devy-b', run='rb', items=['abc12345'])
+    checkpoint.checkpoint(agent='devy-b', run='rb', step='build', evidence='x', next='ship')
+    desk.crash()
+    assert asked() == ['devy-b'] and offered() == []
+    answer()
+    assert offered() == both('abc12346')
+
+
+def test_a_sweep_reads_the_crash_state_once(desk, capsys, monkeypatch):
+    """One load reads every board row: with one per flag a sweep took a minute and a half longer."""
+    from bossy.lib import supervise
+    for i in range(3):
+        tok = join(capsys, type_='kitty', agent=f'kitty-{i}', run=f'r{i}', items=[f'abc1234{i}'])[2]
+        board.board('leave', session=tok, handoff='D:/h.md')
+        _row(tok, beat=(util.now() - datetime.timedelta(minutes=20)).isoformat())
+    n, real = [], crash.units
+    monkeypatch.setattr(crash, 'units', lambda *a: n.append(1) or real(*a))
+    sw = _swept(supervise.sec_handoffs)
+    assert len(crash.gate_flags(sw.flags, sw)) == 3 and len(n) == 1

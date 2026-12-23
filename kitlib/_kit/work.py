@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-94 record · L97-210 claims · L213-312 verbs · L315-333 place"""
+Sections: L20-96 record · L99-212 claims · L215-314 verbs · L317-335 place"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -54,8 +54,8 @@ def read(unit):
     return rec
 
 
-def open_units(skip_lost=False):
-    """The records not done. An unreadable one raises Lost (it may hold the work asked for); skip_lost: a reader that only looks."""
+def open_units(skip_lost=False, lost=None):
+    """The records not done. An unreadable one raises Lost (it may hold the work asked for); skip_lost: a reader that only looks; lost: a list that gets the names it skipped."""
     out = []
     names = (re.fullmatch(r'(.+)\.json(?:\.bak)?(?:\.tmp)?', osp.basename(f)) for f in glob.glob(osp.join(glob.escape(kit_path('work-units')), '*.json*')))
     for name in sorted({m[1] for m in names if m}):
@@ -64,6 +64,8 @@ def open_units(skip_lost=False):
         except Lost:
             if not skip_lost:
                 raise
+            if lost is not None:
+                lost.append(name)
             continue
         if rec and not rec.get('done'):   # None: only the temp file of a cut first write
             out.append(rec)

@@ -4,8 +4,8 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-356 stopped · L359-399 run id · L402-645 launch ·
-  L648-775 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-367 stopped · L370-410 run id · L413-656 launch ·
+  L659-786 workflow config"""
 import datetime, glob, json, re, struct
 import os.path as osp
 
@@ -264,6 +264,17 @@ def last_life(s):
     wd = str((jsonio.read_json(s['selfFile']) or {}).get('wfDir') or '') if s.get('selfFile') else ''
     mt = [osp.getmtime(x) for x in glob.glob(osp.join(glob.escape(wd), '*.jsonl'))] if wd else []
     return clock.stored(max([datetime.datetime.fromtimestamp(m, datetime.timezone.utc) for m in mt] + [s['last']]))
+
+
+def mark_cut(hours=168):
+    """Stamp `crashed` on the records of every run a crash cut (its last life, not when somebody noticed): from then on the ask names it."""
+    for s in [s for s in stopped_runs(hours=hours) if not s.get('paused')]:
+        at = last_life(s)
+        for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
+            try:
+                util.update_entry(x, lambda j, at=at: None if j.get('crashed') else {**j, 'crashed': at})
+            except Exception:   # noqa: BLE001 (one bad record never keeps the others unmarked)
+                pass
 
 
 def _group_last(runs):
