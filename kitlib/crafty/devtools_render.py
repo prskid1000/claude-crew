@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-587 render · L590-1123 spec
+# Sections: L6-592 render · L595-1128 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -97,6 +97,11 @@ def render_cases(c, kind, tid=''):
     return plugin('docs').render(f'cases-{kind}', cases_data(c, kind, tid))
 
 
+def doc_path(name, ext='.md'):
+    """work/docs/<name><ext>; each run of characters outside letters, digits, _ . - becomes one _."""
+    return os.path.join(kit_path('docs', create=True), re.sub(r'[^\w.-]+', '_', name) + ext)
+
+
 def cases_file(tid, kind):
     """<task>'s cases spec rendered to work/docs/<task>-<kind>.md -> its path (refused on spec gaps)."""
     c = (state_read(task_file(tid)) or {}).get('cases')
@@ -105,7 +110,7 @@ def cases_file(tid, kind):
     if gaps := cases_gaps(c):
         raise SystemExit(f'cases spec of {tid}: ' + '; '.join(gaps))
     txt = render_cases(c, kind, tid)
-    out = os.path.join(kit_path('docs', create=True), re.sub(r'[^\w.-]+', '_', f'{tid}-{kind}') + '.md')
+    out = doc_path(f'{tid}-{kind}')
     with open(out, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(txt)
     return out
@@ -788,7 +793,7 @@ def _diagram(key, i, d, n=2):
     """A diagram: the image (pinned mmdc renders the Mermaid source; hosted where the doc store hosts evidence) above its source block."""
     src, mmdc, img = str(d.get('mermaid') or '').strip(), mmdc_path(), ''
     if src and mmdc:
-        base = os.path.join(kit_path('docs', create=True), re.sub(r'[^\w.-]+', '_', f'{key}-d{i}-{zlib.crc32(src.encode()):08x}'))
+        base = doc_path(f'{key}-d{i}-{zlib.crc32(src.encode()):08x}', '')
         pk, png = f'{key}:spec', base + '.png'
         if not os.path.isfile(png):
             with open(base + '.mmd', 'w', encoding='utf-8', newline='\n') as fh:
@@ -976,7 +981,7 @@ def spec_write(key, path, by='', subject=False):
     tasks = list(rec.get('tasks') or ([] if subject else [key]))
     for t in tasks if not subject else ():   # the task index first: publish points its docs.spec at the record
         task_index(t, lambda x: x.__setitem__('specKey', key))
-    out = os.path.join(kit_path('docs', create=True), re.sub(r'[^\w.-]+', '_', key) + '-spec.md')
+    out = doc_path(key, '-spec.md')
     with open(out, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(render_spec(data, key, ver, log, tasks))
     url = publish(pk, f'{key} Spec — {data["title"]}', out, mode='replace')
@@ -1004,7 +1009,7 @@ def spec_retire(key, reason, by=''):
         return rec.get('url') or ''
     ver, tasks, day, who = int(rec.get('version') or 0) + 1, list(rec.get('tasks') or []), time.strftime('%Y-%m-%d'), by or me_agent() or 'unknown'
     log = list(rec.get('log') or []) + [{'v': ver, 'date': day, 'by': who, 'what': f'retired: {reason}', 'ids': [], 'retest': []}]
-    out = os.path.join(kit_path('docs', create=True), re.sub(r'[^\w.-]+', '_', key) + '-spec.md')
+    out = doc_path(key, '-spec.md')
     with open(out, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(f'**SUPERSEDED** {day}: {reason}. Do not build or test against this spec.\n\n' + render_spec(rec['data'], key, ver, log, tasks))
     url = publish(pk, f'[Superseded] {key} Spec — {rec["data"].get("title")}', out, mode='replace')

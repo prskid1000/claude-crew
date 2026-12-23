@@ -24,7 +24,7 @@ def typecheck(tc_cmd, ck):
     """Run tsc via gate into its log, returning exit code or 'unrun'."""
     from crafty.lib.gate import gate
     d = ck['dir']
-    top = cs._top(d)
+    top = cs.git_top(d)
     top = osp.abspath(top) if top else None
     repo = osp.basename(top or d)
     lg = paths.kit_path('logs', create=True)

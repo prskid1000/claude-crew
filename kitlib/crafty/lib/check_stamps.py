@@ -13,13 +13,13 @@ from _kit import clock, host, params
 
 
 # ---- check builds: a clean tree's build, keyed by its tree (envy deploys of the same code stage its artifact)
-def _git(d, *a, inp=None):
+def git_rc(d, *a, inp=None):
     r = proc.git(d, *a, input=inp)
     return r.code, r.out
 
 
-def _top(d):
-    rc, o = _git(d, 'rev-parse', '--show-toplevel')
+def git_top(d):
+    rc, o = git_rc(d, 'rev-parse', '--show-toplevel')
     return o.strip() if rc == 0 else ''
 
 
@@ -31,10 +31,10 @@ def hash12(s):
 def save_check_build(d, cmd, start, ck=None):
     """Save-CheckBuild: <check-builds>/<tree>.json for a clean tree."""
     save_main_key(ck)
-    top = _top(d)
-    if not top or _git(top, 'status', '--porcelain')[1].strip():
+    top = git_top(d)
+    if not top or git_rc(top, 'status', '--porcelain')[1].strip():
         return
-    tree = _git(top, 'rev-parse', 'HEAD^{tree}')[1].strip()
+    tree = git_rc(top, 'rev-parse', 'HEAD^{tree}')[1].strip()
     if tree:
         write_atomic(osp.join(paths.kit_path('check-builds', create=True), f'{tree}.json'), json.dumps({
             'tree': tree, 'dir': d, 'rel': osp.relpath(d, top).replace('\\', '/'), 'cmd': cmd, 'start': paths.kit_stamp('stored', start), 'at': paths.kit_stamp()}, indent=2))
@@ -51,15 +51,15 @@ DOC_RX = r'^(?!(.*/)?(src|resources|assets|tests?|fixtures)/).*\.(md|adoc|rst)$'
 
 def source_key(d, skip=''):
     """Get-CheckSourceKey: index blobs + changed / untracked content (docs and skip aside); None on a dirty submodule or git failure."""
-    top = _top(d)
+    top = git_top(d)
     if not top:
         return None
     doc = f'{DOC_RX}|{skip}' if skip else DOC_RX
-    rc, o = _git(top, 'ls-files', '-s')
+    rc, o = git_rc(top, 'ls-files', '-s')
     if rc:
         return None
     idx = [l for l in o.splitlines() if not re.search(doc, (l.split('\t', 1) + [''])[1])]
-    rc, o = _git(top, '-c', 'core.quotePath=false', 'status', '--porcelain', '--untracked-files=all')
+    rc, o = git_rc(top, '-c', 'core.quotePath=false', 'status', '--porcelain', '--untracked-files=all')
     if rc:
         return None
     chg = sorted({x for x in (re.sub(r'\\(["\\])', r'\1', re.sub(r'^"|"$', '', re.sub(r'^.* -> ', '', l[3:]))) for l in o.splitlines() if len(l) > 3) if not re.search(doc, x)})
@@ -68,7 +68,7 @@ def source_key(d, skip=''):
     files = [x for x in chg if osp.isfile(osp.join(top, x))]
     blobs = []
     if files:
-        rc, o = _git(top, 'hash-object', '--stdin-paths', inp='\n'.join(files) + '\n')
+        rc, o = git_rc(top, 'hash-object', '--stdin-paths', inp='\n'.join(files) + '\n')
         blobs = o.split()
         if rc or len(blobs) != len(files):
             return None
@@ -217,7 +217,7 @@ def java_inc_conf(d, ck=None):
     conf = ((rf() if callable(rf) else rf) or {}).get('conf') or {}
     if conf.get('javaIncremental') is not None:
         return conf['javaIncremental']
-    top = _top(d)
+    top = git_top(d)
     return host.repo_conf(osp.basename(top.rstrip('\\/')), 'javaIncremental', None) if top else None
 
 
@@ -255,7 +255,7 @@ def java_inc_check(d, cmd, force=False, ck=None):
         sts = read_stamps(d)
         if any(k.startswith(f'{sn}|') and str((v or {}).get('key')) == sk for k, v in sts.items()):
             return cmd
-    top, f = _top(d), osp.join(d, 'target/kit-javainc.json')
+    top, f = git_top(d), osp.join(d, 'target/kit-javainc.json')
     rec = None if force else read_json(f)
     o, deps = ct.java_inc_opts({'javaIncremental': jc}), java_inc_deps(d)
     p = ct.java_inc_plan(top, d, cmd, o, rec, deps, with_tests=True)
@@ -287,8 +287,8 @@ def save_java_inc(p, rc, log, good):
         os.remove(osp.join(p['dir'], 'target/javainc-full.pending'))
     roots = ct.java_inc_scope(p['wt'], p['dir']) or ['.']
     roots = roots if isinstance(roots, list) else [roots]
-    a = _git(p['wt'], '-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', *roots)[1].splitlines()
-    b = _git(p['wt'], '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', '--', *roots)[1].splitlines()
+    a = git_rc(p['wt'], '-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', *roots)[1].splitlines()
+    b = git_rc(p['wt'], '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', '--', *roots)[1].splitlines()
     dirty = list(dict.fromkeys(x for x in a + b if x.endswith('.java')))
     sums = ct.java_inc_record_sums(p['wt'], dirty)
     write_atomic(p['file'], json.dumps({'sha': p.get('head'), 'n': int(p.get('n') or 0) + 1 if p.get('mode') == 'incremental' else 0, 'at': paths.kit_stamp(),
