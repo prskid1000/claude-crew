@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-284 helpers · L287-341 deploy · L344-463 run · L466-562 restart · L565-587 moved"""
+Sections: L20-284 helpers · L287-341 deploy · L344-463 run · L466-564 restart · L567-589 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -472,9 +472,11 @@ def deploy_restart(targets, service='', wait_minutes=None, recheck_seconds=None,
         kd = deployed.deploy_kind(d) if d else None
         cmd_r = (d or {}).get('command', {}) or {}
         if d and kd != 'ssh' and (kd == 'command' or not cmd_r.get('restart')) and adapters.has_cap('deploy-kind', kd, 'restart'):
-            err = ''
+            err, host.LAST_FAILED = '', None
             try:
                 o = deployed.run_deploy_kind(d, 'restart', {'service': service, 'agent': agent})
+                if host.LAST_FAILED:   # awsStack, laneApk: a failure is a text plus this flag
+                    o, err = None, str(o)
             except Exception as e:
                 o, err = None, str(e)
             if not (isinstance(o, dict) and o.get('skip')):

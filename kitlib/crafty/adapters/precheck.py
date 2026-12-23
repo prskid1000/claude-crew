@@ -922,7 +922,7 @@ def selftest():
     ex('LOOP: a PASS with no head while code changed; no task: no LOOP', 'LOOP' in codes({**good, 'loopHead': '', 'codeFiles': ['a.ts']}) and 'LOOP' not in codes({**good, 'task': '', 'loopOk': None}))
     ex('LOOP: only docs changed after the PASS head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': []}))
     ex('LOOP: PASS owner word passes a changed head; the two words elsewhere do not', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'PASS owner word: ship it'})
-       and 'LOOP' in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'round 2 PASS, no owner word needed'}))
+       and all('LOOP' in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': e}) for e in ('PASS, no owner word needed', 'round 2 PASS, owner word not needed')))
     ex('PROOF: proof gaps', 'PROOF' in codes({**good, 'proofGaps': ["check T1 (ui): no PASS case with UI evidence"]}))
     ex('BEHIND: commits behind, a conflict and an unread check each fire; 0 behind, no conflict or a merged MR: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts'], 'behindErr': 'git merge-tree exit 129'}) if x[0] == 'BEHIND']) == 3
        and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}) and 'BEHIND' not in codes({**good, 'behind': 3, 'conflicts': ['a.ts'], 'state': 'merged'}))

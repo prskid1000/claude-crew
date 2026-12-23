@@ -100,7 +100,7 @@
   "deploy.schedule.historyRuns": "Past pipeline runs per repo used to time deploy schedule; higher = steadier timings (count)",
   "deploy.schedule.marginMinutes": "Margin before a dependent pipeline starts while its dependency runs; higher = safer, lower = more overlap",
   "deploy.schedule.maxParallel": "Most pipelines deploy schedule runs at once; higher = faster deploys; 0 = no limit (count)",
-  "deploy.sshDeployTimeoutSec": "Limit for one ssh deployCmd or command.deploy; past it deploy reports failed or timed out; higher = slow deploys finish",
+  "deploy.sshDeployTimeoutSec": "Limit for one ssh deployCmd, command.deploy or command.restart; past it the verb reports failed or timed out; higher = slow deploys finish",
   "deploy.sshTimeoutSec": "Limit for one ssh call to host (deployed checks, ssh deploys); higher = slow hosts can answer",
   "deploy.waitRetryMinutes": "After owner's 'wait' answer with no time, deploy ask returns after this; higher = longer hold",
   "deploy.autoDueMinutes": "How long merged work on trigger-auto target may wait undeployed before supervise raises AUTO DEPLOY DUE; lower = sooner",

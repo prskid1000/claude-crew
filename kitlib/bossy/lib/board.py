@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-397 helpers · L400-613 check · L616-693 verbs · L696-802 handoffs"""
+Sections: L18-397 helpers · L400-613 check · L616-693 verbs · L696-801 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -410,7 +410,7 @@ def _check(a, d, stale):
     if not a['worktree']:   # omitted: the linked kit worktree the caller stands in (never the main checkout)
         top = proc.git_out('', 'rev-parse', '--show-toplevel')
         gd, cd = (osp.normcase(osp.abspath(proc.git_out('', 'rev-parse', *o) or '')) for o in (('--absolute-git-dir',), ('--path-format=absolute', '--git-common-dir')))
-        a['worktree'] = top if top and gd != cd and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
+        a['worktree'] = full(top) if top and gd != cd and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
     if not a['worktree']:
         raise cli.Stop('board check: -Worktree missing and the cwd is no linked kit worktree; run from one, or pass -Worktree <wt> -Session <token>; a CONTEXT-CHECK answer: -Decision continue|handoff -Reason <why> -Ctx <key>', usage=True)
     mine = norm(a['worktree'])
@@ -580,7 +580,7 @@ def _msg(a, d, stale):
         return 2
     from bossy.lib import supervise_report
     from crafty.lib import task_items
-    if not any(e.get('agent') == to and e.get('status') != 'left' for e in rows()):   # a live id wins over an old alias of the same name
+    if not supervise_report.board_agent(to):   # a live id wins over an old alias of the same name
         to = task_items.resolve_agent_alias(to)
     if kind not in MSG_KINDS:
         print(f"board msg: -Kind '{kind}' unknown ({', '.join(MSG_KINDS)})")
@@ -707,10 +707,9 @@ def run_lineage(ho, row):
 
 def area_heir(ho, row):
     """Return True if another agent of the same type works on the same area, items, or worktree within a run."""
-    from bossy.lib.usage import _l
     return (str(row.get('run')) == str(ho.get('run')) and row.get('agent') != ho.get('agent') and (not ho.get('type') or not row.get('type') or row['type'] == ho['type'])
             and ((str(ho.get('area') or '') and str(row.get('area') or '') == str(ho['area'])) or (str(ho.get('items') or '') and _items(row.get('items')) == _items(ho['items']))
-                 or any(w and w in _l(row.get('worktrees')) for w in _l(ho.get('worktrees')))))
+                 or bool(set(_claims(row.get('worktrees'))) & set(_claims(ho.get('worktrees'))))))
 
 
 def handoffs(hours=48, except_='', close=False):
@@ -771,7 +770,7 @@ def handoff_done(ho, rows, tr, except_=''):
     lin = sorted((r for r in rows if r.get('session') != ho.get('session') and r.get('session') != except_ and r.get('type') == ho.get('type') and r.get('status') == 'left'
                   and not r.get('handoffBrief') and within(r)
                   and ((ho.get('run') and re.fullmatch(re.escape(str(ho['run'])) + r'-\d+', str(r.get('run') or ''))) or re.fullmatch(re.escape(str(ho.get('agent'))) + r'-\d+', str(r.get('agent') or ''))
-                       or (ho.get('type') == 'kitty' and any(w and w in wts for w in _l(r.get('worktrees')))) or (ho_its and ','.join(_items(r.get('items'))) == ho_its))), key=lambda r: str(r.get('joined')))
+                       or (ho.get('type') == 'kitty' and bool(set(_claims(wts)) & set(_claims(r.get('worktrees'))))) or (ho_its and ','.join(_items(r.get('items'))) == ho_its))), key=lambda r: str(r.get('joined')))
     if lin and not (ho.get('type') == 'kitty' and ho.get('run') and _unmerged(ho['run'])):
         return f"{lin[0].get('agent')} ({lin[0].get('run')}) reported"
     if ho.get('type') == 'kitty' and ho.get('run') and wts and not [w for w in wts if osp.exists(w)] and not _unmerged(ho['run']):

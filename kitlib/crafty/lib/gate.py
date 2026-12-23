@@ -2,12 +2,13 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
-Sections: L19-82 kinds · L85-203 helpers · L206-481 run
+Sections: L20-83 kinds · L86-204 helpers · L207-482 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
 from _kit import paths
 from _kit.jsonio import read_json, read_text, write_atomic
+from _kit.log import claim_holds
 from crafty.lib import build_heap
 from crafty.lib.check_stamps import _cut
 from crafty.lib.stack_presets import tsc_no_output
@@ -91,7 +92,7 @@ def pause_for(agent, d):
         return None
     full = osp.abspath(d).rstrip('\\/') if d else ''
     me = next((b for b in status.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and (b.get('agent') == agent or (full and any(
-        re.search(r'[\\/]', str(w)) and full.lower().startswith(str(w).rstrip('\\/').lower()) for w in b.get('worktrees') or [])))), None)
+        claim_holds(w, full) for w in b.get('worktrees') or [])))), None)
     if not me:
         return None
     return next((p for p in ps if (me.get('run') and leases.pause_covers(p, me['run'])) or me.get('agent') in [a.get('agent') for a in p.get('agents') or [] if isinstance(a, dict)]), None)

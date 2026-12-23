@@ -40,7 +40,7 @@ def test_area_state_merged_open_unknown_and_done(kit_env, monkeypatch):
     assert loop() == {'status': 'NONE', 'evidence': 'def67890 logout: no local loop recorded'}
     mrs['g/api!2']['sha'] = 'aaaaaaa1111'
     for ev, head, want in (('round 2 PASS', 'aaaaaaa', 'PASS'), ('round 2 FAIL', 'aaaaaaa', 'FAIL'), ('round 2 PASS', 'bbbbbbb', 'NONE'), ('round 2 PASS', '', 'NONE'),
-                           ('round 2 FAIL', 'bbbbbbb', 'NONE'), ('PASS owner word: skip it', 'bbbbbbb', 'PASS'), ('BLOCKED env', 'aaaaaaa', 'NONE'), ('PASS, no owner word needed', 'bbbbbbb', 'NONE')):
+                           ('round 2 FAIL', 'bbbbbbb', 'NONE'), ('PASS owner word: skip it', 'bbbbbbb', 'PASS'), ('BLOCKED env', 'aaaaaaa', 'NONE'), ('PASS, no owner word needed', 'bbbbbbb', 'NONE'), ('PASS, owner word not needed', 'bbbbbbb', 'NONE')):
         assert loop(evidence=ev, head=head)['status'] == want, (ev, head)
     two = [{'state': 'opened', 'sha': s} for s in ('aaaaaaa1111', 'ccccccc2222')]   # two open MRs: the loop proves only the head it ran on
     for ev, want in (('round 2 PASS', 'NONE'), ('round 2 FAIL', 'FAIL')):
