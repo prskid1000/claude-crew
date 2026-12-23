@@ -4,8 +4,8 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-118 helpers · L121-424 usage · L427-562 runs · L566-981 pass · L984-1027 limits · L1030-1040 dead runs ·
-  L1043-1160 reset · L1163-1202 moved
+Sections: L20-118 helpers · L121-424 usage · L427-562 runs · L566-979 pass · L982-1025 limits · L1028-1038 dead runs ·
+  L1041-1158 reset · L1161-1200 moved
 """
 import contextlib, datetime, glob, importlib, json, math, os, re, time
 import os.path as osp
@@ -610,7 +610,7 @@ def _roles_line(ss):
 def get_usage(now=None, days=7, seconds=None):
     """Parse recent transcripts within a time budget (seconds, default usage.passSec; cached offsets) and update usage cache and result."""
     from bossy.lib.outcomes import failed_end, launch_keys, merge_folders, retried_ok, run_launches, step_outcome
-    from bossy.lib.usage_context import context_summary, update_context_file
+    from bossy.lib.usage_context import CTX_V, NC, context_summary, update_context_file
     now = now or clock.now()
     cf = paths.kit_path('usage-cache', create=True)
     all_ = jsonio.read_json(cf) or {}
@@ -712,15 +712,13 @@ def get_usage(now=None, days=7, seconds=None):
                  'unp': ut, 'unpM': ', '.join(um), 'tm': tmv, 'act': round(sum(tmv), 1) if tmv else None, 'hrs': hr, 'min': mins(u), 'tools': _i(u.get('tools')), 'result': 'pass',
                  'round': 1, 'retry': 0, 'dayc': dc, 'bm': bm, 'at': '', 't0': str(u.get('t0') or ''), 'mrs': [], 'cx': context_summary(u.get('cx'), day_keys)}
             o.update(x)
-            for dk, dv in ((u.get('cx') or {}).get('days') or {}).items():
+            for dk, dv in ((u['cx'].get('days') or {}) if _i((u.get('cx') or {}).get('v')) == CTX_V else {}).items():
                 if dk not in day_keys:
                     continue
-                dv = _l(dv)
-                cd = ctx_day.setdefault(dk, {'v': [0.0] * 17, 'role': {}})
-                for i in range(16):
-                    cd['v'][i] += _f(dv[i] if i < len(dv) else 0)
-                pk = _f(dv[16] if len(dv) > 16 else 0)
-                cd['v'][16] = max(cd['v'][16], pk)
+                cd = ctx_day.setdefault(dk, {'v': [0] * (2 * NC), 'pk': 0, 'role': {}})
+                cd['v'] = [a + _i(b) for a, b in zip(cd['v'], dv)]
+                pk = _i(dv[-2])
+                cd['pk'] = max(cd['pk'], pk)
                 rk = str(o.get('role') or 'agent')
                 if pk > _f(cd['role'].get(rk)):
                     cd['role'][rk] = pk
@@ -914,7 +912,7 @@ def get_usage(now=None, days=7, seconds=None):
             cd = ctx_day.get(dk)
             merged = (len([m for m in host_mrs['mrs'] if str(m.get('day')) == dk]) if host_mrs else
                       len({m for s in steps if str(s.get('at') or '').startswith(dk) for m in s.get('mrs') or [] if m}))
-            day_rows.append({'day': dk, 'cx': {'add': cd['v'][0:8], 'car': cd['v'][8:16], 'pk': cd['v'][16], 'role': cd['role']} if cd else None, 'tok': tk, 'unp': du, 'unpM': ', '.join(dm),
+            day_rows.append({'day': dk, 'cx': {'add': cd['v'][:NC], 'car': cd['v'][NC:], 'pk': cd['pk'], 'role': cd['role']} if cd else None, 'tok': tk, 'unp': du, 'unpM': ', '.join(dm),
                              'cost': round(sum(dc), 2) if dc else None, 'in': int(t8[0]), 'out': int(t8[1]), 'cr': int(t8[2]), 'cw': int(t8[3]),
                              'cs': [round(x, 4) for x in t8[4:8]] if dc else None, 'runs': len({s['run'] for s in ds if s.get('wid')}), 'merged': merged})
         mr_list = host_mrs['mrs'] if host_mrs else [{'ref': str(mr), 'day': _day(sx.get('at')), 'lead': None} for sx in wf for mr in sx.get('mrs') or [] if mr]
@@ -1180,9 +1178,9 @@ _MOVED = {
     'bossy.lib.usage_context': (
         'CTX_CATS', 'CTX_FIX_GREP', 'WASTE_DAYS', 'WASTE_FIX', '_BOUNDED', '_CTX_DEF', '_CTX_P', '_FILED', '_FIX', '_PLAN', '_SHA_AT',
         '_TOOL_RX', '_cx_day', '_mask', '_mix', '_obs', '_resolve_learned', '_waste_signals', 'add_context_call', 'add_context_flag_obs',
-        'add_context_norm_obs', 'add_context_result', 'add_context_tok', 'add_waste_signals', 'context_cat', 'context_cell',
+        'add_context_norm_obs', 'add_context_result', 'add_context_tok', 'add_waste_signals', 'context_cell',
         'context_cmd_cat', 'context_flags', 'context_gradient', 'context_legend', 'context_param', 'context_path_cat', 'context_pend',
-        'context_role_cells', 'context_segments', 'context_steps', 'context_summary', 'context_tip', 'context_tok', 'context_waste',
+        'context_role_cells', 'context_steps', 'context_summary', 'context_tip', 'context_tok', 'context_waste',
         'context_whole', 'ctx_check_file', 'ctx_check_line', 'group_waste_items', 'instr_live', 'join_context', 'new_context_rec',
         'read_ctx_checks', 'reset_context_live', 'set_ctx_check', 'step_context_line', 'supervise_flags_context', 'update_context_file',
         'usage', 'waste_fixes', 'waste_items', 'waste_legend', 'waste_role_cells'

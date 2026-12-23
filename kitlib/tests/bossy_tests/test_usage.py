@@ -12,7 +12,7 @@ from helpers import kitfn, set_json
 
 def test_context_flags_watch_live_agents_only(kit_env, monkeypatch):   # KA8-25: a left board row flags nothing
     from bossy.lib import usage_context as usage
-    st = {'cx': {**usage.new_context_rec(), 'top': ['90000|1|huge.log'], 'last': 1000, 'add': [0] * 8, 'rr': [0, ''], 'w': [0] * 6}, 'role': 'devy', 'label': 'devy-1', 'tf': 'D:/t/agent-1.jsonl', 'result': 'running'}
+    st = {'cx': {**usage.new_context_rec(), 'n': 1, 'top': ['90000|1|huge.log'], 'last': 1000, 'rr': [0, ''], 'w': [0] * 6}, 'role': 'devy', 'label': 'devy-1', 'tf': 'D:/t/agent-1.jsonl', 'result': 'running'}
     now = datetime.datetime.now(datetime.timezone.utc)
     for status, seen in (('active', True), ('left', False)):
         monkeypatch.setattr(usage, 'read_json_files', lambda *a, s=status: [{'transcript': 'D:\\t\\agent-1.jsonl', 'status': s}])
@@ -50,19 +50,53 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
 
 
 def test_context_categories_of_commands_and_paths(kit_env):
-    """build (4): kit_tests.py only when python runs it; a build whose output is cut, filed or silent pastes no log; instructions (0): only
-    the call's own note inject / kit doc reads; an item's guide is task input, other run files kit data."""
-    from bossy.lib import usage_context as usage
-    assert [usage.context_cmd_cat(c) == 4 for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
-                                                    'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
+    """A pasted log: kit_tests.py only when python runs it; a build whose output is cut, filed or silent pastes none. Categories: a kit script's
+    output is no instruction; an item's guide is task input, other run files kit output; a kit worktree's file is code."""
+    from bossy.lib import usage_context as uc
+    assert [uc.pastes_log(c) for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
+                                       'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
     for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; tail -5 lint.txt', 'mvn test &>out.log',
               'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A', 'git diff -- a.py kitlib/tests/kit_tests.py'):   # a path after another .py runs nothing
-        assert usage.context_cmd_cat(c) != 4, c
+        assert not uc.pastes_log(c), c
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
-        assert usage.context_cmd_cat(c) == 4, c
-    assert [usage.context_cmd_cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python kitbag.py note inject --role x; python bossy.py board join -Type x',
-                                               'git -C k pull && python kitbag.py note inject', 'python -c "import re; print(open(\'k/SKILL.md\').read()[:900])"')] == [0, 3, 0, 0]
-    assert [usage.context_path_cat(f'D:/w/.claude/.state/qa-runs/r/{p}', 2) for p in ('guides/T1.md', 'run.json')] == [1, 3]
+        assert uc.pastes_log(c), c
+    cat = lambda c: uc.context_cmd_cat(c)[0]
+    assert [cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python bossy.py board join -Type x', 'python -c "print(open(\'k/SKILL.md\').read()[:900])"', 'python kit_tests.py --area x',
+                             'mvn -q test', 'grep -n x a.java', 'make thing')] == [uc.KI, uc.KO, uc.KI, uc.KO, uc.BT, uc.CD, uc.OT]
+    assert [uc.context_path_cat(p)[0] for p in ('D:/w/.claude/.state/qa-runs/r/guides/T1.md', 'D:/w/.claude/.state/qa-runs/r/run.json', 'D:/w/.claude/skills/x/SKILL.md', 'D:/w/.kit-worktrees/a-.claude/skills/x/SKILL.md',
+                                                'D:/w/app/AGENTS.md', 'D:/w/app/a.java')] == [uc.TI, uc.KO, uc.KI, uc.CD, uc.PO, uc.CD]
+
+
+def test_ledger_items_sum_to_each_calls_exact_size(kit_env, tmp_path, monkeypatch):
+    """Two calls, late tool schemas, a chained note inject, a compaction: every call's categories sum to its size, kit instructions added after
+    the start count in bytes / 4 until the compaction, and the ledger verb's items sum to the same total."""
+    from bossy.lib import usage_context as uc
+    d = tmp_path / 's' / 'subagents'
+    d.mkdir(parents=True)
+    f, now = d / 'agent-a1.jsonl', datetime.datetime.now(datetime.timezone.utc)
+    ts = now.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    ln = lambda **o: json.dumps({'timestamp': ts, **o}, separators=(',', ':')) + '\n'   # noqa: E731
+    call = lambda i, ctx, out, th, *b: ln(type='assistant', message={'id': f'msg_{i}', 'model': 'm', 'content': list(b), 'usage': {'input_tokens': 10, 'cache_read_input_tokens': ctx - 10, 'output_tokens': out, 'output_tokens_details': {'thinking_tokens': th}}})   # noqa: E731
+    use = {'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': 'python kitbag.py note inject --role x; python bossy.py board join -Type x'}}
+    notes = '## notes: x\n- [a-note] ' + 'n' * 400 + '\n**Why:** y\nboard: nobody else ' + 'b' * 200
+    first = [ln(type='attachment', attachment={'type': 'prompt_snapshot', 'systemPrompt': ['You are x', 'env']}), ln(type='user', message={'content': 'do the task ' * 20}), call(1, 9000, 300, 100, use)]
+    tools = ln(type='attachment', attachment={'type': 'prompt_snapshot', 'systemPrompt': ['You are x', 'env'], 'tools': [{'name': 'Bash', 'description': 'd' * 4000}]})
+    rest = [ln(type='user', message={'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': notes}]}), call(2, 9900, 50, 0)]
+    tail = [ln(type='system', subtype='compact_boundary'), ln(type='user', isCompactSummary=True, message={'content': 'sum'}), call(3, 5000, 5, 0)]
+    f.write_text(''.join(first), encoding='utf-8')
+    rec, step = {'off': 0}, lambda more: (f.open('a', encoding='utf-8').write(more), rec.update(off=f.stat().st_size), uc.update_context_file(str(f), rec, [10 ** 9]))   # noqa: E731
+    step('')
+    step(tools + ''.join(rest))
+    cx = rec['cx']
+    assert (cx['n'], sum(cx['car'])) == (2, 18900) and abs(sum(cx['live']) - 9900 - 50) < 1 and cx['live'][uc.TH] == 100 and cx['live'][uc.CC] > 1000
+    assert cx['live'][uc.KO] > 90 and 100 < cx['kl'] < 130   # the notes are instructions, the board lines kit output
+    assert uc.instr_live(str(f)) == cx['kl'] + uc.instr_cap(0)['start']
+    step(''.join(tail))
+    assert sum(cx['car']) == 23900 and cx['kl'] == 0 and cx['live'][uc.CC] > 1000 and uc.context_summary(cx)['cmp'] == 1
+    monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path))
+    led = uc.context_ledger(now - datetime.timedelta(hours=1), now + datetime.timedelta(hours=1))
+    assert led.exact['agent'][:2] == [3, 23900] and round(sum(v[3] for v in led.items.values())) == 23900
+    assert {it for _, _, it in led.items} >= {'tool schema Bash', 'note a-note', 'chained after note inject', 'tool input Bash', 'thinking', 'unexplained after a compaction'}
 
 
 def test_context_tip_rows_parse_on_the_page(kit_env):
@@ -72,9 +106,10 @@ def test_context_tip_rows_parse_on_the_page(kit_env):
     cx = usage.new_context_rec()
     js = ss.POPOVER_JS_BODY
     row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
-    tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 4}).split('\n')
-    lines = tip[tip.index('carried (re-sent each call) · added:') + 1:][:7]
-    assert lines[0].startswith('kit instructions 1.3B (') and all(row.match(x) for x in lines), lines
+    tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8, 4e8, 1e8, -2e7], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 7}).split('\n')
+    lines = tip[tip.index('carried (re-sent each call) · added:') + 1:]
+    assert lines[0].startswith('kit instructions 1.3B (') and lines[-1].startswith('unexplained 0 (0%)') and len(lines) == 10 and all(row.match(x) for x in lines), lines
+    assert ' · kit 46% · ' in tip[0]
     tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
     assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')
 

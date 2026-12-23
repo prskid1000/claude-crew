@@ -11,7 +11,7 @@ from bossy.lib import util
 from bossy.lib.util import parse_at, read_json_files
 from bossy.lib.usage import _add, _day, _dump, _f, _i, _l, _num, board_runs, compact_num
 from bossy.lib.usage_context import (
-    CTX_CATS, context_gradient, context_legend, context_role_cells, context_steps, context_tip, waste_items, waste_legend, waste_role_cells,
+    CTX_CATS, NC, context_gradient, context_legend, context_role_cells, context_steps, context_tip, waste_items, waste_legend, waste_role_cells,
 )
 
 
@@ -25,7 +25,7 @@ def format_usage_html(u, h, runs_only=False):
 
     tk, usd, mn = (lambda v, k=k: split_num(v, k) for k in ('tokens', 'cost', 'time'))   # one number format: the split cells'
 
-    dy = [d for d in u['days'] if d]
+    dy = [dict(d, cx=d['cx'] if d.get('cx') and len(_l(d['cx'].get('car'))) == NC else None) for d in u['days'] if d]   # an older result file has fewer categories
     td, prev = dy[-1], dy[:-1]
 
     def avg(k):
@@ -104,11 +104,11 @@ def format_usage_html(u, h, runs_only=False):
             t4 = f"{mn(r0.get('p90Min'))}, p90 of {r0['n']} steps (active time" + (f"; wall clock for {r0['wallN']}" if _i(r0.get('wallN')) else '') + ')'
             sp_rows.append({'n': str(r0['k']), 'sub': f"{cxc['ag']} agent{'s' if cxc['ag'] != 1 else ''}" if cxc['ag'] else None, 'title': title,
                             'v': [_f(r0['n']), _f(r0['sum']), 100 * _f(r0['sum']) / r_all if r_all else 0, _f(r0.get('avgMin')), _f(r0.get('p90Min'))] + [float(x) for x in msh] + cxc['v'] + wsc['v'],
-                            'sk': ['', 'tc', '', 'time', ''], 'so': [None, tok0, None, tim0, None], 'tone': [None] * (5 + len(mdl) + 11) + w_tone,
+                            'sk': ['', 'tc', '', 'time', ''], 'so': [None, tok0, None, tim0, None], 'tone': [None] * (8 + len(mdl) + NC) + w_tone,
                             'tips': ['', '', '', t3, t4] + ['' for _ in mdl] + cxc['tips'] + wsc['tips'],
                             'tx': [str(r0['n']), tk(r0['sum']), f"{_num(pc(r0['sum'], r_all))}%", mn(r0.get('avgMin')), mn(r0.get('p90Min'))] + [f'{x}%' if x else '' for x in msh] + cxc['tx'] + wsc['tx']})
         cols = ['steps', 'tokens · est. cost', 'share', 'avg time', 'P90 time'] + [re.sub('^claude-', '', str(m['k'])) for m in mdl] + ['avg start', 'avg peak', 'start / peak'] + [c[1] for c in CTX_CATS] + ['fixable', 'open', 'fixed']
-        groups = [g for g in (['Spend', 5], ['Model mix', len(mdl)], ['Context', 11], ['Waste', 3]) if g[1]]
+        groups = [g for g in (['Spend', 5], ['Model mix', len(mdl)], ['Context', 3 + NC], ['Waste', 3]) if g[1]]
         np_ = f" · not priced: {', '.join(f'{x['model']} {tk(x['tok'])}' for x in unp)}" if unp else ''
         info = ('a column shaded by its peak (a split cell: each tile by its type\'s peak, named in the column head) · Spend: time = active (model + tools + waiting), wall clock where no split is recorded · '
                 'Model mix: each model\'s share of the role\'s tokens · Context: start = the first model call\'s context (the instruction load), peak = the largest call, the source columns: each source\'s share of the tokens re-sent with every call '
@@ -263,9 +263,9 @@ def format_usage_html(u, h, runs_only=False):
     def cx_t(d):
         if not d.get('cx'):
             return 'no context record'
-        c8, a8 = _l(d['cx'].get('car')), _l(d['cx'].get('add'))
-        ct = max(1.0, sum(_f(x) for x in c8))
-        return f"\ncarried {tk(ct)} · added {tk(sum(_f(x) for x in a8))}\n" + '\n'.join(f'{CTX_CATS[i][1]} {tk(c8[i])} ({round(100 * _f(c8[i]) / ct)}%)' for i in range(8))
+        car, add = d['cx']['car'], d['cx']['add']
+        ct = max(1.0, sum(car))
+        return f"\ncarried {tk(ct)} · added {tk(sum(add))}\n" + '\n'.join(f'{n} {tk(max(0, x))} ({max(0, round(100 * x / ct))}%)' for (_, n), x in zip(CTX_CATS, car))
 
     def cx_r(d):
         rp = (d.get('cx') or {}).get('role')
@@ -273,7 +273,7 @@ def format_usage_html(u, h, runs_only=False):
             return ''
         return '\n' + ' · '.join(f'{k} {tk(v)}' for k, v in sorted(((str(k), _f(v)) for k, v in rp.items()), key=lambda kv: -kv[1]))
 
-    cx_days = [d for d in dy if d.get('cx')]
+    cx_days = [d for d in dy if d['cx']]
     u_rows += [{'n': 'Context mix', 'mk': 'context-mix-day', 'gl': True, 'title': 'tokens re-sent in context per day (each call carries what is in context), the bar: its sources (hover a day; bossy.py usage -Context)',
                 'v': [sum(_f(x) for x in d['cx']['car']) if d.get('cx') else None for d in dy], 'fmt': tk, 't': tk(sum(_f(x) for d in cx_days for x in d['cx']['car'])),
                 'sb': [context_gradient(d['cx']['car']) if d.get('cx') else '' for d in dy], 'tips': [cx_t(d) for d in dy]},
