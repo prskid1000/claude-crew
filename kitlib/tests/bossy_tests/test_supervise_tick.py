@@ -364,6 +364,7 @@ def test_sweep_calls_process_scanner_once(kit_env, monkeypatch):
                                          'exe': 'node.exe', 'create_time': 1700000000.0, 'memory_info': types.SimpleNamespace(rss=1024, private=512),
                                          'cpu_times': types.SimpleNamespace(user=1.0, system=0.5)})
     monkeypatch.setattr(psutil, 'process_iter', lambda *a, **kw: scans.append(1) or [fake_p])
+    monkeypatch.setattr(psutil, '_ppid_map', lambda: {7: 1}, raising=False)
 
     def readers(s):   # _run turns an exception into a flag: collect here, assert after the sweep
         got.update(r=sr.sweep_procs(), s=sstats.sweep_procs(), o=os_.sys_procs())
