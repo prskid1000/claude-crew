@@ -112,7 +112,7 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
     assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and [m['units'][u] for u in m['tests'][new]] == ['kitlib/bossy/a.py#f']   # o1: its code is gone
 
 
-def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
+def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):
     """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; a red chunk stops nothing; --no-reuse reuses no green area."""
     import types
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
@@ -126,10 +126,16 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
                        ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: list(areas)), ('param_overrides', list),
                        ('refuse_wide', lambda full, s, n, m, env=None: f'left {n}' if n else '')):   # stops right after the reuse step
         monkeypatch.setattr(kt, name, fake)
+    log = tmp_path / 'last.txt'
+    monkeypatch.setattr(kt, 'last_log', lambda *a: str(log))
     for argv, want in ((['--area', 'a'], '0 failure(s) in 0 area(s), 1 reused'), (['--area', 'a', '--no-reuse'], 'left 1')):   # a flake proof reruns a green area
         seen = []
         kt.run(argv, out=seen.append)
         assert want in seen, (argv, seen)
+    log.write_text('chunk 1\n', encoding='utf-8')
+    seen = []
+    assert kt.run(['--area', 'a', '--smoke', ''], out=seen.append) == 0 and seen[-1] == f'full: {log}'
+    assert log.read_text(encoding='utf-8').startswith('chunk 1\n') and 'reused: 1 area(s)' in log.read_text(encoding='utf-8')   # a chunk adds its rows
     calls.clear()
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or out('0 failure(s) in 0 area(s), 2 reused') or 0) == 0
     assert [c[3] for c in calls] == ['a,b,c,d,e'] * 3   # a chunk all reused meanwhile ran no smokes: the next one does

@@ -23,8 +23,9 @@ def crafty(kit, *a, **kw):
 
 
 # ---- diff: a review diff in parts
-def test_diff_parts_keep_every_line_and_stay_under_the_cap():
+def test_diff_parts_keep_every_line_and_stay_under_the_cap(monkeypatch, capsys):
     """crafty diff: small files share a part, a long one goes on at a hunk, a cut line names its length."""
+    import types
     from crafty.lib import diff_parts as dp
     f = lambda name, hunks: f'diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n' + ''.join(f'@@ -{h} +{h} @@\n' + f'+{name} {h}\n' * 20 for h in range(hunks))
     text = f('a.py', 1) + f('b.py', 1) + f('big.py', 12) + f('c.py', 1)
@@ -42,6 +43,9 @@ def test_diff_parts_keep_every_line_and_stay_under_the_cap():
     assert dp.short_heads(text) == ('diff --git a/a.py b/b.py\nrename from a.py\nrename to b.py\n@@ -1,2 +1,2 @@\n--- old\n+++ new\n index x\n'
                                     'diff --git a/n.py b/n.py\nnew file mode 100644\n@@ -0,0 +1 @@\n+x\n')   # a hunk's own --- line stays
     assert 'index 1..2 120000\n@@' in dp.short_heads('diff --git a/l b/l\nindex 1..2 120000\n--- a/l\n+++ b/l\n@@ -1 +1 @@\n-a\n+b\n')   # a link's mode is named here only
+    sql = 'diff --git a/s.sql b/s.sql\nindex 1..2 100644\n--- a/s.sql\n+++ b/s.sql\n@@ -1 +1 @@\n--- old\n+++ new\n'
+    monkeypatch.setattr(dp.proc, 'git', lambda *a, **k: types.SimpleNamespace(code=0, out=sql, err=''))
+    assert dp.diff(repo='r', head='h') == 0 and 's.sql +1 -1' in capsys.readouterr().out   # a changed `-- old` line counts
 
 
 # ---- guard write-place (write_place_why): nothing loose at the runtime or work root
