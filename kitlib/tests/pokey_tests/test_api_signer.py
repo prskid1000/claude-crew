@@ -137,6 +137,37 @@ def test_deployed_takes_env_and_names_mrs_in_its_usage(capsys):
     assert '-Mrs <repo>!<iid>' in e.value.msg and e.value.code == 2
 
 
+def test_deployed_rows_cache_adds_lines_and_survives_a_cut_one(tmp_path, monkeypatch):
+    """A save adds one line with the probe's own new keys; past half of line 1, or after a cut line, the file is written whole."""
+    from pokey.lib import deployed as dp
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    monkeypatch.setattr(dp, 'kit_path', lambda *a, **k: str(tmp_path))
+    f = tmp_path / 'deployed-rows.json'
+    lines = lambda: f.read_bytes().count(b'\n')
+    f.write_text(json.dumps({f'on|{i}': {'at': dp.kit_stamp()} for i in range(40)} | {'row|old': {'at': '2020-01-01T00:00:00Z'}}), encoding='utf-8')   # the old format: no line end
+
+    def save(*keys):
+        p = dp.Probe()
+        for k in keys:
+            p.remember(k, {'v': 1})
+        p.save()
+        return p
+    save('on|a')
+    assert lines() == 1 and 'row|old' not in dp.cached_rows(f)
+    stale = dp.Probe()
+    save('on|b').save()   # a second save with nothing new adds nothing
+    stale.remember('on|c', {})
+    stale.save()
+    assert lines() == 3 and {'on|0', 'on|a', 'on|b', 'on|c'} <= set(dp.cached_rows(f)) and f.read_bytes().splitlines()[-1].count(b'on|') == 1
+    with open(f, 'ab') as fh:
+        fh.write(b'{"on|cut": {"a')
+    assert len(dp.Probe().rcache) == 43
+    save('on|d')
+    assert lines() == 1 and len(dp.cached_rows(f)) == 44
+    save(*(f'on|n{i}' for i in range(40)))
+    assert lines() == 1 and len(dp.cached_rows(f)) == 84
+
+
 def test_send_http_gives_code_0_when_nothing_answers():
     import urllib.request
     from pokey.lib import api

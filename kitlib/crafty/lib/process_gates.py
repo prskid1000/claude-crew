@@ -1,8 +1,8 @@
 """Process gates, step switches, commit env, waits, API budget, deploy words (port of crafty/lib/process_gates.py).
-devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
+devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-829 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-835 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -173,22 +173,23 @@ def supervise_flags_precommit_strict(auto_fix=False):
     return [{'level': 'ACT', 'what': l, 'action': 'the owner installs the tool(s) named; the next health turns strict on (commit.precommitStrict)'}] if l else []
 
 
-def process_gate(gate, payload=None):
-    """Run process gate with payload -> {ok, why, how} respecting steps.dev.gate.<gate> (block | warn | off)."""
+def process_gate(gate, payload=None, mode=None, how=None, builtins=None):
+    """Run process gate with payload -> {ok, why, how} respecting steps.dev.gate.<gate> (block | warn | off). A caller with its own config
+    (devtools.py) passes its mode, its steps.policy.gates.<gate> and its builtins {name: {gate: fn(payload) -> (ok, why)}}."""
     if gate not in ('promote', 'merge', 'finish', 'bugFix', 'mrBody'):
         raise ValueError(f'process gate {gate}: not one of promote, merge, finish, bugFix, mrBody')
-    pol = steps.step_gate(f'steps.dev.gate.{gate}')
+    pol = mode or steps.step_gate(f'steps.dev.gate.{gate}')
     if pol == 'off':
         return {'ok': True, 'why': f'steps.dev.gate.{gate} off', 'how': 'off'}
-    r = _process_gate_run(gate, payload or {})
+    r = _process_gate_run(gate, payload or {}, how, builtins)
     if not r['ok'] and pol == 'warn':
         r.update(ok=True, why=f"WARN (steps.dev.gate.{gate} warn): {r['why']}")
     return r
 
 
-def _process_gate_run(gate, payload):
+def _process_gate_run(gate, payload, how, builtins):
     from _kit import adapters
-    how = str(setting(f'steps.policy.gates.{gate}', '') or '').strip()
+    how = str(setting(f'steps.policy.gates.{gate}', '') if how is None else how).strip()
 
     def res(ok, why):
         return {'ok': bool(ok), 'why': str(why or '').strip(), 'how': how or 'none'}
@@ -196,16 +197,18 @@ def _process_gate_run(gate, payload):
         return res(True, '')
     m = re.match(r'^builtin:([\w-]+)$', how)
     if m:
-        ad = adapters.ADAPTERS.get('process-gate', {}).get(m.group(1))
-        if not (ad and gate in ad):
+        fn = ((adapters.ADAPTERS.get('process-gate', {}) if builtins is None else builtins).get(m.group(1)) or {}).get(gate)
+        if not fn:
             return res(False, f'steps.policy.gates.{gate} = {how}: no such built-in for this gate (built-ins: kitlib/crafty/parity.json process-gate)')
-        r = ad[gate](payload, gate)
+        if builtins is not None:
+            return res(*fn(payload))
+        r = fn(payload, gate)
         return res(r.get('ok'), r.get('why'))
-    from _kit.net import split_command
-    from _kit.proc import run_exe
-    t = list(split_command(how, {}))
-    r = run_exe(t[0], t[1:], timeout=120, stdin=json.dumps({**payload, 'gate': gate}, separators=(',', ':'), default=str))   # param-ok: hang bound
-    return res(r.code == 0, r.out if r.out.strip() or r.code == 0 else f"steps.policy.gates.{gate} hook exit {r.code}: {r.err}")
+    from _kit.proc import run_exe, which
+    t = [a or b or c for a, b, c in re.findall(r'"([^"]*)"|\'([^\']*)\'|(\S+)', how)]   # not split_command: it empties a literal {name}
+    sent = json.dumps({**{k: v for k, v in payload.items() if not callable(v)}, 'gate': gate}, separators=(',', ':'), default=str)
+    r = run_exe(which(t[0]) or t[0], t[1:], timeout=120, stdin=sent)   # param-ok: hang bound
+    return res(r.code == 0, r.out if r.out.strip() or r.code == 0 else f"steps.policy.gates.{gate} hook exit {r.code}: {r.err.strip()[:300]}")
 
 
 def _testing_docs_promote(a, _verb=None):
@@ -227,13 +230,16 @@ with contextlib.suppress(Exception):
 
 
 # ---- process docs: testing docs (process.docs, else vocab.json), bug-run args, QA run gaps
-def process_docs(with_off=False):
-    """Return normalized process.docs list (defaulting to vocab.json docs; required defaults true); with_off: docs a steps.docs switch turns off too."""
+def process_docs(with_off=False, cfg=None):
+    """Return normalized process.docs list (an empty list = none; unset: vocab.json docs; required defaults true); with_off: docs a steps.docs
+    switch turns off too; cfg: a caller's own config."""
     from _kit.config import effective
-    p = (effective() or {}).get('process') or {}
-    d, off = p['docs'] if isinstance(p, dict) and 'docs' in p else (vocab() or {}).get('docs'), steps.off_under('steps.docs.', cfg=effective() or {})
+    cfg = (effective() or {}) if cfg is None else cfg
+    p = cfg.get('process') or {}
+    d, off = p['docs'] if isinstance(p, dict) and 'docs' in p else (vocab() or {}).get('docs'), steps.off_under('steps.docs.', cfg=cfg)
     return [{'key': str(x['key']), 'label': str(x['label']), 'mrLabel': str(x.get('mrLabel') or x['label']),
-             'linkRx': str(x.get('linkRx') or re.escape(str(x['label']))), 'headerRx': str(x.get('headerRx') or ''), 'required': x.get('required') is not False}
+             'linkRx': str(x.get('linkRx') or re.escape(str(x['label']))), 'headerRx': str(x.get('headerRx') or ''), 'required': x.get('required') is not False,
+             'columns': [str(c) for c in x.get('columns') or []], 'urlOnly': bool(x.get('urlOnly'))}
             for x in d or [] if isinstance(x, dict) and x.get('key') and x.get('label') and (with_off or x['key'] not in off)]
 
 

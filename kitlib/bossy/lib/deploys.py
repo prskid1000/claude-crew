@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-282 helpers · L285-339 deploy · L342-500 run · L503-517 health · L520-622 restart · L625-647 moved"""
+Sections: L20-281 helpers · L284-338 deploy · L341-499 run · L502-516 health · L519-621 restart · L624-646 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -89,13 +89,12 @@ def mr_tb_memo():
     """Return memoized MR -> target branch map seeded once from pokey merged-MR cache."""
     global _MR_TB
     if _MR_TB is None:
+        from pokey.lib.deployed import cached_rows
         _MR_TB = {}
-        rc = jsonio.read_json(osp.join(paths.kit_path('cache'), 'deployed-rows.json'))
-        if isinstance(rc, dict):
-            for k, v in rc.items():
-                tb = ((v or {}).get('mr') or {}).get('target_branch') if k.startswith('mr|') else None
-                if tb:
-                    _MR_TB[k[3:]] = tb
+        for k, v in cached_rows(osp.join(paths.kit_path('cache'), 'deployed-rows.json')).items():
+            tb = ((v or {}).get('mr') or {}).get('target_branch') if k.startswith('mr|') else None
+            if tb:
+                _MR_TB[k[3:]] = tb
     return _MR_TB
 
 

@@ -1,13 +1,13 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-134 helpers · L137-225 ask · L228-306 list · L309-384 answer · L387-410 wait · L413-606 record · L609-770 check ·
-  L773-828 verb"""
+Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-604 record · L607-768 check ·
+  L771-826 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, clock, config, decisions, jsonio, locks, log, paths
+from _kit import cli, clock, config, decisions, host, jsonio, locks, log, paths
 from bossy.lib import util
 
 GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'plan', 'other')
@@ -106,9 +106,7 @@ def item_keys(xs, tasks=None):
     for x in (str(v or '').strip() for v in xs or []):
         if not x:
             continue
-        keys.add(x.lower())
-        if re.search(r'!\d+$|/(merge_requests|pulls?|pull-requests)/\d+', x):
-            keys.add(str(util.mr_ref(x)).lower())
+        keys |= {x.lower(), util.mr_ref(x).lower()}
         m = re.search(rx, x) if rx else None
         if m:
             keys.add(str(m.groupdict().get('id') or m.group(0)).lower())
@@ -234,7 +232,7 @@ def _merge_ask_moot(o, state):
     if o.get('gate') not in (None, '', 'merge', 'premerge') or re.search(r'(?i)\bdeploy', f'{q} {labels}') or not re.search(r'(?i)\b(merge|hold)\b', q) \
             or not labels or [x for x in labels if not re.match(r'(?i)\s*(?:[A-Z]\s*:\s*)?(merge|hold|wait|keep|close)\b', x)]:
         return False
-    refs = list(dict.fromkeys(util.mr_ref(m) for m in list(o.get('mrs') or []) + re.findall(r'\S+/(?:merge_requests|pulls?)/\d+|[\w.-]+![0-9]+', str(o.get('item') or ''))))
+    refs = list(dict.fromkeys(util.mr_ref(m) for m in list(o.get('mrs') or []) + re.findall(rf'(?i)\S+/{host.MR_SEG_RX}/\d+|[\w.-]+![0-9]+', str(o.get('item') or ''))))
     return bool(refs) and all(state(r) in ('merged', 'closed') for r in refs)
 
 

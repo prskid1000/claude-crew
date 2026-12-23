@@ -15,6 +15,18 @@ def test_process_gate_reads_steps_policy_gates(monkeypatch):
         config.reload()   # the faked layers never leak into the next test
 
 
+def test_process_gate_takes_a_callers_config():
+    """devtools.py's mode, how and builtins win over the config; a hook gets its arguments as written and no callables on stdin."""
+    import sys
+    from crafty.lib import process_gates as pg
+    own = {'mine': {'finish': lambda p: (False, 'gap')}}
+    assert pg.process_gate('finish', {}, 'block', 'builtin:mine', own) == {'ok': False, 'why': 'gap', 'how': 'builtin:mine'}
+    assert pg.process_gate('finish', {}, 'warn', 'builtin:mine', own)['ok'] and 'no such built-in' in pg.process_gate('merge', {}, 'block', 'builtin:mine', own)['why']
+    hook = f'"{sys.executable}" -c "import sys; print(sys.argv[1], sys.stdin.read()); sys.exit(1)" {{task}}'
+    r = pg.process_gate('merge', {'task': 'T-1', 'cb': print}, 'block', hook, {})
+    assert not r['ok'] and r['why'] == '{task} {"task":"T-1","gate":"merge"}'
+
+
 def test_wait_backoff_takes_a_datetime_end(monkeypatch):
     """wait_backoff takes the end as a datetime or an epoch float; each sleep stays bounded."""
     import datetime, time
