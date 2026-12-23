@@ -494,7 +494,7 @@ def candidates(rows, keep, texts, w):
 
 def replay(kit, n, tier):
     """The impact pick of each of the last n code commits on origin/main, without and with the tier: [(sha, before, after)]."""
-    fl = plugin('flow')
+    fl, im = plugin('flow'), plugin('impact')
     k = fl.load(kit)
     data, texts = fl.page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
     shas = git(kit, 'log', '--first-parent', '--format=%H', f'-{n * 3}', 'origin/main', timeout=kit_param('flow.gitTimeoutSec'))[1].split()
@@ -505,8 +505,8 @@ def replay(kit, n, tier):
             continue
         b, a = set(), set()
         for f in ch:
-            b |= set(fl.pick_areas(kit, data, texts, f, f'{sha}^..{sha}', stable=set(), cover=False)[0])   # hunks of that commit, not up to the worktree
-            a |= set(fl.pick_areas(kit, data, texts, f, f'{sha}^..{sha}', stable=tier)[0])
+            b |= set(im.pick_areas(kit, data, texts, f, f'{sha}^..{sha}', stable=set(), cover=False)[0])   # hunks of that commit, not up to the worktree
+            a |= set(im.pick_areas(kit, data, texts, f, f'{sha}^..{sha}', stable=tier)[0])
         out.append((sha[:10], sorted(b), sorted(a)))
         if len(out) >= n:
             break
@@ -789,16 +789,16 @@ def cmd_policy(flags):
     project = flags.get('--project') if isinstance(flags.get('--project'), str) else 'kit'
     d = osp.abspath(flags['--dir']) if isinstance(flags.get('--dir'), str) else KIT_DIR
     base = flags.get('--base') if isinstance(flags.get('--base'), str) else 'origin/main'
-    p, fl = policy(project), plugin('flow')
-    mb = fl.merge_base(d, base, 'HEAD')
+    p, fl, im = policy(project), plugin('flow'), plugin('impact')
+    mb = im.merge_base(d, base, 'HEAD')
     changed = [f for f in git(d, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, timeout=kit_param('flow.gitTimeoutSec'))[1].split('\n') if f]
     res = {'project': project, 'dir': d, 'on': p['on'], 'policy': p, 'base': base, 'changed': len(changed)}
     m = load_map(project) if osp.normcase(d) == osp.normcase(KIT_DIR) else None
     if osp.normcase(d) == osp.normcase(KIT_DIR):
         k = fl.load(d)
         data, texts = fl.page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
-        res['select'] = {f: fl.pick_areas(d, data, texts, f, mb)[0] for f in changed}
-        res['gap'] = plugin('impact').diff_gap(d, data, texts, changed, mb)
+        res['select'] = {f: im.pick_areas(d, data, texts, f, mb)[0] for f in changed}
+        res['gap'] = im.diff_gap(d, data, texts, changed, mb)
         res['map'] = {'at': m['at'], 'tree': m['tree'], 'pct': round(100 * len(m['units']) / max(1, m['known']), 1)} if m else None
         res['tier'] = stats(d)['tier']
         if m:

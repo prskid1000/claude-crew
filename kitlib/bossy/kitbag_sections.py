@@ -75,7 +75,7 @@ def sec_parts_md(lines):
 # neither dict: lint HEADER-TYPE. Skips say why a map does not help there.
 SEC_GEN = {'.py': ('#', sec_parts_py), '.js': ('//', sec_parts_js), '.mjs': ('//', sec_parts_js), '.md': ('', sec_parts_md)}   # ref-ok: spec module is tracked
 SEC_SKIP = {'.json': 'data, no comments: Grep the key (a registry reader loads one entry)', '.yml': 'CI config under SEC_LINES',
-            '.ini': 'test config under SEC_LINES', '': 'plumbing (LICENSE, dotfiles, .githooks/*): PLUMBING-CAP keeps it short'}
+            '.html': 'page template: html() fills it', '.ini': 'test config under SEC_LINES', '': 'plumbing (LICENSE, dotfiles, .githooks/*): PLUMBING-CAP keeps it short'}
 
 def sec_marks(lines, ext):
     """[(start, end, name)] of a file's parts by its type's parser."""
