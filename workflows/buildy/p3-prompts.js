@@ -94,10 +94,11 @@ disprove in disputes[] (evidence: file:line, a test, a measurement; revy answers
 ${findings.map((f) => `- ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n')}
 Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before you report.`)
 }
-function ciPrompt(r, a) {
- return `STEP: run exactly this Bash command${STEP_BG(true)} and return its JSON output (fields done, findings) as printed. Nothing else.${STEP_OWN}${PATHS}
-CLAUDE_AGENT='ci-${a.id}' python -X utf8 ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -Findings
-Repeat while "done": false (3 runs at most); return the last JSON.`
+// pre { name, cmd, lead? }: the item's mechanical part just before the wait, same step; its PART line names it and its exit; a rerun is a no-op
+function ciPrompt(r, a, pre) {
+ return `STEP: ${pre && pre.lead ? `first ${pre.lead}\nThen run` : 'run'} exactly this Bash command${STEP_BG(true)} and return its JSON output (fields done, findings) as printed${pre ? '; output = every line up to the PART line (included), ok=true when that line ends exit 0' : ''}. Nothing else.${STEP_OWN}${PATHS}
+${pre ? `${pre.cmd} 2>&1; echo "PART ${pre.name} exit $?"; ` : ''}CLAUDE_AGENT='ci-${a.id}' python -X utf8 ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -Findings
+Repeat ${pre ? 'only the part from CLAUDE_AGENT= on ' : ''}while "done": false (3 runs at most); return the last JSON.`
 }
 // ---- ship-prompt: merge order and holds
 const isHeld = (m) => HOLD.includes('*') || repoNames(m).some((n) => HOLD.includes(n))   // CONFIG holdMerge: the repos process_gates.merge_held holds

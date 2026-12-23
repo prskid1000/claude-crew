@@ -1,5 +1,5 @@
 """Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line; workflows/learny.js phases (tidy.js, its old name, too);
-workflows/buildy.js on stubs (node_js): unfilled ids, debate turns, decide waits, noneIds / mergeHeld / ruleWaiver, the args file, the person gate's bare option.
+workflows/buildy.js on stubs (node_js): unfilled ids, debate turns, decide waits, noneIds / mergeHeld / ruleWaiver, the args file, the person gate's bare option, folded CI steps.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
 import os.path as osp
@@ -238,6 +238,96 @@ def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt go
                        {'record-args': rec, 'build:a': done, 'release:a': STEP, 'learn': {'signals': 0}, 'budget': {'ok': True, 'output': 'release: FAILED (boom)\n{"spent": 1}'}})
     end = [c['prompt'] for c in bad['calls'] if c['label'] == 'budget'][-1]   # the end release rides in the budget step; its failure still warns
     assert end.index("release -Agent 'devy-a'") < end.index('budget -Run') and any('WARNING release of a failed (release: FAILED (boom))' in l for l in bad['logs']), (end, bad['logs'])
+
+
+# ---- buildy.js folded steps: the build's lease release (ridesCi, relWarn) and the Follow-ups (followUpPart) ride in the area's CI step
+# (ciGate, ciPrompt's PART line); the whole run executes them on canned steps
+def built(n, **k):
+    return {'mrs': [{'url': f'https://h/g/api/-/merge_requests/{n}', 'repo': 'api', 'merged': False}], 'worktrees': [f'/w{n}'], 'done': ['T-1'], 'testerGuide': 'n/a: x', 'summary': 's',
+            'localTest': {'status': 'PASS', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}, **{x: [] for x in ('deferred', 'needsDecision', 'needsLiveCheck', 'seed', 'foreignHooks', 'specRules', 'assumptions')}, **k}
+
+
+def merged(n):
+    r = built(n)
+    return {**r, 'mrs': [{**r['mrs'][0], 'merged': True, 'mergeState': 'MERGED'}]}
+
+
+def ci(part='release', code=0, out='devy-a: no lease held', findings=()):
+    return {'done': True, 'findings': list(findings), 'ok': code == 0, 'output': f'{out}\nPART {part} exit {code}'}
+
+
+def buildy(replies, areas='a', config=None, tmp=None, **args):
+    """One buildy run over areas (their MR numbers: a 1, b 2); replies override the clean ones -> (run_workflow's result, its step labels)."""
+    lines = ['CONFIG ' + json.dumps(config or {}), 'BUDGET {"cap": 0, "estimate": 0, "stopAt": 0.8}']
+    base = {'record-args': {'ok': True, 'output': '\n'.join(['RECORDED buildy-b', *lines, f'SUM {fnv(chr(10).join(lines))}'])}, 'steps-reload': STEP, 'learn': {'signals': 0},
+            'budget': {'ok': True, 'output': 'devy-a: no lease held\n{"spent": 1}'}, 'deploy-batch': {'ok': True, 'output': '[]'}}
+    for x in areas:
+        n = 'ab'.index(x) + 1
+        base.update({f'build:{x}': built(n), f'review:{x}': {'findings': []}, f'ci:{x}': ci(out=f'devy-{x}: no lease held'), f'ship:{x}': merged(n), f'track:{x}': STEP, f'release:{x}': [STEP] * 3})
+    out = run_workflow(str(tmp or 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'phases': False, 'agents': [{'id': x, 'items': 'T-1'} for x in areas], **args}, {**base, **replies})
+    return out, [c['label'] for c in out['calls']]
+
+
+def step(out, label, n=0):
+    return [c for c in out['calls'] if c['label'] == label][n]
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('areas', ['ab', 'ba'])
+def test_buildy_release_rides_in_each_areas_ci_step(areas):
+    out, labels = buildy({}, areas)
+    assert 'error' not in out and 'missing' not in out and not any('WARNING' in x for x in out['logs']), out
+    assert not [x for x in labels if x.startswith('release:')] and sorted(x for x in labels if x[:3] in ('ci:', 'tra', 'shi')) == ['ci:a', 'ci:b', 'ship:a', 'ship:b', 'track:a', 'track:b'], labels
+    for x in 'ab':
+        p = step(out, f'ci:{x}')['prompt']
+        assert p.index(f"release -Agent 'devy-{x}'") < p.index('echo "PART release exit $?"; CLAUDE_AGENT=') < p.index('pipes -Mrs') and 'Repeat only the part from CLAUDE_AGENT= on' in p, p
+    assert labels.index(f'review:{areas[1]}') < labels.index(f'ship:{areas[0]}'), labels   # neither area waits for the other
+
+
+RED = {'mr': 'https://h/g/api/-/merge_requests/1', 'file': 'CI job unit', 'severity': 'blocking', 'problem': 'red', 'fix': 'f'}
+
+
+@pytest.mark.real
+def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
+    out, labels = buildy({'ci:a': ci(code=1, out='devy-a slot: FAILED x\ndevy-a2: no lease held')})   # the release part fails: named, the green pipelines still ship
+    assert any('WARNING release of a failed (devy-a slot: FAILED x' in x for x in out['logs']) and 'ship:a' in labels and 'release:a' not in labels, out['logs']
+    out, labels = buildy({'ci:a': [ci(findings=[RED]), {'done': True, 'findings': []}], 'fix:a': built(1)})   # the CI part fails: a fix round, no release warning; the next CI step has no part
+    assert not any('WARNING release' in x for x in out['logs']) and labels.index('ci:a') < labels.index('fix:a') < labels.index('release:a') < labels.index('ship:a'), labels
+    assert 'PART ' not in step(out, 'ci:a', 1)['prompt'] and 'ok' not in step(out, 'ci:a', 1)['schema']['properties'], out
+    src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()
+    (tmp_path / 'buildy.js').write_text(f'const setTimeout = (ok) => ok()\n{src}\n', encoding='utf-8')   # no 20 s back-off
+    out, labels = buildy({'ci:a': [None], 'ci:a@redo': ci()}, tmp=tmp_path / 'buildy.js')   # no answer: the step reruns whole (a second release frees nothing)
+    assert 'ci:a@redo' in labels and 'release:a' not in labels and not any('WARNING release' in x for x in out['logs']), labels
+    out, labels = buildy({'ci:a': [None], 'ci:a@redo': [None], 'ci:a@redo2': [None]}, tmp=tmp_path / 'buildy.js')   # never an answer: the release runs alone
+    assert labels.index('ci:a@redo2') < labels.index('release:a') < labels.index('ship:a') and any('WARNING CI gate' in x for x in out['logs']), labels
+    off, person = [{'steps': {'_': s, 'by': {}}} for s in ({'steps.dev.ci': 'off'}, {'steps.dev.localPerson': 'on'})]
+    for cfg in (off, person):   # no CI step, or a person's wait before it: released at the build's end
+        out, labels = buildy({}, config=cfg)
+        assert labels[labels.index('build:a') + 1] == 'release:a', labels
+    ln = json.dumps(off['steps'])   # the reload switches CI off after the build
+    out, labels = buildy({'steps-reload': {'ok': True, 'output': f'STEPS {ln}\nSUM {fnv(ln)}'}})
+    assert labels[labels.index('steps-reload') + 1] == 'release:a' and 'ci:a' not in labels, labels
+    for rep in ({'needsDecision': [{'item': 'T-1', 'decisionId': 'dec-1', 'question': 'q'}]}, {'localTest': {'status': 'BLOCKED', 'blockedKind': 'remote', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}}):
+        out, labels = buildy({'build:a': built(1, **rep)})   # an owner wait or a held merge follows: the leases never wait for it
+        assert labels[labels.index('build:a') + 1] == 'release:a', labels
+    out, labels = buildy({'ci:a': {'done': True, 'findings': []}}, mode='resume', resume={'a': {'skip': ['build'], 'mrs': built(1)['mrs']}})   # resumed past the build: nothing owed, nothing released twice
+    assert 'PART ' not in step(out, 'ci:a')['prompt'] and 'release:a' not in labels and 'ship:a' in labels, labels
+
+
+@pytest.mark.real
+def test_buildy_follow_ups_ride_in_the_ci_step_after_a_fix_round():
+    soft = {'mr': RED['mr'], 'file': 'a.js', 'severity': 'should-fix', 'problem': 'name', 'fix': 'rename'}
+    fixed = {'review:a': [{'findings': [{**RED, 'file': 'b.js'}, soft]}, {'findings': []}], 'fix:a': built(1)}
+    out, labels = buildy({**fixed, 'ci:a': [ci(), ci('followups', out='followups u: 1 added')]})
+    p = step(out, 'ci:a', 1)['prompt']
+    assert 'followups:a' not in labels and p.index('<<<JSON') < p.index('devtools.py followups /ws') < p.index('echo "PART followups exit $?"') < p.index('pipes -Mrs'), labels
+    assert out['result']['followUps'] == [{'agent': 'a', **soft}] and 'ship:a' in labels, out['result']['followUps']
+    out, labels = buildy({**fixed, 'ci:a': [ci(), ci('followups', 1, 'followups: u not updated')]})   # its failure is named; the pipelines still count
+    assert any('WARNING Follow-ups not written (followups: u not updated' in x for x in out['logs']) and out['result']['followUps'][0]['written'] is False and 'ship:a' in labels, out['logs']
+    out, labels = buildy({**fixed, 'ci:a': [ci(), ci('followups', findings=[RED])]})   # red pipelines: written, not shipped
+    assert 'written' not in out['result']['followUps'][0] and 'ship:a' not in labels and RED in out['result']['openFindings'], out['result']
+    out, labels = buildy({**fixed, 'followups:a': STEP}, config={'steps': {'_': {'steps.dev.ci': 'off'}, 'by': {}}})   # no CI step: alone, as before
+    assert 'followups:a' in labels and 'ci:a' not in labels and 'written' not in out['result']['followUps'][0], labels
 
 
 # ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)

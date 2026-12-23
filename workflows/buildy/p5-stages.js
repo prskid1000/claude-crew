@@ -27,7 +27,7 @@ const results = await pipeline(
   let o = await localLoop(a, r, stepOf('steps.dev.localRounds', a, 1), 'Build')
   if (phaseNext(o)) { if (holdsMerge(o.localTest, a, o)) await ruleWaiver(o.localTest, a, o); o = { ...(await phase(o, PH.ship + (holdsMerge(o.localTest, a, o) ? PH.held : ''), 'docs', pick('docs'))), localTest: o.localTest } }
   return dbt ? debated(o, a.debate.item, await dbt, a.debate.question) : o
-  })
+  }, true)
  }),
  // Decide
  (r, a) => settleOnThrow(a, async () => {
@@ -98,6 +98,7 @@ const results = await pipeline(
   }
   if (!r.mrs.length) return cf()
   await reloadSteps()
+  if (OWED.has(a.id) && !ridesCi(a, r)) { OWED.delete(a.id); await releaseAll(a.id, 'Review') }   // the reloaded steps took the CI step away or put a person before it
   // steps.dev.ci before-review: a CI fix round + local loop first, revy reviews green code
   if (stepOf('steps.dev.ci', a) === 'before-review' && stepOn('steps.dev.ciFixRounds', a, 2) && (c0 = await ciGate(a, r)).length) {
    if (!(await gate('Fix'))) return halt(cf())
@@ -148,8 +149,11 @@ const results = await pipeline(
     open = await settle(r4, open)
     if ((lh = await loop2(x.report, r4, 'Fix round 2'))) return held({ blocked: lh })
    }
-   if (soft.length) x = { ...x, followUps: await followUps(a, x.report, soft) }
-   const failures = await ciGate(a, x.report)
+   // Follow-ups, then the pipelines: one step (steps.dev.ci off: Follow-ups alone)
+   const fp = soft.length && ciOn(a) ? followUpPart(a, x.report, soft) : null
+   if (soft.length && !fp) x = { ...x, followUps: await followUps(a, x.report, soft) }
+   const failures = await ciGate(a, x.report, fp && fp.cmd ? fp : undefined)
+   if (fp) x = { ...x, followUps: fp.out }
    if (failures.length) { say(a, `pipelines still failing after the fix round - left open`); return { ...x, fixed: false, findings: [...x.findings, ...failures] } }
   } else if (sf.length) x = { ...x, followUps: await followUps(a, r, sf) }
   // steps.dev.reviewPerson: a person reviews the MRs after the agent review, before merge
