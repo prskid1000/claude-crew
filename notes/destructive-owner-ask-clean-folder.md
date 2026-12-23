@@ -3,7 +3,7 @@ id: destructive-owner-ask-clean-folder
 kind: lesson
 load: cue
 roles: [bossy]
-cues: [board msg|bossy\.py (pause|cleanup), !\brm\s+-\w*r|Remove-Item\b.*-Recurse|git reset --hard]
+cues: [board msg|bossy\.py (pause|cleanup), !\brm\s+(-\S+\s+)*(-\w*r|--recursive)|\b(Remove-Item|ri)\b.*\s-r|git reset --hard]
 source: migrated:LESSONS.md
 created: 2026-11-13
 updated: 2026-12-23

@@ -536,8 +536,8 @@ def test_cue_rule_survives_the_caps(kit_env, monkeypatch):
     notes = _cue_notes()
     monkeypatch.setattr(notes, 'INJECT_CAP', 1)
     assert notes.save('never kill by name', ['devy'], load='cue', cues=['!git push|x\\.py kill'], nid='plain', level='user', new=True)[0] == 0
-    for cmd in ('git -C "D:/a b" push', '"D:/k/x.py" kill'):   # other spellings of the command
-        assert notes.inject_cue(cmd, 's7-' + cmd[:2].strip('"'), 'devy')[1], cmd   # an unprotected ! note: no cap drops it either
+    for i, cmd in enumerate(('git -C "D:/a b" push', 'git.exe --no-pager push', '"D:/k/x.py" kill')):   # other spellings of the command
+        assert notes.inject_cue(cmd, f's7-c{i}', 'devy')[1], cmd   # an unprotected ! note: no cap drops it either
     assert '[hard]' in notes.inject_cue('mycli env list', 's7-a', 'devy')[0] and notes.inject_cue('stack check', 's7-a', 'devy')[0] == ''   # owner words: never cut
 
 
@@ -550,7 +550,8 @@ def test_task_cue_reads_the_prompt_then_each_call(kit_env, tmp_path, monkeypatch
     def call(agent, prompt, **j):
         tf = tmp_path / 's8' / 'subagents' / f'agent-{agent}.jsonl'
         tf.parent.mkdir(parents=True, exist_ok=True)
-        tf.write_text(json.dumps({'type': 'user', 'message': {'content': prompt}}, separators=(',', ':')) + '\n', encoding='utf-8')
+        rows = [{'type': 'user', 'message': {'content': x}} for x in ('the harness text', prompt)]   # a workflow agent's task is its second row
+        tf.write_text(''.join(json.dumps(x, separators=(',', ':')) + '\n' for x in rows), encoding='utf-8')
         out = []
         ctx_hook.check(dict(j, session_id='s8', agent_id=agent, agent_type='devy', transcript_path=str(tmp_path / 's8.jsonl')), out)
         return '\n'.join(out)
@@ -558,6 +559,8 @@ def test_task_cue_reads_the_prompt_then_each_call(kit_env, tmp_path, monkeypatch
     assert '[topic]' not in call('a', 'Build ABC-77', tool_input={'command': 'board join'})
     assert '[topic]' not in call('b', 'Build it', tool_input={'command': 'git grep x'}, tool_response='abc-77')   # code output is no task
     assert '[topic]' in call('b', 'Build it', tool_input={'file_path': 'D:/k/.state/brief.md'}, tool_response='the tenant onboarding work')
+    for i, cmd in enumerate(('python "D:/k/crafty.py" tracker view x', 'sed -n 1,80p D:/k/.state/wave-brief.md')):
+        assert '[topic]' in call(f'c{i}', 'Build it', tool_input={'command': cmd}, tool_response='abc-77'), cmd
     notes.reset_seen('s8-a')   # a compaction: the prompt counts again
     assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'ls'})
 
