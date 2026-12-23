@@ -328,6 +328,7 @@ def test_lifecycle_pick(kitbag):
 # ---- the board property, "changed" (owner 2026-12-10: a person's change only; the kit's own learner and setup writes are no change), secrets
 def test_board_and_person_changed(monkeypatch, tmp_path, kitbag):
     st = kitbag.plugin('settings')
+    assert [bool(st.check_value(k, v, layer='user')) for k, v in (('kitTests.slots', 'auto'), ('kitTests.slots', 8), ('kitTests.slots', 1), ('kitTests.stableRuns', 'auto'))] == [False, False, True, True]
     assert 'a secret' in st.check_value('steps.custom.dbPassword', 'x') and not st.is_secret('steps.dev.precheck.SECRET', {'origin': 'step'})   # a step map's child names its secret
     log = tmp_path / 'params-changes.jsonl'
     log.write_text(''.join(json.dumps({'key': k, 'who': w}) + '\n' for k, w in (('a', 'cli'), ('a', 'learner'), ('b', 'cli'), ('b', 'setup'))))

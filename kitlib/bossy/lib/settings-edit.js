@@ -1,5 +1,5 @@
 // settings-edit.js: the dashboard Settings edit page JS (settings_edit.edit_js strips these comment lines).
-// Sections: L3-73 page
+// Sections: L3-74 page
 // ---- page: the Settings edit core (kcSetCore) and its controls
 function kcSetCore(env){var w=env.win,X=env.data,te=new TextEncoder();
 function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
@@ -20,6 +20,7 @@ function ctl(r,v){var c=r.ct;
  if(c==='segmented')return '<span class=sseg role=radiogroup aria-label="'+E(r.k)+'">'+r.m.map(function(m){return '<button type=button role=radio aria-checked='+(J(m)===J(v))+' data-sa=seg data-m="'+E(J(m))+'">'+E(m)+'</button>'}).join('')+'</span>';
  if(c==='dropdown')return '<select class=sf aria-label="'+E(r.k)+'">'+r.m.map(function(m){return '<option value="'+E(J(m))+'"'+(J(m)===J(v)?' selected':'')+'>'+E(m)+'</option>'}).join('')+'</select>';
  if(c==='duration')return '<input class="sf sn" type=number step=any min=0 value="'+E(v)+'" aria-label="'+E(r.k)+'"><select class=sf data-u="'+E(r.u)+'" data-p="'+E(r.u)+'" aria-label="unit">'+Object.keys(DUR).map(function(u){return '<option'+(u===r.u?' selected':'')+'>'+u+'</option>'}).join('')+'</select>';
+ if(r.d==='auto'&&c==='number')return '<input class="sf sn" value="'+E(v)+'" placeholder="auto or a number" aria-label="'+E(r.k)+'"><span class=su>'+E(r.u||'')+'</span>';
  if(c==='number'||c==='port'||c==='slider')return '<input class="sf sn" type=number step='+(c==='port'?1:'any')+(r.mn!=null?' min='+r.mn:'')+(r.mx!=null?' max='+r.mx:'')+' value="'+E(v)+'" aria-label="'+E(r.k)+'"><span class=su>'+E(r.u||'')+(r.mn!=null||r.mx!=null?' '+(r.mn!=null?r.mn:'')+'..'+(r.mx!=null?r.mx:''):'')+'</span>';
  if(c==='chips'||c==='order')return '<span class=schs>'+(v||[]).map(chip).join('')+'<input class="sf sadd" placeholder="add, Enter" aria-label="add to '+E(r.k)+'"></span>';
  if(c==='text'||c==='path'||c==='url'||c==='template')return '<input class="sf sw" value="'+E(v)+'" aria-label="'+E(r.k)+'">';
@@ -29,7 +30,7 @@ function read(r,c){var i=c.querySelector('input,textarea,select'),t=r.ct;
  if(t==='segmented'){var s=c.querySelector('[aria-checked=true]');return s?JSON.parse(s.dataset.m):null}
  if(t==='dropdown')return JSON.parse(i.value);
  if(t==='duration'){if(i.value==='')return null;var u=c.querySelector('select');return Math.round(Number(i.value)*DUR[u.value]/DUR[u.dataset.u]*1000)/1000}
- if(t==='number'||t==='port'||t==='slider')return i.value===''?null:Number(i.value);
+ if(t==='number'||t==='port'||t==='slider'){var n=i.value.trim();return n===''?null:n===r.d?n:Number(n)}
  if(t==='chips'||t==='order')return [].map.call(c.querySelectorAll('[data-v]'),function(x){return JSON.parse(x.dataset.v)});
  if(t==='text'||t==='path'||t==='url'||t==='template')return i.value;
  return JSON.parse(i.value)}

@@ -589,12 +589,20 @@ W = lambda pid, agent: {'kind': 'agent', 'pid': pid, 'agent': agent, 'at': f'202
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], []),   # the agent holding the fewest, not the oldest run
     ({'kind': 'agent', 'pid': 2, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], [1]),
     ({'kind': 'agent', 'pid': 2, 'want': 5}, {1: {'agent': 'c'}}, [{**W(1, 'w'), 'kind': 'wide'}, W(2, 'b')], []),   # nobody passes a wide run whose turn it is
+    ({'kind': 'agent', 'pid': 2, 'want': 5}, {}, [{'kind': 'agent', 'pid': 1, 'want': 5}, W(2, 'b')], []),   # an older checkout's run (no agent) first: nobody passes it
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [W(1, 'a'), {'kind': 'agent', 'pid': 2, 'want': 5}], [1, 2]),   # behind: no slot waits for it
+    ({'kind': 'train', 'pid': 9, 'want': 3}, {i: {'kind': 'agent'} for i in (1, 2, 3)}, [{'kind': 'train', 'pid': 9}], [4]),   # a set number under the held slots
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {1: {'agent': 'c'}, 2: {'agent': 'c'}, 3: {'agent': 'd'}}, [W(1, 'a')], []),   # more held than the count: none
     ({'kind': 'train', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}, 2: {'kind': 'agent'}}, [{'kind': 'hold', 'pid': 9}, {'kind': 'train', 'pid': 1}], [3]),
 ])
 def test_test_slot_grant_order(me, live, waiting, want):
     from _kit import test_slots
     assert test_slots._grant(me, live, waiting, 3) == want
+
+
+def test_agent_runs_leave_the_slot_number_an_older_train_looks_for():
+    from _kit import test_slots
+    assert test_slots._grant({'kind': 'agent', 'pid': 1, 'want': 8}, {}, [{**W(1, 'a'), 'want': 8}], 8) == [1, 2, 3, 4, 6, 7, 8]
 
 
 def _load(cpu, at=1000.0, free=30.0):
@@ -613,6 +621,7 @@ def _held(n):
     ({}, None, 0, (5, False)),   # unreadable
     ({'n': 8, 'grow': True}, None, 7, (8, False)),   # unreadable: the train's slot stays kept
     ({'n': 4, 'grow': True, 'at': 900.0}, _load(40), 3, (5, True)),   # room: one more, not all that fits
+    ({'n': 5, 'grow': True, 'at': 900.0}, _load(40), 3, (5, True)),   # the last new slot is still free
     ({'n': 4, 'grow': True, 'at': 980.0}, _load(40), 3, (4, True)),   # the last one's load has not shown yet
     ({'n': 4, 'grow': True, 'at': 1002.0}, _load(40), 3, (4, True)),   # granted while this run was sampling
     ({'n': 4, 'grow': True, 'at': 90000.0}, _load(40), 3, (5, True)),   # the clock was set back

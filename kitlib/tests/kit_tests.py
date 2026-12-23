@@ -695,8 +695,12 @@ def run_chunks(areas, o, out, runner=None):
     n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
     flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail), ('--no-reuse', o.no_reuse)) if on] + (['--agent', o.agent] if getattr(o, 'agent', '') else [])
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
-    first, smoked, red, smoke_red = 0, False, [], []
+    first, smoked, red, smoke_red, tree = 0, False, [], [], work_tree()[0]
     for i, chunk in enumerate(chunks, 1):
+        if i > 1 and work_tree()[0] != tree:   # a red chunk hides its TREE-MOVED (exit 1); the pick's smokes ran on the first tree only
+            out(f'stopped: the working files changed since chunk 1; not run: {",".join(a for c in chunks[i - 1:] for a in c)}')
+            first = first or 5
+            break
         out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
         seen = []
         smoke = '' if smoked else ','.join(areas)   # the pick's real smokes once (each chunk ran them: 54-69 s kit copies twice)
@@ -869,7 +873,7 @@ def _run(argv, out):
     cov = cov_start(kind, rt, out)
     env = {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), RUN_ENV: run_mark(os.getpid(), pid_start(os.getpid())), 'KIT_TESTS_DONE': osp.join(rt, 'done.txt'), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
     saves.change(drop=areas)   # a pass never stands while its area runs again
-    saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, smoke_areas([i for ids in smokes.values() for i in ids], areas, have), cov if wide_cov else None)
+    saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, [*smoke_areas([i for ids in smokes.values() for i in ids], areas, have), *o.smoke_red.split(',')], cov if wide_cov else None)
     try:
         proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
     finally:

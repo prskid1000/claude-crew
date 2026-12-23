@@ -14,7 +14,7 @@ memory; a pool in use one more slot, then none until that one's load shows (SETT
 keep-free memory, open again under CPU_START: while closed no new slot and a freed one stays free; a running test is never stopped.
 Never under 2 nor over maximum(); CPU or memory unreadable: AUTO_N.
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L35-121 pool · L124-289 lease · L292-367 show and prune"""
+Sections: L35-121 pool · L124-294 lease · L297-372 show and prune"""
 import collections, contextlib, json, os, re, time
 import os.path as osp
 
@@ -87,7 +87,7 @@ def _auto(st, s, live, most):
     n, at = st.get('n') or AUTO_N, st.get('at') or 0
     if not live:   # no load of ours to wait for
         n = top
-    elif n < top and not -600 < s['at'] - at < SETTLE_S:   # sampled after the last new slot's load showed (over 10 min ahead: the clock was set back)
+    elif n < top and n <= agents + 1 and not -600 < s['at'] - at < SETTLE_S:   # the last one is taken and its load was there to sample (over 10 min ahead: the clock was set back)
         n, at = n + 1, time.time()
     return {**st, 'n': max(2, agents + 1, min(n, top)), 'grow': is_open, 'at': at, 'cpu': round(s['cpu']), 'freeGB': s['freeGB']}
 
@@ -191,16 +191,21 @@ def _queue(rt):
 
 def _grant(me, live, waiting, n):
     """The slots `me` may take now under the order (header), [] = wait."""
-    free = lambda k: [i for i in range(1, n + len(live) + 1) if i not in live][:max(0, k)]   # auto: a held slot's number may be over n
+    keep = 0 if me['kind'] == 'train' else AUTO_N   # an older checkout's train looks at 1..5 only: that number stays free for it
+    free = lambda k: [i for i in range(1, n + len(live) + 2) if i not in live and i != keep][:max(0, k)]   # auto: a held slot's number may be over n
     trains = [w for w in waiting if w['kind'] in ('train', 'hold')]
     if me['kind'] == 'train':
+        n = max(n, 1 + sum(1 for o in live.values() if o.get('kind') != 'train'))   # a set number under the held slots: its slot stays
         mine = [w for w in trains if w['kind'] == 'train']
         return free(min(me['want'], n - len(live))) if mine and mine[0]['pid'] == me['pid'] else []
     if trains or any(o.get('kind') == 'train' for o in live.values()):
         return []
+    runs = [w for w in waiting if w['kind'] in ('agent', 'wide')]   # oldest first (_queue)
+    if runs and 'agent' not in runs[0]:   # an older checkout's run: it goes by age under its fixed 5; nobody passes it
+        return []
     hold, got = collections.Counter(o.get('agent') for o in live.values()), collections.Counter()
     turn = lambda w: (hold[w.get('agent')], str(w.get('at')), w['pid'])
-    order = sorted((w for w in waiting if w['kind'] in ('agent', 'wide')), key=turn)
+    order = sorted((w for w in runs if 'agent' in w), key=turn)   # an older checkout's run further back: no slot waits for it
     wide = next((i for i, w in enumerate(order) if w['kind'] == 'wide'), len(order))
     if order and wide == 0:   # its turn: it runs alone, nobody passes it
         return free(min(me['want'], n - 1)) if order[0]['pid'] == me['pid'] and not live else []
