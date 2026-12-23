@@ -9,7 +9,7 @@ write_supervise_html hands the data to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library).
 Sections: L25-144 helpers · L147-178 land · L181-193 reap · L196-285 builds · L288-354 shared · L357-664 page · L667-706 lines ·
-  L709-748 origin · L751-785 moved
+  L709-748 origin · L751-781 moved
 """
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
@@ -765,11 +765,7 @@ _MOVED = {
         '_SCRATCH_TREE', '_cn', 'agent_builds', 'cleanup_agent_dirs', 'cleanup_locks', 'cleanup_resources',
         'cleanup_task_files', 'release_agent', 'scratch_trees', 'stop_agent_builds', 'supervise_flags_scratch'
     ),
-    'bossy.lib.pause': (
-        '_board', '_stop_claim', '_stop_signals', 'close_finished_runs', 'close_stale_pauses', 'complete_pause',
-        'journal_finished', 'pause_count', 'pause_holds_for', 'pause_job', 'pause_line', 'pause_open', 'pause_safe',
-        'pause_stopped', 'show_pause', 'start_pause', 'stop_learn', 'update_self_holder'
-    ),
+    'bossy.lib.stop': ('_stop_claim', '_stop_signals', 'close_finished_runs', 'journal_finished', 'stop_learn', 'update_self_holder'),
     'bossy.lib.dash_page': (
         'board_shown', 'coord_day_row', 'format_supervise_html', '_l', 'merge_folds', 'PAGE_CSS', 'page_helpers',
         'PAGE_JS', 'PageHelpers', '_run_pages', '_settings_html', 'signals_per_day', '_SUB_FOLD', '_sx_call'

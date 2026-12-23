@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-72 slots · L75-128 worktrees · L131-450 lanes · L453-661 names · L664-757 helpers ·
-  L760-1216 branches · L1219-1249 sweep · L1252-1335 pool · L1338-1391 progress · L1394-1409 moved
+  L760-1219 branches · L1222-1252 sweep · L1255-1338 pool · L1341-1394 progress · L1397-1412 moved
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -815,7 +815,10 @@ def sync_generated(d, t, head0, mrs=''):
     br = g(d, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
     pushed = ''
     if not git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}').code and br != t and own:
-        g(d, 'push', '-q', '--force-with-lease', 'origin', f'HEAD:refs/heads/{br}')
+        from _kit import stops
+        r = stops.push(d, '-q', '--force-with-lease', 'origin', f'HEAD:refs/heads/{br}', branch=br)
+        if r.code:
+            raise WtError(f'push {br} failed: {(r.err or r.out).strip()[-300:]}')
         pushed = f'; pushed {br}: run devtools.py merge again'
     return f"regenerated {', '.join(taken)} (target's copy + {len(runs)} command(s)" + ('' if mr else ', no MR yet: {mr} commands skipped') + f'){pushed}'
 

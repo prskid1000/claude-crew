@@ -72,6 +72,8 @@ def test_write_safe_flushes_each_file_before_and_after_its_rename(tmp_path, monk
     monkeypatch.setattr(jsonio.os, 'replace', lambda a, b: (seen.append(osp.basename(b)), rep(a, b))[1])
     jsonio.write_safe(f, {'v': 2})
     assert seen == ['sync', 'r.json.bak', 'sync', 'sync', 'r.json', 'sync']
+    n = int(os.environ['GIT_CONFIG_COUNT'])   # git's own commits too: set for every kit process and its children
+    assert {os.environ[f'GIT_CONFIG_KEY_{i}']: os.environ[f'GIT_CONFIG_VALUE_{i}'] for i in range(n)}['core.fsync'] == 'committed,reference'
 
 
 def test_read_safe_never_calls_damage_a_first_start(tmp_path, monkeypatch):
@@ -198,8 +200,28 @@ def test_no_two_open_units_with_the_same_work(units, tmp_path):
     with pytest.raises(work.Held, match='B.web'), work.change(k) as rec:
         rec.pop('done')
     work.join_unit(work.reserve_unit('C.jsonio', place={'mrs': ['c!1']}), 'a3', 's')   # '.json' inside a unit's name
-    with pytest.raises(work.Held, match='C.jsonio'):
-        work.reserve_unit('D.web', place={'mrs': ['c!1']})
+    for form in ('c!1', 'C!1', 'https://gitlab.com/c/-/merge_requests/1'):   # one MR, however it is written
+        with pytest.raises(work.Held, match='C.jsonio'):
+            work.reserve_unit('D.web', place={'mrs': [form]})
+    k5 = work.join_unit(work.reserve_unit('E.web', tasks=['E'], area='web'), 'a5', 's')[1]
+    for ch in (lambda r: r.update(done='now'), lambda r: r.pop('done')):   # closed, then opened again: the copy still says done
+        with work.change(k5) as rec:
+            ch(rec)
+    open(work.unit_file('E.web'), 'wb').write(b'\0')
+    assert work.read('E.web')['restored'] and not work.read('E.web').get('done')
+    with pytest.raises(work.Held, match='E.web'):
+        work.reserve_unit('F.web', tasks=['E'], area='web')
+
+
+def test_a_claim_on_the_disk_stands_when_its_write_reports_an_error(units, monkeypatch):
+    save = work._save
+    monkeypatch.setattr(work, '_save', lambda rec, was=None: (save(rec, was), (_ for _ in ()).throw(OSError('dir flush')))[0])   # after the rename
+    k = work.reserve_unit('T1.web')
+    monkeypatch.setattr(work, '_save', lambda rec, was=None: (_ for _ in ()).throw(OSError('disk full')))   # before it
+    with pytest.raises(OSError, match='disk full'):
+        work.reserve_unit('T2.web')
+    monkeypatch.setattr(work, '_save', save)
+    assert work.join_unit(k, 'a1', 's')[1] == k and not work.read('T2.web')
 
 
 def test_record_cap_folds_finished_parts_only(units):
@@ -219,7 +241,7 @@ def test_record_cap_folds_finished_parts_only(units):
     assert os.stat(work.unit_file('T1.web')).st_mtime_ns == was   # nothing changed: no write
 
 
-def test_place_reads_the_record_first_then_todays_files(units, tmp_path):
+def test_place_reads_the_record_first_then_todays_files(units, tmp_path, monkeypatch):
     d = str(tmp_path)
     old = {'agent': 'devy-1', 'run': 'r', 'next': 'review', 'steps': [{'step': 'commit', 'dir': d}, {'step': 'mr', 'evidence': 'web!3', 'dir': d}]}
     for f, body in ((checkpoint_file('devy-1', 'r', write=True), old), (osp.join(kit_path('board', create=True), 'x.json'), {'agent': 'devy-1', 'run': 'r', 'beat': '2', 'handoffBrief': 'b.md'})):
@@ -235,5 +257,12 @@ def test_place_reads_the_record_first_then_todays_files(units, tmp_path):
     work.join_unit(work.reserve_unit('T1.web/review:code'), 'b1', 's', name='revy-1')   # a review has no place in the unit
     assert work.place_of('revy-1') == {'unit': 'T1.web', 'step': '', 'next': '', 'worktrees': [], 'mrs': ['web!4'], 'handoff': ''}
     with work.change(k) as rec:
-        rec['claims']['work']['state'] = 'ended'
+        rec['parts'].append({'part': 'a.py', 'role': 'review:code'})   # a review's part is not where the work stands
+    assert work.place_of('devy-1', 'r')['step'] == 'ci'
+    monkeypatch.setenv('KIT_NOW', '2099-01-01T00:00:00Z')   # the same board id on a later unit: the newest claim
+    k2 = work.join_unit(work.reserve_unit('A9.web', run='r'), 'a7', 's', name='devy-1')[1]
+    assert work.place_of('devy-1', 'r')['unit'] == 'A9.web'
+    for x in (k, k2):
+        with work.change(x) as rec:
+            rec['claims']['work']['state'] = 'ended'
     assert work.place_of('devy-1', 'r')['unit'] == ''

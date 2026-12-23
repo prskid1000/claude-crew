@@ -220,7 +220,7 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
-    """The sweep's upkeep pulls a lagging live clone only when no pause holds it, no other run is live and no tracked file changed;
+    """The sweep's upkeep pulls a lagging live clone only when no stop holds it, no other run is live and no tracked file changed;
     it is due by lint.sweepHours."""
     import datetime, types
     from bossy.lib import learny
@@ -237,16 +237,16 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     monkeypatch.setattr(outcomes.config, 'setting', lambda k, d=None: True if k == 'launch.pullWhileLive' else real(k, d))   # dec-pull-landed: pull with runs live
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: pulled'
     st['status'] = ' M kitlib/x.py'
-    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)' and outcomes.live_clone_lag('t1', paused=True).endswith('(a pause holds auto-fixes)')
+    assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)' and outcomes.live_clone_lag('t1', paused=True).endswith('(a stop holds auto-fixes)')
     st['status'] = ''
     monkeypatch.setattr(outcomes.config, 'setting', real)
     live.clear()
     st['status'] = ' M kitlib/x.py'
     assert outcomes.live_clone_lag('t1') == 'BEHIND 2: not pulled (tracked changes in the live clone)'
     st['status'] = ''
-    assert outcomes.live_clone_lag('', paused=True) == 'BEHIND 2: not pulled (a pause holds auto-fixes)'
+    assert outcomes.live_clone_lag('', paused=True) == 'BEHIND 2: not pulled (a stop holds auto-fixes)'
     outcomes.upkeep(no_pull=True)   # the sweep's upkeep: lag + lint into the file learny prep reads
-    assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}).get('live') == 'BEHIND 2: not pulled (a pause holds auto-fixes)'
+    assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}).get('live') == 'BEHIND 2: not pulled (a stop holds auto-fixes)'
     st['rev-list'] = '0'
     assert outcomes.live_clone_lag('t1') == 'current'
     now = outcomes.util.now()

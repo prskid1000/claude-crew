@@ -137,15 +137,15 @@ def layers(st, rn):
 
 # ---- layer drops: layer drops
 def test_parked(a):
-    """Return True if env is paused/handed off on the board or covered by an active PAUSE."""
+    """Return True if env is paused/handed off on the board or covered by a stop."""
+    from _kit import leases, stops
     rows = sorted([b for b in status.read_json_files(paths.kit_path('board')) if b.get('agent') == a], key=lambda b: str(b.get('beat') or ''))
     if not rows:
         return False
     b = rows[-1]
     if b.get('paused') or b.get('handoffBrief'):
         return True
-    return b.get('status') != 'left' and any(p.get('state') != 'resumed' and (p.get('run') == str(b.get('run') or '') or (p.get('run') == '*' and str(b.get('run') or '') not in (p.get('released') or [])))
-                                             for p in status.read_json_files(paths.kit_path('pauses')))
+    return any(leases.pause_covers(p, b.get('run'), a) for p in stops.open_holds())
 
 
 def prune_requests_pending(x):

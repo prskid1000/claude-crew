@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-401 board · L404-514 status · L517-644 tracker ·
-  L647-782 QA · L785-822 decisions · L825-878 retro · L881-915 anomalies · L918-1065 sweep · L1068-1105 server ·
-  L1108-1319 heartbeat
+Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-399 board · L402-512 status · L515-642 tracker ·
+  L645-780 QA · L783-820 decisions · L823-876 retro · L879-913 anomalies · L916-1063 sweep · L1066-1103 server ·
+  L1106-1317 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -292,7 +292,7 @@ def sec_board(sw):
                 mark_left(e)
                 sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) marked left: its session process {e.get('holderPid')} is gone", 'Resume its work if unfinished (bossy.py recover).')
             else:
-                sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", "the server's sweep marks it left (none while paused); bossy.py recover lists its work.")
+                sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", "the server's sweep marks it left (not under a stop of everything); bossy.py recover lists its work.")
     bm = param('idle.beatMinutes')
 
     def quiet(e):   # minutes since the beat or the transcript's last write
@@ -319,7 +319,7 @@ def sec_board(sw):
                     mark_left(o)
                 sw.flag('INFO', f'auto-fixed: {name} re-joined the board; {len(old)} old entry/entries marked left', 'Nothing to do.')
             else:
-                sw.flag('WATCH', f'{name} has {len(g)} board entries but only the newest beats (re-join, not a duplicate)', "The server's sweep tidies the board (none while paused).")
+                sw.flag('WATCH', f'{name} has {len(g)} board entries but only the newest beats (re-join, not a duplicate)', "The server's sweep tidies the board (not under a stop of everything).")
             continue
         sw.flag('ACT', f'DUPLICATE agent {name} active in {len(g)} sessions', 'Stop the newer copy (TaskStop the resumed task, never the workflow agent); never SendMessage a workflow agent by id.')
     sw.board_active = active
@@ -359,10 +359,8 @@ def sec_board(sw):
         if sw.auto_fix and quiet(s) >= 120:
             mark_left(s)
             sw.flag('INFO', f"auto-fixed: board entry {a} ({run}) silent {int((sw.now - epoch(s.get('beat'))) / 60)} min -> marked left", 'Nothing to do.')
-    if sw.auto_fix:
-        for x in sr.close_stale_pauses() or []:
-            sw.flag('INFO', f'auto-fixed: {x}', 'Nothing to do.')
-    for x in sr.pause_flags(json_files('pauses'), active, sw.run_total) or []:
+    from _kit import stops
+    for x in sr.pause_flags(stops.open_holds(), active, sw.run_total) or []:
         sw.flag(x['level'], x['what'], x['action'])
     from bossy.lib import land_train as ka
     from _kit import gate
@@ -403,8 +401,8 @@ def land_gone(held, entries, now, quiet, tests_running, train_alive):
 
 # ---- status: rows, memory, guards, storage, guard log (L1305-1329)
 def park_paused(sw, rows, leave=None):
-    """AF-PARK: a STUCK row (board row or workflow step) of a paused run (a pause record or a paused / stopped launch) is parked
-    (board leave -Status parked: shown PAUSED, never STUCK). Runs during a pause too: a display mark, no work touched."""
+    """AF-PARK: a STUCK row (board row or workflow step) of a stopped run (its stop or its launch record says so) is parked
+    (board leave -Status parked: shown STOPPED, never STUCK). Runs under a stop too: a display mark, no work touched."""
     import contextlib, io
     from bossy.lib import board
     held = {str(l.get('run')) for l in util.read_json_files(paths.kit_path('launches')) if l.get('run') and not l.get('completed') and (l.get('paused') or l.get('stopped'))}
@@ -415,11 +413,11 @@ def park_paused(sw, rows, leave=None):
             continue
         name = str(r.get('name') or '').split(' (')[0]   # a board row's agent, a step's label name (mark_steps matches it)
         with contextlib.redirect_stdout(io.StringIO()):
-            rc = leave({'run': run, 'agent': name, 'status': 'parked', 'reason': 'its run is paused (the server sweep parked it)', 'force': True})
+            rc = leave({'run': run, 'agent': name, 'status': 'parked', 'reason': 'its run is stopped (the server sweep parked it)', 'force': True})
         if rc == 0:
             r['state'] = 'WAITING'
-            r['wait'] = 'paused: its run is paused'
-            sw.flag('INFO', f'auto-fixed: parked {name} ({run}): its run is paused', 'Nothing to do; a resume picks it up.')
+            r['wait'] = 'paused: its run is stopped'
+            sw.flag('INFO', f'auto-fixed: parked {name} ({run}): its run is stopped', "Nothing to do; the owner's start brings it back.")
 
 
 def _norm_tx(f):
@@ -1067,7 +1065,7 @@ def next_beat(sw):
 
 # ---- server: the dashboard server's sweep (kitbag_serve.py collector: supervise -Collect every dashboard.collectSec)
 def server_sweep(json_=False):
-    """Every section, fixes unless a pause covers product or kit runs (then flags only), the report for the heartbeat and the page.
+    """Every section, fixes unless a stop covers everything (then flags only), the report for the heartbeat and the page.
     One at a time machine-wide (<cache>/supervise-sweep.lock, freed by the OS when its holder ends): an old server's orphaned
     child still sweeping -> exit 3."""
     from _kit import locks
@@ -1095,7 +1093,7 @@ def _server_sweep(json_):
     os.environ['KIT_NET_TIMEOUT_SEC'], os.environ['KIT_NET_TRIES'] = '20', '2'
     sw = sweep(auto_fix=not p)
     if p:
-        sw.line(f"paused ({p.get('reason') or ''}): flags only, no fixes")
+        sw.line(f"stopped ({p.get('reason') or ''}): flags only, no fixes")
     srep.write_supervise_report(report(sw), sw.lines, sw.next_line)
     if json_:
         print(json.dumps({'at': stored(now), 'seconds': int(time.time() - now), 'summary': sw.lines, 'flags': sw.flags, 'report': report(sw),

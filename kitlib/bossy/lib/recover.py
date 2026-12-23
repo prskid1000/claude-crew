@@ -1,8 +1,8 @@
-"""Recover, pause, resume: inspect stopped runs with per-area state from host, tracker, and worktrees;
+"""Recover, and the reading half of `start`: inspect stopped runs with per-area state from host, tracker, and worktrees;
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
-Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
+Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover]; resume() is called by bossy.py start.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18-194 area · L197-395 recover · L398-417 pause · L420-567 resume"""
+Sections: L18-194 area · L197-395 recover · L398-410 state · L413-551 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -395,7 +395,7 @@ def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 
     return 0
 
 
-# ---- pause: checkpoint, commit WIP, release leases, stop (the finisher: supervise_resources start_pause)
+# ---- state: a worktree, a launch record's field
 def wt_state(d):
     """Inspect git worktree state (branch, dirty/ahead counts, latest commit)."""
     if not osp.exists(d):
@@ -408,13 +408,6 @@ def set_launch_field(files, name, value):
     """Update or clear (when value is None) a single field on matching launch records."""
     for x in [f for f in files if f and osp.exists(f)]:
         util.update_entry(x, lambda j: {**{k: v for k, v in j.items() if k != name}, **({} if value is None else {name: value})})
-
-
-@cli.aliases(everyone=['Takeover'])
-def pause(*, run='', all_=False, reason='owner pause', wait: float = 10, status=False, finish='', everyone=False, kind='all'):
-    """Pause active kit/product runs (`bossy.py pause`) or report/stop active pause windows."""
-    from bossy.lib import supervise_resources
-    return supervise_resources.start_pause(run=run, all_=all_, reason=reason, wait=wait, status=status, finish=finish, everyone=everyone, kind=kind)
 
 
 # ---- resume: paused and crashed runs; done steps verified (sha, MR), never redone
@@ -460,21 +453,12 @@ def _restore(pauses):
                 jsonio.write_atomic(cf, json.dumps(a['checkpoint'], indent=2, ensure_ascii=False))
 
 
-def _waiting(board):
-    """Board rows still inside their board leave -Status paused wait (its -Wait, 1.5 min by default, twice): no relaunch."""
-    return [b for b in board if b.get('paused') and (util.minutes_since(b.get('paused')) or 1e9) < 2 * float(b.get('pauseWait') or 1.5)]
-
-
 def _resume_run(s):
-    """One paused / crashed run: its agents' resume briefs; False when its agents still wait in board leave."""
+    """One paused / crashed run: its agents' resume briefs; True: it goes to recover."""
     from _kit import markdown, status
     board = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('run') == s['run']]
-    waiting = _waiting(board)
     set_launch_field([s.get('file'), s.get('selfFile')], 'paused', None)
     set_launch_field([s.get('file'), s.get('selfFile')], 'learned', None)   # next stop learns again
-    if waiting:
-        print(f"  still running: {', '.join(str(b.get('agent')) for b in waiting)} wait in board leave; released, they rejoin and continue (no relaunch)")
-        return False
     lr = jsonio.read_json(s.get('selfFile') or s['file']) or {}
     wf = next((d for d in status.workflow_dirs() if s.get('runId') and lch._leaf(d) == s['runId']), None)
     jl = []
@@ -526,12 +510,12 @@ def resume(*, run='', all_=False, wait: float = 0, hours: int = 24, max_seconds:
     from _kit import net
     from bossy.lib import board as brd, hooks, sessions
     if not (run or all_):
-        print('usage: bossy.py resume -Run <run> | -All [-Wait <min> for the network] [-Hours 24] [-MaxSeconds 150] [-Takeover]')
+        print('usage: bossy.py start -Run <run> | -All [-Wait <min> for the network] [-Hours 24] [-MaxSeconds 150] [-Takeover]')
         return 2
     until = util.now() + datetime.timedelta(minutes=wait)
     while not online():
         if util.now() >= until:
-            print(f'OFFLINE: {config.conf().git_host}:443 unreachable; resume needs the git host and the tracker. Connect, then run bossy.py resume again (-Wait <min> waits for the network)')
+            print(f'OFFLINE: {config.conf().git_host}:443 unreachable; start needs the git host and the tracker. Connect, then run bossy.py start again (-Wait <min> waits for the network)')
             return 1
         net.poll_wait(30)
     pauses = [p for p in util.read_json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed' and (everyone or not sessions.run_owner(p))
@@ -544,7 +528,7 @@ def resume(*, run='', all_=False, wait: float = 0, hours: int = 24, max_seconds:
     for ri, s in enumerate(todo):
         if util.now() >= _DEADLINE:
             rest = todo[ri:]
-            print(f"partial: time budget ({max_seconds} s) used; {len(rest)} run(s) not resumed: {', '.join(str(x['run']) for x in rest)}. Rerun: bossy.py resume -Run <run> (one each); the pause stays")
+            print(f"partial: time budget ({max_seconds} s) used; {len(rest)} run(s) not resumed: {', '.join(str(x['run']) for x in rest)}. Rerun: bossy.py start -Run <run> (one each)")
             pauses = []
             break
         ow = sessions.owned_line(s, everyone)
@@ -552,7 +536,7 @@ def resume(*, run='', all_=False, wait: float = 0, hours: int = 24, max_seconds:
             print(ow)
             pauses = [p for p in pauses if p.get('run') != s['run']]
             continue
-        print(f"== {s['leaf']} run {s['run']} ({'paused' if s.get('paused') else 'crashed'})")
+        print(f"== {s['leaf']} run {s['run']} ({'stopped' if s.get('paused') else 'crashed'})")
         if _resume_run(s):
             go.append(s['run'])
     for p in pauses:   # '*' pause resumed for one run: others stay paused

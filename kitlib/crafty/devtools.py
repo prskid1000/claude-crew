@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L51-94 config · L96-181 run · L184-387 tracker · L390-697 process · L700-768 git host · L771-890 scope · L893-1147 MR ·
-  L1150-1251 republish · L1254-1589 artefact verbs · L1592-1607 plugins · L1610-1751 CLI
+Sections: L52-95 config · L97-182 run · L185-388 tracker · L391-698 process · L701-769 git host · L772-891 scope · L894-1148 MR ·
+  L1151-1252 republish · L1255-1590 artefact verbs · L1593-1608 plugins · L1611-1755 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 from _kit.steps import off_under, step_on   # noqa: E402  (kitbag put kitlib on the path)
 from _kit import host as khost   # noqa: E402
+from _kit import stops   # noqa: E402
 from _kit.paths import glob_rx as _glob_rx   # noqa: E402
 
 
@@ -1726,9 +1727,12 @@ def _cli():
             sys.exit(2)
         if (opt.get('--key') or '').rpartition(':')[2] in ('testing-doc', 'testing-ai') and not opt.get('--run'):   # a dev round's task doc
             doc_prior(opt['--key'])
-        print(publish(opt['--key'], title, path, *(a[3:4] or [None]), mode=opt.get('--mode'), label=opt.get('--label') or '',
-                      run=json.load(open(opt['--run'], encoding='utf-8-sig')) if opt.get('--run') else None, run_id=opt.get('--run-id') or '') if opt.get('--key')
-              else make_doc(title, path, *(a[3:4] or [])))
+        if opt.get('--key'):
+            print(publish(opt['--key'], title, path, *(a[3:4] or [None]), mode=opt.get('--mode'), label=opt.get('--label') or '',
+                          run=json.load(open(opt['--run'], encoding='utf-8-sig')) if opt.get('--run') else None, run_id=opt.get('--run-id') or ''))
+        else:
+            with _going(f'doc {title}'):
+                print(make_doc(title, path, *(a[3:4] or [])))
     elif cmd == 'note':
         print(mr_note(a[1], a[2]))
     elif cmd == 'docgaps':

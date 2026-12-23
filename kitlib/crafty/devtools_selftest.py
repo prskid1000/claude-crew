@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-383 selftest · L386-1012 selftest helpers
+# Sections: L6-385 selftest · L388-1014 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -316,6 +316,8 @@ def selftest():
         expect(f'steps.policy.gates unset: a task MR with no / "none" doc lines and a bug fix with no repro row merge, no body rewrite; a hook gate refuses with its stdout, exit 0 passes ({n1}, {n2}, {n3!r})',
                n1 == 'MERGED' and not n1u and n2 == 'MERGED' and merge_word(n3) == 'NOT_MERGED' and 'merge says no to g/r!7' in n3 and n3m and hok[0] and hok[2].endswith(f'"{hk}"'))
         calls.clear(); g['_host'] = fake(cfg=False)
+        hd = auto_merge('.', '7', head='abd'); hdm = not merged()
+        expect('merge --head names another head than the MR has: NOT_MERGED, no merge call', hd.startswith('HEAD MOVED') and merge_word(hd) == 'NOT_MERGED' and hdm)
         expect('no CI config: merged at once, not merge-when-green', merge_word(auto_merge('.', '7')) == 'MERGED' and merged() and not merged()[0]['auto'])
         repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': False}}]
         try:

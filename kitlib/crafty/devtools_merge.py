@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-357 merge
+# Sections: L6-359 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -164,7 +164,7 @@ def auto_merge(worktree, iid, max_wait=90, head=''):
     """Enable auto-merge on MR/PR iid inside worktree within max_wait seconds; head (merge --head) is checked by the proof adapter."""
     STOP_AT[0] = time.time() + max_wait   # 10 s floor per call
     try:
-        return _auto_merge(worktree, iid, max_wait)
+        return _auto_merge(worktree, iid, max_wait, head)
     finally:
         STOP_AT[0] = 0.0
 
@@ -260,7 +260,7 @@ def _merge_docs(m, proj, iid, H, body):
 BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'bugFix': _repro_row}})   # merge / mrBody testingDocs: inline (host calls)
 
 
-def _auto_merge(worktree, iid, max_wait):
+def _auto_merge(worktree, iid, max_wait, head=''):
     """Merge when green (host auto-merge), at once when green or without CI; waits <= max_wait s. Last line: a merge_word
     (MERGED SCHEDULED WAIT CONFLICT PIPELINE_FAILED NOT_MERGED); an unmerged producer (track -MergeAfter): WAIT."""
     iid = str(iid).strip().rsplit('!', 1)[-1].lstrip('#')   # '!203' / 'web!203' / '#12' -> the number
@@ -286,6 +286,8 @@ def _auto_merge(worktree, iid, max_wait):
         return f'!{iid}: no MR state from the git host for {proj} (auth status? network? path?); reply: {str(raw)[:300]}\nWAIT'
     if m.get('state') != 'opened':
         return f'!{iid} is {m.get("state")}, not open\nNOT_MERGED'
+    if head and not str(m.get('sha') or '').lower().startswith(str(head).strip().lower()):   # the head this call merges, not the adapter's earlier read
+        return f'HEAD MOVED: !{iid} is at {str(m.get("sha") or "?")[:12]}, the reviewed head is {str(head)[:12]}: review the later commits\nNOT_MERGED'
     ref = f'{proj.rsplit("/", 1)[-1]}!{iid}'
     if globs := merge_scope(SCOPE, scope_of(worktree, '', ref, branch=m.get('source_branch') or '')):   # the host's diff: what merges
         ch = H('mr.changes')

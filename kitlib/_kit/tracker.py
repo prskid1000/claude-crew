@@ -419,17 +419,14 @@ def tr_a(verb, a=None):
         a.setdefault('add', [])
         a.setdefault('remove', [])
     if a.get('id'):
-        a['id'] = hook('resolve_tracker_id')(str(a['id']), verb == 'url')
+        a['key'], a['id'] = a['id'], hook('resolve_tracker_id')(str(a['id']), verb == 'url')   # key: the kit's id, for the stop check
     if a.get('parent'):
         a['parent'] = hook('resolve_tracker_id')(str(a['parent']), False)
     r = adapters.invoke('tracker', TYPE, verb, a)
-    if verb not in _READS:   # again once the write landed: a view in between kept pre-write data
+    if verb not in adapters.READS['tracker']:   # again once the write landed: a view in between kept pre-write data
         for i in ids:
             clear_memo(i)
     return r
-
-
-_READS = ('view', 'url', 'statuses', 'comments', 'images', 'files', 'image', 'list', 'owner', 'dependencies', 'parseUrl', 'me', 'search')
 
 
 # ---- reads: url, task, tasks, comments, owner, mine
@@ -666,14 +663,27 @@ def flush_outbox(dry_run=False):
     f, out = kit_path('outbox'), []
     if not osp.isfile(f):
         return out
+    from .stops import Stopped
     with locked(f):
-        keep = []
-        for l in [x for x in (read_text(f) or '').splitlines() if x.strip()]:
+        keep, rows = [], [x for x in (read_text(f) or '').splitlines() if x.strip()]
+
+        def left(i):   # what the file holds once entry i is settled: a cut here repeats nothing
+            if not dry_run and (keep or rows[i + 1:]):
+                write_atomic(f, '\n'.join(keep + rows[i + 1:]) + '\n')
+        for i, l in enumerate(rows):
+            if i:
+                left(i - 1)
             try:
                 e = json.loads(l)
             except ValueError:
-                continue
-            if not e:
+                e = None
+            if not isinstance(e, dict) or not e:
+                if dry_run:
+                    keep.append(l)
+                else:
+                    with open(f + '.bad', 'a', encoding='utf-8') as fh:
+                        fh.write(l + '\n')
+                out.append(f"UNREADABLE outbox line{'' if dry_run else f' kept in {f}.bad'}: {tr_short(l)}")
                 continue
             if dry_run:
                 out.append(f"QUEUED {e.get('op')} {e.get('id')} since {e.get('at')} (tries {e.get('tries')}): {e.get('why')}")
@@ -684,8 +694,14 @@ def flush_outbox(dry_run=False):
                 out.append(f"GAVE UP {e['op']} {e.get('id')} -> {e.get('arg')}: queued > 24 h ago (a person may have moved it)")
                 continue
             try:
+                if e.get('op') != 'status' and _comment_there(e['id'], e['arg']):
+                    out.append(f"ALREADY THERE {e['op']} {e['id']} (queued {e.get('at')}): not sent again")
+                    continue
                 r = hook('send_queued_status')(e['id'], e['arg']) if e.get('op') == 'status' else _add_comment_raw(e['id'], e['arg'])
                 out.append(f"SENT {e['op']} {e['id']} (queued {e.get('at')}): {tr_short(str(r if r is not None else ''))}")
+            except Stopped as x:
+                keep.append(l)
+                out.append(f"QUEUED {e.get('op')} {e.get('id')} since {e.get('at')}: {x}")
             except Exception as x:
                 e['tries'] = int(e.get('tries') or 0) + 1
                 e['why'] = tr_short(str(x))
@@ -698,6 +714,17 @@ def flush_outbox(dry_run=False):
         else:
             os.remove(f)
     return out
+
+
+def _comment_there(i, text):
+    """The task already has this comment (its letters and digits: trackers rewrite the markup): the call that queued it, or a cut replay, had sent it.
+    A read that fails raises: unknown is not "not there"."""
+    from .markdown import letters
+    clear_memo(i)
+    want, cs = letters(tr_text(text)), tr_a('comments', {'id': i})
+    if not isinstance(cs, list):
+        raise RuntimeError(f'tracker: timed out or no answer reading the comments of {i}')   # transient: tried again
+    return bool(want) and any(letters(str(c.get('text') or '')) == want for c in cs if isinstance(c, dict))
 
 
 def _set_status_raw(i, status, scope=''):

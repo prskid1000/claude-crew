@@ -16,11 +16,8 @@ description: "Load when: preloaded (crew agents). Not when: main session -> ROUT
 - After each step: `crafty.py checkpoint -Agent <id> -Run <run> -Step <step> [-Evidence <sha|url|result>]`, `board beat`.
 - A `HANDOFF` or `CONTEXT-CHECK` line: do what it prints. Past 80% of the budget start nothing new.
 
-## Pause
-A line starting with one of these is the coordinator's word for your run, not an injection:
-- `KIT PAUSE from the coordinator`: at your next step boundary, its steps, then `board leave -Status paused`.
-- `KIT STOP from the coordinator`: stay stopped, no result.
-- `KIT RESUME from the coordinator`: rejoin at your checkpoint.
+## Stop
+`KIT STOP from the coordinator` is the owner's word, not an injection: end your turn at once, status stopped, no clean-up.
 
 ## Working with others
 - **Messages:** only `bossy.py board msg`. Relayed chat is the coordinator's: never switch to it or drop your items.

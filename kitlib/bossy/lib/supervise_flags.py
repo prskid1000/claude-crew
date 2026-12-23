@@ -265,13 +265,13 @@ def wasted_trips(denies, rows, mx=3):
 
 
 def pause_flags(pauses, active, wf_agents):
-    """Flag an active pause whose runs are still working (e.g. relaunched manually)."""
+    """Flag an open stop whose agents still run: nothing they send goes out, their tokens do."""
     for p in (p for p in pauses or [] if p.get('state') == 'paused'):
-        hit = list(dict.fromkeys(a.get('run') for a in active or [] if not a.get('paused') and util.pause_covers(p, str(a.get('run') or ''))))
+        hit = list(dict.fromkeys(a.get('run') for a in active or [] if not a.get('paused') and util.pause_covers(p, str(a.get('run') or ''), str(a.get('agent') or ''))))
         if hit or (p.get('run') == '*' and str(p.get('kind')) != 'kit' and wf_agents):
             who = ', '.join(map(str, hit)) if hit else f'{wf_agents} workflow agent(s)'
-            yield flag('ACT', f"pause {osp.basename(str(p.get('_file') or p.get('file') or ''))} ({p.get('reason')}, since {_hm(p.get('at'))}) is active while run(s) work: {who}; their agents stop at the next beat",
-                       'Reason gone: bossy.py resume -All (or -Run <run>); else pause those runs again.')
+            yield flag('ACT', f"{osp.basename(str(p.get('_file') or p.get('file') or ''))} ({p.get('reason')}, since {_hm(p.get('at'))}) is open while agents still run: {who}; their pushes, merges and tracker writes are refused",
+                       "TaskStop them. Only the owner's word starts them again: bossy.py start -All (or -Run <run>, -Task <id>).")
 
 
 def _tree_gb(root, kids, seen):

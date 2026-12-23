@@ -319,7 +319,7 @@ def _train_build(c, rn, kept, is_new):
     """Build the repo (a failed build finds its culprits); the layers that build, or None: a kill or no good build keeps the running release."""
     e = c.e
     err = code.build_repo(e, rn)
-    if _killed() and 'PAUSE' not in _killed():
+    if _killed() and 'STOP' not in _killed():
         err = code.build_repo(e, rn)
     bst = {'err': err, 'kept': kept}   # kept: the layer set a kill reports
     try:

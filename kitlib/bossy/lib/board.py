@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-397 helpers · L400-613 check · L616-693 verbs · L696-801 handoffs"""
+Sections: L18-398 helpers · L401-610 check · L613-690 verbs · L693-798 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -385,9 +385,10 @@ def _beat(a, d, stale):
         pass
     for m in supervise_report.read_inbox_new(me.get('agent')) or []:
         print(f'MESSAGE (follow it; a rule holds for the rest of your run): {m}')
-    pz = util.active_pause(me.get('run') or '')
+    pz = util.active_pause(me.get('run') or '', me.get('agent') or '')
     if pz:
-        util.emit(supervise_resources.pause_line(pz.get('reason'), s))
+        from _kit import stops
+        util.emit(stops.STOP_LINE.format(why=pz.get('reason') or 'stop'))
     w = warnings(me, active(stale))
     if w:
         print('WARNINGS:')
@@ -434,17 +435,17 @@ def _leave_stopped(a, every):
     run = a['run']
     if not run or a['session'] or (a['status'] == 'parked' and not a['agent']):
         print('usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped) | '
-              '-Run <run> -Agent <row or step> -Status stopped|parked [-Reason <why>] (one row: closed, or shown PAUSED)')
+              '-Run <run> -Agent <row or step> -Status stopped|parked [-Reason <why>] (one row: closed, or shown STOPPED)')
         return 2
     if a['agent']:
         return _leave_row(a, every)
     gone =[e for e in every if e.get('status') != 'left' and e.get('run') == run and str(e.get('type') or '') != 'coordinator']
     if not util.active_pause(run) and not a['force'] and (not gone or any(util.holder_alive(e) is not False for e in gone)):
-        print(f'refused: no pause covers run {run} (its agents may still work); pause it first, or -Force for a workflow you stopped')   # refused-ok: compare pins the legacy text
+        print(f'refused: no stop covers run {run} (its agents may still work); bossy.py stop -Run {run} first, or -Force for a workflow you stopped')   # refused-ok: compare pins the legacy text
         return 1
     for e in gone:
         _set(e['_file'], status='left', stopped=paths.kit_stamp(), closedBy='workflow stopped')
-    print(f"left (workflow stopped): {len(gone)} row(s) of run {run}{': ' + ', '.join(e.get('agent', '') for e in gone) if gone else ''}; resume starts them at their last checkpoint")
+    print(f"left (workflow stopped): {len(gone)} row(s) of run {run}{': ' + ', '.join(e.get('agent', '') for e in gone) if gone else ''}; bossy.py start brings them back at their last checkpoint")
     return 0
 
 
@@ -483,7 +484,7 @@ def _leave_row(a, every):
     if not mine and not steps:
         print(f'no open board row or workflow step {name} in run {run}')
         return 1
-    print(f"{'parked (shown PAUSED)' if park else 'left (stopped)'}: {', '.join([e.get('agent', '') for e in mine] + steps)} of run {run}: {why}")
+    print(f"{'parked (shown STOPPED)' if park else 'left (stopped)'}: {', '.join([e.get('agent', '') for e in mine] + steps)} of run {run}: {why}")
     return 0
 
 
@@ -509,7 +510,10 @@ def _leave(a, d, stale):
         lm = outcomes.leave_miss(s, agent, run, a['force'], every, stale)
         util.emit(lm.get('text'))
         return int(lm.get('code') or 0)
-    paused, handoff = a['status'] == 'paused', a['handoff']
+    handoff = a['handoff']
+    mine = jsonio.read_json(f) or {}
+    halted = bool(util.active_pause(str(mine.get('run') or ''), str(mine.get('agent') or '')))
+    paused = halted or a['status'] in ('open', 'paused')   # the checkpoint, leases and place stay, never "done": a stop, or work its agent leaves open (paused: the word of prompts before `stop`)
     if not a['force'] and not paused:
         ck = outcomes.leave_check(f)
         if ck:
@@ -522,7 +526,7 @@ def _leave(a, d, stale):
         if handoff:
             x['handoffBrief'] = handoff
         if paused:
-            x['paused'], x['pauseWait'] = x['beat'], a['wait']   # recover: still in this wait = no relaunch
+            x['paused'] = x['beat']
         left.update(x)
         return x
     util.update_entry(f, ch)
@@ -553,15 +557,8 @@ def _leave(a, d, stale):
             pass
         if not twin:
             wt_pool.remove_pool_waits(la)
-    if paused:   # the pauses folder changes on a resume; bounded by -Wait minutes
-        from _kit.os_ import wait_change
-        pz = not wait_change(lambda: not util.active_pause(lr), [paths.kit_path('pauses')], a['wait'] * 60, 10)
-        if pz:
-            # still paused: a pause, never a stop (kitty-faults-10: the STOP wording made paused agents drop their run)
-            print(f'paused ({s}): the pause still holds; end your turn with status paused, your checkpoint is kept; the coordinator\'s '
-                  f'KIT RESUME brings you back (board join -Agent {la} -Run \'{lr}\' -Resume)')
-        else:
-            print(f"KIT RESUME from the coordinator: board join -Agent {la} -Run '{lr}' -Resume, then go on at your checkpoint's next step")
+    if paused:
+        print(f"left ({s}) {'under a stop' if halted else 'with open work'}: your checkpoint and leases are kept{'; end your turn, status stopped' if halted else ''}")
         return 0
     print(f"left ({s}){f': handoff brief {handoff} (a fresh agent continues: board join prints CONTINUE)' if handoff else ''}")
     return 0
@@ -617,7 +614,7 @@ def _inbox(a):
 @cli.aliases(worktrees=['claims'])
 def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg', 'inbox', 'help'] = 'show', *rest, agent='', area='', items: list = None,
           worktrees: list = None, run='', contracts='', session='', status='', worktree='', resume=False, type_='', to='', text='', all_=False,
-          model='', tool='', handoff='', wait: float = 1.5, force=False, kind='note', ref='', decision: Literal['', 'continue', 'handoff'] = '',
+          model='', tool='', handoff='', force=False, kind='note', ref='', decision: Literal['', 'continue', 'handoff'] = '',
           reason='', ctx='', subject='', from_=''):
     """Manage agent coordination board entries, heartbeats, messages, and conflict checks."""
     if from_ and action != 'msg':
@@ -640,7 +637,7 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
     from bossy.lib.decide import contracts_name   # the rendered name, as decide ask writes it
     a = dict(agent=agent, area=area, items=list(items or []), worktrees=[full(w) for w in config.split_list(worktrees or [])], run=run, contracts=contracts_name(contracts), session=session,
              status=status, worktree=full(worktree), resume=resume, type=type_, to=to, text=text, all=all_, model=model, tool=tool, handoff=handoff,
-             wait=wait, force=force, kind=kind, ref=ref, decision=decision, reason=reason, ctx=ctx, subject=subject)
+             force=force, kind=kind, ref=ref, decision=decision, reason=reason, ctx=ctx, subject=subject)
     if action == 'join':
         return _join(a, d, stale)
     if action == 'beat':

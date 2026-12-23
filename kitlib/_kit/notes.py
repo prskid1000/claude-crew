@@ -11,7 +11,7 @@ Sections: L16-173 model · L176-440 select · L443-688 hook · L691-1018 write �
 import hashlib, importlib, json, os, re, time
 import os.path as osp
 
-from _kit import config, fmt, jsonio, locks, log, paths, proc
+from _kit import config, fmt, jsonio, locks, log, paths, proc, stops
 
 # ---- model: files, levels, front matter, hits
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
@@ -1055,7 +1055,7 @@ def push(kit=None):
         return 0, 'note push: nothing to commit'
     n, what = len(rows), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)] + gone
     for step in (('add', '-A', '--', *what), ('commit', '-m', f'docs(notes): {n} note file(s) changed', '--', *what), ('pull', '--rebase'), ('push',)):
-        r = proc.git(org, *step)
+        r = stops.push(org, run='org-notes') if step == ('push',) else proc.git(org, *step)   # no task's work: only a stop of everything holds it
         if r.code:
             return 1, f"note push: git {step[0]} failed: {(r.err or r.out).strip()[:300]}"
     return 0, f'note push: {n} note file(s) pushed to the org repo'

@@ -1786,7 +1786,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         elif _in(it.get('state'), ('paused', 'stale')):
             la = dt(it.get('lastAt'))
             stc = (f"<span class='chip s-oth' title='{e('last write ' + (la.strftime('%m-%d %H:%M') if la else '?'))}'>"
-                   f"{'paused' if ps(it['state']).lower() == 'paused' else 'stale · no end record'}</span>")
+                   f"{'stopped' if ps(it['state']).lower() == 'paused' else 'stale · no end record'}</span>")
         gid = f"rr-{it['id']}"
         task = '' if it['wf'] else tl
         ag = [agent_node(sb, h0, f"{gid}-a{i}", task, it if pg else None) for i, sb in enumerate(x for x in it['subs'] if x)] if full else []

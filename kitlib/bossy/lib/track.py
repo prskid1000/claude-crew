@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-128 refs · L131-1103 track · L1106-1150 rebuild · L1153-1167 verb"""
+Sections: L16-54 helpers · L57-117 refs · L120-1098 track · L1101-1145 rebuild · L1148-1162 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -62,18 +62,7 @@ def _uniq(xs):
 _member = jsonio.member
 
 
-def norm_ref(r):
-    """Normalize a GitLab/GitHub URL, `group/repo!n`, or repo alias to `repo!n`."""
-    r = str(r or '').strip().strip('\'"')
-    u = host.mr_url_parts(r)
-    if u:
-        r = f"{u['repo']}!{u['n']}"
-    g = config.conf().git_host_group
-    if g:
-        r = re.sub(rf'(?i)^{re.escape(g)}/(?=[\w./-]+!\d+$)', '', r)
-    m = re.fullmatch(r'([\w.-]+)!(\d+)', r)
-    al = _member(config.conf().repo_aliases, m.group(1)) if m else None
-    return f'{al}!{m.group(2)}' if m and al else r
+norm_ref = host.norm_ref
 
 
 MR_REF = re.compile(r'[\w./-]+!\d+')
@@ -729,13 +718,20 @@ class _Track:
             m = re.fullmatch(r'(?P<proj>.+)!(?P<iid>\d+)', ref)
             if not m:
                 continue
-            h = host.invoke('mr.get', {'repo': m['proj'], 'n': m['iid']})
+            h = host.invoke('mr.get', {'repo': m['proj'], 'n': m['iid']}, no_memo=True)   # an older head or target is no proof
             if not isinstance(h, dict) or not h:
                 keep[ref] = am[ref]
                 continue
             if h.get('state') != 'opened':
                 continue
             keep[ref] = am[ref]
+            sha, was = str(h.get('sha') or ''), am[ref] if isinstance(am[ref], dict) else {}
+            same = bool(sha) and (sha == was.get('sha') or bool(was.get('diff')) and was['diff'] == host.diff_key(host.invoke('mr.changes', {'repo': m['proj'], 'n': m['iid']}, no_memo=True), sha))
+            if sha and h.get('merge_when_pipeline_succeeds') and not (same and was.get('target') == h.get('target_branch')):   # GitHub and Azure keep it armed after a push
+                host.invoke('mr.unauto', {'repo': m['proj'], 'n': m['iid']})
+                self.say(f"NEEDS REVIEW {ref}: head {sha[:8]} into {h.get('target_branch')} is not what was set to merge ({str(was.get('sha') or 'not recorded')[:8]} into {was.get('target') or 'not recorded'}): "
+                         + ('its scheduled merge could NOT be cancelled, cancel it on the MR now' if host.LAST_FAILED else 'its scheduled merge was cancelled') + '; review it, then devtools.py merge')
+                continue
             if process_gates.merge_held(m['proj']):
                 continue
             hp = host.ci_state(str((h.get('head_pipeline') or {}).get('status') or '')) if h.get('head_pipeline') else ''
@@ -747,11 +743,10 @@ class _Track:
             if ask := self.pending_ask(ref):   # an open owner question on this MR or its task (lesson 2026-12-05)
                 self.say(f'HOLD {ref}: decision {ask} is pending: no re-arm until it is answered')
                 continue
-            sha, was = str(h.get('sha') or ''), am[ref] if isinstance(am[ref], dict) else {}
-            if was.get('target') and was['target'] != h.get('target_branch'):
-                self.say(f"NEEDS REVIEW {ref}: its target is now {h.get('target_branch')}, set to merge into {was['target']}: no re-arm; review it, then devtools.py merge")
+            if was.get('target') != h.get('target_branch'):
+                self.say(f"NEEDS REVIEW {ref}: its target is now {h.get('target_branch')}, set to merge into {was.get('target') or 'not recorded'}: no re-arm; review it, then devtools.py merge")
                 continue
-            if not sha or sha != was.get('sha') and not (was.get('diff') and was['diff'] == host.diff_key(host.invoke('mr.changes', {'repo': m['proj'], 'n': m['iid']}, no_memo=True), sha)):
+            if not same:
                 self.say(f'NEEDS REVIEW {ref}: head {sha[:8] or "?"} is not the one set to merge ({str(was.get("sha") or "not recorded")[:8]}): no re-arm; review it, then devtools.py merge')
                 continue
             r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': sha, 'auto': hp != 'success'}) or {}

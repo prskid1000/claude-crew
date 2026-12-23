@@ -497,12 +497,12 @@ slotRoot: the kit test slots (`_kit/test_slots.py`: kitTests.slots machine-wide,
 | `kitTests.trainNetRetryMinutes` | 10 | number min | Wait before a train stopped on a network error or a hung test resumes; higher = later retry |
 
 ## launch
-pullWhileLive: the live clone pulls with runs live (tracked changes or a pause still hold it); off = waits.
+pullWhileLive: the live clone pulls with runs live (tracked changes or a stop still hold it); off = waits.
 | Key | Default | Type | Description |
 |---|---|---|---|
 | `launch.learnLookbackDays` | 2 | number d | How far back stopped run with unknown start collects learning signals; higher = more, older signals |
 | `launch.pairGapMinutes` | 30 | number min | Most gap pairing a launch record with its self record; higher = looser pairing |
-| `launch.pullWhileLive` | false | boolean | Live clone fast-forwards while other runs are live (tracked changes or a pause still hold it); off = waits, launches refuse LIVE BEHIND (on/off) |
+| `launch.pullWhileLive` | false | boolean | Live clone fast-forwards while other runs are live (tracked changes or a stop still hold it); off = waits, launches refuse LIVE BEHIND (on/off) |
 | `launch.selfRecordHours` | 48 | number h | Oldest workflow launch record resumed run may re-bind to; higher = older launches match |
 
 ## learn

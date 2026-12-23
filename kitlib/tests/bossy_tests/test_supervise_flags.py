@@ -6,7 +6,7 @@ import os.path as osp
 
 from _kit import paths
 
-from bossy.lib import pause, release_cleanup, supervise_flags as sfl, supervise_resources as sr
+from bossy.lib import release_cleanup, stop, supervise_flags as sfl, supervise_resources as sr
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
 
 
@@ -300,33 +300,22 @@ def test_stop_learn_signals_findings_once_per_run(kit_env, monkeypatch, tmp_path
     wf.mkdir()
     rows = [{'type': 'started', 'agentId': 'a1', 'label': 'review:x'},
             {'type': 'result', 'agentId': 'a1', 'result': {'findings': ['plain text', {'severity': 'blocking', 'problem': 'p'}], 'checks': ['c']}},
-            {'type': 'result', 'agentId': 'a1', 'result': 'a plain string result'}]   # a paused run's agents return strings
+            {'type': 'result', 'agentId': 'a1', 'result': 'a plain string result'}]   # a stopped run's agents return strings
     (wf / 'journal.jsonl').write_text('\n'.join(json.dumps(r) for r in rows), encoding='utf-8')
     rec = tmp_path / 'rec.json'
     rec.write_text('{}', encoding='utf-8')
     got = []
     monkeypatch.setattr(status, 'workflow_dirs', lambda: [str(wf)])
     monkeypatch.setattr(log, 'write_log', lambda *a, **k: got.append(a[2]))
-    monkeypatch.setattr(pause, 'run_cmd', lambda *a, **k: '')
+    monkeypatch.setattr(stop, 'run_cmd', lambda *a, **k: '')
     from bossy.lib import launch, recover
     for mod, fn in ((launch, 'stopped_runs'), (launch, 'resolve_run_id'), (recover, 'set_launch_field'), (recover, 'wt_state')):
         monkeypatch.setattr(mod, fn, lambda *a, **k: None)
-    sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'pause')
+    sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'recover')
     assert any(g['kind'] == 'defect-missed' for g in got)
     n, rec2 = len(got), tmp_path / 'rec2.json'
     rec2.write_text('{}', encoding='utf-8')
     assert sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec2), 'leaf': ''}, 'launch -Done') == [] and len(got) == n
-
-
-def test_pause_holds_name_the_resume_command_and_keep_the_pause(monkeypatch, tmp_path):
-    """A paused run's hold names `bossy.py resume -Run <run>` and leaves the pause file paused."""
-    import json
-    from _kit import paths
-    f = tmp_path / 'pause-x.json'
-    f.write_text(json.dumps({'run': 'testy-9', 'state': 'paused', 'reason': 'owner'}), encoding='utf-8')
-    monkeypatch.setattr(paths, 'kit_path', lambda *a, **k: str(tmp_path))
-    out = sr.pause_holds_for('testy-9')
-    assert len(out) == 1 and 'bossy.py resume -Run testy-9' in out[0] and json.loads(f.read_text(encoding='utf-8'))['state'] == 'paused'
 
 
 def test_qa_parent_views_run_a_few_at_a_time(monkeypatch, tmp_path):

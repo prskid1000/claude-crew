@@ -483,8 +483,8 @@ def build_repo(e, rn):
 
         def on_line(ln):
             global KILLED
-            if re.search(r'^\[gate\] (starting|waiting.*Biggest|stopped by the kit|PAUSE)', ln, re.I):
-                m = re.search(r'kit: (.+?) \(exit|\] (PAUSE.+)', ln, re.I)
+            if re.search(r'^\[gate\] (starting|waiting.*Biggest|stopped by the kit|STOP)', ln, re.I):
+                m = re.search(r'kit: (.+?) \(exit|\] (STOP.+)', ln, re.I)
                 if m:
                     KILLED = (m.group(1) or '') + (m.group(2) or '')
                 print(f'  {ln}')

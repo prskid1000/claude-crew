@@ -1,5 +1,5 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
-Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 PAUSE (checkpoint, leave).
+Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 STOP (end your turn).
 Sections: L18-83 records · L86-155 logins · L158-336 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
@@ -312,7 +312,7 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
         return 1
     else:
         os.utime(wq)
-        if pz := [x for x in said if x.startswith('[gate] PAUSE')]:   # a paused run checkpoints and leaves: "run again" looped on it
+        if pz := [x for x in said if x.startswith('[gate] STOP')]:   # a stopped run ends: "run again" looped on it
             print(pz[-1].replace('[gate] ', 'seat: ', 1))
             return 5
         w = [x for x in said if re.search('waiting|queued', x, re.I)]

@@ -952,7 +952,8 @@ def org_push(key):
             git(d, 'reset', '-q', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
             git(d, 'checkout', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
             return f'org commit failed: {r.err.strip()[:200]}'
-    r = run_exe('git', ['-C', d, 'push', 'origin', 'HEAD'], timeout=90, env=env)   # param-ok: hang bound
+    from _kit import stops
+    r = stops.push(d, 'origin', 'HEAD', timeout=90, env=env, run='owner-settings')   # param-ok: hang bound; the owner's own edit, no task's
     return '' if r.code == 0 else f'committed in the org repo, push failed ({r.err.strip()[:160]}): git -C {d} push origin HEAD'
 
 

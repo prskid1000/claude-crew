@@ -89,7 +89,7 @@ def test_server_sweep_fixes_unless_paused(kit_env, monkeypatch, capsys):
             json.dump({'run': '*', 'kind': kind, 'state': 'paused', 'at': '2026-12-07T08:00:00Z', 'reason': f'{kind} pause'}, fh)
         assert sv.server_sweep() == 0
         os.remove(osp.join(pd, f'p{i}.json'))
-    assert got == [True, False, False] and 'paused (kit pause): flags only, no fixes' in capsys.readouterr().out
+    assert got == [True, False, False] and 'stopped (kit pause): flags only, no fixes' in capsys.readouterr().out
     lk = osp.join(sv.paths.kit_path('cache', create=True), 'supervise-sweep.lock')   # an orphaned sweep child: another process (POSIX locks are per process)
     kid = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path[:0] = [sys.argv[2]]; from _kit import locks; locks.try_hold(sys.argv[1]); print(1, flush=True); sys.stdin.read()',
                             lk, sv.paths.KITLIB], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L6-244 docs · L247-584 publish · L587-920 testing-doc quality (owner 2026-12-10)
+# Sections: L6-250 docs · L253-590 publish · L593-927 testing-doc quality (owner 2026-12-10)
 
 # ---- docs: make_doc / make_evidence -> ADAPTERS['report'][reports.type]
 _q = lambda s: subprocess.list2cmdline([str(s)]) if os.name == 'nt' else __import__('shlex').quote(str(s))
@@ -159,6 +159,11 @@ def _html_of(a):
     return conv
 
 
+def _going(what, scope=''):
+    """stops.acting for a doc or evidence of <scope> (a task or run), else of the caller's run: refused while the owner's stop covers it."""
+    return stops.acting(what, task=scope, run=[scope, os.environ.get('KIT_RUN')] if scope else None)
+
+
 def make_doc(title, path, parent=None, url=None, tags=(), old_tags=()):
     """Publish via reports.type -> URL or kept path; parent: a remote id or folder; url: an earlier publish, updated in place
     where the adapter can; tags: its task's (a 'tags' adapter sets them natively)."""
@@ -237,7 +242,8 @@ def make_evidence(name, files, folder=None, parent=None, key=None, dry=False):
                 'files': {os.path.basename(f): {'link': f'dry-run:{f}'} for f in files}}
     redact_files(files)
     rec = _pub_read(key) if key else {}
-    out = fn({'name': name, 'files': files, 'folder': folder or rec.get('folderId'), 'parent': parent})
+    with _going(f'evidence {name}', (key or '').rpartition(':')[0]):
+        out = fn({'name': name, 'files': files, 'folder': folder or rec.get('folderId'), 'parent': parent})
     if key and out.get('folderId'):
         _pub_update(key, folderId=out['folderId'], folderLink=out.get('folderLink') or rec.get('folderLink'))
         out['folderLink'] = out.get('folderLink') or rec.get('folderLink')
@@ -881,7 +887,8 @@ def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id
         old = rec.get('rounds') or []   # v<n>: +1 per new text, never for the same text again
         ver = int(rec.get('ver') or len(old)) + (1 if rounds and rounds[-1] is new and (not old or old[-1].get('body') != body) else 0)
         title = doc_title(scope, kind, rec.get('title') or title, max(ver, 1))
-        url = _render(key, rec, title, rounds, runs, parent)
+        with _going(f'publish {key}', scope):
+            url = _render(key, rec, title, rounds, runs, parent)
         _pub_write(key, {**rec, 'key': key, 'title': title, 'ver': max(ver, 1), 'url': url, 'type': REPORT_TYPE,
                          'updated': new['at'], 'rounds': rounds, 'runs': runs})
     return url

@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-257 io · L260-305 state · L308-394 tracking
+Sections: L10-258 io · L261-306 state · L309-395 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -193,7 +193,8 @@ def read_safe(path):
 
 def write_safe(path, data):
     """A dict that must outlive a power cut, with its hash; the version before stays as a flushed copy in <path>.bak. The caller holds
-    locked(path); unchanged data: no write. After a cut at any point read_safe gives the old or the new version."""
+    locked(path); unchanged data: no write. After a cut at any point read_safe gives the old or the new version;
+    after an OSError the new one may already be in place: read again before acting."""
     path = osp.abspath(path)
     data = json.loads(dumps({k: v for k, v in data.items() if k != 'hash'}))
     old, state = read_safe(path)

@@ -512,6 +512,30 @@ def _outbox(kit_env, monkeypatch):
     return res
 
 
+def test_outbox_cut_or_stopped_sends_each_comment_once(kit_env, monkeypatch):
+    """A replay cut after its comment landed, then a stop, then a start: each comment is there once; an unreadable line is kept aside."""
+    from _kit import jsonio, paths, stops
+    there = []
+
+    def comment(a, verb):
+        there.append(a['text'])
+        if len(there) == 2:   # the process ends here: sent, not settled
+            raise KeyboardInterrupt
+        return 'ok'
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fake', {'comment': comment, 'comments': lambda a, v: [{'text': x} for x in there]})
+    kitfn('_kit.tracker', 'init')('fake')
+    f = paths.kit_path('outbox', create=True)
+    rows = [json.dumps({'op': 'comment', 'id': 'o/r#9', 'arg': f'**note** {n}', 'at': paths.kit_stamp(), 'tries': 1}) for n in ('one', 'two', 'three')]
+    jsonio.write_atomic(f, '\n'.join([rows[0], '{cut', *rows[1:]]) + '\n')
+    with pytest.raises(KeyboardInterrupt):
+        T.flush_outbox()
+    s = stops.add_stop('all')
+    assert [x.split(' comment')[0] for x in T.flush_outbox()] == ['ALREADY THERE', 'QUEUED'] and len(there) == 2
+    stops.clear_stops([s['id']])
+    assert [x.split()[0] for x in T.flush_outbox()] == ['SENT'] and not osp.exists(f)
+    assert [x.split()[-1] for x in there] == ['one', 'two', 'three'] and jsonio.read_text(f + '.bad') == '{cut\n'
+
+
 @pytest.mark.parametrize('check', ['queued', 'sent', 'real'])
 def test_outbox_case_holds(kit_env, monkeypatch, check):
     assert _outbox(kit_env, monkeypatch)[check]

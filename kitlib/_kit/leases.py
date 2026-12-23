@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L23-26 time · L29-73 holders · L76-403 leases
+Sections: L23-26 time · L29-76 holders · L79-406 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -43,6 +43,9 @@ def holder_alive(o):
 def pause_covers(p, run='', agent=''):
     """True when pause p covers run (or agent, a row the pause listed): a released run never; '*' by product / kit kind."""
     run = str(run or '')
+    if p.get('scope'):   # a stop (_kit.stops.open_holds)
+        from . import stops
+        return p['scope'] == 'all' or bool(run or agent) and stops.covers(p, stops.unit_of(run=run, agent=agent))
     if run and run in list(p.get('released') or []):
         return False
     if agent and any(isinstance(a, dict) and a.get('agent') == agent and (not a.get('run') or a.get('run') == run) for a in p.get('agents') or []):

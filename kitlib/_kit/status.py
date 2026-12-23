@@ -504,7 +504,7 @@ def status_cells(rows, now=None, cap=0):
         left = r.get('left')
         steps = f" ({left} step{'s' if left != 1 else ''} left)" if left else ''
         sc = (f'ACTIVE{steps}' if st == 'ACTIVE'
-              else f"PAUSED: {pz.group(1) or 'owner pause'}" if st == 'WAITING' and (pz := re.match(r'(?:owner pause|paused)(?:: )?(.*)', s_(r.get('wait'))))
+              else f"STOPPED: {pz.group(1) or 'by the owner'}" if st == 'WAITING' and (pz := re.match(r'(?:stopped by the owner|owner pause|paused)(?:: )?(.*)', s_(r.get('wait'))))
               else f"WAITING: {s_(r.get('wait'))}" if st == 'WAITING' else f"FINISHED: {s_(r.get('done'))}" if st == 'FINISHED'
               else f"STUCK ({f'{int(round((now - last).total_seconds() / 60))} min' if last else 'no progress seen'})" if st == 'STUCK'
               else f"STOPPED ({s_(r.get('stopped'))})")

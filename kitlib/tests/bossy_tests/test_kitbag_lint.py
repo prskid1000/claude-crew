@@ -225,6 +225,13 @@ def test_refused_shape_hits(mods):
     assert mods[0].refused_shape_hits(ls) == [1, 2]
 
 
+def test_push_hits(mods):
+    """PUSH-GATE: a git push outside stops.push / util.git hits; those two, a push-ok line, a comment and other words miss."""
+    ls = ["r = proc.git(d, 'push', 'origin')", "r = run_exe('git', ['-C', d, 'push'])", "r = util.git('push', '-q', cwd=d)", "r = stops.push(d, 'origin')",
+          "r = _git_timed('k', ['push'])   # push-ok: inside acting", "# git(d, 'push')", "r = git(d, 'fetch')   # before a 'push'"]
+    assert mods[0].push_hits(ls) == [1, 2]
+
+
 def test_clock_parse_hits(mods):
     """CLOCK-PARSE: fromisoformat / strptime under the scope hit; clock.py, a comment, clock-ok, other areas and non-.py miss."""
     ls = ['t = dt.datetime.fromisoformat(s)', '# fromisoformat(s)', 'd = datetime.strptime(s, f)   # clock-ok: git date', 'x = time.strptime(s)']

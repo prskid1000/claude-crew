@@ -175,7 +175,8 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
     was = {'at': 't', 'sha': 'old', 'diff': host.diff_key(ch('old', 'y'), 'old'), 'target': 'main'}
     assert was['diff'] and not host.diff_key(cut, 'new') and not host.diff_key(ch('old', 'y'), 'new') and not host.diff_key({'raw': 'error'}, 'new')
     monkeypatch.setattr(process_gates, 'merge_held', lambda p: False)
-    for entry, head, now, armed in ((was, 'old', None, True), (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), True), (was, 'new', ch('new', 'z'), False), (was, 'new', ch('new', 'y', '@@ -1 +1 @@ g()'), False), ({**was, 'target': 'dev'}, 'old', None, False),
+    no_target = {k: v for k, v in was.items() if k != 'target'}
+    for entry, head, now, armed in ((no_target, 'old', None, False), (was, 'old', None, True), (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), True), (was, 'new', ch('new', 'z'), False), (was, 'new', ch('new', 'y', '@@ -1 +1 @@ g()'), False), ({**was, 'target': 'dev'}, 'old', None, False),
                                     (was, 'new', cut, False), ({'at': 't', 'sha': 'old', 'diff': ''}, 'new', ch('new', 'y'), False), ('2026-12-01 10:00', 'old', None, False)):
         merges, t = [], object.__new__(track._Track)
         t.out, t.o = [], {}
@@ -191,6 +192,19 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         flags = []
         supervise.track_flag(types.SimpleNamespace(flag=lambda *a: flags.append(a[0])), said[-1])
         assert armed or flags == ['ACT']
+    for entry, head, now, failed, back in ((was, 'new', ch('new', 'z'), False, 'was cancelled'), (was, 'new', ch('new', 'z'), True, 'could NOT be cancelled'), (no_target, 'old', None, False, 'was cancelled'),
+                                           (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), False, '')):   # still armed on the host after a push: taken back unless the code is the reviewed one
+        calls, said, t = [], [], object.__new__(track._Track)
+        t.out, t.o = [], {}
+        monkeypatch.setattr(track.jsonio, 'read_tracking', lambda e=entry: {'automerge': {'g/web!7': e}})
+        monkeypatch.setattr(track.host, 'LAST_FAILED', failed)
+        monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False, head=head, now=now: calls.append(v) or {'mr.get': {'state': 'opened', 'sha': head, 'target_branch': 'main', 'merge_when_pipeline_succeeds': True,
+                                                                                                               'head_pipeline': {'status': 'running'}}, 'mr.changes': now}.get(v))
+        for n in ('producer_open', 'in_flight', 'pending_ask'):
+            monkeypatch.setattr(t, n, lambda *a: '', raising=False)
+        monkeypatch.setattr(t, 'say', said.append, raising=False)
+        t.rearm()
+        assert ('mr.unauto' in calls) == bool(back) and 'mr.merge' not in calls and (not back or back in said[-1]), (entry, head, said)
 
 
 def test_pending_ask_finds_an_open_ask_by_task_or_mr():

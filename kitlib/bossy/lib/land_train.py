@@ -5,12 +5,12 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-162 land · L165-906 land train"""
+Sections: L21-162 land · L165-910 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, jsonio, locks, notes, paths, proc
+from _kit import cli, jsonio, locks, notes, paths, proc, stops
 from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
 from bossy.lib.kit_admin import (LAND, _blobs, _git, _git1, _map_blind, _red_areas, _with_main, area_recs, branch_receipts, head_passes,
@@ -774,11 +774,11 @@ def train_reuse(wt, kept, red, f_area, recs=None):
     return left, used
 
 
-def train_push(wt, impact_ok=''):
-    """git push origin HEAD:main (impact_ok: KIT_IMPACT_OK for its pre-push); a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
+def train_push(wt, impact_ok='', branches=()):
+    """git push origin HEAD:main (impact_ok: KIT_IMPACT_OK for its pre-push; branches: the train's, refused when one is stopped); a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
     env = dict(os.environ, KIT_IMPACT_OK=impact_ok) if impact_ok else None
     for wait in (*PUSH_BACKOFF_SEC, None):
-        r = proc.run_exe('git', ['-C', wt, 'push', 'origin', 'HEAD:main'], timeout=600, env=env)   # param-ok: hang bound
+        r = stops.push(wt, 'origin', 'HEAD:main', timeout=600, env=env, what='origin/main', branches=list(branches))   # param-ok: hang bound; each try reads the stops
         if not r.code or wait is None or not TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):
             return r
         _say(f'push: network error, retry in {wait} s:', ((r.out or '') + (r.err or '')).strip()[-200:])
@@ -860,7 +860,11 @@ def run_train(train):
             continue
         _phase('push')
         om = _git1('rev-parse', 'origin/main', root=wt)
-        r = train_push(wt, ok)
+        r = train_push(wt, ok, [e['branch'] for e in kept])
+        if halted := [(e, s) for e in kept if (s := stops.stop_for(branch=e['branch']))] if r.code else []:   # they leave, the rest is built again
+            for e, s in halted:
+                bounce(e, f'stopped by the owner: {stops.names(s)}; after bossy.py start: land board again')
+            continue
         if r.code and TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):   # the network stayed down: the train waits, nobody bounced
             return stop(f"push failed on the network after {len(PUSH_BACKOFF_SEC) + 1} tries: {((r.out or '') + (r.err or '')).strip()[-200:]}", transient=True)
         if r.code:

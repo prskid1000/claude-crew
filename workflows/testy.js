@@ -250,7 +250,7 @@ function seatBlock(it, label0) {
  return `
 AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';
 SEAT, your FIRST command (pokey step 1; SEAT_USER: "Shared environment"): ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
- exit 4: rerun until 0. exit 5 PAUSE (a resume reruns this item) / 3 / ALREADY / 1 FAILED memory gate: stop (no board join, no checkpoint), return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
+ exit 4: rerun until 0. exit 5 STOP (the owner's start reruns this item) / 3 / ALREADY / 1 FAILED memory gate: stop (no board join, no checkpoint), return { code: "${it.code}", skipped: true, reason: "<that line>", checks: [] }.
  LAST command (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const modelFor = (it) => ({ model: it.model || MODELS.test, ...(it.effort ? { effort: it.effort } : {}) })
@@ -259,7 +259,7 @@ const CHECKS_SCHEMA = {
  type: 'object',
  properties: {
   code: _S,
-  skipped: dsc('true ONLY when seat acquire answered ALREADY, FAILED memory gate or PAUSE', _B),
+  skipped: dsc('true ONLY when seat acquire answered ALREADY, FAILED memory gate or STOP', _B),
   reason: dsc('skipped only: that seat line', _S),
   checks: {
    type: 'array',
@@ -501,14 +501,14 @@ async function runItem(it, idx, L) {
  let res = await agent(testPrompt(it, L), { ...tester('test'), agentType: 'checky' })
  const skipWhy = (r) => String((r && r.reason) || '').trim()
  if (res && res.skipped && !skipWhy(res)) { say(it, 'REFUSED skipped with no reason (the ALREADY line): one fresh tester'); res = await agent(testPrompt(it, L), { ...tester('test-retry'), agentType: 'checky' }) }
- const paused = (r) => r && r.skipped && /\bPAUSE\b/.test(skipWhy(r))   // a later tester's seat PAUSE: the item stops unclosed, a resume reruns it
+ const halted = (r) => r && r.skipped && /\bseat: STOP\b/.test(skipWhy(r))   // a later tester's seat STOP: the item stops unclosed, the owner's start reruns it
  const stop = (r) => { say(it, `skipped: ${skipWhy(r)}`); return { code: it.code, skipped: true, reason: skipWhy(r) } }
  if (res && res.skipped) { if (!skipWhy(res)) return { code: it.code, error: 'skipped twice with no reason: no ALREADY line' }; return stop(res) }
  let written = res && JSON.parse(JSON.stringify(res))   // what results.json holds (scoped testers write results-retry.json)
  for (let h = 0; res && res.handoff && h < HANDOFFS; h++) {   // budget handoff -> a fresh tester
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
-  if (paused(more)) return stop(more)
+  if (halted(more)) return stop(more)
   res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: mergeFindings(res, more) } : { ...res, handoff: '' }
  }
  if (RETEST && (!res || ntShare(res) > RETEST_SHARE) && !(await late(phase))) {   // steps.test.retestUntested
@@ -517,7 +517,7 @@ async function runItem(it, idx, L) {
   const open = res ? retryIds(res) : [], full = !open.length   // no result or no checks: the whole guide again
   const prior = full ? '' : `\nA previous attempt left these NOT_TESTED — they MUST now be executed: ${open.join(', ')}. Reuse its valid evidence.`
   const again = await agent(testPrompt(full ? it : { ...it, only: open, scoped: true }, L) + prior, { ...tester('retest'), agentType: 'checky' })
-  if (paused(again)) return stop(again)
+  if (halted(again)) return stop(again)
   if (again && !again.skipped && full) { written = JSON.parse(JSON.stringify(again)); res = again }   // an unscoped tester wrote results.json anew
   else if (again && !again.skipped && res) {
    for (const c2 of again.checks || []) {

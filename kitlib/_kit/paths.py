@@ -1,7 +1,7 @@
 """Paths (kitbag.py kit_path): every runtime / durable path by name from kit.example.json _paths.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L24-54 places · L57-83 names · L86-107 files · L110-195 trees"""
+Sections: L26-56 places · L59-85 names · L88-109 files · L112-197 trees"""
 import json, os, re
 import os.path as osp
 
@@ -13,8 +13,10 @@ KITLIB = osp.join(KIT_DIR, 'kitlib')   # the python root: _kit, bossy, crafty, e
 with open(osp.join(KITLIB, 'crafty', 'kit.example.json'), encoding='utf-8') as _f:
     MAP = json.load(_f)['_paths']
 os.environ.setdefault('GIT_OPTIONAL_LOCKS', '0')   # probes never rewrite the index
-if not os.environ.get('GIT_CONFIG_COUNT'):   # no auto maintenance per fetch / commit
-    os.environ.update({'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false'})
+for _k, _v in (('maintenance.auto', 'false'), ('core.fsync', 'committed,reference')):   # no auto maintenance per fetch / commit; a commit is on the disk when git returns (loose objects are not by default)
+    _n = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
+    if _k not in [os.environ.get(f'GIT_CONFIG_KEY_{i}') for i in range(_n)]:   # beside what the caller or an older kit process set
+        os.environ.update({f'GIT_CONFIG_KEY_{_n}': _k, f'GIT_CONFIG_VALUE_{_n}': _v, 'GIT_CONFIG_COUNT': str(_n + 1)})
 os.environ.setdefault('GIT_TERMINAL_PROMPT', '0')
 if not os.environ.get('GIT_HTTP_LOW_SPEED_LIMIT'):   # < 1 KB/s for 30 s = abort
     os.environ.update({'GIT_HTTP_LOW_SPEED_LIMIT': '1000', 'GIT_HTTP_LOW_SPEED_TIME': '30'})

@@ -2,7 +2,7 @@
 coordinator (owner 2026-11-23; port of ctx_hook.py). At budget.reviewAt x budget.window tokens, then every budget.reviewEvery, it adds
 one CONTEXT-CHECK line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.py board check
 -Decision). Matches `_kit.usage` context check format. Also drives the event queue: a joined agent's unread board msgs
-(inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), notes saved since the agent started (notes.inject_live)
+(inbox_lines) and, while a stop covers it, the KIT STOP line (stop_line), notes saved since the agent started (notes.inject_live)
 and notes whose task word came up (notes.inject_cue). A content Grep comes back grouped (grep_out): each path once, no line dropped.
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
@@ -68,7 +68,7 @@ def context_of(file):
     return 0
 
 
-# ---- events: the board row, its unread msgs, the KIT PAUSE line
+# ---- events: the board row, its unread msgs, the KIT STOP line
 def _ms(at):
     """Date.parse: ISO text -> epoch ms (no zone = local), None when not a date."""
     import datetime
@@ -92,20 +92,11 @@ def row_of(tf, board):
     return row
 
 
-def pause_line(row, d):
-    """KIT PAUSE (skills/crew/SKILL.md "Pause"): every tool call of a live row an open pause covers (_kit.leases.pause_covers)."""
-    try:
-        ps = [p for p in (_json(osp.join(d, f)) for f in os.listdir(d) if f.endswith('.json')) if isinstance(p, dict) and p.get('state') != 'resumed']
-    except OSError:
-        ps = []
-    from _kit.leases import pause_covers   # only for a joined row: check() put kitlib/ on sys.path
-    hit = sorted((p for p in ps if pause_covers(p, row.get('run'), row.get('agent'))), key=lambda p: _ms(p.get('at')) or 0)
-    if not hit:
-        return ''
-    p = hit[-1]
-    line = p.get('line') or ('KIT PAUSE from the coordinator (bossy.py pause: ' + (p.get('reason') or 'pause') +
-                             '): now: checkpoint, wt commit (WIP, no push), release your leases, then board leave -Session {session} -Status paused')
-    return str(line).replace('{session}', str(row.get('session')))
+def stop_line(row):
+    """KIT STOP (skills/crew/SKILL.md "Stop"): every tool call of a live row an open stop covers."""
+    from _kit import leases, stops   # only for a joined row: check() put kitlib/ on sys.path
+    hit = [p for p in stops.open_holds() if leases.pause_covers(p, row.get('run'), row.get('agent'))]
+    return stops.STOP_LINE.format(why=hit[-1].get('reason') or 'stop') if hit else ''
 
 
 def _take_lock(lock):
@@ -220,7 +211,7 @@ def grep_out(j):
     return dict(r, content=new) if len(new) < len(text) else None
 
 
-# ---- main: the grouped Grep, inbox lines, the KIT PAUSE line, then the context check
+# ---- main: the grouped Grep, inbox lines, the KIT STOP line, then the context check
 def _cfg_at(o, path):
     for k in path.split('.'):
         o = o.get(k) if isinstance(o, dict) else None
@@ -241,7 +232,7 @@ def check(j, out):
         row = row_of(tf, board)
         if row:
             out += inbox_lines(row, board)
-            pl = pause_line(row, osp.join(KIT, pm['stateDir'], pm['durable']['pauses']))
+            pl = stop_line(row)
             if pl:
                 out.append(pl)
     except Exception:

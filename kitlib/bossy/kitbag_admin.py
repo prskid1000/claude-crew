@@ -471,7 +471,8 @@ def drop_landed(kit, br, on_origin, fix, path=''):
             out('ACT', 'RECOVER-LANDED', path, f'kit branch {br} landed, worktree remove failed: {e[:120]}', '; '.join(cmds))
             return
     git(kit, 'branch', '-D', br)   # gone already (wt remove deleted it): no harm
-    rc = git(kit, 'push', '-q', 'origin', '--delete', *on_origin, timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')[0] if on_origin else 0
+    from _kit import stops
+    rc = stops.push(kit, '-q', 'origin', '--delete', *on_origin, timeout=kit_param('audit.stepTimeoutSec'), branch=br).code if on_origin else 0
     od = kit_path('orphans', kit=kit)
     for f in [osp.join(od, x) for x in (os.listdir(od) if osp.isdir(od) else []) if x.endswith('.json')]:
         if (load_json(f)[0] or {}).get('branch') == br:

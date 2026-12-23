@@ -1,5 +1,5 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
-Sections: L7-16 Rules · L18-25 Indexes · L27-85 Inventory · L87-133 Artefacts
+Sections: L7-16 Rules · L18-25 Indexes · L27-87 Inventory · L89-135 Artefacts
 
 Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py
 state lint`; BAD is a supervise WATCH).
@@ -31,18 +31,18 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | Name | Owner | Schema | Lifecycle |
 |---|---|---|---|
 | `tasks` | `_kit.jsonio.update_tracking`, `devtools.py doc --key`, `pokey.py finalize` | `dir v1: task` | keep |
-| `tracking` | none (legacy) | `json v0: tasks` | until in `tasks` |
-| `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | an entry until its MR merges |
+| `tracking` | none | `json v0: tasks` | until in `tasks` |
+| `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | until its MR merges |
 | `work-units` | `_kit.work` (`write_safe`) | `dir v1: unit claims + hash tasks area run place now parts findings effects folded restored done` | keep |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
 | `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
 | `desc-backups` | `_kit.tracker` | `text v0` | newest 10 per task |
 | `wip-patches` | `wt release` | `text v0` | until applied |
 | `param-state` | `_kit.params` | `json v0: byKey` | keep (raw obs 14 d, hourly sketches 90 d) |
-| `params-changes` | `_kit.params`, `kitbag.py settings` | `jsonl v0: at key ctx` | keep (append-only) |
-| `logs-summary` | `lib/storage.py` (log trim) | `jsonl v0: at stream period n` | keep |
-| `outcomes` | `kitlog` (`lib/outcomes.py`: supervise, `learny prep`) | `jsonl v0: at task stage` | keep (append-only) |
-| `standing-rules` | `bossy.py decide rules`, `decide answer` (its ask) | `json v1: rules` | keep |
+| `params-changes` | `_kit.params`, `kitbag.py settings` | `jsonl v0: at key ctx` | keep |
+| `logs-summary` | `lib/storage.py` | `jsonl v0: at stream period n` | keep |
+| `outcomes` | `kitlog` (`lib/outcomes.py`) | `jsonl v0: at task stage` | keep |
+| `standing-rules` | `bossy.py decide rules / answer` | `json v1: rules` | keep |
 | `forgotten` | `kitbag.py forget` | `text v0` | `forget --purge` |
 | `naming` | `kitbag.py naming` | `json v1` | keep |
 | `local-bench` | `localbench.py` | `dir v0` | keep |
@@ -59,11 +59,13 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `scope-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
 | `leases` | `kitlog` | `jsonl v0: at event kind` | keep, capped |
 | `outbox` | tracker writes | `jsonl v0: at` | until replayed |
-| `audit` | `kitlog` streams | `text v0` | 30 d |
+| `audit` | `kitlog` | `text v0` | 30 d |
 | `last-retro` | `bossy.py learny done` | `text v0` | keep |
 | `retro-ledger` | `learny`, `learn` | `jsonl v0: id src sig status + n w first last again retro verdict judgedAt ref jn` | `logs.keepDays` |
 | `last-kitty-audit` | `kitbag.py audit stamp` | `text v0` | keep |
-| `pauses` | `bossy.py pause / resume` | `dir v1: at run state` | keep |
+| `stops` | `_kit.stops` (`write_safe`) | `json v1: stops + last hash` | keep |
+| `acting` | `_kit.stops` | `dir v0: what pid` | its call |
+| `pauses` | none (legacy) | `dir v1: at run state` | keep |
 | `programs` | `bossy.py program` | `dir v1: updated` | keep |
 | `browser-ports` | `lib/browser.py` | `json v0` | keep |
 | `owner-apps` | `bossy.py supervise` | `json v0` | keep |

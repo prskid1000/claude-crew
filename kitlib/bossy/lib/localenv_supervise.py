@@ -2,10 +2,9 @@
 RESTART LOOP, TRAIN STALLED, UNKNOWN port owners, ERROR SPIKE, status waits, CPU per service. Everything is read from envy
 status -Json (never the env's state files) except the controller beat (status waits) and the services' pids (cpu groups).
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
-state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
+state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L21-60 helpers · L63-139 logs · L142-195 rows · L198-212 pause · L215-280 spike · L283-595 status · L598-617 waits ·
-  L620-633 cpu
+Sections: L20-59 helpers · L62-138 logs · L141-194 rows · L197-262 spike · L265-577 status · L580-599 waits · L602-615 cpu
 """
 import datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -193,23 +192,6 @@ def env_rows(envs, now):
                    'by': ', '.join(dict.fromkeys(str(w) for w in u['who'])) + (f' (grace {util._num(g)} min)' if g is not None else ''),
                    'gb': u['gb'], 'shared': u['ext'] or len(u['envs']) > 1, 'port': u['port']})   # shared: always on, never an orphan
     return {'rows': ur + rows, 'flags': fl, 'owner': own}
-
-
-# ---- pause: bossy.py pause: kit-started services no live lease or hold needs stop now (paused agents' leases are only in grace)
-def pause_local_env():
-    """Stop local environments during a pause sweep."""
-    if not _has_local():
-        return []
-    st = proc.kit_cmd('envy', 'status', '-Json', timeout=60)   # param-ok: hang bound
-    out = []
-    for ev in _json_list(st.out):
-        live = {s for h in (ev.get('leases') or []) + (ev.get('holds') or []) if h and h.get('graceLeft') is None for s in (h.get('services') or [])}
-        idle = [s['service'] for s in (ev.get('services') or []) if s.get('state') == 'up' and s.get('service') not in live]
-        if not idle:
-            continue
-        dn = proc.kit_cmd('envy', 'down', '-Env', ev['env'], '-Services', ','.join(idle), timeout=180)   # param-ok: hang bound
-        out.append(f"local env {ev['env']}: " + (f"stopping {', '.join(idle)} FAILED: {dn.out}" if dn.code else f"stopped {', '.join(idle)} (no live holder)"))
-    return out
 
 
 # ---- spike: ERROR SPIKE flags
