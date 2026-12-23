@@ -84,9 +84,9 @@ Health: `deploys[].health` = a page URL (2xx) | `{url, status}` (an API: 2xx and
 `mode: full`; a pin wins) = the whole source branch, no per-MR batch:
 1. Each repo's `deploys[]` row of the env: `deploy merge -Repo <checkout> -To <target> -Mr -Decision <id>`, no -Mrs (source
    `deploys[].from`, else `repos[].target`: the main line; production: `-From <the previous env's branch>`, required);
-   other kinds `deploy run`. REFUSED `leaves out <MR> .. carries it`, or `is unknown (<why>)` where git cannot
-   prove it out (its lines edited since), per MR: the coordinator asks for those (`decide ask -Mrs`); their yes takes them back
-   in, then the same full word goes.
+   other kinds `deploy run`. REFUSED `leaves out <MR>`: no full deploy while a person keeps an MR of the env
+   out, in the code or not: the coordinator asks for it (`decide ask -Mrs`); the yes takes it back in, then the same full word goes.
+   With `-Mrs`: refused per MR the code `carries`, or where git cannot prove it out (`is unknown (<why>)`).
 2. Kept: no pipeline running on the deploy branch, migrations across repos in order (producers first, `repos[].role`; each
    repo's `git diff --name-only origin/<to>...origin/<from> -- <its migration paths>`), credentials, host, busy check.
    Skipped: the plan's per-MR list, OUT-OF-AREA, MR-body order, per-MR deployed check.

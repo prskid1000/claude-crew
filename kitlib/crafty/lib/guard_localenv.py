@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-113 deployed-env · L115-187 large-writes · L189-286 secrets · L289-1458 private files ·
-  L1461-1496 full-tests"""
+Sections: L19-28 helpers · L31-115 deployed-env · L117-189 large-writes · L191-288 secrets · L291-1460 private files ·
+  L1463-1498 full-tests"""
 import os
 import re
 import shlex
@@ -44,14 +44,16 @@ def _other_change(raw, asked, tgt):
     cmd = re.sub(r'^\s*(?:(?:export\s+|\$env:)?\w+\s*=\s*\S+[\s;&]+)+', '', raw)   # KIT_DECISION=.. in front
     if len([1 for _ in re.finditer(env_change_rx(), cmd)]) > 1:
         return 'this command line makes more than one change'
-    bare = cmd.replace(val, '') if len(val) > 1 else cmd
-    flags = [{'-n': '--name', '-e': '--environment-name', '-g': '--resource-group'}.get(x, x) for x in re.findall(r'(?<!\S)(?:--[\w-]+|-[neg](?=\s))', bare)]
+    bare = re.sub(rf'(?<=[=:"\']){re.escape(val)}(?![\w-])', '', cmd) if len(val) > 1 else cmd   # the value, never a part of a flag (on: --option-settings)
+    flags = [{'-n': '--name', '-e': '--environment-name', '-g': '--resource-group', '-a': '--app'}.get(x, x) for x in re.findall(r'(?<!\S)(?:--[\w-]+|-[nega](?=\s))', bare)]
     if odd := sorted({x for x in flags if x.startswith('--')} - _ENV_FLAGS):
         return f"this command also passes {', '.join(odd)}"
     if len(flags) != len(set(flags)):   # a second env
         return 'this command names a flag twice'
-    if re.search(r'\bfileb?://|\s#', bare) or re.search(r'\s[A-Za-z_][\w.]*-(?=[\s"\']|$)', bare):   # a file or a comment hides the change; kubectl's KEY- takes one out
+    if re.search(r'\bfileb?://|\s#', bare) or re.search(r'\s["\']?[A-Za-z_][\w.]*-(?=[\s"\']|$)|[\s=]["\']?@|\s-n(?==|\w)', bare):   # a file or a comment hides the change, -n=x its env; kubectl's KEY- takes one out
         return f'this command does more than set {asked}, or sets it out of sight'
+    if len(re.findall(rf'(?<![\w.-]){re.escape(key)}["\']?\s*(?:=|,\s*["\']?Value["\']?\s*[=:])', cmd)) > 1:   # X=1 X=2: the last one counts
+        return f'this command sets {key} twice'
     pair = rf'(?<![\w.-]){re.escape(key)}["\']?\s*(?:=|,\s*["\']?Value["\']?\s*[=:])\s*["\']?{re.escape(val)}'
     try:
         words = shlex.split(cmd)

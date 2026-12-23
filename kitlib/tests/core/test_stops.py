@@ -389,7 +389,7 @@ def test_a_stop_and_a_left_out_mr_hold_a_full_deploy_together(crew, kit_conf, mo
         git(w, 'push', '-q', '-f', 'origin', name), git(w, 'fetch', '-q', 'origin')
     judge = lambda head, tb: dm.carries_left_out('dec-y', 'web-stg', dm.config.repo_row('web'), w, f'origin/{head}', tb, 'main')   # noqa: E731
     line('s1', sha['base'], ('cherry-pick', '-x', sha['8']))
-    assert not judge('main', 's1')   # its pick is live
+    assert 'carries it' in judge('main', 's1')   # its pick is live: main still holds it, no revert names it
     for why in ('This reverts merge request g/web!8', 'fix: take eight out'):
         line('s2', 's1', ('rm', why, 'f8'))
         assert 'carries it' in judge('main', 's2'), why   # undone there: main brings it back
@@ -398,7 +398,7 @@ def test_a_stop_and_a_left_out_mr_hold_a_full_deploy_together(crew, kit_conf, mo
     line('s3', 'main', ('revert', '--no-edit', 'HEAD')), line('h2', 's3', ('revert', '--no-edit', 'HEAD'))
     assert not judge('s3', 'stg') and not judge('s3', 's3') and 'carries it' in judge('h2', 's3')   # the revert is live, its own revert brings it back
     line('h3', 'main', ('rm', 'Revert eight\n\nThis reverts merge request grp/web!8', 'f8')), line('h4', 'main', ('rm', 'Revert\n\nThis reverts merge request grp/web!88', 'f8'))
-    assert not judge('h3', 'stg') and 'carries it' in judge('h4', 'stg')   # another MR's revert says nothing
+    assert 'carries it' in judge('h3', 'stg') and 'carries it' in judge('h4', 'stg')   # a revert counts by the sha it names, never by its MR text
     with monkeypatch.context() as mp:
         mp.setattr(dm.khost, 'invoke', lambda v, a, **k: [] if v == 'mr.list' else None)
         for err in ('glab api projects/g%2Fweb/merge_requests/404: exit 1: 502 Bad Gateway', '404 Not found'):   # a number is no status, and web!8 is this repo's

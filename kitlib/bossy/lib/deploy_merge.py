@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-505 helpers · L508-805 merge · L808-935 mr · L938-1038 pick · L1041-1087 resume"""
+Sections: L19-506 helpers · L509-806 merge · L809-936 mr · L939-1039 pick · L1042-1088 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -76,8 +76,8 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
     """'' when the code that would ship (src: a ref, or a call after the fetch) has none of the MRs a person left out of env (process_gates.deploy_left_out),
     whatever -Mrs names; else why not, each MR with its reason. tb: the deploy branch, what is on it already (a pick of it too) is no news; picks: src's
     own commits are cherry-picks (same patch counts).
-    ONE rule: an MR is out only when git proves it: each commit of it in the code was reverted by name, undoing it changes nothing in what ships, and no
-    commit since then brought it back. Anything else (lines edited since, a conflict, a failed call) holds and says so; never add a pass per git shape."""
+    TWO tests, each only refuses. landed: a commit of it, or a pick that names it, is in the code and no revert names its sha. Then verdict: each commit of
+    it was reverted by name, undoing it changes nothing in what ships, no commit since brought it back; anything else holds and says so. Never add a pass."""
     from crafty.lib import process_gates
     me = str(rc.get('name') or '').lower()
     left = list({str(x).split('!')[-1]: (r, x) for r, x in process_gates.deploy_left_out(decision, [env]) if process_gates.left_repo(x) in ('', me)}.values())   # an MR once, its newest answer
@@ -134,7 +134,8 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
     def stays(p, b, c, files):   # p of the deploy branch brought b..c: it is live unless that branch stood without it since and head touches its files
         br = f'origin/{tb}'
         return holds(b, c, br) or not ask('diff', '--name-only', br, ships, '--', *files).out.strip() or \
-            not [y for y in ask('rev-list', '--first-parent', '--ancestry-path', f'{p}..{br}', '--', *files).out.split() if gone(b, c, y)]
+            not [y for y in [*ask('rev-list', '--first-parent', '--ancestry-path', f'{p}..{br}', '--', *files).out.split(),
+                             *ask('rev-list', '--first-parent', '--ancestry-path', f'{p}..{br}').out.split()[-1:]] if gone(b, c, y)]   # the last: the merge that brought p may have dropped it
 
     def live(c):   # on the deploy branch, or a whole pick of it (its message or its patch says so) is, and nobody took it out there
         if not tb:
@@ -163,7 +164,7 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         cs = [c for c in cs if not live(c)]
         if not cs:
             return ''
-        if new and [c for c in cs if c in body or pid(c) and pid(c) in [pid(y) for y in new]] or [c for c in cs if said(f'(cherry picked from commit {c})', head)]:
+        if [c for c in cs if said(f'(cherry picked from commit {c})', head)]:
             return 'in'
         b, c = span(cs, g)
         backs = [undone(x, g, n) for x in cs if on(x, head)]
@@ -188,8 +189,9 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
             return 'a file of it is in the history under another name or commit'
         return ''
 
-    def none_here():   # the host says 404 and shows this repo's other MRs: a bare !5 of another repo
-        return bool(re.search(r'(?<![/\d])404\b', str(khost.LAST_ERROR))) and khost.invoke('mr.list', {**ha, 'state': 'merged', 'per_page': 1}) is not None
+    def inside(c):
+        rv = said(f'This reverts commit {c}', f'{c}..{head}') if on(c, head) else ''
+        return (on(c, head) and not (rv and not said(f'This reverts commit {rv}', f'{rv}..{head}'))) or bool(said(f'(cherry picked from commit {c})', head))
     new = ask('rev-list', '--no-merges', f'origin/{tb}..{head}').out.split() if picks and head else []
     body = '\n'.join(ask('log', '-1', '--format=%B', c).out for c in new)
     why, cut = [], list(blind)
@@ -198,8 +200,6 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         n = str(x).split('!')[-1]
         try:
             g = khost.invoke('mr.get', {**ha, 'n': n}, no_memo=True) or {}
-            if not g and not process_gates.left_repo(x) and none_here():
-                continue
         except Exception:   # noqa: BLE001 (unreadable: it may be in)
             g = {}
         landed = (_pick_commits(repo, g) or [str((g.get('merge_commit_sha') if g.get('state') == 'merged' else '') or g.get('sha') or '')]) if g else []
@@ -211,7 +211,8 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
             return ask(*q).out.strip() or (_ok(util.git('fetch', '-q', 'origin', c, cwd=repo)) and ask(*q).out.strip())
         here = [c for c in landed if have(c)]
         merged = g.get('state') == 'merged'
-        v = verdict(here, g, n) if here else ''
+        landed_in = [c for c in here if inside(c) and not (tb and on(c, f'origin/{tb}'))] or [c for c in here if new and (c in body or pid(c) and pid(c) in [pid(y) for y in new])]
+        v = 'in' if landed_in else verdict(here, g, n) if here else ''
         if v != 'in' and merged and len(here) < len(landed) and str(g.get('target_branch') or tb) not in ('', tb, fetch):   # one still open and nowhere here is not in head
             v = f"merged into {g.get('target_branch')}, its commit is not in this clone: fetch that branch, then run it again"
         elif not v and blind:

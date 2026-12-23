@@ -794,7 +794,7 @@ def _check(d, a, crew):
         if judged and deploy_supervise.two_mrs(_refs([dd.get('item')]) + _refs(items) + _refs(mrs_in)):
             why.append(f"{dd['id']} names {dd.get('item')}: another group's or host's MR")
             continue
-        if judged and dd['gate'] in ('deploy', 'rollback') and len(items) > 1 and (miss := [x for x in items if not util.has(x, [*rec_list(dd)['list'], *rec_list(dd)['refs'], *(dd.get('mrs') or [])])]):
+        if judged and dd['gate'] in ('deploy', 'rollback') and len(items) > 1 and (miss := [x for x in items if not util.has(x, [*process_gates.held_names(dd), *rec_list(dd)['refs'], *(dd.get('mrs') or [])])]):
             why.append(f"{dd['id']} names {dd.get('item')}, not {', '.join(miss)}: one check per target")
             continue
         if judged and not i and deploy_supervise.change_word(dd):   # an option word counts by its id only

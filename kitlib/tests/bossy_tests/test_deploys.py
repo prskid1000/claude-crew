@@ -456,8 +456,7 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
         starts.clear()
         return deploys.deploy_run(env, 'svc', list(mrs), did, 'opsy-1'), len(starts)
     for no in ((), ('ENV', 'no'), ('ENV', 'ok, stop'), ('ENV', 'yes, leave svc!5 out'), ('svc!5', 'no'), ('ENV', 'yes but not svc!5')):   # given while the target is asked, or while the MR waits for green
-      for mrs in (['svc!5'], []):   # [] = the full deploy: the code says what it carries
-        code['head'] = not mrs
+      for mrs in (['svc!5'], []):   # [] = the full deploy: refused while any MR is left out
         late[:] = [x.replace('ENV', 'svc-run') for x in no]
         assert run('svc-run', mrs=mrs) == ((1, 0) if no else (0, 1)), (no, mrs, capsys.readouterr().out)
         late[:] = [x.replace('ENV', 'svc-prod') for x in no]
@@ -468,7 +467,6 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
         dm._merge_on_green(c, '77', 'u', None, '')
         assert ('mr.merge' in calls) is not bool(no), (no, mrs, capsys.readouterr().out)
     late.clear()
-    code['head'] = False
     heads = iter(())
     with monkeypatch.context() as mp:   # the branch moves between the stop check and the start: under a stop it starts over, else the intent names what ships
         mp.setattr(deployed, '_head', lambda r, d: next(heads, 'head2'))
@@ -503,10 +501,10 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
             out = capsys.readouterr().out
             assert len(reached) == want and (want or 'carries it' in out), (head, live, recs, commit, out)
     code['live'] = set()
-    for recs, why in (((('dec-n', 'svc!5', 'no', 1),), '"no", svc!5) leaves out svc!5'), ((('dec-n', 'svc!5', 'bad idea', 1),), 'leaves out svc!5'), ((('dec-n', 'svc!5', 'wait', 1),), 'leaves out svc!5'),
+    for recs, why in (((('dec-n', 'svc!5', 'no', 1),), 'leaves out svc!5: pass -Mrs'), ((('dec-n', 'svc!5', 'bad idea', 1),), 'leaves out svc!5'), ((('dec-n', 'svc!5', 'wait', 1),), 'leaves out svc!5'),
                       ((('dec-n', 'ENV', 'yes but not svc!5', 5),), 'leaves out svc!5'), ((('dec-n', 'ENV', 'yes', 5, {'question': 'Deploy ENV now, svc!5 later?'}),), 'leaves out svc!5'),
                       ((('dec-y', 'ENV', 'yes', 3, {'mrs': ['svc!6'], 'question': 'Deploy ENV now: svc!6?'}),), 'pinned to MRs (svc!6)'), ((('dec-y', 'ENV', 'yes', 3, {'question': 'Is ENV fine?'}),), 'Ask the person ONCE'), ((('dec-n', 'ENV', 'no', 1),), 'dec-n'), ((), '')):
-        for env in ('svc-run', 'svc-prod'):   # the full deploy, no -Mrs, on both routes: each refused MR with its reason; nothing left out: it starts
+        for env in ('svc-run', 'svc-prod'):   # the full deploy, no -Mrs, on both routes: refused while an MR is left out; nothing left out: it starts
             did, code['head'] = fresh(), True
             for r in (('dec-y', env, 'yes', 3), *recs):
                 put(*(x.replace('ENV', env) if isinstance(x, str) else x for x in r[:4]), **{a: b.replace('ENV', env) if isinstance(b, str) else b for a, b in (r[4] if len(r) > 4 else {}).items()})
@@ -523,24 +521,24 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     assert 'is unknown (host unreadable)' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # a 404 with the project unreadable too
     monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: [] if verb == 'mr.list' else None)
     os.remove(osp.join(dd, f'dec-n-{n[0]}.json')), put('dec-n', '!5', 'no', 1)
-    assert not dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # another repo's number
+    assert 'is unknown (host unreadable)' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # a bare number the host does not know may be this repo's
     put(*left)
     monkeypatch.setattr(dm.khost, 'invoke', host)
     put('dec-m', 'svc!6', 'no', 1)
-    with monkeypatch.context() as mp:   # each MR it carries is named, with its reason; a full deploy (no -Mrs) is refused for those only
+    with monkeypatch.context() as mp:   # each MR it carries is named, with its reason; a full deploy (no -Mrs) is refused whatever the code carries
         mp.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: {'state': 'merged', 'squash_commit_sha': 'five5'} if verb == 'mr.get' else host(verb, a, **k))
         capsys.readouterr()
-        assert dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=[], decision=did, agent='opsy-1') == 1
+        assert dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=['svc!7'], decision=did, agent='opsy-1') == 1
         out = capsys.readouterr().out
         assert '"no", svc!5) leaves out svc!5' in out and '"no", svc!6) leaves out svc!6' in out
     os.remove(osp.join(dd, f'dec-m-{n[0]}.json'))
     code['head'] = False
-    assert dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=[], decision=did, agent='opsy-1') == 0, capsys.readouterr().out
+    assert [dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=m, decision=did, agent='opsy-1') for m in ([], ['svc!7'])] == [1, 0] and 'pass -Mrs without it' in capsys.readouterr().out
     code['head'] = True
     with monkeypatch.context() as mp:
         picks = {'(cherry picked from commit five5)': 'pick5'}   # its pick is live on the deploy branch
         mp.setattr(dm.util, 'git', lambda *a, **k: NS(out=next((v for t, v in picks.items() if f'--grep={t}' in a), '') if str(a[-1]).endswith('origin/p') else '', err='', code=0) if a[0] == 'log' else git(*a, **k))
-        assert not dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
+        assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')   # a live pick is no revert: asked again
         picks['This reverts commit pick5'] = 'rev5'
         assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
     with monkeypatch.context() as mp:
@@ -564,7 +562,7 @@ def test_a_yes_goes_no_further_than_its_question(kit_env, kit_conf, monkeypatch,
     from helpers import set_json
     from bossy.lib import decide, deploy_supervise as ds
     from crafty.lib import guard_localenv as gl, process_gates as pg
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc-test': 'auto'}}, 'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-test', 'branch': 't'}, {'target': 'svc-prod', 'branch': 'p', 'production': True}]}]})
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc-test': 'auto'}}, 'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-test', 'branch': 't'}, {'target': 'svc-prod', 'branch': 'p', 'production': True}]}, {'name': 'web', 'deploys': [{'target': 'web-prod', 'branch': 'm'}]}]})
     dd, now = paths.kit_path('decisions', create=True), datetime.datetime.now(datetime.timezone.utc)
 
     def put(i, item, answer, question, h=1, **k):
@@ -575,7 +573,7 @@ def test_a_yes_goes_no_further_than_its_question(kit_env, kit_conf, monkeypatch,
     left = lambda env, d='': [x for _, x in pg.deploy_left_out(d, [env])]   # noqa: E731
     put('dec-n', 'svc-prod', 'yes but not svc!5', 'Deploy svc-prod now?', 5)
     bad = []   # every wrong one, by its text
-    for q, lifted in (('Deploy svc!5 to staging?', False), ('Deploy svc!5 to test?', False), ('Deploy svc!5 to svc-test?', False), ('Deploy svc!5 to the demo box?', False), ('Deploy svc!5 of svc to staging?', False), ('Deploy svc!5 once QA is done?', False),
+    for q, lifted in (('Deploy svc!5 to staging?', False), ('Deploy svc!5 to test?', False), ('Deploy svc!5 to svc-test?', False), ('Deploy svc!5 to the demo box?', False), ('Deploy svc!5 of svc to staging?', False), ('Deploy svc!5 once QA is done?', False), ('Deploy svc!5 to web?', False), ('Deploy svc!5 of svc?', True),
                       ('Deploy svc!5 to svc-prod?', True), ('Deploy svc!5 to production?', True), ('Deploy svc!5 to svc-test and svc-prod?', True), ('Deploy svc!5 now?', True), ('Deploy it?', True)):
         put('dec-y', 'svc!5', 'yes, deploy', q)
         bad += [q] * ((left('svc-prod') == []) is not lifted)
@@ -594,12 +592,25 @@ def test_a_yes_goes_no_further_than_its_question(kit_env, kit_conf, monkeypatch,
     capsys.readouterr()
     assert decide.decide('record', gate='rollback', item='svc-prod', question='Roll back svc-prod to v1.2 now?', answer='yes', commit='v1.2', source='chat', by='owner', no_publish=True) == 0
     bad += ['CHECKED AS'] * ('decide check -Id dec-roll-back -Gate rollback -Item svc-prod -Commit v1.2' not in capsys.readouterr().out)   # as printed, it passes
+    os.remove(osp.join(dd, 'dec-roll-back.json'))
+    for a, q, gate, code in (('yes, roll back', 'Shall we?', 'rollback', 1), ('yes, only svc!5', 'Roll back svc-prod to v1.2.3 now?', 'rollback', 1), ('yes, roll back', 'Roll back svc-prod to v1.2.3 now?', 'rollback', 0), ('yes', 'Deploy svc-prod at v1.2.3 now?', 'deploy', 1)):
+        put('dec-r', 'svc-prod', a, q, gate=gate, commit='v1.2.3')   # under 7 characters: only the version the kit's rollback question named
+        bad += [(a, q)] * (decide.decide('check', id_='dec-r', gate=gate, item='svc-prod', commit='v1.2.3') != code)
+    os.remove(osp.join(dd, 'dec-r.json'))
+    for a, k in (('no, only svc!6', {}), ('A', {'options': ['A: Hold it', 'B: Deploy svc!5']})):   # a no holds every MR it was asked, whatever it names
+        put('dec-n', 'svc-prod', a, 'Deploy svc-prod now: svc!5, svc!6?', 3, mrs=['svc!5', 'svc!6'], **k)
+        bad += [a] * (left('svc-prod') != ['svc!5', 'svc!6'])
+    put('dec-l', 'svc-prod', 'A', 'Which?', options=['A: Deploy svc!5', 'B: No'])
+    bad += ['label'] * ('svc!5' not in left('svc-prod'))   # an option's label takes no MR back in
+    os.remove(osp.join(dd, 'dec-n.json')), os.remove(osp.join(dd, 'dec-l.json'))
     for kv in ('X=a b', '/app/prod/X=1', 'X=-Xmx512m -Da=b'):   # a value or key with these characters still ends in a word
         q = f'Change {kv} on eb-env-a now?'
         bad += [q] * (decide.word_kind({'gate': 'deploy', 'item': 'eb-env-a', 'question': q, 'answer': 'yes'}) != 'yes' or ds.change_word({'question': q}) != kv)
     eb = 'aws elasticbeanstalk update-environment --environment-name app-a --option-settings Namespace=n,OptionName=X,Value=%s'
     kube, fn = 'kubectl set env deployment/api X=1 -n app-a', 'aws lambda update-function-configuration --function-name app-a --environment %s'
     for asked, cmd, why in (
+            ('X=on', eb % 'on', ''), ('X=name', eb % 'name', ''), ('X=on', eb % 'on' + ' --version-label b9', 'also passes'), ('X=1', kube.replace('X=1', 'X=1 X=2'), 'sets X twice'), ('X=1', kube.replace('X=1', 'X=1 "Y-"'), 'does more'),
+            ('X=1', 'az webapp config appsettings set --name app-a --settings X=1 @f.json', 'does more'), ('X=1', kube.replace('-n app-a', '-n=app-b --namespace app-a'), 'does more'), ('X=1', 'heroku config:set X=1 --app app-a -a app-b', 'twice'),
             ('X=1', eb % 1, ''), ('X=1', (eb % 1).replace('aws ', 'aws --no-cli-pager ') + ' --application-name shop', ''), ('X=1', 'az webapp config appsettings set --resource-group rg --name app-a --settings X=1', ''),
             ('X=1', 'gcloud run services update --service app-a --update-env-vars X=1', ''), ('X=1', 'kubectl --context c --kubeconfig k set env deployment/api X=1 --namespace app-a', ''), ('X=1', kube, ''), ('X=1', fn % '"Variables={X=1}"', ''),
             ('X=a b', 'kubectl set env deployment/api "X=a b" -n app-a', ''), ('X=a', 'kubectl set env deployment/api "X=a b" -n app-a', 'does not set'), ('X=1', eb % 1 + ' --environment-name app-b', 'twice'), ('X=1', kube + ' -n app-b', 'twice'),

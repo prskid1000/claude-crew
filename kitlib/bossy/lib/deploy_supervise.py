@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-606 supervise"""
+Sections: L16-616 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -88,7 +88,7 @@ def option_item(item):
     """True for an item (less its 'deploy-' prefix, as rec_list) that is no deploy target, repo, MR or group: a word for an env option change (decide check before it, deploy record after it)."""
     from crafty.lib import process_gates
     tgs = [d.get('target') for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')]
-    rl = process_gates.rec_list({'gate': 'deploy', 'item': item})
+    rl = process_gates.rec_list({'gate': 'deploy', 'item': item}, True)
     return bool(rl['list']) and not rl['refs'] and not [x for x in rl['list'] if '!' in x or config.repo_row(x) or [t for t in tgs if process_gates.deploy_covers(x, t)]]
 
 
@@ -112,7 +112,7 @@ def two_mrs(raw):
 def word_names(rec):
     """([deploy targets its item covers], [MR refs of its item and -Mrs]), sorted; None when one of its names is neither, or two MRs would read as one (a/web!7, b/web!7)."""
     from crafty.lib import process_gates
-    rl, mrs = process_gates.rec_list(rec), [x for x in _ls(rec.get('mrs')) if x]
+    rl, mrs = process_gates.rec_list(rec, True), [x for x in _ls(rec.get('mrs')) if x]
     refs = {process_gates.pin_ref(x) for x in [*rl['refs'], *mrs]}
     rest = [x for x in rl['list'] if process_gates.pin_ref(x) not in refs]
     if [x for x in refs if not re.fullmatch(r'[\w.-]+!\d+', x)] or [l for l in (rl['refs'], [process_gates.pin_ref(x) for x in mrs]) if len(set(l)) < len(l)] \
@@ -149,6 +149,14 @@ def asked_fixed(rec):
     return bool(q) and q == fixed_question(rec)
 
 
+def bare_go(rec):
+    """True for a plain yes to a deploy question that leaves nothing out, whatever else keeps it from being a go (a time, an unknown wording): once used, it took no MR out (deploy_left_out)."""
+    q = str(rec.get('question') or '')
+    return bool(is_go(rec_answer(rec), 'deploy', str(rec.get('item') or '')) and re.match(
+        r"(?i)\W*(?:(?:is it )?(?:ok(?:ay)?|ready|fine) to |(?:can|may|shall|should) (?:i|we) )?(?:full |(?:cherry[ -]pick|merge) and )?(?:(?<=full )deploy of|(?:re-?)?deploy(?:ing)?|(?:re-?)?releas(?:e|ing)|ship(?:ping)?|roll(?:ing)? ?out|go live)\b", q)
+        and not re.search(r"(?i)\b(no|not|never|don['’]?t|hold\w*|held|skip\w*|without|exclud\w*|except|but|leav\w*|keep\w*|drop\w*|minus|instead|apart from|other than)\b", q))
+
+
 def is_go(answer, gate='deploy', item=''):
     """True only when the allow-list covers the whole answer, less the MR refs and the commit (they pin it, deploy_word_pin) and the name of its one item;
     a word that is not on it (no, but, except, another target, a typo) or a question mark: never a go."""
@@ -183,7 +191,9 @@ def deploy_word_kind(rec):
             own = True
     if own or is_go(answer, gate, str(rec.get('item') or '')):
         from crafty.lib import process_gates
-        its = [*process_gates.rec_list(rec)['refs'], *_ls(rec.get('mrs'))]
+        its = [*process_gates.rec_list(rec, True)['refs'], *_ls(rec.get('mrs'))]
+        if not its and (gate == 'rollback' or change_word(rec)) and re.search(REF, answer_text(answer)):   # 'yes, only svc!5' to a rollback or an env option
+            return 'unclear'
         if its and [x for x in re.findall(REF, answer_text(answer)) if not process_gates.deploy_pin_covers({'mrs': its}, x) and not (x[0] == '!' and [y for y in its if str(y).endswith(x)])] and not re.search(r'(?i)\b(include|also|plus|add)\b', a):
             return 'unclear'   # 'yes, svc!9' to a question about svc!5: a slip, or another MR
         return 'yes' if asked_fixed(rec) or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'

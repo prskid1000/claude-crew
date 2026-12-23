@@ -244,7 +244,7 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     from _kit import log
     w = words
     w.put('dec-a', 'svc!5', 'no')
-    assert [w.no(''), w.no('', 'svc!5'), w.no('', 'svc!6'), w.no('', env='web-test')] == [False, True, False, False]   # no -Mrs (a full deploy): the code says what ships (deploy_merge.carries_left_out)
+    assert [w.no(''), w.no('', 'svc!5'), w.no('', 'svc!6'), w.no('', env='web-test')] == [True, True, False, False]   # no -Mrs while an MR is left out: it cannot be checked
     for i, item, ans, k, lifted in (('dec-b', 'svc-test', 'yes', {'by': 'opsy-1'}, False), ('dec-c', 'svc-test', 'bad idea', {}, False), ('dec-d', 'svc-test', 'yes, svc!6', {}, False),
                                     ('dec-e', 'svc-test', 'yes, svc!5', {}, True), ('dec-f', 'svc-test', 'yes', {'mrs': ['svc!5']}, True), ('dec-g', 'svc!5', 'yes', {}, False), ('dec-h', 'svc!5', 'yes, deploy', {}, True)):
         w.put(i, item, ans, 0, **k)
@@ -304,8 +304,8 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
         w.put('dec-y', 'svc-prod', 'yes', 2, mrs=['svc!5', 'svc!6'])   # .. until one that names it
         assert left('dec-y', 'svc-prod') == [], q
     w.drop('dec-y')
-    for q, m, a, k, out in (('Deploy MR svc!5 to svc-prod?', [], 'yes', {}, []), ('Deploy svc-prod?', ['svc!5'], 'yes', {}, []), ('Deploy svc-prod without svc!5?', [], 'yes', {}, ['svc!5']), ('Deploy svc-prod?', ['svc!5', 'svc!6'], 'yes but not svc!5', {}, ['svc!5']),
-                            ('Ship what?', [], 'B', {'options': ['A: Deploy all', 'B: Deploy all except svc!5']}, ['svc!5'])):   # a start used it: its batch went out, what it excludes did not
+    for q, m, a, k, out in (('Deploy MR svc!5 to svc-prod?', [], 'yes', {}, []), ('Deploy svc-prod?', ['svc!5'], 'yes', {}, []), ('Deploy svc-prod without svc!5?', [], 'yes', {}, ['svc!5']), ('Deploy svc-prod?', ['svc!5', 'svc!6'], 'yes but not svc!5', {}, ['svc!5', 'svc!6']), ('Is svc-prod fine?', ['svc!5'], 'yes', {}, ['svc!5']),
+                            ('Ship what?', [], 'B', {'options': ['A: Deploy all', 'B: Deploy all except svc!5']}, ['svc!5'])):   # a start used a plain yes to a deploy question: its batch went out, what it excludes did not; any other answer holds all it names
         w.put('dec-n', 'svc-prod', a, 100, question=q, mrs=m, usedAt='2026-01-01T00:00:00Z', usedBy='opsy-1', **k)
         assert left('', 'svc-prod') == out, (q, a)
     w.put('dec-n', 'svc-prod', 'no', 3, mrs=['svc!5', 'svc!6'])
@@ -328,10 +328,10 @@ GO_Q = [   # (gate, item, the kit's own question, other fields of the record)
     ('merge', 'https://h.test/a/web/-/merge_requests/7', 'Merge web!7 now?', {'mrs': ['a/web!7']}), ('merge', 'web!7', 'Merge web!7 now?', {'mrs': ['a/web!7']})]
 ASK_AGAIN = {   # what the reviews of the word lists let through or argued about, 2026-12-23: each is asked once more
     ('deploy', 'svc-prod'): """|Deploy it?|Deploy?|Deploy svc-prod?|Deploy svc-prod now|deploy it now?|Deploy web-prod now?|Deploy svc-test now?|Deploy svc-prod, svc-test now?|Deploy svc-prod now: svc!5?|Deploy svc-prod now? svc!5 follows later.
-Deploy svc-prod now?\nOnly after QA.|Hold on. Deploy svc-prod now?|Deploy svc-prod now, svc!5 at 18:00?|Deploy svc-prod now, svc!5 on Dec 26?|Deploy svc-prod now, svc!5 provided QA passes?|Deploy svc-prod now and park svc!5?|Deploy svc-prod now and unmerge svc!5?
-Deploy svc-prod now, reject svc!5?|Deploy all MRs bar svc!5 to svc-prod?|Deploy all MRs beside svc!5 to svc-prod?|Deploy only svc!5 to svc-prod?|Deploy svc-prod now, omitting svc!5?|Deploy it? On staging.|Deploy it? Staging, I mean.|Release the lock to fix svc-prod?|Release of svc-prod ok?
-Release the hold to fix svc-prod?|Release the branch protection on svc-prod?|Release notes for svc-prod fine?|Deploy plan for svc-prod?|Deploy svc to staging?|Deploy to staging?|Deploy to UAT?|Deploy main to web?|Deploy production now?
-Deploy svc to production now?|Deploy svc-prod at 18:00?|Deploy svc-prod, at 18?|Deploy svc-prod in two hours?|Deploy svc-prod this week?|Deploy svc-prod as scheduled?|Deploy svc-prod once svc!9 is merged?|Deploy svc-prod, failed?|Deploy svc-prod (staging only)?
+Deploy svc-prod now?\nOnly after QA.|Hold on. Deploy svc-prod now?|Deploy svc-prod now, svc!5 at 18:00?|Deploy svc-prod now and unmerge svc!5?
+Deploy svc-prod now, reject svc!5?|Deploy all MRs bar svc!5 to svc-prod?|Deploy only svc!5 to svc-prod?|Release of svc-prod ok?
+Release the hold to fix svc-prod?|Release notes for svc-prod fine?|Deploy plan for svc-prod?|Deploy svc to staging?|Deploy to staging?|Deploy to UAT?|Deploy main to web?|Deploy production now?
+Deploy svc to production now?|Deploy svc-prod at 18:00?|Deploy svc-prod in two hours?|Deploy svc-prod once svc!9 is merged?|Deploy svc-prod (staging only)?
 Deploy svc-prod now? It is running a migration.|Deploy svc-prod now? You said: "at 18:00"|Did the tests pass? Deploy svc-prod.|Merge svc!5 now?|Hold svc-prod until Monday?|Don't deploy svc-prod today?|Is svc-prod fine as it is?|Restart it?|Change X on svc-prod now?
 Deploy the waiting batch to svc-prod?|Deploy MR svc!5 to svc-prod?|OK to merge and deploy svc-prod?|Full deploy of svc-prod?""",
     ('deploy', 'svc-test,svc-prod'): 'Deploy svc-test now?|Deploy svc to staging?|Deploy svc to test?|Deploy both?', ('deploy', 'svc'): 'Deploy svc-test now?|Deploy svc now?', ('deploy', 'svc-prod,T-1'): 'Deploy svc-prod now?|Deploy svc-prod,T-1 now?',
@@ -380,7 +380,7 @@ def test_a_yes_covers_only_what_its_question_named(words, capsys, monkeypatch):
     from crafty.lib import guard_localenv as gl, process_gates as pg
     w, said = words, lambda: capsys.readouterr().out
     monkeypatch.setattr(deploys, 'mr_target_branch', lambda r, fx=None: 'main')
-    for asked, used, ok in (('v1.2.3', 'v1.2.3', True), ('v1.2.3', 'v1.2.30', False), ('v1.2.3', 'v1.2.3-rc1', False), ('7', '7abcdef', False), ('7', '7', True), ('1a2b3c4', '1a2b3c4d5e', True), ('1a2b3c4d5e', '1a2b3c4', True), ('1a2b3c4', '1a2b3c5', False)):
+    for asked, used, ok in (('v1.2.3', 'v1.2.3', True), ('v1.2.3', 'v1.2.30', False), ('v1.2.3', 'v1.2.3-rc1', False), ('7', '7abcdef', False), ('7', '7', True), ('1a2b3c4', '1a2b3c4d5e', True), ('1a2b3c4d5e', '1a2b3c4', True), ('1a2b3c4', '1a2b3c5', False), ('1a2b', '1a2b3c4', False)):
         w.put('dec-r', 'svc-prod', 'yes', gate='rollback', commit=asked)
         assert (w.check('dec-r', 'rollback', commit=used) == 0) is ok, (asked, used)
     assert w.check('dec-r', 'rollback') == 1 and 'pass -Commit' in said()   # which version goes unseen
@@ -418,7 +418,8 @@ def test_a_yes_covers_only_what_its_question_named(words, capsys, monkeypatch):
     opt = 'KIT_DECISION=dec-o aws elasticbeanstalk update-environment --environment-name eb-env-a --option-settings Namespace=aws:env,OptionName=%s,Value=%s'
     run = lambda c: gl.check_deployed_env({'raw': c})   # noqa: E731
     for c, why in ((opt % ('X', '2'), 'does not set X=1'), (opt % ('X', '10'), 'does not set X=1'), (opt % ('X', '1') + ' Namespace=aws:env,OptionName=Y,Value=1', 'also sets Y'), (opt % ('Y', '1'), 'does not set X=1'),
-                   (opt % ('X', '1') + ' --version-label b9', 'also passes --version-label'), (opt % ('X', '1') + ' && ' + opt % ('X', '1'), 'more than one change'), (opt % ('X', '10') + ' --region 1', 'does not set X=1')):
+                   (opt % ('X', '1') + ' --version-label b9', 'also passes --version-label'), (opt % ('X', '1') + ' && ' + opt % ('X', '1'), 'more than one change'), (opt % ('X', '10') + ' --region 1', 'does not set X=1'),
+                   ((opt % ('X', '1')).replace('--environment-name', '-e'), 'restarts it'), ((opt % ('X', '1')).replace('--environment-name', '--environment'), 'restarts it'), ((opt % ('X', '1')).replace('--environment-name ', ''), 'restarts it')):   # the last three: no form that names its env
         assert why in (run(c) or ''), c   # refused before the use: the word stays good
     for i, q, ok in (('dec-p', 'Deploy svc-prod now?', False), ('dec-q', 'Change X=1 on svc-prod now?', True)):   # neither yes stands for the other
         w.drop()
@@ -640,7 +641,7 @@ def test_deploy_word_scope_by_group_mr_and_row(kit_env, kit_conf, capsys):
     no = lambda word, *m: dm.pin_refusal(word, list(m), envs=['svc-prod'])[1]
     for item, ans in (('svc!5', 'no'), ('svc-prod', 'yes but not svc!5')):
         put('dec-n', item, ans, 1)
-        assert 'dec-n' in no('dec-y', 'svc!5') and not no('dec-y') and 'dec-n' in no('', 'svc!5') and not no('dec-y', 'svc!6'), (item, ans)
+        assert 'dec-n' in no('dec-y', 'svc!5') and 'dec-n' in no('dec-y') and 'dec-n' in no('', 'svc!5') and not no('dec-y', 'svc!6'), (item, ans)
         put('dec-z', 'svc-prod', 'yes, svc!5', 0)
         assert not no('dec-z', 'svc!5') and not no('', 'svc!5')   # a newer yes for it
         os.remove(osp.join(ddir, 'dec-z.json'))

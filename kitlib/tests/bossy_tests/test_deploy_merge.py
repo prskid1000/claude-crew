@@ -272,7 +272,7 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
 
 @pytest.mark.real
 def test_a_left_out_mr_goes_out_only_when_git_proves_it_is_not_in(kit_env, monkeypatch, origin_clone):
-    """carries_left_out: each shape of svc!5 in main (p = the deploy branch) -> 'out' it ships without it, 'in' the code has it, 'held' neither can be proven and the refusal says why."""
+    """carries_left_out: each shape of svc!5 in main (p = the deploy branch) -> 'out' it ships without it, 'in' the code has it (a revert counts only by its sha), 'held' neither can be proven and the refusal says why."""
     from bossy.lib import deploy_merge as dm
     from crafty.lib import process_gates as pg
     from helpers import git
@@ -297,6 +297,7 @@ def test_a_left_out_mr_goes_out_only_when_git_proves_it_is_not_in(kit_env, monke
         g('checkout', '-q', 'main'), g('merge', '-q', '--squash', 'feat'), g('commit', '-q', '-m', 'feat: nine (!9)')
         for t in then:
             t()
+    back = lambda: g('revert', '--no-edit', 'HEAD')   # noqa: E731
     undo, edit = lambda n=5, repo='g/svc': cut(f'Revert\n\nThis reverts merge request {repo}!{n}', 'five.txt'), lambda: put('five.txt', 'five!\n')   # noqa: E731
     again = lambda: put('five.txt', 'five\n', 'Reapply\n\nThis reverts merge request g/svc!6')   # noqa: E731
 
@@ -314,14 +315,17 @@ def test_a_left_out_mr_goes_out_only_when_git_proves_it_is_not_in(kit_env, monke
         for t in steps:
             t()
         g('checkout', '-q', 'main')
+
+    def dropped():   # p merged main and took svc!5 out in that merge commit
+        five(), g('checkout', '-q', 'p'), g('merge', '-q', '--no-ff', '--no-commit', 'main'), cut('deploy without five', '-f', 'five.txt'), g('checkout', '-q', 'main')
     bad = []
     for name, steps, want in (
-            ('merged', (five,), 'in'), ('merged, edited', (five, edit), 'in'), ('reverted by its MR text', (five, undo), 'out'),
-            ('reverted, that revert reverted by MR text', (five, undo, again), 'in'), ('the same, then edited', (five, undo, again, edit), 'held'),
-            ('reverted, back, taken out by hand', (five, undo, again, lambda: cut('tidy', 'five.txt')), 'held'),
-            ('reverted twice by sha, edited', (five, lambda: g('revert', '--no-edit', 'HEAD'), lambda: g('revert', '--no-edit', 'HEAD'), edit), 'in'),
+            ('merged', (five,), 'in'), ('merged, edited', (five, edit), 'in'), ('reverted by its MR text', (five, undo), 'in'), ('reverted by its sha', (five, back), 'out'), ('reverted by its sha, back by hand in other words', (five, back, lambda: put('five.txt', 'five\nmore\n')), 'held'),
+            ('reverted, that revert reverted by MR text', (five, undo, again), 'in'), ('the same, then edited', (five, undo, again, edit), 'in'),
+            ('reverted by its sha, back, taken out by hand', (five, back, again, lambda: cut('tidy', 'five.txt')), 'held'),
+            ('reverted twice by sha, edited', (five, back, back, edit), 'in'),
             ("another repo's !5 named", (five, lambda: undo(repo='g/web')), 'in'), ("another repo's !5 named, edited", (five, lambda: put('q.txt', 'q', 'chore: sync\n\nThis reverts merge request g/web!5'), edit), 'in'),
-            ('another file edited after the revert', (five, undo, lambda: put('q.txt', 'q')), 'out'), ('taken out by hand', (five, lambda: cut('tidy', 'five.txt')), 'in'),
+            ('another file edited after the revert', (five, back, lambda: put('q.txt', 'q')), 'out'), ('taken out by hand', (five, lambda: cut('tidy', 'five.txt')), 'in'),
             ('squashed in through feat', (stacked,), 'in'), ('squashed in through feat, edited', (lambda: stacked(edit),), 'held'), ('squashed in with a later edit of feat', (lambda: stacked(more='five!\n'),), 'held'),
             ('squashed in through feat, renamed and edited', (lambda: stacked(lambda: (g('mv', 'five.txt', 'n.txt'), put('n.txt', 'other\n'))),), 'held'),
             ('open, its commit nowhere here', (lambda: open_mr(False),), 'out'), ('open, main merged into it', (lambda: open_mr(True),), 'out'),
@@ -329,8 +333,8 @@ def test_a_left_out_mr_goes_out_only_when_git_proves_it_is_not_in(kit_env, monke
             ('a file name git quotes', (lambda: (g('checkout', '-q', '-B', 'feat'), five(name='\u017c.txt'), g('checkout', '-q', 'main'), put('\u017c.txt', 'six\n')),), 'held'),
             ('landed on feat as it is, its base unknown', (lambda: (g('checkout', '-q', '-B', 'feat'), five(squash_commit_sha=None, diff_refs={'base_sha': 'c' * 40}), g('checkout', '-q', 'main')),), 'held'),
             ('merged into a branch this clone lacks', (lambda: (five(), g('reset', '-q', '--hard', base), mr.update(squash_commit_sha='a' * 40, target_branch='feat')),), 'held'),
-            ('live as a whole pick', (lambda: picked(True),), 'out'), ('live as half a pick', (lambda: picked(False),), 'in'),
-            ('live', (live_then, edit), 'out'), ('live, taken out there only', (lambda: live_then(undo), edit), 'in'),
+            ('live as a whole pick', (lambda: picked(True),), 'in'), ('live as half a pick', (lambda: picked(False),), 'in'),
+            ('live', (live_then, edit), 'out'), ('live by a merge that left it out, edited', (dropped, edit), 'in'), ('live by a merge that left it out, another file edited', (dropped, lambda: put('q.txt', 'q')), 'out'), ('live, taken out there only', (lambda: live_then(undo), edit), 'in'),
             ('live, its revert live too, back through main', (lambda: live_then(), undo, lambda: (g('checkout', '-q', 'p'), g('merge', '-q', '--no-ff', '--no-edit', 'main'), g('checkout', '-q', 'main')), again), 'in')):
         g('checkout', '-q', '-B', 'main', base), g('branch', '-f', 'p', base)
         for s in steps:

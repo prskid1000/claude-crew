@@ -2,7 +2,7 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-859 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-874 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -500,7 +500,7 @@ def deploy_word_pin(d):
         m = re.search(r'(?i)\b(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+((?=[0-9a-f]*\d)[0-9a-f]{7,40})\b', ans)
         if m:
             sha = m.group(1).lower()
-    inn = [pin_ref(str(x)) for x in [*(rec_list(d)['refs'] if d.get('gate') in ('deploy', 'merge', 'premerge') else []), *(d.get('mrs') or [])] if x]
+    inn = [pin_ref(str(x)) for x in [*(rec_list(d, True)['refs'] if d.get('gate') in ('deploy', 'merge', 'premerge') else []), *(d.get('mrs') or [])] if x]
     said, out = [], []
 
     def refs(s):
@@ -549,12 +549,15 @@ def watch_decisions(d, max_minutes):
     return out
 
 
-def rec_list(d):
-    """Strip '<gate>-' prefix (any case; not of a repo or target named so) from a decision word item and extract MR refs -> {list, refs}."""
+def rec_list(d, own=None):
+    """Strip '<gate>-' prefix (any case) from a decision word item and extract MR refs -> {list, refs}. own: a repo or target named so keeps its name
+    (unset: only in a word on the kit's own question)."""
     item = str(d.get('item') or '')
-    one = item.split(',')[0].split('!')[0].strip()
-    named = config.repo_row(one) or [1 for r in config.repos() for x in r.get('deploys') or [] if isinstance(x, dict) and str(x.get('target')).lower() == one.lower()]
-    l = [x.strip() for x in config.split_list([item if named else re.sub('(?i)^' + re.escape(str(d.get('gate') or '')) + '-', '', item)]) if x.strip()]
+    one, cut = item.split(',')[0].split('!')[0].strip(), re.sub('(?i)^' + re.escape(str(d.get('gate') or '')) + '-', '', item)
+    if cut != item and own is not False and (config.repo_row(one) or [1 for r in config.repos() for x in r.get('deploys') or [] if isinstance(x, dict) and str(x.get('target')).lower() == one.lower()]):
+        from bossy.lib.deploy_supervise import asked_fixed
+        cut = item if own or asked_fixed(d) else cut
+    l = [x.strip() for x in cut.split(',') if x.strip()]
     return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(rf'(?i)(!|/{host.MR_SEG_RX}/)\d+$', x)]}
 
 
@@ -624,6 +627,11 @@ def _no_text(r, neg):
             f"deploy.triggers auto until a newer yes or decide withdraw -Id {r.get('id')}")
 
 
+def held_names(d):
+    """Every name a hold's item may mean: with its '<gate>-' prefix and without, split at commas and at blanks."""
+    return list(dict.fromkeys(x for own in (False, True) for l in [rec_list(d, own)['list']] for x in [*l, *config.split_list(l)]))
+
+
 def deploy_no(recs, bad, wants, after=None, gate='deploy'):
     """THE rule of every deploy route (merge, run, pick, auto, scheduled, resumed), asked by decide check: why no older yes nor the auto word may
     deploy <wants>: a person's no, hold or wait for the env, its repo or its group given at or after <after> (None: any standing one), an answer
@@ -635,15 +643,15 @@ def deploy_no(recs, bad, wants, after=None, gate='deploy'):
     names = [t for w in wants for t in [w, *(str(d.get('target')) for d in (config.repo_row(w) or {}).get('deploys') or [] if isinstance(d, dict) and d.get('target'))]]
     rs = [(r, word_kind(r)) for r in word_answers(recs, gate)]
 
-    def hits(r):
-        return {t for x in rec_list(r)['list'] or re.findall(r'[\w-]+', str(r.get('question') or '')) for t in names if (deploy_covers(x, t) if r.get('item') else x.lower() == t.lower())}
+    def hits(r, k):
+        return {t for x in (rec_list(r)['list'] if k == 'yes' else held_names(r)) or re.findall(r'[\w-]+', str(r.get('question') or '')) for t in names if (deploy_covers(x, t) if r.get('item') else x.lower() == t.lower())}
     unclear = ''
     for r, k in rs:
-        if k == 'yes' or (after and _at(r) < after) or not (mine := hits(r)):
+        if k == 'yes' or (after and _at(r) < after) or not (mine := hits(r, k)):
             continue
         if k != 'unclear':
             return _no_text(r, k)
-        if not [1 for y, ky in rs if ky == 'yes' and _at(y) > _at(r) and hits(y) >= mine and change_word(y) == change_word(r)] and _open_unclear(r, k):
+        if not [1 for y, ky in rs if ky == 'yes' and _at(y) > _at(r) and hits(y, ky) >= mine and change_word(y) == change_word(r)] and _open_unclear(r, k):
             unclear = confirm_text(r)
     return unclear
 
@@ -659,7 +667,7 @@ def merge_no(recs, bad, word, asked):
     keys = item_keys(names([*asked, *([] if asked else [word.get('item'), *(word.get('mrs') or [])])]))
     keys |= {k.split('!')[0].split('/')[-1] for k in keys if re.search(r'!\d+$', k)} | {'!' + k.split('!')[1] for k in keys if re.search(r'!\d+$', k)} | {'all', '*'}
     rs = [(r, word_kind(r)) for r in word_answers(recs, 'merge') if str(r.get('id')) != str(word.get('id')) and _at(r) >= _at(word)
-          and item_keys(names([*rec_list(r)['list'], *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
+          and item_keys(names([r.get('item'), *held_names(r), *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
     no = next(((r, k) for r, k in rs if k not in ('yes', 'unclear')), None)
     sure = [_at(r) for r, k in rs if k == 'yes']
     return _no_text(*no) if no else next((confirm_text(r) for r, k in rs if _open_unclear(r, k) and not [t for t in sure if t > _at(r)]), '')
@@ -668,33 +676,36 @@ def merge_no(recs, bad, word, asked):
 def deploy_left_out(decision, envs):
     """[(record, MR ref)] a person leaves out of envs: each MR that a record other than a yes names (its item, its -Mrs, its answer, an unclear one's question: 'no' on svc!5,
     'yes but not svc!5'), on the env or on no target, until a later yes names that MR. A plain yes for the env does not take it back in: asked again.
-    An unclear word a start used served its deploy: only what its answer names, or its question excludes, still stays out."""
+    A plain yes a start used (bare_go) served its deploy: only what its answer names, or its question excludes, still stays out."""
     from _kit import decisions
     from bossy.lib.decide import word_kind
-    from bossy.lib.deploy_supervise import FILLER, GO, GO_VERBS, REF
+    from bossy.lib.deploy_supervise import FILLER, GO, GO_VERBS, REF, asked_fixed, bare_go, rec_answer
     recs = word_answers(decisions.records(), 'deploy', decision)
     if decision and not [r for r in recs if str(r.get('id')).lower() == str(decision).lower()]:   # decide check refuses it
         return []
     every = [d.get('target') for r in config.repos() for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('target')]
 
     def on(r, e, k):   # an answer that names other targets only says nothing about e
-        t = [t for t in every if any(deploy_covers(x, t) for x in rec_list(r)['list'])]
-        if t or k != 'yes':   # a no holds on every env
-            return e in t or not t
+        ts = [[t for t in every if any(deploy_covers(x, t) for x in l)] for l in ([rec_list(r)['list']] if k == 'yes' else [rec_list(r, False)['list'], held_names(r)])]
+        if k != 'yes' or ts[0]:   # a no holds on every env
+            return any(e in t or not t for t in ts)
         # what a yes to one MR lifts: 'Deploy svc!5 to staging?' says where; a word that is no env, repo or plain deploy word may be a place or a condition: lifts nothing
-        place = [w for w in re.findall(r"[\w'-]+", re.sub(REF, ' ', str(r.get('question') or '')).lower()) if not re.fullmatch(f"{GO}|{GO_VERBS['deploy']}|{FILLER}", w) and not config.repo_row(w)]
+        own = {left_repo(x) for x in deploy_word_pin(r)['mrs']}   # 'Deploy svc!5 of svc', never 'to web'
+        place = [w for w in re.findall(r"[\w'-]+", re.sub(REF, ' ', str(r.get('question') or '')).lower()) if not re.fullmatch(f"{GO}|{GO_VERBS['deploy']}|{FILLER}", w) and not (config.repo_row(w) and left_repo(w + '!1') in own)]
         return not place or all(any(deploy_covers(w, y) for y in every) for w in place) and any(deploy_covers(w, e) for w in place)
 
     def named(r, k):
         pin = deploy_word_pin(r)   # its text and -Mrs
         asked = deploy_word_pin({'answer': r.get('question')}) if k == 'unclear' and not r.get('noGate') else {'mrs': [], 'not': []}   # 'Deploy svc-prod now, svc!5 later?' + yes
-        if k == 'yes':   # what it covers: 'yes, only svc!5' takes no other MR back in
-            refs = pin['mrs']
-        elif k == 'unclear' and (r.get('usedAt') or str(r.get('id')) in used):
+        said = deploy_word_pin({'answer': rec_answer(r)})
+        if k == 'yes':   # what it covers: 'yes, only svc!5' takes no other MR back in, nor does an option's label
+            plain = [*rec_list(r)['refs'], *map(pin_ref, r.get('mrs') or []), *deploy_word_pin({'answer': r.get('answer')})['mrs']]
+            refs = pin['mrs'] if asked_fixed(r) else [x for x in pin['mrs'] if plain and deploy_pin_covers({'mrs': plain}, x)]
+        elif k == 'unclear' and (r.get('usedAt') or str(r.get('id')) in used) and bare_go(r):
             own = deploy_word_pin({**r, 'item': '', 'mrs': []})
             refs = [*own['mrs'], *own['not'], *asked['not']]
         else:
-            refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not'], *asked['mrs'], *asked['not']]
+            refs = [*rec_list(r, False)['refs'], *rec_list(r, True)['refs'], *map(pin_ref, r.get('mrs') or []), *said['mrs'], *said['not'], *pin['mrs'], *pin['not'], *asked['mrs'], *asked['not']]
         repos = {left_repo(x) for x in refs} - {''}
         return list(dict.fromkeys(x if left_repo(x) or len(repos) != 1 else f"{min(repos)}!{str(x).split('!')[-1]}" for x in refs))   # 'release!4 and !6': its one repo
     out, used = [], used_words(min([_at(r) for r in recs if r.get('answeredAt')], default=None)) if recs else {}
@@ -722,12 +733,14 @@ def left_repo(ref):
 
 
 def deploy_mr_no(decision, mrs, envs):
-    """Why these named MRs may not go out (deploy_left_out), '' = nothing excludes them. What the code itself carries, with -Mrs or without (a full
-    deploy): deploy_merge.carries_left_out, on every route."""
-    out = deploy_left_out(decision, envs) if mrs else []
+    """Why these named MRs may not go out (deploy_left_out), '' = nothing excludes them; no -Mrs while an exclusion stands: it cannot be checked.
+    What the code itself carries: deploy_merge.carries_left_out."""
+    out = deploy_left_out(decision, envs)
     for m in mrs:
         if hit := next((r for r, x in out if not deploy_pin_covers({'not': [x]}, m)), None):
             return f"{hit.get('id')} (\"{str(hit.get('answer'))[:60]}\", {hit.get('item')}) leaves out {m}: a newer yes for it, or deploy without it"
+    if not mrs and out:
+        return f"{out[0][0].get('id')} leaves out {out[0][1]}: pass -Mrs without it, or a new word"
     return ''
 
 
@@ -743,7 +756,7 @@ def deploy_session_open(d, items, repo=''):
             or (dt.datetime.now() - at).total_seconds() > params.num('deploy.sessionHours') * 3600:
         return False
     if [f for f in status.read_json_files(paths.kit_path('decisions')) if f.get('gate') == 'rollback' and f.get('status') == 'answered'
-            and not _negative(f) and any(deploy_covers(x, w) for x in rec_list(f)['list'] for w in want) and (clock.parse(f.get('answeredAt'), naive=True) or dt.datetime.min) > at]:
+            and not _negative(f) and any(deploy_covers(x, w) for x in held_names(f) for w in want) and (clock.parse(f.get('answeredAt'), naive=True) or dt.datetime.min) > at]:
         return False
     recs = [l for l in log.read_log(['deploy-log'], at) if l.get('event') == 'record']
 
@@ -826,7 +839,9 @@ def word_block(d, want_mrs, commit, since, agent, items=None, repo=''):
     c = str(commit or '').lower()
     if pn['commit'] and not c and d.get('gate') in ('merge', 'premerge', 'rollback'):   # new commits, or another version, go unseen
         return f"{d.get('id')} is pinned at {pn['commit']}: pass -Commit <the head or version you use>"
-    same = c == pn['commit'] or all(re.fullmatch('[0-9a-f]{7,40}', x) for x in (c, pn['commit'])) and (c.startswith(pn['commit']) or pn['commit'].startswith(c))   # a version (v1.2.3) is itself only
+    from bossy.lib.deploy_supervise import asked_fixed
+    same = c == pn['commit'] and d.get('gate') == 'rollback' and asked_fixed(d) or len(c) >= 7 and (   # a version (v1.2.3) is itself only; under 7 characters: only the one the kit's rollback question named
+        c == pn['commit'] or all(re.fullmatch('[0-9a-f]{7,40}', x) for x in (c, pn['commit'])) and (c.startswith(pn['commit']) or pn['commit'].startswith(c)))
     if po or (c and pn['commit'] and not same):
         pin = ', '.join(x for x in [pn['commit'], *pn['mrs']] if x)
         return f"{d.get('id')} pinned ({pin}), not {', '.join(x for x in [*po, commit] if x)}"
