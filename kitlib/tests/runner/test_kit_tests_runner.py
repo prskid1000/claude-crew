@@ -653,7 +653,7 @@ def test_slot_git_resets_a_dirty_checkout_to_the_next_tree(tmp_path):   # a 12 M
 def mini_kit(tmp_path_factory):
     """A throw-away kit with the runner, _kit and two areas: g (green) and c (fails); a git repo so the receipt has a tree."""
     base = tmp_path_factory.mktemp('rk') / '.claude'
-    for rel in ('kitlib/tests/kit_tests.py', 'kitlib/tests/mysqld.py', 'kitlib/tests/helpers.py', 'kitlib/tests/conftest.py', 'kitlib/tests/pytest.ini', 'kitlib/crafty/kit.example.json', '.gitignore'):   # .gitignore: run files stay out of the receipt's tree
+    for rel in ('kitlib/tests/kit_tests.py', 'kitlib/tests/narrow.py','kitlib/tests/mysqld.py', 'kitlib/tests/helpers.py', 'kitlib/tests/conftest.py', 'kitlib/tests/pytest.ini', 'kitlib/crafty/kit.example.json', '.gitignore'):   # .gitignore: run files stay out of the receipt's tree
         os.makedirs(osp.dirname(base / rel), exist_ok=True)
         shutil.copyfile(osp.join(SRC, rel), base / rel)
     shutil.copytree(osp.join(SRC, 'kitlib', '_kit'), base / 'kitlib' / '_kit', ignore=shutil.ignore_patterns('__pycache__'))
@@ -700,6 +700,42 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     assert len(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()) == len(receipts)
     chunk = _run(mini_kit, tmp_path, '--area', 'g', '--no-reuse', '--smoke', '')   # a pick's next chunk adds its rows to the same log
     assert chunk.returncode == 0 and re.findall(r'(?m)^== (\w) \(', Path(last).read_text(encoding='utf-8')) == ['m', 'g'], chunk.stdout + chunk.stderr
+
+
+@pytest.mark.real   # the fix loop end to end, and every reader of its receipts
+def test_a_partial_pass_counts_nowhere_and_a_clean_commit_runs_whole(mini_kit, tmp_path, monkeypatch):
+    from bossy.lib import kit_admin as ka
+    f, log = Path(mini_kit, 'kitlib', 'tests', 'crafty', 'test_p.py'), Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl')
+    text = 'def test_far():\n    assert True\n\n\ndef test_near():\n    assert VALUE\n'
+    rows = lambda: [json.loads(x) for x in log.read_text(encoding='utf-8').splitlines()] if log.exists() else []
+    head = lambda *a: git(mini_kit, 'rev-parse', *a).stdout.strip()
+
+    def go(*flags):
+        r = _run(mini_kit, tmp_path, '--area', 'p', *flags)
+        return r, r.stdout + r.stderr, 'PARTIAL: not a green area; commit and run again before boarding: p' in r.stdout
+    f.write_text(text.replace('VALUE', '0'), encoding='utf-8')
+    r, said, part = go()
+    assert r.returncode == 1 and not part and rows()[-1]['areas'] == {'p': 'fail'}, said
+    n = len(rows())
+    f.write_text(text.replace('VALUE', '1'), encoding='utf-8')
+    r, said, part = go()
+    assert r.returncode == 0 and part and ', 1 passed' in said and len(rows()) == n, said   # test_near only, no receipt
+    r, said, part = go()
+    assert r.returncode == 0 and part and '1 unaffected' in said and len(rows()) == n, said   # nothing left to run: still partial
+    git(mini_kit, 'add', '-A')
+    git(mini_kit, 'commit', '-q', '-m', 'fix')
+    tree, sha = head('HEAD^{tree}'), head('HEAD')
+    monkeypatch.setattr(ka, 'area_recs', rows)
+
+    def red():
+        """What the push gate and the train's pick, land board and kit_tests reuse, the train's reuse of the author's run and the idle run call not green."""
+        import kit_tests as kt
+        return [ka._red_areas(mini_kit, ['p'], {}, tree) == ['p'], ka.reusable_areas(mini_kit, ['p'], tree, 'main') == [], ka.head_passes(sha, 'main') == {},
+                kt.same_tree_passes(tree, ['p'], str(log.parent)) == []]
+    assert red() == [True] * 4
+    r, said, part = go()
+    assert r.returncode == 0 and not part and ', 2 passed' in said and rows()[-1]['areas'] == {'p': 'pass'}, said   # the clean commit: whole
+    assert red() == [False] * 4
 
 
 @pytest.mark.slow

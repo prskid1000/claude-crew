@@ -44,6 +44,9 @@ def pytest_configure(config):
     if os.environ.get('KIT_COV_DIR') and (hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0)):   # a capture run's test process (xdist's controller replays logstart)
         from kit_tests import CovPlugin
         config.pluginmanager.register(CovPlugin(os.environ['KIT_COV_DIR']), 'kit-cov')
+    if os.environ.get('KIT_TESTS_DEPS') and (hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0)):
+        from narrow import Deps
+        config.pluginmanager.register(Deps(os.environ.pop('KIT_TESTS_DEPS')), 'kit-deps')
 
 
 def pytest_unconfigure(config):
@@ -107,7 +110,9 @@ def real_exe():
     restore_exe(real)
 
 
-def pytest_collection_modifyitems(items):
+def pytest_collection_modifyitems(config, items):
+    from narrow import select
+    select(config, items)
     for it in items:
         area = osp.basename(osp.dirname(str(it.fspath))).removesuffix('_tests')
         if area in AREAS:
