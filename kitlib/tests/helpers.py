@@ -2,7 +2,7 @@
 helpers, file trees (write_tree, rm_tree), the node harnesses (run_workflow, node_js), the GitLab-path host shim, _patch_all (a name patched in every module that imported it). A helper two test files need lives here, never as a per-file copy.
 Usage: `from helpers import kitfn, set_json, save_git_repo` in a kitlib/tests/<folder>/test_*.py (pytest.ini puts kitlib/tests on the path).
 Exit codes: none (functions only)."""
-import json, os, subprocess, sys, time
+import json, os, subprocess, sys, time, re
 import os.path as osp
 import urllib.parse
 
@@ -261,3 +261,40 @@ ROUTER_CRLF = '# R\r\n<!-- when no.such.key=on -->\r\nmode text\r\n<!-- /when --
 def _py(kit, script, *args):   # script: kitlib/<skill>/<file>
     _, skill, name = script.split('/')
     return entry(kit, skill, *args, script=name)
+
+
+def repo(d):
+    """Folder d as a git repo with one commit on kit/x."""
+    for a in (['init', '-q', '-b', 'kit/x'], ['config', 'user.email', 'a@example.com'], ['config', 'user.name', 'a'], ['add', '-A'], ['commit', '-qm', 'base']):
+        subprocess.run(['git', '-C', d, *a], check=True)
+
+
+def join(capsys, **kw):
+    """board join -> (exit code, its output, the board session)."""
+    from bossy.lib import board
+    rc = board.board('join', **kw)
+    out = capsys.readouterr().out
+    m = re.search(r'SESSION (\S+)', out)
+    return rc, out, m[1] if m else ''
+
+
+def key_of(text):
+    """The work unit key a start line names."""
+    return re.search(r'Work unit (\S+#\d+-[0-9a-f]{8})', text)[1]
+
+
+def sweep_after(tok, hours):
+    """The row's last sign of life was so long ago, then a sweep -> the row."""
+    import datetime
+    from _kit import work
+    from bossy.lib import board, supervise, util
+    at = (util.now() - datetime.timedelta(hours=hours)).isoformat()
+    util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, 'joined': at, 'beat': at, 'transcript': ''})
+    supervise.sec_board(supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server'))
+    return work.row(tok)
+
+
+def asked():
+    """The agents the open crash ask names."""
+    from bossy.lib import crash
+    return [u['agent'] for u in (crash.refresh() or {'units': []})['units'] if not u.get('gone')]
