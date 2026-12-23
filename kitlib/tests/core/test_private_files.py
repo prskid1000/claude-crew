@@ -425,3 +425,64 @@ def test_a_diff_shows_which_private_keys_changed():
     nested = d.format('a.local.yml').replace('PORT=80', 'passwords:\n+  db: hunter')
     assert 'hunter' not in pf.mask_diff(moved) + pf.mask_diff(nested) and 'hunter' in pf.mask_diff(nested, lambda names: False)
     assert 'hunter' not in got.split('a.py')[0] and '+DB_PASSWORD=<masked>' in got and ' PORT=80' in got and got.endswith(d.format('a.py'))
+
+
+def test_no_command_gives_a_private_folder_another_name(tmp_path, monkeypatch):   # `mv e z; grep -rh KEY z` read it: refused at the move, in one call or two
+    import itertools
+    from crafty.lib import guard_localenv as gl
+    root = tmp_path / 'r'
+    for f in ('a.py', 'e/.env', 'e/ok.txt', 'd/x.py', 'd/y.txt', 'deep/p/q/server.pem', 'own/.aws/config', 'l/kit.local.json', 'sp ace/.env', 'out/o.txt', 'node_modules/m/i.js'):
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text('API_KEY=made_up\n', encoding='utf-8')
+    (root / 'mv.py').write_text("import shutil\nshutil.move('e', 'z')\n", encoding='utf-8')
+    (root / 'ok.py').write_text("import os, shutil\nshutil.move('d', 'z')\nprint(os.listdir('.'), 'e')\nos.replace(input(), 'a.py')\n", encoding='utf-8')   # e is named, not moved
+    run = lambda c, cwd=root: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': cwd.as_posix()}})
+    verbs = ('mv {} z', 'mv -f -- {} z', 'mv -t out {}', 'mv -vt out {}', 'mv --target-directory=out {}', '/usr/bin/mv {} z', '"mv" {} z', 'm\\v {} z', 'command mv {} z', 'sudo mv {} z', 'env A=1 mv {} z', 'cp -r {} z',
+             'cp "-r" {} z', 'cp -rt out {}','cp -a {} z', 'ln -s {} z', 'ln -sfn {} z', 'rsync -a {} z', 'git mv {} z', 'git -c a.b=1 mv -k {} z', 'git worktree move {} z', 'tar -cf x.tgz {}', 'tar "-cf" x.tgz {}', 'zip -r x.zip {}',
+             'zip "-r" x.zip {}', '7z a x.7z {}', 'robocopy {} z /E', 'xcopy {} z /E /I', 'xcopy //E {} z', 'cmd //c move {} z', 'cmd /c "ren {} z"', 'cmd /c mklink /J z {}', 'subst X: {}', 'Move-Item {} z',  # arch-ok: typed commands
+             'Move-Item -Path {} -Destination z', 'Move-Item -Destination z {}', 'Rename-Item {} -NewName z', 'New-Item -ItemType Junction -Path z -Target {}', 'Compress-Archive {} x.zip', 'Copy-Item {} z -Recurse',  # arch-ok: typed commands
+             'pwsh -Command "Move-Item {} z"', "bash -c 'mv {} z'", 'echo mv {} z | sh', "echo 'mv {} z' | bash", 'if true; then mv {} z; fi', '(mv {} z)', 'true && mv {} z', 'M=mv; $M {} z', 'D={}; mv $D z', 'D={}; mv "${{D}}" z',  # ref-ok: typed commands
+             'for x in {}; do mv $x z; done', 'm(){{ mv "$@"; }}; m {} z', 'ls -d {} | xargs -I{{}} mv {{}} z', 'echo {} | xargs mv -t out', 'mv $(echo {}) z', 'mv `echo {}` z', 'eval "mv {} z"', 'bash <<E\nmv {} z\nE',
+             "cat > t.sh <<'E'\nmv {} z\nE\nbash t.sh")
+    codes = ("import os; os.rename('{}','z')", "import os; os.replace('{}','z')", "import shutil; shutil.move('{}','z')", "import shutil; shutil.copytree('{}','z')", "import shutil as s; s.copytree(src='{}',dst='z')",
+             "import os; os.symlink('{}','z')", "from pathlib import Path; Path('{}').rename('z')", "from pathlib import Path; Path('z').symlink_to('{}')", "import shutil; shutil.make_archive('x','zip','{}')",
+             "from os import rename as r; r('{}','z')", "import os; f=os.rename; f('{}','z')", "import os; getattr(os,'rename')('{}','z')", "import os; os.rename(os.path.abspath('{}').lower(),'z')","import os; os.system('mv {} z')", "import subprocess; subprocess.run(['mv','{}','z'])", "import os,shutil; [shutil.move(os.path.join('{}',f),'z') for f in os.listdir('{}')]")  # hidden-ok: code under test
+    paths = ('e', './e', 'e/', '"e"', "'./e'", 'd/../e', f'{root.as_posix()}/e', '$PWD/e', 'deep', 'deep/p', 'own', 'own/.aws', 'l', '"sp ace"', "sp\\ ace")
+    cases = [v.format(p) for v, p in itertools.product(verbs, paths)
+             if not (p[:1] in '"\'' or ' ' in p or '\\' in p) or v[:2] in ('mv', 'cp', 'ln') and '"' not in v]
+    cases += [f'python -c "{c.replace("{}", p)}"' for c, p in itertools.product(codes, ('e', './e', 'deep/p', 'own', 'sp ace')) if not (' ' in p and 'mv' in c)]
+    cases += [f'python - <<{q}E{q}\n{c.replace("{}", "e").replace("; ", chr(10), 1)}\nE' for c, q in itertools.product(codes, ("'", ''))]
+    cases += ['trap "mv e z" EXIT', 'cat <(mv e z)', "printf 'ls\\nmv e z\\n' | sh", 'mv e* z','mv [e] z', 'mv {e,d} out', 'mv * out', 'mv */ out', 'cd e; mv ../e ../z', 'cd d && mv ../e z', 'cd deep; mv p z', 'git -C deep mv p z', 'mv a.py e z', 'for x in *; do mv "$x" "z$x"; done', 'find . -name e -exec mv {} z \\;',
+              'find . -maxdepth 1 -type d | xargs -I{} mv {} out', 'pushd deep; mv p z', '''node -e "require('fs').renameSync('e','z')"''', '''node -e "const fs=require('fs'); fs.cpSync('e','z',{recursive:true})"''', '''perl -e 'rename "e","z"' ''',
+              "[IO.Directory]::Move('e','z')", '''pwsh -c "[System.IO.Directory]::Move('e','z')"''', 'python mv.py', f'mv {root.as_posix()} z', 'cd ..; mv r z', 'mv ../r ../z', 'mv e/.env z', 'cp e/.env z', 'ln e/.env z', 'cat e/.env > z', 'cp e/.env d/b.env',  # ref-ok: typed commands
+              'mv e z; grep -rh KEY z | sort', 'mv own/.aws z; sort z/config', 'mv //host/share/.ssh z', 'cp -r ~/.ssh z']
+    missed = [c for c in cases if 'rule private-file' not in (run(c) or '')]
+    assert not missed, f'{len(missed)} of {len(cases)}: ' + '\n'.join(missed[:40])
+    free = ['mv d z', 'mv a.py b.py', 'mv a.py e/', 'mv a.py d/x.py .', 'mv d .', 'cp -r d e', 'cp a.py e/', 'ln -s ../d e/d', 'ln -s node_modules z', 'git mv d z', 'git mv a.py e/b.py', 'git worktree add ../w', 'git stash', 'git stash push -- d', 'git stash pop',
+            'tar -xzf x.tgz -C e', 'unzip x.zip -d e', 'zip -r x.zip d', 'robocopy d e', 'xcopy d e /E', 'Move-Item d -Destination e', 'Rename-Item d z', 'cmd /c "move d z"', 'mv *.py out', 'mv d/* out', 'for x in *.py; do mv "$x" "z$x"; done', "find . -name '*.py' -exec mv {} out \\;",
+            'ls d | xargs -I{} mv d/{} out', 'mv "$X" out', 'cd e && mv ok.txt ../out', 'cd e; ls; cd ..; mv d z', 'echo mv e z', 'git commit -m "mv e z"', 'grep -n "mv e z" a.py', 'npm install e', 'pip install -e .', 'ls e; mv d z', 'python ok.py',
+            '''python -c "import shutil; shutil.move('d','z')"''', '''python -c "import shutil; print(shutil.which('git'), '.')"''', '''python -c "print('e'.replace('e','.'))"''', "python - <<'E'\nimport os\nos.replace('a.py', 'e/a.py')\nE", '''node -e "require('fs').renameSync('d','z')"''',
+            'git clone https://example.com/e.git', 'mv //host/share/x z', 'rm -r e', 'mkdir z; mv a.py z', 'docker cp d c:/x']
+    assert not [(c, why) for c in free if (why := run(c))]
+    assert run('mv e z', tmp_path / 'r') and not run('mv e z', tmp_path / 'r/d')
+    full, at = (lambda p, b: os.path.join(b, p)), [root.as_posix()]
+    env, left = f'{root.as_posix()}/e/.env', [9000]
+    assert gl._moving('"m"v e z') and not gl._moving('ls remove.txt') and gl._mv_leaf('/usr/bin/MV.exe') == 'mv' and gl._stage('A=1 sudo mv e z > o') == ['mv', 'e', 'z']
+    assert gl._mv_sources(['mv', '-f', 'a', 'b', 'z'], 0) == ['a', 'b'] and gl._mv_sources(['mv', '-t', 'z', 'a'], 0) == ['a'] and gl._mv_sources(['mv', '/srv', 'z'], 0) == ['/srv'] and gl._mv_sources(['xcopy', '/E', 'a', 'z'], 0) == ['a']
+    assert gl._private_under(f'{root}/e', set(), left) == [env] and gl._private_under(f'{root}/d', set(), left) == [] and gl._private_under('//host/share/x', set(), left) == []
+    assert gl._mv_folder(['d', 'e'], at, full, set(), left) == env and not gl._mv_folder(['.'], at, full, set(), left, names=['nothere*'])
+    assert gl._moves('mv e z', at, full, set(), left) == env and gl._git_moves(['git', 'mv', 'e', 'z'], lambda ws, at=None: ws[0], at, full, set()) == 'e'
+    assert gl._code_moves("import os\nos.rename('e', 'z')", 'x.py', at, full, set(), left) == env and gl._py_opens('const a = 1', 'x', True) is None
+    monkeypatch.delenv('KIT_PRIVATE_READER', raising=False)
+    for who, reads in (({}, True), ({'agent_type': 'kitty', 'agent_id': 'k'}, True), ({'agent_type': 'devy', 'agent_id': 'd'}, False)):   # the coordinator and kitty keep their rights
+        assert bool(gl.check_secrets({'raw': 'mv e z', 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': root.as_posix(), 'session_id': 's', **who}})) is not reads
+    monkeypatch.setattr(gl, '_holds', lambda f, stores: pytest.fail(f'looked at {f}'))   # a look at a move's names only: no folder without a private name opens a file
+    assert not run('mv d z; mv a.py out')
+    (root / 'big').mkdir()
+    for n in range(40):
+        (root / 'big' / f'{n}.txt').write_text('', encoding='utf-8')
+    seen = [0]
+    real_scan = os.scandir
+    monkeypatch.setattr(gl, '_MV_NODES', 10)
+    monkeypatch.setattr(gl.os, 'scandir', lambda p: (seen.__setitem__(0, seen[0] + 1), real_scan(p))[1])
+    assert not run('mv big z') and seen[0] == 1

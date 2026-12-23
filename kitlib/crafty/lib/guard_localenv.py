@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1418 private files ·
-  L1421-1456 full-tests"""
+Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1653 private files ·
+  L1656-1691 full-tests"""
 import os
 import re
 import shlex
@@ -375,8 +375,8 @@ def _free_words(st, i, W, text):
     elif leaf == 'cp' and len(W) > 2 and all(re.fullmatch(r'-[nfpav]+', x) for x in W[1:] if x[:1] == '-'):
         ops = [x for x in W[1:] if x[:1] != '-']
         alone = not re.search(r'[;&|\n]', re.sub(r'^\s*cd\s+[\w./:~-]+\s*&&', '', text).strip())
-        if alone and len(ops) == 2 and private_files.by_name(ops[1]) == 'holder' and '$' not in ops[1] and not os.path.isdir(ops[1]):
-            return ops   # .env to another .env, nothing after it
+        if alone and len(ops) == 2 and private_files.leaf_of(ops[0]) == private_files.leaf_of(ops[1]) and private_files.by_name(ops[1]) == 'holder' and '$' not in ops[1] and not os.path.isdir(ops[1]):
+            return ops   # .env to another folder's .env, nothing after it
         return W[-1:]   # written, not read
     elif leaf == 'openssl' and W[1:2] == ['x509'] and '-noout' in W:
         return W[2:]   # a certificate's own fields
@@ -609,7 +609,7 @@ def private_read(raw, cwd):
 
 def _private_in(text, cwd, stores, left, mixed, most):
     drive, rooted = _g('drive_path'), _g('is_rooted')
-    docs = []
+    docs, asked = [], cwd
 
     def program(line, m, body, rest):   # a program on stdin: its words count, its * is no pattern
         if _PRIV_SHELL.search(line) or not m.group(1) and re.search(r'\$\(|`', body):
@@ -712,6 +712,15 @@ def _private_in(text, cwd, stores, left, mixed, most):
             if hit := _tree_private(folders(re.split(r'\s-(?:exec|ok|i?name|type)', m.group(0))[0]), names, stores, left, not ls or bool(re.search(r'\s-(\w*R|r)', m.group(0))), not ls or bool(re.search(r'(?i)\s-(\w*a|force)', m.group(0)))):
                 return hit
     at, odd = _cd_folders(text, cwd or os.getcwd(), bases[0], full, left)
+    moving = bool(_moving(whole) or _MV_CODE.search(whole))
+    there = [asked, *bases] if odd or not cwd else at   # a folder not known here: each one the text names
+    codes = [m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if moving and re.search(r'(?i)\b(?:py|python[\d.]*|node|perl|ruby|php|deno|bun|pwsh|powershell)(?:\.exe)?\b', text) else []   # ref-ok: typed commands
+    for s in (*docs, *re.findall(r'[<>]\(([^()]*)\)', text)) if moving else ():   # a script a heredoc writes, <(..)
+        if hit := _moves(s, there, full, stores, left):
+            return hit
+    for c in dict.fromkeys([*codes, *docs, *([text] if '::' in text else [])]) if moving else ():
+        if hit := _code_moves(c, os.path.join(asked, 'x'), [asked, *(b for b in bases if b != asked)], full, stores, left):
+            return hit
     plain = lambda s: re.sub(r'\\(["\\$])', r'\1', s)
     nested = [plain(s) for s in scripts[1:]]
     for _ in range(3):   # bash -c in bash -c
@@ -719,7 +728,7 @@ def _private_in(text, cwd, stores, left, mixed, most):
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
         s = s if isinstance(s, str) else ''.join(s)
-        if hit := _git_grep(s, at, full, stores, odd or not cwd) or _git_patch(s, at, full, stores, odd or not cwd):
+        if hit := moving and _moves(s, there, full, stores, left) or _git_grep(s, at, full, stores, odd or not cwd) or _git_patch(s, at, full, stores, odd or not cwd):
             return hit
     return ''
 
@@ -1031,19 +1040,207 @@ def _tracked(git, b, spec, stores):
     return top, [f for f in held if _holds(os.path.join(top, f), stores) or not os.path.exists(os.path.join(top, f))]
 
 
+# a folder with a private file under another name (`mv e z; grep -rh KEY z`): refused at that step, the new name is never followed. A private file
+# named in such a command is refused by private_read's words; here its folder counts. What a form does not tell counts as moved.
+_MV_LAST = set('mv move move-item mi ln link cp copy cpi copy-item xcopy robocopy rsync install'.split())   # the last word is the new name  # ref-ok: typed commands
+_MV_ALL = set('ren rename rename-item rni mklink junction subst mount tar bsdtar zip 7z 7za 7zr rar jar cpio pax makecab compress-archive'.split())   # arch-ok: typed commands
+_MV_PACK = set('tar bsdtar zip 7z compress-archive'.split())   # _PRIV_TREE looks at their folders
+_MV_SLASH = set('move ren rename copy xcopy robocopy mklink subst'.split())   # /E is a flag, no folder; arch-ok: typed commands
+_MV_VERBS = _MV_LAST | _MV_ALL
+_MV_GIT = {'mv', 'worktree', 'stash', 'clone', 'checkout-index'}
+_MV_ANY = re.compile(r'(?i)(?<![\w.])(?:' + '|'.join(sorted(_MV_VERBS)) + r')(?![\w-])|\bgit\b[^;&|\n]*\s(?:' + '|'.join(sorted(_MV_GIT)) + r')\b|junction|symboliclink|hardlink')
+_MV_CODE = re.compile(r'(?i)\b(?:renames?(?:sync)?|copytree|cp_?r|cpsync|copyfile(?:sync)?|copy2|sym_?link\w*|hard_?link\w*|linksync|make_archive|createfromdirectory)\b|\bos\.(?:replace|link)\b|'
+                      r'\)\.replace\([^,()]*\)|\b(?:shutil|fs|file|directory|fileutils)\]?(?:\.|::)\s*(?:move|mv|copy|cp)\b')
+_MV_QUOTES = re.compile(r"""["'\\^]""")   # m\v, "mv"
+_MV_SAID = re.compile(r"""(?i)["'\s/](?:""" + '|'.join(sorted(_MV_VERBS)) + r""")(?:\.exe)?["'\s]|["'\s]git["'\s]""")   # a program that may run one
+_MV_CALLS = set('rename renames move copytree copy copy2 copyfile symlink link make_archive renameSync cpSync cp copyFileSync symlinkSync linkSync'.split())
+_MV_HOSTS = {'find', 'fd', 'docker', 'podman', 'kubectl', 'busybox', 'xargs', '{}'}   # they run the program they are given
+_MV_NODES = 3000   # names one look below a moved folder takes, the nearest first
+
+
+def _moving(t):
+    """True when a text names a command that moves, copies, links or packs: as typed, or without its quotes and a printf's \\n."""
+    return bool(_MV_ANY.search(t) or _MV_ANY.search(_MV_QUOTES.sub('', t.replace('\\n', '\n'))))
+
+
+def _mv_leaf(w):
+    return re.sub(r'\.(?:exe|cmd|bat)$', '', re.split(r'[\\/]', w.strip('(){}$`;"\''))[-1].lower())
+
+
+def _private_under(d, stores, left, every=False):
+    """The private files in or below a folder: the known places first, then (every: also) its nearest names (never a network folder, never past the cap)."""
+    if re.match(r'[\\/]{2}', os.path.realpath(d)):
+        return []
+    low, home = os.path.abspath(d).replace('\\', '/').rstrip('/'), os.path.expanduser('~').replace('\\', '/')
+    if private_files.by_name(f'{low}/x') == 'holder':
+        return [low]   # .ssh and the like
+    known = [p for p in (*(x if _g('is_rooted')(x) else f'{low}/{x}' for x in secret_paths()), *(f'{home}/{x}' for x in ('.aws', '.kube', '.docker', '.ssh', '.gnupg')))
+             if p.lower().startswith(low.lower() + '/') and os.path.exists(p)]
+    todo, cap = [low + '/'], [_MV_NODES]
+    while todo and (every or not known) and cap[0] > 0 and left[0] > 0:
+        here = todo.pop(0)
+        try:
+            with os.scandir(here) as names:
+                for e in names:
+                    cap[0] -= 1
+                    left[0] -= 1
+                    if cap[0] < 0:
+                        break
+                    if e.is_dir():
+                        if e.name not in ('.git', 'node_modules') and not e.is_junction() and not e.is_symlink():
+                            todo.append(f'{here}{e.name}/')
+                    elif _private_leaf(here + e.name, stores) and _holds(here + e.name, stores):
+                        known.append(here + e.name)
+        except OSError:
+            continue
+    return known
+
+
+def _mv_sources(W, k):
+    """The words of a move, copy, link or archive command (its verb at k) that are not known to be its new name."""
+    verb, A = _mv_leaf(W[k]), W[k + 1:]
+    A = A[:next((i for i, a in enumerate(A) if a in (';', '\\;', '+')), len(A))]
+    ps = '-' in verb or verb in ('mi', 'cpi', 'move', 'copy')
+    named = re.compile(r'(?i)-(?:des?\w*|d|newname)' if ps else r'-[a-zA-Z]*t|--target-d[\w-]*')
+    ops, to, i = [], False, 0
+    while i < len(A):
+        if named.fullmatch(A[i]):
+            to, i = True, i + 2
+            continue
+        to = to or bool(re.match(r'(?i)-dest\w*:' if ps else r'--target-d[\w-]*=|-t.', A[i]))
+        if A[i][:1] != '-' and not (verb in _MV_SLASH and re.fullmatch(r'/{1,2}\w{1,4}(?::\S*)?', A[i])):
+            ops.append(A[i])
+        i += 1
+    return ops if to or verb not in _MV_LAST or len(ops) < 2 else ops[:-1]
+
+
+def _mv_folder(words, bases, full, stores, left, names=()):
+    """The first private file in a folder the words name ('' none); names: only below a folder of such a name (find -name)."""
+    import fnmatch
+    for w in dict.fromkeys(x for w in words for v in (w, *w.split(',')) if v for x in _glob_form(v)):
+        if re.search(r'[$`\0"<>|\n]', w) or len(w) > 400 or re.match(r'[\\/]{2}', w):
+            if re.match(r'[\\/]{2}', w) and private_files.by_name(w.rstrip('\\/') + '/x') == 'holder':
+                return w
+            continue
+        for b in bases:
+            for d in _expand(full(w, b), left, False) or [] if re.search(r'[*?]', w) else [full(w, b)]:
+                if os.path.isdir(d):
+                    for f in _private_under(d, stores, left, bool(names)):
+                        if not names or any(fnmatch.fnmatch(x, n) for x in f[len(os.path.abspath(d)):].split('/') for n in names):
+                            return f.replace('\\', '/')
+    return ''
+
+
+def _moves(text, bases, full, stores, left):
+    """The private file a shell text's move, copy, link or archive of a folder would put under another name, '' for none."""
+    from crafty.lib.guard_basetools import split_shell_statements
+    if not _moving(text):
+        return ''
+    look = lambda ws, at=bases, names=(): _mv_folder(ws, at, full, stores, left, names)
+    sts = split_shell_statements(text, 'Bash')
+    for st in sts:
+        for i, x in enumerate(st):
+            if not _moving(x) or not (W := _stage(x)):
+                continue
+            prog = _mv_leaf(W[0])
+            if prog == 'trap' or prog in ('echo', 'printf') and any(_PRIV_SHELL.search(y) for y in st[i + 1:]):
+                if hit := _moves(' '.join(W[1:]).replace('\\n', '\n'), bases, full, stores, left):
+                    return hit
+                continue
+            if prog == 'git':
+                if hit := _git_moves(W, look, bases, full, stores):
+                    return hit
+                continue
+            if prog in ('new-item', 'ni') and re.search(r'(?i)junction|link', x):
+                k = 0
+            elif prog in _MV_VERBS:
+                k = 0
+            elif prog in _MV_HOSTS or prog in _CL_RUN - {'npx', 'bunx', 'pnpx', 'npm', 'pnpm', 'yarn', 'bun', 'ssh'} or W[0][:1] in '$`-':
+                k = next((k for k, w in enumerate(W) if k and _mv_leaf(w) in _MV_VERBS - {'install', 'link'}), -1)
+            else:
+                continue
+            if k < 0 or prog in ('tar', 'bsdtar') and not re.search(r"""\s["']?(?:-(?!-)\w*|(?<=tar )\w*)[cru]\w*["']?\s|--(?:create|append|update)""", x) or prog in _MV_PACK and _PRIV_TREE.search(x):
+                continue   # an unpacking; what _PRIV_TREE looks at
+            src = _mv_sources(W, k)
+            odd = any(re.search(r'[$`]|%\w+%|\{\}', w) for w in src)
+            bare = [w.strip('$`()') for w in src if odd]   # $(echo e)
+            if hit := look([*src, *bare, *(w.partition(' ')[2] for w in bare), *(p for w in bare for p, _ in _pieces(w, True))]):
+                return hit
+            fed = i and ('xargs' in x or prog in _MV_HOSTS or prog == 'while') or prog in ('find', 'fd')
+            for y in (*(st[:i + 1] if fed or odd else ()), *(y for s in sts if s is not st for y in s if odd)):
+                V = _stage(y) or ['']
+                first = _mv_leaf(V[0])
+                if y is x and first not in ('find', 'fd') or first in ('cd', 'pushd', 'mkdir', 'rm', 'rmdir', 'test', '[', '[[', 'touch', 'chmod'):
+                    continue
+                names = re.findall(r"""-i?name\s+["']?([^\s"']+)""", y) if first in ('find', 'fd') else []
+                cut = re.split(r'\s-(?:exec|ok|i?name|type|maxdepth|mindepth)', y)[0] if first in ('find', 'fd') else y
+                ws = [p for p, _ in _pieces(cut, True)]
+                if hit := look([w for w in ws if w[:1] != '-'], names=names):
+                    return hit
+    return ''
+
+
+def _git_moves(W, look, bases, full, stores):
+    """The private file a git mv, worktree move, stash of a path, local clone or checkout-index --prefix would put under another name."""
+    at, k = [], 1
+    while k < len(W) and W[k][:1] == '-':
+        at += W[k + 1:k + 2] if W[k] == '-C' else []
+        k += 2 if W[k] in ('-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env') else 1
+    verb, A = W[k] if k < len(W) else '', W[k + 1:]
+    ops, git = [a for a in A if a[:1] != '-'], _g('_git')
+    here = [os.path.abspath(b) for b in bases]
+    for c in at:
+        here = [full(c, b) for b in here]
+    if verb == 'mv' or verb == 'worktree' and ops[:1] == ['move']:
+        return look(ops[:-1] if verb == 'mv' else ops[1:2], here)
+    if verb == 'stash' and ops[:1] in (['push'], ['save']) or verb == 'stash' and '--' in A:
+        ops = ops[1:] if ops[0] in ('push', 'save') else ops
+        if any(re.match(r'-\w*[ua]|--(?:incl|all)', a) for a in A) and (hit := look(ops, here)):
+            return hit
+        asked = [(b, ops) for b in here] if '--' in A or ops else []
+    elif verb == 'clone':
+        asked = [(full(ops[0], b), []) for b in here] if ops and not re.search(r'://|^[\w.-]+@|[$`]', ops[0]) else []
+    elif verb == 'checkout-index' and any(a[:8] == '--prefix' for a in A):
+        asked = [(b, ops) for b in here]
+    else:
+        return ''
+    for b, spec in asked:
+        if os.path.isdir(b) and not re.match(r'[\\/]{2}', b):
+            top, held = _tracked(git, b, spec, stores)
+            if held is None or held:
+                return f'{top}/{held[0]}' if held else _PRIV_SLOW
+    return ''
+
+
+def _code_moves(code, path, bases, full, stores, left):
+    """The private file a program's rename, move, copytree, link or archive call, or the shell command it runs, puts under another name."""
+    for m in list(_CL_CODE.finditer(code))[:200] if _MV_SAID.search(code) else ():
+        said = ' '.join(a or b for a, b in re.findall(r""""([^"\n]{0,400})"|'([^'\n]{0,400})'""", code[m.end():m.end() + 600].split(')')[0]))
+        if hit := _moves(said, bases, full, stores, left):
+            return hit
+    if not _MV_CODE.search(code):
+        return ''
+    calls = _py_opens(code, path, True)
+    if calls is None:   # not Python: the texts next to the call, for a variable every text of a one-line script
+        near = [code[m.start():m.start() + 300].split('\n')[0].split(';')[0] for m in _MV_CODE.finditer(code)]
+        calls = [(0, m.group(0)[1:-1]) for x in near for m in re.finditer(_SR_STR, x)] or [(0, m.group(0)[1:-1]) for m in re.finditer(_SR_STR, code) if len(code) < 2000]
+    return _mv_folder([x for _, x in calls], bases, full, stores, left)
+
+
 # a script file that opens a private file by a literal path (revy-2441: json.load(open('<kit>/../kit.local.json')) in a probe)
 _SR_STR = r'''"[^"\n]*"|'[^'\n]*'|`[^`]*`'''
 _SR_JS = re.compile(rf'''(?:\b(?:readFile(?:Sync)?|createReadStream|openSync|(?:copyFile|cp|rename)(?:Sync)?|require|import)\s*\(|\bfrom\b|\bimport\b|\bpath\s*:)\s*((?:{_SR_STR}|[\w.$+\s]|\((?:{_SR_STR}|[^()"'`])*\))+)''')
 _SR_SET = re.compile(rf'''\b(?:const|let|var)\s+(\w+)\s*=\s*((?:{_SR_STR}|[\w.$+ ]|\((?:{_SR_STR}|[^()"'`])*\))+)''')
 
 
-def _py_opens(code, path):
-    """[(line, file)] each open or read call of a Python text whose path is literal: names set from literals, a helper's arguments, joined parts, __file__."""
+def _py_opens(code, path, moves=False):
+    """[(line, file)] each open or read call of a Python text whose path is literal: names set from literals, a helper's arguments, joined parts, __file__.
+    moves: what the source of each rename, move, copytree, link and archive call reaches instead (a listed folder: the folder); None: no Python."""
     import ast
     try:
         nodes = list(ast.walk(ast.parse(code)))
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return []
+        return None if moves else []
     sets, defs, memo, left = {}, {}, {}, [20000]
 
     def bind(t, v):
@@ -1136,12 +1333,43 @@ def _py_opens(code, path):
             vals = texts(p, deep + 1)
             out = [(os.path.join(a, b) if k else b) if sep else a + b for a in out for b in vals][:50]
         return out
+
+    def reach(n, seen):
+        """The folders an expression lists and the texts it joins, through the names set in this file."""
+        got = []
+        for x in ast.walk(n) if n is not None and len(seen) < 50 else ():
+            if isinstance(x, ast.Constant) and isinstance(x.value, str) and re.search(r'\w', x.value):
+                got.append(x.value)
+            elif isinstance(x, ast.Name) and x.id not in seen:
+                seen.add(x.id)
+                got += [t for v in sets.get(x.id, [])[:20] for t in reach(v, seen)]
+            elif isinstance(x, ast.Call) and getattr(x.func, 'attr', getattr(x.func, 'id', '')) in ('listdir', 'scandir', 'walk', 'iterdir', 'glob', 'rglob'):
+                listed = x.args[0] if x.args and x.func.__class__ is ast.Attribute and getattr(x.func.value, 'id', '') in ('os', 'glob') else getattr(x.func, 'value', None)
+                got += texts(listed) if listed is not None else []
+                got += ['.'] if not x.args and not texts(listed) and getattr(x.func.value if isinstance(x.func, ast.Attribute) else None, 'id', '') == 'os' else []
+        return got[:200]
+    alias = {}
+    for n in nodes if moves else ():   # from os import rename as r · f = os.rename
+        if isinstance(n, ast.ImportFrom):
+            alias.update({a.asname: a.name for a in n.names if a.asname and a.name in _MV_CALLS})
+        elif isinstance(n, ast.Assign) and isinstance(n.value, ast.Attribute) and n.value.attr in _MV_CALLS:
+            alias.update({t.id: n.value.attr for t in n.targets if isinstance(t, ast.Name)})
     out = []
     for n in nodes:
         if not isinstance(n, ast.Call):
             continue
         leaf = getattr(n.func, 'attr', getattr(n.func, 'id', ''))
         base = getattr(getattr(n.func, 'value', None), 'id', '')
+        if moves:
+            own = getattr(n.func, 'value', None)
+            if isinstance(n.func, ast.Call) and getattr(n.func.func, 'id', '') == 'getattr' and len(n.func.args) > 1:
+                leaf = getattr(n.func.args[1], 'value', '')   # getattr(os, 'rename')(..)
+            leaf = alias.get(leaf, leaf) if own is None else leaf
+            if leaf in ('symlink_to', 'hardlink_to') or leaf in _MV_CALLS and (n.args or n.keywords) or leaf == 'replace' and (base == 'os' or own is not None and len(n.args) == 1):
+                src = n.args[0] if n.args and (own is None or base in ('os', 'shutil', 'fs') or len(n.args) > 1 or leaf[-3:] == '_to') else next((k.value for k in n.keywords if k.arg == 'src'), own)
+                for x in [*n.args[2:], *(k.value for k in n.keywords if k.arg in ('root_dir', 'base_dir'))] or [ast.Constant('.')] if leaf == 'make_archive' else [src]:
+                    out += [(n.lineno, t) for t in dict.fromkeys([*texts(x), *reach(x, set())])]
+            continue
         if leaf in ('read_text', 'read_bytes') or leaf == 'open' and isinstance(n.func, ast.Attribute) and base not in ('io', 'codecs', 'os', 'gzip'):
             src, mode = n.func.value, n.args[:1]
         elif leaf in ('open', 'copy', 'copy2', 'copyfile', 'move', 'rename', 'dotenv_values', 'load_dotenv', 'FileIO', 'getlines', 'input', 'read', 'read_json', 'read_csv') and (n.args or n.keywords):
@@ -1214,13 +1442,16 @@ def _script_read(raw, cwd):
                 except OSError:
                     continue   # python cannot read it either
                 js = f[-2:].lower() == 'js'
+                own_text = lambda: _g('_git')('-C', os.path.dirname(f), 'ls-files', '--error-unmatch', '--', os.path.basename(f)).code == 0
+                if (m := _MV_CODE.search(code) or _MV_SAID.search(code)) and (hit := _code_moves(code, f, folders, full, stores, [_PRIV_NODES])) and not own_text():
+                    return f.replace('\\', '/'), code.count('\n', 0, m.start()) + 1, hit
                 if not any(2 < len(x) < 300 and (_private_leaf(x, stores) or js and _private_leaf(x + '.json', stores)) for x in set(re.split(r'''["'`\n]''', code))):
                     continue   # most scripts end here: no literal with such a name
                 opens = _js_opens(code, f) if js else _py_opens(code, f)
                 for line, p in dict.fromkeys(opens):
                     for x in dict.fromkeys(full(p, b) for b in [*([os.path.dirname(f)] if js else []), *folders]):
                         if _private_leaf(x, stores) and not re.match(r'[\\/]{2}', x) and os.path.isfile(x) and _holds(x, stores):
-                            if _g('_git')('-C', os.path.dirname(f), 'ls-files', '--error-unmatch', '--', os.path.basename(f)).code == 0:
+                            if own_text():
                                 opens = ()
                                 break
                             return f.replace('\\', '/'), line, os.path.normpath(x).replace('\\', '/')
@@ -1258,6 +1489,17 @@ def _kit_client(W):
     shown = any(a == '-print' and b[:1] == '-' for a, b in zip(A, ends))
     prompt = any(re.fullmatch(r'-prompt_?file', a) and b[:1] not in '-$' for a, b in zip(A, ends))
     return any(a[:2] == '--' for a in A) or not (shown or prompt)
+
+
+def _stage(x):
+    """A stage's words from its program on: no redirects, wrappers, assignments or function head; [] for none (or a `command -v` look)."""
+    y = re.sub(r"""(?<![<\w])\d*<\s*(?:"[^"]*"|'[^']*'|[^\s<]+)""", ' ', _no_targets(x))
+    y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)|^\s*\$[\w:]+\s*=(?!\s*["\x27][^"\x27]*["\x27]\s*$)\s*|^\s*(?:(?:[\d*/,-]+\s+){5}|@[a-z]+\s+(?=\S))', ' ', y).lstrip('({! ')
+    W, wrapped, k = [w for w in _words(y) if w], False, 0
+    while k < len(W) and (W[k].lower() in _CL_SKIP or re.match(r'\w+\+?=', W[k]) or wrapped and re.match(r'-|\d+(?:\.\d+)?[smhd]?$', W[k])):
+        k += 1 + (wrapped and bool(re.fullmatch(r'-[ugCkn]', W[k])))   # a flag's value
+        wrapped = wrapped or W[k - 1].lower() in _CL_SKIP
+    return [] if any(a.lower() == 'command' and b[:2].lower() == '-v' for a, b in zip(W[:k], W[1:])) else W[k:]
 
 
 def _claude_start(text):
@@ -1303,15 +1545,8 @@ def _claude_start(text):
             for i, x in enumerate(st):
                 if not re.search(r'claude|crafty\.py', bare(x)):
                     continue
-                y = re.sub(r"""(?<![<\w])\d*<\s*(?:"[^"]*"|'[^']*'|[^\s<]+)""", ' ', _no_targets(x))
-                y = re.sub(r'^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*\{|^\s*[^\s()"\']+\)(?=\s)|^\s*\$[\w:]+\s*=(?!\s*["\x27][^"\x27]*["\x27]\s*$)\s*|^\s*(?:(?:[\d*/,-]+\s+){5}|@[a-z]+\s+(?=\S))', ' ', y).lstrip('({! ')
-                W, wrapped, k = [w for w in _words(y) if w], False, 0
-                while k < len(W) and (W[k].lower() in _CL_SKIP or re.match(r'\w+\+?=', W[k]) or wrapped and re.match(r'-|\d+(?:\.\d+)?[smhd]?$', W[k])):
-                    k += 1 + (wrapped and bool(re.fullmatch(r'-[ugCkn]', W[k])))   # a flag's value
-                    wrapped = wrapped or W[k - 1].lower() in _CL_SKIP
-                if k >= len(W) or any(a.lower() == 'command' and b[:2].lower() == '-v' for a, b in zip(W[:k], W[1:])):
+                if not (W := _stage(x)):
                     continue
-                W = W[k:]
                 if _kit_client(W):
                     return ' '.join(W[-4:])[:80]
                 prog = re.sub(r'(?i)\.(?:exe|cmd|bat)$', '', re.split(r'[\\/]', W[0])[-1]).lower()
@@ -1409,7 +1644,7 @@ def private_command(raw, cwd=''):
         if private_files.leaf_of(f).lower() in {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in sp}:
             return private_why(f, 'store')
         from crafty.guard_client import KIT
-        return (f'kit guard: {script}:{line} opens {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its settings with <masked> secrets '
+        return (f'kit guard: {script}:{line} opens or moves {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its settings with <masked> secrets '
                 f"(JSON stays JSON): python -X utf8 {KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env show -File {f} > <your work folder>/masked.json, then open that one in the script. "
                 'A value you need: ask the coordinator to use it, never for the value')
     return None
