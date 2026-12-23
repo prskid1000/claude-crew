@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-52 Guard ·
-  L54-65 Notes, resources, dashboard and adapters · L67-73 Roles · L75-83 Modes · L85-180 Switches ·
-  L182-200 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-53 Guard ·
+  L55-66 Notes, resources, dashboard and adapters · L68-74 Roles · L76-84 Modes · L86-181 Switches ·
+  L183-201 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -35,7 +35,8 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
 - **Base tools** (`guard.baseTools.<class>`): a shell command doing a base tool's job is denied (`on`), noted (`warn`) or
   passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch, webfetch,
   notebook, timeout, chain, bigout, bigdiff. Default `on`; lsp and bigdiff default to `warn`; grep and glob are `off` in the
-  desktop Code tab, which has no Grep / Glob tool.
+  desktop Code tab, which has no Grep / Glob tool. `kill`: only a pid, job or named container the call itself started or
+  names; never a name, pattern, list or typed pid, also in inline code and the agent's own scripts.
   A call made only of known forms (cd, cat / head / tail / `sed -n`, grep, ls, find by name, git reads, kit check verbs) runs
   when it prints little. In bypass mode a longer one runs capped, a Read over the cap runs with the largest limit (a kit
   script: its top 40 lines), and a kit check gets the capped timeout or the background. A whole JSON, a first line over the

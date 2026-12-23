@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-134 crash · L137-220 plain · L223-290 warm · L293-428 context · L431-576 idle
+Sections: L25-134 crash · L137-220 plain · L223-290 warm · L293-428 context · L431-580 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -553,6 +553,10 @@ def main():
         _exit(0)
     warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':
+        kit_proc()   # its command runs in a shell too
+        from crafty.lib.guard_basetools import KILL_HOW, base_mode, kill_why
+        if base_mode('kill') == 'on' and (killed := kill_why(str((j.get('tool_input') or {}).get('command') or ''), cwd=str(j.get('cwd') or ''))):
+            deny(f'kit guard: {killed}: {KILL_HOW} (base-tool kill)')
         if not context().private_reader(j):   # its command runs in a shell and prints here
             kit_proc()
             from crafty.lib.guard_localenv import private_command
