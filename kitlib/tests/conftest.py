@@ -411,7 +411,8 @@ def clean_env(home, extra=None):
                KIT_TESTS_SNAPSHOT='1',   # a test kit's idle supervise spawns no full kit-tests run, no land conductor
                GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t', GIT_CEILING_DIRECTORIES=osp.dirname(home))
     from kit_tests import COV_ENV   # a capture run (kit_tests.py coverage): a child's hits count for the running check
-    env.update({k: os.environ[k] for k in COV_ENV if os.environ.get(k)}, **(extra or {}))
+    from _kit.test_slots import RUN_ENV   # its test slot stays taken while a child lives
+    env.update({k: os.environ[k] for k in (*COV_ENV, RUN_ENV) if os.environ.get(k)}, **(extra or {}))
     return env
 
 

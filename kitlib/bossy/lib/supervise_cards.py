@@ -412,7 +412,7 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
         ts.append({'v': f"{ps(lms.get('used'))} / {ps(lms.get('max'))}", 'l': f"local model seats · {ps(lms.get('mode'))}", 't': 'watch' if num(lms.get('used')) >= num(lms.get('max')) else None,
                    'tip': f"local model seats: clients on the local model server now (crafty.py local, lease local-model) of models.local.maxConcurrent {ps(lms.get('max'))}; mode {ps(lms.get('mode'))} (models.mode, env KIT_MODEL_MODE){': ' + ', '.join(hl) if hl else ''}"})
     if tsl:
-        rows = [f"slot {r['slot']} {r['kind']} {ps(r['branch'] or r['holder'])} tree {ps(r['tree'])} {ps(r['ageMin'])} min" + (f" (runner gone, freed in {r['graceLeft']} min)" if r['graceLeft'] is not None else '')
+        rows = [f"slot {r['slot']} {r['kind']} {ps(r['branch'] or r['holder'])} tree {ps(r['tree'])} {ps(r['ageMin'])} min" + test_slots.gone_note(r)
                 for r in tsl['rows']]
         q = tsl['queued']
         ts.append({'v': f"{tsl['used']} / {tsl['max']}", 'l': 'kit test slots' + (f' · {q} queued' if q else ''), 't': 'watch' if q else None,
