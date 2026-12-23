@@ -679,7 +679,7 @@ def background_call(name, script, a, on_seconds=None, cost=0.0):
             rd = lambda p: [x for x in _text(p).splitlines() if x] if osp.exists(p) else []
             out, er = rd(base + '.out'), rd(base + '.err')
             if not out and er:
-                out = [f'WATCH background {name} failed: {er[0]}']
+                out = [f'WATCH background {name} failed: {er[-1]}']   # a traceback's last line says why
             if not run.get('read') and on_seconds:
                 on_seconds((dt.datetime.fromtimestamp(osp.getmtime(base + '.out')) - _dt(run.get('at'))).total_seconds())
             run['read'] = True

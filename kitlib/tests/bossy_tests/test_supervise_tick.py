@@ -335,6 +335,9 @@ def test_sweep_skipped_sections_go_first_next_round(kit_env):
     sw.ran.update({'stats': 10.0, 'board': 1.0})
     nx = sw.learn()
     assert nx['starved'] == ['storage', 'scope'] and nx['cost']['stats'] == 24.0   # scope not reached: kept
+    order = [n for n, _ in sv.due_sections(['flags', 'retro', 'practice', 'orphans'])]   # what they read comes before them
+    assert order[:8] == ['workflows', 'board', 'status rows', 'memory', 'guards', 'flags', 'retro', 'storage'] and order[-1] == 'practice'
+    assert sv.due_sections([]) == sv.SECTIONS and sorted(order) == sorted(n for n, _ in sv.SECTIONS)
 
 
 def test_dashboard_page_outside_budget(kit_env, monkeypatch):

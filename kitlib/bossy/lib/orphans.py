@@ -2,8 +2,8 @@
 only on disk is rescued by the script, no model needed.
 - A kit worktree (never the main clone) with dirty files or unpushed commits (commits on no origin branch: a wip/* branch pushed
   to origin/wip/kit/... is pushed), no live board row claiming it, untouched idle.graceMinutes: recorded in <state>/orphans/<name>.json;
-  untouched supervise.stuckMinutes too: supervise -AutoFix commits it as WIP (refused: a patch in <state>/wip-patches) and pushes it
-  to its own origin branch (never the kit branch).
+  untouched supervise.stuckMinutes too: `orphan rescue`, which an auto-fix sweep starts detached, commits it as WIP (refused: a
+  patch in <state>/wip-patches) and pushes it to its own origin branch (never the kit branch).
 - A pool slot lease with no live holder past the grace (orphan_slot): its work to origin wip/<branch>, a record, then wt release.
 - An origin kit/* branch with commits not on the kit branch, no worktree, no live row, idle idle.graceMinutes: ACT. Its work
   already there under other commits (content_landed): the relaunch is kitbag.py audit recover --fix (drops it), no agent.
@@ -15,15 +15,15 @@ only on disk is rescued by the script, no model needed.
   until its branch tip moves or its worktree gets dirty.
 - A pool slot record whose task is in test, promoted or closed, with no work only on disk, is stale: removed, an INFO flag says so.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
-  bossy.py orphan [list] | done -Name <record|branch> -Why <reason>.
+  bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-252 work · L255-274 slot · L277-341 records · L344-383 flags · L386-418 status agents ·
-  L421-443 verb"""
-import datetime, json, os, re, time
+Sections: L30-134 helpers · L137-263 work · L266-285 slot · L288-361 records · L364-407 flags · L410-442 status agents ·
+  L445-480 verb"""
+import datetime, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import config, host, jsonio, paths, proc, stops
+from _kit import config, host, jsonio, locks, paths, proc, stops
 from bossy.lib import util
 
 
@@ -139,9 +139,8 @@ def _path_of(line):
     return line[3:].strip('"').split(' -> ')[-1]
 
 
-def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None, may_rescue=None):
-    """Detect, optionally rescue via auto_fix, and record orphan worktrees/branches; may_rescue() False (the sweep's time is
-    up): recorded only, rescued next beat."""
+def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None):
+    """Detect, optionally rescue via auto_fix, and record orphan worktrees/branches; returns one line per rescue."""
     now, kit, train = now or util.now(), kit or paths.KIT_DIR, _train()
     grace = util.fparam('idle.graceMinutes', 10) if grace_min is None else float(grace_min)
     rescue = max(grace, util.fparam('supervise.stuckMinutes')) if rescue_min is None else rescue_min
@@ -153,7 +152,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         t_dirs, t_brs = land_train.land_busy()
     except Exception:
         t_dirs, t_brs = set(), set()
-    wts, seen = [], set()
+    wts, seen, lines = [], set(), []
     for ln in _g(kit, 'worktree', 'list', '--porcelain')[1]:
         if ln.startswith('worktree '):
             wts.append({'path': ln[9:], 'branch': ''})
@@ -180,7 +179,17 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
         held = any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r]))   # a claiming row's own session process lives (a sweep may have marked it left): never touched
-        fix, pf = bool(auto_fix and ts and mins >= rescue and not held and (may_rescue is None or may_rescue())), ''
+        fix, pf = bool(auto_fix and ts and mins >= rescue and not held), ''
+        if fix and board is None:   # a push before this one can take minutes: claims, boardings and pauses as they are now
+            all_ = util.read_json_files(paths.kit_path('board'))
+            rows = _live_rows(all_, util.now(), grace)
+            try:
+                t_dirs, t_brs = land_train.land_busy()
+            except Exception:
+                pass
+            if orphan_live(p, b, rows) or b in t_brs or osp.normcase(osp.abspath(p)) in t_dirs:
+                continue
+            fix = not (any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r])) or util.active_pause('') or util.active_pause('kit-sweep'))
         sec = [x for x in dirty if x.startswith('??') and host.secret_named(osp.basename(x[3:].strip('"')))]
         gd = _g1(p, 'rev-parse', '--absolute-git-dir')
         add = [_path_of(x) for x in dirty if x not in sec]
@@ -210,6 +219,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
                 r = stops.push(p, '-q', 'origin', f'HEAD:refs/heads/{b}', timeout=120, branch=b)   # param-ok: hang bound
                 last = ((r.out or '') + '\n' + (r.err or '')).strip().splitlines()
                 said = f"{said}; push refused: {last[-1].strip() if last else ''}" if r.code else f'{said}; WIP pushed to origin/{b}'
+            lines.append(f'orphan rescue {b}: {said}')
         dead = [r for r in all_ if r not in rows and orphan_live(p, b, [r])]
         dead.sort(key=lambda r: (str(r.get('status')) != 'left', str(r.get('beat') or '')), reverse=True)   # a cleanly left row last
         d = dead[0] if dead else {}
@@ -241,6 +251,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
               'rescued': False, 'relaunch': _drop_cmd(base) if content_landed(kit, rb, f'origin/{base}') else
               format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan branch {rb}, {n} commit(s) not on origin/{base}, '
                            f'idle {mins // 60} h: land, fold or drop it with the reason, then delete the branch.')})
+    return lines
 
 
 def _dev():
@@ -275,9 +286,10 @@ def orphan_slot(ls):
 
 
 # ---- records: open ones; a closed record (nothing left on disk, its branch landed, pushed or gone) is removed
-def _remote_gone(repo, branch):
-    r = proc.run_exe('git', ['-C', repo, 'ls-remote', '--exit-code', '--heads', 'origin', branch, f'wip/{branch}'], timeout=30)   # param-ok: hang bound
-    return r.code == 2   # 2 = no such ref on origin; a network error keeps the record
+def _remote_heads(repo, branches):
+    """The refs origin has of these branches and their wip/ copies, in one call; None on an error (every record is kept)."""
+    r = proc.run_exe('git', ['-C', repo, 'ls-remote', '--heads', 'origin', *(f'refs/heads/{p}{b}' for b in branches for p in ('', 'wip/'))], timeout=30)   # param-ok: hang bound
+    return None if r.code else {x.split('\t')[-1].strip() for x in str(r.out or '').splitlines()}
 
 
 def _tip(repo, b):
@@ -306,7 +318,14 @@ def orphan_records(kit=None, dropped=None):
     kit = kit or paths.KIT_DIR
     base, out, recs = orphan_base(kit), [], list(util.read_json_files(paths.kit_path('orphans')))
     retired = {str(o.get('branch') or ''): str(o['retired'].get('head') or '') for o in recs if isinstance(o.get('retired'), dict)}
+    on_origin = {}   # repo -> _remote_heads of all its remote-only records
+
+    def gone(repo, b):
+        if repo not in on_origin:
+            on_origin[repo] = _remote_heads(repo, sorted({str(x.get('branch') or '') for x in recs if (str(x.get('repo') or '') or kit) == repo and not x.get('path')}))
+        return on_origin[repo] is not None and not on_origin[repo] & {f'refs/heads/{b}', f'refs/heads/wip/{b}'}
     for o in recs:
+        was = {k: v for k, v in o.items() if k not in ('_file', 'file')}   # as its file holds it
         f, repo, b = o.pop('_file'), str(o.get('repo') or '') or kit, str(o.get('branch') or '')
         if b == _train():   # the land train's own branch is never orphan work
             os.remove(f)
@@ -321,7 +340,7 @@ def orphan_records(kit=None, dropped=None):
                 dropped.append(f"ORPHAN retired: {o.get('name')}: task {td[0]} is {td[1]}{wip}")
                 continue
             o['done'] = f"{o.get('done')}; task {td[0]} is {td[1]} but local work is on no origin branch"
-        if remotes and not heads and not o.get('path') and _remote_gone(repo, b):
+        if remotes and not heads and not o.get('path') and gone(repo, b):
             remotes = []   # deleted on origin, the fetch has not pruned it yet
         if o.get('kind') == 'kit worktree' and heads and not _count(repo, heads[0], '--not', f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin'):
             remotes = []   # its tip on an origin ref not its own or its rescue's (pushed under another name): nothing to lose
@@ -332,7 +351,8 @@ def orphan_records(kit=None, dropped=None):
         open_ = (any(_count(repo, x, '--not', f'origin/{tgt}', f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin') for x in remotes)
                  or any(_count(repo, x, '--not', '--remotes=origin') for x in heads))
         if not left and not open_:
-            os.remove(f)
+            if jsonio.read_json(f) == was:   # a rescue running now may have saved a newer one
+                os.remove(f)
             continue
         if not left and b in retired and retired[b] == _tip(repo, b):   # '' = retired with the branch gone (only its wip copy left): stays retired
             continue
@@ -342,22 +362,26 @@ def orphan_records(kit=None, dropped=None):
 
 
 # ---- flags: supervise and SessionStart
-RESCUE_SEC = 180   # one rescue's worst case: commit (60 s, the pre-commit lint hit it 12-22) + push (120 s); else it waits a beat
+NO_RESCUE = 'orphan rescue: nothing to push'
 
 
 def supervise_prefetch_orphans(sw=None):
-    """An -AutoFix sweep's scan and rescue run first (prefetch), while RESCUE_SEC of the budget is left; a rescue starts only then
-    (12-22: rescues in live kitties' worktrees made a 298 s flags step; the flags step starts with ~170 s of 240 left)."""
+    """An auto-fix sweep starts the scan and rescue detached (12-23: one push at its 120 s limit used up half the sweep); the last
+    round's rescue lines are printed now, its records are in the ORPHAN flags."""
     if sw is not None and sw.auto_fix and paths.KIT_DIR and sw.within('orphans'):
         t0 = time.time()
         try:
-            orphan_work(auto_fix=True, kit=paths.KIT_DIR, may_rescue=lambda: sw.deadline - time.time() >= RESCUE_SEC)
+            for x in (x for x in sw.background('orphan rescue', 'bossy', ['orphan', 'rescue']) if x != NO_RESCUE):
+                if x.startswith('WATCH '):
+                    sw.flag('WATCH', x[6:], 'bossy.py orphan rescue')
+                else:
+                    sw.line(x)
         finally:
             sw.ran['orphans'] = round(time.time() - t0, 2)   # its learned cost and the calls log's sweep line
 
 
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):
-    """Emit ACT ORPHAN flags for every open orphan record during supervise sweep (an -AutoFix sweep scanned in prefetch)."""
+    """Emit ACT ORPHAN flags for every open orphan record during supervise sweep (an auto-fix sweep's scan runs detached)."""
     kit, at = kit or paths.KIT_DIR, at or util.now()
     if not kit:
         return []
@@ -418,9 +442,22 @@ def format_status_agents(rows):
     return out
 
 
-# ---- verb: bossy.py orphan list | done
-def orphan(action: Literal['list', 'done'] = 'list', *, name='', why='', kit=None):
-    """List open orphan records, or retire one (done): its branch stays out of ORPHAN flags until its tip moves."""
+# ---- verb: bossy.py orphan list | rescue | done
+def orphan(action: Literal['list', 'rescue', 'done'] = 'list', *, name='', why='', kit=None):
+    """List open orphan records, scan and push unclaimed work (rescue), or retire one (done): its branch stays out of ORPHAN flags until its tip moves."""
+    if action == 'rescue':
+        lk, mac = osp.join(paths.kit_path('cache', create=True), 'orphan-rescue.lock'), sys.platform == 'darwin'   # one at a time, as supervise.server_sweep
+        fd = locks.try_lock(lk, stale=2400) if mac else locks.try_hold(lk)   # param-ok: past background_call's 30 min hang kill
+        if fd is None:
+            print('orphan rescue: another one runs')
+            return 0
+        try:
+            util.emit(orphan_work(auto_fix=True, kit=kit) or [NO_RESCUE])
+        finally:
+            os.close(fd)
+            if mac:
+                os.remove(lk)
+        return 0
     recs = orphan_records(kit)
     if action == 'list':
         util.emit([f"{o.get('name')}  {o.get('kind')}  {o.get('branch')}: {o.get('done')}" for o in recs] or ['orphans: none open'])
