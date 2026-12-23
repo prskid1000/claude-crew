@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-123 worktrees · L126-445 lanes · L448-656 names · L659-752 helpers ·
-  L755-1210 branches · L1213-1243 sweep · L1246-1329 pool · L1332-1385 progress · L1388-1403 moved
+Sections: L18-25 git · L28-72 slots · L75-128 worktrees · L131-450 lanes · L453-661 names · L664-757 helpers ·
+  L760-1216 branches · L1219-1249 sweep · L1252-1335 pool · L1338-1391 progress · L1394-1409 moved
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -95,13 +95,18 @@ def live_claims():
     return claimed
 
 
+def path_key(p, cmd=False):
+    """One form for path matches (held tests, held_by): forward slashes, lower case; a path is made absolute first, a command line kept as is."""
+    return (str(p) if cmd else osp.abspath(str(p)).rstrip('\\/')).replace('\\', '/').lower()
+
+
 def wt_held_test():
     """Classify open test worktree path owner: 'a board agent', 'a running process', or ''."""
-    claimed = [c for c, _ in live_claims()]
-    cmds = [p['CommandLine'].replace('/', '\\').lower() for p in os_.sys_procs() if p.get('Id') != os.getpid() and p.get('CommandLine')]
+    claimed = {path_key(c) for c, _ in live_claims()}
+    cmds = [path_key(p['CommandLine'], cmd=True) for p in os_.sys_procs() if p.get('Id') != os.getpid() and p.get('CommandLine')]
 
     def held(p):
-        lp = p.lower()
+        lp = path_key(p)
         return 'a board agent' if lp in claimed else 'a running process' if any(lp in c for c in cmds) else ''
     return held
 
@@ -834,10 +839,11 @@ def keep_branch_rx(repo):
     return '^(' + '|'.join(re.escape(str(x)).replace(r'\*', '.+') for x in dict.fromkeys(b for b in allb if b)) + ')$'
 
 
-def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
-    """Decide whether a local branch can be pruned -> {branch, delete, why} using cached repo refs and MR state."""
+def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
+    """Decide whether a local branch can be pruned -> {branch, delete, why} using cached repo refs and MR state; idle_hours default: cleanup.worktreeIdleHours."""
     import time
     from _kit.host import merged_mrs
+    idle_hours = float(params.num('cleanup.worktreeIdleHours')) if idle_hours is None else idle_hours
 
     def v(go, why):
         return {'branch': branch, 'delete': bool(go), 'why': why}
@@ -1144,7 +1150,7 @@ def stale_deps_note(nm):
     at = max((osp.join(nm, x) for x in ('.yarn-integrity', '.package-lock.json', '.modules.yaml') if osp.lexists(osp.join(nm, x))), key=_mtime, default=nm if osp.lexists(nm) else '')
     if not at:
         return ''
-    new = [osp.join(osp.dirname(nm), x) for x in ('yarn.lock', 'package-lock.json', 'pnpm-lock.yaml', 'package.json')]
+    new = [osp.join(osp.dirname(nm), x) for x in (*DEP_LOCKS, 'package.json')]
     new = [x for x in new if osp.exists(x) and _mtime(x) > _mtime(at) + 60]
     if not new:
         return ''

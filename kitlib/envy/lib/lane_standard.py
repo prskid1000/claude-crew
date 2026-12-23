@@ -1,6 +1,6 @@
 """envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-340 small helpers · L343-419 lane standard · L422-778 lane worktrees · L781-918 doctor · L921-1055 baseline"""
+Sections: L17-340 small helpers · L343-419 lane standard · L422-778 lane worktrees · L781-919 doctor · L922-1056 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
 import os.path as osp
 
@@ -822,8 +822,9 @@ def get_doctor(e, fix=False):
         add('FAIL' if c.get('envFile') else 'WARN', f"env file {f} is missing{'' if c.get('envFile') else ' (secrets go there)'}")
     cmds, none = {}, {'port': ''}
     ws = kc.conf().workspace
+    mt = code.get_mig_tool(e)   # a value naming the env's migration tool (db.rollback: <tool>) is no command
     for n, v in cdb.items():
-        if isinstance(v, str) and not _DB_SKIP.match(n) and v.lower() != 'liquibase':
+        if isinstance(v, str) and not _DB_SKIP.match(n) and v.lower() != mt:
             cmds[f'db.{n}'] = config.expand_placeholders(v, e, none, ws, '')
     for m in [m for m in _as_list(c.get('smoke')) if m and m.get('cmd')]:
         cmds[f"smoke '{m.get('name')}'"] = config.expand_placeholders(str(m['cmd']), e, none, ws, '')

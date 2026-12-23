@@ -124,7 +124,7 @@ def qa_runs_over_cap(runs, cap_bytes, held, is_idle):
 
 
 # ---- verb
-def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, worktree_root: Optional[list] = None, worktree_idle_hours: float = 2,
+def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, worktree_root: Optional[list] = None, worktree_idle_hours: Optional[float] = None,
             detail=False):
     """Clean stale temp artifacts, idle worktrees, logs, and temporary files."""
     os_tmp = tempfile.gettempdir().rstrip('\\/')   # arch-ok: reads the OS temp (Claude's own temp, kit leftovers from before <runtime>/tmp)
@@ -216,7 +216,7 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
                 gone(p, 'kit leftover in the OS temp (legacy)')
     # all repos' worktrees + branches: crafty wt sweep (dirty, unpushed, held stay)
     try:
-        r = util.kit_cmd('dev', ['wt', 'sweep', '-Root', ','.join(roots), '-IdleHours', str(worktree_idle_hours), '-Json'] + (['-DryRun'] if dry_run else []))
+        r = util.kit_cmd('dev', ['wt', 'sweep', '-Root', ','.join(roots), '-IdleHours', str(util.param('cleanup.worktreeIdleHours', 2) if worktree_idle_hours is None else worktree_idle_hours), '-Json'] + (['-DryRun'] if dry_run else []))
         if '{' not in r.out:
             raise ValueError((r.out or f'exit {r.code}').splitlines()[0])
         sw = json.loads(r.out[r.out.index('{'):])

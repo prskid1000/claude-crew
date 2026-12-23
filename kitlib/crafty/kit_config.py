@@ -4,7 +4,7 @@ kit_config(kit) = org (person-keyed settings dropped) < personal < machine, org 
 kit_param(kit, key) = _kit.params.param without context (_kit.params.resolve: KIT_PARAM_<KEY>, a layer pin, a param pin, learned, else the registry default).
 Light imports only (hooks run it on every tool call). Exit codes: none (a module).
 
-Sections: L20-22 kit_config · L25-34 test_mark · L37-44 param_hot · L50-53 _once · L56-86 kit_param"""
+Sections: L20-22 kit_config · L25-35 test_mark · L38-45 param_hot · L51-54 _once · L57-87 kit_param"""
 import json, os, re, sys
 import os.path as osp
 
@@ -28,7 +28,8 @@ def test_mark(cfg):
     m = (cfg or {}).get('testTraffic') or {}
     if m.get('mark') is False:
         return None
-    ident = '/'.join(x for x in (os.environ.get('KIT_RUN'), os.environ.get('CLAUDE_AGENT') or os.environ.get('KIT_AGENT')) if x) or 'main'
+    from _kit.os_ import agent_id   # here, not at the top: hooks import this file on every tool call
+    ident = '/'.join(x for x in (os.environ.get('KIT_RUN'), agent_id()) if x) or 'main'
     ident = re.sub(r'[^\w./-]', '-', ident)
     header = m.get('header') or ''
     return {'header': header if re.fullmatch(r'[A-Za-z0-9-]+', header) else 'X-Kit-Test', 'id': ident, 'ua': f" {m.get('userAgent') or 'kit-test'} ({ident})"}

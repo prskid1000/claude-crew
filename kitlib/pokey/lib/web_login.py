@@ -4,10 +4,11 @@ sel|ms, waitUrl) | script (a .py whose main(page=, user=, pass_=, tenant=, targe
 origins); {user} {pass} {tenant} {totp} fill the values; {totp} from users[as][2]. Targets resolve as pokey.py Resolve-PokeyTarget
 (pokey/lib/targets.py). h = browser.py's helpers {nav, step, apply_state, on_login, fill, here}.
 
-Sections: L13-19 totp · L22-30 resolve_secret · L33-76 login · L79-83 web_login_of"""
+Sections: L14-20 totp · L23-31 resolve_secret · L34-72 login · L75-79 web_login_of"""
 import base64, hashlib, hmac, importlib.util, json, os.path as osp, re, struct, time
 
 from pokey.lib.common import resolve_secret_ref
+from pokey.lib.targets import login_row
 
 
 def totp(secret, at=None):
@@ -34,15 +35,10 @@ def login(page, t, tenant, as_, h):
     """The login of user as_ (users[as_] = [login, password, totp seed]; a profile: its login, store secret, fields.tenant) -> tenant."""
     lg = t['webLogin']
     typ = lg.get('type') or 'form'
-    pf = (t.get('profiles') or {}).get(as_) or {}
-    pu = re.match(r'^targets/[^/]+/([^/]+)/password$', pf.get('secret') or '')
-    users = t.get('users') or {}
-    row = users.get(as_) or (pu and users.get(pu.group(1))) or []
-    user0, pass0, otp = (list(row) + [None, None, None])[:3]
-    user = pf.get('login') or user0
+    pf, user, pw, otp = login_row(t, as_)
     if not user:
         raise RuntimeError(f'no user "{as_}" in this target')
-    pw = resolve_secret(f"secret:{pf['secret']}" if pf.get('secret') and not pu else pass0)
+    pw = resolve_secret(pw)
     code = totp(resolve_secret(otp)) if otp else ''
     if (pf.get('fields') or {}).get('tenant') and not tenant:
         tenant = pf['fields']['tenant']

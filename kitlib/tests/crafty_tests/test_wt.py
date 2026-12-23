@@ -405,3 +405,8 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         W.set_meta(str(g), 'carry', 'old.patch')
         with pytest.raises(W.WtError, match='earlier carry old.patch'):   # a carry not restored is never overwritten
             W._sync(NS(dir=str(g), agent='', mrs=''))
+        W.P.del_meta(str(g), 'carry')   # a carry that clashed: refused while its kept patch exists, never re-applied
+        (clash := tmp_path / 'clash.patch').write_text('x\n')
+        W.set_meta(str(g), 'carry-clash', str(clash))
+        with pytest.raises(W.WtError, match='clashed on the last sync'):
+            W._sync(NS(dir=str(g), agent='', mrs=''))

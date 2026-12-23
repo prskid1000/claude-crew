@@ -106,7 +106,9 @@ def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
 
 
 def test_lane_standard_before(envy_conf):
-    envy_conf(base_cfg())
+    cfg = base_cfg()
+    cfg['localEnv']['defaults']['db']['rollback'] = 'liquibase'   # a db value naming the env's migration tool is no command to check
+    envy_conf(cfg)
     before = rows('shop', 'docs')
     assert len(before) == 10, before
     assert len([r for r in before if re.match(r'^service search of (shop|docs): \{suffix\} is no envy placeholder', r)]) == 2

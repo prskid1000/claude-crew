@@ -29,8 +29,8 @@
 A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A task: the step's prompt, its tool calls with output (cut),
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
-Sections: L58-124 store · L127-261 runon · L264-298 reply parsing · L301-467 outcome · L470-632 build · L635-706 contract ·
-  L709-928 curate · L931-1404 run
+Sections: L59-125 store · L128-262 runon · L265-299 reply parsing · L302-468 outcome · L471-633 build · L636-707 contract ·
+  L710-929 curate · L932-1405 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 import os.path as osp
@@ -38,6 +38,7 @@ sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__fi
 from kitbag import kit_path, local_config, local_config_path, runon_units, runon_unit_of, KIT_DIR  # noqa: E402
 from _kit.jsonio import read_json, schema_errors, write_atomic  # noqa: E402  (kitbag put kitlib on the path)
 from _kit.locks import locked  # noqa: E402
+from _kit.os_ import agent_id  # noqa: E402
 from _kit.proc import kill_tree, spawn_hidden  # noqa: E402
 
 CUT_RES, CUT_CMD, CUT_ALL = 2500, 1500, 60000
@@ -1369,7 +1370,7 @@ def main(argv):
     ap.add_argument('-N', '--n', dest='n', type=int, default=None)
     ap.add_argument('-Since', '--since', dest='since', default='')
     ap.add_argument('-Transcripts', '--transcripts', dest='transcripts', default='')
-    ap.add_argument('-Agent', '--agent', dest='agent', default=os.environ.get('CLAUDE_AGENT') or 'main')
+    ap.add_argument('-Agent', '--agent', dest='agent', default=agent_id('main'))
     ap.add_argument('-TimeoutSec', '--timeoutsec', dest='timeoutsec', type=int, default=0)   # 0: the step deadline a workflow step gets (local_model.STEP_SEC)
     ap.add_argument('-Judge', '--judge', dest='judge', default='')
     ap.add_argument('-Degrade', '--degrade', dest='degrade', default='')

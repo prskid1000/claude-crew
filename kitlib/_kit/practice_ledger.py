@@ -1,7 +1,7 @@
 """The practice ledger (plan P1 / P2 C3): the store (<state>/practice/*.jsonl, each capped at CAP_BYTES with one rotated copy),
 the kit's outward actions (record_action; adapters.invoke writes via adapter_action) and the supervise beat's read answers
 (tap -> the world spool). Owner turns, judging, the poll tick and the hooks: kitlib/bossy/lib/practice_capture.py.
-Sections: L14-56 store · L59-102 actions · L105-180 world (C3)
+Sections: L14-56 store · L59-103 actions · L106-181 world (C3)
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library; fails open: a fault goes to the kit fault log)."""
 import json, os, re, sys, time
 import os.path as osp
@@ -58,7 +58,8 @@ def read(name, since=''):
 
 # ---- actions: the kit's outward writes (C2)
 def agent():
-    return os.environ.get('CLAUDE_AGENT') or os.environ.get('KIT_AGENT') or ''
+    from .os_ import agent_id
+    return agent_id()
 
 
 def record_action(k, ids=(), sha='', **x):

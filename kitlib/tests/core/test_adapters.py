@@ -509,6 +509,11 @@ def test_login_surfaces(kit_conf, monkeypatch):
     pair = kitfn('pokey.lib.targets', 'login_pair')
     la, lb = pair(TARGET, 'qa'), pair(TARGET, 'admin')
     assert f"{','.join(la['u'])}|{','.join(lb['u'])}|{lb['pf']['fields']['tenant']}" == 'qa,S-1|root,S-1|acme'
+    import importlib   # owner dec-totp-user: a local env reads the profile's user row and totp seed as the web login does; a deployed env keeps the store secret
+    monkeypatch.setattr(importlib.import_module('pokey.lib.targets'), 'envy_lanes', lambda: [{'lane': 1, 'env': 'local-rm', 'ports': {'web': 4200}}])
+    row = {**TARGET, 'users': {'qa': ['qa', 'R-1', 'SEED']}}
+    loc, dep = pair({**row, 'web': 'http://localhost:4200'}, 'admin'), pair({**row, 'web': 'https://staging.example.invalid'}, 'admin')
+    assert (loc['u'], loc['otp'], dep['u'], 'otp' in dep) == (['root', 'R-1'], 'SEED', ['root', 'S-1'], False)
 
 
 def test_web_login(kit_conf, monkeypatch):

@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-261 sync · L264-377 pool verb · L380-612 sweep verb"""
+Sections: L21-261 sync · L264-377 pool verb · L380-613 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -11,7 +11,7 @@ from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 from crafty.lib.wt_pool import (
     _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name,
-    dep_link_defaults, dep_stores, format_dep_store, keep_branch_rx, pool_size, read_slot_lease, repo_dirs,
+    dep_link_defaults, dep_stores, format_dep_store, keep_branch_rx, path_key, pool_size, read_slot_lease, repo_dirs,
     resolve_wt_repo, save_branch_backup, set_meta, slot_leaf, slot_name, slots, test_slot_dir, use_pool_total,
     worktrees, wt_dirty, wt_held_test,
 )
@@ -297,7 +297,7 @@ def wt_pool(o):
                 if dedicated:
                     print(f'dedicated  {label}: {dedicated}')
                     continue
-                who = holder_of(d.replace('/', '\\'))
+                who = holder_of(d)
                 if who:
                     print(f'keep  {label}: held by {who}')
                     continue
@@ -446,8 +446,8 @@ def remove_leftover(d):
 def held_by(d):
     """'<name> pid <n>, ...' of the processes whose command line names folder d (a git push, a build); '' when none."""
     from _kit.os_ import sys_procs
-    key = osp.normcase(osp.abspath(d)).replace('\\', '/')
-    hit = [p for p in sys_procs() if key in osp.normcase(str(p.get('CommandLine') or '')).replace('\\', '/') and p.get('Id') != os.getpid()]
+    key = path_key(d)
+    hit = [p for p in sys_procs() if key in path_key(p.get('CommandLine') or '', cmd=True) and p.get('Id') != os.getpid()]
     return ', '.join(f"{p.get('Name')} pid {p.get('Id')}" for p in hit[:5])
 
 
@@ -455,8 +455,9 @@ def _tree_bytes(p):
     return sum(os.path.getsize(f) for f in _walk_files(p) if osp.exists(f))
 
 
-def kit_sweep(roots, idle_hours=2.0, dry_run=False):
-    """Sweep stale unregistered worktrees and merged branches -> {actions [{bytes, why, path}], kept, notes}."""
+def kit_sweep(roots, idle_hours=None, dry_run=False):
+    """Sweep stale unregistered worktrees and merged branches -> {actions [{bytes, why, path}], kept, notes}; idle_hours default: cleanup.worktreeIdleHours."""
+    idle_hours = float(params.num('cleanup.worktreeIdleHours')) if idle_hours is None else idle_hours
     import datetime as dt
     from _kit.host import git_fetch
     from _kit.os_ import _is_link

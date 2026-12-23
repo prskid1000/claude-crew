@@ -1,6 +1,6 @@
 """pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L12-30 lanes · L33-71 targets file · L74-191 lane targets · L194-245 recipes · L248-282 login pairs (parity.json login)"""
+Sections: L12-30 lanes · L33-71 targets file · L74-194 lane targets · L197-248 recipes · L251-299 login pairs (parity.json login)"""
 import copy, json, os, os.path as osp, re, secrets
 
 from _kit import paths
@@ -101,8 +101,11 @@ def _port_hit(urls, ports):
 
 def target_local_env(name):
     """Get-TargetLocalEnv: the local env a target runs on ('' = a deployed env)."""
-    tc = (read_json(targets_file(), {}) or {}).get('targets')
-    t = mem(tc, name)
+    return local_env_of(mem((read_json(targets_file(), {}) or {}).get('targets'), name))
+
+
+def local_env_of(t):
+    """The local env target t (its dict) runs on: lane 1 of an env serves its web or api port; '' = a deployed env."""
     urls = f"{mem(t, 'web') or ''} {mem(t, 'api') or ''}"
     if not urls.strip():
         return ''
@@ -246,9 +249,23 @@ def new_test_password(length=20):
 
 
 # ---- login pairs (parity.json login): api and app read a target user the same way; web: browser
-def login_pair(t, as_):
-    """Resolve login pair {u: [login, password], pf: profile | None}, preferring profiles.<as_> over users.<as_>."""
+def login_row(t, as_):
+    """The web login's lookup -> (profile or {}, login, password ref, totp seed ref): users.<as_>, else users.<x> for a profile secret targets/<t>/<x>/password."""
+    pf = mem(mem(t, 'profiles'), as_) or {}
+    pu = re.match(r'^targets/[^/]+/([^/]+)/password$', str(pf.get('secret') or ''))
+    users = mem(t, 'users') or {}
+    user0, pass0, otp = (list(users.get(as_) or (pu and users.get(pu.group(1))) or []) + [None, None, None])[:3]
+    return pf, pf.get('login') or user0, f"secret:{pf['secret']}" if pf.get('secret') and not pu else pass0, otp
+
+
+def login_pair(t, as_, rows=None):
+    """Resolve login pair {u: [login, password], pf: profile | None; rows adds otp: totp seed ref}, preferring profiles.<as_> over users.<as_>.
+    rows (default: t runs on a local env, owner dec-totp-user) reads a profile's user row as the web login does; a deployed env keeps the profile's store secret."""
     pf = mem(mem(t, 'profiles'), as_)
+    if pf and (local_env_of(t) if rows is None else rows):
+        _, user, pw, otp = login_row(t, as_)
+        pw = pw or (f"secret:{pf['secret']}" if pf.get('secret') else None)   # no row password: the store secret
+        return {'u': [str(user or as_), resolve_secret_ref(pw) if pw else None], 'pf': pf, 'otp': otp}
     if pf:
         return {'u': [str(pf.get('login') or as_), secret_op('get', str(pf['secret'])) if pf.get('secret') else None], 'pf': pf}
     u = mem(mem(t, 'users'), as_)
