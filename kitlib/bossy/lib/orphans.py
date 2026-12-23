@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-437 flags · L440-472 status agents ·
-  L475-510 verb"""
+Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-454 flags · L457-489 status agents ·
+  L492-527 verb"""
 import datetime, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -403,6 +403,23 @@ def _agent_of(o):
     return str(o.get('agent') or (m[1] if m else ''))
 
 
+def _wait(o):
+    """Why the work of this record may not start now, '' = it may: cut and not picked by the owner, or its session has ended and no sweep has put it to him yet."""
+    from _kit import work
+    from bossy.lib import crash, units
+    p, name = _full(o['path']) if o.get('path') else '', _agent_of(o)
+    rec = next((r for r in work.open_units(skip_lost=True) if (p and _full((r.get('place') or {}).get('worktree') or '-') == p) or (name and (r.get('last') or {}).get('name') == name)), None)
+    last = (rec or {}).get('last') or {}
+    name = name or last.get('name') or ''
+    if why := crash.held(name):
+        return why
+    rows = sorted(units.rows(util.read_json_files(paths.kit_path('board'))), key=lambda b: str(b.get('beat') or ''))
+    row = next((b for b in reversed(rows) if (b.get('session') == last.get('agent') if rec else name and b.get('agent') == name)), {})
+    if not row.get('crashed') if rec else row.get('status') != 'left' and util.holder_alive(row) is False:
+        return f"{f"its unit {rec['unit']}" if rec else name} is open and not seen as cut yet: nothing starts it; a sweep asks the owner once it is"
+    return ''
+
+
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):
     """Emit ACT ORPHAN flags for every open orphan record during supervise sweep (an auto-fix sweep's scan runs detached)."""
     kit, at = kit or paths.KIT_DIR, at or util.now()
@@ -417,7 +434,7 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     if recs:
         crash.refresh()   # what this sweep found cut is in the ask, so held, before its work is named
     for o in recs:
-        wait = crash.held(_agent_of(o))
+        wait = _wait(o)
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
         out.append({'level': 'WATCH' if wait else 'ACT', 'what': f"ORPHAN: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
                     'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': wait or f"{o.get('relaunch')} (record {o['file']})"})
@@ -429,7 +446,7 @@ def health_lines_orphans(kit=None):
     from bossy.lib import crash
     if n := unowned(orphan_records(kit)):
         crash.refresh()
-        n = [o for o in n if not crash.held(_agent_of(o))]
+        n = [o for o in n if not _wait(o)]
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])
