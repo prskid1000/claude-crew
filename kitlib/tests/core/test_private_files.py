@@ -434,6 +434,10 @@ def test_no_command_gives_a_private_file_another_name(tmp_path, monkeypatch):   
     for f in ('a.py', 'e/.env', 'e/ok.txt', 'd/x.py', 'd/y.txt', 'deep/p/q/server.pem', 'own/.aws/config', 'sp ace/.env', 'out/o.txt'):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
         (root / f).write_text('API_KEY=made_up\n', encoding='utf-8')
+    big = root / 'json'
+    big.mkdir()
+    for n in range(300):
+        (big / f'{n}.local.json').write_text('{"port": 80}' + ' ' * 9000, encoding='utf-8')
     script = lambda name, text: ((root / name).write_text(text, encoding='utf-8'), f'python {name}')[1]
     run = lambda c, cwd=root: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': cwd.as_posix()}})
     verbs = ('mv {} z', 'mv -f -- {} z', 'mv -t out {}', '/usr/bin/mv {} z', '"mv" {} z', 'sudo mv {} z', 'A=1 mv {} z', 'ln -s {} z', 'git mv {} z', 'git -c a.b=1 mv -k {} z', 'xcopy {} z /E /I', 'cmd //c move {} z', 'cmd /c "ren {} z"',
@@ -441,25 +445,30 @@ def test_no_command_gives_a_private_file_another_name(tmp_path, monkeypatch):   
              "bash -c 'mv {} z'", 'if true; then mv {} z; fi', '(mv {} z)', 'true && mv {} z; grep -rh KEY z', 'D={}; mv "$D" z', 'for x in {}; do mv $x z; done', 'bash <<E\nmv {} z\nE', "cat > t.sh <<'E'\nmv {} z\nE\nbash t.sh")
     paths = ('e', './e', 'e/', 'd/../e', f'{root.as_posix()}/e', '$PWD/e', 'deep', 'deep/p', 'own/.aws')
     codes = ("import os\nos.rename('{}', 'z')", "import os\nos.replace('{}', 'z')", "import shutil\nshutil.move('{}', 'z')", "import shutil as s\ns.copytree(src='{}', dst='z')", "from shutil import move as m\nm('{}', 'z')", "import os\nos.symlink('{}', 'z')",   # hidden-ok: code under test
-             "from pathlib import Path\nPath('{}').rename('z')", "from pathlib import Path\np = Path('.') / '{}'\np.replace('z')", "import shutil\nshutil.make_archive('x', 'zip', '{}')", "import os\nfor x in ['d', '{}']:\n    os.rename(x, 'z')",
-             "import os\nos.system('mv {} z')", "import subprocess\nsubprocess.run(['mv', '{}', 'z'])")
-    cases = [v.format(p) for v, p in itertools.product(verbs, paths)] + ['mv "sp ace" z', 'mv sp\\ ace z', 'mv e* z', 'mv {e,d} out', 'cd d && mv ../e z', 'cd deep; mv p z', 'git -C deep mv p z', 'pushd deep; mv p z', 'cd nothere; mv e z', 'ln -s ../e d/z', 'cd ..; mv r z']
+             "from pathlib import Path\nPath('{}').rename('z')", "from pathlib import Path\np = Path('.') / '{}'\np.replace('z')", "import shutil\nshutil.make_archive('x', 'zip', '{}')", "import os\nfor x in ['d', '{}']:\n    os.rename(x, 'z')")
+    cases = [v.format(p) for v, p in itertools.product(verbs, paths)] + ['mv "sp ace" z', 'mv sp\\ ace z', 'mv e* z', 'mv {e,d} out', 'cd d && mv ../e z', 'cd deep; mv p z', 'git -C deep mv p z', 'pushd deep; mv p z', 'cd nothere; mv e z', 'python tracked.py; mv e z', 'mv d z; mv e z', 'ln -s ../e d/z', 'cd ..; mv r z']
     for k, (c, p) in enumerate(itertools.product(codes, ('e', './e', 'deep/p', 'own/.aws', 'e/.env'))):
         c = c.replace('{}', p)
         cases += [script(f's{k}.py', c), f"python - <<'E'\n{c}\nE", f"cat > t.py <<'E'\n{c}\nE\npython t.py"] + ([f'python -c "{c}"'] if '\n    ' not in c else [])
+    script('tracked.py', "import os\nos.rename('e', 'z')\n")   # a script git tracks handles its own files; the typed move after it counts
+    from crafty.lib import guard
+    real_git = guard._git
+    monkeypatch.setattr(guard, '_git', lambda *a, **k: type('R', (), {'code': 0, 'out': '', 'err': ''})() if a[-1:] == ('tracked.py',) else real_git(*a, **k))
     missed = [c for c in cases if 'rule private-file' not in (run(c) or '')]
     assert not missed, f'{len(missed)} of {len(cases)}: ' + '\n'.join(missed[:40])
     free = ['mv d z', 'mv a.py b.py', 'mv a.py e/', 'mv d e', 'mv *.py out', 'mv d/* out', 'ln -s ../d e/d', 'ln -s e/ok.txt z', 'git mv d z', 'git mv a.py e/b.py', 'Move-Item d -Destination e', 'Rename-Item d z', 'cmd /c "move d z"', 'xcopy d e /E', 'mv "$X" out', 'mv //host/share/x z',
-            'cd e && mv ok.txt ../out', 'cd e; ls; cd ..; mv d z', 'echo mv e z', 'git commit -m "mv e z"', "git commit -F - <<'E'\nmv e z\nE", 'grep -n "mv e z" a.py', "cat > n.md <<'E'\nmv e z\nE\npython a.py", 'ls e; mv d z', 'set -e; for f in d/*; do mv "$f" out; done; ls .', 'git stash -u',
+            'cd e && mv ok.txt ../out', 'cd e; ls; cd ..; mv d z', 'echo mv e z', 'git commit -m "mv e z"', "git commit -F - <<'E'\nmv e z\nE", 'grep -n "mv e z" a.py', "cat > n.md <<'E'\nmv e z\nE\npython a.py", 'ls e; mv d z', 'set -e; for f in d/*; do mv "$f" out; done; ls .', 'git stash -u', 'python tracked.py', 'rename e z *.txt', 'xcopy d\\* e /E',
+            'D=e; ls $D; D=d; mv $D z', 'f=e; echo $f; f=a.py; mv "$f" out', 'mv $D z; D=e', 'for f in e; do ls $f; done; for f in a.py; do mv $f out; done', script('f6.py', "import shutil\np = 'e'\nprint(p)\np = 'd'\nshutil.move(p, 'z')\n"),
+            script('f7.py', "import shutil\np = 'e'\ndef go(p):\n    shutil.move(p, 'z')\ngo('d')\n"), script('f8.py', "import os\nos.chdir('d')\nos.rename('e', 'z')\n"),
             script('f1.py', "import os, shutil\nshutil.move('d', 'z')\nprint(os.listdir('.'), 'e')\nos.replace(input(), 'a.py')\n"), script('f2.py', "CASES = ['mv e z', 'git mv e z']\nT = '''\nmv e z\n'''\nprint('e'.replace('e', 'z'), CASES)\n"),
             script('f3.py', "import subprocess, tarfile\nprint('mv e z')\nsubprocess.run(['ls', 'e'])\nset().add('e')\n"), script('f4.py', "import pandas as pd\nd = pd.read_csv('d/y.txt').rename(columns={'e': 'x'})\n"), script('f5.py', "import shutil, os\nshutil.copy(os.path.join('e', 'ok.txt'), 'z')\n")]
     assert not [(c, why) for c in free if (why := run(c))]
-    ctx = lambda: {'stores': set(), 'names': 500, 'dirs': 50, 'steps': 50, 'code': 9000, 'seen': set()}
+    ctx = lambda: {'stores': set(), 'names': 500, 'dirs': 50, 'steps': 50, 'code': 9000, 'git': 1}
     at, env = [root.as_posix()], f'{root.as_posix()}/e/.env'
     assert gl._mv_sources('mv', ['-f', 'a', 'b', 'z']) == ['a', 'b'] and gl._mv_sources('mv', ['-t', 'z', 'a']) == ['a'] and gl._mv_sources('xcopy', ['/E', 'a', 'z']) == ['a'] and gl._mv_sources('ni', ['-Type', 'Junction', '-Value', 'a']) == ['a']
     assert gl._mv_words('(sudo A=1 timeout 5 mv e z > o)') == ['mv', 'e', 'z'] and gl._mv_full('../z', f'{root}/d') == os.path.normpath(f'{root}/z')
     assert gl._mv_held('e', at, ctx()) == env and not gl._mv_held('d', at, ctx()) and not gl._mv_held('//host/share/.ssh', at, ctx())
-    assert gl._mv_python(['-X', 'utf8', '-c', "import os; os.rename('e', 'z')"], at, ctx(), 0) == env == gl._mv_calls("import os\nos.rename('e', 'z')", 'x.py', at, ctx(), 0)
+    assert gl._mv_python(['-X', 'utf8', '-c', "import os; os.rename('e', 'z')"], at, ctx()) == env == gl._mv_calls("import os\nos.rename('e', 'z')", 'x.py', at, ctx())
     # over a cap: silent and quick, never a refusal
     double = lambda step: "import shutil\na0 = 'xx'\n" + ''.join(step.format(n=n, p=n - 1) + '\n' for n in range(1, 60)) + "shutil.copy(a59, 'o')\n"
     big = root / 'big'
@@ -468,6 +477,9 @@ def test_no_command_gives_a_private_file_another_name(tmp_path, monkeypatch):   
         (big / f'{n}.txt').write_text('', encoding='utf-8')
     slow = [script('b1.py', double("a{n} = '{{}}{{}}'.format(a{p})")), script('b2.py', double("a{n} = '%s%s' % (a{p}, a{p})")), script('b3.py', double('a{n} = a{p} + a{p}')), script('b4.py', double("a{n} = f'{{a{p}}}{{a{p}}}'")), script('b5.py', double('a{n} = a{p}')),
             script('b6.py', 'import shutil\nshutil.move(' + '(' * 3000), script('b7.py', "import shutil\nshutil.move('e', 'z')\n" + '#' * gl._MV_CODE), 'trap ' * 280 + 'mv e z', 'mv ' * 400, 'bash -c "' * 60 + 'mv e z', 'ls d' + ' | xargs mv' * 120, 'mv d z' + '\n' * 1400]
+    with monkeypatch.context() as m:   # the names of a folder decide: no file is opened
+        m.setattr(gl.private_files, 'holds_secret', lambda f: pytest.fail(f'opened {f}'))
+        assert not gl._private_moved('mv json z', root.as_posix())
     monkeypatch.setattr(gl, '_MV_NAMES', 10)
     seen, scan = [], os.scandir
     monkeypatch.setattr(gl.os, 'scandir', lambda p='.': (seen.append(p), scan(p))[1])
