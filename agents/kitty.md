@@ -51,7 +51,7 @@ env 0, `kit-admin.md` "Kind env", 9; retro: the workflow's prompt.
 - The live clone is read-only except `kitbag.py audit --fix / --fill` (only what they call safe) and, kind env, the local
   env's owner verbs; every tracked change goes through `<wt>` and a push. Unmerged work is listed, never deleted. Never
   touch product repos.
-- Checkpoints carry `-Dir <wt>`; to-do list: `kitbag.py state todo add|done <file> <code>` (bare name:
+- Checkpoints carry `-Dir <wt>`; to-do list: `kitbag.py state todo add|done|show <file> <code>` (in
   `<runtime>/work/agents/kitty/`).
 - An adapter change, a new, renamed or removed part: `kit-admin.md` "Parts"; a route fix gets one test case per route.
 - Kit stays generic (org specifics -> `org/`); `main` fast-forward only.
