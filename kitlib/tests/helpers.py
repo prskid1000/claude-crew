@@ -321,9 +321,11 @@ def cut_runs(desk):
 
 def answer(*picked):
     """The owner's answer to the open ask: (agent, run) of each pick."""
+    from _kit import paths
     from bossy.lib import crash
-    o = crash.refresh()
+    o, at = crash.refresh(), paths.kit_stamp()
     for u in o['units']:
         u['picked'] = (u['agent'], u['run']) in picked
-    o['status'] = 'answered'
+        u['pickedAt'] = at if u['picked'] else ''
+    o.update(status='answered', answeredAt=at)
     crash._save(o)
