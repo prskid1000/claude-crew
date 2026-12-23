@@ -71,7 +71,7 @@ def use_lock(name, holder, d='', wait_minutes=-1.0, pid=None):
 
 
 # ---- repo: git facts of the checked folder
-_git = cs._git
+_git = cs.git_rc
 
 
 def _lines(d, *a):
