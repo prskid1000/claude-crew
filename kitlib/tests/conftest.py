@@ -560,6 +560,30 @@ class Fake:
 
 
 @pytest.fixture
+def desk(kit_env, tmp_path, monkeypatch):
+    """A session process (pid 1, later 2), a repo as the kitty's worktree, no network."""
+    from _kit import proc
+    from bossy.lib import board, start, units, util
+    from crafty.lib import checkpoint
+    dead, me = set(), {'pid': 1}
+    monkeypatch.setattr(proc, 'pid_alive', lambda pid, start=None: pid not in dead)
+    monkeypatch.setattr(proc, 'holder', lambda: {'holderPid': me['pid'], 'holderStart': ''})
+    monkeypatch.setattr(util, 'holder_alive', lambda r: (r.get('holderPid') not in dead) if r.get('holderPid') else None)
+    monkeypatch.setattr(start, 'online', lambda: True)
+    monkeypatch.setattr(checkpoint.host, 'wip_snapshot', lambda *a: '')
+    monkeypatch.setattr(units, 'own_transcript', lambda *a: '')
+    d = tmp_path / 'wt'
+    d.mkdir()
+    (d / 'a.py').write_text('one\ntwo\n', encoding='utf-8')
+
+    def crash_():
+        dead.add(me['pid'])
+        me['pid'] += 1
+        board.set_crashed()
+    return type('Desk', (), {'wt': str(d), 'crash': staticmethod(crash_), 'dead': dead})
+
+
+@pytest.fixture
 def fake_tracker(kit_env, monkeypatch):
     """tracker.type fake: _kit.adapters routes every tracker verb here; .answers sets replies, .calls records them; a verb without an answer fails the test."""
     import _kit.adapters

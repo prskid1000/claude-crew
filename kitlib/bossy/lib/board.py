@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-467 helpers · L470-697 check · L700-777 verbs · L780-891 handoffs"""
+Sections: L18-469 helpers · L472-699 check · L702-779 verbs · L782-893 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -42,12 +42,11 @@ def send_to(agent, transcript='', rows_=None):
     """The coordinator's relay to a board agent: 'SendMessage <transcript agent id> (<board id>)'; one session's agents share a harness
     name, so a relay by name reached the wrong one (learny-5 p5). A workflow agent (SendMessage by id resumes a second copy): a board
     msg by its board id; no transcript: SendMessage by name. transcript: the flagged row's own (two rows of one id never mix)."""
-    if not transcript:
-        live = sorted([e for e in (rows() if rows_ is None else rows_) if e.get('agent') == agent and e.get('status') != 'left' and e.get('transcript')],
-                      key=lambda e: str(e.get('joined') or ''))
-        transcript = str(live[-1]['transcript']) if live else ''
+    row = max((e for e in (rows() if rows_ is None else rows_) if e.get('agent') == agent and (not transcript or str(e.get('transcript')) == str(transcript))),
+              key=lambda e: (e.get('status') != 'left', bool(e.get('transcript')), str(e.get('joined') or '')), default={})
+    transcript = transcript or (str(row.get('transcript') or '') if row.get('status') != 'left' else '')
     from bossy.lib import crash
-    if why := crash.ask_first(agent):   # a message by id resumes an agent that has ended
+    if why := crash.ask_first(agent, row.get('run')):   # a message by id resumes an agent that has ended
         return f'NOT NOW ({agent}: {why})'
     m = re.search(r'agent-(a[0-9a-f]{12,})\.jsonl$', str(transcript))
     if m and re.search(r'[\\/]workflows[\\/]', str(transcript)):
