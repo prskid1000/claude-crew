@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L41-138 config · L140-409 fetchers · L411-429 probe · L431-437 parts · L439-563 transcribe · L565-668 vision ·
-  L670-796 index · L798-877 read · L879-1011 verbs · L1013-1162 cli
+Sections: L41-122 config · L124-393 fetchers · L395-413 probe · L415-421 parts · L423-547 transcribe · L549-652 vision ·
+  L654-780 index · L782-861 read · L863-995 verbs · L997-1146 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -39,23 +39,7 @@ UA ='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like G
 ERR_RE = re.compile(r"(?i)\b(error|exception|failed|failure|invalid|not found|denied|forbidden|unauthori[sz]ed|time[d ]?out|crash\w*|unable|cannot|can't|wrong|went wrong|(?:http|status|code)\s*[:=]?\s*[45]\d\d)\b")   # a bare 3-digit number is an id or amount, not a status
 
 # ---- config: kit.local.json media + defaults
-DEFAULTS = {
-    'fetchers': ['file', 'jam-public', 'sharepoint', 'gdrive', 'jira', 'image', 'ytdlp', 'http', 'manual'],
-    'jam': {'hosts': ['jam.dev'], 'videoWaitMs': 30000},
-    'sharepoint': {'hosts': ['*.sharepoint.com'], 'cookies': {}},
-    'gdrive': {'hosts': ['drive.google.com', 'docs.google.com']},
-    'jira': {'hosts': ['*.atlassian.net']},
-    'image': {'hosts': {'prnt.sc': '#screenshot-image', 'prntscr.com': '#screenshot-image'}},
-    'ytdlp': {'hosts': ['loom.com', '*.loom.com', 'youtube.com', '*.youtube.com', 'youtu.be', 'vimeo.com', '*.vimeo.com', '*.wistia.com', '*.vidyard.com']},
-    'detect': {'fps': 10, 'edge': 960, 'edgeHi': 1280, 'idleSec': 3, 'frames': 24, 'framesPerMin': 6, 'maxFrames': 120, 'fillSec': 8, 'fillCoverage': 0.99,
-               'deltaShare': 0.5, 'deltaMarginPx': 16, 'montageSec': 30},   # keyframes: frames + framesPerMin, <= maxFrames; fills over it; delta pictures (deltas())
-    'chunk': {'minSec': 20, 'maxSec': 60, 'sectionSec': 300, 'twoLevelOverSec': 3600},
-    'stt': {'baseUrl': '', 'model': 'whisper-1', 'path': '/v1/audio/transcriptions', 'pieceSec': 30, 'timeoutSec': 300,
-            'silenceDb': -35, 'mutedDb': -60},   # silenceDb: speech pieces split below it; mutedDb: a track whose peak stays under it is no audio
-    'corpus': {'keep': 10, 'pin': []},   # media kept for the newest <keep> corpus clips; pin: keys or links never evicted
-    'vidy': {'model': 'sonnet', 'batch': 8, 'segmentSec': 300, 'labelTokens': 80000, 'edge': 2000,   # one vidy per segment; labelTokens: the verify phase's cap per video; edge: long-edge px of the frames vidy reads
-             'docTarget': 'report', 'attach': 'item'},   # the analysis doc: reports.type | file; linked on the item given | none
-}
+DEFAULTS = (load_json(osp.join(KIT, 'kitlib', 'crafty', 'kit.example.json'), {}) or {})['_defaults']['media']   # the one home of the media defaults (settings-keys.md "media")
 
 def media_config(kit=None):
     """`media` of every layer over DEFAULTS; KIT_MEDIA_CONFIG (a JSON file: tests, a one-off run) on top; a live models.override names vidy's model."""

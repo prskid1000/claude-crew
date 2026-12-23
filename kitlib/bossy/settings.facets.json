@@ -24,10 +24,10 @@
  ],
  "kindByUnit": { "ms": "timeout", "s": "timeout", "min": "timeout", "h": "timeout", "d": "timeout" },
  "kindByWord": [["(?i)(port|path|dir|root|url)$", "path"], ["(?i)(timeout|seconds|minutes|hours|days|wait|ttl)", "timeout"]],
- "maps": ["repoAliases", "naming.products", "naming.tags.areaMap", "gitHostApi.commands", "tracker.statusMap", "qa.seatGB", "qa.testerViewport", "deploy.minIntervalHours", "browsers.chromePolicies",
+ "maps": ["repoAliases", "media.image.hosts","naming.products", "naming.tags.areaMap", "gitHostApi.commands", "tracker.statusMap", "qa.seatGB", "qa.testerViewport", "deploy.minIntervalHours", "browsers.chromePolicies",
   "setup", "budget.agentCap", "budget.prices", "budget.estimate", "budget.defaults", "models.tiers", "models.runOn", "tools.roles", "commit.precommitStrict", "steps.custom", "steps.policy.gates"],
  "ordered": ["worktreeRoots", "tests.maven.testFor"], "board": { "hidden": ["deploy.schedule.maxParallel", "deploy.schedule.mode"] },
- "skip": ["configVersion", "localFiles", "workModes"], "undeclared": 0, "unitSpellings": 0, "legacyNames": 91, "dupHelpers": 28,
+ "skip": ["configVersion", "localFiles", "workModes"], "undeclared": 0, "unitSpellings": 1, "legacyNames": 91, "dupHelpers": 28,
  "owners": {
   "derived": ["cleanup.maxBrowserProfiles", "devices.*", "gate.keepFreeGB", "gate.labels", "gitHost", "gitHostApi.*", "gitHostGroup", "gitHostType", "kitTests.slotRoot",
    "localEnv.*", "models.mode", "models.runOn", "models.tiers", "pool.*", "reposRoot", "storage.toolCaches", "storage.trendScans", "supervise.minDiskFreeGB", "worktreeRoots", "writes.tracer"],

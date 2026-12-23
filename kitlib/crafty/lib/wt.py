@@ -341,7 +341,7 @@ def _exact_pick(d, o, msg):
         raise WtError(f'commit -ExactPick: no commit {o.exact_pick} in {d} (git fetch first)')
     br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
     keys = ','.join(x for x in [br, src, o.mrs, o.task] if x)   # the word names this pick: its branch, source, MR or task
-    w = kit_cmd('bossy', 'decide', 'check', '-Id', o.decision, '-Gate', 'other', '-Item', keys, '-MaxHours', '72', timeout=120)   # param-ok: hang bound
+    w = kit_cmd('bossy', 'decide', 'check', '-Id', o.decision, '-Gate', 'other', '-Item', keys, '-MaxHours', str(int(params.num('decide.pickWordHours'))), timeout=120)   # param-ok: hang bound
     if not _out(w).startswith('WORD '):
         raise WtError(f"commit -ExactPick: {o.decision} is no owner word for {keys} (decide record -Gate other -Item <branch|source sha|MR>; -Mr / -Task name the MR or task): "
                       f"{' '.join(((w.out or '') + ' ' + (w.err or '')).split())[:300]}")

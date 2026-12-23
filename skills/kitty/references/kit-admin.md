@@ -62,7 +62,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   the workflow's `MT`; `agents[].model`, `items[].model` win.
 - **Rule**: always-loaded only if a short hard rule; else `paths:` front matter (configuration.md "Rule examples").
 - **Text** [PROSE]: a row in templates.md "Writing standards" per artefact type.
-- **Config key** [CONFIG-UNDOC]: optional, a crafty `configuration.md` row, a `kit.example.json` sample.
+- **Config key** [CONFIG-UNDOC, SET-KEYS]: optional, a `kit.example.json` sample, a `settings-keys.md` row.
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push

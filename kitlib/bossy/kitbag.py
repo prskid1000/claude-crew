@@ -27,9 +27,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-953 load · L955-1536 lint ·
-  L1538-1760 lint command · L1762-1892 audit · L1894-1926 registry · L1928-1983 runOn · L1985-2071 tools · L2073-2507 registries ·
-  L2509-2802 arch lint · L2804-2809 words · L2813-2887 budget · L2890-3054 plugins · L3056-3249 state lint · L3251-3327 main"""
+Sections: L44-60 coverage · L62-76 paths · L78-159 state · L161-251 kitlog · L253-954 load · L956-1537 lint ·
+  L1539-1761 lint command · L1763-1893 audit · L1895-1927 registry · L1929-1984 runOn · L1986-2072 tools · L2074-2508 registries ·
+  L2510-2803 arch lint · L2805-2810 words · L2814-2888 budget · L2891-3055 plugins · L3057-3250 state lint · L3252-3328 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -481,7 +481,8 @@ def read_rows(k, sizes):
     rows = []
     for role, always, own in start_rows(k):
         skill = (manifest(k.dir).get('agents') or {}).get(role, {}).get('skill') or ''
-        docs = {f: n for f, n in sizes.items() if skill and f.startswith(f'skills/{skill}/') and f.endswith('.md') and not f.endswith('SKILL.md')}
+        docs = {f: n for f, n in sizes.items() if skill and f.startswith(f'skills/{skill}/') and f.endswith('.md') and not f.endswith('SKILL.md')
+                and budget_type(f) is not None}   # settings-keys.md: Grep by key, never read whole
         docs['skills/crafty/references/templates.md'] = sizes.get('skills/crafty/references/templates.md', 0)
         rows.append((role, always + own + sum(docs.values()) + notes.SESSION_CAP, [f for f, _ in sorted(docs.items(), key=lambda x: -x[1])]))
     return rows
@@ -499,7 +500,7 @@ def is_bundle(f, files=None):
 def budget_type(f, files=None):
     """The BUDGETS key of a tracked kit file (relative, /), None = no per-file cap (CLAUDE.md, AGENTS.md: the 'always' cap; a bundle)."""
     b = osp.basename(f)
-    if f in ('CLAUDE.md', 'AGENTS.md') or is_bundle(f, files):
+    if f in ('CLAUDE.md', 'AGENTS.md', 'skills/crafty/references/settings-keys.md') or is_bundle(f, files):   # settings-keys.md: generated rows, read by Grep (dec-settings-2)
         return None
     if f == 'ROUTER.md':   # the main session's start, one SessionStart hook output
         return 'always'

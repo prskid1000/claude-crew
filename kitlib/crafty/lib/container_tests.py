@@ -3,12 +3,13 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L15-158 poms · L161-218 reactor · L221-315 engine · L318-621 java incremental
+Sections: L16-159 poms · L162-219 reactor · L222-316 engine · L319-622 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
 import xml.etree.ElementTree as ET
 
+from _kit import params
 from _kit.proc import run_exe, which
 
 
@@ -64,7 +65,7 @@ def _up(d):
 def reactor_poms(d):
     """Find the topmost aggregator POM above module folder d (up to git root) -> {root, all: artifactId -> pom info}."""
     root, cur, al = None, _up(d), {}
-    for _ in range(12):
+    for _ in range(int(params.num('tests.reactorDepth'))):
         if not cur:
             break
         pf = osp.join(cur, 'pom.xml')
@@ -74,7 +75,7 @@ def reactor_poms(d):
             break
         cur = _up(cur)
     q = [root] if root else []
-    while q and len(al) < 400:
+    while q and len(al) < params.num('tests.reactorMaxPoms'):
         p = pom_info(osp.join(q.pop(0), 'pom.xml'))
         if not p or al.get(p['key']):
             continue

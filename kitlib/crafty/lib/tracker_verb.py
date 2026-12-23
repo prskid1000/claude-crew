@@ -9,7 +9,7 @@ Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-709 the ver
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
 
-from _kit import tracker
+from _kit import params, tracker
 from _kit.cli import Stop
 from _kit.config import setting, split_list
 from _kit.fmt import text_of as _s
@@ -205,10 +205,10 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
     po = ' · '.join(_s(p) for p in po if p)
     ses = os.environ.get('KIT_SESSION')
     if not task and not sp.get('parent') and ses:   # 2+ related tasks of one session go under one parent ask
-        flat = []
+        flat, since = [], time.time() - params.num('tracker.sessionTaskHours') * 3600
         for f in sorted(glob.glob(osp.join(kit_path('tasks'), '*.json'))):
             b = osp.splitext(osp.basename(f))[0]
-            if b == tid or osp.getmtime(f) <= time.time() - 7200:
+            if b == tid or osp.getmtime(f) <= since:
                 continue
             x = _d(read_state(f))
             xs = _d(x.get('spec'))

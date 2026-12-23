@@ -717,6 +717,10 @@ def config_doc_keys(kit):
             heads = re.findall(r'`([A-Za-z][\w.]*)', cells[1])
             for w in re.findall(r'\b([A-Za-z]\w*)', '|'.join(cells[2:])):   # backticked or plain (heartbeatMinutes (15))
                 keys.update(f'{h}.{w}' for h in heads)
+    head = ''
+    for row in (read(osp.join(kit, 'skills/crafty/references/settings-keys.md')) or '').split('\n'):   # the index's rows: every key + each group's text
+        head = row[3:].strip() if row.startswith('## ') else head
+        keys.update(re.findall(r'^\| `([^`]+)`', row) or ([f'{head}.{w}' for w in re.findall(r'\b([A-Za-z]\w*)', row)] if head and not row.startswith('|') else []))
     return doc, keys
 
 def under_documented(p, documented):

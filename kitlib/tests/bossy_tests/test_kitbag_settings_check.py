@@ -438,6 +438,29 @@ def test_noread_judgement_and_family_rows(tmp_path, kitbag):
     assert len(meta) == 1 and 'desc.docs.*.*:' in meta[0] and 'one *' in meta[0], meta
 
 
+def test_keys_rows_generated_and_kept(tmp_path, kitbag):
+    """settings keys (dec-settings-2): a config key's Description and a group's text live in its settings-keys.md row and survive
+    --write; a desc-file line for it moves in and is flagged; a _defaults-only key is a setting; a hand edit elsewhere is stale."""
+    ks = kitbag.plugin('settings')
+    write_tree(tmp_path, {'kitlib/crafty/kit.example.json': json.dumps({'g': {'a': 1, 'b': 'x|y'}, '_defaults': {'g': {'c': [2]}}}),
+                          'kitlib/bossy/settings.desc.json': json.dumps({'desc': {'g.b': 'moved line'}}),
+                          'kitlib/bossy/settings.facets.json': json.dumps({'audiences': ['a'], 'kinds': ['k']}),
+                          ks.KEYS_MD: '# x\n\n## g\nGroup text.\n| Key | Default | Type | Description |\n|---|---|---|---|\n| `g.a` | 9 | n | Own \\| desc |\n'})
+    k = str(tmp_path)
+    cat = ks._catalog(k)
+    assert (cat['g.a']['desc'], cat['g.c']['default'], cat['g.b']['desc']) == ('Own | desc', [2], 'moved line'), cat
+    out = ks.render_keys(k)
+    assert 'Group text.\n| Key' in out and '| `g.a` | 1 | number | Own \\| desc |' in out and '| `g.b` | "x\\|y" | string | moved line |' in out, out
+    assert any('desc.g.b: a config key' in p for p in ks.meta_problems(k))
+    assert 'stale' in ks.keys_stale(k)
+    (tmp_path / ks.KEYS_MD).write_bytes(out.replace('\n', '\r\n').encode('utf-8'))
+    ks._CAT.clear()
+    assert ks.keys_stale(k) == ''   # CRLF checkout is no change
+    (tmp_path / ks.KEYS_MD).write_text(out.replace('| number |', '| text |'), encoding='utf-8')
+    ks._CAT.clear()
+    assert 'stale' in ks.keys_stale(k)
+
+
 def test_explain_map_merges_over_kit(kit_env, kitbag):
     """explain shows a merged map for a key its reader merges (budget.prices), the layer's own value for any other."""
     set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), {'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10]}}})
