@@ -454,6 +454,7 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
         assert run('svc-run', left) == want, capsys.readouterr().out
     from bossy.lib import deploy_schedule
     monkeypatch.setattr(deploy_schedule, 'up_to_date', lambda *a: '')
+    capsys.readouterr()
     deploy_schedule.schedule(['svc-prod'], [], [], [], [], '', '')
     assert 'leaves out' not in capsys.readouterr().out   # a plan with no word starts nothing
     reached = []

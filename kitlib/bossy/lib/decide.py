@@ -676,7 +676,7 @@ def _check(d, a, crew):
               for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
         return all(deploy_supervise.auto_word(t) for t in tg) if tg else deploy_supervise.auto_word(k)
     all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]
-    held = False
+    held = confirmed = False
     ask_gate = 'deploy' if 'deploy' in gates else next((g for g in gates if g in ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')), None)
     for dd in [r if r.get('gate') or not ask_gate else {**r, 'gate': ask_gate} for r in answered if ok(r)]:   # an ask stored with no gate, named by -Id: read as the gate asked for
         judged = dd.get('gate') in WORD_GATES and not [g for g in gates if g in GATES and g not in WORD_GATES]   # -Gate merge,scope,other,proof asks for a waiver, not for a merge
@@ -687,8 +687,13 @@ def _check(d, a, crew):
         at = util.parse_at(dd.get('answeredAt'))
         no = '' if not judged else process_gates.merge_no(recs, bad, dd, items + want_mrs) if 'merge' in dd['gate'] else \
             process_gates.deploy_no(recs, bad, items or rec_list(dd)['list'] + rps, clock.parse(dd.get('answeredAt'), naive=True), dd['gate'])
-        if not no and judged and process_gates._open_unclear(dd, word_kind(dd)) and not re.search(crew, str(dd.get('by') or '')):
-            no = confirm_text(dd)
+        if judged and not no and not re.search(crew, str(dd.get('by') or '')):   # newest first: a yes seen before an unclear answer confirmed it
+            kd = word_kind(dd)
+            if kd == 'unclear' and confirmed:
+                why.append(f"{dd['id']} is no word of its own: a newer yes confirmed it")
+                continue
+            confirmed = confirmed or kd == 'yes'
+            no = confirm_text(dd) if process_gates._open_unclear(dd, kd) else ''
         if no:
             why.append(f"{dd['id']}: {no}")   # with -Id too: a newer no, or a no on the repo, beats it
             held = True

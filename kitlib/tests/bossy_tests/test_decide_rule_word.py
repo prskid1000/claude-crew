@@ -291,13 +291,16 @@ def test_an_unclear_answer_is_handed_back_once(words, capsys):
     assert w.check(item='svc-test') == 1   # the auto word waits for it too
     w.put('dec-c', 'svc-test', 'yes', 20)
     assert w.check(item='svc-test') == 0
+    w.put('dec-u', 'svc-prod', 'Web + all java', 3)
+    w.put('dec-c', 'svc-prod', 'yes: Web + all java', 2, usedAt=w.put('x', '', '', 1)['at'], usedBy='deploy record')
+    assert w.check() == 1   # the confirming yes is used up: the answer it confirmed is no second word
     w.drop()
     w.put('dec-u', 'svc-prod', 'Web + all java', usedAt=w.put('x', '', '', 0.5)['at'], usedBy='opsy-1', usedFor=['svc-prod'])
     w.drop('x')
     assert w.check('dec-u', agent='opsy-1') == 0
     w.put('dec-w', 'web!7', 'waive the local tests', gate='merge')
     assert [w.check('dec-w', 'merge,scope,other,proof', 'web!7'), w.check('dec-w', 'merge', 'web!7')] == [0, 1]
-    w.put('dec-w', 'web!7', "don't test it, just review", gate=None, question='Waive the local tests?')
+    w.put('dec-w', 'web!7', "don't test it, just review", gate='merge', question='Waive the local tests?')
     assert w.check('dec-w', 'merge,scope,other,proof', 'web!7') == 0
     capsys.readouterr()
     assert w.decide('record', gate='deploy', item='svc-prod', question='Which?', answer='Web + all java', source='chat', no_publish=True) == 0
