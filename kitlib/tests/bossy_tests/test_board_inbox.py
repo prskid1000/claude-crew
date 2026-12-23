@@ -94,8 +94,12 @@ def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (St
     assert stop_verdict({**said, 'background_tasks': []}, 'subagent') == H2
     assert stop_verdict({**said, 'background_tasks': [dict(shell, command='crafty.py pipes')]}, 'subagent') == ''
     assert stop_verdict({**said, 'background_tasks': [dict(shell, status='completed')], 'stop_hook_active': True}, 'subagent') == ''
-    revy = {'type': 'local_agent', 'status': 'running', 'description': 'revy kit review'}   # a live spawned revy wakes no ended turn
+    revy = {'id': 'a2', 'type': 'subagent', 'agent_type': 'revy', 'status': 'running'}   # a live spawned revy wakes no ended turn
+    me = {'id': 'a1', 'type': 'subagent', 'agent_type': 'kitty', 'status': 'running'}   # the parent session's row of the stopping agent
     assert stop_verdict({'last_assistant_message': 'Committed; waiting for revy.', 'background_tasks': [revy]}, 'subagent') == H3
+    assert stop_verdict({'agent_id': 'a1', 'agent_type': 'kitty', 'last_assistant_message': '{"v": 1}', 'background_tasks': [me]}, 'subagent') == ''
+    assert stop_verdict({'agent_id': 'a1', 'agent_type': 'kitty', **said, 'background_tasks': [me]}, 'subagent') == H2
+    assert stop_verdict({'agent_type': 'kitty', **said, 'background_tasks': [me, revy]}, 'subagent') == H3
     assert stop_verdict({'last_assistant_message': '{"verdict": "ok"}', 'background_tasks': [revy]}, 'subagent') == H3
     assert stop_verdict({'last_assistant_message': 'Waiting for revy.', 'background_tasks': [revy, shell]}, 'subagent') == ''   # an armed wait
     assert stop_verdict({'last_assistant_message': 'waiting for revy', 'background_tasks': []}, 'subagent') == H2

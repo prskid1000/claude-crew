@@ -358,7 +358,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
     hist = jsonio.read_json(osp.join(led, 'history.json'), {}) or {}
     b_log = list(log.read_log(['builds'], now - datetime.timedelta(hours=_p('supervise.windowHours'))))
     bph = int(_p('gate.buildsPerHour'))
-    from bossy.lib import kit_admin, orphans, supervise_stats
+    from bossy.lib import land_train, orphans, supervise_stats
     by_owner = supervise_stats.builds_by_owner
     ends = lambda a, b: [e for e in b_log if e.get('event') == 'end' and (t := _dt(e.get('at'))) and a <= t < b]
     h_end = now.astimezone().replace(minute=0, second=0, microsecond=0)
@@ -527,12 +527,12 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         p = by_id.get(int(t['pid']))
         rows.append({'name': f"build {osp.basename(str(t.get('dir') or ''))} {t.get('kind')}", 'by': t.get('owner'), 'gb': max(_tree_gb(p, kids, seen), 0.1) if p else float(t.get('need') or 0), 'pid': int(t['pid'])})
     lks = lock_state()
-    if auto_fix:   # a train stopped on the network resumes (kit_admin.ensure_conductor: boarded, transient stop > 10 min)
-        tr = kit_admin.train_state().get('stopped') or {}
-        if kit_admin.ensure_conductor():
+    if auto_fix:   # a train stopped on the network resumes (land_train.ensure_conductor: boarded, transient stop > 10 min)
+        tr = land_train.train_state().get('stopped') or {}
+        if land_train.ensure_conductor():
             out.append(flag('INFO', 'auto-fixed: the land train resumed ' + ('after a network stop' if tr.get('transient') else '(no live conductor, branches boarded)'), 'Nothing to do.'))
     if land_line(lks):
-        kit_admin.update_land('sweep')   # saves the grace clock, passes a dead holder's turn on
+        land_train.update_land('sweep')   # saves the grace clock, passes a dead holder's turn on
         lks = lock_state()
     for k, h in (lks.get('held') or {}).items():
         wn = [w for w in lks.get('waiting') or [] if w.get('lock') == k]

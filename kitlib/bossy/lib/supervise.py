@@ -364,7 +364,7 @@ def sec_board(sw):
             sw.flag('INFO', f'auto-fixed: {x}', 'Nothing to do.')
     for x in sr.pause_flags(json_files('pauses'), active, sw.run_total) or []:
         sw.flag(x['level'], x['what'], x['action'])
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import land_train as ka
     from _kit import gate
     try:
         held = (ka._with_main(gate.lock_state).get('held') or {}).get(ka.LAND)
@@ -389,7 +389,7 @@ def land_gone(held, entries, now, quiet, tests_running, train_alive):
     kit-tests in its worktree."""
     if not held:
         return None
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import land_train as ka
     since = (now - epoch(held.get('at'))) / 60
     if held.get('holder') == ka.TRAIN_AGENT:
         q = 0 if train_alive else since

@@ -7,7 +7,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L19-96 wait · L99-142 stop-wait"""
+Sections: L19-96 wait · L99-144 stop-wait"""
 import glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -116,8 +116,10 @@ def stop_verdict(j, event, live=None, holder=None):
         return ''
     run = [t for t in bt if isinstance(t, dict) and str(t.get('status') or 'running').lower() in ('running', 'pending')]
     if event == 'subagent':   # a final report (JSON) or a step runner never waits; only the message's end says what comes next
-        m = str(j.get('last_assistant_message') or '').strip()
-        if run and j.get('agent_type') != 'steppy' and all('agent' in str(t.get('type') or '').lower() for t in run):
+        m, me = str(j.get('last_assistant_message') or '').strip(), j.get('agent_type')
+        # the tasks are the parent session's (hooks doc "SubagentStop input"): drop the stopping agent's own row
+        run = [t for t in run if not ((j.get('agent_id') and t.get('id') == j.get('agent_id')) or (me and t.get('agent_type') == me))]
+        if run and me != 'steppy' and all('agent' in str(t.get('type') or '').lower() for t in run):
             return H3   # only spawned agents (revy) run: no shell to wake it
         return H2 if not run and not m.startswith(('{', '[')) and j.get('agent_type') != 'steppy' and WAIT_SAID.search(m[-300:]) else ''
     if j.get('agent_type') or os.environ.get('CLAUDE_CODE_ENTRYPOINT', 'cli').startswith('sdk') or any('wake wait' in str(t.get('command') or '') for t in run):

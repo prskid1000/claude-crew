@@ -52,7 +52,7 @@ def release_agent(agents, reason='agent finished', session='', keep=()):
             return f"FAILED {' | '.join(lines[-4:])[:400]}"   # the last line alone was a bare 'env:' (its cause sat a line above)
         return (lines or [''])[-1]
     out = []
-    from bossy.lib import kit_admin
+    from bossy.lib import land_train
     with leases.lease_reason(reason):
         envs = []
         lfs = glob.glob(osp.join(glob.escape(paths.kit_path('localenv')), '*.json'))
@@ -93,7 +93,7 @@ def release_agent(agents, reason='agent finished', session='', keep=()):
                 out.append(x)
                 n += 1
             if any(e.get('agent') == a and (not session or e.get('session') == session) for e in land_line(lock_state())):
-                kit_admin.update_land('release', a, session)
+                land_train.update_land('release', a, session)
                 out.append(f'{a} land: left the kit landing queue')
                 n += 1
             mine_tabs = [t for t in tabs if t.get('agent') == a]

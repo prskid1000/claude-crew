@@ -23,7 +23,7 @@ VERBS.update(program='bossy.lib.program:program', param='bossy.lib.program:param
 VERBS.update({'setup': 'bossy.lib.setup_check:setup', 'backup-local': 'bossy.lib.setup_check:backup_local', 'restore-local': 'bossy.lib.setup_check:restore_local'})
 VERBS.update(board='bossy.lib.board:board', release='bossy.lib.board:release', wake='bossy.lib.wake:wake')
 VERBS.update({'stop-wait': 'bossy.lib.wake:stop_wait'})
-VERBS.update(land='bossy.lib.kit_admin:land', prepush='bossy.lib.kit_admin:prepush', precommit='bossy.lib.kit_admin:precommit',
+VERBS.update(land='bossy.lib.land_train:land', prepush='bossy.lib.kit_admin:prepush', precommit='bossy.lib.kit_admin:precommit',
             health='bossy.lib.kit_admin:health')
 VERBS.update(launch='bossy.lib.launch:launch', budget='bossy.lib.launch:budget', recover='bossy.lib.recover:recover',
             pause='bossy.lib.recover:pause', resume='bossy.lib.recover:resume')

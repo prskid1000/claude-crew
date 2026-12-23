@@ -1,4 +1,4 @@
-"""kit admin (bossy/lib/kit_admin.py): the land train (order, bisect, area reuse, push retries, bounces, a hung chunk, phase age, wait not step time, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""kit admin (bossy/lib/kit_admin.py, land_train.py): the land train (order, bisect, area reuse, push retries, bounces, a hung chunk, phase age, wait not step time, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys
 import os.path as osp
 
@@ -10,20 +10,21 @@ from helpers import _commit, _repo, git
 
 @pytest.mark.real
 def test_land_kept_while_dir_tests_run(tmp_path):
-    from bossy.lib import kit_admin
+    from bossy.lib import land_train
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
-    assert not kit_admin.dir_tests_running(str(tmp_path))
+    assert not land_train.dir_tests_running(str(tmp_path))
     p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)', str(tmp_path / 'kitlib' / 'tests' / 'kit_tests.py')])   # hidden-ok: the runner's console
     try:
         h = {'graceLeft': 3, 'graceMin': 10}
-        assert kit_admin.dir_tests_running(str(tmp_path), h) and h['graceLeft'] is None
+        assert land_train.dir_tests_running(str(tmp_path), h) and h['graceLeft'] is None
     finally:
         p.kill()
         p.wait(5)
 
 
 def test_train_order_alone_and_after():
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import kit_admin as ka, land_train
+    assert ka.train_areas is land_train.train_areas and ka.TRAIN_BRANCH == 'kit/train'   # re-exported: the train tree's subprocess reads kit_admin
     e = [{'branch': 'kit/a', 'at': '1', 'after': ['kit/c']}, {'branch': 'kit/b', 'at': '2'}, {'branch': 'kit/c', 'at': '3'}, {'branch': 'kit/d', 'at': '0', 'after': ['kit/gone']}]
     assert [x['branch'] for x in ka.train_order(e)] == ['kit/d', 'kit/b', 'kit/c', 'kit/a']   # an unboarded dep is ignored
     assert [x['branch'] for x in ka.next_train(e + [{'branch': 'kit/split', 'at': '9', 'alone': True}])] == ['kit/split']
@@ -91,7 +92,7 @@ def test_reusable_areas_picks_unmapped_file(monkeypatch):
 
 
 def test_lander_red_accepts_a_reusable_area(monkeypatch):
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import land_train as ka
     monkeypatch.setattr(ka, '_git', lambda *a, root=None: (0, ['x.py']))
     monkeypatch.setattr(ka, '_git1', lambda *a, root=None: 'T')
     monkeypatch.setattr(ka, 'receipt_cover', lambda br, pb: ([], ['a', 'b'], {}, []))
@@ -122,7 +123,7 @@ def test_land_wait_is_no_step_time(kit_env, monkeypatch):
 def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch, guard):
     """Over kitTests.landHoldMinutes with a waiter: to the line's end; kept: the train (pid), a running kit_tests, cap 0, nobody waiting."""
     from _kit import gate, paths
-    from bossy.lib import kit_admin as ka, util
+    from bossy.lib import land_train as ka, util
     old, now, sent = '2026-01-01T00:00:00Z', paths.kit_stamp(), []
     held = {'lock': 'kit-land', 'agent': 'k1', 'holder': 'k1', 'session': 's1', 'at': old, 'seen': now, **({'pid': os.getpid()} if guard == 'pid' else {})}
     waiting = [] if guard == 'alone' else [{'lock': 'kit-land', 'agent': 'k2', 'holder': 'k2', 'session': 's2', 'at': old, 'seen': now}]
@@ -168,7 +169,7 @@ def test_land_log_row_without_queue_entry_is_gone(kit_env):
                                              ('error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403', 1, 1)])
 def test_train_push_retries_a_network_error_only(kit_env, monkeypatch, err, calls, code):
     from types import SimpleNamespace as NS
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import land_train as ka
     seen, waits = [], []
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **kw: seen.append(a) or (NS(code=0, out='', err='') if len(seen) == 3 else NS(code=1, out='', err=err)))
     monkeypatch.setattr(ka.time, 'sleep', waits.append)
@@ -203,7 +204,7 @@ def test_push_gate_areas_bisect_to_the_culprit(kit_env):
 
 @pytest.mark.real
 def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys, origin_clone):
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import kit_admin, land_train as ka
     g = lambda d, *a: git(d, *a).stdout.strip()
     _, w = origin_clone()
     g(w, 'checkout', '-q', '-b', 'main')
@@ -242,9 +243,9 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     g(w, 'checkout', '-q', '-f', 'kit/c')
     assert ka.lander_red(str(w), 'kit/c') == ([], ['c.txt'])   # no receipt: not ready
     with monkeypatch.context() as mp:   # impact_gate: a file back at its base blob, or added then deleted, has no net diff (impact-diff skips it)
-        mp.setattr(ka, '_root', lambda: str(w))
-        assert ka.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'origin/main:f.txt'), 'gone.py': ''}) == []
-        assert any(x.startswith('IMPACT') for x in ka.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'kit/a:f.txt')}))
+        mp.setattr(kit_admin, '_root', lambda: str(w))
+        assert kit_admin.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'origin/main:f.txt'), 'gone.py': ''}) == []
+        assert any(x.startswith('IMPACT') for x in kit_admin.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'kit/a:f.txt')}))
     g(w, 'checkout', '-q', '-f', 'kit/q')
     assert sorted(ka.lander_red(str(w), 'kit/q', ['kit/p', ''])[1]) == ['p.txt', 'q.txt']   # p not boarded: the full diff
     keep = ka.train_state().get('boarded')
@@ -314,7 +315,7 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
 
 def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import land_train as ka
     seen = []
     monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: seen.append(args[2]) or NS(code=2, out='', err="python: can't open file 'x'", timed_out=False))
     with pytest.raises(ka.TrainStop, match="can't open file"):
@@ -348,17 +349,18 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
 
 def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import kit_admin as ka, land_train as lt
+    both = lambda name, fn: [monkeypatch.setattr(m, name, fn) for m in (ka, lt)]   # the gate's code reads kit_admin, the train's land_train
     real_run = ka.proc.run_exe
     lf = osp.join(ka.main_path('logs'), 'kit-tests-areas.jsonl')
     os.makedirs(osp.dirname(lf), exist_ok=True)
     with open(lf, 'w', encoding='utf-8') as fh:
         fh.write(json.dumps({'tree': 'T1', 'branch': 'kit/a', 'areas': {'a': 'pass'}}) + '\n')   # a ran green on branch a alone
     rc = {'files': {'d.md': 'b1', 'x.py': 'b2'}, 'fileAreas': {'d.md': [], 'x.py': ['a']}, 'areas': ['a']}   # branch b brought d.md
-    monkeypatch.setattr(ka, 'branch_receipts', lambda br: [rc])
-    monkeypatch.setattr(ka, '_git', lambda *a, **k: (0, ['d.md']))   # T1 vs the train tree T2
-    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'T2')
-    monkeypatch.setattr(ka, 'push_blobs', lambda base, head, root=None: dict(rc['files']))
+    both('branch_receipts', lambda br: [rc])
+    both('_git', lambda *a, **k: (0, ['d.md']))   # T1 vs the train tree T2
+    both('_git1', lambda *a, **k: 'T2')
+    both('push_blobs', lambda base, head, root=None: dict(rc['files']))
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=0, out='{"areas": ["a"]}', err=''))
     wt = str(tmp_path)
     assert ka._red_areas(wt, ['a'], rc['fileAreas'], 'T2') == []   # the bare pick reused a ...
@@ -369,9 +371,9 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
           {'files': {'kitlib/y.py': 'y1'}, 'fileAreas': {'kitlib/y.py': ['a']}, 'areas': ['a']}]   # a newer one-file receipt drops SKILL.md
     with open(lf, 'a', encoding='utf-8') as fh:
         fh.write(json.dumps({'tree': 'T1', 'branch': 'kit/b', 'areas': {'b': 'pass'}}) + '\n')
-    monkeypatch.setattr(ka, 'branch_receipts', lambda br: rs)
-    monkeypatch.setattr(ka, '_git', lambda *a, **k: (0, ['skills/x/SKILL.md']))
-    monkeypatch.setattr(ka, 'push_blobs', lambda base, head, root=None: dict(rs[0]['files']))
+    both('branch_receipts', lambda br: rs)
+    both('_git', lambda *a, **k: (0, ['skills/x/SKILL.md']))
+    both('push_blobs', lambda base, head, root=None: dict(rs[0]['files']))
     assert ka.reusable_areas(wt, ['b'], 'T2', 'kit/b') == []   # the gate's per-blob map (the older receipt) still counts
     seen = []   # newest matching run decides, older trees never diffed (500 records x every diff file hung land board and the push)
     recs = [{'tree': 'T0', 'areas': {'a': 'fail'}}, {'tree': 'T1', 'areas': {'a': 'fail'}}, {'tree': 'T2', 'areas': {'a': 'pass'}}]
@@ -383,7 +385,7 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
            {'sha': 'h1', 'clean': True, 'branch': 'kit/a', 'areas': {'b': 'fail'}}, {'sha': 'h1', 'clean': False, 'branch': 'kit/a', 'areas': {'d': 'pass'}}]
     assert ka.head_passes('h1', 'kit/a', own) == {'a': 't1', 'c': 't1'} and ka.head_passes('h2', 'kit/a', own) == {}   # newest clean run; a new sha: none
     kept = [{'branch': 'kit/a', 'head': 'h1', 'files': ['x.py']}, {'branch': 'kit/b', 'head': 'h9', 'files': ['y.py']}]
-    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'T5')
+    both('_git1', lambda *a, **k: 'T5')
     assert ka.train_reuse(wt, kept, ['a', 'c', 'e'], {'x.py': ['a', 'c', 'e'], 'y.py': ['c']}, own) == (['c', 'e'], {'kit/a': ['a']})   # c: two branches, e: never run
     row = ka.area_recs()[-1]
     assert row['tree'] == 'T5' and row['from'] == {'kit/a': 'h1'} and row['fromAreas'] == {'a': 'pass'} and row['areas'] == {}   # old readers see no run
@@ -402,7 +404,7 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
-    from bossy.lib import kit_admin as ka
+    from bossy.lib import kit_admin, land_train as ka
     cur, sent, push = [], [], {'code': 0}
     ents = [{'branch': 'kit/a', 'head': 'ha', 'f': ['x.py'], 'agent': 'ka', 'dir': str(tmp_path / 'none')},
             {'branch': 'kit/b', 'head': 'hb', 'f': ['y.py'], 'agent': 'kb', 'dir': str(tmp_path / 'none')}]
@@ -425,8 +427,8 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents]))
     assert ka.run_train([dict(e) for e in ents]) is True and synced   # every kit remote follows the landed main at once
     with monkeypatch.context() as mp:   # kitMirrors unset: every remote but origin
-        mp.setattr(ka, '_git', lambda *a, **k: (0, ['origin', 'gitlab'] if a[0] == 'remote' else []))
-        assert [m['remote'] for m in ka.mirror_state('k')] == ['gitlab']
+        mp.setattr(kit_admin, '_git', lambda *a, **k: (0, ['origin', 'gitlab'] if a[0] == 'remote' else []))
+        assert [m['remote'] for m in kit_admin.mirror_state('k')] == ['gitlab']
     assert sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'] and not ka.train_state()['boarded']   # a retried once, then blamed alone
     assert [x['result'] for x in ka.train_state()['trains'][-1]['branches']] == ['BOUNCED', 'LANDED']
     push['code'], sent[:] = 1, []
