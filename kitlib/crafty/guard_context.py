@@ -140,7 +140,7 @@ def private_why(f, tier='values'):
     mark = ' This session was started from an agent shell (KIT_PRIVATE_READER is set): start it from your own terminal.' if 'KIT_PRIVATE_READER' in os.environ else ''
     if tier == 'store':
         return f'kit guard: {f} holds test logins and secrets (secrets.store): only the coordinator and kitty read it (rule private-file). {SECRET_WAYS}{mark}'
-    return (f'kit guard: this would show {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its keys, plain values and '
+    return (f'kit guard: this would show {f}, a file with secrets, or give it or its folder another name: only the coordinator and kitty may (rule private-file). Its keys, plain values and '
             f'<masked> secrets: Read it (the masked view comes back) or {env} show -File <file> [-Key <key>]; a key: {env} set -File <file> -Key <key> -Value <value> | '
             '-FromStore <secret name> | -FromFile <file>; a new one: cp its .env.example; a CLI that prints secrets: pipe it into env show -File -; '
             "git grep, diff, show, log -p: name the commits, leave the file out (-- ':!<file>', from the repo's top ':!/<file>'); masked: crafty.py diff. "
