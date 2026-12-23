@@ -123,7 +123,7 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
     f = ['--tree', 't', *f]
     assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', *f], ['--area', 'c,d', '--smoke', '', *f], ['--area', 'e', '--smoke', '', *f]]   # the pick's real smokes once
     for name, fake in (('area_files', lambda: {'a': ['f']}), ('root_line', lambda: ''), ('work_tree', lambda: ('t', True)), ('head_line', lambda: ('main', 's')),
-                       ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: list(areas)),
+                       ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: list(areas)), ('param_overrides', list),
                        ('refuse_wide', lambda full, s, n, m, env=None: f'left {n}' if n else '')):   # stops right after the reuse step
         monkeypatch.setattr(kt, name, fake)
     for argv, want in ((['--area', 'a'], '0 failure(s) in 0 area(s), 1 reused'), (['--area', 'a', '--no-reuse'], 'left 1')):   # a flake proof reruns a green area
@@ -206,7 +206,8 @@ def test_failed_area_log_write_error_is_a_line_never_a_failure(kt, tmp_path):
     assert msg.startswith('failed area log not written: ')
 
 
-def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path):   # a whole rewrite per run: 150 KB each
+def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path, monkeypatch):   # a whole rewrite per run: 150 KB each
+    monkeypatch.setattr(kt, 'param_overrides', list)   # the caller's own settings
     rows = lambda: [json.loads(x)['tree'] for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]
     for i in range(11):
         kt.write_receipt(str(tmp_path), f't{i}', True, 'main', {'a': 'pass' if i else 'fail', 'b': 'pass'}, keep=10, reused=['b'] if i == 2 else ())
@@ -223,6 +224,21 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path):   # a whole r
         fh.write(json.dumps({'tree': 't13', 'areas': {}, 'fromAreas': {'a': 'pass'}, 'from': {'kit/x': 's1'}}) + '\n')
     shas = [json.loads(x).get('sha') for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-3:]]
     assert shas == ['s1', None, None] and kt.same_tree_passes('t13', ['a'], str(tmp_path)) == []
+
+
+def test_a_run_under_param_overrides_is_no_proof_for_the_defaults(kt, tmp_path, monkeypatch):
+    """KIT_PARAM_* set: no receipt row, so gate, reuse and train run the area again; the train's own runs drop them."""
+    for k in kt.param_overrides():
+        monkeypatch.delenv(k)
+    monkeypatch.setenv('KIT_PARAM_KITTESTS_SLOTS', '5')
+    kt.write_receipt(str(tmp_path), 't', True, 'kit/x', {'a': 'pass'}, sha='s')
+    assert not os.listdir(tmp_path)
+    seen = []
+    monkeypatch.setattr(kt, '_run', lambda argv, out: seen.append(kt.param_overrides()) or 0)
+    for br in ('kit/x', 'kit/train'):
+        monkeypatch.setattr(kt, 'head_line', lambda br=br: (br, 's'))
+        kt.run([])
+    assert seen == [['KIT_PARAM_KITTESTS_SLOTS'], []] and os.environ['KIT_PARAM_KITTESTS_SLOTS'] == '5'
 
 
 def test_a_test_file_is_done_only_when_every_test_ended_green(kt, tmp_path):
