@@ -660,8 +660,27 @@ def test_a_joiner_cut_inside_its_join_keeps_its_own_order_too(desk, capsys, tmp_
     cut_join(agent='kitty-two', run='r1', items=['abc12346'])
     desk.crash()
     assert len(asked()) == 1
+    cut_join(unit=key_of(units.prompt('kitty-one.kit')), agent='kitty-three')   # and the one after it
     out = join(capsys, unit=key_of(units.prompt('kitty-one.kit')))[1]
     assert 'Only docs.' in out and 'kitty-two was told: NEVER push.' in out
+
+
+def test_an_adopted_handoff_is_closed_and_brings_all_it_had(desk, capsys, tmp_path):
+    """Its start line died with the session, a message came while nobody had it, its worktree is another one."""
+    d, e = tmp_path / 'd-.claude', tmp_path / 'e-.claude'
+    a = join(capsys, type_='kitty', agent='kitty-a', run='r1', items=['abc12345'])[2]
+    for w in (d, e):
+        w.mkdir()
+        board.claim_worktree(a, str(w))
+    board.board('leave', session=a, handoff='D:/a.md')
+    units.prompt('kitty-a.kit')
+    board.board('msg', from_='coordinator', to='kitty-a', text='NEVER touch c.py')
+    desk.crash()
+    b = join(capsys, type_='kitty', agent='kitty-b', run='r2')[2]
+    board.claim_worktree(b, str(d))
+    rec = work.read('kitty-b.kit')
+    assert work.read('kitty-a.kit')['done'] and board.norm(rec['place']['worktree']) == board.norm(d) and rec['tasks'] == ['abc12345']
+    assert 'NEVER touch c.py' in str(rec['told']) and [board.norm(w) for w in work.row(b)['worktrees']] == [board.norm(d), board.norm(e)]
 
 
 def test_a_key_takes_only_the_work_it_names(desk, capsys):
@@ -723,6 +742,7 @@ def test_a_verb_finds_its_unit_by_session_then_name_then_worktree(desk, capsys):
     assert who(session=two, agent='kitty-p') == two and who(agent='kitty-p', run='kitty-p') == two and who(agent='name-of-the-order', dir=desk.wt) == two
     assert who(session=old, agent='kitty-n', dir=desk.wt) == '' and who(agent='devy-z', dir=desk.wt) == ''   # a replaced agent, one with its own row: never the successor's record
     checkpoint.checkpoint(agent='kitty-p', run='kitty-p', step='4c', evidence='abc')
+    checkpoint.checkpoint(agent='kitty-n', step='5', evidence='x', dir=desk.wt)   # its own, the run left out
     checkpoint.checkpoint(agent='devy-z', step='review', evidence='x', dir=desk.wt)   # no -Run: its live row has another one
     checkpoint.checkpoint(agent='steppy-1', run='kitty-p', step='done', dir=desk.wt)   # a step without a row, in the tree
     for i, kw in enumerate(({'agent': 'kitty-p', 'session': two}, {'agent': 'devy-z'})):
@@ -731,7 +751,7 @@ def test_a_verb_finds_its_unit_by_session_then_name_then_worktree(desk, capsys):
         capsys.readouterr()
         assert wt.wt('commit', dir=desk.wt, message=f'fix: line {i}', **kw) == 0
         assert ('not in the work record' in capsys.readouterr().out) is bool(i)
-    assert [x['part'] for x in work.read('kitty-p.kit')['parts']] == ['4c', 'commit']
+    assert [x['part'] for x in work.read('kitty-p.kit')['parts']] == ['4c', '5', 'commit']
 
 
 def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys):
@@ -887,7 +907,8 @@ def test_a_handoff_taken_late_or_after_a_failed_take_keeps_the_work(desk, capsys
     assert not fails and 'NOT CONTINUED' in out and [h['agent'] for h in board.handoffs()] == ['kitty-b'] and not work.row(b).get('continuedBy')   # both takes failed
     board.board('leave', session=again)
     fails.append(OSError('busy'))
-    _, _, again = join(capsys, type_='kitty', agent='kitty-b', run='r2')
+    _, out, again = join(capsys, type_='kitty', agent='kitty-b', run='r2')   # the second take works: its place is printed, its row is whole
+    assert 'commit bbb' in out and work.row(again)['items'] == 'abc12345' and work.row(again)['worktrees']
     assert work.row(again)['unit'].startswith('kitty-b.kit#') and [p['proof'] for p in work.read('kitty-b.kit')['parts']][-1] == 'bbb'
 
 

@@ -132,7 +132,7 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
     c['decisions'] = [d.get('id') for d in status.read_json_files(kit_path('decisions')) if d.get('agent') == agent and d.get('status') == 'pending']
     write_state(jf, c)
     row = work.caller(agent=agent, run=run)
-    if not row and (r := work.caller(agent=agent, run=run, dir=dir)) and agent.split('-')[0] == r.get('type'):   # a reviewer or a step in the tree: not its unit
+    if not row and (r := work.caller(agent=agent, run=run, dir=dir)) and (agent == r.get('agent') or agent.split('-')[0] == r.get('type')):   # a reviewer or a step in the tree: not its unit
         row = r
     if w := work.note(row, step, evidence or s.get('head', ''), item, {'worktree': dir} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
         print(w)

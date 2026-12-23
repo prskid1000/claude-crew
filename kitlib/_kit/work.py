@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-94 record · L97-212 claims · L215-320 verbs · L323-341 place"""
+Sections: L20-94 record · L97-214 claims · L217-323 verbs · L326-344 place"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -183,6 +183,8 @@ def join_unit(key, agent, session='', name='', step='', attempt=0):
         new = _claim(c, 'live', agent=agent, name=name, session=session, step=step, attempt=attempt)
         rec['claims'][role] = {**new, 'n': n, 'token': token} if n else new
         if role == 'work':
+            if 'from' in rec:   # that join was cut too: each may have had an order of its own
+                rec['cuts'] = [*(rec.get('cuts') or []), rec['last']][-4:]
             if rec.get('last'):
                 rec.setdefault('from', rec['last'])   # whose words the taker still has to read (units.take drops it)
             rec['last'] = dict(rec['claims'][role])
@@ -228,8 +230,9 @@ def caller(session='', agent='', run='', dir=''):
     rows = [read_state(f) or {} for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json'))]
     own = [r for r in rows if agent and r.get('agent') == agent and (not run or r.get('run') == run)]
     hit = [r for r in own if mine(r)]
-    if not hit and any(agent and r.get('agent') == agent and r.get('status') != 'left' and not r.get('takenOverBy') for r in rows):
-        return {}
+    live = [r for r in rows if agent and r.get('agent') == agent and r.get('status') != 'left' and not r.get('takenOverBy')]
+    if not hit and live:   # its own row under another run, by its tree; never another agent's
+        return live[0] if len(live) == 1 and mine(live[0]) and dir and any(claim_holds(w, dir) for w in live[0].get('worktrees') or []) else {}
     for _ in rows:   # an order may call its agent by the name before it
         if hit or not own:
             break
@@ -295,7 +298,7 @@ def end(row, done=False):
             if (n, token) != (last.get('n'), last.get('token')):
                 return
             c = rec['claims']['work']
-            if (n, token) == (c.get('n'), c.get('token')):
+            if (n, token) == (c.get('n'), c.get('token')) or done and c.get('state') == 'reserved' and not alive(c):   # a start line whose session died
                 c['state'] = 'ended'
             if done and c.get('state') != 'reserved':
                 rec['done'] = kit_stamp()

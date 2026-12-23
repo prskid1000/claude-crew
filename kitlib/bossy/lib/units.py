@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-145 transcript · L148-270 take · L273-339 place · L342-393 go on"""
+Sections: L19-145 transcript · L148-280 take · L283-349 place · L352-403 go on"""
 import json, os, re
 import os.path as osp
 
@@ -179,9 +179,12 @@ def adopt(ho, key):
             rec['parts'] = [*[x for x in was.get('parts') or [] if (x.get('part'), x.get('proof')) not in have], *(rec.get('parts') or [])]
             rec['now'] = {**{k: v for k, v in (was.get('now') or {}).items() if k == 'next'}, **(rec.get('now') or {})}
             order = [f"(order before) {was['order'][:TOLD]}"] if was.get('order') else []
-            rec['told'] = [*(was.get('told') or []), *order, *(rec.get('told') or [])][-6:]
+            heard = {**(was.get('heard') or {}), **(rec.get('heard') or {})}
+            msgs, rec['heard'] = _messages(set(was.get('names') or []), (rec.get('last') or {}).get('name'), heard)   # sent while it had no successor
+            order += [t for _, t in sorted(msgs)]
+            told = [*(was.get('told') or []), *order, *(rec.get('told') or [])]
+            rec['told'] = told if len(told) <= 6 else [f'{OLDER} not shown: board/inbox, the transcript', *[t for t in told if not t.startswith(OLDER)][-5:]]
             rec['names'] = list(dict.fromkeys([*(was.get('names') or []), *(rec.get('names') or [])]))[-6:]
-            rec['heard'] = {**(was.get('heard') or {}), **(rec.get('heard') or {})}
     except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError) as e:
         print(f'work record of {old} not carried over: {e}')
         return False
@@ -193,6 +196,11 @@ def adopt(ho, key):
 
 def adopt_tasks(ho, me):
     """The tasks of the adopted handoff on the unit and the board row of the agent that has it now; only once its old unit is closed: two open ones may not share a task."""
+    from bossy.lib import board
+    held = {c for e in board.active(util.fparam('idle.beatMinutes')) for c in board._claims(e.get('worktrees'))}   # its own and every live agent's
+    if trees := [w for w in ho.get('worktrees') or [] if osp.isdir(w) and board.norm(w) not in held]:
+        util.update_entry(osp.join(paths.kit_path('board'), f"{me['session']}.json"), lambda x: {**x, 'worktrees': [*(x.get('worktrees') or []), *trees]})
+        util.emit([f'ALSO yours: {w}' for w in trees])
     items = list(dict.fromkeys(x for r in (ho, me) for x in str(r.get('items') or '').split(',') if x))
     try:
         with work.change(me['unit']) as rec:
@@ -213,6 +221,7 @@ def take(key, agent, tok, a, old=''):
         k = 1
         if hit := next((r for r in work.open_units(skip_lost=True) if (r.get('last') or {}).get('name') == agent and str(r.get('run') or '') == a['run'] and r.get('type') == a['type']), None):
             unit, was = hit['unit'], hit   # its open unit, whatever its number
+            items = items or [x for x in str(hit.get('items') or '').split(',') if x]   # for its board row
             old = ''
         elif old and not (work.read(old) or {}).get('done'):   # the handoff's unit goes on: its finished parts stay, its tasks stay beside the new ones
             unit, was = old, work.read(old) or {}
@@ -234,11 +243,11 @@ def take(key, agent, tok, a, old=''):
             key = unit
     rec, key = work.join_unit(key, agent=tok, session=sid, name=agent)
     a['items'] = items   # only now: the board row names no task of a unit that was not taken
-    before, mid = rec.get('from') or was.get('last') or {}, was.get('last') or {}   # from: the join of `mid` was cut before it had read these words
+    before = rec.get('from') or was.get('last') or {}   # from: the joins since (`cuts`) were cut before they had read these words
     if 'from' not in rec and before.get('agent') == tok:   # a second join of the same agent (its context was cut)
         return rec, key
     dig, tx = digest(_tx_of(before)) if before else {}, own_transcript(*([a['unit']] if a['unit'] else ['-Type ' + a['type'], a['run']]))
-    cut = digest(_tx_of(mid)) if mid.get('agent') not in (None, tok, before.get('agent')) else {}   # it may have had an order of its own
+    cuts = [(m, digest(_tx_of(m))) for m in rec.get('cuts') or [] if m.get('agent') not in (None, tok, before.get('agent'))]
     mine = digest(tx).get('order', '').replace(START, '') if tx and own else ''
     with work.change(key) as rec:
         msgs, rec['heard'] = _messages({x for x in [*(rec.get('names') or []), before.get('name') or agent] if x}, agent, rec.get('heard') or {})
@@ -246,7 +255,7 @@ def take(key, agent, tok, a, old=''):
             files = {**(rec.get('files') or {}), **dig.get('files', {})}
             rec['files'] = dict(list(files.items())[-FILES:])
             rec['told'] = _add_told(rec, [*(dig.get('told') or []), *msgs])
-            if cut.get('order') not in (None, '', START):
+            for mid, cut in [x for x in cuts if x[1].get('order') not in (None, '', START)]:
                 rec['told'] = [*rec['told'], f"{mid.get('name')} was told: {cut['order'][:TOLD]}", *[t for _, t in cut.get('told') or []]][-6:]
             rec['now'] = {**(rec.get('now') or {}), **({'last': dig['last'][-600:]} if dig.get('last') else {}), **({'ran': dig['ran']} if dig.get('ran') else {})}
         if mine and rec.get('order') and mine[:ORDER] != rec['order']:   # its id came back with a new order: the old one stays readable
@@ -262,6 +271,7 @@ def take(key, agent, tok, a, old=''):
         rec['trees'] = [w for w in work.row(before.get('agent')).get('worktrees') or [] if osp.isdir(w) and osp.normcase(osp.abspath(w)) != at]
         rec['last'] = dict(rec['claims']['work'])
         rec.pop('from', None)
+        rec.pop('cuts', None)
     _mark_told(agent, rec['heard'].get(agent, ''))
     if before.get('agent'):
         f = osp.join(paths.kit_path('board'), f"{before['agent']}.json")
