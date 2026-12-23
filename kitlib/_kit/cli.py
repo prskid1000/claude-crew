@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L19-65 verbs · L68-204 parse · L207-317 run · L320-347 dispatch"""
+Sections: L19-74 verbs · L77-213 parse · L216-326 run · L329-356 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -21,6 +21,15 @@ class Stop(Exception):
     def __init__(self, msg, code=2, usage=False):
         super().__init__(msg)
         self.msg, self.code, self.usage = msg, code, usage   # usage: a binding error (adds ' Usage: <its line>')
+
+
+def since(text, at=None):
+    """clock.since for a verb's -Since: bad text stops it with the one usage line, exit 2."""
+    from . import clock
+    try:
+        return clock.since(text, at)
+    except ValueError as e:
+        stop(str(e))
 
 
 def stop(msg, code=2):

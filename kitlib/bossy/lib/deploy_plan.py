@@ -3,11 +3,11 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-499 plan"""
+Sections: L18-497 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
-from _kit import config, host, jsonio, locks, log, markdown, params, paths, proc
+from _kit import cli, config, host, jsonio, locks, log, markdown, params, paths, proc
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 from bossy.lib.deploys import (Child, _c, _hhmm_s, _ls, _mem, _nt, _repo_of, _rows, canon_mr, deployed_by_ancestry, mr_deploy_targets, mr_target_branch,
@@ -107,8 +107,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
     fx = jsonio.read_json(offline) if offline else None
     if action == 'request':
         if not mrs:
-            print('usage: deploy request -Mrs <repo>!<iid>,... -Run <run> [-Note ..]')
-            return 2
+            cli.stop('usage: deploy request -Mrs <repo>!<iid>,... -Run <run> [-Note ..]')
         from _kit import steps
         if not steps.step_on('steps.dev.deployRequest'):   # every route (buildy, direct verb) reads the one leaf
             sv = steps.step('steps.dev.deployRequest', info=True)
@@ -133,7 +132,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             new.extend(m for m in mrs if _c(m) not in have)
             if not new:
                 return False
-            p['requests'] = _ls(p.get('requests')) + [{'at': util.now().astimezone().strftime('%Y-%m-%dT%H:%M:%S'), 'run': run, 'mrs': new, 'note': note}]
+            p['requests'] = _ls(p.get('requests')) + [{'at': paths.kit_stamp(), 'run': run, 'mrs': new, 'note': note}]
         _pend_edit(pf, once)
         if not json_:
             print(f"requested a deploy for {', '.join(new)} ({run})" if new else f"already requested: {', '.join(mrs)} ({run}); nothing written")
@@ -147,8 +146,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         known = _uniq([d.get('target') for r in config.repos() for d in _ls(r.get('deploys')) if d.get('target')])
         odd = [e for e in envs if e not in known]
         if not envs:
-            print("usage: deploy record -Env <target>[,<target>..] [-Mrs ..] [-By ..] [-Note ..] · an env-option change: -Env <env> -Decision <its deploy word> -Note '<option=value>'")
-            return 2
+            cli.stop("usage: deploy record -Env <target>[,<target>..] [-Mrs ..] [-By ..] [-Note ..] · an env-option change: -Env <env> -Decision <its deploy word> -Note '<option=value>'")
         if odd and decision:   # an env-option change (no repos[].deploys row): recorded against its own deploy word, which it spends (2026-12-08: dec-set-website-6)
             return _record_env_change(odd, envs, decision, by, note)
         if odd:
@@ -350,7 +348,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         status = ('UNKNOWN' if why and not batch else 'NOTHING' if not batch else 'DEPLOYING' if running else 'READY' if trigger != 'ask'
                   else 'WAIT' if nxt and util.now() < nxt else 'ASK')
         out_plan.append({'target': t, 'status': status, 'trigger': trigger, 'last': _hhmm_s(last), 'lastSource': src, 'windowHours': h, 'windowScope': win_scope,
-                         'nextAllowed': _hhmm_s(nxt), 'mrs': batch, 'why': why, 'pending': [f"{q.get('run')} {q.get('at')}" for q in pend]})
+                         'nextAllowed': _hhmm_s(nxt), 'mrs': batch, 'why': why, 'pending': [f"{q.get('run')} {_hhmm_s(util.parse_at(q.get('at')))}" for q in pend]})
     for m, (tb, srcs) in off_line.items():
         print(f"deploy plan: {m} merged into {tb}, not on {' / '.join(srcs)}: no deploy ask", file=sys.stderr)
     if not fx:

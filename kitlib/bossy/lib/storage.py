@@ -4,12 +4,12 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-645 storage · L648-704 verb · L707-837 orphans · L840-893 starts · L896-1070 logs
+Sections: L22-36 helpers · L39-645 storage · L648-694 verb · L697-827 orphans · L830-883 starts · L886-1060 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
 
-from _kit import config, fmt, jsonio, locks, log, os_, params, paths, proc
+from _kit import cli, config, fmt, jsonio, locks, log, os_, params, paths, proc
 from _kit.clock import stored as stamp
 from _kit.leases import beat_minutes
 from bossy.lib import util
@@ -646,16 +646,6 @@ def storage_round():
 
 
 # ---- verb: `bossy.py storage` disk health & cleanup CLI command
-def _since(s):
-    mm = re.fullmatch(r'(\d+)([mhd]?)', s or '')
-    if mm:
-        return util.now().astimezone().replace(tzinfo=None) - datetime.timedelta(minutes=int(mm[1]) * {'m': 1, 'h': 60}.get(mm[2], 1440))
-    t = util.parse_at(s)
-    if not t:
-        raise ValueError(f'Cannot convert value "{s}" to type "System.DateTime".')
-    return t.astimezone().replace(tzinfo=None)
-
-
 def storage(*, drive='', since='24h', folders: bool = False, scan: bool = False):
     """bossy.py storage: per-drive samples and events (default), -Folders: the tracked folders' growth, -Scan: scan now."""
     names = [drive] if drive else [d['name'] for d in drives()]
@@ -663,7 +653,7 @@ def storage(*, drive='', since='24h', folders: bool = False, scan: bool = False)
         for d in names:
             print(storage_scan(d))
         return 0
-    frm = _since(since)
+    frm = cli.since(since or '24h').astimezone().replace(tzinfo=None)
     t0 = int(frm.timestamp())
     for d in names:
         if folders:

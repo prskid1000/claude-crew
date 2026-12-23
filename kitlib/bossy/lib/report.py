@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
-Sections: L13-181 report · L184-300 audit"""
+Sections: L13-181 report · L184-297 audit"""
 import re
 import os.path as osp
 
@@ -201,10 +201,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
     cli.machine_level(level, 'log')
     import datetime
     now = util.now()
-    m = re.fullmatch(r'(\d+)([mhd]?)', since or '')
-    frm = now - datetime.timedelta(minutes=int(m[1]) * {'m': 1, 'h': 60}.get(m[2], 1440)) if m else util.parse_at(since) if since else None
-    if since and not frm:
-        cli.stop(f'usage: bossy.py audit -Since <n>m|<n>h|<n>d|<date>; got {since!r}', 2)
+    frm = cli.since(since, now)
     names, agents, wf, j = [], [], None, None
     if run:   # kit run name or workflow run id
         self_ = [x for x in util.read_json_files(paths.kit_path('launches'), 'self-*.json')

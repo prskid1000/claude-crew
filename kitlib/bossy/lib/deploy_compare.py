@@ -7,11 +7,11 @@ Each commit -> its MR (the message's ref, else mr.list merge / squash / head sha
 else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploy_intest.mark_in_test imports reached_mrs (intest -Env).
 Outputs: counts + a people table; sidecar <runtime>/deploys/compare-<slug>.json (-Json: that JSON on stdout). Read-only on repos, host and tracker.
 Exit codes: 0 ok · 1 a checkout, ref or git call failed · 2 usage.
-Sections: L20-89 dates and git · L92-170 links · L173-272 compare and env · L275-388 report and verb"""
+Sections: L20-86 dates and git · L89-166 links · L169-268 compare and env · L271-382 report and verb"""
 import datetime, json, os.path as osp, re, time
 from concurrent.futures import ThreadPoolExecutor
 
-from _kit import clock, config, host, jsonio, paths, proc, tracker
+from _kit import cli, clock, config, host, jsonio, paths, proc, tracker
 from bossy.lib import util
 
 UTC = datetime.timezone.utc
@@ -26,17 +26,14 @@ SRC_MSG = (r"^Merge branch '(?P<src>[^']+)'(?: of \S+)?(?: into '?(?P<dst>[^'\s]
 
 
 def when(s, end=False):
-    """-Since / -Until: 'YYYY-MM-DD' (a local day; end: its last second), an ISO time, or 'Nd' / 'Nh' back from now; '' -> None; bad text: ValueError."""
+    """-Since / -Until as clock.since; end: a day's last second; '' -> None; bad text: ValueError."""
     s = str(s or '').strip()
     if not s:
         return None
-    m = re.fullmatch(r'(\d+)([dh])', s)
-    if m:
-        return util.now() - datetime.timedelta(**{'days' if m[2] == 'd' else 'hours': int(m[1])})
-    d = datetime.datetime.fromisoformat(s.replace('Z', '+00:00'))
+    d = clock.since(s, util.now())
     if end and re.fullmatch(r'\d{4}-\d\d-\d\d', s):
         d += datetime.timedelta(days=1, seconds=-1)
-    return (d if d.tzinfo else d.astimezone()).astimezone(UTC)
+    return d.astimezone(UTC)
 
 
 def _at(v):
@@ -146,11 +143,10 @@ def _who(v):
 
 def link_tasks(rn, of, det, cs, deadline, statuses=True):
     """{iid: [task ids]}, {sha: [task ids]} for commits without an MR, {task: status} (statuses off: {}): track records first, else tracker.branchRx."""
-    from bossy.lib import deploys
     rev = {}
     for tid, t in ((jsonio.read_tracking() or {}).get('tasks') or {}).items():
         for m in ((t or {}).get('mrs') or []) + ((t or {}).get('routedMrs') or []):
-            rev.setdefault(deploys.canon_mr(util.mr_ref(m)), []).append(tid)
+            rev.setdefault(util.mr_ref(m), []).append(tid)
     rx = tracker.task_tag_rx()
 
     def tags(txt):
@@ -352,11 +348,9 @@ def compare(repo=(), a='', b='', envs=(), since='', until='', days=14, json_=Fal
     try:
         s, u = when(since), when(until, end=True)
     except ValueError as e:
-        print(f'usage: deploy compare: bad -Since / -Until ({e}): YYYY-MM-DD, an ISO time or Nd / Nh')
-        return 2
+        cli.stop(f'deploy compare, -Since / -Until: {e}')
     if not envs and not (repo and a and b):
-        print('usage: deploy compare -Repo <name> -From <a> -To <b> [-Since <date|Nd>] [-Until <date>] [-Json] · deploy compare -Env <target>[,..] [-Since] [-Until] [-Days 14] [-Json]')
-        return 2
+        cli.stop('usage: deploy compare -Repo <name> -From <a> -To <b> [-Since <date|Nd>] [-Until <date>] [-Json] · deploy compare -Env <target>[,..] [-Since] [-Until] [-Days 14] [-Json]')
     end, reps = time.time() + util.fparam('deploy.planTimeoutSec'), []
     try:
         if envs:
@@ -367,7 +361,7 @@ def compare(repo=(), a='', b='', envs=(), since='', until='', days=14, json_=Fal
             reps = [env_repo(rp, dep, s or util.now() - datetime.timedelta(days=days), u, end) for rp, dep in rows]
         else:
             for name in repo:
-                rp = next((r for r in config.repos() if name in [r.get('name')] + list(r.get('aliases') or [])), None)
+                rp = config.repo_row(name)
                 if not rp or not osp.isdir(str(rp.get('checkout') or '')):
                     print(f'deploy compare: repo {name} has no checkout on disk (repos[].checkout)')
                     return 1

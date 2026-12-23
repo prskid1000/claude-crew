@@ -6,10 +6,10 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-162 helpers · L165-446 merge · L449-548 mr · L551-654 pick · L657-703 resume"""
+Sections: L19-180 helpers · L183-456 merge · L459-558 mr · L561-654 pick · L657-703 resume"""
 import glob, os.path as osp, re, time
 
-from _kit import config, host as khost, jsonio, log, markdown, paths
+from _kit import cli, config, host as khost, jsonio, log, markdown, paths
 from bossy.lib import util
 
 # detailed_merge_status while the host still computes mergeability (GitLab, GitHub 'unknown', Azure 'queued' / 'notSet')
@@ -33,14 +33,32 @@ def decision_pin(id_):
     return process_gates.deploy_word_pin(d)
 
 
-def deploy_word(decision, env, agent='', use=False):
-    """'' when a person's word covers <env> (no -Decision: the standing deploy.triggers auto word, as deploy run), else why not (dec-kit-ask)."""
+def pin_refusal(decision, mrs, sources=None):
+    """(the word's pin, why it does not allow these MRs: '' = it does); one text for run, merge, pick and schedule. sources: a pick MR -> its source MRs."""
+    try:
+        pin = decision_pin(decision) or {}
+    except (ValueError, NotImplementedError) as e:
+        return {}, str(e)
+    from crafty.lib import process_gates
+    out = [str(m) for m in mrs if m and pin and not all(process_gates.deploy_pin_covers(pin, str(s)) for s in (sources or {}).get(m) or [m])]
+    if out:
+        its = [x for x in [pin.get('commit'), *(pin.get('mrs') or []), *(f'not {x}' for x in pin.get('not') or [])] if x]
+        return pin, f"word {decision} does not cover {', '.join(out)} (its pin: {', '.join(its)})"
+    if pin.get('pinned') and not pin.get('commit') and not mrs:
+        return pin, f"word {decision} is pinned to MRs ({', '.join(pin.get('mrs') or [])}); pass -Mrs <the refs it covers>"
+    return pin, ''
+
+
+def deploy_word(env, decision, agent='', use=False):
+    """(decide check's WORD line, '') when a person's word covers <env> (no -Decision: the standing deploy.triggers auto word; a recorded no
+    still wins), else ('', why not); one text for run, merge and pick (dec-kit-ask)."""
     from bossy.lib import deploy_supervise
+    no = f"no person's deploy word for {env} (decide record -Gate deploy -Item {env}, then -Decision <id>)"
     if not decision and not deploy_supervise.auto_word(env):
-        return f'no -Decision and no deploy.triggers auto word for {env}'
-    a = ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', env]
-    wd = ' '.join(util.kit_cmd('orch', a + (['-Use', '-Agent', agent] if use and decision and agent else [])).out.split())
-    return '' if wd.startswith('WORD ') else (wd or f'decide check printed nothing for {env}')
+        return '', no
+    a = ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', env] + (['-Agent', agent] if agent else [])
+    wd = ' '.join(util.kit_cmd('orch', a + (['-Use'] if use and agent else [])).out.split())
+    return (wd, '') if wd.startswith('WORD ') else ('', f"{no}: {wd or 'decide check printed nothing'}")
 
 
 def subject(dep, from_, to, env):
@@ -253,10 +271,9 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         src = pin
         print(f'pinned: {pin[:8]} of {from_}')
     # a pinned word deploys only its pin (owner 2026-11-25): a commit at or before its commit, only its MRs
-    try:
-        wp = decision_pin(decision) or {}
-    except (ValueError, NotImplementedError) as e:
-        print(f'REFUSED deploy merge: {e}; nothing merged')
+    wp, why = pin_refusal(decision, mrs, picks)   # a pick MR: the word covers its source MRs
+    if why:
+        print(f'REFUSED deploy merge: {why}; nothing merged')
         return 1
     if wp.get('commit'):
         wc = _rev(repo, wp['commit'])
@@ -267,20 +284,13 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         if bad:
             print(f"REFUSED deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else '; pass -Commit <it or an older commit>'}; nothing merged")
             return 1
-    from crafty.lib import process_gates
-    covers = process_gates.deploy_pin_covers if wp else None
-    wo = [m for m in mrs if wp and not all(covers(wp, s) for s in (picks or {}).get(m) or [m])]   # a pick MR: the word covers its source MRs
-    if wp.get('pinned') and not wp.get('commit') and (not pin or not mrs):
-        print(f"REFUSED deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Mrs and -Commit (the newest commit they need); nothing merged")
-        return 1
-    if wo:
-        pinned = list(wp.get('mrs') or []) + [f'not {x}' for x in wp.get('not') or []]
-        print(f"REFUSED deploy merge: word {decision} does not cover {', '.join(wo)} (its pin: {', '.join(pinned)}); nothing merged")
+    if wp.get('pinned') and not wp.get('commit') and not pin:
+        print(f"REFUSED deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Commit (the newest commit they need); nothing merged")
         return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
     w_env = str(dep.get('target') or to)
-    if wd := deploy_word(decision, w_env, agent, use=True):
-        print(f"REFUSED deploy merge -To {w_env}: no person's deploy word to use ({wd}); nothing merged")
+    if why := deploy_word(w_env, decision, agent, use=bool(decision))[1]:
+        print(f'REFUSED deploy merge -To {w_env}: {why}; nothing merged')
         return 1
     if direct:
         dmm, dmm_text = _dmm(dep)
@@ -565,8 +575,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     <prefix><env>-pick-<iids>, the MR into the deploy branch opened (or resumed), then merged by deploy_merge's cherry-pick path."""
     refs = [util.mr_ref(m) for m in config.split_list(mrs or [])]
     if not refs:
-        print('usage: deploy pick -Repo <checkout> -To <env> -Mrs <main-line MR refs> [-Branch <row branch>] [-Decision <id> -Agent <you>]')
-        return 2
+        cli.stop('usage: deploy pick -Repo <checkout> -To <env> -Mrs <main-line MR refs> [-Branch <row branch>] [-Decision <id> -Agent <you>]')
     t = _target(repo, to, branch, from_, 'deploy pick')
     if isinstance(t, int):
         return t
@@ -575,18 +584,9 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     if dep.get('tag') or tb == from_:
         print(f"REFUSED deploy pick: -To {to} {'deploys by tag' if dep.get('tag') else 'deploys from ' + from_ + ' itself'}: no deploy branch to pick onto; nothing picked")
         return 1
-    try:   # fail before any push; deploy_merge checks and uses the word
-        wp = decision_pin(decision) or {}
-    except (ValueError, NotImplementedError) as e:
-        print(f'REFUSED deploy pick: {e}; nothing picked')
-        return 1
-    from crafty.lib import process_gates
-    wo = [m for m in refs if wp and not process_gates.deploy_pin_covers(wp, m)]
-    if wo:
-        print(f"REFUSED deploy pick: word {decision} does not cover {', '.join(wo)}; nothing picked")
-        return 1
-    if wd := deploy_word(decision, env_name):   # checked here, used by deploy_merge
-        print(f"REFUSED deploy pick -To {env_name}: no person's deploy word to use ({wd}); nothing picked")
+    wp, why = pin_refusal(decision, refs)
+    if why := why or deploy_word(env_name, decision, agent)[1]:   # before any push; deploy_merge checks again and uses the word
+        print(f'REFUSED deploy pick -To {env_name}: {why}; nothing picked')
         return 1
     if not _ok(util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)):
         print(f'fetch origin {from_} {tb} FAILED (offline or wrong -To): nothing picked')

@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-245 rows · L248-534 record · L537-638 ledger · L641-864 summaries · L867-1104 context flags ·
-  L1107-1247 waste
+Sections: L24-51 context · L54-245 rows · L248-534 record · L537-638 ledger · L641-859 summaries · L862-1099 context flags ·
+  L1102-1242 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -801,12 +801,7 @@ def usage(*, context: bool = False, ledger: bool = False, agent='', run='', type
     if not context or (ledger and (agent or run)):
         cli.stop('usage: bossy.py usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh] | -Context -Ledger [-Type <role>] [-Since 24h] [-Json]', 2)
     since = since or ('24h' if ledger else '7d')
-    if re.fullmatch(r'\d+', since):
-        since = f'{since}d'
-    m = re.fullmatch(r'(\d+)([mhd])', since)
-    if not m:
-        cli.stop(f"usage -Context: -Since '{since}': <n>m, <n>h or <n>d", 2)
-    cut = clock.now() - datetime.timedelta(minutes=float(m.group(1)) * {'m': 1, 'h': 60, 'd': 1440}[m.group(2)])
+    cut = cli.since(since)
     if ledger:
         return show_ledger(cut, clock.now(), type_, json_)
     u = get_usage(seconds=fparam('usage.passSec')) if refresh else read_usage_result()

@@ -66,17 +66,7 @@ def qa_run_start(run):
         return util.parse_at(f"{m.group(1)}T{m.group(2) or '00'}:{m.group(3) or '00'}:{m.group(4) or '00'}")
 
 
-def canon_mr(m):
-    """Get-CanonMr: <alias>!<iid> -> <repo name>!<iid>."""
-    mm = re.match(r'^(?P<r>[\w.-]+)!(?P<i>\d+)$', str(m or ''))
-    if not mm:
-        return m
-    rp = next((r for r in config.repos() if r.get('name') == mm['r'] or mm['r'] in _ls(r.get('aliases'))), None)
-    return f"{rp['name']}!{mm['i']}" if rp else m
-
-
-def _c(m):
-    return canon_mr(util.mr_ref(m))
+canon_mr, _c = util.canon_mr, util.mr_ref
 
 
 def _repo_of(m):
@@ -302,34 +292,30 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
     if action in ('schedule', 'watch'):
         from bossy.lib import deploy_schedule as ds
         if not envs:
-            print('usage: deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json] · deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed|skipped,..] [-Note <why skipped>] [-WaitMinutes]')
-            return 2
+            cli.stop('usage: deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json] · deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed|skipped,..] [-Note <why skipped>] [-WaitMinutes]')
         if action == 'schedule':
             return ds.schedule(envs, mrs_l, config.split_list(repo or []), config.split_list(after or []), config.split_list(strict or []), mode, decision, json_)
         return ds.watch(envs, config.split_list(started or []), config.split_list(finished or []),
                         wait_minutes if wait_minutes is not None else util.fparam('deploy.pipelineWaitMinutes'), json_, note)
     if action == 'restart':
         if not envs:
-            print('usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes <deploy.restartWaitMinutes>] [-Ungated] [-Agent <ids>]')
-            return 2
+            cli.stop('usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes <deploy.restartWaitMinutes>] [-Ungated] [-Agent <ids>]')
         return deploy_restart(envs, service, wait_minutes, recheck_seconds, ungated, agent)
     if action == 'merge':
         if not repo_s or not to:
-            raise RuntimeError(f"deploy merge: -{'Repo' if not repo_s else 'To'} missing. Usage: bossy.py deploy merge -Repo <checkout> -To <env|deploy branch> [-Branch <its row's branch>] [-From <branch>] [-Commit <sha>] -Mr [-Mrs <refs>] [-Decision <id> -Agent <you>] [-ProseOk '<why>'] (tag deploys: -Push)")
+            cli.stop(f"deploy merge: -{'Repo' if not repo_s else 'To'} missing. Usage: bossy.py deploy merge -Repo <checkout> -To <env|deploy branch> [-Branch <its row's branch>] [-From <branch>] [-Commit <sha>] -Mr [-Mrs <refs>] [-Decision <id> -Agent <you>] [-ProseOk '<why>'] (tag deploys: -Push)")
         from bossy.lib.deploy_merge import deploy_merge
         return deploy_merge(repo=repo_s, to=to, branch=branch, from_=from_, commit=commit, check=check, push=push, mr=mr, mrs=mrs or [], decision=decision,
                             wait_minutes=wait_minutes, history=history, agent=agent, prose_ok=prose_ok)
     if action == 'pick':
         if not repo_s or not to:
-            print('usage: deploy pick -Repo <checkout> -To <env> -Mrs <main-line MR refs> [-Branch <row branch>] [-From <branch>] [-Decision <id> -Agent <you>]')
-            return 2
+            cli.stop('usage: deploy pick -Repo <checkout> -To <env> -Mrs <main-line MR refs> [-Branch <row branch>] [-From <branch>] [-Decision <id> -Agent <you>]')
         from bossy.lib.deploy_merge import deploy_pick
         return deploy_pick(repo=repo_s, to=to, mrs=mrs_l, branch=branch, from_=from_, decision=decision, agent=agent,
                            wait_minutes=wait_minutes)
     if action == 'run':
         if not to:
-            print('usage: deploy run -To <target> [-Repo <name>] [-Mrs <refs>] [-Decision <id> -Agent <you>]')
-            return 2
+            cli.stop('usage: deploy run -To <target> [-Repo <name>] [-Mrs <refs>] [-Decision <id> -Agent <you>]')
         return deploy_run(to, repo_s, mrs_l, decision, agent)
     if action == 'compare':
         from bossy.lib import deploy_compare
@@ -394,30 +380,15 @@ def _claim_run(rf, d, me):
 
 def deploy_run(to, repo, mrs, decision, agent):
     """Execute one scheduled deploy run entry."""
-    from bossy.lib.deploy_supervise import auto_word
     rows = [(r, d) for r in config.repos() if not repo or r.get('name') == repo for d in _ls(r.get('deploys')) if str(d.get('target')) == to]
     if not rows:
-        print(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
-        return 2
-    word, chk = '', ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', to]
-    if decision or auto_word(to):   # checked here, used only once a target's deploy starts; no id: the standing auto word (a recorded no still wins)
-        r = util.kit_cmd('orch', chk + (['-Agent', agent] if agent else []))
-        word = ' '.join(r.out.split('\n'))
-    if not word.startswith('WORD '):
-        print(f"REFUSED deploy run -To {to}: no person's deploy word (decide record -Gate deploy -Item {to}, then -Decision <id>){f': {word}' if word else ''}")
-        return 1
-    from bossy.lib.deploy_merge import decision_pin
-    try:
-        pin = decision_pin(decision) or {}
-    except ValueError as e:
-        print(f'REFUSED deploy run -To {to}: {e}')
-        return 1
-    from crafty.lib import process_gates
-    covers = process_gates.deploy_pin_covers
-    out_ = [m for m in mrs if m and not covers(pin, str(m))]
-    if pin.get('commit') or out_ or (pin.get('pinned') and not mrs):
-        why = f"at {pin['commit']}: deploy merge -Commit" if pin.get('commit') else f"not {', '.join(out_)}" if out_ else 'pass -Mrs <the refs it covers>'
-        print(f'REFUSED deploy run -To {to}: word {decision} is pinned ({why})')
+        cli.stop(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
+    from bossy.lib.deploy_merge import deploy_word, pin_refusal
+    word, why = deploy_word(to, decision, agent)   # checked here, used only once a target's deploy starts
+    pin, off = pin_refusal(decision, mrs) if not why else ({}, '')
+    why = why or off or (f"word {decision} is pinned at {pin['commit']}; use deploy merge -Commit" if pin.get('commit') else '')
+    if why:
+        print(f'REFUSED deploy run -To {to}: {why}; nothing started')
         return 1
     from pokey.lib import deployed
     failed = 0
@@ -428,7 +399,7 @@ def deploy_run(to, repo, mrs, decision, agent):
         if not has and not cmd_deploy:
             print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({deployed.run_deploy_kind(d, 'plan')}), then deploy record -Env {to}")
             continue
-        rf, t0 = run_files(to, str(r.get('name')))[0], util.now().astimezone().isoformat()
+        rf, t0 = run_files(to, str(r.get('name')))[0], paths.kit_stamp()
         why = _claim_run(rf, d, {'word': word.split()[1], 'target': to, 'repo': str(r.get('name')), 'commit': str(deployed._head(r, d) or ''), 'mrs': mrs, 'agent': agent,
                                  'at': t0, 'kind': kd, 'pid': os.getpid(), 'start': proc.pid_start(os.getpid())})
         if why:
@@ -448,7 +419,7 @@ def deploy_run(to, repo, mrs, decision, agent):
         failed += not o.get('id')
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
         if o.get('id') and o.get('id') != 'manual' and agent:   # manual: only waits for a person
-            util.kit_cmd('orch', chk + ['-Use', '-Agent', agent])
+            deploy_word(to, decision, agent, use=True)
         if o.get('merged'):   # its branch pipeline deploys: watch confirms the commit live
             print(f"Next: bossy.py deploy watch -Env {to} -Started {r.get('name')}=<merge sha>")
         elif o.get('id') != 'manual':   # no CI run to poll: the schedule item takes this run's own clock

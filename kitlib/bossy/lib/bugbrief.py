@@ -4,7 +4,7 @@ debate on a trigger; the TURNS debate start prints). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-216 bugbrief · L219-346 debate"""
+Sections: L16-212 bugbrief · L215-342 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -14,10 +14,6 @@ from bossy.lib import util
 
 
 # ---- bugbrief: bug-fix brief + /buildy args
-def _repo_of(repos, r):
-    return next((x for x in repos if x and (x.get('name') == r or r in (x.get('aliases') or []))), None)
-
-
 def _area_paths(orig):
     """The fix's area globs: each folder the task's and its parent's MRs changed (`<dir>/**`) and its `/test/` twin of a `/main/` folder
     (the fix adds its case to the feature's test); none: precheck borrowed another brief's area (SCOPE NO-WORD)."""
@@ -127,11 +123,11 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     ids_all = [x.get('id') for x in checks]
     unk = [k for k in list(skip_why) + only_l if k not in ids_all]
     if unk:
-        raise RuntimeError(f"bugbrief: no check {', '.join(unk)} on {task}")
+        cli.stop(f"bugbrief: no check {', '.join(unk)} on {task}")
     not_here = [x for x in checks if x.get('id') in skip_why or (only_l and x.get('id') not in only_l)]
     checks = [x for x in checks if x not in not_here]
     if not checks:
-        raise RuntimeError(f'bugbrief: -Only / -Skip leave no check of {task}')
+        cli.stop(f'bugbrief: -Only / -Skip leave no check of {task}')
 
     from bossy.lib.track import task_mr_branches
     specs = [s for s in re.split(r'\s*,\s*', ','.join(repos or [])) if s]
@@ -141,7 +137,7 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         orig = []
 
     def rname(r):
-        x = _repo_of(cfg_repos, r)
+        x = config.repo_row(r)
         return x.get('name') if x else None
     for o in orig:   # the original ask's repos join unless named
         rn = rname(o['repo'])
@@ -152,14 +148,14 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         if specs:
             print(f"bugbrief: no -Repos and no MR on {task} or its parent: using {', '.join(specs)} (-Repos narrows it)", file=sys.stderr)
     if not specs:
-        raise RuntimeError(f'no -Repos, no MR on {task} or its parent and no repos in kit.local.json: -Repos <repo>[@<branch>],...')
+        cli.stop(f'bugbrief: no -Repos, no MR on {task} or its parent and no repos in kit.local.json: -Repos <repo>[@<branch>],...')
     orig_mrs = [f"{o['ref']} -> `{o['branch']}`" for o in orig]
     rows = []
     for spec in specs:
         r, _, branch = spec.partition('@')
-        repo = _repo_of(cfg_repos, r)
+        repo = config.repo_row(r)
         if not repo:
-            raise RuntimeError(f"unknown repo '{r}' (kit.local.json repos: {', '.join(str(x.get('name')) for x in cfg_repos)})")
+            cli.stop(f"bugbrief: unknown repo '{r}' (kit.local.json repos: {', '.join(str(x.get('name')) for x in cfg_repos)})")
         tgt, lf = repo.get('target') or '', repo.get('linkFrom') or ''   # must not borrow the default's linked deps
         deps = (f'a checkout on `{branch}` (not `{lf}`, which is on `{tgt}`; crafty.py wt warns on a mismatch)' if branch and branch != tgt
                 else f'`{lf}` (-LinkFrom)' if lf else 'main checkout')
