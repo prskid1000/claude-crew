@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L6-244 docs · L247-598 publish · L601-934 testing-doc quality (owner 2026-12-10)
+# Sections: L6-244 docs · L247-584 publish · L587-920 testing-doc quality (owner 2026-12-10)
 
 # ---- docs: make_doc / make_evidence -> ADAPTERS['report'][reports.type]
 _q = lambda s: subprocess.list2cmdline([str(s)]) if os.name == 'nt' else __import__('shlex').quote(str(s))
@@ -299,23 +299,9 @@ def _at_time(step):
 def local_pass(task):
     """Newest `crafty.py checkpoint -Step loop -Item <task>` evidence of any agent: (True|False|None, evidence), the step in .last;
     an item sharing a tracked MR with the task counts (retro 1124)."""
-    last, tr = None, read_tracking().get('tasks') or {}
-    mrs = set((tr.get(task) or {}).get('mrs') or [])
-    ids = {task} | {t for t, o in tr.items() if mrs & set((o or {}).get('mrs') or [])}
-    for f in glob.glob(os.path.join(kit_path('agents'), '*', 'resume*.json')):   # resume-<run>.json; old resume.json
-        try:
-            with open(f, encoding='utf-8') as fh:
-                steps = json.load(fh).get('steps') or []
-        except (OSError, ValueError):
-            continue
-        for s in steps:
-            if str(s.get('step', '')).lower() == 'loop' and ids & set(re.split(r'[\s,;]+', str(s.get('item', '')))) and (not last or _at_time(s) >= _at_time(last)):
-                last = s
-    local_pass.last = last
-    if not last:
-        return None, ''
-    ev = str(last.get('evidence', ''))
-    return bool(re.search(r'\bPASS\b', ev) and not re.search(r'\b(FAIL|BLOCKED)\b', ev)), ev
+    from crafty.lib.checkpoint import loop_passed, newest_loop
+    local_pass.last = last = newest_loop(task, read_tracking().get('tasks') or {}, kit_path('agents'))
+    return (loop_passed(last), str(last.get('evidence', ''))) if last else (None, '')
 
 
 def loop_gate(where, ev=''):

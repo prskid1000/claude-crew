@@ -28,6 +28,21 @@ def test_area_state_merged_open_unknown_and_done(kit_env, monkeypatch):
         r = recover.area_state(ag)
         return r['state'], r['skip'], [(i['state'], i['done']) for i in r['items']]
     assert state() == ('open', ['build'], [('merged', ['build', 'review', 'ci', 'merge', 'tracker']), ('open', ['build'])])
+    from _kit import jsonio, paths   # the open item's local loop: what a checkpoint recorded for the code the MR holds, never a guess
+    from crafty.lib import checkpoint
+    f = paths.kit_path('agents', create=True) + '/devy-a/resume-r1.json'
+
+    def loop(**row):
+        monkeypatch.setattr(recover, '_ONCE', {})
+        if row:
+            jsonio.write_atomic(f, jsonio.dumps({'steps': [{'step': 'loop', 'item': 'def67890', 'at': '2026-12-04T10:00:00Z', **row}]}))
+        return recover.area_state(ag)['loop']
+    assert loop() == {'status': 'NONE', 'evidence': 'def67890 logout: no local loop recorded'}
+    mrs['g/api!2']['sha'] = 'aaaaaaa1111'
+    for ev, head, want in (('round 2 PASS', 'aaaaaaa', 'PASS'), ('round 2 FAIL', 'aaaaaaa', 'FAIL'), ('round 2 PASS', 'bbbbbbb', 'NONE'), ('round 2 PASS', '', 'NONE'),
+                           ('round 2 FAIL', 'bbbbbbb', 'NONE'), ('PASS owner word: skip it', 'bbbbbbb', 'PASS'), ('BLOCKED env', 'aaaaaaa', 'NONE')):
+        assert loop(evidence=ev, head=head)['status'] == want, (ev, head)
+    assert checkpoint.newest_loop('abc12345', {'abc12345': {'mrs': ['web!1']}, 'def67890': {'mrs': ['web!1']}}) and not checkpoint.newest_loop('abc12345', {})   # a shared MR counts
     status['def67890'] = 'in test'   # tested on a deployed env: every dev step done
     got = state()
     assert got[0] == 'merged' and got[2][1] == ('done', recover._STEPS)

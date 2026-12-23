@@ -133,7 +133,7 @@ async function localLoop(a, r, retries, stage) {
  const failing = () => ltOf(r).status === 'FAIL' && holdsMerge(r.localTest)
  if (retries && cnt(r.mrs) && (r.localTest || { status: 'NONE' }).status === 'NONE' && await mergeHeld({ status: 'NONE', ...r.localTest }, a, r)) {
   if (!(await gate(stage))) return halt(r)
-  await go('reported done with no local loop - local round before review', 'You reported done without the local test loop (localTest NONE). Run it now on the local env: every goal, then report localTest.', 'local', 'Local loop round')
+  await go(`${r.resumed ? 'resumed, local loop not proven' : 'reported done with no local loop'} - local round before review`, `${r.resumed ? `RESUMED: the local test loop of this code is ${ltOf(r).env}.` : 'You reported done without the local test loop (localTest NONE).'} Run it now on the local env: every goal, then report localTest.`, 'local', 'Local loop round')
  }
  for (let i = 0; i < retries && failing(); i++) {
   if (!(await gate(stage))) return halt(r)

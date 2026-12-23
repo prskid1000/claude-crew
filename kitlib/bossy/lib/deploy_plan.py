@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-486 plan"""
+Sections: L18-496 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -11,7 +11,7 @@ from _kit import config, host, jsonio, locks, log, markdown, params, paths, proc
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 from bossy.lib.deploys import (Child, _c, _hhmm_s, _ls, _mem, _nt, _repo_of, _rows, canon_mr, deployed_by_ancestry, mr_deploy_targets, mr_target_branch,
-                               mr_tb_memo, no_test_rx)
+                               mr_tb_memo, no_test_rx, run_alive, run_files)
 from bossy.lib.deploy_supervise import deploy_word_kind
 
 
@@ -43,16 +43,14 @@ def _pend_edit(pf, change):
     with locks.locked(pf):
         p = jsonio.read_json(pf) if osp.exists(pf) else None
         p = p if isinstance(p, dict) else {'requests': []}
-        change(p)
+        if change(p) is False:   # nothing new: no write
+            return
         jsonio.write_atomic(pf, json.dumps(p, indent=2, ensure_ascii=False))
 
 
 def deploy_running(to):
     """Return True if a deploy pipeline/marker for target is actively running."""
-    j = jsonio.read_json(osp.join(paths.kit_path('deploys'), f'running-{paths.slug(to)}.json'))
-    if not isinstance(j, dict) or not j.get('pid'):
-        return False
-    return bool(proc.pid_alive(int(j['pid']), j.get('start')))
+    return any(run_alive(jsonio.read_json(f)) for f in run_files(to))
 
 
 def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None):
@@ -128,9 +126,17 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             if json_:
                 print(json.dumps([{'trigger': 'none', 'mrs': [], 'devEnv': no_dep}], separators=(',', ':')))
             return
-        _pend_edit(pf, lambda p: p.__setitem__('requests', _ls(p.get('requests')) + [{'at': util.now().astimezone().strftime('%Y-%m-%dT%H:%M:%S'), 'run': run, 'mrs': mrs, 'note': note}]))
+        new = []
+
+        def once(p):   # a run asked again (a resumed one): only its MRs not pending yet
+            have = [_c(m) for q in _ls(p.get('requests')) if q.get('run') == run for m in _ls(q.get('mrs'))]
+            new.extend(m for m in mrs if _c(m) not in have)
+            if not new:
+                return False
+            p['requests'] = _ls(p.get('requests')) + [{'at': util.now().astimezone().strftime('%Y-%m-%dT%H:%M:%S'), 'run': run, 'mrs': new, 'note': note}]
+        _pend_edit(pf, once)
         if not json_:
-            print(f"requested a deploy for {', '.join(mrs)} ({run})")
+            print(f"requested a deploy for {', '.join(new)} ({run})" if new else f"already requested: {', '.join(mrs)} ({run}); nothing written")
         if quiet:
             if json_:
                 trigs = {config.deploy_trigger(d.get('target')) for m in mrs for r in config.repos() if r.get('name') == _repo_of(m) for d in _ls(r.get('deploys'))}
@@ -153,6 +159,10 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         for e in envs:   # no -Mrs: the env's batch = the pending requests this record clears, so intest -Env checks those tasks (opsy 2026-12-10); a guess, never proof of a deploy (mrs)
             em = mrs or [m for m in pend_mrs if e in t_of.get(_repo_of(m), [])]
             log.write_log('deploy-log', 'record', {'target': e, 'mrs': mrs, 'batch': [] if mrs else em, 'by': by, 'note': note})
+            for f in [f for n in {_repo_of(_c(m)) for m in mrs} if n for f in run_files(e, n)] if mrs else run_files(e):   # a cut deploy run of a recorded row is settled
+                if not run_alive(jsonio.read_json(f)):
+                    with contextlib.suppress(OSError):
+                        os.remove(f)
             if em and not mrs:
                 print(f"deploy record {e}: no -Mrs: its {len(em)} requested MR(s) recorded as the batch ({', '.join(em)})")
         params.add_trigger('deploy')

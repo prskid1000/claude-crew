@@ -231,6 +231,80 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)
 
 
+def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys):
+    """deploy run: the intent (word, target, commit) is on disk before the start and gone at the end; a live run or a cut one that went out,
+    or may have, refuses a second start; deploy request: a run's MRs are stored once."""
+    from types import SimpleNamespace as NS
+    import pytest
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_plan, deploys
+    from pokey.lib import deployed
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-x', 'command': {'deploy': 'x'}}]}, {'name': 'web', 'deploys': [{'target': 'env-x', 'command': {'deploy': 'x'}}]}]})
+    word, says, starts, uses = ['dec-1'], {}, [], []
+    rf = deploys.run_files('env-x', 'svc')[0]
+
+    def kind(d, verb, a=None):
+        if verb == 'deploy':
+            starts.append(jsonio.read_json(deploys.run_files('env-x', a['repo']['name'])[0]))
+            if says.get('cut'):
+                raise KeyboardInterrupt
+            return {'id': 'run-1'}
+        return says.get(verb)
+    monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: (uses.append(osp.exists(rf)) if '-Use' in a else None) or NS(out=f'WORD {word[0]} (deploy env-x): "yes"', code=0))
+    monkeypatch.setattr('bossy.lib.deploy_merge.decision_pin', lambda i: {})
+    monkeypatch.setattr(deployed, 'run_deploy_kind', kind)
+    monkeypatch.setattr(deployed, '_head', lambda r, d: 'c0ffee1234')
+    monkeypatch.setattr(deploys.host, 'host_project', lambda r, raw=False: f'g/{r}')
+
+    def go(repo='svc'):
+        n = len(starts)
+        return deploys.deploy_run('env-x', repo, [f'{repo}!4'], word[0], 'opsy-1'), len(starts) - n, capsys.readouterr().out
+    assert go()[:2] == (0, 1) and uses == [True] and not osp.exists(rf)   # the word is used while the intent still stands
+    assert {k: starts[0][k] for k in ('word', 'target', 'repo', 'commit', 'mrs', 'agent')} == {'word': 'dec-1', 'target': 'env-x', 'repo': 'svc', 'commit': 'c0ffee1234', 'mrs': ['svc!4'], 'agent': 'opsy-1'}
+    says['cut'] = True
+    with pytest.raises(KeyboardInterrupt):
+        go()
+    says.pop('cut')
+    left = jsonio.read_json(rf)
+    code, n, o = go()   # its process alive: already running, whatever the word
+    assert (code, n) == (1, 0) and 'already running since' in o and 'word dec-1, agent opsy-1, MRs svc!4' in o and deploy_plan.deploy_running('env-x')
+    assert go('web')[:2] == (0, 1)   # another repo of the same target runs beside it
+    dead = lambda: jsonio.write_atomic(rf, json.dumps({**left, 'pid': 999999999, 'start': 'gone'}))   # noqa: E731
+    t = datetime.datetime.fromisoformat(left['at'])
+    for going, last, why in ((True, None, 'in flight'), (None, None, 'it cannot say'), (False, t, f'last deploy: {deploys._hhmm_s(t)}')):   # a dead process proves nothing: its child may still deploy
+        dead()
+        says.update(isRunning=going, lastDeploy=last and {'at': last, 'source': 'host'})
+        code, n, o = go()
+        assert (code, n) == (1, 0) and why in o, o
+    says.clear()
+    with open(rf, 'wb') as fh:   # a power cut left NULs: unknown, no word starts it until a record settles it
+        fh.write(b'\0' * 200)
+    word[0] = 'dec-2'
+    code, n, o = go()
+    assert (code, n) == (1, 0) and 'unreadable intent file' in o and 'delete that file' in o, o
+    deploy_plan.plan('record', ['env-x'], ['svc!4'], '', '', '', False, None, 14, True, 60)
+    assert not osp.exists(rf)
+    dead()
+    word[0] = 'dec-2'   # a person's new word starts it
+    assert go()[1] == 1
+    word[0] = 'dec-1'
+    dead()
+    deploy_plan.plan('record', ['env-x'], ['web!4'], '', '', '', False, None, 14, True, 60)
+    assert osp.exists(rf)   # another repo's record settles nothing here
+    deploy_plan.plan('record', ['env-x'], ['svc!4'], '', '', '', False, None, 14, True, 60)
+    assert not osp.exists(rf) and go()[1] == 1
+    pf = osp.join(paths.kit_path('deploys'), 'pending.json')
+    ask = lambda *m, run='r1': deploy_plan.plan('request', [], list(m), run, '', '', False, None, 14, True, 60)   # noqa: E731
+    reqs = lambda: [(q['run'], q['mrs']) for q in jsonio.read_json(pf)['requests']]   # noqa: E731
+    ask('svc!4', 'web!4')
+    was = os.stat(pf).st_mtime_ns
+    ask('svc!4', 'web!4')
+    assert reqs() == [('r1', ['svc!4', 'web!4'])] and os.stat(pf).st_mtime_ns == was and 'already requested' in capsys.readouterr().out
+    ask('svc!4', 'svc!5')
+    ask('svc!4', run='r2')
+    assert reqs() == [('r1', ['svc!4', 'web!4']), ('r1', ['svc!5']), ('r2', ['svc!4'])]
+
+
 def test_split_modules_reexport():   # KA8-73b move: old deploys callers reach the intest, plan and supervise names
     import importlib
     import pytest
