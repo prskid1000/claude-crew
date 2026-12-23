@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-443 base tools · L446-766 small reads · L769-1198 check"""
+Sections: L16-54 edits · L57-443 base tools · L446-766 small reads · L769-1206 check"""
 import json, os, re, time
 
 from _kit import adapters, paths
@@ -1142,27 +1142,35 @@ def check_base_tools(a, verb=None):
 
 def _told_cut(n):
     """A pipe step that prints n lines (up to the char cap) and, only when it hid some, how many and how to see them."""
-    return (f"awk '{{c+=length($0)+1}} NR<={n}&&c<={git_cap_chars()}{{print;k=NR}} END{{if(NR>k)print \"kit guard: \"NR-k\" more lines not shown: "
+    return (f"awk '{{c+=length($0)+1}} NR<={n}&&c<={git_cap_chars()}{{print;k=NR}} NR==1&&!k{{print substr($0,1,{git_cap_chars()})\" ...(line cut)\"}} END{{if(NR>k)print \"kit guard: \"NR-k\" more lines not shown: "
             f"a narrower pattern or path, or the same call | sed -n \"k+1\",\"k+{n}\"p\"}}'")
 
 
-_PY_LAST = re.compile(r'''(?:^|[;\n]|&&)[ \t]*(?P<run>python3?(?:[ ]+-X[ ]+utf8)?[ ]+(?:-c[ ]+(?:"(?:[^"\\]|\\.)*"|'[^']*')|"?[\w./:$-]*work/agents/[\w./-]+\.py"?)(?:[ ]+(?:[\w./:=,@+-]+|"[^"`$\n]*"|'[^'\n]*'))*(?:[ ]+2>&1)?)\s*$''', re.S)
-_FAILED = r'^ *(FAIL|FAILED|ERROR|BAD|REFUSED)([^A-Za-z]|$)'
+_PY_LAST = re.compile(r'''(?:^|;|(?<!\\)\n|&&)[ \t]*(?P<run>python3?(?:[ ]+-X[ ]+utf8)?[ ]+(?:-c[ ]+(?:"(?:[^"\\]|\\.)*"|'[^']*')|"[\w./:$-]*work/agents/[\w./-]+\.py"|[\w./:$-]*work/agents/[\w./-]+\.py)(?:[ ]+(?:[\w./:=,@+-]+|"[^"`$\n]*"|'[^'\n]*'))*(?:[ ]+2>&1)?)\s*$''', re.S)
+_TRACE = r'^[ |+]*(Exception Group )?Traceback \('
+_FAILED = r'(^|[^A-Za-z_])(FAIL|FAILED|ERROR|BAD|REFUSED)([^A-Za-z_]|$)|(^|[^0-9])[1-9][0-9]* (failed|errors?)([^A-Za-z]|$)'
 
 
 def _filed_cut(raw, hook):
-    """A call that ends in inline python or an agent's own script, its output filed first: a failure (exit code, traceback) prints
-    whole, a clean result past the caps prints its first lines, any FAIL line with the 5 after it, and the file (kept 72 h; removed when all was
-    shown). None: another form."""
+    """A call that ends in inline python or an agent's own script: its output streams up to the caps while all of it goes to a file, named once
+    the cap is hit (a stopped run too; kept 72 h, removed when all was shown). Then a failure (exit code, traceback) prints the rest; a clean
+    run its last 5 lines and each FAIL line with the 5 after it. None: another form, or a call that could print a private file."""
     m = _PY_LAST.search(raw) if '<<' not in raw and len(raw) <= 8000 else None
-    if not m:
+    if not m or re.search(r'''["'`]|(?:^|\s)#[^\n]*$''', _QUOTED.sub('', raw[:m.start('run')])):   # inside a quote or a comment
+        return None
+    from crafty.lib.guard_localenv import private_read
+    if private_read(raw, str(hook.get('cwd') or '')):   # its values never go to a file
         return None
     who = re.sub(r'[^\w-]', '', str(hook.get('agent_id') or hook.get('session_id') or 'main'))[:40]
-    f = paths.kit_path('check-logs', create=True).replace('\\', '/').rstrip('/') + f'/inline-{who}-{time.time_ns() // 1000000}.txt'
-    show = (f"{{a[NR]=$0;c+=length($0)+1}} NR<={git_cap()}&&c<={git_cap_chars()}{{k=NR}} /^Traceback /{{w=1}} /{_FAILED}/{{e=NR+5}} NR<=e{{s[NR]=1}} "
-            "END{if(rc||w)k=NR;for(i=1;i<=NR;i++)if(i<=k||s[i])print a[i];else h++;"
-            "if(h)print \"kit guard: \"h\" more lines not shown, all in \"f\": Grep or Read a range\";else system(\"rm -f \\\"\"f\"\\\"\");exit rc}")
-    return f'{raw[:m.start("run")]}{{ {m.group("run")}\n}} > "{f}"; r=$?; [ -f "{f}" ] && awk -v rc=$r -v f="{f}" \'{show}\' "{f}" || (exit $r)'
+    f = paths.kit_path('check-logs', create=True).replace('\\', '/').rstrip('/') + f'/inline-{who}-{time.time_ns() // 1000000}-{os.getpid()}.txt'
+    n, chars = git_cap(), git_cap_chars()
+    first = (f'{{c+=length($0)+1}} NR<={n}&&c<={chars}{{print;fflush();next}} NR==1{{print substr($0,1,{chars})" ...(line cut)"}} '
+             '!t{t=1;print "kit guard: long output, all of it in "f": Grep or Read a range";fflush()}')
+    rest = (f'{{a[NR]=$0;c+=length($0)+1}} NR<={n}&&c<={chars}{{k=NR}} /{_TRACE}/{{w=1}} /{_FAILED}/{{e=NR+5}} NR<=e{{s[NR]=1}} '
+            'END{if(NR==k+0){system("rm -f \\""f"\\"");exit} for(i=k+1;i<=NR;i++)if(rc||w)print a[i];else if(s[i]||i>NR-5)print (length(a[i])>500?substr(a[i],1,500)" ...(line cut)":a[i]);else h++;if(h)print "kit guard: "h" lines not shown"}')
+    awk = f'LC_ALL=C awk -v f="{f}"'
+    return (f'{raw[:m.start("run")]}{{ {m.group("run")}\n}} | tee "{f}" | {awk} \'{first}\' && r=${{PIPESTATUS[0]}} || r=${{PIPESTATUS[0]}}; '
+            f'[ -f "{f}" ] && {awk} -v rc=$r \'{rest}\' "{f}"; (exit $r)')
 
 
 def git_cap():

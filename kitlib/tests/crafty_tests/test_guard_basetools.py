@@ -136,8 +136,11 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     py = lambda c, **ti: ((gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': kit, 'permission_mode': 'bypassPermissions'}}) or {}).get('rewrite') or '')
     for c in ('cd d; python -X utf8 -c "print(open(1).read())"', "cd d && python -c 'print(1); x()' 2>&1", 'ls; python -X utf8 D:/k/work/agents/a-1/p.py x "a b"'):   # two whole-file prints of 5.8-6.6k (2026-12-23)
         at = c.index('python')
-        assert py(c).startswith(f'{c[:at]}{{ {c[at:]}\n}} > "') and 'rc=$r' in py(c) and not py(c, run_in_background=True), c
-    for c in ('python -c "x" > o.txt', 'python -c "x" | tail -3', 'python -c "x"; ls d', 'python kitlib/bossy/kitbag.py lint', "python - <<'E'\nx\nE", 'python -c "x" &'):
+        assert py(c).startswith(f'{c[:at]}{{ {c[at:]}\n}} | tee "') and 'rc=$r' in py(c) and not py(c, run_in_background=True), c
+    from crafty.lib import guard_localenv
+    monkeypatch.setattr(guard_localenv, 'private_read', lambda raw, cwd: 'e/.env' in raw)
+    for c in ('python -c "print(open(\'e/.env\').read())"', 'bash -c "cd d && python D:/k/work/agents/a/p.py"', 'echo "x; python D:/k/work/agents/a/p.py"', 'ls d # x; python -c "1"', 'A=1 \\\npython -c "1"',
+              'python -c "x" > o.txt', 'python -c "x" | tail -3', 'python -c "x"; ls d', 'python kitlib/bossy/kitbag.py lint', "python - <<'E'\nx\nE", 'python -c "x" &'):
         assert 'inline-' not in py(c), c
     from crafty.lib import guard as gd
     ch = gd.changed_part   # 170 notices a day's agents carried echoed the whole command (2026-12-23)
@@ -189,6 +192,51 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     for c in ('make x', 'python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st'):
         assert 'base-tool' in run(c, timeout=600000), c   # not a known kit check: never started by a rewrite
     assert 'base-tool timeout' in run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', 'default', timeout=600000)
+
+
+@pytest.mark.real
+def test_the_filed_cut_loses_no_failure(tmp_path, monkeypatch):
+    """The rewritten call really run against the typed one: same exit code, a failure whole, a long clean run cut with its file named and whole,
+    a stopped run's output already shown."""
+    import os, re, shutil, subprocess, time
+    from crafty.lib import guard_basetools as gb
+    from _kit import proc
+    git = shutil.which('git') or ''
+    bash = next((b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b)), None)
+    if not bash:
+        pytest.skip('no bash')
+    monkeypatch.setattr(gb.paths, 'kit_path', lambda *a, **k: tmp_path.as_posix())
+    monkeypatch.setattr(gb, 'git_cap', lambda: 200)
+    monkeypatch.setattr(gb, 'git_cap_chars', lambda: 20000)
+    env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
+
+    def both(c):
+        r = gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': {}, 'cwd': tmp_path.as_posix(), 'permission_mode': 'bypassPermissions'}})['rewrite']
+        a, b = (subprocess.run([bash, '-c', x], cwd=tmp_path, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace') for x in (c, r))
+        assert a.returncode == b.returncode, (c, b.stderr)
+        f = re.search(r'tee "([^"]+)"', r).group(1)
+        return a.stdout, b.stdout, f if os.path.isfile(f) else ''
+    many = 'for i in range(900): print(i)'
+    for c in ('python -c "print(1)"', 'cd none && python -c "print(1)"', 'python -c "raise SystemExit(4)"'):
+        typed, ran, f = both(c)
+        assert ran == typed and not f, c
+    for c in (f'python -c "{many}\nraise SystemExit(3)"', f'set -euo pipefail; python -c "{many}\nraise SystemExit(3)"', f'python -c "{many}\n1/0" 2>&1', f'python -c "{many}\nprint(\'  | Traceback (most\')"'):
+        typed, ran, f = both(c)
+        assert [x for x in ran.splitlines() if 'kit guard' not in x] == typed.splitlines() and f in ran and f, c
+    for c in (f'python -c "{many}"', f'python -c "{many}\nprint(\'case 700 FAIL\')\n{many}"', f'python -c "{many}\nprint(\'2 failed, 898 passed\')"', 'python -c "print(\'x\' * 30000)"'):
+        typed, ran, f = both(c)
+        assert len(ran) < len(typed) + 200 and open(f, encoding='utf-8').read() == typed and f in ran, c
+        assert all(x in ran for x in re.findall(r'.*FAIL.*|.*failed.*', typed)) and ran.startswith(typed[:200]), c
+    slow = gb.check_base_tools({'raw': 'python -c "import time; print(\'step 1\', flush=True); time.sleep(60)"', 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': {}, 'permission_mode': 'bypassPermissions'}})['rewrite']
+    with open(tmp_path / 'seen.txt', 'wb') as h:
+        p = subprocess.Popen([bash, '-c', slow], cwd=tmp_path, env=env, stdout=h)
+    try:
+        end = time.time() + 20
+        while time.time() < end and not (tmp_path / 'seen.txt').read_bytes():
+            time.sleep(0.1)
+        assert (tmp_path / 'seen.txt').read_bytes().startswith(b'step 1')
+    finally:
+        proc.kill_tree(p.pid)
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed
