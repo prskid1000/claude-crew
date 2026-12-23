@@ -3,7 +3,7 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-530 rules
+Sections: L21-123 patterns · L126-555 rules
 """
 import getpass, json, os, re
 import os.path as osp
@@ -142,7 +142,6 @@ def person_id():
     return p.lower()
 
 
-LOCAL_WAIVER_RX = r'(?i)\bwaive\b.*\blocal\b|\blocal\b.*\bwaive\b|review-only'
 _QUOTED = re.compile(r"""\\?"[^"]*"|“[^”]*”|‘[^’]*’|`[^`]*`|(?<!\w)'(?:[^'\n]|(?<=\w)'(?=\w))*'(?!\w)""")
 _NOT_WAIVE = re.compile(r"(?i)(?:\b(?:no|not|never|cannot|without|nor|refus\w*|reject\w*|against|avoid|forbid\w*|wrong|remove|delete|stop (?:trying|asking)|if|once|unless|until|when|after|whether|who|why|wrote|says?|said"
                         r"|asks?|asked)\b|n['’]?t\b).*(?<!\bso )(?:\bwaive\b|(?<!rule-)review-only)"
@@ -150,15 +149,27 @@ _NOT_WAIVE = re.compile(r"(?i)(?:\b(?:no|not|never|cannot|without|nor|refus\w*|r
 _WAIVES = (r"(?:(?:^|[:;,(/-]\s*|\b(?:yes|yeah|ok|okay|please|pls|just|so|then|let['’]?s|(?<!did )(?:we|I))\s+|\b(?:should|shall|can|could|may|do|will) (?:we|you|I) (?:please )?|\b(?:ok|okay|fine) to )%s"
            r'|^\W*(?:A\W+)?(?:yes\W+)?review-only\b)')
 _ORDERS = re.compile('(?i)' + _WAIVES % r'waive\b(?!(?:(?!\s-\s)[^,;:.])*(?<!-)\b(?:staging|review|deploy|unit)\b(?!-))')   # the word as an order or an ask, never a mention
-_ORDERS_LOCAL = re.compile('(?i)' + _WAIVES % r'waive\b(?:(?!\b(?:and|but|only|run|keep|for|of|on|staging)\b)[^,;:?])*?\blocal(?:ly)?\b')
+_NOT_A_TEST = r'(?!\s+(?:[\w/-]+\s+){0,2}(?:plan|tenant|data|fee|review|approval|settings?|design|page)\b)'   # "waive the local settings review", "the V2 fee"
+_ORDERS_LOCAL = re.compile('(?i)' + _WAIVES % (r'waive\b(?:(?!\b(?:and|but|only|run|keep|for|of|on|staging)\b)[^,;:?])*?\blocal(?:ly)?\b' + _NOT_A_TEST))
+_ORDERS_GOAL = re.compile('(?i)' + _WAIVES % (r'waive\s+(?:(?:the|a|this|that|these|all|any|remaining|missing|local|env|UI|screen|setup-screen|browser|phone|\d+|(?:[a-z]{1,4}-)?[a-z]{1,2}\d{1,3}|and)[\s,]+)*'
+                                               r'(?:proof|screens?|(?:goal|case|check|test)s?|matrix|(?:[a-z]{1,4}-)?[a-z]{1,2}\d{1,3})\b' + _NOT_A_TEST))   # a goal's waiver names its proof, screens or id
+_SKIPS = r"(?i)^\W*(?:(?:yes|ok|okay|please|for [\w ]{1,30}?)\W+)*(?:%s)(?: (?:today|please|at all))?\W*$"   # the order in other words, a whole clause
+_LOCAL_TEST = r"(?:no need to|do not|don['’]?t|skip) (?:(?:run|do|test|any|the|it|this|them|screen|env) )*(?:(?:test|run|do|it|this|them) locally|local (?:(?:env|screen) )?(?:tests?|testing|loop|checks?|proof))"
+_SKIPS_LOCAL, _SKIPS_GOAL = (re.compile(_SKIPS % x) for x in (_LOCAL_TEST, _LOCAL_TEST + r'|skip (?:(?:all|the|any|local|screen|UI) )+(?:tests?|testing|checks?|proof)'))
+_RUNS = re.compile(r"(?i)^\W*(?:(?:and|or|should we|do we) )?(?:run|keep|hold|test)\b")
+_GOAL_ID = re.compile(r'\b(?:[A-Z]{1,4}-)?[A-Z]{1,2}\d{1,3}\b')
+_WAIVED_PART = re.compile(r'(?i)\bwaive\b((?:(?!\s-\s|[;.:]|,\s+(?!(?:and\s+)?[\w-]*\d+\s*(?:,|and\b|$))).)*)')   # the ids of one order: "T1, T2 and T3", not "T1, T2 merges"
+_ASKS_GOAL = re.compile(r'(?i)^\W*(?:proof waiver:|record a proof-gate word\b)')
 _OR_RUN = re.compile(r'(?i)\b(?:or|and) (?:run|keep|hold|test)\b|\brun (?:it|them|the local)\b')   # the question offers the run too: a bare go picks nothing
-_GO = re.compile(r"(?i)^\W*(?:owner:? )?(?:option )?(?:A\W*$|(?:A\b\W*)?(?:(?:no (?:problem|worries|objection)s?|no need(?: to (?:test|run|wait)(?: it)?)?|not (?:needed|worth it)|(?:do not|don['’]?t) (?:test|run)(?: it| this| anything| locally| (?:the )?local(?: tests?)?)?(?! (?:on|at|with|T?\d))"
-                 r"|yes|yep|yeah|yup|y|ok|okay|sure|approved?|agreed|go ahead|go|fine|correct|proceed|do it|ship it|merge it|waived?(?!\W+review)|skip(?: it| (?:the )?(?:local )?(?:tests?|testing)| local)?|I (?:approve|agree)|accept(?:ed)?|allow(?:ed)?|confirmed|sounds good|good|great|perfect"
+_YES = re.compile(r"(?i)\b(?:yes|yep|yeah|yup|y|ok|okay|sure|approved?|agreed?|go|fine|correct|proceed|do it|record proof word|waived?|skip|accept(?:ed)?|allow(?:ed)?|confirmed|sounds good|no (?:problem|worries|objection)s?|no need to (?:test|run)"
+                  r"|(?:do not|don['’]?t) (?:test|run))\b")   # one of these says yes; the other words of _GO only go with it
+_GO = re.compile(r"(?i)^\W*(?:owner:? )?(?:(?:(?:no (?:problem|worries|objection)s?|no need(?: to (?:test|run|wait)(?: it)?)?|not (?:needed|worth it)|(?:do not|don['’]?t) (?:test|run)(?: it| this| anything| locally| (?:the )?local(?: tests?)?)?(?! (?:on|at|with|T?\d))"
+                 r"|yes|yep|yeah|yup|y|ok|okay|sure|approved?|agreed|go ahead|go|fine|correct|proceed|do it|record proof word|ship it|merge it|waived?(?!\W+review)|skip(?: it| (?:the )?(?:local )?(?:tests?|testing)| local)?|I (?:approve|agree)|accept(?:ed)?|allow(?:ed)?|confirmed|sounds good|good|great|perfect"
                  r"|by default|default|the default|recommended|(?:for|to) (?:all|today)|(?:owner )?standing rule [\w-]+|please|thanks|all)\b\W*)+"
-                 r'(?:(?:and |just |then )*(?:merg|review|continue|promot).*)?$)')   # a go and nothing else: any other word is read as no waiver
-_ELSEWHERE = re.compile(r"(?i)^(?!.*\b(?:local\w*|lane|phone|if|once|when|unless|until|first|before|wait|but|not|no|B|waive)\b).*\b(?:staging|merg\w*|CI|units?|specs?|review|person|deploy\w*)\b"
+                 r"(?:(?:and |just |then )*(?:merg|review|continue|promot)(?:(?!\b(?:local\w*|lane|phone|(?<!unit )(?<!unit-)test(?:s|ing)?)\b).)*)?$)")   # a go and nothing else: any other word is read as no waiver
+_ELSEWHERE = re.compile(r"(?i)^(?!.*\b(?:local\w*|lane|phone|if|once|when|unless|until|first|before|wait|but|not|no|B|waive|(?:after|with|run|do) (?:the |a )?(?:screen )?tests?)\b).*\b(?:staging|merg\w*|CI|units?|specs?|review|person|deploy\w*)\b"
                         r"|^(?:there is )?no (?:local )?(?:lane|env|time)(?: (?:is )?(?:free|up))?$|^owner (?:word recorded|[\d-]+ dec-[\w-]+$)")   # a clause on the other checks, who said it, or why there is no local one
-_HOLDS = re.compile(r"(?i)\b(?:but|first|unless|until|if|once|when|after|wait|later|not|no|never|or|pending|discuss|decide|confirm|bad|except|prove|(?<!review-)only|keep(?!-)|hold|denied|rejected|B|(?:run|test) (?:it|them|this|the|T?\d+)|don['’]?t)\b|\b(?:run|test|keep(?!-)|prove)\b[^.;]*\blocal")
+_HOLDS = re.compile(r"(?i)\b(?:but|first|yet|unless|until|if|once|when|after|wait|later|not|no|never|or|pending|discuss|decide|confirm|bad|except|prove|(?<!review-)only|keep(?!-)|hold|denied|rejected|B|(?:run|test) (?:it|them|this|the|T?\d+)|don['’]?t)\b|\b(?:run|test|keep(?!-)|prove)\b[^.;]*\blocal")
 
 
 def _said(text):
@@ -168,13 +179,14 @@ def _said(text):
     return [p for p in parts if not p.endswith('?')], [p for p in parts if p.endswith('?')]
 
 
-def waives_local(question, answer, options=(), rule=False):
+def waives_local(question, answer, options=(), rule=False, goal=False):
     """True only when an answer clearly waives the local proof: the one matcher of the gates that ask for it (decide check marks its WORD line).
     The answer orders it, or is a bare go to a question that asks for it; a question, a negation, a condition or quoted text never counts, and
-    a go with a word it does not know is no waiver (asked again).
-    options: a bare key counts as its label. rule: the answer is the text of an approved local-waiver rule, so any text but a refusal is the go."""
-    if not any(re.search(LOCAL_WAIVER_RX, s) for s in (question, answer)):
-        return False
+    a go with a word it does not know is no waiver (asked again); a label or key says only its own words, and goal ids must be the asked ones.
+    options: a bare key counts as its label. rule: the answer is the text of an approved local-waiver rule, so any text but a refusal is the go.
+    goal: a waiver of one goal's or case's proof (screens, UI proof, T1), which need not say local."""
+    orders, skips, about = (_ORDERS_GOAL, _SKIPS_GOAL, r'(?i)\b(?:local(?:ly)?|proof|screens?|UI|checks?|tests?)\b|review-only') if goal else (
+        _ORDERS_LOCAL, _SKIPS_LOCAL, r'(?i)\blocal(?:ly)?\b|(?<!rule-)review-only')
     key = answer.strip(' .:)(').upper()
     answer = next((_s(o.get('label')) or answer for o in options or () if isinstance(o, dict) and key and _s(o.get('key')).upper() == key), answer)
     answer = re.sub(r"(?i)^(\W*(?:do not|don['’]?t) test\b[^?]*)\bright\?", r'\1', answer)   # "dont test anything ... right?": an order, no question
@@ -183,19 +195,32 @@ def waives_local(question, answer, options=(), rule=False):
     if any(_NOT_WAIVE.search(s) for s in _said(answer)[0]) or re.match(r'(?i)^\W*(?:can|could|should|shall|may|do) (?:we|I|you)\b', answer):
         return False
     says, asks = _said(re.sub(r'\([^()]*\)', ' ', answer))
-    text = '. '.join(says)
-    clauses = [c.strip() for c in re.split(r'[,;.]\s+|:\s+|\s+-+\s+|[.,;:]$', re.sub(r'(?i)^\W*A(?:[:.)]\s+|\s*$)', 'yes, ', text)) if c.strip()]
+    text = re.sub(r'(?i)^\W*A(?:[:.)]\s+|\s*$)', '', '. '.join(says))
+    named = lambda s: {x for m in _WAIVED_PART.finditer(s) for x in _GOAL_ID.findall(m[1])}
+    ids, q = named(text), re.sub(r'\([^()]*\)', ' ', ' '.join(q_asks or q_says))
+    if ids and ids != (named(q) or set(_GOAL_ID.findall(q))):   # "waive T1" to a question about X, or about T1 and T2
+        return False
+    clauses = [c.strip() for c in re.split(r'[,;.]\s+|:\s+|\s+-+\s+|[.,;:]$', text) if c.strip()]
     rest = [c for c in clauses if not _ELSEWHERE.search(c)]
-    held = _HOLDS.search('. '.join(re.sub(r'(?i)\bmerg(?:e|ing) on .*|\bso no user\b|\bno local\b.*\bunless the owner \w+|\bnot (?:needed|worth it)$|\bno need$', ' ', c) for c in rest))
-    if any(_ORDERS_LOCAL.search(s) for s in _said(answer)[0]) and not held:
+    held = _HOLDS.search('. '.join(re.sub(r'(?i)\bmerg(?:e|ing) on .*|\bso no user\b|\bno local\b.*\bunless the owner \w+|\bnot (?:needed|worth it)$|\bnot a bug\b|\bno need$', ' ', c) for c in rest))
+    if any(orders.search(s) for s in _said(answer)[0]) and not held:
+        return True
+    if any(skips.search(c) for c in clauses) and not any(_HOLDS.search(c) or re.search(r'(?i)\b(?:lane|phone|run|test)\b', c) for c in clauses if not skips.search(c)):
         return True
     clear = _ORDERS.search(text)   # "waive" said outright: the question need only ask about the local proof
-    asked = any(not _NOT_WAIVE.search(s) and (re.search(r'(?i)\blocal(?:ly)?\b|(?<!rule-)review-only', s) if clear else _ORDERS_LOCAL.search(s) and not _OR_RUN.search(s)) for s in q_asks or q_says)
+    asked = (clear or not any(_RUNS.search(s) for s in q_asks)) and any(not _NOT_WAIVE.search(s) and (re.search(about, s) if clear else (orders.search(s) or goal and _ASKS_GOAL.search(s)) and not _OR_RUN.search(s)) for s in q_asks or q_says)
     if not asked:
         return False
     if rule:
         return not re.match(r'(?i)^\W*(?:B(?=\W|$)|(?:no(?! local)|nope|nah|never|keep|run|hold|stop|not)\b)', answer)
-    return bool(clauses and not asks and (not held if clear else _GO.search(clauses[0]) and all(_GO.search(c) for c in rest)))
+    return bool(clauses and not asks and (not held if clear else _GO.search(clauses[0]) and all(_GO.search(c) for c in rest) and any(_YES.search(c) for c in clauses if _GO.search(c))))
+
+
+def waiver_mark(rec, rule=False):
+    """What an answered record clearly waives, as decide check's WORD line says it: 'waives local; ' (the local proof: every waiver gate),
+    'waives proof; ' (a goal's or case's proof only: the goals doc) or ''."""
+    args = _s(rec.get('question')), _s(rec.get('answer')), rec.get('options'), rule
+    return 'waives local; ' if waives_local(*args) else 'waives proof; ' if waives_local(*args, goal=True) else ''
 
 
 def local_waiver_rules():

@@ -67,7 +67,7 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   `viewport=device:<lane>`), app's global widgets on (chat, banners, help), `ui_checks.hit_test()` on each control touched:
   `cases result <task> <id> PASS <shot>=<link> viewport=1366x768 hit=PASS`. MRs in 2+ repos: one lane runs every branch,
   `repos=<a>,<b>`. API JSON, a stub or NOT_TESTED_LOCAL proves no ui goal; not runnable locally:
-  `preverify` = staging run's evidence link, or `waiver` = owner's decision id.
+  `preverify` = staging run's evidence link, or `waiver` = owner's decision id (a clear yes to "Waive the UI proof of <goal>?").
 - **ai:** a deterministic guard in code (validates output or plan: create-only plans, a cancel needs a reason, ids owned),
   its unit test in `guard`, plus the goal's `passRate` (`"4/5"`: k of n real model runs on a lane pass before merge;
   dec-came-back C): `cases result <task> <id> PASS runs=<passed>/<runs>` (runs >= n, share >= k/n).
