@@ -166,6 +166,8 @@ def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, ba
 def run_pytest(args, out, beat=30, **kw):
     """pytest with a progress line every `beat` s (lesson 2026-12-05: a 45 min run printed nothing); its stdout / stderr kept whole."""
     import threading, types
+    from _kit import proc
+    proc.children_end_with_me()   # a killed run takes pytest and its workers down: none writes on in a freed test slot
     p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', **kw)
     bufs = {'out': [], 'err': []}
     rd = [threading.Thread(target=lambda s, b: b.extend(iter(s.readline, '')), args=(s, bufs[k]), daemon=True) for k, s in (('out', p.stdout), ('err', p.stderr))]
@@ -186,9 +188,11 @@ def run_pytest(args, out, beat=30, **kw):
         else:
             raise TimeoutError('pytest ran past 6 h: killed (hung)')
     except BaseException:   # Ctrl-C, a hung run: pytest never outlives its slots
-        p.kill()
+        proc.kill_tree(p.pid)
         p.wait(30)
         raise
+    finally:
+        proc.children_end_with_me(False)
     for t in rd:
         t.join(10)
     return types.SimpleNamespace(returncode=p.returncode, stdout=''.join(bufs['out']), stderr=''.join(bufs['err']))
@@ -830,11 +834,13 @@ def _run(argv, out):
     if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
         slots = Slots(tree, wide=wide_ok())
         slots.take(out, keep)
+    from _kit.proc import pid_start
+    from _kit.test_slots import RUN_ENV, run_mark
     roots0, ram0 = drive_roots(), ram_used_pct()
     rt = run_temp(keep=[osp.basename(osp.dirname(d)) for d in covs])
     junit = osp.join(rt, 'junit.xml')
     cov = cov_start(kind, rt, out)
-    env = {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_DONE': osp.join(rt, 'done.txt'), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+    env = {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), RUN_ENV: run_mark(os.getpid(), pid_start(os.getpid())), 'KIT_TESTS_DONE': osp.join(rt, 'done.txt'), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
     saves.change(drop=areas)   # a pass never stands while its area runs again
     saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, smoke_areas([i for ids in smokes.values() for i in ids], areas, have), cov if wide_cov else None)
     try:
@@ -964,6 +970,9 @@ def _run(argv, out):
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)   # each line as printed: a queued run into a file showed nothing for ~40 min (KT-flush)
+    if os.name != 'nt':   # a stopped run ends its pytest tree first (Windows: children_end_with_me)
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     code = run(sys.argv[1:])
     from _kit import wake
     wake.post(next((b for a, b in zip(sys.argv[1:], sys.argv[2:]) if a == '--agent'), ''), 'kit_tests.py', code)   # a background run's end wakes its agent (crew SKILL "Waits")

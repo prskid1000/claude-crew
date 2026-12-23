@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-34 tools · L37-80 windows · L83-169 run · L172-252 pids"""
+Sections: L11-34 tools · L37-80 windows · L83-169 run · L172-279 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 from . import clock
@@ -182,6 +182,33 @@ def kill_tree(pid):
                 pass
     except psutil.Error:
         pass
+
+
+_JOB = []   # this process's job object handle (Windows), made once
+
+
+def children_end_with_me(on=True):
+    """Windows: while on, every process this one starts from now on, and theirs, ends when it ends, however it ends (a job object closed
+    by the OS; a child started with CREATE_BREAKAWAY_FROM_JOB stays out). True when set. POSIX: False, the caller's own signal handling ends them."""
+    if os.name != 'nt':
+        return False
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Limits(ctypes.Structure):   # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [('times', ctypes.c_longlong * 2), ('flags', w.DWORD), ('ws', ctypes.c_size_t * 2), ('active', w.DWORD), ('affinity', ctypes.c_size_t),
+                    ('prio', w.DWORD), ('sched', w.DWORD), ('io', ctypes.c_ulonglong * 6), ('mem', ctypes.c_size_t * 4)]
+    k32 = ctypes.WinDLL('kernel32') if os.name == 'nt' else None   # the other OSes returned above
+    k32.CreateJobObjectW.restype = k32.GetCurrentProcess.restype = w.HANDLE
+    if not _JOB:
+        if not on:
+            return False
+        h = k32.CreateJobObjectW(None, None)
+        if not h or not k32.AssignProcessToJobObject(w.HANDLE(h), w.HANDLE(k32.GetCurrentProcess())):
+            return False
+        _JOB.append(h)
+    lim = Limits(flags=0x800 | (0x2000 if on else 0))   # BREAKAWAY_OK, KILL_ON_JOB_CLOSE
+    return bool(k32.SetInformationJobObject(w.HANDLE(_JOB[0]), 9, ctypes.byref(lim), ctypes.sizeof(lim)))
 
 
 def pid_start(pid):

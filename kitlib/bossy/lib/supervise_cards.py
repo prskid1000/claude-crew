@@ -410,7 +410,7 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
           {'v': round(num(gs.get('today'))), 'l': 'builds today'} if gs else None, {'v': n1(gw), 'u': ' min', 'l': 'longest gate wait', 't': 'act' if gw >= param('supervise.longWaitMinutes') else None},
           {'v': f"{fm(nw.get('seats'))} / {fm(nw.get('seatsMax'))}", 'l': 'QA seats'} if nw.get('seatsMax') is not None else None]
     if tsl:
-        rows = [f"slot {r['slot']} {r['kind']} {ps(r['branch'] or r['holder'])} tree {ps(r['tree'])} {ps(r['ageMin'])} min" + (f" (runner gone, freed in {r['graceLeft']} min)" if r['graceLeft'] is not None else '')
+        rows = [f"slot {r['slot']} {r['kind']} {ps(r['branch'] or r['holder'])} tree {ps(r['tree'])} {ps(r['ageMin'])} min" + test_slots.gone_note(r)
                 for r in tsl['rows']]
         q = tsl['queued']
         ts.append({'v': f"{tsl['used']} / {tsl['max']}", 'l': 'kit test slots' + (f' · {q} queued' if q else ''), 't': 'watch' if q else None,

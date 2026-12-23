@@ -1,14 +1,15 @@
 """Kit test slots: kitTests.slots (default 5) long-lived folders under kitTests.slotRoot, shared machine-wide by every kit_tests.py run
 (agents', the land train's, the idle run's); one xdist worker per slot. A slot <root>/<n>/ holds the worker's kit copies (kit/, module/)
 and a git checkout (git/.claude + git/origin.git + one linked worktree), reset to the tree under test (conftest.py slot_git).
-Leases: <root>/<n>.json = leases.new_lease + {slot, kind, tree, kit, branch}; live while the runner pid lives, then freed after
-idle.graceMinutes (leases.update_lease), at once when its branch acquires again. A run's leases also stand in the gate ledger (crafty.py check counts them, SLOT_GB each).
+Leases: <root>/<n>.json = leases.new_lease + {slot, kind, tree, kit, branch}; live while the runner (pid + start) or a process
+it started lives (runner_children), then freed at the next look of a waiting run.
+A run's leases also stand in the gate ledger (crafty.py check counts them, SLOT_GB each).
 Order (one pool.lock holder decides): 1. the train (kind train; a land conductor's train_hold) is served first, from every free slot;
 2. agent and idle runs wait while a train runs or waits, then go oldest first; together they hold at most slots - 1 (one slot stays
 free for the train, so it never waits behind them; a train waits only for its own earlier run). A wide run (idle) also waits for no
 other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L24-51 pool · L54-186 lease · L189-252 show and prune"""
+Sections: L25-52 pool · L55-204 lease · L207-274 show and prune"""
 import contextlib, json, os, re, time
 import os.path as osp
 
@@ -52,18 +53,43 @@ def _ledger(pid, nums, owner='', rt=None):
 
 
 # ---- lease: live leases, queue, acquire, release, train hold
+RUN_ENV = 'KIT_TESTS_RUN'   # <pid>|<start> of the runner, in the environment of all it starts (kit_tests.py, conftest.py clean_env)
+
+
+def run_mark(pid, start):
+    return f'{pid}|{start}'
+
+
+def runner_children(o):
+    """The pids of the living processes a gone runner (a lease's pid, pidStart) started, at any depth: those carrying its RUN_ENV mark or whose
+    parent is one of them. In start order, so a pid the OS gave to a later process is not taken for the old one. The shared test mysqld has no mark."""
+    import psutil
+    from . import clock
+    t0 = clock.parse(o.get('pidStart') or '')
+    t0, mark, family, out = t0.timestamp() - 2 if t0 else 0, run_mark(o.get('pid'), o.get('pidStart')), {int(o.get('pid') or 0)}, []
+    procs = [p for p in psutil.process_iter(['pid', 'ppid', 'create_time']) if (p.info['create_time'] or 0) >= t0 and p.pid]
+    for p in sorted(procs, key=lambda p: (p.info['create_time'], p.pid)):
+        mine = p.info['ppid'] in family
+        if not mine:
+            with contextlib.suppress(psutil.Error, OSError):   # another user's process: none of a run's
+                mine = p.environ().get(RUN_ENV) == mark
+        if mine:
+            family.add(p.pid)
+            out.append(p.pid)
+        else:
+            family.discard(p.pid)
+    return out
+
+
 def _live(o):
-    """The lease's runner lives, else its grace (idle.graceMinutes from the first dead sighting) is left: leases.update_lease on the pid."""
-    v = {k: o.get(k) for k in ('pid', 'pidStart', 'seen', 'graceMin', 'graceLeft')}
-    ok = leases.update_lease(v)
-    o.update(v)
-    return ok
+    """The lease's runner lives, or a process it started does (o['orphans'])."""
+    o['orphans'] = [] if pid_alive(o.get('pid'), o.get('pidStart')) else runner_children(o)
+    return bool(o['orphans']) or pid_alive(o.get('pid'), o.get('pidStart'))
 
 
-def held(rt=None, write=True, branch=''):
-    """{slot: lease} of the live leases; a dead one past its grace is removed (logged), a dying one keeps its grace count;
-    branch (an acquiring run's): that branch's dead runner's lease goes at once (a stopped run of the same branch).
-    write=False (a reader without pool.lock: dashboard, board show): nothing removed or rewritten."""
+def held(rt=None, write=True):
+    """{slot: lease} of the live leases; one whose runner and all it started are gone is removed (logged).
+    write=False (a reader without pool.lock: dashboard, board show): nothing removed."""
     rt, out = rt or root(), {}
     for n in range(1, 100):
         f = osp.join(rt, f'{n}.json')
@@ -72,22 +98,14 @@ def held(rt=None, write=True, branch=''):
             if n > count() and not osp.exists(f):
                 break
             continue
-        g0 = o.get('graceLeft')
-        if write and branch not in ('', 'HEAD') and o.get('branch') == branch and not pid_alive(o.get('pid'), o.get('pidStart')):
-            with contextlib.suppress(OSError):
-                os.remove(f)
-            leases.write_lease_log('release', 'test-slot', str(n), o, 'reclaim: the same branch acquires, its runner stopped')
-            continue
         if _live(o):
             out[n] = o
-            if write and o.get('graceLeft') != g0:
-                write_atomic(f, json.dumps(o, indent=2))
             continue
         if not write:
             continue
         with contextlib.suppress(OSError):
             os.remove(f)
-        leases.write_lease_log('release', 'test-slot', str(n), o, 'reclaim: no live runner past idle.graceMinutes')
+        leases.write_lease_log('release', 'test-slot', str(n), o, 'reclaim: its runner and all it started are gone')
     return out
 
 
@@ -135,9 +153,9 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
         from .proc import git
         branch = (git(kit, 'rev-parse', '--abbrev-ref', 'HEAD').out or '').strip() if kit else ''
     try:
-        while True:   # write-ok: a waiting tick writes only a dying lease's grace change; a grant writes once and returns
+        while True:   # write-ok: a waiting tick only removes a dead lease; a grant writes once and returns
             with locked(osp.join(rt, 'pool')):
-                live = held(rt, branch=branch)
+                live = held(rt)
                 take = _grant(me, live, _queue(rt), n)
                 if take:
                     for s in take:
@@ -188,7 +206,7 @@ def train_hold(rt=None):
 
 # ---- show and prune: the dashboard tile, board show lines, /learny (supervise cleanup)
 def status(rt=None):
-    """{max, used, queued, rows: [{slot, kind, holder, branch, tree, ageMin, graceLeft}]} for the dashboard and board show."""
+    """{max, used, queued, rows: [{slot, kind, holder, branch, tree, ageMin, orphans}]} for the dashboard and board show."""
     rt = rt or root()
     if not osp.isdir(rt):
         return {'max': count(), 'used': 0, 'queued': 0, 'rows': []}
@@ -197,14 +215,18 @@ def status(rt=None):
     for s, o in sorted(live.items()):
         at = leases._dt(o.get('at'))
         rows.append({'slot': s, 'kind': o.get('kind'), 'holder': o.get('agent'), 'branch': o.get('branch'), 'tree': str(o.get('tree') or '')[:8],
-                     'ageMin': round((now - at.timestamp()) / 60) if at else None, 'graceLeft': o.get('graceLeft')})
+                     'ageMin': round((now - at.timestamp()) / 60) if at else None, 'orphans': o['orphans']})
     return {'max': count(), 'used': len(rows), 'queued': len([w for w in _queue(rt) if w['kind'] != 'hold']), 'rows': rows}
+
+
+def gone_note(r):
+    return f" (runner gone, freed when process {', '.join(map(str, r['orphans'][:5]))} ends)" if r['orphans'] else ''
 
 
 def lines(rt=None):
     """board show: one line per held slot."""
     return [f"  test slot {r['slot']}: {r['kind']} {r['branch'] or r['holder']} tree {r['tree'] or '?'} for {r['ageMin']} min"
-            + (f" (runner gone, freed in {r['graceLeft']} min)" if r['graceLeft'] is not None else '') for r in status(rt)['rows']]
+            + gone_note(r) for r in status(rt)['rows']]
 
 
 def broken(d):

@@ -453,19 +453,106 @@ def test_test_slots_serve_the_train_first_and_leave_nothing(tmp_path):   # owner
     assert not osp.isdir(ledger) or not [f for f in os.listdir(ledger) if f.endswith('.json')]
 
 
-def test_test_slot_of_a_dead_runner_is_freed_after_the_grace(tmp_path, monkeypatch):
-    from _kit import test_slots
-    rt = str(tmp_path / 'slots')
+# a runner (argv: job | plain) -> its child (no mark) -> a grandchild with the runner's mark; each prints its pid
+RUNNER = r'''
+import os, subprocess, sys, time
+from _kit import proc, test_slots
+if sys.argv[1] == 'job':
+    proc.children_end_with_me()
+sleep = 'import time; time.sleep(60)'
+env = {**os.environ, test_slots.RUN_ENV: test_slots.run_mark(os.getpid(), proc.pid_start(os.getpid()))}
+mid = f'import subprocess, sys, time; print(subprocess.Popen([sys.executable, "-c", {sleep!r}]).pid, flush=True); time.sleep(60)'
+c = subprocess.Popen([sys.executable, '-c', mid], env=env, stdout=subprocess.PIPE, text=True)
+print(proc.pid_start(os.getpid()), c.pid, c.stdout.readline().strip(), flush=True)
+time.sleep(60)
+'''
+
+
+def _runner(mode):
+    """(Popen, its lease, child pid, grandchild pid) of a live runner."""
+    import subprocess
+    p = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', RUNNER, mode], env={**os.environ, 'PYTHONPATH': osp.join(SRC, 'kitlib')}, stdout=subprocess.PIPE, text=True)
+    start, child, grand = p.stdout.readline().split()
+    return p, {'slot': 1, 'kind': 'agent', 'pid': p.pid, 'pidStart': start, 'at': start}, int(child), int(grand)
+
+
+def _gone(pid, timeout=20):
+    from _kit import proc
+    end = time.time() + timeout
+    while proc.pid_alive(pid) and time.time() < end:
+        time.sleep(0.05)
+    return not proc.pid_alive(pid)
+
+
+@pytest.mark.real   # real process trees
+def test_test_slot_is_freed_when_its_runner_and_all_it_started_are_gone(tmp_path):
+    """No child: freed at once. A living child or grandchild (its parent dead) holds the slot. A reused pid and its children are not the old run."""
+    import psutil
+    from _kit import proc, test_slots
+    rt, f = str(tmp_path / 'slots'), tmp_path / 'slots' / '1.json'
     os.makedirs(rt)
-    dead = {'slot': 1, 'kind': 'agent', 'pid': 2 ** 22 + 7, 'pidStart': '2020-01-01T00:00:00.0000000Z', 'at': '2020-01-01T00:00:00Z'}
-    (tmp_path / 'slots' / '1.json').write_text(json.dumps(dead), encoding='utf-8')
-    monkeypatch.setenv('KIT_PARAM_IDLE_GRACEMINUTES', '10')
-    assert 1 in test_slots.held(rt) and json.loads((tmp_path / 'slots' / '1.json').read_text())['graceLeft'] == 10   # its grace runs
-    o = json.loads((tmp_path / 'slots' / '1.json').read_text())
-    (tmp_path / 'slots' / '1.json').write_text(json.dumps({**o, 'seen': '2020-01-01T00:00:00.000Z'}), encoding='utf-8')   # first seen dead long ago
-    assert test_slots.held(rt) == {} and not (tmp_path / 'slots' / '1.json').exists()
-    (tmp_path / 'slots' / '1.json').write_text(json.dumps({**dead, 'branch': 'kit/x'}), encoding='utf-8')
-    assert 1 in test_slots.held(rt, branch='kit/y') and test_slots.held(rt, branch='kit/x') == {}   # its own branch acquiring: freed at once
+    dead = {'slot': 1, 'kind': 'agent', 'pid': 2 ** 22 + 7, 'pidStart': proc.pid_start(os.getpid()), 'at': '2020-01-01T00:00:00Z'}
+    f.write_text(json.dumps(dead), encoding='utf-8')
+    assert 1 in test_slots.held(rt, write=False) or f.exists()   # a reader removes nothing
+    assert test_slots.held(rt) == {} and not f.exists()
+    p, lease, child, grand = _runner('plain')
+    try:
+        f.write_text(json.dumps(lease), encoding='utf-8')
+        assert test_slots.held(rt)[1]['orphans'] == []   # its runner lives
+        reused = {**dead, 'pid': os.getpid(), 'pidStart': '2020-01-01T00:00:00.0000000Z'}   # this process has the old runner's pid now, and living children
+        assert not {p.pid, child, grand} & set(test_slots.runner_children(reused))
+        p.kill()
+        p.wait(20)
+        assert test_slots.held(rt)[1]['orphans'] == [child, grand] and f'freed when process {child}, {grand} ends' in test_slots.lines(rt)[0]
+        psutil.Process(child).kill()
+        assert _gone(child) and test_slots.held(rt)[1]['orphans'] == [grand]   # only its mark tells whose it is
+        psutil.Process(grand).kill()
+        assert _gone(grand) and test_slots.held(rt) == {} and not f.exists()
+    finally:
+        for x in (p.pid, child, grand):
+            proc.kill_tree(x)
+
+
+@pytest.mark.real   # a real job object
+@pytest.mark.skipif(os.name != 'nt', reason='job objects are Windows; elsewhere SIGTERM ends the tree')
+def test_a_killed_runner_takes_its_children_down():
+    from _kit import proc
+    p, _, child, grand = _runner('job')
+    try:
+        assert proc.pid_alive(child) and proc.pid_alive(grand)
+        p.kill()   # as TaskStop does: no clean-up code of its own runs
+        p.wait(20)
+        assert _gone(child) and _gone(grand)
+    finally:
+        for x in (p.pid, child, grand):
+            proc.kill_tree(x)
+
+
+@pytest.mark.real   # two real waiters
+def test_one_of_two_waiters_gets_a_freed_test_slot(tmp_path):
+    from _kit import proc, test_slots
+    rt = tmp_path / 'slots'
+    rt.mkdir()
+    p, lease, child, grand = _runner('plain')
+    mine = {'slot': 2, 'kind': 'agent', 'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid()), 'at': lease['at']}   # 3 slots, one kept for the train
+    try:
+        for o in (lease, mine):
+            (rt / f"{o['slot']}.json").write_text(json.dumps(o), encoding='utf-8')
+        waiters = [_contender(tmp_path, str(rt), n, 'agent', 2, 1) for n in ('w1', 'w2')]
+        end = time.time() + 60
+        while len(os.listdir(rt / 'queue') if (rt / 'queue').is_dir() else []) < 2 and time.time() < end:
+            time.sleep(0.05)
+        p.kill()
+        time.sleep(1)
+        assert not list(tmp_path.glob('w*.json'))   # its children still run: nobody gets it
+        proc.kill_tree(child)
+        assert [w.wait(60) for w in waiters] == [0, 0]
+        first, second = sorted((_record(tmp_path, n, 'freedAt') for n in ('w1', 'w2')), key=lambda r: r['gotAt'])
+        assert first['got'] == second['got'] == [1] and second['gotAt'] >= first['freedAt'] - 0.2   # one after the other
+    finally:
+        for x in (p.pid, child, grand):
+            proc.kill_tree(x)
+    assert list(test_slots.held(str(rt))) == [2]
 
 
 @pytest.mark.parametrize('me,live,waiting,want', [

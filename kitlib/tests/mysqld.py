@@ -250,7 +250,8 @@ def start_kit_mysql():
             extras = (getattr(subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0), 0) if os.name == 'nt' else (0,)
             for extra in dict.fromkeys(extras):
                 try:
-                    proc = subprocess.Popen(args, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=base | extra)
+                    proc = subprocess.Popen(args, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=base | extra,
+                                            env={k: v for k, v in os.environ.items() if k != 'KIT_TESTS_RUN'})   # it outlives the run: no child of its test slot
                     break
                 except PermissionError:
                     if not extra:
