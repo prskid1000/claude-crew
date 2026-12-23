@@ -5,7 +5,7 @@ Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_li
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
 Sections: L17-30 helpers · L33-91 budget · L94-232 names · L235-368 stopped · L371-411 run id · L414-653 launch ·
-  L656-784 workflow config"""
+  L656-783 workflow config"""
 import datetime, glob, json, os, re, struct
 import os.path as osp
 
@@ -656,7 +656,6 @@ def _launch_done(run_id, run, d, safe):
 # ---- workflow config: the CONFIG line of launch -Self
 def add_resume_config(aj, leaf):
     """Append today's config to recovered run args, replacing only the trailing config key."""
-    from bossy.lib.usage import _dump
     t = str(aj).rstrip()
     if leaf not in ('buildy.js', 'testy.js') or not re.fullmatch(r'\{[\s\S]*\S[\s\S]*\}', t):
         return aj
@@ -668,7 +667,7 @@ def add_resume_config(aj, leaf):
         except ValueError:
             pass
     wc = workflow_config(None)
-    return f"{t[:-1]},\"config\":{_dump({'tiers': wc['tiers'], 'models': wc['models']})}}}"
+    return f"{t[:-1]},\"config\":{jsonio.compact({'tiers': wc['tiers'], 'models': wc['models']})}}}"
 
 
 def add_launch_override(file, leaf=''):
@@ -701,7 +700,7 @@ LEGACY_ARGS = {'verify': ('steps.test.verify',), 'learn': ('steps.dev.learn', 's
 
 def workflow_steps(run_args, leaf):
     """CONFIG steps of a workflow: {_: key -> value, by: agent id -> its differing values, refused: [why]} (_kit/steps.py; workflows: stepOn)."""
-    from bossy.lib.usage import _dump, _l
+    from bossy.lib.usage import _l
     from _kit import steps
     reg = steps.registry()
     info = lambda k, run: steps.step(k, run=run, info=True)
@@ -729,7 +728,7 @@ def workflow_steps(run_args, leaf):
         d = {}
         for k in keys:
             v = steps.step(k, str(ag.get('kind') or ''), rs, run)
-            if _dump(v) != _dump(base[k]):
+            if jsonio.compact(v) != jsonio.compact(base[k]):
                 d[k] = v
         if d:
             by[str(ag.get('id'))] = d

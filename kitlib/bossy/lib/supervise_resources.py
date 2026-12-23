@@ -762,7 +762,7 @@ _MOVED = {
         'stop_left_shells', 'supervise_guard_shells'
     ),
     'bossy.lib.release_cleanup': (
-        '_SCRATCH_TREE', '_cn', '_size', 'agent_builds', 'cleanup_agent_dirs', 'cleanup_locks', 'cleanup_resources',
+        '_SCRATCH_TREE', '_cn', 'agent_builds', 'cleanup_agent_dirs', 'cleanup_locks', 'cleanup_resources',
         'cleanup_task_files', 'release_agent', 'scratch_trees', 'stop_agent_builds', 'supervise_flags_scratch'
     ),
     'bossy.lib.pause': (

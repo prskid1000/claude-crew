@@ -13,7 +13,7 @@ from _kit.fmt import value_text as _s
 from bossy.lib import util
 from bossy.lib.decide_rules import standing_rules
 from bossy.lib.outcomes import (
-    MIN, _add_obs, _at, _compact, _cut, _fl, _fresh, _int, _json_files, _list, _out, outcome_lines, overlap,
+    MIN, _add_obs, _at, _cut, _fl, _fresh, _int, _json_files, _list, _out, outcome_lines, overlap,
     retro_since, signal_groups, update_outcomes, word_set,
 )
 
@@ -177,7 +177,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
             print('usage: learny route -Run <run> (after learny prep -Detach -Run <run>: its result file is missing)')
             return 2
         ar = ', '.join(f"{a['area']} {a['n']}" for a in r['areas']) or 'none'
-        print(_compact(r) if json_ else '\n'.join([f"QUEUE kit {r['kit']} line(s), areas {ar}; {r['dropped']} already judged",
+        print(jsonio.compact(r) if json_ else '\n'.join([f"QUEUE kit {r['kit']} line(s), areas {ar}; {r['dropped']} already judged",
                                                    f"FAULTS {r['faults']} step(s) -> SCRIPT-FAULTS (kitbag.py faults next)", f"ASK {r['ask'] or 'none'}", f"BOOKED kitty {r['booked']}"]))
         return 0
     if action != 'prep':
@@ -199,7 +199,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         if not osp.exists(pf + '.json') and not holder():
             a = [proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'learny', 'prep', '-Json', '-Run', prep_run] + (['-DryRun'] if dry_run else [])
             pp = proc.spawn_hidden(a, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            jsonio.write_atomic(lk, _compact({'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'run': prep_run}))
+            jsonio.write_atomic(lk, jsonio.compact({'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'run': prep_run}))
         until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - 30   # returns under the cap: the step reruns it
         while not osp.exists(pf + '.json') and holder() and time.time() < until:
             time.sleep(2)   # poll-ok: a local file, bounded under the cap; param-ok: settle pause
@@ -401,7 +401,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     with open(file, 'w', encoding='utf-8', newline='') as fh:   # learny route ranks it and splits it per area
         fh.write('\n'.join(d) + '\n')
     if not dry_run:   # every line of every section, for the next digest's delta and the judge's lookups
-        jsonio.write_atomic(re.sub(r'\.md$', '.json', file), _compact({'at': _stamp(t0), 'sections': side}))
+        jsonio.write_atomic(re.sub(r'\.md$', '.json', file), jsonio.compact({'at': _stamp(t0), 'sections': side}))
     stamped = not work and not dry_run and not failed
     if stamped:   # nothing to judge
         _capture(lambda: run_learny('done', at=_stamp(t0)))
@@ -411,9 +411,9 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
          'behind': next((x for s in steps if s['step'] == 'live clone' for x in s['out'] if x.startswith('BEHIND')), ''),
          'ledger': ' · '.join(f"{sum(r.get('status') == k for r in rows.values())} {k}" for k in ('open', 'judged', 'fixed'))}
     if pf:   # -Detach reads it
-        jsonio.write_atomic(pf + '.json', _compact(o))
+        jsonio.write_atomic(pf + '.json', jsonio.compact(o))
     if json_:
-        print(_compact(o))
+        print(jsonio.compact(o))
         return 0
     _out([f'DIGEST {file}', f"AT {o['at']}", f"WORK {work} ({o['groups']} group(s) of 2+){'; nothing to judge: last retro stamped' if stamped else ''}", f'MINUTES {_s(mn)}']
          + [f'  {x}' for x in o['steps']])
@@ -570,14 +570,14 @@ def upkeep(dry_run=False, no_pull=False, pull_only=False):
     live = live_clone_lag('', dry_run, no_pull)
     if pull_only:   # the lint fields stay as the last full upkeep wrote them
         if not dry_run:
-            jsonio.write_atomic(_upkeep_file(), _compact(dict(jsonio.read_json(_upkeep_file()) or {}, live=live)))
+            jsonio.write_atomic(_upkeep_file(), jsonio.compact(dict(jsonio.read_json(_upkeep_file()) or {}, live=live)))
         _out([f'live clone: {live}'])
         return 0
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
     l = ((r.out or '') + (r.err or '')).splitlines()
     o = {'at': _stamp(util.now()), 'rc': r.code, 'live': live, 'lint': [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]}
     if not dry_run:
-        jsonio.write_atomic(_upkeep_file(), _compact(o))
+        jsonio.write_atomic(_upkeep_file(), jsonio.compact(o))
     _out(o['lint'][:1] or [f'kitbag lint: exit {r.code}'])
     return 0
 
@@ -630,7 +630,7 @@ def ledger_read():
 def ledger_write(rows):
     """The ledger, rows not hit for logs.keepDays dropped; written only on a change (write_atomic)."""
     cut = _stamp(util.now() - datetime.timedelta(days=util.fparam('logs.keepDays')))
-    jsonio.write_atomic(paths.kit_path('retro-ledger', create=True), ''.join(_compact(r) + '\n' for r in rows.values() if _s(r.get('last')) >= cut))
+    jsonio.write_atomic(paths.kit_path('retro-ledger', create=True), ''.join(jsonio.compact(r) + '\n' for r in rows.values() if _s(r.get('last')) >= cut))
 
 
 def ledger_merge(items, at, dry_run=False):

@@ -6,10 +6,10 @@ Sections: L18-303 page · L306-462 split
 """
 import datetime, html, re
 
-from _kit import paths
+from _kit import jsonio, paths
 from bossy.lib import util
 from bossy.lib.util import parse_at, read_json_files
-from bossy.lib.usage import _add, _day, _dump, _f, _i, _l, _num, board_runs, compact_num
+from bossy.lib.usage import _add, _day, _f, _i, _l, _num, board_runs, compact_num
 from bossy.lib.usage_context import (
     CTX_CATS, context_gradient, context_legend, context_role_cells, context_steps, context_tip, waste_items, waste_legend, waste_role_cells,
 )
@@ -209,7 +209,7 @@ def format_usage_html(u, h, runs_only=False):
             return mk()
         from bossy.lib import dash_live
         get_row, add_row = dash_live.dash_row, dash_live.add_dash_row
-        sk = f"steps|usage.py:{STEP_TABLE_VERSION}|{_dump(r.get('steps') or [])}"
+        sk = f"steps|usage.py:{STEP_TABLE_VERSION}|{jsonio.compact(r.get('steps') or [])}"
         sh = get_row(row_c, sk)
         return add_row(row_c, sk, mk()) if sh is None else sh
 

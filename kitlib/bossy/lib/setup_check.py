@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-507 check · L510-770 services · L773-966 template · L969-1073 backup"""
+Sections: L17-264 machine+presets · L267-508 check · L511-771 services · L774-967 template · L970-1074 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -371,7 +371,8 @@ def setup_items(layer=(), quick=False):
             'crafty.py tracker roles, then tracker.statuses.<role> (org layer) or tracker.statusMap.<list>.<role>')
     # L3 Claude Code wiring
     if on(3):
-        add(3, 'L3.hooks', pf(setup.hooks_on(kit)), 'git hooks (core.hooksPath .githooks)', 'python -X utf8 kitlib/bossy/bossy.py setup')
+        from bossy.lib import setup as setup_state   # this module's own setup() is the verb
+        add(3, 'L3.hooks', pf(setup_state.hooks_on(kit)), 'git hooks (core.hooksPath .githooks)', 'python -X utf8 kitlib/bossy/bossy.py setup')
         sj = _read(osp.join(kit, 'settings.json'))
         add(3, 'L3.settings', pf(_get(sj, 'hooks', 'PreToolUse') and _get(sj, 'hooks', 'SessionStart')), 'settings.json hooks (PreToolUse guard, SessionStart health)',
             'git -C <kit> checkout settings.json')
@@ -601,7 +602,7 @@ def service_found(fixture='', want=None):
                     pths.setdefault(str(pt), '')
         ports.sort()
         try:
-            svc = [s.name() for s in psutil.win_service_iter() if any(re.search(rx, s.name()) for rx in SVC_WIN.values())
+            svc = [s.name() for s in psutil.win_service_iter() if any(re.search(rx, s.name()) for k, rx in SVC_WIN.items() if k != 'mail')
                    and s.status() == 'running']
         except Exception:
             svc = []

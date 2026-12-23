@@ -246,6 +246,9 @@ def test_setup_lists_install_gaps_and_hook_faults(tmp_path, mods, monkeypatch):
     monkeypatch.setattr(pt, 'git', lambda k, *a, **kw: (0, 'hidden.txt' if a[0] == 'ls-files' and a[-1].endswith('hidden.txt') else answers[a[0]], ''))
     monkeypatch.setattr(pt, 'local_config', lambda k, f: {'localOnly': ['x.json', 'y.json'], 'tracker': {'type': 'jira'}})
     monkeypatch.setattr(pt, 'kit_path', lambda name, create=False, kit=None: str(rt / name))
+    from bossy.lib import setup as setup_state   # hooks_on / hides_tracked / protect_bad: the shared setup checks
+    monkeypatch.setattr(setup_state.proc, 'git', lambda k, *a, **kw: setup_state.proc.ExeResult(0, 'hidden.txt' if a[0] == 'ls-files' and a[-1].endswith('hidden.txt') else answers[a[0]], ''))
+    monkeypatch.setattr(setup_state.paths, 'kit_path', lambda name, create=False, kit=None: str(rt / name))
     runs = []
     monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: runs.append(a) or (1, '', 'boom'))
     for v in ('KIT_TRACKER_TYPE', 'JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN'):
