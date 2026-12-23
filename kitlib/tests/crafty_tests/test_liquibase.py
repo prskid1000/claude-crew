@@ -144,7 +144,8 @@ def test_routine_and_history_sql(monkeypatch, tmp_path):
     from envy.lib import db_engines as eng   # the env's db.engine picks the quote (postgres here)
     monkeypatch.setattr(eng, 'sql_q', lambda v: "'" + str(v).replace("'", "''") + "'")
     monkeypatch.setattr(L, '_envy', lambda: (types.SimpleNamespace(resolve_mig_sets=lambda e: [ms]), None, None, eng, types.SimpleNamespace(db_sql=db_sql, get_db_engine_name=lambda e: 'postgres')))
-    assert L.missing_routines('e1')[0]['names'] == ['p_one']
+    g = L.missing_routines('e1')[0]
+    assert g['names'] == ['p_one'] and g['history'] == 'DATABASECHANGELOG'   # envy seed's DRIFT line names the tool's own table
     assert L.rerun_routines('e1')[-1].startswith('routines p_one missing in a"b: 1 changeSet row(s) deleted')
     assert "DELETE FROM \"a\"\"b\".DATABASECHANGELOG WHERE (FILENAME = 'changelog/r.xml' AND AUTHOR = 't' AND ID = 'r1')" in seen
     assert L.unmerged('e1') == [{'schema': 'a"b', 'set': 'default', 'count': 1, 'sample': ['t:gone@old.xml']}]
