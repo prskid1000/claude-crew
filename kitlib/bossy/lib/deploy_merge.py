@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-262 helpers · L265-552 merge · L555-669 mr · L672-769 pick · L772-818 resume"""
+Sections: L19-264 helpers · L267-554 merge · L557-671 mr · L674-771 pick · L774-820 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -100,7 +100,9 @@ def stopped_inside(repo, name, head, live='', since=None):
     def undone(base, c, tip):   # the files of base..c whose change tip no longer holds: taking it back again changes nothing there (a conflict does)
         t = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={c}', tip, base, cwd=repo).out.split()
         own, back = files(base, c), files(tip, t[0]) if t else None
-        return set() if own is None or back is None else own - back
+        r = util.git('merge-tree', '--write-tree', '--name-only', '--no-messages', f'--merge-base={base}', tip, c, cwd=repo).out.splitlines()   # its tree, then the files in conflict
+        part = (files(tip, r[0]) or set()) - set(r[1:]) if r else set()   # some of its lines were taken back: putting them in again is clean and changes the file
+        return (set() if own is None or back is None else own - back) | part
 
     def moved(own, *spans):   # own plus the names later commits gave its files; by commit: two trees would pair any two files that look alike
         for a, b in spans:

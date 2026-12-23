@@ -388,6 +388,15 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     on('el', 'x'), do('cherry-pick', 'e'), on('eh', 'el'), do('cherry-pick', edit)
     assert 'changes moved' in held('eh', 'el', squash_commit_sha=edit)
 
+    part = on('h', 'base', 'f', '\n'.join(['TOP', *lines[1:-1], 'END']))   # live, one of its two edits taken back there; the head puts it in again
+    on('h', '', 'f', '\n'.join([*lines[:-1], 'END'])), do('branch', 'hl'), do('revert', '--no-edit', 'HEAD')
+    assert held('h', 'hl', squash_commit_sha=part)
+
+    do('checkout', '-q', '-b', 'k', 'base'), do('rm', '-q', 'f'), (tmp_path / 'web' / 'two').write_text('one', encoding='utf-8'), do('add', '-A'), do('commit', '-q', '-m', 'k')
+    gone = on('k', '')   # it deletes f; live by pick, a later pick changed its other file
+    on('k', '', 'two', 'next'), on('kl', 'x'), do('cherry-pick', gone, 'k'), on('km', 'kl'), do('merge', '-q', '--no-edit', 'k')
+    assert not held('km', 'kl', squash_commit_sha=gone)
+
     sub = lambda n: (do('update-index', '--add', '--cacheinfo', f'160000,{str(n) * 40},lib'), do('commit', '-q', '-m', f'lib {n}'), git(w, 'rev-parse', 'HEAD').stdout.strip())[2]   # a submodule bump git diff is told to hide
     on('s', 'x', '.gitmodules', '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n'), sub(1)
     on('sx', 's', 'later'), on('s', '')

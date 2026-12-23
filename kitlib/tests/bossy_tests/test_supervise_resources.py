@@ -121,11 +121,11 @@ def test_no_mrs():
     assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
 
 
-def test_split_modules_reexport():   # KA8-73b R9 move: old supervise_resources callers reach the flags, shells, release and pause names
+def test_split_modules_reexport():   # KA8-73b R9 move: old supervise_resources callers reach the flags, shells, release and stop names
     import importlib
     from bossy.lib import supervise_resources as sr
     for mod in ('bossy.lib.supervise_flags', 'bossy.lib.supervise_shells', 'bossy.lib.release_cleanup', 'bossy.lib.stop'):
         m = importlib.import_module(mod)
         assert all(getattr(sr, n) is getattr(m, n) for n in sr._MOVED[mod]), mod
-    from bossy.lib.supervise_resources import release_agent, start_pause   # from-import reaches them too
-    assert release_agent.__module__ == 'bossy.lib.release_cleanup' and start_pause.__module__ == 'bossy.lib.stop'
+    from bossy.lib.supervise_resources import close_finished_runs, release_agent   # from-import reaches them too
+    assert release_agent.__module__ == 'bossy.lib.release_cleanup' and close_finished_runs.__module__ == 'bossy.lib.stop'
