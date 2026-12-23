@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-167 setup · L169-445 config · L447-655 recover · L658-707 release · L709-794 scan ·
-  L796-829 characters · L831-982 tools · L984-1101 org layer
+Sections: L20-56 helpers · L58-167 setup · L169-445 config · L447-655 recover · L658-707 release · L709-795 scan ·
+  L797-830 characters · L832-983 tools · L985-1102 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -752,9 +752,10 @@ def cmd_scan(kit):
     for code, where, problem in lint(k, graph(k), terms):
         out('ACT', ('GENERIC-' if code == 'ORG-TERM' else 'LINT-') + code, where, problem)
     texts = {f: read(osp.join(kit, f)) for f in files}
-    for f in sec_files(files):
-        for ln, nm, n in sec_sizes(f, texts[f]):
-            out('WARN', 'SECTION-BIG', f'{f}:{ln}', f'section "{nm}" is {n} lines (> {SEC_BIG})', 'split it with another ---- marker')
+    sx = plugin('sections')
+    for f in sx.sec_files(files):
+        for ln, nm, n in sx.sec_sizes(f, texts[f]):
+            out('WARN', 'SECTION-BIG', f'{f}:{ln}', f'section "{nm}" is {n} lines (> {sx.SEC_BIG})', 'split it with another ---- marker')
     for f in files:
         if re.match(r'agents/[^/]+\.md$', f):
             tools = re.search(r'^tools:\s*(.+)$', texts[f], re.M)
