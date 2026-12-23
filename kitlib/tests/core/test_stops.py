@@ -308,7 +308,7 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     from helpers import git
     from bossy.lib import deploy_merge as dm
     git(tmp_path, 'init', '-q', '-b', 'main', 'web')
-    w, clock, lines = str(tmp_path / 'web'), iter(range(100, 200)), [f'l{i}' for i in range(12)]
+    w, clock, lines = str(tmp_path / 'web'), iter(range(100, 400)), [f'l{i}' for i in range(12)]
 
     def do(*a):   # its own second: a pick never gets the source's sha
         monkeypatch.setenv('GIT_COMMITTER_DATE', f'{1790000000 + next(clock)} +0000')
@@ -364,6 +364,29 @@ def test_every_shape_of_stopped_work_in_a_head(crew, monkeypatch, tmp_path):
     back = on('r', 'base', 'back')   # live by merge, reverted there; the head reverts the revert
     do('revert', '--no-edit', 'HEAD'), on('rr', 'r'), do('revert', '--no-edit', 'HEAD')
     assert held('rr', 'r', squash_commit_sha=back) and not held('x', back, squash_commit_sha=back)
+
+    mine = on('v', 'base', 'f', '\n'.join(['TOP', *lines[1:]]))   # long live; the MR beside it is rolled back
+    on('v', '', 'f', '\n'.join(['TOP', 'next', *lines[2:]])), do('branch', 'vl'), do('revert', '--no-edit', 'HEAD')
+    assert not held('v', 'vl', squash_commit_sha=mine)
+
+    mine = on('w', 'base', 'f', '\n'.join(['TOP', *lines[1:]]))   # live by pick, a later pick changed the same line; the merge of main changes neither
+    on('w', '', 'f', '\n'.join(['TOPPER', *lines[1:]])), on('wl', 'x'), do('cherry-pick', mine, 'w')
+    on('wm', 'wl'), do('merge', '-q', '--no-edit', 'w')
+    assert not held('wm', 'wl', squash_commit_sha=mine)
+
+    c1 = on('c', 'base', 'c1', '\n'.join(f'c {i}' for i in range(9)))   # renamed twice
+    do('mv', 'c1', 'c2'), do('commit', '-q', '-m', 'c2'), do('mv', 'c2', 'c3'), do('commit', '-q', '-m', 'c3')
+    on('xc', 'x'), do('cherry-pick', c1, 'c~1', 'c')
+    assert 'changes c3' in held('xc', 'x', squash_commit_sha=c1)
+    on('cm', 'xc', 'more'), do('merge', '-q', '--no-edit', 'c')
+    assert not held('cm', 'xc', squash_commit_sha=c1)   # all three live by picks; the merge of main changes none of it
+    on('cq', 'base'), do('merge', '-q', '--no-commit', '--no-ff', 'c'), do('mv', 'c3', 'c4'), do('commit', '-q', '-m', 'merge')
+    assert held('cq', 'x', squash_commit_sha=c1)   # renamed inside the merge commit: git names no rename
+
+    edit = on('e', 'base', 'f', '\n'.join(['TOP', *lines[1:]]))   # its file's rename is live by pick, the edit is not
+    do('mv', 'f', 'moved'), do('commit', '-q', '-m', 'moved')
+    on('el', 'x'), do('cherry-pick', 'e'), on('eh', 'el'), do('cherry-pick', edit)
+    assert 'changes moved' in held('eh', 'el', squash_commit_sha=edit)
 
     sub = lambda n: (do('update-index', '--add', '--cacheinfo', f'160000,{str(n) * 40},lib'), do('commit', '-q', '-m', f'lib {n}'), git(w, 'rev-parse', 'HEAD').stdout.strip())[2]   # a submodule bump git diff is told to hide
     on('s', 'x', '.gitmodules', '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n'), sub(1)

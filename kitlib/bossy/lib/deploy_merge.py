@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-256 helpers · L259-546 merge · L549-663 mr · L666-763 pick · L766-812 resume"""
+Sections: L19-262 helpers · L265-552 merge · L555-669 mr · L672-769 pick · L772-818 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -97,12 +97,18 @@ def stopped_inside(repo, name, head, live='', since=None):
         t = out('merge-tree', '--write-tree', '--no-messages', f'--merge-base={base}', tip, c)
         return bool(t) and t.split()[0] == out('rev-parse', f'{tip}^{{tree}}')
 
+    def undone(base, c, tip):   # the files of base..c whose change tip no longer holds: taking it back again changes nothing there (a conflict does)
+        t = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={c}', tip, base, cwd=repo).out.split()
+        own, back = files(base, c), files(tip, t[0]) if t else None
+        return set() if own is None or back is None else own - back
+
     def moved(own, *spans):   # own plus the names later commits gave its files; by commit: two trees would pair any two files that look alike
         for a, b in spans:
             for x in (out('log', '--reverse', '--format=', '--name-status', '--find-renames', '--diff-filter=R', f'{a}..{b}') or '').splitlines():
                 old, new = x.split('\t')[1:]
                 own = own | {new} if old in own else own
         return own
+    names = lambda t: set((out('ls-tree', '-r', '--name-only', '--full-tree', t) or '').splitlines())
     tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
     for s in open_:
         ids = stops.both_ids([*(s.get('tasks') or []), s.get('name') if s.get('scope') == 'task' else ''])
@@ -123,14 +129,14 @@ def stopped_inside(repo, name, head, live='', since=None):
                 continue
             one = sha == sq or mc and mc != str(g.get('sha') or '') and len((out('rev-list', '--parents', '-n', '1', mc) or '').split()) > 2   # a squash or a merge commit: its first parent is the line it landed on
             base = f'{sha}^1' if sha and one else str((g.get('diff_refs') or {}).get('base_sha') or '') or (f"{mc}~{g['commits']}" if mc and g.get('commits') else '')   # a rebase merge: as many commits as the MR had
-            if was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and there(base, sha, head)):
-                continue   # live; in its history but not in its files: reverted there, so a head that holds it brings it back
+            if was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and there(base, sha, head) and undone(base, sha, was) & (files(was, head) or set())):
+                continue   # live; in its history but undone in its files: reverted there, so a head that changes them back brings it back
             hit, inside = None, bool(sha and head and has(sha, head))   # None: unknown
-            if head and base and not inside:
+            if head and base:
                 low = was or out('merge-base', head, base)   # nothing known to be live: all since the head left the MR's line
                 own, ships = files(base, sha), files(low, head) if low else None
                 hit = None if own is None or ships is None else sorted(moved(own, (base, low), (low, head)) & ships)
-                if hit == []:
+                if hit == [] and not (inside and any(not moved({f}, (base, head)) & names(head) for f in own & names(sha) - names(head))):   # in the head, but a file of it is there under no name git followed: it waits
                     continue
             why = 'its commit is in this deploy' if inside else f"it changes {', '.join(hit[:3])}{' ..' if len(hit) > 3 else ''}, as {ref} does" if hit else f'git or the host cannot show what {ref} landed: unknown'
             return stops.refusal(s, f'deploy of {name or repo}, which may bring {ref}, not live yet ({why})') + '; or a deploy pick of MRs that change none of its files'
