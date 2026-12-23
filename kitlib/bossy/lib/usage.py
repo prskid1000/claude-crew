@@ -1017,7 +1017,7 @@ def supervise_flags_usage_limit(auto_fix: bool = False, hours=3):
         ms = ', '.join(lm['models'])
         out.append({'level': 'ACT', 'what': f"USAGE LIMIT: {lm['text']}", 'kind': 'USAGE LIMIT', 'who': f"{ms} in run(s) {', '.join(lm['runs'])}", 'age': f"{int((clock.now() - lm['at']).total_seconds() / 60)} min",
                     'problem': f"{lm['text']} (agents on {ms}); they stop",
-                    'action': 'buildy / testy steps retry once on the next tier with another model (<label>@up; one model in every tier: none); until the reset: point that tier at an available model (kit.local.json models.tiers), then resume the stopped run (bossy.py resume -All)'})
+                    'action': 'buildy / testy steps retry once on the next tier with another model (<label>@up; one model in every tier: none); until the reset: point that tier at an available model (kit.local.json models.tiers), then start the stopped run (bossy.py start -All)'})
     return out
 
 

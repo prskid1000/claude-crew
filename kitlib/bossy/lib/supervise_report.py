@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-381 board messages · L384-393 inbox · L396-470 supervise out ·
-  L473-578 transcripts · L581-623 doing · L626-696 sweep · L699-1006 status rows
+  L473-578 transcripts · L581-623 doing · L626-696 sweep · L699-1007 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -747,15 +747,16 @@ def status_rows(now=None, session=''):
         put(f"/{s_(g.get('holder'))}", f"GPU, held by {s_(g.get('heldBy'))}", g.get('at'), 'the GPU frees')
     for w in hooks.run('status_waits'):   # adapter waits (local env queue / train): WAITING, not STUCK
         put(f"/{s_(w.get('agent'))}", w.get('why'), w.get('at'), w.get('next'))
-    pauses = [p for p in kst.read_json_files(paths.kit_path('pauses')) if p.get('state') == 'paused']
+    from _kit import stops
+    pauses = stops.open_holds()
 
     def wait_of(run, names):
         for n in names:
             for k in (f'{run}/{n}', f'/{n}'):
                 if waits.get(k):
                     return waits[k]
-        p = _first(p for p in pauses if run and pause_covers(p, run))
-        return {'why': f"owner pause: {s_(p.get('reason'))}", 'at': p.get('at'), 'next': f'bossy.py resume -Run {run}'} if p else None
+        p = _first(p for p in pauses if run and any(pause_covers(p, run, n) for n in ('', *names)))
+        return {'why': f"stopped by the owner: {s_(p.get('reason'))}", 'at': p.get('at'), 'next': stops.start_words(p)} if p else None
 
     def step_wait(st):   # a step the coordinator parked (board leave -Status parked) waits, never STUCK
         m = st.get('mark')
@@ -823,7 +824,7 @@ def status_rows(now=None, session=''):
             if x['phase'] and x['phase'] not in ph_now:
                 ph_now.append(x['phase'])
         if paused:
-            wp = {'why': 'owner pause', 'at': pause_at([x.get('paused') for x in lr]), 'next': f'bossy.py resume -Run {run}'}
+            wp = {'why': 'stopped by the owner', 'at': pause_at([x.get('paused') for x in lr]), 'next': f'bossy.py start -Run {run}'}
         elif not running:
             wp = wait_of(run, [])
         elif len(cw) == len(running):
@@ -923,7 +924,7 @@ def status_rows(now=None, session=''):
             t = last(e.get('tool'), tx or (st['tf'] if st else None))
         t = t or {}
         if e.get('paused') and not on:
-            w = {'why': f"paused: {s_(e['closedBy'])}" if e.get('closedBy') else 'owner pause', 'at': e['paused'], 'next': f'bossy.py resume -Run {s_(run)}'}
+            w = {'why': f"paused: {s_(e['closedBy'])}" if e.get('closedBy') else 'stopped by the owner', 'at': e['paused'], 'next': f'bossy.py start -Run {s_(run)}'}
         else:
             w = step_wait(st) if on and st.get('mark') else wait_of(run, [agent])
         if not w and re.match(r'^wait', s_(e.get('status')), re.I) and (_mins(now, e.get('beat')) or 0) < stuck:

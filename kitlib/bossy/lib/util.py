@@ -1,7 +1,7 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19-28 time · L31-59 files · L62-84 params · L87-166 tasks"""
+Sections: L19-28 time · L31-59 files · L62-85 params · L88-170 tasks"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -68,9 +68,10 @@ def fparam(key, default=None, context=''):
         return float(default or 0)
 
 
-def active_pause(run):
-    """Return newest unresumed pause record covering run."""
-    ps = [p for p in read_json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed' and pause_covers(p, run)]
+def active_pause(run, agent=''):
+    """The newest open stop (or old pause) that covers run, or its agent."""
+    from _kit import stops
+    ps = [p for p in stops.open_holds() if pause_covers(p, run, agent)]
     ps.sort(key=lambda p: parse_at(p.get('at')) or now())
     return ps[-1] if ps else None
 
@@ -135,7 +136,10 @@ def emit(x):
 
 
 def git(*args, cwd=None, timeout=300):
-    """git -C <cwd> <args> -> ExeResult (code, out, err); out trimmed."""
+    """git -C <cwd> <args> -> ExeResult (code, out, err); out trimmed. A push asks the owner's stops first."""
+    if args[:1] == ('push',):
+        from _kit import stops
+        return stops.push(cwd or '.', *args[1:], timeout=timeout)
     return proc.git(cwd, *args, timeout=timeout)
 
 

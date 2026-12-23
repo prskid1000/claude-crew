@@ -4,12 +4,12 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-616 impact gate ·
-  L619-703 prepush · L706-743 land · L746-864 weekly tests · L867-894 state lint · L897-955 precommit · L958-1156 health verb ·
-  L1159-1178 moved"""
+  L619-703 prepush · L706-743 land · L746-864 weekly tests · L867-894 state lint · L897-955 precommit · L958-1157 health verb ·
+  L1160-1179 moved"""
 import ast, datetime, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
-from _kit import clock, config, jsonio, net, notes, os_, paths, proc
+from _kit import clock, config, jsonio, net, notes, os_, paths, proc, stops
 from bossy.lib import util
 
 LAND = 'kit-land'
@@ -99,7 +99,7 @@ def sync_mirrors(kit=None):
     if osp.exists(sf) and (util.now().timestamp() - osp.getmtime(sf)) / 60 < util.fparam('sync.everyMinutes'):
         return lines
     for ms in [m for m in mirror_state(kit) if m['state'] in ('behind', 'unknown')]:
-        r = proc.run_exe('git', ['-C', kit, 'push', ms['remote'], 'refs/remotes/origin/main:refs/heads/main'], timeout=120, env=_no_prompt_env())   # param-ok: hang bound
+        r = stops.push(kit, ms['remote'], 'refs/remotes/origin/main:refs/heads/main', timeout=120, env=_no_prompt_env(), run='kit-mirror')   # param-ok: hang bound; what is on main already
         if r.code:
             proc.run_exe('git', ['-C', kit, 'fetch', '-q', ms['remote'], 'main'], timeout=120, env=_no_prompt_env())   # param-ok: hang bound
             with open(sf, 'w', encoding='utf-8') as fh:
@@ -992,7 +992,7 @@ def _health_kit_lines(kit):
     return [f"kit: {'; '.join(parts)}"] if parts else []
 
 
-STATUS_FIRST = ('paused/crashed', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
+STATUS_FIRST = ('unfinished runs', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
 
 
 def pyc_line(dont_write, prefix):
@@ -1083,21 +1083,22 @@ def health(*, flow=False, fetch=False, checks=False):
         closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
         if closed:
             msgs.append(f'closed {len(closed)} finished run record(s) nobody closed')
-        for s in [s for s in launch.stopped_runs(hours=24) if not s.get('paused')]:   # param-ok: resume -All's 24 h window
+        for s in [s for s in launch.stopped_runs(hours=24) if not s.get('paused')]:   # param-ok: start -All's 24 h window
             for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
                 try:
                     util.update_entry(x, lambda j: None if j.get('crashed') else {**j, 'crashed': paths.kit_stamp()})
                 except Exception:
                     pass
-        listed = launch.list_lines(hours=24, brief=True)   # resume -All's window; param-ok: 24 h
+        listed = launch.list_lines(hours=24, brief=True)   # start -All's window; param-ok: 24 h
         owned = [x for x in listed if x.startswith('owned by ')]
         stopped = [x for x in listed if not x.startswith('owned by ')]
         if owned:
-            msgs.append(f"runs of other live sessions: {len(owned)} ({'; '.join(owned)}): no resume or recover here")
+            msgs.append(f"runs of other live sessions: {len(owned)} ({'; '.join(owned)}): no start or recover here")
         if stopped:
             orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py')
             cr = f'; {len(crashed)} board agent(s) marked crashed' if crashed else ''
-            msgs.append(f"paused/crashed runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Do: python -X utf8 '{orch}' resume -All (bossy E3); "
+            msgs.append(f"unfinished runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Start none yet: ask the owner ONCE which go on (one question, options: All first, then each run), "
+                        f"then python -X utf8 '{orch}' start -Run <run> per pick, -All for every one (bossy E3); "
                         'finished ones: bossy.py launch -Done -RunId <id>.')
     if with_py:
         try:

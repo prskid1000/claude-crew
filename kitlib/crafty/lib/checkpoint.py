@@ -1,7 +1,7 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L19-38 wip · L41-63 loop · L66-170 verb"""
+Sections: L19-39 wip · L42-64 loop · L67-171 verb"""
 import contextlib, glob, os, re
 import os.path as osp
 
@@ -31,7 +31,8 @@ def remove_wip_snapshot(d, br, why, tip=''):
         own = [x for x in _git(d, 'diff', '--name-only', f'{wr}^', wr)[1].splitlines() if x]
         if own and _git(d, 'diff', '--quiet', wr, tip, '--', *own)[0]:
             return f'wip: origin/wip/{br} kept (files not on {tip[:8]})'
-    r = git(d, 'push', '-q', 'origin', '--delete', f'wip/{br}')
+    from _kit import stops
+    r = stops.push(d, '-q', 'origin', '--delete', f'wip/{br}', branch=br)
     if r.code:
         last = ((r.out or '') + '\n' + (r.err or '')).strip().splitlines()
         return f"wip: delete of origin/wip/{br} refused: {(last[-1] if last else '').strip()}"

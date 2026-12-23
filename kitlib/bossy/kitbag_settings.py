@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L53-558 catalog · L561-567 live · L570-627 drift · L630-784 rows · L787-853 check · L856-1201 write · L1204-1223 moved
+Sections: L53-558 catalog · L561-567 live · L570-627 drift · L630-784 rows · L787-853 check · L856-1202 write · L1205-1224 moved
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -945,7 +945,8 @@ def org_push(key):
             git(d, 'reset', '-q', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
             git(d, 'checkout', '--', 'kit.org.json', timeout=20)   # param-ok: hang bound
             return f'org commit failed: {r.err.strip()[:200]}'
-    r = run_exe('git', ['-C', d, 'push', 'origin', 'HEAD'], timeout=90, env=env)   # param-ok: hang bound
+    from _kit import stops
+    r = stops.push(d, 'origin', 'HEAD', timeout=90, env=env, run='owner-settings')   # param-ok: hang bound; the owner's own edit, no task's
     return '' if r.code == 0 else f'committed in the org repo, push failed ({r.err.strip()[:160]}): git -C {d} push origin HEAD'
 
 

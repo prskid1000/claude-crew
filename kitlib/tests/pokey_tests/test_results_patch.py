@@ -121,7 +121,7 @@ def test_seat_gate_failure_is_no_wait(tmp_path, monkeypatch, capsys):   # only t
     from pokey.lib import seat
     sx = type('Sx', (), {'seats': str(tmp_path), 'dir': str(tmp_path), 'list': lambda self: [], 'locked': lambda self: contextlib.nullcontext()})()
     for rc, want, line, said in ((3, 4, 'STILL WAITING', []), (-1, 4, 'STILL WAITING', []), (2, 1, 'FAILED memory gate exit 2: Traceback boom', []),
-                                 (3, 5, 'seat: PAUSE (r): not started', ['[gate] PAUSE (r): not started; checkpoint and leave'])):   # a PAUSE: leave, never "run again"
+                                 (3, 5, 'seat: STOP (r): not started', ['[gate] STOP (r): not started; end your turn'])):   # a STOP: leave, never "run again"
         monkeypatch.setattr(seat, 'kit_cmd', lambda *a, rc=rc, said=said, **k: (rc, ['queued for memory', 'Traceback boom'] + said))
         assert seat._acquire(sx, 'test:T1@r', 'web', {}, '', '', 'w1', 1, 0, '', '', 'r', 1.0, 'T1') == want and line in capsys.readouterr().out
 

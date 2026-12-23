@@ -162,6 +162,11 @@ def test_join_parallel_ids_unique(run, kit, monkeypatch):   # learny-5: a left r
     assert 'PARALLEL:' in quiet_for(4)   # inside a Monitor wait (guard.warmSec): a live agent, never taken over
     back = quiet_for(10)
     assert 'RESUME:' in back and 'TAKEOVER' in back and 'PARALLEL:' not in back and f'SESSION {rid}-' in back, back
+    sid = re.search(r'SESSION (\S+)', back).group(1)   # left open: listed as unfinished, its checkpoint stays for the next one
+    assert run('bossy', 'board', 'leave', '-Session', sid, '-Status', 'open').returncode == 0
+    row = json.loads(pathlib.Path(paths.kit_path('board', kit=kit), sid + '.json').read_text(encoding='utf-8'))
+    assert row['status'] == 'left' and row.get('paused'), row
+    assert 'RESUME:' in join('retro')
 
 
 def _run_with_steps(tmp_path):

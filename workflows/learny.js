@@ -205,7 +205,7 @@ const JP = `Kind retro: ${P.lines ? `judge the ${P.lines} lines of ${P.queue}, t
 0. ${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject retro -Area kit (S = its SESSION, ID = its RUN-ID).
 ${P.lines ? VERDICTS : '1-2. Nothing to judge.'}
 ${FIX || AD || (FOLD && P.fold) ? FIXES : '3-5. FIXES OFF (steps.learn.kitFix): no worktree; the to-do items stay open.'}
-6. ${KS}bossy.py board leave -Session S (a commit: add -Status paused). Return applied, proposedForApproval ("<code>: <proposal>" of each row NOT in the commit), rejected, report = ${P.lines ? J.replace(/\.json$/, '.md') : P.digest}, sha.`
+6. ${KS}bossy.py board leave -Session S (a commit: add -Status open). Return applied, proposedForApproval ("<code>: <proposal>" of each row NOT in the commit), rejected, report = ${P.lines ? J.replace(/\.json$/, '.md') : P.digest}, sha.`
 // hollow: nothing listed, no commit and no report path, or pending words
 const hollow = (r) => !!r && !r.sha && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
 let res = null
@@ -239,7 +239,7 @@ const sh = await agentOn(`Kind fix (learny ${RUN}, ship step): ${BR} at ${res.sh
 1. Findings: ${JSON.stringify(rv.findings || [])}
  Fix each blocking and should-fix in W (a test case only for code-level logic; one you reject: the reason in "rejected"). After any fix: ${COMMIT} "" (a new commit, never an amend: the review stays its ancestor). No fix: the same learny part line, so the record names you.
 2. ${KS}bossy.py learny ship -Run ${RUN}: the picked tests, land board and the marks in one background job. It returns within 90 s: WAIT -> run it again, up to 5 times in all; RED or NOT READY -> fix what it names, commit as in 1, run it again (at most 2 repairs); LAND BOARDED -> never touch W again; REFUSED: not the recorded commit -> the learny part commit line, again; REFUSED: went on in <run> -> state red with that line, never touch W; REFUSED: no review -> state red with that line, never a review part of your own. Never kit_tests.py or land board by hand.
-3. Still WAIT: the job boards alone when green and tells the coordinator when red. ${KS}bossy.py board leave -Session S (not boarded: add -Status paused).
+3. Still WAIT: the job boards alone when green and tells the coordinator when red. ${KS}bossy.py board leave -Session S (not boarded: add -Status open).
 Return state (boarded; waiting; red), line, shipped ("<g-ids>: <change> (<sha>)" per item), rejected.`, { label: 'ship', phase: 'Ship', schema: SHIP, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`ship: ${String(e.message || e).slice(0, 160)}`), null))
 if (!sh) return held('its ship step returned nothing')
 log(`ship: ${sh.state}: ${sh.line}`)

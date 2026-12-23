@@ -1,12 +1,12 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-479 file rules · L482-1016 command rules"""
+Sections: L16-60 helpers · L63-479 file rules · L482-1020 command rules"""
 import os, re, time
 import os.path as osp
 
-from _kit import config, host, params, paths
-from _kit.log import write_log
+from _kit import config, host, params, paths, stops
+from _kit.log import who, write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
     _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
@@ -898,6 +898,10 @@ class _CommandRules:
                            'bossy.py deploy merge -Repo <checkout> -To <env> -Mr -Decision <id> (no id: the deploy.triggers auto word only)')
                 elif not in_kit and prot:
                     why = f'a protected branch ({prot}; protectedBranchesBase): merged MRs only; push your branch, open an MR'
+                elif stops.stops():   # typed by hand: the same answer as crafty.py wt push
+                    me = who({'dir': git_dir})
+                    s = stops.stop_for(branches=dst, run=me.get('run'), agent=me.get('agent'))
+                    why = stops.refusal(s) if s else None
             if why:
                 self.deny(f'kit guard: push refused: {why} (rule push).')
 

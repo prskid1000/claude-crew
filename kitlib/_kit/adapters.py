@@ -2,8 +2,8 @@
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L46-68 invoke · L71-77 add_api_call · L80-88 ttl_get ·
-  L91-111 ttl_put · L117-120 _ttl_file · L123-125 _ttl_min · L128-138 has_cap"""
+Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-56 _unit · L59-86 invoke · L89-95 add_api_call ·
+  L98-106 ttl_get · L109-129 ttl_put · L135-138 _ttl_file · L141-143 _ttl_min · L146-156 has_cap"""
 import contextlib, importlib, json, logging, os, re, time
 
 from .config import setting
@@ -43,6 +43,19 @@ def load(kind, name):
     return False
 
 
+# kinds that write outside the machine -> the verbs a stop lets through: its reads, and taking a scheduled merge back; any other verb is a write
+READS = {'tracker': ('view', 'url', 'statuses', 'comments', 'images', 'files', 'image', 'list', 'owner', 'dependencies', 'parseUrl', 'me', 'search'),
+         'git-host': ('mr.get', 'mr.list', 'mr.changes', 'mr.url', 'mr.parseRef', 'whoami', 'repo.base', 'repo.commit', 'repo.compare', 'mr.unauto'),
+         'ci': ('runs', 'jobs', 'log', 'status', 'config', 'failure', 'parseUrl'), 'deploy-kind': ('isDeployed', 'lastDeploy', 'isRunning', 'plan')}
+
+
+def _unit(kind, a):
+    """What names the unit of a write (stops.unit_of): the task, or the MR and its source branch."""
+    if kind == 'tracker':
+        return {'task': [a.get('key'), a.get('id'), a.get('parent')]}
+    return {'mr': f"{a['repo']}!{a['n']}" if a.get('repo') and a.get('n') else '', 'branch': a.get('source') or a.get('source_branch') or ''}
+
+
 def invoke(kind, name, verb, a=None):
     """Dispatch registered adapter verb (or '*' fallback); raises on unknown adapter or missing capability."""
     load(kind, name)
@@ -56,7 +69,12 @@ def invoke(kind, name, verb, a=None):
         logging.warning('%s (%s): no adapter or verb %s (kitlib/crafty/parity.json)', kind, name, verb)
         return None
     add_api_call(kind, verb)
-    v = f(a or {}, verb)
+    if verb in READS.get(kind, (verb,)):
+        v = f(a or {}, verb)
+    else:   # a write: refused while the owner's stop covers its task, MR or branch
+        from .stops import acting
+        with acting(f'{kind} {verb}', **_unit(kind, a or {})):
+            v = f(a or {}, verb)
     if verb in ('mr.merge', 'status', 'comment', 'comment-edit'):   # the practice ledger (plan P1 C2): kit merges and tracker writes
         with contextlib.suppress(Exception):
             from .practice_ledger import adapter_action

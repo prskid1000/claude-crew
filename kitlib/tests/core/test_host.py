@@ -198,6 +198,17 @@ def test_rest_vendors_bitbucket_gitea_azure(hst, web, monkeypatch):
     assert (m['iid'], m['state'], m['source_branch'], m['sha'], m['merged_at']) == (4, 'merged', 'f', 'h', 'u')
     assert web.calls[-1][:2] == ('GET', 'https://api.bitbucket.org/2.0/repositories/w/r/pullrequests/4')
     assert host_bitbucket.bb_run({'uuid': 'u', 'state': {'stage': {'name': 'PAUSED'}}, 'created_on': 'c'})['status'] == 'manual'
+    sent = lambda: [c for c in web.calls if c[0] != 'GET']   # a merge call that takes no commit: the head is compared first
+    web.calls.clear()
+    assert hst.invoke('mr.merge', {'repo': 'w/r', 'n': 4, 'sha': 'old'}) is None and hst.LAST_FAILED and 'its head is h, not old' in hst.LAST_ERROR and not sent()
+    assert hst.invoke('mr.merge', {'repo': 'w/r', 'n': 4, 'sha': 'h'}) and sent()[0][1].endswith('/pullrequests/4/merge')
+    with monkeypatch.context() as mp:
+        mp.setitem(hst._ST, 'ctx', ('dev.azure.com', 'azure'))
+        web.answer = {'pullRequestId': 9, 'status': 'active', 'lastMergeSourceCommit': {'commitId': 'h'}}
+        for auto in (False, True):
+            web.calls.clear()
+            assert hst.invoke('mr.merge', {'repo': 'o/p/r', 'n': 9, 'sha': 'old', 'auto': auto}) is None and hst.LAST_FAILED and not sent()
+        assert hst.invoke('mr.merge', {'repo': 'o/p/r', 'n': 9, 'sha': 'h'}) and sent()[0][2]['lastMergeSourceCommit'] == {'commitId': 'h'}
     web.answer = {'id': 31}   # mr.note: a native comment on each REST host
     assert hst.invoke('mr.note', {'repo': 'w/r', 'n': 4, 'body': 'Doc: u'}) == {'note': 31} and web.calls[-1][:2] == ('POST', 'https://api.bitbucket.org/2.0/repositories/w/r/pullrequests/4/comments')
     web.answer = {'values': []}   # BBQL: a quote escaped; searchIn source_branch matches the branch too

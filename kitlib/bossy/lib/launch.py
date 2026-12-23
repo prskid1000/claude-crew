@@ -4,12 +4,12 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-350 stopped · L353-393 run id · L396-635 launch ·
-  L638-765 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-350 stopped · L353-393 run id · L396-637 launch ·
+  L640-767 workflow config"""
 import datetime, glob, json, re, struct
 import os.path as osp
 
-from _kit import cli, clock, config, jsonio, paths
+from _kit import cli, clock, config, jsonio, paths, stops
 from bossy.lib import util
 from bossy.lib.util import fparam, param
 
@@ -333,9 +333,9 @@ def list_lines(hours=24, brief=False):
         if ow:
             out.append(f"owned by {ow}: {s['leaf']} run {s['run']} (resume it there)")
         elif s.get('runId'):
-            out.append(f"{'paused ' if s['paused'] else ''}{s['leaf']} {s['runId']} (resumeFromRunId {s['runId']}, args {s['selfFile'] or s['file']})")
+            out.append(f"{'stopped ' if s['paused'] else ''}{s['leaf']} {s['runId']} (resumeFromRunId {s['runId']}, args {s['selfFile'] or s['file']})")
         else:
-            out.append(f"{'paused ' if s['paused'] else ''}{s['leaf']} run {s['run']}: launched, run id never recorded (bossy.py recover finds it; finished: launch -Done -Run '{s['run']}')")
+            out.append(f"{'stopped ' if s['paused'] else ''}{s['leaf']} run {s['run']}: launched, run id never recorded (bossy.py recover finds it; finished: launch -Done -Run '{s['run']}')")
     for q in orphan_qa(max(hours, 48)):
         out.append(f"owned by {q['owner']}: QA run {q['run']} (finalize it there)" if q.get('owner') else
                    f"QA run {q['run']}: {len(q.get('codes') or [])} item(s) tested, never published ({', '.join(q.get('codes') or [])}): pokey.py finalize")
@@ -445,7 +445,8 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
             print(f'[launch] {x}')
         ln = launch_run_name(a)
         if ln:
-            util.emit(supervise_resources.pause_holds_for(ln))
+            s = stops.stop_for(run=ln)
+            util.emit(stops.refusal(s, f'run {ln}') if s else None)
         return 0
     util.emit(list_lines(hours=hours, brief=brief))
     return 0
@@ -485,7 +486,10 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     leaf, ad = _leaf(script), a if isinstance(a, dict) else {}
     rec = {'script': osp.join(paths.KIT_DIR, 'workflows', leaf), 'run': run, 'args': a, 'argsRaw': raw, 'runDir': run_dir or ad.get('runDir'),
            'fnv': got, 'at': paths.kit_stamp(), **(proc.holder() or {})}
-    from bossy.lib import budget as budget_lib, outcomes, supervise_resources, testplan
+    from bossy.lib import budget as budget_lib, outcomes, testplan
+    if s := stops.stop_for(run=run, tasks=[t for x in ad.get('agents') or [] if isinstance(x, dict) for t in util.item_tasks(x.get('items'))]):   # a stopped run or task starts no agent
+        print(stops.refusal(s, f'launch of {run}'))
+        return 1
     if leaf.lower().startswith('buildy'):   # the owner's yes on briefy's plan summary (outcomes.plan_gate); supervise flags a run without
         rec['planDecision'] = outcomes.plan_gate(ad).get('id')
     bud = None
@@ -522,8 +526,6 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
     util.emit(ln)
     for sr in ((wcf.get('steps') or {}).get('refused') or []):   # the workflow stops before any agent
         print(f'STEPS REFUSED {sr}')
-    if not verify:
-        util.emit(supervise_resources.pause_holds_for(run))
     if leaf.lower().startswith('buildy') and not no_tasks:   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
         tl = list(outcomes.format_launch_lines(outcomes.launch_task_steps(a, run, sf, verify)) or [])
         ln += tl

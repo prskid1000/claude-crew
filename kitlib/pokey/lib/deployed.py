@@ -2,11 +2,11 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-227 probe · L230-659 kinds · L662-1056 deployed"""
+Sections: L20-83 helpers · L86-227 probe · L230-687 kinds · L690-1084 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import adapters, clock, host
+from _kit import adapters, clock, host, stops
 from _kit.config import setting, split_list, value
 from _kit.fmt import text_of as _s
 from _kit.jsonio import read_json, read_text, write_atomic
@@ -245,7 +245,25 @@ def run_deploy_kind(d, verb, a=None):
     ad = adapters.ADAPTERS.get('deploy-kind', {}).get(deploy_kind(d))
     if not ad or verb not in ad:
         return None
-    return ad[verb]({'d': d, **(a or {})}, verb)
+    a = {'d': d, **(a or {})}
+    return ad[verb](a, verb) if verb in adapters.READS['deploy-kind'] else _unless_stopped(verb, a, ad[verb])
+
+
+def _unless_stopped(verb, a, f):
+    """f(a, verb) unless the owner's stop covers the MRs or the agent of this deploy or restart: a deploy answers {notStarted}, a restart raises."""
+    tgt, named = _s(_g(a['d'], 'target')), os.environ.get('KIT_RUN') or os.environ.get('KIT_AGENT')
+    try:
+        with stops.acting(f'{verb} {tgt}', agent=a.get('agent'), mrs=_list(a.get('mrs'))):
+            if not named:   # its child (deploy merge) pushes for this deploy, checked here
+                os.environ['KIT_RUN'] = f'deploy-{slug(tgt)}'
+            return f(a, verb)
+    except stops.Stopped as e:
+        if verb != 'deploy':
+            raise
+        return {'notStarted': True, 'note': str(e)}
+    finally:
+        if not named:
+            os.environ.pop('KIT_RUN', None)
 
 
 def _cmd(d, verb, a):
@@ -355,6 +373,11 @@ def _cmd_running(a, v):
 
 
 def cmd_deploy(a, v=''):
+    """_cmd_deploy unless a stop holds it."""
+    return _unless_stopped('deploy', a, _cmd_deploy)
+
+
+def _cmd_deploy(a, v=''):
     """Run deploys[].command.deploy once: {id}, {notStarted} without a command, or a note alone when it failed or timed out (it may have deployed)."""
     d, rp = a['d'], a.get('repo')
     if not _g(_g(d, 'command'), 'deploy'):
@@ -365,6 +388,11 @@ def cmd_deploy(a, v=''):
 
 
 def cmd_restart(a, v=''):
+    """_cmd_restart unless a stop holds it."""
+    return _unless_stopped('restart', a, _cmd_restart)
+
+
+def _cmd_restart(a, v=''):
     """Run deploys[].command.restart: its answer; {skip} without one; raises when it failed (an empty answer read as RESTARTED)."""
     if not _g(_g(a['d'], 'command'), 'restart'):
         return {'skip': True}
@@ -376,8 +404,8 @@ def cmd_restart(a, v=''):
 
 
 adapters.register('deploy-kind', 'command', {   # adapter:deploy-kind/command
-    'isDeployed': _cmd_is_deployed, 'lastDeploy': _cmd_last, 'isRunning': _cmd_running, 'restart': cmd_restart,
-    'deploy': cmd_deploy,
+    'isDeployed': _cmd_is_deployed, 'lastDeploy': _cmd_last, 'isRunning': _cmd_running, 'restart': _cmd_restart,
+    'deploy': _cmd_deploy,
     'plan': lambda a, v: f"deploys[].command.deploy runs (bossy.py deploy run -To {_s(_g(a['d'], 'target'))})"})
 
 

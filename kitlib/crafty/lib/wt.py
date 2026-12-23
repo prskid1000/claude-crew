@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-575 verb · L578-698 remove
+Sections: L25-81 helpers · L84-127 deps · L130-576 verb · L579-699 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -307,7 +307,8 @@ def _push(o):
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
     up = _out(git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
     lease = [f'--force-with-lease={br}:{up}'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
-    r = git(d, 'push', '-u', *lease, 'origin', br, timeout=300)   # param-ok: hang bound
+    from _kit import stops
+    r = stops.push(d, '-u', *lease, 'origin', br, branch=br)
     _echo(r)
     if not r.code:
         from bossy.lib.practice_capture import record_action

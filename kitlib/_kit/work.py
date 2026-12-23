@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
-A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`. Fields: state.md `work-units`.
+A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L18-91 record · L94-197 claims · L200-217 place"""
+Sections: L18-92 record · L95-203 claims · L206-224 place"""
 import contextlib, glob, json, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -44,6 +44,7 @@ def read(unit):
     if state == 'lost':
         raise Lost(f'{unit_file(unit)} and its .bak are unreadable')
     if state == 'bak':
+        rec.pop('done', None)   # the lost write may have opened it again: it holds its work until it is closed again
         for c in (rec.get('claims') or {}).values():
             if c.get('state') in ('reserved', 'live'):
                 c['state'] = 'restored'
@@ -102,8 +103,9 @@ def _work_keys(rec):
     """What two open units may not share: task + area, MR, branch in one repo, worktree. A done unit holds nothing."""
     if rec.get('done'):
         return set()
+    from .host import norm_ref
     p = rec.get('place') or {}
-    out = {('task', str(t).lower(), str(rec.get('area') or '').lower()) for t in rec.get('tasks') or []} | {('mr', str(x).lower()) for x in p.get('mrs') or []}
+    out = {('task', str(t).lower(), str(rec.get('area') or '').lower()) for t in rec.get('tasks') or []} | {('mr', norm_ref(x).lower()) for x in p.get('mrs') or []}
     if p.get('branch'):
         out.add(('branch', str(p.get('repo') or '').lower(), p['branch']))
     if p.get('worktree'):
@@ -144,7 +146,11 @@ def reserve_unit(key, takeover=False, **fields):
             raise _held(unit, role, c)
         _no_overlap(rec)
         rec['claims'][role] = _claim(c, 'reserved')
-        _save(rec)
+        try:
+            _save(rec)
+        except OSError:   # the rename may have landed before the error: then the claim stands, and nobody else would get its key
+            if (((read(unit) or {}).get('claims') or {}).get(role) or {}).get('token') != rec['claims'][role]['token']:
+                raise
         return _key(unit, role, rec['claims'][role])
 
 
@@ -200,10 +206,11 @@ def change(key):
 # ---- place: where an agent's work stands, the record first, today's files second
 def place_of(name, run=''):
     """{unit, step, next, worktrees, mrs, handoff} of a board id: from the open unit it claims, else its checkpoint and board row."""
-    rec, role = next(((r, k) for r in open_units(skip_lost=True) if not run or r.get('run') == run
-                      for k, c in r['claims'].items() if c.get('name') == name and c.get('state') in ('live', 'restored')), (None, ''))
+    hits = [(str(c.get('at') or ''), r['unit'], r, k) for r in open_units(skip_lost=True) if not run or r.get('run') == run
+            for k, c in r['claims'].items() if name and c.get('name') == name and c.get('state') in ('live', 'restored')]
+    _, _, rec, role = max(hits, key=lambda h: h[:2], default=('', '', None, ''))   # a board id comes back: its newest claim
     if rec:
-        p, parts = rec.get('place') or {}, rec.get('parts') or []
+        p, parts = rec.get('place') or {}, [x for x in rec.get('parts') or [] if (x.get('role') or 'work') == 'work']   # a review's parts carry its role
         if role != 'work':   # a review reads the unit, it has no place in it
             return {'unit': rec['unit'], 'step': '', 'next': '', 'worktrees': [], 'mrs': list(p.get('mrs') or []), 'handoff': ''}
         return {'unit': rec['unit'], 'step': str(parts[-1].get('part') or '') if parts else '', 'next': str((rec.get('now') or {}).get('next') or ''),

@@ -1,7 +1,7 @@
 """bitbucket: Bitbucket Cloud git host + Bitbucket Pipelines CI (port of kitlib/_kit/vendors/host_bitbucket.py): REST 2.0, env
 BITBUCKET_TOKEN ('user:app-password' = basic, else bearer); no native merge-when-green (the kit's automerge list).
 Registers git-host/bitbucket, ci/bitbucket at import.
-Sections: L14-137 git-host · L140-219 ci
+Sections: L14-140 git-host · L143-222 ci
 Usage: import _kit.vendors.host_bitbucket (no CLI). Exit codes: none (library)."""
 import re
 
@@ -67,8 +67,11 @@ def _mr_list(a, v):
 
 
 def _merge(a, v):
+    sha = (bb_mr(bb(_pr(a))) or {}).get('sha')
+    if a.get('sha') and sha != a['sha']:   # the merge call takes no commit
+        host._fail(f"bitbucket merge {a.get('n')}: its head is {sha or 'unknown'}, not {a['sha']}")
+        return None
     if a.get('auto'):
-        sha = a.get('sha') or (bb_mr(bb(_pr(a))) or {}).get('sha')
         if (host.invoke('ci.status', {'repo': a.get('repo'), 'sha': sha}, no_memo=True) or {}).get('status') != 'success':
             kit_auto(a.get('repo'), a.get('n'), sha=sha)
             m = bb_mr(bb(_pr(a)))

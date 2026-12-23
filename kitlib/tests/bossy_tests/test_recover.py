@@ -1,5 +1,5 @@
 """recover (bossy/lib/recover.py): area_state rebuilds each item's done steps from its task's MRs, the tracker and the tracking
-store: merged, open, unknown (offline or an unreadable MR), done (tracker past dev); _waiting keeps a paused agent inside its leave wait. Usage: python -X utf8 kitlib/tests/kit_tests.py --area recover.
+store: merged, open, unknown (offline or an unreadable MR), done (tracker past dev). Usage: python -X utf8 kitlib/tests/kit_tests.py --area recover.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
 from bossy.lib import recover
 
@@ -54,7 +54,3 @@ def test_area_state_merged_open_unknown_and_done(kit_env, monkeypatch):
     assert state()[2][0] == ('unknown', [])
     up['v'] = False   # offline: nothing is known
     assert state() == ('unknown', [], [('unknown', []), ('done', recover._STEPS)])
-    monkeypatch.setenv('KIT_NOW', '2026-12-04T10:10:00Z')   # resume: an agent still in its board leave -Status paused wait is no relaunch
-    rows = [{'agent': 'a', 'paused': '2026-12-04T10:08:00Z'}, {'agent': 'b', 'paused': '2026-12-04T10:00:00Z', 'pauseWait': 10},
-            {'agent': 'c', 'paused': '2026-12-04T10:00:00Z'}, {'agent': 'd'}]
-    assert [b['agent'] for b in recover._waiting(rows)] == ['a', 'b']

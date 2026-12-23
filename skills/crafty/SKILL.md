@@ -24,7 +24,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config overrides them |
 
 ## Steps (every devy; your brief wins where it differs)
-Start, budget, handoff, pause: skills/crew/SKILL.md; the order of steps today: the `FLOW` line of step 0.
+Start, budget, handoff, stop: skills/crew/SKILL.md; the order of steps today: the `FLOW` line of step 0.
 ```bash
 D=<kit>/kitlib/crafty/crafty.py; O=<kit>/kitlib/bossy/bossy.py; P=<kit>/kitlib/crafty/devtools.py
 python -X utf8 <kit>/kitlib/bossy/kitbag.py note inject --role crafty --phase <code|local|ship: your PHASE> --project <repos>   # 0. notes (no PHASE: no --phase)
@@ -86,8 +86,8 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
 - **Checkpoint** at each step boundary: `python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step
   <worktree|commit|goals|loop|mr|review|ci|doc|tracker|merge> -Evidence "<sha|url|result>" -Dir <wt> [-NoPush]`
   (`-NoPush`: a brief with no pushes, no wip snapshot); WIP commit (`chore(wip): <step>`) after steps 1-5. CHECKPOINT on
-  join: verify done steps, never redo them, keep an uncommitted diff. Gate line `stopped by the kit: PAUSE`: checkpoint
-  `-Next 'redo: <step>'`, never a fix round.
+  join: verify done steps, never redo them, keep an uncommitted diff. Gate line `stopped by the kit: STOP`: end your
+  turn, never a fix round.
 - **Big modules** too big to read: spawn `rechy` (kind question: the question, the paths, "facts only, <= 30 lines":
   `file:line`, signatures, callers).
 - **Scope:** your items, in the brief's area `paths` (`wt commit`, `mr`, `merge` refuse others unless the owner's `decide

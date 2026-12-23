@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-77 paths · L79-160 state · L162-252 kitlog · L254-946 load · L948-1136 lint ·
-  L1138-1610 lint areas · L1612-1640 report · L1642-1867 lint command · L1869-1999 audit · L2001-2033 registry ·
-  L2035-2090 runOn · L2092-2178 tools · L2180-2614 registries · L2616-2909 arch lint · L2911-2916 words · L2920-3001 budget ·
-  L3004-3168 plugins · L3170-3407 state lint · L3409-3485 main"""
+Sections: L47-63 coverage · L65-79 paths · L81-162 state · L164-254 kitlog · L256-948 load · L950-1144 lint ·
+  L1146-1620 lint areas · L1622-1650 report · L1652-1877 lint command · L1879-2009 audit · L2011-2043 registry ·
+  L2045-2100 runOn · L2102-2188 tools · L2190-2624 registries · L2626-2919 arch lint · L2921-2926 words · L2930-3011 budget ·
+  L3014-3178 plugins · L3180-3417 state lint · L3419-3495 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -39,8 +39,10 @@ from typing import Dict, List, Optional, Set, Tuple
 
 KIT_DIR = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # 3 levels up: <kit>
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes (status, diff) never rewrite a repo's index (_kit sets it too)
-if not os.environ.get('GIT_CONFIG_COUNT'):   # no auto maintenance per kit fetch / commit (_kit sets it too)
-    os.environ.update({'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false'})
+for _k, _v in (('maintenance.auto', 'false'), ('core.fsync', 'committed,reference')):   # as _kit/paths.py, for a git call before _kit loads
+    _n = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
+    if _k not in [os.environ.get(f'GIT_CONFIG_KEY_{i}') for i in range(_n)]:
+        os.environ.update({f'GIT_CONFIG_KEY_{_n}': _k, f'GIT_CONFIG_VALUE_{_n}': _v, 'GIT_CONFIG_COUNT': str(_n + 1)})
 
 # ---- coverage: the python capture of the wide kit-tests runs
 def _cov_hook(d, seg, seen):
@@ -1095,6 +1097,12 @@ HIDDEN_RX = {   # (hit, its pass from 2 lines above to 3 below, tests/ too); arc
             (r'\bos\.(?:system|spawn[lv]p?e?|exec[lv]p?e?)\(', None, 'os.system / spawn* / exec* skip the _kit hidden default (subprocess or proc.spawn_hidden)', True)],
     '.js': HIDDEN_JS, '.mjs': HIDDEN_JS, '.cjs': HIDDEN_JS}   # ref-ok: node file kinds
 
+def push_hits(ls):
+    """PUSH-GATE: line numbers of a git push that asks no stop: stops.push and util.git ask; a `push-ok: <why>` line passes."""
+    rx = re.compile(r'''(?:(?<!util\.)\b_?git\w*|\brun_exe|\brun|\bPopen)\([^#]*['"]push['"]''')
+    return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and not re.search(r'push-ok:\s*\S', line) and rx.search(line)]
+
+
 def refused_shape_hits(ls):
     """REFUSED-SHAPE: line numbers of a literal opening with a bare REFUSED: or refused: (no verb); raw strings and '# refused-ok: <why>' pass."""
     rx = re.compile(r'''(?<![rR\w])[fF]?['"](?:REFUSED|[Rr]efused):''')
@@ -1402,7 +1410,7 @@ def headers_lint(k, bad, counted):
 
 
 def shapes_lint(k, bad, counted):
-    """DESKTOP-OPEN, REFUSED-SHAPE, CLOCK-PARSE, HIDDEN-WINDOW: what a script may open, print or parse."""
+    """DESKTOP-OPEN, REFUSED-SHAPE, PUSH-GATE, CLOCK-PARSE, HIDDEN-WINDOW: what a script may open, print or parse."""
     # nothing opens on the desktop without --open / -Open
     rx_open = {'.py': r'os\.startfile\(|webbrowser\.open|\[\s*[\'"](?:xdg-open|open)[\'"]',
        '.js': r'\bexec(?:Sync)?\(\s*[\'"`](?:start|open|xdg-open)\s'}
@@ -1421,6 +1429,8 @@ def shapes_lint(k, bad, counted):
         if f.startswith('kitlib/') and f.endswith('.py') and not f.startswith('kitlib/tests/'):
             for ln in refused_shape_hits(k.texts.get(f, '').splitlines()):
                 bad('REFUSED-SHAPE', f'{f}:{ln}', 'print REFUSED <verb>: <why>; <fix> and exit 1')
+            for ln in push_hits(k.texts.get(f, '').splitlines()) if f != 'kitlib/_kit/stops.py' else ():
+                bad('PUSH-GATE', f'{f}:{ln}', "a push the owner's stop does not see: _kit.stops.push(dir, *args, branch= | run= | task=), or stops.acting round it and `push-ok: <why>`")
     # time text has one parser: _kit.clock (aware results, None on bad text)
     for f in counted:
         for ln in clock_parse_hits(f, k.texts.get(f, '').splitlines()):

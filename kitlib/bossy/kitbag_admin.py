@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-165 setup · L167-443 config · L445-653 recover · L656-705 release · L707-799 scan ·
-  L801-834 characters · L836-987 tools · L989-1106 org layer
+Sections: L20-56 helpers · L58-165 setup · L167-443 config · L445-654 recover · L657-706 release · L708-800 scan ·
+  L802-835 characters · L837-988 tools · L990-1107 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -467,7 +467,8 @@ def drop_landed(kit, br, on_origin, fix, path=''):
             out('ACT', 'RECOVER-LANDED', path, f'kit branch {br} landed, worktree remove failed: {e[:120]}', '; '.join(cmds))
             return
     git(kit, 'branch', '-D', br)   # gone already (wt remove deleted it): no harm
-    rc = git(kit, 'push', '-q', 'origin', '--delete', *on_origin, timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')[0] if on_origin else 0
+    from _kit import stops
+    rc = stops.push(kit, '-q', 'origin', '--delete', *on_origin, timeout=kit_param('audit.stepTimeoutSec'), branch=br).code if on_origin else 0
     od = kit_path('orphans', kit=kit)
     for f in [osp.join(od, x) for x in (os.listdir(od) if osp.isdir(od) else []) if x.endswith('.json')]:
         if (load_json(f)[0] or {}).get('branch') == br:

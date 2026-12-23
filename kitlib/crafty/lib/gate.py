@@ -1,7 +1,7 @@
 """crafty gate: run heavy commands through the machine-wide memory gate.
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
-Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a PAUSE.
+Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a STOP.
 Sections: L20-83 kinds · L86-204 helpers · L207-482 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
@@ -83,11 +83,11 @@ def container_gb():
     return s / 1024 ** 3
 
 
-# ---- helpers: pause, history, queue, state
-def pause_for(agent, d):
-    """the open pause of a live board agent (by name or a worktree holding d) in a paused or listed run."""
-    from _kit import leases
-    ps = [p for p in status.read_json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed']
+# ---- helpers: stop, history, queue, state
+def stop_of(agent, d):
+    """the open stop that covers a live board agent (by name or a worktree holding d)."""
+    from _kit import leases, stops
+    ps = stops.open_holds()
     if not ps:
         return None
     full = osp.abspath(d).rstrip('\\/') if d else ''
@@ -95,7 +95,7 @@ def pause_for(agent, d):
         claim_holds(w, full) for w in b.get('worktrees') or [])))), None)
     if not me:
         return None
-    return next((p for p in ps if (me.get('run') and leases.pause_covers(p, me['run'])) or me.get('agent') in [a.get('agent') for a in p.get('agents') or [] if isinstance(a, dict)]), None)
+    return next((p for p in ps if leases.pause_covers(p, me.get('run'), me.get('agent'))), None)
 
 
 def hist_cmd(cmd, d):
@@ -332,9 +332,9 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     write_ticket()
     try:
         while time.time() < deadline:   # write-ok: the ticket is rewritten only when the heap changes
-            pz = pause_for(owner, d)
+            pz = stop_of(owner, d)
             if pz:
-                _say(f"[gate] PAUSE ({pz.get('reason')}): not started; this step is not done: checkpoint -Next 'redo: <this step>' and leave (board beat says how)")
+                _say(f"[gate] STOP ({pz.get('reason')}): not started; this step is not done: end your turn, status stopped")
                 return 3
             with _mutex(G) as got:
                 if not got:

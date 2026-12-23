@@ -26,7 +26,7 @@ VERBS.update({'stop-wait': 'bossy.lib.wake:stop_wait'})
 VERBS.update(land='bossy.lib.land_train:land', prepush='bossy.lib.kit_admin:prepush', precommit='bossy.lib.kit_admin:precommit',
             health='bossy.lib.kit_admin:health')
 VERBS.update(launch='bossy.lib.launch:launch', budget='bossy.lib.launch:budget', recover='bossy.lib.recover:recover',
-            pause='bossy.lib.recover:pause', resume='bossy.lib.recover:resume')
+            stop='bossy.lib.stop:stop', start='bossy.lib.stop:start')
 VERBS.update(supervise='bossy.lib.supervise:supervise', status='bossy.lib.supervise:status', stats='bossy.lib.usage:stats',
              storage='bossy.lib.storage:storage', usage='bossy.lib.usage_context:usage', shells='bossy.lib.supervise_stats:shells',
              learny='bossy.lib.learny:run_learny', tidy='bossy.lib.learny:run_learny', upkeep='bossy.lib.learny:upkeep', orphan='bossy.lib.orphans:orphan')   # the dashboard server: kitbag.py serve; tidy: learny's old name (owner dec-new-name)

@@ -35,9 +35,15 @@ def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branc
                 'git push origin HEAD:deploy/st-202611101200', 'git push origin HEAD:main', f'git -C "{od}/push/x" status', 'git commit -m "never git push origin HEAD:stage/app"']
         got = [str('is a deploy branch' in crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(od), 'tool_input': {'command': c}})).out)
                for c in cmds]
+        from _kit import jsonio, paths
+        sf = paths.kit_path('stops', kit=module_kit)   # the owner's stop: a push typed by hand gets the answer the verbs give
+        jsonio.write_state(sf, {'schemaVersion': 1, 'last': 1, 'stops': [{'id': 'stop-1', 'scope': 'run', 'name': 'r1', 'branches': ['feature/a']}]})
+        halt = ['STOPPED: stop-1' in crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(od), 'tool_input': {'command': c}})).out
+                for c in ('git push origin HEAD:feature/a', 'git status')]
+        os.remove(sf)
     finally:
         os.remove(cfg)
-    assert ' '.join(got) == 'True True True True False False False False'
+    assert ' '.join(got) == 'True True True True False False False False' and halt == [True, False]
     import subprocess
     import sys
     ws = os.path.dirname(guard_client.KIT)   # the hook itself (__main__): its context rules answer

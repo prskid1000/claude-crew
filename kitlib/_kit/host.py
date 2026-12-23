@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-184 kinds · L187-424 helpers · L427-624 verbs · L627-725 refs · L728-955 repos
+Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-976 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -117,6 +117,21 @@ def mr_url_parts(url):
         return None
     t = {'-/merge_requests': 'gitlab', 'merge_requests': 'gitlab', 'pull': 'github', 'pulls': 'gitea', 'pull-requests': 'bitbucket', 'pullrequest': 'azure'}[m['s'].lower()]
     return {'repo': re.sub('/_git/', '/', m['p'], flags=re.I), 'n': m['n'], 'type': 'gitea' if t == 'github' and host_kind(m['h']) == 'gitea' else t}
+
+
+def norm_ref(r):
+    """Normalize a GitLab/GitHub URL, `group/repo!n`, or repo alias to `repo!n`."""
+    from .jsonio import member
+    r = str(r or '').strip().strip('\'"')
+    u = mr_url_parts(r)
+    if u:
+        r = f"{u['repo']}!{u['n']}"
+    g = conf().git_host_group
+    if g:
+        r = re.sub(rf'(?i)^{re.escape(g)}/(?=[\w./-]+!\d+$)', '', r)
+    m = re.fullmatch(r'([\w.-]+)!(\d+)', r)
+    al = member(conf().repo_aliases, m.group(1)) if m else None
+    return f'{al}!{m.group(2)}' if m and al else r
 
 
 def host_project(repo, raw=False):
@@ -304,7 +319,8 @@ def diff_key(ch, sha):
     rows = []
     for f in fs:
         d = _s(f.get('diff'))
-        if f.get('too_large') or f.get('collapsed') or re.search(r'(?m)^(Binary files |GIT binary patch)', d) or not (d or f.get('renamed_file') or f.get('too_large') is False and f.get('collapsed') is False):   # the last: an empty file
+        if f.get('too_large') or f.get('collapsed') or re.search(r'(?m)^(Binary files |GIT binary patch)', d) or not (
+                d or f.get('renamed_file') or (f.get('new_file') or f.get('deleted_file') or f.get('a_mode') != f.get('b_mode')) and f.get('too_large') is False and f.get('collapsed') is False):   # the last: an empty file or a mode change
             return ''
         rows.append([f.get('old_path'), f.get('new_path'), f.get('a_mode'), f.get('b_mode'), re.sub(r'(?m)^@@ -\S+ \+\S+ @@', '@@', d)])
     return hashlib.sha1(repr(sorted(rows, key=repr)).encode('utf-8')).hexdigest()
@@ -864,7 +880,12 @@ def wip_snapshot(d, why='checkpoint'):
     if bad:
         return f'wip: push refused: {bad}'
     skip = ['-o', 'ci.skip'] if host_kind(g('remote', 'get-url', 'origin')) == 'gitlab' else []
-    r = _git_timed('flow.gitTreeSec', ['-C', d, 'push', '-q', *skip, 'origin', f'+{sha}:refs/heads/wip/{br}'])
+    from . import stops
+    try:
+        with stops.acting(f'push wip/{br}', branch=br):
+            r = _git_timed('flow.gitTreeSec', ['-C', d, 'push', '-q', *skip, 'origin', f'+{sha}:refs/heads/wip/{br}'])   # push-ok: timed, inside acting
+    except stops.Stopped as e:
+        return f'wip: {e}'
     if r.code:
         po = [x for x in f'{r.out}\n{r.err}'.splitlines() if x.strip()]
         first = next((x for x in po if re.match(r'^(fatal|error|remote: error|! \[)', x)), po[-1] if po else '')

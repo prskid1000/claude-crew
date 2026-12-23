@@ -176,8 +176,8 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert enum == list(RESULTS), enum   # the result enum: launch CONFIG results (pokey RESULTS)
     testers = [p for k, p in prompts.items() if re.match(r'(test|retest|retest-strong|envfix-retest|handoff):', k)]   # a stopped run keeps each finished check
     assert testers and all('SAVE AS YOU GO' in p and 'to the LAST STEP file' in p for p in testers), testers[:1]
-    assert all('exit 5 PAUSE (a resume reruns this item)' in p and 'stop (no board join, no checkpoint)' in p and p.index('seat acquire') < p.index('board join')
-               for k, p in prompts.items() if k.startswith('test:')), testers[:1]   # a paused seat stops before the join, never reruns
+    assert all('exit 5 STOP (the owner\'s start reruns this item)' in p and 'stop (no board join, no checkpoint)' in p and p.index('seat acquire') < p.index('board join')
+               for k, p in prompts.items() if k.startswith('test:')), testers[:1]   # a stopped seat ends before the join, never reruns
     patched = [p for k, p in prompts.items() if k.split(':')[0] in ('close', 'hold') and '<<<PATCH' in p]
     assert (patched or done.startswith('DONE: L1:')) and all("-File '/ws/runs/testy-env-a/" in p and '-Patch' not in p for p in patched), patched   # a long patch never inline
     end = [c['prompt'] for c in out['calls'] if c['label'] == 'budget'][-1]   # lanes, seat logins, plan record, then the spend: one step
