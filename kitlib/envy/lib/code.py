@@ -1,12 +1,13 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L13-18 base · L21-69 helpers · L72-112 code · L115-117 migrations · L120-448 migration tool · L451-719 shared builds"""
+Sections: L14-19 base · L22-63 helpers · L66-106 code · L109-111 migrations · L114-442 migration tool · L445-713 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
 from _kit import adapters, config as kc, host, params, paths, proc
 from _kit.config import to_list as _arr
 from crafty.lib import process_gates
+from crafty.lib.container_tests import add_tool_flags
 from envy.lib import config, kitlib, state
 
 
@@ -49,13 +50,6 @@ def _gate(d, cmd, on_line=None):
         if on_line:
             on_line(ln.rstrip('\r\n'))
     return p.wait()
-
-
-def _add_tool_flags(cmd, flags):
-    """Inject flags after every mvn / mvnw / mvnd / gradle(w) invocation starting a command segment."""
-    rx = (r'((?:^|&&|\|\||;|\||\()\s*(?:call\s+)?(?:cmd(?:\.exe)?\s+/[cs]\s+)?(?:"[^"]*[\\/]|"|[^\s"&|;()]*[\\/])?)'
-          r'(mvnw|mvnd|mvn|gradlew|gradle)(\.cmd|\.bat)?"?(?=[\s)]|$)')
-    return re.sub(rx, lambda m: f'{m.group(0)} {flags}', cmd)
 
 
 def _rebased_copy(d, sha, mr_sha):
@@ -478,7 +472,7 @@ def build_repo(e, rn):
         else:
             lr = shared_builds.get_layer_reactor_flags(e, s, cmd)
             if lr:
-                cmd = _add_tool_flags(cmd, lr)
+                cmd = add_tool_flags(cmd, lr)
         t0, m0 = datetime.datetime.now(), time.monotonic()
         ji = shared_builds.get_java_inc_plan(e, s, d, cmd)   # services[].javaIncremental (lib/shared_builds.py)
         if ji:

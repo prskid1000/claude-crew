@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-160 clock · L163-210 flags · L213-242 page"""
+Sections: L19-162 clock · L165-212 flags · L215-244 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -86,7 +86,9 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
     bogus = {t for t, v in ends.items() if t and t not in by_item and v.count(True) * 2 == len(v) and False not in v and not osp.isfile(paths.task_file(t))}
     for r in crow:
         t = named(r)
-        if t and (t == str(r.get('run') or '') or t in is_run or t in bogus):
+        if t in bogus:   # dropped: never credited to the agent's earlier task
+            continue
+        if t and (t == str(r.get('run') or '') or t in is_run):
             t = ''
         if not t and r.get('agent'):
             t = str(last.get(str(r['agent']), ''))

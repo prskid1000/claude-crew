@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-116 triage · L119-243 render · L246-492 rollup · L495-618 items · L621-712 mrlinks ·
-  L715-754 markers · L757-945 close
+Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-488 rollup · L491-614 items · L617-708 mrlinks ·
+  L711-750 markers · L753-941 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -239,10 +239,6 @@ def delivery_data(rows, note, own=False):
     return {'merged': m, 'total': nn, 'inTest': t, 'closed': c, 'note': note, 'unit': unit.title(), 'envs': [f'{k} ({v})' for k, v in envc.items()], 'next': nxt, 'groups': gl}
 
 
-def format_doc(kind=None, data=None, many=None):
-    return markdown.format_doc(kind, data, many)
-
-
 # ---- rollup: read (throttled), build, write on a diff
 def deploy_index():
     """Build MR ref -> [{env, at}] index from deploy audit log record events."""
@@ -434,7 +430,7 @@ def update_parent_rollup(parent, force=False):
     if tri['rows'] and not leaf:
         jobs.append({'kind': 'triage', 'data': triage_data(tri)})
     jobs += [{'kind': 'milestone', 'data': due[k]} for k in dk]
-    tx = format_doc(many=jobs)   # one engine call: delivery (+ triage, milestones)
+    tx = markdown.format_doc(many=jobs)   # one engine call: delivery (+ triage, milestones)
     want, m0 = {}, len(jobs) - len(dk)
     for i, j in enumerate(jobs):
         if i >= m0:

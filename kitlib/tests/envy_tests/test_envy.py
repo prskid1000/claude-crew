@@ -195,11 +195,11 @@ def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
 
 
 def test_add_tool_flags():
-    """code _add_tool_flags: flags go after each mvn / gradle at a command start, never inside another word."""
+    """code add_tool_flags: flags go after each mvn / gradle at a command start, never inside another word."""
     from envy.lib import code
-    assert code._add_tool_flags('cd x && mvn package', '-o') == 'cd x && mvn -o package'
-    assert code._add_tool_flags('"C:/m/bin/mvn.cmd" -q install; gradlew build', '-o') == '"C:/m/bin/mvn.cmd" -o -q install; gradlew -o build'
-    assert code._add_tool_flags('echo mvnx', '-o') == 'echo mvnx'
+    assert code.add_tool_flags('cd x && mvn package', '-o') == 'cd x && mvn -o package'
+    assert code.add_tool_flags('"C:/m/bin/mvn.cmd" -q install; gradlew build', '-o') == '"C:/m/bin/mvn.cmd" -o -q install; gradlew -o build'
+    assert code.add_tool_flags('echo mvnx', '-o') == 'echo mvnx'
 
 
 def test_seed_refuses_when_db_down(monkeypatch, capsys):

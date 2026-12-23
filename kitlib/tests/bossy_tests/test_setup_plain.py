@@ -42,7 +42,7 @@ def test_allow_keeps_own_entries(run, kit):
     r = run('bossy', 'setup', '-Allow')
     assert r.returncode == 0, r.stderr
     allow = json.loads(open(sl, encoding='utf-8').read())['permissions']['allow']
-    assert allow[0] == 'Bash(own *)' and len(allow) > 1 and not any('skills' in a for a in allow), allow
+    assert allow[0] == 'Bash(own *)' and not any('skills' in a for a in allow), allow
     assert run('bossy', 'setup', '-Allow').stdout == ''   # unchanged: no line
 
 

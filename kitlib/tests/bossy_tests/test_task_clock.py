@@ -127,6 +127,9 @@ def test_task_clock_failed_name(clock):   # a hand call with a made-up task id t
     names = lambda rows, bd=(): [c['task'] for c in tc.task_clock(n, rows=rows, board=list(bd))]
     row = {'agent': 'main', 'items': '', 'status': 'working', 'joined': at(10), 'beat': at(0)}
     assert (names(bad), names(bad, [row]), names(bad + [r(5, 'made-up', 'start')])) == ([], ['made-up'], ['made-up'])   # on the board, or a call still open: a clock
+    real = [r(50, 'T21', 'start')]
+    one = lambda rows: [(c['task'], int(c['min']), int(c['nowMin'])) for c in tc.task_clock(n, rows=rows, board=[])]
+    assert one(real + bad[:2]) == one(real) == [('T21', 50, 50)]   # the failed call leaves the agent's real clock as it was
 
 
 def test_flags_live(clock):
