@@ -74,3 +74,7 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
         git(repos[0], 'worktree', 'add', '-q', '-b', f'g/{k}', str(tmp_path / 'wt' / f'w{k}-a'), 'main')
     r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
     assert sorted(asked) == repos and sum('git fetch failed' in k for k in r['kept']) == 2 and len(r['notes']) == 2 and not r['actions'], r
+    real = S.git
+    monkeypatch.setattr(S, 'git', lambda d, *a, **kw: P.git(d, 'no-such-verb') if a[0] == 'status' else real(d, *a, **kw))
+    r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
+    assert sum('git status failed' in k for k in r['kept']) == 2 and not r['actions'], r   # unknown is never clean

@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-261 sync · L264-377 pool verb · L380-642 sweep verb"""
+Sections: L21-261 sync · L264-377 pool verb · L380-645 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -546,7 +546,10 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
         br = '' if br == 'HEAD' else br
         if br and re.search(once(ctx[rp], 'keep', lambda: keep_branch_rx(rp)), br, re.I):   # env / default worktrees: their owners'
             return {}
-        if _lines(git(d, 'status', '--porcelain')):
+        st = git(d, 'status', '--porcelain')
+        if st.code:   # unknown is never clean
+            return {'keep': d + (f' ({br})' if br else '') + ': git status failed'}
+        if _lines(st):
             return {'keep': d + (f' ({br})' if br else '') + ': uncommitted files',
                     'note': f'worktree {d} ({br}): uncommitted files, idle {int(idle_h / 24)} d: kept (never deleted; commit or remove it by hand)' if old else ''}
         if osp.basename(d).lower().startswith('deploymerge-') and not old:   # the next merge resets it (deploy_merge.deploy_reusable): a new one rewrites 0.6 GB
