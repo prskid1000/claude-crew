@@ -146,9 +146,10 @@ def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
     os.remove(pc)
     assert not lm.probe(cfg, '', watch=True)['up'] and not osp.exists(pc)
     monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'up': True, 'active': {'alive': False, 'active_model': 'm'}})
-    monkeypatch.setattr(lm, 'model_mode', lambda: 'cloud')
     assert lm.local_model_server() == {'up': True, 'model': '', 'error': ''}
-    assert lm.local_model_seats() is None and lm.local_model_seats(idle=True)['used'] == 0
+    with monkeypatch.context() as mp:
+        mp.setattr(lm, 'model_mode', lambda: 'cloud')
+        assert lm.local_model_seats() is None and lm.local_model_seats(idle=True)['used'] == 0
     # one request's context: a slot's share (conversation_ctx, else the window over total_slots)
     monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'active': {'active_model': 'm', 'ctx_size': 1000000, 'conversation_ctx': 125000}})
     assert lm.local_model_ctx(cfg, '', 'm') == 125000
