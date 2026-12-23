@@ -708,7 +708,7 @@ def _check(d, a, crew):
         mr_s = (' ' + ','.join(dd.get('mrs'))) if dd.get('mrs') else ''
         pin = '' if dd.get('gate') == 'scope' else (process_gates.format_word_pin(dd) or '')
         by_rule = dd.get('source') == 'rule' and dd.get('gate') == 'proof' and str(dd.get('by') or '').removeprefix('standing rule ') in outcomes.local_waiver_rules()
-        mark = 'waives local; ' if outcomes.waives_local(str(dd.get('question') or ''), str(dd.get('answer') or ''), dd.get('options'), by_rule) else ''   # read by devtools_merge._loop_waived and buildy noneWordOk
+        mark = outcomes.waiver_mark(dd, by_rule)   # read by devtools_merge._loop_waived, buildy noneWordOk and adapters/proof.py _waives
         print(f"WORD {dd['id']} ({mark}{dd.get('gate') or 'ask'} {dd.get('item') or ''}{mr_s}): \"{dd.get('answer')}\" by {dd.get('by')}"
               f"{' via ' + str(dd.get('source')) if dd.get('source') else ''} at {dd.get('answeredAt')}{pin} | question: {dd.get('question')}")
         return 0

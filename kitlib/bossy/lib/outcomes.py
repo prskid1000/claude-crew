@@ -2038,11 +2038,11 @@ def merge_folders(g):
 _MOVED = {
     'bossy.lib.dash_page': ('format_delivery_html',),
     'bossy.lib.decide_rules': (
-        'LOCAL_WAIVER_RX', 'RULE_NEVER_GATES', '_NEVER_RX', '_decide_ask', '_new_name', '_q', 'ask_gap', 'choice_words',
+        'RULE_NEVER_GATES', '_NEVER_RX', '_decide_ask', '_new_name', '_q', 'ask_gap', 'choice_words',
         'decision_patterns', 'env_blame_gap', 'find_standing_rule', 'format_rules_ask', 'local_waiver_rules',
         'person_id', 'read_standing_rules', 'rule_never_rx', 'rule_never_word', 'rule_sensitive', 'same_choice',
         'save_standing_rules', 'set_standing_rule_answer', 'standing_rule_answer', 'standing_rules',
-        'guidance_lines', 'to_word_set', 'topic_words', 'waives_local'
+        'guidance_lines', 'to_word_set', 'topic_words', 'waiver_mark', 'waives_local'
     ),
     'bossy.lib.learny': (
         'LEDGER_ID', 'LEDGER_VERDICT', 'SETTINGS_AUDIT_T', '_capture', '_drop_empty',
