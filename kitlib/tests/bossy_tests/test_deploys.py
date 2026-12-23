@@ -285,6 +285,9 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     deploy_plan.plan('record', ['env-x'], ['svc!4'], '', '', '', False, None, 14, True, 60)
     assert not osp.exists(rf)
     dead()
+    word[0], n = 'config', len(starts)   # the standing auto word is no new word: a run cut on dec-1 stays refused
+    monkeypatch.setattr('bossy.lib.deploy_supervise.auto_word', lambda e: 'auto')
+    assert deploys.deploy_run('env-x', 'svc', ['svc!4'], '', 'opsy-1') == 1 and len(starts) == n and 'a new word from a person' in capsys.readouterr().out
     word[0] = 'dec-2'   # a person's new word starts it
     assert go()[1] == 1
     word[0] = 'dec-1'

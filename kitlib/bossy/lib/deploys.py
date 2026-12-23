@@ -356,7 +356,7 @@ def _read_run(rf):
 
 def _claim_run(rf, d, me):
     """'' once this row's intent is on disk, else why it may not start: a deploy in flight, or a run cut on the same word (an unreadable
-    intent: any word). A row that is safe to repeat (deployed.repeatable) only waits for a live run."""
+    intent: any word; the standing auto word: any cut run). A row that is safe to repeat (deployed.repeatable) only waits for a live run."""
     from pokey.lib import deployed
 
     def ask(verb):   # None: no such verb or no answer = unknown
@@ -369,7 +369,7 @@ def _claim_run(rf, d, me):
     if not live and not deployed.repeatable(d):
         if ask('isRunning'):
             why = "its deploy kind says one is in flight on this target (maybe another repo's): wait for it; this repo's: deploy record it, else run this again"
-        elif was and was.get('word') in ('', me['word']):   # never restarted by itself: the cut run's child (ssh, a script) may still run
+        elif was and (me['word'] == 'config' or was.get('word') in ('', me['word'])):   # never restarted by itself or by the standing auto word: the cut run's child (ssh, a script) may still run
             ld = ask('lastDeploy')
             last = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
             why = (f"the run of {_hhmm_s(util.parse_at(was.get('at'))) or f'an unreadable intent file {rf}'} (agent {was.get('agent') or '?'}, commit {str(was.get('commit') or '?')[:10]}) was cut or ended without a result; "
