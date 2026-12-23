@@ -558,6 +558,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('git diff -- a.py D:/w/work/x.py', 'ModuleNotFoundError: No module named x')[0] != 'py-import'
     for lit in ("python -X utf8 -c \"open('e/T2-x.json')\"", "python -X utf8 work/mk.py && python -X utf8 -c \"open('e/T2-x.json')\""):
         assert fc(lit, nf)[0] == 'path-missing', lit   # a literal in python -c: the guard's
+    unsaved = "python -X utf8 pokey.py api -Path /x -Save T2-x -OutDir e >/dev/null; python -X utf8 -c \"import json;json.load(open('e/T2-x.json'))\""
+    assert [fc(c, nf)[0] for c in (unsaved, 'python -X utf8 pokey.py api -Path /x -Save T2-x')] == ['api-not-saved', 'kit-verb']   # a later step opened the file a refused call never wrote
     for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
                  'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):   # a cd or a variable first, an unbuffered python poll
         assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait

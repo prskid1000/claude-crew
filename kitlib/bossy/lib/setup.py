@@ -2,7 +2,7 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-69 local settings · L72-109 allow-list · L112-163 exclude · L166-238 setup"""
+Sections: L12-69 local settings · L72-123 allow-list · L126-177 exclude · L180-252 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -81,18 +81,29 @@ def allow_catalogue():
     return cat
 
 
-_RETIRED = ('PowerShell(& *.claude\\skills\\*)', "PowerShell(& '*.claude\\skills\\*)", 'PowerShell(python *.claude\\skills\\*)')   # generated before: setup takes them out
+_RETIRED = re.compile(r"PowerShell\((?:& '?|python3? )\*\.claude[\\/]skills[\\/]\*\)")   # ref-ok: the kit's own old allow rules, either slash: setup takes them out
+
+
+def _unused_path(kit, rule):
+    """The kit path a person's own shell rule names when no kit command needs it (not Bash on skills/, or a script that is gone), else None."""
+    m = re.match(r'''(PowerShell|Bash)\(.*?\.claude[\\/]((?:skills|kitlib)[\\/][^\s"'()*]*)(\*?)''', rule)
+    if not m:
+        return None
+    rel = m.group(2).replace('\\', '/')
+    gone = not m.group(3) and not osp.exists(osp.join(kit, rel))
+    return rel if gone or (m.group(1) != 'Bash' and rel.startswith('skills/')) else None
 
 
 def set_allow_list(kit):
-    """Merge generated allow-list entries for host and report backend while preserving user entries."""
+    """Merge generated allow-list entries for host and report backend while preserving user entries -> a line: what changed, and
+    which own rules look unused (their kit path only: a rule can hold a secret)."""
     if _linked(kit):
         return 'allow: a linked kit worktree - generated only in the main clone'
     cat = allow_catalogue()
     m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?([^/:]+)', proc.git_out(kit, 'remote', 'get-url', 'origin'))
     on = list(dict.fromkeys([f'host:{host.host_type()}', f"host:{host.host_kind(m.group(1)) if m else ''}", f'report:{config.conf().report_type}']))
     want = [x for k in on if k in cat for x in cat[k]]
-    every = [x for v in cat.values() for x in v] + list(_RETIRED)
+    every = [x for v in cat.values() for x in v]
     sl = osp.join(kit, 'settings.local.json')
     s = _read_local(sl)
     if s is None:
@@ -100,13 +111,16 @@ def set_allow_list(kit):
     if not s.get('permissions'):
         s['permissions'] = {}
     old = [x for x in (s['permissions'].get('allow') or []) if x]
-    new = [x for x in old if x not in every or x in want] + [x for x in want if x not in old]
+    new = [x for x in old if x in want or not (x in every or _RETIRED.fullmatch(x))] + [x for x in want if x not in old]
+    left = [p for p in (_unused_path(kit, x) for x in new if x not in want) if p]
+    tail = f"; left: {len(left)} own rule(s) that look unused, yours to drop: {', '.join(dict.fromkeys(left))}" if left else ''
     if old == new:
-        return None
+        return f'allow: settings.local.json unchanged{tail}'
     s['permissions']['allow'] = new
     _write_json(sl, s)
-    n = len(want)
-    return f"allow: {n} generated entr{'y' if n == 1 else 'ies'} in settings.local.json ({', '.join(k for k in on if k in cat)})"
+    n, gone = len(want), [x for x in old if x not in new]
+    return (f"allow: {n} generated entr{'y' if n == 1 else 'ies'} in settings.local.json ({', '.join(k for k in on if k in cat)})"
+            + (f"; dropped {len(gone)} unused: {', '.join(gone)}" if gone else '') + tail)
 
 
 # ---- exclude: kit.local.json localOnly + org skill links -> one managed block in .git/info/exclude
