@@ -414,7 +414,7 @@ heavyPatterns / e2ePatterns: commands that need the gate. `guard.baseTools.<clas
 | `guard.activeWorkHours` | 3 | number h | Age under which runtime work/ write marks a run in progress that guard keeps from deletion; higher = kept longer |
 | `guard.bashMaxChars` | 6500 | number chars | Longest Bash command guard passes (tool breaks long ones); higher = longer commands (chars) |
 | `guard.bashParseMs` | 20000 | number ms | Time for bash -n syntax check of command; higher = slow checks finish, lower = commands pass unchecked |
-| `guard.chainMaxSegments` | 5 | number commands | Changing commands allowed in one shell call (reads free); higher = longer chains; 0 = off (commands) |
+| `guard.chainMaxSegments` | 8 | number commands | Changing commands allowed in one shell call (reads free); higher = longer chains; 0 = off (commands) |
 | `guard.clientRetryMs` | 40 | number ms | Pause before guard hook retries busy guard server, then cold check; higher = longer waits |
 | `guard.cmdMaxChars` | 1500 | number chars | Longest shell command allowed (kit scripts exempt); higher = longer commands; 0 = off (chars) |
 | `guard.e2ePatterns` |  | any | Extra regexes for stack's end-to-end runners, forced through check -Step e2e |
@@ -424,7 +424,7 @@ heavyPatterns / e2ePatterns: commands that need the gate. `guard.baseTools.<clas
 | `guard.globMaxHits` | 60 | number files | Runtime files one Glob may match before guard refuses it; higher = longer path lists (files) |
 | `guard.grepMaxLines` | 60 | number lines | Lines a content Grep without head_limit returns (0 = the tool's own 250); higher = longer match lists |
 | `guard.heavyPatterns` |  | any | Extra regexes for heavy build or test commands sent through memory gate |
-| `guard.inlineMaxLines` | 8 | number lines | Lines of inline code (python -c, stdin, here-string) one call may run before it must be file; higher = longer inline code |
+| `guard.inlineMaxLines` | 20 | number lines | Lines of inline code (python -c, stdin, here-string) one call may run before it must be file; higher = longer inline code |
 | `guard.kitReadLines` | 40 | number lines | Longest kit doc, run or log file whole-file cat/type may print; higher = bigger dumps; 0 = off |
 | `guard.kitScriptLines` | 60 | number lines | Longest kit script whole-file Read may open; longer ones are read in ranges; higher = more whole reads; 0 = off |
 | `guard.layout` | "warn" | string | Agent writes into kit runtime or state folders outside their named places: warn = logged and noted; block = refused (mode) |

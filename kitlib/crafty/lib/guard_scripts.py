@@ -186,7 +186,7 @@ def check_script_faults(a, verb=None):
         if any(c is not None and _py_risky(c) for c in codes):
             py_r = py_real()
             how = (f'Run the real exe inline: "{py_r}" -X utf8 -c \'<code>\'' if py_r
-                   else "Feed the code on stdin: python -X utf8 - <<'EOF' (<= 8 lines)")
+                   else "Feed the code on stdin: python -X utf8 - <<'EOF' (short code)")
             shim_deny = (f"kit guard: python here is {shim} (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines "
                          f"break it: '|| goto :error'). {how} (script-fault py-shim-quote).")
             # the other tool: each bare python / python3 command word -> & "<real exe>" (tidy-11: 231 denies); past the command word: denied
@@ -201,7 +201,7 @@ def check_script_faults(a, verb=None):
                 return shim_deny
     if is_bash and re.search(r'[\'"`(]|<<', raw) and (be := bash_parse(raw)):
         return (f"kit guard: Bash cannot parse this command (bash -n: {be}): an unbalanced quote or heredoc marker. Fix the quoting and keep it one "
-                "level deep (code in '...', a ' inside it as '\\''); a program over 8 lines: Write a file and run it (script-fault sh-quote).")
+                "level deep (code in '...', a ' inside it as '\\''); a long program: Write a file and run it (script-fault sh-quote).")
     # a heredoc that writes a script (often run next in the same call): its code must parse (faults 2026-11-26)
     if is_bash:
         for hd_rx in _HD_PS1:
@@ -319,17 +319,17 @@ def check_script_faults(a, verb=None):
             exp = bash_expansion(src[ci + 1]) if 0 < ci and ci + 1 < len(src) else None
             if exp == '`':
                 return ("kit guard: Bash runs the backticks inside this double-quoted pwsh -Command as a command substitution (PowerShell's escape "   # ref-ok: names what was typed
-                        f'character is Bash\'s): single-quote the code; code over 8 lines: write it to a file (Write tool; {fix} x.py) and run python '
+                        f'character is Bash\'s): single-quote the code; long code: write it to a file (Write tool; {fix} x.py) and run python '
                         '-X utf8 <file> (script-fault ps-parse).')
             if not exp and 0 < ci and ci + 1 < len(words) and words[ci + 1] != '-' and (pe := ps_parse_error(words[ci + 1])):
                 return (f"kit guard: the -Command code the shell gets after Bash quoting does not parse ({pe}; '' inside '...' ends the Bash quote). "
-                        f"Fix the quoting (a ' inside '...' as '\\''); code over 8 lines: write it to a file (Write tool; {fix} x.py) and run python "
+                        f"Fix the quoting (a ' inside '...' as '\\''); long code: write it to a file (Write tool; {fix} x.py) and run python "
                         '-X utf8 <file> (script-fault ps-parse).')
             # 'a''b' parses but loses its quotes (faults 2026-12-02); '\'' is the right way: never denied
             sq = re.sub(r"'\\''", '_', src[ci + 1]) if 0 < ci and ci + 1 < len(src) else ''
             if sq.startswith("'") and re.search(r"[^']''[^']", sq):
                 return ("kit guard: '' inside a single-quoted Bash word ends and restarts the quote: the shell gets the text without those quotes. "
-                        f"Write a ' inside '...' as '\\'' (or double-quote the code); code over 8 lines: write it to a file (Write tool; {fix} x.py) "
+                        f"Write a ' inside '...' as '\\'' (or double-quote the code); long code: write it to a file (Write tool; {fix} x.py) "
                         'and run python -X utf8 <file> (script-fault ps-quote).')
             # "...$x...": Bash puts its own (mostly unset: empty) value in first; what the shell then gets must parse (faults 2026-12-01)
             if exp == '$' and 0 < ci and ci + 1 < len(src) and (dm := re.match(r'^"(?P<in>[\s\S]*)"$', src[ci + 1], re.I)):
@@ -337,7 +337,7 @@ def check_script_faults(a, verb=None):
                 sim = re.sub(r'\\(["\\`])', r'\1', sim)
                 if pe := ps_parse_error(sim):
                     return (f'kit guard: Bash replaces each $name in this double-quoted pwsh -Command before the shell runs it (an unset one with '   # ref-ok: names what was typed
-                            f'nothing), and the code it then gets does not parse ({pe}). Single-quote the code; code over 8 lines: write it to a file '
+                            f'nothing), and the code it then gets does not parse ({pe}). Single-quote the code; long code: write it to a file '
                             f'(Write tool; {fix} x.py) and run python -X utf8 <file> (script-fault ps-parse).')
             # -File <an agent's own script>: parsed first, so a syntax slip costs no run
             fi = next((k for k, w in enumerate(words) if re.match(r'^-(f|file)$', w, re.I)), -1)

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-173 model · L176-440 select · L443-681 hook · L684-1011 write · L1014-1145 tidy · L1148-1159 moved"""
+Sections: L16-173 model · L176-440 select · L443-688 hook · L691-1018 write · L1021-1152 tidy · L1155-1166 moved"""
 import hashlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -519,9 +519,16 @@ def _roles(who, agent_type, kit=None):
     return {*agent_roles(agent_type, kit), agent_type or 'coordinator', *(jsonio.read_text(_seen_file(who, kit, '.notes-roles')) or '').split()}
 
 
+def _rows(who, kit=None):
+    """The seen file's rows, without those of a call whose answer never arrived (guard_client.crashed)."""
+    lost = set((jsonio.read_text(_seen_file(who, kit, '.notes-lost')) or '').split())
+    rows = [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n') if '\t' in x]
+    return [r for r in rows if not (len(r) > 3 and r[3] in lost)]
+
+
 def _seen(who, kit=None):
     """(ids this agent was shown, path-note tokens it got): its seen file, '<id>\\t<tokens | live | must>\\t<epoch>\\t<call id>\\t<its text's key>' per line."""
-    rows = [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n') if '\t' in x]
+    rows = _rows(who, kit)
     return {r[0] for r in rows}, sum(int(r[1]) for r in rows if r[1].isdigit())
 
 
@@ -536,7 +543,7 @@ def _unread(who, call, text, kit=None):
     """Ids shown but maybe not read before this command: the same tool call checked again, or another command within JUST. The same
     command sent again is the answer to its refusal: read, however fast it comes (so an identical parallel call, or a second check without a call id, passes)."""
     by, k = {}, _key(text)
-    for r in [x.split('\t') for x in (jsonio.read_text(_seen_file(who, kit)) or '').split('\n')]:
+    for r in _rows(who, kit):
         if len(r) > 4:
             by.setdefault(r[0], []).append(r)
     return {i for i, rs in by.items() if (call and any(r[3] == call for r in rs)) or (all(r[4] != k for r in rs) and 0 <= time.time() - float(rs[0][2]) < JUST)}
