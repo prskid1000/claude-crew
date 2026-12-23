@@ -3,12 +3,12 @@ until it is answered: a second session or crash adds what it finds, never a seco
 Usage: bossy.py start -Ask <id> (the questions) | -Ask <id> -Pick all|none|1,3 (his answer; start.py calls answer). Used by the session start, start.py, orphans.py, supervise.py.
 Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
-Sections: L16-57 units · L60-148 ask · L151-195 hold · L198-257 answer"""
+Sections: L16-57 units · L60-148 ask · L151-195 hold · L198-264 answer"""
 import json, re
 import os.path as osp
 
-from _kit import decisions, jsonio, locks, paths, stops
-from bossy.lib import util
+from _kit import decisions, jsonio, locks, paths, stops, work
+from bossy.lib import units as wu, util
 
 NO_ASK_TYPES = ('revy', 'steppy')   # a helper's step: its parent starts it again; one with an open checkpoint counts
 
@@ -17,10 +17,10 @@ NO_ASK_TYPES = ('revy', 'steppy')   # a helper's step: its parent starts it agai
 def _dead_rows(taken):
     """The newest row per agent and run that a crash ended with work open; taken: run names a launch record answers for."""
     last = {}
-    for b in sorted(util.read_json_files(paths.kit_path('board')), key=lambda b: str(b.get('beat') or '')):
+    for b in sorted(wu.rows(util.read_json_files(paths.kit_path('board'))), key=lambda b: str(b.get('beat') or '')):
         last[(b.get('agent'), b.get('run'))] = b
     for b in last.values():
-        ck = util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}
+        ck = wu.state(b)
         if b.get('crashed') and b.get('status') == 'left' and str(b.get('run') or '').lower() not in taken and b.get('type') != 'coordinator' and not ck.get('done') \
                 and not any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished', 'paused', 'stopped')) and (ck or b.get('type') not in NO_ASK_TYPES):
             yield b
@@ -244,7 +244,7 @@ def start_units(us, wait=0, max_seconds=150, quiet=False):
     if not us:
         print('nothing to start; the rest stays listed: bossy.py start -List')
         return 0
-    rows = {(b.get('agent'), b.get('run') or ''): b for b in sorted(util.read_json_files(paths.kit_path('board')), key=lambda b: str(b.get('beat') or ''))}
+    rows = {(b.get('agent'), b.get('run') or ''): b for b in sorted(wu.rows(util.read_json_files(paths.kit_path('board'))), key=lambda b: str(b.get('beat') or ''))}
     picks = {}
     for u in us:
         b = rows.get((u['agent'], u['run'])) or {}
@@ -253,5 +253,12 @@ def start_units(us, wait=0, max_seconds=150, quiet=False):
         elif u['kind'] == 'agent':
             util.emit(start._agent_lines([b], [], u['what']))
         else:
-            print(orphans.format_agent(b.get('type') or 'devy', f"go on with {u['run'] or u['agent']}", f"Continue from {b.get('handoffBrief')}: board join -Agent {u['agent']} -Run '{u['run']}' -Resume; never redo a finished step." + start.no_deploy(b)))
+            st = wu.state(b)
+            un = '' if st.get('done') else st.get('unit')
+            try:
+                go = wu.prompt(un) if un else ''
+            except (work.Held, work.Lost) as e:   # as start._agent_lines: the others still start
+                print(f"NOT STARTED {u['agent']}: {e}")
+                continue
+            print(orphans.format_agent(b.get('type') or 'devy', f"go on with {u['run'] or u['agent']}", go or f"Continue from {b.get('handoffBrief')}: board join -Agent {u['agent']} -Run '{u['run']}' -Resume; never redo a finished step." + start.no_deploy(b)))
     return start.start_runs(picks=picks, wait=wait, max_seconds=max_seconds) if picks else 0

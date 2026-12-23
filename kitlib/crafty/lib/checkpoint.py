@@ -1,11 +1,11 @@
 """crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
 the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
-Sections: L19-39 wip · L42-64 loop · L67-171 verb"""
+Sections: L19-39 wip · L42-64 loop · L67-173 verb"""
 import contextlib, glob, os, re
 import os.path as osp
 
-from _kit import clock, host, leases, markdown, params, status
+from _kit import clock, host, leases, markdown, params, status, work
 from _kit.cli import machine_level
 from _kit.config import split_list
 from _kit.jsonio import read_json, read_text, write_atomic, write_state
@@ -131,6 +131,8 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
         c['notes'] = [n for n in list(c.get('notes') or []) + [f"{kit_stamp('display', at.astimezone())} {re.sub(r'\s+', ' ', notes)}"] if n]
     c['decisions'] = [d.get('id') for d in status.read_json_files(kit_path('decisions')) if d.get('agent') == agent and d.get('status') == 'pending']
     write_state(jf, c)
+    if w := work.note(work.caller(agent=agent, run=run), step, evidence or s.get('head', ''), item, {'worktree': dir} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
+        print(w)
     if gap is not None:   # a handoff at the cap: censored
         cap = float(params.param('budget.stepHours') or 0)
         params.add_obs('budget.stepHours', gap, '', 'timeout' if brief and cap and gap >= 0.9 * cap else 'ok')

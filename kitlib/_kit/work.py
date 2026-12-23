@@ -1,14 +1,16 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L18-92 record · L95-203 claims · L206-224 place"""
-import contextlib, glob, json, os.path as osp, re, secrets, threading
+Sections: L20-94 record · L97-210 claims · L213-308 verbs · L311-329 place"""
+import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
 from .jsonio import dumps, read_safe, read_state, write_safe
 from .locks import locked
 from .paths import checkpoint_file, kit_path, kit_stamp
 
+TYPES = ('kitty',)   # the agent types that work from the record; the others keep to board row and checkpoint
+KEEP_DAYS = 14   # a done unit's record
 MAX = 32 << 10   # bytes of one record: the oldest finished parts are dropped past it (counted in `folded`; they run again), open rows never: they may push it over
 ROOM = 8 << 10   # bytes finished parts keep beside open rows that fill the record
 _MINE = threading.local()
@@ -180,6 +182,8 @@ def join_unit(key, agent, session='', name='', step='', attempt=0):
             _no_overlap(rec)
         new = _claim(c, 'live', agent=agent, name=name, session=session, step=step, attempt=attempt)
         rec['claims'][role] = {**new, 'n': n, 'token': token} if n else new
+        if role == 'work':
+            rec['last'] = dict(rec['claims'][role])
         _save(rec)
         return rec, _key(unit, role, rec['claims'][role])
 
@@ -194,6 +198,9 @@ def change(key):
     with _lock():
         rec = read(unit) or {}
         c = (rec.get('claims') or {}).get(role) or {}
+        if role == 'work' and (n, token) == tuple((rec.get('last') or {}).get(k) for k in ('n', 'token')) and c.get('state') in ('reserved', 'ended'):
+            c = rec['claims'][role] = {**rec['last'], 'state': 'live'}   # nobody joined since: its verb proves it works; a key printed meanwhile is void
+            rec.pop('done', None)
         if (n, token) != (c.get('n'), c.get('token')) or c.get('state') != 'live':
             raise Held(f"{key}: not the live claim (now {c.get('n')}, {c.get('state') or 'none'}, {c.get('name') or c.get('agent') or 'nobody'}): stop")
         was = json.loads(dumps(rec))
@@ -201,6 +208,104 @@ def change(key):
         if _work_keys(rec) - _work_keys(was):
             _no_overlap(rec)
         _save(rec, was)
+
+
+# ---- verbs: what a kit verb writes into its caller's unit; the board row names the unit (`unit`), so an agent passes nothing
+def row(session):
+    """The board row of a board session, {} when there is none."""
+    return (read_state(osp.join(kit_path('board'), f'{session}.json')) if session else None) or {}
+
+
+def caller(session='', agent='', run='', dir=''):
+    """The caller's live board row with a unit: by board session, else agent (and run), else the worktree it claims; {} = it works without a record."""
+    from .log import claim_holds
+    if session:
+        rows = [row(session)]
+    else:
+        rows = [read_state(f) or {} for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json'))]
+    hit = [r for r in rows if r.get('unit') and not r.get('takenOverBy') and (r.get('status') != 'left' or ((agent or session) and r.get('crashed'))) and (session or (agent and r.get('agent') == agent and (not run or r.get('run') == run))
+           or (not agent and dir and any(claim_holds(w, dir) for w in r.get('worktrees') or [])))]
+    return max(hit, key=lambda r: str(r.get('beat') or ''), default={})
+
+
+def note(row, part='', proof='', result='', place=None, next_='', gone='', **now):
+    """Write a finished part, the place and the next step into the unit of this board row -> '' or why nothing was written. Never raises: the
+    verb has done its work, and row and checkpoint hold it too."""
+    if not (row or {}).get('unit'):
+        return ''
+    try:
+        with change(row['unit']) as rec:
+            h, c = proc.holder(), rec['claims']['work']
+            if h.get('holderPid') and (h['holderPid'], h['holderStart']) != (c.get('pid'), c.get('start')) and not proc.pid_alive(c.get('pid'), c.get('start') or None):
+                c.update(pid=h['holderPid'], start=h['holderStart'])   # its session was started again
+            if part:
+                add_part(rec, part, proof, result)
+            if place:
+                rec['place'] = {k: v for k, v in {**(rec.get('place') or {}), **place}.items() if v}
+            at = (rec.get('place') or {}).get('worktree')
+            if gone and at and osp.normcase(osp.abspath(at)) == osp.normcase(osp.abspath(gone)):   # another tree of this agent leaves its place alone
+                left = next((w for w in reversed(row.get('worktrees') or []) if osp.isdir(w) and osp.normcase(osp.abspath(w)) != osp.normcase(osp.abspath(gone))), '')
+                rec['place'] = {**{k: v for k, v in rec['place'].items() if k not in ('worktree', 'branch')}, **({'worktree': left, 'branch': proc.git_out(left, 'branch', '--show-current')} if left else {})}
+            if next_ or now:
+                rec['now'] = {**(rec.get('now') or {}), **now, **({'next': next_} if next_ else {})}
+            rec['last'] = dict(c)
+        return ''
+    except (Held, Lost, OSError, KeyError, ValueError, RuntimeError) as e:
+        return f'work record not written: {e}'
+
+
+def add_part(rec, part, proof='', result=''):
+    rec['parts'] = [x for x in rec.get('parts') or [] if (x.get('part'), x.get('proof')) != (part, proof)] + [{'part': part, 'proof': proof, 'result': result[:200], 'at': kit_stamp()}]
+
+
+def note_kit(key, part, proof='', result='', next_=''):
+    """A kit writer without a claim (the land train) adds a part to the unit of this key, whoever has it now; it opens nothing."""
+    try:
+        with _lock():
+            rec = read(parse_key(key)[0])
+            if rec:
+                add_part(rec, part, proof, result)
+                rec['now'] = {**(rec.get('now') or {}), **({'next': next_} if next_ else {})}
+                _save(rec)
+    except (Lost, OSError, ValueError, RuntimeError):
+        pass
+
+
+def end(row, done=False):
+    """The agent of this board row has ended: its claim is free. done: the unit is finished too (never when another agent joined after it)."""
+    if not (row or {}).get('unit'):
+        return
+    try:
+        unit, _, n, token = parse_key(row['unit'])
+        with _lock():
+            rec = read(unit) or {}
+            last = rec.get('last') or {}
+            if (n, token) != (last.get('n'), last.get('token')):
+                return
+            c = rec['claims']['work']
+            if (n, token) == (c.get('n'), c.get('token')):
+                c['state'] = 'ended'
+            if done and c.get('state') != 'reserved':
+                rec['done'] = kit_stamp()
+            _save(rec)
+    except (Lost, OSError, KeyError, ValueError, RuntimeError):
+        pass
+
+
+def forget_done(days=KEEP_DAYS):
+    """Remove the records of units done for `days`; an open one never goes -> how many."""
+    from .clock import now, parse
+    n = 0
+    for f in glob.glob(osp.join(glob.escape(kit_path('work-units')), '*.json')):
+        with _lock():
+            rec, state = read_safe(f)
+            at = parse(rec['done']) if state == 'ok' and rec.get('done') else None
+            if at and (now() - at).days >= days:
+                for x in (f + '.bak', f):   # the copy first: a copy alone reads as a lost record
+                    if osp.exists(x):
+                        os.remove(x)
+                n += 1
+    return n
 
 
 # ---- place: where an agent's work stands, the record first, today's files second

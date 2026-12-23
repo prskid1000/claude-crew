@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-751 summary · L754-789 retro due · L792-822 collisions · L825-917 decisions ·
-  L920-1088 run end · L1091-1615 decision loops · L1618-1723 params · L1726-1816 ci tasks · L1819-1883 planned · L1886-1931 qa ·
-  L1934-2034 step results · L2037-2063 moved
+  L920-1092 run end · L1095-1619 decision loops · L1622-1727 params · L1730-1820 ci tasks · L1823-1887 planned · L1890-1935 qa ·
+  L1938-2038 step results · L2041-2067 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -964,8 +964,10 @@ def close_run_rows(files, rows=False, by='launch -Done'):
     def leave(x):
         x.update(status='left', finished=_stamp(), closedBy=by)
         return x
+    from _kit import work
     for e in gone:
         util.update_entry(e['_file'], leave)
+        work.end(e, done=True)
     out = [f"board: {len(gone)} row(s) of the closed run left ({', '.join(_s(e.get('agent')) + ' [' + _s(e.get('run')) + ']' for e in gone)})"]
     if rows:
         return out
@@ -1007,6 +1009,8 @@ def leave_miss(session, agent, run, force, rows, stale_min):
         by_tx = f" by {r['closedBy']}" if r.get('closedBy') else ''
         if r.get('crashed') and r.get('_file'):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
             util.update_entry(r['_file'], lambda x: {**x, 'finished': paths.kit_stamp()})
+            from _kit import work
+            work.end(r, done=True)
         return {'code': 0, 'text': f"board leave: {agent} already left ({r.get('session')}{why_tx}{by_tx}, last beat {util.hhmm(r.get('beat'))}): nothing to do"}
     return {'code': 1, 'text': f"board leave: unknown session '{session}' (nothing left; token lost: -Agent [-Run]; a gone row: -Force)"}
 

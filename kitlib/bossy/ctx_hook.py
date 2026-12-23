@@ -7,13 +7,14 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L21-68 context · L71-154 events · L157-211 search · L214-329 main
+Sections: L22-69 context · L72-164 events · L167-221 search · L224-341 main
 """
 import json, os, re, sys, time
 import os.path as osp
 
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
+GONE = []   # this transcript's rows another agent took over
 CUE_CHARS = 40000   # one call's text searched for task words
 TASK_TEXT = re.compile(r'[\\/]\.(?:runtime|state)[\\/][^"\s]*\.(?:md|json|txt)\b|clickup|crafty\.py[\\"\']*\s+(?:tracker|prior)|devtools\.py[\\"\']*\s+doc|board inbox')   # calls whose output is searched too
 
@@ -84,12 +85,21 @@ def _ms(at):
 def row_of(tf, board):
     """The live board row of the SESSION line board join printed into the transcript's first 512 KB."""
     row = None
+    GONE.clear()
     for m in re.finditer(r'SESSION ([\w.-]+) {3}\(pass -Session \1 to beat', _chunk(tf, False)):
         r = _json(osp.join(board, f'{m.group(1)}.json'))
+        if isinstance(r, dict) and r.get('unit') and r.get('takenOverBy') and (not r.get('transcript') or osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower()):
+            GONE.append(r)
         if isinstance(r, dict) and r.get('agent') and r.get('status') != 'left' and (
                 not r.get('transcript') or osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower()):
             row = r   # a row bound to another transcript: a quoted line
     return row
+
+
+def replaced_line():
+    """A woken agent whose work unit another agent took (row_of read its rows): it must not write any more."""
+    r = GONE[-1] if GONE else {}
+    return f"REPLACED: session {r['takenOverBy']} goes on with your work unit since {str(r.get('takenOverAt') or '')[11:16]}: end your turn now, write nothing" if r else ''
 
 
 def stop_line(row):
@@ -235,6 +245,8 @@ def check(j, out):
             pl = stop_line(row)
             if pl:
                 out.append(pl)
+        elif gone := replaced_line():
+            out.append(gone)
     except Exception:
         pass
     try:   # notes a task word calls for (_kit.notes.inject_cue): this agent's prompt once, then each call's input and a brief's or the tracker's text

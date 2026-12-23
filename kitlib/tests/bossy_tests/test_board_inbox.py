@@ -175,7 +175,7 @@ def test_join_parallel_ids_unique(run, kit, monkeypatch):   # learny-5: a left r
     assert run('bossy', 'board', 'leave', '-Session', sid, '-Status', 'open').returncode == 0
     row = json.loads(pathlib.Path(paths.kit_path('board', kit=kit), sid + '.json').read_text(encoding='utf-8'))
     assert row['status'] == 'left' and row.get('paused'), row
-    assert "CHECKPOINT: start at step" in join('retro')
+    assert re.search(r"UNIT kitty-retro\.kit#.*\nDONE \(never again\) 3", join('retro'))   # a kitty's place comes from its work record
 
 
 def _run_with_steps(tmp_path):

@@ -2,11 +2,11 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-390 run · L393-405 state · L408-543 resume · L546-633 start"""
+Sections: L17-193 area · L196-390 run · L393-405 state · L408-543 resume · L546-639 start"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
-from _kit import cli, config, jsonio, log, paths, proc, steps as kit_steps, stops
+from _kit import cli, config, jsonio, log, paths, proc, steps as kit_steps, stops, work
 from bossy.lib import launch as lch, util
 
 _STATES = ['unknown', 'start', 'build', 'open', 'merged', 'done']
@@ -550,12 +550,12 @@ def no_deploy(b):
 
 def _agent_lines(rows, mine, goal=''):
     """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself."""
-    from bossy.lib import orphans
+    from bossy.lib import orphans, units
     out, last = [], {}
     for b in sorted(rows, key=lambda b: str(b.get('beat') or '')):
         last[b.get('agent')] = b
     for a, b in last.items():
-        ck = util.checkpoint(a, str(b.get('run') or '')) or {}
+        ck = units.state(b)
         if b.get('type') == 'coordinator' or any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished')) or ck.get('done') or not (ck or goal):
             continue
         by = [s for s in mine if stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run')))]
@@ -566,6 +566,12 @@ def _agent_lines(rows, mine, goal=''):
         if covered and b.get('status') != 'left' and util.holder_alive(b) is True and beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)):   # it may not have seen the stop
             out.append(f'{a} may still run (its last beat is {int(beat)} min old): TaskStop it first, then this call:')
         g = goal or f'run {b.get("run")}'
+        if ck.get('unit'):   # its place is in the work record
+            try:
+                out.append(orphans.format_agent(b['type'], f'go on with {g}', units.prompt(ck['unit'])))
+            except (work.Held, work.Lost) as e:   # one bad record never keeps the others' lines back
+                out.append(f'NOT STARTED {a}: {e}')
+            continue
         out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {g}', f"Go on with {g}: board join -Agent {a} -Run '{b.get('run')}' -Resume, then your checkpoint's next step; never redo a finished one." + ('' if ck or not b.get('transcript') else f" It has no checkpoint: its order is in its transcript, {b['transcript']}.") + no_deploy(b)))
     return out
 
@@ -573,7 +579,7 @@ def _agent_lines(rows, mine, goal=''):
 @cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'])
 def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
     """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
-    from bossy.lib import crash, launch
+    from bossy.lib import crash, launch, units
     seen = stops.stops()
     if list_:
         for s in seen:
@@ -612,8 +618,8 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
         return crash.start_units(took, wait, max_seconds)
     if task:
         ids = stops.both_ids([task])
-        rows = sorted((b for b in util.read_json_files(paths.kit_path('board')) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
-        going = [b for b in rows if not (c := util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}).get('done') and (c or b.get('status') != 'left')]   # no checkpoint yet: open until it leaves
+        rows = sorted((b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
+        going = [b for b in rows if not (c := units.state(b)).get('done') and (c or b.get('status') != 'left')]   # no checkpoint yet: open until it leaves
         util.emit(_agent_lines(going, mine, task) or _agent_lines(rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
         return 0
 
@@ -624,7 +630,7 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
     launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
     solo = [u for u in took if u['kind'] != 'run']
     crash.start_units(solo, quiet=True)
-    lines = _agent_lines([b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('run') or '').lower() not in launched
+    lines = _agent_lines([b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if str(b.get('run') or '').lower() not in launched
                           and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b) and (b.get('agent'), b.get('run') or '') not in {(u['agent'], u['run']) for u in solo}
                           and not crash.held(b.get('agent') or '', b.get('run') or '')], mine)
     util.emit(lines)   # agents started one by one: no launch record names them

@@ -1,0 +1,258 @@
+"""units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
+cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
+Sections: L16-94 transcript · L97-158 take · L161-225 place · L228-258 go on"""
+import json, os, re
+import os.path as osp
+
+from _kit import decisions, jsonio, paths, proc, work
+from bossy.lib import util
+
+CHARS = 8000   # printed at a join: about 2,000 tokens
+ORDER = 3500   # characters of the order the record keeps; a longer one: its transcript has the rest
+FILES = 20
+
+
+# ---- transcript: what the ended agent was told, touched and said
+def _texts(m):
+    c = m.get('content')
+    return [c] if isinstance(c, str) else [str(x.get('text') or '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text']
+
+
+def _said(r):
+    """A person's or the coordinator's words in a user row: no hook text, tool result, command or reminder."""
+    if r.get('type') != 'user' or r.get('isMeta'):
+        return ''
+    t = '\n'.join(_texts(r.get('message') or {}))
+    t = re.sub(r'(?s)<system-reminder>.*?</system-reminder>|<(command-\w+|skill-format|local-command\w*)>.*?</\1>', '', t).strip()
+    return '' if t.startswith(('<task-notification', '[Request interrupted', 'KIT STOP')) else t
+
+
+def digest(tx):
+    """{order, told, files, last, ran} of a transcript; {} when it cannot be read. files: path -> [first line, last line, edited], newest last."""
+    out = {'order': '', 'told': [], 'files': {}, 'last': '', 'ran': []}
+    if not tx or not osp.isfile(tx):
+        return {}
+    for r in jsonio.read_jsonl(tx):
+        if t := _said(r):
+            if out['order']:
+                out['told'].append(t)
+            else:
+                out['order'] = t
+        if r.get('type') != 'assistant':
+            continue
+        m = r.get('message') or {}
+        out['last'] = next((t.strip() for t in reversed(_texts(m)) if t.strip()), '') or out['last']
+        for x in m.get('content') if isinstance(m.get('content'), list) else []:
+            i = x.get('input') if isinstance(x, dict) and x.get('type') == 'tool_use' else None
+            if not isinstance(i, dict):
+                continue
+            f = str(i.get('file_path') or '').replace('\\', '/')
+            if f and x.get('name') in ('Read', 'Edit', 'Write'):
+                a, n = (int(i.get(k)) if str(i.get(k)).isdigit() else v for k, v in (('offset', 1), ('limit', 0)))
+                old = out['files'].pop(f, None)
+                span = old[:2] if old and x['name'] != 'Read' else [a, a + n - 1 if n else 0]   # an edit names no lines: the range read before it stays
+                out['files'][f] = [*span, bool(old and old[2]) or x['name'] != 'Read']
+            elif i.get('command'):
+                out['ran'].append(str(i.get('command')).replace('\n', ' ')[:200])
+    out['told'], out['ran'] = out['told'][-3:], out['ran'][-2:]
+    return out
+
+
+def _calls(lines):
+    """The shell commands of these transcript lines."""
+    out = []
+    for x in lines:
+        try:
+            c = (json.loads(x).get('message') or {}).get('content')
+        except (ValueError, AttributeError):
+            continue
+        out += [str((u.get('input') or {}).get('command') or '') for u in c if isinstance(u, dict) and u.get('type') == 'tool_use'] if isinstance(c, list) else []
+    return out
+
+
+def own_transcript(*need):
+    """The caller's transcript: the one agent of this session that just ran a board join with these words; '' when none or two could be meant."""
+    from _kit import adapters
+    from bossy.lib import supervise_report as sr
+    r, sid = adapters.invoke('transcript', 'claude', 'root') or {}, os.environ.get('CLAUDE_CODE_SESSION_ID', '')
+    if not r.get('dir') or not sid:
+        return ''
+    since, hit = util.now().timestamp() - 120, []   # param-ok: the join call itself was just written
+    for d, _, names in os.walk(osp.join(r['dir'], sid, 'subagents')):
+        for f in (osp.join(d, n) for n in names if re.fullmatch(r'agent-.*\.jsonl', n)):
+            if osp.getmtime(f) > since and any(all(w.lower() in c.lower() for w in ('board join', *need)) for c in _calls(sr._tail_lines(f, 40))):
+                hit.append(f)
+    return hit[0] if len(hit) == 1 else ''
+
+
+def _tx_of(last):
+    """The transcript of a claim's agent: noted at its join, on its board row, or found by its SESSION line."""
+    if last.get('transcript') and osp.isfile(last['transcript']):
+        return last['transcript']
+    from bossy.lib import supervise_report as sr
+    return str(work.row(last.get('agent')).get('transcript') or '') or (sr.find_transcript(f"(pass -Session {last['agent']} to beat", 'agent-*.jsonl') if last.get('agent') else '') or ''
+
+
+# ---- take: board join takes the unit
+def open_for(key):
+    """The unit a join names, for its board fields: Held or KeyError when it cannot be taken."""
+    unit, role, n, token = work.parse_key(key)
+    rec = work.read(unit)
+    if not rec:
+        raise KeyError(f'no work unit {unit}')
+    if rec.get('done') and not n:
+        raise KeyError(f'{unit} is finished ({rec["done"][:16]})')
+    return rec
+
+
+def take(key, agent, tok, a):
+    """Take the unit `key` (a start line's, or the bare unit) for board session tok; no key: the agent's own, new when it has none open -> (record, key).
+    The board has just decided that this agent may have its id, so an own unit is taken from a claim that never ended."""
+    sid, own = os.environ.get('CLAUDE_CODE_SESSION_ID', ''), not key
+    unit = work.parse_key(key)[0] if key else re.sub(r'[^\w.-]', '-', agent) + '.kit'
+    was = work.read(unit) or {}
+    if own:
+        k = 1
+        if hit := next((r for r in work.open_units(skip_lost=True) if (r.get('last') or {}).get('name') == agent and str(r.get('run') or '') == a['run'] and r.get('type') == a['type']), None):
+            unit, was = hit['unit'], hit   # its open unit, whatever its number
+        while was and not was.get('done') and (str(was.get('run') or '') != a['run'] or work.alive(was['claims'].get('work')) and (was.get('last') or {}).get('name') not in (None, '', agent)):   # another run's work, or another agent went on with it
+            k += 1
+            unit = re.sub(r'(?:~\d+)?\.kit$', f'-{k}.kit', unit) if k == 2 else re.sub(r'-\d+\.kit$', f'-{k}.kit', unit)
+            was = work.read(unit) or {}
+        fields = {'type': a['type'], 'run': a['run'], 'subject': a['subject'], 'area': a['area'], 'items': ','.join(a['items']), 'tasks': util.item_tasks(','.join(a['items'])), 'kind': 'kit'}
+        if was.get('done'):   # its id came back for new work: nothing of the finished one stays
+            fields.update(parts=[], now={}, place={}, files={}, told=[], names=[], order='', folded=0)
+            was = {}
+        last = was.get('last') or {}
+        if last.get('agent') != tok:
+            key = work.reserve_unit(unit, takeover=True, **{k: v for k, v in fields.items() if v or k not in was})
+        else:
+            key = unit
+    rec, key = work.join_unit(key, agent=tok, session=sid, name=agent)
+    before = was.get('last') or {}
+    if before.get('agent') == tok:   # a second join of the same agent (its context was cut)
+        return rec, key
+    dig, tx = digest(_tx_of(before)) if before else {}, own_transcript(*([a['unit']] if a['unit'] else ['-Type ' + a['type'], a['run']]))
+    mine = digest(tx).get('order', '') if tx and own else ''
+    with work.change(key) as rec:
+        if before:
+            files = {**(rec.get('files') or {}), **dig.get('files', {})}
+            rec['files'] = dict(list(files.items())[-FILES:])
+            rec['told'] = [*(rec.get('told') or []), *(t[:600] for t in dig.get('told') or [])][-4:]
+            rec['now'] = {**(rec.get('now') or {}), **({'last': dig['last'][-600:]} if dig.get('last') else {}), **({'ran': dig['ran']} if dig.get('ran') else {})}
+        if mine and rec.get('order') and mine[:ORDER] != rec['order']:   # its id came back with a new order: the old one stays readable
+            rec['told'] = [f"(order before) {rec['order'][:600]}", *(rec.get('told') or [])][:4]
+        rec['order'] = (mine or rec.get('order') or dig.get('order') or '')[:ORDER]
+        if tx:
+            rec['claims']['work']['transcript'] = tx
+        rec['names'] = list(dict.fromkeys([*(rec.get('names') or []), before.get('name'), agent]))
+        rec['names'] = [x for x in rec['names'] if x][-6:]
+        at = osp.normcase(osp.abspath((rec.get('place') or {}).get('worktree') or '.'))
+        rec['trees'] = [w for w in work.row(before.get('agent')).get('worktrees') or [] if osp.isdir(w) and osp.normcase(osp.abspath(w)) != at]
+        rec['last'] = dict(rec['claims']['work'])
+    if before.get('agent'):
+        f = osp.join(paths.kit_path('board'), f"{before['agent']}.json")
+        if osp.exists(f):
+            util.update_entry(f, lambda x: {**x, 'status': 'left', 'takenOverBy': tok, 'takenOverAt': paths.kit_stamp(), **({'continuedBy': tok} if x.get('handoffBrief') else {})})
+    return rec, key
+
+
+# ---- place: the at most 2,000 tokens a join prints
+def hunks(d):
+    """{file: [(first, last)]} of the uncommitted lines in worktree d (an untracked file: no range), and '+a -b'."""
+    out, plus, minus, cur = {}, 0, 0, None
+    for x in str(proc.git(d, 'status', '--porcelain', '-uall').out or '').splitlines():
+        out.setdefault(x[3:].strip('"').split(' -> ')[-1], [])
+    for x in str(proc.git(d, 'diff', 'HEAD', '-U0', '--no-color').out or '').splitlines():
+        if x.startswith('+++ '):
+            cur = x[6:] if x.startswith('+++ b/') else None
+        elif cur and (m := re.match(r'@@ -\S+ \+(\d+)(?:,(\d+))? @@', x)):
+            a, n = int(m[1]), int(m[2] or 1)
+            out.setdefault(cur, []).append((a, a + max(n, 1) - 1))
+        elif not x.startswith('--- '):
+            plus, minus = plus + x.startswith('+'), minus + x.startswith('-')
+    return out, f'+{plus} -{minus}'
+
+
+def _span(rs):
+    return ','.join(f'{a}-{b}' if b > a else str(a) for a, b in rs[:6]) + (f' +{len(rs) - 6}' if len(rs) > 6 else '')
+
+
+def _decided(rec):
+    names = set(rec.get('names') or [])
+    return [o for o in decisions.records() if o.get('agent') in names and (not rec.get('run') or o.get('run') in ('', None, rec['run'])) and o.get('status') in ('pending', 'answered')][-6:]
+
+
+def place_lines(rec, key):
+    """The unit as its next agent needs it: what it is, done, half done, what to read first, decided, next, and the uncommitted diff when it fits."""
+    p, now, last = rec.get('place') or {}, rec.get('now') or {}, rec['claims']['work']
+    d = p.get('worktree') or ''
+    there = bool(d) and osp.isdir(d)
+    git = lambda *a: str(proc.git(d, *a).out or '').strip()
+    out = [f"UNIT {key} ({rec.get('type')}, work): {rec.get('subject') or rec.get('run')}; " + (f"place: {d}, branch {git('branch', '--show-current') or p.get('branch')} @ {git('rev-parse', '--short', 'HEAD')} (yours, claimed)" if there
+           else f"place: {d} is GONE: crafty.py wt new on its branch {p.get('branch')}" if d else 'no worktree yet')]
+    parts = [x for x in rec.get('parts') or [] if (x.get('role') or 'work') == 'work']
+    if parts:
+        out.append('DONE (never again) ' + ' · '.join(' '.join(str(x[k]) for k in ('part', 'proof', 'result') if x.get(k))[:140] for x in parts[-12:]) + (f" · {rec['folded']} older" if rec.get('folded') else ''))
+    dirty, size = hunks(d) if there else ({}, '')
+    if dirty:
+        out.append(f"HALF not committed ({len(dirty)} file(s), {size}): " + ' · '.join(f'{f}:{_span(r)}' if r else f for f, r in list(dirty.items())[:12]))
+    for w in rec.get('trees') or []:
+        if osp.isdir(w):
+            out.append(f"ALSO yours: {w}, branch {proc.git_out(w, 'branch', '--show-current')}, {len(hunks(w)[0])} file(s) not committed")
+    if now.get('half'):
+        out.append(f"NOTE {now['half'][:400]}")
+    base = d.replace('\\', '/').rstrip('/') + '/'
+    seen = [(f.removeprefix(base), r) for f, r in reversed(list((rec.get('files') or {}).items()))]
+    if seen:
+        out.append('FILES the agent before had, newest first: ' + ' · '.join(f"{f}{f':{r[0]}-{r[1]}' if r[1] else ''}{' (edited)' if r[2] else ''}" for f, r in seen[:12]))
+    for o in _decided(rec):
+        out.append(f"{'DECIDED' if o['status'] == 'answered' else 'WAITS'} {o.get('id')}: {str(o.get('question') or '')[:120]}{' -> ' + str(o.get('answer'))[:160] if o['status'] == 'answered' else ''}")
+    for t in rec.get('told') or []:
+        out.append(f'TOLD {t[:600]}')
+    if now.get('ran'):
+        out.append('RAN last ' + ' · '.join(now['ran']))
+    if now.get('last'):
+        out.append(f"SAID last {now['last']}")
+    out.append(f"NEXT {now.get('next') or 'go on after the last DONE part'}")
+    if rec.get('order'):
+        room = max(600, CHARS - len('\n'.join(out)) - 200)
+        out.insert(1, f"ORDER {rec['order'][:room]}" + (f" ... (whole: the first message of {last.get('transcript') or 'its transcript'})" if len(rec['order']) > room or len(rec['order']) >= ORDER else ''))
+    if dirty:
+        diff = git('diff', 'HEAD', '-U1', '--no-color')
+        out.append(f'DIFF\n{diff}' if diff and len('\n'.join(out)) + len(diff) < CHARS else f'DIFF git -C {d} diff HEAD')
+    return out
+
+
+# ---- go on: the start line of a unit
+def unit_of(b):
+    """The record of a board row's unit, {} when it has none (the row's agent works from its checkpoint)."""
+    try:
+        return (work.read(work.parse_key(b['unit'])[0]) if (b or {}).get('unit') else None) or {}
+    except (work.Lost, ValueError, OSError):
+        return {}
+
+
+def state(b):
+    """{done, unit} of a row whose agent works from its record (done: finished, or another agent went on with it), else its checkpoint, or {}."""
+    if rec := unit_of(b):
+        return {'done': bool(rec.get('done')) or (rec.get('last') or {}).get('agent') != b.get('session'), 'unit': rec['unit']}
+    return util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}
+
+
+def prompt(unit):
+    """Reserve the unit for the agent about to start -> its whole prompt. A key printed before and not used is void."""
+    return f"Work unit {work.reserve_unit(unit, takeover=True)}. First call: bossy.py board join -Unit <that key>; it prints your order, place and next step."
+
+
+def rows(board):
+    """The board rows with those of open units the board has lost put back, so a crash asks about them too."""
+    have, out = {b.get('session') for b in board}, []
+    for rec in work.open_units(skip_lost=True):
+        last = rec.get('last') or {}
+        if rec.get('type') in work.TYPES and last.get('agent') and last['agent'] not in have and ((rec.get('claims') or {}).get('work') or {}).get('state') != 'ended':
+            out.append({'agent': last.get('name'), 'session': last['agent'], 'type': rec['type'], 'run': rec.get('run') or '', 'subject': rec.get('subject'), 'items': rec.get('items'), 'area': rec.get('area'),
+                        'status': 'left' if not work.alive(last) else 'working', 'beat': rec.get('updated'), 'unit': f"{rec['unit']}#{last['n']}-{last['token']}",
+                        **({'crashed': last.get('at')} if not work.alive(last) else {'holderPid': last.get('pid'), 'holderStart': last.get('start')})})
+    return board + out
