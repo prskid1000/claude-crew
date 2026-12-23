@@ -1604,7 +1604,7 @@ def supervise_flags_faults(auto_fix=False, sw=None):
             return []
         n, top = int(m.group(1)), re.sub(r' · .*$', '', re.split(r'\r?\n', out)[0])
         jsonio.write_atomic(cf, json.dumps({'ticks': nt, 'head': head, 'n': n, 'top': top}, separators=(',', ':')))
-    lag = proc.run_exe('git', ['-C', kit, 'rev-list', '--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_faults.py'], 30).out.strip() if n else ''
+    lag = proc.run_exe('git', ['-C', kit, 'rev-list', '--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_faults.py', 'kitlib/bossy/kitbag_faults.json'], 30).out.strip() if n else ''
     if lag.isdigit() and int(lag):   # its open items may be closed there (kitty-script-9: 6 of 6 were); a git error: ACT as before
         return [{'level': 'WATCH', 'what': f"SCRIPT-FAULTS held: the live clone lags origin/main by {lag} commit(s) on its fault table ({n} open may be closed there)",
                  'action': 'Pull the live clone (git -C <kit> pull --ff-only) when nothing runs; the next tick rescans.'}]
