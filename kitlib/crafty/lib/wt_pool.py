@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-128 worktrees · L131-449 lanes · L452-660 names · L663-756 helpers ·
-  L759-1225 branches · L1228-1258 sweep · L1261-1344 pool · L1347-1400 progress · L1403-1418 moved
+Sections: L18-25 git · L28-72 slots · L75-136 worktrees · L139-457 lanes · L460-668 names · L671-764 helpers ·
+  L767-1233 branches · L1236-1266 sweep · L1269-1352 pool · L1355-1408 progress · L1411-1426 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -80,10 +80,18 @@ def live_rows():
             and (bt := clock.parse(r.get('beat'), naive=True)) and (now - bt).total_seconds() / 3600 < hours]
 
 
-def live_claims():
-    """[(lowercase claimed folder, board row)]: live rows' worktrees and checkpoint dirs since their join."""
+def quiet_rows():
+    """Board rows no longer live (past board.rowHours, or a sweep's guess `crashed`) whose session process still runs: an agent waiting on a
+    long run beats nothing. A row that left or finished holds nothing: every agent of a session shares its process."""
+    live = {str(r.get('session')) for r in live_rows() if r.get('session')}
+    return [r for r in status.read_json_files(paths.kit_path('board')) if (r.get('status') != 'left' or r.get('crashed')) and not r.get('finished')
+            and str(r.get('session')) not in live and leases.holder_alive(r)]
+
+
+def live_claims(rows=None):
+    """[(lowercase claimed folder, board row)]: worktrees and checkpoint dirs since their join of rows (default: the live ones)."""
     claimed = []
-    for r in live_rows():
+    for r in live_rows() if rows is None else rows:
         ds =list(r.get('worktrees') or [])
         if r.get('agent') and r.get('joined'):
             j = clock.parse(r['joined'], naive=True)
@@ -102,7 +110,7 @@ def path_key(p, cmd=False):
 
 def wt_held_test():
     """Classify open test worktree path owner: 'a board agent', 'a running process', or ''."""
-    claimed = {path_key(c) for c, _ in live_claims()}
+    claimed = {path_key(c) for c, _ in live_claims() + live_claims(quiet_rows())}
     cmds = [path_key(p['CommandLine'], cmd=True) for p in os_.sys_procs() if p.get('Id') != os.getpid() and p.get('CommandLine')]
 
     def held(p):
