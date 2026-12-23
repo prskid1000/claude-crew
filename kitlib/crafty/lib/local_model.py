@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] [-DeadlineSec s] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · smoke · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, prompt over the context, client missing), smoke failed · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · 124 no answer in time (client ended) · else the client's (its 1-3 as 11-13).
-Sections: L21-305 config · L308-444 checks · L447-800 verb
+Sections: L21-305 config · L308-452 checks · L455-808 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -425,10 +425,18 @@ def local_model_forbidden(cfg, mid):
     return any(fnmatch.fnmatchcase(str(mid).lower(), str(p).lower()) for p in cfg['forbidden'])
 
 
-def local_model_seats():
-    """Return active local model lease seats for supervise/dashboard, or None when mode is cloud and no seats are held."""
+def local_model_server():
+    """The server for the dashboard, from the cached probe (starts nothing): {up, model (the loaded one, or ''), error}."""
+    cfg = local_model_config()
+    c = probe(cfg, local_model_token(cfg['token']))
+    ac = c.get('active') if isinstance(c.get('active'), dict) else {}
+    return {'up': bool(c.get('up')), 'model': str(ac.get('active_model') or '') if ac.get('alive') else '', 'error': str(c.get('error') or '')}
+
+
+def local_model_seats(idle=False):
+    """Return active local model lease seats for supervise/dashboard, or None when mode is cloud and no seats are held (idle: also then)."""
     mo, st = model_mode(), local_ai_state('local-model')
-    if mo == 'cloud' and not st['leases']:
+    if mo == 'cloud' and not st['leases'] and not idle:
         return None
     now = clock.now(naive=True)
     held = [f"{x.get('agent')} {int(round((now - (clock.parse(x.get('at'), naive=True) or now)).total_seconds() / 60))} min" for x in st['leases']]

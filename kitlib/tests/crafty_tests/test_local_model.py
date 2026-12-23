@@ -141,6 +141,11 @@ def test_local_probe_is_one_per_window_for_every_caller(kit_env, monkeypatch):
     assert not lm.local_model_served(cfg, '', force=True)['up'] and len(gets) == 4   # status: fresh
     c = lm.probe(cfg, '')
     assert c['downs'] == 2 and c['until'] - time.time() > lm.params.num('models.local.probeDownSec') * 1.5 and len(gets) == 4
+    # the dashboard tile: the cached state (a model not alive is not loaded), the seats also in mode cloud
+    monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'up': True, 'active': {'alive': False, 'active_model': 'm'}})
+    monkeypatch.setattr(lm, 'model_mode', lambda: 'cloud')
+    assert lm.local_model_server() == {'up': True, 'model': '', 'error': ''}
+    assert lm.local_model_seats() is None and lm.local_model_seats(idle=True)['used'] == 0
     # one request's context: a slot's share (conversation_ctx, else the window over total_slots)
     monkeypatch.setattr(lm, 'probe', lambda *a, **k: {'active': {'active_model': 'm', 'ctx_size': 1000000, 'conversation_ctx': 125000}})
     assert lm.local_model_ctx(cfg, '', 'm') == 125000
