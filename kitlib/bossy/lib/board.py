@@ -283,7 +283,7 @@ def _join_locked(a, d, stale):
     ck = util.checkpoint(agent, run)
     if isinstance(ck, dict) and not ck.get('done') and ck.get('next') != 'none' and (not run or not ck.get('run') or ck.get('run') == run):
         rb, cf = util.resume_brief_file(agent, run), paths.checkpoint_file(agent, run)
-        print(f"CHECKPOINT: start at step '{ck.get('next')}': {f'{rb} (bossy.py resume verified it), ' if osp.exists(rb) else ''}{re.sub(r'json$', 'md', cf)}."
+        print(f"CHECKPOINT: start at step '{ck.get('next')}': {f'{rb} (bossy.py start verified it), ' if osp.exists(rb) else ''}{re.sub(r'json$', 'md', cf)}."
               ' Done steps: verify (sha, MR, doc exist), never redo; an uncommitted diff is the interrupted step\'s work: keep it')
     act = [e for e in active(stale) if e.get('session') != tok]
     near = [e for e in act if (run and str(e.get('run') or '') == run) or any(c in mine for c in _claims(e.get('worktrees')))]
