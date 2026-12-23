@@ -471,6 +471,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     from _kit import proc   # Drive on: every refused subtask links one upload of the report, keyed by the run
     keys = []
     monkeypatch.setattr(tracker, 'setting', lambda k, dv=None: 'domain:x.org')
+    monkeypatch.setattr(tracker, '_ensure', lambda: 'clickup')   # a real tracker: with none, nothing goes to Drive
     real_run = proc.run_exe   # only the Drive upload is stubbed; format_doc's kitbag call runs for real
     monkeypatch.setattr(proc, 'run_exe', lambda exe, a, **k: (keys.append(a[a.index('--key') + 1]) or SimpleNamespace(out=json.dumps({'files': {os.path.basename(next(x for x in a if x.endswith('.md'))): {'link': 'https://d/r'}}}), err=''))
                         if 'evidence' in a else real_run(exe, a, **k))
