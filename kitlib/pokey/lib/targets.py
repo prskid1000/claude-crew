@@ -1,6 +1,6 @@
 """pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L12-30 lanes · L33-71 targets file · L74-194 lane targets · L197-248 recipes · L251-299 login pairs (parity.json login)"""
+Sections: L12-30 lanes · L33-71 targets file · L74-194 lane targets · L197-248 recipes · L251-304 login pairs (parity.json login)"""
 import copy, json, os, os.path as osp, re, secrets
 
 from _kit import paths
@@ -104,12 +104,12 @@ def target_local_env(name):
     return local_env_of(mem((read_json(targets_file(), {}) or {}).get('targets'), name))
 
 
-def local_env_of(t):
-    """The local env target t (its dict) runs on: lane 1 of an env serves its web or api port; '' = a deployed env."""
+def local_env_of(t, any_lane=False):
+    """The local env target t (its dict) runs on: lane 1 (any_lane: any lane) of an env serves its web or api port; '' = a deployed env."""
     urls = f"{mem(t, 'web') or ''} {mem(t, 'api') or ''}"
     if not urls.strip():
         return ''
-    one = next((x for x in envy_lanes() if x.get('lane') == 1 and _port_hit(urls, x.get('ports'))), None)
+    one = next((x for x in envy_lanes() if (any_lane or x.get('lane') == 1) and _port_hit(urls, x.get('ports'))), None)
     return str((one or {}).get('env') or '')
 
 
@@ -249,11 +249,16 @@ def new_test_password(length=20):
 
 
 # ---- login pairs (parity.json login): api and app read a target user the same way; web: browser
-def login_row(t, as_):
-    """The web login's lookup -> (profile or {}, login, password ref, totp seed ref): users.<as_>, else users.<x> for a profile secret targets/<t>/<x>/password."""
-    pf = mem(mem(t, 'profiles'), as_) or {}
+def _exact(d, k):
+    return d.get(k) if isinstance(d, dict) else None
+
+
+def login_row(t, as_, find=_exact):
+    """The web login's lookup -> (profile or {}, login, password ref, totp seed ref): users.<as_>, else users.<x> for a profile secret
+    targets/<t>/<x>/password. find: exact keys (the web login), mem (login_pair: case ignored)."""
+    pf = find(find(t, 'profiles'), as_) or {}
     pu = re.match(r'^targets/[^/]+/([^/]+)/password$', str(pf.get('secret') or ''))
-    users = mem(t, 'users') or {}
+    users = find(t, 'users') or {}
     user0, pass0, otp = (list(users.get(as_) or (pu and users.get(pu.group(1))) or []) + [None, None, None])[:3]
     return pf, pf.get('login') or user0, f"secret:{pf['secret']}" if pf.get('secret') and not pu else pass0, otp
 
@@ -262,8 +267,8 @@ def login_pair(t, as_, rows=None):
     """Resolve login pair {u: [login, password], pf: profile | None; rows adds otp: totp seed ref}, preferring profiles.<as_> over users.<as_>.
     rows (default: t runs on a local env, owner dec-totp-user) reads a profile's user row as the web login does; a deployed env keeps the profile's store secret."""
     pf = mem(mem(t, 'profiles'), as_)
-    if pf and (local_env_of(t) if rows is None else rows):
-        _, user, pw, otp = login_row(t, as_)
+    if pf and (local_env_of(t, any_lane=True) if rows is None else rows):
+        _, user, pw, otp = login_row(t, as_, mem)
         pw = pw or (f"secret:{pf['secret']}" if pf.get('secret') else None)   # no row password: the store secret
         return {'u': [str(user or as_), resolve_secret_ref(pw) if pw else None], 'pf': pf, 'otp': otp}
     if pf:

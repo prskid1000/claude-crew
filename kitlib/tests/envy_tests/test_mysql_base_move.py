@@ -103,11 +103,15 @@ def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
     assert {'--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events'} <= set(dump) and dump[-2:] == ['--databases', 'shop']
     assert not re.search('CLONE LOCAL|DROP DATABASE|INSTALL PLUGIN', ' '.join(sent + [' '.join(a) for a in argvs]), re.I)
     assert osp.isfile(osp.join(lane_dir, 'lane-ready.txt'))
+    cf = tmp_path / 'k.json'   # the kept schemas come from the registry name column envy tenant_cfg reads
+    cf.write_text('{"localEnv": {"envs": {"shop": {"tenants": {"registry": {"name": "tenant_name"}}}, "docs": {"tenants": {"name": "x;y"}}},'
+                  ' "defaults": {"tenants": {"name": "schema_name"}}}}', encoding='utf-8')
+    assert [m.registry_name(str(cf), e) for e in ('shop', 'docs', 'crm')] == ['tenant_name', 'name', 'schema_name']
 
 
 def test_lane_standard_before(envy_conf):
     cfg = base_cfg()
-    cfg['localEnv']['defaults']['db']['rollback'] = 'liquibase'   # a db value naming the env's migration tool is no command to check
+    cfg['localEnv']['defaults']['db'].update(migrations={'tool': 'flyway'}, rollback='flyway')   # a db value naming the env's migration tool is no command
     envy_conf(cfg)
     before = rows('shop', 'docs')
     assert len(before) == 10, before

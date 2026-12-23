@@ -510,10 +510,12 @@ def test_login_surfaces(kit_conf, monkeypatch):
     la, lb = pair(TARGET, 'qa'), pair(TARGET, 'admin')
     assert f"{','.join(la['u'])}|{','.join(lb['u'])}|{lb['pf']['fields']['tenant']}" == 'qa,S-1|root,S-1|acme'
     import importlib   # owner dec-totp-user: a local env reads the profile's user row and totp seed as the web login does; a deployed env keeps the store secret
-    monkeypatch.setattr(importlib.import_module('pokey.lib.targets'), 'envy_lanes', lambda: [{'lane': 1, 'env': 'local-rm', 'ports': {'web': 4200}}])
+    monkeypatch.setattr(importlib.import_module('pokey.lib.targets'), 'envy_lanes', lambda: [{'lane': 1, 'env': 'local-rm', 'ports': {'web': 4200}},
+                                                                                           {'lane': 2, 'env': 'local-rm', 'ports': {'web': 4210}}])
     row = {**TARGET, 'users': {'qa': ['qa', 'R-1', 'SEED']}}
     loc, dep = pair({**row, 'web': 'http://localhost:4200'}, 'admin'), pair({**row, 'web': 'https://staging.example.invalid'}, 'admin')
     assert (loc['u'], loc['otp'], dep['u'], 'otp' in dep) == (['root', 'R-1'], 'SEED', ['root', 'S-1'], False)
+    assert pair({**row, 'web': 'http://localhost:4210'}, 'admin')['otp'] == 'SEED'   # every lane of a local env
 
 
 def test_web_login(kit_conf, monkeypatch):
@@ -530,6 +532,8 @@ def test_web_login(kit_conf, monkeypatch):
     login = kitfn(m, 'login')
     tq, ta = login({}, t, '', 'qa', h), login({}, t, '', 'admin', h)
     assert '|'.join([','.join(filled), str(tq or ''), str(ta or ''), kitfn(m, 'resolve_secret')('plain')]) == 'qa,W-1@,root,W-1@acme||acme|plain'
+    with pytest.raises(RuntimeError, match='no user "Admin"'):   # the web login matches -As exactly, as before login_row
+        login({}, t, '', 'Admin', h)
 
 
 # ---- local-env caps off (no localEnv, no devices, no tenants): supervise and health print no WATCH / ACT for lanes, marks, partitions, phones

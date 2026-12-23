@@ -268,7 +268,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
 
     owner_root = osp.basename(top) if top else osp.basename(osp.abspath(d))
     from crafty.lib import wt_pool
-    owner = os.environ.get('CLAUDE_AGENT') or wt_pool.build_owner(owner_root, repo_name if top else '', top)
+    owner = os_.agent_id() or wt_pool.build_owner(owner_root, repo_name if top else '', top)
     with contextlib.suppress(ImportError):
         from crafty.lib.supervise_report import show_gate_inbox
         show_gate_inbox(owner)

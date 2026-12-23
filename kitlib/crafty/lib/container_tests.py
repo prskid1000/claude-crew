@@ -3,13 +3,14 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L16-159 poms · L162-219 reactor · L222-316 engine · L319-622 java incremental
+Sections: L17-160 poms · L163-220 reactor · L223-317 engine · L320-623 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
 import xml.etree.ElementTree as ET
 
 from _kit import params
+from _kit.os_ import agent_id
 from _kit.proc import run_exe, which
 
 
@@ -294,7 +295,7 @@ def test_docker_for_container_tests(ck):
     for x in ('docker', 'podman'):
         if use_rt and setting(f'runtimes.{x}.isUp', ''):   # a configured runtime: leased (started when down)
             try:
-                u = str(use_rt(x, os.environ.get('CLAUDE_AGENT') or 'main'))
+                u = str(use_rt(x, agent_id('main')))
             except Exception as ex:   # noqa: BLE001 (the ps1 catch prints the error text)
                 u = str(ex)
             if re.search(r': (running|started)', u):

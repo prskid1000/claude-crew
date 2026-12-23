@@ -457,7 +457,7 @@ def _tree_bytes(p):
 
 def kit_sweep(roots, idle_hours=None, dry_run=False):
     """Sweep stale unregistered worktrees and merged branches -> {actions [{bytes, why, path}], kept, notes}; idle_hours default: cleanup.worktreeIdleHours."""
-    idle_hours = float(params.num('cleanup.worktreeIdleHours')) if idle_hours is None else idle_hours
+    idle_hours = float(params.num('cleanup.worktreeIdleHours') or 2) if idle_hours is None else idle_hours   # a bad pin (0) never drops the age guard
     import datetime as dt
     from _kit.host import git_fetch
     from _kit.os_ import _is_link

@@ -14,7 +14,7 @@ import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re,
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
-from _kit import locks, paths as _paths   # noqa: E402
+from _kit import locks, os_, paths as _paths   # noqa: E402
 from _kit.jsonio import read_json as _read_json, write_atomic   # noqa: E402
 from pokey.lib import engine_playwright as ep, report, targets as ptg, ui_checks as ui, web_login as wl   # noqa: E402
 
@@ -403,7 +403,7 @@ def mark_page(page):
 
 def open_tab(browser, key, agent=None, wait_ms=TAB_WAIT_MS, ctx=None):
     """A free tab slot: count + open + register under one lock; waits <= wait_ms."""
-    agent = agent or os.environ.get('CLAUDE_AGENT') or f'pid-{os.getpid()}'
+    agent = agent or os_.agent_id(f'pid-{os.getpid()}')
     ctx = ctx or (browser.contexts[0] if browser.contexts else browser.new_context())
     end = time.time() + wait_ms / 1000
 
@@ -554,7 +554,7 @@ def session(target=None, tenant=None, as_=None, path=None):
     eng = os.environ.get('KIT_BROWSER_ENGINE') or bo['engine']
     key, view = session_key(tn, tenant, as_), {'width': int(bo['width']), 'height': int(bo['height'])}
     BASE[0] = t['web']
-    agent_id = os.environ.get('CLAUDE_AGENT') or f'pid-{os.getpid()}'
+    agent_id = os_.agent_id(f'pid-{os.getpid()}')
     busy = '' if agent_id.startswith('pid-') else osp.join(kit_path('agents'), agent_id, f'busy-{os.getpid()}.json')
     eg = ep.engine(eng)
     port = session_port(tn, tenant, as_)

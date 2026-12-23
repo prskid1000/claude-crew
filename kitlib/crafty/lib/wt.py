@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-569 verb · L572-692 remove
+Sections: L25-81 helpers · L84-127 deps · L130-575 verb · L578-698 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -248,8 +248,10 @@ def _sync(o):
     if dirty:   # uncommitted edits ride along as a patch, never git stash: a WIP commit lint refuses no longer deadlocks the sync (kitty-retro-32)
         if old := ''.join(meta(d, 'carry')).strip():
             raise WtError(f'wt sync refused: an earlier carry {old} is not restored: git -C {d} apply --index --3way {old}, then wt sync again')
-        if (cl := ''.join(meta(d, 'carry-clash')).strip()) and osp.exists(cl):   # its conflict markers may still be in the edits saved now
-            raise WtError(f'wt sync refused: the carry {cl} clashed on the last sync: fix the marked files, delete {cl}, then wt sync again')
+        if cl := ''.join(meta(d, 'carry-clash')).strip():   # the last carry clashed: its markers must not ride into a new carry
+            if P._lines(git(d, 'diff', '--name-only', '--diff-filter=U')) or 'conflict marker' in _out(git(d, 'diff', 'HEAD', '--check')):
+                raise WtError(f'wt sync refused: the carry {cl} clashed on the last sync: fix the marked files, git add them, then wt sync again')
+            P.del_meta(d, 'carry-clash')
         git(d, 'add', '-u')
         why, pf = P.save_wip_patch(d, _out(git(d, 'branch', '--show-current')) or 'detached', 'wt sync')
         if why:
@@ -278,8 +280,12 @@ def _carry_back(d):
     P.del_meta(d, 'carry')
     r = git(d, 'apply', '--index', '--3way', pf)
     if r.code:
-        set_meta(d, 'carry-clash', pf)   # the next dirty sync refuses until pf is deleted; never re-applied
-        print(f"CARRY CONFLICT: your uncommitted edits clash with origin: fix the marked files, git add them, delete {pf} (kept until then). {' '.join((r.err or r.out or '').split())[:300]}")
+        tail = ' '.join((r.err or r.out or '').split())[:300]
+        if not P._lines(git(d, 'diff', '--name-only', '--diff-filter=U')):   # nothing applied (a file gone upstream): pf is the only copy
+            print(f'CARRY NOT APPLIED: {pf} holds all your uncommitted edits; apply what fits by hand (git -C {d} apply --reject {pf}), then delete it. {tail}')
+            return 1
+        set_meta(d, 'carry-clash', pf)   # the next dirty sync refuses while markers remain; never re-applied
+        print(f'CARRY CONFLICT: your uncommitted edits clash with origin: fix the marked files, git add them (patch kept: {pf}). {tail}')
         return 1
     os.remove(pf)
     print('uncommitted edits restored (staged)')

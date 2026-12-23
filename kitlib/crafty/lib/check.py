@@ -2,13 +2,14 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L21-69 lock · L72-163 repo · L166-223 python env · L226-324 e2e lanes · L327-516 e2e · L519-547 migrations ·
-  L550-802 steps
+Sections: L22-70 lock · L73-164 repo · L167-224 python env · L227-325 e2e lanes · L328-517 e2e · L520-548 migrations ·
+  L551-803 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
 
 from _kit import cli, paths
+from _kit.os_ import agent_id
 from _kit.config import setting, value
 from _kit.jsonio import read_json, read_text, write_atomic
 from _kit.proc import python_exe
@@ -749,7 +750,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                     rc = int(r)
             else:
                 lk = test_lock(d, [x for x in re.split(r'[,\s]+', tests) if x]) if s == 'test' else None
-                if lk and not use_lock(str(lk.get('lock')), os.environ.get('CLAUDE_AGENT') or osp.basename(check_repo(d).get('top') or d), d):
+                if lk and not use_lock(str(lk.get('lock')), agent_id() or osp.basename(check_repo(d).get('top') or d), d):
                     print(f"[check] test not started: lock {lk.get('lock')} still held by {(REFUSED.get('by') or {}).get('holder')} (repos[].exclusiveTests); retry when it ends")
                     return 3
                 run_log = cs.check_log(d, s)   # every step: the gate prints its digest (failure lines + summary), the log keeps the rest

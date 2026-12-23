@@ -843,7 +843,7 @@ def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
     """Decide whether a local branch can be pruned -> {branch, delete, why} using cached repo refs and MR state; idle_hours default: cleanup.worktreeIdleHours."""
     import time
     from _kit.host import merged_mrs
-    idle_hours = float(params.num('cleanup.worktreeIdleHours')) if idle_hours is None else idle_hours
+    idle_hours = float(params.num('cleanup.worktreeIdleHours') or 2) if idle_hours is None else idle_hours   # a bad pin (0) never drops the age guard
 
     def v(go, why):
         return {'branch': branch, 'delete': bool(go), 'why': why}

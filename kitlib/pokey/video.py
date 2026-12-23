@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L41-122 config · L124-393 fetchers · L395-413 probe · L415-421 parts · L423-547 transcribe · L549-652 vision ·
-  L654-780 index · L782-861 read · L863-995 verbs · L997-1146 cli
+Sections: L42-123 config · L125-394 fetchers · L396-414 probe · L416-422 parts · L424-548 transcribe · L550-653 vision ·
+  L655-781 index · L783-862 read · L864-996 verbs · L998-1147 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -31,6 +31,7 @@ HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
 sys.path[:0] = [p for p in (osp.join(KIT, 'kitlib'), osp.join(KIT, 'kitlib', 'bossy')) if p not in sys.path]   # a script has kitlib/pokey only; the parts import kitbag
 from _kit import locks   # noqa: E402
+from _kit.os_ import agent_id   # noqa: E402
 from _kit.config import effective, merge_config as merge   # noqa: E402
 from _kit.jsonio import read_json as load_json, write_atomic   # noqa: E402
 from _kit.paths import kit_path   # noqa: E402
@@ -936,7 +937,7 @@ def v_index(link):
         if f['kind'] == 'unreadable':
             print(say_unreadable(f))
             return 1
-        ix, wait, agent = ix_dir(key), float(arg('--wait-minutes', 30)), arg('--agent') or os.environ.get('CLAUDE_AGENT') or 'main'
+        ix, wait, agent = ix_dir(key), float(arg('--wait-minutes', 30)), arg('--agent') or agent_id('main')
         times, notes = {'fetch': 'cached' if f.get('cached') else f"{f['fetchSec']} s"}, []
         for st in ('detect', 'transcribe', 'vision'):
             if st == 'transcribe' and '--no-transcript' in sys.argv:
@@ -1078,7 +1079,7 @@ def main():
         elif cmd == 'index' and rest:
             return v_index(rest[0])
         elif cmd == 'read-chunk' and rest:
-            out = arg('--out') or (evidence_dir(arg('--item'), arg('--agent') or os.environ.get('CLAUDE_AGENT') or 'main') if arg('--item') else None)
+            out = arg('--out') or (evidence_dir(arg('--item'), arg('--agent') or agent_id('main')) if arg('--item') else None)
             print('\n'.join(read(key(rest[0]), rest[1] if len(rest) > 1 else None, rest[2] if len(rest) > 2 else None, arg('--at'), arg('--window'),
                                  '--around-error' in sys.argv, int(arg('--frames', 3)), int(arg('--size', 1280)), out)))
         elif cmd == 'frames' and rest:

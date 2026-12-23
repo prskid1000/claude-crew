@@ -233,10 +233,12 @@ def test_os_spend_prose_auth_mark(kit_env, tmp_path, monkeypatch, capsys):
     m = os_.test_mark()
     assert m['id'] == 'r1/a-b' and m['headers'] == {'X-Kit-Test': 'r1/a-b'} and '(r1/a-b)' in m['ua']
     monkeypatch.delenv('CLAUDE_AGENT', raising=False)   # agent_id: CLAUDE_AGENT, else KIT_AGENT, else the caller's default
-    got = [os_.agent_id('main')]
+    assert os_.agent_id('main') == 'a b'
     monkeypatch.setenv('CLAUDE_AGENT', 'devy-1')
+    assert os_.agent_id() == 'devy-1'   # both set: CLAUDE_AGENT wins
     monkeypatch.delenv('KIT_AGENT')
-    assert got + [os_.agent_id(), (monkeypatch.delenv('CLAUDE_AGENT'), os_.agent_id('main'))[1]] == ['a b', 'devy-1', 'main']
+    monkeypatch.delenv('CLAUDE_AGENT')
+    assert os_.agent_id('main') == 'main'
 
 
 def test_coordinator_lease_lives_on_coord_at_not_mtime(kit_env, monkeypatch):

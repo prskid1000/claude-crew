@@ -405,8 +405,19 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         W.set_meta(str(g), 'carry', 'old.patch')
         with pytest.raises(W.WtError, match='earlier carry old.patch'):   # a carry not restored is never overwritten
             W._sync(NS(dir=str(g), agent='', mrs=''))
-        W.P.del_meta(str(g), 'carry')   # a carry that clashed: refused while its kept patch exists, never re-applied
-        (clash := tmp_path / 'clash.patch').write_text('x\n')
-        W.set_meta(str(g), 'carry-clash', str(clash))
+        W.P.del_meta(str(g), 'carry')   # a carry that clashed: refused while its markers remain, never re-applied
+        W.set_meta(str(g), 'carry-clash', 'c.patch')
+        (g / 'm0.txt').write_text('<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n')
         with pytest.raises(W.WtError, match='clashed on the last sync'):
             W._sync(NS(dir=str(g), agent='', mrs=''))
+        (g / 'm0.txt').write_text('fixed\n')
+        W._sync(NS(dir=str(g), agent='', mrs=''))   # markers fixed: the record goes, the sync carries the edit
+        assert not ''.join(W.meta(str(g), 'carry-clash')).strip() and (g / 'm0.txt').read_text() == 'fixed\n'
+        o2 = tmp_path / 'o2'   # upstream edits the carried file: a real 3-way clash records the kept patch
+        git(tmp_path, 'clone', '-q', str(bare), str(o2), check=False)
+        git(o2, 'checkout', '-q', '-B', 'w', 'origin/main')
+        (o2 / 'm0.txt').write_text('theirs\n')
+        save_git_repo(o2, 'theirs m0')
+        git(o2, 'push', '-q', 'origin', 'HEAD:main')
+        assert W._sync(NS(dir=str(g), agent='', mrs='')) == 1
+        assert osp.exists(''.join(W.meta(str(g), 'carry-clash')).strip())

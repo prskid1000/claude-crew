@@ -16,8 +16,8 @@ templates); dir `<Lanes>/mysql-shop-falcon`, ini `<Lanes>/mysql-shop-falcon.ini`
 Never stops, starts or reconfigures the service: the last steps print for the coordinator. -Apply refuses while a client runs a
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
-Sections: L34-162 small helpers standing in for former-shell built-ins · L165-167 names · L170-279 ini and config edit ·
-  L282-504 rename helpers · L507-832 sql"""
+Sections: L34-170 small helpers standing in for former-shell built-ins · L173-175 names · L178-287 ini and config edit ·
+  L290-512 rename helpers · L515-838 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -40,6 +40,14 @@ def _fail(msg):
 def _read_cfg(path):
     with open(path, encoding='utf-8-sig') as f:
         return json.load(f)
+
+
+def registry_name(path, env):
+    """The tenant registry's name column, as envy tenant_cfg reads it (registry shape, else flat; the env, else defaults); 'name' when unset or not a plain name."""
+    for ks in (('envs', env, 'tenants', 'registry', 'name'), ('envs', env, 'tenants', 'name'), ('defaults', 'tenants', 'registry', 'name'), ('defaults', 'tenants', 'name')):
+        if v := str(_try_cfg(path, 'localEnv', *ks) or ''):
+            return v if re.fullmatch(r'\w+', v) else 'name'
+    return 'name'
 
 
 def _try_cfg(path, *keys):
@@ -764,9 +772,7 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
             for p in plan:
                 adm = admin_schema.replace('{env}', p['env'])
                 p['admin'] = adm
-                nm = str(_try_cfg(config_file, 'localEnv', 'envs', p['env'], 'tenants', 'registry', 'name') or '')   # the env's registry name column (envy tenant_cfg)
-                nm = nm if re.fullmatch(r'\w+', nm) else 'name'
-                p['keep'] = [adm] + _sql(mysql, donor_port, f'SELECT `{nm}` FROM `{adm}`.`{registry_table}`') + ['kit_journal']
+                p['keep'] = [adm] + _sql(mysql, donor_port, f"SELECT `{registry_name(config_file, p['env'])}` FROM `{adm}`.`{registry_table}`") + ['kit_journal']
                 if only:
                     p['keep'] = [s for s in p['keep'] if s.lower() in [o.lower() for o in only]]
                 gone = [s for s in p['keep'] if s.lower() not in sizes]
