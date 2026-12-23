@@ -228,14 +228,16 @@ def test_a_test_file_is_done_only_when_every_test_ended_green(kt, tmp_path):
         for i, bad in enumerate(ts):
             for when in ('???',) if bad == '???' else ('setup', 'call', 'teardown'):
                 pl.pytest_runtest_logreport(types.SimpleNamespace(nodeid=node(f, i), when=when, failed=when == bad))
-    assert done.read_text(encoding='utf-8').splitlines() == ['crafty/test_a.py']
+    assert done.read_text(encoding='utf-8').splitlines() == ['crafty/test_a.py', '!crafty/test_b.py', '!crafty/test_c.py', '!crafty/test_d.py']
 
 
+@pytest.mark.real   # git's list of tracked files
 def test_a_saved_pass_counts_for_the_same_code_and_settings_only(kt, tmp_path, monkeypatch):
     """Saves: a changed file, --slow, env setting, config layer or Python voids the save; a cut or broken file counts as not run; an edit mid-run saves nothing."""
     from _kit import config
     kit, saved, tree, layers = tmp_path / 'kit', tmp_path / 'x-kit-tests-saved.json', ['t1'], {'pin': 1}
     kit.mkdir()
+    git(kit, 'init', '-q')
     monkeypatch.setattr(kt, 'last_log', lambda kit=None: str(tmp_path / 'x-kit-tests-last.txt'))
     monkeypatch.setattr(kt, 'work_tree', lambda kit=None: (tree[0], True))
     monkeypatch.setattr(config, 'layers', lambda kit=None: [('machine', dict(layers))])
@@ -261,6 +263,25 @@ def test_a_saved_pass_counts_for_the_same_code_and_settings_only(kt, tmp_path, m
     assert s.moved and list(new().read()) == ['a']
     ended(new(), 'envy/test_c.py')
     assert sorted(new().read()) == ['a', 'c']
+    ended(new(), 'envy/test_c.py', '!crafty/test_a.py')   # a second run of this checkout fails a and is cut
+    assert sorted(new().read()) == ['c']
+    ended(new(), 'crafty/test_a.py')
+    (kit / 'new.md').write_text('x', encoding='utf-8')
+    assert sorted(new().read()) == ['a', 'c']
+    git(kit, 'add', 'new.md')   # the same tree id, but the kit copies hold the file only now
+    assert new().read() == {}
+    git(kit, 'rm', '-q', '--cached', 'new.md')
+
+    def held(kit=None):
+        raise PermissionError('index held')
+    with monkeypatch.context() as m:
+        m.setattr(kt, 'work_tree', held)
+        s = new()
+        ended(s, 'crafty/test_b.py', 'envy/test_b.py')
+    assert 'index held' in s.err and not s.moved
+    s.sweep()   # tried again
+    assert sorted(new().read()) == ['a', 'b', 'c']
+    new().change(drop=['b'])
     new().change(drop=['a'])   # a runs again: its old pass goes first
     whole = saved.read_bytes()
     for cut in (whole[:len(whole) // 2], b'', b'\0' * len(whole), whole.replace(b'"c"', b'"d"')):
@@ -271,6 +292,53 @@ def test_a_saved_pass_counts_for_the_same_code_and_settings_only(kt, tmp_path, m
     new().change(add={'c': {'at': 'x', 'smoke': False}})
     new().change(drop=['c'])
     assert sorted(p.name for p in tmp_path.iterdir()) == ['done', 'kit']   # nothing saved: no file
+
+
+def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, monkeypatch):
+    """A pick with sa in the save and red sb (-x): no receipt for sa, the next pick runs sa's smoke; --no-reuse takes nothing; a full run takes only rows with their coverage."""
+    import types
+    have = {'sa': ['kitlib/tests/crafty/test_sa.py'], 'sb': ['kitlib/tests/envy_tests/test_sb.py']}
+    smoke = {'sm': ['kitlib/tests/crafty/test_sm.py::test_s']}
+    ran, built, bad = [], [], ['sb']
+    for name, fake in {
+            'area_files': lambda: have, 'pick': lambda: (['sa', 'sb'], [], 1, 'b'), 'work_tree': lambda kit=None: ('t1', True), 'head_line': lambda *a: ('kit/x', 's'),
+            'root_line': lambda: '', 'tested_hint': lambda *a: '', 'reusable': lambda t, a: [], 'real_smokes': lambda files, skip=(): smoke if have['sa'][0] in files else {},
+            'run_temp': lambda keep=(): str(tmp_path), 'last_log': lambda *a: str(tmp_path / 'x-kit-tests-last.txt'), 'logs_dir': lambda *a: str(tmp_path), 'drive_roots': lambda: {},
+            'record_history': lambda *a: '', 'rm_tree': lambda d: None, 'cov_start': lambda k, rt, out: '', 'cov_build': lambda d, t, out: built.append(d)}.items():
+        monkeypatch.setattr(kt, name, fake)
+    monkeypatch.setitem(sys.modules, 'mysqld', None)   # never the outer run's server
+    for k in ('KIT_COV_DIR', 'KIT_TESTS_COVERAGE'):   # a capture run around this test
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv('KIT_TESTS_RUNNER_OUTER', '1')
+    monkeypatch.setenv('KIT_TESTS_WIDE', 'idle')
+
+    def pytest_run(args, out, **kw):   # -x: the first failure ends it
+        names = [re.search(r'test_(\w+)\.py', a)[1] for a in args if '.py' in a and 'test_' in a]
+        ran.append(names)
+        rows, red = '', False
+        for n in names:
+            red = n in bad
+            rows += f'<testcase classname="crafty.test_{n}" name="t" time="1">' + ('<failure>x</failure>' if red else '') + '</testcase>'
+            if red and '-x' in args:
+                break
+        Path(tmp_path, 'junit.xml').write_text(f'<testsuite>{rows}</testsuite>', encoding='utf-8')
+        return types.SimpleNamespace(returncode=int(red), stdout='', stderr='')
+    monkeypatch.setattr(kt, 'run_pytest', pytest_run)
+    receipt = lambda: json.loads((tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-1])['areas']
+    row = {'at': 'x', 'smoke': True, 'cov': None}
+    saves = lambda: kt.Saves('t1', False)
+    saves().change(add={'sa': row})
+    seen = []
+    assert kt.run([], out=seen.append) == 1 and ran[-1] == ['sb', 'sm'], seen
+    assert receipt() == {'sb': 'fail'} and list(saves().read()) == ['sa']
+    assert kt.run(['--no-reuse'], out=seen.append) == 1 and 'sa' in ran[-1]
+    saves().change(add={'sa': row})
+    bad.clear()
+    assert kt.run([], out=seen.append) == 0 and ran[-1] == ['sb', 'sm'] and receipt() == {'sa': 'pass', 'sb': 'pass'} and saves().read() == {}
+    for cov, names, build in ((None, ['sa', 'sb'], []), (str(tmp_path / 'gone'), ['sa', 'sb'], []), ('', ['sb'], []), (str(tmp_path), ['sb'], [str(tmp_path)])):
+        saves().change(add={'sa': {**row, 'smoke': False, 'cov': cov}})
+        built.clear()
+        assert kt.run(['--full'], out=seen.append) == 0 and ran[-1] == names and built == build, (cov, ran[-1], built)
 
 
 def test_tested_hint_names_a_head_already_green(kt, monkeypatch):
