@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-314 pattern · L317-458 schedule · L461-690 watch"""
+Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-314 pattern · L317-460 schedule · L463-692 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths, proc
@@ -361,8 +361,10 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
     if mode not in ('auto', 'parallel', 'serial'):
         cli.stop(f'deploy schedule: mode {mode} unknown (auto | parallel | serial)')
-    from bossy.lib.deploy_merge import pin_refusal
+    from bossy.lib.deploy_merge import deploy_word, pin_refusal
+    from bossy.lib.deploy_supervise import auto_word
     sp, why = pin_refusal(decision, mrs)
+    why = why or next((w for t in envs if decision or auto_word(t) for w in [deploy_word(t, decision)[1]] if w), '')   # no word at all: a plan only
     if why:
         print(f'REFUSED deploy schedule: {why}; nothing scheduled')
         return 1

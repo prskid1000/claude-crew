@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (_kit/docs.py render, in process).
 Each def names its old function.
-Sections: L12-73 texts · L76-174 rows
+Sections: L12-73 texts · L76-177 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
@@ -74,15 +74,18 @@ def decision_list_data(decisions, style=''):
 
 
 # ---- rows: decision records, task decisions, checklist items, ask payloads
-def records(d=None):
-    """The decision records (<state>/decisions/*.json, or folder d), oldest write first; a broken file skipped."""
+def records(d=None, bad=None):
+    """The decision records (<state>/decisions/*.json, or folder d), oldest write first; a broken file skipped (its path added to the list bad)."""
     import os
     import os.path as osp
     from .jsonio import read_json
     from .paths import file_ticks, kit_path
     d = d or kit_path('decisions')
     fs = sorted((osp.join(d, f) for f in os.listdir(d) if f.endswith('.json')), key=lambda f: file_ticks(f) or 0) if osp.isdir(d) else []   # removed since the listing: 0
-    return [o for o in (read_json(f) for f in fs) if isinstance(o, dict)]
+    got = [(f, read_json(f)) for f in fs]
+    if bad is not None:
+        bad += [f for f, o in got if not isinstance(o, dict) and osp.exists(f) and not isinstance(read_json(f), dict)]   # read again: it was being written
+    return [o for _, o in got if isinstance(o, dict)]
 
 
 def task_rows(task):

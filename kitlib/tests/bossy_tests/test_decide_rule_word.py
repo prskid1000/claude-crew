@@ -3,6 +3,7 @@ waives the local proof) is the owner's word of a proof gate,
 so /buildy can waive a devy's missing local proof. Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-rule-word. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime
 import json
+import os
 import os.path as osp
 import re
 
@@ -82,16 +83,32 @@ def test_rule_answer_to_a_plain_ask_is_a_proof_word(waiver, kit):   # dec-local-
 
 
 def test_deploy_word_serves_one_deploy_session(kit_env, kit_conf, capsys):
-    """One deploy word covers its env's targets and resumes under new run ids until deploy record; after it, a separate deploy is refused."""
+    """One deploy word covers its env's targets and resumes under new run ids until deploy record; after it, a separate deploy is refused, whoever
+    asks; a record naming one repo's MRs ends that repo's part only; the guard's use (one env command) is the whole word."""
+    from _kit import paths
     from bossy.lib.decide import decide
     from bossy.lib.deploys import deploy
-    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a', 'branch': 'stage/svc'}]}]})
-    decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes', source='chat', by='owner', no_publish=True)
-    did = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
-    use = lambda run: decide('check', id_=did, gate='deploy', item='env-a', use=bool(run), agent=run)
+    kit_conf({'repos': [{'name': n, 'deploys': [{'target': t, 'branch': f'stage/{n}'} for t in ('env-a', 'env-b')]} for n in ('svc', 'web')]})
+    set_json(osp.join(paths.kit_path('board', create=True), 'o1.json'), {'agent': 'opsy-1', 'status': 'working'})
+
+    def word(item='env-a'):
+        decide('record', gate='deploy', item=item, question=f'Deploy {item}?', answer='yes', source='chat', by='owner', no_publish=True)
+        return re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    did = word()
+    use = lambda run, repo='', env='env-a': decide('check', id_=did, gate='deploy', item=env, use=bool(run), agent=run, repo=repo)
     assert [use('opsy-1'), use('opsy-2'), use('')] == [0, 0, 0], capsys.readouterr().out
+    deploy('record', env=['env-a'], mrs=['svc!4'])
+    assert [use('opsy-1', 'svc'), use('opsy-1', 'web'), use('opsy-1')] == [1, 0, 0]
     deploy('record', env=['env-a'])
-    assert use('opsy-3') == 1 and 'already used' in capsys.readouterr().out
+    capsys.readouterr()
+    for who in ('opsy-1', 'opsy-3', ''):   # opsy-1: the live agent that used it
+        assert use(who) == 1 and 'already used' in capsys.readouterr().out
+    did = word('env-a,env-b')   # one deploy of each env it names
+    assert [use('opsy-1'), use('opsy-1', env='env-b')] == [0, 0]
+    deploy('record', env=['env-a'])
+    assert [use('opsy-1'), use('opsy-1', env='env-b')] == [1, 0]
+    did = word()
+    assert [use('guard'), use('guard'), use('opsy-1')] == [0, 1, 1]
 
 
 def test_run_proof_word_covers_the_runs_tasks(kit_env, kit_conf, capsys):
@@ -122,7 +139,10 @@ def test_withdrawn_or_negative_deploy_word_is_no_word(kit_env, kit_conf, capsys)
     assert rec('no stop (owner withdrew dec-deploy-21)') == 1 and 'decide withdraw' in capsys.readouterr().out
     assert rec('hold') == 0 and 'HOLD' in capsys.readouterr().out
     assert check() == 1 and 'a hold, never a word' in capsys.readouterr().out
-    assert check(id_=yes) == 0   # the yes itself, named: still answered
+    assert check(id_=yes) == 1 and 'outranks older words' in capsys.readouterr().out   # the older yes, named: the newer hold beats it
+    assert rec('yes, go') == 0
+    yes = re.search(r'RECORDED (\S+) ', capsys.readouterr().out).group(1)
+    assert check(id_=yes) == 0 and check() == 0   # a yes after the hold
     capsys.readouterr()
     assert decide('withdraw', id_=yes, agent='devy-3') == 1 and check(id_=yes) == 0   # a take-back is a person's word
     capsys.readouterr()
@@ -146,6 +166,46 @@ def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
     """decide._negative: 'no need / no problem / no wait' phrases are a go unless the rest of the answer holds or refuses."""
     from bossy.lib import decide
     assert decide._negative({'gate': gate, 'answer': ans, 'question': q}) == neg
+
+
+def test_a_no_beats_an_older_yes_wherever_it_was_given(kit_env, kit_conf, capsys):
+    """process_gates.deploy_no: a no on the env, its repo (ask + answer), a group, or one whose file aged out beats an older yes (with -Id, a used one
+    too) and the auto word; another target's no does not; an unreadable record refuses; decide withdraw ends an aged one."""
+    from _kit import jsonio, paths
+    from bossy.lib.decide import decide
+    from bossy.lib.deploy_supervise import deploy_holds
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc-test': 'auto'}}, 'repos': [{'name': 'pycode', 'aliases': ['py'], 'deploys': [{'target': 'svc-test'}]},
+                                                                                       {'name': 'web', 'deploys': [{'target': 'web-test'}, {'target': 'svc-app-test'}]}]})
+    ddir = paths.kit_path('decisions', create=True)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ago = lambda h: (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
+    def put(i, item, answer, h, **k):
+        set_json(osp.join(ddir, f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item}?', 'answer': answer,
+                                               'by': 'owner', 'source': 'chat', 'at': ago(h), 'answeredAt': ago(h), 'mrs': [], **k})
+    check = lambda **k: decide('check', gate='deploy', item='svc-test', **k)
+    for item, held in (('svc-test', 1), ('pycode', 1), ('py', 1), ('svc', 1), ('test', 1), ('all', 1), ('web-test', 0), ('web', 0), ('svc-app-test', 0)):
+        put('dec-no', item, 'no', 1)
+        put('dec-yes', 'svc-test', 'yes', 3, usedAt=ago(0), usedBy='opsy-1', usedFor=['svc-test'])   # written after the no
+        assert [check(id_='dec-yes'), check()] == [held] * 2, (item, capsys.readouterr().out)
+        jsonio.write_state(osp.join(ddir, 'dec-yes.json'), {'id': 'dec-yes', 'status': 'withdrawn', 'gate': 'deploy'}, 2)
+        assert check() == held, (item, capsys.readouterr().out)   # the auto word
+    put('dec-yes', 'svc-test', 'yes', 0)
+    put('dec-no', 'pycode', 'no', 1)
+    assert check(id_='dec-yes') == 0 and check() == 0   # a yes after it
+    for f in ('dec-no', 'dec-yes'):
+        os.remove(osp.join(ddir, f'{f}.json'))
+    from _kit import log
+    log.write_log('decisions-log', 'answered', {'id': 'dec-old', 'gate': 'deploy', 'item': 'pycode', 'question': 'Deploy?', 'answer': 'no', 'answeredAt': ago(2)})
+    capsys.readouterr()
+    assert check() == 1 and 'dec-old answered no' in capsys.readouterr().out
+    assert deploy_holds({'ask': ['svc-test: pycode!1', 'web-test: web!1']}).keys() == {'svc-test'}
+    assert decide('withdraw', id_='dec-old') == 0 and check() == 0
+    put('dec-yes', 'svc-test', 'yes', 1)
+    with open(osp.join(ddir, 'dec-torn.json'), 'wb') as fh:
+        fh.write(b'\0' * 80)
+    capsys.readouterr()
+    assert [check(id_='dec-yes'), check()] == [1, 1] and 'unreadable decision record' in capsys.readouterr().out
 
 
 def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):

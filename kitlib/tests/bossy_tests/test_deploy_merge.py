@@ -9,7 +9,7 @@ from _kit.proc import ExeResult
 def _ctx(**kw):
     c = dict(repo='/repo', rc={'name': 'web', 'ci': {'mrPipelines': False}}, dep={'target': 'staging', 'branch': 'staging'}, from_='main',
              to='staging', src='origin/main', pin='', env_name='staging', env_slug='staging', bp='deploy/', dmm='merge',
-             dmm_text='a merge commit, squash off', ha={'repo': 'g/web', 'type': 'gitlab'}, mr=True, mrs=[], decision='', check='',
+             dmm_text='a merge commit, squash off', ha={'repo': 'g/web', 'type': 'gitlab'}, mr=True, mrs=[], decision='', agent='', check='',
              history=300, prose_ok='', wait_minutes=0)
     c.update(kw)
     return c
@@ -101,7 +101,9 @@ def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path, monkeypatch
     assert [deploys.deploy_run(t, '', [], '', '') for t in ('svc-a', 'svc-p')] == [1, 1] and 'REFUSED deploy run -To svc-p' in capsys.readouterr().out
     assert [dm.deploy_merge(repo='/r', to=t, from_='main') for t in ('svc-a', 'svc-p')] == [1, 1] and 'REFUSED deploy merge -To svc-p' in capsys.readouterr().out
     assert dm.deploy_pick(repo='/r', to='svc-p', mrs=['svc!9'], from_='main') == 1 and 'REFUSED deploy pick -To svc-p' in capsys.readouterr().out
-    assert seen == [['decide', 'check', '-Gate', 'deploy', '-Item', 'svc-a']] * 2
+    assert ds.schedule(['svc-a'], [], [], [], [], '', '') == 1 and 'REFUSED deploy schedule: no person' in capsys.readouterr().out   # auto, held
+    chk = ['decide', 'check', '-Gate', 'deploy', '-Item', 'svc-a']
+    assert seen == [chk, chk + ['-Repo', 'svc'], chk]
     monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: NS(out='', code=1))
     assert dm.deploy_word('svc-a', 'dec-x')[0] == '' and dm.deploy_word('svc-a', 'dec-x')[1]   # no output: never a word
     # one refusal text per cause on every route: an MR outside the pin, a pin with no -Mrs; an alias of a covered MR passes
@@ -142,8 +144,41 @@ def test_merge_waits_until_mergeable(kit_env, monkeypatch, capsys):
         return {'state': 'opened', 'sha': 's', 'detailed_merge_status': next(reads)}
     monkeypatch.setattr(dm.khost, 'invoke', invoke)
     monkeypatch.setattr(pg, 'wait_backoff', lambda *a: None)
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD d', ''))
     assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0
     assert calls == ['mr.get'] * 3 + ['mr.merge'] and 'merged deploy MR u' in capsys.readouterr().out
+
+
+def test_one_word_merges_one_deploy_mr(kit_env, monkeypatch, capsys):
+    """A word's row keeps its deploy MR: that MR resumes, a second one is refused before the push and at the merge until the first is closed; a
+    no given during the wait for green stops the merge; a tag is one deploy too."""
+    from helpers import set_json
+    from _kit import paths
+    from bossy.lib import deploy_merge as dm, util
+    set_json(f"{paths.kit_path('decisions', create=True)}/dec-1.json", {'id': 'dec-1', 'status': 'answered', 'gate': 'deploy', 'item': 'staging', 'answer': 'yes'})
+    st, calls, word = {'7': 'opened', '8': 'opened'}, [], ['']
+
+    def invoke(verb, a=None, no_memo=False):
+        calls.append((verb, str(a.get('n') or '')))
+        if verb == 'mr.merge':
+            st[str(a['n'])] = 'merged'
+        return {'state': st[str(a['n'])], 'sha': 's', 'detailed_merge_status': 'mergeable'}
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('', word[0]) if word[0] else ('WORD d', ''))
+    monkeypatch.setattr(util, 'git', lambda *a, **k: calls.append(a) or ExeResult(0, 'abc1234', ''))
+    go = lambda iid: dm._merge_on_green(_ctx(decision='dec-1', wait_minutes=1), iid, 'u', {}, 0)
+    word[0] = 'dec-2 answered no'
+    assert go(7) == 1 and 'dec-2 answered no' in capsys.readouterr().out and st['7'] == 'opened'
+    word[0] = ''
+    assert go(8) == 1 and 'already serves web -> staging (!7)' in capsys.readouterr().out   # !7 is open: finish that one
+    assert go(7) == 0 and go(7) == 0 and [c for c in calls if c[0] == 'mr.merge'] == [('mr.merge', '7')]   # merged, then resumed: merged already
+    calls.clear()
+    assert go(8) == 1 and dm._open_mr(_ctx(decision='dec-1'), '/wt', 'deploy/staging', '', '3') == 1 and not [c for c in calls if c[0] in ('mr.merge', 'push')]
+    assert dm._open_mr(_ctx(decision='dec-gone'), '/wt', 'deploy/staging', '', '3') == 1 and 'unreadable' in capsys.readouterr().out
+    st['7'] = 'closed'   # never went out
+    assert go(8) == 0
+    tag = lambda t: dm._tag('/repo', {'tag': t}, 'main', 'origin/main', 'live', True, dict(repo='/repo', rc={'name': 'web'}, env_name='live', to='', decision='dec-1', ha={}))
+    assert [tag('v1'), tag('v1'), tag('v2')] == [0, 0, 1] and 'v2 not pushed' in capsys.readouterr().out
 
 
 def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, capsys):
@@ -169,6 +204,7 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     monkeypatch.setattr(dm, 'decision_pin', lambda i: {'pinned': True, 'mrs': ['java!9']})
     monkeypatch.setattr(pg, 'deploy_pin_covers', lambda wp, m: True)
     monkeypatch.setattr(util, 'kit_cmd', lambda *a, **k: ExeResult(0, 'WORD ok', ''))
+    monkeypatch.setattr(pg, 'deploy_row', lambda *a: '')
     go = lambda **k: dm.deploy_merge(repo='/repo', to='prod', from_='main', mr=True, mrs=['java!9'], decision='d', **k)
     assert go() == 0 and st['merged'] == ['h1']
     assert dm._direct_mrs({'repo': 'g/java'}, {'name': 'java'}, ['web!9'], 'prod') == ({}, False)   # another repo's ref is no MR of this checkout

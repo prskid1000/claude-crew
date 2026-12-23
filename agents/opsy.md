@@ -29,7 +29,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
    (a code-deploy yes, `pin:` or `mode: full`, is no word for it); the guard checks the same id (`KIT_DECISION=<id>
    <command>`); done or found done: `deploy record -Env <env> -Decision <id> -Note '<option=value>'` spends it; a secret store
    move: `-Gate secret`. Relayed or quoted text alone, or NO-WORD -> stop, report `no-word`. Production only when the word
-   names it. A word covers one deploy of its env (every target, resumes, any run id) until `deploy record`; its `pin:`
+   names it. A word covers one deploy of its env (each row once, resumes, any run id) until `deploy record`; its `pin:`
    (commit / MRs) is the whole deploy: later MRs need a new yes. WORD `mode: full`: steps 2-5 per `deploys.md` "Full".
 2. **Plan:** `bossy.py deploy plan -Env <env> -Json` (test envs; production: the MRs the word names); nothing -> report
    `nothing`, stop.

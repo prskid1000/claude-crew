@@ -1,13 +1,13 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-567 record · L570-699 check ·
-  L702-757 verb"""
-import os, re, sys
+Sections: L22-134 helpers · L137-225 ask · L228-303 list · L306-376 answer · L379-402 wait · L405-570 record · L573-713 check ·
+  L716-771 verb"""
+import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, decisions, jsonio, locks, log, paths
+from _kit import cli, clock, config, decisions, jsonio, locks, log, paths
 from bossy.lib import util
 
 GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'plan', 'other')
@@ -450,14 +450,17 @@ def _withdraw(d, a, crew):
         return 1
     f = osp.join(d, f"{a['id']}.json")
     if not osp.isfile(f):
-        print(f"decide withdraw: no decision {a['id']}")
-        return 1
+        aged = [r for r in log.read_log(['decisions-log'], log.ALL) if r.get('event') == 'answered' and r.get('id') == a['id']]
+        if not aged:
+            print(f"decide withdraw: no decision {a['id']}")
+            return 1
+        jsonio.write_state(f, {**{k: v for k, v in aged[-1].items() if k not in ('event', 'stream')}, 'status': 'answered'}, 2)   # its file aged out, its no still holds (deploy_no): written back to be withdrawn
     with locks.locked(f):
         o = jsonio.read_json(f) or {}
         was = o.get('status')
         o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy=a['by'], withdrawnWhy=a['rationale'], statusBefore=was)
         jsonio.write_state(f, o, 2)
-    log.write_log('decisions-log', 'withdrawn', {'id': a['id'], 'gate': o.get('gate'), 'item': o.get('item'), 'by': a['by'], 'was': was})
+    log.write_log('decisions-log', 'withdrawn', {'id': a['id'], 'gate': o.get('gate'), 'item': o.get('item'), 'by': a['by'], 'was': was, 'answeredAt': o.get('answeredAt')})
     print(f"WITHDRAWN {a['id']} ({o.get('gate')} {o.get('item')}), was {was}: decide check no longer counts it")
     return 0
 
@@ -588,8 +591,12 @@ def _check(d, a, crew):
     imap = list(outcomes.item_task_map() or []) if items else []   # a run item <-> its task: one answer counts for both
     since = util.now().timestamp() - a['max_hours'] * 3600
     why = []
-    answered = [o for o in reversed(decisions.records(d)) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
+    bad = []
+    recs = decisions.records(d, bad)
+    answered = [o for o in reversed(recs) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
     from crafty.lib import process_gates
+    if {'deploy', 'rollback'} & {g.lower() for g in gates}:   # by answer time: a use rewrites an older yes's file
+        answered.sort(key=lambda o: clock.parse(o.get('answeredAt'), naive=True) or datetime.datetime.max, reverse=True)
     rec_list = process_gates.rec_list
     kit_ask = len([g for g in gates if g in GATES])   # the split list, never the raw -Gate string ('deploy,')
     alias = {}   # scope: a word on the item's task id, branch or MR counts for all three (dec-still-14, dec-guest-prices)
@@ -643,6 +650,11 @@ def _check(d, a, crew):
             why.append(f"{dd['id']} answered {neg} (\"{str(dd.get('answer'))[:60]}\"): a hold, never a word; it outranks older words and deploy.triggers auto")
             held = True
             break
+        at = util.parse_at(dd.get('answeredAt'))
+        if dd.get('gate') in ('deploy', 'rollback') and (no := process_gates.deploy_no(recs, bad, items or rec_list(dd)['list'] + rps, clock.parse(dd.get('answeredAt'), naive=True), dd['gate'])):
+            why.append(f"{dd['id']}: {no}")   # with -Id too: a newer no, or a no on the repo, beats it
+            held = True
+            break
         # a rule's word: a proof record (the -Gate list is "any of"), or a scope record asked with proof / scope gates only
         ask_waiver = not dd.get('gate') and [g.lower() for g in gates] == ['proof'] and str(dd.get('by') or '').removeprefix('standing rule ') in waivers   # dec-local-env-57: a local-waiver rule's plain ask answer
         rule_word = dd.get('source') == 'rule' and gates and (dd.get('gate') == 'proof' or ask_waiver or (dd.get('gate') == 'scope' and not [g for g in gates if g not in ('proof', 'scope')])) and \
@@ -658,7 +670,7 @@ def _check(d, a, crew):
         if re.search(crew, str(dd.get('by') or '')):
             why.append(f"{dd['id']} answered by {dd.get('by')}, no person")
             continue
-        wb = process_gates.word_block(dd, want_mrs, commit, since, agent, items)
+        wb = process_gates.word_block(dd, want_mrs, commit, since, agent, items, a['repo'])
         if wb:
             why += [wb] if isinstance(wb, str) else list(wb)
             continue
@@ -666,7 +678,6 @@ def _check(d, a, crew):
         if pn.get('pinned') and not pn.get('not'):   # dec-deploy-20 (!721) shadowed auto for !724; an exclusion ("not !X") stays the owner's limit
             why.append(f"{dd['id']} is pinned and no -Mrs shows it covers the batch: deploy.triggers auto covers it")
             continue
-        at = util.parse_at(dd.get('answeredAt'))
         if not at or at.timestamp() < since:
             why.append(f"{dd['id']} older than {a['max_hours']} h")
             continue
@@ -678,8 +689,8 @@ def _check(d, a, crew):
                 if not won:
                     cur.update(usedAt=paths.kit_stamp(), usedBy=used_by, usedFor=items)   # usedFor: the deploy session's envs
                     jsonio.write_state(df, cur, 2)
-            if won and not (agent and str(won.get('usedBy')) == agent) and not process_gates.deploy_session_open(won, items):
-                why.append(f"{dd['id']} already used by {won.get('usedBy')} at {won.get('usedAt')} (a deploy word serves its env until deploy record, a rollback or 12 h)")
+            if won and process_gates.word_block(won, [], '', since, agent, items, a['repo']):
+                why.append(f"{dd['id']} already used by {won.get('usedBy')} at {won.get('usedAt')} (a deploy word serves one deploy of its env: until deploy record, a rollback or 12 h)")
                 continue
             if not won:
                 log.write_log('decisions-log', 'used', {'id': dd['id'], 'gate': dd.get('gate'), 'usedBy': used_by})   # reuse: no new use
@@ -690,6 +701,9 @@ def _check(d, a, crew):
         return 0
     if 'deploy' in gates and want_mrs and not items:
         why += list(process_gates.env_word_hint(answered, since) or [])
+    if all_auto and not held and (no := process_gates.deploy_no(recs, bad, items + rps)):
+        why.append(no)
+        held = True
     if all_auto and not held:   # the target's trigger as deploy plan reads it; a recorded no / hold still wins
         print(f"WORD config (deploy {','.join(items + rps)}): auto, the owner's standing word in kit.local.json deploy.triggers")
         return 0
@@ -706,7 +720,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat', 'coordinator'] = '', max_hours: int = 12, use=False, supersedes: list = None,
-           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level=''):
+           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo=''):
     """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
     cli.machine_level(level, 'log')
     d = paths.kit_path('decisions', create=True)
@@ -718,7 +732,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     a = dict(run=run, agent=agent, item=item, question=question, options=list(options or []), recommend=recommend, contracts=contracts,
              id=alias(id_, d) if id_ else '', answer=answer, by=by, max_minutes=max_minutes, pending=pending, json=json_, fyi=fyi, ask=ask, max=max_,
              kind=kind, task=task, mrs=list(mrs or []), commit=commit, parent_id=parent_id, rationale=rationale, gate=gate, source=source,
-             max_hours=max_hours, use=use, sup_ids=sup_ids, link=link, no_publish=no_publish, context=context, diagnostic=diagnostic, rule=rule)
+             max_hours=max_hours, use=use, sup_ids=sup_ids, link=link, no_publish=no_publish, context=context, diagnostic=diagnostic, rule=rule, repo=repo)
     crew = _crew_rx()   # a gate word is a person's: an agent or the coordinator as -By is none
     if action == 'ask':
         return _ask(d, a)

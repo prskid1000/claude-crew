@@ -256,11 +256,17 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     monkeypatch.setattr(deployed, '_head', lambda r, d: 'c0ffee1234')
     monkeypatch.setattr(deploys.host, 'host_project', lambda r, raw=False: f'g/{r}')
 
-    def go(repo='svc'):
+    def go(repo='svc', new=True):   # new: the word has deployed nothing yet
         n = len(starts)
+        wf = osp.join(paths.kit_path('decisions', create=True), f'{word[0]}.json')
+        if new or not osp.exists(wf):
+            jsonio.write_atomic(wf, json.dumps({'id': word[0], 'status': 'answered', 'gate': 'deploy', 'item': 'env-x', 'answer': 'yes'}))
         return deploys.deploy_run('env-x', repo, [f'{repo}!4'], word[0], 'opsy-1'), len(starts) - n, capsys.readouterr().out
     assert go()[:2] == (0, 1) and uses == [True] and not osp.exists(rf)   # the word is used while the intent still stands
     assert {k: starts[0][k] for k in ('word', 'target', 'repo', 'commit', 'mrs', 'agent')} == {'word': 'dec-1', 'target': 'env-x', 'repo': 'svc', 'commit': 'c0ffee1234', 'mrs': ['svc!4'], 'agent': 'opsy-1'}
+    code, n, o = go(new=False)   # ended well, not recorded yet: the word is spent for this row, another repo's row still goes
+    assert (code, n) == (1, 0) and 'one word, one deploy' in o and not osp.exists(rf), o
+    assert go('web', new=False)[:2] == (0, 1)
     says['cut'] = True
     with pytest.raises(KeyboardInterrupt):
         go()
