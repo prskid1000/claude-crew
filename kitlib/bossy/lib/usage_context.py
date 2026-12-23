@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-236 rows · L239-523 record · L526-627 ledger · L630-853 summaries · L856-1093 context flags ·
-  L1096-1236 waste
+Sections: L24-51 context · L54-245 rows · L248-534 record · L537-638 ledger · L641-864 summaries · L867-1104 context flags ·
+  L1107-1247 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -89,13 +89,18 @@ def context_path_cat(p, tool='Read'):
     return (PO, b) if re.search(r'(?i)(^|/)(CLAUDE|AGENTS)\.md$', q) else (CD, f'{tool} product')
 
 
+_READ = re.compile(r'(?i)^\s*(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:cat|head|tail|sed\s+-n|grep|rg|ls|wc|awk|Get-Content|Select-String|git\s+(?:-C\s+\S+\s+)?(?:grep|show|diff|log|blame))\b'
+                   r'(?!.*(?:&&|;|\|\||\n|\|\s*(?:python|py|node)\b))', re.S)   # one read: the scripts it names run nothing
+
+
 def context_cmd_cat(c):
     """(category, item) of a shell command's output: the kit scripts it runs, a product build, a read, else other."""
     c = str(c or '')
-    if re.search(r'note\s+inject', c):
+    read = _READ.search(c)
+    if not read and re.search(r'note\s+inject', c):
         return KI, 'note inject' + (' +' if any('inject' not in m.group(2) for m in _KIT_CMD.finditer(c)) else '')
     vs = []
-    for m in _KIT_CMD.finditer(c):
+    for m in () if read else _KIT_CMD.finditer(c):
         w = [x for x in m.group(2).split() if not x.startswith('-')]
         vs.append(' '.join([m.group(1)] + ([] if m.group(1) == 'kit_tests' else w[:2] if w and w[0] in _VERB2 else w[:1])))
     if vs:
@@ -103,7 +108,7 @@ def context_cmd_cat(c):
             return BT, 'crafty check (product)'
         vs = [v for v in dict.fromkeys(vs) if v not in ('bossy board beat', 'crafty checkpoint')] or list(dict.fromkeys(vs))
         return KO, ' + '.join(vs[:2]) + (' +' if len(vs) > 2 else '')
-    if re.search(r'(?i)\b(mvnw?|mvnd|gradlew?|cypress|pytest|jest|vitest|tsc|yarn|npm|pnpm|npx|dotnet|ng)\b', c):
+    if not read and re.search(r'(?i)\b(mvnw?|mvnd|gradlew?|cypress|pytest|jest|vitest|tsc|yarn|npm|pnpm|npx|dotnet|ng)\b', c):
         return BT, 'product build / test'
     if re.search(r'(?i)resume-[\w.-]+\.md|[\\/]briefs?[\\/]|lead-notes', c):
         return TI, 'brief / resume read'
@@ -111,7 +116,7 @@ def context_cmd_cat(c):
         return KI, 'shell reads of kit docs'
     if re.search(r'(?i)[\\/]\.(state|runtime)[\\/]', c) and re.search(r'(?i)\b(cat|head|tail|grep|sed|ls|wc|awk)\b', c):
         return KO, 'shell reads of .runtime/.state'
-    if re.search(r'(?i)^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|head|tail|sed\s+-n|grep|rg|Get-Content|Select-String|git\s+(-C\s+\S+\s+)?(grep|show|diff|blame))\b', c):
+    if read or re.search(r'(?i)^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|head|tail|sed\s+-n|grep|rg|Get-Content|Select-String|git\s+(-C\s+\S+\s+)?(grep|show|diff|blame))\b', c):
         return CD, 'shell reads'
     return OT, 'shell'
 
@@ -168,9 +173,10 @@ def context_note_items(txt, chained):
 
 def context_text_cat(tx, meta, role, started):
     """(category, item) of a user message's text."""
-    if m := re.search(r'Base directory for this skill:\s*([^\n]+)', tx):
+    if m := re.match(r'\s*Base directory for this skill:\s*([^\n]+)', tx):
         d = m.group(1).strip().replace('\\', '/').rstrip('/')
-        return (KI if _KIT_PATH.search(d) and not _HOME_PATH.search(d) else PO), f'skill {osp.basename(d)}'
+        own = _HOME_PATH.search(paths.KIT_DIR.replace('\\', '/') + '/')   # a kit installed in the home folder
+        return (KI if _KIT_PATH.search(d) and (own or not _HOME_PATH.search(d)) else PO), f'skill {osp.basename(d)}'
     if (m := re.search(r'<command-message>([\w-]+)', tx)) and m.group(1) in _kit_names('skills'):
         return KI, f'skill {m.group(1)}'
     if '<task-notification' in tx[:80]:
@@ -211,6 +217,9 @@ def context_attach_items(a, role):
         tx = pt if isinstance(pt, str) else ' '.join(str(x.get('text') or '') for x in _l(pt) if isinstance(x, dict))
         it = 'agent and job notifications' if '<task-notification' in tx[:80] or a.get('commandMode') == 'task-notification' else 'owner messages' if role == 'coordinator' and not a.get('isMeta') else 'coordinator messages'
         return [(TI, it, tok(pt), 'queued')]
+    if t == 'invoked_skills':   # sent again after a compaction
+        nm = lambda s: str(s.get('path') or s.get('name') or '').split(':')[-1]
+        return [(KI if nm(s) in _kit_names('skills') else PO, f'skill {nm(s)}', tok(s.get('content')), 'text') for s in _l(a.get('skills')) if isinstance(s, dict)]
     if t == 'edited_text_file':
         return [(*context_path_cat(a.get('filename'), 'edited-file note'), tok(a.get('snippet') or ''), 'text')]
     if t == 'diagnostics':
@@ -423,8 +432,8 @@ def _step_result(cx, b, day, led):
         cx['kl'] += round(context_tok(tx))
     if img:
         add_context_tok(cx, cat, img / CTX_RATE['result'], day, 'result', f'{item} (image)', led)
-    for c, it, p in context_note_items(tx, item[-1] == '+') if item.startswith('note inject') else [(cat, item, tx)] if tx else []:
-        add_context_tok(cx, c, context_tok(p) + 8, day, 'result', it, led)
+    for i, (c, it, p) in enumerate(context_note_items(tx, item[-1] == '+') if item.startswith('note inject') else [(cat, item, tx)] if tx else []):
+        add_context_tok(cx, c, context_tok(p) + (0 if i else 8), day, 'result', it, led)   # 8: one result's frame
 
 
 def step_context_line(cx, ln, led=None, skip=()):
@@ -455,12 +464,14 @@ def step_context_line(cx, ln, led=None, skip=()):
                 if item == 'task prompt' and re.search(r'resume-[\w.-]+\.md', tx):
                     cx['ho'] = 1
                 for it, p in context_sections(tx, item) if cat == KI else [(item, b)]:
-                    add_context_tok(cx, cat, context_tok(p), day, 'text', it, led)
+                    add_context_tok(cx, cat, context_tok(p) / (CTX_RATE['text'] if b.get('type') == 'image' else 1), day, 'text', it, led)   # an image is sized in tokens
     elif t == 'attachment' and isinstance(a := o.get('attachment'), dict):
         if a.get('type') == 'prompt_snapshot':
             add_context_snapshot(cx, a, day, led)
         else:
             for cat, item, raw, kind in context_attach_items(a, cx['role']):
+                if item.startswith('nested rules ') and _i(cx['s0']):   # a project note: project text in the ledger, still instructions for the cap
+                    cx['kl'] += round(raw)
                 add_context_tok(cx, cat, raw, day, kind, item, led)
 
 
@@ -530,7 +541,7 @@ class ContextLedger:
     def __init__(self, beg, end):
         self.beg, self.end, self.items, self.exact, self.seen, self._pr = beg, end, {}, {}, {}, {}
 
-    def open(self, path, role):
+    def begin(self, path, role):
         self.path, self.role, self.segs, self.parts, self.vis, self.n, self.rd = path, role, [], [], 0.0, 0, 0.0
 
     def add(self, cat, item, tok, fixed=False):
@@ -588,7 +599,7 @@ def context_ledger(beg, end, role=''):
         at, r = _mtime(f), transcript_role(f)
         if not at or at < beg or (role and r != role):
             continue
-        led.open(f, r)
+        led.begin(f, r)
         with open(f, encoding='utf-8', errors='replace') as fh:
             step_context_lines(new_context_rec(r), fh.read().split('\n'), led)
         led.reset(end=True)

@@ -63,6 +63,8 @@ def test_context_categories_of_commands_and_paths(kit_env):
     cat = lambda c: uc.context_cmd_cat(c)[0]
     assert [cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python bossy.py board join -Type x', 'python -c "print(open(\'k/SKILL.md\').read()[:900])"', 'python kit_tests.py --area x',
                              'mvn -q test', 'grep -n x a.java', 'make thing')] == [uc.KI, uc.KO, uc.KI, uc.KO, uc.BT, uc.CD, uc.OT]
+    for c in ('sed -n 1,80p kitlib/bossy/kitbag.py', 'git diff HEAD -- kitlib/crafty/crafty.py', 'cat web-ui/ng-package.json', "grep -rn 'note inject' skills/"):   # a read names scripts, it runs none
+        assert cat(c) == uc.CD, c
     assert [uc.context_path_cat(p)[0] for p in ('D:/w/.claude/.state/qa-runs/r/guides/T1.md', 'D:/w/.claude/.state/qa-runs/r/run.json', 'D:/w/.claude/skills/x/SKILL.md', 'D:/w/.kit-worktrees/a-.claude/skills/x/SKILL.md',
                                                 'D:/w/app/AGENTS.md', 'D:/w/app/a.java')] == [uc.TI, uc.KO, uc.KI, uc.CD, uc.PO, uc.CD]
 
