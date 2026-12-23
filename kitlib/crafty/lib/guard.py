@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-267 shell parse · L270-473 ps parse · L476-992 guard state · L995-1014 entry"""
+Sections: L31-214 helpers · L217-267 shell parse · L270-473 ps parse · L476-995 guard state · L998-1017 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -642,7 +642,10 @@ class _Guard(_FileRules, _CommandRules):
         h = self.in_
         said = '; '.join(x for x in _uniq(self.rw_why) if x)
         why = said if same else f"kit guard rewrote your command{f' ({said})' if said else ''}; it ran as: {self.rw_cmd}"   # whole in the log and a person's prompt
-        note = f'kit guard rewrote your command ({said}): {changed_part(self.cmd_in, self.rw_cmd)}' if said and not same else said   # none: the cut reports itself
+        note = said   # none: the cut reports itself
+        if said and not same:   # a cut and the unbuffered variable are named in the reason
+            part = changed_part(self.cmd_in, self.rw_cmd)
+            note = 'kit guard: ' + said.replace('kit guard: ', '') + ('' if re.search(r'\| head -c |PYTHONUNBUFFERED=1 ', part) else f'; ran as: {part}')
         if h.get('session_id'):
             write_log('guard', 'rewrite', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'tool': self.tool, 'why': why,
                                            'cmd': re.sub(r'[\r\n\t]+', ' // ', self.cmd_in)})

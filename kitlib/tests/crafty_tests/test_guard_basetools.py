@@ -81,7 +81,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     real_int = gs._int
     monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
     gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
-    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900' and 'first 200 lines (up to 18900 chars) shown' in gd[0]['why']   # lines and chars
+    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900' and gd[0]['why'].count('\n') == 0 and 'every changed file: first 200 lines (up to 18900 chars) shown; the rest: ' in gd[0]['why'] and gd[0]['why'].endswith('(base-tool bigdiff)')   # lines and chars, one line
     assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
     assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
     assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push') and 'rewrite' not in run('git diff a...b -- x.py; cd r; git status')   # a changing step, a later cd: never grouped
@@ -149,16 +149,17 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     assert [ch(a, b) for a, b in (('git diff a', 'git diff a | head -n 9'), ('cat a; ls', 'cat a | head -n 9; ls'), ('py x.py', 'python -X utf8 x.py'), ('cat /d/x/a.py y', 'cat D:/x/a.py y'))] == [
         '... | head -n 9', '... | head -n 9 ...', 'python -X utf8 ...', '... D:/x/a.py ...'] and len(ch('x ' * 900, 'y ' * 900)) < 220
 
-    def notice(cmd, why):   # (what the agent reads, what a person reads) of a rewrite
+    def notice(cmd, why, end=' | head'):   # (what the agent reads, what a person reads) of a rewrite
         g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': tmp_path.as_posix(), 'permission_mode': 'bypassPermissions'})
-        g.set_rewrite(cmd + ' | head', why)
+        g.set_rewrite(cmd + end, why)
         with pytest.raises(gd._Done) as e:
             g.send_rewrite([])
         o = json.loads(e.value.out)['hookSpecificOutput']
-        assert o['updatedInput']['command'] == cmd + ' | head' and o['permissionDecisionReason'].endswith(cmd + ' | head')
+        assert o['updatedInput']['command'] == cmd + end and o['permissionDecisionReason'].endswith(cmd + end)
         return o['additionalContext'], o['permissionDecisionReason']
     assert notice('git grep -n x', '')[0] == '' and '()' not in notice('git grep -n x', '')[1]
-    assert notice('cat big.txt', 'capped')[0] == 'kit guard rewrote your command (capped): ... | head'
+    assert notice('cat big.txt', 'capped')[0] == 'kit guard: capped; ran as: ... | head'
+    assert notice('cat big.txt', 'kit guard: first 9 lines shown', ' | head -n 9 | head -c 90')[0] == 'kit guard: first 9 lines shown'   # a cut names itself
     assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000'   # a plain read after the diff: one cap
     assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',

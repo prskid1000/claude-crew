@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-450 base tools · L453-773 small reads · L776-1209 check"""
+Sections: L17-55 edits · L58-450 base tools · L453-773 small reads · L776-1215 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -1088,15 +1088,16 @@ def check_base_tools(a, verb=None):
                     big_git = big_git_hint(pre, gv)
                     if big_git:
                         say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
+                        hit['wide'] = len(notes) - 1, big_git
                     base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there; named files too (revy: 7k-token diffs of 2-3 files, usage -Context 12-21)
                     if (base_mode('bigdiff').lower() == 'warn' and bash and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
                             and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
                         gc, hit['grp'] = git_cap(), hit.get('grp') or st is not sts[-1]   # an earlier statement (git diff a; git diff b): the whole call is capped (revy 12-23: 6.6k)
                         hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
                         hit['more'] = ('more: one diff per call; the cap covers the whole call, so a later command may be cut or missing: run it alone' if hit['grp']
-                                       else 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
+                                       else '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                         if st is sts[-1]:   # the last statement alone: the fallback when the group cannot run
-                            hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}', 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
+                            hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}', '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                     elif bash and len(pipe) > 1 and not big_git and not to_file:   # a prompting mode: the note alone
                         say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
@@ -1124,7 +1125,12 @@ def check_base_tools(a, verb=None):
         hit['cap'], hit['more'], hit['grp'] = *(hit.get('last') or (None, '')), False   # the plan's own cuts still apply
         say('bigdiff', 'a git diff / show before another statement prints in full', 'one diff per call', f'<the diff> | sed -n 1,{git_cap()}p')
     if hit.get('cap'):
-        notes.append(f'kit guard: first {hit["n"]} lines (up to {git_cap_chars()} chars) shown; {hit["more"]}')
+        shown = f'first {hit["n"]} lines (up to {git_cap_chars()} chars) shown'
+        if hit['more']:
+            notes.append(f'kit guard: {shown}; {hit["more"]}')
+        else:   # one line: the reason, the cut, the narrower call
+            at, (what, eg) = hit['wide']
+            notes[at] = f'kit guard: {what}: {shown}; the rest: {eg} (base-tool bigdiff)'
     if plan and not hit.get('grp'):   # grp: the whole call is capped already
         base_ = out = re.sub(r'[\s;]+$', '', raw)
         for at, n, told in reversed(plan):
