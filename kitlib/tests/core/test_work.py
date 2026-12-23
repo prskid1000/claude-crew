@@ -1,11 +1,12 @@
 """work (_kit/work.py, jsonio write_safe / read_safe): a write cut at every point, claims of two starts at once, roles, replaced agents, overlap, the size cap, the place read. Usage: python -X utf8 kitlib/tests/kit_tests.py --area work. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, subprocess, sys
+import json, os, shutil, subprocess, sys, time
 import os.path as osp
 
 import pytest
 
-from _kit import jsonio, proc, work
+from _kit import jsonio, proc, wip, work
 from _kit.paths import KIT_DIR, checkpoint_file, kit_path
+from helpers import git
 
 CUT = '''import os, sys
 sys.path[:0] = [sys.argv[1]]
@@ -268,3 +269,93 @@ def test_place_reads_the_record_first_then_todays_files(units, tmp_path, monkeyp
         with work.change(x) as rec:
             rec['claims']['work']['state'] = 'ended'
     assert work.place_of('devy-1', 'r')['unit'] == ''
+
+
+# ---- wip: snapshots of uncommitted code, repair of a damaged worktree
+@pytest.fixture
+def tree(kit_env, origin_clone, tmp_path, monkeypatch):
+    """A kit repo, the unit u.kit and its worktree with one committed file."""
+    _, kc = origin_clone(seed=True)
+    monkeypatch.setattr(wip.paths, 'KIT_DIR', str(kc))
+    d = tmp_path / 'u-.claude'
+    git(kc, 'worktree', 'add', '-q', '-b', 'kit/u', str(d), 'origin/main')
+    (d / 'a.py').write_text('one\n', encoding='utf-8')
+    git(d, 'add', '-A')
+    git(d, 'commit', '-q', '-m', 'a')
+    work.reserve_unit('u.kit', place={'worktree': str(d), 'branch': 'kit/u'})
+    return d
+
+
+def later(d, name, text, n):
+    """A change newer than the last snapshot (file times and commit times are whole seconds apart)."""
+    (d / name).write_text(text, encoding='utf-8')
+    at = time.time() + n
+    os.utime(d / name, (at, at))
+
+
+@pytest.mark.real
+def test_snapshots_hold_the_last_five_changes_and_go_with_the_unit(tree, monkeypatch):
+    assert wip.snapshot('u.kit', str(tree)) == ''   # nothing uncommitted: nothing written
+    (tree / 'big.bin').write_bytes(b'x' * (wip.BIG + 1))
+    for f in ('my.key', 'prod.env', 'storageState.json', '.env/x.txt'):   # private, one staged by hand
+        (tree / f).parent.mkdir(exist_ok=True)
+        (tree / f).write_text('k', encoding='utf-8')
+    git(tree, 'add', 'my.key')
+    before = git(tree, 'status', '--porcelain', '-uall').stdout
+    stamps = iter(range(100))
+    monkeypatch.setattr(wip, '_stamp', lambda: f'2026010100{next(stamps):04}')
+    for n in range(7):
+        later(tree, 'new.py', f'{n}\n', 5 + n)
+        assert wip.snapshot('u.kit', str(tree))
+        assert wip.snapshot('u.kit', str(tree)) == ''   # the same code again
+    have = wip.taken(str(tree), 'u.kit')
+    assert len(have) == wip.KEEP and git(tree, 'show', f'{have[-1][1]}:new.py').stdout == '6\n'
+    assert git(tree, 'diff', '--name-only', 'HEAD', have[-1][1]).stdout.split() == ['new.py']   # no large and no secret-named file
+    assert git(tree, 'status', '--porcelain', '-uall').stdout.replace('?? new.py\n', '') == before   # its index is as it was
+    monkeypatch.setattr(wip, 'FILES', 1)
+    assert wip.chosen(str(tree), ['new.py', 'a.py']) == ['new.py']   # past the cap the largest stay out
+    later(tree, 'new.py', '\0' * 9, 30)
+    assert wip.snapshot('u.kit', str(tree)) == '' and wip.taken(str(tree), 'u.kit') == have   # a damaged file never replaces a clean one
+    assert wip.drop_ended() == 0   # open: kept
+    rec = work.read('u.kit')
+    work._save({**rec, 'done': 'x'})
+    assert wip.drop_ended() == wip.KEEP and not wip.taken(str(tree), 'u.kit')
+
+
+@pytest.mark.real
+def test_a_damaged_worktree_is_usable_for_the_next_agent(tree):
+    rec = work.read('u.kit')
+    d = str(tree)
+    later(tree, 'a.py', 'one\ntwo\n', 1)
+    later(tree, 'new.py', 'new\n', 1)
+    assert wip.snapshot('u.kit', d) and wip.repair(rec) == []   # nothing to mend: nothing said or changed
+    gd = git(d, 'rev-parse', '--absolute-git-dir').stdout.strip()
+    (tree / 'a.py').write_bytes(b'\0' * 8)
+    (tree / 'new.py').write_bytes(b'')   # emptied after the machine started: a person's or an agent's own act
+    (tree / 'lost.py').write_bytes(b'\0' * 8)
+    for f in ('HEAD', 'index'):
+        with open(osp.join(gd, f), 'wb') as h:
+            h.write(b'\0' * 40)
+    out = '\n'.join(wip.repair(rec))
+    assert 'HEAD set to kit/u' in out and 'index built again' in out and 'REPAIRED a.py' in out and 'DAMAGED lost.py: no snapshot' in out and 'new.py' not in out
+    assert (tree / 'a.py').read_text(encoding='utf-8') == 'one\ntwo\n' and (tree / 'new.py').read_bytes() == b'' and any(n.endswith('.damaged') for n in os.listdir(kit_path('wip-patches')))
+    (tree / 'a.py').write_bytes(b'')   # left empty by the stop, with the machine off for hours after it
+    boot, sign = wip.boot_time().timestamp(), wip.boot_time().timestamp() - 9 * 3600
+    os.utime(tree / 'a.py', (sign - 60, sign - 60))
+    assert 'REPAIRED a.py' in ''.join(wip._files(d, 'u.kit', sign)) and boot
+    wip._write(osp.join(d, '.git'), '\0' * 40)
+    assert 'its .git link' in ''.join(wip.repair(rec)) and git(d, 'status', '--porcelain').returncode == 0
+
+
+@pytest.mark.real
+def test_a_worktree_that_is_gone_comes_back_with_its_uncommitted_code(tree):
+    later(tree, 'a.py', 'one\ntwo\n', 1)
+    later(tree, 'new.py', 'new\n', 1)
+    assert wip.snapshot('u.kit', str(tree))
+    shutil.rmtree(tree)
+    assert 'uncommitted code put back' in wip.repair(work.read('u.kit'))[0]
+    assert (tree / 'a.py').read_text(encoding='utf-8') == 'one\ntwo\n' and (tree / 'new.py').read_text(encoding='utf-8') == 'new\n'
+    git(tree, 'add', '-A')
+    git(tree, 'commit', '-q', '-m', 'b')
+    shutil.rmtree(tree)
+    assert 'older than its last commit' in wip.repair(work.read('u.kit'))[0] and git(tree, 'status', '--porcelain').stdout == ''

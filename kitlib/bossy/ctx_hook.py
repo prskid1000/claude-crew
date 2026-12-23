@@ -6,8 +6,8 @@ one CONTEXT-CHECK line to the agent's context; the agent decides continue or a f
 and notes whose task word came up (notes.inject_cue). A content Grep comes back grouped (grep_out): each path once, no line dropped.
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
-Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L22-69 context · L72-164 events · L167-221 search · L224-341 main
+Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
+Sections: L23-70 context · L73-184 events · L187-241 search · L244-367 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -15,6 +15,7 @@ import os.path as osp
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
 GONE = []   # this transcript's rows another agent took over
+WIP_SEC = 600   # between two looks at a unit's uncommitted code
 CUE_CHARS = 40000   # one call's text searched for task words
 TASK_TEXT = re.compile(r'[\\/]\.(?:runtime|state)[\\/][^"\s]*\.(?:md|json|txt)\b|clickup|crafty\.py[\\"\']*\s+(?:tracker|prior)|devtools\.py[\\"\']*\s+doc|board inbox')   # calls whose output is searched too
 
@@ -107,6 +108,25 @@ def stop_line(row):
     from _kit import leases, stops   # only for a joined row: check() put kitlib/ on sys.path
     hit = [p for p in stops.open_holds() if leases.pause_covers(p, row.get('run'), row.get('agent'))]
     return stops.STOP_LINE.format(why=hit[-1].get('reason') or 'stop') if hit else ''
+
+
+def save_wip(row, tool, cache):
+    """Every WIP_SEC, after a call that can change a file: a detached look at the unit's worktree, which saves a snapshot when it changed."""
+    d = next((w for w in row.get('worktrees') or [] if osp.isdir(w)), '')
+    if not row.get('unit') or not d or tool not in ('Edit', 'Write', 'Bash'):
+        return
+    mark = osp.join(cache, f"{row['session']}.mark")
+    try:
+        if time.time() - osp.getmtime(mark) < WIP_SEC:
+            return
+        os.utime(mark)
+    except OSError:
+        os.makedirs(cache, exist_ok=True)
+        open(mark, 'w').close()
+    from _kit.os_ import start_detached
+    for w in row['worktrees']:
+        if osp.isdir(w):
+            start_detached(sys.executable, ['-X', 'utf8', osp.abspath(__file__), '--snapshot', row['unit'].split('#')[0], w], cwd=HERE)
 
 
 def _take_lock(lock):
@@ -242,6 +262,7 @@ def check(j, out):
         row = row_of(tf, board)
         if row:
             out += inbox_lines(row, board)
+            save_wip(row, str(j.get('tool_name') or ''), osp.join(rt, pm['runtime']['cache'], 'wip'))
             pl = stop_line(row)
             if pl:
                 out.append(pl)
@@ -338,4 +359,9 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--snapshot'] and len(sys.argv) == 4:
+        sys.path.insert(1, osp.dirname(HERE))
+        from _kit import wip
+        wip.snapshot(sys.argv[2], sys.argv[3])
+        sys.exit(0)
     sys.exit(main())

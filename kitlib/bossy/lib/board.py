@@ -8,7 +8,7 @@ import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, clock, config, jsonio, leases, locks, paths, proc, status, work
+from _kit import cli, clock, config, jsonio, leases, locks, paths, proc, status, wip, work
 from bossy.lib import hooks, sessions, util
 from bossy.lib.util import fparam, parse_at, read_json_files
 
@@ -282,6 +282,7 @@ def _join_locked(a, d, stale):
             if a['unit']:
                 raise
             notes.append(f'no work record: {e}; board row and checkpoint hold your place')
+    fixed = wip.repair(rec) if rec.get('place') else []
     on = bool(a['unit'] or rec.get('parts') or rec.get('now') or rec.get('place'))   # it goes on with work begun before
     if (wt := (rec.get('place') or {}).get('worktree')) and osp.isdir(wt):
         a['worktrees'] = [*config.split_list(a['worktrees']), *([] if norm(wt) in mine else [wt])]
@@ -345,7 +346,7 @@ def _join_locked(a, d, stale):
     behind = st.get('step') and (st['step'], st.get('evidence') or st.get('head') or '') not in {(x.get('part'), x.get('proof')) for x in rec.get('parts') or []} \
         and _at(st) > max([clock.parse(x.get('at')) or clock.MIN for x in rec.get('parts') or []], default=clock.MIN)   # a step the record never got, newer than its last part
     if ukey and on:
-        util.emit(units.place_lines(rec, ukey))
+        util.emit(fixed + units.place_lines(rec, ukey))
     if (behind or not (ukey and on)) and isinstance(ck, dict) and not ck.get('done') and ck.get('next') != 'none' and (not run or not ck.get('run') or ck.get('run') == run):
         rb, cf = util.resume_brief_file(agent, run), paths.checkpoint_file(agent, run)
         print(f"CHECKPOINT: start at step '{ck.get('next')}': {f'{rb} (bossy.py start verified it), ' if osp.exists(rb) else ''}{re.sub(r'json$', 'md', cf)}."

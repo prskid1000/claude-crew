@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-976 repos
+Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-995 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -830,29 +830,33 @@ def deploy_mr(repo, source, target):
 
 
 def secret_named(leaf, words=True):
-    """A file name that may hold a secret (key / cert / .env / ssh key; words: secret, credential, token), any case: never auto-committed."""
-    return bool(re.search(r'\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$', _s(leaf), re.I)
+    """A file name that may hold a secret (key / cert / env file / ssh key / login store; words: secret, credential, token), any case: never auto-committed."""
+    return bool(re.search(r'\.(pem|key|p12|pfx|ppk|jks|keystore|kdbx|env)$|^\.env(\.|$)|^id_(rsa|dsa|ed25519|ecdsa)$|^([._]netrc|\.npmrc|\.pypirc|\.pgpass|cookies|login data)$'
+                          r'|^(auth|cookies|logins?|storage[-_]?state)[^/]*\.(json|txt|sqlite|db)$', _s(leaf), re.I)
                 or (words and re.search(r'secret|credential|token', _s(leaf), re.I)))
 
 
-def wip_snapshot(d, why='checkpoint'):
-    """the worktree (no secret-named file) as a commit on HEAD via a temp index ->
-    origin wip/<branch>; returns its one 'wip: ...' line."""
+def wip_tree(d, files=None):
+    """The worktree's code as a git tree, built in a temp index: all of it but new secret-named files, or HEAD with only `files` changed
+    (what else is staged stays out); '' when git failed."""
     from . import params
     from .proc import run_exe
 
     def g(*args, env=None):   # quick steps under the same limit; only add -A and push feed its learning
         return run_exe('git', ['-C', d, *args], timeout=int(params.param('flow.gitTreeSec')), env=env).out.strip()
-    br = g('branch', '--show-current')   # a wip/* branch is a work branch too (a resumed handoff, porters' wip/py-port-*): tidy-24
-    if not br or f'origin/{br}' == g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'):
-        return 'wip: not a work branch'
     idx = g('rev-parse', '--path-format=absolute', '--git-path', 'index')
     ti, tree = f'{idx}.wip-{os.getpid()}', ''
     try:
         import shutil
         shutil.copyfile(idx, ti)
         env = dict(os.environ, GIT_INDEX_FILE=ti)
-        _git_timed('flow.gitTreeSec', ['-C', d, 'add', '-A'], env=env)
+        if files is None:
+            _git_timed('flow.gitTreeSec', ['-C', d, 'add', '-A'], env=env)
+        else:
+            g('read-tree', 'HEAD', env=env)
+            if run_exe('git', ['-C', d, '--literal-pathspecs', 'add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], timeout=int(params.param('flow.gitTreeSec')),
+                       env=env, stdin='\0'.join(files)).code:
+                return ''
         added = g('-c', 'core.quotepath=off', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=A', env=env).splitlines()
         sec = [x for x in added if secret_named(osp.basename(x))]
         if sec:
@@ -865,6 +869,21 @@ def wip_snapshot(d, why='checkpoint'):
             os.remove(ti)
         except OSError:
             pass
+    return tree
+
+
+def wip_snapshot(d, why='checkpoint'):
+    """the worktree (no secret-named file) as a commit on HEAD via a temp index ->
+    origin wip/<branch>; returns its one 'wip: ...' line."""
+    from . import params
+    from .proc import run_exe
+
+    def g(*args):
+        return run_exe('git', ['-C', d, *args], timeout=int(params.param('flow.gitTreeSec'))).out.strip()
+    br = g('branch', '--show-current')   # a wip/* branch is a work branch too (a resumed handoff, porters' wip/py-port-*): tidy-24
+    if not br or f'origin/{br}' == g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'):
+        return 'wip: not a work branch'
+    tree = wip_tree(d)
     head = g('rev-parse', '-q', '--verify', 'HEAD')
     if not tree or not head:
         return 'wip: no snapshot (git failed)'

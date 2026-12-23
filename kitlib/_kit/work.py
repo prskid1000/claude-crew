@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-94 record · L97-210 claims · L213-309 verbs · L312-330 place"""
+Sections: L20-94 record · L97-210 claims · L213-312 verbs · L315-333 place"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -290,7 +290,10 @@ def end(row, done=False):
                 rec['done'] = kit_stamp()
             _save(rec)
     except (Lost, OSError, KeyError, ValueError, RuntimeError):
-        pass
+        return
+    if rec.get('done'):
+        from . import wip
+        wip.drop_ended()
 
 
 def forget_done(days=KEEP_DAYS):
