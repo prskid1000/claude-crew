@@ -119,6 +119,16 @@ def test_task_clock_board_agent(clock):
     assert (quiet(30)['stopped'], quiet(5)['stopped'], quiet(30, b('a22', 'other-item'))['stopped']) == (True, False, False)   # no board row, no open phase: quiet past 2 x idle.graceMinutes = finished; a live row under other items keeps 3 h
 
 
+def test_task_clock_failed_name(clock):   # a hand call with a made-up task id that failed: no clock, and the agent's later calls are not its work
+    from bossy.lib import task_clock as tc
+    _, _, n, at = clock
+    r = lambda m, t, e, rc=0, ag='main': {'at': at(m), 'task': t, 'phase': 'investigate', 'event': e, 'agent': ag, **({'rc': rc} if e == 'end' else {})}
+    bad = [r(9, 'made-up', 'start'), r(8, 'made-up', 'end', 1), r(7, '', 'start'), r(6, '', 'end')]
+    names = lambda rows, bd=(): [c['task'] for c in tc.task_clock(n, rows=rows, board=list(bd))]
+    row = {'agent': 'main', 'items': '', 'status': 'working', 'joined': at(10), 'beat': at(0)}
+    assert (names(bad), names(bad, [row]), names(bad + [r(5, 'made-up', 'start')])) == ([], ['made-up'], ['made-up'])   # on the board, or a call still open: a clock
+
+
 def test_flags_live(clock):
     fl = clock[1]
     assert 'ACT TASK CLOCK T9: not merged at 110 min' in fl and 'T10' not in fl and 'T11' not in fl

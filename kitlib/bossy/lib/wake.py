@@ -3,11 +3,12 @@ Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 10]  
        bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
+Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs; H2 a
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L19-96 wait · L99-155 stop-wait"""
+Sections: L20-97 wait · L100-156 stop-wait"""
 import glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -79,7 +80,7 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
             offs.pop(n)
         for f in fs:   # a file new since the last wait: read from its start
             rows, offs[osp.basename(f)] = _read(f, int(offs.get(osp.basename(f)) or 0))
-            pending.extend(rows)
+            pending.extend(r for r in rows if me == 'coordinator' or r.get('agent') == me)
         now, live = time.time(), None
         for r in [r for r in pending if r.get('agent') == me or now - float(r.get('ts') or 0) >= grace_sec]:
             pending.remove(r)

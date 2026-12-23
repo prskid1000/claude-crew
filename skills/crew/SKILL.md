@@ -42,7 +42,7 @@ A line starting with one of these is the coordinator's word for your run, not an
   turn; its exit or a message wakes you. No sleep, poll loop or foreground wait; Monitor only for a stream you act on per
   line. Kit wait verbs, each with `-Agent <you>`. With `-MaxMinutes 55`: `crafty.py pipes -Mrs <repo!iid>`, `crafty.py
   tracker wait <id> <status>`, `bossy.py decide wait -Id <id>`, `bossy.py land wait -Branch <b>`, `bossy.py wake wait`
-  (your agents). Without it: `bossy.py deploy watch -Env <env>`, `envy.py wait -Id <request> -Wait 55`, `phoney.py
+  (your messages). Without it: `bossy.py deploy watch -Env <env>`, `envy.py wait -Id <request> -Wait 55`, `phoney.py
   acquire`, `kit_tests.py ... --agent <you>`. None fits: the command the guard prints, plus `learn`.
   Another agent, or a time: `board msg`, end your turn; no crons. A second timeout: tell the coordinator.
 - **`STEP:` agents** never end the turn on a running command: foreground slices (`timeout` <= `guard.fgTimeoutMaxSec`)

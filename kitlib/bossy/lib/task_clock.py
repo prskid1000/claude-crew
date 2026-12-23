@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-154 clock · L157-204 flags · L207-236 page"""
+Sections: L19-160 clock · L163-210 flags · L213-242 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -63,7 +63,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
         for i in bi:
             by_item.setdefault(i, []).append(b)
         (by_agent if not bi else by_other).setdefault(str(b.get('agent') or ''), []).append(b)
-    last, by = {}, {}
+    last, by, on_board = {}, {}, set(by_agent) | set(by_other)
     alive_min = 2 * util.fparam('idle.graceMinutes', 10)
     tag = config.conf().tracker_tag
 
@@ -76,11 +76,17 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
                 t0 = w0
         return t0
 
-    for r in crow:
+    def named(r):
         t = str(r.get('task') or '')
-        if tag:
-            t = re.sub('^' + re.escape(tag), '', t, flags=re.I)
-        if t and (t == str(r.get('run') or '') or t in is_run):
+        return re.sub('^' + re.escape(tag), '', t, flags=re.I) if tag else t
+
+    ends = {}   # a task named only by failed calls of an agent with no board row (a hand call with a made-up id) has no clock
+    for r in crow:
+        ends.setdefault(named(r), []).append(None if r.get('event') == 'start' else str(r.get('rc') or 0) != '0' and str(r.get('agent') or '') not in on_board)
+    bogus = {t for t, v in ends.items() if t and t not in by_item and v.count(True) * 2 == len(v) and False not in v and not osp.isfile(paths.task_file(t))}
+    for r in crow:
+        t = named(r)
+        if t and (t == str(r.get('run') or '') or t in is_run or t in bogus):
             t = ''
         if not t and r.get('agent'):
             t = str(last.get(str(r['agent']), ''))

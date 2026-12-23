@@ -2,11 +2,11 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-69 local settings · L72-108 allow-list · L111-162 exclude · L165-237 setup"""
+Sections: L12-69 local settings · L72-109 allow-list · L112-163 exclude · L166-238 setup"""
 import json, os, re, sys
 import os.path as osp
 
-from _kit import config, host, jsonio, os_, params, paths, proc
+from _kit import config, host, jsonio, params, paths, proc
 
 
 # ---- local settings: settings.local.json reads and writes (ConvertTo-Json -Depth 20, WriteAllText: no final newline)
@@ -69,29 +69,30 @@ def set_memory(kit):
     return f"memory: auto memory {'on (memory.keepDefault)' if keep else 'off (settings.json)'} in settings.local.json; from the next session"
 
 
-# ---- allow-list: vendor CLI + OS-only allows into settings.local.json from the configured adapters
+# ---- allow-list: vendor CLI allows into settings.local.json from the configured adapters
 def allow_catalogue():
-    """Build default command allow-list entries for configured git host CLI, report backend, and OS."""
+    """Build default command allow-list entries for configured git host CLI and report backend."""
     cat, builtin = {}, host.builtin_cli()
     for hx in host.host_cli():
         own = next((k for k, v in builtin.items() if v == hx), '')
         allow = hx.get('allow') or [f"{hx.get('noun')} *", 'auth status*']
         cat[f"host:{own or hx.get('type') or host.host_type()}"] = [f"PowerShell({hx.get('exe')} {a})" for a in (allow if isinstance(allow, list) else [allow])]
     cat['report:gdocs'] = ['PowerShell(gws drive files export *)']
-    cat['os:windows'] = ['PowerShell(& *.claude\\skills\\*)', "PowerShell(& '*.claude\\skills\\*)", 'PowerShell(python *.claude\\skills\\*)']
     return cat
 
 
+_RETIRED = ('PowerShell(& *.claude\\skills\\*)', "PowerShell(& '*.claude\\skills\\*)", 'PowerShell(python *.claude\\skills\\*)')   # generated before: setup takes them out
+
+
 def set_allow_list(kit):
-    """Merge generated allow-list entries for host, report backend, and OS while preserving user entries."""
+    """Merge generated allow-list entries for host and report backend while preserving user entries."""
     if _linked(kit):
         return 'allow: a linked kit worktree - generated only in the main clone'
     cat = allow_catalogue()
     m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?([^/:]+)', proc.git_out(kit, 'remote', 'get-url', 'origin'))
-    on = list(dict.fromkeys([f'host:{host.host_type()}', f"host:{host.host_kind(m.group(1)) if m else ''}", f'report:{config.conf().report_type}']
-                            + (['os:windows'] if os_.IS_WINDOWS else [])))
+    on = list(dict.fromkeys([f'host:{host.host_type()}', f"host:{host.host_kind(m.group(1)) if m else ''}", f'report:{config.conf().report_type}']))
     want = [x for k in on if k in cat for x in cat[k]]
-    every = [x for v in cat.values() for x in v]
+    every = [x for v in cat.values() for x in v] + list(_RETIRED)
     sl = osp.join(kit, 'settings.local.json')
     s = _read_local(sl)
     if s is None:
