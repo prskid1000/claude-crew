@@ -344,3 +344,66 @@ def test_a_command_ends_only_what_it_started(monkeypatch, tmp_path):
                                  ('named.py', "import subprocess\nsubprocess.run(['taskkill', '/F', '/IM', 'x.exe'])\n", 'python ', True)):   # arch-ok: guard input; ref-ok: same
         (work / name).write_text(body, encoding='utf-8')
         assert ('base-tool kill' in bt(f'{run}{(work / name).as_posix()}')) is bad and ('base-tool kill' in bt(f'cd {work.as_posix()} && {run}{name}')) is bad, name
+
+
+def test_rules_read_long_runs_of_words_in_bounded_time(monkeypatch):   # 2026-12-24: 27.6 s on a run of X="..." words: each could be read in two ways
+    import re, time, types
+    gd, gr, le = (importlib.import_module('crafty.lib.' + n) for n in ('guard', 'guard_rules', 'guard_localenv'))
+    from _kit import private_files, tracker
+    from crafty.lib import guard_basetools as gb, guard_pyread as py
+    pg = importlib.import_module('crafty.lib.process_gates')
+    monkeypatch.setattr(pg, 'mr_only', lambda cfg=None: True)
+    monkeypatch.setattr(tracker, 'task_tag_rx', lambda *a, **k: r'(?P<id>T-\d+)')
+    monkeypatch.setattr(tracker, 'assert_prior', lambda *a, **k: 1 / 0)   # prior work found: refused
+    g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': ''})
+    g.host_clis, g.hc_exe, g.hc_noun = [{'exe': 'glab', 'noun': 'mr'}], 'glab', 'mr'
+    g.conf = types.SimpleNamespace(tracker_type='none', tracker_tag='', org_dir='')
+
+    def denied(cmd, rule):
+        g.raw, g.cmd, g.here = cmd, gd.strip_data(cmd), ''
+        try:
+            rule()
+        except gd._Done as e:
+            return str(e.out)
+        return ''
+    n = 26
+    for run, bad, rule in (('X="a" ', 'glab mr merge 5', g.check_merges), ("X='a Y=b' ", 'glab mr merge 5', g.check_merges),
+                           ('git ' + '-C "a" ' * n, 'worktree remove d', g.check_git), ('git ' + '-c "a -c b" ' * n, 'worktree add d', g.check_git),
+                           # these two were slow in the worktree rule only; here: still refused
+                           ('git ' + '-C a ' * n, 'fetch origin pull/5/head:x', g.check_git), ('git ' + '-C a ' * n, 'checkout -b T-1', g.check_git),
+                           ('git ' + '-C ' * 2 * n, 'stash', lambda: g.git_stash(g.raw, 'Bash') and g.deny('stash')),
+                           ('X=' + '$(a)' * n + ' ', 'b.ts', lambda: g.open_doc(g.raw, 'Bash') and g.deny('open')),
+                           ('find /' + '.' * 2 * n, ' -name x', lambda: g.find_drive_search(g.raw, 'Bash') and g.deny('drive'))):
+        run = run * n if len(run) < 12 else run
+        t = time.process_time()
+        assert denied(run + bad, rule) and not denied(run + 'q r ' + bad, rule), run
+        assert time.process_time() - t < 2, run
+    git, sql = 'git ' + '-C "a" ' * n, 'psql "' + 'a=1 ' * n + 'host=localhost'
+    for name, check in (('merge: the second read minds case', lambda: not denied('X="a" ' * n + 'GLAB mr merge 5', g.check_merges)),   # behaviour: never slow
+                        ('only a search may name the mark', lambda: not le._claude_start(git + 'grep KIT_PRIVATE_READER=1 x') and le._claude_start(git + 'status KIT_PRIVATE_READER=1 x')),
+                        ('a password in a quoted list', lambda: le._sql_cli({'raw': sql + ' password=x"'}) and not le._sql_cli({'raw': sql + '"'})
+                         and not le._sql_cli({'raw': 'echo "' + 'a=' * n + ' ;"'})),
+                        *((f'a remote host after {w!r}', lambda w=w: le._sql_cli({'raw': w * n + 'psql -h db'}) and not le._sql_cli({'raw': w * n + 'q r psql -h db'}))
+                          for w in ('kubectl exec a -- ', 'ssh -a a=1 ', 'docker run -a a=1 ')),
+                        ('an option may be the host', lambda: le._sql_cli({'raw': 'ssh -a -b/mysql -px'}) and le._sql_cli({'raw': 'env -a/mysql -px'})),
+                        ('yaml anchors', lambda: private_files._parent('k', '&' * (n + 4) + ' !a ') == 'k' and private_files._parent('k', '&' * (n + 4) + ' x') == ''),
+                        ('a sys.path list', lambda: py._PY_SYSPATH.search('sys.path[:0] = [' + "'a' " * n + ']') and not py._PY_SYSPATH.search('sys.path[:0] = [' + "'a' " * n + 'x')),
+                        ('a loaded part', lambda: re.search(py._PY_LOADED_PART, '=json.loads(' + '(a)' * n + ')[') and not re.search(py._PY_LOADED_PART, '=json.loads(' + '(a)' * n + ')')),
+                        ('a sed address', lambda: gb.sed_address(r'/a\/b/p') == r'a\/b' and gb.sed_address('/' + r'\a' * n) == '')):
+        t = time.process_time()
+        assert check(), name
+        assert time.process_time() - t < 2, name
+    rx = r'''(?:^|[;&|({\n]|\$\()\s*(?:&\s*)?(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S*[\\/])?(?P<t>go)\b'''   # short runs: the plain pattern's own matches
+    for cmd in ('X="a Y=b" go; go', '& X=1 d/go', 'X="a go" b', 'X="a b go', "(Y='a' X=\"b;c\" go\n go", 'a go', ';& go & a/go', 'X="$(go a)" go'):
+        new = [(s, m.end(), m['t']) for s, m in gr.run_matches(cmd, *gr._ENV_AT, r'(?:\S*[\\/])?(?P<t>go)\b', re.M)]
+        assert new == [(m.start(), m.end(), m['t']) for m in re.finditer(rx, cmd, re.M)], cmd
+
+
+@pytest.mark.real
+def test_the_sql_rule_answers_when_its_module_loads_first():   # guard_rules cannot load before guard: needs a fresh process
+    import subprocess, sys
+    from pathlib import Path
+    lib = importlib.import_module('crafty.lib.guard_localenv').__file__
+    code = f"import sys; sys.path.insert(0, {str(Path(lib).parents[2])!r}); from crafty.lib import guard_localenv as le; print(le._sql_cli({{'raw': 'psql -h db'}}))"
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', timeout=60)
+    assert 'host db' in r.stdout, r.stderr[-400:]

@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-450 base tools · L453-773 small reads · L776-1215 check"""
+Sections: L17-55 edits · L58-457 base tools · L460-780 small reads · L783-1222 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -411,6 +411,13 @@ _CD = re.compile(r'(?<![\w./-])(cd|pushd|popd)(?![\w./=-])')   # a cd anywhere i
 _UNIT = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
 _TASK_OUT = re.compile(r'[\\/]tasks[\\/][\w-]+\.output$', re.I)   # the harness's background-command output
 _REDIR = re.compile(r'\d*(?:<<<|>>|>|<)\s*(?:&\d+|"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s;|&]+)')
+
+
+def sed_address(s):
+    """The regex of a sed /regex/ address; '' none."""
+    from crafty.lib.guard_rules import run_matches
+    m = next(run_matches(s, [r'^\s*/(?=[^/])'], [r'\\.', r'[^/]'], '/'), None)
+    return s[:m[1].start()].lstrip()[1:] if m else ''
 
 
 def read_args(p):
@@ -1056,9 +1063,9 @@ def check_base_tools(a, verb=None):
                                                                    or (media and re.match(r'^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$', lf))):
                 if plan is not None:
                     continue
-                rm_ = re.match(r'^\s*/((?:\\.|[^/])+)/', sed_s)   # a /regex/ address: find its line first
+                rm_ = sed_address(sed_s)   # a /regex/ address: find its line first
                 eg = (f"Read file_path {files[0]}{' pages 1-5' if re.search(r'[.]pdf$', files[0], re.I) else ''}" if media
-                      else f'Grep pattern "{rm_.group(1)}" path "{format_base_call("read", dict(p, args=rf), cwd_b, 0).split(chr(34))[1]}" -n, then Read from that line'
+                      else f'Grep pattern "{rm_}" path "{format_base_call("read", dict(p, args=rf), cwd_b, 0).split(chr(34))[1]}" -n, then Read from that line'
                       if lf == 'sed' and rm_ else format_base_call('read', dict(p, args=rf), cwd_b, head_n))
                 say('read', f"{lf} reads a file{' (image / PDF)' if media else ''}", 'Read', eg)
             quiet = bool([x for x in av if re.match(r'^(-[a-zA-Z]*q|--quiet)$', x)])   # a condition (if grep -q ...): the shell needs its exit code

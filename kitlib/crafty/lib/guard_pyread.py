@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1277 json walk"""
+Sections: L12-1278 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -388,7 +388,8 @@ _PY_SPECLOAD = re.compile(r'\bimportlib\.util\b(?:\s+as\s+\w+)?|\bfrom\s+importl
 _PY_TOPIMP = re.compile(r'(?m)^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))')   # a module's own top-level imports (column 0)
 _PY_SETPATH = re.compile(r'(?m)^[ \t]*sys\.path(?:\.insert|\.append|\[[^\]]*\]\s*=)')
 _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]*)(?P=q)\s*\)|sys\.path\.(?P<op2>append)\(\s*r?(?P<q2>[\'"])(?P<p2>[^\'"\r\n]*)(?P=q2)\s*\)'
-                         r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"]\s*,?)*)\]')
+                         r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"](?:(?:\s*,)?\s*r?[\'"][^\'"\r\n]*[\'"])*\s*,?)?)\]')
+_PY_LOADED_PART = r'\s*=\s*json\.loads?\((?:[^()\n]|\([^()\n]*(?:\([^()\n]*\)[^()\n]*)?\))*\)\s*\['   # d = json.load(...)['response']
 _PY_GLOB = re.compile(r'(?:^|[;\n])\s*(?P<v>\w+)\s*=\s*(?P<e>[^;\n]*?\bglob\.glob\(\s*r?(?P<q>[\'"])(?P<p>[^\'"\r\n]+)(?P=q)\s*\)[^;\n]*)')
 _PY_GLOB_PICK = re.compile(r'(?P<s>sorted\(\s*)?glob\.glob\([^)]*\)(?(s)\s*\))\s*\[\s*(?P<i>0|-1)\s*\]')
 _PY_PRINT_GLOB = re.compile(r'(?m)^[ \t]*print\(\s*(sorted\(\s*)?(?:glob\.)?glob\([^()\n]*\)\s*(?(1)\))\s*\)[ \t]*$')   # a line holding only print(glob(p)): a look, no check
@@ -1258,7 +1259,7 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
         v = dv
         head = rf'\b{re.escape(v.group(1))}' if v else r'json\.load\(\s*open\([^)]*\)\s*\)' if cut is None else r'(?!)'
         again = v and (len(re.findall(rf'\b{re.escape(v.group(1))}\s*=(?!=)', code)) > 1   # a reassigned name is no longer the document
-                       or re.search(rf'\b{re.escape(v.group(1))}\s*=\s*json\.loads?\((?:[^()\n]|\([^()\n]*(?:\([^()\n]*\))?[^()\n]*\))*\)\s*\[', code))   # nor a part of it (d = json.load(...)['response'])
+                       or re.search(rf'\b{re.escape(v.group(1))}{_PY_LOADED_PART}', code))   # nor a part of it
         top = [] if again else [m.group(2) for m in re.finditer(head + r'\[\s*([\'"])([^\'"\r\n]{1,80})\1\s*\]', code) if not own(m.group(2))]
         miss = [k for k in dict.fromkeys(top) if not isinstance(doc, dict) or k not in doc]
         if miss:

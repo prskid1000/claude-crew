@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-60 helpers · L63-485 file rules · L488-1026 command rules"""
+Sections: L16-90 helpers · L93-515 file rules · L518-1055 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -50,6 +50,36 @@ def _opt_val(ws, names):
             if w.startswith(f'{n}='):
                 return w[len(n) + 1:]
     return None
+
+
+def run_matches(text, heads, items, tail, flags=0):
+    """re.finditer of (head)(item)*(tail) as (start, tail match), for items one text fits in two ways (X="a": quoted or a bare word; a regex tries 2^n).
+    Same options in the same order; a place that failed once fails again, so it is tried once. heads, items: patterns in order, each ending in blanks.
+    An item with several ends (ssh -a b: which word is the host) comes in steps, {step: [(pattern, next step)]}; the tail follows step 0 only."""
+    steps = items if isinstance(items, dict) else {0: [(i, 0) for i in items]}
+    steps = {k: [(re.compile(i, flags), to) for i, to in reversed(v)] for k, v in steps.items()}
+    heads, tail = [re.compile(h, flags) for h in heads], re.compile(tail, flags)
+    failed, at = set(), 0
+    for s in re.finditer('(?=' + '|'.join(h.pattern for h in heads) + ')', text, flags):
+        if s.start() < at:
+            continue   # inside the match before
+        for m in filter(None, (h.match(text, s.start()) for h in heads)):
+            todo, hit = [(m.end(), 0)], None
+            while todo and not hit:
+                p, k = todo.pop()
+                if k is None:   # no longer run of items matched: the tail right here
+                    hit = tail.match(text, p)
+                elif (p, k) not in failed:
+                    failed.add((p, k))
+                    todo += ([] if k else [(p, None)]) + [(n.end(), to) for i, to in steps[k] if (n := i.match(text, p))]
+            if hit:
+                yield s.start(), hit
+                at = hit.end()
+                break
+
+
+_GIT_AT = [r'(?:^|[;&|(\n])\s*(?:\S*[\\/])?git(?:\.exe)?\s+'], [r'-C\s+"[^"]*"\s+', r'-C\s+\S+\s+']   # git and its -C / -c words; with re.I (-C|-c) would read each in two ways
+_ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\s*')], [r'\w+="[^"]*"\s+', r"\w+='[^']*'\s+", r'\w+=\S*\s+']   # a command's start and its X=... words
 
 
 def _rule_fn(mod, name):
@@ -253,12 +283,12 @@ class _FileRules:
         """Validate git operations (branch switches, resets, worktree bypasses, direct main edits)."""
         raw, dev = self.raw, kit_cmd('dev')
         # a bare remove leaves junction skeletons no repo lists, and the branch
-        if re.search(r'''(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+remove\b''', raw, re.I):
+        if any(run_matches(raw, *_GIT_AT, r'worktree\s+remove\b', re.I | re.M)):
             self.deny(f'kit guard: use python -X utf8 {dev} wt remove -Dir <worktree>: it unlinks shared folders first, prunes and deletes the branch once nothing is lost '
                       '(a bare git worktree remove leaves junctions behind)')
         # disk writes (owner 2026-12-01, rule-minimal): agents work in permanent pool slots
         lease = f'python -X utf8 {dev} wt lease -Repo <repo> -Branch <branch> -Agent <your id> (a permanent pool slot, reset in place)'
-        if re.search(r'''(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+add\b(?![^;&|\n]*--detach)''', raw, re.I):
+        if any(run_matches(raw, *_GIT_AT, r'worktree\s+add\b(?![^;&|\n]*--detach)', re.I | re.M)):
             self.deny(f"kit guard: no new worktrees by hand: {lease}; a permanent tree on purpose: crafty.py wt new ... -Override '<why>'")
         for wm in re.finditer(r'''(?m)crafty\.py['"]?\s+wt\s+new\b(?P<a>[^;&|\n]*)''', raw):
             a = wm.group('a')
@@ -273,7 +303,7 @@ class _FileRules:
             if _pool_size(r) > 0:
                 self.deny(f"kit guard: {r} has a worktree pool: {lease.replace('<repo>', r)}; a permanent tree on purpose: add -Override '<why>'")
         # an MR fetched into a local branch (mr8520) outlives its reader
-        if re.search(r'(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*fetch\b[^;&|\n]*\b(merge-requests|pull)/\d+/head:(?!refs/remotes/)\S', raw, re.I) or \
+        if re.search(r'(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+(-C\s+\S+\s+)*fetch\b[^;&|\n]*\b(merge-requests|pull)/\d+/head:(?!refs/remotes/)\S', raw, re.I) or \
                 (self.hc_exe and re.search(r'(?m)(^|[;&|(\n])\s*(\S*[\\/])?(' + self.hc_exe + r')(\.exe)?\s+(' + self.hc_noun + r')\s+checkout\b', raw, re.I)):
             self.deny('kit guard: that makes a local branch from an MR, which outlives you: git fetch origin merge-requests/<n>/head (GitHub: pull/<n>/head), '
                       'then read FETCH_HEAD (git diff origin/<target>...FETCH_HEAD); to change it: crafty.py wt new')
@@ -282,7 +312,7 @@ class _FileRules:
         # hand-made task branches skip the prior-work gate of wt lease / new
         from _kit import tracker
         trx = net_rx(tracker.task_tag_rx())
-        m = trx and re.search(r'(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(checkout\s+(-\S+\s+)*-[bB]|switch\s+(-\S+\s+)*-[cC]|'
+        m = trx and re.search(r'(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+(-C\s+\S+\s+)*(checkout\s+(-\S+\s+)*-[bB]|switch\s+(-\S+\s+)*-[cC]|'
                               r'worktree\s+add\s+(\S+\s+)*?-[bB]|branch(\s+-[fct]\S*)*)\s+(?P<br>[^\s;|&]+)', raw, re.I)
         if m:
             br = m.group('br')
@@ -333,7 +363,7 @@ class _FileRules:
             if self.git_stash((m.group(1) or '') + (m.group(2) or ''), 'PowerShell' if re.match('^(pwsh|powershell)', m.group(0), re.I) else 'Bash', depth + 1):   # ref-ok: typed shell launchers
                 return True
         t = re.sub(r'(?m)(^|\s)#.*$', r'\1', strip_data(text))
-        return bool(re.search(r'(?m)(^|[;&|({`\n]|\$\()\s*(\w+=\S*\s+)*(\S*[\\/])?git(\.exe)?\s+((-C|-c|--git-dir|--work-tree|--namespace)\s+\S+\s+|-\S+\s+)*stash\b(?!\s+(list|show)\b)', t, re.I))
+        return bool(re.search(r'(?m)(^|[;&|({`\n]|\$\()\s*(\w+=\S*\s+)*(\S*[\\/])?git(\.exe)?\s+((-C|--git-dir|--work-tree|--namespace)\s+((?!-\S)\S+\s+)?|(?!(-C|--git-dir|--work-tree|--namespace)\s)-\S+\s+)*stash\b(?!\s+(list|show)\b)', t, re.I))
 
     # ---- msys: Git Bash /d/x reaches Windows programs as \d\x; MSYS skips strings, JSON, env, code
     def find_msys(self, text, tool, depth=0):
@@ -389,7 +419,7 @@ class _FileRules:
         """Deny broad root/drive-wide find/grep scans outside scoped directories."""
         if depth > 3:
             return None
-        root_rx = r'^(/+(\.\.?/*)*\*?|/+(mnt/|cygdrive/)?[a-zA-Z]/*(\.\.?/*)*\*?|[a-zA-Z]:[\\/]*|[a-zA-Z]:[\\/]+[^\\/]*[*?][^\\/]*|\\+)$'
+        root_rx = r'^(/+(\./*)*\*?|/+(mnt/|cygdrive/)?[a-zA-Z]/*(\./*)*\*?|[a-zA-Z]:[\\/]*|[a-zA-Z]:[\\/]+[^\\/]*[*?][^\\/]*|\\+)$'
         if tool == 'Bash':
             text = re.sub(_HD_RX, lambda h: '<<doc' + h.group(3), text)
         at_root = False   # cd / then find . = the drive
@@ -523,10 +553,9 @@ class _CommandRules:
         if not self.hc_exe:
             return
         # raw MR create / merge skips track add (KIT_NO_TASK=<reason>)
-        mr_rx = (r'''(?m)(?:^|[;&|({\n]|\$\()\s*(?:&\s*)?(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S*[\\/])?(?P<tool>''' + self.hc_exe +
-                 r')(?:\.exe)?\s+(?:' + self.hc_noun + r')\s+(?P<verb>create|new|merge)\b')
+        mr_rx = r'(?:\S*[\\/])?(?P<tool>' + self.hc_exe + r')(?:\.exe)?\s+(?:' + self.hc_noun + r')\s+(?P<verb>create|new|merge)\b'
         no_tr = _ieq(self.conf.tracker_type, 'none')   # no tracker: only the mr-only check runs
-        if not ((not no_tr or hold_set) and re.search(mr_rx, cmd, re.I)):
+        if not ((not no_tr or hold_set) and any(run_matches(cmd, *_ENV_AT, mr_rx, re.I | re.M))):
             return
 
         def blank(m):
@@ -552,10 +581,10 @@ class _CommandRules:
 
         def names(k):
             return _uniq([x for c in clis for x in (c.get(k) or [])])
-        for mm in re.finditer(mr_rx, mr_m):
+        for mr_at, mm in run_matches(mr_m, *_ENV_AT, mr_rx, re.M):
             ws, tool = _cli_words(mr_j, mm.end()), mm.group('tool')
             gd = self.here   # last cd before it, else the hook's cwd
-            for cm in re.finditer(rf'''\b(?:{CD_WORDS})\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))''', raw[:mm.start()]):
+            for cm in re.finditer(rf'''\b(?:{CD_WORDS})\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))''', raw[:mr_at]):
                 cx = drive_path((cm.group(1) or '') + (cm.group(2) or '') + (cm.group(3) or ''))
                 gd = cx if is_rooted(cx) else (_jp(gd, cx) if gd else None)
             if mm.group('verb').lower() != 'merge':
@@ -666,7 +695,7 @@ class _CommandRules:
         # command position only; ${v}, a=(...), X=path, > path are data
         t = re.sub(r'\$\{[^}\s]*\}', '$v', strip_data(text, tool == 'Bash'))
         t = re.sub(r'(?m)\bcode(-insiders)?(\.exe)?(?=\s+(--version|-v|--list-extensions|--help|-h|--status)(\s|$))', 'codeinfo', t)
-        sep = r'(?m)(^|[;|{\r\n]|(?<!=)\(|&&)\s*((do|then|else|elif)\s+)?(\w+=(?:\$\([^)]*\)|\([^)]*\)|[^\s(])*\s+)*'
+        sep = r'(?m)(^|[;|{\r\n]|(?<!=)\(|&&)\s*((do|then|else|elif)\s+)?(\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+)*'
         fe = r'(\s|;|\||\)|$)'
 
         def has(p):

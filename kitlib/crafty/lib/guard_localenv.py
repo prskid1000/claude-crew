@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-244 secrets · L247-1416 private files ·
-  L1419-1454 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1424 private files ·
+  L1427-1462 full-tests"""
 import os
 import re
 import shlex
@@ -191,10 +191,12 @@ _SEC_MSG = [
 
 # owner 2026-12-22: staging / prod queries ran mysql -p<password> -h <remote>: a SQL client with a password on its command line or a
 # non-local host is denied; remote SQL goes through the read-only SQL MCP tool (envy and kit scripts pass MYSQL_PWD in the child env)
-_SQL_LAUNCH = (r'\w+=\S*\s+|(?:timeout\s+\S+|nohup|sudo|exec|command|time|winpty|wsl|start(?:-process)?|cmd(?:\.exe)?\s+/[ck]|(?:env|xargs)(?:\s+-\S+)*|'
-               r'ssh(?:\s+-\S+)*\s+\S+|docker\s+(?:exec|run)(?:\s+-\S+)*\s+\S+|kubectl\s+exec\s[^;&|\n]*?--)\s+')
-_SQL_CLI = re.compile(r'(?:^|[;&|(`\n]\s*)(?:&\s*)?(?:' + _SQL_LAUNCH + r')*(?:\S*[\\/])?(mysql\w*|mariadb(?:-\w+)?|psql|pg_dump(?:all)?|pg_restore|sqlcmd)'
-                      r'(?:\.exe)?(?=\s|$)([^;&|\n]*)', re.I)
+_SQL_CLI = ([a + b for a in ('^', r'[;&|(`\n]\s*') for b in (r'&\s*', '')],   # run_matches: a command's start, its launch words, the client and its arguments
+            {0: [(r'\w+=\S*\s+', 0), (r'(?:timeout\s+\S+|nohup|sudo|exec|command|time|winpty|wsl|start(?:-process)?|cmd(?:\.exe)?\s+/[ck])\s+', 0),
+                 (r'(?:env|xargs)(?=\s)', 'options'), (r'(?:ssh|docker\s+(?:exec|run))(?=\s)', 'host'), (r'kubectl\s+exec\s', 'pod')],
+             'options': [(r'\s+-\S+', 'options'), (r'\s+', 0)], 'host': [(r'\s+-\S+', 'host'), (r'\s+\S+\s+', 0)],
+             'pod': [(r'[^;&|\n]*?--(?=\s)', 'pod --')], 'pod --': [(r'\s+', 0), ('', 'pod')]},
+            r'(?:\S*[\\/])?(mysql\w*|mariadb(?:-\w+)?|psql|pg_dump(?:all)?|pg_restore|sqlcmd)(?:\.exe)?(?=\s|$)([^;&|\n]*)')
 _SQL_PWVAR = r'\b(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)=(?!["\']{2}|\s|$)'   # an empty value is no password
 _SQL_PWSET = re.compile(r'(?:\bexport\s+|\$env:|\bset\s+)(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)\s*=\s*(?!["\']{2}|\s|$)', re.I)
 # case-sensitive: mysql -p and sqlcmd -P are passwords, mysql -P and psql -p ports, sqlcmd -h headers
@@ -210,25 +212,27 @@ _SQL_PAYLOAD = re.compile(r'\b(?:(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?\s+(?:
 
 def _sql_cli(a, depth=0):
     """A SQL client with a password on its command line or a non-local host -> the deny text, else None."""
+    from crafty.lib import guard   # noqa: F401  first: guard_rules cannot load before it
+    from crafty.lib.guard_rules import run_matches
     raw = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), ' ', str(a.get('raw') or '')))   # here-doc bodies are data
     for p in _SQL_PAYLOAD.finditer(raw) if depth < 2 else ():   # bash -c "..." / ssh host "...": the payload is a command
         if why := _sql_cli({**a, 'raw': p.group(2)}, depth + 1):
             return why
     # a quoted word or key=value list is its text (-p'x', -h "db", "host=db password=x"); other quoted text is data (a message naming mysql)
     bare = re.sub(_g('QUOTED_RX'), lambda q: (m.group(1) if (m := _LW_QEXE.search(q.group(0))) else q.group(0)[1:-1]
-                                     if re.fullmatch(r'.(?:[^\s;&|]*|(?:\w+=[^\s;&|]*\s*)+).', q.group(0)) else '""'), raw)
+                                     if re.fullmatch(r'.(?:[^\s;&|]*|\w+=[^\s;&|]*(?:\s+\w+=[^\s;&|]*)*\s*).', q.group(0)) else '""'), raw)
     le = (a.get('config') or {}).get('localEnv') or {}
     envs = list((le.get('envs') or {}).values()) if isinstance(le.get('envs'), dict) else []
     local = {str(((ev or {}).get('db') or {}).get('host') or '').lower() for ev in envs + [le.get('defaults')] if isinstance(ev, dict)} - {''}
     names = {str(k).lower() for k in le.get('envs') or {}} if isinstance(le.get('envs'), dict) else set()   # a saved login named after a local env
-    for m in _SQL_CLI.finditer(bare):
-        cli = m.group(1).lower()
+    for at, m in run_matches(bare, *_SQL_CLI, re.I):
+        cli, call = m.group(1).lower(), bare[at:m.end()]
         kind, args = 'ms' if cli == 'sqlcmd' else 'pg' if cli.startswith(('psql', 'pg_')) else 'my', ' ' + m.group(2)
         why = None
-        if re.search(_SQL_PWVAR, m.group(0), re.I) or _SQL_PWSET.search(raw) or _SQL_PW[kind].search(args):
+        if re.search(_SQL_PWVAR, call, re.I) or _SQL_PWSET.search(raw) or _SQL_PW[kind].search(args):
             why = 'a password on the command line'
         else:
-            hosts = [next(g for g in hm.groups() if g) for hm in _SQL_HOST[kind].finditer(args)] + _SQL_HOSTVAR.findall(m.group(0))
+            hosts = [next(g for g in hm.groups() if g) for hm in _SQL_HOST[kind].finditer(args)] + _SQL_HOSTVAR.findall(call)
             lp = _SQL_LOGIN.search(args) if kind == 'my' else None
             if lp and not hosts and lp.group(1).lower() not in names:   # a typed host wins over the saved one
                 why = f'saved login --login-path={lp.group(1)} (its host is not on the line)'
@@ -1258,15 +1262,19 @@ def _kit_client(W):
     return any(a[:2] == '--' for a in A) or not (shown or prompt)
 
 
+_GIT_SEARCH = [r'^(?:timeout\s+\S+\s+)?git\s+'], [r'-C\s+"[^"]*"\s+', r'-C\s+\S+\s+', r'--no-pager\s+', r'-P\s+'], r'(?:grep|log)\s'   # run_matches: git grep / log
+
+
 def _claude_start(text):
     """The Claude Code start a command holds, or its undoing of the shell's mark; '' for none: a new main session is a private_reader."""
     from crafty.lib.guard_basetools import split_shell_statements
+    from crafty.lib.guard_rules import run_matches
     text = re.sub(r'Co-Authored-By: Claude [\w .]{1,40}<noreply@', ' ', re.sub(r'\\\r?\n', '', text).replace('\r\n', '\n'))   # a commit's trailer
     if _CL_UNDO.search(text):
         left = text
         for st in split_shell_statements(text, 'Bash'):   # a search for the name undoes nothing
             for i, x in enumerate(st):
-                if re.match(r'(?:timeout\s+\S+\s+)?(?:[ef]?grep|rg|select-string|sls|git\s+(?:(?:-C\s+(?:"[^"]*"|\S+)|--no-pager|-P)\s+)*(?:grep|log))\s', x, re.I) and not re.search(r'\$\(|`|<\(', x) and not re.search(r'>\s*(?!/dev/null|&)', re.sub(_g('QUOTED_RX'), 'x', x)) and not any(_PRIV_SHELL.search(_first(y)) for y in st[i + 1:]):
+                if (re.match(r'(?:timeout\s+\S+\s+)?(?:[ef]?grep|rg|select-string|sls)\s', x, re.I) or any(run_matches(x, *_GIT_SEARCH, re.I))) and not re.search(r'\$\(|`|<\(', x) and not re.search(r'>\s*(?!/dev/null|&)', re.sub(_g('QUOTED_RX'), 'x', x)) and not any(_PRIV_SHELL.search(_first(y)) for y in st[i + 1:]):
                     left = left.replace(x, ' ')
         if m := _CL_UNDO.search(left):
             return m.group(0)[:80]

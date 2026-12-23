@@ -153,7 +153,7 @@ def _flagged(last, v):
 
 def _parent(key, val, yaml=True):
     """The key whose children the next lines hold ('' none): no value, an anchor or tag alone, a { or [ left open."""
-    if not val or yaml and re.fullmatch(r'(?:[&!]\S*\s*)+', val):
+    if not val or yaml and re.fullmatch(r'[&!]\S*(?:\s+[&!]\S*)*\s*', val):
         return key
     is_open = yaml and sum(map(val.count, '{[')) > sum(map(val.count, '}]'))
     return ('secret' if KEY.search(val) else key) if is_open else ''
