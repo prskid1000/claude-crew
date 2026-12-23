@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-284 helpers · L287-341 deploy · L344-463 run · L466-564 restart · L567-589 moved"""
+Sections: L20-282 helpers · L285-335 deploy · L338-442 run · L445-543 restart · L546-568 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
