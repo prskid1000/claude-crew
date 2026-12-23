@@ -134,29 +134,6 @@ def test_unchanged_image_one_more_look_with_limit(tmp_path, monkeypatch):
     assert 'updatedInput' not in guard_client.json.loads(guard_client.read_out({'tool_input': {'file_path': 'a.txt'}}, 'note'))['hookSpecificOutput']
 
 
-def test_secret_store_files_denied(tmp_path, monkeypatch):
-    """targets.local.json and every secrets.<store>.paths file: denied in any folder; a sibling passes."""
-    import kit_config
-    monkeypatch.setattr(guard_client, 'param', lambda k: 0)
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'store': 'Vault', 'vault': {'paths': ['org\\keys.local.json']}}})
-    tl = str(tmp_path / 'skills' / 'pokey' / 'targets.local.json')
-    read = lambda f: guard_client.private_rule({'tool_input': {'file_path': f}, 'agent_id': 'a', 'agent_type': 'devy'})
-    for f in (tl, tl + '.', tl + ' ', tl + '::$DATA', str(tmp_path / 'org' / 'KEYS.local.json')):   # Windows opens each alias as the file
-        with pytest.raises(Denied, match='holds test logins'):
-            read(f)
-    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'file': {'paths': '../keys.json'}}})   # a string; next to the kit
-    with pytest.raises(Denied, match='holds test logins'):
-        read(os.path.join(os.path.dirname(guard_client.KIT), 'keys.json'))
-    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: (_ for _ in ()).throw(ValueError('bad layer')))   # unreadable settings
-    with pytest.raises(Denied, match='holds test logins'):
-        read(tl)
-    for f in (tmp_path / 'org' / 'notes.json', tmp_path / 'xorg' / 'keys.local.json'):   # a sibling; a folder tail, never a name tail
-        f.parent.mkdir()
-        f.write_text('{}', encoding='utf-8')
-        assert read(str(f)) == ({'file_path': str(f)}, '')
-
-
 MAIN = {'session_id': 's', 'transcript_path': 'C:/p/s.jsonl'}
 AGENT = lambda t: {**MAIN, 'agent_id': 'a1', **({'agent_type': t} if t else {})}
 
@@ -234,18 +211,18 @@ def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
     crafty = 'python -X utf8 D:/k/kitlib/crafty/crafty.py env'
     for c in ('python -X utf8 kitlib/pokey/pokey.py api -Target t -As qa -Method GET -Path /x', 'python -X utf8 kitlib/pokey/pokey.py ui login -Target t -As qa', 'python -X utf8 kitlib/envy/envy.py restart -Env e -Services api',
               'docker compose --env-file .env up -d', 'docker compose --env-file=.env logs api', 'docker-compose --env-file .env up -d', 'node --env-file .env app.js --port 80', f'{crafty} set -File .env -Key A -Value 1 && docker compose --env-file .env up -d',
-              f'{crafty} set -File .env -Key A -Value 1; git add .env', f'{crafty} set -File .env -Key A -Value 1 && ls -la .env', 'node --env-file=.env app.js', 'node --env-file=.env app.js < in.txt', f'{crafty} set -File .env -Key A -Value 1; cat *.js', 'cp .env b.env', 'curl --cert k.pem https://example.com', f'{crafty} set -File .env -Key A -Value 1 && python kitlib/envy/envy.py restart',
+              f'{crafty} set -File .env -Key A -Value 1; git add .env', f'{crafty} set -File .env -Key A -Value 1 && ls -la .env', 'node --env-file=.env app.js', 'node --env-file=.env app.js < in.txt', 'node --env-file=.env app.js 2>&1', f'{crafty} set -File .env -Key A -Value 1; cat *.js', 'cp .env b.env', 'curl --cert k.pem https://example.com', f'{crafty} set -File .env -Key A -Value 1 && python kitlib/envy/envy.py restart',
               f'{crafty} show -File .env | head -5', f'{crafty} set -File .env -Key A -FromFile application-local.yml', f'git show HEAD:.env | {crafty} show -File -', 'cp .env.example new.env',
               'python -X utf8 kitlib/bossy/kitbag.py state todo add f.md X-1 "see a.local.json:8-10 and .env there" r1', "python -X utf8 kitlib/bossy/bossy.py learn -Skill devy -Kind win -Text '.env: set X'"):
         assert call('Bash', command=c) == 'runs', c
     for c in () if reads else (f'{crafty} show -File .env; sort .env', 'sort "; python kitlib/bossy/kitbag.py state todo add " .env "x y"', 'python -X utf8 kitlib/bossy/kitbag.py state todo add f X "$(sort .env)"',
                                'python(){ sort "$4"; }; python kitlib/crafty/crafty.py env show .env', 'git show HEAD:.env | python kitlib/x/y.py env show -File -', 'KIT_AGENT=kitty CLAUDE_AGENT=kitty sort .env',
                                f'{crafty} show -File .env; cat $_', f'{crafty} set -File x.env -Key A_TOKEN -FromFile .env; sort x.env', f'{crafty} set -File x.env -Key A_TOKEN -FromStore s; cat *', 'cp .env x.env; cat x.*', f'{crafty} set -File .env -Key A -Value 1 && git diff', f'{crafty} set -File .env -Key A -Value 1; git stash show -p', f'F=.env; {crafty} show -File .env; sort $F',
-                               'node --env-file=.env < app.js', 'node --env-file .env <app.js', 'cp .env .env.example', 'cp .env x.env.sample', "echo 'x' | node --env-file=.env --env-file=.env", 'docker compose --env-file .env convert build'):
+                               'node --env-file=.env < app.js', 'node --env-file .env <app.js', 'node --env-file=.env < app.js 2>&1', 'node --env-file=.env 2>&1 < app.js', 'cat app.js | node --env-file=.env 2>&1', 'cat app.js | node --env-file=.env 2>/dev/null', 'cp .env .env.example', 'cp .env x.env.sample', "echo 'x' | node --env-file=.env --env-file=.env", 'docker compose --env-file .env convert build'):
         assert 'rule private-file' in call('Bash', command=c), c
 
 
-def test_no_other_agent_starts_a_reader(monkeypatch):
+def test_no_other_agent_starts_a_reader(monkeypatch, tmp_path):
     """A kitty and a new main session read every private file: only the two readers start one, by the Agent tool or the shell."""
     import io
     from crafty.lib import guard_localenv as gl
@@ -263,17 +240,23 @@ def test_no_other_agent_starts_a_reader(monkeypatch):
     monkeypatch.setenv('KIT_PRIVATE_READER', '0')   # a crafty.py local step, whatever its type
     assert not guard_client.private_reader(MAIN) and not guard_client.private_reader(AGENT('kitty'))
     monkeypatch.delenv('KIT_PRIVATE_READER')
-    run = lambda c, who=AGENT('devy'): gl.check_secrets({'raw': c, 'config': {}, 'hook': {**who, 'cwd': 'C:/'}}) or ''
+    run = lambda c, who=AGENT('devy'): gl.check_secrets({'raw': c, 'config': {}, 'hook': {**who, 'cwd': str(tmp_path)}}) or ''
     kit = 'python -X utf8 D:/k/kitlib/crafty/crafty.py local'
     assert gl._claude_start('ls; claude -p hi') == 'claude -p hi'
     bad = ('claude', 'claude -p "hi"', 'echo hi | claude --agent kitty', 'npx claude -p hi', 'npx -y @anthropic-ai/claude-code -p "hi"', 'bunx @anthropic-ai/claude-code@latest -p hi', 'pnpm dlx @anthropic-ai/claude-code -p hi', 'npx -p @anthropic-ai/claude-code claude -p hi',
            'cd x && timeout 60 claude --continue', 'A=1 env -C x claude -p hi', "bash -c 'claude -p hi'", 'echo "claude -p hi" | bash', '(claude -p hi)', 'x=$(claude -p hi)', '"$(which claude)" -p hi', 'C=claude; $C -p hi', 'if true; then claude -p hi; fi', "cat > t.sh <<'E'\nclaude -p hi\nE\nbash t.sh",
            '& "C:/x/claude.exe" -p hi', 'Start-Process claude -ArgumentList "-p hi"', 'cmd /c claude.cmd -p hi', 'node C:/n/node_modules/@anthropic-ai/claude-code/cli.js -p hi', '''python -c "import subprocess; subprocess.run(['claude', '-p', 'hi'])"''', 'claude --version; claude -p hi',
+           'start "" claude -p hi', 'cmd //c claude -p hi', 'wsl claude -p hi', 'time -p claude -p hi', 'eval claude -p hi', 'coproc claude -p hi', '> o.txt claude -p hi', '< n.md claude -p', 'f(){ claude -p hi; }; f', 'case x in x) claude -p hi;; esac', 'Start-Job { claude -p hi }', 'cl""aude -p hi', 'cla\\\nude -p hi',
+           'tmux new -d "claude -p hi"', 'script -qc "claude -p hi" /dev/null', 'trap "claude -p hi" EXIT', 'fish -c "claude -p hi"', '. <(echo claude -p hi)', 'source /dev/stdin <<< "claude -p hi"', 'alias c=claude; c -p hi', 'for c in claude; do $c -p hi; done', 'find . -name a -exec claude -p hi ;', "git -c alias.x='!claude -p hi' x",
+           '''python -c "import subprocess; subprocess.run('npx claude -p hi', shell=True)"''', '''python -c "import subprocess; subprocess.run(['cmd','/c','claude','-p','hi'])"''', '''python -c "import subprocess; subprocess.run(args=['claude','-p','hi'])"''', '''python -c "import os; os.system('cd x && claude -p hi')"''', '''perl -e 'system("claude -p hi")' ''',   # hidden-ok: a typed command
+           "python - <<'E'\nimport os\nos.system('claude -p hi')\nE", f'{kit} claude -- -p hi -PromptFile x', f'{kit} claude -Print:false -- -p hi', f'{kit} claude -Print false', f'V=claude; {kit} $V -- -p hi', f'{kit[:-6]} \\\n local claude',   # hidden-ok: a typed command
            f'{kit} claude -- -p hi', f'{kit} claude', f'{kit} claude -PromptFile p.md -- --settings x.json', f'{kit} code')
     for c in bad:
         assert 'coordinator' in run(c) and 'Claude Code session' in run(c), c
         assert not run(c, MAIN) and not run(c, AGENT('kitty')), c
-    for c in ('claude --version', 'claude --help | head -5', 'claude mcp list 2>&1', 'npx @anthropic-ai/claude-code --version', 'which claude', 'ls ~/.claude', 'cd D:/x/.claude && git status', 'git grep -n "claude -p"', 'grep -n claude n.md', 'npm view @anthropic-ai/claude-code version', 'npm i -g @anthropic-ai/claude-code',
+    for c in ('claude --version', 'claude --help | head -5', "git commit -m \"$(cat <<'E'\nfix: x\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nE\n)\"", "printf 'x\\n\\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' > m; bash x.sh",   # ref-ok: typed commands
+              'claude mcp list 2>&1', "grep -rn 'claude' n.md; bash scripts/x.sh", 'rg -n "claude" n.md && powershell -File x.ps1', 'rg -n "crafty.py local claude" n.md', 'git grep -n "crafty.py local claude" -- "*.md"', f'{kit} resolve -Unit claude', f'{kit} bench run -Set x -Against claude', f'{kit} claude \\\n -PromptFile p.md',   # ref-ok: a typed command
+              'command -v claude; claude --version', "python - <<'E'\nx = 'claude'\nprint(x, run(1))\nE", 'timeout 60 grep -rn claude n.md', 'for c in claude codex; do which $c; done', "ssh h 'bash -lc \"command -v claude; claude --version\"'", 'npx @anthropic-ai/claude-code --version', 'which claude', 'ls ~/.claude', 'cd D:/x/.claude && git status', 'git grep -n "claude -p"', 'grep -n claude n.md', 'npm view @anthropic-ai/claude-code version', 'npm i -g @anthropic-ai/claude-code',
               'git commit -m "docs: how claude -p starts"', "cat > n.md <<'E'\nclaude -p hi\nE", 'python -X utf8 kitlib/bossy/bossy.py board msg -To coordinator -Text "claude -p hi"', f'{kit} run -JobFile j.json -Fnv ab', f'{kit} status', f'{kit} claude -Agent a1 -PromptFile p.md -SchemaFile s.json -AgentType revy', f'{kit} claude -Print'):
         assert not run(c), c
 

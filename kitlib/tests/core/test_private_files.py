@@ -59,7 +59,7 @@ def test_views_show_keys_and_plain_values_only():
     for text, leaf in (('DB_PW=hunter\nWIFI_PSK=hunter\nSEED=hunter\nAUTH_CODE=hunter\nMNEMONIC="witch hunter"\nDB_CREDS=hunter\nA_TOKEN=x1Yz # was hunter\n', '.env'), ('[passwords]\ndb = "hunter"\n', 'secrets.toml'), ('- name: API_TOKEN\n  value: hunter\n', ''),
                        ('passwords:\n  db: hunter\n', ''), ('items:\n  - kind: Secret\n    data:\n      db: hunter\n', 'x.yml'), ('{"args": ["--password", "hunter"]}', 'credentials.json'), ('tokens:  # per env\n  db: hunter\n', ''), ('tokens: &p\n  db: hunter\n', 'secrets.yml'), ('[tokens] # x\ndb = "hunter"\n', 'secrets.toml'), ('[secrets/prod]\ndb = hunter\n', 'secrets.ini'),
                        ('args:\n  - --api-token\n  - hunter\n', 'x.yml'), ('DBPW=hunter\n# old psk hunter\n', '.env'), ('dbPw: hunter\njwtKey: hunter\n', 'x.yml'), ('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa'),
-                       ('OPTS=--password hunter\nB=mysql -u root -p hunter\n', '.env'), ('args:\n  - --password hunter\n  - -p\n  - hunter\n', 'x.yml'), ('{"a": "x --password hunter", "args": ["-p", "hunter"]}', 'credentials.json'),   # a word after a flag
+                       ('OPTS=--password hunter\nB=mysql -u root -p hunter\n', '.env'), ('A=--spring.datasource.password hunter\nB=x,--password hunter\nC=mysql -u root -phunter\n', '.env'), ('{"args": ["--db.password", "hunter"]}', 'credentials.json'), ('args:\n  - --password hunter\n  - -p\n  - hunter\n', 'x.yml'), ('{"a": "x --password hunter", "args": ["-p", "hunter"]}', 'credentials.json'),   # a word after a flag
                        ('password: &p |\n  user: hunter\n', 'x.yml'), ('tokens: !t &p\n  db: hunter\n', 'x.yml'), ('tokens: {\n  db: hunter\n}\n', 'x.yml'), ('a: { tokens: {\n    db: hunter }}\n', 'x.yml')):
         assert 'hunter' not in pf.view(text, leaf), text
     assert pf.view('OPTS=--port 80 -p 8080\n', '.env') == 'OPTS=--port 80 -p 8080' and '"D:/x"' in pf.view('{"args": ["-p", "D:/x"]}', 'credentials.json') and pf.view('a: {\n  b: ok\n', 'x.yml').endswith('b: ok')
@@ -133,6 +133,43 @@ def test_what_one_line_cannot_set_is_refused(text, key):
         pf.with_key(text, 'x.yml', key, 'new')
 
 
+def test_secret_store_files_denied(tmp_path, monkeypatch):
+    """targets.local.json and every secrets.<store>.paths file: denied in any folder; a sibling passes."""
+    import kit_config
+    from crafty import guard_client
+
+    class Denied(Exception):
+        pass
+    monkeypatch.setattr(guard_client, 'param', lambda k: 0)
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'store': 'Vault', 'vault': {'paths': ['org\\keys.local.json']}}})
+    tl = str(tmp_path / 'skills' / 'pokey' / 'targets.local.json')
+    read = lambda f: guard_client.private_rule({'tool_input': {'file_path': f}, 'agent_id': 'a', 'agent_type': 'devy'})
+    for f in (tl, tl + '.', tl + ' ', tl + '::$DATA', str(tmp_path / 'org' / 'KEYS.local.json')):   # Windows opens each alias as the file
+        with pytest.raises(Denied, match='holds test logins'):
+            read(f)
+    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: {'secrets': {'file': {'paths': '../keys.json'}}})   # a string; next to the kit
+    with pytest.raises(Denied, match='holds test logins'):
+        read(os.path.join(os.path.dirname(guard_client.KIT), 'keys.json'))
+    monkeypatch.setattr(kit_config, 'kit_config', lambda kit: (_ for _ in ()).throw(ValueError('bad layer')))   # unreadable settings
+    with pytest.raises(Denied, match='holds test logins'):
+        read(tl)
+    for f in (tmp_path / 'org' / 'notes.json', tmp_path / 'xorg' / 'keys.local.json'):   # a sibling; a folder tail, never a name tail
+        f.parent.mkdir()
+        f.write_text('{}', encoding='utf-8')
+        assert read(str(f)) == ({'file_path': str(f)}, '')
+
+
+def test_a_guard_crash_line_masks_a_bare_token(monkeypatch):
+    from crafty import guard_client
+    said, token = [], 'gh' + 'p_' + 'a1B2' * 6
+    monkeypatch.setattr(guard_client, '_dying', False)
+    monkeypatch.setattr(guard_client, 'log_line', lambda rec: said.append(str(rec)))
+    monkeypatch.setattr(guard_client, '_exit', lambda code, out='', err='': said.append(err))
+    guard_client.crashed(1, f'boom {token}')
+    assert len(said) >= 2 and all('[redacted]' in x and token not in x for x in said[:2])
+
+
 @pytest.mark.real
 def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
     import subprocess
@@ -167,10 +204,10 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
     at = lambda d, c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix()}})
     R, none = top.as_posix(), tmp_path / 'far'
     for d, c in ((none, f'git -C {R} grep API_KEY conf'), (none, f'ls; cd {R}; git grep API_KEY conf'), (none, f'git -C {R} grep API_KEY HEAD conf'), (none, f'git -C {R} grep API_KEY HEAD -- conf'), (none, f'git --git-dir={R}/.git --work-tree={R} grep API_KEY'),
-                 *((top / 'plain', f'{x} ..; git grep API_KEY') for x in ('cd', 'Set-Location', 'chdir', 'sl', 'Push-Location', 'pushd')), (top / 'plain', 'env --chdir=.. git grep API_KEY'), (none, 'cd "$NOT_KNOWN"; git grep API_KEY'), (none, 'git -C "$NOT_KNOWN" grep API_KEY'), (none, 'git clone -q x new; cd new; git grep API_KEY'),
+                 *((top / 'plain', f'{x} ..; git grep API_KEY') for x in ('cd', 'Set-Location', 'chdir', 'sl', 'Push-Location', 'pushd')), (top / 'plain', 'env --chdir=.. git grep API_KEY'), (top / 'plain', 'Set-Location -Path:..; git grep API_KEY'), (top / 'plain', 'cd..; git grep API_KEY'), (top / 'plain', 'cd "$(git rev-parse --show-toplevel)"; git grep API_KEY'), (top, 'git "grep" API_KEY'), (top / 'plain', "git -C .. 'grep' API_KEY"), (top, 'git -c alias.g=grep g API_KEY'), (top / 'plain', '''bash -c "cd .. && bash -c 'git grep API_KEY'"'''), (none, 'cd "$NOT_KNOWN"; git grep API_KEY'), (none, 'git -C "$NOT_KNOWN" grep API_KEY'), (none, 'git clone -q x new; cd new; git grep API_KEY'),
                  (top, 'git grep zz_pw HEAD'), (many, 'git grep API_KEY')):
         assert 'rule private-file' in (at(d, c) or ''), c
-    for d, c in ((top, 'git grep tap'), (top, 'git grep tap HEAD'), (none, f'git -C {R} grep tap HEAD'), (top, 'ls sub2; git -C sub grep API_KEY'), (top, 'git grep API_KEY HEAD -- sub'), (none, f'git -C {R} grep API_KEY sub'), (none, 'cd "$NOT_KNOWN"; git grep API_KEY -- "*.py"')):
+    for d, c in ((top, 'git grep tap'), (top, 'git grep tap HEAD'), (top / 'plain', 'cd "$(git rev-parse --show-toplevel)" && git grep zz_none'), (top, 'mkdir -p new_out; cd new_out; git grep zz_none'), (top, 'git log --grep=grep --oneline'), (top, 'git -c alias.s=status s'), (none, f'git -C {R} grep tap HEAD'), (top, 'ls sub2; git -C sub grep API_KEY'), (top, 'git grep API_KEY HEAD -- sub'), (none, f'git -C {R} grep API_KEY sub'), (none, 'cd "$NOT_KNOWN"; git grep API_KEY -- "*.py"')):
         assert not at(d, c), c
     there = lambda p, b: p if ':' in p else f'{b}/{p}'
     folders, unknown = gl._cd_folders('cd sub; cd ..; cd $X', R, R, there, [99])
