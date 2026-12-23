@@ -14,7 +14,7 @@ from bossy.lib import util
 from bossy.lib.util import fparam, param, parse_at, read_json_files
 from bossy.lib.budget import budget, instr_cap
 from bossy.lib.usage import (
-    _day, _dump, _f, _fz, _git, _i, _keep_cut, _l, _live_since, _mtime, _num, _read_chunk, compact_num, get_usage, read_usage_result,
+    _day, _f, _fz, _git, _i, _keep_cut, _l, _live_since, _mtime, _num, _read_chunk, compact_num, get_usage, read_usage_result,
 )
 
 
@@ -413,7 +413,7 @@ def instr_live(file, cache=''):
     update_context_file(file, rec, left)
     if cache:
         with contextlib.suppress(Exception):
-            jsonio.write_atomic(cache, _dump(rec))
+            jsonio.write_atomic(cache, jsonio.compact(rec))
     return int(max(0.0, _f(rec['cx']['live'][0]) - _f(rec['cx']['s0'])) + instr_cap(0)['start'])
 
 
@@ -437,7 +437,7 @@ def set_ctx_check(key, decision, reason, board_file=''):
         return f"board check: no CONTEXT-CHECK asked for '{key}' (-Ctx: the key its line prints)"
     ck = {'decision': decision, 'reason': reason, 'at': _stamp(), 'ctx': _i(rec.get('asked'))}
     rec['check'] = ck
-    jsonio.write_atomic(cf, _dump(rec))
+    jsonio.write_atomic(cf, jsonio.compact(rec))
     if board_file and osp.exists(board_file):
         util.update_entry(board_file, lambda x: dict(x, ctxCheck=ck))
     log.write_log('calls', 'context-check', {'key': key, 'decision': decision, 'reason': reason, 'ctx': _i(rec.get('asked'))})
@@ -621,7 +621,7 @@ def usage(*, context: bool = False, agent='', run='', type_='', since='7d', json
                 o['carried'][CTX_CATS[i][1]] = _i(_l(c.get('car'))[i])
                 o['added'][CTX_CATS[i][1]] = _i(_l(c.get('add'))[i])
             out.append(o)
-        print(_dump(out))
+        print(jsonio.compact(out))
         return 0
     cs = cut.strftime('%m-%d %H:%M')
     if not ss:
@@ -849,7 +849,7 @@ def add_context_norm_obs(ended):
         for k in [k for k in seen if str(seen[k]) < cut]:
             del seen[k]
         with contextlib.suppress(Exception):
-            jsonio.write_atomic(sf, _dump(seen))
+            jsonio.write_atomic(sf, jsonio.compact(seen))
 
 
 def add_context_flag_obs(s):
