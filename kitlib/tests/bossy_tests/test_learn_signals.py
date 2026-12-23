@@ -13,8 +13,11 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, c
     assert learn.learn(skill='kitty', fixed='slot lapsed', ref='abc123') == 0
     assert learn.learn(skill='kitty', fixed='slot lapsed', ref='abc123') == 1   # already fixed: nothing open holds it
     sig = learn._signals(f)
-    left = outcomes.unfixed_signals([s for s in sig if s.get('kind') != 'retired'], sig)
-    assert [s['text'] for s in left] == ['wt lease crashed on a new branch'], left
+    new = [s for s in sig if s.get('kind') != 'retired']
+    assert [v for v in outcomes.settled_signals(new, sig).values()] == [('land slot lapsed while waiting', 'fixed abc123')]   # fixed later: no judge needed
+    td = learn.paths.kit_path('agents', create=True) + '/kitty'
+    learn.jsonio.write_atomic(td + '/kit-x.md', '# Kit to-do\n\n- [ ] x-p1 · wt lease crashed on a new branch · g-0000000a\n')
+    assert ('wt lease crashed on a new branch', 'to-do x-p1') in outcomes.settled_signals(new, sig).values()   # an open to-do item alike
     assert outcomes.regressions([s for s in sig if s.get('kind') != 'retired'], sig) == []   # its own pre-fix signal is no regression
     learn.learn(skill='kitty', kind='friction', text='land slot lapsed while waiting again')
     sig = learn._signals(f)
@@ -30,7 +33,7 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, c
     assert '10 failed step(s)' in outcomes.retro_due(runs=st(10))
 
 
-def test_ledger_groups_judged_fixed_and_reopened(kit_env):
+def test_ledger_groups_judged_fixed_and_reopened(kit_env, monkeypatch):
     """Differently worded signals naming one path (a step's deviation too) form one group; the ledger keeps it open
     until learny done -Judged names it, learn -Fixed <g-id> fixes it, a later hit reopens it."""
     from bossy.lib import learn, outcomes
@@ -46,18 +49,33 @@ def test_ledger_groups_judged_fixed_and_reopened(kit_env):
     assert {r['status'] for r in rows.values()} == {'open'} and a == outcomes.ledger_id('signal', 'skills/tool/tool.py')
     rj = learn.paths.kit_path('retros', create=True) + '/r-1.json'
     learn.jsonio.write_atomic(rj, f'{{"proposed": [{{"proposal": "fix the path [{a}]", "edit": "e"}}], "rejected": []}}')
-    assert outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=f'{rj},{rj[:-5]}-bossy.json', prep_run='r-1') == 0   # an area judge's file missing
-    assert outcomes.ledger_read()[a]['verdict'] == 'fix' and outcomes.ledger_read()[b]['status'] == 'open'   # unjudged: stays open
-    since = outcomes.retro_since()   # an area report missing alone stamps: its groups stay open in the ledger
-    assert since > outcomes.MIN and outcomes.run_learny('done', at='2026-12-06T10:00Z', judged=f'{rj[:-5]}-gone.json,{rj}') == 0
-    assert outcomes.retro_since() == since   # the kit judge's report missing: no stamp, its lines come back
+    assert outcomes.run_learny('done', at='2026-12-06T10:00Z', judged=f'{rj[:-5]}-gone.json') == 1 and outcomes.retro_since() == outcomes.MIN   # no report: no stamp, its lines come back
+    from bossy.lib import learny
+    qf = learn.paths.kit_path('retros') + '/q.md'
+    learn.jsonio.write_atomic(qf, f'# h\n- [{a}] 5x tool\n- [{b}] 1x x\n')
+    learny.part_write('r-1', 'prep', qf)
+    done = lambda: outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=rj, prep_run='r-1')
+    assert done() == 1 and outcomes.retro_since() == outcomes.MIN   # a queue group without a verdict: listed, no stamp
+    assert outcomes.ledger_read()[a]['verdict'] == 'fix' and outcomes.ledger_read()[b]['status'] == 'open' and any('r-1-p1' in x for x in learny.open_todos())   # a fix verdict opens its to-do item
     q, dropped = outcomes.route_queue(['# h', '', '## S (2)', f'- [{a}] judged', f'- [{b}] open', '', '## T (1)', f'- [{a}] again'], outcomes.ledger_read())
     assert (q, dropped) == (['# h', '', '## S (2)', f'- [{b}] open'], 2)   # a judged group is not queued again; an emptied section drops
-    learn.jsonio.write_atomic(f'{rj[:-5]}-bossy.json', f'{{"rejected": [{{"signal": "[{b}]", "why": "w"}}]}}')
-    assert outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=f'{rj},{rj[:-5]}-bossy.json') == 0 and outcomes.ledger_read()[b]['verdict'] == 'reject'
-    assert outcomes.retro_since() > outcomes.MIN   # every report there: stamped
+    j = learn.jsonio.read_json(rj)
+    learn.jsonio.write_atomic(rj, learn.json.dumps(dict(j, rest='no repeat')))
+    assert done() == 1   # rest covers single signals only, never a guard deny
+    learn.jsonio.write_atomic(rj, learn.json.dumps(dict(j, rejected=[{'signal': f'[{b}]', 'why': 'w'}])))
+    assert done() == 0 and outcomes.ledger_read()[b]['verdict'] == 'reject' and outcomes.retro_since() > outcomes.MIN
+    soon = outcomes.util.now() + outcomes.datetime.timedelta(minutes=1)
+    hit = lambda i, n: outcomes.ledger_merge([dict(it[i], n=n)], soon, True)[it[i]['id']]['status']
+    assert (hit(1, 1), hit(1, 2), hit(0, 50)) == ('judged', 'open', 'judged')   # rejected: open again once its hits double; a fix: not while its to-do item is open
     assert learn.learn(fixed=a, ref='abc123') == 0 and outcomes.ledger_read()[a]['status'] == 'fixed' and learn.learn(fixed='g-00000000', ref='x') == 1
-    assert outcomes.run_learny('done', at='2026-12-05T10:00Z', judged=rj) == 0 and outcomes.ledger_read()[a]['ref'] == 'fixed abc123'   # Close after Land keeps a shipped fix
+    assert done() == 0 and outcomes.ledger_read()[a]['ref'] == 'fixed abc123'   # done again after the landing keeps a shipped fix
     later = outcomes.util.now() + outcomes.datetime.timedelta(minutes=1)
     assert outcomes.ledger_merge([dict(it[0], at='2026-12-05T11:00:00Z')], later)[a]['status'] == 'fixed'   # a hit from before the fix: no regression
     assert outcomes.ledger_merge(it[:1], later)[a]['again'] == 'fixed abc123'   # hit after its fix: open again
+    # closed by script: a single win, a group its lesson covers (the note bumped); a friction stays; the queue lists what hurt first
+    monkeypatch.setattr(learny.notes, 'bump', lambda nid: 5)
+    g = lambda k, kinds, lesson=None, at='': {'src': 'signal', 'key': k, 'sig': k, 'n': 1, 'kinds': kinds, 'lesson': lesson, 'at': at}
+    new = [g('w1', 'win'), g('l1', 'friction', '[my-note] do x'), g('f1', 'friction', at='2'), g('f2', 'failure', at='3')]
+    rows = outcomes.ledger_merge(new, soon)
+    assert learny.close_known({x['id']: x for x in new}, rows) == 2 and [rows[x['id']].get('ref') for x in new] == ['a single win', 'note my-note', None, None]
+    assert [x['key'] for x in learny.single_order(new)] == ['f2', 'f1', 'l1', 'w1']

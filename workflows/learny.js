@@ -1,17 +1,16 @@
 export const meta = {
  name: 'learny',
- description: 'Kit retro: digest of signals, outcomes, guard blocks and faults; kitty judges per kit area; fixes land through revy and the land train',
+ description: 'Kit retro: digest of signals, outcomes, guard blocks and faults; one kitty judges and fixes, one revy reviews, one landing through the train',
  whenToUse: 'A /buildy or /testy finished (any outcome), the session-start nudge says signals piled up, or the owner asks for a kit retrospective',
  phases: [
-  { title: 'Ingest', detail: 'one STEP: launch record + bossy.py learny prep: ingest + checks (no LLM work)' },
-  { title: 'Route', detail: 'one STEP: bossy.py learny route: the owner ask, SCRIPT-FAULTS, judge queues per area; books the kitties' },
-  { title: 'Judge', detail: 'a read-only kitty per queue (kit areas with learny.areaMin groups, then the rest), in parallel' },
-  { title: 'Land', detail: 'a kitty kind fix per area with fix verdicts (the kit one also folds notes) commits, a revy step reviews it, a ship step lands it through the land train; none without' },
-  { title: 'Close', detail: 'one STEP: bossy.py learny done -Judged (no kit judge report: the last retro stamp stays)' },
+  { title: 'Ingest', detail: 'one STEP: launch record + bossy.py learny prep: digest, script-closed groups, the judge queue, the owner ask (no LLM work)' },
+  { title: 'Judge', detail: 'one kitty: a verdict per queue line, then the fixes that fit one review, on one branch; the rest are kit to-do items' },
+  { title: 'Review', detail: 'one revy on that branch; none without a commit' },
+  { title: 'Ship', detail: 'one kitty: the findings fixed, then bossy.py learny ship: picked tests, land board, marks' },
  ],
 }
 
-// Sections: L15-132 shared · L133-143 args · L144-173 ingest · L175-185 route · L187-240 judge · L242-276 land · L278-291 close
+// Sections: L14-131 shared · L132-142 args · L143-173 ingest · L175-221 judge · L223-232 review · L234-249 ship
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -141,50 +140,39 @@ const A = argsOf('pass an object with the keys above (or none)')
 const badArgs = Object.keys(A).filter((k) => !['kitDir', 'runtimeDir', 'mandate', 'model'].includes(k))   // refused, never dropped
 if (badArgs.length) throw new Error(`learny.js args refused: unknown ${badArgs.join(', ')}`)
 const { kit: C, paths: PATHS } = kitPaths(A.kitDir, A.runtimeDir)
-// ---- ingest: the launch record (a resume needs the args byte-exact) + the script step (ingest + checks)
+// ---- ingest: the launch record (a resume needs the args byte-exact) + the script step (digest, closed groups, judge queue)
 const AJ = JSON.stringify(A), AF = `${rp('launches')}/args-learny.json`
-const STEP = { type: 'object', properties: { ok: { type: 'boolean' }, record: { type: 'string' }, prep: { type: 'string' }, run: { type: 'string' }, route: { type: 'string' } }, required: ['ok', 'record', 'prep', 'run'] }
+const STEP = { type: 'object', properties: { ok: { type: 'boolean' }, record: { type: 'string' }, prep: { type: 'string' }, run: { type: 'string' } }, required: ['ok', 'record', 'prep', 'run'] }
 // stage -> tier (TIERS, MODELS: the shared section); args.model: every step on it
 const MT = { step: TF, stepRetry: TB, judge: TB }, PIN = A.model ? { models: { step: A.model, stepRetry: A.model, judge: A.model } } : {}
 takeCommon({}, PIN)
 const agentOn = async (p, o) => { const lr = await onLocal(p, o); return lr && typeof lr === 'object' ? lr : agent(lr ? `${lr}\n${p}` : p, o) }
+const none = (report, x = {}) => ({ applied: [], proposedForApproval: [], rejected: [], report, ...x })
 phase('Ingest')
-let P = null, RUN = 'learny', RO = ''   // N3 run id from the prep step (an old tidy-<n> run resumes as is); RO: its route line
+let P = null, RUN = 'learny'   // N3 run id from the prep step (an old tidy-<n> run resumes as is)
 for (const [label, model] of [['prep', MODELS.step], ['prep-retry', MODELS.stepRetry]]) {
  const r = await agent(`STEP: record this workflow's launch args, then run the script step. Do exactly this, nothing else:${PATHS}
 1. Write the line between the markers to ${AF} with the Write tool, byte for byte (one line of JSON; no markers, nothing added):
 <<<ARGS
 ${AJ}
 ARGS>>>
-2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script learny.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${MODELS.step}:2,kitty/:1,revy/:1'
- (MISMATCH = the file differs: write it again once, re-run. LIVE = stop, skip steps 3-4.) record = its full output.
+2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name learny prints. Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script learny.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Canon ${fnv(canon(A).sort().join('\n'))} -Plan 'step/${MODELS.step}:1,kitty/:2,revy/:1'
+ (MISMATCH = the file differs: write it again once, re-run. LIVE = stop, skip step 3.) record = its full output.
 3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
  prep = its last output line (one line of JSON), verbatim.
-4. Only when step 3 printed the JSON line, run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py learny route -Run '<run>' -Json
- route = its JSON line, verbatim (failed: route = "").
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Ingest', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
  const lv = /^LIVE .*/m.exec(String((r && r.record) || ''))   // launch -Self: the live clone lags (or a pull changed workflows/): relaunch
- if (lv) return { applied: [], proposedForApproval: [], rejected: [], report: lv[0] }
- try { P = JSON.parse((r && r.prep) || ''); RO = String(r.route || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; takeCommon(jl('CONFIG', r.record) || {}, PIN); break } catch (e) { P = null }
+ if (lv) return none(lv[0])
+ try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; takeCommon(jl('CONFIG', r.record) || {}, PIN); break } catch (e) { P = null }
 }
-if (!P) return { applied: [], proposedForApproval: [], rejected: [], report: 'learny prep failed twice: run bossy.py learny prep by hand' }
-log(`learny prep: ${P.work} item(s), ${P.groups} group(s) of 2+, ledger ${P.ledger || '-'}, ${P.sec} s: ${(P.steps || []).join(', ')}${P.behind ? `; live clone ${P.behind}` : ''}`)
+if (!P) return none('learny prep failed twice: run bossy.py learny prep by hand')
+const AD = P.adopt, FIX = stepOn('steps.learn.kitFix', null, 'on'), FOLD = stepOn('steps.learn.notesFold', null, 'on') && (P.pending || 0) > 0
+log(`learny prep: ${P.lines} line(s) to judge; closed by script: ${P.settled} signal(s), ${P.dropped} group(s); ${P.faults || 0} fault step(s) to SCRIPT-FAULTS; ledger ${P.ledger}, ${P.sec} s${AD ? `; goes on with ${AD.branch} of ${AD.run}` : ''}${P.ask ? `; ${P.ask}` : ''}${(P.failed || []).length ? `; FAILED ${P.failed.join(', ')}` : ''}${P.behind ? `; live clone ${P.behind}` : ''}`)
 const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script-ranked (kitbag.py parity next); a parity kitty closes them
+if (!P.lines && !AD && !(FOLD && P.fold)) return none(P.digest, { proposedForApproval: PN, stamped: P.stamped })
 
-// ---- route: the one batched owner ask, SCRIPT-FAULTS, judge queues per kit area (ranked), kitties booked; runs on a no-news prep too (the ask)
-phase('Route')
-const line1 = (s) => { try { const j = JSON.parse(unwrap(s).split('\n').filter((l) => l.startsWith('{')).pop()); return j && typeof j === 'object' && 'kit' in j ? j : null } catch { return null } }
-// the prep step ran route (its step 4); no JSON line from it: route's own step
-const RT1 = line1(RO) ? { ok: true, output: RO } : await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else.${STEP_OWN}${PATHS}${TOOLS}
-python -X utf8 ${C}/kitlib/bossy/bossy.py learny route -Run '${RUN}' -Json
-Return ok=true when it printed one JSON line; output = that line, verbatim.`, { label: 'route', phase: 'Route', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch((e) => (log(`route: ${String(e.message || e).slice(0, 160)}`), null))
-let R = line1(RT1 && RT1.output)
-if (!R) { log('route failed: the kit judge takes the whole digest'); R = { digest: P.digest, kit: 1, areas: [], judges: 1, faults: P.faults || 0, pending: P.pending || 0, ask: '' } }
-log(`route: kit ${R.kit || 0} line(s), areas ${[].concat(R.areas || []).map((a) => `${a.area} ${a.n}`).join(', ') || 'none'}, ${R.dropped || 0} already judged, ${R.faults || 0} fault step(s) to SCRIPT-FAULTS${R.ask ? `; ${R.ask}` : ''}`)
-if (!P.work) return { applied: [], proposedForApproval: PN, rejected: [], report: P.digest, stamped: P.stamped }
-
-// ---- judge: a read-only kitty per queue (R.areas, then the kit rest), in parallel; verdicts only (Land ships, Close marks)
+// ---- judge: one kitty gives every queue line its verdict (learny done marks them), then ships what fits one review on one branch
 phase('Judge')
 const RESULT = {
  type: 'object',
@@ -193,99 +181,69 @@ const RESULT = {
   proposedForApproval: { type: 'array', items: { type: 'string' } },
   rejected: { type: 'array', items: { type: 'string' } },
   report: { type: 'string', description: 'path of the retro report written' },
+  sha: { type: 'string', description: 'the commit learny part printed; none: ""' },
  },
- required: ['applied', 'proposedForApproval', 'rejected', 'report'],
+ required: ['applied', 'proposedForApproval', 'rejected', 'report', 'sha'],
 }
 const WHY = A.mandate && [].concat(A.mandate).length ? `\nWHY: the owner asked, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}` : ''
-const AREAS = [].concat(R.areas || []).filter((a) => a && /^[a-z]+$/.test(a.area) && a.digest)
-const AJS = AREAS.map((a) => `${rp('retros')}/${RUN}-${a.area}.json`), KJ = `${rp('retros')}/${RUN}.json`, KIT = !!(R.kit && R.digest)
-const NOLESSON = stepOn('steps.learn.lessons', null, 'on') ? '' : '\nLESSONS OFF (steps.learn.lessons): never run note save; a lesson verdict is "proposed" with its text.'
-// judge steps both judges share: board join, the lesson note, a fix row + its to-do, the report
+const J = `${rp('retros')}/${RUN}.json`, ST = `${rp('retros')}/${RUN}-state.json`, W = AD ? AD.worktree : 'W', KS = 'python -X utf8 '
 // live-kit scripts by name after the KSL line; the guard runs the kitlib one (guard_shell.bare_kit_script)
-const KS = 'python -X utf8 ', KSL = `\nKit scripts: ${KS}<name>.py runs ${C}/kitlib/<bossy|crafty>/<name>.py (bossy.py, kitbag.py: bossy; crafty.py, devtools.py: crafty) from the workspace cwd; "can't open file": type that full path; W/kitlib/... as written.`
-const JOIN = (s) => `${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject ${s} -Area kit (S = its SESSION).`
-const SAVE = '"<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific (names a product, host, tracker, DB or tool our config picks): --project <name>) -> "applied"'
-const FIX_ROW = (id) => `a "proposed" row with the exact edit (file, function, new value), every route of its step (AGENTS.md "Routes"), and a kit to-do item: ${KS}kitbag.py state todo add ${rp('agents')}/kitty/kit-${id}.md ${id}-p<n> "<proposal, no ·>" <its g-id>`
-const WRITE = (j) => `Write ${j} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }] } (ids, paths, commands in backticks; each entry names its [g-...] ids: only those leave the ledger's open list), then ${KS}devtools.py render retro ${j} ${j.replace(/\.json$/, '.md')}; ${KS}bossy.py board leave -Session S.
-Return the lists and the report path (.md).`
-const AP = (a, j) => `Kind retro (area judge, ${a.area}): judge only the ${a.n} issue groups of ${a.digest}. Read-only on the kit: no worktree, no edit; the Land phase ships your fix verdicts and folds your lessons, Close runs learny done.${PATHS}${KSL}${WHY}${NOLESSON}
-Time box: ${P.minutes || 3} min. Read that file (a line's source only when you need it to decide).
-0. ${JOIN(`retro-${a.area}`)}
-1. One verdict per [g-...] line (a "seen again" or "Hit again" line is a regression: a fix):
- lesson (only when no script, guard, check or default can prevent it; the reason in its entry): ${KS}kitbag.py note save ${SAVE};
- fix: ${FIX_ROW(`${RUN}-${a.area}`)};
- reject: a "rejected" row with why.
-2. ${WRITE(j)}`
-const ARP = Promise.all(AREAS.map((a, i) => agentOn(AP(a, AJS[i]), { label: `judge:${a.area}`, phase: 'Judge', schema: RESULT, agentType: 'kitty', model: MODELS.judge })
- .catch((e) => (log(`judge:${a.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed area: its groups stay open for the next retro
-const JP = `Kind retro (kit judge): judge the ${R.kit} lines of ${R.digest}: verdicts only. Read-only on the kit: no worktree, no edit; the Land phase ships fix verdicts and folds lessons, Close runs learny done.${PATHS}${KSL}${WHY}${NOLESSON}
-Time box: ${P.minutes || 3} min. Read that file (nothing else unless a line needs its source to decide).${AREAS.length ? `\nArea judges take ${AREAS.map((a) => `${a.area} (${a.n})`).join(', ')}: their groups are not yours.` : ''}
-0. ${JOIN('retro')}
-1. Notes (${KS}kitbag.py note): a "Signal groups" line with "-> lesson ... [<id>]" = bump <id>; a group without one = save ${SAVE}; a single signal only when it is a clear win or a hard failure; a "seen again" line = a regression: a fix.
- A note at (3×) or more and still true -> a "proposed" short rule in its SKILL.md or rules/*.md (its lander retires the note).
-2. "Outcomes" lines (results, not friction): a repeat cause or an area / agent with most fix rounds -> a note (--role of the step that failed) or a proposed rule edit for the brief or check that would have caught it.
- A "waste:" signal (ref waste:<role>:<kind>) is never left open: a fix naming its ref (its commit carries the trailer "Waste-Fix: <its ref>"), or close it: ${KS}bossy.py learn -Skill <role> -Kind false-positive -Text "<why not>" -Ref <its ref>.
-3. Scripts, defaults, templates (guard blocks, script errors, slow builds, failed upkeep steps, every "No kit fix" line; a lesson alone only when no script, guard, check or default can prevent it, its reason in "rejected"): ${FIX_ROW(RUN)}.
-4. ${WRITE(KJ)}`
-// hollow: nothing listed and no report path, or pending words
-const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
+const KSL = `\nKit scripts: ${KS}<name>.py runs ${C}/kitlib/<bossy|crafty>/<name>.py (bossy.py, kitbag.py: bossy; crafty.py, devtools.py: crafty) from the workspace cwd; "can't open file": type that full path; W/kitlib/... as written.`
+const COMMIT = `${KS}crafty.py wt commit -Dir W -Message "<type>(<scope>): <subject>" (it runs tools --write, flow --impact-diff and lint: no lint run of your own), then ${KS}bossy.py learny part -Run ${RUN} -Part commit -Dir W -Agent ID -Session S -Items`
+const VERDICTS = `1. One verdict per [g-...] line of ${P.queue} (Read it in ranges; a line's source only when you need it to decide; ${P.minutes || 3} min). In this order:
+ fix: a script, guard, check, default or prompt can prevent it, or it came back after its fix ("Hit again"): a "proposed" row with the exact edit (file, function, new value) on every route of its step (AGENTS.md "Routes"). One row per cause: name all its ids.
+ lesson: only when no code can: ${stepOn('steps.learn.lessons', null, 'on') ? `${KS}kitbag.py note save "<situation> -> <how to avoid it>" --role <s> --why "<the cost seen>" (<= 60 words; org-, project- or vendor-specific: --project <name>) -> an "applied" row` : 'LESSONS OFF (steps.learn.lessons): never note save; a "proposed" row with its text'}. A line with "-> lesson" is bumped already, for the 3rd time: a short rule for its SKILL.md or rules/*.md ("proposed"), or reject.
+ reject: a "rejected" row with why. Single signals you leave (wins, one-offs) need no row: "rest" holds the one reason.
+ "Outcomes" lines: a repeat cause or the area with most fix rounds -> a note or a "proposed" edit of the brief or check that would have caught it. A "waste:" signal is closed, never left: a fix whose commit carries "Waste-Fix: <its ref>", or ${KS}bossy.py learn -Skill <role> -Kind false-positive -Text "<why not>" -Ref <its ref>.
+2. Write ${J} { "date", "applied": [{ "change", "file", "count" }], "proposed": [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }], "rest" } (ids, paths, commands in backticks; proposed: the fixes you will ship first), then
+ ${KS}bossy.py learny done -At '${P.at}' -Run ${RUN} -Judged ${J} (marks the groups, opens to-do ${RUN}-p<n> per proposed row; "NO VERDICT for ...": add those, run it again), then ${KS}devtools.py render retro ${J} ${J.replace(/\.json$/, '.md')}.`
+const FIXES = `3. ${AD ? `Go on with ${AD.branch} of the cut run ${AD.run}: W = ${AD.worktree}, its items ${(AD.items || []).join(', ') || 'none'}${AD.findings ? `, its review findings in ${rp('retros')}/${AD.run}-state.json (fix each still open)` : ''}${AD.why ? `; it stopped at: ${AD.why}` : ''}; never a second worktree. Add your own fixes to it.` : `No proposed row${FOLD && P.fold ? '' : ' and nothing to ship'}: go to step 6. Else W = the dir of ${KS}crafty.py wt new -Repo ${C} -Branch kit/${RUN} -Target main -Name ${RUN} (exists: go on in it).`} Never edit ${C}, the live clone.
+4. Ship each proposed row that is a small, certain edit, most hits first, while W's whole diff stays one review (about 400 changed lines). Left as its to-do item: a larger one, one that needs the owner's word, one an open kit/* branch already makes. Per fix: ${KS}W/kitlib/bossy/kitbag.py flow --impact <file or function>, the edit on every route, a test case only for code-level logic, as a missing case in the feature's test.${FOLD ? `
+ Notes, once a branch exists (${KS}W/kitlib/bossy/kitbag.py note): fold; tidy --apply (never a protected, rule or decision note); a lint NOTE-CAP role still over: note retire its least-hit ones --why "<why>".` : ''}
+5. ${COMMIT} <the shipped to-do codes, comma-separated>. No tests and no land board here: the Ship step runs them once, after the review.`
+const JP = `Kind retro: ${P.lines ? `judge the ${P.lines} lines of ${P.queue}, then ship the fixes` : 'ship what waits'} as one kit change.${PATHS}${KSL}${WHY}
+0. ${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject retro -Area kit (S = its SESSION, ID = its RUN-ID).
+${P.lines ? VERDICTS : '1-2. Nothing to judge.'}
+${FIX || AD ? FIXES : '3-5. FIXES OFF (steps.learn.kitFix): no worktree; the to-do items stay open.'}
+6. ${KS}bossy.py board leave -Session S (a commit: add -Status paused). Return applied, proposedForApproval ("<code>: <proposal>" of each row NOT in the commit), rejected, report = ${P.lines ? J.replace(/\.json$/, '.md') : P.digest}, sha.`
+// hollow: nothing listed, no commit and no report path, or pending words
+const hollow = (r) => !!r && !r.sha && ['applied', 'proposedForApproval', 'rejected'].every((k) => !(r[k] || []).length) && (!/\.md$/.test(String(r.report || '').trim()) || PENDING.test(JSON.stringify(r)))
 let res = null
-for (let n = 0; KIT && n <= RELAUNCH; n++) {
- if (n) { log(`judge:kit: relaunch ${n}/${RELAUNCH} (${res ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
- res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). ${KJ.replace(/\.json$/, '.md')} exists -> return its lists, write nothing.\n${JP}` : JP,
-  { label: n ? `judge:kit@redo${n > 1 ? n : ''}` : 'judge:kit', phase: 'Judge', schema: RESULT, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`judge:kit: ${String(e.message || e).slice(0, 160)}`), null))   // kitty kind retro: sonnet (bossy K1)
+for (let n = 0; n <= RELAUNCH; n++) {
+ if (n) { log(`judge: relaunch ${n}/${RELAUNCH} (${res ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }   // param-ok: relaunch back-off
+ res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). Read ${ST} first: a part in it is done (judge: steps 1-2; commit: 3-5, its key = sha); ${J} exists -> run its learny done again, never judge twice; a kit/${RUN} worktree -> go on in it.\n${JP}` : JP,
+  { label: n ? `judge@redo${n > 1 ? n : ''}` : 'judge', phase: 'Judge', schema: RESULT, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`judge: ${String(e.message || e).slice(0, 160)}`), null))   // kitty kind retro: sonnet (bossy K1)
  if (res && !hollow(res)) break
  if (n === RELAUNCH) res = null }
-const AR = await ARP
-const PFA = (r) => (r && r.proposedForApproval) || []
+if (!res) return none(`the judge returned nothing: queue ${P.queue || P.digest}; the next /learny goes on from ${ST}`, { proposedForApproval: PN })
+const out = { ...res, proposedForApproval: (res.proposedForApproval || []).concat(PN) }
+delete out.sha
+if (!res.sha) { log(`no commit: ${(res.rejected || []).length} rejected, ${(res.applied || []).length} noted`); return out }
 
-// ---- land: a kitty kind fix per judge with fix verdicts (the kit one also folds the lessons judges saved), in parallel, through the land train
-phase('Land')
-const FOLD = stepOn('steps.learn.notesFold', null, 'on') && ((R.pending || 0) > 0 || [res, ...AR].some((r) => r && (r.applied || []).length))
-const JUD = [...(KIT ? [{ area: 'kit', r: res, j: KJ, todo: `${rp('agents')}/kitty/kit-${RUN}.md` }] : []), ...AREAS.map((a, i) => ({ area: a.area, r: AR[i], j: AJS[i], todo: `${rp('agents')}/kitty/kit-${RUN}-${a.area}.md` }))]
-if (FOLD && !JUD.some((x) => x.area === 'kit')) JUD.unshift({ area: 'kit', r: null, j: KJ, todo: `${rp('agents')}/kitty/kit-${RUN}.md` })
-const LP = (x, fold) => `Kind fix (learny land, ${x.area}): ship the fix verdicts of ${x.j} (its "proposed" rows; to-do items in ${x.todo}) as one kit change through the land train.${PATHS}${KSL}${WHY}
-0. ${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject land-${x.area} -Area kit (S = its SESSION, ID = its RUN-ID). A rerun: ${KS}crafty.py checkpoint -Agent ID -Read; a kit/${RUN}-${x.area} worktree (git -C ${C} worktree list) -> continue in it, never a second; a boarded or pushed commit is never redone (done items in ${x.todo} are shipped). Worktree (never edit ${C}, the live clone): ${KS}crafty.py wt new -Repo ${C} -Branch kit/${RUN}-${x.area} -Target main -Name ${RUN}-${x.area}; W = its dir; W's own scripts (W/kitlib/...) for every step below but the board, land and learn.${fold ? `
-1. Notes (python -X utf8 W/kitlib/bossy/kitbag.py note): fold (the live clone's pending notes and hit counts into W/notes/); tidy --apply (never a protected, rule or decision note); a SIMILAR line that is one fact: save "<both>" --replaces <id>, then retire the other. A lint NOTE-CAP role still over: retire its least-hit notes (note list --role <s> --load start --level kit; note retire <id> --why "<why>"; never delete a note file by hand), then python -X utf8 W/kitlib/bossy/kitbag.py forget --target over-cap --apply (a BATCH line: run its decide ask once).` : ''}
-2. Each proposal: python -X utf8 W/kitlib/bossy/kitbag.py flow --impact <its file or function>, then its exact edit on every route of its step (AGENTS.md "Routes"); a test case only for code-level logic, as a missing case in the feature's test. One that needs the owner's word, or that an open kit/* branch already makes: leave its to-do item open, list it in "proposedForApproval" with the exact edit.
-3. python -X utf8 W/kitlib/bossy/kitbag.py lint (0 from your edits); ${KS}crafty.py wt commit -Dir W (it runs tools --write and flow --impact-diff); python -X utf8 W/kitlib/tests/kit_tests.py, once on that HEAD (no --area).
-4. No land board: ${KS}bossy.py board leave -Session S -Status paused (nothing committed: board leave -Session S); the workflow reviews the commit with revy, then a ship step rejoins as ID and lands it. Return applied ("<g-ids>: <change>" each), proposedForApproval (left open), rejected, report = ${x.todo}, sha = W's HEAD ("" when nothing was committed), dir = W, session = S, agent = ID.`
-// review + ship: a workflow agent cannot start agents (learny-5: a land kitty boarded 0980fe32 unreviewed), so revy runs as its own step
-const LAND = { ...RESULT, properties: { ...RESULT.properties, sha: { type: 'string' }, dir: { type: 'string' }, session: { type: 'string' }, agent: { type: 'string' } }, required: [...RESULT.required, 'sha', 'dir', 'session', 'agent'] }
+// ---- review: a workflow agent cannot start agents (learny-5: a land kitty boarded 0980fe32 unreviewed), so revy runs as its own step
+phase('Review')
+const BR = AD ? AD.branch : `kit/${RUN}`
 const REVIEW = { type: 'object', properties: { findings: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'number' }, severity: { type: 'string', enum: ['blocking', 'should-fix', 'nit'] }, problem: { type: 'string' }, fix: { type: 'string' } }, required: ['file', 'severity', 'problem', 'fix'] } } }, required: ['findings'] }
-const RVP = (x, l) => `Kind kit (run ${RUN}, learny land ${x.area}): review kit/${RUN}-${x.area} at ${l.sha} in ${l.dir} against origin/main, per file (git -C ${l.dir} diff origin/main...${l.sha} -- <file>), as your agent definition says; findings only.${PATHS}`
-const SHP = (x, l, rv) => `Kind fix (learny land, ${x.area}), ship step: you continue agent ${l.agent}; W = ${l.dir} holds kit/${RUN}-${x.area} at ${l.sha}; its to-do items: ${x.todo}.${PATHS}${KSL}
-0. ${KS}bossy.py board join -Type kitty -Agent ${l.agent} -Run ${RUN} -Subject land-${x.area} -Area kit -Resume (S = its SESSION), then ${KS}bossy.py board check -Worktree W -Session S.
-1. ${rv ? `revy's findings below: fix each blocking and should-fix in W (a test case only for code-level logic; one you reject: the reason in "rejected"); after any fix: python -X utf8 W/kitlib/bossy/kitbag.py lint, ${KS}crafty.py wt commit -Dir W, python -X utf8 W/kitlib/tests/kit_tests.py, once on that HEAD.
-Findings: ${JSON.stringify(rv.findings || [])}` : `no review came back: never land board; "rejected" gets "kit/${RUN}-${x.area} ${l.sha}: not reviewed, not landed"; go to step 3.`}
-2. ${KS}bossy.py land board -Agent ${l.agent} -Session S -Dir W. BOARDED: never touch W again; per shipped group: ${KS}bossy.py learn -Fixed <g-id> -Ref <sha>, and ${KS}kitbag.py state todo done ${x.todo} <code>. LAND NOT READY: the reason in "rejected", never into ${C}.
-3. ${KS}bossy.py board leave -Session S.
-Return applied ("<g-ids>: <change> (<sha>)" each, boarded ones only), proposedForApproval (left open), rejected, report = ${x.todo}.`
-const landOne = async (x) => {
- const o = { phase: 'Land', agentType: 'kitty', model: MODELS.judge }
- const l = await agentOn(LP(x, x.area === 'kit' && FOLD), { ...o, label: `land:${x.area}`, schema: LAND })
- if (!l || !l.sha) return l   // nothing committed: nothing to review or board
- const rv = await agent(RVP(x, l), { label: `review:${x.area}`, phase: 'Land', schema: REVIEW, agentType: 'revy', ...(A.model ? { model: A.model } : {}) }).catch((e) => (log(`review:${x.area}: ${String(e.message || e).slice(0, 160)}`), null))
- log(`review:${x.area}: ${rv ? `${(rv.findings || []).length} finding(s)` : 'none came back: not boarded'}`)
- return agentOn(SHP(x, l, rv), { ...o, label: `land:${x.area}~ship`, schema: RESULT })
-}
-// steps.learn.kitFix off: fix verdicts stay proposed (no lander); steps.learn.notesFold off: the kit lander folds no notes
-const LANDS = JUD.filter((x) => (stepOn('steps.learn.kitFix', null, 'on') && PFA(x.r).length) || (x.area === 'kit' && FOLD))
-const LR = await Promise.all(LANDS.map((x) => landOne(x)
- .catch((e) => (log(`land:${x.area}: ${String(e.message || e).slice(0, 160)}`), null))))   // a failed lander: its to-do items stay open for a kitty kind fix
-log(`land: ${LANDS.length ? LANDS.map((x, i) => `${x.area} ${LR[i] ? `${(LR[i].applied || []).length} shipped` : 'failed'}`).join(', ') : 'no fix verdicts'}`)
+const FJ = `${rp('retros')}/${RUN}-findings.json`
+const rv = await agent(`Kind kit (run ${RUN}, learny): review ${BR} at ${res.sha} (its worktree: place.worktree of ${ST}) against origin/main, per file (git diff origin/main...${res.sha} -- <file>), as your agent definition says; findings only. The kit tests run after you, on the final commit: run only a probe of your own.${PATHS}
+Before you return: Write { "findings": [...] }, the same list you return, to ${FJ}, then run ${KS}${C}/kitlib/bossy/bossy.py learny part -Run ${RUN} -Part review -File ${FJ}.`, { label: 'review', phase: 'Review', schema: REVIEW, agentType: 'revy', ...(A.model ? { model: A.model } : {}) }).catch((e) => (log(`review: ${String(e.message || e).slice(0, 160)}`), null))
+log(`review: ${rv ? `${(rv.findings || []).length} finding(s)` : 'none came back: not boarded'}`)
+const held = (why) => { out.rejected = (out.rejected || []).concat(`${BR} ${res.sha}: ${why}; the next /learny goes on with it`); return out }
+if (!rv) return held('not reviewed, not landed')
 
-// ---- close: the judged groups marked (a shipped fix stays fixed); no kit judge report: the last retro stamp stays (its lines come back, judged groups do not)
-phase('Close')
-const JF = [...(KIT ? [KJ] : []), ...AJS]
-const CL = await agentOn(`STEP: run exactly this in Bash, foreground as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output), default timeout, nothing else.${STEP_OWN}${PATHS}${TOOLS}
-python -X utf8 ${C}/kitlib/bossy/bossy.py learny done -At '${P.at}' -Run '${RUN}'${JF.length ? ` -Judged '${JF.join(',')}'` : ''}
-Return ok=true when it exits 0; output = its output, verbatim.`, { label: 'close', phase: 'Close', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch((e) => (log(`close: ${String(e.message || e).slice(0, 160)}`), null))
-log(`close: ${String((CL && CL.output) || 'failed: run bossy.py learny done by hand').replace(/\s+/g, ' ').slice(0, 200)}`)
-// a judge's rows; its lander's open list replaces its proposals (shipped ones are done), its shipped rows join applied
-const LBY = Object.fromEntries(LANDS.map((x, i) => [x.area, LR[i]]))
-const all = (k) => [].concat(...JUD.map((x) => (k === 'proposedForApproval' && LBY[x.area] ? PFA(LBY[x.area]) : (x.r && x.r[k]) || [])), ...(k === 'applied' ? LR.map((r) => (r && r.applied) || []) : []), k === 'rejected' ? [].concat(...LR.map((r) => (r && r.rejected) || [])) : [])
-const out = { applied: all('applied'), proposedForApproval: all('proposedForApproval').concat(PN), rejected: all('rejected'),
- report: res ? res.report : KIT ? `kit judge returned nothing: queue ${R.digest}, last retro not stamped` : (AR.find((r) => r && r.report) || { report: P.digest }).report }
-log(`applied ${out.applied.length}, awaiting approval ${out.proposedForApproval.length}`)
+// ---- ship: findings fixed, then one script job tests the final HEAD, boards it and marks the shipped groups; it outlives this step
+phase('Ship')
+const SHIP = { type: 'object', properties: { state: { type: 'string', enum: ['boarded', 'waiting', 'red'] }, line: { type: 'string', description: 'the last line learny ship printed, verbatim' }, shipped: { type: 'array', items: { type: 'string' } }, rejected: { type: 'array', items: { type: 'string' } } }, required: ['state', 'line', 'shipped', 'rejected'] }
+const sh = await agentOn(`Kind fix (learny ${RUN}, ship step): ${BR} at ${res.sha} is reviewed; W = place.worktree of ${ST}; its items: owed there.${PATHS}${KSL}
+0. ${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject ship -Area kit (S = its SESSION, ID = its RUN-ID), then ${KS}bossy.py board check -Worktree W -Session S.
+1. Findings: ${JSON.stringify(rv.findings || [])}
+ Fix each blocking and should-fix in W (a test case only for code-level logic; one you reject: the reason in "rejected"). After any fix: ${COMMIT} "" (a new commit, never an amend: the review stays its ancestor). No fix: the same learny part line, so the record names you.
+2. ${KS}bossy.py learny ship -Run ${RUN}: the picked tests, land board and the marks in one background job. It returns within 90 s: WAIT -> run it again, up to 5 times in all; RED or NOT READY -> fix what it names, commit as in 1, run it again (at most 2 repairs); LAND BOARDED -> never touch W again. Never kit_tests.py or land board by hand.
+3. Still WAIT: the job boards alone when green and tells the coordinator when red. ${KS}bossy.py board leave -Session S (not boarded: add -Status paused).
+Return state (boarded; waiting; red), line, shipped ("<g-ids>: <change> (<sha>)" per item), rejected.`, { label: 'ship', phase: 'Ship', schema: SHIP, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`ship: ${String(e.message || e).slice(0, 160)}`), null))
+if (!sh) return held('its ship step returned nothing')
+log(`ship: ${sh.state}: ${sh.line}`)
+if (sh.state === 'red') return held(sh.line)
+out.applied = (out.applied || []).concat([].concat(sh.shipped || []).map((x) => (sh.state === 'boarded' ? x : `${x} (tests still queued: it boards alone when green)`)))
+out.rejected = (out.rejected || []).concat(sh.rejected || [])
 return out

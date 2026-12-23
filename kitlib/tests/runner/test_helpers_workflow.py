@@ -350,44 +350,42 @@ def test_buildy_follow_ups_ride_in_the_ci_step_after_a_fix_round():
     assert 'followups:a' in labels and 'ci:a' not in labels and 'written' not in out['result']['followUps'][0], labels
 
 
-# ---- learny.js: Ingest, Route, Judge, Land, Close each a phase; Land only for judges with fix verdicts (+ the kit note fold)
+# ---- learny.js: Ingest, Judge, Review, Ship: four steps with a fix, two without
 def learny_prep(**k):
-    p = {'digest': '/d/digest-1.md', 'at': '2026-12-11T00:00:00Z', 'work': 3, 'groups': 1, 'sec': 1, 'steps': [], 'pending': 0, **k}
+    p = {'digest': '/d/digest-1.md', 'queue': '/d/digest-1-queue.md', 'lines': 3, 'at': '2026-12-11T00:00:00Z', 'work': 3, 'sec': 1, 'pending': 0, 'fold': False, 'dropped': 1, 'settled': 2, 'adopt': None, **k}
     return {'ok': True, 'record': 'RECORDED learny.js learny-3\nCONFIG {}', 'prep': json.dumps(p), 'run': 'learny-3'}
 
 
-def verdicts(applied=(), proposed=(), rejected=(), report='/r/x.md'):
-    return {'applied': list(applied), 'proposedForApproval': list(proposed), 'rejected': list(rejected), 'report': report}
+def verdicts(applied=(), proposed=(), rejected=(), report='/r/x.md', sha=''):
+    return {'applied': list(applied), 'proposedForApproval': list(proposed), 'rejected': list(rejected), 'report': report, 'sha': sha}
 
 
 @pytest.mark.real
 @pytest.mark.parametrize('wf', ['learny.js', 'tidy.js'])   # tidy.js: the old name's bundle copy runs the same phases
-def test_learny_five_phases_land_only_fix_verdicts(wf):
-    route = {'digest': '/d/digest-1-kit.md', 'kit': 2, 'areas': [{'area': 'bossy', 'digest': '/d/digest-1-bossy.md', 'n': 2}], 'dropped': 1, 'faults': 0, 'ask': '', 'judges': 2, 'booked': 4, 'pending': 0}
-    out = run_workflow(wf, {'kitDir': '/ws/.claude'}, {
-        'prep': learny_prep(), 'route': {'ok': True, 'output': json.dumps(route)}, 'judge:bossy': verdicts(proposed=['fix x [g-00000001]']),
-        'judge:kit': verdicts(rejected=['no [g-00000002]'], report='/r/learny-3.md'), 'land:bossy': dict(verdicts(applied=['g-00000001: x']), sha='abc1234', dir='/w', session='S', agent='kitty-1'),
-        'review:bossy': {'findings': []}, 'land:bossy~ship': verdicts(applied=['g-00000001: x (abc1234)']),
-        'close': {'ok': True, 'output': 'last retro = 2026-12-11T00:00:00'}})
-    assert out['phases'] == ['Ingest', 'Route', 'Judge', 'Land', 'Close'] and 'missing' not in out, out
-    calls = {c['label']: c for c in out['calls']}
-    assert sorted(calls) == ['close', 'judge:bossy', 'judge:kit', 'land:bossy', 'land:bossy~ship', 'prep', 'review:bossy', 'route'] and calls['land:bossy']['phase'] == 'Land'   # no kit lander: no fix, no lesson
-    assert calls['review:bossy']['agentType'] == 'revy' and 'abc1234' in calls['review:bossy']['prompt'] and 'land board' in calls['land:bossy~ship']['prompt']   # a workflow agent cannot start revy: its own step
-    assert "-Plan 'step/haiku:2,kitty/:1,revy/:1'" in calls['prep']['prompt'] and 'learny route -Run' in calls['route']['prompt']
-    rj = re.search(r"-Judged '([^']*)'", calls['close']['prompt']).group(1).split(',')   # the kit judge's report first, then each area's
-    assert [x.rsplit('/', 1)[-1] for x in rj] == ['learny-3.json', 'learny-3-bossy.json']
-    assert 'wt new' not in calls['judge:kit']['prompt'] and 'wt new' in calls['land:bossy']['prompt']   # judges never edit; landers ship
-    assert out['result']['applied'] == ['g-00000001: x (abc1234)'] and out['result']['proposedForApproval'] == [] and out['result']['rejected'] == ['no [g-00000002]']
-    # a no-news prep: Route still sends the owner ask, nothing else runs
-    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': learny_prep(work=0, stamped=True), 'route': {'ok': True, 'output': json.dumps(dict(route, kit=0, areas=[], judges=0))}})
-    assert [c['label'] for c in out['calls']] == ['prep', 'route'] and out['result']['stamped'] is True, out
-    # the prep step's route line (its step 4): no route step
-    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': dict(learny_prep(work=0, stamped=True), route=json.dumps(dict(route, kit=0, areas=[], judges=0)))})
-    assert [c['label'] for c in out['calls']] == ['prep'] and 'learny route -Run' in out['calls'][0]['prompt'] and out['result']['stamped'] is True, out
-    # a lesson saved: the kit lander folds notes even without a fix verdict
-    out = run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': learny_prep(), 'route': {'ok': True, 'output': json.dumps(dict(route, areas=[]))},
-                                                              'judge:kit': verdicts(applied=['lesson']), 'land:kit': verdicts(), 'close': {'ok': True, 'output': 'ok'}})
-    assert [c['label'] for c in out['calls']][2:] == ['judge:kit', 'land:kit', 'close'] and 'fold (the live clone' in out['calls'][3]['prompt'], out
+def test_learny_one_judge_one_review_one_landing(wf):
+    go = lambda steps, f=wf: run_workflow(f, {'kitDir': '/ws/.claude'}, steps)
+    labels = lambda o: [c['label'] for c in o['calls']]
+    j = verdicts(rejected=['no [g-00000002]'], sha='abc1234')
+    ship = {'state': 'boarded', 'line': 'LAND BOARDED #1', 'shipped': ['g-00000001: x (abc1234)'], 'rejected': []}
+    out = go({'prep': learny_prep(), 'judge': j, 'review': {'findings': [{'file': 'f', 'severity': 'nit', 'problem': 'p', 'fix': 'x'}]}, 'ship': ship})
+    assert out['phases'] == ['Ingest', 'Judge', 'Review', 'Ship'] and 'missing' not in out and labels(out) == ['prep', 'judge', 'review', 'ship'], out
+    p = {c['label']: c['prompt'] for c in out['calls']}
+    assert "kitty/:2,revy/:1'" in p['prep'] and '-Branch kit/learny-3 ' in p['judge'] and 'learny done -At' in p['judge'] and 'no land board here' in p['judge']
+    assert out['calls'][2]['agentType'] == 'revy' and 'kit/learny-3 at abc1234' in p['review'] and '-Part review' in p['review'] and '"problem":"p"' in p['ship'] and 'learny ship -Run learny-3' in p['ship']
+    assert out['result']['applied'] == ['g-00000001: x (abc1234)'] and out['result']['rejected'] == ['no [g-00000002]'] and 'sha' not in out['result']
+    # no fix worth a commit: it ends after the judge; nothing to judge: after prep
+    assert labels(go({'prep': learny_prep(), 'judge': verdicts(rejected=['no'])})) == ['prep', 'judge']
+    out = go({'prep': learny_prep(lines=0, queue='', stamped=True, pending=2)})
+    assert labels(out) == ['prep'] and out['result']['stamped'] is True
+    # a review that never came back, a red ship: nothing counts as shipped, the branch waits for the next run
+    out = go({'prep': learny_prep(), 'judge': j, 'review': None})
+    assert 'ship' not in labels(out) and 'not reviewed, not landed' in out['result']['rejected'][-1], out
+    out = go({'prep': learny_prep(), 'judge': j, 'review': {'findings': []}, 'ship': dict(ship, state='red', line='RED kit_tests')})
+    assert out['result']['applied'] == [] and 'RED kit_tests' in out['result']['rejected'][-1]
+    # a cut run's branch: gone on with, even when nothing is left to judge
+    ad = {'run': 'learny-2', 'worktree': '/w2', 'branch': 'kit/learny-2', 'items': ['learny-2-p1'], 'why': 'RED x', 'findings': 1}
+    out = go({'prep': learny_prep(lines=0, queue='', adopt=ad), 'judge': j, 'review': {'findings': []}, 'ship': ship})
+    assert 'W = /w2, its items learny-2-p1' in out['calls'][1]['prompt'] and 'wt new' not in out['calls'][1]['prompt'] and 'kit/learny-2 at' in out['calls'][2]['prompt']
 
 
 # buildy.js runStep: a step holding an unfilled <...> id is refused; tid fills the order step's -Task

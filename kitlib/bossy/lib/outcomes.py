@@ -2045,12 +2045,12 @@ _MOVED = {
         'guidance_lines', 'to_word_set', 'topic_words'
     ),
     'bossy.lib.learny': (
-        'JUDGE_AREAS', 'JUDGE_SECTION', 'LEDGER_ID', 'LEDGER_VERDICT', 'SETTINGS_AUDIT_T', '_capture', '_drop_empty',
+        'LEDGER_ID', 'LEDGER_VERDICT', 'SETTINGS_AUDIT_T', '_capture', '_drop_empty',
         '_fault_admin', '_mr_repo', '_owned_class', '_step_sig', '_upkeep_file', 'digest_file', 'digest_part',
-        'judge_area', 'judge_split', 'last_digest_sections', 'learny_route', 'ledger_fix', 'ledger_id', 'ledger_judge',
+        'last_digest_sections', 'learny_route', 'ledger_fix', 'ledger_id', 'ledger_judge',
         'ledger_merge', 'ledger_read', 'ledger_write', 'live_clone_lag', 'orphan_qa_items', 'rank_weight',
         'regressions', 'route_queue', 'run_learny', 'stale_line', 'step_deviations', 'step_failure_groups',
-        'unfixed_signals', 'upkeep', 'upkeep_due'
+        'settled_signals', 'upkeep', 'upkeep_due'
     ),
 }
 

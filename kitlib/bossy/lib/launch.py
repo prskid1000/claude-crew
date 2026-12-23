@@ -4,9 +4,9 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-232 names · L235-368 stopped · L371-411 run id · L414-653 launch ·
-  L656-783 workflow config"""
-import datetime, glob, json, os, re, struct
+Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-350 stopped · L353-393 run id · L396-635 launch ·
+  L638-765 workflow config"""
+import datetime, glob, json, re, struct
 import os.path as osp
 
 from _kit import cli, clock, config, jsonio, paths
@@ -123,24 +123,6 @@ def launch_args_json(r):
     if r.get('argsFile') and osp.exists(r['argsFile']):
         return read_args(r['argsFile']).strip()
     return jsonio.compact(r.get('args'))
-
-
-def rebook(run, role, n):
-    """A count the run's first step learns (learny route: kitties per digest): <role>'s count in the run's self-launch -Plan set to n,
-    cap and estimate again (plan_cap). -> the records changed."""
-    k = 0
-    for f in glob.glob(osp.join(glob.escape(_launches()), 'self-*.json')):
-        r = jsonio.read_json(f)
-        if not isinstance(r, dict) or r.get('run') != run or not r.get('plan'):
-            continue
-        ps = [p.strip() for p in str(r['plan']).split(',') if p.strip()]
-        old = next((p for p in ps if re.match(rf'{re.escape(role)}[/:]', p)), f'{role}/:0')
-        plan = ','.join([p for p in ps if p != old] + ([re.sub(r':\d+$', f':{int(n)}', old)] if n else []))
-        c = plan_cap(plan)
-        r.update(plan=plan, cap=c['cap'], estimate=c['estimate'])
-        jsonio.write_state(f, r)
-        k += 1
-    return k
 
 
 def self_launch_file(leaf, run, fnv=''):

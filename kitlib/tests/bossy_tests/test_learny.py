@@ -1,9 +1,11 @@
 """learny (bossy/lib/learny.py): failed / stopped / waited steps grouped by type (step_failure_groups); which step results count as failed
 (bossy/lib/usage.py step_outcome, retried_ok, merge_folders, launch_keys): probes and passed retries are no failure;
-the digest file, its parts and per-area judges, the route queue; the live clone pull and upkeep due.
+the digest file, its parts, the route queue; the run record, the ship job; the live clone pull and upkeep due.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area learny. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os.path as osp
+
+import pytest
 
 from bossy.lib import outcomes
 
@@ -99,17 +101,64 @@ def test_digest_file_lands_in_the_given_folder(kit_env, tmp_path):
         json.dump({'at': '2026-12-05T10:00:00+00:00', 'sections': {'T': ['a']}}, fh)
     at = outcomes._at('2026-12-05T10:00:00+00:00')
     assert outcomes.last_digest_sections(str(tmp_path), at) == {'T': ['a']} and outcomes.last_digest_sections(str(tmp_path), at - datetime.timedelta(minutes=1)) == {}
-    # per-area judges: id lines of an area with learny.areaMin of them move to <digest>-<area>.md; the rest stays with the kit judge
-    d = ['# h', 'since', '', '## S (4)', '- [g-00000001] 2x kitty kitbag.py lint broke', '- [g-00000002] bossy.py board beat slow', '- [g-00000003] workflows/learny.js step',
-         '- [g-00000004] devy npm test app.js timed out on the settings page', '- note x', '', '## Hit again (1)', '- [g-00000001] lint broke (was fix)']
-    keep, areas = outcomes.judge_split(d, first, 2)   # an id keeps its first line's area; product text names no kit area
-    assert areas == [{'area': 'bossy', 'digest': first[:-3] + '-bossy.md', 'n': 2}] and keep[2] == 'Area judges (their lines are not here): bossy 2'
-    assert keep[3:] == ['', '## S (4)', '- [g-00000003] workflows/learny.js step', '- [g-00000004] devy npm test app.js timed out on the settings page', '- note x']   # emptied section dropped
-    assert '- [g-00000001] lint broke (was fix)' in open(areas[0]['digest'], encoding='utf-8').read()
-    assert outcomes.judge_split(d, first, 5) == (d, []) and outcomes.judge_area('cat x', '## Guard blocks (3)') == 'crafty'   # under areaMin: one judge
-    # learny route ranks each section's id lines by weight (hits x agents x runs), the other lines after them
+    # the judge queue ranks each section's id lines by weight (hits x agents x runs), the other lines after them
     rows = {'g-00000001': {'status': 'open', 'w': outcomes.rank_weight(2)}, 'g-00000002': {'status': 'open', 'w': outcomes.rank_weight(2, 3, 2)}}
     assert outcomes.route_queue(['## S (3)', '- [g-00000001] a', '- note x', '- [g-00000002] b', '- 1 more: s.json'], rows) == (['## S (3)', '- [g-00000002] b', '- [g-00000001] a', '- note x', '- 1 more: s.json'], 0)
+
+
+@pytest.mark.real
+def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
+    """learny part records the commit and the review; learny ship refuses an unreviewed HEAD, boards on green tests and marks the shipped group,
+    keeps a red run open; the next run adopts a cut one."""
+    import os
+    import subprocess
+    import types
+    from bossy.lib import learny
+    wt = tmp_path / 'wt'
+    git = lambda *a: subprocess.run(['git', '-C', str(wt), *a], check=True, capture_output=True, text=True).stdout.strip()
+    wt.mkdir()
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.email', 'a@b.c')
+    git('config', 'user.name', 'a')
+    commit = lambda n: ((wt / 'f').write_text(n), git('add', '-A'), git('commit', '-qm', n), git('rev-parse', 'HEAD'))[-1]
+    commit('base')
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git('checkout', '-qb', 'kit/learny-5')
+    go = lambda *a, **k: (learny.run_learny(*a, prep_run=k.pop('run', 'learny-5'), **k), capsys.readouterr().out)
+    kw = dict(part='commit', dir_=str(wt), agent='kitty-5', session='S')
+    assert go('part', **kw)[0] == 2 and go('ship')[0] == 2   # before prep, before a commit
+    learny.part_write('learny-5', 'prep', 'q.md')
+    assert 'nothing ahead' in go('part', **kw)[1]
+    sha = commit('one')
+    row = {'src': 'signal', 'key': 'k', 'sig': 's', 'n': 1}
+    learny.ledger_merge([row], learny.util.now())
+    learny._todo_rows('learny-5', [{'proposal': 'fix · it', 'edit': f"e [{row['id']}]"}])
+    assert learny._todo_rows('learny-5', [{'proposal': 'x', 'edit': 'y'}]) == ['TODO learny-5-p1 x'] and len(learny.open_todos()) == 1   # a rerun adds none
+    assert go('part', items='learny-5-p1', **kw)[0] == 0 and 'no review' in go('ship')[1]
+    fj = tmp_path / 'f.json'
+    fj.write_text('{"findings": [{"file": "f", "severity": "nit", "problem": "p", "fix": "x"}]}', encoding='utf-8')
+    assert go('part', part='review', file=str(fj))[0] == 0 and learny.jsonio.read_json(learny.state_file('learny-5'))['findings'][0]['sha'] == sha
+    commit('two')
+    assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0   # a fix after the review: a new commit part, the review its ancestor
+    real, code = learny.proc.run_exe, [1]
+    fake = lambda exe, a=(), **k: (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else 'LAND BOARDED #1 b', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
+    monkeypatch.setattr(learny.proc, 'run_exe', fake)
+    monkeypatch.setattr(learny.proc, 'spawn_hidden', lambda *a, **k: (learny.run_learny('ship', prep_run='learny-5', worker=True), types.SimpleNamespace(pid=os.getpid()))[1])
+    keep = learny.part_write
+    monkeypatch.setattr(learny, 'part_write', lambda run, *a, **k: (k.pop('now', 0) if k.get('effects') else 0, keep(run, *a, **k))[1])   # the stub job ends before its pid is recorded
+    rc, tx = go('ship')
+    assert rc == 1 and tx.startswith('RED kit_tests exit 1') and 'FAILED test_x' in tx and learny.open_todos()
+    f = learny.state_file('learny-5')
+    s = learny.jsonio.read_json(f)
+    learny.jsonio.write_atomic(f, json.dumps(dict(s, effects=[])))
+    assert learny.open_run('learny-6') is None   # written a moment ago: its agent may still be at work
+    os.utime(f, (1, 1))
+    assert learny.open_run('learny-6')['run'] == 'learny-5' and learny.open_run('learny-5') is None
+    code[0] = 0
+    rc, tx = go('ship')
+    assert rc == 0 and tx.startswith('LAND BOARDED') and not learny.open_todos() and learny.ledger_read()[row['id']]['status'] == 'fixed'
+    os.utime(f, (1, 1))
+    assert learny.open_run('learny-6') is None   # boarded: nothing to go on with
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):

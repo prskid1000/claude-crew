@@ -513,10 +513,10 @@ pullWhileLive: the live clone pulls with runs live (tracked changes or a pause s
 ## learny
 | Key | Default | Type | Description |
 |---|---|---|---|
-| `learny.areaMin` | 3 | number count | Issue groups a kit area needs in the digest for its own judge (fewer: the kit judge takes them); higher = fewer judges, less parallel (count) |
 | `learny.dueDenies` | 50 | number count | Guard denies since last retro that make it due; higher = fewer retros (count) |
 | `learny.dueSignals` | 25 | number count | Learn signals since last retro that make it due with no finished run (after one, any does); higher = fewer retros (count) |
 | `learny.dueSteps` | 10 | number count | Failed workflow steps (a passed retry's first try too) since last retro that make it due; higher = fewer retros (count) |
+| `learny.foldMin` | 10 | number count | Pending notes that open a retro landing of their own (fewer wait for the next fix branch; they load meanwhile); higher = fewer landings (count) |
 | `learny.judgeMinutes` | 3 | number min | Time box of judge step reviewing digest; higher = more review time |
 | `learny.settingsAuditDays` | 7 | number d | Days between two settings audits in learny prep (each key's class and its drift -> issue ledger rows); higher = rarer |
 | `learny.windowDays` | 14 | number d | Most days of logs digest reads back (it stops at last retro if newer); higher = longer look-back |
@@ -1037,7 +1037,7 @@ Step switches, one entry each in `kitlib/bossy/steps.registry.json` (class a / b
 |---|---|---|---|
 | `steps.learn.kitFix` | "on" | on/off | Retro fix verdicts land as kit changes: on; off = they stay proposed (mode) |
 | `steps.learn.lessons` | "on" | on/off | Retro judges save lessons as notes: on; off = lesson verdicts stay proposed (mode) |
-| `steps.learn.notesFold` | "on" | on/off | The kit lander folds and retires notes: on / off (mode) |
+| `steps.learn.notesFold` | "on" | on/off | The retro folds and retires notes in its branch: on / off (mode) |
 | `steps.learn.practice` | "on" | on/off | Practice capture (owner turns, kit actions, person events) for the practice miner: on; off = nothing recorded (mode) |
 
 ## Steps / testy

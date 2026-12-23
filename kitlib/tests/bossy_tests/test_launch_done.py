@@ -119,11 +119,6 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert launch._launch_self('learny.js', 'r1', str(f), want, canon, '', '', False, True) == 0
     assert f'RECORDED learny.js r1 (fnv {want})' in capsys.readouterr().out
     assert json.load(open(launch.self_launch_file('learny.js', 'r1', want), encoding='utf-8'))['steps'] == {'_': {'k': 1}, 'by': {}}   # the run's pinned settings
-    launch.jsonio.write_state(launch.self_launch_file('learny.js', 'r9', want), {'run': 'r9', 'plan': 'step/haiku:3,kitty/:1'})
-    assert launch.rebook('r9', 'kitty', 4) == 1 and launch.rebook('r0', 'kitty', 4) == 0   # learny route books the kitties its digest needs
-    rec = json.load(open(launch.self_launch_file('learny.js', 'r9', want), encoding='utf-8'))
-    assert rec['plan'] == 'step/haiku:3,kitty/:4' and rec['cap'] > 0 and launch.rebook('r9', 'kitty', 0) == 1
-    assert json.load(open(launch.self_launch_file('learny.js', 'r9', want), encoding='utf-8'))['plan'] == 'step/haiku:3'
     assert launch._launch_self('learny.js', 'r1', str(f), want, '', '', '', False, True) == 1   # -Fnv alone: byte for byte
     f.write_text('{"brief":"a < b & c","n":1}', encoding='utf-8')   # the workflow sees & < > HTML-escaped
     assert launch._launch_self('learny.js', 'r3', str(f), want, launch.args_canon({'brief': 'a &lt; b &amp; c', 'n': 1}), '', '', False, True) == 0
