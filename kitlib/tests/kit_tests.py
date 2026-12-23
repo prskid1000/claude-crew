@@ -8,6 +8,8 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
  tree passed ("cached PASS <tree>"); --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1.
+ A cut run goes on: each area is saved as it passes (class Saves: the same tree, settings and tools only); the next run prints "from the save", runs the rest and the
+ smokes of the saved areas' folders, then writes one receipt for all; a failed area always runs again; --no-reuse takes no saved pass.
  A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses a clean run's sha: owner 2026-12-11).
  Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, GAP, RENAME), per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons, reused areas and slots: only in the log its `full:` line names, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in that log), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
@@ -358,7 +360,8 @@ def work_tree(kit=KIT):
     shutil.copyfile(idx, tmp)
     try:
         env = {**os.environ, 'GIT_INDEX_FILE': tmp}
-        subprocess.run(['git', '-C', kit, 'add', '-A'], env=env, capture_output=True)
+        if subprocess.run(['git', '-C', kit, 'add', '-A'], env=env, capture_output=True).returncode:   # a file it cannot read: the tree is unknown, never the old one
+            return '', clean
         return subprocess.run(['git', '-C', kit, 'write-tree'], env=env, capture_output=True, text=True).stdout.strip(), clean
     finally:
         with contextlib.suppress(OSError):
@@ -451,6 +454,127 @@ def root_line(kit=KIT, top=None):
     return f'root: {kit}' + (f'; WARN your folder is the kit checkout {top}: to test it, run {osp.join(top, "kitlib", "tests", "kit_tests.py")}' if other else '')
 
 
+# ---- saves: a cut run's finished areas
+SAVE_ENV = re.compile(r'(?:KIT_|PYTHON|PYTEST_|NODE_|GIT_|LC_)|(?:CLAUDECODE|CLAUDE_RUNTIME)$')   # with conftest.KEEP_ENV: the env settings a saved pass depends on
+SAVE_ENV_NOT = ('KIT_AGENT', 'KIT_RUN')   # who runs it, never what it runs
+
+
+def file_key(path):
+    """'<folder>/test_<name>.py' of a node id or a repo path."""
+    return '/'.join(path.replace('\\', '/').split('::')[0].split('/')[-2:])
+
+
+class DonePlugin:
+    """The pytest main process's hooks (conftest.py pytest_configure): each test file whose every collected test ended without a failure, one line in file."""
+
+    def __init__(self, file):
+        self.file, self.left, self.bad = file, {}, set()
+
+    def expect(self, ids):
+        if not self.left:   # each xdist worker reports the same list
+            for i in ids:
+                self.left.setdefault(file_key(i), set()).add(i)
+
+    def pytest_collection_finish(self, session):
+        self.expect([i.nodeid for i in session.items])
+
+    def pytest_xdist_node_collection_finished(self, node, ids):
+        self.expect(ids)
+
+    def pytest_runtest_logreport(self, report):
+        f = file_key(report.nodeid)
+        if report.failed:   # any phase, a crashed worker's test too
+            self.bad.add(f)
+        if report.when == 'teardown' and f in self.left:
+            self.left[f].discard(report.nodeid)
+            if not self.left[f] and f not in self.bad:
+                del self.left[f]
+                with contextlib.suppress(OSError), open(self.file, 'a', encoding='utf-8') as fh:
+                    fh.write(f + '\n')
+
+
+class Saves:
+    """The areas a run passed so far (<check-logs>/<kit folder>-kit-tests-saved.json, jsonio.write_safe), each written as it ends, so a cut run goes on
+    with the rest. A pass counts for the same key only (key_now); a failure is never saved; a broken file or its older copy counts as not run.
+    No gate reads this file: an area reaches the receipt only when a run ends, after its folder's smokes (row smoke: they were still open)."""
+
+    def __init__(self, tree, slow, kit=KIT):
+        import shutil
+        self.kit, self.slow, self.file = kit, bool(slow), last_log(kit).removesuffix('last.txt') + 'saved.json'
+        self.err, self.moved, self.got, self.need, self.open, self.done, self.thread = '', False, set(), {}, (), '', None
+        try:
+            tools = [(t, p, *((s.st_size, s.st_mtime_ns) if p and (s := os.stat(p)) else ())) for t in ('git', 'node', 'bash') for p in [shutil.which(t)]]
+            packs = [sorted(x for x in os.listdir(p) if x.endswith('.dist-info')) for p in sys.path if osp.basename(p) == 'site-packages' and osp.isdir(p)]
+        except OSError:   # an input it cannot read: nothing saved, nothing taken
+            tree, tools, packs = '', [], []
+        self.fixed = [osp.normcase(osp.abspath(kit)), sys.version, sys.executable, tools, packs]
+        self.key = self.key_now(tree)
+
+    def key_now(self, tree):
+        """The hash of all a saved pass depends on: checkout, tree, --slow, Python and its packages, git / node / bash, env settings, config layers; '' when one cannot be read."""
+        import hashlib
+        from _kit import config
+        from conftest import KEEP_ENV
+        try:
+            env = sorted((k, v) for k, v in os.environ.items() if (k.upper() in KEEP_ENV or SAVE_ENV.match(k)) and k not in SAVE_ENV_NOT)
+            return hashlib.sha256(json.dumps([tree, self.slow, self.fixed, env, config.layers(self.kit)], sort_keys=True).encode('utf-8')).hexdigest() if tree else ''
+        except (OSError, ValueError, TypeError):
+            return ''
+
+    def read(self):
+        """{area: {at, smoke}} saved under this run's key; {} for another key and for a cut, broken or unreadable file."""
+        from _kit import jsonio
+        try:
+            data, state = jsonio.read_safe(self.file)
+        except OSError:
+            return {}
+        return data['areas'] if self.key and state == 'ok' and data.get('key') == self.key and isinstance(data.get('areas'), dict) else {}
+
+    def change(self, add=None, drop=()):
+        """The file with add's rows and without drop's (another key's rows go too); no row left: removed. A problem is kept in err."""
+        from _kit import jsonio, locks
+        try:
+            with locks.locked(self.file, stale=10):
+                rows = {**{a: r for a, r in self.read().items() if a not in drop}, **(add or {})}
+                if rows:
+                    jsonio.write_safe(self.file, {'key': self.key, 'areas': rows})
+                for f in () if rows else (self.file, self.file + '.bak'):
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(f)
+        except OSError as e:   # TimeoutError too
+            self.err = f'{type(e).__name__}: {e}'
+
+    def start(self, done, need, open_):
+        """Watches done (DonePlugin's file) and saves each area of need {area: files} as its last file ends; open_: the areas whose folder's smokes run too."""
+        import threading
+        self.done, self.need, self.open, self.stop = done, {a: {file_key(f) for f in fs} for a, fs in need.items()}, open_, threading.Event()
+
+        def loop():
+            for _ in range(6 * 3600 * 2):   # as long as run_pytest waits
+                if self.stop.wait(0.5):
+                    return
+                self.sweep()
+        self.thread = threading.Thread(target=loop, daemon=True)
+        self.thread.start()
+
+    def end(self):
+        self.stop.set()
+        self.thread.join(60)
+
+    def sweep(self):
+        """Saves the areas that ended since the last sweep when the key, read after they ended, is still the run's; one change stops saving for the whole run."""
+        with contextlib.suppress(FileNotFoundError), open(self.done, encoding='utf-8') as fh:
+            files = {x.strip() for x in fh if x.endswith('\n')}
+            ready = [a for a, fs in self.need.items() if a not in self.got and fs <= files]
+            if not ready or self.moved or not self.key:
+                return
+            self.moved = self.key_now(work_tree(self.kit)[0]) != self.key
+            if not self.moved:
+                at = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
+                self.change(add={a: {'at': at, 'smoke': a in self.open} for a in ready})
+                self.got.update(ready)
+
+
 # ---- coverage: per-check capture (tests.policy.kit; the map: kitbag_tests.py build_map, read_python / read_node)
 COV_ENV = ('KIT_COV_DIR', 'KIT_COV_SEG', 'NODE_V8_COVERAGE')   # conftest.py clean_env passes them to a test's child processes
 KIT_CODE = re.compile(r'[\\/](?:kitlib[\\/](?!tests[\\/])|skills[\\/])')   # a kit code file (the source or a test's kit copy)
@@ -539,7 +663,7 @@ def run_chunks(areas, o, out, runner=None):
         seen = []
         smoke = '' if smoked else ','.join(areas)   # the pick's real smokes once (each chunk ran them: 54-69 s kit copies twice)
         code = runner(['--area', ','.join(chunk), '--smoke', smoke, *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
-        smoked = smoked or not any(x.startswith('0 failure(s) in 0 area(s)') for x in seen)   # a chunk all reused meanwhile ran none: the next one does
+        smoked = smoked or not any(re.match(r'0 failure\(s\) in 0 area\(s\), \d+ reused', x) for x in seen)   # a chunk all reused meanwhile ran none: the next one does
         run_level = code == 1 and any(re.match(r'TEST-(MYSQLD|ROOT) ', x) for x in seen) and not any(
             re.match(r'== .*(failed|no test result|stopped)', x) for x in seen)
         if code and not run_level:
@@ -651,25 +775,33 @@ def _run(argv, out):
         keep(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
     elif reused:
         keep(f'reused: {len(reused)} area(s): cached PASS {tree[:8]} (their newest run on this exact tree passed): {",".join(reused)}')
-    areas = [a for a in areas if a not in reused]
+    picked = areas = [a for a in areas if a not in reused]
+    saves = Saves(tree, o.slow)
+    saved = {} if o.no_reuse or markers else {a: r for a, r in saves.read().items() if a in areas}   # -m runs whole folders
+    areas = [a for a in areas if a not in saved]
     msg = refuse_wide(False, '', len(areas), False) if narrow else ''
     if msg and kind == 'pick':   # the refusal's own advice, done here (6x friction: agents split picks by hand)
         with contextlib.suppress(OSError), open(last_log(), 'w', encoding='utf-8') as fh:   # the chunks add their rows
             fh.write('\n'.join(kept) + '\n')
-        return run_chunks(areas, o, out)
+        return run_chunks(picked, o, out)   # each chunk takes its own saved areas
     if msg:
         out(msg)
         return 2
-    if not areas:
-        with contextlib.suppress(Exception):
-            write_receipt(logs_dir(), tree, clean, branch, {a: 'pass' for a in reused}, reused=reused, sha=sha)
-        out(f'0 failure(s) in 0 area(s), {len(reused)} reused')
-        return 0
+    if saved:
+        out(f'from the save, not run now: {len(saved)} area(s) a cut run passed on this same tree and settings: ' + ', '.join(f'{a} ({r.get("at")})' for a, r in saved.items())
+            + f'; running now: {",".join(areas) or "no area"}')
     files = sorted({f for a in areas for f in have[a]})
     if o.smoke is not None:
         smokes = real_smokes(sorted({f for a in o.smoke.split(',') if a in have for f in have[a]}))
     else:
-        smokes = real_smokes(files, skip={f for a in reused for f in have[a]}) if kind == 'pick' else {}
+        owed = picked if kind == 'pick' else [a for a, r in saved.items() if r.get('smoke') is not False]   # --area after a cut pick: its saved areas' smokes are still open
+        smokes = real_smokes({f for a in owed for f in have[a]}, skip={f for a in [*reused, *areas] for f in have[a]}) if owed else {}
+    if not areas and not smokes:
+        with contextlib.suppress(Exception):
+            write_receipt(logs_dir(), tree, clean, branch, {a: 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha)
+            saves.change(drop=saved)
+        out(f'0 failure(s) in 0 area(s), {len(reused)} reused' + (f', {len(saved)} from the save' if saved else ''))
+        return 0
     for a, ids in smokes.items():
         keep(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
     slots = None
@@ -680,17 +812,23 @@ def _run(argv, out):
     rt = run_temp()
     junit = osp.join(rt, 'junit.xml')
     cov = cov_start(kind, rt, out)
-    env = {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+    env = {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), 'KIT_TESTS_DONE': osp.join(rt, 'done.txt'), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+    saves.change(drop=areas)   # a pass never stands while its area runs again
+    saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, smoke_areas([i for ids in smokes.values() for i in ids], areas, have))
     try:
         proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
     finally:
+        saves.end()
         if slots:
             slots.release()
     ram1 = ram_used_pct()
     res = parse_junit(junit)
-    fails, state, log_lines, unfinished = 0, {}, [], []
+    fails, state, log_lines, unfinished = 0, {a: 'pass' for a in saved}, [], []
     wall = time.time() - started
     stopped = kind == 'pick' and proc.returncode in (1, 2) and any(r['fail'] for r in res.values())   # -x (xdist: exit 2 Interrupted): the other areas did not finish
+    if stopped:   # the smokes may not have run: the saved areas wait in the save
+        state = {}
+        saves.sweep()
     for a in areas:
         r = res.get(a)
         if stopped and not (r or {}).get('fail'):
@@ -723,10 +861,15 @@ def _run(argv, out):
         for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
             out(x)
         if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
-            for p in smoke_areas(smokes[a], areas if o.smoke is None else [x for x in o.smoke.split(',') if x in have], have):   # a chunk's smokes: the whole pick's
+            for p in smoke_areas(smokes[a], [*saved, *areas] if o.smoke is None else [x for x in o.smoke.split(',') if x in have], have):   # a chunk's smokes: the whole pick's
                 state[p] = 'fail'
-    if unfinished:
+    held = [a for a in unfinished if a in saves.read()] if stopped else []
+    if held:
+        out(f'saved (passed before the stop; the next run on this same code takes them): {",".join(held)}')
+    if unfinished := [a for a in unfinished if a not in held]:
         out(f'stopped (-x: a check failed first; not recorded, run next time): {",".join(unfinished)}')
+    if saves.err:
+        out(f'kit-tests: areas not saved ({saves.err}): a cut run would run them again')
     if not stopped and (proc.returncode not in (0, 1) or (not res and proc.returncode)):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if proc.returncode not in (0, 1):
@@ -755,7 +898,7 @@ def _run(argv, out):
         for a, n in failed:
             out(f'  [{a}] {n}')
     n_pass, n_wait = (sum(r[key] for r in res.values()) for key in ('pass', 'pending'))
-    out(f'{fails} failure(s) in {len(areas)} area(s), {n_pass} passed' + (f', {n_wait} pending' if n_wait else '') + (f', {len(reused)} area(s) reused' if reused else '')
+    out(f'{fails} failure(s) in {len(areas)} area(s), {n_pass} passed' + (f', {n_wait} pending' if n_wait else '') + (f', {len(reused)} area(s) reused' if reused else '') + (f', {len(saved)} area(s) from the save' if saved else '')
         + f', {int(wall)} s, tree {tree[:9]}')
     moved = bool(tree) and work_tree()[0] != tree
     if moved:   # the receipt keys results by tree: files edited during the queue or run make them another tree's
@@ -768,8 +911,11 @@ def _run(argv, out):
         out(f'full: {last_log()}')
         if tree and not moved:
             write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha)
+            saves.change(drop=state)   # the receipt holds them now
         rows = []
         for a in state:
+            if a in saved:   # no run of its own
+                continue
             r = res.get(a) or {'s': 0, 'checks': [], 'fail': 1}
             rows.append({'a': a, 's': int(r['s']), 'x': int(state[a] == 'fail'),
                          'c': [{'n': n, 's': round(s, 1), 'r': r_} for s, r_, n in r['checks'] if r_ != 'S']})
