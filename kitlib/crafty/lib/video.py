@@ -1,11 +1,12 @@
 """pokey evidence: the video flow passthrough to kitlib/pokey/video.py plus the local STT server lease (port of crafty/lib/video.py).
 Usage: pokey evidence <verb> [args] -> python video.py <verb> [args] · evidence stt <key> [-WaitMinutes 30] [-Agent a] [-Refresh] (JSON)
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L18-163 lease · L166-199 stt · L202-222 verb
+Sections: L19-164 lease · L167-200 stt · L203-223 verb
 """
 import contextlib, json, math, os, os.path as osp, subprocess, sys, time
 
 from _kit import clock, leases, net, params, paths
+from _kit.os_ import agent_id
 from _kit.config import conf, setting
 from _kit.fmt import num_text as _n
 from _kit.jsonio import dumps, read_json, write_atomic
@@ -59,7 +60,7 @@ def update_local_ai(name, change):
 
 def use_local_ai(name, agent=None, session='', wait_minutes=30.0, max_=0):
     """Acquire a local-AI slot (local-stt or local-model), waiting bounded minutes, else return False."""
-    agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
+    agent = agent or agent_id('main')
     mx = max_ if max_ > 0 else max(1, int(setting('media.stt.maxConcurrent', 1) or 0))
     pid = os.getpid()
     me = {'agent': agent, 'session': session, 'pid': pid, 'pidStart': pid_start(pid), 'at': paths.kit_stamp()}
@@ -204,7 +205,7 @@ def evidence(*args):
     """CLI handler forwarding `pokey evidence` subcommands (stt via local gate, or video.py)."""
     a = [str(x) for x in args]
     if a[:1] == ['stt']:
-        wait, agent, i = 30.0, os.environ.get('CLAUDE_AGENT') or 'main', 2
+        wait, agent, i = 30.0, agent_id('main'), 2
         while i < len(a):
             if a[i].lower() == '-waitminutes' and i + 1 < len(a):
                 wait, i = float(a[i + 1]), i + 1

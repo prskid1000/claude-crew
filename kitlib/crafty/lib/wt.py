@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-566 verb · L569-689 remove
+Sections: L25-81 helpers · L84-127 deps · L130-569 verb · L572-692 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -248,6 +248,8 @@ def _sync(o):
     if dirty:   # uncommitted edits ride along as a patch, never git stash: a WIP commit lint refuses no longer deadlocks the sync (kitty-retro-32)
         if old := ''.join(meta(d, 'carry')).strip():
             raise WtError(f'wt sync refused: an earlier carry {old} is not restored: git -C {d} apply --index --3way {old}, then wt sync again')
+        if (cl := ''.join(meta(d, 'carry-clash')).strip()) and osp.exists(cl):   # its conflict markers may still be in the edits saved now
+            raise WtError(f'wt sync refused: the carry {cl} clashed on the last sync: fix the marked files, delete {cl}, then wt sync again')
         git(d, 'add', '-u')
         why, pf = P.save_wip_patch(d, _out(git(d, 'branch', '--show-current')) or 'detached', 'wt sync')
         if why:
@@ -276,7 +278,8 @@ def _carry_back(d):
     P.del_meta(d, 'carry')
     r = git(d, 'apply', '--index', '--3way', pf)
     if r.code:
-        print(f"CARRY CONFLICT: your uncommitted edits clash with origin: fix the marked files, git add them (patch kept: {pf}). {' '.join((r.err or r.out or '').split())[:300]}")
+        set_meta(d, 'carry-clash', pf)   # the next dirty sync refuses until pf is deleted; never re-applied
+        print(f"CARRY CONFLICT: your uncommitted edits clash with origin: fix the marked files, git add them, delete {pf} (kept until then). {' '.join((r.err or r.out or '').split())[:300]}")
         return 1
     os.remove(pf)
     print('uncommitted edits restored (staged)')

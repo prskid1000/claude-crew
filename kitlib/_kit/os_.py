@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-83 files · L86-167 watch · L170-277 processes · L280-345 spend · L348-495 links · L498-559 tools · L562-598 env ·
-  L601-666 flagged
+Sections: L20-83 files · L86-167 watch · L170-277 processes · L280-345 spend · L348-495 links · L498-559 tools · L562-602 env ·
+  L605-670 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -559,13 +559,17 @@ def start_detached(file_path, args=(), cwd=None, log='', stdout=None, breakaway=
     return p.pid
 
 
-# ---- env: test-traffic mark, auth headers, worktree roots, origin host
+# ---- env: agent id, test-traffic mark, auth headers, worktree roots, origin host
+def agent_id(default=''):
+    """This process's agent: CLAUDE_AGENT, else KIT_AGENT (a kit script's caller), else default."""
+    return os.environ.get('CLAUDE_AGENT') or os.environ.get('KIT_AGENT') or default
+
+
 def test_mark():
     """Build testTraffic request mark {id, headers, ua}, or None when testTraffic.mark is false."""
     if setting('testTraffic.mark', True) is False:
         return None
-    ag = os.environ.get('CLAUDE_AGENT') or os.environ.get('KIT_AGENT')
-    i = '/'.join(x for x in (os.environ.get('KIT_RUN'), ag) if x) or 'main'
+    i = '/'.join(x for x in (os.environ.get('KIT_RUN'), agent_id()) if x) or 'main'
     i = re.sub(r'[^\w./-]', '-', i)
     hn = str(setting('testTraffic.header', 'X-Kit-Test'))
     if not re.fullmatch(r'[A-Za-z0-9-]+', hn):

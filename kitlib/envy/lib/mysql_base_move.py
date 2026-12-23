@@ -17,7 +17,7 @@ Never stops, starts or reconfigures the service: the last steps print for the co
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
 Sections: L34-162 small helpers standing in for former-shell built-ins · L165-167 names · L170-279 ini and config edit ·
-  L282-504 rename helpers · L507-828 sql"""
+  L282-504 rename helpers · L507-832 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -656,8 +656,10 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
         hits = sorted(glob.glob(os.path.join(lanes, 'mysql-*.ini')), key=lambda x: os.path.basename(x).lower())
         ini_from = os.path.normpath(hits[0]) if hits else ''
     runtime = runtime or paths.kit_path('runtime')   # CLAUDE_RUNTIME honoured
-    pokey_file = pokey_file or _join(paths.SKILLS, 'pokey/targets.local.json')
-    config_file = config_file or _join(paths.SKILLS, 'crafty/kit.local.json')   # layer-ok: a standalone tool, the machine's own base (-ConfigFile)
+    from _kit import config as kc
+    from _kit.vendors.secret_store import secret_file
+    pokey_file = pokey_file or _join(secret_file())   # this kit's, else the main clone's (a worktree has neither)
+    config_file = config_file or _join(kc.config_file())
     # org values: args, else localEnv.baseMove (no built-in product, port or service)
     bm = _try_cfg(config_file, 'localEnv', 'baseMove')
     if isinstance(bm, dict):
@@ -762,7 +764,9 @@ def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bi
             for p in plan:
                 adm = admin_schema.replace('{env}', p['env'])
                 p['admin'] = adm
-                p['keep'] = [adm] + _sql(mysql, donor_port, f'SELECT name FROM `{adm}`.`{registry_table}`') + ['kit_journal']
+                nm = str(_try_cfg(config_file, 'localEnv', 'envs', p['env'], 'tenants', 'registry', 'name') or '')   # the env's registry name column (envy tenant_cfg)
+                nm = nm if re.fullmatch(r'\w+', nm) else 'name'
+                p['keep'] = [adm] + _sql(mysql, donor_port, f'SELECT `{nm}` FROM `{adm}`.`{registry_table}`') + ['kit_journal']
                 if only:
                     p['keep'] = [s for s in p['keep'] if s.lower() in [o.lower() for o in only]]
                 gone = [s for s in p['keep'] if s.lower() not in sizes]

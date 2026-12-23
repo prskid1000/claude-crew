@@ -145,3 +145,21 @@ def test_dep_store_matches_the_lockfile(tmp_path):
         os.remove(osp.join(d, 'yarn.lock'))
         set_json(osp.join(d, 'package.json'), {'dependencies': {'@angular/core': v}, 'scripts': {'x': d}})
     assert P.match_dep_store(wt, [old, new])[0] == [new, old]
+    nm = osp.join(new, 'node_modules')   # stale install: any DEP_LOCKS file (bun.lock too) newer than the install warns
+    os.makedirs(nm)
+    os.utime(osp.join(new, 'package.json'), (1, 1))
+    os.utime(nm, (1, 1))
+    (tmp_path / new / 'bun.lock').write_text('{}')
+    assert 'before bun.lock changed' in P.stale_deps_note(nm)
+
+
+def test_held_test_matches_any_slash_form(monkeypatch, tmp_path):
+    """wt_held_test and held_by share path_key: a path matches a command line in either slash form or case."""
+    from crafty.lib import wt_sync as S
+    cmd = str(tmp_path / 'Lane').replace('\\', '/').upper()
+    monkeypatch.setattr(P, 'live_claims', lambda: [(str(tmp_path / 'claimed'), {})])
+    monkeypatch.setattr(P.os_, 'sys_procs', lambda: [{'Id': 7, 'Name': 'git', 'CommandLine': f'git push {cmd}'}])
+    held = P.wt_held_test()
+    assert (held(str(tmp_path / 'lane')), held(str(tmp_path / 'claimed') + os.sep), held(str(tmp_path / 'x'))) == ('a running process', 'a board agent', '')
+    monkeypatch.setattr('_kit.os_.sys_procs', lambda: [{'Id': 7, 'Name': 'git', 'CommandLine': f'git push {cmd}'}])
+    assert S.held_by(str(tmp_path / 'lane')) == 'git pid 7'

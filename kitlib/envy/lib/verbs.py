@@ -439,7 +439,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
     warm = float(params.param('guard.warmSec') or 270)   # -Wait / -Timeout unset: the longest wait an agent may sit in
     wait, timeout = warm / 60 if wait is None else wait, int(warm) if timeout is None else timeout
     agent_given = agent is not None
-    agent = agent if agent_given else (os.environ.get('CLAUDE_AGENT') or 'main')
+    agent = agent if agent_given else os_.agent_id('main')
     state.AGENT, WAIT, JSON = agent, wait, json_
     LANE_OUT = not json_ and action not in ('sql', 'logs', 'api', 'events')
     config.load_adapters()   # adapter modules load before any verb: their kinds and envy verbs

@@ -11,7 +11,7 @@ from _kit.config import conf, setting
 from _kit.fmt import num_text as _n
 from _kit.jsonio import dumps, read_json, write_atomic
 from _kit.locks import lock_held, locked
-from _kit.os_ import start_detached
+from _kit.os_ import agent_id, start_detached
 from _kit.proc import run_exe
 from _kit import clock
 
@@ -194,7 +194,7 @@ def remove_runtime_lease(name, which, why='released'):
 # ---- verb: crafty runtime
 def runtime(action: Literal['use', 'release', 'status'], *, name='', agent='', session='', json_: bool = False):
     """Execute runtime lease CLI action (acquire, release, status, list, up, down)."""
-    agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
+    agent = agent or agent_id('main')
     names = runtime_names()
     if name and name not in names:
         print(f"runtime: no kit.local.json runtimes.{name}.isUp (configured: {', '.join(names) if names else 'none'})", file=sys.stderr)

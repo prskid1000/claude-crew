@@ -615,7 +615,7 @@ def local(client: Literal['claude', 'desktop', 'code', 'status', 'bench', 'resol
           add: bool = False, degrade='', judge='', write='', write_runon_evidence: bool = False, min_: int = 0, curate: int = 0, keep='', unfreeze: bool = False,
           by_tier: bool = False, shape='', cloud=''):
     """Run a local-model management action (status, preflight, seats, env, run)."""
-    agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
+    agent = agent or os_.agent_id('main')
     rest = [x for x in rest if x is not None]
     if client == 'bench':
         return _bench(rest, agent, json_, force, add, write_runon_evidence, n, min_, timeout_sec, curate, unfreeze, by_tier,
