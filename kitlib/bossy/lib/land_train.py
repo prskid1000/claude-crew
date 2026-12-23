@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-162 land · L165-910 land train"""
+Sections: L21-162 land · L165-911 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -14,7 +14,7 @@ from _kit import cli, jsonio, locks, notes, paths, proc, stops
 from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
 from bossy.lib.kit_admin import (LAND, _blobs, _git, _git1, _map_blind, _red_areas, _with_main, area_recs, branch_receipts, head_passes,
-                                 impact_ok_answered, land_line, main_path, main_root, push_blobs, receipt_cover, reusable_areas,
+                                 impact_ok_answered, land_line, main_path, main_root, main_touched, push_blobs, receipt_cover, reusable_areas,
                                  sync_mirrors)
 
 
@@ -755,12 +755,13 @@ def touches(root, a, files, f_area):
 
 def train_reuse(wt, kept, red, f_area, recs=None):
     """(red areas left, {branch: areas}) owner 2026-12-11: an area one boarded branch alone touches is not run again when its author ran it
-    green on the boarded head (same sha: a rebase or new commit runs it); a receipt row (fromAreas: old readers skip it) lets the train's pre-push count it."""
+    green on the boarded head (same sha: a rebase or new commit runs it) and main's changes since that head's base do not touch it (main_touched); a receipt row (fromAreas: old readers skip it) lets the train's pre-push count it."""
     recs = area_recs() if recs is None and red else recs or []
     left, used = [], {}
+    moved = {e['branch']: main_touched(wt, e.get('head'), red) for e in kept} if red else {}
     for a in red:
         by = [e for e in kept if touches(wt, a, e.get('files') or [], f_area)]
-        if len(by) == 1 and a in head_passes(by[0].get('head'), by[0]['branch'], recs):
+        if len(by) == 1 and a not in moved[by[0]['branch']] and a in head_passes(by[0].get('head'), by[0]['branch'], recs):
             used.setdefault(by[0]['branch'], []).append(a)
         else:
             left.append(a)

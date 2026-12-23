@@ -3,10 +3,10 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-616 impact gate ·
-  L619-703 prepush · L706-743 land · L746-864 weekly tests · L867-894 state lint · L897-955 precommit · L958-1170 health verb ·
-  L1173-1192 moved"""
-import ast, datetime, glob, importlib, json, os, re, subprocess, sys, threading
+Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-651 impact gate ·
+  L654-738 prepush · L741-778 land · L781-899 weekly tests · L902-929 state lint · L932-990 precommit · L993-1205 health verb ·
+  L1208-1227 moved"""
+import ast, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
 from _kit import clock, config, jsonio, net, notes, os_, paths, proc, stops
@@ -473,36 +473,15 @@ def branch_receipts(br):
 
 
 def reusable_areas(root, areas, tree, br):
-    """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (_red_areas strict: any kit file the
-    branch's newest pick never mapped, e.g. one a rebase brought, blocks reuse)."""
+    """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (_red_areas strict:
+    a train reuse row never counts)."""
     rc = (branch_receipts(br) or [{}])[-1]
     f_area = {f: [x for x in (v or rc.get('areas') or []) if x] for f, v in (rc.get('fileAreas') or {}).items()}   # receipt_cover's map: a no-area file touches every area, as the push gate sees it
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=root)
     for f, v in (receipt_cover(br, push_blobs(mb, 'HEAD', root=root))[2] if mb else {}).items():   # the gate's per-blob map: an older receipt can widen a file
         if v:   # an empty map leaves the file to the strict pick
             f_area[f] = sorted(set(f_area.get(f, [])) | set(v))
-    cache = {}
-
-    def pick(f):
-        """The areas the blast-radius pick (kitbag_impact pick_areas) maps for one unmapped file; None when the pick fails (blocks reuse)."""
-        if 'm' not in cache:
-            try:
-                bd = osp.join(paths.KITLIB, 'bossy')
-                if bd not in sys.path:
-                    sys.path.append(bd)
-                import kitbag
-                fl, k = kitbag.plugin('impact'), kitbag.load(root)
-                cache['m'] = (fl, k, fl.page_data(k, []), {x: k.texts.get(x, '') for x in k.files}, fl.merge_base(root))
-            except Exception:
-                cache['m'] = None
-        if not cache['m']:
-            return None
-        fl, k, data, texts, mb = cache['m']
-        try:
-            return fl.pick_areas(root, data, texts, f, mb)[0] or None   # []: no hunk since the merge-base (a rebase-brought hub): unknown, blocks
-        except Exception:
-            return None
-    red = _red_areas(root, areas, f_area, tree, strict=True, pick=pick)
+    red = _red_areas(root, areas, f_area, tree, strict=True)
     return [a for a in areas if a not in red]
 
 
@@ -526,6 +505,57 @@ def area_recs():
     return list(jsonio.read_jsonl(osp.join(main_path('logs'), 'kit-tests-areas.jsonl')))
 
 
+@functools.lru_cache(maxsize=1)
+def _change_pick(root, tree):
+    """pick(f, t): the areas the blast-radius pick (kitbag_impact pick_areas) maps for f's change from tree or commit t to root's files (at tree)
+    ([]: none, as when that change landed); None: the pick failed, unknown. One model per tree, one pick per old blob."""
+    model, blobs, seen = {}, {}, {}
+
+    def pick(f, t):
+        if t not in blobs:
+            rows = _git('-c', 'core.quotepath=off', 'ls-tree', '-r', t, root=root)[1]
+            blobs[t] = {m.group(2): m.group(1) for ln in rows if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
+        key = f, blobs[t].get(f, '')
+        if key not in seen:
+            try:
+                if not model:
+                    bd = osp.join(paths.KITLIB, 'bossy')
+                    if bd not in sys.path:
+                        sys.path.append(bd)
+                    import kitbag
+                    fl, k = kitbag.plugin('impact'), kitbag.load(root)
+                    model.update(fl=fl, data=fl.page_data(k, []), texts={x: k.texts.get(x, '') for x in k.files})
+                seen[key] = model['fl'].pick_areas(root, model['data'], model['texts'], f, t)[0]
+            except Exception:
+                seen[key] = None
+        return seen[key]
+    return pick
+
+
+def main_touched(root, sha, areas):
+    """The areas that main's changes since sha's merge-base touch: sha's own green run never saw them together (train_reuse runs them)."""
+    main = _git1('rev-parse', 'origin/main', root=root)
+    base = _git1('merge-base', sha, main, root=root) if sha and main else ''
+    if not base:
+        return set(areas)
+    if base == main:
+        return set()
+    new, off = (_git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', x, main, root=root) for x in (base, sha))
+    if new[0] or off[0]:
+        return set(areas)
+    pick, out = _change_pick(root, _git1('rev-parse', 'HEAD^{tree}', root=root)), set()
+    for f in sorted(set(new[1]) & set(off[1])):   # a file sha already holds as main has it (its landed producer's) was in its run
+        if len(out) == len(set(areas)):
+            break
+        if _same_code(root, base, main, f):
+            continue
+        got = pick(f, base)
+        if got is None:
+            return set(areas)
+        out |= set(got) & set(areas)
+    return out
+
+
 def head_passes(sha, branch, recs=None):
     """{area: at} the author ran green at commit sha: each area's newest real run on a clean checkout of it (receipt 'sha') passed."""
     last = {}
@@ -544,13 +574,22 @@ def _py_code(r):
         return None
 
 
+def _same_code(root, t1, t2, f):
+    """Whether f differs between the two trees in comments only (LAND-COMMENT: the green run still holds)."""
+    return f.endswith('.py') and all(re.fullmatch(r'[0-9a-f]{40}', x) for x in (t1, t2)) and \
+        (p := _py_code(proc.git(root, 'cat-file', '-p', f'{t1}:{f}'))) is not None and p == _py_code(proc.git(root, 'cat-file', '-p', f'{t2}:{f}'))
+
+
 def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
-    recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own).
-    strict: a kit file the receipt never mapped touches every area, or only those pick(file) -> [area] | None (None: unknown) names.
+    recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (touches and tests pass their own: no pick then).
+    f_area maps the branch's own change only; what main or a rebase brought is mapped by pick(file, old tree) -> [area] | None (None:
+    unknown, it touches every area; _change_pick), else an area main changed under the branch lands untested (GATE-MAIN-ONLY-AREA).
+    strict: a train reuse row never counts; without a pick a kit file the receipt never mapped touches every area.
     A code change to kitlib/tests/<file> (setup every run loads: conftest, helpers, mysqld, contracts, pytest.ini) or to the area's
     test file in any marker folder (deleted too) touches it."""
     recs = area_recs() if recs is None else recs
+    pick = pick or (None if diff else _change_pick(root, tree))
     diff = diff or (lambda t1, t2: _git('diff', '--name-only', '--no-renames', t1, t2, root=root))
     diffs, a_txt, a_rel = {}, {}, {}
 
@@ -577,23 +616,18 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
         pkg, _, mod = (f[7:-3].replace('/', '.') if f.startswith('kitlib/') and f.endswith('.py') else '').rpartition('.')   # kitfn('crafty.lib.gate'), from crafty.lib import gate
         return bool(mod) and re.search(rf'(?<![\w.]){re.escape(pkg)}\.{mod}\b|from {re.escape(pkg)} import [^\n]*\b{mod}\b', a_txt[a]) is not None
 
-    picked = {}
-
-    def unmapped_hit(a, f):
+    def brought_hit(t, a, f):
+        """Whether f's change since t touches a beyond f_area: by the pick, also for a mapped file (main can change its other functions)."""
         if pick is None:
-            return True
-        if f not in picked:
-            picked[f] = pick(f)
-        return picked[f] is None or a in picked[f]
+            return strict and f.startswith('kitlib/') and f not in f_area
+        got = pick(f, t)
+        return got is None or a in got
 
     code_seen = {}
 
     def code_changed(t, f):
-        """False: f differs between the trees in comments or docstrings only (LAND-COMMENT: the green run still holds)."""
         if (t, f) not in code_seen:
-            same = f.endswith('.py') and all(re.fullmatch(r'[0-9a-f]{40}', x) for x in (t, tree)) and \
-                (p := _py_code(proc.git(root, 'cat-file', '-p', f'{t}:{f}'))) is not None and p == _py_code(proc.git(root, 'cat-file', '-p', f'{tree}:{f}'))
-            code_seen[t, f] = not same
+            code_seen[t, f] = not _same_code(root, t, tree, f)
         return code_seen[t, f]
 
     def on_tree(r, a):
@@ -604,8 +638,9 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
             if t not in diffs:
                 c, o = diff(t, tree)
                 diffs[t] = ['?'] if c else o
-            tree_seen[t, a] = not any(f == '?' or (re.fullmatch(rf"kitlib/tests/([^/]+|[^/]+/test_{a.replace('-', '_')}\.py)", f) or a in f_area.get(f, []) or named(a, f)
-                                      or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f))) and code_changed(t, f) for f in diffs[t])   # strict: a kit file the pick never mapped
+            near = lambda f: re.fullmatch(rf"kitlib/tests/([^/]+|[^/]+/test_{a.replace('-', '_')}\.py)", f) or a in f_area.get(f, []) or named(a, f)
+            tree_seen[t, a] = not (any(f == '?' or near(f) and code_changed(t, f) for f in diffs[t])   # every cheap look first: a pick loads the whole model
+                                   or any(brought_hit(t, a, f) and code_changed(t, f) for f in diffs[t]))
         return tree_seen[t, a]
     red = []
     for a in need:   # the newest real run on a matching tree decides (newest first: 500 records x every diff file hung land board)
