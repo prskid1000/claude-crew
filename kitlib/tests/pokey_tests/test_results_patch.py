@@ -8,6 +8,12 @@ import pytest
 from pokey.lib.results import results
 
 
+@pytest.fixture(autouse=True)
+def no_logins(tmp_path, monkeypatch):
+    """`results patch` reads the logins file for its targets: here none, never the real one (a test that needs one sets its own)."""
+    monkeypatch.setattr('pokey.lib.targets.targets_file', lambda: str(tmp_path / 'no-logins.json'))
+
+
 def _run(tmp_path):
     d = tmp_path / 'T1'
     os.makedirs(d)
