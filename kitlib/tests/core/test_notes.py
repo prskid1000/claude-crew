@@ -525,7 +525,7 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch
     first = run('mycli env update a', 'a')
     assert '"deny"' in first and '[hard]' in first, first   # the rule comes instead of the run
     assert '"deny"' in run('mycli env update b', 'a')   # a parallel call: not read yet
-    monkeypatch.setattr(notes, 'JUST', 0)
+    monkeypatch.setattr(notes, 'JUST', -1)
     assert run('mycli env update a', 'a') == ''   # the same command goes through
     early = run('mycli env list', 'b')
     assert '[hard]' in early and '"deny"' not in early, early   # shown by an earlier command: no refusal later
@@ -577,7 +577,7 @@ def test_cue_shape_short_line_and_retired_id(kit_env, kitbag, capsys):
     assert notes.edit('soft', by='owner', load='find')[0] == 0 and notes.get('soft')['cues'] == []
     assert notes.retire('soft', 'the day has passed', by='owner')[0] == 0
     capsys.readouterr()
-    assert kitbag.cmd_note(['find', 'soft']) == 0 and 'the day has passed' in capsys.readouterr().out   # a dropped note is still found by its id
+    assert kitbag.plugin('note').cmd_note(['find', 'soft']) == 0 and 'the day has passed' in capsys.readouterr().out   # a dropped note is still found by its id
 
 
 def test_live_note_once_after_start(kit_env):
