@@ -221,7 +221,7 @@ def plan(path, flags, now=None):
         x['cost'] = sum(_cost(kind, l + '\n') for l in L[x['start']:x['end']])
         x['text'] = '\n'.join(L[x['start']:x['end']])
     size = (words('\n'.join(L)) if unit == 'w' else len(L) - (L[-1] == '') if unit == 'l'
-            else size_tokens(KIT_DIR, rel) if rel else len('\n'.join(L).encode('utf-8')) // 4)   # README: Configuration table out, as lint
+            else size_tokens(KIT_DIR, rel) if rel else tokens('\n'.join(L)))   # README: Configuration table out, as lint
     return dict(path=path, rel=rel, kind=kind, unit=unit, cap=cap, size=size, items=items, cut=_choose(items, size - cap), lines=L, raw=raw)
 
 def _choose(items, over):

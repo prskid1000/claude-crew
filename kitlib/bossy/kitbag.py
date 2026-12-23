@@ -263,20 +263,20 @@ DOCS = ('README.md', 'FEATURES.md', 'SETUP.md', 'docs/')   # people's docs: READ
 REGISTRIES = ('skills/bossy/assets/formats.json', 'skills/bossy/tests/formats.json')   # kind -> entry; a reader loads one entry
 
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)
-    """Estimate token count for file f under kdir using LF-normalized byte length / 4."""
+    """Estimate token count for file f under kdir: fmt.tokens of the LF-normalized text."""
     t = read(os.path.join(kdir, f))
     if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
         t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
     if osp.splitext(f)[1] in plugin('sections').SEC_GEN and (mp := plugin('sections').sec_parse(lines := t.split('\n'))):   # deliberate: a Sections: map is navigation, outside the content cap and the read sum
         i, j, tail = mp[0], mp[1], mp[4]
         t = '\n'.join(lines[:i] + ([tail.strip()] if tail else []) + lines[j + 1 + (f.endswith('.md') and lines[j + 1:j + 2] == ['']):])
-    return len(t.encode('utf-8')) // 4
+    return tokens(t)
 
 def cap_tokens(kdir, f, n):
     """The size a per-file cap judges: a registry's largest entry (the 'json' cap per kind, as when each kind was its own file)."""
     if f in REGISTRIES:
         with contextlib.suppress(ValueError, AttributeError):
-            return max((len(json.dumps(v, indent=1, ensure_ascii=False).encode('utf-8')) // 4 for v in json.loads(read(os.path.join(kdir, f))).values()), default=0)
+            return max((tokens(json.dumps(v, indent=1, ensure_ascii=False)) for v in json.loads(read(os.path.join(kdir, f))).values()), default=0)
     return n
 
 def counted_files(kdir):

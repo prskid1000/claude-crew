@@ -177,6 +177,8 @@ def test_size_tokens_drops_a_map_of_every_type(tmp_path, mods):
         (tmp_path / name).write_text(text, encoding='utf-8')
     size = lambda n: kt.size_tokens(str(tmp_path), n)
     assert size('r.md') == size('s.md') and size('a.py') == size('b.py') and size('c.js') == size('d.js')
+    (tmp_path / 'e.md').write_text('abcde', encoding='utf-8')
+    assert size('e.md') == 2   # fmt.tokens rounds up, as the cost report counts
     d, cap = tmp_path / 'kitlib' / 'bossy' / 'settings.desc.json', kt.BUDGETS['desc']   # WARN from 98% of the cap; over it BUDGET says it
     d.parent.mkdir(parents=True)
     for chars, codes in ((cap * 4 * 0.99, ['SETTINGS-DESC-NEAR']), (cap * 4 * 0.9, []), (cap * 4 + 8, [])):
