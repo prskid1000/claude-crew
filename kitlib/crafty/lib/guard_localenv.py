@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1332 private files ·
-  L1335-1370 full-tests"""
+Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1418 private files ·
+  L1421-1456 full-tests"""
 import os
 import re
 import shlex
@@ -1032,55 +1032,109 @@ def _tracked(git, b, spec, stores):
 
 
 # a script file that opens a private file by a literal path (revy-2441: json.load(open('<kit>/../kit.local.json')) in a probe)
-_SR_JS = re.compile(r'''\b(?:readFile(?:Sync)?|createReadStream|openSync|copyFileSync|require)\(\s*(?:"([^"\n]+)"|'([^'\n]+)'|`([^`$\n]+)`)''')
+_SR_STR = r'''"[^"\n]*"|'[^'\n]*'|`[^`]*`'''
+_SR_JS = re.compile(rf'''(?:\b(?:readFile(?:Sync)?|createReadStream|openSync|(?:copyFile|cp|rename)(?:Sync)?|require|import)\s*\(|\bfrom\b|\bimport\b|\bpath\s*:)\s*((?:{_SR_STR}|[\w.$+\s]|\((?:{_SR_STR}|[^()"'`])*\))+)''')
+_SR_SET = re.compile(rf'''\b(?:const|let|var)\s+(\w+)\s*=\s*((?:{_SR_STR}|[\w.$+ ]|\((?:{_SR_STR}|[^()"'`])*\))+)''')
 
 
 def _py_opens(code, path):
-    """[(line, file)] each open or read call of a Python text whose path is literal: a name set from literals, joined parts and __file__ count."""
+    """[(line, file)] each open or read call of a Python text whose path is literal: names set from literals, a helper's arguments, joined parts, __file__."""
     import ast
     try:
         nodes = list(ast.walk(ast.parse(code)))
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
-    sets = {'__file__': [path]}
-    for n in nodes:
-        for t in n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.For, ast.AnnAssign, ast.comprehension)) else ():
-            if isinstance(t, ast.Name):
-                src = getattr(n, 'iter', None) or n.value
-                sets.setdefault(t.id, []).extend(src.elts[:50] if isinstance(src, (ast.Tuple, ast.List, ast.Set)) and not isinstance(n, ast.Assign) else [src])
+    sets, defs, memo, left = {}, {}, {}, [20000]
 
-    def texts(n, deep=0):   # the values of an expression, [] when one part is not known
-        if isinstance(n, str):
-            return [n]
-        if deep > 6 or n is None:
+    def bind(t, v):
+        if isinstance(t, (ast.Tuple, ast.List)):
+            for k, x in enumerate(t.elts):
+                bind(x, v.elts[k] if isinstance(v, (ast.Tuple, ast.List)) and len(v.elts) == len(t.elts) else v)
+        elif isinstance(t, (ast.Name, ast.Attribute)) and v is not None:
+            sets.setdefault(getattr(t, 'id', getattr(t, 'attr', '')), []).append(v)
+    for n in nodes:
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                bind(t, n.value)
+        elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)):
+            bind(n.target, n.value)
+        elif isinstance(n, (ast.For, ast.comprehension)):
+            bind(n.target, n.iter)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = [a.arg for a in [*n.args.posonlyargs, *n.args.args]]
+            defs[n.name] = args
+            for a, v in [*zip(args[::-1], n.args.defaults[::-1]), *((a.arg, v) for a, v in zip(n.args.kwonlyargs, n.args.kw_defaults) if v)]:
+                sets.setdefault(a, []).append(v)
+    for n in nodes:   # load('<path>') of a helper in this file
+        if isinstance(n, ast.Call) and (args := defs.get(getattr(n.func, 'attr', getattr(n.func, 'id', '')))):
+            args = args[1:] if args[0] in ('self', 'cls') else args
+            for a, v in [*zip(args, n.args), *((k.arg, k.value) for k in n.keywords if k.arg)]:
+                sets.setdefault(a, []).append(v)
+
+    def name(x):   # each name once: no blow-up, and a chain of names may be long
+        if x == '__file__':
+            return [path]
+        if x not in memo:
+            memo[x] = []
+            memo[x] = list(dict.fromkeys(t for v in sets.get(x, [])[:50] for t in texts(v)))[:50]
+        return memo[x]
+
+    def texts(n, deep=0):
+        left[0] -= 1
+        if deep > 30 or n is None or left[0] < 0:
             return []
+        go = lambda *xs: [t for x in xs[:50] for t in texts(x, deep + 1)][:50]
         if isinstance(n, ast.Constant):
             return [n.value] if isinstance(n.value, str) else []
         if isinstance(n, ast.Name):
-            return [x for v in sets.get(n.id, [])[:50] for x in texts(v, deep + 1)][:50]
+            return name(n.id)
+        if isinstance(n, (ast.Tuple, ast.List, ast.Set)):
+            return go(*n.elts)
+        if isinstance(n, ast.Dict):
+            return go(*n.values)
+        if isinstance(n, ast.IfExp):
+            return go(n.body, n.orelse)
+        if isinstance(n, ast.BoolOp):
+            return go(*n.values)
         if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Div)):
             return joined([n.left, n.right], '/' if isinstance(n.op, ast.Div) else '', deep)
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod):
+            return [re.sub(r'%\w', lambda m: v, t) for t in go(n.left) for v in go(n.right)][:50]
         if isinstance(n, ast.JoinedStr):
             return joined([v.value if isinstance(v, ast.FormattedValue) else v for v in n.values], '', deep)
-        if isinstance(n, ast.Attribute) and n.attr == 'parent':
-            return [os.path.dirname(x) for x in texts(n.value, deep + 1)]
+        if isinstance(n, ast.Subscript):
+            if getattr(n.value, 'attr', '') == 'parents':
+                up = n.slice.value + 1 if isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, int) else 1
+                return ['/'.join(re.split(r'[\\/]', x)[:-up]) for x in go(n.value.value)] if 0 < up < 20 else []
+            return go(n.value)
+        if isinstance(n, ast.Attribute):
+            return [os.path.dirname(x) for x in go(n.value)] if n.attr == 'parent' else name(n.attr)
         if isinstance(n, ast.Call):
             leaf = getattr(n.func, 'attr', getattr(n.func, 'id', ''))
+            own = getattr(n.func, 'value', None)
+            if leaf in ('getcwd', 'cwd') and not n.args:
+                return ['.']
             if leaf in ('join', 'joinpath', 'Path', 'PurePath'):
-                own = [n.func.value] if leaf == 'joinpath' else []
-                return joined([*own, *n.args], '/', deep) if n.args else []
+                return joined([*([own] if leaf == 'joinpath' else []), *n.args], '/', deep) if n.args else []
             if leaf in ('resolve', 'absolute', 'expanduser') and not n.args:
-                return texts(n.func.value, deep + 1)
-            if leaf in ('str', 'abspath', 'realpath', 'normpath', 'expanduser', 'fspath') and len(n.args) == 1:
-                return texts(n.args[0], deep + 1)
+                return go(own)
+            if leaf in ('str', 'abspath', 'realpath', 'normpath', 'expanduser', 'fspath') and len(n.args) == 1 or leaf in ('enumerate', 'sorted', 'list', 'tuple') and n.args:
+                return go(n.args[0])
             if leaf == 'dirname' and len(n.args) == 1:
-                return [os.path.dirname(x) for x in texts(n.args[0], deep + 1)]
+                return [os.path.dirname(x) for x in go(n.args[0])]
+            if leaf == 'with_name' and n.args:
+                return [os.path.join(os.path.dirname(a), b) for a in go(own) for b in go(n.args[0])][:50]
+            if leaf == 'format' and n.args:
+                return [re.sub(r'\{\w*\}', lambda m: v, t) for t in go(own) for v in go(n.args[0])][:50]
+            if leaf in ('get', 'getenv') and len(n.args) == 2:
+                return go(n.args[1])
         return []
 
     def joined(parts, sep, deep):
         out = ['']
         for k, p in enumerate(parts):
-            out = [(os.path.join(a, b) if k else b) if sep else a + b for a in out for b in texts(p, deep + 1)][:50]
+            vals = texts(p, deep + 1)
+            out = [(os.path.join(a, b) if k else b) if sep else a + b for a in out for b in vals][:50]
         return out
     out = []
     for n in nodes:
@@ -1090,8 +1144,8 @@ def _py_opens(code, path):
         base = getattr(getattr(n.func, 'value', None), 'id', '')
         if leaf in ('read_text', 'read_bytes') or leaf == 'open' and isinstance(n.func, ast.Attribute) and base not in ('io', 'codecs', 'os', 'gzip'):
             src, mode = n.func.value, n.args[:1]
-        elif leaf in ('open', 'copy', 'copy2', 'copyfile', 'dotenv_values') and (n.args or n.keywords):
-            src, mode = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg == 'file'), None), n.args[1:2]
+        elif leaf in ('open', 'copy', 'copy2', 'copyfile', 'move', 'rename', 'dotenv_values', 'load_dotenv', 'FileIO', 'getlines', 'input', 'read', 'read_json', 'read_csv') and (n.args or n.keywords):
+            src, mode = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg in ('file', 'dotenv_path')), None), n.args[1:2]
         else:
             continue
         mode = next((k.value for k in n.keywords if k.arg == 'mode'), mode[0] if mode and leaf == 'open' else None)
@@ -1099,6 +1153,26 @@ def _py_opens(code, path):
             continue   # written, not read
         out += [(n.lineno, x) for x in texts(src)]
     return out
+
+
+def _js_opens(code, path):
+    """[(line, file)] each read, require or import of a Node text whose path is made of literals, __dirname and names set from them."""
+    code = re.sub(rf'({_SR_STR})|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or '\n' * m.group(0).count('\n'), code, flags=re.S)   # no comments
+    here, sets = os.path.dirname(path).replace('\\', '/'), {}
+
+    def value(x):
+        out = []
+        for w in re.findall(rf'{_SR_STR}|[\w.$]+', x):
+            if w[0] in '"\'`':
+                out.append(re.sub(r'\$\{([\w.]+)\}', lambda m: value(m.group(1))[1], w[1:-1]))
+            elif w in ('__dirname', 'import.meta.dirname', 'import.meta.url'):
+                out.append(here if w[-3:] != 'url' else '')
+            elif w in sets:
+                out.append(sets[w])
+        return ''.join(out), '/'.join(x for x in out if x)
+    for m in _SR_SET.finditer(code):
+        sets[m.group(1)] = value(m.group(2))[1][:400]
+    return [(code.count('\n', 0, m.start(1)) + 1, y) for m in _SR_JS.finditer(code) for v in dict.fromkeys(value(m.group(1))) if v for y in (v, v + '.json')]
 
 
 def _script_read(raw, cwd):
@@ -1115,31 +1189,43 @@ def _script_read(raw, cwd):
     kit = os.path.abspath(KIT).replace('\\', '/').lower()
     own = re.compile(rf'{re.escape(kit)}/kitlib/|{re.escape(os.path.dirname(kit))}/\.kit-worktrees/[^/]+/kitlib/')   # the kit's scripts: large, read by review
     seen = set()
-    for t in _with_vars(raw):
+    texts = _with_vars(raw)
+    texts += [m.group(0)[1:-1] for t in texts if _PRIV_SHELL.search(t) for m in re.finditer(_g('QUOTED_RX'), t)]   # bash -c "python q.py"
+    for t in dict.fromkeys(texts):
         folders = None
-        for W in (_words(_no_targets(x)) for st in split_shell_statements(t, 'Bash') for x in st if re.search(r'(?i)\b(?:py|python[\d.]*|node)(?:\.exe)?\s', x)):
+        for W in (_words(_no_targets(x)) for st in split_shell_statements(t, 'Bash') for x in st if re.search(r'(?i)\b(?:py|python[\d.]*|node)(?:\.exe)?["\']?\s', x)):
             k = next((k for k, w in enumerate(W) if re.fullmatch(r'(?i)(?:.*[\\/])?(?:py|python[\d.]*|node)(?:\.exe)?', w)), len(W)) + 1
             while k < len(W) and W[k][:1] == '-' and W[k] not in ('-c', '-m', '-e', '-p', '-'):
                 k += 2 if W[k] in ('-X', '-W', '-r') else 1
+            if W[k:k + 1] == ['-m'] and W[k + 1:k + 2] and W[k + 1] in ('cProfile', 'profile', 'pdb', 'trace', 'runpy'):
+                k = next((j for j in range(k + 2, len(W)) if W[j][-3:].lower() == '.py'), len(W))
+            elif W[k:k + 1] == ['-']:
+                k += 1 + (W[k + 1:k + 2] == ['<'])
             if k >= len(W) or not re.search(r'(?i)\.(?:py|[cm]?js)$', W[k]):
                 continue
             folders = folders or _cd_folders(t, cwd, cwd, full, [_PRIV_NODES])[0]
             for f in dict.fromkeys(os.path.abspath(full(W[k], b)) for b in folders):
-                if f in seen or own.match(f.replace('\\', '/').lower()) or not os.path.isfile(f) or os.path.getsize(f) > 400_000:
+                if f in seen or re.match(r'[\\/]{2}', f) or own.match(f.replace('\\', '/').lower()) or not os.path.isfile(f) or os.path.getsize(f) > 400_000:
                     continue
                 seen.add(f)
-                with open(f, encoding='utf-8-sig', errors='replace') as h:
-                    code = h.read()
-                if not any(2 < len(x) < 300 and _private_leaf(x, stores) for x in set(re.split(r'''["'`\n]''', code))):
-                    continue   # most scripts end here: no literal with such a name
+                try:
+                    with open(f, encoding='utf-8-sig', errors='replace') as h:
+                        code = h.read()
+                except OSError:
+                    continue   # python cannot read it either
                 js = f[-2:].lower() == 'js'
-                opens = [(code.count('\n', 0, m.start()) + 1, m.group(1) or m.group(2) or m.group(3)) for m in _SR_JS.finditer(code)] if js else _py_opens(code, f)
-                for line, p in opens:
+                if not any(2 < len(x) < 300 and (_private_leaf(x, stores) or js and _private_leaf(x + '.json', stores)) for x in set(re.split(r'''["'`\n]''', code))):
+                    continue   # most scripts end here: no literal with such a name
+                opens = _js_opens(code, f) if js else _py_opens(code, f)
+                for line, p in dict.fromkeys(opens):
                     for x in dict.fromkeys(full(p, b) for b in [*([os.path.dirname(f)] if js else []), *folders]):
                         if _private_leaf(x, stores) and not re.match(r'[\\/]{2}', x) and os.path.isfile(x) and _holds(x, stores):
                             if _g('_git')('-C', os.path.dirname(f), 'ls-files', '--error-unmatch', '--', os.path.basename(f)).code == 0:
+                                opens = ()
                                 break
                             return f.replace('\\', '/'), line, os.path.normpath(x).replace('\\', '/')
+                    if not opens:
+                        break   # a tracked script: git is asked once
     return None
 
 

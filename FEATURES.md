@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-55 Guard ·
-  L57-68 Notes, resources, dashboard and adapters · L70-76 Roles · L78-86 Modes · L88-183 Switches ·
-  L185-203 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-56 Guard ·
+  L58-69 Notes, resources, dashboard and adapters · L71-77 Roles · L79-87 Modes · L89-184 Switches ·
+  L186-204 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -49,7 +49,8 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
   files out. Only those two start a kitty or a Claude Code session; a session started from an agent's shell has no such right. Free: ls, test, stat, rm, wc, git status / add / rm, a write with `>`, `ssh -i`, a name in a todo, note or
   message. `crafty.py env show | set` (`-FromStore`, `-FromFile`), `crafty.py diff`: masked. A `git diff`, `show`, `log -p` or
   `stash show -p` whose patch holds such a file is refused. Not covered: a file name or commit computed at run time. A
-  Python or Node script git does not track that opens one by a literal path is refused.
+  Python or Node script git does not track that opens one by a literal path is refused
+  (not: through a module it imports, a shell script, `uv run`, `python -m <own module>`).
 - **Write places** (`guard.layout`): an agent's write into `.runtime` / `.state` outside its named place is noted (`warn`)
   or refused (`block`). `guard.writeRoots` adds folders agents may create files in.
 - **Env flags:** see "Switches outside the settings catalog".

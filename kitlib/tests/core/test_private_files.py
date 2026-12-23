@@ -299,6 +299,17 @@ def test_a_script_that_opens_a_private_file_is_refused(tmp_path):
         c = script(x)
         assert 'env show -File' in run(c) and 'q.py:' in run(c) and 'made_up' not in run(c), x
         assert not run(c, 'kitty'), x
+    for x in ("from pathlib import Path\nROOT = Path(__file__).resolve().parent\nCFG = ROOT / 'conf' / 'kit.local.json'\nCFG.read_text()", f"def load(p):\n    return open(p)\nload('{p}')", f"PATHS = ['{p}']\nfor q in PATHS:\n    open(q)", f"import os\nopen(os.environ.get('CFG', '{p}'))"):
+        assert 'q.py:' in run(script(x)), x
+    for x in (f"const p = '{p}'; require('fs').readFileSync(p)", "readFileSync(path.join(__dirname, 'conf', 'kit.local.json'))", "require('./conf/kit.local')"):
+        assert 'q.js:' in run(script(x, 'q.js')), x
+    assert not run(script(f"// require('{p}')\nrequire('./a')", 'q.js'))
+    assert not run(script("s = 'x'\n" + "s = f'{s}{s}'\n" * 300 + "open(s)\nq = 'kit.local.json'"))   # no blow-up
+    assert not run(script("x = " + '-' * 50000 + "1\nq = 'kit.local.json'"))   # no crash
+    script(f"open('{p}')")
+    for c in ('"C:/Program Files/Python312/python.exe" q.py', 'bash -c "python q.py"', 'python -m cProfile q.py', 'python - < q.py'):
+        assert 'q.py:' in run(c), c
+    script(f"import json\nopen(file='{p}')")
     for c in ('cd conf && python ../q.py', f'timeout 60 python {tmp_path.as_posix()}/q.py a b | head', f'S={tmp_path.as_posix()}; python $S/q.py > o.txt', 'ls; A=1 python -u q.py'):
         assert 'q.py:' in run(c), c
     assert 'q.js:' in run(script(f"const c = JSON.parse(require('fs').readFileSync('{p}', 'utf8'))", 'q.js')) and 'q.js:' in run(script("require('./conf/kit.local.json')", 'q.js'))
