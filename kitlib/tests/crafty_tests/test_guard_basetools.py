@@ -84,8 +84,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     wait, out = "timeout 90 bash -c 'until grep -q EXIT= \"T/tasks/b1.output\"; do sleep 2; done'", 'T/tasks/b1.output'   # guard log 12-21: 14 wait + tail denied
     wt = [run(c) for c in (f'{wait}; tail -c 300 "{out}"', f'{wait}; tail -n +1 {out}', f'tail -n 5 {out}', f'{wait}; tail -n 5 q/x.log',
                            f'{wait}; tail -n 4000 {out}', f'tail -n 5 {out} # sleep')]
-    assert not wt[0] and [bool(x) for x in wt[1:]] == [True, False, False, True, False]   # the whole file or too many lines: cut
-    assert wt[4]['rewrite'] == f'{wait}; tail -n 4000 {out} | head -n 200 | head -c 18900'
+    assert not wt[0] and all('base-tool read' in x for x in wt[1:])   # the whole file, no wait, another file, too many lines: Read
     sl = [run(c) for c in ('sleep 60', 'sleep 200', 'sleep 60; sleep 60')]
     assert not sl[0] and 'base-tool monitor' in sl[1] and 'base-tool monitor' in sl[2]
 
@@ -95,42 +94,48 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: False)
     monkeypatch.setattr(gb, 'git_cap_chars', lambda: 20000)
     monkeypatch.setattr(gb, 'git_cap', lambda: 200)
-    for f, n in (('a.py', 50), ('b.py', 50), ('big.txt', 3000), ('d/x.py', 5), ('s/app.py', 5), ('s/kit.local.json', 5), ('e/.env', 5)):
-        (tmp_path / f).parent.mkdir(exist_ok=True)
+    kit = tmp_path.as_posix()   # a kit worktree: the live kit's own scripts have no timeout cap
+    for f, n in (('a.py', 50), ('b.py', 50), ('big.txt', 3000), ('d/x.py', 5), ('s/app.py', 5), ('s/kit.local.json', 5), ('e/.env', 5),
+                 ('kitlib/bossy/kitbag.py', 1), ('kitlib/bossy/bossy.py', 1), ('kitlib/crafty/crafty.py', 1)):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).write_text('def line_of_text\n' * n, encoding='utf-8')
     run = lambda c, mode='bypassPermissions', **ti: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
-    for c in ('cat a.py', 'cat a.py && cat b.py', 'head -20 big.txt', 'tail -n 5 big.txt; ls', "sed -n '3,9p;20,30p' big.txt", 'tail -c 600 big.txt', 'make x > o.txt; tail -5 o.txt', 'cat big.txt | tail -3',
+    for c in ('cat a.py', 'cat a.py && cat b.py', 'head -20 big.txt', 'tail -n 5 big.txt; ls', "sed -n '3,9p;20,30p' big.txt", 'tail -c 600 big.txt', f'python -X utf8 {kit}/kitlib/bossy/kitbag.py cost > o.txt 2>&1; tail -5 o.txt', 'cat big.txt | tail -3',
               'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "find d -name '*.py' | head -5"):
         assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
-    for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000')):
-        assert run(c)['rewrite'].endswith(end) and 'capped at' in run(c)['why'] and 'base-tool' in run(c, 'default'), c   # a prompting mode: the deny
-    for c in ('cat s/kit.local.json', 'cat s/*', 'grep -rn ^def s', 'grep -rn ^def .', 'cat e/.env', 'grep x s/kit.local.json a.py', 'cat $F', 'head -5 "$F"', 'cd $D; head -5 targets.local.json',
-              'cat big.txt && rm a.py', 'cat big.txt || ls', 'grep -n ^def big.txt a.py; echo $?', 'tail -f big.txt', 'find / -name x', "find d -name x -fprint o",
-              'grep -f a.py b.py d/x.py', 'cat a.py b.py big.txt | sh; cat big.txt &',
-              'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st'):
-        assert 'base-tool' in str(run(c)), c   # private files, an unknown path, an exit code that decides, a consumer: denied as before
+    for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000'),
+                   ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls')):
+        assert run(c)['rewrite'].endswith(end) and 'capped' in run(c)['why'] and 'base-tool' in run(c, 'default'), c   # a prompting mode: the deny
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
             '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',
             'F=a.py; for F in e/.env; do cat $F; done', 'ls -d * $(cat e/.env)', "find e -name '.e*' | xargs cat", "find s -name '*.json' | xargs grep KEY",
-            'cat a.py | cat - e/.env', 'ls *.py | cat - e/.env', 'grep -n def a.py b.py | cat - e/.env', 'cat a.py; /bin/rm b.py',
-            'cat a.py; \\rm b.py', 'cat a.py; command rm b.py', 'cat a.py; timeout 5 rm b.py', 'cat a.py; { rm b.py; }', "cat a.py; bash -c 'rm -rf d'",
-            'cat a.py; sh -c "git push origin x"', 'cat a.py; echo d | xargs -n 1 rm', 'cat a.py; python "C:/my kit/bossy.py" deploy merge',
-            "cat a.py; bash -c 'python bossy.py deploy merge -To st'", 'cat a.py; /usr/bin/kubectl delete pod x', 'cat a.py; npm publish', "cat a.py; eval 'rm -rf d'",
-            "bash -c 'python kitlib/tests/kit_tests.py --area x'", "bash -c 'python bossy.py deploy watch -Env st'", "timeout 600 bash -c 'aws s3 sync a s3://b'",
-            "timeout 600 bash -c 'git push origin x'", 'timeout 600 npm publish', '{ cat big.txt; } > out.txt', 'for f in 1; do cat big.txt; done > out.txt',
-            '{ cat big.txt\n} | python x.py', "X=$(cd d; find . -name '*.py'); echo $X", "for f in $(cd d; find . -name '*.py'); do echo $f; done",
-            '{ grep -rn zzz big.txt d; } && echo found', 'head -c 5M big.txt', 'head -n 5k big.txt', 'head -qn 5000 big.txt', 'head --lines 5000 big.txt',
+            'cat a.py | cat - e/.env', 'ls *.py | cat - e/.env', 'grep -n def a.py b.py | cat - e/.env', 'cat a.py; /bin/rm b.py', 'cat a.py; \\rm b.py',
+            'cat a.py; command rm b.py', 'cat a.py; timeout 5 rm b.py', 'cat a.py; { rm b.py; }', "cat a.py; bash -c 'rm -rf d'", 'cat a.py; sh -c "git push origin x"',
+            'cat a.py; echo d | xargs -n 1 rm', 'cat a.py; python "C:/my kit/bossy.py" deploy merge', "cat a.py; bash -c 'python bossy.py deploy merge -To st'",
+            'cat a.py; /usr/bin/kubectl delete pod x', 'cat a.py; npm publish', "cat a.py; eval 'rm -rf d'", "bash -c 'python kitlib/tests/kit_tests.py --area x'",
+            "bash -c 'python bossy.py deploy watch -Env st'", "timeout 600 bash -c 'aws s3 sync a s3://b'", "timeout 600 bash -c 'git push origin x'",
+            'timeout 600 npm publish', '{ cat big.txt; } > out.txt', 'for f in 1; do cat big.txt; done > out.txt', '{ cat big.txt\n} | python x.py',
+            "X=$(cd d; find . -name '*.py'); echo $X", "for f in $(cd d; find . -name '*.py'); do echo $f; done", '{ grep -rn zzz big.txt d; } && echo found',
             'for i in $(seq 900); do cat a.py; done', 'cat big.txt | head -5 | cat big.txt', 'grep -rn zzz d big.txt;\n[ $? = 0 ] && echo found',
-            '{ grep -rn zzz d big.txt; } && echo found', 'cat big.txt | cat - s/kit.local.json', 'head --l=5000 big.txt',
-            'crafty.py gate -Cmd "python kit_tests.py --area x"', 'cat skills/pokey/targets.local.jso[^x] a.py']   # revy 2026-12-23: globs, groups, loops, wrappers and quoted scripts that slipped through
+            '{ grep -rn zzz d big.txt; } && echo found', 'cat big.txt | cat - s/kit.local.json', 'crafty.py gate -Cmd "python kit_tests.py --area x"',
+            'cat skills/pokey/targets.local.jso[^x] a.py', 'head -c 5M big.txt', 'head -n 5k big.txt', 'head -qn 5000 big.txt', 'head --lines 5000 big.txt',
+            'head --l=5000 big.txt', 'ls *.py | grep -rh KEY', 'ls *.py | grep 1 e/.env', "sed -n '1e cat e/.en*' a.py", "sed -n '1r e/.env' a.py",
+            "sed -n '1,5p;1w w.txt' a.py", "grep -rh --include='.en[^x]' KEY= e", "grep -rh --exclude=zz --include='*.py' KEY= e", 'builtin cd e; head -3 *',
+            'F=a.py; printf -v F e/.en?; head -5 $F', 'cp e/.en? t8.txt; head -5 t8.txt', 'head -5 prod.env', 'head -1 /proc/self/environ', 'cat a.py; nice rm b.py',
+            'grep -n zz big.txt a.py; echo "done; rc=$?"', 'ls x && cd s; cat *.json a.py', 'W=d; cat a.py; W=e; cat $W/.env a.py', 'cat \'a.py\' "$(rm b.py)" a.py',
+            'cat a.py > e/x; cat a.py', 'cat a.py &\ncat b.py', 'find . -name x -exec cat {} +; cat a.py']   # inputs two reviews walked past a deny list (2026-12-23), then plain ones
+    held += ['cat s/kit.local.json', 'cat s/*', 'grep -rn ^def s', 'grep -rn ^def .', 'cat e/.env', 'grep x s/kit.local.json a.py', 'cat $F', 'cd $D; head -5 targets.local.json', 'cat big.txt && ls', 'cat big.txt || ls',
+             'tail -f big.txt', 'find / -name x', 'find d -name x -fprint o', 'grep -f a.py b.py d/x.py', 'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st']
     for c in held:
-        got = run(c)
-        assert 'base-tool' in str(got) and (isinstance(got, str) or c.startswith('head ') and ' | head -n 200 ' in got['rewrite']), (c, got)   # an unclear count: cut
-    assert run('make x', timeout=600000)['set'] == {'timeout': 120000} and run('timeout 300 make x')['set'] == {'timeout': 120000}   # past it the command moves to the background
-    assert run('./gradlew build', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
-    for c in ('python kit_tests.py --area x', 'python bossy.py deploy watch -Env st'):
-        assert 'base-tool' in run(c, timeout=600000), c   # a test run, a deploy: never started by a rewrite
-    assert 'base-tool timeout' in run('make x', 'default', timeout=600000)
+        assert gb.read_plan(c, tmp_path.as_posix()) is None, c   # outside the known forms: main's denies, none added or lost
+    import time
+    t0 = time.time()
+    assert gb.read_plan('\n' * 6000 + 'x', '.') is None and gb.read_plan('echo ' + 'a ' * 1900 + '$(x)', '.') is None and time.time() - t0 < 1
+    assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
+    assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
+    for c in ('make x', 'python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st'):
+        assert 'base-tool' in run(c, timeout=600000), c   # not a known kit check: never started by a rewrite
+    assert 'base-tool timeout' in run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', 'default', timeout=600000)
 
 
 def test_desktop_client_without_grep_glob_tools(monkeypatch):   # the desktop Code tab has no Grep / Glob: grep and find stay allowed
