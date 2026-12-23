@@ -755,6 +755,30 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
 
 
+def test_only_a_loops_own_break_stops_its_walk(tmp_path):
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    (tmp_path / 'a.json').write_text('{"s": [1], "k": 1}', encoding='utf-8')
+    (tmp_path / 'b.json').write_text('{"k": 1}', encoding='utf-8')
+    head = "import json\nfor f in ['a.json', 'b.json']:\n    d = json.load(open(f))\n"
+    for body in ("    for x in d['s']:\n        if x: break\n    print(d['k'])\n", "    print('x: break', d['s'])\n"):   # an inner loop's, a string's
+        assert 'b.json' in str(gs.py_file_read(head + body, str(tmp_path), '')), body
+    for body in ("    print(d['s'])\n    break\n", "    print(d['s'])\n    for x in d['s']: pass\n    else: break\n"):   # its own: b.json may never be read
+        assert gs.py_file_read(head + body, str(tmp_path), '') is None, body
+    (tmp_path / 'run10.json').write_text('{"k": 1}', encoding='utf-8')
+    one = "import json\nfor f in %s:\n    d = json.load(open(%s))\n    print(d['%s'])\n"   # a one-item list is walked too
+    for items, path in (('[10]', "f'run{f}.json'"), ('(10,)', "f'run{f}.json'"), ("['b.json']", 'f'), ("('b.json',)", 'f')):
+        assert "d['s']" in str(gs.py_file_read(one % (items, path, 's'), str(tmp_path), '')) and gs.py_file_read(one % (items, path, 'k'), str(tmp_path), '') is None, items
+    assert gs.py_file_read(one % ("('b.json')", 'f', 's'), str(tmp_path), '') is None   # no tuple: f is a letter
+    for items in ("['b.json']", "['b.json', 'b.json']"):   # another value before the open: another file; after it: the same file
+        bad = one % (items, 'f', 's')
+        for new in ("f += '/../a.json'", "f, g = 'a.json', 1", "for f in ['a.json']: pass"):
+            assert gs.py_file_read(bad.replace('    d =', f'    {new}\n    d ='), str(tmp_path), '') is None, new
+            assert "d['s']" in str(gs.py_file_read(bad.replace('    print', f'    {new}\n    print'), str(tmp_path), '')), new
+        assert "d['s']" in str(gs.py_file_read(bad.replace('    d =', '    n = [f for f in (1, 2)]\n    d ='), str(tmp_path), ''))
+    sh = head.replace('for f', 'N=$N\nfor f') + "    print(d['s'])\n"   # a shell $N: not parsable, its text decides
+    assert 'b.json' in str(gs.py_file_read(sh, str(tmp_path), '')) and gs.py_file_read(sh + '    break\n', str(tmp_path), '') is None
+
+
 def test_stacked_loops_cost_a_bounded_number_of_walks(tmp_path, monkeypatch):
     gs, pr = (importlib.import_module('crafty.lib.' + n) for n in ('guard_scripts', 'guard_pyread'))
     (tmp_path / 'm.json').write_text('{"k": 1}', encoding='utf-8')

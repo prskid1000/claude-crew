@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1262 json walk"""
+Sections: L12-1277 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -966,13 +966,28 @@ def _loop_end(code, m):
     return nl + 1 + e.start() if e else len(code)
 
 
+def _loop_body(code, m):
+    """The statements of the for loop m heads; None: the parser cannot read the code or does not find the loop."""
+    import ast
+    try:
+        return next((list(n.body) for n in ast.walk(ast.parse(code)) if isinstance(n, ast.For) and n.lineno == code.count('\n', 0, m.start('v')) + 1), None)
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _rebound(code, m, at):
+    """The name of the loop m heads gets another value in its body before code[at:] (f += x, f, g = ..., with ... as f): the open there reads another file."""
+    import ast
+    tree = [n for b in _loop_body(code, m) or () for n in ast.walk(b)]
+    own = {id(x) for c in tree if isinstance(c, ast.comprehension) for x in ast.walk(c.target)}   # a comprehension's name is its own
+    return any(isinstance(n, ast.Name) and n.id == m.group('v') and isinstance(n.ctx, ast.Store) and id(n) not in own
+               and (n.lineno, n.col_offset) < (code.count('\n', 0, at) + 1, at - code.rfind('\n', 0, at) - 1) for n in tree)
+
+
 def _own_break(code, m):
     """The for loop m heads has a break of its own (not an inner loop's, not text); code the parser cannot read (a shell $N in it): any break in the text."""
     import ast
-    try:
-        todo = next((list(n.body) for n in ast.walk(ast.parse(code)) if isinstance(n, ast.For) and n.lineno == code.count('\n', 0, m.start('v')) + 1), None)
-    except (SyntaxError, ValueError):
-        todo = None
+    todo = _loop_body(code, m)
     if todo is None:
         return bool(re.search(r'(?m)(?:^|[:;])[ \t]*break\b', code[m.end():_loop_end(code, m)]))
     while todo:
@@ -997,7 +1012,7 @@ def py_loop_files(code):
                                        lambda c: f"open(f'{c['a'] or ''}{{{v}}}{c['b']}'", src[m.end():])   # open('e/' + n + '.json') read as its f-string (faults 2026-12-23)
         op = list(re.finditer(rf'\bopen\(\s*(?:{v}|f([\'"])(?P<t>[^\'"\r\n{{}}]*\{{{v}\}}[^\'"\r\n{{}}]*)\1)(?=\s*[,)])', code))
         if len(op) == 1 and m.end() < op[0].start() < _loop_end(code, m) and not re.search(rf'\b{v}\s*=(?!=)', code) \
-                and (op[0].group('t') or all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items)):
+                and (op[0].group('t') or all(q and re.search(r'\.\w{2,5}$', x) for q, x, _ in items)) and not _rebound(code, m, op[0].start()):
             break   # the first loop whose own open reads its name (a loop over numbers before it opens nothing)
     else:
         return []

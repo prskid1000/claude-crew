@@ -55,24 +55,6 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
         assert 'deny' not in (gs.py_file_read('import json\n' + ok, str(tmp_path), '') or {}), ok
 
 
-def test_only_a_loops_own_break_stops_its_walk(tmp_path):
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    (tmp_path / 'a.json').write_text('{"s": [1], "k": 1}', encoding='utf-8')
-    (tmp_path / 'b.json').write_text('{"k": 1}', encoding='utf-8')
-    head = "import json\nfor f in ['a.json', 'b.json']:\n    d = json.load(open(f))\n"
-    for body in ("    for x in d['s']:\n        if x: break\n    print(d['k'])\n", "    print('x: break', d['s'])\n"):   # an inner loop's, a string's
-        assert 'b.json' in str(gs.py_file_read(head + body, str(tmp_path), '')), body
-    for body in ("    print(d['s'])\n    break\n", "    print(d['s'])\n    for x in d['s']: pass\n    else: break\n"):   # its own: b.json may never be read
-        assert gs.py_file_read(head + body, str(tmp_path), '') is None, body
-    (tmp_path / 'run10.json').write_text('{"k": 1}', encoding='utf-8')
-    one = "import json\nfor f in %s:\n    d = json.load(open(%s))\n    print(d['%s'])\n"   # a one-item list is walked too
-    for items, path in (('[10]', "f'run{f}.json'"), ('(10,)', "f'run{f}.json'"), ("['b.json']", 'f'), ("('b.json',)", 'f')):
-        assert "d['s']" in str(gs.py_file_read(one % (items, path, 's'), str(tmp_path), '')) and gs.py_file_read(one % (items, path, 'k'), str(tmp_path), '') is None, items
-    assert gs.py_file_read(one % ("('b.json')", 'f', 's'), str(tmp_path), '') is None   # no tuple: f is a letter
-    sh = head.replace('for f', 'N=$N\nfor f') + "    print(d['s'])\n"   # a shell $N: not parsable, its text decides
-    assert 'b.json' in str(gs.py_file_read(sh, str(tmp_path), '')) and gs.py_file_read(sh + '    break\n', str(tmp_path), '') is None
-
-
 def test_reads_run_on_the_real_document(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     f = tmp_path / 'p.json'
