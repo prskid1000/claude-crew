@@ -36,7 +36,7 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path, monkeypatch, or
     orphans.orphan_work(auto_fix=True, kit=str(kc), board=[{'agent': 'k', 'run': 'ck2', 'status': 'left', 'transcript': str(tx)}], grace_min=10, rescue_min=10)
     assert git(c2, 'diff', '--cached', '--name-only').stdout.split() == ['n.txt'] and not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'ck2-.claude.json'))
     monkeypatch.setattr('bossy.lib.units.state', lambda b: {'unit': 'k.kit'} if b.get('unit') else {})
-    orphans.orphan_work(auto_fix=True, kit=str(kc), board=[{'agent': 'k', 'run': 'ck2', 'unit': 'k.kit#1-0a0a0a0a', 'status': 'left', 'holderPid': os.getpid(), 'beat': '2026-01-01T00:00:00Z'}],
+    orphans.orphan_work(auto_fix=True, kit=str(kc), board=[{'agent': 'k', 'type': 'kitty', 'run': 'ck2', 'unit': 'k.kit#1-0a0a0a0a', 'status': 'left', 'holderPid': os.getpid(), 'beat': '2026-01-01T00:00:00Z'}],
                         grace_min=10, rescue_min=10)   # marked left, its session process lives: recorded, never committed or reset
     assert git(c2, 'diff', '--cached', '--name-only').stdout.split() == ['n.txt'] and not git(org, 'branch', '--list', 'kit/ck2').stdout.strip()
     said = orphans.jsonio.read_json(osp.join(orphans.paths.kit_path('orphans'), 'ck2-.claude.json'))['relaunch']

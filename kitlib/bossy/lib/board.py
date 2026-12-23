@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-480 helpers · L483-710 check · L713-790 verbs · L793-904 handoffs"""
+Sections: L18-481 helpers · L484-711 check · L714-791 verbs · L794-912 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -282,7 +282,8 @@ def _join_locked(a, d, stale):
 
     def heirs(row):   # the open handoffs this row goes on with
         return [h for h in (handoffs(1e6, tok) or [])
-                if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and run_lineage(h, row)) or area_heir(h, row) or worktree_heir(h, row)]
+                if (h.get('agent') == agent and str(h.get('run') or '') == run)
+                or not awaited(h) and ((str(h.get('run') or '') != run and run_lineage(h, row)) or area_heir(h, row) or worktree_heir(h, row))]
     early = heirs(dict(agent=agent, type=typ, run=run, area=area, items=','.join(a['items']), worktrees=config.split_list(a['worktrees']))) if typ in work.TYPES and not a['unit'] else []
     if a['unit'] or typ in work.TYPES:   # before any row is taken over: a unit another agent has changes nothing
         try:
@@ -489,7 +490,7 @@ def claim_worktree(session, wt):
         return x
     util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
     me = jsonio.read_json(osp.join(board_dir(), f'{session}.json')) or {}
-    _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me)], session)   # claimed after the join
+    _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me) and not awaited(h)], session)   # claimed after the join
     row = work.caller(session=session)
     from bossy.lib import units
     at = (units.unit_of(row).get('place') or {}).get('worktree')
@@ -815,6 +816,13 @@ def worktree_heir(ho, row):
     return row.get('agent') != ho.get('agent') and row.get('type') == ho.get('type') and bool(kit(ho) & kit(row))
 
 
+def awaited(ho):
+    """True while the unit of the handoff is reserved: a start printed its key, so its successor is on the way and no other agent takes it."""
+    from bossy.lib import units
+    c = (units.unit_of(ho).get('claims') or {}).get('work') or {}
+    return c.get('state') == 'reserved' and work.alive(c)
+
+
 def handoffs(hours=48, except_='', close=False):
     """Collect open handoffs and close completed ones (`continuedBy: 'closed: <why>'`)."""
     rows, tr = read_json_files(paths.kit_path('board')), None
@@ -825,7 +833,7 @@ def handoffs(hours=48, except_='', close=False):
         if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
             continue
         succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
-                                     or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r))
+                                     or not awaited(ho) and ((r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r)))
                                     and r.get('session') != except_ and r.get('session') != ho.get('session') and r.get('joined') and parse_at(r['joined']) and parse_at(r['joined']) > bt)]
         if succ:
             continue

@@ -607,6 +607,8 @@ def test_a_finished_unit_of_a_dead_session_is_closed_not_asked_about(desk, capsy
     util.update_entry(osp.join(board.board_dir(), f"{toks['kitty-gone']}.json"), lambda x: {**x, 'beat': '2026-01-01T00:00:00Z'})
     board.board('leave', agent='kitty-gone', force=True)
     assert work.read('kitty-gone.kit')['done']
+    board.board('leave', agent='kitty-rec')   # its crash-marked row: landed, so the leave closes it
+    assert work.read('kitty-rec.kit')['done']
     desk.crash()
     assert asked() == [] and work.read('kitty-one.kit')['done'] and work.row(toks['kitty-one'])['finished']
 
@@ -793,12 +795,15 @@ def test_a_handoff_goes_on_in_its_unit_under_another_id_and_a_number_its_own_uni
     assert all(x in out for x in ('commit aaa', 'read its resume brief D:/a.md', 'NEXT read the handoff D:/a.md')) and set(rec['tasks']) == {'abc12345', 'def67890'} and work.row(new)['items'] == 'abc12345,def67890'
     assert not work.note(work.row(new), 'commit', 'bbb')
     desk.crash()   # cut: the new id finds the unit it went on with
-    _, out, again = join(capsys, type_='kitty', agent='kitty-b', run='r1')
+    _, out, again = join(capsys, type_='kitty', agent='kitty-b', run='r1', area='kit')
     assert work.row(again)['unit'].startswith('kitty-a.kit#') and 'commit aaa' in out and 'commit bbb' in out
     board.board('leave', session=again, handoff='D:/b.md')
     units.prompt('kitty-a.kit')   # a start line for it is out: another joiner leaves it alone
     _, _, third = join(capsys, type_='kitty', agent='kitty-c', run='r1', area='kit')
     assert not str(work.row(third).get('unit') or '').startswith('kitty-a.kit#') and not work.read('kitty-a.kit').get('done')
+    assert not work.row(again).get('continuedBy') and [h['agent'] for h in board.handoffs()] == ['kitty-b']   # still open for its own successor
+    desk.crash()   # the start line died with its session: nobody is on the way
+    assert not board.awaited(work.row(again))
     _, _, first = join(capsys, type_='kitty', agent='kitty-n', run='run-a')
     work.note(work.row(first), 'commit', 'a')
     desk.crash()
@@ -840,6 +845,20 @@ def test_an_id_from_another_run_never_takes_its_cut_unit(desk, capsys):
     o = crash.refresh()
     _, out, new = join(capsys, type_='kitty', agent='kitty-r', run='run-b')
     assert 'UNIT ' not in out and work.row(new)['unit'].startswith('kitty-r-2.kit#') and [u['run'] for u in crash.refresh()['units'] if not u.get('gone')] == ['run-a'] and o
+
+
+def test_files_read_by_shell_and_an_edit_keep_their_line_ranges():
+    reads = units._shell_reads
+    assert reads("cd D:/r; sed -n '5,9p' lib/a.py && cat lib/b.py | head") == [('D:/r/lib/a.py', 5, 9), ('D:/r/lib/b.py', 1, 0)]
+    assert reads('cat D:\\x\\c.py') == [('D:/x/c.py', 1, 0)] and reads('sed -n 1,2p /r/d.py') == [('/r/d.py', 1, 2)]
+    assert reads("cat > out.py <<'E'") == reads('cat <<E') == reads('git log | cat') == reads('python t.py') == []   # a write or a pipe reads no file
+    files = {}
+    units._touch(files, 'a', 5, 9)
+    units._touch(files, 'b', 1, 0)
+    units._touch(files, 'a', 1, 0, edited=True)   # an edit names no lines: the range stays, the file is the newest
+    assert files == {'a': [5, 9, True], 'b': [1, 0, False]} and list(files) == ['b', 'a']
+    units._touch(files, 'a', 20, 30)
+    assert files['a'] == [20, 30, True]   # read again: the new range, still edited
 
 
 def test_own_transcript_is_the_callers_not_another_joiners(desk, monkeypatch, tmp_path):

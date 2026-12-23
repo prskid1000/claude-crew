@@ -1006,7 +1006,7 @@ def leave_miss(session, agent, run, force, rows, stale_min):
         why_tx = ', ' + re.sub('At$', '', why) if why else ''
         by_tx = f" by {r['closedBy']}" if r.get('closedBy') else ''
         from bossy.lib import units
-        if r.get('crashed') and r.get('_file') and not units.is_open(r):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
+        if r.get('crashed') and r.get('_file') and (units.landed(r) or not units.is_open(r)):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
             util.update_entry(r['_file'], lambda x: {**x, 'finished': paths.kit_stamp()})
             from _kit import work
             work.end(r, done=True)
