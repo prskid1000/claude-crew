@@ -1,11 +1,11 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-38 helpers · L41-586 shell"""
+Sections: L15-42 helpers · L45-643 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
-from crafty.lib.guard import CD_WORDS, QUOTED_RX, drive_path, is_rooted
+from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
 from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _join_path, bash_words, py_code
 
 KILL_HOW = ('TaskStop task_id <your background shell id>; in the call that starts it: <cmd> & P=$!; ...; kill $P; your own container by its name; '   # arch-ok: a hint text, runs none
@@ -19,7 +19,9 @@ _HEREDOC = re.compile(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*
 _RED = re.compile(r'(\d*|&)(?:>>?|<)\s*(?:&\d+|[^\s;|&]+)')
 _BOX = r'(docker|podman|nerdctl)(?:\.exe)?\s+(?:container\s+)?'
 _BOX_LIST = re.compile(_BOX + r'(ps|ls|list)\b', re.I)
-_BOX_PIPE = re.compile(_BOX + r'(?:ps|ls|list)\b[^;\n]*\|(?:[^;\n]*?|\s*while\b.*?)\b\1(?:\.exe)?\s+(?:container\s+)?(?:rm|stop|kill|restart|pause)\b', re.I | re.S)
+_SAME = r'(?:[^;\n|&]|(?<=>)&|&(?=>))'   # a character of one command (2>&1 is no end)
+_BOX_PIPE = re.compile(_BOX + r'(?:ps|ls|list)\b' + _SAME + r'*(?<!\|)\|(?!\|)(?:(?:' + _SAME + r'|(?<!\|)\|(?!\|))*?|\s*while\b(?:(?!\bdone\b).)*?)\b\1(?:\.exe)?\s+(?:container\s+)?(?:rm|stop|kill|restart|pause)\b', re.I | re.S)
+_ARM = r'''\(?(?:"[^"]*"|'[^']*'|[^()\s;|"'])+(?:\s*\|\s*(?:"[^"]*"|'[^']*'|[^()\s;|"'])+)*\)'''   # a case arm's patterns
 _LANG = {'py': 'py', 'sh': 'sh', 'ps1': 'ps', 'js': 'js', 'mjs': 'js', 'cjs': 'js', 'bat': 'sh', 'cmd': 'sh'}
 
 
@@ -32,9 +34,11 @@ def kill_why(text, ps=False, cwd=''):
     if not _HINT.search(text or ''):
         return ''
     try:
-        _Call(cwd).run('ps' if ps else 'sh', text)
+        _Call(cwd).run('ps' if ps else 'sh', text.replace('\x01', ''))
     except _Foreign as e:
         return str(e)
+    except RecursionError:   # nested past what can be read: no answer
+        return ''
     return ''
 
 
@@ -47,7 +51,8 @@ class _Call:
         self.top, self.depth = (up.top, up.depth + 1) if up else (self, 0)
         self.seen = up.seen if up else set()   # script files read or written by this call
         self.subs = up.subs if up else {}   # one table: a nested text keeps the marks it was cut from
-        self.binds, self.known, self.text, self.ps = {}, {}, '', False
+        self.binds, self.known, self.text, self.ps = {}, {}, '', None   # ps: the own-pid test of a ps text
+        self.docs = {}   # script name -> (language, body) a heredoc of this call wrote
 
     def run(self, lang, text):
         """Check a text in its language (sh, ps, py, js)."""
@@ -63,12 +68,14 @@ class _Call:
     # -- own pids
     def own(self, word, win=False):
         """True when the shell word is a pid this call started: $!, a variable or file holding it, a job; win: its Windows pid (a Git Bash pid is another number)."""
+        if self.ps:
+            return self.ps(word)
         w = word.strip('"\'()')
         if w == OWN:
             return True
         if m := re.fullmatch(r'\x01(\d+)\x01', w):
             return self.own_sub(self.subs[int(m[1])], win)
-        m = re.fullmatch(r'-?\$(?:\{?(\w+|!|\$)(?:\[[@*\d]+\])?\}?)', w)
+        m = re.fullmatch(r'-?\$(?:\{?(\w+|!|\$|@)(?:\[[@*\w]+\])?(?::?-)?\}?)', w)
         if not m:
             return False
         if m[1] in ('!', '$', 'BASHPID'):
@@ -90,6 +97,8 @@ class _Call:
         t = inner.strip()
         if m := re.fullmatch(r'cat\s+"?/proc/([^/\s"]+)/winpid"?(\s+2>\S+)?', t):
             return self.own(m[1])
+        if m := re.fullmatch(r'(?s)ps\s+-p\s+(\S+)(\s.*)?', t):
+            return self.own(m[1])
         if win:
             return False
         if re.fullmatch(r'jobs\s+-\w*p\w*(\s+%?\w+)*', t) or re.search(r'&\s*echo\s+"?\$!"?$', t):
@@ -97,7 +106,7 @@ class _Call:
         if m := re.fullmatch(r'(?:pgrep\s+-P|ps\s+-o\s+pid=\s+--ppid)\s+(\S+)', t):
             return self.own(m[1])
         if m := re.fullmatch(r'(?:cat\s+|<\s*)(\S+)(\s+2>\S+)?', t):   # a pid file this same call wrote
-            wrote = re.findall(r'\becho\s+(\S+)\s*>\s*' + re.escape(m[1]) + r'(?=[\s;&|)]|$)', self.top.text)
+            wrote = re.findall(r'\b(?:echo|printf\s+\S+)\s+(\S+)\s*(?:>>?|\|\s*tee(?:\s+-a)?\s)\s*' + re.escape(m[1]) + r'(?=[\s;&|)]|$)', self.top.text)
             return bool(wrote) and all(self.own(x) for x in wrote)
         return False
 
@@ -112,18 +121,26 @@ class _Call:
             return m[1] + m[4]
         text = _HEREDOC.sub(doc, text)
         for head, tail, body in docs:
-            self.heredoc(head, tail, body, text)
+            self.heredoc(head, tail, body)
         text, inner = self.cut_subs(text)
         flat = re.sub(QUOTED_RX, '""', text)
         if m := _BOX_PIPE.search(flat):
             raise _Foreign(f'{m[1]} ends every container a list prints, other sessions\' too')
-        for m in re.finditer(r'''(?:^|[\s;&|({])(\w+)\+?=(\([^)]*\)|(?:"[^"]*"|'[^']*'|[^\s;&|"'])*)''', text):
+        for m in re.finditer(r'''(?:^|[\s;&|({])(\w+)(?:\[[^\]\s]*\])?\+?=(\([^)]*\)|(?:"[^"]*"|'[^']*'|[^\s;&|"'])*)''', text):
             self.binds.setdefault(m[1], []).append(m[2])
         for m in re.finditer(r'\bfor\s+(\w+)\s+in\s+([^;\n]*)', text):
             self.binds.setdefault(m[1], []).append(m[2])
         for m in re.finditer(r'\b(?:read|mapfile|readarray)\s+((?:-\w+\s+)*)([\w \t]+)', flat):
             for name in m[2].split():
                 self.binds.setdefault(name, []).append('?')
+        for name in set(re.findall(r'(?:^|[\s;&])([\w-]+)\s*\(\)\s*\{', flat) + re.findall(r'\bfunction\s+([\w-]+)', flat)):
+            for m in re.finditer(r'(?:^|[;&|({\n]|\b(?:then|do|else)\b)[ \t]*' + re.escape(name) + r'[ \t]+([^;&|)\n{(]+)', text):
+                for k, x in enumerate(bash_words(_RED.sub(' ', m[1])), 1):
+                    self.binds.setdefault(str(k), []).append(x)
+                    self.binds.setdefault('@', []).append(x)
+        text = re.sub(QUOTED_RX + r'|((?<![\w$])\w+\+?=)\([^)]*\)', lambda m: m[1] or m[0], text)   # an array's words run nothing
+        if 'esac' in text:   # nor do a case's patterns
+            text = re.sub(r';[;&]&?\s*(?!esac)' + _ARM, ' ;; ', re.sub(r'\bcase\s+(?:"[^"]*"|\S+)\s+in\s+' + _ARM, ' ', text))
         for sub in inner:
             self.child('sh', sub)
         from crafty.lib.guard_basetools import split_shell_statements
@@ -132,19 +149,21 @@ class _Call:
                 c = re.sub(r'''^(case\s.*?\sin\s+)?\(?[\w.*?|"'-]+\)\s+(?=\S)''', '', c)   # a case arm
                 self.command(bash_words(c), c, st[:i])
 
-    def heredoc(self, head, tail, body, rest):
-        """A heredoc fed to an interpreter, or written to a script this same call runs."""
-        if m := re.search(r'''>\s*["']?([^\s"';|&]+\.(\w+))''', head + ' ' + tail):
+    def heredoc(self, head, tail, body):
+        """A heredoc fed to an interpreter, or written to a script (script() reads it when this call runs it)."""
+        if m := re.search(r'''(?:>|\btee\s)\s*["']?([^\s"';|&]+\.(\w+))''', head + ' ' + tail):
             name = re.split(r'[\\/]', m[1])[-1]
             lang = _LANG.get(m[2].lower())
             self.seen.add(self.full(m[1]))   # the file on disk is the old one
-            if lang and len(re.findall(re.escape(name), rest)) > 1:
-                self.child(lang, body)
+            if lang:
+                self.top.docs[name] = (lang, body)
             return
         for part in (re.split(r'[|;&]', head)[-1], *tail.split('|')[1:]):
             w = [re.sub(r'\.exe$', '', re.split(r'[\\/]', x)[-1].lower()) for x in bash_words(_RED.sub(' ', part))]
             at = next((k for k, x in enumerate(w) if re.fullmatch(r'python[\d.]*|py|node|bash|sh|zsh|dash|pwsh|powershell', x)), None)   # ref-ok: interpreters a typed command may feed
-            if at is not None and ([x for x in w[at + 1:] if x == '-' or not x.startswith('-') and x != 'utf8'] or ['-'])[0] == '-':
+            if w[:1] == ['ssh']:
+                self.child('sh', body)
+            elif at is not None and ([x for x in w[at + 1:] if x == '-' or not x.startswith('-') and x != 'utf8'] or ['-'])[0] == '-':
                 self.child(_lang_of(w[at]), body)
 
     def cut_subs(self, text):
@@ -183,15 +202,18 @@ class _Call:
             x = w[0]
             if re.fullmatch(r'do|then|else|elif|if|while|until|function|!|\{|\(|&', x) or re.match(r'\w+\+?=', x) or w[1:2] == ['{']:   # name() { ...
                 w.pop(0)
-            elif x[0] in '({' and len(x) > 1:
+            elif x[:1] in ('(', '{') and len(x) > 1:
                 w[0] = x[1:]
             elif x == 'command' and w[1:2] and re.fullmatch(r'-[vV]', w[1]):
                 return
-            elif re.fullmatch(r'env|command|exec|builtin|nohup|time|setsid|sudo|stdbuf|nice|winpty|watch|xargs|timeout', x):
-                fed = fed or x == 'xargs'
+            elif re.fullmatch(r'env|command|exec|builtin|nohup|time|setsid|sudo|stdbuf|nice|winpty|watch|xargs|parallel|busybox|start|timeout', x):
+                fed = fed or x in ('xargs', 'parallel')
                 w.pop(0)
                 while w and (w[0].startswith('-') or x == 'env' and re.match(r'\w+=', w[0])):
                     o = w.pop(0)
+                    if x == 'xargs' and o[:2] == '-I' and (mark := o[2:] or (w[0] if w else '')):   # the marked word is the list's
+                        k = 0 if o[2:] else 1
+                        w, raw = w[:k] + [a.replace(mark, '$_listed') for a in w[k:] if a != mark], ''
                     if w and re.fullmatch({'xargs': '-[nIPLdsEa]', 'timeout': '-[ks]', 'sudo': '-[ugh]', 'nice': '-n', 'env': '-[uC]', 'watch': '-n'}.get(x, '(?!)'), o):
                         w.pop(0)
                 if x == 'timeout' and w:
@@ -202,13 +224,15 @@ class _Call:
             return
         lf = re.sub(r'\.exe$', '', re.split(r'[\\/]', w[0])[-1].lower())
         av = [a[:-1] if a.endswith(')') and a.count(')') > a.count('(') else a for a in w[1:]]
-        if lf in ('kill', 'pkill', 'killall', 'taskkill', 'tskill'):   # arch-ok: matches agents' commands, runs none
-            if self.ps:
+        if lf in ('kill', 'pkill', 'killall', 'skill', 'taskkill', 'tskill'):   # arch-ok: matches agents' commands, runs none
+            if self.ps and not re.search(r'[\\/]', w[0]):
                 return   # ps_text() read it
             if raw:   # 2>/dev/null is no target
                 k = bash_words(_RED.sub(' ', re.sub(r'^[\s({]+', '', raw)))
                 av = [a.rstrip(')') for a in k[k.index(w[0]) + 1:]] if w[0] in k else av
             self.kill(lf, [a for a in av if a not in ('}', ')', '')], before if fed else None)
+        elif '--help' in av:
+            return
         elif lf == 'pskill' or lf == 'fuser' and any(re.match(r'-\w*k|--kill', a) for a in av) or lf == 'kill-port' or lf in ('npx', 'pnpx', 'bunx') and any(
                 re.match(r'(fkill|kill-port)(-cli)?(@|$)', a) for a in av[:3]):
             raise _Foreign(f'{" ".join([lf, *av])[:60]} ends whoever has that name or port')
@@ -231,7 +255,7 @@ class _Call:
             k = 0
             while k < len(av) and av[k].startswith('-'):
                 k += 2 if re.fullmatch(r'-d|-u|--(distribution|user|cd|shell-type)', av[k]) else 1
-            self.command(av[k:])
+            _Call(self.cwd, self).command(av[k:])
         elif lf == 'ssh':
             k = 0
             while k < len(av) and av[k].startswith('-'):
@@ -259,6 +283,8 @@ class _Call:
                     self.child('sh', ' '.join(src[1:]))
                 elif re.search(r'\b(p?kill|killall|taskkill)\b', ' '.join(before)):   # arch-ok: matches agents' commands, runs none
                     raise _Foreign('kill lines piped into a shell end every pid a list prints, other sessions\' too')
+            elif lang == 'sh' and '-n' in av or 'py_compile' in av:
+                return   # a syntax check runs nothing
             elif f := next((a for a in av if re.search(r'\.\w+$', a) and not a.startswith('-')), ''):
                 self.script(f, lang)
         elif re.search(r'\.(sh|ps1|bat|cmd|py)$', w[0], re.I):
@@ -266,7 +292,7 @@ class _Call:
 
     def kill(self, lf, av, before):
         """kill, pkill, killall, taskkill: only own pids."""
-        if lf in ('pkill', 'killall'):
+        if lf in ('pkill', 'killall', 'skill'):
             par = next((av[k + 1] for k in range(len(av) - 1) if av[k] in ('-P', '--parent')), '')
             if not (lf == 'pkill' and par and self.own(par)) and not {'-0', '--help', '-V', '--version'} & set(av) and not (lf == 'killall' and av[:1] == ['-l']):
                 raise _Foreign(f'{lf} ends every process a name or pattern matches, other sessions\' too')
@@ -281,7 +307,7 @@ class _Call:
             if not ids or not all(self.own(x, win=True) for x in ids):
                 raise _Foreign(f'{lf} {" ".join(self.show(x) for x in ids)} ends a pid this call did not start')
             return
-        if {'-0', '-l', '-L', '--list', '--help'} & set(av):
+        if {'-0', '-l', '-L', '--list', '--help'} & set(av) or re.match(r'(-s|-n|--signal) 0\b', ' '.join(av)):
             return
         ids, k, sig = [], 0, False
         while k < len(av):
@@ -332,6 +358,9 @@ class _Call:
     def script(self, f, lang=''):
         """An agent's own script file (its work folder, a temp folder); a repo's or the kit's scripts are reviewed code."""
         path = self.full(f)
+        if doc := self.top.docs.pop(path.rsplit('/', 1)[-1], None):
+            self.child(*doc)
+            return
         own = re.search(r'(?i)/work/(agents|qa-runs)/|/scratchpad/', path) or path.lower().startswith(tempfile.gettempdir().replace('\\', '/').lower() + '/')   # arch-ok: an agent's script there is read
         kit = paths.KIT_DIR.replace('\\', '/').lower() + '/kitlib/'
         if not own or path in self.seen or path.lower().startswith(kit):
@@ -341,8 +370,8 @@ class _Call:
             if os.path.getsize(path) > SCRIPT_SCAN_MAX_BYTES:
                 return
             with open(path, encoding='utf-8-sig', errors='replace') as fh:
-                body = fh.read()
-        except OSError:
+                body = fh.read().replace('\x01', '')
+        except (OSError, ValueError):
             return
         lang = _LANG.get(path.rsplit('.', 1)[-1].lower()) or lang
         if lang and _HINT.search(body):
@@ -354,19 +383,25 @@ class _Call:
     # ---- ps text: names, filters, objects from a process list
     def ps_text(self, text):
         """Check the text of a ps command or script."""
-        self.text, self.ps = text, True
+        self.text = text = re.sub(_HS_RX, '""', re.sub(r'`\r?\n\s*', ' ', re.sub(r'(?i)\$(script|global|local|private):', '$', text)))   # one line per command, a here-string is data
         code = re.sub(r'(?m)(^|\s)#[^\n]*', r'\1', text)
         flat = re.sub(QUOTED_RX, '""', code)
         binds = {}
-        for m in re.finditer(r'\$(\w+)\s*=\s*([^;\n]+)', flat):
-            binds.setdefault(m[1].lower(), []).append(m[2].strip())
+        for m in re.finditer(r'(?i)\$(\w+)\s*\+?=\s*([^;\n]+)|\bforeach\s*\(\s*\$(\w+)\s+in\s+([^\n{]+?)\)\s*\{', flat):
+            if not re.fullmatch(r'@\(\s*\)|(?i:\$null)', (m[2] or m[4]).strip()):
+                binds.setdefault((m[1] or m[3]).lower(), []).append((m[2] or m[4]).strip())
 
         def own(x, hops=4):
             x = x.strip('"\' ,()')
             m = re.fullmatch(r'(?i)\$(\w+)(\.Id)?', x)
             vals = binds.get(m[1].lower()) if m else None
             return x == OWN or bool(vals) and hops > 0 and all(
-                re.match(r'(?i)Start-Process\b.*\s-PassThru\b|\[[\w.]*Process\]::Start\(', v) or own(v, hops - 1) for v in vals)
+                re.match(r'(?i)New-Object\s+(System\.)?Diagnostics\.Process\b|(?:[\w.$]+\s*\|\s*(?:%|ForEach-Object)\s*\{)?\s*\(?\s*Start-Process\b.*\s-PassThru\b|\[[\w.]*Process\]::Start\(', v) or own(v, hops - 1) for v in vals)
+        self.ps = own
+        for m in re.finditer(r'''(?i)(?:\b(?:iex|Invoke-Expression)\s+(["'])(.*?)\1|(["'])((?:(?!\3).)*)\3\s*\|\s*(?:iex|Invoke-Expression)\b)''', code):
+            self.child('ps', m[2] or m[4] or '')
+        if re.search(r'''(?i)\b(Start-Process|saps)\s+(-FilePath\s+)?["']?(taskkill|wmic)\b[^;\n]*(/(im|fi)\b|\bdelete\b)''', code):   # arch-ok: matches agents' commands, runs none
+            raise _Foreign('taskkill by name or filter ends every process that matches, other sessions\' too')   # arch-ok: a message
         if re.search(r'(?i)\b(Invoke-(Cim|Wmi)Method|icim|iwmi)\b[^;\n]*\bTerminate\b', code):
             raise _Foreign('Terminate on Win32_Process ends every process a filter matches, other sessions\' too')
         if re.search(r'(?i)\b(Remove-(CimInstance|WmiObject)|rcim|rwmi)\b', flat) and re.search(r'(?i)Win32_Process\b', code):
@@ -374,7 +409,11 @@ class _Call:
         for m in re.finditer(r'(?i)(\$\w+(?:\.\w+)*|\)|\])\s*\.(Kill|Terminate|CloseMainWindow)\(', flat):
             if not own(m[1]):
                 raise _Foreign(f'{m[1]}.{m[2]}() ends a process this call did not start')
-        for m in re.finditer(r'(?i)(^|[;|{(&=\n]|\belse\b)\s*(stop-process|spps|kill|taskkill|tskill)(?:\.exe)?(?![\w.=:-])([^;|}\n)]*)', flat):   # arch-ok: matches agents' commands, runs none
+        for m in re.finditer(r'(?i)\|\s*(?:%|ForEach-Object|foreach)\s+(?:-MemberName\s+)?(Kill|Terminate|CloseMainWindow)\b', flat):
+            src = re.split(r'[;\n{]', flat[:m.start()])[-1].split('|')
+            if len(src) > 1 or not own(src[0]):
+                raise _Foreign(f'{m[1]} of a pipeline ends processes this call did not start')
+        for m in re.finditer(r'(?i)(^|[;|{(&=\n]|\belse\b)\s*(stop-process|spps|kill|taskkill|tskill)(?:\.exe)?(?!\s*=|[\w.:-])([^;|}\n)]*)', flat):   # arch-ok: matches agents' commands, runs none
             av = m[3].replace(',', ' ').split()
             if re.search(r'(?i)\s-WhatIf\b|/\?', m[3]):
                 continue
@@ -396,6 +435,9 @@ class _Call:
             raise _Foreign(f'{m[1]} ends every container a list prints, other sessions\' too')
         if re.search(r'(?i)' + _BOX + r'(rm|stop|kill|restart|pause)\b[^;|\n]*\(\s*' + _BOX + r'(ps|ls|list)\b', flat):
             raise _Foreign('docker ends every container a list prints, other sessions\' too')
+        for m in re.finditer(r'(?i)' + _BOX + r'(?:rm|stop|kill|restart|pause)\b([^;|\n]*)', flat):
+            if any(_BOX_LIST.search(v) for name in re.findall(r'\$(\w+)', m[2]) for v in binds.get(name.lower()) or ()):
+                raise _Foreign(f'{m[1]} ends every container a list prints, other sessions\' too')
         from crafty.lib.guard_basetools import split_shell_statements
         for st in split_shell_statements(code, 'PowerShell'):   # ref-ok: the tool's name
             for i, c in enumerate(st):
@@ -415,13 +457,23 @@ class _Call:
             return _Py(self, tree).check()
 
     def node(self, text):
-        """Check a node program: a pid typed in, a shell command that ends by name."""
-        if re.search(r'\bprocess\.kill\(\s*\d+\s*(,\s*(?!0\b)|\))', text):
-            raise _Foreign('process.kill ends a pid this program did not start')
-        for m in re.finditer(r'''\bexec(?:Sync)?\(\s*(['"`])(.*?)(?<!\\)\1''', text, re.S):
-            self.child('sh', re.sub(r'\$\{[^}]*\.pid\}', OWN, m[2]))
-        for m in re.finditer(r'''\b(?:spawn|execFile)(?:Sync)?\(\s*(['"`])(.*?)\1\s*,\s*\[(.*?)\]''', text, re.S):
-            self.command([m[2], *(re.sub(r'''^['"`]|['"`]$''', '', a.strip()) if re.match(r'''\s*['"`]''', a) else OWN for a in m[3].split(',') if a.strip())])
+        """Check a node program: a pid typed in or taken from a process list, a shell command that ends by name."""
+        ran = re.compile(r"""\b(?:exec|execFile|spawn)(?:Sync)?\(\s*(['"`])(.*?)(?<!\\)\1(?:\s*\+\s*([\w.$]+))?""", re.S)
+        lists = 'argv' in text or any(_PS_LIST.search(m[2]) for m in ran.finditer(text))
+        held = set(re.findall(r'\b(\w+)\s*=\s*[\w.$\[\]]*\.pid\b', text))   # const pid = child.pid
+        typed = set(re.findall(r'\b(\w+)\s*=\s*\d+\b', text)) - held
+
+        def pid(name):   # as in Python: foreign when typed or when the program reads a process list
+            name = name.strip()
+            return OWN if name.endswith('.pid') or name in held or name not in typed and not lists else '$_foreign'
+        for m in re.finditer(r'\bprocess\.kill\(\s*-?\s*(\d+|[^,()\s]+)\s*(,\s*0\s*\))?', text):
+            if not m[2] and (m[1].isdigit() or pid(m[1]) != OWN):
+                raise _Foreign(f'process.kill({m[1][:40]}) ends a pid this program did not start')
+        for m in ran.finditer(text):
+            if m[0].startswith('exec') and not m[0].startswith('execFile'):
+                self.child('sh', re.sub(r'\$\{([^}]*)\}', lambda x: pid(x[1]), m[2]) + (pid(m[3]) if m[3] else ''))
+        for m in re.finditer(r"""\b(?:spawn|execFile)(?:Sync)?\(\s*(['"`])(.*?)\1\s*,\s*\[(.*?)\]""", text, re.S):
+            self.command([m[2], *(re.sub(r"""^['"`]|['"`]$""", '', a.strip()) if re.match(r"""\s*['"`]""", a) else pid(re.sub(r'^\s*String\(|\)\s*$', '', a)) for a in m[3].split(',') if a.strip())])
 
 
 def _lang_of(exe):
@@ -460,6 +512,8 @@ class _Py:
         self.up = {kid: n for n in ast.walk(tree) for kid in ast.iter_child_nodes(n)}
         self.binds = {}   # (scope node, name) -> the values bound to it
         self.funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        self.os = {'os'} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == 'os' and a.asname}
+        self.kills = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == 'os' for a in n.names if a.name in ('kill', 'killpg')}
         for n in ast.walk(tree):
             if isinstance(n, ast.Assign):
                 for t in n.targets:
@@ -487,8 +541,9 @@ class _Py:
 
     def bind(self, at, target, value):
         """Record the names a target binds."""
+        index = {id(x) for s in ast.walk(target) if isinstance(s, ast.Subscript) for x in ast.walk(s.slice)}   # done[pid] = 1 binds done
         for t in ast.walk(target):
-            if isinstance(t, ast.Name):
+            if isinstance(t, ast.Name) and id(t) not in index:
                 self.binds.setdefault((self.scope(at), t.id), []).append(value)
 
     def values(self, name):
@@ -505,13 +560,14 @@ class _Py:
         """True when an expression comes from a list of the machine's processes."""
         if id(e) in self.busy:
             return False
+        top = not self.busy   # a node is visited once per question: chained reassignments stay linear
         self.busy.add(id(e))
         try:
             if isinstance(e, ast.Call):
                 leaf = _leaf(e.func)
                 if leaf == 'Popen':
                     return False   # its own child, whatever its arguments
-                if leaf in ('process_iter', 'pids', 'parent', 'parents') or leaf in _SHELL_CALLS and any(
+                if leaf in ('process_iter', 'pids', 'parent', 'parents', 'net_connections', 'Win32_Process') or leaf in _SHELL_CALLS and any(
                         isinstance(c, ast.Constant) and isinstance(c.value, str) and _PS_LIST.search(c.value) for a in e.args for c in ast.walk(a)):
                     return True
                 if leaf == 'Process' and e.args and self.foreign(e.args[0]):
@@ -523,7 +579,8 @@ class _Py:
                 return any(self.listed(v) for v in self.values(e))
             return any(self.listed(k) for k in ast.iter_child_nodes(e) if isinstance(k, (ast.expr, ast.comprehension, ast.keyword)))
         finally:
-            self.busy.discard(id(e))
+            if top:
+                self.busy.clear()
 
     def typed(self, e, hops=4):
         """True for a pid written as a number or taken from the command line."""
@@ -563,20 +620,20 @@ class _Py:
             if not isinstance(n, ast.Call):
                 continue
             leaf = _leaf(n.func)
-            on_os = isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == 'os'
-            if leaf in ('killpg', 'stop_process', 'kill_tree') or leaf == 'kill' and on_os:
+            on_os = isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id in self.os
+            if leaf in ('killpg', 'stop_process', 'kill_tree') or leaf == 'kill' and on_os or isinstance(n.func, ast.Name) and leaf in self.kills:
                 probe = len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and n.args[1].value == 0
                 if n.args and not probe and self.foreign(n.args[0]):
                     raise _Foreign(f'python {leaf}({ast.unparse(n.args[0])[:60]}) ends a pid this program did not start')
-            elif leaf in ('kill', 'terminate', 'send_signal') and isinstance(n.func, ast.Attribute):
+            elif leaf.lower() in ('kill', 'terminate', 'send_signal') and isinstance(n.func, ast.Attribute):
                 if self.listed(n.func.value):
                     raise _Foreign(f'python {ast.unparse(n.func)[:60]}() ends processes from a list, other sessions\' too')
-            elif leaf in _SHELL_CALLS and n.args:
-                a = n.args[0]
+            elif leaf in _SHELL_CALLS and (args := n.args or [k.value for k in n.keywords if k.arg == 'args']):
+                a = args[0]
                 if isinstance(a, ast.Name) and len(v := self.values(a)) == 1:
                     a = v[0]
                 if isinstance(a, (ast.List, ast.Tuple)) or leaf == 'create_subprocess_exec':
-                    self.call.command([self.words(x) for x in (a.elts if isinstance(a, (ast.List, ast.Tuple)) else n.args) if not isinstance(x, ast.Starred)])
+                    self.call.command([self.words(x) for x in (a.elts if isinstance(a, (ast.List, ast.Tuple)) else args) if not isinstance(x, ast.Starred)])
                 elif isinstance(a, (ast.Constant, ast.JoinedStr, ast.BinOp)):
                     self.call.child('sh', self.words(a))
 

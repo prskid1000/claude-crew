@@ -818,7 +818,7 @@ def check_base_tools(a, verb=None):
             new['timeout'] = _int('guard.fgTimeoutMaxSec') * 1000
             notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: end your turn, its exit wakes you (base-tool timeout)")
         return True
-    if killed := kill_why(raw, not bash, str(hook.get('cwd') or '')):
+    if base_mode('kill').lower() != 'off' and (killed := kill_why(raw, not bash, str(hook.get('cwd') or ''))):
         say('kill', killed, base_tool('TaskStop'), KILL_HOW)
     wf = in_workflow(hook)
     w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
