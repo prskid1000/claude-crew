@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-83 files · L86-167 watch · L170-282 processes · L285-350 spend · L353-500 links · L503-564 tools · L567-607 env ·
-  L610-675 flagged
+Sections: L20-83 files · L86-167 watch · L170-287 processes · L290-355 spend · L358-505 links · L508-569 tools · L572-612 env ·
+  L615-680 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -196,14 +196,19 @@ def sys_procs(name='', no_command_line=False):
     except ImportError:
         psutil = None
     if psutil is not None:
+        if IS_WINDOWS:   # psutil keeps a pid's name and path between scans and only its ppid call notices a reused pid
+            getattr(psutil.process_iter, 'cache_clear', lambda: None)()
+        at = time.time()
         ppids = psutil._ppid_map() if IS_WINDOWS and hasattr(psutil, '_ppid_map') else None   # there psutil's ppid builds this whole map per process (400 processes: 4 s)
         attrs = ['pid', 'name', 'memory_info'] + (['ppid'] if ppids is None else []) + ([] if no_command_line else ['cmdline', 'exe', 'create_time', 'cpu_times'])
         for p in psutil.process_iter(attrs, ad_value=None):
             i = p.info
             if ppids is not None:
-                if i['pid'] not in ppids:   # started after the map
-                    ppids.update(psutil._ppid_map())
-                i['ppid'] = ppids.get(i['pid'])
+                if i['pid'] not in ppids or (i.get('create_time') or 0) >= at:   # started after the map, maybe under a reused pid
+                    at, ppids = time.time(), psutil._ppid_map()
+                    if i['pid'] not in ppids:
+                        continue   # ended during the scan
+                i['ppid'] = ppids[i['pid']]
             mi, ct = i.get('memory_info'), i.get('cpu_times')
             cl, n = i.get('cmdline'), i.get('name') or ''
             if not IS_WINDOWS and len(n) >= 15 and cl and osp.basename(cl[0]).startswith(n):

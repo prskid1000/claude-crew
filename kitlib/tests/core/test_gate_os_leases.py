@@ -337,13 +337,19 @@ def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):
 def test_windows_scan_reads_the_parents_once(kit_env, monkeypatch):
     import types
     import psutil
-    maps, asked = [{7: 1, 8: 7}, {7: 1, 8: 7, 9: 8}], []
+    new = time.time() + 60
+    maps, asked, cleared = [{7: 1, 8: 1}, {7: 1, 8: 7}, {7: 1, 8: 7}], [], []
+
+    def scan(attrs, **kw):
+        asked.append(attrs)
+        return [types.SimpleNamespace(info={'pid': n, 'name': 'x', 'create_time': t}) for n, t in ((7, 5.0), (8, new), (9, 5.0))]
+    scan.cache_clear = lambda: cleared.append(1)
     monkeypatch.setattr(os_, 'IS_WINDOWS', True)
     monkeypatch.setattr(os_, 'PROC_MEMO', None)
     monkeypatch.setattr(psutil, '_ppid_map', lambda: maps.pop(0), raising=False)
-    monkeypatch.setattr(psutil, 'process_iter', lambda attrs, **kw: asked.append(attrs) or [types.SimpleNamespace(info={'pid': n, 'name': 'x'}) for n in (7, 8, 9)])
-    assert {p['Id']: p['ParentId'] for p in os_.sys_procs()} == {7: 1, 8: 7, 9: 8}   # 9 started after the first map
-    assert maps == [] and 'ppid' not in asked[0]
+    monkeypatch.setattr(psutil, 'process_iter', scan)
+    assert {p['Id']: p['ParentId'] for p in os_.sys_procs()} == {7: 1, 8: 7}   # 8: a reused pid, its parent read again; 9 ended during the scan
+    assert maps == [] and 'ppid' not in asked[0] and cleared == [1]   # psutil's kept rows dropped: a reused pid never shows the old name
 
 
 def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
