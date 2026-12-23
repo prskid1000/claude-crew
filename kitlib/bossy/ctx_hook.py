@@ -2,17 +2,19 @@
 coordinator (owner 2026-11-23; port of ctx_hook.py). At budget.reviewAt x budget.window tokens, then every budget.reviewEvery, it adds
 one CONTEXT-CHECK line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.py board check
 -Decision). Matches `_kit.usage` context check format. Also drives the event queue: a joined agent's unread board msgs
-(inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), and notes saved since the agent started (notes.inject_live).
+(inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), notes saved since the agent started (notes.inject_live)
+and notes whose task word came up (notes.inject_cue).
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L18-65 context · L68-160 events · L163-253 main
+Sections: L20-67 context · L70-162 events · L165-265 main
 """
 import json, os, re, sys, time
 import os.path as osp
 
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
+CUE_CHARS = 40000   # one call's text searched for task words
 
 
 # ---- context: helpers, a transcript and its last call's context
@@ -184,6 +186,16 @@ def check(j, out):
             pl = pause_line(row, osp.join(KIT, pm['stateDir'], pm['durable']['pauses']))
             if pl:
                 out.append(pl)
+    except Exception:
+        pass
+    try:   # notes a task word calls for (_kit.notes.inject_cue): this agent's prompt once, then each call's input and output
+        from _kit import notes
+        who = f"{j['session_id']}-{j.get('agent_id') or 'main'}"
+        text = json.dumps([j.get('tool_input'), j.get('tool_response')], ensure_ascii=False)[:CUE_CHARS]
+        text = '' if re.search(r'kitbag\.py\S* note ', text) else text   # a list of notes names every task word
+        if j.get('agent_id') and notes.task_due(who, KIT):
+            text += next((x for x in _chunk(tf, False).split('\n') if '"type":"user"' in x), '')
+        out += [x for x in [notes.inject_cue(text, who, str(j.get('agent_type') or ''), KIT, task=True)[0]] if x]
     except Exception:
         pass
     try:   # notes saved after this agent started (_kit.notes.inject_live)

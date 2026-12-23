@@ -1,8 +1,9 @@
 ---
 id: kit-review-queued-kit-tests
 kind: lesson
-load: start
+load: cue
 roles: [revy]
+cues: [kit_tests\.py]
 source: agent
 created: 2026-12-23
 updated: 2026-12-23

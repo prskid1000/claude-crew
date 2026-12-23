@@ -1,12 +1,13 @@
 ---
 id: linked-shared-deps-older-target
 kind: lesson
-load: start
+load: cue
 roles: [crafty]
 phases: [code]
+cues: [crafty\.py check|\b(yarn|npm|mvn)]
 source: migrated:LESSONS.md
 created: 2026-12-01
-updated: 2026-12-09
+updated: 2026-12-23
 hits: 7
 ---
 Linked shared deps older than the target fail typecheck, build or unit tests -> keep the earlier local result, no reinstall, CI decides (a reinstall breaks every linked worktree).

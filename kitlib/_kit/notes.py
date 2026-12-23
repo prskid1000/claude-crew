@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-154 model · L157-416 select · L419-589 hook · L592-915 write · L918-1049 tidy · L1052-1063 moved"""
+Sections: L16-173 model · L176-440 select · L443-645 hook · L648-975 write · L978-1109 tidy · L1112-1123 moved"""
 import importlib, json, os, re, time
 import os.path as osp
 
@@ -16,14 +16,32 @@ from _kit import config, fmt, jsonio, locks, log, paths, proc
 # ---- model: files, levels, front matter, hits
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
 KINDS = ('rule', 'decision', 'lesson', 'fact', 'preference')   # rank order
-LOADS = ('always', 'start', 'path', 'find')
-LISTS = ('roles', 'phases', 'repos', 'paths', 'conflicts', 'when')   # repos: repo folder names; paths: repo-relative globs; conflicts: ids an open contradiction pairs it with; when: setting conditions (AND)
+LOADS = ('always', 'start', 'path', 'cue', 'find')
+LISTS = ('roles', 'phases', 'repos', 'paths', 'conflicts', 'when', 'cues')   # cues: what a cue note waits for (CUE); repos: repo folder names; paths: repo-relative globs; conflicts: ids an open contradiction pairs it with; when: setting conditions (AND)
 PHASES = ('code', 'local', 'ship')
 START_CAP, START_MAX, ROLE_CAP = 1500, 25, 40   # step-0 tokens (default of notes.cap.start) and notes; start notes one role matches per level
 DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
 OWNERS = ('owner', 'retro', 'migrated')   # sources whose notes start reviewed (status ok)
 SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}')
 STOP = frozenset('a an the and or of to in on for with is are be it its this that at by as from then than into one each'.split())
+
+
+CUE = re.compile(r'^(!|task:)?(.+)$')   # a regex on a shell command; !: that command is refused once, with the note; task: on the prompt and every call's text
+
+
+COMMA = re.compile(r',(?![^{}]*\})')   # a list's commas, never one in a regex {0,40} or a glob {a,b}
+
+
+def cues_bad(n):
+    """Why a note's cues are refused ('' = fine): a cue note needs a cue or files, and every cue compiles."""
+    for c in n.get('cues') or []:
+        try:
+            re.compile(CUE.match(c).group(2))
+        except (re.error, AttributeError) as e:
+            return f'cue {c!r}: {e}'
+    if n.get('load') == 'cue' and not (n.get('cues') or n.get('paths') or n.get('repos')):
+        return 'a cue note needs --cues <regex>[,...] (a command; !<regex>: refused once first; task:<regex>: a task word), or --paths'
+    return 'cues need --load cue' if n.get('cues') and n.get('load') != 'cue' else ''
 
 
 def today():
@@ -71,13 +89,13 @@ def parse(text):
             continue
         key, v = mm.group(1), mm.group(2)
         if key in LISTS:
-            n[key] = [x.strip().strip('"\'') for x in re.sub(r'^\[|\]$', '', v).split(',') if x.strip()]   # a glob may hold [ ]
+            n[key] = [x.strip().strip('"\'') for x in COMMA.split(re.sub(r'^\[|\]$', '', v)) if x.strip()]   # a glob may hold [ ]
         elif key == 'protect':
             n[key] = v.lower() == 'true'
         elif key == 'hits':
             n[key] = int(v) if v.isdigit() else 1
-        else:
-            n[key] = v.strip('"\'')
+        else:   # short: free text, its quotes are words
+            n[key] = v if key == 'short' else v.strip('"\'')
     n['body'] = m.group(2).replace('\r', '').strip()
     return n if n.get('id') else None
 
@@ -87,6 +105,7 @@ def render(n):
     fm += [f'project: "{n["project"]}"'] if n.get('project') else []
     fm += [f"area: {n['area']}"] if n.get('area') else []
     fm += [f'workspace: "{n["workspace"]}"'] if n.get('workspace') else []
+    fm += [f"short: {n['short']}"] if n.get('short') else []
     fm += [f"source: {n.get('source') or 'agent'}"] + (['status: new'] if n.get('status') == 'new' else []) + (['protect: true'] if n.get('protect') else [])
     fm += [f"created: {n['created']}", f"updated: {n['updated']}", f"hits: {int(n.get('hits') or 1)}"]
     return '---\n' + '\n'.join(fm) + '\n---\n' + n['body'].strip() + '\n'
@@ -321,6 +340,8 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
         bd = n['body'].strip()   # a lesson: line 1 up to its first part; a protected rule: whole minus its reasons; protected owner words: whole
         one = (bd if owner_text(n) else rule_part(bd)) if n.get('protect') else WHY_PART.split(bd.split('\n')[0], 1)[0].rstrip()   # (ctxcut-5, revy-2318)
         ptr = f" (more: kitbag.py note show {n['id']})"
+        if n.get('short'):   # its one-line form: the whole note stays one `note show` away
+            one, ptr = n['short'], ' +'
         if one.split() != bd.split() and (not n.get('protect') or len(one) + len(ptr) < len(bd)):   # a protected rule: only when the pointer costs less
             n = dict(n, body=one + ptr)
         ln = line(n, u) + (f" · when: unreadable {', '.join(miss)}, loaded" if miss else '')
@@ -335,7 +356,7 @@ def start(roles, phase='', projects=(), kit=None, cap=None, max_=START_MAX, ws='
 def bound(roles, phase='', projects=(), kit=None, ws=''):
     """Lines of the always notes that name roles (owner rules bound to some roles): every step 0 of those roles and the main session's
     SessionStart (health), never cut; the harness view holds only the role-less ones."""
-    u, one = use(kit), lambda n: line(dict(n, body=n['body'].split('\n')[0]), u) + ('\n' + n['body'].split('\n', 1)[1] if '\n' in n['body'] else '')   # a table keeps its lines
+    u, one = use(kit), lambda n: line(dict(n, body=n['short'] + ' +'), u) if n.get('short') else line(dict(n, body=n['body'].split('\n')[0]), u) + ('\n' + n['body'].split('\n', 1)[1] if '\n' in n['body'] else '')   # a table keeps its lines
     return [one(n) for n in sorted((n for n in live_notes(kit, ws) if n['load'] == 'always' and n['roles'] and n['body'] and n['status'] == 'ok'
                                          and not n['repos'] and any(_in(r, n['roles']) for r in roles) and matches(n, roles, phase, projects)),
                                         key=lambda n: rank(n, u, phase, projects))]
@@ -395,9 +416,12 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=Non
         ids = [m.group(1) for m in (re.match(r'- \[([\w-]+)\]', x) for x in al) if m]
         al = [f"({len(ids)} bound rules: in full in your SessionStart context, once; one: kitbag.py note show <id>) {', '.join(ids)}"]
     out, cut = start(roles, phase, projects, kit, cap, ws=ws, over=over)
-    if not al and not out and not cut:
+    late = sum(n['load'] == 'cue' and any(_in(r, n['roles']) for r in roles) for n in live_notes(kit, ws))
+    if not al and not out and not cut and not late:
         return ''
-    more = [f"({len(cut)} more, lower rank: kitbag.py note find " + (f"--role {','.join(roles)})" if roles else '<words>)')] if cut else []
+    more = ' · '.join(([f'{len(cut)} more, lower rank'] if cut else []) + ([f'{late} load when their command, file or task comes up'] if late else [])
+                      + (['+ = shortened: kitbag.py note show <id>'] if any(' +' in x for x in al + out) else []))
+    more = [f"({more} · all: kitbag.py note find " + (f"--role {','.join(roles)})" if roles else '<words>)')] if more else []
     return '\n'.join([f"## notes: {', '.join(roles) or ws}"] + al + out + more)
 
 
@@ -452,12 +476,14 @@ def index(kit=None):
     always / start notes, ranked; rebuilt when a note folder changed since."""
     f, ds, t0 = osp.join(paths.kit_path('cache', kit=kit), 'notes-index.json'), _dirs(kit), time.time()
     old = jsonio.read_json(f)
-    if isinstance(old, dict) and old.get('dirs') == ds and max(map(_mt, ds), default=0) < old.get('built', 0):
+    if isinstance(old, dict) and 'cue' in old and old.get('dirs') == ds and max(map(_mt, ds), default=0) < old.get('built', 0):
         return old
     u = use(kit)
-    ent = lambda n: dict(id=n['id'], roles=n['roles'], line=line(n, u), tok=fmt.tokens(line(n, u)), at=_mt(n['path']), day=n['created'])
+    ent = lambda n: dict(id=n['id'], roles=n['roles'], line=line(n, u), tok=fmt.tokens(line(n, u)), at=_mt(n['path']), day=n['created'],
+                         **({'must': True} if n['load'] == 'cue' and n['protect'] else {}))   # moved owner words: no cap drops them
     top = sorted((n for n in live_notes(kit) if n['body']), key=lambda n: rank(n, u))   # the hooks run in the kit's workspace
-    idx = {'dirs': ds, 'built': t0, 'path': [dict(ent(n), globs=globs(n)) for n in top if n['load'] == 'path' and n['kind'] != 'rule' and globs(n)],
+    idx = {'dirs': ds, 'built': t0, 'path': [dict(ent(n), globs=globs(n)) for n in top if (n['load'] == 'cue' or n['load'] == 'path' and n['kind'] != 'rule') and globs(n)],
+           'cue': [dict(ent(dict(n, body=n['short'] + ' +') if n.get('short') else n), cues=n['cues']) for n in top if n['load'] == 'cue' and n['cues']],
            'live': [ent(n) for n in top if n['load'] in ('always', 'start') and not n['repos']]}   # a repo's always notes: its generated CLAUDE.md
     os.makedirs(osp.dirname(f), exist_ok=True)
     jsonio.write_atomic(f, json.dumps(idx, ensure_ascii=False))
@@ -518,12 +544,11 @@ def _pick(cand, roles, seen, cap, most, room):
     for e in cand:
         if e['id'] in seen or (e['roles'] and not any(_in(r, e['roles']) for r in roles)):
             continue
-        if len(out) >= most:
-            break
-        if used + e['tok'] > min(cap, room):   # too big for what is left: a smaller one may still fit
-            continue
+        if not e.get('must'):
+            if len(out) >= most or used + e['tok'] > min(cap, room):   # too big for what is left: a smaller one may still fit
+                continue
+            used += e['tok']
         out.append(e)
-        used += e['tok']
     return out
 
 
@@ -542,6 +567,36 @@ def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
         return ''
     _show(who, [(e['id'], e['tok']) for e in got], kit)
     return f'NOTES for {osp.basename(p)} (path notes, once per agent):\n' + '\n'.join(e['line'] for e in got)
+
+
+def inject_cue(text, who, agent_type='', kit=None, task=False):
+    """(the notes whose cue <text> matches, once per agent; True when one of them must be read before the command runs).
+    task: <text> is a prompt or a call's input and output (`task:` cues); else a shell command."""
+    hits, hard = [], set()
+    for e in index(kit).get('cue') or []:
+        for c in e['cues']:
+            pre, rx = CUE.match(c).groups()
+            if (pre == 'task:') == task and re.search(rx, text, re.I):
+                hits += [e] if e not in hits else []
+                hard |= {e['id']} if pre == '!' else set()
+    if not hits or not who:
+        return '', False
+    seen, used = _seen(who, kit)
+    got = _pick(hits, agent_roles(agent_type, kit), seen, INJECT_CAP, INJECT_MAX, SESSION_CAP - used)
+    if not got:
+        return '', False
+    _show(who, [(e['id'], e['tok']) for e in got], kit)
+    return f"NOTES for this {'task' if task else 'command'} (they bind like your step-0 notes, once per agent):\n" + '\n'.join(e['line'] for e in got), any(e['id'] in hard for e in got)
+
+
+def task_due(who, kit=None):
+    """True once per agent, and again after a compaction: its prompt is read for `task:` cues."""
+    f = _seen_file(who, kit, '.notes-task')
+    if osp.exists(f):
+        return False
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    open(f, 'a').close()
+    return True
 
 
 def inject_live(who, agent_type='', kit=None):
@@ -565,10 +620,11 @@ def inject_live(who, agent_type='', kit=None):
 
 def reset_seen(who, kit=None):
     """SessionStart source compact: the summary dropped the notes, so path and live notes inject again on their next match."""
-    try:
-        os.remove(_seen_file(who, kit))
-    except OSError:
-        pass
+    for ext in ('.notes.txt', '.notes-task'):
+        try:
+            os.remove(_seen_file(who, kit, ext))
+        except OSError:
+            pass
 
 
 def view(kit=None):
@@ -709,14 +765,14 @@ def polar(a, b):
 
 
 def save(text, roles=(), level='', kind='lesson', load='start', phases=(), project='', why='', nid='', source='agent', new=False, replaces='',
-         kit=None, check=None, repos=(), globs_=(), protect=False, workspace='', when=(), session=''):
+         kit=None, check=None, repos=(), globs_=(), protect=False, workspace='', when=(), session='', cues=(), short=''):
     """(rc, message): one new note; a duplicate bumps the old one, a similar one asks --new or --replaces, an opposite one is a CONFLICT? candidate.
     workspace: a user or machine fact of one folder outside the kit's workspace; protect: owner words only (never expire, only the owner edits);
-    when: setting conditions a start note loads under (a mode-only rule)."""
+    when: setting conditions a start note loads under (a mode-only rule); cues: what a cue note waits for (CUE); short: the line step 0 prints."""
     body = ' '.join(str(text or '').split()) + (f"\n**Why:** {' '.join(why.split())}" if why else '')
     if not body.strip():
         return 2, 'note save: no text'
-    no_when = when_refused(when, load)
+    no_when = when_refused(when, load) or cues_bad(dict(load=load, cues=cues, paths=globs_, repos=repos))
     if no_when:
         return 2, f'note save: {no_when}'
     if kind not in KINDS or load not in LOADS or (level and level not in LEVELS) or any(p not in PHASES for p in phases):
@@ -777,7 +833,7 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,48}', nid):
         return 2, f'note save: --id is lowercase-kebab, 2 to 49 characters (not {nid!r})'
     d, pend = folder(level, project, kit)
-    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), repos=list(repos), paths=list(globs_), conflicts=[opp['id']] if opp else [], when=list(when),
+    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), repos=list(repos), paths=list(globs_), conflicts=[opp['id']] if opp else [], when=list(when), cues=list(cues), short=' '.join(short.split()),
              project=project, source=source, status='ok' if source.split(':')[0] in OWNERS else 'new', protect=bool(protect), created=today(), updated=today(), hits=1, body=body,
              workspace=osp.abspath(workspace).replace('\\', '/') if workspace else '')
     _write(osp.join(d, nid + '.md'), n)
@@ -788,6 +844,7 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
         win = 'this note' if nid not in losers([n, opp]) else f"{opp['level']}/{opp['id']}"
         msg += f" · CONFLICT? {opp['level']}/{opp['id']} says the opposite: only {win} loads until /learny or the owner retires one (note retire <id> --why)"
     msg += ' · pending: /learny lands it in the kit repo' if pend else ' · commit it: kitbag.py note push' if level in ('org', 'project') and osp.isdir(config.org_dir(kit)) else ''
+    msg += f" · loads in every run of the role; needed only at one command, file or task: note edit {nid} --load cue --cues '<regex>'" if load == 'start' and kind == 'lesson' else ''
     msg += (f" · waits behind {ok_low[-1]['level']}/{nid} (ok): a new note replaces it once /learny or the owner reviews it" if ok_low
             else f" · replaces {low[-1]['level']}/{nid}" if low else '')
     back = regression(body, kit)
@@ -813,7 +870,10 @@ def edit(nid, level='', kit=None, by='agent', **ch):
         return 1, 'REFUSED protect / rule / decision / load always / when on owner words: only the owner sets it (ask: bossy.py decide ask); keep it a lesson or fact'
     if ch.get('kind') not in (None, *KINDS) or ch.get('load') not in (None, *LOADS):
         return 2, f"note edit: --kind {' | '.join(KINDS)}; --load {' | '.join(LOADS)}"
-    no_when = when_refused(n.get('when') if ch.get('when') is None else ch['when'], ch.get('load') or n['load'])
+    if ch.get('load') not in (None, 'cue') and ch.get('cues') is None:   # another load drops the cues
+        ch['cues'] = []
+    no_when = when_refused(n.get('when') if ch.get('when') is None else ch['when'], ch.get('load') or n['load']) or \
+        cues_bad({k: n.get(k) if ch.get(k) is None else ch[k] for k in ('load', 'cues', 'paths', 'repos')})
     if no_when:
         return 2, f'note edit: {no_when}'
     fact, _, old_why = n['body'].partition('\n**Why:** ')
@@ -826,7 +886,7 @@ def edit(nid, level='', kit=None, by='agent', **ch):
         return 1, 'REFUSED org term: a kit note is generic; save it at --level org'
     if ch.get('workspace') and n['level'] not in ('user', 'machine'):
         return 2, 'note edit: --workspace is a user or machine fact'
-    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'repos', 'paths', 'project', 'protect', 'status', 'area', 'when', 'workspace') and v is not None}, body=body, updated=today())
+    n.update({k: v for k, v in ch.items() if k in ('kind', 'load', 'roles', 'phases', 'repos', 'paths', 'project', 'protect', 'status', 'area', 'when', 'workspace', 'cues', 'short') and v is not None}, body=body, updated=today())
     _write(n['path'], n)
     return 0, f"EDITED {n['level']}/{nid}"
 
@@ -910,9 +970,9 @@ def retired_rows(kit=None):
     return [x for x in jsonio.read_jsonl(f, contains='retired') if x.get('kind') == 'retired']
 
 
-def retired(kit=None):
-    """'<day> <roles> <text> (<why>)' per retired note, oldest first."""
-    return [f"{str(x.get('at'))[:10]} {x.get('skill')} {x.get('text')} ({x.get('ref')})" for x in retired_rows(kit)]
+def retired(kit=None, ids=()):
+    """'<day> <roles> <text> (<why>)' per retired note, oldest first (ids: only theirs)."""
+    return [f"{str(x.get('at'))[:10]} {x.get('skill')} {x.get('text')} ({x.get('ref')})" for x in retired_rows(kit) if not ids or x.get('id') in ids]
 
 
 # ---- tidy: fold pending notes and hits into a kit worktree; push org notes; merge, expire, promote

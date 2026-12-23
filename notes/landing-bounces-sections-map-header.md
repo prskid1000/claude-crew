@@ -1,8 +1,9 @@
 ---
 id: landing-bounces-sections-map-header
 kind: lesson
-load: start
+load: cue
 roles: [kitty]
+cues: [bossy\.py land |git rebase]
 source: agent
 created: 2026-12-23
 updated: 2026-12-23
