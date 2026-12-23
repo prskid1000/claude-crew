@@ -77,6 +77,8 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert not gb._file_edit("d = json.load(open('a'))\njson.dump(d, open('b', 'w'))")
     assert [bool(il(c)) for n in (20, 21) for c in ("python - <<'E'\n" + 'x = 1\n' * n + 'E', "python -c '" + '\n'.join(['x = 1'] * n) + "'")] == [False, False, True, True]
     assert [bool(il('; '.join(['mkdir q'] * n))) for n in (8, 9)] == [False, True]   # changing commands a call
+    assert not il('; '.join(['sleep 1; date; export A=1; diff a b; git rev-list -1 x'] * 9)) and il('; '.join(['diff a b > c'] * 9)) and all(il('; '.join([c] * 9)) for c in ('export A=$(rm x)', 'date -s 1', 'git grep -Orm x'))   # what only reads or waits is free
+    assert 'base-tool grep' in il('mv e z; grep -rn K z; ' + '; '.join(['date'] * 9))   # a moved folder, then its search: free steps change nothing
     run = lambda c, mode='bypassPermissions': gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': mode}}) or ''
     real_int = gs._int
     monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
@@ -85,6 +87,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
     assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
     assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push') and 'rewrite' not in run('git diff a...b -- x.py; cd r; git status')   # a changing step, a later cd: never grouped
+    assert not [c for c in ('exit 3', 'false', 'sleep 1') if 'rewrite' in run(f'git diff a...b -- x.py; {c}')]   # free in the chain count, never grouped: the exit code stays
     assert run('cd r && git diff a...b -- x.py; git status')['rewrite'] == 'cd r && { git diff a...b -- x.py; git status\n} | head -n 200 | head -c 18900'   # a first cd still moves the shell
     assert run('git -C r diff a...b -- x.py; git -C r push; git -C r diff b -- y.py')['rewrite'].endswith('y.py | head -n 200 | head -c 18900')   # the last statement still capped
     assert all('rewrite' not in x and 'note' in x for x in gd[2:])   # a comment, a prompting mode: the hint alone

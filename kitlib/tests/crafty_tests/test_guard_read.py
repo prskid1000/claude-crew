@@ -675,6 +675,10 @@ def test_open_file_skips_quoted_data_in_a_python_call():
         assert g.find_runs_file(c, 'Bash', '.') == 'notes/a.md', c
     assert g.open_doc('. ./build.conf && make', 'Bash') is None   # a sourced config runs, it opens no app
     assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
+    for c in [f'{w} f in {x}{end}do wc -l "$f"; done' for w in ('for', 'cd x && for') for x in ('a b/X.md', 'b/X.md c/Y.md', 'a.py b/x.py') for end in ('; ', '\n')]:   # plain words of a for list on one line are data
+        assert g.open_doc(c, 'Bash') is None and g.find_runs_file(c, 'Bash', '.') is None and not g.script_rewrite(c), c
+    for c in ('for f in a; do b/X.md; done', 'for f in a \\\n b/X.md; do wc $f; done', 'for f in {a,b}/X.md; do wc $f; done', 'for f in "$(echo a; \\\n./a.md)"; do echo; done'):
+        assert g.open_doc(c, 'Bash') == 'doc', c   # every other list, and a run in the body
     assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 
