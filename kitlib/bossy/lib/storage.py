@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-645 storage · L648-694 verb · L697-827 orphans · L830-883 starts · L886-1060 logs
+Sections: L22-36 helpers · L39-645 storage · L648-694 verb · L697-818 orphans · L821-874 starts · L877-1051 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -739,15 +739,6 @@ def stop_scratch_orphans(dry_run=False):
     return out
 
 
-def _net_ticks(pid):
-    """.NET StartTime.ToUniversalTime().Ticks of a pid (py/mysqld.py 'pid:ticks'), None when gone."""
-    import psutil
-    try:
-        return int((psutil.Process(pid).create_time() + 62135596800) * 1e7)
-    except (psutil.Error, ValueError):
-        return None
-
-
 def stop_test_mysql_unheld(dry_run=False):
     """Cleanly shut down unowned kit-tests mysqld instances idle past idle.graceMinutes."""
     if os.environ.get('KIT_KEEP_DAEMONS'):
@@ -756,27 +747,27 @@ def stop_test_mysql_unheld(dry_run=False):
     if not osp.exists(sf):
         return []
 
-    def live(s):
+    def live(s):   # '<pid>:<start ms>' (tests/mysqld.py proc_stamp)
+        import psutil
         mm = re.fullmatch(r'(\d+):(\d+)', str(s or ''))
-        t = _net_ticks(int(mm[1])) if mm else None
-        return bool(mm) and t is not None and abs(t - int(mm[2])) < 2e7   # ms vs 100 ns clocks: 2 s
-    st = jsonio.read_json(sf)
-    if not isinstance(st, dict):
-        return []
-    if not live(st.get('server')) or live(st.get('owner')) or any(live(h) for h in (st.get('holders') or [])):
-        return []
-    if (time.time() - osp.getmtime(sf)) / 60 < util.fparam('idle.graceMinutes'):
-        return []
-    try:   # an area holds it (FileShare None): the open fails
-        lk = open(osp.join(osp.dirname(sf), 'mysql.lock'), 'a+b')
-    except OSError:
+        try:
+            return bool(mm) and abs(psutil.Process(int(mm[1])).create_time() * 1000 - int(mm[2])) < 2
+        except psutil.Error:
+            return False
+    lk = locks.try_hold(osp.join(osp.dirname(sf), 'mysql.lock'))   # the take lock: no run takes the server while it stops
+    if lk is None:
         return []
     try:
+        st = jsonio.read_json(sf)
+        if not isinstance(st, dict) or not live(st.get('server')) or any(live(h) for h in (st.get('holders') or [])):
+            return []
+        if (time.time() - osp.getmtime(sf)) / 60 < util.fparam('idle.graceMinutes'):
+            return []
         if not dry_run:
             proc.run_exe('mysqladmin', ['-h', '127.0.0.1', '-P', str(int(st['port'])), '-u', 'root', 'shutdown'], 60)
         return [f"{'would stop' if dry_run else 'stopped'} the kit-tests mysqld pid {str(st['server']).split(':')[0]}: no live run holds it"]
     finally:
-        lk.close()
+        os.close(lk)
 
 
 def suspended_orphans(procs=None, at=None, is_suspended=None):

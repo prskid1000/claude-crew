@@ -1,7 +1,8 @@
 """The ONE kit-test mysqld (kitlib/tests/mysqld.py in Python): one persistent data dir in the main clone's state (kit-tests-db), initialised
 once and never deleted, shared by every area, run and worktree; takers go in turn (a machine-wide lock), a take drops the last holder's schemas
-and resets binlogs and globals; stopped (data kept) when the run that started it or the last holder ends. server.json keeps the old
-harness format (server, port, key, data, holders, owner, lock, starts, strays, baseline) so old and new runs share it.
+and resets binlogs and globals. It outlives its runs (a start writes 12+ MB of temp space): the next run takes it; unheld past
+idle.graceMinutes the server's sweep or bossy.py cleanup stops it, data kept (storage.stop_test_mysql_unheld).
+server.json: server, port, key, data, holders, lock, starts, strays, baseline.
 Usage: `with kit_mysql() as srv:` (srv.port, srv.data, srv.home); the `mysqld` fixture in conftest.py does it per test module.
 Exit codes: none (functions only; a failure raises RuntimeError)."""
 import contextlib, hashlib, json, os, shutil, socket, subprocess, sys, time
@@ -260,7 +261,7 @@ def start_kit_mysql():
                 if port_open(port):
                     break
                 time.sleep(1)
-            st = {'server': proc_stamp(proc.pid), 'port': port, 'key': key, 'data': data, 'holders': others, 'owner': holder, 'lock': st.get('lock'),
+            st = {'server': proc_stamp(proc.pid), 'port': port, 'key': key, 'data': data, 'holders': others, 'lock': st.get('lock'),
                   'starts': ([x for x in (st.get('starts') or []) + [holder] if x and ':' in str(x)])[-20:]}
             save_state(home, st)
             if not port_open(port):
@@ -309,7 +310,7 @@ def _reset_baseline(srv, st):
 
 
 def stop_kit_mysql(srv):
-    """Stop-TestMySql: the area is done: the lock goes to the next area; the holder leaves (the server stops when it was the last or the owner)."""
+    """Stop-TestMySql: the area is done: the lock goes to the next area; the holder leaves."""
     if not srv:
         return
     try:
@@ -320,14 +321,13 @@ def stop_kit_mysql(srv):
 
 
 def exit_holder(home, holder_pid, locked=False, wait_minutes=2.0):
-    """Exit-TestMySqlHolder: a run holding the server ends: it stops (data kept) when no live run holds it; {starts, strays} of this holder."""
+    """Exit-TestMySqlHolder: a run holding the server ends: its stamp goes, the server stays for the next run; {starts, strays} of this holder."""
     none = {'starts': 0, 'strays': []}
     if not osp.exists(osp.join(home, 'server.json')):
         return none
     peek, me0 = read_state(home), proc_stamp(holder_pid)
-    live = [h for h in (peek.get('holders') or []) if h and stamp_alive(h)]
-    if not locked and me0 not in (peek.get('holders') or []) and str(peek.get('owner')) != str(me0) and live:
-        return none   # neither holds nor started it, other live runs on it: nothing to do
+    if not locked and me0 not in (peek.get('holders') or []):
+        return none   # not a holder: nothing to do
     lock = None
     if not locked:
         try:
@@ -338,9 +338,6 @@ def exit_holder(home, holder_pid, locked=False, wait_minutes=2.0):
     try:
         me, st = proc_stamp(holder_pid), read_state(home)
         st['holders'] = [h for h in (st.get('holders') or []) if h and h != me and stamp_alive(h)]
-        if not st['holders'] or (me and str(st.get('owner')) == str(me)):   # the run that started it stops it
-            stop_server(st)
-            st['server'], st['owner'] = None, None
         save_state(home, st)
         return {'starts': sum(1 for x in (st.get('starts') or []) if x == me), 'strays': [s for s in (st.get('strays') or []) if str(s).startswith(f'{me} ')]}
     finally:

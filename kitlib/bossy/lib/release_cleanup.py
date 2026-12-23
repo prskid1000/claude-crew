@@ -268,7 +268,7 @@ def cleanup_task_files(ctx):
 
 
 def supervise_flags_scratch(auto_fix=False):
-    """Supervise hook: flag scratch and suspended orphans."""
+    """Supervise hook: flag scratch and suspended orphans and an unheld kit-tests mysqld."""
     from bossy.lib import storage
-    ls = list(storage.stop_scratch_orphans(dry_run=not auto_fix)) + list(storage.stop_suspended_orphans(dry_run=not auto_fix))
+    ls = storage.cleanup_scratch(dry_run=not auto_fix)
     return [flag('INFO' if auto_fix else 'WATCH', f'auto-fixed: {l}' if auto_fix else l, 'Nothing to do.' if auto_fix else "The server's sweep or bossy.py cleanup stops it.") for l in ls]

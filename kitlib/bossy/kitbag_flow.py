@@ -10,8 +10,8 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path). --impact / --impact-diff run in kitbag_impact.py
 (re-exported here); the page template: kitbag_flow.html (PAGE_FILE).
-Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-915 link · L917-995 cycles · L997-1134 pack ·
-  L1136-1157 page · L1158-1293 command
+Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-929 link · L931-1009 cycles · L1011-1148 pack ·
+  L1150-1171 page · L1172-1307 command
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -671,19 +671,38 @@ def parse(f, text):
     return {'parts': p.parts, 'refs': p.refs}
 
 # ---- link: the model, edges, issues
+def read_parses(path):
+    """({file: {h, p}}, room) of the parse cache: line 1 = every file, each later line = the files changed since (null: gone). room: the bytes of
+    changes it still takes before the next write is whole (half of line 1); 0 = none, damaged or another parser's."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            head, rest = fh.readline(), fh.read()
+        base = json.loads(head)
+        if base.get('v') != PARSER_KEY:
+            return {}, 0
+        files = base['files']
+        for ln in rest.splitlines():
+            files.update(json.loads(ln))
+        return {f: v for f, v in files.items() if v}, len(head) // 2 - len(rest)
+    except (OSError, ValueError, KeyError, AttributeError):
+        return {}, 0
+
+def write_parses(path, files, changed, room):
+    """Add the changed files as one line (a pull changes a few of 450 files, the whole cache is 16 MB), or write all when they do not fit in room."""
+    add = json.dumps(changed, separators=(',', ':')) + '\n'
+    try:
+        if len(add) > room:
+            jsonio.write_atomic(path, json.dumps({'v': PARSER_KEY, 'files': files}, separators=(',', ':')) + '\n')
+        else:
+            with open(path, 'ab') as fh:
+                fh.write(add.encode('utf-8'))
+    except OSError:
+        pass
+
 def model(k, problems, cache_path=None, write=True):
     """The page data: files, nodes, edges (with back-edge / loop flags), cycles, issues."""
-    cache = {}
-    if cache_path and osp.isfile(cache_path):
-        try:
-            with open(cache_path, encoding='utf-8') as fh:
-                cache = json.load(fh)
-        except (OSError, ValueError):
-            cache = {}
-    dirty = cache.get('v') != PARSER_KEY   # rewrite only when a parse changed: the cache is MBs and every lint ran it
-    if dirty:
-        cache = {'v': PARSER_KEY, 'files': {}}
-    parsed = {}
+    cache, room = read_parses(cache_path) if cache_path else ({}, 0)
+    parsed, changed = {}, {}
     for f in k.files:
         t = k.texts.get(f, '')
         if f.endswith('.md'):   # raw file (k.texts expands @imports)
@@ -693,18 +712,13 @@ def model(k, problems, cache_path=None, write=True):
             except OSError:
                 pass
         h = hashlib.sha1(t.encode('utf-8', 'replace')).hexdigest()
-        c = cache['files'].get(f)
+        c = cache.get(f)
         if not c or c['h'] != h:
-            c = cache['files'][f] = {'h': h, 'p': parse(f, t)}
-            dirty = True
+            c = cache[f] = changed[f] = {'h': h, 'p': parse(f, t)}
         parsed[f] = c['p']
-    dirty = dirty or len(cache['files']) != len(parsed)
-    cache['files'] = {f: v for f, v in cache['files'].items() if f in parsed}
-    if cache_path and dirty and write:
-        try:
-            jsonio.write_atomic(cache_path, json.dumps(cache))
-        except OSError:
-            pass
+    changed.update({f: None for f in cache if f not in parsed})
+    if cache_path and changed and write:
+        write_parses(cache_path, {f: cache[f] for f in parsed}, changed, room)
     return link(k, parsed, problems)
 
 def fkind(f):

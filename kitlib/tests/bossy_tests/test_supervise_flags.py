@@ -369,6 +369,23 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
     assert cls == [['kit files · work / kit · rt/tmp/kit-tests', 1], ['kit files · work / kit', 1], ['kit files · work / wts', 1], ['kit files · work / kit · st/qa-runs', 1]]
 
 
+def test_product_tests_in_an_agent_folder_are_their_own_row(kit_env, monkeypatch):
+    from _kit import paths
+    ag = paths.kit_path('agents', create=True)
+    for d in ('bossy/app-tests/src', 'bossy/box/kitlib/_kit', 'kitty-3/box', 'revy-9/q'):
+        os.makedirs(osp.join(ag, *d.split('/')))
+    win = lambda *p: osp.normpath(ag).replace('/', '\\') + ''.join('\\' + x for x in p)
+    lb = [ss.product_tests(win(*p)) for p in (('bossy', 'app-tests', 'src'), ('Bossy', 'box', 'kitlib'), ('kitty-3', 'box'), ('revy-9', 'q'), ('bossy',), ('bossy', 'gone'))]
+    assert lb == ['product tests in bossy/app-tests', '', '', '', '', ''] and ss.product_tests('D:\\x') == ''
+    t = datetime.datetime(2026, 12, 23, 16)
+    rows = [{'t': t, 'p': p, 'f': win('bossy', f), 'x': 'a', 'mb': 1024.0} for p, f in (('System', 'app-tests'), ('node', 'app-tests'), ('node', 'box'))]
+    out = ss.tracer_share({'rows': rows}, t - datetime.timedelta(hours=1), t, [{'n': 'shell', 'c': 'node x.js', 'g': 1.0, 'k': 1}])
+    assert out == {'@new': {'product tests in bossy/app-tests': 0}, 'shell': 1.0, 'product tests in bossy/app-tests': 2.0}   # whoever wrote it, nothing lost
+    monkeypatch.setattr(ss, 'param', lambda k, d=0: 10)
+    fl = ss.write_budget_flag({'days': [{'k': 14.0, 'm': 70.0}], 'rows': [{'n': 'kit files · a', 'k': 1, 'day': 14.0}], 'more': [{'n': 'product tests in bossy/app-tests', 'k': 0, 'day': 50.0}]})
+    assert fl['what'].endswith('top: kit files · a 14 GB; not counted: product tests 50 GB')
+
+
 def test_write_history_error_is_a_watch(kit_env, monkeypatch):
     for n, f in {'write_owners': lambda *a: {}, 'write_tracer_conf': lambda: None, 'read_write_tracer': lambda *a: None, 'write_procs': lambda: [],
                  'disk_written': lambda: {}, 'kit_dirs': lambda: [], 'write_budget_flag': lambda v: None, 'write_view': lambda *a: {},

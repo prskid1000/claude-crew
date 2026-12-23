@@ -1,5 +1,6 @@
-"""storage (bossy/lib/storage.py): the disk verdict's trend.
+"""storage (bossy/lib/storage.py): the disk verdict's trend, the unheld test mysqld.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area storage. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os, time
 
 
 def test_disk_verdict_trend():
@@ -17,3 +18,27 @@ def test_disk_verdict_trend():
     assert run([60, 50, 40], 300, 200)['rate'] == 0                                     # 400 s span but under trendScans samples
     assert run([60.0 - 8 * i for i in range(5)], 300, 231)['rescue']                    # steady fill at the real 231 s beat gap
     assert run([400.0 - 2 * i for i in range(36)], 950)['anomaly']                      # roomy drive, 35 min sustained fill
+
+
+def test_unheld_test_mysqld_stops_after_the_grace(kit_env, monkeypatch):
+    import mysqld
+    from _kit import paths
+    from bossy.lib import storage
+    monkeypatch.delenv('KIT_KEEP_DAEMONS', raising=False)
+    sf, me, calls = paths.kit_path('kit-tests-db'), mysqld.proc_stamp(os.getpid()), []
+    home = os.path.dirname(sf)
+    os.makedirs(home, exist_ok=True)
+    monkeypatch.setattr(storage.proc, 'run_exe', lambda exe, a, t=None: calls.append(a[-1]))
+
+    def sweep(holders, hours):
+        mysqld.save_state(home, {'server': me, 'port': 5, 'holders': holders})   # the stamp the test runs write
+        os.utime(sf, (time.time() - hours * 3600,) * 2)
+        return len(storage.stop_test_mysql_unheld())
+    got = [sweep([me], 99), sweep(['1:1'], 0), sweep(['1:1'], 99)]
+    held = mysqld.enter_lock(home, 0)   # a run is taking it
+    try:
+        os.utime(sf, (time.time() - 99 * 3600,) * 2)
+        got.append(len(storage.stop_test_mysql_unheld()))
+    finally:
+        held.release()
+    assert got == [0, 0, 1, 0] and calls == ['shutdown']

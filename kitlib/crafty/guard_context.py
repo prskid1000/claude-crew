@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-353 read · L356-411 sql · L414-569 search · L572-703 index
+Sections: L13-353 read · L356-411 sql · L414-569 search · L572-738 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -620,6 +620,45 @@ def _index_stale(rt, rel):
         return False   # no index yet: _runtime_index builds it
 
 
+def _read_index(f):
+    """(index, bytes read, room) of the name index: line 1 = the whole index, each later line = {folder: {name: its count now, 0 = gone}}. room: the
+    bytes of changes it still takes before the next write is whole (half of line 1). A damaged file: (None, its bytes, 0)."""
+    raw = b''
+    try:
+        with open(f, 'rb') as h:
+            raw = h.read()
+        head, *rest = raw.splitlines()
+        idx = json.loads(head)
+        for ln in rest:
+            for k, names in json.loads(ln).items():
+                d = idx.setdefault(k, {})
+                d.update(names)
+                for n in [n for n, c in names.items() if not c]:
+                    del d[n]
+        return idx, len(raw), len(head) + len(head) // 2 - len(raw)
+    except (OSError, ValueError, AttributeError):
+        return None, len(raw), 0
+
+
+def _write_index(f, old, idx, room):
+    """Add the changed names as one line (a rebuild changes a few of 500k), or write the whole index when they do not fit in room."""
+    diff = {}
+    for k in idx.keys() | old.keys():
+        a, b = old.get(k, {}), idx.get(k, {})
+        if a != b:
+            diff[k] = {**{n: 0 for n in a if n not in b}, **{n: c for n, c in b.items() if a.get(n) != c}}
+    add = json.dumps(diff, separators=(',', ':')).encode() + b'\n'
+    if len(add) <= room:
+        if diff:
+            with open(f, 'ab') as h:
+                h.write(add)
+        os.utime(f)   # the index is as new as this walk
+        return
+    with open(f'{f}.{os.getpid()}.tmp', 'w', encoding='utf-8', newline='\n') as h:
+        h.write(json.dumps(idx, separators=(',', ':')) + '\n')
+    os.replace(f'{f}.{os.getpid()}.tmp', f)
+
+
 def _runtime_index(rt, fresh=False):
     """{first three runtime folders ('.' = its top files; Windows: lowercase): {lowercase file name: count}}, rebuilt when older than
     guard.globIndexSec or fresh (a folder on the Glob's path changed), one process at a time (lock); None: another process rebuilds it
@@ -628,15 +667,11 @@ def _runtime_index(rt, fresh=False):
     if not cache:
         return None   # no cache folder: the caller walks live
     f = osp.join(cache, 'glob-index.json')
-    old = None
+    old, size, room = _read_index(f)
     try:
-        young = time.time() - osp.getmtime(f) < gc.param('guard.globIndexSec') and not fresh
-        with open(f, encoding='utf-8') as h:
-            old = json.load(h)
-        if young:
+        if old is not None and time.time() - osp.getmtime(f) < gc.param('guard.globIndexSec') and not fresh:
             return old
-        old = None   # stale: never a bound
-    except (OSError, ValueError):
+    except OSError:
         pass
     lock = f + '.lock'
     try:
@@ -645,19 +680,19 @@ def _runtime_index(rt, fresh=False):
         os.makedirs(osp.dirname(f), exist_ok=True)
         os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except OSError:
-        return old   # another process rebuilds it
+        return None   # another process rebuilds it; the old one is stale: never a bound
     try:
+        if not osp.isfile(f) or osp.getsize(f) != size:   # written since the read: the changes are against what is there now
+            old, size, room = _read_index(f)
         idx = {}
         for root, dirs, files in os.walk(rt):
             d = idx.setdefault(_fold('/'.join(osp.relpath(root, rt).replace('\\', '/').split('/')[:3])), {})
             for n in files:
                 d[n.lower()] = d.get(n.lower(), 0) + 1
-        with open(f'{f}.{os.getpid()}.tmp', 'w', encoding='utf-8') as h:
-            json.dump(idx, h, separators=(',', ':'))
-        os.replace(f'{f}.{os.getpid()}.tmp', f)
+        _write_index(f, old or {}, idx, room)
         return idx
     except OSError:
-        return old
+        return None
     finally:
         try:
             os.remove(lock)

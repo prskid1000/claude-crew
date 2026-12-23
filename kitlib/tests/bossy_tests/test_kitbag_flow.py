@@ -54,6 +54,24 @@ def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch,
     assert pick(t('walk(x)\n', 'run(y)\n', "[py, 'js_tdz.py', 'selftest']\n")) == ['beta', 'gamma']   # the file's own selftest rides any change
 
 
+def test_parse_cache_appends_the_changed_files_and_heals(tmp_path, kitbag):
+    fl, f = kitbag.plugin('flow'), str(tmp_path / 'm.json')
+    big = {f'f{i}': {'h': str(i), 'p': {'parts': ['x' * 50], 'refs': []}} for i in range(40)}
+    fl.write_parses(f, big, big, fl.read_parses(f)[1])
+    got, room = fl.read_parses(f)
+    assert got == big and room > 0
+    first = open(f, 'rb').read()
+    new = {**{k: v for k, v in big.items() if k != 'f1'}, 'f2': {'h': 'n', 'p': {'parts': ['\u2028'], 'refs': []}}}
+    fl.write_parses(f, new, {'f2': new['f2'], 'f1': None}, room)
+    raw = open(f, 'rb').read()
+    assert raw.startswith(first) and len(raw) - len(first) < 100 and fl.read_parses(f)[0] == new
+    fl.write_parses(f, new, big, fl.read_parses(f)[1])   # more than half of line 1: written whole again
+    assert open(f, 'rb').read().count(b'\n') == 1 and fl.read_parses(f)[0] == new
+    with open(f, 'ab') as fh:
+        fh.write(b'{"f3": {"h')   # a cut append
+    assert fl.read_parses(f) == ({}, 0)
+
+
 def test_impact_print_counts_per_file_and_keeps_what_the_author_acts_on(capsys, kitbag):
     """print_impact: a file's callers are counted per file (rows in the report file), a part's few are rows; of the reasons only WARN, GAP and RENAME print."""
     im = kitbag.plugin('impact')

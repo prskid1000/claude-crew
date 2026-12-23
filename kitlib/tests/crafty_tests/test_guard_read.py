@@ -570,6 +570,29 @@ def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob ov
     assert guard_client.glob_rule({'pattern': '**/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # an exact name: one path a repo
 
 
+def test_name_index_appends_changes_and_heals(tmp_path, monkeypatch):
+    gx = guard_client._runtime_index.__globals__
+    rt, f = tmp_path / 'rt', tmp_path / 'rt' / 'cache' / 'glob-index.json'
+    monkeypatch.setenv('CLAUDE_RUNTIME', str(rt))
+    (rt / 'work' / 'a').mkdir(parents=True)
+    for n in range(60):
+        (rt / 'work' / 'a' / f'file-{n}.json').write_text('')
+    guard_client._runtime_index(str(rt))
+    first = f.read_bytes()
+    (rt / 'work' / 'a' / 'file-1.json').unlink()
+    (rt / 'work' / 'b').mkdir()
+    (rt / 'work' / 'b' / 'n.txt').write_text('')
+    os.utime(f, (1, 1))
+    idx = guard_client._runtime_index(str(rt))
+    raw = f.read_bytes()
+    assert raw.startswith(first) and 0 < len(raw) - len(first) < 200 and time.time() - f.stat().st_mtime < 60
+    got = gx['_read_index'](str(f))[0]
+    assert got == idx and got['work/b'] == {'n.txt': 1} and 'file-1.json' not in got['work/a'] and len(got['work/a']) == 59
+    with open(f, 'ab') as h:
+        h.write(b'{"work/a": {"x')   # a cut append: rebuilt whole
+    assert gx['_read_index'](str(f))[0] is None and guard_client._runtime_index(str(rt)) == idx and f.read_bytes().count(b'\n') == 1
+
+
 def test_grep_content_cap(monkeypatch):   # ctxcut 12-22: content lines past 60 were 18M token-calls in 2 days
     ws = guard_client.osp.dirname(guard_client.KIT)
     g = lambda ti: guard_client.grep_rule({**MAIN, 'tool_input': dict(ti, path=ti.get('path', f'{ws}/repo'))})

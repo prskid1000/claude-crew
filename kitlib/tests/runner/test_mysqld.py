@@ -98,21 +98,21 @@ def test_mysqld_exit_holder(tmp_path):
     d = str(tmp_path)
     me, par = mysqld.proc_stamp(os.getpid()), mysqld.proc_stamp(psutil.Process().ppid())
     own = []
-    for o in (me, par):
-        mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [me, par], 'owner': o, 'starts': []})
+    for hs in ([me, par], [me]):   # the server outlives its last holder: the next run takes it
+        mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': hs, 'starts': []})
         mysqld.exit_holder(d, os.getpid())
         s = mysqld.read_state(d)
         own.append(f"{s['server'] or ''}|{','.join(s['holders'])}")
     keys = set(s)
-    mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [par], 'owner': par, 'starts': []})
+    mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [par], 'starts': []})
     held, t0 = mysqld.enter_lock(d, 0), time.time()
     try:
         mysqld.exit_holder(d, os.getpid())
     finally:
         held.release()
     own.append(f"{mysqld.read_state(d)['server']}|{int(time.time() - t0)} s")
-    mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [me], 'owner': me, 'starts': []})
-    held, t0 = mysqld.enter_lock(d, 0), time.time()   # the starter's end waits wait_minutes for a lock another suite holds, then returns
+    mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [me], 'starts': []})
+    held, t0 = mysqld.enter_lock(d, 0), time.time()   # a holder's end waits wait_minutes for a lock another suite holds, then returns
     try:
         mysqld.exit_holder(d, os.getpid(), wait_minutes=0.02)
     finally:
@@ -120,7 +120,7 @@ def test_mysqld_exit_holder(tmp_path):
     own.append(f"{mysqld.read_state(d)['server']}|{time.time() - t0 < 30}")
     with open(osp.join(SRC, 'skills', 'bossy', 'references', 'state.md'), encoding='utf-8') as fh:
         row = re.search(r'`kit-tests-db` \|[^|]+\| `json v\d+: ([^`]+)`', fh.read()).group(1).split(' ')
-    assert own == [f'|{par}', f'1:1|{par}', '1:1|0 s', '1:1|True'], own
+    assert own == [f'1:1|{par}', '1:1|', '1:1|0 s', '1:1|True'], own
     assert len(row) >= 3 and not [k for k in row if k not in keys], (row, keys)
 
 
