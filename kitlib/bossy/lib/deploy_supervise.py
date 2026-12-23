@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-546 supervise"""
+Sections: L16-582 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -74,19 +74,61 @@ FILLER = 'it|this|them|now|please|pls|thanks|thank|you|both|all|everything|full|
 REF = r'https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*!\d+'
 # what a bare yes says yes to: a question, or a sentence of it, that OPENS with the gate's own verb (an allow-list, as for the answers) ..
 ASK_PRE = r"(?i)(?:^|[.!?;:]\s)\W*(?:(?:is it )?(?:ok(?:ay)?|ready|fine) to |(?:can|may|shall|should) (?:i|we) )?(?:full |(?:cherry[ -]pick|merge) and )?"
-ASK_Q = {'deploy': r'(?:re-?)?deploy(?:ing)?|(?:re-?)?releas(?:e|ing)|ship(?:ping)?|roll(?:ing)? ?out|go live', 'merge': r'merg(?:e|ing)', 'premerge': r'merg(?:e|ing)',
-         'rollback': r'roll(?:ing)?\b[^.?!]{0,60}\bback|rollback|revert', 'option': r'turn|set|enable|disable|switch|change|restart|update|add|remove'}
+ASK_Q = {'deploy': r'(?<=full )deploy of|(?:re-?)?deploy(?:ing)?|(?:re-?)?releas(?:e|ing)|ship(?:ping)?|roll(?:ing)? ?out|go live', 'merge': r'merg(?:e|ing)', 'premerge': r'merg(?:e|ing)',
+         'rollback': r'roll(?:ing)?(?:,? (?:the|it|this|them|and|deploy|release))* ?back|rollback|revert', 'option': r'turn|set|enable|disable|switch|change|restart|update|add|remove'}
 HOLD_Q = r"(?i)\b(no|not|never|don['’]?t|hold(ing)?|held|wait(?!ing (?:batch|mrs?)\b)\w*|skip\w*|stop\w*|cancel\w*|keep\w*|avoid\w*|leav(e|ing)|stay\w*|remain\w*|postpon\w*|paus\w*|delay\w*|defer\w*|freez\w*|frozen|block\w*|abort\w*|"\
-    r"exclud\w*|without|instead|later|until|unless|tonight|tomorrow|weekend|next|after|once|when|if|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b"   # .. and holds back or schedules nothing
+    r"exclud\w*|without|instead|later|until|unless|tonight|tomorrow|weekend|next|after|once|when|if|or|before|following|during|pending|soon|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"\
+    r"morning|afternoon|evening|midnight|noon|lunch|o['’]clock|(?:at|by|around|from|past) (?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|\d{1,2}:\d\d\w*|"\
+    r"(?:\d+|an?|half an|one|two|three|few|couple of) ?(?:h|hrs?|hours?|m|mins?|minutes?|days?|weeks?)|\d+ ?[ap]m|\d+(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)\w*|(?:january|february|march|april|may|june|july|august|september|october|november|december) \d+|(?:end|close|start) of|eod|(?:release|maintenance|deploy|change) window)\b"   # .. and holds back or schedules nothing
+# .. as a verb, not a noun ('Release notes for X', 'Deploy plan'): what follows it, and each name ('it'), is an object, an addition or the end
+ASK_NEXT = r"\W*$|\s*[,()+&/]|:? (?:it|\d+ (?:merged )?mrs?)\b|:? \(| (?:now|this|them|these|both|all|every\w*|full|again|please|to|for|(?:and|on) (?:the )?it|(?:only|just) (?:it|the|to|\d+)|with (?:it|all|every\w*|the|both|\d+))\b"
+ASK_OBJ = rf"(?:{ASK_NEXT}| (?:the|an?) (?:(?:waiting|whole|full|current|latest|new) )*(?:it|batch|mrs?|fix(?:es)?|changes?|build|app)\b| (?:the|an?) .*(?:\bto (?:the )?it|\binto \S+))"
+ASK_IT = rf"(?:{ASK_NEXT}| (?:main|into|onto|via|incl\w*|as)\b| (?:batch|build|version|app|deploy|release)(?:\W*$| (?:to|now|back)\b| ?\())"
+ASK_OPT = r" (?:(?:it|the|an?|on|off)\b|<|\S*[A-Z\d_=]\S*)|\W*$"
 SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
 
 
 def option_item(item):
-    """True for an item that is no deploy target, repo or group: a word for an env option change (decide check before it, deploy record after it)."""
+    """True for an item (less its 'deploy-' prefix, as rec_list) that is no deploy target, repo, MR or group: a word for an env option change (decide check before it, deploy record after it)."""
     from crafty.lib import process_gates
     tgs = [d.get('target') for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')]
-    its = [x.strip() for x in str(item or '').split(',') if x.strip()]
-    return bool(its) and not [x for x in its if '!' in x or config.repo_row(x) or [t for t in tgs if process_gates.deploy_covers(x, t)]]
+    rl = process_gates.rec_list({'gate': 'deploy', 'item': item})
+    return bool(rl['list']) and not rl['refs'] and not [x for x in rl['list'] if '!' in x or config.repo_row(x) or [t for t in tgs if process_gates.deploy_covers(x, t)]]
+
+
+def _own_names(its):
+    """The name words of the one item (several items: a name picks one; a task or branch 'fix-stop-x': its words are no names)."""
+    same = {'prod': 'production', 'stage': 'staging', 'stg': 'staging'}
+    known = {t for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases')), *(d.get('target') for d in r.get('deploys') or [] if isinstance(d, dict))) for t in re.findall(r'[a-z0-9]+', str(n or '').lower())}
+    return {t for x in re.findall(r'[a-z0-9]+', its[0].lower()) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()
+
+
+def asks_now(question, gate, item=''):
+    """True when a bare yes to <question> is a go: no question, or its first one opens with the gate's verb on an object and nothing in it holds back or names a time."""
+    from crafty.lib import process_gates
+    if not str(question or '').strip():
+        return True
+    q = re.sub(r'"[^"]*"', ' ', str(question))   # a quoted answer or MR title asks nothing; nor does its own name: 'Merge fix/stop-button now?'
+    its = sorted((x.strip() for x in str(item or '').split(',') if x.strip()), key=len, reverse=True)
+    tgs = {str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')}
+    mine = {t for t in tgs if [x for x in its if process_gates.deploy_covers(x, t)]}   # none: the item is an MR, a task or an option
+    names = [*its, *sorted({str(n) for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases'))) if n and (not mine or [t for t in mine if process_gates.deploy_covers(n, t)])}, key=len, reverse=True), *_own_names(its)]
+    q = re.sub(REF, 'it', re.sub(rf"(?i)(?<![\w/-])(?:{'|'.join(re.escape(x) for x in its)})(?![\w/-])", 'it', q) if its else q)
+    for t in sorted(tgs if mine else (), key=len, reverse=True):   # another target, 'web-test' or 'web test': this yes is not for it
+        rx = r'(?i)(?<![\w/-])' + r'[\s_/-]+'.join(map(re.escape, re.split(r'[\s_/-]+', t))) + r'(?![\w/-])'
+        if t not in mine and re.search(rx, q):
+            return False
+        q = re.sub(rx, 'it', q)
+    q = re.sub(rf"(?i)(?<![\w/])(?:{'|'.join(map(re.escape, names))})(?![\w/!])", 'it', q) if names else q
+    q = re.sub(r'\bit(?:[ -]it)+\b', 'it', q)
+    if re.search(HOLD_Q, q):
+        return False
+    for verb, opt in ((ASK_Q[gate], False), *([(ASK_Q['option'], True)] if gate == 'deploy' and option_item(item) else [])):
+        for m in re.finditer(rf'{ASK_PRE}(?:{verb})\b', q):
+            rest = re.split(r'[.?!;](?:\s|$)', q[m.end():])[0]
+            if '?' not in q[:m.start() + 1] and (re.match(ASK_OPT, rest) if opt else re.match(ASK_OBJ, rest, re.I) and all(re.match(ASK_IT, rest[x.end():], re.I) for x in re.finditer(r'\bit\b', rest))):
+                return True
+    return False
 
 
 def is_go(answer, gate='deploy', item=''):
@@ -101,11 +143,9 @@ def is_go(answer, gate='deploy', item=''):
     if not named and re.search(r'cherrypick|\bmrs?\b', a) and re.search(r'\b(only|just)\b', a):   # 'yes, only cherry-pick', 'yes, just the MR': which one, and is it a deploy?
         return False
     its = [x for x in str(item or '').lower().split(',') if x.strip()]
-    same = {'prod': 'production', 'stage': 'staging', 'stg': 'staging'}
     if len(its) == 1 and re.search(r'\w[-/_]\w', its[0]):
         a = re.sub(rf'(?<![\w/-]){re.escape(its[0].strip())}(?![\w/-])', ' ', a)
-    known = {t for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases')), *(d.get('target') for d in r.get('deploys') or [] if isinstance(d, dict))) for t in re.findall(r'[a-z0-9]+', str(n or '').lower())}
-    mine = {t for x in re.findall(r'[a-z0-9]+', its[0]) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()   # several items: a name picks one; a task or branch 'fix-stop-x': its words are no names
+    mine = _own_names(its)
     left = [w for w in re.split(r"[\s,.;:!&+()\"'‘’“”*_–—-]+", a) if w and w not in mine and not (len(w) > 4 and [t for t in mine if t.startswith(w)])]   # 'orders' for ordersapi
     verb = GO_VERBS[gate]
     return all(re.fullmatch(f"{GO}|{verb}|{FILLER}{'|merge' if gate == 'deploy' and re.search(r'\b(deploy|deployment|ship)\b', a) else ''}", w) for w in left) and any(re.fullmatch(f'{GO}|{verb}', w) for w in left)
@@ -123,11 +163,7 @@ def deploy_word_kind(answer, question='', gate='deploy', item=''):
                 return k
             own = True
     if own or is_go(answer, gate, item):
-        q, ask = re.sub(r'"[^"]*"', ' ', str(question or '')), ASK_Q[gate] + (f"|{ASK_Q['option']}" if gate == 'deploy' and option_item(item) else '')   # a quoted answer or MR title asks nothing
-        for x in sorted((x.strip() for x in str(item or '').split(',') if x.strip()), key=len, reverse=True):   # nor does its own name: 'Merge fix/stop-button now?'
-            q = q.replace(x, 'it')
-        plain = not str(question or '').strip() or re.search(rf'{ASK_PRE}(?:{ask})\b', q) and not re.search(HOLD_Q, q)
-        return 'yes' if plain or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'
+        return 'yes' if asks_now(question, gate, item) or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'
     if proceed_word(a, question):   # 'no problem, go': no refusal, but no plain yes
         return 'unclear'
     if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a.split('(')[0])):

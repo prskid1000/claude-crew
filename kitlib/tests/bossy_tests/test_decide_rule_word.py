@@ -299,7 +299,10 @@ def test_a_bare_yes_to_a_hold_question_is_asked_again(kit_env, kit_conf):
         for gate, q in (('deploy', 'Hold svc-test until the tests pass?'), ('deploy', 'Tests are red. Should we wait with svc-test?'), ('merge', 'Hold web!7?'), ('rollback', 'Skip the rollback of svc-test?'),
                         ("deploy", "Don't deploy svc-test today?"), ('deploy', 'Freeze svc-test until Monday?'), ('deploy', 'Should svc-test be held?'), ('deploy', 'Deploy svc-test later?'), ('deploy', 'Is svc-test fine as it is?'),
                         ('deploy', 'Call off the svc-test deploy?'), ('deploy', 'Push the svc-test deploy to Monday?'), ('deploy', 'Deploy svc-test once svc!9 is merged?'), ('deploy', 'Has svc-test been deployed?'), ('deploy', 'Merge svc!5 now?'),
-                        ('merge', 'Revert web!7?'), ('merge', 'Is web!7 merged?'), ('rollback', 'Deploy svc-test now?'), ('deploy', '"Hold svc-test until Monday?"')):
+                        ('merge', 'Revert web!7?'), ('merge', 'Is web!7 merged?'), ('rollback', 'Deploy svc-test now?'), ('deploy', '"Hold svc-test until Monday?"'),
+                        *(('deploy', x) for x in ('Deploy svc-test at 18:00?', 'Deploy svc-test in two hours?', 'Deploy svc-test before the demo?', 'At six: deploy svc-test?', 'Deploy svc-test on 2 January?', 'Deploy svc-test? The window opens at 18:00.', 'Release notes for svc-test fine?',
+                                                  'Release the svc-test lock?', 'Release of svc-test ok?', 'Did the tests pass? Deploy svc-test.', 'Deploy web-test now?')),   # a time, an event, a noun, another question or target
+                        ('merge', 'Merge conflict in web!7: rebase it?'), ('merge', 'Merge web!7 at 18:00?'), ('rollback', 'Rollback plan for svc-test ok?'), ('rollback', 'Roll the date of svc-test back?')):
             assert [kind(gate, q, a) for a in ('yes', 'ok, go')] == ['unclear'] * 2, q
         assert [kind('deploy', 'Hold svc-test?', 'yes, deploy it'), kind('rollback', 'Skip it?', 'roll it back'), kind('deploy', 'Deploy svc-test?', 'yes'), kind('deploy', 'Deploy svc-test now? (you said: "no reason to hold, go")', 'yes')] == ['yes'] * 4
 
@@ -314,6 +317,14 @@ def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf):
         ask = decide.confirm_text(rec).split('names it all ("')[1].split('", with its MRs')[0]
         assert go(gate, item, f'{ask} (you said "I said \'wait\', then go")'), ask
     assert go('deploy', 'svc-test', 'Deploy the waiting batch to svc-test?') and go('deploy', 'svc-test', 'OK to merge and deploy svc-test?')
+    for q in ('Release svc!5 (driver save fix) to svc-test?', 'Deploy the save fix to svc-test?', 'Deploy svc-test (3 MRs in the batch)?', 'Full deploy of svc-test?', 'Tests are green. Deploy svc-test?', 'Deploy svc-test now? You said: "at 18:00"'):
+        assert go('deploy', 'svc-test', q), q
+    assert go('merge', 'web!7', 'Merge web!7 into main?') and go('rollback', 'svc-test', 'Roll svc-test back to the previous version?') and go('deploy', 'svc-test', 'Deploy svc-test at 18:00?', 'yes, deploy')
+    assert go('deploy', 'deploy-svc-test', 'Deploy svc-test now?') and not go('deploy', 'deploy-svc-test', 'Restart it?') and not go('deploy', 'https://x.test/g/svc/-/merge_requests/5', 'Restart it?')   # no option items
+    from bossy.lib.deploy_supervise import _own_names, asks_now, is_go, option_item
+    assert asks_now('', 'deploy', 'svc-test') and asks_now('Deploy svc-test and web?', 'deploy', 'svc-test,web') and not asks_now('Deploy svc-test and web-test?', 'deploy', 'svc-test')   # no question; each item it covers; one it does not
+    assert _own_names(['svc-test']) == {'svc', 'test'} and _own_names(['svc-test', 'web']) == set() and _own_names(['fix-stop']) == set()
+    assert is_go('deploy svc', item='svc-test') and not is_go('deploy svc', item='svc-test,web') and option_item('eb-env-a') and not option_item('deploy-svc-test,eb-env-a')
     assert go('deploy', 'eb-env-a', 'Turn FEATURE_X on for eb-env-a?') and not go('deploy', 'svc-test', 'Turn FEATURE_X on for svc-test?')
     assert not go('deploy', 'eb-env-a', 'Is FEATURE_X on in eb-env-a already?') and not go('deploy', 'eb-env-a', 'Avoid the X change on eb-env-a?')
 
