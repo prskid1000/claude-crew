@@ -99,6 +99,7 @@ def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (St
     assert stop_verdict({'last_assistant_message': '{"verdict": "ok"}', 'background_tasks': [revy]}, 'subagent') == H3
     assert stop_verdict({'last_assistant_message': 'Waiting for revy.', 'background_tasks': [revy, shell]}, 'subagent') == ''   # an armed wait
     assert stop_verdict({'last_assistant_message': 'waiting for revy', 'background_tasks': []}, 'subagent') == H2
+    assert stop_verdict({'last_assistant_message': 'Done: 2 MRs merged; nothing is waiting.', 'background_tasks': []}, 'subagent') == ''
     for done in ('Done: 3 files fixed.', '{"verdict": "changes", "summary": "a Monitor finding; the land train is waiting"}',
                  'Reviewed: the Monitor rule and the waiting agents are fine.'):   # final reports: never a wait
         assert stop_verdict({'last_assistant_message': done, 'background_tasks': []}, 'subagent') == ''

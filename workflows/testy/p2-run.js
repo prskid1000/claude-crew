@@ -14,6 +14,7 @@ let R = ARGS0
 const ARG_KEYS = 'maxMinutes select name label started only instance batch runtimeDir envFixWaitMinutes title runDir items kitDir tracker target mandate steps stepsDecision left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent config'.split(' ')
 const badArgs = Object.keys(ARGS0).filter((k) => !ARG_KEYS.includes(k))
 if (badArgs.length) throw new Error(`testy.js args refused: unknown ${badArgs.join(', ')}; free text for testers goes in args.context`)
+if (!ARGS0.select && !ARGS0.runDir && !Array.isArray(ARGS0.items)) throw new Error('testy.js needs args.select + target, args.runDir or args.items (lead.md "testy.js args"); plain text alone is only a mandate')
 // relative kitDir / runDir: from the workspace root (PATHS; the shared STEP helpers add the Bash line)
 const { kit: K0, rel: PATHS } = kitPaths(R.kitDir, R.runtimeDir)
 if (R.runDir && !ABS.test(R.runDir) && ABS.test(K0)) R = { ...R, runDir: `${K0.replace(/[\\/][^\\/]+$/, '')}/${String(R.runDir).replace(/^\.[\\/]/, '')}` }

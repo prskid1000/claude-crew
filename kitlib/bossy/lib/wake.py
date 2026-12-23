@@ -7,7 +7,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L19-96 wait · L99-141 stop-wait"""
+Sections: L19-96 wait · L99-142 stop-wait"""
 import glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -101,8 +101,9 @@ H1 = ('agents are live and no `bossy.py wake wait` runs: start it as one backgro
       'then end your turn (skills/crew/SKILL.md "Waits", Coordinator)')
 H2 = ('your wait has no waker: none of your background commands runs. Start the wait as one background command whose exit wakes you '
       '(a kit wait verb or the command itself), or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
-H3 = ("your spawned agent still runs and its end wakes no ended turn: arm one background wait whose exit wakes you (run_in_background: "
-      "timeout 3300 bash -c 'until <its output file holds its final report>; do sleep 20; done'), then end your turn (skills/crew/SKILL.md \"Waits\")")
+H3 = ('your spawned agent still runs and its end notice reaches only a turn a background command keeps live: start '
+      '`bossy.py wake wait -Agent <you> -MaxMinutes 55` (run_in_background), end your turn, stop it (TaskStop) on the notice; '
+      'your report needs nothing from the agent: stop the agent (TaskStop) instead (skills/crew/SKILL.md "Waits")')
 
 
 WAIT_SAID = re.compile(r"(?i)\b(i.ll wait|i am waiting|waiting (for|on) \w+|until it (finishes|exits|lands)|(exit|notice) wakes? me|wakes? me)\b")

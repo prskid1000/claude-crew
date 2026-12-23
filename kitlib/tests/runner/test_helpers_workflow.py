@@ -80,6 +80,8 @@ def test_args_not_json_named_error():
     assert out['error'].startswith('args not JSON (') and 'lead.md "testy.js args"' in out['error'] and out['calls'] == [], out
     out = run_workflow('learny.js', 'retro of tonight', {})   # plain text (a skill's Invoke line) = the mandate
     assert '{"mandate":["retro of tonight"]}' in out['calls'][0]['prompt'], out
+    out = run_workflow('testy.js', 'retest the deployed tasks', {})   # text alone names nothing to test: refused before any step
+    assert 'needs args.select' in out['error'] and out['calls'] == [], out
 
 
 @pytest.mark.real
