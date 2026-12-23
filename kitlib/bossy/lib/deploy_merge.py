@@ -70,6 +70,50 @@ def pin_word(env, decision, repo=''):
     return decision or ('' if not m or m[1] == 'config' else m[1])
 
 
+def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False):
+    """'' when the code that would ship (src: a ref, or a call after the fetch) has none of the MRs a person left out of env (process_gates.deploy_left_out),
+    whatever -Mrs names; else why not. tb: the deploy branch, what is on it already is no news; picks: src's own commits are cherry-picks (same patch counts)."""
+    from crafty.lib import process_gates
+    me = str(rc.get('name') or '').lower()
+    left = [(r, x) for r, x in process_gates.deploy_left_out(decision, [env]) if process_gates.left_repo(x) in ('', me)]
+    if not left:
+        return ''
+    how = 'a newer yes for it, or deploy a commit without it (deploy merge -Commit)'
+    if not repo:
+        return f"{left[0][0].get('id')} leaves out {left[0][1]} and {me or 'the repo'} has no checkout to check the code: {how}"
+    ha = _host_ha(repo, rc)
+    for b in dict.fromkeys(x for x in (fetch, tb) if x) or ['']:
+        util.git('fetch', '-q', 'origin', *([b] if b else []), cwd=repo)
+    head = _rev(repo, src() if callable(src) else src)
+
+    def on(c, ref):
+        return _ok(util.git('merge-base', '--is-ancestor', c, ref, cwd=repo))
+    new = util.git('rev-list', '--no-merges', f'origin/{tb}..{head}', cwd=repo).out.split() if picks and head else []
+    body = '\n'.join(util.git('log', '-1', '--format=%B', c, cwd=repo).out for c in new)
+    for r, x in left:
+        n = str(x).split('!')[-1]
+        try:
+            g = khost.invoke('mr.get', {**ha, 'n': n}, no_memo=True) or {}
+        except Exception:   # noqa: BLE001 (unreadable: it may be in)
+            g = {}
+        landed = (_pick_commits(repo, g) or [str((g.get('merge_commit_sha') if g.get('state') == 'merged' else '') or g.get('sha') or '')]) if g else []
+        if not head or not [c for c in landed if c]:
+            return f"{r.get('id')} leaves out {x} and whether the code carries it is unknown ({'host unreadable' if head else 'no such commit'}): run it again, or {how}"
+        here = [c for c in landed if _rev(repo, c)]   # a commit this clone lacks after the fetch is not in head
+        if [c for c in here if on(c, head) and not (tb and on(c, f'origin/{tb}'))] or [c for c in here if new and (c in body or _pid0(repo, c) and _pid0(repo, c) in [_pid0(repo, y) for y in new])]:
+            return f"{r.get('id')} (\"{str(r.get('answer'))[:60]}\", {r.get('item')}) leaves out {x}, and the code to deploy ({head[:8]}) carries it: {how}"
+    return ''
+
+
+def _late_no(c, src):
+    """Why a start that passed its first check may not go on: a no, an exclusion or a withdraw given while it waited; asked again right before the write."""
+    env, rn, tb = c['env_name'], str(c['rc'].get('name') or ''), c.get('to') or ''
+    if why := deploy_word(env, c['decision'], c.get('agent') or '', repo=rn, started=True)[1]:
+        return why
+    word = pin_word(env, c['decision'], rn)
+    return pin_refusal(word, c.get('mrs') or [], c.get('picks'), [env])[1] or carries_left_out(word, env, c['rc'], c['repo'], src, tb, picks=bool(c.get('heads')))
+
+
 def _row(c, names=(), claim=False):
     """'' while the word may (still) deploy this row through these MRs / this tag, else why not (process_gates.deploy_row); a closed MR never went out."""
     from crafty.lib import process_gates
@@ -373,6 +417,10 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     if wp.get('pinned') and not wp.get('commit') and not pin:
         print(f"REFUSED deploy merge: word {pinned_by} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Commit (the newest commit they need); nothing merged")
         return 1
+    for s in [str(g.get('sha')) for g in direct.values()] or [src]:
+        if why := carries_left_out(pinned_by, str(dep.get('target') or to), rc, repo, s, '' if dep.get('tag') or tb == from_ else tb, from_, bool(direct)):
+            print(f'REFUSED deploy merge: {why}; nothing merged')
+            return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
     w_env = str(dep.get('target') or to)
     if why := deploy_word(w_env, decision, agent if decision else '', use=bool(decision), repo=str(rc.get('name') or ''))[1]:   # no id: a spent word never outranks a recorded no
@@ -381,13 +429,13 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     if direct:
         dmm, dmm_text = _dmm(dep)
         c = dict(repo=repo, env_name=w_env, decision=decision, agent=agent, rc=rc, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text=dmm_text,
-                 wait_minutes=wait_minutes, heads={n: str(g.get('sha')) for n, g in direct.items()})
+                 wait_minutes=wait_minutes, mrs=mrs, picks=picks, heads={n: str(g.get('sha')) for n, g in direct.items()})
         for n, g in direct.items():   # the first failure stops: no later MR lands on a half-applied branch
             if _merge_on_green(c, n, g.get('web_url') or khost.invoke('mr.url', {**direct_ha, 'n': n}), None, ''):
                 return 1
         return 0
     if dep.get('tag'):
-        return _tag(repo, dep, from_, src, to, push, dict(repo=repo, rc=rc, env_name=w_env, to='', decision=decision, ha={}))
+        return _tag(repo, dep, from_, src, to, push, dict(repo=repo, rc=rc, env_name=w_env, to='', decision=decision, agent=agent, mrs=mrs, picks=picks, ha={}))
     env_name = str(dep.get('target') or to)
     if dep.get('branch'):
         to = str(dep['branch'])
@@ -454,7 +502,7 @@ def _tag(repo, dep, from_, src, to, push, c):
         return 0
     on = {x.split('refs/tags/')[-1].replace('^{}', '') for x in util.git('ls-remote', '--tags', 'origin', cwd=repo).out.splitlines()} if stops.stops() else set()   # a refused run leaves its tag here only: never live
     last = [t for t in util.git('tag', '--list', re.sub(r'\{(n|date)\}', '*', tag_t), '--merged', src, '--sort=-creatordate', cwd=repo).out.split() if t != tag and t in on]
-    if why := stopped_inside(repo, c['rc'].get('name'), src, last[0] if last else ''):
+    if why := _late_no(c, had or f'refs/tags/{tag}') or stopped_inside(repo, c['rc'].get('name'), src, last[0] if last else ''):
         print(f'REFUSED deploy merge: {why}; {tag} not pushed')
         return 1
     if why := _row(c, [f'tag {tag}'], claim=True):
@@ -629,7 +677,7 @@ def _merge_on_green(c, iid, url, made, ahead):
     if want and str(cur.get('sha')) != want:
         print(f"deploy MR {url} head moved ({str(cur.get('sha'))[:8]}, checked {want[:8]}): run it again; not merged")
         return 1
-    if why := deploy_word(c['env_name'], c['decision'], c['agent'], repo=str(rc.get('name') or ''), started=True)[1]:   # a no given while it waited for green
+    if why := _late_no(c, str(cur.get('sha') or '')):   # a no, on the env or on one MR, given while it waited for green
         print(f'REFUSED deploy merge: {why}; {url} not merged')
         return 1
     if why := stopped_inside(c['repo'], rc.get('name'), str(cur.get('sha')) if _rev(c['repo'], str(cur.get('sha'))) else c.get('src') or '', f'origin/{to}'):   # a stop while it waited; a pick MR named by hand
@@ -739,6 +787,9 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     why = _cherry_src(repo, head, f'origin/{from_}', tb)
     if why:
         print(f'REFUSED deploy pick: the pick {why}; nothing pushed')
+        return 1
+    if why := carries_left_out(pin_word(env_name, decision, str(rc.get('name') or '')), env_name, rc, repo, head, tb, from_, True):
+        print(f'REFUSED deploy pick -To {env_name}: {why}; nothing pushed')
         return 1
     bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
     br, dmm = f"{bp}{_env_slug(rc, env_name, tb)}-pick-{'-'.join(iids)}", _dmm(dep)[0]

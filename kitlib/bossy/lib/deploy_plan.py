@@ -24,10 +24,10 @@ def _record_env_change(odd, envs, decision, by, note):
         named = {x.strip().lower() for x in str(w.get('item') or '').split(',')}
         bad = [e for e in odd if e.lower() not in named]
         kind, spent = deploy_word_kind(w.get('answer'), w.get('question')), w.get('usedBy') == 'deploy record'   # one word, one option change
-        if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad or kind in ('no', 'noAll', 'wait') or spent or len(odd) != len(envs) or not note:
+        if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad or kind != 'yes' or spent or len(odd) != len(envs) or not note:
             why = ('-Note <the option change> missing' if not note else f"{decision} is no answered deploy word naming {', '.join(bad or odd)}"
                    if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad else f'{decision} answered {kind}: no go'
-                   if kind in ('no', 'noAll', 'wait') else f"{decision} already recorded a change at {w.get('usedAt')}: a new change needs a new word"
+                   if kind != 'yes' else f"{decision} already recorded a change at {w.get('usedAt')}: a new change needs a new word"
                    if spent else 'one env-option change per call (no repos[].deploys target with it)')
             print(f'REFUSED deploy record: {why}; nothing recorded')
             return 1

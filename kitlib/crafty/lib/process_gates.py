@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-762 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-821 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -501,10 +501,10 @@ def deploy_word_pin(d):
     for cl in re.split(r'[;\r\n,]|\bbut\b', ans):
         if not refs(cl):
             continue
-        ng = re.search(r'(?i)\b(not included|excluded?|left out|skipped|excluding|except|without|leave out|skip|do not deploy|not)\b(?!\s+(wait|urgent|now)\b)', cl)
+        ng = re.search(r'(?i)\b(not included|excluded?|left out|skipped|held|on hold|excluding|except|without|leave out|skip|hold(?:ing)?|minus|do not deploy|d[o]?n[\x27’]?t(?= (?:deploy|ship|include|release|send|take)\b| \S*!\d)|no(?= \S*!\d)|not)\b(?!\s+(wait|urgent|now|problems?|issues?)\b)', cl)
         if not ng:
             inn += refs(cl)
-        elif re.fullmatch(r'(?i)not included|excluded?|left out|skipped', ng.group(0)):
+        elif re.fullmatch(r'(?i)not included|excluded?|left out|skipped|held|on hold', ng.group(0)):
             out += refs(cl)
         else:
             inn += refs(cl[:ng.start()])
@@ -570,70 +570,129 @@ def deploy_covers(item, target):
     return x in ('all', '*') or (rp is not None and t in [n for r, n in rows if r is rp or r.get('name') == rp.get('name')]) or bool(_env_tokens(x)) and _env_tokens(x) <= _env_tokens(t)
 
 
-def deploy_no(recs, bad, wants, after=None, gate='deploy'):
-    """THE rule of every deploy route (merge, run, pick, auto, scheduled, resumed), asked by decide check: why no older yes nor the auto word may
-    deploy <wants>: a person's no, hold or wait for the env, its repo or its group given at or after <after> (None: any standing one), or an
-    unreadable record, which may be one. recs, bad: decisions.records; the log adds answers whose file aged out (deploy.wordsDays, as deploy_holds)."""
+WORD_ASKS = {'deploy': r'(?i)\b(deploy|releas|ship|roll ?out|go live)', 'merge': r'(?i)\bmerge\b[^?]{0,60}(!\d|\bMRs?\b|\bnow\b)|\bmerge (it|them)\b', 'rollback': r'(?i)\broll(ing)? ?back'}
+
+
+def word_answers(recs, gate, keep=''):
+    """Every person's answer for a word gate (deploy, merge = premerge, rollback): recs + the ones whose file aged out (decisions-log, deploy.wordsDays
+    back); an ask stored with no gate counts by its question (keep: or by its id). An agent's answer stays only when it is a no."""
     from _kit import log
     from bossy.lib.decide import _negative
-    if bad:
-        return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
-    filed, aged = {(r.get('id'), k) for r in recs for k in (r.get('answeredAt'), r.get('question'))}, {}   # an aged-out id is given again; the same question = its answer corrected
+    gates = ('merge', 'premerge') if gate in ('merge', 'premerge') else (gate,)
+    filed, aged = {(r.get('id'), k) for r in recs for k in (r.get('answeredAt'), (r.get('question'), r.get('item')))}, {}   # an aged-out id is given again; the same question on the same item = its answer corrected
     for l in log.read_log(['decisions-log'], dt.datetime.now() - dt.timedelta(days=params.num('deploy.wordsDays'))):
         if l.get('event') == 'withdrawn':
             aged = {k: r for k, r in aged.items() if k[0] != l.get('id') or l.get('answeredAt', k[1]) != k[1]}
-        elif l.get('event') == 'answered' and not {(l.get('id'), l.get('answeredAt')), (l.get('id'), l.get('question'))} & filed:
+        elif l.get('event') == 'answered' and not {(l.get('id'), l.get('answeredAt')), (l.get('id'), (l.get('question'), l.get('item')))} & filed:
             aged[(l.get('id'), l.get('answeredAt'))] = {**l, 'status': 'answered'}
-    names = [t for w in wants for t in [w, *(str(d.get('target')) for d in (config.repo_row(w) or {}).get('deploys') or [] if isinstance(d, dict) and d.get('target'))]]
+    out = []
     for r in [*recs, *aged.values()]:
-        i = r.get('id')
-        q = str(r.get('question') or '')
-        if r.get('kind') == 'envfix':
+        if r.get('kind') == 'envfix' or r.get('status') != 'answered':
             continue
-        if not r.get('gate') and gate == 'deploy' and re.search(r'(?i)\b(deploy|releas|ship|roll ?out|go live)', q) and not re.search(config.crew_rx(), str(r.get('by') or '')):   # an ask stored with no gate
-            r = {**r, 'gate': gate}
-        if r.get('gate') != gate or r.get('status') != 'answered' or not (neg := _negative(r)):
+        crew = re.search(config.crew_rx(), str(r.get('by') or ''))
+        if not r.get('gate') and (keep and str(r.get('id')).lower() == str(keep).lower() or not crew and re.search(WORD_ASKS[gates[0]], str(r.get('question') or ''))):
+            r = {**r, 'gate': gate, 'noGate': True, 'item': re.sub('^scope-', '', str(r.get('item') or ''))}   # 'scope-web!7': the MR
+        if r.get('gate') in gates and (not crew or _negative(r)):
+            out.append(r)
+    return out
+
+
+def _at(r):
+    return clock.parse(r.get('answeredAt'), naive=True) or dt.datetime.max
+
+
+def _open_unclear(r, kind):
+    """An unclear answer nobody confirmed and no start used (a used one already serves its deploy); an ask with no gate may be about anything: only its no counts."""
+    return kind == 'unclear' and not r.get('noGate') and r.get('source') != 'rule' and not r.get('usedAt') and str(r.get('id')) not in used_words(_at(r) if r.get('answeredAt') else None)
+
+
+def _no_text(r, neg):
+    return (f"{r.get('id')} answered {neg} (\"{str(r.get('answer'))[:60]}\") for {r.get('item')}: a hold, never a word; it outranks older words and "
+            f"deploy.triggers auto until a newer yes or decide withdraw -Id {r.get('id')}")
+
+
+def deploy_no(recs, bad, wants, after=None, gate='deploy'):
+    """THE rule of every deploy route (merge, run, pick, auto, scheduled, resumed), asked by decide check: why no older yes nor the auto word may
+    deploy <wants>: a person's no, hold or wait for the env, its repo or its group given at or after <after> (None: any standing one), an answer
+    neither yes nor no that no later yes confirms, or an unreadable record, which may be a no. recs, bad: decisions.records (word_answers)."""
+    from bossy.lib.decide import confirm_text, word_kind
+    if bad:
+        return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
+    names = [t for w in wants for t in [w, *(str(d.get('target')) for d in (config.repo_row(w) or {}).get('deploys') or [] if isinstance(d, dict) and d.get('target'))]]
+    rs = [(r, word_kind(r)) for r in word_answers(recs, gate)]
+
+    def hits(r):
+        return {t for x in rec_list(r)['list'] or re.findall(r'[\w-]+', str(r.get('question') or '')) for t in names if (deploy_covers(x, t) if r.get('item') else x.lower() == t.lower())}
+    unclear = ''
+    for r, k in rs:
+        if k == 'yes' or (after and _at(r) < after) or not (mine := hits(r)):
             continue
-        at = clock.parse(r.get('answeredAt'), naive=True)
-        if (after and at and at < after) or not [1 for x in rec_list(r)['list'] or re.findall(r'[\w-]+', q) for t in names if (deploy_covers(x, t) if r.get('item') else x.lower() == t.lower())]:
-            continue
-        return (f"{i} answered {neg} (\"{str(r.get('answer'))[:60]}\") for {r.get('item')}: a hold, never a word; it outranks older words and "
-                f"deploy.triggers auto until a newer yes or decide withdraw -Id {i}")
-    return ''
+        if k != 'unclear':
+            return _no_text(r, k)
+        if not [1 for y, ky in rs if ky == 'yes' and _at(y) > _at(r) and hits(y) >= mine] and _open_unclear(r, k):
+            unclear = confirm_text(r)
+    return unclear
+
+
+def merge_no(recs, bad, word, asked):
+    """Why a newer no, or a newer answer neither yes nor no, beats this merge word: one on its MR, task or branch, on its repo, or on all."""
+    from bossy.lib.decide import confirm_text, item_keys, word_kind
+    if bad:
+        return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
+
+    def names(xs):
+        return [x for v in xs if v for x in config.split_list([str(v)])]
+    keys = item_keys(names([*asked, *([] if asked else [word.get('item'), *(word.get('mrs') or [])])]))
+    keys |= {k.split('!')[0].split('/')[-1] for k in keys if re.search(r'!\d+$', k)} | {'all', '*'}
+    rs = [(r, word_kind(r)) for r in word_answers(recs, 'merge') if str(r.get('id')) != str(word.get('id')) and _at(r) >= _at(word)
+          and item_keys(names([r.get('item'), *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
+    no = next(((r, k) for r, k in rs if k not in ('yes', 'unclear')), None)
+    return _no_text(*no) if no else next((confirm_text(r) for r, k in rs if _open_unclear(r, k)), '')
+
+
+def deploy_left_out(decision, envs):
+    """[(record, MR ref)] a person still leaves out of envs: a no (or an unconfirmed answer) on the MR itself (-Item svc!5), or 'yes but not svc!5' for
+    the env, given with or after the word (the auto word: any); a later yes that covers the MR, on it or on the env, takes it back in."""
+    from _kit import decisions
+    from bossy.lib.decide import word_kind
+    recs = sorted(word_answers(decisions.records(), 'deploy', decision), key=_at)
+    own = next((r for r in recs if str(r.get('id')).lower() == str(decision).lower()), None) if decision else None
+    if decision and not own:   # decide check refuses it
+        return []
+
+    def ships(x, e):   # another product's MR is no news here
+        return not left_repo(x) or deploy_covers(left_repo(x), e)
+    out = []
+    for e in envs:
+        cur = []
+        for r in [*([own] if own else []), *(r for r in recs if r is not own and (not own or _at(r) >= _at(own)))]:
+            k, refs = word_kind(r), rec_list(r)['refs']
+            if k == 'yes' and (r is own or any(deploy_covers(x, e) for x in rec_list(r)['list'])):
+                pin = deploy_word_pin(r)
+                cur = [c for c in cur if not deploy_pin_covers(pin, c[1])] + [(r, x) for x in pin['not'] if ships(x, e)]
+            elif k == 'yes' and refs:
+                cur = [c for c in cur if not deploy_pin_covers({'mrs': refs}, c[1])]
+            elif refs and k != 'yes' and (k != 'unclear' or _open_unclear(r, k)):
+                cur += [(r, x) for x in refs if ships(x, e)]
+        out += [c for c in cur if c not in out]
+    return out
+
+
+def left_repo(ref):
+    """The repos[] name of an MR ref ('' = a bare !5: any repo's)."""
+    n = str(ref).split('!')[0].split('/')[-1]
+    return str((config.repo_row(n) or {}).get('name') or n).lower() if n else ''
 
 
 def deploy_mr_no(decision, mrs, envs):
-    """Why these MRs may not go out: a no on the MR itself (-Item svc!5), or 'yes but not svc!5' for the env, given at or after the word; for the auto
-    word, one with no later yes that covers it. '' = nothing excludes them. No -Mrs and a newer exclusion: it cannot be checked."""
-    from _kit import decisions
-    from bossy.lib.decide import _negative
-    recs = [r for r in decisions.records() if r.get('gate') == 'deploy' and r.get('status') == 'answered']
-    own = next((r for r in recs if str(r.get('id')).lower() == str(decision).lower()), None) if decision else None
-    if decision and not own:   # decide check refuses it
-        return ''
-
-    def at(r):
-        return clock.parse(r.get('answeredAt'), naive=True) or dt.datetime.max
-
-    def on_env(r):
-        return any(deploy_covers(x, e) for x in rec_list(r)['list'] for e in envs)
-
-    def left(r):   # the MRs it leaves out
-        return rec_list(r)['refs'] if _negative(r) else deploy_word_pin(r)['not'] if on_env(r) else []
-    newer = sorted((r for r in recs if r is not own and (not own or at(r) >= at(own))), key=at)
+    """Why these named MRs may not go out (deploy_left_out), '' = nothing excludes them; no -Mrs while an exclusion stands: it cannot be checked.
+    What the code itself carries: deploy_merge.carries_left_out."""
+    out = deploy_left_out(decision, envs)
     for m in mrs:
-        no = None
-        for r in newer:
-            if left(r) and not deploy_pin_covers({'not': left(r)}, m):
-                no = r
-            elif not _negative(r) and on_env(r) and deploy_pin_covers(deploy_word_pin(r), m) and not own:
-                no = None
-        if no:
-            return f"{no.get('id')} (\"{str(no.get('answer'))[:60]}\", {no.get('item')}) leaves out {m}: a newer yes for it, or deploy without it"
-    if own and not mrs:
-        no = next((r for r in newer if [x for x in left(r) if on_env(r) or any(deploy_covers(str(x).split('!')[0], e) for e in envs)]), None)
-        if no:
-            return f"{no.get('id')} leaves out {', '.join(left(no))} and is newer than {decision}: pass -Mrs without it, or a new word"
+        if hit := next((r for r, x in out if not deploy_pin_covers({'not': [x]}, m)), None):
+            return f"{hit.get('id')} (\"{str(hit.get('answer'))[:60]}\", {hit.get('item')}) leaves out {m}: a newer yes for it, or deploy without it"
+    if not mrs and out:
+        return f"{out[0][0].get('id')} leaves out {out[0][1]}: pass -Mrs without it, or a new word"
     return ''
 
 

@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-488 supervise"""
+Sections: L16-499 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -45,14 +45,15 @@ def auto_due(plan_, at, prev=None):
 
 def answer_text(answer):
     """The answer without its quote, option key ('B: ', '2) ') or a leading please: 'B: Not today' and 'please hold' read as the no they are."""
-    return re.sub(r"(?i)^[\s\"'‘“*-]*(?:(?:option\s+)?\(?[a-z0-9][.:)]+\s*)?[\s\"'‘“*-]*(?:(?:please|pls|sorry)\b[\s,]*(?=\w))?", '', str(answer or '')).strip()
+    a = re.sub(r"(?i)^[\s\"'‘“*-]*owner\b[^\n]{0,60}?:\s+", '', str(answer or ''))   # 'owner 2026-11-20: hold' is the hold
+    return re.sub(r"(?i)^[\s\"'‘“*-]*(?:(?:option\s+)?\(?[a-z0-9][.:)]+\s*(?=[\s\"'‘“*-]*\w))?[\s\"'‘“*-]*(?:(?:please|pls|sorry)\b[\s,]*(?=\w))?", '', a).strip()
 
 
 def rec_answer(rec):
     """A record's answer; a bare option key ('B', '(b)') = that option's label."""
     from _kit import decisions
     a = str(rec.get('answer') or '')
-    key = a.strip(' .:)(').lower()
+    key = re.sub(r'(?i)^option\s+|[\s,]*(please|pls|thanks|thank you)$', '', a.strip(' .:)(!')).lower()
     return next((str(c.get('label') or a) for c in decisions.order(rec) if isinstance(c, dict) and key and str(c.get('key') or '').lower() == key), a)
 
 
@@ -66,26 +67,31 @@ def proceed_word(answer, question=''):
     return not re.search(r"(?i)\b(but|except|however|hold|held|keep|until|tomorrow|later|not|do not|d[o]?n['’]?t|never|stop|leave|cancel)\b", a[m.end():])
 
 
-def deploy_word_kind(answer, question=''):
-    """Classify deploy decision response word -> wait | no | noAll | yes | unclear."""
-    a = answer_text(answer)
-    aw = config.setting('deploy.answerWords', None)
+YES = r"yes+|yep|yeah|yup|y|sure|proceed|please|confirmed?|ok|okay|go|approved?|lgtm|ship it|do it|let['’]?s not wait"
+VERBS = {'deploy': r"deploy|let it deploy|allow(?!-)|merge(?: by hand)?(?: and|,? then|\s*[+&,])\s*deploy|do (?!.*\b(?:if|once|when|after|until|unless|before|hold|skip|stop|cancel|no|nothing)\b)(?:[\w-]+ ){0,4}deploy\w*",
+         'merge': 'merge', 'premerge': 'merge', 'rollback': r'roll(?:ing)?[ -]?back|revert'}
+
+
+def deploy_word_kind(answer, question='', gate='deploy'):
+    """Classify a word gate's answer (deploy, merge, premerge, rollback) -> wait | no | noAll | yes | unclear (neither: asked once more, never a go)."""
+    a, verb = answer_text(answer), VERBS[gate]
+    aw = config.setting('deploy.answerWords', None) if gate == 'deploy' else None
     for k in ('noAll', 'no', 'wait', 'yes'):
         rx = '|'.join(re.escape(str(x)) for x in _ls(_mem(aw, k)))
         if rx and re.match(f'(?i)^({rx})(?=\\W|$)', a):
             return k
     if proceed_word(a, question):
         return 'yes'
-    if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a)):
+    if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a.split('(')[0])):
         return 'wait'
     no = re.match(r"(?i)^(no|nope|nah|d[o]?n['’]?t|do not|never|skip|hold|held|not|stop|cancel(l?ed)?|abort(ed)?|withdr[ae]wn?|revoked?)\b", a) or \
-        re.search(r"(?i)\b(keep|keeps|stays?|remains?|leave)\b[^.;]*\b(held|on hold)\b|\b(no|never|d[o]?n['’]?t|do not)\s+deploy|\b(hold|held)\s+(all|every|any)\b", a)
+        re.search(rf"(?i)\b(keep|keeps|stays?|remains?|leave)\b(?! (all )?(the )?(others?|rest)\b)[^.;]*\b(held|on hold)\b|\b(no|never|d[o]?n['’]?t|do not)\s+({'deploy' if gate == 'deploy' else verb})|\b(hold|held)\b(?! (all )?(the )?(others?|rest)\b)\s+(all|every|any)\b", a)
     if no:
         return 'noAll' if re.search(r"(?i)\b(all|any|every|never|until)\b|\b(keep|keeps|stays?|remains?|leave)\b[^.;]*\bheld\b", a) else 'no'
-    if re.match(r"(?i)^(n$|pause|postpone|delay|freeze|on hold|put (it |this )?on hold|absolutely not|(i'?d )?rather not|let'?s (not|wait|hold)|let us (not|wait|hold))\b", a) or \
-            re.match(r'(?i)^(yes|y|ok|okay|sure|deploy)\b[\s,.;-]*((but|it|do it|please|just)\s+)*(hold|pause|later|not (now|today|yet))\b', a):   # 'yes but not today'; never a hold quoted further on
+    if re.match(r"(?i)^(n(?!\w)|(pause|postpone|delay|freeze(?! is over)|on hold|put (it |this )?on hold|absolutely not|(i'?d )?rather not|let['’]?s (not(?! wait)|wait|hold)|let us (not(?! wait)|wait|hold))\b)", a) or \
+            re.match(rf"(?i)^({YES}|{verb})\b[\s,.:;-]*((but|it|do it|please|just|actually|sorry)[\s,]+)*(hold(?!-)|pause|wait|later|no(?=\W*$|[,.;!])|not (now|today|yet))\b(?! (all )?(the )?(others?|rest)\b)(?!\s+\S*!\d)", a):   # 'yes but not today', 'ok, no'; never a hold quoted further on, of the others, or of one named MR (deploy_word_pin)
         return 'wait'
-    if re.match(r'(?i)^(yes|y|sure|proceed|please|confirmed?|ok|okay|go|approved?|deploy)\b', a):
+    if re.match(rf'(?i)^({YES})\b', a) or (re.match(rf'(?i)^({verb})\b', a) and not re.fullmatch(r'[^.;\n]*\?\W*', a)):   # 'deploy it?' asks back
         return 'yes'
     return 'unclear'
 
@@ -167,7 +173,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):
         its = config.split_list([str(d.get('item') or '')])
-        wide = deploy_word_kind(d.get('answer'), d.get('question')) in ('no', 'noAll', 'wait')   # a no on the repo or a group holds each target (deploy_no)
+        wide = deploy_word_kind(d.get('answer'), d.get('question')) != 'yes'   # a no on the repo or a group holds each target (deploy_no)
         for t in [t for t in tgs if t in its or (wide and any(process_gates.deploy_covers(x, t) for x in its))]:
             words.setdefault(t, []).append(d)
     cfg_hold = config.split_list(_ls(config.setting('deploy.hold', [])))
@@ -206,7 +212,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             continue
         if kind == 'wait':
             hold[t] = wait_of(t, d)
-        elif kind == 'yes':
+        elif kind in ('yes', 'unclear'):
             if used is None:
                 used = process_gates.used_words(now - datetime.timedelta(days=wd))
             if str(d.get('id')) in used:
@@ -215,6 +221,9 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                     hold[t] = {'target': t, 'state': 'held', 'sid': sid, 'new': [], 'text': f'{t} deploying: word {sid} used by {ub}'}
                 elif auto_word(t) and (old := next((x for x in reversed(ws[:-1]) if deploy_word_kind(x.get('answer'), x.get('question')) in ('no', 'noAll', 'wait')), None)):
                     hold[t] = {'target': t, 'state': 'held', 'sid': _sid(old), 'new': [], 'text': f'{t} held: the yes after {_sid(old)} is used; a new yes or decide withdraw'}
+                continue
+            if kind == 'unclear':   # decide check hands it back too
+                hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
                 continue
             w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
             pin = process_gates.deploy_word_pin(d) or {}
@@ -442,7 +451,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         for a in [a for a in _ls((cache or {}).get('ask')) if str(a).strip() and config.deploy_trigger(str(a).split(':', 1)[0].strip()) == 'ask']:
             h = holds.get(str(a).split(':', 1)[0].strip()) or {}
             stt = h.get('state')
-            if stt in ('held', 'waiting', 'until', 'met', 'asked'):
+            if stt in ('held', 'waiting', 'until', 'met', 'asked', 'unclear'):
                 continue
             if stt == 'due':
                 flag('ACT', f"DEPLOY RETRY {h['target']}: {h['why']}, wait {h['sid']} due since {util.hhmm(h['retry'])}",
@@ -461,6 +470,8 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 continue
             flag('ACT', f"DEPLOY ASK {a} merged, not deployed, window open{f' (new since hold ' + h['sid'] + ': ' + ', '.join(h['new']) + ')' if stt == 'ask' else ''}{ask_stale}",
                  'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy; after the deploy: deploy record -Env <target> -Mrs <refs>, then deploy intest -Apply.')
+        for h in [h for h in holds.values() if h.get('state') == 'unclear']:
+            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE 'Deploy {h['target']} now?', quoting it; record their words: decide record -Gate deploy -Item {h['target']}.")
         for h in [h for h in holds.values() if h.get('state') == 'met']:
             flag('ACT', f"DEPLOY ASK {h['target']}: {h['why']} (wait {h['sid']}), merged, not deployed",
                  'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy.')
@@ -484,5 +495,5 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
     for r in _ls(pcd.get('ready')):
         h = holds.get(re.sub(r'\s*\(\d+ MR\(s\)\)$', '', str(r))) or {}
         wait = 'trigger auto: AUTO DEPLOY DUE past deploy.autoDueMinutes' if re.sub(r'\s*\(\d+ MR\(s\)\)$', '', str(r)) in auto_t else "waits for a person's deploy <env>"
-        res.append({'info': f"deploy {h['text']}" if h.get('state') in ('held', 'waiting', 'until', 'asked') else f"deploy ready: {r} ({wait}{stale})"})
+        res.append({'info': f"deploy {h['text']}" if h.get('state') in ('held', 'waiting', 'until', 'asked', 'unclear') else f"deploy ready: {r} ({wait}{stale})"})
     return res

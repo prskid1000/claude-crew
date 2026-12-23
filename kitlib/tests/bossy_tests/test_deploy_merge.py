@@ -155,7 +155,7 @@ def test_merge_waits_until_mergeable(kit_env, monkeypatch, capsys):
         return {'state': 'opened', 'sha': 's', 'detailed_merge_status': next(reads)}
     monkeypatch.setattr(dm.khost, 'invoke', invoke)
     monkeypatch.setattr(pg, 'wait_backoff', lambda *a: None)
-    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD d', ''))
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
     assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0
     assert calls == ['mr.get'] * 3 + ['mr.merge'] and 'merged deploy MR u' in capsys.readouterr().out
 

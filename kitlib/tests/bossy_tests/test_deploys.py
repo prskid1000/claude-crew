@@ -372,6 +372,114 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     assert reqs() == [('r1', ['svc!4', 'web!4']), ('r1', ['svc!5']), ('r2', ['svc!4'])]
 
 
+def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, monkeypatch, capsys):
+    """deploy run, deploy merge and deploy pick: a no on the env or on one MR given while they wait stops them; so does code that carries an MR a person
+    left out, whatever -Mrs and -Commit name; what is on the deploy branch already, or not in the code, does not."""
+    from types import SimpleNamespace as NS
+    from helpers import set_json
+    from _kit import paths
+    from bossy.lib import deploy_merge as dm, deploys
+    from bossy.lib.decide import decide
+    from pokey.lib import deployed
+    kit_conf({'deploy': {'trigger': 'ask'}, 'repos': [{'name': 'svc', 'checkout': '/r', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'svc-run', 'command': {'deploy': 'x'}}, {'target': 'svc-prod', 'branch': 'p'}]}]})
+    dd, now, n = paths.kit_path('decisions', create=True), datetime.datetime.now(datetime.timezone.utc), [0]
+
+    def put(i, item, ans, h):
+        at = (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+        set_json(osp.join(dd, f'{i}-{n[0]}.json'), {'id': f'{i}-{n[0]}', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item}?', 'answer': ans, 'by': 'owner', 'source': 'chat', 'answeredAt': at, 'mrs': []})
+
+    def fresh():
+        for f in os.listdir(dd):
+            if f.endswith('.json'):
+                os.remove(osp.join(dd, f))
+        n[0] += 1
+        return f'dec-y-{n[0]}'
+
+    def incheck(s, a, **k):   # the decide check child, in this process
+        m = dict(zip([x for x in a[2:] if x != '-Use'][0::2], [x for x in a[2:] if x != '-Use'][1::2]))
+        had, rc = capsys.readouterr().out, decide('check', id_=m.get('-Id', ''), gate=m['-Gate'], item=m['-Item'], agent=m.get('-Agent', ''), repo=m.get('-Repo', ''), max_hours=float(m.get('-MaxHours', 12)), use='-Use' in a)
+        o = capsys.readouterr().out
+        print(had, end='')
+        return NS(out=o, code=rc)
+    late, starts, calls, code = [], [], [], {'head': set(), 'live': set()}   # code: which refs carry svc!5's commit five5
+
+    def git(*a, **k):
+        if a[0] == 'merge-base':
+            return NS(out='', err='', code=int(a[2] == 'five5' and not (a[3] in code['live'] if a[3].startswith('origin/p') else code['head'])))
+        return NS(out=a[-1].removesuffix('^{commit}') if a[0] == 'rev-parse' else '', err='', code=0)
+
+    def host(verb, a=None, **k):
+        calls.append(verb)
+        if verb == 'mr.get' and str(a['n']) == '5':
+            return {'state': 'merged', 'squash_commit_sha': 'five5'}
+        if verb == 'mr.get' and late:
+            put('dec-late', *late, -0.01)
+        return {'state': 'merged' if verb == 'mr.merge' else 'opened', 'detailed_merge_status': 'mergeable', 'sha': 'head1', 'merge_commit_sha': 'm1'}
+
+    def kind(d, verb, a=None):
+        if verb == 'isRunning' and late:
+            put('dec-late', *late, -0.01)
+        if verb == 'deploy':
+            starts.append(1)
+            return {'id': 'run-1'}
+    monkeypatch.setattr(dm.util, 'kit_cmd', incheck)
+    monkeypatch.setattr(dm.util, 'git', git)
+    monkeypatch.setattr(dm.khost, 'invoke', host)
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
+    monkeypatch.setattr(deployed, 'run_deploy_kind', kind)
+    monkeypatch.setattr(deployed, '_head', lambda r, d: 'head1')
+    monkeypatch.setattr(deploys.host, 'host_project', lambda r, raw=False: f'g/{r}')
+
+    def run(env, *recs, mrs=('svc!6',)):
+        did = fresh()
+        put('dec-y', env, 'yes', 3)
+        for r in recs:
+            put(*r)
+        starts.clear()
+        return deploys.deploy_run(env, 'svc', list(mrs), did, 'opsy-1'), len(starts)
+    for no in ((), ('ENV', 'no'), ('svc!5', 'no'), ('ENV', 'yes but not svc!5')):   # given while the target is asked, or while the MR waits for green
+        late[:] = [x.replace('ENV', 'svc-run') for x in no]
+        assert run('svc-run', mrs=['svc!5']) == ((1, 0) if no else (0, 1)), (no, capsys.readouterr().out)
+        late[:] = [x.replace('ENV', 'svc-prod') for x in no]
+        did = fresh()
+        put('dec-y', 'svc-prod', 'yes', 3)
+        calls.clear()
+        c = dict(repo='/r', to='p', from_='main', ha={}, dmm='merge', dmm_text='', rc=deploys.config.repo_row('svc'), env_name='svc-prod', decision=did, agent='opsy-1', wait_minutes=1, mrs=['svc!5'])
+        dm._merge_on_green(c, '77', 'u', None, '')
+        assert ('mr.merge' in calls) is not bool(no), (no, capsys.readouterr().out)
+    late.clear()
+    left = ('dec-n', 'svc!5', 'no', 1)
+    for head, want in ((True, (1, 0)), (False, (0, 1))):   # deploy run -Mrs svc!6: its code carries svc!5 or not
+        code['head'] = head
+        assert run('svc-run', left) == want, capsys.readouterr().out
+    from bossy.lib import deploy_schedule
+    monkeypatch.setattr(deploy_schedule, 'up_to_date', lambda *a: '')
+    deploy_schedule.schedule(['svc-prod'], [], [], [], [], '', '')
+    assert 'leaves out' not in capsys.readouterr().out   # a plan with no word starts nothing
+    reached = []
+    monkeypatch.setattr(dm, '_branch', lambda c: reached.append(c['src']) or 0)
+    for head, live, recs, want in ((True, (), (), 1), (True, (), (left,), 0), (True, (), (('dec-n', 'svc-prod', 'yes but not svc!5', 1),), 0), (False, (), (left,), 1), (True, ('origin/p',), (left,), 1)):
+        for commit in ('', 'abc'):
+            did, code['head'], code['live'] = fresh(), head, set(live)
+            put('dec-y', 'svc-prod', 'yes', 3)
+            for r in recs:
+                put(*r)
+            reached.clear()
+            capsys.readouterr()
+            dm.deploy_merge(repo='/r', to='svc-prod', from_='main', mrs=['svc!6'], decision=did, agent='opsy-1', commit=commit)
+            out = capsys.readouterr().out
+            assert len(reached) == want and (want or 'carries it' in out), (head, live, recs, commit, out)
+    code['head'], did = True, fresh()   # the host cannot say: no start
+    put('dec-y', 'svc-prod', 'yes', 3)
+    put(*left)
+    monkeypatch.setattr(dm.khost, 'invoke', lambda *a, **k: None)
+    assert 'is unknown (host unreadable)' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'main', 'p')
+    monkeypatch.setattr(dm.khost, 'invoke', host)   # a cherry-pick of it under another sha
+    code['head'] = False
+    monkeypatch.setattr(dm.util, 'git', lambda *a, **k: NS(out='(cherry picked from commit five5)', err='', code=0) if a[0] == 'log' else NS(out='pick1', err='', code=0) if a[0] == 'rev-list' else git(*a, **k))
+    assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'pick1', 'p', picks=True)
+
+
 def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, capsys):   # deploys.deploy_restart, both command routes
     from _kit import net
     from _kit.proc import ExeResult

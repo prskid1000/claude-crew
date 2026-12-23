@@ -332,6 +332,8 @@ def _answer(d, a, crew):
     rn = a['rationale']
     _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
     print(f"answered {i} ({o.get('agent') or ''}, item {o.get('item') or ''}): {ans}")
+    if o.get('gate') in WORD_GATES and o.get('kind') != 'envfix' and word_kind(o) == 'unclear':
+        print(f'CONFIRM {confirm_text(o)}')
     from _kit import wake
     wake.post(str(o.get('agent') or 'coordinator'), 'decide-answer', None, f'{i}: {ans}')
     opts = o.get('options') or []
@@ -426,14 +428,32 @@ def _rule_fill(a):
 NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|abort(ed)?|not (now|today|yet)|withdrawn?)\b"   # not "don't ...": standing-rule waivers start so
 
 
+WORD_GATES = ('deploy', 'merge', 'premerge', 'rollback')   # an answer that is no clear yes is asked once more
+
+
+def word_kind(rec):
+    """A WORD_GATES record's answer: yes | no | noAll | wait | unclear (deploy_word_kind); a standing rule's text is judged by the rule check."""
+    from bossy.lib import deploy_supervise
+    if rec.get('source') == 'rule' and rec.get('gate') != 'deploy':
+        return 'yes'
+    return deploy_supervise.deploy_word_kind(deploy_supervise.rec_answer(rec), str(rec.get('question') or ''), rec['gate'])
+
+
+def confirm_text(rec):
+    """What to do with an unclear answer: one confirmation; it is stored neither as a go nor as a no."""
+    g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60]
+    return (f"{rec.get('id')} answered \"{ans}\" for {item}: neither a clear yes nor a no, so no go yet. Ask the person ONCE \"{ {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')} {item} now?\", "
+            f"quoting it; record their words (decide record -Gate {g} -Item {item}): \"yes: {ans}\" keeps the limits it names")
+
+
 def _negative(rec):
-    """'' for a go; else the kind of a no: a deploy answer by deploy_word_kind (no, noAll, wait), a yes / no gate by NEG_RX."""
+    """'' for a go or an unclear answer; else the kind of a no: a WORD_GATES answer by word_kind (no, noAll, wait), another yes / no gate by NEG_RX."""
     from bossy.lib import deploy_supervise
     ans, q = deploy_supervise.rec_answer(rec), str(rec.get('question') or '')
-    if rec.get('gate') == 'deploy':
-        k = deploy_supervise.deploy_word_kind(ans, q)
+    if rec.get('gate') in WORD_GATES:
+        k = word_kind(rec)
         return k if k in ('no', 'noAll', 'wait') else ''
-    go_gates = ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
+    go_gates = ('close', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
     return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, deploy_supervise.answer_text(ans)) and not deploy_supervise.proceed_word(ans, q) else ''
 
 
@@ -550,6 +570,8 @@ def _record(d, a, crew):
         lost = g == 'deploy' and '!' not in item and not [t for t, _, _ in deploys.deploy_targets() for x in config.split_list([item]) if process_gates.deploy_covers(x, t)]
         print(f'HOLD {o["id"]}: answer {neg}: decide check counts it as no word and it outranks older words for {item}'
               + (f'; WATCH {item} names no deploy target, repo or group: it holds nothing else, record it per target' if lost else ''))
+    elif g in WORD_GATES and word_kind(o) == 'unclear':
+        print(f'CONFIRM {confirm_text(o)}')
     else:
         print(f"CHECKED AS: decide check -Id {o['id']} -Gate {g} -Item {item}{CONSUMERS.get(g, '')}")
     _pub(task, bool(a['task']), a['no_publish'], a['link'])
@@ -605,7 +627,7 @@ def _check(d, a, crew):
     recs = decisions.records(d, bad)
     answered = [o for o in reversed(recs) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
     from crafty.lib import process_gates
-    if {'deploy', 'rollback'} & {g.lower() for g in gates}:   # by answer time: a use rewrites an older yes's file
+    if set(WORD_GATES) & set(gates):   # by answer time: a use rewrites an older yes's file
         answered.sort(key=lambda o: clock.parse(o.get('answeredAt'), naive=True) or datetime.datetime.max, reverse=True)
     rec_list = process_gates.rec_list
     kit_ask = len([g for g in gates if g in GATES])   # the split list, never the raw -Gate string ('deploy,')
@@ -657,12 +679,17 @@ def _check(d, a, crew):
     held = False
     ask_gate = 'deploy' if 'deploy' in gates else next((g for g in gates if g in ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')), None)
     for dd in [r if r.get('gate') or not ask_gate else {**r, 'gate': ask_gate} for r in answered if ok(r)]:   # an ask stored with no gate, named by -Id: read as the gate asked for
-        if neg := _negative(dd):   # a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
+        judged = dd.get('gate') in WORD_GATES and not [g for g in gates if g in GATES and g not in WORD_GATES]   # -Gate merge,scope,other,proof asks for a waiver, not for a merge
+        if neg := _negative(dd if judged or dd.get('gate') not in ('merge', 'premerge', 'rollback') else {**dd, 'gate': 'close'}):   # a waiver may start "don't test": NEG_RX only; a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
             why.append(f"{dd['id']} answered {neg} (\"{str(dd.get('answer'))[:60]}\"): a hold, never a word; it outranks older words and deploy.triggers auto")
             held = True
             break
         at = util.parse_at(dd.get('answeredAt'))
-        if dd.get('gate') in ('deploy', 'rollback') and (no := process_gates.deploy_no(recs, bad, items or rec_list(dd)['list'] + rps, clock.parse(dd.get('answeredAt'), naive=True), dd['gate'])):
+        no = '' if not judged else process_gates.merge_no(recs, bad, dd, items + want_mrs) if 'merge' in dd['gate'] else \
+            process_gates.deploy_no(recs, bad, items or rec_list(dd)['list'] + rps, clock.parse(dd.get('answeredAt'), naive=True), dd['gate'])
+        if not no and judged and process_gates._open_unclear(dd, word_kind(dd)) and not re.search(crew, str(dd.get('by') or '')):
+            no = confirm_text(dd)
+        if no:
             why.append(f"{dd['id']}: {no}")   # with -Id too: a newer no, or a no on the repo, beats it
             held = True
             break

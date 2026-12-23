@@ -386,8 +386,10 @@ def _claim_run(rf, d, me, decision=''):
                    f"the target's last deploy: {_hhmm_s(last) if last else 'it cannot say'}. Check it there; it went out: deploy record -Env {me['target']} -Mrs <refs>; "
                    f"it did not: {'a new word from a person' if was.get('word') not in ('', 'config') else f'delete {rf}'}")   # config: an auto target has no other word
     if not why and not by_merge(d):   # a no, a withdraw or another use while the target was asked
-        from bossy.lib.deploy_merge import deploy_word
-        why = deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1]
+        from bossy.lib.deploy_merge import carries_left_out, deploy_word, pin_refusal
+        word, rp = '' if me['word'] == 'config' else me['word'], config.repo_row(me['repo']) or {'name': me['repo']}
+        why = deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1] or pin_refusal(word, me['mrs'], envs=[me['target']])[1] or \
+            carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or ''))   # -Mrs names what it is for, the code says what ships
     with locks.locked(rf):
         now = _read_run(rf)
         if run_alive(now):
