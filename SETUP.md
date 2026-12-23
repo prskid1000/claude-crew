@@ -156,7 +156,7 @@ difference on the next `-Size`. Lanes are also capped by RAM (`laneShare`).
 |---|---|---|---|---|---|
 | `pool.size` / `pool.warm` | 3 / 1 | 5 / 1 | 7 / 2 | 10 / 2 | disk, not RAM: under 100 GB free, 3 / 1; kit-tuned: `kitbag.py settings explain pool.size` |
 | `localEnv.envs.*.lanes.max` | 1 | 2 (RAM cap) | 2 | 3 | each service's measured `services[].ramGB` |
-| phone lanes (`swarm.config.json`) | 0 (1 only with no lane up) | 1 | 2 | 3 | the preset's count, capped at `phoneShare` x free RAM / `devices.phoneGB` per emulator |
+| phone lanes (`swarm.config.json`) | 0 (1 only with no lane up) | 1 | 2 | 3 | the preset's count, capped at `phoneShare` x free RAM / `gate.kindGB.emulator` per emulator |
 | `qa.lanes.web / api .parallel` | 1 / 2 | 2 / 3 | 3 / 4 | 5 / 5 | RAM per seat; kit-tuned: `kitbag.py settings explain qa.seatGB` |
 | `gate.keepFreeGB` | 6 | 7 | 8 | 10 | 15% of RAM, min 6: builds queue instead of swapping |
 | `models.mode`, `models.runOn.*` | cloud | cloud | cloud | unchanged | a local model needs `models.local.needGB` free beside lanes |

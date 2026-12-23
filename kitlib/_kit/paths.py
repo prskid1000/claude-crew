@@ -1,7 +1,7 @@
 """Paths (kitbag.py kit_path): every runtime / durable path by name from kit.example.json _paths.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L24-54 places · L57-83 names · L86-107 files · L110-182 trees"""
+Sections: L24-54 places · L57-83 names · L86-107 files · L110-195 trees"""
 import json, os, re
 import os.path as osp
 
@@ -164,6 +164,19 @@ def walk_up(d, stop=None):
 def is_kit_tree(d):
     """True when d is a kit checkout (main clone or worktree): it holds kitlib/bossy/kitbag.py."""
     return bool(d) and osp.isfile(osp.join(d, 'kitlib', 'bossy', 'kitbag.py'))
+
+
+def find_browser():
+    """The kit's one list of a local Chrome / Edge / Chromium (report pdf, mermaid, pokey); CHROME_PATH first; '' = none."""
+    import shutil
+    env = [os.environ.get(v) for v in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA')]
+    pf = [x for x in env if x] or (['C:/Program Files', 'C:/Program Files (x86)'] if os.name == 'nt' else [])
+    win = [osp.join(x, *y) for x in pf for y in (('Google', 'Chrome', 'Application', 'chrome.exe'), ('Microsoft', 'Edge', 'Application', 'msedge.exe'))]
+    mac = [r + f'/Applications/{a}.app/Contents/MacOS/{a}' for a in ('Google Chrome', 'Microsoft Edge', 'Chromium') for r in ('', osp.expanduser('~'))]
+    nix = ['/opt/google/chrome/chrome', '/opt/microsoft/msedge/msedge', '/snap/bin/chromium']
+    names = [shutil.which(n) for n in ('chrome', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge',
+                                       'microsoft-edge-stable', 'msedge')]
+    return next((b for b in [os.environ.get('CHROME_PATH'), *win, *mac, *nix, *names] if b and osp.isfile(b)), '')
 
 
 def glob_rx(g, ci=False):

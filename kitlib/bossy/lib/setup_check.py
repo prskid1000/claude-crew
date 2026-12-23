@@ -166,7 +166,7 @@ def size_plan(cfg, mc, preset=''):
                         rec = cap
                         why += f'; RAM cap: {_s(round(avail, 1))} GB x {_s(share)} / {nl} env(s) / {_s(round(gb, 1))} GB a lane'
                 rows.append(dict(key=m['path'], current=cur, rec=rec, why=why, sec=sec))
-    pg = float(cfg_num(cfg, 'devices.phoneGB', 4.5))
+    pg = float(cfg_num(cfg, 'gate.kindGB.emulator', None) or params.param('gate.kindGB.emulator'))   # one key (_renamed: devices.phoneGB)
     pl = min(int(pr.get('phoneLanes') or 0), math.floor(float(pr.get('phoneShare') or 0.25) * avail / pg))
     if _s(_get(cfg, 'devices', 'type')) not in ('', 'none'):
         sw = osp.join(config.conf().kit, 'skills', 'phoney', 'swarm.config.json')

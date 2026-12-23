@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-68 config · L71-244 login · L247-317 browsers · L320-507 tabs · L510-641 session · L644-774 actions ·
-  L777-791 ui checks · L794-909 evidence · L912-929 cli"""
+Sections: L24-55 config · L58-231 login · L234-304 browsers · L307-494 tabs · L497-628 session · L631-761 actions ·
+  L764-778 ui checks · L781-896 evidence · L899-916 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -42,20 +42,7 @@ def kit_config():
     return effective(KIT)
 
 
-def _browsers():
-    pf = ['C:/Program Files', 'C:/Program Files (x86)']
-    if sys.platform == 'win32':
-        own = [f'{d}/Google/Chrome/Application/chrome.exe' for d in pf] + [f'{d}/Microsoft/Edge/Application/msedge.exe' for d in pf]
-    elif sys.platform == 'darwin':
-        mac = lambda a: f'/Applications/{a}.app/Contents/MacOS/{a}'   # noqa: E731
-        own = [mac('Google Chrome'), osp.expanduser('~') + mac('Google Chrome'), mac('Microsoft Edge'), mac('Chromium')]
-    else:
-        names = ['google-chrome', 'google-chrome-stable', 'microsoft-edge', 'microsoft-edge-stable', 'chromium', 'chromium-browser']
-        own = ['/opt/google/chrome/chrome', '/opt/microsoft/msedge/msedge'] + [osp.join(d, n) for d in os.environ.get('PATH', '').split(os.pathsep) if d for n in names] + ['/snap/bin/chromium']
-    return [x for x in [os.environ.get('CHROME_PATH'), *own] if x]
-
-
-CHROME = next((x for x in _browsers() if osp.exists(x)), None)
+CHROME = _paths.find_browser() or None
 QUIET_ARGS = list((_read_json(osp.join(SKILLS, 'crafty', 'vocab.json'), {}) or {}).get('chromeQuietArgs') or [])
 DEFAULTS = _read_json(osp.join(SKILLS, 'crafty', 'kit.example.json'), {})['localFiles']['skills/pokey/targets.local.json']['browser']   # the one home of the browser defaults
 

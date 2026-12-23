@@ -26,7 +26,7 @@ read only the sections their prompt names.
   5. `run.json` = `{ title, target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }`.
 - L2. Before launch, run `bossy.py plan -Workflow testy -RunDir <run>` (or `-Tasks <ids> -Target <env>`): it gives minutes,
   pool, order, wall p50 / p90 and budget. Never set a fixed "cap N minutes" or `maxMinutes`. For a task that `needs phone`
-  when RAM allows a lane (`devices.phoneGB`), boot a lane first with `phoney.py acquire`; NOT_TESTED `phone-only` comes only
+  when RAM allows a lane (`gate.kindGB.emulator`), boot a lane first with `phoney.py acquire`; NOT_TESTED `phone-only` comes only
   after a failed boot or for hardware the emulator lacks. Launch `/testy` ("testy.js args" form 1 or 2) and write the
   `launch` record (bossy). Lead notes are the only channel to running testers.
 - L3. After the run, publish what the workflow could not: `pokey.py finalize -RunDir <run> -Code <code>` (results.json). A fix

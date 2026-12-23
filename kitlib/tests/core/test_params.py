@@ -390,7 +390,8 @@ MERGED = {   # case: (old layer, reads (reader f=util.fparam n=params.num p=pk.p
                      [('f', WO, u) for u in ('topic', 'sameChoice', 'ruleMatch', 'cause', 'group', 'regression')] + [('p', 'decide.minMatches', '')],
                      [0.5, 0.8, 0.5, 0.3, 0.3, 0.4, None], [0.5, 0.8, 0.6, 0.3, 0.25, 0.4, 3]),
     'deploy-keep-hours': ({'deploy': {'deployedKeepHours': 4, 'planKeepHours': 0.5}}, [('p', 'deploy.keepHours', 'deployed'), ('p', 'deploy.keepHours', 'plan')],
-                          [6, 0.25], [4, 0.5])}
+                          [6, 0.25], [4, 0.5]),
+    'phone-gb': ({'devices': {'phoneGB': 6}}, [('f', 'gate.kindGB.emulator', '')], [4.5], [6])}   # lane counts and the gate: one key
 
 
 @pytest.mark.parametrize('case', list(MERGED))
