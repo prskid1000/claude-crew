@@ -199,7 +199,8 @@ def test_no_need_phrases_are_a_go(kit_env, ans, gate, q, neg):
 def test_an_answer_is_a_go_only_when_every_word_says_so(kit_env, kit_conf, ans, gate, item, go):
     from bossy.lib import decide
     kit_conf({'repos': [{'name': 'ordersapi', 'deploys': [{'target': 'rm-staging'}, {'target': 'rm-production'}, {'target': 'hm-staging'}]}, {'name': 'svc'}, {'name': 'web'}]})
-    assert (decide.word_kind({'gate': gate, 'answer': ans, 'item': item, 'question': 'Now?'}) == 'yes') is go
+    ask = {'deploy': 'Deploy', 'rollback': 'Roll back'}.get(gate, 'Merge')
+    assert (decide.word_kind({'gate': gate, 'answer': ans, 'item': item, 'question': f'{ask} it now?'}) == 'yes') is go
 
 
 @pytest.fixture
@@ -215,7 +216,7 @@ def words(kit_env, kit_conf, monkeypatch):
 
     def put(i, item, answer, h=1, **k):
         at = (now - datetime.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-        r = {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': f'Deploy {item}?', 'answer': answer, 'by': 'owner', 'source': 'chat', 'at': at, 'answeredAt': at, 'mrs': [], **k}
+        r = {'id': i, 'kind': 'decision', 'status': 'answered', 'gate': 'deploy', 'item': item, 'question': {'deploy': 'Deploy', 'rollback': 'Roll back'}.get(k.get('gate', 'deploy'), 'Merge') + f' {item}?', 'answer': answer, 'by': 'owner', 'source': 'chat', 'at': at, 'answeredAt': at, 'mrs': [], **k}
         set_json(osp.join(dd, f'{i}.json'), r)
         return r
 
@@ -282,8 +283,8 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
         w.put('dec-n', 'svc-prod', a, 3, gate=None, question='Deploy svc-prod now?')
         w.put('dec-y', 'svc-prod', 'yes', 2)
         assert left('dec-y', 'svc-prod') == ['svc!5'], a
-    w.put('dec-n', 'svc-prod', 'svc!5 is the old one', 3, gate=None, question='Which MR is the deploy for?')   # a choice, no exclusion
-    assert left('dec-y', 'svc-prod') == []
+    w.put('dec-n', 'svc-prod', 'svc!5', 3, gate=None, question='Which MRs should not ship to svc-prod?')
+    assert left('dec-y', 'svc-prod') == ['svc!5']
     w.drop()
     w.put('dec-n', 'T-1', 'no', mrs=['svc!5'])   # recorded on the task
     assert w.no('', 'svc!5')
@@ -296,9 +297,25 @@ def test_a_bare_yes_to_a_hold_question_is_asked_again(kit_env, kit_conf):
     for own in ({}, {'deploy': {'answerWords': {'yes': ['yes', 'go']}}}):
         kit_conf(own)
         for gate, q in (('deploy', 'Hold svc-test until the tests pass?'), ('deploy', 'Tests are red. Should we wait with svc-test?'), ('merge', 'Hold web!7?'), ('rollback', 'Skip the rollback of svc-test?'),
-                        ("deploy", "Don't deploy svc-test today?"), ('deploy', 'Freeze svc-test until Monday?'), ('deploy', 'Should svc-test be held?'), ('deploy', 'Deploy svc-test later?'), ('deploy', 'Is svc-test fine as it is?')):
+                        ("deploy", "Don't deploy svc-test today?"), ('deploy', 'Freeze svc-test until Monday?'), ('deploy', 'Should svc-test be held?'), ('deploy', 'Deploy svc-test later?'), ('deploy', 'Is svc-test fine as it is?'),
+                        ('deploy', 'Call off the svc-test deploy?'), ('deploy', 'Push the svc-test deploy to Monday?'), ('deploy', 'Deploy svc-test once svc!9 is merged?'), ('deploy', 'Has svc-test been deployed?'), ('deploy', 'Merge svc!5 now?'),
+                        ('merge', 'Revert web!7?'), ('merge', 'Is web!7 merged?'), ('rollback', 'Deploy svc-test now?'), ('deploy', '"Hold svc-test until Monday?"')):
             assert [kind(gate, q, a) for a in ('yes', 'ok, go')] == ['unclear'] * 2, q
         assert [kind('deploy', 'Hold svc-test?', 'yes, deploy it'), kind('rollback', 'Skip it?', 'roll it back'), kind('deploy', 'Deploy svc-test?', 'yes'), kind('deploy', 'Deploy svc-test now? (you said: "no reason to hold, go")', 'yes')] == ['yes'] * 4
+
+
+def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf):
+    """Each question the kit itself words, and an env option change (its item is no deploy target), on both of its routes."""
+    from bossy.lib import decide
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-test'}]}, {'name': 'web'}]})
+    go = lambda gate, item, q, a='yes': decide.word_kind({'gate': gate, 'answer': a, 'item': item, 'question': q}) == 'yes'   # noqa: E731
+    for gate, item in (('deploy', 'svc-test'), ('merge', 'web!7'), ('merge', 'fix/stop-button'), ('rollback', 'svc-test'), ('deploy', 'eb-env-a')):
+        rec = {'id': 'dec-u', 'gate': gate, 'item': item, 'answer': 'I said "wait", then go'}
+        ask = decide.confirm_text(rec).split('names it all ("')[1].split('", with its MRs')[0]
+        assert go(gate, item, f'{ask} (you said "I said \'wait\', then go")'), ask
+    assert go('deploy', 'svc-test', 'Deploy the waiting batch to svc-test?') and go('deploy', 'svc-test', 'OK to merge and deploy svc-test?')
+    assert go('deploy', 'eb-env-a', 'Turn FEATURE_X on for eb-env-a?') and not go('deploy', 'svc-test', 'Turn FEATURE_X on for svc-test?')
+    assert not go('deploy', 'eb-env-a', 'Is FEATURE_X on in eb-env-a already?') and not go('deploy', 'eb-env-a', 'Avoid the X change on eb-env-a?')
 
 
 def test_a_newer_no_beats_the_standing_auto_word(words, capsys, monkeypatch):

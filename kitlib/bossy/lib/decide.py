@@ -442,9 +442,11 @@ def word_kind(rec):
 
 def confirm_text(rec):
     """What to do with an unclear answer: one confirmation; it is stored neither as a go nor as a no."""
-    g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60]
+    from bossy.lib.deploy_supervise import option_item
+    g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60].replace('"', "'")
     do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
-    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{do} {item} now?\", with its MRs when the answer limits them), "
+    ask = f'Change <the option> on {item} now?' if g == 'deploy' and option_item(item) else f'{do} {item} now?'
+    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{ask}\", with its MRs when the answer limits them), "
             f"quoting it in \"..\"; their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]; their no: the same with it")
 
 

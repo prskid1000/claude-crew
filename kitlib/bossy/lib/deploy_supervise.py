@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-533 supervise"""
+Sections: L16-546 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -72,10 +72,21 @@ GO = r'yes+|yep|yeah|yup|y|sure|ok|okay|go|proceed|approved?|confirm(?:ed)?|lgtm
 GO_VERBS = {'deploy': 'deploy|deployment|ship|include|cherrypick', 'merge': 'merge', 'premerge': 'merge', 'rollback': 'rollback|revert'}
 FILLER = 'it|this|them|now|please|pls|thanks|thank|you|both|all|everything|full|the|a|and|to|on|of|do|ahead|just|only|also|let|mrs?|recommended'
 REF = r'https?://\S+?/(?:-/)?merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*!\d+'
-ASK_Q = r'(?i)\b(re)?(deploy|ship|releas|roll|merg|cherry|promot|push|includ|revert|proceed|go\b|start|now\b)'   # what a bare yes says yes to: a question that asks for the action ..
-HOLD_Q = r"(?i)\b(no|not|never|don['’]?t|hold(ing)?|held|wait\w*|skip\w*|stop\w*|cancel\w*|keep\w*|leav(e|ing)|stay\w*|remain\w*|postpon\w*|paus\w*|delay\w*|defer\w*|freez\w*|frozen|block\w*|abort\w*|"\
-    r"exclud\w*|without|instead|later|until|unless|tomorrow)\b"   # .. and holds nothing back
+# what a bare yes says yes to: a question, or a sentence of it, that OPENS with the gate's own verb (an allow-list, as for the answers) ..
+ASK_PRE = r"(?i)(?:^|[.!?;:]\s)\W*(?:(?:is it )?(?:ok(?:ay)?|ready|fine) to |(?:can|may|shall|should) (?:i|we) )?(?:full |(?:cherry[ -]pick|merge) and )?"
+ASK_Q = {'deploy': r'(?:re-?)?deploy(?:ing)?|(?:re-?)?releas(?:e|ing)|ship(?:ping)?|roll(?:ing)? ?out|go live', 'merge': r'merg(?:e|ing)', 'premerge': r'merg(?:e|ing)',
+         'rollback': r'roll(?:ing)?\b[^.?!]{0,60}\bback|rollback|revert', 'option': r'turn|set|enable|disable|switch|change|restart|update|add|remove'}
+HOLD_Q = r"(?i)\b(no|not|never|don['’]?t|hold(ing)?|held|wait(?!ing (?:batch|mrs?)\b)\w*|skip\w*|stop\w*|cancel\w*|keep\w*|avoid\w*|leav(e|ing)|stay\w*|remain\w*|postpon\w*|paus\w*|delay\w*|defer\w*|freez\w*|frozen|block\w*|abort\w*|"\
+    r"exclud\w*|without|instead|later|until|unless|tonight|tomorrow|weekend|next|after|once|when|if|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b"   # .. and holds back or schedules nothing
 SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
+
+
+def option_item(item):
+    """True for an item that is no deploy target, repo or group: a word for an env option change (decide check before it, deploy record after it)."""
+    from crafty.lib import process_gates
+    tgs = [d.get('target') for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')]
+    its = [x.strip() for x in str(item or '').split(',') if x.strip()]
+    return bool(its) and not [x for x in its if '!' in x or config.repo_row(x) or [t for t in tgs if process_gates.deploy_covers(x, t)]]
 
 
 def is_go(answer, gate='deploy', item=''):
@@ -112,8 +123,10 @@ def deploy_word_kind(answer, question='', gate='deploy', item=''):
                 return k
             own = True
     if own or is_go(answer, gate, item):
-        q = re.sub(r'"[^"]*"', ' ', str(question or '')).strip()   # a quoted answer or MR title asks nothing
-        plain = not q or re.search(ASK_Q, q) and not re.search(HOLD_Q, q)
+        q, ask = re.sub(r'"[^"]*"', ' ', str(question or '')), ASK_Q[gate] + (f"|{ASK_Q['option']}" if gate == 'deploy' and option_item(item) else '')   # a quoted answer or MR title asks nothing
+        for x in sorted((x.strip() for x in str(item or '').split(',') if x.strip()), key=len, reverse=True):   # nor does its own name: 'Merge fix/stop-button now?'
+            q = q.replace(x, 'it')
+        plain = not str(question or '').strip() or re.search(rf'{ASK_PRE}(?:{ask})\b', q) and not re.search(HOLD_Q, q)
         return 'yes' if plain or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'
     if proceed_word(a, question):   # 'no problem, go': no refusal, but no plain yes
         return 'unclear'
@@ -505,7 +518,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             flag('ACT', f"DEPLOY ASK {a} merged, not deployed, window open{f' (new since hold ' + h['sid'] + ': ' + ', '.join(h['new']) + ')' if stt == 'ask' else ''}{ask_stale}",
                  'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy; after the deploy: deploy record -Env <target> -Mrs <refs>, then deploy intest -Apply.')
         for h in [h for h in holds.values() if h.get('state') == 'unclear']:
-            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE 'Deploy {h['target']} now?', quoting it; record their words: decide record -Gate deploy -Item {h['target']}.")
+            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE 'Deploy {h['target']} now?', quoting it in \"..\" ('yes, deploy' always counts); record their words: decide record -Gate deploy -Item {h['target']}.")
         for h in [h for h in holds.values() if h.get('state') == 'met']:
             flag('ACT', f"DEPLOY ASK {h['target']}: {h['why']} (wait {h['sid']}), merged, not deployed",
                  'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy.')

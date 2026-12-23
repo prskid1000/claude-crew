@@ -2,7 +2,7 @@
 devtools.py process_gate is the python twin of process_gate. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-830 deploy words
+Sections: L16-41 steps · L44-226 gate · L229-388 process docs · L391-405 waits · L408-462 api budget · L465-828 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -675,8 +675,6 @@ def deploy_left_out(decision, envs):
         cur = []
         for r in sorted(recs, key=_at):
             k, refs = word_kind(r), named(r)
-            if k == 'unclear' and r.get('noGate') and re.match(r'(?i)\W*(which|what|who|where|when|how|why)\b', str(r.get('question') or '')):   # its answer may name a choice: only what its text leaves out
-                refs = deploy_word_pin(r)['not']
             if not refs or not on(r, e):
                 continue
             if k == 'yes':
