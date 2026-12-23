@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L17-65 steps · L68-296 user · L299-345 ui login"""
+Sections: L17-74 steps · L77-349 user · L352-398 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -27,6 +27,8 @@ def user_step(step, vars_, target, as_, tenant):
         body = expand(step['body'], vars_) if step.get('body') is not None else None
     data = json.dumps(body, separators=(',', ':'), ensure_ascii=False) if body is not None else None
     method = str(step.get('method') or 'GET').upper()
+    if gap := _gaps(step, vars_):   # an unfilled {x} went out as text: HTTP 400
+        raise RuntimeError(f"{method} {step.get('path')}: no value for {', '.join(gap)}: not sent")
     lines, _ = api_mod.call(expand(str(step.get('path') or ''), vars_), method, data, target, as_, tenant, no_exit=True, tenant_given=bool(tenant))
     m = re.match(r'^HTTP (\d+)', str(lines[0]) if lines else '')
     status, text = (int(m.group(1)) if m else 0), '\n'.join(map(str, lines[1:]))
@@ -47,8 +49,15 @@ def user_step(step, vars_, target, as_, tenant):
         if step.get('name'):
             vars_['@' + str(step['name'])] = ans
         for k, p in (step.get('save') or {}).items():
-            vars_[k] = dotted(ans, p)
+            v = dotted(ans, p)
+            if v is not None or k not in vars_:   # an answer without the field keeps the stored id
+                vars_[k] = v
     return ans
+
+
+def _gaps(step, vars_):
+    """The {names} in a step's path that have no value yet."""
+    return [k for k in re.findall(r'\{(\w+)\}', str(step.get('path') or '')) if vars_.get(k) is None]
 
 
 def _find(steps, vars_, target, as_, tenant):
@@ -65,18 +74,19 @@ def _utc():
     return dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
-# ---- user: create | list | deactivate | auth | reset
-def user(action: Literal['create', 'list', 'deactivate', 'auth', 'reset'], *, target, name='', role='', as_='', tenant='', run=None, kind='',
-         seat: bool = False, path='', web_login=''):
-    """Create, list, deactivate, validate test logins, or reset one to its stored password, under target qa.userRecipes."""
+# ---- user: create | list | deactivate | forget | auth | reset
+def user(action: Literal['create', 'list', 'deactivate', 'forget', 'auth', 'reset'], *, target, name='', role='', as_='', tenant='', run=None, kind='',
+         seat: bool = False, path='', web_login='', store_only: bool = False):
+    """Create, list, deactivate (-StoreOnly: already off in the app, mark the row), forget (drop a dead login's row), validate test logins,
+    or reset one to its stored password, under target qa.userRecipes."""
     from _kit import cli
     try:
-        return _user(action, target, name, role, as_, tenant, os.environ.get('KIT_RUN', '') if run is None else run, kind, seat, path, web_login)
+        return _user(action, target, name, role, as_, tenant, os.environ.get('KIT_RUN', '') if run is None else run, kind, seat, path, web_login, store_only)
     except (RuntimeError, api_mod.ApiError, api_mod.NoUser, NotImplementedError, ValueError) as e:
         cli.fail('User', str(e))
 
 
-def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_login):
+def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_login, store_only=False):
     tf = pokey_targets()
     tg = tf['data'].get('targets') or {}
     t = resolve_target(tg, target)
@@ -102,6 +112,35 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
         return 2
     if action == 'auth':
         return _auth(tf, t, target, name, path, web_login, tenant)
+    if store_only and action != 'deactivate':
+        print('usage: -StoreOnly goes with user deactivate')
+        return 2
+    if action == 'forget':
+        return _forget(tf, t, target, name)
+
+    def save(change):   # one writer, under the file lock; never prints a value
+        with locked(tf['file']):
+            d = read_json(tf['file'], {}) or {}
+            tt = d.setdefault('targets', {}).setdefault(target, {})
+            if not isinstance(tt.get('created'), dict):
+                tt['created'] = {}
+            if not isinstance(tt.get('users'), dict):
+                tt['users'] = {}
+            change(tt)
+            save_targets(tf['file'], d)
+
+    def off(tt):
+        tt['users'].pop(name, None)
+        tt['created'].setdefault(name, {'tenant': tenant})['deactivated'] = _utc()
+
+    mk = made.get(name)
+    if action == 'deactivate' and (not mk or mk.get('deactivated')):
+        print(f"REFUSED user deactivate: '{name}' on {target} was not made by user create or is deactivated already (shared logins are never deactivated)")
+        return 1
+    if store_only:
+        save(off)
+        print(f"DEACTIVATED {name} on {target} in the store only: nothing was sent to the app")
+        return 0
     rc = user_recipe(target)
     tenant_given = bool(tenant)
     if not tenant:
@@ -118,17 +157,6 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     if action == 'reset':
         return _reset(rc, t, target, name, as_, tenant, vars_, role or str((made.get(name) or {}).get('role') or ''))
 
-    def save(change):   # one writer, under the file lock; never prints a value
-        with locked(tf['file']):
-            d = read_json(tf['file'], {}) or {}
-            tt = d.setdefault('targets', {}).setdefault(target, {})
-            if not isinstance(tt.get('created'), dict):
-                tt['created'] = {}
-            if not isinstance(tt.get('users'), dict):
-                tt['users'] = {}
-            change(tt)
-            save_targets(tf['file'], d)
-
     ro = role or str((made.get(name) or {}).get('role') or '')
     steps = {sn: user_steps(rc, ro, sn) for sn in ('find', 'create', 'deactivate')}
 
@@ -141,21 +169,16 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
         return o
 
     if action == 'deactivate':
-        mk = made.get(name)
-        if not mk or mk.get('deactivated'):
-            print(f"REFUSED user deactivate: '{name}' on {target} was not made by user create or is deactivated already (shared logins are never deactivated)")
-            return 1
         if not steps['deactivate']:
             raise RuntimeError(f"recipe {rc['name']} has no deactivate steps")
         gone = (mk.get('broken') and not [k for k in (mk.get('ids') or {}) if k] and steps['find']
                 and not _find(steps['find'], vars_, target, as_, tenant))
         if not gone:
+            if steps['find'] and any(_gaps(st, vars_) for st in _list(steps['deactivate'])) and not _find(steps['find'], vars_, target, as_, tenant):
+                raise RuntimeError(f"'{name}' was not found on {target} tenant '{tenant}' and its id is not stored: nothing sent; "
+                                   f'off there already: user deactivate -Target {target} -Name {name} -StoreOnly')
             for st in _list(steps['deactivate']):
                 user_step(st, vars_, target, as_, tenant)
-
-        def off(tt):
-            tt['users'].pop(name, None)
-            tt['created'].setdefault(name, {'tenant': tenant})['deactivated'] = _utc()
         save(off)
         print(f"DEACTIVATED {name} on {target} tenant '{tenant}'")
         return 0
@@ -236,6 +259,36 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     print(f"SETUP_CHANGE: test login {name} ({role}) {'reused' if state.startswith('EXISTS') else 'created'} on {target}/{tenant}; remove: "
           f'pokey.py user deactivate -Target {target} -Name {name}')
     return 1 if state.endswith('LOGIN-FAIL') else 0
+
+
+def _forget(tf, t, target, name):
+    """user forget: a login's row (users, created, userAuth, its own secret) out of the store; an entry left with nothing else goes too.
+    Only a deactivated login, or any on an entry with no app behind it (no api / web URL)."""
+    with locked(tf['file']):
+        d = read_json(tf['file'], {}) or {}
+        tt = (d.get('targets') or {}).get(target)
+        rows = [k for k in ('users', 'created', 'userAuth') if isinstance(tt, dict) and isinstance(tt.get(k), dict) and name in tt[k]]
+        if not rows:
+            print(f"NO-USER '{name}' in target {target} (user list -Target {target})")
+            return 2
+        if (t.get('api') or t.get('web')) and not ((tt.get('created') or {}).get(name) or {}).get('deactivated'):
+            print(f"REFUSED user forget: '{name}' on {target} is not deactivated: user deactivate first (a shared login is never forgotten)")
+            return 1
+        pair = (tt.get('users') or {}).get(name)
+        ref = str(pair[1]) if isinstance(pair, list) and len(pair) > 1 else ''
+        for k in rows:
+            tt[k].pop(name)
+        empty = not any(tt.values())
+        if empty:
+            d['targets'].pop(target)
+        save_targets(tf['file'], d)
+    if ref == f'secret:targets/{target}/{name}/password':   # only the secret user create wrote
+        try:
+            secret_op('delete', ref[7:])
+        except (LookupError, NotImplementedError, RuntimeError) as e:
+            print(f'WARN its secret was not deleted: {type(e).__name__}')
+    print(f"FORGOT {name} on {target}: {', '.join(rows)}" + (f'; entry {target} removed (nothing left in it)' if empty else ''))
+    return 0
 
 
 def _auth(tf, t, target, name, path, web_login, tenant):

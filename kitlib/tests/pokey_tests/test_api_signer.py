@@ -128,6 +128,34 @@ def test_seat_data_lists_one_runs_seat_logins_for_data_created(monkeypatch):
     assert targets.seat_data('r') == []
 
 
+def test_user_store_rows_off_and_forgotten(tmp_path, monkeypatch, capsys):
+    """deactivate never sends an unfilled {id}; -StoreOnly marks the row without a call; forget drops only a dead login, and an emptied entry."""
+    import json
+    from _kit import cli
+    from pokey.lib import users
+    f, sent, there = tmp_path / 'logins.json', [], []
+    live = {'api': 'http://h', 'users': {'shared': ['s', 'x'], 'a': ['a', 'x'], 'b': ['b', 'x']}, 'created': {'a': {'tenant': 'd'}, 'b': {'tenant': 'd', 'ids': {'uid': 7}}}}
+    f.write_text(json.dumps({'targets': {'t': live, 'stray': {'users': {'z': ['z', 'secret:targets/stray/z/password']}, 'created': {'z': {}}}}}), encoding='utf-8')
+    get = lambda: json.loads(f.read_text(encoding='utf-8'))['targets']
+    find = {'path': '/find/{login}', 'match': 'login', 'save': {'uid': 'id'}}
+    monkeypatch.setattr(users, 'pokey_targets', lambda: {'file': str(f), 'data': {'targets': get()}})
+    monkeypatch.setattr(users, 'user_recipe', lambda target: {'name': 'r', 'find': find, 'deactivate': [find, {'method': 'DELETE', 'path': '/u/{uid}'}]})
+    monkeypatch.setattr(users.api_mod, 'call', lambda path, method, *a, **k: (sent.append(f'{method} {path}') or ['HTTP 200', json.dumps(there)], None))
+    ops = []
+    monkeypatch.setattr(users, 'secret_op', lambda verb, name, value=None: ops.append((verb, name)))
+    run = lambda action, name, target='t', **k: users.user(action, target=target, name=name, **k)
+    with pytest.raises(cli.Stop):   # the app does not list it: no DELETE /u/{uid}
+        run('deactivate', 'a')
+    assert sent == ['GET /find/a'] and 'deactivated' not in get()['t']['created']['a']
+    assert run('forget', 'a') == 1 == run('forget', 'shared') == run('deactivate', 'shared', store_only=True)
+    sent.clear()
+    assert run('deactivate', 'a', store_only=True) == 0 == run('forget', 'a') and not sent and 'a' not in {**get()['t']['users'], **get()['t']['created']}
+    there.append({'login': 'b'})   # listed without its id: the stored one is used
+    assert run('deactivate', 'b') == 0 and sent[-1] == 'DELETE /u/7' and get()['t']['created']['b']['deactivated']
+    assert run('forget', 'nobody') == 2 and run('forget', 'z', 'stray') == 0 and list(get()) == ['t'] and ops == [('delete', 'targets/stray/z/password')]
+    assert get()['t']['users'] == {'shared': ['s', 'x']} and '/x' not in capsys.readouterr().out
+
+
 def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, monkeypatch):
     """user create on a login stored as secret:<name> uses the resolved password and keeps the ref; ui login's tenant chain is api's."""
     import json
