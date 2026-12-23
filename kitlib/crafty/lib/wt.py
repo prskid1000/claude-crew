@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-585 verb · L588-709 remove
+Sections: L25-81 helpers · L84-127 deps · L130-589 verb · L592-713 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -515,6 +515,8 @@ def _commit(o):
                        'a conflict file whose lines only moved: -Conflicts <file>')
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
+    row = work.caller(agent=o.agent, dir=d)
+    work.note(row, doing=f"wt commit -Dir {d}{f' -MessageFile {o.message_file}' if o.message_file else ''} ({msg.strip().splitlines()[0][:100]}), HEAD was {_out(git(d, 'rev-parse', '--short', 'HEAD'))}")
     set_commit_env()   # the process exits after the commit
     nh = ''
     if src:   # hooks off for this commit only: an empty hooks folder, gone after it
@@ -542,8 +544,10 @@ def _commit(o):
         if out:
             print(f"WARNING: commit -Paths: {len(out)} named path(s) not committed: {', '.join(out[:8])} (!! = git-ignored, ?? = untracked)", file=sys.stderr)
     rc = commit_marker(co, d, r.code)
-    if not r.code and (w := work.note(work.caller(agent=o.agent, dir=d), 'commit', _out(git(d, 'rev-parse', '--short', 'HEAD')), msg.strip().splitlines()[0],
-                                      {'worktree': d, 'branch': _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}, o.next)):
+    if r.code:
+        work.note(row, doing='')
+    elif (w := work.note(row, 'commit', _out(git(d, 'rev-parse', '--short', 'HEAD')), msg.strip().splitlines()[0],
+                         {'worktree': d, 'branch': _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}, o.next, doing='')):
         print(w)
     return rc
 

@@ -7,7 +7,7 @@ import os.path as osp
 
 import pytest
 
-from _kit import paths, proc, work
+from _kit import jsonio, paths, proc, work
 from bossy import ctx_hook
 from bossy.lib import board, crash, land_train, launch, orphans, start, units, util
 from crafty.lib import checkpoint
@@ -274,6 +274,7 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     assert rc == 0 and row['unit'].startswith('kitty-x.kit#1-') and 'UNIT ' not in out   # new work: nothing to go on with
     assert board.board('check', worktree=desk.wt, session=tok) == 0
     checkpoint.checkpoint(agent='kitty-x', run='kitty-x', step='commit', evidence='abc1234', next='write the second case', dir=desk.wt)
+    work.note(work.row(tok), doing='wt commit -MessageFile m2.txt')   # cut in the minutes its hook runs
     tx = tmp_path / 'agent-a1.jsonl'
     say = lambda t, *use: {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': t}, *({'type': 'tool_use', 'name': n, 'input': i} for n, i in use)]}}
     rows = [{'type': 'user', 'message': {'content': 'Build the thing. Never touch b.py.'}}, {'type': 'user', 'isMeta': True, 'message': {'content': 'skill text'}},
@@ -297,7 +298,7 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     assert key != first and '-Resume' not in out and join(capsys, unit=first)[0] == 1
     rc, out, tok2 = join(capsys, unit=key, agent='kitty-other')
     assert rc == 0 and len(out) < units.CHARS + 1500 and work.row(tok)['takenOverBy'] == tok2 and desk.wt.lower() in map(str.lower, work.row(tok2)['worktrees'])
-    for has in ('Never touch b.py', 'TOLD Also do c.py', 'DONE (never again) commit abc1234', 'a.py:3', 'a.py:5-14 (edited)', 'RAN last python t.py', 'SAID last Half of a.py is done', '+three', 'NEXT write the second case'):
+    for has in ('Never touch b.py', 'Also do c.py', 'DONE (never again) commit abc1234', 'a.py:3', 'a.py:5-14 (edited)', 'RAN last python t.py', 'SAID last Half of a.py is done', '+three', 'NEXT write the second case', 'UNDER WAY when it ended: wt commit -MessageFile m2.txt'):
         assert has in out, has
     assert 'skill text' not in out and crash.refresh() is None
     assert 'not the live claim' in work.note(work.row(tok), 'late') and 'was replaced' in land_train.board_session_refusal('kitty-x', tok)
@@ -312,6 +313,64 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     assert [u['agent'] for u in crash.refresh()['units']] == ['kitty-other']
     os.remove(osp.join(board.board_dir(), f'{tok2}.json'))   # the board lost the row: the record still names the work
     assert [u['agent'] for u in crash.refresh()['units'] if not u.get('gone')] == ['kitty-other']
+
+
+@pytest.mark.real
+def test_the_records_the_kit_writes_have_the_shape_state_md_lists(desk, capsys, kitbag, monkeypatch):
+    """12-23: supervise flagged each live record: fields a unit has not used yet are not in it, and its readers take it so."""
+    monkeypatch.setattr(kitbag, 'state_schemas', lambda kit=None, own=kitbag.state_schemas, src=kitbag.KIT_DIR: own(src))
+    monkeypatch.setattr(kitbag, 'KIT_DIR', paths.KIT_DIR)
+    bad = lambda: [x[3].split(' (')[0] for x in kitbag.state_lint() if x[1] == 'work-units']
+    work.reserve_unit('new.kit')   # the least a record has
+    _, _, tok = join(capsys, type_='kitty', agent='kitty-s', run='kitty-s', items=['abc12345'])
+    assert bad() == [] and {u['unit'] for u in work.open_units()} == {'new.kit', 'kitty-s.kit'}
+    repo(desk.wt)
+    board.claim_worktree(tok, desk.wt)
+    work.note(work.row(tok), 'commit', 'abc', next_='go')
+    assert join(capsys, unit=units.prompt('kitty-s.kit').split()[2].rstrip('.'))[0] == 0 and bad() == []   # gone on with: each field a takeover writes
+    work._save({'unit': 'odd.kit', 'claims': {}, 'plase': {}})
+    jsonio.write_state(work.unit_file('cut.kit'), {'unit': 'cut.kit'})
+    assert sorted(x[:16] for x in bad()) == ['drift: key(s) pl', 'missing claims']
+
+
+def test_words_and_messages_the_ended_agent_got_reach_the_next_one(desk, capsys, tmp_path):
+    join(capsys, type_='kitty', agent='kitty-w', run='kitty-w', items=['abc12345'])
+    board.board('msg', from_='coordinator', to='kitty-w', text='Drop item 2, do item 9.')
+    board.board('inbox', agent='kitty-w')   # read by the agent that is cut now
+    capsys.readouterr()
+    assert start.start(task='abc12345') == 0 and 'kitty-w still runs' in capsys.readouterr().out
+    start.start(task='abc12345', takeover=True)   # the coordinator ended it: one call
+    key = key_of(capsys.readouterr().out)
+    _, out, two = join(capsys, unit=key)
+    assert 'TOLD last, newer than the order: coordinator: Drop item 2, do item 9.' in out
+    tx = tmp_path / 'agent-two.jsonl'
+    tx.write_text(json.dumps({'type': 'user', 'message': {'content': units.prompt('kitty-w.kit') + ' Item 9 only in a.py.'}}), encoding='utf-8')
+    util.update_entry(osp.join(board.board_dir(), f'{two}.json'), lambda x: {**x, 'transcript': str(tx)})
+    board.board('msg', from_='coordinator', to='kitty-w', text='And b.py.')   # nobody has read it
+    capsys.readouterr()
+    start.start(task='abc12345', takeover=True)
+    _, out, _ = join(capsys, unit=key_of(capsys.readouterr().out), agent='kitty-v')   # another id: the hook would never give it that one
+    start.start(task='abc12345', takeover=True)
+    assert 'And b.py.' in join(capsys, unit=key_of(capsys.readouterr().out))[1]   # and the one after it
+    assert 'TOLD Item 9 only in a.py.' in out and 'order: coordinator: And b.py.' in out and out.count('Drop item 2') == 1 and 'ORDER' not in out
+
+
+def test_a_new_session_goes_on_by_the_key_alone(desk, capsys, monkeypatch):
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'session-old')
+    _, _, tok = join(capsys, type_='kitty', agent='kitty-q', run='kitty-q', items=['abc12345'])
+    board.claim_worktree(tok, desk.wt)
+    work.note(work.row(tok), 'commit', 'abc1', next_='the second case')
+    start.start(task='abc12345', takeover=True)
+    key = key_of(capsys.readouterr().out)
+    desk.crash()   # the old session's process is gone, days pass, nobody asked or answered
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'session-new')
+    rc, out, two = join(capsys, unit=key, agent='kitty-other')
+    c = work.read('kitty-q.kit')['claims']['work']
+    assert rc == 0 and (c['session'], c['name'], c['pid'], c['state']) == ('session-new', 'kitty-other', 2, 'live')
+    assert desk.wt.lower() in out.lower() and 'DONE (never again) commit abc1' in out and 'NEXT the second case' in out
+    assert work.note(work.row(two), 'tests', 'abc2') == '' and 'not the live claim' in work.note(work.row(tok), 'late')
+    assert join(capsys, unit=key, agent='kitty-late')[0] == 1   # the line pasted a second time: refused, nothing taken
+    assert work.read('kitty-q.kit')['claims']['work']['agent'] == two
 
 
 def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys):

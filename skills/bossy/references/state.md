@@ -25,15 +25,15 @@ state lint`; BAD is a supervise WATCH).
 - `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.py finalize`); build: `waves`.
 
 ## Inventory
-Schema: `<form>[=<glob>] v<n>: <required keys> [+ <allowed keys>]` (another key = drift, BAD); a `<name>:<part>` row =
-another file kind there. Forms: json, dir (one JSON per key, default `*.json`), jsonl (last line checked), text; v0 = no schemaVersion.
+Schema: `<form>[=<glob>] v<n>: <required keys> [+ <allowed keys>]` (another key: BAD); a `<name>:<part>` row =
+another file kind there. Forms: json, dir (default `*.json`), jsonl (last line), text; v0 = no schemaVersion.
 
 | Name | Owner | Schema | Lifecycle |
 |---|---|---|---|
 | `tasks` | `_kit.jsonio.update_tracking`, `devtools.py doc --key`, `pokey.py finalize` | `dir v1: task` | keep |
 | `tracking` | none | `json v0: tasks` | until in `tasks` |
 | `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | until its MR merges |
-| `work-units` | `_kit.work` (`write_safe`) | `dir v1: unit claims last order files tasks area run place now parts findings effects folded restored done` | 14 d |
+| `work-units` | `_kit.work` | `dir v1: unit claims + last hash type kind run area subject items tasks order told heard names files trees place now parts effects folded restored done` | 14 d |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
 | `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
 | `desc-backups` | `_kit.tracker` | `text v0` | newest 10 per task |
