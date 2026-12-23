@@ -65,6 +65,15 @@ def test_context_categories_of_commands_and_paths(kit_env):
                              'mvn -q test', 'grep -n x a.java', 'make thing')] == [uc.KI, uc.KO, uc.KI, uc.KO, uc.BT, uc.CD, uc.OT]
     for c in ('sed -n 1,80p kitlib/bossy/kitbag.py', 'git diff HEAD -- kitlib/crafty/crafty.py', 'cat web-ui/ng-package.json', "grep -rn 'note inject' skills/"):   # a read names scripts, it runs none
         assert cat(c) == uc.CD, c
+    for c in ('cd k; git log -2; git diff -- kitlib/tests/kit_tests.py', 'cd k && git grep -n "a|b" -- kitlib/bossy/kitbag.py | grep -v x; ls'):   # 10% of the self-check output was code (2026-12-23)
+        assert cat(c) != uc.KO, c
+    for c in ('K=D:/k/kitlib/bossy/kitbag.py; python -X utf8 $K lint', 'timeout 60 python3 -X utf8 "D:/my k/kitbag.py" lint; git diff a.py', "cd k; for x in a b; do python -X utf8 kitbag.py flow --impact $x; done"):
+        assert cat(c) == uc.KO, c
+    lint, diff = '- [x] 0 issues\n a.py says so\n', 'diff --git a/a.py b/a.py\nindex 1..2\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n'
+    ci = lambda cmd, tx: uc.context_chain_items(*(p := uc.context_pend('Bash', {'command': cmd}))[:2], p[5], tx)
+    assert ci('python kitbag.py lint; git diff; git grep -n q', lint + diff + 'done\nk/a.py:12:q\n') == [(uc.KO, 'kitbag lint', lint + 'done\n'), (uc.CD, 'shell reads', diff + 'k/a.py:12:q\n')]
+    for c in ('python kitbag.py lint', 'python kitbag.py lint | grep py', 'git diff --stat; python kitbag.py lint'):
+        assert ci(c, 'a.py:12: bad\n') == [(uc.KO, 'kitbag lint', 'a.py:12: bad\n')], c   # a script's own finding stays its output
     assert [uc.context_path_cat(p)[0] for p in ('D:/w/.claude/.state/qa-runs/r/guides/T1.md', 'D:/w/.claude/.state/qa-runs/r/run.json', 'D:/w/.claude/skills/x/SKILL.md', 'D:/w/.kit-worktrees/a-.claude/skills/x/SKILL.md',
                                                 'D:/w/app/AGENTS.md', 'D:/w/app/a.java')] == [uc.TI, uc.KO, uc.KI, uc.CD, uc.PO, uc.CD]
 

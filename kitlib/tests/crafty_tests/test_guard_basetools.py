@@ -120,13 +120,16 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     run = lambda c, mode='bypassPermissions', **ti: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
     for c in ('cat a.py', 'cat a.py && cat b.py', 'head -20 big.txt', 'tail -n 5 big.txt; ls', "sed -n '3,9p;20,30p' big.txt", 'tail -c 600 big.txt', f'python -X utf8 {kit}/kitlib/bossy/kitbag.py cost > o.txt 2>&1; tail -5 o.txt', 'cat big.txt | tail -3',
               'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "grep -h '^d.*' a.py d/x.py", "find d -name '*.py' | head -5",
-              'export CLAUDE_AGENT=kitty-1; cat a.py; ls', 'cd d && export CLAUDE_AGENT=x-2 && cat x.py', 'wc -l a.py b.py; cat a.py', "git grep -n 'a b' -- d; cat a.py", 'git worktree list; git branch --show-current; git merge-base a b; cat a.py'):
+              'export CLAUDE_AGENT=kitty-1; cat a.py; ls', 'cd d && export CLAUDE_AGENT=x-2 && cat x.py', 'wc -l a.py b.py; cat a.py', "git grep -l 'a b' -- d; cat a.py", 'git grep -n x | head -5; ls', 'git grep -n x && ls', 'git worktree list; git branch --show-current; git merge-base a b; cat a.py'):
         assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
     for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000'),
                    ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls'),
                    ('F=big.txt; cat $F', 'cat $F | head -n 200 | head -c 20000'), ('F=big.txt; cat ${F}; ls', 'cat ${F} | head -n 200 | head -c 20000; ls'),
                    ('sed -n 1,3000p a.py big.txt', ' | head -n 200 | head -c 20000')):
         assert run(c)['rewrite'].endswith(end) and 'capped' in run(c)['why'] and 'base-tool' in run(c, 'default'), c   # a prompting mode: the deny
+    gg = "git grep -n 'a b' -- d | cut -c1-90"   # uncapped: 18 of 187 printed 100-700 lines (2026-12-23); its cut says what it hid, so no note
+    cut = run(gg + '; cat a.py')
+    assert cut['rewrite'].startswith(gg + ' | awk ') and cut['rewrite'].endswith("'; cat a.py") and not cut['why'] and run(gg + '; cat a.py', 'default') is None
     assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000'   # a plain read after the diff: one cap
     assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',

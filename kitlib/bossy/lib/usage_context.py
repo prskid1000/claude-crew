@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-245 rows · L248-534 record · L537-638 ledger · L641-859 summaries · L862-1099 context flags ·
-  L1102-1242 waste
+Sections: L24-51 context · L54-273 rows · L276-562 record · L565-666 ledger · L669-887 summaries · L890-1127 context flags ·
+  L1130-1270 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -26,7 +26,7 @@ CTX_CATS = [('ki', 'kit instructions'), ('ko', 'kit script output'), ('cc', 'Cla
             ('bt', 'build + test output'), ('ot', 'other output + web'), ('mo', 'visible output'), ('th', 'thinking'), ('ux', 'unexplained')]
 NC = len(CTX_CATS)
 KI, KO, CC, PO, TI, CD, BT, OT, MO, TH, UX = range(NC)
-CTX_V = 4   # the record's version: an older one is read again from its start
+CTX_V = 5   # the record's version: an older one is read again from its start
 CTX_RATE = {'schema': 1.12, 'text': 1.67, 'result': 1.81, 'diag': 0.71, 'queued': 1.95, 'out': 1.0}   # tokens per bytes / 4, fitted on the exact growth of 29,940 calls (2026-12-23, error 6%)
 _CTX_P = {}
 _CTX_DEF = {'imageTokens': 1600, 'compactMinTokens': 50000, 'compactDrop': 0.5, 'bigResultTokens': 8000, 'logTokens': 4000}
@@ -56,6 +56,7 @@ _KIT_PATH = re.compile(r'(?i)[/-]\.claude(/|$)')
 _HOME_PATH = re.compile(r'(?i)(^~|/(users|home)/[^/]+)/\.claude/')
 _TASK_PATH = re.compile(r'(?i)resume-[\w.-]+\.md$|/briefs?/|/contracts?[\w-]*\.(md|json)$|/lead-notes[\w.-]*\.md$|/guides/[^/]+\.md$|/mandate[\w.-]*\.(md|json)$')
 _KIT_CMD = re.compile(r'\b(bossy|crafty|kitbag|envy|devtools|pokey|phoney|kit_tests|kitbag_\w+|ctx_hook|video_bench)\.py["\']?((?:\s+-X\s+\S+)?(?:\s+[\w-]+){0,2})')
+_KIT_RUN = re.compile(r'''(?:\bpy(?:thon[\d.]*)?(?:\.exe)?["']?(?:\s+-X\s+\S+|\s+-[\d.uBEIs]+)*\s+|(?:^|[\s;&|(])\w+=)(?:"[^"\n]*|'[^'\n]*|[^\s;&|]*)$''')   # what stands before a script that is run (or named in a variable), not read
 _VERB2 = ('board', 'land', 'state', 'note', 'mr', 'track', 'tracker', 'deploy', 'decide', 'wt', 'host')   # verbs whose sub-verb names the output
 _KIT_NAMES = {}
 
@@ -93,14 +94,19 @@ _READ = re.compile(r'(?i)^\s*(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:cat|head|tail|sed\s+-
                    r'(?!.*(?:&&|;|\|\||\n|\|\s*(?:python|py|node)\b))', re.S)   # one read: the scripts it names run nothing
 
 
+def _kit_runs(c):
+    """The kit scripts a command runs; one it only names (git diff <script>, grep x <script>) printed nothing."""
+    return [m for m in _KIT_CMD.finditer(c) if _KIT_RUN.search(c[max(0, m.start() - 300):m.start()])]
+
+
 def context_cmd_cat(c):
     """(category, item) of a shell command's output: the kit scripts it runs, a product build, a read, else other."""
     c = str(c or '')
     read = _READ.search(c)
     if not read and re.search(r'note\s+inject', c):
-        return KI, 'note inject' + (' +' if any('inject' not in m.group(2) for m in _KIT_CMD.finditer(c)) else '')
+        return KI, 'note inject' + (' +' if any('inject' not in m.group(2) for m in _kit_runs(c)) else '')
     vs = []
-    for m in () if read else _KIT_CMD.finditer(c):
+    for m in () if read else _kit_runs(c):
         w = [x for x in m.group(2).split() if not x.startswith('-')]
         vs.append(' '.join([m.group(1)] + ([] if m.group(1) == 'kit_tests' else w[:2] if w and w[0] in _VERB2 else w[:1])))
     if vs:
@@ -157,6 +163,28 @@ def context_tool_cat(name, key):
 def context_sections(txt, name):
     """[(item, text)] of a kit text, one per heading, so a cut can name a section."""
     return [(f"{name} § {m.group(1).strip() if (m := re.match(r'#{1,3} ([^\n(:]{1,40})', p)) else 'top'}", p) for p in re.split(r'(?m)^(?=#{1,3} )', txt) if p.strip()]
+
+
+_CODE_READ = re.compile(r'(?:^|[;&({\n]|\b(?:do|then)\s)\s*(?:git\s+(?:-C\s+\S+\s+|--no-\S+\s+)*(grep|show|diff)|(grep|rg))\s')   # a statement's own first word: after a pipe it filters
+_CODE_LINE = re.compile(r'(?:[0-9a-f]{7,40}:)?[\w./@-]+\.\w+[:-]\d+[:-]')   # a grep hit or its context: <file>:<line>:
+
+
+def _chain_reads(c):
+    """What a call prints next to its kit scripts: 'd' a git diff / show, 'g' a grep, 'dg' both, '' neither."""
+    ws = {m.group(1) or m.group(2) for m in _CODE_READ.finditer(c)} if _kit_runs(c) else set()
+    return ('d' if ws & {'show', 'diff'} else '') + ('g' if ws & {'grep', 'rg'} else '')
+
+
+def context_chain_items(cat, item, reads, txt):
+    """[(category, item, text)] of a shell result: the diff and the numbered grep hits of a chain (reads: _chain_reads) are code reads, the
+    rest stays the script's output; plain text a chain printed is not told apart."""
+    if cat != KO or not reads:
+        return [(cat, item, txt)]
+    out, diff = ([], []), False
+    for ln in txt.splitlines(True):
+        diff = 'd' in reads and ln.startswith('diff --git ') or diff and bool(re.match(r'[-+ @\\\n]|index |(?:new|deleted|old) (?:file )?mode |similarity |rename |Binary ', ln))
+        out[diff or 'g' in reads and bool(_CODE_LINE.match(ln))].append(ln)
+    return [(c, i, ''.join(t)) for c, i, t in ((KO, item, out[0]), (CD, 'shell reads', out[1])) if t]
 
 
 def context_note_items(txt, chained):
@@ -341,7 +369,7 @@ def _mask(s):
 def add_context_result(cx, pend, tok, sig='', err=False):
     """The waste signals of a tool result of tok = bytes / 4 (`w`, `rmax`, `top`); a re-read = the same range with the same result (sig),
     as guard_client counts it: a re-shot screen or a grown file is new content, a failed Read (err) no read (supervise 2026-12-09)."""
-    cat, _, is_log, tool, rk = pend
+    cat, _, is_log, tool, rk = pend[:5]
     is_read = bool(re.match(r'^(Read|NotebookRead)$', tool))
     key = re.sub(r'#L[^#]*$', '', rk) if is_read else rk
     w = cx['w']
@@ -374,7 +402,7 @@ def add_context_result(cx, pend, tok, sig='', err=False):
 
 
 def context_pend(name, inp):
-    """A tool call until its result: [category, item, pastes a log, tool, key]."""
+    """A tool call until its result: [category, item, pastes a log, tool, key, reads beside a kit script]."""
     d = {str(k).lower(): v for k, v in inp.items()} if isinstance(inp, dict) else {'command': inp}
 
     def v(k):
@@ -386,7 +414,7 @@ def context_pend(name, inp):
     key = next((v(k) for k in ('file_path', 'path', 'notebook_path', 'command', 'url', 'skill') if v(k)), '')
     rg = ','.join(v(k) for k in ('offset', 'limit', 'pages')) if re.match(r'^(Read|NotebookRead)$', name) else ''
     cat, item = context_tool_cat(name, key)
-    return [cat, item, int(bool(re.match(r'(?i)^(Bash|PowerShell)$', name)) and pastes_log(key)), name, re.sub(r'[\r\n|]+', ' ', key) + (f'#L{rg}' if re.search(r'[^,]', rg) else '')]
+    return [cat, item, int(bool(re.match(r'(?i)^(Bash|PowerShell)$', name)) and pastes_log(key)), name, re.sub(r'[\r\n|]+', ' ', key) + (f'#L{rg}' if re.search(r'[^,]', rg) else ''), _chain_reads(key) if cat == KO else '']
 
 
 def _step_reply(cx, o, day, led, skip):
@@ -432,7 +460,7 @@ def _step_result(cx, b, day, led):
         cx['kl'] += round(context_tok(tx))
     if img:
         add_context_tok(cx, cat, img / CTX_RATE['result'], day, 'result', f'{item} (image)', led)
-    for i, (c, it, p) in enumerate(context_note_items(tx, item[-1] == '+') if item.startswith('note inject') else [(cat, item, tx)] if tx else []):
+    for i, (c, it, p) in enumerate(context_note_items(tx, item[-1] == '+') if item.startswith('note inject') else context_chain_items(cat, item, ''.join(pd[5:]), tx) if tx else []):
         add_context_tok(cx, c, context_tok(p) + (0 if i else 8), day, 'result', it, led)   # 8: one result's frame
 
 

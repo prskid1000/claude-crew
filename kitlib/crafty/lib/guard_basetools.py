@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-443 base tools · L446-764 small reads · L767-1166 check"""
+Sections: L16-54 edits · L57-443 base tools · L446-766 small reads · L769-1175 check"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -705,7 +705,7 @@ def _kit_call(words, cwd, made):
 
 
 def read_plan(raw, cwd):
-    """[(offset, lines)]: where the call's long reads are cut, [] when it runs as typed; None: not made of the known forms only, so every deny stays."""
+    """[(offset, lines, tail)]: where the call's long reads are cut (tail: a cut that tells itself what it hid), [] when it runs as typed; None: not made of the known forms only, so every deny stays."""
     try:
         cuts, made, shown, moved, seen = [], set(), 0, False, [0]
         _need(len(raw) <= 4000)
@@ -739,6 +739,8 @@ def read_plan(raw, cwd):
             if head == 'git':
                 i = 2 if plain[:1] and plain[0][0] == '-C' else 0
                 _need(len(plain) > i and plain[i][0] in _GIT_READS and all(re.fullmatch(_GIT_READS[plain[i][0]], x) for x, _, _ in plain[i + 1:]) and not any(re.match(r'--(o|e|t)|-O', x) for x, _, _ in plain))
+                if plain[i][0] == 'grep' and not bound and nxt != '&&' and not any(re.fullmatch(r'-[a-zA-Z]*[clL][a-zA-Z]*', x) for x, q, _ in plain[i + 1:] if not q):
+                    cuts.append((end, _int('guard.grepMaxLines') or 60, True))
                 continue
             if head == 'wc':
                 n = len(_paths_of(_opts(plain, r'-[lcwm]+')[1], cwd, made, seen))
@@ -758,7 +760,7 @@ def read_plan(raw, cwd):
                 fits = n is not None and n <= lines
             if not fits and not bound:
                 _need(nxt != '&&')   # its exit code decides what runs next
-                cuts.append((end, lines))
+                cuts.append((end, lines, False))
         return cuts
     except (_Unplain, OSError, ValueError, IndexError):
         return None
@@ -781,7 +783,7 @@ def check_base_tools(a, verb=None):
     plan = read_plan(raw, str(hook.get('cwd') or '') or os.getcwd()) if bash else None   # [] runs as typed, cuts need bypass mode, None: every deny stays
     known, new = plan is not None, {}   # new: changed input fields
     if plan and not bypass:
-        plan = None
+        plan = None if any(not told for _, _, told in plan) else []
 
     def say(cls, what, use, eg):
         if hit['deny']:
@@ -1122,15 +1124,22 @@ def check_base_tools(a, verb=None):
         notes.append(f'kit guard: first {hit["n"]} lines (up to {git_cap_chars()} chars) shown; {hit["more"]}')
     if plan and not hit.get('grp'):   # grp: the whole call is capped already
         base_ = out = re.sub(r'[\s;]+$', '', raw)
-        for at, n in reversed(plan):
-            out = f'{out[:at]} | head -n {n} | head -c {git_cap_chars()}{out[at:]}'
+        for at, n, told in reversed(plan):
+            out = f"{out[:at]} | {_told_cut(n) if told else f'head -n {n} | head -c {git_cap_chars()}'}{out[at:]}"
         hit['cap'] = hit['cap'].replace(base_, out, 1) if hit.get('cap') else out
-        notes.append(f'kit guard: long output capped ({", ".join(str(n) for _, n in plan)} lines, {git_cap_chars()} chars): more: Read / Grep with offset (base-tool read)')
+        if any(not told for _, _, told in plan):
+            notes.append(f'kit guard: long output capped ({", ".join(str(n) for _, n, told in plan if not told)} lines, {git_cap_chars()} chars): more: Read / Grep with offset (base-tool read)')
     if hit.get('cap') or new:
         return {'rewrite': hit.get('cap'), 'set': new, 'why': '\n'.join(notes)}
     if notes:
         return {'note': '\n'.join(notes)}
     return None
+
+
+def _told_cut(n):
+    """A pipe step that prints n lines (up to the char cap) and, only when it hid some, how many and how to see them."""
+    return (f"awk '{{c+=length($0)+1}} NR<={n}&&c<={git_cap_chars()}{{print;k=NR}} END{{if(NR>k)print \"kit guard: \"NR-k\" more lines not shown: "
+            f"a narrower pattern or path, or the same call | sed -n \"k+1\",\"k+{n}\"p\"}}'")
 
 
 def git_cap():

@@ -54,8 +54,9 @@ env 0, `kit-admin.md` "Kind env", 9; retro: the workflow's prompt.
 - Checkpoints carry `-Dir <wt>`; to-do list: `kitbag.py state todo add|done|show <file> <code>` (in
   `<runtime>/work/agents/kitty/`).
 - An adapter change, a new, renamed or removed part: `kit-admin.md` "Parts"; a route fix gets one test case per route.
-- Kit stays generic (org specifics -> `org/`); `main` fast-forward only.
-- Edits: Edit tool first; a scripted edit uses absolute paths, full command names, distinct variable names and keeps line
-  endings (CRLF too); a new file: Write; one git step per call, `git -C <kit> status` after each.
+- Work files: own scripts print the result and all failures, the rest to a named file; others' files: Grep, then a range;
+  never reread your own.
+- Scripted edits: absolute paths, full command names, distinct variable names, CRLF kept; one git step per call,
+  `git -C <kit> status` after each.
 
 **Finish:** the `kitty` JSON (templates.md "Final reports"); learn `-Skill kitty`.
