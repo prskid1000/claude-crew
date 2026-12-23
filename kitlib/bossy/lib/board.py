@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-475 helpers · L478-705 check · L708-785 verbs · L788-899 handoffs"""
+Sections: L18-480 helpers · L483-710 check · L713-790 verbs · L793-904 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -137,9 +137,14 @@ def holder_gone(e, every=None):
 def set_crashed():
     """Mark board rows whose holder processes disappeared (crash/reboot) as left + crashed, returning affected rows; a row marked
     whose transcript moved since works again (2026-12-11: resumed agents ran up to 1.7 h on rows marked crashed)."""
+    from bossy.lib import units
     out, every = [], rows()
     for e in every:
         if holder_gone(e, every):
+            if units.landed(e):   # finished, only its leave is missing: closed, not asked about
+                work.end(e, done=True)
+                _set(e['_file'], status='left', finished=paths.kit_stamp())
+                continue
             _set(e['_file'], status='left', crashed=paths.kit_stamp())
             out.append(e)
         elif e.get('crashed') and e.get('status') == 'left' and not any(e.get(k) for k in ('takenOverBy', 'handoffBrief', 'paused', 'stopped', 'finished')) \
@@ -408,10 +413,10 @@ def _beat(a, d, stale):
         h = proc.holder()
         if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True and (_tx_moved(x) or not x.get('transcript')):
             x.update(h)   # resumed in a new session process: the row follows it (a dead holder had each health mark it crashed again)
-        if a['status']:
-            x['status'] = a['status']
-        elif x.get('status') == 'left' and not x.get('handoffBrief'):
-            x['status'] = 'working'
+        back = x.get('status') == 'left' and not x.get('handoffBrief')
+        if a['status'] or back:
+            x['status'] = a['status'] or 'working'
+        if back:
             for k in ('finished', 'stopped', 'paused', 'closedBy'):   # it works again: an old end mark would hide its next cut
                 x.pop(k, None)
         if x.get('crashed') and x.get('status') != 'left':
@@ -610,7 +615,7 @@ def _leave(a, d, stale):
         if ck:
             util.emit(ck)
             return 1
-    left, cut = {}, bool(a['force'] and not a['session'] and not handoff and not paused and units.is_open(mine))   # forced for a quiet or gone agent: its open unit is cut, not done
+    left, cut = {}, bool(a['force'] and (not a['session'] or _age(mine) >= stale) and not handoff and not paused and units.is_open(mine) and not units.landed(mine))   # forced for a quiet or gone agent: its open unit is cut, not done
 
     def ch(x):
         x['status'], x['beat'], x['crashed'] = 'left', paths.kit_stamp(), paths.kit_stamp() if cut else None   # a leave ends a crash mark: never revived

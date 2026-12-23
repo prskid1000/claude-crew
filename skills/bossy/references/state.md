@@ -32,8 +32,8 @@ another file. Forms: json, dir (default `*.json`), jsonl (last line), text; v0 =
 |---|---|---|---|
 | `tasks` | `_kit.jsonio.update_tracking`, `devtools.py doc --key`, `pokey.py finalize` | `dir v1: task` | keep |
 | `tracking` | none | `json v0: tasks` | until in `tasks` |
-| `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | until its MR merges |
-| `work-units` | `_kit.work` | `dir v1: unit claims + last hash type kind run area subject items tasks order orderAt told heard names files trees place now parts effects folded restored done` | 14 d |
+| `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | until merged |
+| `work-units` | `_kit.work` | `dir v1: unit claims + last from hash type kind run area subject items tasks order orderAt told heard names files trees place now parts effects folded restored done` | 14 d |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
 | `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
 | `desc-backups` | `_kit.tracker` | `text v0` | newest 10 per task |

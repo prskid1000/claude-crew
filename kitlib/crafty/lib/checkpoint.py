@@ -131,7 +131,7 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
         c['notes'] = [n for n in list(c.get('notes') or []) + [f"{kit_stamp('display', at.astimezone())} {re.sub(r'\s+', ' ', notes)}"] if n]
     c['decisions'] = [d.get('id') for d in status.read_json_files(kit_path('decisions')) if d.get('agent') == agent and d.get('status') == 'pending']
     write_state(jf, c)
-    if w := work.note(work.caller(agent=agent, run=run), step, evidence or s.get('head', ''), item, {'worktree': dir} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
+    if w := work.note(work.caller(agent=agent, run=run, dir=dir), step, evidence or s.get('head', ''), item, {'worktree': dir} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
         print(w)
     if gap is not None:   # a handoff at the cap: censored
         cap = float(params.param('budget.stepHours') or 0)

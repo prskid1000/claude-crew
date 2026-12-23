@@ -230,7 +230,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             ag, run, ho = d['agent'], str(d.get('run') or ''), str(d.get('handoff') or '')
             of, dr, hl = (f'run {run} of ' if run else ''), (f' -Run {run}' if run else ''), (f' and its handoff {ho}' if ho else '')
             un = '' if (st := units.state(d)).get('done') else st.get('unit')
-            rl = format_agent(d['type'], f'go on with {run or ag}', f'Work unit {un}. First call: bossy.py board join -Unit {un}; it prints your order, place and next step.') if un else format_agent(d.get('type') or 'kitty', f'resume {run or ag}',
+            rl = f"python -X utf8 {osp.join(paths.KITLIB, 'bossy', 'bossy.py')} start {f'-Run {run}' if run else '-List'}   # its unit {un}: the start reserves the key" if un else format_agent(d.get('type') or 'kitty', f'resume {run or ag}',
                               f"Resume {of}{ag} ({d.get('subject') or ''}): it died with unlanded work ({said}). "
                               f'Read first: python -X utf8 {_dev()} checkpoint -Agent {ag}{dr} -Read{hl}; its kind and next step are there. '
                               f'Continue in its worktree {p} (branch {b}; board check -Worktree claims it), never a second one; land through bossy.py land take.')

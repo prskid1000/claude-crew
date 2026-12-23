@@ -596,6 +596,104 @@ def test_recover_and_a_run_end_leave_an_open_unit_cut_or_working(desk, capsys, k
     assert row['status'] == 'left' and row['crashed'] and not row.get('finished') and not work.read('kitty-r.kit').get('done') and asked() == ['kitty-r']
 
 
+def test_a_finished_unit_of_a_dead_session_is_closed_not_asked_about(desk, capsys):
+    toks = {}
+    for i, name in enumerate(('kitty-one', 'kitty-gone', 'kitty-rec')):
+        toks[name] = join(capsys, type_='kitty', agent=name, run=name, items=[f'abc1235{i}'])[2]
+        work.note_kit(f'{name}.kit', 'LANDED', 'aaa')
+        work.note(work.row(toks[name]), 'done', next_='none')
+    f = osp.join(board.board_dir(), f"{toks['kitty-rec']}.json")
+    util.update_entry(f, lambda x: {**x, 'status': 'left', 'crashed': paths.kit_stamp()})   # as audit recover leaves it
+    util.update_entry(osp.join(board.board_dir(), f"{toks['kitty-gone']}.json"), lambda x: {**x, 'beat': '2026-01-01T00:00:00Z'})
+    board.board('leave', agent='kitty-gone', force=True)
+    assert work.read('kitty-gone.kit')['done']
+    desk.crash()
+    assert asked() == [] and work.read('kitty-one.kit')['done'] and work.row(toks['kitty-one'])['finished']
+
+
+def test_a_cut_inside_the_join_keeps_the_words_of_the_agent_before(desk, capsys, tmp_path, monkeypatch):
+    tok = join(capsys, type_='kitty', agent='kitty-h', run='kitty-h', items=['abc12345'])[2]
+    tx = tmp_path / 'agent-h.jsonl'
+    tx.write_text('\n'.join(json.dumps({'type': 'user', 'timestamp': f'2026-12-24T01:00:0{i}.000Z', 'message': {'content': t}}) for i, t in enumerate(('Build it.', 'NEVER push.'))), encoding='utf-8')
+    util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, 'transcript': str(tx)})
+    real, cuts = units.digest, [1, 1]
+
+    def dies(t):
+        if cuts:
+            cuts.pop()
+            raise KeyboardInterrupt
+        return real(t)
+    monkeypatch.setattr(units, 'digest', dies)
+    for _ in (1, 2):   # cut twice while it reads the old transcript
+        with pytest.raises(KeyboardInterrupt):
+            join(capsys, unit=key_of(units.prompt('kitty-h.kit')))
+    capsys.readouterr()
+    _, out, tok = join(capsys, unit=key_of(units.prompt('kitty-h.kit')))
+    assert 'Build it.' in out and 'NEVER push.' in out and 'from' not in work.read('kitty-h.kit')
+    board.board('leave', session=tok)   # finished: its words are not the next work's
+    out = join(capsys, type_='kitty', agent='kitty-h', run='kitty-h')[1]
+    assert 'Build it.' not in out and not work.read('kitty-h.kit').get('told')
+
+
+def test_messages_stay_while_the_unit_is_open_and_follow_its_agent(desk, capsys):
+    from bossy.lib import supervise_report as sr
+    old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=26)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    tok = join(capsys, type_='kitty', agent='kitty-i', run='kitty-i', items=['abc12345'])[2]
+    for a in ('kitty-i', 'devy-x'):   # devy-x: no open unit names it
+        os.makedirs(osp.dirname(sr.inbox_file(a)), exist_ok=True)
+        with open(sr.inbox_file(a), 'w', encoding='utf-8') as h:
+            h.write(json.dumps({'at': old, 'from': 'coordinator', 'to': a, 'kind': 'note', 'text': 'NEVER touch b.py', 'read': True}) + '\n')
+        board.board('msg', from_='coordinator', to=a, text='and do c.py')
+        board.board('inbox', agent=a)
+    assert 'NEVER touch' not in jsonio.read_text(sr.inbox_file('devy-x'))
+    _, out, two = join(capsys, unit=key_of(units.prompt('kitty-i.kit')), agent='kitty-j')
+    assert 'NEVER touch b.py' in out and 'and do c.py' in out
+    _, _, three = join(capsys, unit=key_of(units.prompt('kitty-i.kit')), agent='kitty-k')
+    assert work.row(tok)['takenOverBy'] == two and sr.msg_target('kitty-i') == 'kitty-k'   # through both takeovers
+    board.board('leave', session=three)
+    assert sr.msg_target('kitty-i') == 'kitty-i'
+
+
+def test_every_beat_form_clears_the_end_mark_and_no_leave_by_another_closes_a_unit(desk, capsys):
+    tok = join(capsys, type_='kitty', agent='kitty-b', run='kitty-b', items=['abc12345'])[2]
+    f = osp.join(board.board_dir(), f'{tok}.json')
+    util.update_entry(f, lambda x: {**x, 'status': 'left', 'finished': paths.kit_stamp()})
+    board.board('beat', session=tok, status='building')
+    assert work.row(tok)['status'] == 'building' and not work.row(tok).get('finished')
+    sweep_after(tok, 3)
+    assert asked() == ['kitty-b']
+    assert board.board('leave', agent='kitty-b') == 0 and not work.read('kitty-b.kit').get('done') and asked() == ['kitty-b']   # anyone tidying up
+    two = join(capsys, type_='kitty', agent='kitty-c', run='kitty-c', items=['abc12346'])[2]
+    util.update_entry(osp.join(board.board_dir(), f'{two}.json'), lambda x: {**x, 'beat': (util.now() - datetime.timedelta(hours=3)).isoformat()})
+    board.board('leave', session=two, force=True)   # the coordinator, by the row's token
+    assert not work.read('kitty-c.kit').get('done') and work.row(two)['crashed'] and asked() == ['kitty-b', 'kitty-c']
+    board.board('beat', session=two)
+    board.board('leave', session=two, force=True)   # its own, right after a beat
+    assert work.read('kitty-c.kit')['done']
+
+
+@pytest.mark.real
+def test_a_verb_finds_its_unit_by_session_then_name_then_worktree(desk, capsys):
+    """12-24: a successor under another id committed with the name of its order: neither the commit nor its checkpoint reached the record."""
+    from crafty.lib import wt
+    repo(desk.wt)
+    old = join(capsys, type_='kitty', agent='kitty-p', run='kitty-p', items=['abc12345'])[2]
+    board.claim_worktree(old, desk.wt)
+    two = join(capsys, unit=key_of(units.prompt('kitty-p.kit')), agent='kitty-n')[2]
+    join(capsys, type_='devy', agent='devy-z', run='run-z')
+    who = lambda **k: work.caller(**k).get('session', '')
+    assert who(session=two, agent='kitty-p') == two and who(agent='kitty-p', run='kitty-p') == two and who(agent='name-of-the-order', dir=desk.wt) == two
+    assert who(session=old, agent='kitty-n', dir=desk.wt) == '' and who(agent='devy-z', dir=desk.wt) == ''   # a replaced agent, one with its own row: never the successor's record
+    checkpoint.checkpoint(agent='kitty-p', run='kitty-p', step='4c', evidence='abc')
+    for i, kw in enumerate(({'agent': 'kitty-p', 'session': two}, {'agent': 'devy-z'})):
+        with open(osp.join(desk.wt, 'a.py'), 'a', encoding='utf-8') as h:
+            h.write(f'{i}\n')
+        capsys.readouterr()
+        assert wt.wt('commit', dir=desk.wt, message=f'fix: line {i}', **kw) == 0
+        assert ('not in the work record' in capsys.readouterr().out) is bool(i)
+    assert [x['part'] for x in work.read('kitty-p.kit')['parts']] == ['4c', 'commit']
+
+
 def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys):
     _, _, tok = join(capsys, type_='kitty', agent='kitty-y', run='kitty-y')
     work.note(work.row(tok), 'commit', 'abc')

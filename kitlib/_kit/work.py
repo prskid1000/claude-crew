@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-94 record · L97-210 claims · L213-309 verbs · L312-330 place"""
+Sections: L20-94 record · L97-211 claims · L214-319 verbs · L322-340 place"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -183,6 +183,7 @@ def join_unit(key, agent, session='', name='', step='', attempt=0):
         new = _claim(c, 'live', agent=agent, name=name, session=session, step=step, attempt=attempt)
         rec['claims'][role] = {**new, 'n': n, 'token': token} if n else new
         if role == 'work':
+            rec.setdefault('from', rec.get('last') or {})   # whose words the taker still has to read (units.take drops it)
             rec['last'] = dict(rec['claims'][role])
         _save(rec)
         return rec, _key(unit, role, rec['claims'][role])
@@ -217,14 +218,23 @@ def row(session):
 
 
 def caller(session='', agent='', run='', dir=''):
-    """The caller's live board row with a unit: by board session, else agent (and run), else the worktree it claims; {} = it works without a record."""
+    """The caller's live board row with a unit: by board session, else agent (and run) or who took its work over, else the worktree it claims; {} = it
+    works without a record. A session or a live name that has its own row never falls through to another agent's."""
     from .log import claim_holds
-    if session:
-        rows = [row(session)]
-    else:
-        rows = [read_state(f) or {} for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json'))]
-    hit = [r for r in rows if r.get('unit') and not r.get('takenOverBy') and (r.get('status') != 'left' or ((agent or session) and r.get('crashed'))) and (session or (agent and r.get('agent') == agent and (not run or r.get('run') == run))
-           or (not agent and dir and any(claim_holds(w, dir) for w in r.get('worktrees') or [])))]
+    mine = lambda r: r.get('unit') and not r.get('takenOverBy') and (r.get('status') != 'left' or r.get('crashed'))
+    if r := row(session):
+        return r if mine(r) else {}
+    rows = [read_state(f) or {} for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json'))]
+    own = [r for r in rows if agent and r.get('agent') == agent and (not run or r.get('run') == run)]
+    hit = [r for r in own if mine(r)]
+    if not hit and any(r.get('status') != 'left' and not r.get('takenOverBy') for r in own):
+        return {}
+    for _ in rows:   # an order may call its agent by the name before it
+        if hit or not own:
+            break
+        own = [r for r in rows if r.get('session') in {o.get('takenOverBy') for o in own} - {None, ''}]
+        hit = [r for r in own if mine(r)]
+    hit = hit or [r for r in rows if dir and r.get('status') != 'left' and mine(r) and any(claim_holds(w, dir) for w in r.get('worktrees') or [])]
     return max(hit, key=lambda r: str(r.get('beat') or ''), default={})
 
 

@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-722 remove
+Sections: L25-81 helpers · L84-127 deps · L130-600 verb · L603-724 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -523,7 +523,9 @@ def _commit(o):
                        'a conflict file whose lines only moved: -Conflicts <file>')
     if why:
         _err('commit refused: ' + why[0] if len(why) == 1 else f'commit refused: {len(why)} needs, all listed:\n' + '\n'.join(f'  - {x}' for x in why))
-    row = work.caller(agent=o.agent, dir=d)
+    row = work.caller(session=o.session, agent=o.agent, dir=d)
+    if not row and (u := work.caller(dir=d)):
+        print(f"WARNING: this commit is not in the work record: {d} is in the unit {u['unit'].split('#')[0]} of {u.get('agent')}; yours: pass -Session <your SESSION>")
     work.note(row, revive=False, doing=f"wt commit -Dir {d}{_again(o, stage, msg)}, HEAD was {_out(git(d, 'rev-parse', '--short', 'HEAD'))}")
     set_commit_env()   # the process exits after the commit
     nh = ''
@@ -718,5 +720,5 @@ def _remove(o):
                 print(f'left {d} in place: {e}')
     for x in _finish(main, br):
         print(x)
-    work.note(work.caller(session=o.session, dir='' if o.session else d), 'worktree removed', d, gone=d)
+    work.note(work.caller(session=o.session, dir=d), 'worktree removed', d, gone=d)
     print(f'removed {d}')

@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-131 transcript · L134-199 take · L202-268 place · L271-322 go on"""
+Sections: L19-145 transcript · L148-242 take · L245-311 place · L314-365 go on"""
 import json, os, re
 import os.path as osp
 
@@ -201,7 +201,7 @@ def take(key, agent, tok, a, old=''):
             was = work.read(unit) or {}
         fields = {'type': a['type'], 'run': a['run'], 'subject': a['subject'], 'area': a['area'], 'items': ','.join(a['items']), 'tasks': util.item_tasks(','.join(a['items'])), 'kind': 'kit'}
         if was.get('done'):   # its id came back for new work: nothing of the finished one stays
-            fields.update(parts=[], now={}, place={}, files={}, told=[], names=[], order='', folded=0)
+            fields.update(parts=[], now={}, place={}, files={}, told=[], names=[], order='', folded=0, last={})
             was = {}
         last = was.get('last') or {}
         if last.get('agent') != tok:
@@ -209,8 +209,8 @@ def take(key, agent, tok, a, old=''):
         else:
             key = unit
     rec, key = work.join_unit(key, agent=tok, session=sid, name=agent)
-    before = was.get('last') or {}
-    if before.get('agent') == tok:   # a second join of the same agent (its context was cut)
+    before = rec['from'] if 'from' in rec else was.get('last') or {}   # from: a join before this one was cut before it had read these words
+    if 'from' not in rec and before.get('agent') == tok:   # a second join of the same agent (its context was cut)
         return rec, key
     dig, tx = digest(_tx_of(before)) if before else {}, own_transcript(*([a['unit']] if a['unit'] else ['-Type ' + a['type'], a['run']]))
     mine = digest(tx).get('order', '').replace(START, '') if tx and own else ''
@@ -233,6 +233,7 @@ def take(key, agent, tok, a, old=''):
         at = osp.normcase(osp.abspath((rec.get('place') or {}).get('worktree') or '.'))
         rec['trees'] = [w for w in work.row(before.get('agent')).get('worktrees') or [] if osp.isdir(w) and osp.normcase(osp.abspath(w)) != at]
         rec['last'] = dict(rec['claims']['work'])
+        rec.pop('from', None)
     _mark_told(agent, rec['heard'].get(agent, ''))
     if before.get('agent'):
         f = osp.join(paths.kit_path('board'), f"{before['agent']}.json")
@@ -322,7 +323,7 @@ def unit_of(b):
 def state(b):
     """{done, unit} of a row whose agent works from its record (done: finished, or another agent went on with it), else its checkpoint, or {}."""
     if rec := unit_of(b):
-        return {'done': bool(rec.get('done')) or (rec.get('last') or {}).get('agent') != b.get('session'), 'unit': rec['unit']}
+        return {'done': bool(rec.get('done')) or (rec.get('last') or {}).get('agent') != b.get('session') or landed(b), 'unit': rec['unit']}
     return util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}
 
 

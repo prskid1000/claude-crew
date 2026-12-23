@@ -1,8 +1,8 @@
 """supervise_report: supervise report helpers (lib/supervise_report.py; crafty/lib/supervise_report.py re-exports it): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-381 board messages · L384-393 inbox · L396-470 supervise out ·
-  L473-578 transcripts · L581-623 doing · L626-696 sweep · L699-1007 status rows
+Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-388 board messages · L391-400 inbox · L403-477 supervise out ·
+  L480-585 transcripts · L588-630 doing · L633-703 sweep · L706-1014 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -292,6 +292,11 @@ def msg_target(to):
     rows = [r for r in _board_rows(2) if r.get('agent')]
     if any(s_(r['agent']) == to and r.get('status') != 'left' for r in rows):
         return to
+    r = max((x for x in rows if s_(x['agent']) == to), key=lambda x: s_(x.get('beat')), default={})
+    for _ in rows:   # its work went on under another id, maybe more than once
+        r = next((x for x in rows if r.get('takenOverBy') and x.get('session') == r['takenOverBy']), r)
+    if r.get('status') not in (None, 'left'):
+        return s_(r['agent'])
     was = sorted([r for r in rows if s_(r['agent']) == to and r.get('run') and r.get('area')], key=lambda r: s_(r.get('beat')))
     if not was:
         return to
@@ -348,7 +353,9 @@ def read_inbox_new(agent, all_=False):
             out.append(f"{at.strftime('%H:%M') if at else '--:--'} from {s_(x.get('from'))}{kd}: {s_(x.get('text'))}{rf}")
         cut = dt.datetime.now() - dt.timedelta(days=1)
         if any(not x.get('read') for x in new):
-            keep = [dict(x, read=True) for x in m if not x.get('read') or ((_dt(x.get('at')) or cut) > cut)]
+            from _kit import work
+            hold = any(agent in (r.get('names') or []) for r in work.open_units(skip_lost=True))   # its next agent is told them at the takeover
+            keep = [dict(x, read=True) for x in m if hold or not x.get('read') or ((_dt(x.get('at')) or cut) > cut)]
             write_atomic(f, '\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in keep) + '\n')
     return out
 
