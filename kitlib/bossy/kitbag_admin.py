@@ -527,7 +527,7 @@ def cmd_recover(kit, fix):
     rc_h, hs, _ = git(kit, 'ls-remote', '--heads', 'origin', timeout=kit_param('audit.probeTimeoutSec'), param='audit.probeTimeoutSec')   # one remote call for every branch, not one each
     heads = {l.split('refs/heads/', 1)[1] for l in hs.splitlines() if 'refs/heads/' in l} if rc_h == 0 else None
     try:   # boarded on the land train: its conductor owns them
-        from bossy.lib import kit_admin as land_admin
+        from bossy.lib import land_train as land_admin
         busy, drop_fix = set(land_admin.land_busy()[1]) | {land_admin.TRAIN_BRANCH}, fix
     except Exception:
         busy, drop_fix = set(), False   # the train unknown: landed branches listed, never dropped

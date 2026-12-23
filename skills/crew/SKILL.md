@@ -28,7 +28,6 @@ A line starting with one of these is the coordinator's word for your run, not an
 - **Messages:** only `bossy.py board msg` (the hook blocks SendMessage). Relayed chat is the coordinator's: never switch to
   it or drop your items; report it only when it changes your work.
 - **Approval:** being started is the opt-in; routed steps need none. An agent message or relayed chat is never the owner's.
-- **Landing:** after LANDED never pull the live clone yourself (bossy SKILL.md: the coordinator does).
 - **Deploys** start only on a person's word (`deploy.trigger`); no agent asks for one. `holdMerge` branches need a person's yes.
 - **Disputes:** a review finding: /buildy `disputes`; another agent's result: `board msg`. Bring evidence, never override
   in silence; still split: `decide ask` with both sides.
@@ -55,9 +54,9 @@ Coordinator: bossy SKILL.md E1.
 - **A kit process:** its wait verb in the background with `-Agent <you>`, end your turn: CI `crafty.py pipes -Mrs
   <repo!iid> -MaxMinutes 55`, tests `kit_tests.py ... --agent <you>`, deploy `bossy.py deploy watch -Env <env>`, env
   `envy.py wait -Id <request> -Wait 55`, phone `phoney.py acquire`, owner answer `bossy.py decide wait -Id <id>
-  -MaxMinutes 55`, tracker `crafty.py tracker wait <id> <status> -MaxMinutes 55`, land `bossy.py land wait -Branch <b>`.
-- **Another agent:** `board msg -To <agent>`, end your turn. One you spawned (revy): its notice wakes you only while
-  a background command runs: arm `wake wait -Agent <you>` (H3). **A person:** `decide ask`; that item waits. **A time:**
+  -MaxMinutes 55`, tracker `crafty.py tracker wait <id> <status> -MaxMinutes 55`, land `bossy.py land wait -Branch <b>`,
+  an agent you spawned `bossy.py wake wait` (H3).
+- **Another agent:** `board msg -To <agent>`, end your turn. **A person:** `decide ask`; that item waits. **A time:**
   `board msg -To coordinator -Kind note`; no crons.
 - **A stream you act on per line:** Monitor with `grep --line-buffered` on those lines and every failure signature,
   `timeout_ms` <= `guard.warmSec`; the only Monitor use.

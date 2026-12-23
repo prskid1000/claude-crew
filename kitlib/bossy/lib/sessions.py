@@ -453,8 +453,8 @@ def step_age_handoff(m, session):
     h = util.fparam('budget.stepHours')
     if h <= 0 or not m.get('joined') or m.get('type') == 'coordinator':
         return None
-    from bossy.lib import kit_admin
-    lw = kit_admin.land_waiting(m.get('agent'), session)
+    from bossy.lib import land_train
+    lw = land_train.land_waiting(m.get('agent'), session)
     if lw is True:   # queued or boarded to land: waiting is no step time
         return None
     ck = util.checkpoint(m.get('agent'), str(m.get('run') or ''))

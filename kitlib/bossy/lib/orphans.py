@@ -7,7 +7,7 @@ only on disk is rescued by the script, no model needed.
 - A pool slot lease with no live holder past the grace (orphan_slot): its work to origin wip/<branch>, a record, then wt release.
 - An origin kit/* branch with commits not on the kit branch, no worktree, no live row, idle idle.graceMinutes: ACT. Its work
   already there under other commits (content_landed): the relaunch is kitbag.py audit recover --fix (drops it), no agent.
-- Skipped: worktrees and branches boarded on the land train, the train worktree while its conductor lives (kit_admin.land_busy).
+- Skipped: worktrees and branches boarded on the land train, the train worktree while its conductor lives (land_train.land_busy).
 - Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only).
 - A record stays ACT until its work is on origin: its local branch on an origin ref not its own or its rescue's, its remote copy
   (a rescue) on the kit branch or another origin branch, or both gone (a remote-only record asks origin: ls-remote), or retired:
@@ -65,8 +65,8 @@ def _full(x):
 
 
 def _train():
-    from bossy.lib import kit_admin
-    return kit_admin.TRAIN_BRANCH
+    from bossy.lib import land_train
+    return land_train.TRAIN_BRANCH
 
 
 def orphan_base(kit):
@@ -148,9 +148,9 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
     base, main_p = orphan_base(kit), _full(kit)
     all_ = list(board) if board is not None else util.read_json_files(paths.kit_path('board'))
     rows = _live_rows(all_, now, grace)
-    from bossy.lib import kit_admin
+    from bossy.lib import land_train
     try:   # boarded on the land train: the conductor owns them, the lander may have left
-        t_dirs, t_brs = kit_admin.land_busy()
+        t_dirs, t_brs = land_train.land_busy()
     except Exception:
         t_dirs, t_brs = set(), set()
     wts, seen = [], set()

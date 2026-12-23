@@ -174,7 +174,7 @@ def release(nums, rt=None):
 
 @contextlib.contextmanager
 def train_hold(rt=None):
-    """The land conductor's turn (kit_admin.train_test): agent runs queue behind it between its kit_tests.py chunks too."""
+    """The land conductor's turn (land_train.train_test): agent runs queue behind it between its kit_tests.py chunks too."""
     rt = rt or root()
     f = osp.join(rt, 'queue', f'{os.getpid()}.json')
     os.makedirs(osp.dirname(f), exist_ok=True)
