@@ -377,6 +377,8 @@ def test_learny_one_judge_one_review_one_landing(wf):
     assert labels(go({'prep': learny_prep(), 'judge': verdicts(rejected=['no'])})) == ['prep', 'judge']
     out = go({'prep': learny_prep(lines=0, queue='', stamped=True, pending=2)})
     assert labels(out) == ['prep'] and out['result']['stamped'] is True
+    out = go({'prep': learny_prep(lines=0, queue='', pending=12, fold=True), 'judge': verdicts(rejected=['no'])})   # a due note fold opens a branch of its own
+    assert labels(out) == ['prep', 'judge'] and 'a note fold is due' in out['calls'][1]['prompt'] and 'go to step 6. Else' not in out['calls'][1]['prompt']
     # a review that never came back, a red ship: nothing counts as shipped, the branch waits for the next run
     out = go({'prep': learny_prep(), 'judge': j, 'review': None})
     assert 'ship' not in labels(out) and 'not reviewed, not landed' in out['result']['rejected'][-1], out

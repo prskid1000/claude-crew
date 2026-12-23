@@ -2,12 +2,12 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-552 learny · L555-734 the issue ledger · L737-940 the run record
+Sections: L21-552 learny · L555-733 the issue ledger · L736-982 the run record
 """
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 
-from _kit import cli, config, jsonio, locks, log, notes, paths, proc
+from _kit import cli, config, jsonio, locks, log, notes, os_, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.fmt import value_text as _s
 from bossy.lib import util
@@ -253,7 +253,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         u_runs = (usage.read_usage_result() or {}).get('runs')
     except Exception:
         u_runs = []
-    new = [x for x in sig if x.get('kind') != 'retired' and (_at(x.get('at')) or MIN) > since] + step_deviations(u_runs, since)   # settled_signals: fixed or on the to-do list, no judge needed
+    new = [x for x in sig if x.get('kind') != 'retired' and (_at(x.get('at')) or MIN) > since] + step_deviations(u_runs, since)
     notes_all = notes.load_all()   # a matched note: `note bump <id>`
     settled = settled_signals(new, sig)
     new = [x for x in new if id(x) not in settled]
@@ -333,7 +333,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     part('Pending notes (note fold, with the next fix branch)', [f"{','.join(p['roles'])}: [{p['id']}] {_cut(p['body'])}" for p in pend])
     part('Single signals', [f"{gid('signal', gkey(g), g['text'], 1, g['at'], i, i + 1, g['w'])}{g['skill']} [{g['kinds']}] {hit(g)}"
                             for i, g in enumerate(single_order(x for x in groups if x['n'] < 2))], SINGLES)   # past the cap: open in the ledger, so in the next digest
-    part('Closed by script (fixed later, or an open kit to-do item alike)', [f"{_s(k)}: {_cut(t)}" for t, k in settled.values()], 5)
+    part('Closed by script (fixed later)', [f"{_s(k)}: {_cut(t)}" for t, k in settled.values()], 5)
     part('Retired lessons seen again (regression candidates)', back, 10)
     part(oc_t, oc, delta=True)
     part('Practice: candidates, probes, drift (no LLM; counts: the Upkeep line "practice")', prac[1] if len(prac) > 1 else [], 5, delta=True)
@@ -617,15 +617,15 @@ def single_order(groups):
 
 
 def close_known(by_id, rows):
-    """New groups no judge needs: a single win (a repeat reopens it), and one its closest lesson covers (that note bumped; the note's
-    3rd hit stays queued: a rule?). -> the count closed"""
+    """New groups no judge needs: a single win (a repeat reopens it), and one its closest lesson covers (that note bumped; a
+    failure, or a note at 3 hits or more, stays queued: the lesson does not hold, a rule or a fix?). -> the count closed"""
     n = 0
     for i, g in by_id.items():
         m = re.match(r'\[([\w.-]+)\]', _s(g.get('lesson')))
         r = rows.get(i)
         if not r or r['status'] != 'open' or r.get('again'):
             continue
-        v = ('applied', f'note {m.group(1)}') if m and notes.bump(m.group(1)) not in (0, 3) else ('reject', 'a single win') if not m and g['n'] < 2 and g['kinds'] == 'win' else None
+        v = ('applied', f'note {m.group(1)}') if m and 0 < notes.bump(m.group(1)) < 3 and 'failure' not in g['kinds'] else ('reject', 'a single win') if not m and g['n'] < 2 and g['kinds'] == 'win' else None
         if v:
             r.update(status='judged', verdict=v[0], ref=v[1], jn=g['n'], judgedAt=_stamp(util.now()))
             n += 1
@@ -680,17 +680,16 @@ def regressions(new, sig):
     return back
 
 
-def settled_signals(new, sig, min_=None):
-    """Signals no judge needs: fixed later (`learn -Fixed <its text> -Ref`), or an open kit to-do item alike -> {id(signal): (text, reference)}."""
-    min_ = util.fparam('similarity.wordOverlap', None, 'group') if min_ is None else min_
-    done = {_s(x.get('text')): (_at(x.get('at')) or MIN, _s(x.get('ref'))) for x in sig if x.get('kind') == 'retired'}
-    todo, out = [(word_set(l), l) for l in open_todos()], {}
+def settled_signals(new, sig):
+    """Signals no judge needs: their exact text fixed later (`learn -Fixed <text> -Ref`; a merge or expiry is no fix) -> {id(signal): (text, reference)}.
+    A group on the to-do list keeps its g-id there (still_closed): alike words alone close nothing."""
+    done = {_s(x.get('text')): (_at(x.get('at')) or MIN, _s(x.get('ref'))) for x in sig if x.get('kind') == 'retired' and not _s(x.get('ref')).startswith(('merged into', 'expired'))}
+    out = {}
     for x in new:
         t = _s(x.get('text'))
         at, ref = done.get(t) or (MIN, '')
-        item = next((l for w, l in todo if overlap(word_set(t), w) >= min_), '')
-        if at > (_at(x.get('at')) or MIN) or item:
-            out[id(x)] = (t, ref or f"to-do {re.sub(r'^[-*] .{3} ', '', item).split(' ')[0]}")
+        if at > (_at(x.get('at')) or MIN):
+            out[id(x)] = (t, ref)
     return out
 
 
@@ -765,14 +764,30 @@ def ship_job(s):
 
 
 def open_run(run):
-    """The newest other run whose commit never boarded, its worktree still there and nothing at work on it (no ship job, 30 min quiet)."""
+    """The newest other run whose branch never landed (not boarded, or the train bounced it), its worktree still there and nothing at work on
+    it: no ship job, an hour quiet, adopted by no other run at work."""
     d = paths.kit_path('retros', create=True)
-    for f in sorted(glob.glob(osp.join(glob.escape(d), '*-state.json')), key=osp.getmtime, reverse=True):
-        s = jsonio.read_json(f) or {}
-        if s.get('run') != run and part_of(s, 'commit') and s.get('now', {}).get('next') != 'none' and osp.isdir(_s(s.get('place', {}).get('worktree'))) \
-                and not ship_job(s) and time.time() - osp.getmtime(f) > 1800:   # param-ok: longer than any step between two writes
-            return s
+    recs = [(jsonio.read_json(f) or {}, time.time() - osp.getmtime(f) <= 3600)   # param-ok: longer than any step between two writes
+            for f in sorted(glob.glob(osp.join(glob.escape(d), '*-state.json')), key=osp.getmtime, reverse=True)]
+    busy = {s.get('run') for s, fresh in recs if fresh or ship_job(s)}
+    taken = {s.get('adopts') for s, _ in recs if s.get('run') in busy and s.get('run') != run}
+    for s, _ in recs:
+        pl, now = s.get('place') or {}, s.get('now') or {}
+        if s.get('run') not in {run} | busy | taken and osp.isdir(_s(pl.get('worktree'))):
+            why = bounced(pl['branch']) if now.get('next') == 'none' else _s(now.get('why'))
+            if why is not None:
+                return dict(s, now=dict(now, why=why))
     return None
+
+
+def bounced(branch):
+    """The train's why when its newest result for a branch is BOUNCED and it is not boarded again; else None."""
+    from bossy.lib import land_train
+    s = land_train.train_state()
+    if branch in {e.get('branch') for e in s.get('boarded') or []}:
+        return None
+    x = next((x for t in reversed(s.get('trains') or []) for x in t.get('branches') or [] if x.get('branch') == branch), {})
+    return f"BOUNCED {_s(x.get('why'))}" if x.get('result') == 'BOUNCED' else None
 
 
 def _head(wt):
@@ -781,33 +796,43 @@ def _head(wt):
 
 def learny_part(run, part, wt, agent, session, items, file):
     """`learny part -Run <run> -Part commit -Dir <wt> -Agent <id> -Session <s> [-Items <to-do codes>]`: the clean HEAD is the run's commit (an
-    adopted run's items join; its record closes). `-Part review -File <json>`: the findings on that commit."""
+    adopted run's items join; its record closes). `-Part work`: the same flags right after `wt new`, so a cut run's edits are found again.
+    `-Part review -File <json>`: {sha, findings} of the recorded commit, no other."""
     s = jsonio.read_json(state_file(run)) if run else None
-    if not s or part not in ('commit', 'review'):
-        print('usage: learny part -Run <run> -Part commit | review (after learny prep -Run <run>)')
+    if not s or part not in ('work', 'commit', 'review'):
+        print('usage: learny part -Run <run> -Part work | commit | review (after learny prep -Run <run>)')
         return 2
     if part == 'review':
         j, c = jsonio.read_json(file), part_of(s, 'commit')
         if not isinstance(j, dict) or not isinstance(j.get('findings'), list) or not c:
             print(f'REFUSED learny part review: {"no commit part" if not c else f"{file} holds no findings list"}')
             return 1
-        sha = c['proof']['key']
+        sha, saw = c['proof']['key'], _s(j.get('sha'))
+        if len(saw) < 7 or not sha.startswith(saw):
+            print(f"REFUSED learny part review: it read {saw[:9] or 'no sha'}, the commit is {sha[:9]}: review that one")
+            return 1
         part_write(run, 'review', sha, len(j['findings']), findings=[{'id': f'f{i + 1}', 'sha': sha, 'state': 'open', **x} for i, x in enumerate(j['findings'])])
         print(f"PART review {sha[:9]}: {len(j['findings'])} finding(s)")
         return 0
     git = lambda *a: _s(proc.run_exe('git', ['-C', wt, *a], timeout=60).out).strip()   # param-ok: hang bound
     sha, br = git('rev-parse', 'HEAD'), git('rev-parse', '--abbrev-ref', 'HEAD')
-    why = ('-Dir, -Agent and -Session are needed' if not (wt and agent and session) else 'no kit/* branch' if not br.startswith('kit/') else 'uncommitted changes: crafty.py wt commit first' if git('status', '--porcelain', '-uno')
+    why = ('-Dir, -Agent and -Session are needed' if not (wt and agent and session) else 'no kit/* branch' if not br.startswith('kit/') else 'a ship job tests this branch: learny ship until it ends' if ship_job(s)
+           else '' if part == 'work' else 'uncommitted changes: crafty.py wt commit first' if git('status', '--porcelain', '-uno')
            else 'nothing ahead of origin/main' if git('rev-list', '--count', 'origin/main..HEAD') in ('', '0') else '')
     if why:
-        print(f'REFUSED learny part commit: {why}')
+        print(f'REFUSED learny part {part}: {why}')
         return 1
+    place = {'worktree': osp.abspath(wt), 'branch': br, 'base': 'origin/main'}
+    if part == 'work':
+        part_write(run, 'work', sha, br, claim={'n': 1, 'agent': agent, 'session': session}, place=place, now={'next': 'commit', 'why': 'cut before its commit'})
+        print(f'PART work {br}')
+        return 0
     old = jsonio.read_json(state_file(s['adopts'])) if s.get('adopts') else None
     owed = list(dict.fromkeys([x.strip() for x in items.split(',') if x.strip()] + s['owed'] + ((old or {}).get('owed') or [])))
-    part_write(run, 'commit', sha, br, owed=owed, claim={'n': 1, 'agent': agent, 'session': session}, place={'worktree': osp.abspath(wt), 'branch': br, 'base': 'origin/main'},
+    part_write(run, 'commit', sha, br, owed=owed, claim={'n': 1, 'agent': agent, 'session': session}, place=place,
                now={'next': 'review', 'why': ''})
     if old:
-        part_write(s['adopts'], now={'next': 'none', 'why': f'went on in {run}'}, owed=[])
+        part_write(s['adopts'], now={'next': 'none', 'why': f'went on in {run}'}, owed=[], place={})
     print(f"PART commit {sha[:9]} {br}: {len(owed)} item(s)")
     return 0
 
@@ -863,15 +888,18 @@ def todo_file(code):
 
 
 def _todo_rows(run, proposed):
-    """Each fix verdict -> the to-do item <run>-p<n> (kept when it exists). -> the lines printed"""
-    out = []
-    for i, e in enumerate(proposed):
-        code, tx = f'{run}-p{i + 1}', e if isinstance(e, dict) else {'proposal': e}
+    """Each fix verdict -> a to-do item <run>-p<n>; the same text again keeps its item, whatever the row order. -> the lines printed"""
+    out, f = [], todo_file(f'{run}-p1')
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    have = {d: c for c, d in re.findall(rf'^- \[.\] ({re.escape(run)}-p[0-9]+) · ([^·\n]*) · ', jsonio.read_text(f) or '', re.M)}
+    for e in proposed:
+        tx = e if isinstance(e, dict) else {'proposal': e}
         ids = ' '.join(dict.fromkeys(re.findall(LEDGER_ID, json.dumps(e)))) or run
-        f = todo_file(code)
-        os.makedirs(osp.dirname(f), exist_ok=True)
-        if f' {code} · ' not in (jsonio.read_text(f) or ''):
-            _todo('add', f, code, re.sub(r'\s*[·\s]\s*', ' ', f"{_s(tx.get('proposal'))}: {_s(tx.get('edit'))}").strip(), ids)
+        desc = re.sub(r'\s*[·\s]\s*', ' ', f"{_s(tx.get('proposal'))}: {_s(tx.get('edit'))}").strip()
+        code = have.get(desc) or f"{run}-p{max([int(c.rsplit('-p', 1)[1]) for c in have.values()] or [0]) + 1}"
+        if desc not in have:
+            _todo('add', f, code, desc, ids)
+            have[desc] = code
         out.append(f"TODO {code} {_cut(tx.get('proposal'), 80)}")
     return out
 
@@ -884,24 +912,37 @@ def learny_ship(run, worker=False):
     if not c:
         print('usage: learny ship -Run <run> (after learny part -Part commit)')
         return 2
+    if not worker and s['now'].get('next') == 'none' and s['now'].get('sha') == c['proof']['key']:   # boarded; the train may have landed it and its worktree gone
+        print(s['now']['why'])
+        return 0
     wt, head = s['place']['worktree'], _head(s['place']['worktree'])
     anc = r and not proc.run_exe('git', ['-C', wt, 'merge-base', '--is-ancestor', r['proof']['key'], 'HEAD'], timeout=60).code   # param-ok: hang bound
     if not anc or c['proof']['key'] != head:
         print(f"REFUSED learny ship: {'HEAD has no review (learny part -Part review)' if not anc else 'HEAD is not the recorded commit: learny part -Part commit'}")
         return 1
     if worker:
-        return _ship_run(run, s, head)
+        try:
+            nxt, why = _ship_run(run, s, head)
+        except Exception as e:   # its output goes nowhere: the record and a message say it
+            nxt, why = 'fix', f'RED ship job crashed: {_cut(repr(e), 300)}'
+        s = part_write(run, 'land' if nxt == 'none' else '', head, why, now={'next': nxt, 'why': why, 'sha': head})
+        if nxt == 'none':
+            _ship_marks(s, head)
+        else:   # its caller may be gone
+            proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'board', 'msg', '-From', s['claim']['agent'], '-To', 'coordinator', '-Kind', 'report',
+                                             '-Text', f"learny {run}: {s['place']['branch']} is not boarded: {_cut(why, 300)}. Its ship step repairs it; ended: the next /learny goes on with it"], timeout=60)   # param-ok: hang bound
+        return 0
     until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - SLICE
     if not ship_job(s) and s['now'].get('sha') != head:
-        pp = proc.spawn_hidden([proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'learny', 'ship', '-Run', run, '-Worker'],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        s = part_write(run, effects=[{'key': 'ship', 'state': 'intent', 'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'at': _stamp(util.now())}], now={'next': 'ship', 'why': ''})
+        part_write(run, now={'next': 'ship', 'why': ''})   # before the start: the job's own result is never overwritten
+        pid = os_.start_detached(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'learny', 'ship', '-Run', run, '-Worker'], breakaway=True)   # outlives its caller
+        s = part_write(run, effects=[{'key': 'ship', 'state': 'intent', 'pid': pid, 'start': proc.pid_start(pid), 'at': _stamp(util.now())}])
     while s['now'].get('sha') != head and ship_job(s) and time.time() < until:
         time.sleep(2)   # poll-ok: a local file, bounded under the cap; param-ok: settle pause
         s = jsonio.read_json(state_file(run)) or s
     if s['now'].get('sha') != head:
         live = ship_job(s)
-        part_write(run, polled=_stamp(util.now()))
+        part_write(run, at=_stamp(util.now()))   # the record stays fresh: no other run adopts it
         print('WAIT learny ship: tests or their queue still running; it boards alone when green' if live else 'RED learny ship: its job ended without a result: run it again')
         return 3 if live else 1
     print(s['now']['why'])
@@ -912,7 +953,7 @@ def learny_ship(run, worker=False):
 
 
 def _ship_run(run, s, sha):
-    """The ship job: kit_tests.py (its pick) on the committed HEAD, land board, then the shipped groups and to-do items marked."""
+    """The ship job: kit_tests.py (its pick) on the committed HEAD, then land board. -> (none | fix, why)"""
     wt, cl, lf = s['place']['worktree'], s['claim'], osp.join(paths.kit_path('retros', create=True), f'{run}-ship.log')
     py = lambda t, *a: proc.run_exe(proc.python_exe(), ['-X', 'utf8', *a], timeout=t, cwd=wt)
     r = py(7200, osp.join(wt, 'kitlib', 'tests', 'kit_tests.py'))   # param-ok: hang bound (test slots queue)
@@ -920,6 +961,8 @@ def _ship_run(run, s, sha):
     if r.code:
         bad = [x for x in tx.splitlines() if re.search(r'\bFAIL|failed|REFUSED|TREE-MOVED', x)] or tx.splitlines()[-3:]
         why = f"RED kit_tests exit {r.code} on {sha[:9]}: {' | '.join(_cut(x, 160) for x in bad[:5])} (log {lf})"
+    elif _head(wt) != sha:
+        why = f'NOT READY HEAD moved from {sha[:9]} during the tests: learny part -Part commit, then learny ship'
     else:
         b = py(900, osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'land', 'board', '-Agent', cl['agent'], '-Session', cl['session'], '-Dir', wt)   # param-ok: hang bound
         tx += (b.out or '') + (b.err or '')
@@ -927,14 +970,13 @@ def _ship_run(run, s, sha):
         nxt, why = ('none', line) if line.startswith('LAND BOARDED') else ('fix', f"NOT READY {line}")
     with open(lf, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(tx)
-    if nxt == 'none':
-        for code in s['owed']:
-            m = re.search(rf'^- \[.\] {re.escape(code)} · .*$', jsonio.read_text(todo_file(code)) or '', re.M)
-            for g in dict.fromkeys(re.findall(LEDGER_ID, m.group(0) if m else '')):
-                ledger_fix(g, sha[:9])
-            _todo('done', todo_file(code), code)
-    s = part_write(run, 'land' if nxt == 'none' else '', sha, why, now={'next': nxt, 'why': why, 'sha': sha}, **({'owed': []} if nxt == 'none' else {}))
-    if nxt == 'fix' and (util.now() - (_at(s.get('polled')) or util.now())).total_seconds() > 2 * util.fparam('guard.fgTimeoutMaxSec'):   # nobody waits any more
-        py(60, osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'board', 'msg', '-From', cl['agent'], '-To', 'coordinator', '-Kind', 'report',   # param-ok: hang bound
-           '-Text', f"learny {run}: {s['place']['branch']} is not boarded: {_cut(why, 300)}. The next /learny goes on with it, or a kitty kind fix")
-    return 0
+    return nxt, why
+
+
+def _ship_marks(s, sha):
+    """A boarded branch: its to-do items done, their groups fixed. `owed` stays in the record: a bounced branch boards again."""
+    for code in s['owed']:
+        m = re.search(rf'^- \[.\] {re.escape(code)} · .*$', jsonio.read_text(todo_file(code)) or '', re.M)
+        for g in dict.fromkeys(re.findall(LEDGER_ID, m.group(0) if m else '')):
+            ledger_fix(g, sha[:9])
+        _todo('done', todo_file(code), code)

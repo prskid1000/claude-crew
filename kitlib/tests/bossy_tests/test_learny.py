@@ -133,19 +133,22 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     row = {'src': 'signal', 'key': 'k', 'sig': 's', 'n': 1}
     learny.ledger_merge([row], learny.util.now())
     learny._todo_rows('learny-5', [{'proposal': 'fix · it', 'edit': f"e [{row['id']}]"}])
-    assert learny._todo_rows('learny-5', [{'proposal': 'x', 'edit': 'y'}]) == ['TODO learny-5-p1 x'] and len(learny.open_todos()) == 1   # a rerun adds none
+    first = {'proposal': 'fix · it', 'edit': f"e [{row['id']}]"}
+    assert learny._todo_rows('learny-5', [{'proposal': 'x', 'edit': 'y'}, first]) == ['TODO learny-5-p2 x', 'TODO learny-5-p1 fix · it'] and len(learny.open_todos()) == 2   # a rerun keeps each row's item, whatever the order
+    learny._todo('done', learny.todo_file('learny-5-p2'), 'learny-5-p2')
+    assert go('part', **dict(kw, part='work'))[0] == 0 and 'no commit part' in go('part', part='review')[1]
     assert go('part', items='learny-5-p1', **kw)[0] == 0 and 'no review' in go('ship')[1]
     fj = tmp_path / 'f.json'
-    fj.write_text('{"findings": [{"file": "f", "severity": "nit", "problem": "p", "fix": "x"}]}', encoding='utf-8')
+    fj.write_text(json.dumps({'sha': 'f' * 9, 'findings': []}), encoding='utf-8')
+    assert 'it read fffffffff' in go('part', part='review', file=str(fj))[1]   # findings on another commit
+    fj.write_text(json.dumps({'sha': sha[:9], 'findings': [{'file': 'f', 'severity': 'nit', 'problem': 'p', 'fix': 'x'}]}), encoding='utf-8')
     assert go('part', part='review', file=str(fj))[0] == 0 and learny.jsonio.read_json(learny.state_file('learny-5'))['findings'][0]['sha'] == sha
     commit('two')
     assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0   # a fix after the review: a new commit part, the review its ancestor
     real, code = learny.proc.run_exe, [1]
     fake = lambda exe, a=(), **k: (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else 'LAND BOARDED #1 b', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
     monkeypatch.setattr(learny.proc, 'run_exe', fake)
-    monkeypatch.setattr(learny.proc, 'spawn_hidden', lambda *a, **k: (learny.run_learny('ship', prep_run='learny-5', worker=True), types.SimpleNamespace(pid=os.getpid()))[1])
-    keep = learny.part_write
-    monkeypatch.setattr(learny, 'part_write', lambda run, *a, **k: (k.pop('now', 0) if k.get('effects') else 0, keep(run, *a, **k))[1])   # the stub job ends before its pid is recorded
+    monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: (learny.run_learny('ship', prep_run='learny-5', worker=True), os.getpid())[1])   # the job ends before its pid is recorded
     rc, tx = go('ship')
     assert rc == 1 and tx.startswith('RED kit_tests exit 1') and 'FAILED test_x' in tx and learny.open_todos()
     f = learny.state_file('learny-5')
@@ -154,11 +157,24 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     assert learny.open_run('learny-6') is None   # written a moment ago: its agent may still be at work
     os.utime(f, (1, 1))
     assert learny.open_run('learny-6')['run'] == 'learny-5' and learny.open_run('learny-5') is None
+    learny.part_write('learny-7', 'prep', 'q', adopts='learny-5')
+    assert learny.open_run('learny-6') is None   # another run at work took it
+    os.remove(learny.state_file('learny-7'))
     code[0] = 0
+    monkeypatch.setattr(learny, '_head', lambda w, n=iter([sha2 := git('rev-parse', 'HEAD'), sha2, 'moved']): next(n))
+    assert 'HEAD moved' in go('ship')[1]   # tested one commit, HEAD is another: never boarded
+    monkeypatch.setattr(learny, '_head', lambda w: sha2)
     rc, tx = go('ship')
     assert rc == 0 and tx.startswith('LAND BOARDED') and not learny.open_todos() and learny.ledger_read()[row['id']]['status'] == 'fixed'
     os.utime(f, (1, 1))
+    from bossy.lib import land_train
+    train = {}
+    monkeypatch.setattr(land_train, 'train_state', lambda fn=None: train)
     assert learny.open_run('learny-6') is None   # boarded: nothing to go on with
+    train['trains'] = [{'branches': [{'branch': 'kit/learny-5', 'result': 'BOUNCED', 'why': 'red x'}]}]
+    assert learny.open_run('learny-6')['now']['why'] == 'BOUNCED red x'
+    monkeypatch.setattr(learny, '_head', lambda w: '')
+    assert go('ship')[0] == 0   # landed, its worktree gone: still boarded, no refusal
 
 
 def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):

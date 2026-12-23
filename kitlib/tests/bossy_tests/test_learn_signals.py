@@ -17,7 +17,7 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, c
     assert [v for v in outcomes.settled_signals(new, sig).values()] == [('land slot lapsed while waiting', 'fixed abc123')]   # fixed later: no judge needed
     td = learn.paths.kit_path('agents', create=True) + '/kitty'
     learn.jsonio.write_atomic(td + '/kit-x.md', '# Kit to-do\n\n- [ ] x-p1 · wt lease crashed on a new branch · g-0000000a\n')
-    assert ('wt lease crashed on a new branch', 'to-do x-p1') in outcomes.settled_signals(new, sig).values()   # an open to-do item alike
+    assert len(outcomes.settled_signals(new, sig)) == 1   # words like an open to-do item's close nothing: its g-id does (still_closed)
     assert outcomes.regressions([s for s in sig if s.get('kind') != 'retired'], sig) == []   # its own pre-fix signal is no regression
     learn.learn(skill='kitty', kind='friction', text='land slot lapsed while waiting again')
     sig = learn._signals(f)
@@ -73,9 +73,9 @@ def test_ledger_groups_judged_fixed_and_reopened(kit_env, monkeypatch):
     assert outcomes.ledger_merge([dict(it[0], at='2026-12-05T11:00:00Z')], later)[a]['status'] == 'fixed'   # a hit from before the fix: no regression
     assert outcomes.ledger_merge(it[:1], later)[a]['again'] == 'fixed abc123'   # hit after its fix: open again
     # closed by script: a single win, a group its lesson covers (the note bumped); a friction stays; the queue lists what hurt first
-    monkeypatch.setattr(learny.notes, 'bump', lambda nid: 5)
+    monkeypatch.setattr(learny.notes, 'bump', lambda nid: {'my-note': 2, 'old-note': 5}[nid])
     g = lambda k, kinds, lesson=None, at='': {'src': 'signal', 'key': k, 'sig': k, 'n': 1, 'kinds': kinds, 'lesson': lesson, 'at': at}
-    new = [g('w1', 'win'), g('l1', 'friction', '[my-note] do x'), g('f1', 'friction', at='2'), g('f2', 'failure', at='3')]
+    new = [g('w1', 'win'), g('l1', 'friction', '[my-note] do x'), g('f1', 'friction', at='2'), g('f2', 'failure', at='3'), g('l2', 'friction', '[old-note] x')]
     rows = outcomes.ledger_merge(new, soon)
-    assert learny.close_known({x['id']: x for x in new}, rows) == 2 and [rows[x['id']].get('ref') for x in new] == ['a single win', 'note my-note', None, None]
-    assert [x['key'] for x in learny.single_order(new)] == ['f2', 'f1', 'l1', 'w1']
+    assert learny.close_known({x['id']: x for x in new}, rows) == 2 and [rows[x['id']].get('ref') for x in new] == ['a single win', 'note my-note', None, None, None]   # hit 5 of a note: the lesson does not hold
+    assert [x['key'] for x in learny.single_order(new)] == ['f2', 'f1', 'l1', 'l2', 'w1']
