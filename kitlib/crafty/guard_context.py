@@ -96,13 +96,13 @@ def secret_paths():
 
 
 PRIVATE = re.compile(r'(?i)(^|[._-])local\.\w+$|\.local\.|^\.env|\.env$|^\.(netrc|npmrc|pypirc|pgpass|my\.cnf|git-credentials)$|^environ$|credential|secret|'
-                     r'\.(pem|key|pfx|p12|jks|keystore)$|^id_[a-z0-9]+$')
+                     r'\.(pem|key|pfx|p12|jks|keystore)$|^id_[a-z0-9]+$|\.env\.|(^|[._-])tokens?\.json$|^\.claude\.json$|mcp[\w.-]*\.json$|^\.htpasswd$|^\.dockercfg$')
 
 
 def private_name(f):
     """A file whose text no rewritten or freed read may print: the secret store's (by name), *.local.*, .env, keys."""
     n = re.split(r'[\\/]', str(f))[-1].rstrip('. ').lower()
-    return bool(PRIVATE.search(n)) or any(n == p.rsplit('/', 1)[-1] for p in secret_paths())
+    return bool(PRIVATE.search(n)) or bool(re.search(r'(?i)[\\/]\.(aws|kube|docker|ssh|gnupg)[\\/]', str(f))) or any(n == p.rsplit('/', 1)[-1] for p in secret_paths())
 
 
 def _scan_range(f, size, frm, upto, cap=0):
@@ -202,7 +202,7 @@ def read_rule(ti, who=''):
         if not ranged and not f.lower().endswith('.json') and byp:   # a JSON's first lines say little: its tree instead
             fit = int(min(max_l or 1e9, _scan_range(f, st.st_size, 1, int(max_l or 2000) + 1, int(cap_b))[2] or 0))
         if fit and byp and ti.get('limit') is None and who:   # no limit: the same start read again and again is counted as below
-            key, again = f'{rf.lower()}@cut{frm}', max(3, int(gc.param('usage.context.rereadWatch') or 3))
+            key, again = f'{rf.lower()}|{int(st.st_mtime)}@cut{frm}', max(3, int(gc.param('usage.context.rereadWatch') or 3))
             byp = len(seen_lines(who, '.whole.txt', key, key)) + 1 < again
         if fit and byp:   # a deny cost a turn and the same Read again (24 h: 97 of them)
             gc.REWRITE['limit'] = fit

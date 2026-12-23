@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-426 base tools · L429-715 small reads · L718-1110 check"""
+Sections: L16-54 edits · L57-426 base tools · L429-735 small reads · L738-1130 check"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -455,7 +455,7 @@ def _tokens(raw):
         v = names.get(m.group(1) or m.group(2))
         _need(v is not None and raw[:m.start()].count("'") % 2 == 0)
         text += raw[i:m.start()] + v
-        back += list(range(i, m.start())) + [m.start()] * len(v)
+        back += list(range(i, m.start())) + [m.start()] * (len(v) - 1) + [m.end() - 1]   # a cut after the value goes after the variable
         i = m.end()
     text, back = ''.join(text) + raw[i:], back + list(range(i, len(raw) + 1))
     out, stages, cur, pos, start, end = [], [], [], 0, None, 0
@@ -483,6 +483,7 @@ def _tokens(raw):
     if cur or stages:
         _need(cur)
         out.append([stages + [cur], start, end, ''])
+    _need(sum(bool(re.match(r'\w+=', s[0][0][0][0])) for s in out) == len(names))   # an assignment _VAR did not record (after &&)
     return out
 
 
@@ -508,6 +509,11 @@ _GREP = r'-[nioEFwcHhlsv]+|-[ABCm]\d+|--color=never'
 _HEAD = r'-\d+|-n\d+|-c\d+|-q|--lines=\d+|--bytes=\d+'
 
 
+def _globs(w):
+    """An unquoted word the shell may expand to file names."""
+    return not w[1] and bool(re.search(r'[*?]', w[0]))
+
+
 def _count(opts, unit='n'):
     """Lines (or bytes: unit c) a head / tail keeps, None when it counts the other unit."""
     n = [int(m.group(1)) for x in opts if (m := re.fullmatch({'n': r'-(?:n ?|-lines=)?(\d+)', 'c': r'-(?:c ?|-bytes=)(\d+)'}[unit], x))]
@@ -517,10 +523,12 @@ def _count(opts, unit='n'):
 def _filter(words):
     """A later pipe stage that only filters its input: no file, no program. True when it also bounds it."""
     leaf, args = words[0][0], words[1:]
+    _need(not any(_globs(w) for w in args))   # expanded, its names would be files to read
     if leaf in ('head', 'tail'):
         opts, rest = _opts(args, _HEAD, 'nc')
         _need(not rest)
         c = _count(opts, 'c')
+        _need(c is None or _count(opts) is None)   # the last one counts
         return c <= git_cap_chars() if c is not None else (_count(opts) or 10) <= git_cap()
     if leaf in ('grep', 'egrep', 'fgrep'):
         _need(len(_opts(args, _GREP, 'ABCm')[1]) == 1)
@@ -538,7 +546,12 @@ def _filter(words):
     return False
 
 
-def _paths_of(words, cwd, made, dirs=False):
+def _shallow(x):
+    """At most two wildcard folders: a deeper glob walks a tree before it answers."""
+    return sum(bool(re.search(r'[*?]', p)) for p in re.split(r'[\\/]', x)) <= 2
+
+
+def _paths_of(words, cwd, made, seen, dirs=False):
     """The existing files (dirs: folders too) the words name, globs of * and ? expanded; none private, by its name or its link's target."""
     import glob
     from crafty.guard_client import private_name
@@ -548,11 +561,12 @@ def _paths_of(words, cwd, made, dirs=False):
         f = drive_path(x)
         f = os.path.abspath(f if is_rooted(f) else os.path.join(cwd, f))
         if re.search(r'[*?]', x):
-            _need(not quoted)
+            _need(not quoted and _shallow(x))
             hits = glob.glob(f, include_hidden=True)
         else:
             hits = [f]
-        _need(0 < len(hits) <= 1000)
+        seen[0] += len(hits)
+        _need(hits and seen[0] <= 3000)   # a call opens or walks 3000 names at most (the hook's 30 s)
         for h in hits:
             _need(not private_name(h) and not private_name(os.path.realpath(h)) and (h in made or os.path.isfile(h) or dirs and os.path.isdir(h)))
         out += hits
@@ -574,27 +588,28 @@ def _span(f, a, b, tail=False):
         return n
 
 
-def _view_size(leaf, args, cwd, made):
+def _view_size(leaf, args, cwd, made, seen):
     """Bytes a cat / head / tail / sed -n prints; None: not known (a file this call writes)."""
     if leaf == 'sed':
         _need(len(args) >= 3 and args[0][0] == '-n' and re.fullmatch(r'\d+(,\d+)?p(; ?\d+(,\d+)?p)*', args[1][0]) and not any(x.startswith('-') for x, _, _ in args[2:]))
-        files = _paths_of(args[2:], cwd, made)
+        files = _paths_of(args[2:], cwd, made, seen)
         rs = [(int(a), int(b or a)) for a, b in re.findall(r'(\d+)(?:,(\d+))?p', args[1][0])]
-        return None if set(files) & made else sum(_span(f, a, b) for f in files for a, b in rs)
+        return None if set(files) & made else sum(_span(files[0], a, b) for a, b in rs) if len(files) == 1 else sum(map(os.path.getsize, files))   # sed counts lines across files
     opts, rest = _opts(args, r'-n' if leaf == 'cat' else _HEAD, '' if leaf == 'cat' else 'nc')
-    files = _paths_of(rest, cwd, made)
+    files = _paths_of(rest, cwd, made, seen)
     kit = os.path.abspath(paths.KIT_DIR).lower() + os.sep
     _need(not any(re.search(r'\.(ipynb|png|jpe?g|gif|webp|bmp|pdf)$', f, re.I) or leaf == 'cat' and f.lower().startswith(kit) and _KIT_RX.search(f) for f in files))
     if leaf == 'cat':
         return None if set(files) & made else sum(map(os.path.getsize, files))
     c, n = _count(opts, 'c'), _count(opts)
+    _need(c is None or n is None)   # the last one counts
     n = 10 if n is None else n
     if c is not None or set(files) & made:
         return (c if c is not None else n * 100) * len(files)
     return sum(_span(f, 1, n, leaf == 'tail') for f in files)
 
 
-def _grep_size(args, cwd, made):
+def _grep_size(args, cwd, made, seen):
     """Bytes of the files a grep opens (0: it prints a line a file at most); a folder: every file under it is walked, none private."""
     from crafty.guard_client import private_name
     import fnmatch
@@ -602,17 +617,17 @@ def _grep_size(args, cwd, made):
     _need(all(re.fullmatch(r'[\w.*?-]+', g) for g in inc))
     opts, rest = _opts([a for a in args if not a[0].startswith('--include=')], _GREP + r'|-[nioEFwcHhlsv]*r[nioEFwcHhlsv]*', 'ABCm')
     deep = any(re.fullmatch(r'-[a-zA-Z]*r[a-zA-Z]*', x) for x in opts)
-    _need(rest and (len(rest) > 1 or deep))
-    files, seen = [], 0
-    for f in _paths_of(rest[1:] or [('.', False, '')], cwd, made, dirs=deep):
+    _need(rest and not _globs(rest[0]) and (len(rest) > 1 or deep))   # an expanded pattern names files
+    files = []
+    for f in _paths_of(rest[1:] or [('.', False, '')], cwd, made, seen, dirs=deep):
         if not os.path.isdir(f):
             files.append(f)
             continue
         for d, subs, names in os.walk(f):
-            seen += len(names) + len(subs)
-            _need(seen <= 3000)
+            seen[0] += len(names) + len(subs)
+            _need(seen[0] <= 3000)
             names = [n for n in names if not inc or any(fnmatch.fnmatch(n, g) for g in inc)]
-            _need(not any(private_name(n) or os.path.islink(os.path.join(d, n)) and private_name(os.path.realpath(os.path.join(d, n))) for n in names))
+            _need(not any(private_name(os.path.join(d, n)) or os.path.islink(os.path.join(d, n)) and private_name(os.path.realpath(os.path.join(d, n))) for n in names))
             files += [os.path.join(d, n) for n in names]
     if len(files) <= 60 and any(re.fullmatch(r'-[a-zA-Z]*[cl][a-zA-Z]*', x) for x in opts):
         return 0
@@ -629,10 +644,12 @@ def _names(leaf, args, cwd):
         for x, quoted, _ in rest or [('.', False, '')]:
             f = drive_path(x)
             f = f if is_rooted(f) else os.path.join(cwd, f)
+            _need(quoted or _shallow(x))
             hits = glob.glob(f) if re.search(r'[*?]', x) and not quoted else []
             n += sum(1 if any('d' in o[0] for o in args if o[0].startswith('-')) or not os.path.isdir(h) else 1 + len(os.listdir(h)) for h in hits)
         return n
     i = next((k for k, a in enumerate(args) if a[0].startswith('-')), len(args))
+    _need(not any(_globs(w) or re.search(r'\s', w[0]) for w in args))   # expanded or with a space: the words below would shift
     _need(re.fullmatch(r'(?: (?:-(?:max|min)depth \d+|-type [fd]|-i?(?:name|path) \S+|-not|-o|-m(?:min|time) [-+]?\d+))*', ''.join(f' {x}' for x, _, _ in args[i:])))
     ws = os.path.join(os.path.normcase(os.path.dirname(os.path.abspath(paths.KIT_DIR))), '')
     home = os.path.normcase(os.path.expanduser('~'))
@@ -646,6 +663,7 @@ def _names(leaf, args, cwd):
 
 def _kit_call(words, cwd, made):
     """python -X utf8 <kit>/kitlib/.../<entry>.py <a verb that reads, notes or checks>, its output maybe in a file (added to made)."""
+    from crafty.guard_client import private_name
     vals = [x for x, _, red in words if not red]
     i = 2 if vals[0] == 'timeout' and len(vals) > 2 and vals[1].isdigit() else 0
     _need(re.fullmatch(r'python3?', vals[i]))
@@ -660,13 +678,14 @@ def _kit_call(words, cwd, made):
         if red == '>':
             _need(k + 1 < len(words) and not re.search(r'[*?]', words[k + 1][0]))
             o = drive_path(words[k + 1][0])
+            _need(not private_name(o))
             made.add(os.path.abspath(o if is_rooted(o) else os.path.join(cwd, o)))
 
 
 def read_plan(raw, cwd):
     """[(offset, lines)]: where the call's long reads are cut, [] when it runs as typed; None: not made of the known forms only, so every deny stays."""
     try:
-        cuts, made, shown, moved = [], set(), 0, False
+        cuts, made, shown, moved, seen = [], set(), 0, False, [0]
         _need(len(raw) <= 4000)
         for stages, _, end, nxt in _tokens(raw):
             head, args = stages[0][0][0], stages[0][1:]
@@ -697,12 +716,13 @@ def read_plan(raw, cwd):
                 _need(len(plain) > i and plain[i][0] in ('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files') and not any(re.match(r'--(o|e|t)|-O', x) for x, _, _ in plain))
                 continue
             if head in ('cat', 'head', 'tail', 'sed'):
-                size = _view_size(head, plain, cwd, made)
+                size = _view_size(head, plain, cwd, made, seen)
                 shown += size or 0
                 fits, lines = size is not None and shown <= git_cap_chars(), git_cap()
             elif head in ('grep', 'egrep', 'fgrep'):
-                size = _grep_size(plain, cwd, made)
-                fits, lines = size is not None and size <= git_cap_chars(), _int('guard.grepMaxLines') or 60
+                size = _grep_size(plain, cwd, made, seen)
+                shown += size or 0
+                fits, lines = size is not None and shown <= git_cap_chars(), _int('guard.grepMaxLines') or 60
             else:
                 _need(head in ('ls', 'find'))
                 n, lines = _names(head, plain, cwd), _int('guard.globMaxHits')
@@ -1060,7 +1080,7 @@ def check_base_tools(a, verb=None):
     if hit['deny']:
         return hit['deny']
     if hit.get('grp') and (seg_n or re.search(r'(^|[;&|\n(]\s*)cd\s', raw)):   # a changing step behind head could die mid-way; a grouped cd would not move the shell
-        hit['cap'], hit['more'] = hit.get('last') or (None, '')
+        hit['cap'], hit['more'], hit['grp'] = *(hit.get('last') or (None, '')), False   # the plan's own cuts still apply
         say('bigdiff', 'a git diff / show before another statement prints in full', 'one diff per call', f'<the diff> | sed -n 1,{git_cap()}p')
     if hit.get('cap'):
         notes.append(f'kit guard: first {hit["n"]} lines (up to {git_cap_chars()} chars) shown; {hit["more"]}')

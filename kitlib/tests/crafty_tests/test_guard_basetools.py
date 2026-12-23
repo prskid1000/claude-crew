@@ -95,16 +95,18 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     monkeypatch.setattr(gb, 'git_cap_chars', lambda: 20000)
     monkeypatch.setattr(gb, 'git_cap', lambda: 200)
     kit = tmp_path.as_posix()   # a kit worktree: the live kit's own scripts have no timeout cap
-    for f, n in (('a.py', 50), ('b.py', 50), ('big.txt', 3000), ('d/x.py', 5), ('s/app.py', 5), ('s/kit.local.json', 5), ('e/.env', 5),
+    for f, n in (('a.py', 50), ('b.py', 50), ('big.txt', 3000), ('d/x.py', 5), ('s/app.py', 5), ('s/kit.local.json', 5), ('e/.env', 5), ('g/.env', 1), ('g/ok.txt', 1), ('c/.aws/config', 1), *((f'many/{i}', 0) for i in range(400)),
                  ('kitlib/bossy/kitbag.py', 1), ('kitlib/bossy/bossy.py', 1), ('kitlib/crafty/crafty.py', 1)):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).write_text('def line_of_text\n' * n, encoding='utf-8')
     run = lambda c, mode='bypassPermissions', **ti: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
     for c in ('cat a.py', 'cat a.py && cat b.py', 'head -20 big.txt', 'tail -n 5 big.txt; ls', "sed -n '3,9p;20,30p' big.txt", 'tail -c 600 big.txt', f'python -X utf8 {kit}/kitlib/bossy/kitbag.py cost > o.txt 2>&1; tail -5 o.txt', 'cat big.txt | tail -3',
-              'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "find d -name '*.py' | head -5"):
+              'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "grep -h '^d.*' a.py d/x.py", "find d -name '*.py' | head -5"):
         assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
     for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000'),
-                   ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls')):
+                   ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls'),
+                   ('F=big.txt; cat $F', 'cat $F | head -n 200 | head -c 20000'), ('F=big.txt; cat ${F}; ls', 'cat ${F} | head -n 200 | head -c 20000; ls'),
+                   ('sed -n 1,3000p a.py big.txt', ' | head -n 200 | head -c 20000')):
         assert run(c)['rewrite'].endswith(end) and 'capped' in run(c)['why'] and 'base-tool' in run(c, 'default'), c   # a prompting mode: the deny
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
             '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',
@@ -124,13 +126,14 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
             'F=a.py; printf -v F e/.en?; head -5 $F', 'cp e/.en? t8.txt; head -5 t8.txt', 'head -5 prod.env', 'head -1 /proc/self/environ', 'cat a.py; nice rm b.py',
             'grep -n zz big.txt a.py; echo "done; rc=$?"', 'ls x && cd s; cat *.json a.py', 'W=d; cat a.py; W=e; cat $W/.env a.py', 'cat \'a.py\' "$(rm b.py)" a.py',
             'cat a.py > e/x; cat a.py', 'cat a.py &\ncat b.py', 'find . -name x -exec cat {} +; cat a.py']   # inputs two reviews walked past a deny list (2026-12-23), then plain ones
-    held += ['cat s/kit.local.json', 'cat s/*', 'grep -rn ^def s', 'grep -rn ^def .', 'cat e/.env', 'grep x s/kit.local.json a.py', 'cat $F', 'cd $D; head -5 targets.local.json', 'cat big.txt && ls', 'cat big.txt || ls',
+    held += ['F=a.py && F=e/.env; head -5 $F', 'F=a.py; ls && F=e/.env; head -5 $F', 'cd g; grep -h .* ok.txt', 'cd g; ls | grep .*', 'head -c 5 -n 5000 big.txt', 'cat big.txt | tail -c 5 -n 5000',
+             "find d -not -name 'a -name' -delete", 'find d -name *.py', 'cat */*/*/x.py', 'cat c/.aws/config', 'grep -rn x c', 'cat s/kit.local.json', 'cat s/*', 'grep -rn ^def s', 'grep -rn ^def .', 'cat e/.env', 'grep x s/kit.local.json a.py', 'cat $F', 'cd $D; head -5 targets.local.json', 'cat big.txt && ls', f'python {kit}/kitlib/bossy/kitbag.py cost > e/.env; cat a.py','cat big.txt || ls',
              'tail -f big.txt', 'find / -name x', 'find d -name x -fprint o', 'grep -f a.py b.py d/x.py', 'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st']
     for c in held:
         assert gb.read_plan(c, tmp_path.as_posix()) is None, c   # outside the known forms: main's denies, none added or lost
     import time
     t0 = time.time()
-    assert gb.read_plan('\n' * 6000 + 'x', '.') is None and gb.read_plan('echo ' + 'a ' * 1900 + '$(x)', '.') is None and time.time() - t0 < 1
+    assert gb.read_plan('\n' * 6000 + 'x', '.') is None and gb.read_plan('echo ' + 'a ' * 1900 + '$(x)', '.') is None and gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and time.time() - t0 < 3   # one count a call
     assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
     for c in ('make x', 'python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st'):

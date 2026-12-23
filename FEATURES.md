@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-45 Guard ·
-  L47-58 Notes, resources, dashboard and adapters · L60-66 Roles · L68-76 Modes · L78-173 Switches ·
-  L175-193 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-46 Guard ·
+  L48-59 Notes, resources, dashboard and adapters · L61-67 Roles · L69-77 Modes · L79-174 Switches ·
+  L176-194 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -37,9 +37,10 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
   notebook, timeout, chain, bigout, bigdiff. Default `on`; lsp and bigdiff default to `warn`; grep and glob are `off` in the
   desktop Code tab, which has no Grep / Glob tool.
   A call made only of known forms (cd, cat / head / tail / `sed -n`, grep, ls, find by name, git reads, kit check verbs) runs
-  when it prints little. In bypass mode a longer one runs capped, a Read over the cap runs with the largest limit, and a kit
-  check gets the capped timeout or the background. Private files (secret store, `*.local.*`, `.env`, keys) and every other
-  call keep their deny; a whole-file cat over the Read cap too (rule file-dumps).
+  when it prints little. In bypass mode a longer one runs capped, a Read over the cap runs with the largest limit (a kit
+  script: its top 40 lines), and a kit check gets the capped timeout or the background. A whole JSON, a first line over the
+  cap and the third whole Read of an unchanged file keep their deny. These forms never open a private file (secret store,
+  `*.local.*`, `.env`, keys, tokens); every other call is judged as before.
 - **Write places** (`guard.layout`): an agent's write into `.runtime` / `.state` outside its named place is noted (`warn`)
   or refused (`block`). `guard.writeRoots` adds folders agents may create files in.
 - **Env flags:** see "Switches outside the settings catalog".
