@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1340 writes (owner 2026-11-18 ·
-  L1343-1396 flags · L1399-1542 shells · L1545-1627 parity + faults · L1630-1649 moved
+Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1361 writes (owner 2026-11-18 ·
+  L1364-1417 flags · L1420-1563 shells · L1566-1648 parity + faults · L1651-1670 moved
 """
 import datetime, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -597,6 +597,18 @@ def write_folder_in(folder, dirs):
     return False
 
 
+def product_tests(f):
+    """The label 'product tests in <agent>/<folder>' of a write in work/agents/<agent>/<folder>, else ''. Kit work stays the kit's: a kitty or revy
+    folder, a file at an agent folder's top, a kit copy or pytest temp in the folder, a folder already gone."""
+    top = paths.kit_path('agents')
+    root = osp.normpath(top).replace('/', '\\') + '\\'
+    ps = [p for p in f[len(root):].split('\\') if p] if f.lower().startswith(root.lower()) else []
+    if len(ps) < 2 or re.match(r'(?i)(kitty|revy)(-|$)', ps[0]) or not osp.isdir(osp.join(top, *ps[:2])):
+        return ''
+    from bossy.lib import release_cleanup
+    return '' if release_cleanup.scratch_trees(osp.join(top, *ps[:2]), 1) else f'product tests in {ps[0]}/{ps[1]}'
+
+
 _META_RX = r'^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)'   # NTFS metadata files
 
 
@@ -629,7 +641,7 @@ def tracer_share(tracer, s1, e1, rows, dirs=()):
     for r in rows:
         out[str(r['n'])] = 0.0
     kd = [r for r in rows if (int(num(r.get('k'))) or re.search(_DB_RX, str(r.get('c') or ''))) and r.get('f')]
-    by_exe = {}
+    by_exe, tests = {}, {}
     for r in rows:
         if not re.search(_DB_RX, str(r.get('c') or '')):
             by_exe.setdefault(write_exe('', str(r.get('c') or '')).lower(), []).append(r)
@@ -637,6 +649,13 @@ def tracer_share(tracer, s1, e1, rows, dirs=()):
         if not (w['t'] > s1 and w['t'] <= e1):
             continue
         gb = num(w['mb']) / 1024
+        f = str(w.get('f') or '')
+        if f not in tests:
+            tests[f] = product_tests(f)
+        if tests[f]:   # one row per folder whoever wrote it, not the kit's
+            out[tests[f]] = out.get(tests[f], 0.0) + gb
+            out['@new'][tests[f]] = 0
+            continue
         hit = next((r for r in kd if write_folder_in(w['f'], list(r['f']))), None) if w.get('f') else None
         if hit:
             out[str(hit['n'])] += gb
@@ -977,6 +996,8 @@ def write_budget_flag(view):
     top = sorted((r for r in list(view.get('rows') or []) + list(view.get('more') or []) if r and r.get('k') and r['n'] not in ('whole machine', 'kit-owned', 'others') and num(r.get('day')) > 0),
                  key=lambda r: -num(r['day']))[:3]
     tops = ', '.join(f"{r['n']}{f' ({r['a']})' if r.get('a') else ''} {_g(r['day'])} GB" for r in top)
+    pt = sum(num(r.get('day')) for r in list(view.get('rows') or []) + list(view.get('more') or []) if r and str(r.get('n')).startswith('product tests in '))
+    tops += f'; not counted: product tests {_g(round(pt, 1))} GB' if pt >= 0.1 else ''
     return {'level': 'ACT', 'kind': 'WRITES', 'who': 'kit today',
             'what': f"WRITE BUDGET: the kit wrote {_g(round(num(td['k']), 1))} GB today (budget writes.kitBudgetGBPerDay {_g(bud)} GB; all writers {_g(round(num(td.get('m')), 1))} GB); top: {tops}",
             'action': 'Find the writer (Disk rows, Writes metric): a full rebuild, clean, reinstall, tree copy or restore loop; stop or fix it (pool slots, incremental builds, linked deps), then tell its owner.'}
