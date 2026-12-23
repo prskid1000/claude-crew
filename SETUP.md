@@ -131,7 +131,7 @@ builds, context handoffs); change them only in a kit worktree.
 |---|---|
 | SessionStart | `bossy.py health`, `practice_capture.py notice`; async: `bossy.py cleanup -IfDue -Quiet`, `bossy.py health -Fetch` |
 | UserPromptSubmit | async `practice_capture.py hook` |
-| PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Grep, WebFetch, Monitor, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
+| PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Grep, WebFetch, Monitor, Agent, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
 | PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
 | Stop, SubagentStop | `bossy.py stop-wait` (a wait with no waker: blocks once; crew SKILL "Waits") |
 

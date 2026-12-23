@@ -93,7 +93,7 @@ def _name(s):
 def plain(v):
     """True when a value under a harmless key can be shown: a flag, number, word, host, path, URL without user info. Unsure: False."""
     v = str(v).strip()
-    if len(v) > 300 or SHAPES.search(v) or _random(v):
+    if len(v) > 300 or SHAPES.search(v) or _random(v) or any(_flagged(a, b) for a, b in zip(v.split(), v.split()[1:])):
         return False
     if re.fullmatch(r'-?\d{1,5}(\.\d{1,3})?\s?(ms|s|m|h|d|kb|mb|gb|%)?', v, re.I):
         return True
@@ -139,8 +139,23 @@ def _items(o, key):
     """(key, item) of a list; the word after a '--password' is its value."""
     last = ''
     for v in o:
-        yield (last if last and isinstance(v, str) else key), v
-        last = v if isinstance(v, str) and re.fullmatch(r'--?[\w-]+', v) and KEY.search(v) else ''
+        yield (isinstance(v, str) and _flagged(last, v) or key), v
+        last = v if isinstance(v, str) else ''
+
+
+def _flagged(last, v):
+    """The key of the word after a flag: the flag when it names a secret, 'password' after a bare -p (a port, path or package is none), else ''."""
+    if re.fullmatch(r'--?[\w-]+', last) and KEY.search(last):
+        return last
+    return 'password' if last == '-p' and not re.fullmatch(r'[\d.:]+|(?:@[\w.-]+|[\w.:-]*)[/\\].*|-.*', v) else ''
+
+
+def _parent(key, val, yaml=True):
+    """The key whose children the next lines hold ('' none): no value, an anchor or tag alone, a { or [ left open."""
+    if not val or yaml and re.fullmatch(r'(?:[&!]\S*\s*)+', val):
+        return key
+    is_open = yaml and sum(map(val.count, '{[')) > sum(map(val.count, '}]'))
+    return ('secret' if KEY.search(val) else key) if is_open else ''
 
 
 def _row_name(o):
@@ -192,8 +207,8 @@ def text_secret(text, leaf):
         m = re.match(r"""^([\s#;*>-]*)(?:export\s+)?["'`]?([A-Za-z_][\w.$ -]{0,60}?)["'`]?\s*[:=]\s*(.*)$""", ln) or leaf.lower().endswith('.properties') and re.match(r'^(\s*)([\w.-]+)\s+(\S.*)$', ln)
         if not m:
             li = re.match(r'^\s*-\s+(.*)$', ln)
-            last, flag = flag, _flag(li.group(1).strip('"\'')) if li else ''
-            if li and last and is_secret(last, li.group(1).strip('"\'')):
+            last, flag = flag, li.group(1).strip('"\'') if li else ''
+            if (last := _flagged(last, flag)) and is_secret(last, flag):
                 return True
             if li and under and is_secret(under[-1][1], li.group(1).strip('"\''), under[-1][1]):
                 return True
@@ -204,8 +219,8 @@ def text_secret(text, leaf):
         name = val if m.group(2).lower() in ('name', 'key') else name
         if val and is_secret(name if m.group(2).lower() == 'value' else m.group(2), val, under[-1][1] if under else ''):
             return True
-        if not val and KEY.search(m.group(2)):
-            under.append((at, m.group(2)))
+        if KEY.search(up := _parent(m.group(2), val, kind == 'yaml')):
+            under.append((at, up))
     return False
 
 
@@ -251,10 +266,6 @@ def _split_value(rest):
     return m.group(1), m.group(2) or '', ''
 
 
-def _flag(v):
-    return v if re.fullmatch(r'--?[\w-]+', v) and KEY.search(v) else ''
-
-
 def _show_lines(text, yaml):
     """KEY=value, ini, properties (yaml False) or YAML lines; a line no rule knows is masked whole."""
     out, quote, more, block, under, name, flag = [], '', False, None, [], {}, ''
@@ -282,7 +293,7 @@ def _show_lines(text, yaml):
             li = re.match(r'^(\s*-\s+)(.*)$', ln) if yaml else None
             val, note, quote = _split_value(li.group(2)) if li else (None, '', '')
             under = [u for u in under if u[0] < at or u[0] == at and li]
-            last, flag = flag, _flag(val or '')
+            last, flag = _flagged(flag, val or ''), val or ''
             out.append(f"{li.group(1)}{show_value(last or (under[-1][1] if under else ''), val) if not quote else MASK}" if li else f'{" " * at}{MASK} (a line of no known form)')
             continue
         pre, key, (val, note, quote) = m.group(1), m.group(2), _split_value(m.group(3) or '')
@@ -297,11 +308,11 @@ def _show_lines(text, yaml):
             name[at] = val
         real = name.get(at, 'secret') if yaml and key.lower() == 'value' else key
         more = not yaml and val.endswith('\\')
-        if yaml and re.fullmatch(r'[|>][+-]?\d*[+-]?', val):
+        if yaml and re.fullmatch(r'(?:[&!]\S*\s+)*[|>][+-]?\d*[+-]?', val):
             block, val = at, 'secret block'
             real = 'secret'
-        elif yaml and (not val or re.fullmatch(r'[&!]\S*', val)):
-            under.append((at, 'secret' if key == 'data' and KIND_SECRET.search(text) else key))
+        elif yaml and (inner := _parent(key, val)):
+            under.append((at, 'secret' if key == 'data' and KIND_SECRET.search(text) else inner))
         shown = MASK if quote or more else show_value(real, val, up)
         note = note and ('  # ' + MASK if shown == MASK else '  ' + _comment(note))   # "was <the old one>"
         out.append(f"{pre}{_key(key)}{': ' if yaml else '='}{shown}{note}".rstrip() if _key(key) != MASK else f'{pre}{MASK}')

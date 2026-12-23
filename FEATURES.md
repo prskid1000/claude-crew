@@ -44,7 +44,7 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
   payload's agent fields alone. Every other agent: the login store is refused; a file with secrets (`.env`, keys,
   credentials; a `*.local.*` or secret-named file whose text holds one, unsure counts) is refused to Edit, Write and
   shell commands, and Read or Grep runs on its masked view; a `*.local.*` without secrets is open. A folder Grep leaves such
-  files out. Free: ls, test, stat, rm, wc, git status / add / rm, a write with `>`, `ssh -i`, a name in a todo, note or
+  files out. Only those two start a kitty or a Claude Code session; `crafty.py local` steps run without the right. Free: ls, test, stat, rm, wc, git status / add / rm, a write with `>`, `ssh -i`, a name in a todo, note or
   message. `crafty.py env show | set` (`-FromStore`, `-FromFile`), `crafty.py diff`: masked. Not covered: a name a program
   computes, a file a script opens itself, a tracked `.env` changed in an earlier call and shown by `git diff`.
 - **Write places** (`guard.layout`): an agent's write into `.runtime` / `.state` outside its named place is noted (`warn`)

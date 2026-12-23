@@ -751,7 +751,7 @@ def _start(client, rest, cfg, tok, model, unsafe, print_, json_, prompt_file, sc
         if over:
             cli.stop(f'OVERFLOW cloud: {full} -> run this step on the cloud (models.local.overflow)', 3)
         cli.stop(f'QUEUED: {full} after {_n(wait)} min -> rerun', 3)
-    env = {**os.environ, **env_map}
+    env = {**os.environ, **env_map, **({'KIT_PRIVATE_READER': '0'} if headless else {})}   # started for any role: no private file (guard_context.private_reader)
     if client in ('desktop', 'code'):
         return _start_app(client, exe, argv, env, cfg)
     try:   # the env goes to the child only: this process keeps its own

@@ -85,7 +85,7 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
     monkeypatch.setattr(lm, 'local_model_served', lambda cfg, tok: {'up': True, 'ids': ['m'], 'error': ''})
     monkeypatch.setattr(lm, 'local_model_ram', lambda *a: {'ok': True})
     monkeypatch.setattr(lm, 'local_model_ctx', lambda *a: 0)
-    waits, learned = [], []
+    waits, learned, envs = [], [], []
     monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: waits.append(k['wait_minutes']) or k['wait_minutes'] == 1)
     monkeypatch.setattr(lm.params, 'add_elapsed', lambda k, s, **kw: learned.append(k))
     monkeypatch.setattr(lm, 'model_mode', lambda: 'mixed')
@@ -93,8 +93,8 @@ def test_local_run_falls_back_to_the_cloud_on_every_failure(kit_env, tmp_path, m
         st('', '', 4)
     monkeypatch.setattr(lm, 'model_mode', lambda: 'local')
     monkeypatch.setattr(lm, 'remove_local_ai', lambda n: None)
-    monkeypatch.setattr(lm.subprocess, 'Popen', lambda *a, **k: type('P', (), {'returncode': 0, 'pid': 1, 'communicate': lambda s, i=None, timeout=None: ('', '')})())
-    assert st('', '', 1) == 0 and waits == [0.5, 1] and learned == ['models.local.queueMinutes', 'models.local.answerSec']   # a capped wait that got a seat, the answer time: learned
+    monkeypatch.setattr(lm.subprocess, 'Popen', lambda *a, **k: envs.append(k['env']) or type('P', (), {'returncode': 0, 'pid': 1, 'communicate': lambda s, i=None, timeout=None: ('', '')})())
+    assert st('', '', 1) == 0 and waits == [0.5, 1] and envs[0]['KIT_PRIVATE_READER'] == '0' and learned == ['models.local.queueMinutes', 'models.local.answerSec']   # any role may start it: no reader; a capped wait that got a seat, the answer time: learned
     monkeypatch.setattr(lm, 'use_local_ai', lambda *a, **k: True)
     assert st('', '', 0) == 0 and learned == ['models.local.queueMinutes', 'models.local.answerSec']   # -WaitMinutes 0 (bench) is never learned
     monkeypatch.setattr(video, 'local_ai_state', real_state)   # one seat pool for every caller (steps, agents, bench): 6 at once on 5 seats

@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-804 private files ·
-  L807-842 full-tests"""
+Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-881 private files ·
+  L884-919 full-tests"""
 import os
 import re
 
@@ -274,6 +274,7 @@ _PRIV_WORDS = re.compile(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|(?<=\s)(?:-(?:Text|
 _PRIV_FLOW = re.compile(r'''\bxargs\b(?:\s+-\S+(?:\s+\d+)?)*\s+(\S+)|-(?:exec|ok)(?:dir)?\s+(\S+)|(?:\$\(|`)\s*(?:find|fd|ls|git\s+ls-files)\b|\bsort\b[^;&|\n]*--fi\S*=-|\b(?:read|mapfile|readarray)\b[^\x00]{0,2000}<\s*<\(\s*(?:find|fd|ls|git\s+ls-files)\b|\|\s*(?:while\b[^;\n]*\bread|parallel)\b|\b(?:gci|get-childitem)\b[^;\n]*\|\s*(?:get-content|gc|cat|type|select-string|sls)\b''', re.I)
 _PRIV_NODES = 20000   # names one check looks at
 _PRIV_SHELL = re.compile(r'''(?i)(?:^|[\s;&|(/\\'"])(?:(?:ba|z|da|k)?sh|eval|cmd|powershell|pwsh|wsl|busybox)(?:\.exe)?(?=\s|$)''')   # ref-ok: shells expand a pattern quoted for them
+_PRIV_CD = r'(?<![\w.-])(?:cd|pushd|chdir|sl|set-location|push-location)(?![\w.-])'   # with re.I
 _PRIV_DOC = re.compile(r'''(?<!<)<<-?\s*(['"]?)(\w+)\1''')
 
 
@@ -370,8 +371,8 @@ def _free_words(st, i, W, text):
         return [W[k + 1] for k, x in enumerate(W[:-1]) if x in ('--cert', '--key', '--cacert', '-E')]   # used, never printed
     elif (leaf == 'docker-compose' or leaf == 'docker' and W[1:2] == ['compose']) and set(W) & {'up', 'down', 'ps', 'build', 'pull', 'restart', 'stop', 'start', 'logs'} and not set(W) & {'config', 'convert', 'run', 'exec'}:
         return [W[k + 1] for k, x in enumerate(W[:-1]) if x == '--env-file'] + [x for x in W if x[:11] == '--env-file=']
-    elif leaf == 'node' and (m := re.match(r'node\0((?:--env-file(?:-if-exists)?[=\0][^\0]+\0)+)(?!-|/(?:dev|proc)/)[^\0]', '\0'.join(W))):
-        return m.group(1).split('\0')[:-1]   # a script file: it loads them itself
+    elif leaf == 'node' and (m := re.match(r'node\0((?:--env-file(?:-if-exists)?[=\0][^\0]+\0)+)(?!-|/(?:dev|proc)/)[^\0]', '\0'.join(_words(re.sub(r'\d*<\s*[^\s<]+', ' ', st[i]))))):
+        return m.group(1).split('\0')[:-1]   # a script file (never one on stdin): it loads them itself
     elif leaf == 'git':
         k = 3 if W[1:2] == ['-C'] else 1
         out = [x for x in W[k:] if re.match(r':(?:[!^]|\(exclude\))', x)]   # left out by git, not read
@@ -628,12 +629,12 @@ def _private_in(text, cwd, stores, left, mixed, most):
         p = p.split('$')[0].rpartition('/')[0] if '$' in p else p
         if len(bases) < 16 and p not in ('', '.', '/', '\\', './') and not host(p):   # a lone \\ is no drive root
             for b in bases[:]:
-                for d in ((_expand(full(p, b), left, False) or [])[:16] if pat and re.search(r'\bcd\b|\bpushd\b', text) else [full(p, b)]):
+                for d in ((_expand(full(p, b), left, False) or [])[:16] if pat and re.search(_PRIV_CD, text, re.I) else [full(p, b)]):
                     if os.path.isdir(d) and (d := os.path.abspath(d)) not in bases:
                         bases.append(d)
-    if (m := re.match(r'''\s*cd\s+("[^"$`]+"|[^\s;&|"'$`]+)\s*(?:&&|;|\n)''', text)) and len(re.findall(r'\b(?:cd|pushd|popd)\b', text)) == 1 and '..' not in text[m.end():] and os.path.isdir(d := full(m.group(1).strip('"'), cwd)):
+    if (m := re.match(r'''\s*cd\s+("[^"$`]+"|[^\s;&|"'$`]+)\s*(?:&&|;|\n)''', text)) and len(re.findall(_PRIV_CD + r'|\bpopd\b|\bpop-location\b', text, re.I)) == 1 and '..' not in text[m.end():] and os.path.isdir(d := full(m.group(1).strip('"'), cwd)):
         bases = [os.path.abspath(d)] + [b for b in bases if b not in (cwd, os.path.abspath(d))]   # a leading cd to a folder that is here: the session's own folder is left
-    lost = re.search(r'''(?:\b(?:cd|pushd|chdir|set-location|push-location)|\s-C|--directory)[\s=]+["']?(?:[^\s;&|"']*[$`%]|-(?=[\s;&|]|$))''', text, re.I) or not cwd or len(bases) >= 16   # the folder is not known: a private name is enough
+    lost = re.search(r'''(?:\b(?:cd|pushd|chdir|sl|set-location|push-location)|\s-C|--directory|--chdir)[\s=]+["']?(?:[^\s;&|"']*[$`%]|-(?=[\s;&|]|$))''', text, re.I) or not cwd or len(bases) >= 16   # the folder is not known: a private name is enough
 
     def real(f):
         try:
@@ -697,22 +698,46 @@ def _private_in(text, cwd, stores, left, mixed, most):
             ls = m.group(0).lower().startswith(('ls', 'g')) and not m.group(0).startswith('git')
             if hit := _tree_private(folders(re.split(r'\s-(?:exec|ok|i?name|type)', m.group(0))[0]), names, stores, left, not ls or bool(re.search(r'\s-(\w*R|r)', m.group(0))), not ls or bool(re.search(r'(?i)\s-(\w*a|force)', m.group(0)))):
                 return hit
+    at, odd = _cd_folders(text, cwd or os.getcwd(), bases[0], full, left)
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
-        if hit := _git_grep(s if isinstance(s, str) else ''.join(s), bases if re.search(r'\b(?:cd|pushd)\b|--git-dir|--work-tree|GIT_', text) else bases[:1], full, stores):
+        if hit := _git_grep(s if isinstance(s, str) else ''.join(s), at, full, stores, odd or not cwd):
             return hit
     return ''
 
 
 _GG_FLAGS = re.compile(r'-[iwEFPGnhHclLoqWp]+|-[ABCm]?\d+|--(?:ignore-case|word-regexp|extended-regexp|basic-regexp|perl-regexp|fixed-strings|line-number|column|count|files-with-matches|name-only|only-matching|heading|break|cached|full-name|show-function|function-context|text|quiet|(?:no-)?color(?:=\w+)?|(?:max-depth|max-count|context|after-context|before-context|threads)=\d+)')
+_PRIV_SLOW = 'a private file (git did not answer in time: name a folder)'
 _GG_KIND = re.compile(r'--(?:ignore-case|word-regexp|extended-regexp|basic-regexp|perl-regexp|fixed-strings)')
 
 
-def _git_grep(text, bases, full, stores):
+def _cd_folders(text, cwd, first, full, left):
+    """(the folders a command of the text may run in: its own and each one a cd, --chdir or git folder names; True when one is not known
+    here). first: where the text's git runs when a leading cd left cwd."""
+    out, lost = [first], False
+    for m in re.finditer(rf"""(?:{_PRIV_CD}|--chdir|--git-dir|--work-tree|\bGIT_(?:DIR|WORK_TREE))((?:[ \t]+-(?:[A-Za-z]\w*|-))*)(?:[ \t]*=[ \t]*|[ \t]+|(?=[;&|)\n]|$))("[^"]*"|'[^']*'|[^\s;&|()"']*)""", text, re.I):
+        to = m.group(2).strip('"\'') or '~'
+        if to == '-':
+            continue   # back to one of these
+        if re.search(r'[$`%]', to) or len(out) > 32:
+            lost = True
+            continue
+        there = os.path.abspath(full(to, cwd)) == first
+        for b in out[:]:
+            for d in _expand(full(to, b), left, False) or [] if re.search(r'[*?]', to) else [full(to, b)]:
+                d = os.path.abspath(os.path.dirname(d) if os.path.basename(d) == '.git' else d)
+                there = there or os.path.isdir(d)
+                if d not in out and os.path.isdir(d):
+                    out.append(d)
+        lost = lost or not there and bool(re.search(r'(?i)\b(?:clone|worktree|wt|mkdir|mv|cp|ln|tar|unzip|new-item|move-item|copy-item)\b', text[:m.start()]))   # this call makes it
+    return out, lost
+
+
+def _git_grep(text, bases, full, stores, lost=False):
     """The tracked private file a git grep of the text would print a line of: git itself is asked; an option or commit it does not know counts as a match."""
     from crafty.lib.guard_basetools import split_shell_statements
     git = _g('_git')
     for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b.*\sgrep\b', x, re.S)):
-        W = _words(st)
+        W = _words(_no_targets(st))
         if 'grep' not in W or not any(re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w) for w in W[:W.index('grep')]):
             continue
         k = W.index('grep')
@@ -739,11 +764,14 @@ def _git_grep(text, bases, full, stores):
         odd = odd or not pats or any(re.search(r'\$[\w{(]|`', p) for p in pats)
         if 'xargs' in W[:k] or any(re.search(r'[$`]', x) for x in ops):
             return 'a private file an old commit may hold (name the commits)'
-        revs = [x for x in ops if re.fullmatch(r'[^:*?\s][^*?\s]*', x) and not os.path.exists(full(x, bases[0]))]
-        spec = [] if any('$' in x for x in spec) else spec + [x for x in ops if x not in revs]
+        given, at = spec, [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
+        if (lost or any(re.search(r'[$`]', c) for c in at)) and not (given and all(_PRIV_CODE_GLOB.search(x) for x in given)):
+            return 'a private file in a folder not known here (name the folder)'
         for b in bases:
-            for c in (W[i + 1] for i, x in enumerate(W[:k]) if x == '-C'):
+            for c in at:
                 b = full(c, b)
+            revs = ops if end < len(W) else [x for x in ops if re.fullmatch(r'[^:*?\s][^*?\s]*', x) and not os.path.exists(full(x, b))]   # looked up where git runs
+            spec = [] if any('$' in x for x in given) else given + [x for x in ops if x not in revs]
             if loose := [x for x in W[k + 1:end] if re.match(r'--(?:no-in|unt)', x)]:   # files git does not track
                 every = any(x[:7] == '--no-in' for x in loose) or any(x[:7] == '--no-ex' for x in W[k + 1:end])
                 if hit := _tree_private([b], [], stores, [_PRIV_NODES], skip=None if every else _ignored):
@@ -751,15 +779,61 @@ def _git_grep(text, bases, full, stores):
             query = ['grep', '-l', '-z', '--full-name', *flags, *(y for p in pats for y in ('-e', p))]
             if revs:   # an old commit may hold one that is gone here
                 got = git('-C', b, *(['grep', '-l', '-z', '--full-name', '-e', ''] if odd else query), *revs, '--', *spec)
-                if hit := next((f for f in (got.out or '').split('\0') if f and _private_leaf(f.rsplit(':', 1)[-1], stores)), ''):
-                    return hit
+                if got.code < 0:
+                    return _PRIV_SLOW
+                hits = [f for f in (got.out or '').split('\0') if f and _private_leaf(f.rsplit(':', 1)[-1], stores)]
+                for n, f in enumerate(hits):
+                    leaf = private_files.leaf_of(f)
+                    if n > 20 or leaf.lower() in stores or private_files.by_name(f.rsplit(':', 1)[-1]) != 'text' or (old := git('-C', b, 'show', f)).code or private_files.text_secret(old.out or '', leaf):
+                        return f
                 continue
             got = git('-C', b, 'ls-files', '-z', '--full-name', '--', *spec)
+            if got.code < 0:
+                return _PRIV_SLOW
             held = [f for f in (got.out or '').split('\0') if f and _private_leaf(f, stores)] if not got.code else []
             top = git('-C', b, 'rev-parse', '--show-toplevel').out.strip() if held else ''
             held = [f for f in held if _holds(os.path.join(top, f), stores) or not os.path.exists(os.path.join(top, f))]
             if held and (odd or git('-C', top, *query, '--', *held[:200]).code != 1 or len(held) > 200):   # 1: no match; an error counts as one
                 return f'{top}/{held[0]}'
+    return ''
+
+
+_CL_WRAP = set('env command exec nohup time timeout sudo start winpty setsid nice stdbuf xargs cmd call start-process saps invoke-expression iex npx bunx pnpx pnpm yarn npm bun dlx x node '
+               'do then else elif if while until bash sh zsh powershell pwsh & ! { ( --'.split())   # may stand before the program they run; ref-ok: typed commands' shells
+_CL_FREE = re.compile(r'(?i)(?:--version|-v|--help|-h|(?:mcp|plugin) list|auth status)(?:\s|$)')
+_CL_CODE = re.compile(r"""(?i)\b(?:run|popen|call|check_\w+|system|spawn\w*|exec\w*)\(\s*\[?\s*["'](?:[^"'\s]*[\\/])?claude(?:\.exe|\.cmd)?(?:["']\s*,\s*\[?\s*["']|\s+|["'])(?!--(?:version|help))""")
+_CL_KIT = re.compile(r"""(?i)crafty\.py["']?\s+local\b(?=[^;&|\n]*\s(?:claude|desktop|code)\b)(?![^;&|\n]*\s-print\b)(?![^;&|\n]*\s-prompt_?file\s(?![^;&|\n]*\s--))[^;&|\n]*""")
+
+
+def _claude_start(text):
+    """The Claude Code start a command holds, '' for none: a new main session is a private_reader. crafty.py local with -PromptFile and no client
+    flags of its own passes: the kit starts that one without the right (KIT_PRIVATE_READER=0)."""
+    from crafty.lib.guard_basetools import split_shell_statements
+    if not re.search(r'(?i)claude|crafty\.py', text) and not re.search(r'\$\{?\w', text):
+        return ''
+    text = _docs(text.replace('\r\n', '\n'), _written)
+    if m := _CL_KIT.search(re.sub(r"""["']""", '', text)) or re.search(r'\b(?:python3?|node|py)\b', text) and _CL_CODE.search(text):
+        return m.group(0)[:80]
+    todo = [(re.sub(r"""["']?(?:\$\(|`)\s*(?:which|where|type\s+-p|command\s+-v)\s+claude\s*[)`]["']?""", 'claude', t), 0) for t in _with_vars(text)]
+    while todo:
+        t, deep = todo.pop()
+        if deep < 3:   # what a shell or a substitution runs
+            inner = [m.group(1) or m.group(2) for m in re.finditer(r'\$\(([^()]*)\)|`([^`]*)`', t)]
+            if _PRIV_SHELL.search(t) or re.search(r'(?i)\b(?:iex|invoke-expression)\b', t):
+                inner += [(_words(m.group(0)) or [''])[0] for m in re.finditer(_g('QUOTED_RX'), t)]
+            todo += [(x, deep + 1) for x in inner if re.search('(?i)claude', x) and x != t]
+        for x in (x for st in split_shell_statements(t, 'Bash') for x in st if re.search('(?i)claude', x)):
+            W = _words(x.lstrip('({! '))
+            for j, w in enumerate(W if not re.match(r'(?i)command\s+-v', ' '.join(W)) else ()):   # asks where it is
+                leaf = re.sub(r'(?i)\.(?:exe|cmd|bat|ps1)$', '', re.split(r'[\\/]', w.rstrip(')}'))[-1]).lower()
+                if leaf == 'claude' or re.search(r'(?i)(?:^|[\\/@=])(?:@?anthropic-ai[\\/])?claude-code(?:@[\w.^~-]+)?(?:$|[\\/])', w):
+                    if W[j - 1:j] in (['-p'], ['--package']) or w[:10] == '--package=':
+                        continue   # npx -p <package> <program>
+                    if not _CL_FREE.match(' '.join(W[j + 1:])):
+                        return ' '.join(W[j:j + 4])[:80]
+                    break
+                if not (leaf in _CL_WRAP or w[:1] == '-' or re.fullmatch(r'(?i)\w+=.*|\d+(?:\.\d+)?[smhd]?|/[a-z]', w, re.S) or j and W[j - 1][:1] == '-'):
+                    break
     return ''
 
 
@@ -782,6 +856,9 @@ def private_command(raw, cwd=''):
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:
             sec_cmd = rx.sub(rep, sec_cmd)
+    if start := _claude_start(sec_cmd):
+        return (f'kit guard: `{start}` starts a new Claude Code session, which would read every private file: only the coordinator and kitty start one (rule '
+                'private-file). Need an agent or a kitty: bossy.py board msg -To coordinator. Free: claude --version, --help, mcp list')
     sp = secret_paths()
     leaves = '|'.join(re.escape(re.split(r'[\\/]', p.rstrip('\\/'))[-1]) for p in sp)
     if not leaves:
@@ -794,7 +871,7 @@ def private_command(raw, cwd=''):
             return private_why(', '.join(sp), 'store')
     if re.search(r'\benv\s+set\b', raw) and ' kit-env ' in sec_cmd:   # the file it writes may not be there yet
         rest = re.sub(r' kit-env [^;&|\n]*', ' ', sec_cmd)
-        if _PRIV_TREE.search(rest) or _PRIV_GITSHOW.search(rest) or any(pat or private_files.by_name(p) for t in _with_vars(rest) for p, pat in _pieces(_open_text(t, False), True)):
+        if _PRIV_TREE.search(rest) or _PRIV_GITSHOW.search(rest) or any(pat and not (_PRIV_CODE_GLOB.search(p) and not private_files.leaf_of(p).startswith('.')) or private_files.by_name(p) for t in _with_vars(rest) for p, pat in _pieces(_open_text(t, False), True)):
             return private_why('the file env set writes in this call')
     if hit := private_read(sec_cmd, cwd or os.getcwd()):
         return private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')

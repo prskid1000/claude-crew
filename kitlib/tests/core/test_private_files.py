@@ -2,6 +2,7 @@
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area private-files. Exit codes: pytest's."""
 import io
 import json
+import os
 
 import pytest
 
@@ -57,8 +58,12 @@ def test_views_show_keys_and_plain_values_only():
     assert [x['Value'] for x in j['Settings']] == [pf.MASK, '80'] and j['auth']['password']['a'] == pf.MASK and j['on'] is True
     for text, leaf in (('DB_PW=hunter\nWIFI_PSK=hunter\nSEED=hunter\nAUTH_CODE=hunter\nMNEMONIC="witch hunter"\nDB_CREDS=hunter\nA_TOKEN=x1Yz # was hunter\n', '.env'), ('[passwords]\ndb = "hunter"\n', 'secrets.toml'), ('- name: API_TOKEN\n  value: hunter\n', ''),
                        ('passwords:\n  db: hunter\n', ''), ('items:\n  - kind: Secret\n    data:\n      db: hunter\n', 'x.yml'), ('{"args": ["--password", "hunter"]}', 'credentials.json'), ('tokens:  # per env\n  db: hunter\n', ''), ('tokens: &p\n  db: hunter\n', 'secrets.yml'), ('[tokens] # x\ndb = "hunter"\n', 'secrets.toml'), ('[secrets/prod]\ndb = hunter\n', 'secrets.ini'),
-                       ('args:\n  - --api-token\n  - hunter\n', 'x.yml'), ('DBPW=hunter\n# old psk hunter\n', '.env'), ('dbPw: hunter\njwtKey: hunter\n', 'x.yml'), ('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa')):
-        assert 'hunter' not in pf.view(text, leaf), leaf
+                       ('args:\n  - --api-token\n  - hunter\n', 'x.yml'), ('DBPW=hunter\n# old psk hunter\n', '.env'), ('dbPw: hunter\njwtKey: hunter\n', 'x.yml'), ('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa'),
+                       ('OPTS=--password hunter\nB=mysql -u root -p hunter\n', '.env'), ('args:\n  - --password hunter\n  - -p\n  - hunter\n', 'x.yml'), ('{"a": "x --password hunter", "args": ["-p", "hunter"]}', 'credentials.json'),   # a word after a flag
+                       ('password: &p |\n  user: hunter\n', 'x.yml'), ('tokens: !t &p\n  db: hunter\n', 'x.yml'), ('tokens: {\n  db: hunter\n}\n', 'x.yml'), ('a: { tokens: {\n    db: hunter }}\n', 'x.yml')):
+        assert 'hunter' not in pf.view(text, leaf), text
+    assert pf.view('OPTS=--port 80 -p 8080\n', '.env') == 'OPTS=--port 80 -p 8080' and '"D:/x"' in pf.view('{"args": ["-p", "D:/x"]}', 'credentials.json') and pf.view('a: {\n  b: ok\n', 'x.yml').endswith('b: ok')
+    assert [pf._parent('a', v) for v in ('', '&p', '{', '{ tokens: {', '{b: 1}', 'x')] == ['a', 'a', 'a', 'secret', '', '']
 
 
 @pytest.mark.parametrize('name, text, want', [
@@ -67,7 +72,7 @@ def test_views_show_keys_and_plain_values_only():
     ('settings.local.json', '{"permissions": {"allow": ["Bash(export PGPASSWORD=hunter22 psql)"]}}', 'values'), ('kit.local.json', '{"a": {"password": "hunter"}}', 'values'),
     ('kit.local.json', '{"login": {"pin": "1234"}}', 'values'), ('application-local.yml', 'db:\n  password: ${DB_PASSWORD}\n', ''), ('application-local.yml', 'db:\n  password: hunter\n', 'values'),
     ('application-local.yml', 'db:\n  password: ${DB_PASSWORD:hunter}\n', 'values'), ('rules.local.md', '# Rules\n- Never print a password or a token.\n', ''), ('x.local.json', '{broken', 'values'),
-    ('a.local.json', '{"secret_key": "hunter"}', 'values'), ('a.local.yml', 'tokens:\n  - hunter\n', 'values'), ('id_rsa_work', 'x', 'values'), ('secrets.yml', 'a: hunter\n', 'values'), ('k.p8', 'x', 'values'),
+    ('a.local.json', '{"secret_key": "hunter"}', 'values'), ('a.local.yml', 'tokens:\n  - hunter\n', 'values'), ('id_rsa_work', 'x', 'values'), ('secrets.yml', 'a: hunter\n', 'values'), ('k.p8', 'x', 'values'), ('a.local.yml', 'a: { tokens: {\n    db: hunter }}\n', 'values'), ('mcp.json', '{"args": ["-p", "8080:80", "-p", "@x/server"]}', ''),
     ('a.local.md', '| env | password |\n|---|---|\n| qa | hunter |\n', 'values'), ('a.local.md', '**Password**: hunter\n', 'values'), ('a.local.md', 'the password is hunter\n', 'values'), ('app.local.config', '<add key="DbPassword" value="hunter"/>', 'values'),
     ('a.local.properties', 'db.password hunter\n', 'values'), ('design-tokens.json', '{"tokens": {"color": "blue"}}', ''), ('a.local.yml', 'args:\n  - --api-token\n  - hunter\n', 'values'), ('a.local.toml', '[tokens] # x\ndb = "hunter"\n', 'values'), ('a.local.md', 'db pw: hunter\n', 'values'), ('client_secret.xml', 'x', 'values'), ('credential-check.yaml', 'steps:\n  - tap: Login\n', ''), ('x.local.txt', 'https://bob:hunter2@example.com\n', 'values')])
 def test_the_text_decides_for_local_files(tmp_path, name, text, want):
@@ -126,6 +131,55 @@ def test_a_set_keeps_the_format(leaf, text, key, value, want):
 def test_what_one_line_cannot_set_is_refused(text, key):
     with pytest.raises(ValueError):
         pf.with_key(text, 'x.yml', key, 'new')
+
+
+@pytest.mark.real
+def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
+    import subprocess
+    from crafty.lib import guard_localenv as gl
+    for f, t in (('.env', 'API_KEY=made_up'), ('a.py', 'API_KEY = 1\nother = 2')):
+        (tmp_path / f).write_text(t + '\n', encoding='utf-8')
+    (tmp_path / 'sub').mkdir()
+    (tmp_path / 'sub' / 'b.py').write_text('API_KEY = 1\n', encoding='utf-8')
+    for a in (['init', '-q'], ['add', '-A', '-f'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x', '--no-gpg-sign']):
+        subprocess.run(['git', '-C', str(tmp_path), *a], check=True)
+    for a in (['add', '-A', '-f'], ['rm', '-q', '-f', '.npmrc']):   # one only an old commit holds
+        if a[0] == 'add':
+            (tmp_path / '.npmrc').write_text('zz_old=made_up\n', encoding='utf-8')
+        for x in (a, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x', '--no-gpg-sign']):
+            subprocess.run(['git', '-C', str(tmp_path), *x], check=True)
+    (tmp_path / 'free.env').write_text('zz_un=made_up\n', encoding='utf-8')
+    run = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': tmp_path.as_posix()}})
+    for c in ('git grep API_KEY', 'git grep -n -i api_key', 'git grep -e API_KEY HEAD', 'git grep -v zzz', f'cd / && git -C {tmp_path.as_posix()} grep made_up', f'cd / && cat {tmp_path.as_posix()}/.env', 'echo $(git grep API_KEY)', 'git grep zz_old HEAD~1', 'git grep zz_old HEAD~1:', 'git grep API_KEY HEAD:', 'git grep --untracked zz_un', 'git grep --no-ind zz_un', 'git grep --extended-regexp "API_KEY=|qqq"',
+              'git grep --perl-regexp "API\\w+"', 'git -c grep.extendedRegexp=true grep "API_KEY=|qqq"', 'git rev-list --all | xargs git grep zz_old', 'git -C sub -C .. grep API_KEY', 'git grep zz_old $(git rev-list --all)', "bash -c 'git grep API_KEY'"):
+        assert 'rule private-file' in (run(c) or ''), c
+    assert not list(filter(run, ('git grep other', 'cd sub && git grep API_KEY', 'git -C sub grep API_KEY', "git grep 'other = 2$'", 'git grep -ne other', 'git grep API_KEY no-such-branch', "git grep API_KEY -- '*.py'", "git grep API_KEY -- ':!.env'", "git diff HEAD -- . ':!.env'", "git grep -n 'other = ' HEAD -- '*.py'", 'git log --grep=API_KEY --oneline')))
+    top, many = tmp_path / 'far' / 'R', tmp_path / 'far' / 'many'   # the session works in another folder
+    for f, t in {'conf/.env': 'API_KEY=made_up', 'sub2/.env': 'API_KEY=made_up', 'sub/b.py': 'API_KEY = 1', 'plain/a.py': 'x = 1', 'credential-check.yaml': 'steps:\n  - tap: Login', 'a.local.yml': 'db:\n  password: zz_pw'}.items():
+        (top / f).parent.mkdir(parents=True, exist_ok=True)
+        (top / f).write_text(t + '\n', encoding='utf-8')
+    many.mkdir()
+    for n in [f'x{i}.env' for i in range(200)] + ['z.env']:
+        (many / n).write_text('API_KEY=made_up\n' if n == 'z.env' else 'A=1\n', encoding='utf-8')
+    for r in (top, many):
+        for a in (['init', '-q'], ['add', '-A', '-f'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x', '--no-gpg-sign']):
+            subprocess.run(['git', '-C', str(r), *a], check=True)
+    at = lambda d, c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix()}})
+    R, none = top.as_posix(), tmp_path / 'far'
+    for d, c in ((none, f'git -C {R} grep API_KEY conf'), (none, f'ls; cd {R}; git grep API_KEY conf'), (none, f'git -C {R} grep API_KEY HEAD conf'), (none, f'git -C {R} grep API_KEY HEAD -- conf'), (none, f'git --git-dir={R}/.git --work-tree={R} grep API_KEY'),
+                 *((top / 'plain', f'{x} ..; git grep API_KEY') for x in ('cd', 'Set-Location', 'chdir', 'sl', 'Push-Location', 'pushd')), (top / 'plain', 'env --chdir=.. git grep API_KEY'), (none, 'cd "$NOT_KNOWN"; git grep API_KEY'), (none, 'git -C "$NOT_KNOWN" grep API_KEY'), (none, 'git clone -q x new; cd new; git grep API_KEY'),
+                 (top, 'git grep zz_pw HEAD'), (many, 'git grep API_KEY')):
+        assert 'rule private-file' in (at(d, c) or ''), c
+    for d, c in ((top, 'git grep tap'), (top, 'git grep tap HEAD'), (none, f'git -C {R} grep tap HEAD'), (top, 'ls sub2; git -C sub grep API_KEY'), (top, 'git grep API_KEY HEAD -- sub'), (none, f'git -C {R} grep API_KEY sub'), (none, 'cd "$NOT_KNOWN"; git grep API_KEY -- "*.py"')):
+        assert not at(d, c), c
+    there = lambda p, b: p if ':' in p else f'{b}/{p}'
+    folders, unknown = gl._cd_folders('cd sub; cd ..; cd $X', R, R, there, [99])
+    assert [os.path.basename(x) for x in folders[1:3]] == ['sub', 'far'] and unknown and gl._git_grep('git grep API_KEY', [R], there, set()).startswith(R)
+    from crafty.lib import guard
+    real = guard._git
+    for verb, c in (('ls-files', 'git grep tap'), ('grep', 'git grep tap HEAD')):   # a git that does not answer
+        monkeypatch.setattr(guard, '_git', lambda *a, verb=verb, **k: type(real('--version'))(-1, '', '') if verb in a else real(*a, **k))
+        assert 'did not answer' in (at(top, c) or ''), c
 
 
 @pytest.mark.real

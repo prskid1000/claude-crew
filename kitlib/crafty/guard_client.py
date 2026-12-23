@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-128 crash · L131-214 plain · L217-284 warm · L287-422 context · L425-566 idle
+Sections: L25-134 crash · L137-220 plain · L223-290 warm · L293-428 context · L431-576 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -108,6 +108,12 @@ def crashed(rc, err, event='crash', path='plain'):
         pass
     h = hashlib.sha1(key.encode('utf-8')).hexdigest()[:12]
     why = re.sub(r'\s+', ' ', re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', str(err or ''))).strip()
+    try:
+        kit_proc()
+        from _kit.private_files import SHAPES   # a bare key id or token form
+        why = SHAPES.sub('[redacted]', why)
+    except Exception:   # noqa: BLE001 - the crash line never fails on its mask
+        pass
     why = re.sub(r'(?i)(bearer|basic|token|passw\w*|secret|api[-_]?key|authoriz\w*|cookie)[^\s=:]*(?:\s*[=:]\s*|\s+)(?:(?:bearer|basic)\s+)?[^\s;]+(?:;\s*[^\s;]+)*;?',
                  r'\1 [redacted]', why)[:160]   # Write-KitLog masks; this line skips it
     bypass = os.environ.get('KIT_GUARD_BYPASS') == '1'
@@ -538,6 +544,10 @@ def main():
         _exit(0, context().glob_rule(j.get('tool_input') or {}, str(j.get('cwd') or '')) or '')
     if tn == 'Grep':
         _exit(0, context().grep_rule(j))
+    if tn in ('Agent', 'Task'):   # a kitty reads every private file: no other agent starts one
+        if str((j.get('tool_input') or {}).get('subagent_type') or '').strip().lower() == 'kitty' and not context().private_reader(j):
+            deny('kit guard: only the coordinator and a kitty start a kitty (rule private-file). Kit work or a value you need: bossy.py board msg -To coordinator -Text "<what and why>", then go on')
+        _exit(0)
     if tn == 'WebFetch':
         context().fetch_rule(j)
         _exit(0)
