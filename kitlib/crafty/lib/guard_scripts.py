@@ -7,7 +7,7 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-593 commands · L595-652 agent id · L654-704 reads · L707-719 moved"""
+Sections: L30-606 commands · L608-665 agent id · L667-717 reads · L720-732 moved"""
 import glob
 import importlib
 import json
@@ -23,7 +23,7 @@ from crafty.lib.guard_shell import (  # noqa: F401  (moved; callers import it he
 )
 from crafty.lib.guard_pyread import (  # noqa: F401  (moved; callers import it here)
     _alone, _named_twice, _py_kit_dep_miss, _tests_dir, py_argv, py_attr_miss, py_chdir_arg, py_file_read, py_log_rows,
-    py_name_miss, py_script_miss,
+    loop_work, py_name_miss, py_script_miss,
 )
 
 
@@ -158,6 +158,17 @@ def _py_risky(code):
     return bool(re.search(r'[\r\n"]', code) or (not re.search(r'\s', code) and re.search(r'[&|<>^()%]', code)))
 
 
+def _board_sessions(segs):
+    """The -Session values the call's own board check / beat / leave steps pass (one named in a message or an echo is text)."""
+    out = set()
+    for seg in segs:
+        w = bash_words(seg)
+        at = next((k for k in range(1, len(w) - 1) if w[k] == 'board' and w[k + 1] in ('check', 'beat', 'leave')), 0)
+        if at and re.search(r'(^|[\\/])bossy(\.py)?$|^\$\{?\w+\}?$', w[at - 1]) and not any(x in ('echo', 'printf') for x in w[:at]):
+            out |= {w[k + 1] for k in range(at, len(w) - 1) if w[k] == '-Session' and re.fullmatch(r'[\w.@:-]+', w[k + 1])}
+    return out
+
+
 def _msg_sender(ses, hook):
     """The sender words for a board msg that names none: the call's one board -Session, else the calling subagent's live board row, bound to
     its transcript (an unbound one may be a quoted line of another agent); '' = unknown."""
@@ -259,6 +270,7 @@ def check_script_faults(a, verb=None):
                     r"""matching paren; bash -n passes; a .sh file fails the same way): set cr=$'\r' before the $(...) and use "$cr", or tr -d '\r' """
                     '(script-fault sh-quote).')
     ms_ins, ms_from, ms_why = [], 0, None   # msys rewrite: each bad segment's place in the command (in order)
+    work = loop_work()   # one cap for every loop the call's code unrolls
     py_notes = []   # py_file_read notes (keys a .get never finds)
     hd_bodies = iter(m.group(4) for m in _DOC_BODY.finditer(raw))   # one per <<doc marker in body, same order
     if tool == 'PowerShell':   # ref-ok: the tool name
@@ -269,7 +281,7 @@ def check_script_faults(a, verb=None):
                 to = fw[1] if len(fw) == 2 and not re.search('Pop', fw[0], re.I) else None   # follows a literal location
                 ps_dir = (None if not to or re.search(r'[$`~*?]', to) else to if is_rooted(to) else _join_path(ps_dir, to) if ps_dir else None)
                 continue
-            if (pc := py_code(fw)) and (fr := py_file_read(pc, ps_dir, raw)):
+            if (pc := py_code(fw)) and (fr := py_file_read(pc, ps_dir, raw, work=work)):
                 if fr.get('deny'):
                     return fr['deny']
                 py_notes.append(fr['note'])
@@ -311,7 +323,7 @@ def check_script_faults(a, verb=None):
         if (is_bash and s_at >= 0 and (bi := next((k for k in range(wi, min(wi + 5, len(words))) if words[k].endswith('bossy.py')), -1)) >= 0
                 and words[bi + 1:bi + 3] == ['board', 'msg'] and not any(re.match(r'(?i)--?(ag|fr|se)\w*(?:[:=]|$)', w) for w in words) and not st.endswith('\\') and not re.search(r'\b(KIT|CLAUDE)_AGENT=', raw)
                 and not re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', st))
-                and (who := _msg_sender(set(re.findall(r'\bboard\s+(?:check|beat|leave)\b[^;&|\n]*?\s-Session\s+([\w.@:-]+)(?=\s|$|[;&|)])', body)), hook))):   # appended: positionals after -Session are lost
+                and (who := _msg_sender(_board_sessions(segs), hook))):   # appended: positionals after -Session are lost
             jv_ed.append((s_at + len(st), 0, f' {who}', f'board msg had no sender: {who} sends it (script-fault board-msg-sender)'))
         # python -c code the shim breaks: the real python.exe runs it
         if py_r and (pc := py_code(words)) and _py_risky(pc):
@@ -418,7 +430,8 @@ def check_script_faults(a, verb=None):
                     return (f"kit guard: {pm_dir} does not exist ({'it is at ' + ' or '.join(pm_real) if pm_real else pm_up + ' holds: ' + pm_has}): "
                             f'{pm_leaf} to the real folder (repo folders: the repos setting, kitbag.py settings explain repos) (script-fault path-missing).')
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
-            py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
+            py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)
+                           and not re.search(rf'>\s*["\']?{re.escape(w)}(?=["\'\s;&|)]|$)', seg)), '')   # a redirect's target is no script
             py_f = drive_path(py_arg.replace('\\', '/'))
             ch_abs = (py_f if re.match(r'^[A-Za-z]:|^/', py_f) else _join_path(cwd, py_f) if cwd else '') if py_f.lower().endswith('.py') else ''
             if ch_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', ch_abs, re.I) and os.path.isfile(ch_abs) and os.path.getsize(ch_abs) < SCRIPT_SCAN_MAX_BYTES:
@@ -495,7 +508,7 @@ def check_script_faults(a, verb=None):
               else None)   # python [-flags] [-] <<E: its body is the code; a script's stdin is data (faults 2026-12-22)
         if is_bash and (pc := py_code(words) or pd) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa) or py_log_rows(pc)):
             return nm
-        if is_bash and (pc := py_code(words) or pd) and (fr := py_file_read(pc, cwd, raw, pa or ())):
+        if is_bash and (pc := py_code(words) or pd) and (fr := py_file_read(pc, cwd, raw, pa or (), work=work)):
             if fr.get('deny'):
                 return fr['deny']
             py_notes.append(fr['note'])

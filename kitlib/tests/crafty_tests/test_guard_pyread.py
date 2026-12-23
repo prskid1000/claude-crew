@@ -55,6 +55,40 @@ def test_top_level_key_missing_but_found_deeper(tmp_path):
         assert 'deny' not in (gs.py_file_read('import json\n' + ok, str(tmp_path), '') or {}), ok
 
 
+def test_only_a_loops_own_break_stops_its_walk(tmp_path):
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    (tmp_path / 'a.json').write_text('{"s": [1], "k": 1}', encoding='utf-8')
+    (tmp_path / 'b.json').write_text('{"k": 1}', encoding='utf-8')
+    head = "import json\nfor f in ['a.json', 'b.json']:\n    d = json.load(open(f))\n"
+    for body in ("    for x in d['s']:\n        if x: break\n    print(d['k'])\n", "    print('x: break', d['s'])\n"):   # an inner loop's, a string's
+        assert 'b.json' in str(gs.py_file_read(head + body, str(tmp_path), '')), body
+    for body in ("    print(d['s'])\n    break\n", "    print(d['s'])\n    for x in d['s']: pass\n    else: break\n"):   # its own: b.json may never be read
+        assert gs.py_file_read(head + body, str(tmp_path), '') is None, body
+
+
+def test_stacked_loops_cost_a_bounded_number_of_walks(tmp_path, monkeypatch):
+    gs, pr = (importlib.import_module('crafty.lib.' + n) for n in ('guard_scripts', 'guard_pyread'))
+    (tmp_path / 'm.json').write_text('{"k": 1}', encoding='utf-8')
+    calls, real = [], pr.py_file_read
+
+    def count(*a, **k):
+        calls.append(1)
+        assert len(calls) < 500   # stops an uncapped run early
+        return real(*a, **k)
+    for mod in (pr, gs):
+        monkeypatch.setattr(mod, 'py_file_read', count)
+    code = 'import json\n' + ''.join(f"for v{i} in ['m','m','m','m','m','m']: print(json.load(open(v{i}+'.json')))\n" for i in range(5))
+    pr.py_file_read(code, str(tmp_path), '')
+    assert 1 < len(calls) <= 43   # 1 + 6 + 36
+    calls.clear()
+    cmd = '\n'.join([f"python -X utf8 - <<'EOF'\n{code}EOF"] * 8)   # many steps share one cap
+    gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
+    assert 43 < len(calls) <= 8 + 60
+    calls.clear()
+    pr.py_file_read(code, str(tmp_path), '', work=[60, 0])   # out of time
+    assert len(calls) == 1
+
+
 def test_reads_run_on_the_real_document(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     f = tmp_path / 'p.json'
@@ -433,6 +467,11 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
                f'cd {sub.as_posix()} || cd {tmp_path.as_posix()}; python real.py', f'cd {sub.as_posix()} & python x.py',
                f'cd {sub.as_posix()} |& python x.py', f'cd {sub.as_posix()} && ls x.py || ./gen.sh; python x.py'):   # an argument, -m, a cwd not known, a step that makes it
         assert run(ok) is None, ok
+    for ok in (f"cd {sub.as_posix()} && python > out.py <<'EOF'\nprint(1)\nEOF", f'cd {sub.as_posix()} && python --version > ver.py',
+               f'python --version >"{sub.as_posix()}/ver.py"'):   # a redirect's target is no script
+        assert run(ok) is None, ok
+    for bad in ('missing.py > out.txt', '> out.py missing.py'):
+        assert 'script missing.py does not exist' in str(run(f'cd {sub.as_posix()} && python {bad}')), bad
     nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
     assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None and 'nearest' in run('cd . 2>&1 && ' + nm)   # a missing folder on the way; an earlier step may make it
     nl = f"cd {sub.as_posix()} && python -c \"\nimport glob\nprint(glob.glob('nm/p*'))\nprint(open('nm/p.json').read())\n\""   # code on a new line; a printed glob (faults 2026-12-22)
@@ -507,6 +546,11 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
         assert (by('x1') or {}).get('rewrite') == want, (status, tr)
     for ok in (sent + ' -agent x', sent + ' -From:x', 'python bossy.py board msg -To b \\\n -Text "hi"'):   # a named sender; a continued line
         assert by('x1', ok) is None, ok
+    for say in ('python bossy.py board msg -To b -Text "run board beat -Session o-9 now"', 'echo "board beat -Session o-9 failed"; ' + sent,
+                'echo bossy.py board beat -Session o-9; ' + sent):   # a -Session in text is no sender
+        assert by('x1', say)['rewrite'] == say + ' -Agent k-1' and by('', say) is None, say
+    for beat in ('python bossy.py board beat -Session m-3; ', 'O="python bossy.py"; $O board beat -Note "a -Session o-9 b" -Session "m-3" && '):
+        assert by('x1', beat + sent)['rewrite'] == beat + sent + ' -Session m-3', beat
     assert by('x2') is None and by('') is None   # no transcript, the main session: the usage line
     monkeypatch.undo()
     assert gs.shell_var('$C', 'C=$(pwd); git -C $C status') is None   # a computed value

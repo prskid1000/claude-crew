@@ -1,8 +1,8 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1231 json walk"""
-import fnmatch, glob, json, os, re
+Sections: L12-1260 json walk"""
+import fnmatch, glob, json, os, re, time
 
 from _kit import paths
 from crafty.lib.guard import drive_path, is_rooted
@@ -966,6 +966,23 @@ def _loop_end(code, m):
     return nl + 1 + e.start() if e else len(code)
 
 
+def _own_break(code, m):
+    """The for loop m heads has a break of its own (not an inner loop's, not text); a loop the parser does not find: True (only its first file is certain)."""
+    import ast
+    try:
+        todo = next((list(n.body) for n in ast.walk(ast.parse(code)) if isinstance(n, ast.For) and n.lineno == code.count('\n', 0, m.start('v')) + 1), None)
+    except (SyntaxError, ValueError):
+        todo = None
+    if todo is None:
+        return True
+    while todo:
+        n = todo.pop()
+        if isinstance(n, ast.Break):
+            return True
+        todo += n.orelse if isinstance(n, (ast.For, ast.AsyncFor, ast.While)) else ast.iter_child_nodes(n)   # an inner loop's else is outside it
+    return False
+
+
 def py_loop_files(code):
     """for f in ['a.json', 'b.json']: ... open(f) (or open(f + '.json')) once, or for r in (1, 2): ... open(f'run{r}.json') once -> one code per file (the loop
     replaced by f = <item>; if 1:, the open by the file literal), else [] (faults 2026-12-21: print(f) kept open(f) unwalked; an f-string path)."""
@@ -983,7 +1000,7 @@ def py_loop_files(code):
     else:
         return []
     o, out = op[0], []
-    if re.search(r'(?m)(?:^|[:;])[ \t]*break\b', code[m.end():_loop_end(code, m)]):
+    if _own_break(code, m):
         items = items[:1]   # it may stop early: only the first file is certain
     for q, x, n in items:   # the source's own quoting: a path keeps its backslashes as written
         lit = o.group(1) + o.group('t').replace('{' + v + '}', x or n) + o.group(1) if o.group('t') else q + x + q
@@ -1073,9 +1090,14 @@ def py_glob_one(code, dir_, raw='', at=None):
     return re.sub(rf'\bopen\(\s*{v}\[\s*(0|-1)\s*\]', lambda _m: 'open(' + lit, out)
 
 
-def py_file_read(code, dir_, raw, args=()):
+def loop_work():
+    """What the unrolled loops of one call may cost: [file walks left, end time]; past either the rest runs unchecked."""
+    return [60, time.monotonic() + 5]   # a hook has 30 s
+
+
+def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
     """Flag missing literal file/module reads (with near-match suggestions) or unverified direct key indexing on json.load results.
-    args: the words after the -c code (sys.argv[1:])."""
+    args: the words after the -c code (sys.argv[1:]). depth: loops unrolled so far; work: loop_work(), shared by the whole call."""
     try:
         im = py_import_miss(code, dir_, raw)
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
@@ -1148,9 +1170,16 @@ def py_file_read(code, dir_, raw, args=()):
             while have and _split_path(have) and not os.path.isdir(have):
                 have = _split_path(have)
             return {'deny': f'kit guard: the python code writes {m.group("f")}, but the folder {up} does not exist (nearest existing: {have}): os.makedirs({up!r}, exist_ok=True) first (script-fault path-missing).'}
-    each = py_loop_files(code)   # for f in ['a.json', 'b.json']: json.load(open(f)): each file's walk, one at a time (faults 2026-12-16: .get on a str in the 2nd file)
+    each = py_loop_files(code) if depth < 2 else []   # 6 files a loop: two loops deep at most; for f in ['a.json', 'b.json']: json.load(open(f)): each file's walk, one at a time (faults 2026-12-16: .get on a str in the 2nd file)
     if each:
-        return next((r for r in (py_file_read(c, dir_, raw, args) for c in each) if r and 'data-shape' in str(r)), None)
+        work = work or loop_work()
+        for c in each:
+            work[0] -= 1
+            if work[0] < 0 or time.monotonic() > work[1]:
+                return None
+            if (r := py_file_read(c, dir_, raw, args, depth + 1, work)) and 'data-shape' in str(r):
+                return r
+        return None
     # keys: one json.load of one literal file this command does not write (a note: Counter, regex groups, second sources stay possible)
     jl, cut = _PY_JL.search(code), None
     if (not jl and (jt := _PY_JT.search(code))   # t = open(x).read(); json.loads(t[t.find('{'):]), each json.loads on t (... if ... else json.loads(t)) (faults 2026-12-08)
