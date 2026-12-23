@@ -321,6 +321,15 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     util.update_entry(osp.join(board.board_dir(), f'{theirs}.json'), lambda x: {**x, 'status': 'left', 'takenOverBy': tok2})
     tx.write_text(line(mine) + '\n' + mb * 10486 + line(theirs), encoding='utf-8')
     assert ctx_hook.row_of(str(tx), board.board_dir()) is None and not ctx_hook.replaced_line()   # it quotes a replaced agent whose row has no transcript
+    again = lambda **k: util.update_entry(osp.join(board.board_dir(), f'{theirs}.json'), lambda x: {**x, **k})
+    again(agent='kitty-mine', run='kitty-mine', status='working', takenOverBy=None, transcript=None)
+    for gap in (0, 1):   # MB between the joins
+        tx.write_text(line(mine) + '\n' + mb * 10486 * gap + line(theirs), encoding='utf-8')
+        assert ctx_hook.row_of(str(tx), board.board_dir())['session'] == theirs, gap   # it left and joined again: the new row is not bound yet
+    again(agent='kitty-theirs', run='kitty-theirs', status='left', takenOverBy=tok2)
+    bind(None)
+    tx.write_text(line(tok) + '\n' + line(tok2), encoding='utf-8')
+    assert ctx_hook.row_of(str(tx), board.board_dir()) is None and tok2 in ctx_hook.replaced_line()   # it quotes its successor, whose row is not bound yet
     bind(was)
     assert join(capsys, unit='kitty-x.kit')[0] == 1   # its agent lives
     assert join(capsys, unit='kitty-x.kit', session=tok2)[2] == tok2   # the same agent after its context was cut

@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L25-72 context · L75-227 events · L230-284 search · L287-410 main
+Sections: L25-72 context · L75-231 events · L234-288 search · L291-414 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -103,7 +103,7 @@ def row_of(tf, board):
     """The live board row of the agent's newest join in this transcript; GONE: that join's row when another agent took its unit over.
     Rows bound to this transcript decide; without one, the unbound rows of its start (later such lines are mostly quotes of other agents)."""
     GONE.clear()
-    met, loose, newest = set(), [], True
+    met, loose, free, newest = set(), [], [], True
     same = lambda r: osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower() if r.get('transcript') else None   # None: bound to none
     live = lambda r: bool(r.get('agent')) and r.get('status') != 'left'
 
@@ -115,7 +115,7 @@ def row_of(tf, board):
         for _ in range(50):   # param-ok: joins of one agent
             t = r.get('takenOverBy')
             nx = load(t) if t else {}
-            if not nx or not (same(nx) or same(nx) is None and t in met):
+            if not nx or not (same(nx) or same(nx) is None and t in met and nx.get('agent') == r.get('agent')):   # unbound under another id: a quoted successor
                 break
             r = nx
         return r
@@ -123,6 +123,8 @@ def row_of(tf, board):
         r = load(tok)
         if start and r and same(r) is None:
             loose.append(r)
+        if r and tok not in met and same(r) is None:
+            free.append(r)
         if tok in met or not same(r):   # no row, or a quoted line
             met.add(tok)
             continue
@@ -133,6 +135,8 @@ def row_of(tf, board):
         if newest and r.get('unit') and r.get('takenOverBy'):
             GONE.append(r)
             return None
+        if newest and (nx := next((x for x in free if live(x) and (x.get('agent'), x.get('run')) == (r.get('agent'), r.get('run'))), None)):
+            return nx   # it left and joined again under its id: that row is not bound yet
         newest = False   # it left by itself: an older join says nothing about now
     if newest:
         loose = [last(r) for r in loose]
