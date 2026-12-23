@@ -65,6 +65,15 @@ def test_gone_removes_read_only_files(tmp_path):
     assert [cleanup.pyc_over(str(tmp_path / 'pyc'), mb) for mb in (1, 2, 0)] + [cleanup.pyc_over(str(tmp_path / 'none'), 1)] == [True, False, False, False]
 
 
+def test_dead_pyc_names_only_removed_sources(tmp_path):
+    """A removed worktree and a removed folder of a live one go whole; a source on any drive keeps its bytecode."""
+    d1, d2, pyc = tmp_path / 'd1', tmp_path / 'd2', tmp_path / 'pyc'
+    for d in (d1 / 'wts' / 'live' / 'kitlib', d2 / 'lib' / 'x', *(pyc / p for p in ('wts/live/kitlib', 'wts/live/old/sub', 'wts/gone/kitlib', 'lib/x'))):
+        d.mkdir(parents=True)
+    assert sorted(cleanup.dead_pyc(str(pyc), [str(d1), str(d2)])) == [str(pyc / 'wts' / 'gone'), str(pyc / 'wts' / 'live' / 'old')]
+    assert cleanup.dead_pyc(str(tmp_path / 'none'), [str(d1)]) == []
+
+
 def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkeypatch, capsys, tmp_path):
     """cleanup -DryRun: an orphan build cache, a stale pytest temp, the worktree sweep's actions listed, nothing removed, no
     mark written; -IfDue within 20 h of the last real run does nothing."""

@@ -1,21 +1,16 @@
 """Smoke of the ported supervise verbs on a temp kit (CONVERT phase: no traceback, the parsed shapes; full suites: test phase).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-verbs. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
-import os.path as osp
+import json
 
 import pytest
 
-from conftest import kit_template
 from helpers import entry
 
 
-
 @pytest.fixture(scope='module')
-def first(tmp_path_factory):
+def first(module_kit):
     """(kit, CompletedProcess): one module kit and its first `supervise -Json` (a fresh state), shared by the shape and second-run checks."""
-    k = kit_template(tmp_path_factory, ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md']).fresh(str(tmp_path_factory.mktemp('sup') / '.claude'))
-    os.makedirs(osp.join(osp.dirname(k), 'home'), exist_ok=True)
-    return k, entry(k, 'bossy', 'supervise', '-Collect', '-Json', timeout=300)
+    return module_kit, entry(module_kit, 'bossy', 'supervise', '-Collect', '-Json', timeout=300)
 
 
 @pytest.mark.smoke

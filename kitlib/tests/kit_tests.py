@@ -14,7 +14,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, GAP, RENAME), per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons, reused areas and slots: only in the log its `full:` line names, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in that log), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
- their .py / .pyc from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); each worker's
+ their .py from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); each worker's
  kit copies and git kit live in its test slot (KIT_TESTS_SLOTS; git_kit: a checkout reset to KIT_TESTS_TREE, conftest.py slot_git).
  Every run writes <check-logs>/<kit folder>-kit-tests-last.txt (a pick's chunks add to one), the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none when the files changed during the run: TREE-MOVED) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot

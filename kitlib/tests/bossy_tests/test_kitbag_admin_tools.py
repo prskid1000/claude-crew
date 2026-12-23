@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, clean_agent_text, copy_kit
-from helpers import entry, git
+from helpers import borrow_objects, entry, git
 
 
 @pytest.fixture(scope='module')
@@ -375,6 +375,7 @@ def test_kittools_filter_in_a_repo(tmp_path):
     (tg / 'AGENTS.md').write_text('x')
     (tg / '.gitignore').write_text('\n'.join(['*.local.*', '.' + 'runtime/', '.state/', '__pycache__/', '']))
     git(tg, 'init', '-q', '-b', 'main')
+    borrow_objects(tg, git(SRC, 'rev-parse', '--path-format=absolute', '--git-path', 'objects').stdout.strip())   # add writes only blobs the source lacks
     git(tg, 'add', '-A')
     git(tg, 'commit', '-qm', 'init')
     (tg / 'skills' / 'crafty' / 'kit.local.json').write_text('{"tools": {"roles": {"devy": ["mcp__db"]}}}')

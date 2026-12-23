@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L13-263 context"""
+Sections: L13-276 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from typing import Optional
@@ -16,6 +16,17 @@ from bossy.lib import hooks, util
 def pyc_over(folder, cap_mb):
     """The shared bytecode folder over cleanup.pycMaxMB (0 = no cap; removed checkouts leave theirs): python rebuilds it on use."""
     return bool(cap_mb) and osp.isdir(folder) and os_.tree_size(folder) > cap_mb * 2 ** 20
+
+
+def dead_pyc(folder, drives=None):
+    """The topmost folders of the bytecode cache whose source folder is on no drive (python mirrors a source path without its drive):
+    removed worktrees, test and scratch trees. A live run's source folders exist, so its bytecode stays."""
+    drives, out, todo = drives or (os.listdrives() if os.name == 'nt' else ['/']), [], [folder]
+    while todo:
+        for p in (x for x in _ls(todo.pop()) if osp.isdir(x)):
+            live = any(osp.isdir(osp.join(d, osp.relpath(p, folder))) for d in drives)
+            (todo if live else out).append(p)
+    return out
 
 
 def _unlock(fn, path, _exc):
@@ -177,6 +188,8 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             for r in qa_runs_over_cap(runs, cap, qa_run_held, lambda p: old(p, 24)):
                 for m in parts[r][1]:
                     gone(m, f'QA run media over cleanup.qaRunsMaxMB ({int(cap / 2 ** 20)} MB)')
+        for p in dead_pyc(paths.kit_path('pyc')):
+            gone(p, 'bytecode of a removed source folder')
         pcap = float(params.num('cleanup.pycMaxMB') or 0)
         if pyc_over(paths.kit_path('pyc'), pcap):
             gone(paths.kit_path('pyc'), f'bytecode cache over cleanup.pycMaxMB ({int(pcap)} MB)')

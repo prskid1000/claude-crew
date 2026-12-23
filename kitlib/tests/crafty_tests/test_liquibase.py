@@ -3,10 +3,10 @@ tagDatabase), crafty.py check -Step migrations running it, and the routine / his
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area liquibase. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os
 import os.path as osp
+from pathlib import Path
 
 import pytest
 
-from conftest import copy_kit
 from helpers import entry, get_json, save_git_repo, set_json
 
 MASTER = '''<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog">
@@ -31,12 +31,10 @@ LEGACY = {'migrations': {'tool': 'liquibase', 'lbcheck': {'requireRollback': Tru
 
 
 @pytest.fixture(scope='module')
-def lb(tmp_path_factory):
+def lb(module_kit):
     """(kit, repo, master.xml, cfg path): a kit copy and a repo with config/liquibase (a git repo, a custom stack)."""
-    base = tmp_path_factory.mktemp('lb')
-    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md'], store=os.environ.get('KIT_TESTS_STORE'))   # .py linked, as test_crafty
-    os.makedirs(base / 'home', exist_ok=True)
-    repo = base / 'lb-repo'
+    k = module_kit
+    repo = Path(k).parent / 'lb-repo'
     d = repo / 'config' / 'liquibase'
     (d / 'changelog').mkdir(parents=True)
     (d / 'master.xml').write_text(MASTER)

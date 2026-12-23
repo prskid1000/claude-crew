@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, clean_env
-from helpers import git
+from helpers import git, write_tree
 
 
 @pytest.fixture(scope='module')
@@ -500,6 +500,23 @@ def test_slot_kit_reuses_one_copy_and_resets_only_what_a_test_changed(tmp_path):
     assert osp.isdir(slot)
 
 
+def test_slot_template_keeps_unchanged_files_across_runs(tmp_path, monkeypatch):
+    """The next run's sync writes only what differs: same file kept, changed one new (the store's old version untouched), a removed one gone."""
+    import conftest
+    src, tpl, store = tmp_path / 'src', str(tmp_path / 'slot' / 'tpl'), str(tmp_path / 'store')
+    write_tree(src, {'kitlib/a.py': 'x = 1', 'kitlib/b.py': 'y = 1', 'kitlib/old/c.py': 'z = 1', 'd.md': 'd'})
+    monkeypatch.setattr(conftest, 'tracked', lambda src: ['d.md'])
+    conftest.sync_template(tpl, None, store, src=str(src))
+    ino = {n: os.stat(osp.join(tpl, n)).st_ino for n in ('kitlib/a.py', 'kitlib/b.py', 'd.md')}
+    assert os.stat(osp.join(tpl, 'kitlib/a.py')).st_nlink == 2 and not os.access(osp.join(tpl, 'kitlib/a.py'), os.W_OK)
+    (src / 'kitlib' / 'b.py').write_text('y = 2', encoding='utf-8')
+    (src / 'kitlib' / 'old' / 'c.py').unlink()
+    conftest.sync_template(tpl, None, store, src=str(src))
+    assert [os.stat(osp.join(tpl, n)).st_ino == i for n, i in ino.items()] == [True, False, True] and not osp.exists(osp.join(tpl, 'kitlib', 'old'))
+    assert Path(tpl, 'kitlib', 'b.py').read_text(encoding='utf-8') == 'y = 2'
+    assert sorted(p.read_text(encoding='utf-8') for p in Path(store).rglob('*.py')) == ['x = 1', 'y = 1', 'y = 2', 'z = 1']
+
+
 def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):
     """A slot copy whose files match the next run's template is not relinked; writable files stay guarded."""
     import shutil
@@ -526,19 +543,14 @@ def test_slot_kit_copy_matches_the_next_runs_template(tmp_path):
 
 
 def test_store_link_writes_a_py_version_once(tmp_path):
-    """Each .py version is stored once and linked with a valid .pyc; a store entry written through a link is never reused; store_blob
-    stores a big non-.py file once too."""
-    import importlib.util
+    """Each version of a file is stored once, read-only; a store entry written through a link is never reused."""
     from conftest import store_link, store_prune
     src, store, used = tmp_path / 'm.py', str(tmp_path / 'store'), set()
     src.write_text('X = 1\n', encoding='utf-8')
     a, b = str(tmp_path / 'a' / 'm.py'), str(tmp_path / 'b' / 'm.py')
     os.makedirs(osp.dirname(a)), os.makedirs(osp.dirname(b))
     assert store_link(str(src), a, store, used) and store_link(str(src), b, store, used)
-    assert osp.samefile(a, b) and osp.samefile(importlib.util.cache_from_source(a), importlib.util.cache_from_source(b))
-    with open(importlib.util.cache_from_source(b), 'rb') as fh:   # the linked .pyc is valid for the linked .py: its header names that mtime and size
-        head, st = fh.read(16), os.stat(b)
-    assert (int.from_bytes(head[8:12], 'little'), int.from_bytes(head[12:16], 'little')) == (int(st.st_mtime) & 0xFFFFFFFF, st.st_size)
+    assert osp.samefile(a, b) and not os.access(b, os.W_OK)
     key = next(iter(used))
     os.chmod(osp.join(store, key, 'm.py'), 0o666)   # a write through a link (a cleanup left it writable): never trusted again
     with open(a, 'w', encoding='utf-8') as fh:
@@ -548,20 +560,14 @@ def test_store_link_writes_a_py_version_once(tmp_path):
     assert store_link(str(src), c, store) is False and not osp.exists(c)
     store_prune(store, set(), days=0)
     assert osp.isdir(osp.join(store, key))   # still linked by a and b: kept
-    for p in (a, b, importlib.util.cache_from_source(a), importlib.util.cache_from_source(b)):
+    for p in (a, b):
         os.chmod(p, 0o666)
         os.remove(p)
     store_prune(store, {key}, days=0)
     assert osp.isdir(osp.join(store, key))   # this tree's version: kept
     store_prune(store, set(), days=0)
     assert not osp.exists(osp.join(store, key))
-    from conftest import store_blob   # a big non-.py file: one read-only store copy, hard-linked; no target folder: the caller copies
-    png, used = tmp_path / 'p.png', set()
-    png.write_bytes(b'\x89PNG' * 10)
-    assert store_blob(str(png), str(tmp_path / 'a' / 'p.png'), store, used) and store_blob(str(png), str(tmp_path / 'b' / 'p.png'), store, used)
-    fin = osp.join(store, next(iter(used)), 'p.png')
-    assert osp.samefile(tmp_path / 'a' / 'p.png', fin) and osp.samefile(tmp_path / 'b' / 'p.png', fin) and not os.access(fin, os.W_OK)
-    assert store_blob(str(png), str(tmp_path / 'none' / 'p.png'), store) is False
+    assert store_link(str(src), str(tmp_path / 'none' / 'm.py'), store) is False   # no target folder: the caller copies
 
 
 def _git_src(tmp_path):

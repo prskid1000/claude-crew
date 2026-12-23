@@ -5,8 +5,8 @@ A test is test_<unit>_<behaviour>: a feature case, never one per bug (lint TEST-
 State: in-process tests write only under kit_env / kit (never the real .state); shared helpers live here or in helpers.py, never per file.
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / entry, git_kit, mysqld); a few per folder also carry `smoke`.
-Lint TEST-REAL refuses a test using run / entry / git_kit / mysqld, a kit copy or a child process (directly or one level down) without the mark. Kit copies come from one template per run
-(kit_template, shared by every xdist worker; every file hard-linked into each copy, its .py / .pyc read-only: never write a kit file in place), never from git per test; kit_tests.py leases each xdist worker a test slot (_kit/test_slots.py): its kit copies and git_kit checkout live there across runs (slot_git). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
+Lint TEST-REAL refuses a test using run / entry / git_kit / mysqld, a kit copy or a child process (directly or one level down) without the mark. Kit copies come from one template
+(kit_template; every file hard-linked into each copy, its .py read-only: never write a kit file in place), never from git per test; kit_tests.py leases each xdist worker a test slot (_kit/test_slots.py): its template, kit copies and git_kit checkout live there across runs (sync_template, slot_git). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
 import functools, hashlib, json, os, re, shutil, subprocess, sys
@@ -14,7 +14,7 @@ import os.path as osp
 
 import pytest
 
-from helpers import AUTHOR, git, rm_tree
+from helpers import AUTHOR, borrow_objects, git, rm_tree
 
 SRC = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # the kit under test
 AREAS = {'core': 'kitlib/_kit (folder core)', 'bossy': 'kitlib/bossy: bossy.py, kitbag*.py, lib (folder bossy_tests)',
@@ -33,6 +33,9 @@ def pytest_configure(config):
     # flow parses read the source kit's cache, never write one: a git test kit is "live" and wrote 13 MB per run (kitbag_flow page_data)
     os.environ.setdefault('KIT_FLOW_CACHE_RO', paths.kit_path('kit-flow-cache', kit=paths.main_clone(SRC)))
     config._kit_runtime = os.environ['CLAUDE_RUNTIME'] = tempfile.mkdtemp(prefix='kit-tests-rt-')
+    os.environ.update(GIT_ENV)
+    if hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0):   # a test's children: a kit copy's path is new each run, its bytecode was never read again (4.8 GB of links and files a day in the shared folder); xdist's workers keep theirs
+        os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
     os.environ['KIT_TESTS_SNAPSHOT'] = '1'   # in-process supervise: no weekly kit-tests run, no land conductor (kit_admin)
     done = os.environ.pop('KIT_TESTS_DONE', '')   # the main process only: neither a worker nor a test's own pytest run inherits it
     if done and not hasattr(config, 'workerinput'):
@@ -120,59 +123,14 @@ def tracked(src=SRC):
 STORE_DAYS = 2   # an unlinked .py version no run used this long goes (the next run that needs it writes it again)
 
 
+BLOB_MIN = 100_000   # bytes: a bigger non-.py file (png, json) is linked from the store too, a smaller one copied
+
+
 def store_link(src, to, store, used=None):
-    """to + its .pyc = hard links of <store>/<sha1 of src>/<name>.py[c] (read-only, written once per content): a run's templates write only
-    the .py versions no earlier run had (rule-minimal-disk: templates were 73 MB of a median 98 MB run). False = no link here: the caller copies."""
-    import hashlib, importlib.util, py_compile
+    """to = a hard link of <store>/<sha1 of src>/<name> (read-only, written once per content); False = no link here: the caller copies.
+    No .pyc: a kit copy's children keep their bytecode under the copy's own runtime (_kit/__init__ PYC) and never read one beside it."""
     with open(src, 'rb') as fh:
         data = fh.read()
-    key = hashlib.sha1(data).hexdigest()
-    py = osp.join(store, key, osp.basename(src))
-
-    def publish(final, make):
-        if not osp.isfile(final):
-            tmp = f'{final}.{os.getpid()}.tmp'
-            make(tmp)
-            try:
-                os.link(tmp, final)   # never replaces: the first writer's file stays (its .pyc is compiled from it)
-            except FileExistsError:
-                pass
-            os.remove(tmp)
-            os.chmod(final, 0o444)
-
-    def write(tmp):
-        with open(tmp, 'wb') as out:
-            out.write(data)
-    pyc = importlib.util.cache_from_source(to)
-    try:
-        os.makedirs(osp.dirname(py), exist_ok=True)
-        publish(py, write)
-        with open(py, 'rb') as fh:
-            if fh.read() != data:
-                return False   # a store file changed through a link is never trusted (a run's cleanup makes it writable)
-        publish(py + 'c', lambda tmp: py_compile.compile(py, cfile=tmp, doraise=True))
-        os.makedirs(osp.dirname(pyc), exist_ok=True)
-        os.link(py + 'c', pyc)
-        os.link(py, to)
-    except (OSError, py_compile.PyCompileError):
-        if osp.isfile(pyc) and not osp.isfile(to):   # half linked (the link limit): the copy compiles its own
-            os.chmod(pyc, 0o666)
-            os.remove(pyc)
-            os.chmod(py + 'c', 0o444)
-        return False
-    if used is not None:
-        used.add(key)
-    return True
-
-
-BLOB_MIN = 100_000   # bytes: a bigger non-.py file (png, ps1) is linked from the store too (4 GB of kit-tests copies a day)
-
-
-def store_blob(src, to, store, used=None):
-    """to = a hard link of <store>/<sha1>/<name> (read-only, written once per content); False = the caller copies."""
-    with open(src, 'rb') as fh:
-        data = fh.read()
-    import hashlib
     key = hashlib.sha1(data).hexdigest()
     fin = osp.join(store, key, osp.basename(src))
     try:
@@ -182,11 +140,14 @@ def store_blob(src, to, store, used=None):
             with open(tmp, 'wb') as out:
                 out.write(data)
             try:
-                os.link(tmp, fin)
+                os.link(tmp, fin)   # never replaces: the first writer's file stays
             except FileExistsError:
                 pass
             os.remove(tmp)
             os.chmod(fin, 0o444)
+        with open(fin, 'rb') as fh:
+            if fh.read() != data:
+                return False   # a store file changed through a link is never trusted (a run's cleanup makes it writable)
         os.link(fin, to)
     except OSError:
         return False
@@ -219,23 +180,48 @@ def _force_remove(p):
 
 def copy_kit(dest, prefixes=None, src=SRC, store=None, used=None):
     """Tracked files (under prefixes, default all) into dest; the new kitlib/_kit and entry .py even when not yet committed.
-    store: a .py is linked from it with its .pyc (store_link), never copied."""
+    store: a .py or a big file is linked from it (store_link), never copied; a file dest already holds with these bytes stays as it is
+    (a slot's template of an earlier run), any other goes with the folders left empty."""
     files = set(tracked(src))
     for root, _, names in os.walk(osp.join(src, 'kitlib')):
         files |= {osp.relpath(osp.join(root, n), src).replace('\\', '/') for n in names if n.endswith('.py') and '__pycache__' not in root}
+    files = {f for f in files if not prefixes or f.startswith(tuple(prefixes))}
     for f in sorted(files):
-        if prefixes and not f.startswith(tuple(prefixes)):
-            continue
-        to = osp.join(dest, f)
+        frm, to = osp.join(src, f), osp.join(dest, f)
+        with open(frm, 'rb') as fh:
+            data = fh.read()
+        if re.match(r'^agents/[^/]+\.md$', f):   # Copy-TestSourceFile: a live kit's rendered grants (kittools smudge) never reach a test copy
+            data = clean_agent_text(data.decode('utf-8')).encode('utf-8')
+        if osp.isfile(to):
+            with open(to, 'rb') as fh:
+                if fh.read() == data:
+                    continue
+            _force_remove(to)   # never written in place: a link is the store's own file
+        elif osp.isdir(to):
+            rm_tree(to)
         os.makedirs(osp.dirname(to), exist_ok=True)
-        agent = re.match(r'^agents/[^/]+\.md$', f)
-        if agent:   # Copy-TestSourceFile: a live kit's rendered grants (kittools smudge) never reach a test copy
-            with open(osp.join(src, f), 'rb') as fh, open(to, 'wb') as out:
-                out.write(clean_agent_text(fh.read().decode('utf-8')).encode('utf-8'))
-            shutil.copystat(osp.join(src, f), to)
-        elif not (store and (f.endswith('.py') and store_link(osp.join(src, f), to, store, used)
-                             or not f.endswith('.py') and osp.getsize(osp.join(src, f)) >= BLOB_MIN and store_blob(osp.join(src, f), to, store, used))):
-            shutil.copy2(osp.join(src, f), to)   # the source's time: a pooled slot's unchanged file matches the next run's template
+        if not (store and (f.endswith('.py') or len(data) >= BLOB_MIN) and store_link(frm, to, store, used)):
+            with open(to, 'wb') as out:
+                out.write(data)
+            shutil.copystat(frm, to)
+    return dest
+
+
+def sync_template(dest, prefixes, store=None, used=None, src=SRC):
+    """dest = the pristine kit copy of this source: copy_kit, and what the source has no more removed; .py read-only (hard-link sources)."""
+    if osp.isdir(dest):
+        names = set(tracked(src)) | {osp.relpath(osp.join(r, n), src).replace('\\', '/') for r, _, ns in os.walk(osp.join(src, 'kitlib')) for n in ns if n.endswith('.py')}
+        for root, ds, ns in os.walk(dest, topdown=False):
+            for n in ns:
+                if osp.relpath(osp.join(root, n), dest).replace('\\', '/') not in names:
+                    _force_remove(osp.join(root, n))
+            if root != dest and not os.listdir(root):
+                os.rmdir(root)
+    copy_kit(dest, prefixes, src, store, used)
+    for root, _, ns in os.walk(dest):
+        for n in ns:
+            if n.endswith('.py') and os.access(osp.join(root, n), os.W_OK):
+                os.chmod(osp.join(root, n), 0o444)
     return dest
 
 
@@ -270,7 +256,7 @@ class KitTemplate:
             for n in names:
                 r, st = osp.normpath(osp.join(rel, n)), os.stat(osp.join(root, n))
                 self.files[r] = (st.st_size, st.st_mtime_ns)
-                if not n.endswith(('.py', '.pyc')):   # 0.8 MB kept: check puts a written one back
+                if not n.endswith('.py'):   # 0.8 MB kept: check puts a written one back
                     with open(osp.join(root, n), 'rb') as fh:
                         self.data[r] = fh.read()
                     self.sums[r] = hashlib.sha1(self.data[r]).hexdigest()
@@ -305,7 +291,7 @@ class KitTemplate:
     def protect(self):
         """Read-only again: a chmod through any link is the pristine's own (one file, many names)."""
         for r in self.files:
-            if r.endswith(('.py', '.pyc')):
+            if r.endswith('.py'):
                 os.chmod(osp.join(self.dir, r), 0o444)
 
     def fresh(self, dest):
@@ -382,21 +368,20 @@ def _build_once(root, name, build):
 
 
 def kit_template(tmp_path_factory, prefixes=None):
-    """The run's KitTemplate of copy_kit(prefixes): built once per session for all workers, its .py read-only (hard-link sources)."""
+    """The KitTemplate of copy_kit(prefixes). Under kit_tests.py it stays in the worker's test slot across runs, so a run writes only the
+    files that changed since the slot's last one (rule-minimal-disk: a new template per run was ~400 links and 120 folders made and
+    removed, and unlinked every slot copy's writable files); else built once per session for all workers."""
     key = tuple(prefixes or ())
     if key not in _TEMPLATES:
-        def build(d):
-            import compileall
-            store, used = os.environ.get('KIT_TESTS_STORE') or None, set()   # kit_tests.py names it; plain pytest: copies, as before
-            compileall.compile_dir(copy_kit(osp.join(d, '.claude'), prefixes, store=store, used=used), quiet=2)   # linked .pyc: a child never compiles a module
-            if store and not key:   # the whole tree's template knows every version in use
+        name, slot = 'kit-template-' + re.sub(r'\W+', '-', '-'.join(key) or 'all').strip('-'), worker_slot()
+        store, used = os.environ.get('KIT_TESTS_STORE') or None, set()   # kit_tests.py names it; plain pytest: copies
+        if slot:
+            d = sync_template(osp.join(slot, name, '.claude'), prefixes, store, used)
+            if store and os.environ.get('PYTEST_XDIST_WORKER', 'gw0') == 'gw0':
                 store_prune(store, used)
-            for root, _, names in os.walk(d):
-                for n in names:
-                    if n.endswith(('.py', '.pyc')):
-                        os.chmod(osp.join(root, n), 0o444)
-        name = 'kit-template-' + re.sub(r'\W+', '-', '-'.join(key) or 'all').strip('-')
-        _TEMPLATES[key] = KitTemplate(osp.join(_build_once(str(_run_root(tmp_path_factory)), name, build), '.claude'))
+        else:
+            d = osp.join(_build_once(str(_run_root(tmp_path_factory)), name, lambda b: sync_template(osp.join(b, '.claude'), prefixes, store, used)), '.claude')
+        _TEMPLATES[key] = KitTemplate(d)
     return _TEMPLATES[key]
 
 
@@ -405,11 +390,15 @@ def clean_agent_text(text):
     return re.sub(r'(?m)^(tools:[^\r\n]*?)(?:,\s*mcp__[\w*-]+)+(?=\r?$)', r'\1', text)
 
 
+GIT_ENV = {'GIT_CONFIG_COUNT': '2', 'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false',   # _kit/paths.py's own
+           'GIT_CONFIG_KEY_1': 'core.fsync', 'GIT_CONFIG_VALUE_1': 'none'}   # a throw-away repo needs no flush per ref and object: each one also flushed the NTFS log
+
+
 def clean_env(home, extra=None):
     """The child env: system vars only, an own HOME, no KIT_* / CLAUDE_* from the caller (py/conftest.py does the same)."""
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
     os.makedirs(osp.join(home, 'org'), exist_ok=True)
-    env.update(HOME=home, CLAUDE_CONFIG_DIR=home, TEMP=home, TMP=home, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1',   # kit copies link the template's .pyc
+    env.update(HOME=home, CLAUDE_CONFIG_DIR=home, TEMP=home, TMP=home, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', **GIT_ENV,
                KIT_ORG_DIR=osp.join(home, 'org'),
                KIT_SERVE='0', KIT_STORAGE_SCAN='0', KIT_GUARD_BASETOOLS='off', GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t',
                KIT_TESTS_SNAPSHOT='1',   # a test kit's idle supervise spawns no full kit-tests run, no land conductor
@@ -609,10 +598,8 @@ def _slot_git_build(base, objects):
     kc, og = osp.join(base, '.claude'), osp.join(base, 'origin.git')
     subprocess.run(['git', 'init', '-q', '-b', 'main', kc], check=True, capture_output=True)
     subprocess.run(['git', 'init', '-q', '--bare', og], check=True, capture_output=True)
-    with open(osp.join(kc, '.git', 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:   # a CR ends the path
-        fh.write(objects.replace('\\', '/') + '\n')
-    with open(osp.join(og, 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write(objects.replace('\\', '/') + '\n' + osp.join(kc, '.git', 'objects').replace('\\', '/') + '\n')
+    borrow_objects(kc, objects)
+    borrow_objects(og, objects, osp.join(kc, '.git', 'objects'), bare=True)
     _git(kc, 'remote', 'add', 'origin', og)
     for gd in (osp.join(kc, '.git'), og):   # the pristine files a reset puts back (_slot_git_state)
         for f in SLOT_PRISTINE:
@@ -625,8 +612,10 @@ def _slot_git_build(base, objects):
 def _slot_git_state(gd):
     """A slot repo's git dir back to its build: config and info/exclude copied back, hooks and the state a test may leave
     (rebase, merge, bisect, sequencer, a killed index.lock) removed, HEAD on main."""
+    import filecmp
     for f in SLOT_PRISTINE:
-        shutil.copyfile(osp.join(gd, f + '.slot'), osp.join(gd, f))
+        if not (osp.isfile(osp.join(gd, f)) and filecmp.cmp(osp.join(gd, f + '.slot'), osp.join(gd, f), shallow=False)):
+            shutil.copyfile(osp.join(gd, f + '.slot'), osp.join(gd, f))
     for f in SLOT_TRANSIENT + tuple(osp.join('hooks', h) for h in os.listdir(osp.join(gd, 'hooks')) if not h.endswith('.sample')):
         p = osp.join(gd, f)
         if osp.isdir(p):
@@ -726,6 +715,17 @@ def git_kit(tmp_path, tmp_path_factory):
         return lw
     make.linked = linked
     return make
+
+
+@pytest.fixture(scope='module')
+def module_git_kit(tmp_path_factory):
+    """One git kit for a test module whose tests write kit files in place (a test file with it uses no git_kit: the slot holds one)."""
+    slot, tree = worker_slot(), os.environ.get('KIT_TESTS_TREE', '')
+    if slot and tree:
+        return slot_git(slot, tree)
+    base = str(tmp_path_factory.mktemp('module-git-kit'))
+    _git_build(base, False)
+    return osp.join(base, '.claude')
 
 
 @pytest.fixture

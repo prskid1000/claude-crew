@@ -67,6 +67,12 @@ def git(repo, *args, check=True, env=None):
     return r
 
 
+def borrow_objects(repo, *stores, bare=False):
+    """The object stores repo reads from too (its alternates): an object they hold is never written again."""
+    with open(osp.join(str(repo), *([] if bare else ['.git']), 'objects', 'info', 'alternates'), 'w', encoding='utf-8', newline='\n') as fh:   # a CR ends the path
+        fh.write(''.join(s.replace('\\', '/') + '\n' for s in stores))
+
+
 def save_git_repo(repo, message):
     """Save-GitRepo: commit everything in repo (a git repo first if it is none)."""
     if not osp.isdir(osp.join(str(repo), '.git')):
