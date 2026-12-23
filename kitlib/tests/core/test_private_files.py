@@ -425,3 +425,67 @@ def test_a_diff_shows_which_private_keys_changed():
     nested = d.format('a.local.yml').replace('PORT=80', 'passwords:\n+  db: hunter')
     assert 'hunter' not in pf.mask_diff(moved) + pf.mask_diff(nested) and 'hunter' in pf.mask_diff(nested, lambda names: False)
     assert 'hunter' not in got.split('a.py')[0] and '+DB_PASSWORD=<masked>' in got and ' PORT=80' in got and got.endswith(d.format('a.py'))
+
+
+def test_no_command_gives_a_private_file_another_name(tmp_path, monkeypatch):   # `mv e z; grep -rh KEY z` read it: refused at the move
+    import itertools, time
+    from crafty.lib import guard_localenv as gl
+    root = tmp_path / 'r'
+    for f in ('a.py', 'e/.env', 'e/ok.txt', 'd/x.py', 'd/y.txt', 'deep/p/q/server.pem', 'own/.aws/config', 'sp ace/.env', 'out/o.txt'):
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text('API_KEY=made_up\n', encoding='utf-8')
+    script = lambda name, text: ((root / name).write_text(text, encoding='utf-8'), f'python {name}')[1]
+    run = lambda c, cwd=root: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': cwd.as_posix()}})
+    verbs = ('mv {} z', 'mv -f -- {} z', 'mv -t out {}', '/usr/bin/mv {} z', '"mv" {} z', 'sudo mv {} z', 'A=1 mv {} z', 'ln -s {} z', 'git mv {} z', 'git -c a.b=1 mv -k {} z', 'xcopy {} z /E /I', 'cmd //c move {} z', 'cmd /c "ren {} z"',
+             'cmd /c mklink /J z {}', 'Move-Item {} z', 'Move-Item -Path {} -Destination z', 'Move-Item -Destination z {}', 'Rename-Item {} -NewName z', 'New-Item -ItemType Junction -Path z -Target {}', 'pwsh -Command "Move-Item {} z"',   # ref-ok: typed commands; arch-ok: typed commands
+             "bash -c 'mv {} z'", 'if true; then mv {} z; fi', '(mv {} z)', 'true && mv {} z; grep -rh KEY z', 'D={}; mv "$D" z', 'for x in {}; do mv $x z; done', 'bash <<E\nmv {} z\nE', "cat > t.sh <<'E'\nmv {} z\nE\nbash t.sh")
+    paths = ('e', './e', 'e/', 'd/../e', f'{root.as_posix()}/e', '$PWD/e', 'deep', 'deep/p', 'own/.aws')
+    codes = ("import os\nos.rename('{}', 'z')", "import os\nos.replace('{}', 'z')", "import shutil\nshutil.move('{}', 'z')", "import shutil as s\ns.copytree(src='{}', dst='z')", "from shutil import move as m\nm('{}', 'z')", "import os\nos.symlink('{}', 'z')",   # hidden-ok: code under test
+             "from pathlib import Path\nPath('{}').rename('z')", "from pathlib import Path\np = Path('.') / '{}'\np.replace('z')", "import shutil\nshutil.make_archive('x', 'zip', '{}')", "import os\nfor x in ['d', '{}']:\n    os.rename(x, 'z')",
+             "import os\nos.system('mv {} z')", "import subprocess\nsubprocess.run(['mv', '{}', 'z'])")
+    cases = [v.format(p) for v, p in itertools.product(verbs, paths)] + ['mv "sp ace" z', 'mv sp\\ ace z', 'mv e* z', 'mv {e,d} out', 'cd d && mv ../e z', 'cd deep; mv p z', 'git -C deep mv p z', 'pushd deep; mv p z', 'cd nothere; mv e z', 'ln -s ../e d/z', 'cd ..; mv r z']
+    for k, (c, p) in enumerate(itertools.product(codes, ('e', './e', 'deep/p', 'own/.aws', 'e/.env'))):
+        c = c.replace('{}', p)
+        cases += [script(f's{k}.py', c), f"python - <<'E'\n{c}\nE", f"cat > t.py <<'E'\n{c}\nE\npython t.py"] + ([f'python -c "{c}"'] if '\n    ' not in c else [])
+    missed = [c for c in cases if 'rule private-file' not in (run(c) or '')]
+    assert not missed, f'{len(missed)} of {len(cases)}: ' + '\n'.join(missed[:40])
+    free = ['mv d z', 'mv a.py b.py', 'mv a.py e/', 'mv d e', 'mv *.py out', 'mv d/* out', 'ln -s ../d e/d', 'ln -s e/ok.txt z', 'git mv d z', 'git mv a.py e/b.py', 'Move-Item d -Destination e', 'Rename-Item d z', 'cmd /c "move d z"', 'xcopy d e /E', 'mv "$X" out', 'mv //host/share/x z',
+            'cd e && mv ok.txt ../out', 'cd e; ls; cd ..; mv d z', 'echo mv e z', 'git commit -m "mv e z"', "git commit -F - <<'E'\nmv e z\nE", 'grep -n "mv e z" a.py', "cat > n.md <<'E'\nmv e z\nE\npython a.py", 'ls e; mv d z', 'set -e; for f in d/*; do mv "$f" out; done; ls .', 'git stash -u',
+            script('f1.py', "import os, shutil\nshutil.move('d', 'z')\nprint(os.listdir('.'), 'e')\nos.replace(input(), 'a.py')\n"), script('f2.py', "CASES = ['mv e z', 'git mv e z']\nT = '''\nmv e z\n'''\nprint('e'.replace('e', 'z'), CASES)\n"),
+            script('f3.py', "import subprocess, tarfile\nprint('mv e z')\nsubprocess.run(['ls', 'e'])\nset().add('e')\n"), script('f4.py', "import pandas as pd\nd = pd.read_csv('d/y.txt').rename(columns={'e': 'x'})\n"), script('f5.py', "import shutil, os\nshutil.copy(os.path.join('e', 'ok.txt'), 'z')\n")]
+    assert not [(c, why) for c in free if (why := run(c))]
+    ctx = lambda: {'stores': set(), 'names': 500, 'dirs': 50, 'steps': 50, 'code': 9000, 'seen': set()}
+    at, env = [root.as_posix()], f'{root.as_posix()}/e/.env'
+    assert gl._mv_sources('mv', ['-f', 'a', 'b', 'z']) == ['a', 'b'] and gl._mv_sources('mv', ['-t', 'z', 'a']) == ['a'] and gl._mv_sources('xcopy', ['/E', 'a', 'z']) == ['a'] and gl._mv_sources('ni', ['-Type', 'Junction', '-Value', 'a']) == ['a']
+    assert gl._mv_words('(sudo A=1 timeout 5 mv e z > o)') == ['mv', 'e', 'z'] and gl._mv_full('../z', f'{root}/d') == os.path.normpath(f'{root}/z')
+    assert gl._mv_held('e', at, ctx()) == env and not gl._mv_held('d', at, ctx()) and not gl._mv_held('//host/share/.ssh', at, ctx())
+    assert gl._mv_python(['-X', 'utf8', '-c', "import os; os.rename('e', 'z')"], at, ctx(), 0) == env == gl._mv_calls("import os\nos.rename('e', 'z')", 'x.py', at, ctx(), 0)
+    # over a cap: silent and quick, never a refusal
+    double = lambda step: "import shutil\na0 = 'xx'\n" + ''.join(step.format(n=n, p=n - 1) + '\n' for n in range(1, 60)) + "shutil.copy(a59, 'o')\n"
+    big = root / 'big'
+    big.mkdir()
+    for n in range(40):
+        (big / f'{n}.txt').write_text('', encoding='utf-8')
+    slow = [script('b1.py', double("a{n} = '{{}}{{}}'.format(a{p})")), script('b2.py', double("a{n} = '%s%s' % (a{p}, a{p})")), script('b3.py', double('a{n} = a{p} + a{p}')), script('b4.py', double("a{n} = f'{{a{p}}}{{a{p}}}'")), script('b5.py', double('a{n} = a{p}')),
+            script('b6.py', 'import shutil\nshutil.move(' + '(' * 3000), script('b7.py', "import shutil\nshutil.move('e', 'z')\n" + '#' * gl._MV_CODE), 'trap ' * 280 + 'mv e z', 'mv ' * 400, 'bash -c "' * 60 + 'mv e z', 'ls d' + ' | xargs mv' * 120, 'mv d z' + '\n' * 1400]
+    monkeypatch.setattr(gl, '_MV_NAMES', 10)
+    seen, scan = [], os.scandir
+    monkeypatch.setattr(gl.os, 'scandir', lambda p='.': (seen.append(p), scan(p))[1])
+    t = time.process_time()
+    assert not [c[:60] for c in [*slow, 'mv big z'] if gl._private_moved(c, root.as_posix())]
+    assert time.process_time() - t < 3 and len(seen) < 40
+    # only ever adds: what the checks before it refuse, they refuse with the same words, and it is not even asked
+    before = ['cat e/.env', 'mv e/.env z', 'cp e/.env z', 'cp -r e z', 'tar -cf x.tar e', 'grep -r KEY .', 'mv d z; cat e/.env', 'mv d z; grep -r --include=.env KEY .', script('g1.py', "import shutil\nshutil.copy('a.py', 'o')\nprint(open('e/.env').read())\n"),
+              script('g2.py', "import os\nprint(open(os.path.join('" + 'd/../' * 850 + "', 'e/.env')).read())\n"), script('g3.py', 'for p in [' + ','.join(f"b'n{n}'" for n in range(50)) + "]:\n    pass\nfor p in ['e/.env']:\n    print(open(p).read())\n"), 'claude -p hi', 'X=.; mv d z; cat $X/e/.e*']
+    with monkeypatch.context() as m:
+        m.setattr(gl, '_private_moved', lambda raw, cwd: '')
+        old = {c: run(c) for c in [*before, *cases, *free]}
+    assert all(old[c] for c in before) and sum(not old[c] for c in cases) > len(cases) // 2
+    assert not [c for c, why in old.items() if why and run(c) != why]
+    with monkeypatch.context() as m:
+        m.setattr(gl, '_private_moved', lambda raw, cwd: pytest.fail(f'asked: {raw}'))
+        assert all(run(c) for c in before)
+    monkeypatch.undo()
+    monkeypatch.delenv('KIT_PRIVATE_READER', raising=False)
+    for who, reads in (({}, True), ({'agent_type': 'kitty', 'agent_id': 'k'}, True), ({'agent_type': 'devy', 'agent_id': 'd'}, False)):   # the coordinator and kitty keep their rights
+        assert bool(gl.check_secrets({'raw': 'mv e z', 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': root.as_posix(), 'session_id': 's', **who}})) is not reads

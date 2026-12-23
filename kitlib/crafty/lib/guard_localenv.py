@@ -3,8 +3,9 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1418 private files ·
-  L1421-1456 full-tests"""
+Sections: L20-29 helpers · L32-74 deployed-env · L76-148 large-writes · L150-247 secrets · L250-1422 private files ·
+  L1425-1744 private files, moved · L1747-1782 full-tests"""
+import contextlib
 import os
 import re
 import shlex
@@ -1412,10 +1413,335 @@ def private_command(raw, cwd=''):
         return (f'kit guard: {script}:{line} opens {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its settings with <masked> secrets '
                 f"(JSON stays JSON): python -X utf8 {KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env show -File {f} > <your work folder>/masked.json, then open that one in the script. "
                 'A value you need: ask the coordinator to use it, never for the value')
+    if hit := _private_moved(sec_cmd, cwd or os.getcwd()):
+        return (f'kit guard: this gives {hit}, a file with secrets, or its folder another name: only the coordinator and kitty may (rule private-file). '
+                'Move the other files by name, leave that one; it must move: bossy.py board msg -To coordinator')
     return None
 
 
 adapters.register('guard', 'secrets', {'check': check_secrets})
+
+
+# ---- private files, moved: a step that gives a private file, or a folder holding one, another name (`mv e z; grep -r KEY z`). Runs after every
+# check of private_command and only adds a refusal. Plain forms only; a text, script or tree over a cap here is let through: the checks above stand.
+_MV_TEXT, _MV_CODE, _MV_NAMES, _MV_DIRS = 8000, 10000, 2000, 150   # characters of a command and of a script; names and folders looked at
+_MV_SAID = re.compile(r'''(?i)(?<![\w.-])(?:mv|move|ren|rename|ln|mklink|xcopy|mi|rni|ni|(?:move|rename|new)-item)(?:\.exe)?["']?[\s,]|\.py\b|\bshutil\b|\bos\.(?:rename|replace|link|symlink)|\.(?:rename|replace|symlink_to|hardlink_to)\(''')   # ref-ok: typed commands; arch-ok: typed commands
+_MV_LOOK = re.compile(_MV_SAID.pattern.replace(r'|\.py\b', '') + r'|\b(?:cd|pushd|popd|chdir|sl|set-location|eval|cmd|(?:ba|z|da)?sh|pwsh|powershell|py|python[\d.]*)(?:\.exe)?["\']?\s')   # the stages looked at; ref-ok: typed commands
+_MV_SETS = re.compile(r"""(?<![\w$.-])\$?(?:env:)?\w+(?:\+?=|[ \t]+=[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|()"']+)""")
+_MV_CALL = re.compile(r'''\bshutil\b|\bos\.(?:rename|replace|link|symlink)|\bfrom\s+os\s+import\b|\.(?:rename|symlink_to|hardlink_to)\(|\.replace\([^,\n]*\)|["'](?:mv|ren|move|git mv|cp)["'\s]''')
+_MV_VERBS = set('mv move move-item mi ren rename rename-item rni ln mklink xcopy new-item ni cp copy-item cpi git'.split())   # ref-ok: typed commands; arch-ok: typed commands
+_MV_MODS = {'shutil': {'move', 'copytree', 'copy', 'copy2', 'copyfile', 'make_archive'}, 'os': {'rename', 'renames', 'replace', 'symlink', 'link'}}
+_MV_RUNS = {'system', 'run', 'call', 'check_call', 'check_output', 'Popen'}
+
+
+def _private_moved(raw, cwd):
+    """The private file a command's move, link or rename (typed, or in a Python text or script) gives another name, '' for none known."""
+    if len(raw) > 8 * _MV_CODE or not _MV_SAID.search(raw):
+        return ''
+    if 'kitlib/' in raw:   # a call of the kit's own scripts moves nothing: most commands end here
+        from crafty.guard_client import KIT
+        kit, at = os.path.abspath(KIT).replace('\\', '/'), os.path.abspath(cwd).replace('\\', '/').lower()
+        roots = [re.escape(kit) + '/', re.escape(os.path.dirname(kit)) + r'/\.kit-worktrees/[^/\s]+/'] + ([r'(?<=[\s"\'])'] if at == kit.lower() else [])
+        if not _MV_SAID.search(re.sub(rf"(?i)(?:{'|'.join(roots)})kitlib/\w+/\w+\.py", ' ', raw)):
+            return ''
+    ctx = {'stores': {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}, 'names': _MV_NAMES, 'dirs': _MV_DIRS, 'steps': 200, 'code': 12000, 'seen': set()}
+    try:
+        return _mv_shell(raw, [os.path.abspath(cwd)], ctx, 0)
+    except (OSError, ValueError, SyntaxError, RecursionError, MemoryError):
+        return ''
+
+
+def _mv_full(p, base):
+    p = _g('drive_path')(os.path.expanduser(p) if p[:1] == '~' else p)
+    return os.path.normpath(p if _g('is_rooted')(p) else os.path.join(base, p))
+
+
+def _mv_held(word, at, ctx):
+    """The private file a word names, or the nearest one in the folder it names; '' for none within the caps."""
+    if not word or len(word) > 400 or re.search(r'[$`\0\n"<>|]', word) or re.match(r'[\\/]{2}', word) or not word.strip('\\/'):
+        return ''   # not known here, a network path, a drive's root
+    secret = lambda f: _private_leaf(f, ctx['stores']) and _holds(f, ctx['stores'])
+    for b in at:
+        if (word, b) in ctx['seen'] or ctx['names'] <= 0:
+            continue
+        ctx['seen'].add((word, b))
+        ctx['names'] -= 20   # a look that finds nothing costs something too
+        left = [ctx['names']]
+        found = (_expand(_mv_full(word, b), left, False) or [])[:64] if re.search(r'[*?]', word) else [_mv_full(word, b)]
+        ctx['names'] = left[0]
+        todo = []
+        for f in found:
+            if os.path.isdir(f):
+                if private_files.by_name(f + '/x') == 'holder':
+                    return f.replace('\\', '/')   # .ssh and the like: its files are private by this name only
+                todo.append(f)
+            elif os.path.isfile(f) and secret(f):
+                return f.replace('\\', '/')
+        for d in todo:
+            for p in secret_paths():
+                if not _g('is_rooted')(p) and os.path.isfile(os.path.join(d, p)):
+                    return os.path.join(d, p).replace('\\', '/')
+        while todo and ctx['names'] > 0 and ctx['dirs'] > 0:
+            d = todo.pop(0)
+            ctx['dirs'] -= 1
+            with contextlib.suppress(OSError), os.scandir(d) as names:
+                for e in names:
+                    ctx['names'] -= 1
+                    if ctx['names'] <= 0:
+                        break
+                    if e.is_dir(follow_symlinks=False):
+                        if e.name not in ('.git', 'node_modules') and not e.is_junction():
+                            todo.append(e.path)
+                    elif secret(e.path):
+                        return e.path.replace('\\', '/')
+    return ''
+
+
+def _mv_sources(verb, A):
+    """The words of a move, link or rename (its verb, the words after it) that name what gets the new name."""
+    if verb in ('move', 'ren', 'rename', 'mklink', 'xcopy'):   # arch-ok: typed commands
+        A = [a for a in A if not re.fullmatch(r'/{1,2}[A-Za-z]{1,2}(?::\S*)?', a)]
+    if '-item' in verb or verb in ('mi', 'rni', 'ni', 'cpi'):
+        got, ops, i = {}, [], 0
+        while i < len(A):
+            m = re.fullmatch(r'-(\w+)(?::(.*))?', A[i])
+            key = next((k for k, rx in (('src', r'(?i)p\w*|l\w*'), ('to', r'(?i)des\w*|n\w*'), ('link', r'(?i)ta\w*|v[a-u]\w*'), ('skip', r'(?i)i\w*|ty\w*|e\w*|fi\w*')) if m and re.fullmatch(rx, m.group(1))), '')
+            if m and key and not re.fullmatch(r'(?i)passthru', m.group(1)):
+                i += m.group(2) is None
+                got.setdefault(key, m.group(2) if m.group(2) is not None else A[i] if i < len(A) else '')
+            elif not m:
+                ops.append(A[i])
+            i += 1
+        if verb in ('new-item', 'ni'):
+            return [got.get('link', '')] if re.search(r'(?i)junction|symboliclink|hardlink', ' '.join(A)) else []
+        if verb in ('copy-item', 'cpi') and not re.search(r'(?i)(?:^|\s)-r', ' '.join(A)):
+            return []
+        return (got['src'] if 'src' in got else ops[0] if ops else '').split(',')
+    if verb == 'cp' and not any(re.fullmatch(r'-\w*[rRa]\w*|--(?:recursive|archive)', a) for a in A):
+        return []   # no folder; a private file it names is refused above
+    ops, into, i = [], '', 0
+    while i < len(A):
+        if re.fullmatch(r'-\w*t|--target-directory', A[i]) and verb in ('mv', 'cp', 'ln'):
+            into, i = A[i + 1] if i + 1 < len(A) else '.', i + 1
+        elif m := re.fullmatch(r'--target-directory=(.+)', A[i]):
+            into = m.group(1)
+        elif A[i] == '-S':
+            i += 1
+        elif A[i][:1] != '-':
+            ops.append(A[i])
+        i += 1
+    if verb == 'mklink':   # arch-ok: typed commands
+        return ops[1:2]
+    src = ops if into or len(ops) == 1 and verb == 'ln' else ops[:-1]
+    if verb == 'ln' and any(re.match(r'-\w*s|--sym', a) for a in A):   # a relative target starts at the link's folder
+        to = into or (ops[-1] if len(ops) > 1 else '.')
+        src = [w if _g('is_rooted')(_g('drive_path')(w)) or w[:1] == '~' else os.path.join(to if into or os.path.isdir(to) else os.path.dirname(to), w) for w in src]
+    return src
+
+
+def _mv_shell(text, at, ctx, deep):
+    """_private_moved of a shell text that starts in one of the folders at."""
+    from crafty.lib.guard_basetools import split_shell_statements
+    codes, scripts, docs, first = [], [], [0], list(at)
+
+    def body(line, m, inner, rest):   # a heredoc: a program's text, or a script the rest of the call runs
+        docs[0] += 1
+        to = re.search(r'>\s*["\']?(?:[^\s<>;&|"\']*[\\/])?([^\s<>;&|"\'\\/]+\.(py|sh))\b', line)
+        if docs[0] < 20:
+            if re.search(r'(?i)\bpy(?:thon[\d.]*)?(?:\.exe)?\s', line[:m.start()]) or to and to.group(2) == 'py' and to.group(1) in rest():
+                codes.append(inner)
+            elif _PRIV_SHELL.search(line[:m.start()]) or to and to.group(2) == 'sh' and to.group(1) in rest():
+                scripts.append(inner)
+        return line[:m.start()] + ' ' + line[m.end():]
+    text = re.sub(r'\$PWD\b|\$\{PWD\}', '.', _docs(re.sub(r'\\\r?\n', '', text).replace('\r\n', '\n'), body))
+    if len(text) > _MV_TEXT or deep > 2:
+        return ''
+    sets = [m.group(0) for m in _MV_SETS.finditer(text)] if '$' in text else []
+    sets = ';'.join([*sets, _loops(text)]) if len(sets) <= 12 else ''
+
+    def filled(x):   # a stage with the values the text gives its $NAMEs: each one
+        if '$' not in x:
+            return [x]
+        ctx['steps'] -= 3
+        return list(dict.fromkeys(t.rpartition('\1')[2] for t in _with_vars(f'{sets};\n\1{x}')))[:8]
+    ran = []   # where a program ran: its code's own folder
+    for st in split_shell_statements(text, 'Bash'):
+        for y in st:
+            for x in filled(y) if _MV_LOOK.search(y) or y[:1] in '$"' else ():
+                ctx['steps'] -= 1
+                if ctx['steps'] < 0:
+                    return ''
+                W = _mv_words(x)
+                verb = re.sub(r'\.exe$', '', re.split(r'[\\/]', W[0])[-1].lower()) if W else ''
+                if verb in ('cd', 'pushd', 'chdir', 'set-location', 'sl'):   # ref-ok: typed commands
+                    to = next((w for w in W[1:] if w[:1] != '-' and not re.fullmatch(r'(?i)/d', w)), '-')
+                    new = [d for b in at for d in [_mv_full(to, b)] if os.path.isdir(d)] if to != '-' and '$' not in to else first
+                    at = list(dict.fromkeys([*new, *(at if not new or re.search(r'\(\s*(?:cd|pushd)\b', text) else [])]))[:4]
+                    continue
+                if verb == 'popd':
+                    at = list(first)
+                elif re.fullmatch(r'py|python[\d.]*', verb):
+                    ran += at
+                    if hit := _mv_python(W[1:], at, ctx, deep):
+                        return hit
+                elif verb in ('bash', 'sh', 'zsh', 'dash', 'pwsh', 'powershell', 'cmd', 'eval'):   # ref-ok: typed shells
+                    ran += at
+                    k = 1 if verb == 'eval' else next((k + 1 for k, w in enumerate(W) if k and re.fullmatch(r'(?i)/{1,2}[ck]|-\w*c|-command', w)), len(W))
+                    if W[k:] and (hit := _mv_shell(W[k] if verb in ('bash', 'sh', 'zsh', 'dash') or len(W) == k + 1 else shlex.join(W[k:]), at, ctx, deep + 1)):
+                        return hit
+                elif verb in _MV_VERBS:
+                    A, here = W[1:], at
+                    if verb == 'git':
+                        while A[:1] and A[0] in ('-C', '-c'):
+                            here = [_mv_full(A[1], b) for b in here] if A[0] == '-C' and len(A) > 1 else here
+                            A = A[2:]
+                        if A[:1] != ['mv']:
+                            continue
+                        verb, A = 'mv', A[1:]
+                    for w in [v for w in _mv_sources(verb, A)[:64] for v in (_glob_form(w) if re.search(r'[?*\[{]', w) else [w])][:64]:
+                        if hit := _mv_held(w, here, ctx):
+                            return hit
+    ran = list(dict.fromkeys(ran))[:4] or first
+    for s in scripts:
+        if hit := _mv_shell(s, ran, ctx, deep + 1):
+            return hit
+    for c in codes:
+        if hit := _mv_calls(c, os.path.join(ran[0], 'x.py'), ran, ctx, deep):
+            return hit
+    return ''
+
+
+def _mv_words(stage):
+    """A stage's words from its program on: no redirect, wrapper or leading assignment."""
+    W, k = _words(_no_targets(stage).lstrip('({!& \t')), 0
+    while k < len(W) and (W[k].lower() in _CL_SKIP or re.match(r'\w+=', W[k]) or k and W[k - 1].lower() in ('timeout', 'nice') or k and W[k][:1] == '-'):
+        k += 1
+    W = W[k:]
+    return [*W[:-1], W[-1].rstrip(')')] if W and stage.rstrip()[-1:] == ')' and '(' not in W[-1] else W
+
+
+def _mv_python(A, at, ctx, deep):
+    """_private_moved of a python call's words: its -c text or its script file."""
+    k = 0
+    while k < len(A) and A[k][:1] == '-' and A[k] not in ('-c', '-m', '-'):
+        k += 2 if A[k] in ('-X', '-W') else 1
+    if A[k:k + 1] == ['-c'] and len(A) > k + 1:
+        return _mv_calls(A[k + 1], os.path.join(at[0], 'x.py'), at, ctx, deep)
+    if k >= len(A) or A[k][-3:].lower() != '.py' or '$' in A[k] or re.match(r'[\\/]{2}', A[k]):
+        return ''
+    from crafty.guard_client import KIT
+    kit = os.path.abspath(KIT).replace('\\', '/').lower()
+    for f in dict.fromkeys(_mv_full(A[k], b) for b in at):
+        low = f.replace('\\', '/').lower()
+        if low.startswith(kit + '/kitlib/') or re.match(re.escape(os.path.dirname(kit)) + r'/\.kit-worktrees/[^/]+/kitlib/', low) or not os.path.isfile(f) or os.path.getsize(f) > _MV_CODE:
+            continue   # the kit's own scripts: read by review
+        with open(f, encoding='utf-8-sig', errors='replace') as h:
+            code = h.read()
+        if (hit := _mv_calls(code, f, at, ctx, deep)) and _g('_git')('-C', os.path.dirname(f), 'ls-files', '--error-unmatch', '--', os.path.basename(f)).code:
+            return hit   # a script git tracks handles its own files (as in _script_read)
+    return ''
+
+
+def _mv_calls(code, path, at, ctx, deep):
+    """_private_moved of a Python text: its shutil, os and pathlib moves and the commands it runs, where the path is made of literals."""
+    if len(code) > _MV_CODE or not _MV_CALL.search(code):
+        return ''
+    ctx['code'] -= len(code)
+    if ctx['code'] < 0:
+        return ''
+    import ast
+    sets, mods, funcs, calls, memo = {}, {'shutil': 'shutil', 'os': 'os'}, {}, [], {'__file__': [path]}
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return ''
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call):
+            calls.append(n)
+        elif isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            sets.setdefault(n.targets[0].id, []).append(n.value)
+        elif isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name) and isinstance(n.iter, (ast.List, ast.Tuple)):
+            sets.setdefault(n.target.id, []).extend(n.iter.elts[:16])
+        elif isinstance(n, ast.Import):
+            mods.update({a.asname: a.name for a in n.names if a.asname and a.name in _MV_MODS})
+        elif isinstance(n, ast.ImportFrom) and n.module in _MV_MODS:
+            funcs.update({a.asname or a.name: a.name for a in n.names if a.name in _MV_MODS[n.module]})
+    left = [1000]
+
+    def join(parts, sep, d):
+        out = ['']
+        for k, p in enumerate(parts):
+            out = [x for a in out for b in value(p, d) for x in [os.path.join(a, b) if sep and k else a + b] if len(x) <= 400][:8]
+        return out
+
+    def value(n, d=0):   # the texts an expression may be: at most 8, each at most 400 long; [] for one not known here
+        left[0] -= 1
+        d += 1
+        if d > 12 or left[0] < 0:
+            return []
+        if isinstance(n, ast.Constant):
+            v = os.fsdecode(n.value) if isinstance(n.value, bytes) else n.value
+            return [v] if isinstance(v, str) and len(v) <= 400 else []
+        if isinstance(n, ast.Name):
+            if n.id not in memo:
+                memo[n.id] = []
+                memo[n.id] = list(dict.fromkeys(t for v in sets.get(n.id, [])[:16] for t in value(v, d)))[:8]
+            return memo[n.id]
+        if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Div)):
+            return join([n.left, n.right], isinstance(n.op, ast.Div), d)
+        if isinstance(n, ast.JoinedStr):
+            return join([v.value if isinstance(v, ast.FormattedValue) else v for v in n.values], False, d) if len(n.values) <= 16 else []
+        if isinstance(n, ast.Attribute) and n.attr == 'parent':
+            return [os.path.dirname(x) for x in value(n.value, d)]
+        if isinstance(n, ast.Call):
+            leaf, own = getattr(n.func, 'attr', getattr(n.func, 'id', '')), getattr(n.func, 'value', None)
+            if leaf in ('getcwd', 'cwd') and not n.args:
+                return ['.']
+            if leaf in ('join', 'joinpath', 'Path') and 0 < len(n.args) <= 16 and not isinstance(own, ast.Constant):
+                return join([*([own] if leaf == 'joinpath' else []), *n.args], True, d)
+            if leaf in ('resolve', 'absolute', 'expanduser') and not n.args:
+                return value(own, d)
+            if leaf in ('str', 'abspath', 'realpath', 'normpath', 'expanduser', 'fspath') and len(n.args) == 1:
+                return value(n.args[0], d)
+            if leaf == 'dirname' and len(n.args) == 1:
+                return [os.path.dirname(x) for x in value(n.args[0], d)]
+        return []
+    leaf_of = lambda n: getattr(n.func, 'attr', getattr(n.func, 'id', ''))
+    for n in calls:
+        if leaf_of(n) == 'chdir' and len(n.args) == 1:
+            at = [*at, *(d for x in value(n.args[0]) for d in [_mv_full(x, at[0])] if os.path.isdir(d))][:4]
+    for n in calls[:2000]:
+        leaf, own = leaf_of(n), getattr(n.func, 'value', None)
+        named = {k.arg: k.value for k in n.keywords if k.arg}
+        name = funcs.get(leaf, '') if own is None else leaf if leaf in _MV_MODS.get(mods.get(getattr(own, 'id', ''), ''), ()) else ''
+        if name == 'make_archive':
+            src = named.get('root_dir') or (n.args[2] if len(n.args) > 2 else None)
+        elif name:
+            src = n.args[0] if n.args else named.get('src')
+        elif own is not None and leaf in ('rename', 'replace') and len(n.args) == 1 and not n.keywords:
+            src = own   # Path(x).rename(y); a str.replace has two
+        elif leaf in ('symlink_to', 'hardlink_to') and n.args:
+            src = n.args[0]
+        elif leaf in _MV_RUNS and n.args:
+            first = n.args[0]
+            if isinstance(first, ast.Name):
+                first = (sets.get(first.id) or [first])[0]
+            if isinstance(first, (ast.List, ast.Tuple)):
+                words = [(value(x) or ['$x'])[0] for x in first.elts[:64]]
+                texts = [shlex.join(words)] if words and re.split(r'[\\/]', words[0])[-1].lower() in _MV_VERBS else []
+            else:
+                texts = [t for t in value(first) if _MV_SAID.search(t)]
+            here = [_mv_full(x, b) for x in value(named['cwd']) for b in at][:4] if 'cwd' in named else at
+            for t in texts if here else ():
+                if hit := _mv_shell(t, here, ctx, deep + 1):
+                    return hit
+            continue
+        else:
+            continue
+        for x in value(src) if src is not None else ():
+            if hit := _mv_held(x, at, ctx):
+                return hit
+    return ''
 
 
 # ---- full-tests: rule-full-near (owner 2026-12-01 "dont allow full test run"): an agent runs its change's areas and named tests
