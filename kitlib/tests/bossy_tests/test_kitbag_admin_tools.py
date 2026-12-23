@@ -513,6 +513,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
     assert fc('python -X utf8 -c "import os"', "NameError: name 'load_json' is not defined")[0] == 'py-name'
     assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
+    two = 'python -X utf8 -c " import sys,runpy sys.path.insert(0,\'w\') import dump runpy.run_path(\'fix.py\')"'   # the script wants another tree's package
+    assert [fc(c, "AttributeError: module 'a.b' has no attribute 'c'")[0] for c in (two, two.replace("sys.path.insert(0,'w') ", ''), 'python -c "import a.b; a.b.c()"; ' + two.replace('import dump ', ''))] == ['py-two-trees', 'py-attr', 'py-attr']   # no path edit, or a guess in another -c: the guard's
     assert fc('cd r && git rev-parse --short origin/rm/x', 'fatal: Needed a single revision')[0] == 'ref-missing'
     assert fc('cd r && git cat-file -t 707bfbeeb0', 'fatal: Not a valid object name 707bfbeeb0')[0] == 'sha-missing'
     assert fc('git show --stat ed4006ca1', "fatal: ambiguous argument 'ed4006ca1': unknown revision or path not in the working tree.")[0] == 'sha-missing'
