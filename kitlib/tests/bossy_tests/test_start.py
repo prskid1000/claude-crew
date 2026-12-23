@@ -198,7 +198,7 @@ def test_an_area_is_one_unit_by_its_devys_name(cut, capsys):
     from _kit import jsonio
     from bossy.lib import crash, orphans
     jsonio.write_state(paths.osp.join(paths.kit_path('board'), 's4.json'), {'agent': 'devy-a3', 'type': 'devy', 'session': 's4', 'run': 'wave', 'status': 'left', 'beat': paths.kit_stamp(), 'handoffBrief': 'D:/h3.md', 'items': 'aaaa0003 x', **DEAD})
-    for n, k in ((3, {'next': 'tests', 'steps': [{'step': 'code', 'evidence': 'x'}]}), (4, {'done': True})):
+    for n, k in ((3, {'next': 'tests', 'steps': [{'step': 'code', 'evidence': 'x'}]}), (4, {'done': True, 'steps': [{'step': 'done', 'at': paths.kit_stamp()}]})):
         jsonio.write_state(paths.checkpoint_file(f'devy-a{n}', 'wave', write=True), {'agent': f'devy-a{n}', 'run': 'wave', **k})
     i, out = _ask(capsys)
     assert 'handed over' not in out and 'aaaa0004' not in out   # area 4 is finished

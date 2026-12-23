@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-647 start"""
+Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-648 start"""
 import datetime, glob, json, os, re, select, socket, types
 import os.path as osp
 
@@ -587,7 +587,7 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
             print(f'{stops.names(s)}')
         start_runs(run, not run, hours=hours, max_seconds=max_seconds, go=False)
         if not run:
-            util.emit(crash.lines(hours) + crash.left_lines(hours))
+            util.emit(crash.lines(hours) + crash.left_lines())
             _owed(hours)
         return 0
     if ask:
@@ -632,13 +632,14 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
         old = 24 * 60 if all_ else hours * 60   # param-ok: -All means today's work, not every old checkpoint
         return age < old or any(age < old + util.minutes_since(s.get('at'), None, 0) if s.get('scope') == 'all' else stops.covers(s, own) for s in mine)
     launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
-    solo = [u for u in took if u['kind'] != 'run']
+    solo = [u for u in took if not crash.launched(u)]
+    mates = {(a, u['run']) for u in solo for a in u['members']['agents']}
     crash.start_units(solo, quiet=True)
     now = crash._Now()
     if all_ and (n := crash.unseen()):   # it waits, the others start
         print(n)
     lines = _agent_lines([b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if str(b.get('run') or '').lower() not in launched
-                          and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b) and (b.get('agent'), b.get('run') or '') not in {(u['agent'], u['run']) for u in solo}
+                          and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b) and (b.get('agent'), b.get('run') or '') not in mates
                           and not crash.held(b.get('agent') or '', b.get('run') or crash.NO_RUN, now=now)
                           and not (all_ and any(w['state'] == 'unseen' for w in crash.whose(b.get('agent') or '', b.get('run') or crash.NO_RUN, now=now)))], mine, takeover=takeover)
     util.emit(lines)   # agents started one by one: no launch record names them

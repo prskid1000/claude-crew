@@ -162,13 +162,15 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
     if not worktrees_only:
         for x in hooks.run('cleanup', ctx=ctx, dry_run=dry_run):   # test browsers, profiles, idle daemons (cleanup.idleDaemons)
             actions.append(x if isinstance(x, dict) else {'mb': 0, 'why': str(x), 'path': ''})
+        from bossy.lib import crash
+        asked = crash.kept()   # records of units the owner was asked about: by their state, not by age
         for name, v in ((k, v) for k, v in (pm.get('keep') or {}).items() if not k.startswith('_')):   # retention: _paths.keep
             v = v if isinstance(v, list) else [v]
             n = int(v[1]) if len(v) > 1 else 0
             items = [p for p in _ls(paths.kit_path(name)) if not re.search(r'^tabs-|\.lock$', osp.basename(p))
                      and not (name == 'decisions' and osp.isfile(p) and re.search(r'"status":\s*"pending"', jsonio.read_text(p) or ''))]
             for p in sorted(items, key=osp.getmtime, reverse=True)[n:]:
-                if old(p, float(v[0])):
+                if osp.normcase(osp.abspath(p)) not in asked and old(p, float(v[0])):
                     gone(p, f'{name} > {v[0]} h')
         bd = osp.join(paths.kit_path('tmp'), 'build')   # keep.tmp checks tmp/build itself (always fresh): prune per checkout
         if osp.isdir(bd):

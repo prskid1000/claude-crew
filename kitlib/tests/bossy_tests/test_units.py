@@ -1,7 +1,7 @@
 """units (bossy/lib/units.py, _kit/work.py): a cut kitty goes on from its unit key alone; joins, takeovers, handoffs, landings and late verbs keep one
 record per unit. Usage: python -X utf8 kitlib/tests/kit_tests.py --area units.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os, subprocess, time
+import datetime, json, os, subprocess, time, types
 import os.path as osp
 
 import pytest
@@ -423,7 +423,7 @@ def test_one_unreadable_record_keeps_no_handoff_back(desk, capsys):
     with open(work.unit_file('bad.kit'), 'w', encoding='utf-8') as fh:
         fh.write('{')
     capsys.readouterr()
-    assert crash.start_units([{'kind': 'handoff', 'agent': n, 'run': n, 'what': n} for n in ('kitty-h1', 'kitty-h2')]) == 0
+    assert crash.start_units([{'kind': 'handoff', 'agent': n, 'run': n, 'what': n, 'members': {'agents': {n: []}}} for n in ('kitty-h1', 'kitty-h2')]) == 0
     out = capsys.readouterr().out
     assert 'NOT STARTED kitty-h1' in out and 'NOT STARTED kitty-h2' in out
 
@@ -783,3 +783,274 @@ def test_a_sweep_reads_the_crash_state_once(desk, capsys, monkeypatch):
     monkeypatch.setattr(crash, 'units', lambda *a: n.append(1) or real(*a))
     sw = _swept(supervise.sec_handoffs)
     assert len(crash.gate_flags(sw.flags, sw)) == 3 and len(n) == 1
+
+
+# ---- members: an ask stores who belongs to each unit; every reader goes by that list, whatever was cleaned since
+def _worker(capsys, agent, item, wave='wave', typ='devy', **k):
+    tok = join(capsys, type_=typ, agent=agent, run=wave, items=[item], **k)[2]
+    checkpoint.checkpoint(agent=agent, run=wave, step='build', evidence='x', next='ship')
+    return tok
+
+
+def _areas(*ids, wave='wave'):
+    launched(wave, script='D:/k/workflows/buildy.js', args={'run': wave, 'agents': [{'id': a, 'items': f'abc1234{n} x', 'area': a} for n, a in enumerate(ids)]})
+
+
+def _qa(capsys, *agents):
+    launched('qa-1', script='D:/k/workflows/testy.js', args={'runDir': 'D:/qa/qa-1'})
+    for n, a in enumerate(agents):
+        _worker(capsys, a, f'abc1234{n}', 'qa-1', 'checky')
+
+
+def _starts(monkeypatch):
+    """start_runs starts only what a launch record still names."""
+    def runs(run='', all_=False, picks=None, go=True, **k):
+        if not go:
+            util.emit([str(r.get('args')) for r in util.read_json_files(paths.kit_path('launches'))])
+            return 0
+        have = {str(r.get('run')) for r in util.read_json_files(paths.kit_path('launches'))}
+        for r in {*(picks or {}), run} & have:
+            print(f'Workflow({r} {sorted((picks or {}).get(r) or [])})')
+        return 0
+    monkeypatch.setattr(start, 'start_runs', runs)
+
+
+def _out(capsys, f, *a, **k):
+    capsys.readouterr()
+    f(*a, **k)
+    return capsys.readouterr().out
+
+
+def _went(out):
+    return 'Agent(' in out or 'Workflow(' in out
+
+
+def test_a_task_of_a_run_without_areas_waits_for_the_answer(desk, capsys, monkeypatch):
+    _starts(monkeypatch)
+    _qa(capsys, 'checky-1')
+    cut_runs(desk)
+    assert asked() == ['']
+    out = _out(capsys, start.start, task='abc12340')
+    assert 'NOT STARTED' in out and not _went(out)
+
+
+def test_a_picked_area_that_went_on_under_a_new_name_is_not_offered_again(desk, capsys, monkeypatch):
+    _starts(monkeypatch)
+    _areas('a1', 'a2')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    _worker(capsys, 'devy-a2', 'abc12341')
+    cut_runs(desk)
+    i = crash.refresh()['id']
+    answer(('a1', 'wave'))
+    launched('wave-2', script='D:/k/workflows/buildy.js', args={'run': 'wave-2', 'brief': 'D:/l/wave.resume.md', 'agents': [{'id': 'a1', 'items': 'abc12340 x', 'area': 'a1'}]})
+    _worker(capsys, 'devy-a1', 'abc12340', 'wave-2', resume=True)
+    os.remove(osp.join(paths.kit_path('launches'), 'self-wave.json'))
+    assert crash.lines() == [] and not _went(_out(capsys, start.start, ask=i))
+
+
+def test_his_word_for_one_agent_starts_that_agent_only(desk, capsys, monkeypatch):
+    _starts(monkeypatch)
+    _qa(capsys, 'checky-1', 'checky-2')
+    cut_runs(desk)
+    crash.refresh()
+    answer()
+    _no_launches()
+    out = _out(capsys, start.start, task='abc12340')
+    assert 'checky-1' in out and 'checky-2' not in out
+    assert not crash.ask_first('checky-1', 'qa-1') and crash.ask_first('checky-2', 'qa-1')
+
+
+@pytest.mark.parametrize('ids', [('api', 'web-api'), ('web-api', 'api')])
+@pytest.mark.parametrize('pick', ['api', 'web-api'])
+def test_an_area_is_not_the_one_its_name_ends_with(desk, capsys, ids, pick):
+    _areas(*ids)
+    for n, a in enumerate(ids):
+        _worker(capsys, f'shippy-{a}', f'abc1234{n}', typ='shippy')
+    cut_runs(desk)
+    crash.refresh()
+    answer((pick, 'wave'))
+    _no_launches()
+    assert {a: bool(crash.ask_first(f'shippy-{a}', 'wave')) for a in ids} == {a: a != pick for a in ids}
+
+
+@pytest.mark.parametrize('picked', [(), (('a1', 'wave'),)])
+def test_a_helper_of_an_answered_area_is_no_new_question(desk, capsys, picked):
+    _areas('a1')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    _worker(capsys, 'revy-9', 'abc12340', typ='revy')
+    cut_runs(desk)
+    assert asked() == ['a1']
+    answer(*picked)
+    _no_launches()
+    assert crash.refresh() is None and bool(crash.ask_first('revy-9', 'wave')) is not bool(picked)
+
+
+def test_start_all_starts_the_others_and_not_the_unseen(desk, capsys, monkeypatch):
+    _starts(monkeypatch)
+    _worker(capsys, 'kitty-o', 'abc12346', 'ro', 'kitty')
+    desk.crash()
+    crash.refresh()
+    answer(('kitty-o', 'ro'))
+    _worker(capsys, 'kitty-k', 'abc12345', 'rk', 'kitty')
+    desk.dead.add(2)
+    monkeypatch.setattr(board, '_tx_moved', lambda *a: time.time())
+    out = _out(capsys, start.start, all_=True)
+    lines = [x for x in out.splitlines() if 'Agent(' in x]
+    assert 'NOT STARTED' in out and len(lines) == 1 and 'kitty-o' in lines[0]
+
+
+WORDS = ('not answered', 'left out', 'picked')
+READERS = {   # reader -> (what it says of area a1, what it must say for each of WORDS)
+    'gate agent': (lambda c: bool(crash.ask_first('devy-a1', 'wave')), (True, True, False)),
+    'gate task': (lambda c: bool(crash.ask_first(task='abc12340')), (True, True, False)),
+    'held': (lambda c: bool(crash.held('devy-a1', 'wave')), (True, True, False)),
+    'sweep flag': (lambda c: crash.gate_flags([{'level': 'ACT', 'what': 'x', 'action': 'Spawn it', 'gate': {'agent': 'devy-a1', 'run': 'wave'}}])[0]['level'], ('WATCH', 'WATCH', 'ACT')),
+    'asked again': (lambda c: asked(), (['a1', 'a2'], [], [])),
+    'session start': (lambda c: ['never started' in x for x in crash.lines()], ([False], [], [True])),
+    'start -List': (lambda c: 'abc12340' in _out(c, start.start, list_=True), (True, True, True)),
+    'start -Ask': (lambda c: _went(_out(c, start.start, ask=crash._asks()[0]['id'])), (False, False, True)),
+    'start -Task': (lambda c: _went(_out(c, start.start, task='abc12340')), (False, True, True)),
+    'start -Run': (lambda c: _went(_out(c, start.start, run='wave')), (False, True, True)),
+    'member_of': (lambda c: [(u['agent'], bool(u.get('picked'))) for _, u in crash.member_of('devy-a1', 'wave')], ([('a1', False)], [('a1', False)], [('a1', True)])),
+}
+
+
+@pytest.mark.parametrize('word', WORDS)
+@pytest.mark.parametrize('rows', ['rows', 'no rows'])
+@pytest.mark.parametrize('record', ['launch', 'no launch'])
+@pytest.mark.parametrize('reader', list(READERS))
+def test_every_reader_says_the_same_whatever_was_cleaned(desk, capsys, monkeypatch, reader, record, rows, word):
+    _starts(monkeypatch)
+    monkeypatch.setattr(start, '_owed', lambda *a: None)
+    _areas('a1', 'a2')
+    toks = [_worker(capsys, 'devy-a1', 'abc12340'), _worker(capsys, 'devy-a2', 'abc12341')]
+    cut_runs(desk)
+    assert asked() == ['a1', 'a2']
+    if word != 'not answered':
+        answer(*([('a1', 'wave')] if word == 'picked' else []))
+    if record == 'no launch':
+        _no_launches()
+    for t in toks if rows == 'no rows' else []:
+        os.remove(osp.join(board.board_dir(), f'{t}.json'))
+    says, want = READERS[reader]
+    assert says(capsys) == want[WORDS.index(word)]
+
+
+def test_a_helper_no_area_claims_waits_with_them_and_starts_with_none(desk, capsys, monkeypatch):
+    """It is held while one area waits; when the launch record is gone, the picks start their own agents, each once."""
+    _starts(monkeypatch)
+    _areas('a1', 'a2')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    _worker(capsys, 'devy-a2', 'abc12341')
+    _worker(capsys, 'checky-7', 'abc12349', typ='checky')
+    cut_runs(desk)
+    i = crash.refresh()['id']
+    answer(('a1', 'wave'))
+    assert crash.ask_first('checky-7', 'wave')
+    _no_launches()
+    out = _out(capsys, start.start, ask=i)
+    assert out.count('Agent(') == 1 and 'devy-a1' in out
+    out = _out(capsys, start.start, run='wave')
+    assert [out.count(f'-Agent {n}') for n in ('devy-a1', 'devy-a2', 'checky-7')] == [1, 1, 1]   # the whole run by name: its own open work too
+
+
+def test_cleanup_goes_by_what_the_owner_said_not_by_age(desk, capsys, monkeypatch, tmp_path):
+    """Records of a unit not answered, or picked and not started, stay however old; one left out goes on from what the ask stored."""
+    from bossy.lib import cleanup, storage
+    def left():
+        old = time.time() - 90 * 86400
+        for d in ('launches', 'board', 'decisions'):
+            for f in os.listdir(paths.kit_path(d)):
+                os.utime(osp.join(paths.kit_path(d), f), (old, old))
+        with monkeypatch.context() as m:
+            m.setattr(cleanup.tempfile, 'gettempdir', lambda: str(tmp_path / 'ostmp'))
+            m.setattr(cleanup, 'root_strays', lambda *a: [])
+            m.setattr(cleanup.hooks, 'run', lambda *a, **k: [])
+            m.setattr(cleanup.util, 'kit_cmd', lambda *a, **k: types.SimpleNamespace(code=0, out='{}'))
+            m.setattr(cleanup.proc, 'run_exe', lambda *a, **k: types.SimpleNamespace(code=0, out=''))
+            m.setattr(storage, 'log_caps', lambda *a, **k: ([], 0))
+            assert cleanup.cleanup(quiet=True) == 0
+        return [len(util.read_json_files(paths.kit_path('launches'))), sorted(b['agent'] for b in util.read_json_files(paths.kit_path('board'))), len(crash._asks())]
+    _areas('a1', 'a2')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    _worker(capsys, 'devy-a2', 'abc12341')
+    cut_runs(desk)
+    assert asked() == ['a1', 'a2'] and left() == [1, ['devy-a1', 'devy-a2'], 1]
+    answer(('a1', 'wave'))
+    assert left() == [1, ['devy-a1'], 1]
+    board.board('leave', session=_worker(capsys, 'devy-a1', 'abc12340', resume=True))   # went on, finished
+    assert crash.refresh() is None and left() == [0, [], 1]
+    assert crash.ask_first('devy-a2', 'wave') and '-Agent devy-a2' in _out(capsys, start.start, run='wave')
+
+
+def test_an_ask_of_the_old_kit_starts_only_what_its_records_place(desk, capsys, monkeypatch):
+    """No members stored: worked out by exact run and area; a unit whose launch record is gone counts as not answered, and he is asked again."""
+    _starts(monkeypatch)
+    _areas('a1')
+    _areas('b1', wave='lost')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    _worker(capsys, 'devy-b1', 'abc12345', 'lost')
+    cut_runs(desk)
+    i = crash.refresh()['id']
+    answer(('a1', 'wave'), ('b1', 'lost'))
+    f = osp.join(paths.kit_path('decisions'), f'{i}.json')
+    util.update_entry(f, lambda x: {**x, 'units': [{k: v for k, v in u.items() if k not in ('members', 'life', 'unplaced')} for u in x['units']]})
+    os.remove(osp.join(paths.kit_path('launches'), 'self-lost.json'))
+    out = _out(capsys, start.start, ask=i)
+    assert 'Workflow(wave' in out and 'lost' not in out.split('more found')[0] and 'devy-b1' not in out
+    assert asked() == ['devy-b1'] and crash.ask_first('devy-b1', 'lost') and not crash.ask_first('devy-a1', 'wave')
+
+
+def test_a_unit_he_was_not_shown_is_asked_next_with_all_it_carries(desk, capsys, monkeypatch):
+    """All answers what he saw: a unit added or labelled since waits in the next ask, its label with it."""
+    _starts(monkeypatch)
+    _worker(capsys, 'kitty-s', 'abc12345', 'rs', 'kitty')
+    _worker(capsys, 'kitty-l', 'abc12346', 'rl', 'kitty')
+    desk.crash()
+    o = crash.refresh()
+    for u in o['units']:
+        u.update({'shown': True} if u['agent'] == 'kitty-s' else {'label': 'looks finished'})
+    crash._save(o)
+    out = _out(capsys, start.start, ask=o['id'], pick='all')
+    assert 'kitty-s' in out and '-Agent kitty-l' not in out and 'Work unit' in out
+    n = crash.refresh()
+    assert n['id'] != o['id'] and [(u['agent'], u['label'], u['n']) for u in n['units']] == [('kitty-l', 'looks finished', 1)]
+    assert crash.ask_first('kitty-l', 'rl') and not crash.ask_first('kitty-s', 'rs')
+
+
+def test_open_work_of_a_helper_is_named_and_starts_on_his_word_only(desk, capsys, monkeypatch):
+    """The launch record is gone and every area picked: no area starts the helper, so the answer and the session start name it with its command."""
+    _starts(monkeypatch)
+    _areas('a1')
+    _areas('b1', 'b2', wave='other')
+    _worker(capsys, 'devy-b1', 'abc12340', 'other')
+    _worker(capsys, 'checky-7', 'abc12349', 'other', 'checky')
+    cut_runs(desk)
+    i = crash.refresh()['id']
+    answer(('a1', 'wave'), ('b1', 'other'), ('b2', 'other'))
+    assert not [x for x in crash.lines() if 'checky-7' in x]   # its run starts it again
+    _no_launches()
+    out = _out(capsys, start.start, ask=i)
+    line = [x for x in out.splitlines() if 'checky-7' in x]
+    assert len(line) == 1 and 'not started by your answer' in line[0] and 'abc12349' in line[0] and 'start -Task abc12349' in line[0] and 'Agent(' not in line[0]
+    assert [x for x in crash.lines() if 'checky-7' in x]
+    out = _out(capsys, start.start, task='abc12349')
+    assert out.count('Agent(') == 1 and '-Agent checky-7' in out
+    _worker(capsys, 'checky-7', 'abc12349', 'other', 'checky', resume=True)
+    assert not [x for x in crash.lines() if 'checky-7' in x]
+
+
+@pytest.mark.parametrize('kind', ['area', 'agent'])
+def test_a_finished_checkpoint_of_an_older_run_finishes_nothing_new(desk, capsys, kind):
+    """The same run and agent name as last week: only a step made since this launch or join can finish it."""
+    if kind == 'area':
+        _areas('a1')
+    board.board('leave', session=_worker(capsys, 'devy-a1', 'abc12340'))
+    assert util.area_checkpoint('a1', ['wave'])['done']
+    _no_launches()
+    time.sleep(1.1)
+    if kind == 'area':
+        _areas('a1')
+    join(capsys, type_='devy', agent='devy-a1', run='wave', items=['abc12340'])
+    cut_runs(desk)
+    assert asked() == ['a1' if kind == 'area' else 'devy-a1']
