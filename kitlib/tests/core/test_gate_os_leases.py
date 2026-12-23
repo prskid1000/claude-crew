@@ -504,7 +504,7 @@ def test_test_slot_is_freed_when_its_runner_and_all_it_started_are_gone(tmp_path
         assert not {p.pid, child, grand} & set(test_slots.runner_children(reused))
         p.kill()
         p.wait(20)
-        assert test_slots.held(rt)[1]['orphans'] == [child, grand] and f'freed when process {child}, {grand} ends' in test_slots.lines(rt)[0]
+        assert test_slots.held(rt)[1]['orphans'] == [child, grand] and f'freed when process {child}, {grand} ends' in test_slots.lines(rt)[1]
         psutil.Process(child).kill()
         assert _gone(child) and test_slots.held(rt)[1]['orphans'] == [grand]   # only its mark tells whose it is
         psutil.Process(grand).kill()
@@ -530,7 +530,6 @@ def test_a_process_below_the_runners_old_pid_is_not_its_child_and_a_runner_is_lo
     looks = iter([True, False])
     monkeypatch.setattr(test_slots, 'pid_alive', lambda pid, start=None: next(looks))
     (tmp_path / '1.json').write_text(json.dumps(o), encoding='utf-8')
-    monkeypatch.setattr(test_slots, 'count', lambda: 1)
     assert test_slots.held(str(tmp_path))[1]['orphans'] == []
     assert test_slots.held(str(tmp_path))[1]['orphans'] == [9001, 9003]
 
@@ -577,17 +576,91 @@ def test_one_of_two_waiters_gets_a_freed_test_slot(tmp_path):
     assert list(test_slots.held(str(rt))) == [2]
 
 
+W = lambda pid, agent: {'kind': 'agent', 'pid': pid, 'agent': agent, 'at': f'2026-01-01T00:00:0{pid}Z', 'want': 5}   # a waiting run, by age
+
+
 @pytest.mark.parametrize('me,live,waiting,want', [
     ({'kind': 'agent', 'pid': 1, 'want': 3}, {}, [{'kind': 'hold', 'pid': 9}, {'kind': 'agent', 'pid': 1}], []),   # a train's turn queues agent runs
     ({'kind': 'agent', 'pid': 1, 'want': 3}, {1: {'kind': 'train'}}, [{'kind': 'agent', 'pid': 1}], []),   # a running train too
     ({'kind': 'wide', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}}, [{'kind': 'wide', 'pid': 1}], []),   # a wide run waits for agent runs
-    ({'kind': 'agent', 'pid': 2, 'want': 1}, {}, [{'kind': 'agent', 'pid': 1}, {'kind': 'agent', 'pid': 2}], []),   # oldest first
-    ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [{'kind': 'agent', 'pid': 1}], [1, 2]),   # agent runs keep one slot free
+    ({'kind': 'agent', 'pid': 2, 'want': 5}, {1: {'agent': 'c'}}, [W(1, 'a'), W(2, 'b')], []),   # one free slot: the oldest
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [W(1, 'a')], [1, 2]),   # alone: every free slot but the train's
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [W(1, 'a'), W(2, 'b')], [1]),   # another waits: shared
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], []),   # the agent holding the fewest, not the oldest run
+    ({'kind': 'agent', 'pid': 2, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], [1]),
+    ({'kind': 'agent', 'pid': 2, 'want': 5}, {1: {'agent': 'c'}}, [{**W(1, 'w'), 'kind': 'wide'}, W(2, 'b')], []),   # nobody passes a wide run whose turn it is
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {1: {'agent': 'c'}, 2: {'agent': 'c'}, 3: {'agent': 'd'}}, [W(1, 'a')], []),   # more held than the count: none
     ({'kind': 'train', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}, 2: {'kind': 'agent'}}, [{'kind': 'hold', 'pid': 9}, {'kind': 'train', 'pid': 1}], [3]),
 ])
 def test_test_slot_grant_order(me, live, waiting, want):
     from _kit import test_slots
     assert test_slots._grant(me, live, waiting, 3) == want
+
+
+def _load(cpu, at=1000.0, free=30.0):
+    return {'at': at, 'cpu': cpu, 'freeGB': free, 'keep': 9.0, 'cores': 24}
+
+
+def _held(n):
+    return {i: {'kind': 'agent', 'agent': 'a'} for i in range(1, n + 1)}
+
+
+@pytest.mark.parametrize('st,load,held,want', [   # 24 cores: one slot = 12.5 %; most 8
+    ({}, _load(10), 0, (7, True)),   # an empty pool: all that fits the free CPU
+    ({}, _load(60), 0, (3, True)),
+    ({}, _load(75), 0, (2, False)),   # others' load: the floor
+    ({}, _load(10, free=9.2), 0, (2, False)),   # no memory
+    ({}, None, 0, (5, False)),   # unreadable
+    ({'n': 8, 'grow': True}, None, 7, (8, False)),   # unreadable: the train's slot stays kept
+    ({'n': 4, 'grow': True, 'at': 900.0}, _load(40), 3, (5, True)),   # room: one more, not all that fits
+    ({'n': 4, 'grow': True, 'at': 980.0}, _load(40), 3, (4, True)),   # the last one's load has not shown yet
+    ({'n': 4, 'grow': True, 'at': 1002.0}, _load(40), 3, (4, True)),   # granted while this run was sampling
+    ({'n': 4, 'grow': True, 'at': 90000.0}, _load(40), 3, (5, True)),   # the clock was set back
+    ({'n': 6, 'grow': True, 'at': 900.0}, _load(90), 3, (4, False)),   # busy: freed slots stay free, the running three go on
+    ({'n': 4, 'grow': False, 'at': 900.0}, _load(72), 3, (4, False)),   # closed: opens under the start limit only
+    ({'n': 4, 'grow': True, 'at': 900.0}, _load(72), 3, (5, True)),   # open: goes on to the stop limit
+    ({'n': 8, 'grow': True, 'at': 900.0}, _load(10), 7, (8, True)),   # never over the maximum
+])
+def test_auto_slot_count_follows_the_load(st, load, held, want):
+    from _kit import test_slots
+    got = test_slots._auto(st, load, _held(held), 8)
+    assert (got['n'], got['grow']) == want
+
+
+def test_auto_slots_grant_one_new_slot_per_settle_time(tmp_path, monkeypatch):
+    """Three agents ask in turn on a machine with room: the first takes what fits, each later one waits for the last one's load to show; the maximum
+    follows cores and memory; a set number samples nothing."""
+    import types
+    from _kit import gate, proc, test_slots
+    rt, clock, seen = str(tmp_path / 'slots'), [1000.0], []
+    monkeypatch.setattr(test_slots, 'fixed', lambda: 0)
+    monkeypatch.setattr(gate, 'sys_mem', lambda: {'TotalGB': 64.0, 'AvailGB': 30.0})
+    monkeypatch.setattr(gate, 'keep_free_gb', lambda m=None: 10.0)
+    monkeypatch.setattr(os, 'cpu_count', lambda: 24)
+    assert test_slots.maximum() == 8
+    monkeypatch.setattr(os, 'cpu_count', lambda: 4)
+    assert test_slots.maximum() == 2
+    monkeypatch.setattr(os, 'cpu_count', lambda: None)
+    assert test_slots.maximum() == 5
+    monkeypatch.setattr(os, 'cpu_count', lambda: 24)
+    monkeypatch.setattr(test_slots, '_ledger', lambda *a, **k: None)
+    monkeypatch.setattr(test_slots, 'time', types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: None, strftime=time.strftime, localtime=time.localtime))
+
+    def sample():
+        seen.append(clock[0])
+        clock[0] += 5
+        return _load(60, at=seen[-1])
+    monkeypatch.setattr(test_slots, 'sample', sample)
+    ask = lambda who: test_slots.acquire('agent', 8, rt=rt, agent=who, say=lambda s: None, wait_minutes=5)
+    assert ask('a') == [1, 2] and len(seen) == 1   # 60 % used: two more slots fit
+    assert ask('b') == [3] and clock[0] - 1005 >= 30
+    t = clock[0]
+    assert ask('c') == [4] and clock[0] - t >= 30
+    assert test_slots.lines(rt)[0].startswith('  test slots: 4 of 5 held (auto, at most 8; CPU 60%, 30.0 GB free at ')
+    test_slots.release([1, 2, 3, 4], rt=rt)
+    monkeypatch.setattr(test_slots, 'fixed', lambda: 3)
+    seen.clear()
+    assert ask('a') == [1, 2] and not seen and test_slots.status(rt)['auto'] == ''
 
 
 def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp_path):   # /learny: a broken slot is rebuilt on its next lease
@@ -601,4 +674,4 @@ def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp
     gone = []
     test_slots.prune(lambda p, why: gone.append((osp.basename(p), why)), rt=str(rt))
     assert sorted(n for n, _ in gone) == ['0-kit', '1.dead', '7.dead'] and 'alternate object store' in dict(gone)['1.dead'] and 'past kitTests.slots' in dict(gone)['7.dead']
-    assert test_slots.lines(str(rt))[0].startswith('  test slot 2: agent')
+    assert test_slots.lines(str(rt))[1].startswith('  test slot 2: agent')

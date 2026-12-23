@@ -2412,8 +2412,8 @@ def params_lint(k, bad):
         sp = param_spec(s)
         if sp['how'] not in PARAM_HOWS:
             bad('PARAM-REG', PARAMS_JSON, f'{key}: how "{sp["how"]}" (one of {", ".join(sorted(PARAM_HOWS))})')
-        elif sp['how'] == 'config' and not re.match(r'-?\d+(\.\d+)?$', str(sp.get('default', ''))):
-            bad('PARAM-REG', PARAMS_JSON, f'{key}: a config key needs a number default=')
+        elif sp['how'] == 'config' and not re.match(r'(-?\d+(\.\d+)?|auto)$', str(sp.get('default', ''))):
+            bad('PARAM-REG', PARAMS_JSON, f'{key}: a config key needs a number default= (or auto: its code works the number out)')
         elif sp.get('tier') not in PARAM_TIERS or (sp['how'] == 'config') != (sp['tier'] == 'behaviour'):
             bad('PARAM-NORULE', PARAMS_JSON, f'{key}: a numeric param learns (quantile|peak|ewma|aimd tier=structural|timing|counter src=...); '
                                              f'only an owner-set behaviour one stays "config tier=behaviour" (rule-data-driven)')
@@ -2435,7 +2435,7 @@ def params_lint(k, bad):
             elif key not in params:
                 bad('PARAM-UNREG', where, f'{key} is read here but not in {PARAMS_JSON}: register it (how, default, unit)')
             elif lit is not None and not m.group(1).startswith(('Add-KitParam', 'param_obs')) and (d := param_spec(params[key]).get('default')) is not None:
-                if float(lit) != float(d):
+                if d == 'auto' or float(lit) != float(d):
                     bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={d} in the registry: drop the literal')
                 else:
                     k.restates.append(('PARAM-DEFAULT', where, f'{key}: {lit} restates the registry default'))
@@ -3000,7 +3000,7 @@ def settings_explain(key, kit=None):
     kd = cfg_at(ex.get('_defaults') or {}, key) if kd is None else kd   # a null sample: its code default, as the catalog
     if kd is None or plugin('settings')._sample(ex, key, kd):   # a sample: the default lives in params / steps registry, or there is none
         ps = ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}).get(key)
-        kd = (__import__('_kit.steps', fromlist=['registry']).registry(kit).get(key) or {}).get('default') if ps is None else plugin('settings')._num(param_spec(ps).get('default'))
+        kd = (__import__('_kit.steps', fromlist=['registry']).registry(kit).get(key) or {}).get('default') if ps is None else plugin('settings').param_default(param_spec(ps))
     org = dict(layers)['org']
     lock = (org.get('_locks') or {}).get(key)
     rows = [('kit', kd)] + [(n, cfg_at(v, key)) for n, v in layers]
