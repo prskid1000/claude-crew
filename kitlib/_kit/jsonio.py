@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-250 io · L253-298 state · L301-387 tracking
+Sections: L10-257 io · L260-305 state · L308-394 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -140,6 +140,14 @@ def _unheld(do):
             time.sleep(0.05)
 
 
+def _sync(path, how):
+    fd = _unheld(lambda: os.open(path, how))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _flushed(path, text):
     """text on the disk at path: temp, flush, rename, flush. A refused rename raises (no copy over: a cut copy is half a file)."""
     tmp = path + '.tmp'   # one name: the caller holds the lock, a cut write's rest is written over
@@ -148,12 +156,7 @@ def _flushed(path, text):
         fh.flush()
         os.fsync(fh.fileno())
     _unheld(lambda: os.replace(tmp, path))
-    at, how = (path, os.O_RDWR) if os.name == 'nt' else (osp.dirname(path), os.O_RDONLY)   # the rename: Windows flushes it with the file, POSIX with its folder
-    fd = _unheld(lambda: os.open(at, how))
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    _sync(*((path, os.O_RDWR) if os.name == 'nt' else (osp.dirname(path), os.O_RDONLY)))   # the rename: Windows flushes it with the file, POSIX with its folder
 
 
 def _hashed(data):
@@ -196,7 +199,11 @@ def write_safe(path, data):
     old, state = read_safe(path)
     if state == 'ok' and old == data:
         return
-    os.makedirs(osp.dirname(path), exist_ok=True)
+    d = osp.dirname(path)
+    if not osp.isdir(d):
+        os.makedirs(d, exist_ok=True)
+        if os.name != 'nt':   # the new folder's own entry
+            _sync(osp.dirname(d), os.O_RDONLY)
     if state == 'ok':   # a broken main never replaces the good copy
         _flushed(path + '.bak', dumps({**old, 'hash': _hashed(old)}))
     _flushed(path, dumps({**data, 'hash': _hashed(data)}))

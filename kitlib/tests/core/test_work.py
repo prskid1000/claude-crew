@@ -26,6 +26,7 @@ START = '''import sys
 sys.path[:0] = [sys.argv[1]]
 from _kit import paths, work
 paths.KIT_DIR = sys.argv[2]
+print('READY', flush=True)
 sys.stdin.readline()
 try:
     print(work.reserve('T1.web', tasks=['T1'], area='web'), flush=True)
@@ -63,6 +64,16 @@ def test_write_safe_cut_at_every_point(tmp_path):
     assert rc == 0 and stop > 5 and seen == sorted(seen) and set(seen) == {2, 3}
 
 
+def test_write_safe_flushes_each_file_before_and_after_its_rename(tmp_path, monkeypatch):
+    """What a power cut needs beyond a killed process: the order of flush and rename, the copy first."""
+    f, seen, sync, rep = str(tmp_path / 'r.json'), [], os.fsync, os.replace
+    jsonio.write_safe(f, {'v': 1})
+    monkeypatch.setattr(jsonio.os, 'fsync', lambda fd: (seen.append('sync'), sync(fd))[1])
+    monkeypatch.setattr(jsonio.os, 'replace', lambda a, b: (seen.append(osp.basename(b)), rep(a, b))[1])
+    jsonio.write_safe(f, {'v': 2})
+    assert seen == ['sync', 'r.json.bak', 'sync', 'sync', 'r.json', 'sync']
+
+
 def test_read_safe_never_calls_damage_a_first_start(tmp_path, monkeypatch):
     f = str(tmp_path / 'r.json')
     assert jsonio.read_safe(f) == (None, 'new')
@@ -90,6 +101,7 @@ def test_read_safe_never_calls_damage_a_first_start(tmp_path, monkeypatch):
 def test_two_starts_at_once_give_one_claim(kit_env):
     kids = [subprocess.Popen([sys.executable, '-c', START, osp.join(KIT_DIR, 'kitlib'), kit_env], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8') for _ in range(4)]
     try:
+        assert [k.stdout.readline().strip() for k in kids] == ['READY'] * 4
         for k in kids:
             k.stdin.write('go\n')
             k.stdin.flush()
@@ -100,7 +112,7 @@ def test_two_starts_at_once_give_one_claim(kit_env):
     assert len([x for x in out if x.startswith('T1.web#1-')]) == 1 and len([x for x in out if x.startswith('HELD')]) == 3, out
 
 
-def test_claims_roles_and_replaced_agents(units):
+def test_claims_roles_and_replaced_agents(units, monkeypatch):
     k = work.reserve('T1.web', tasks=['T1'], area='web', run='r')
     with pytest.raises(work.Held):   # reserved: the bare unit key does not take it
         work.join('T1.web', 'a0', 's')
@@ -124,7 +136,14 @@ def test_claims_roles_and_replaced_agents(units):
     with pytest.raises(ZeroDivisionError), work.change(k2) as rec:   # an error in the block saves nothing
         rec['parts'] = 1 / 0
     assert [p['part'] for p in work.read('T1.web')['parts']] == ['unit tests', 'a.py', 'x.sql'] and k2.startswith('T1.web#2-')
-    units.add(1)   # the session is gone: the unit key alone is enough
+    with pytest.raises(RuntimeError, match='change block'), work.change(k2):
+        work.reserve('T9.web')
+    units.add(1)   # its session was started again under a new process: still its own
+    monkeypatch.setattr(proc, 'holder', lambda: {'holderPid': 2, 'holderStart': ''})
+    assert work.join('T1.web', 'a2', 's')[1] == k2
+    with pytest.raises(work.Held):
+        work.join('T1.web', 'a3', 's2')
+    units.add(2)   # the session is gone: the unit key alone is enough
     assert work.join('T1.web', 'a3', 's2')[1].startswith('T1.web#3-')
     with work.change(work.join('T1.web', 'a3', 's2')[1]) as rec:
         rec['claims']['work']['state'] = 'ended'
@@ -146,6 +165,9 @@ def test_restored_record_and_old_number(units):
     open(f, 'wb').write(b'\0' * 50)
     rec = work.read('T1.web')
     assert rec['restored'] and [e['state'] for e in rec['effects']] == ['unknown', 'done']
+    for refused in (lambda: work.join(k, 'a1', 's'), lambda: work.join('T1.web', 'a1', 's'), lambda: work.change(k).__enter__()):   # the copy still names the replaced a1
+        with pytest.raises(work.Held):
+            refused()
     k3 = work.reserve('T1.web', takeover=True)
     assert k3.split('-')[0] == k2.split('-')[0] and k3 != k2
     with pytest.raises(work.Held):
@@ -171,6 +193,13 @@ def test_no_two_open_units_with_the_same_work(units, tmp_path):
     with work.change(k2) as rec:   # a done unit holds nothing
         rec['place']['mrs'] = ['api!1']
     assert [r['unit'] for r in work.open_units()] == ['B.web']
+    with pytest.raises(work.Held, match='B.web'):   # opened again it holds its work again
+        work.reserve('A.api', takeover=True)
+    with pytest.raises(work.Held, match='B.web'), work.change(k) as rec:
+        rec.pop('done')
+    work.join(work.reserve('C.jsonio', place={'mrs': ['c!1']}), 'a3', 's')   # '.json' inside a unit's name
+    with pytest.raises(work.Held, match='C.jsonio'):
+        work.reserve('D.web', place={'mrs': ['c!1']})
 
 
 def test_record_cap_folds_finished_parts_only(units):
@@ -180,6 +209,10 @@ def test_record_cap_folds_finished_parts_only(units):
         rec['parts'] = [{'part': i, 'log': 'y' * 200} for i in range(200)]
     rec, size = work.read('T1.web'), osp.getsize(work.unit_file('T1.web'))
     assert size < work.MAX + 200 and len(rec['findings']) == 20 and rec['folded'] + len(rec['parts']) == 200 and rec['parts'][-1]['part'] == 199
+    with work.change(k) as rec:   # open rows over the cap do not push every part out
+        rec['findings'] = [{'id': i, 'text': 'x' * 400, 'state': 'open'} for i in range(90)]
+    rec = work.read('T1.web')
+    assert len(rec['findings']) == 90 and rec['parts'] and rec['parts'][-1]['part'] == 199
     was = os.stat(work.unit_file('T1.web')).st_mtime_ns
     with work.change(k):
         pass
@@ -199,3 +232,8 @@ def test_place_reads_the_record_first_then_todays_files(units, tmp_path):
     with work.change(k) as rec:
         rec.update(parts=[{'part': 'ci'}], now={'next': 'merge'})
     assert work.place('devy-1', 'r') == {'unit': 'T1.web', 'step': 'ci', 'next': 'merge', 'worktrees': [d], 'mrs': ['web!4'], 'handoff': ''}
+    work.join(work.reserve('T1.web/review:code'), 'b1', 's', name='revy-1')   # a review has no place in the unit
+    assert work.place('revy-1') == {'unit': 'T1.web', 'step': '', 'next': '', 'worktrees': [], 'mrs': ['web!4'], 'handoff': ''}
+    with work.change(k) as rec:
+        rec['claims']['work']['state'] = 'ended'
+    assert work.place('devy-1', 'r')['unit'] == ''

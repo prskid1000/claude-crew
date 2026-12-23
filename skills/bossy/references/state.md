@@ -9,7 +9,7 @@ state lint`; BAD is a supervise WATCH).
 - **Writes:** `state_write` (temp then move, `schemaVersion`, `updated`, `holder`); read-modify-write in `locked()`; logs
   only through kitlog.
 - **Reads:** `state_read`: `None` if missing or broken; unknown fields kept.
-- **Times:** `kit_stamp` (UTC ISO with ms), never in a file name.
+- **Times:** `kit_stamp` (UTC ISO with ms), never in a file name; readers accept older forms.
 - **Ids:** stable and file-safe; a task id is the tracker id; names from `kitbag.py naming next name <kind> <topic>`.
 - **Schema change:** bump `v<n>` in its row and writer; readers accept `n-1`. New file: a `_paths` name and a row. Only
   the owner deletes live state.
@@ -33,7 +33,7 @@ another file kind there. Forms: json, dir (one JSON per key, default `*.json`), 
 | `tasks` | `_kit.jsonio.update_tracking`, `devtools.py doc --key`, `pokey.py finalize` | `dir v1: task` | keep |
 | `tracking` | none (legacy) | `json v0: tasks` | until in `tasks` |
 | `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | an entry until its MR merges |
-| `work-units` | `_kit.work` | `dir v1: unit claims + hash tasks area run place now parts findings effects folded restored done` | keep |
+| `work-units` | `_kit.work` (`write_safe`) | `dir v1: unit claims + hash tasks area run place now parts findings effects folded restored done` | keep |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
 | `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
 | `desc-backups` | `_kit.tracker` | `text v0` | newest 10 per task |

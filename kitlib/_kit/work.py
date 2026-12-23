@@ -1,15 +1,17 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L16-76 record · L79-173 claims · L176-190 place"""
-import contextlib, glob, json, os.path as osp, re, secrets
+Sections: L18-91 record · L94-197 claims · L200-217 place"""
+import contextlib, glob, json, os.path as osp, re, secrets, threading
 
 from . import proc
 from .jsonio import dumps, read_safe, read_state, write_safe
 from .locks import locked
 from .paths import checkpoint_file, kit_path, kit_stamp
 
-MAX = 32 << 10   # bytes of one record: the oldest finished parts are dropped past it (counted in `folded`; they run again), open rows never
+MAX = 32 << 10   # bytes of one record: the oldest finished parts are dropped past it (counted in `folded`; they run again), open rows never: they may push it over
+ROOM = 8 << 10   # bytes finished parts keep beside open rows that fill the record
+_MINE = threading.local()
 KEY = re.compile(r'(?P<unit>\w[\w.-]*)(?:/(?P<role>review:[\w-]+))?(?:#(?P<n>\d+)-(?P<token>[0-9a-f]{8}))?')
 
 
@@ -36,19 +38,24 @@ def unit_file(unit):
 
 def read(unit):
     """A unit's record, None when there is none; both copies unreadable: Lost. Read from the copy before the last write it carries `restored`:
-    an open effect is unknown and a missing one may have happened, so ask the real state."""
+    an open effect is unknown and a missing one may have happened, so ask the real state; its claims may name a replaced agent, so they write
+    nothing (state `restored`) until a takeover or their session's end."""
     rec, state = read_safe(unit_file(unit))
     if state == 'lost':
         raise Lost(f'{unit_file(unit)} and its .bak are unreadable')
     if state == 'bak':
-        rec.update(restored=rec.get('restored') or kit_stamp(), effects=[{**e, 'state': 'unknown'} if e.get('state') == 'intent' else e for e in rec.get('effects') or []])
+        for c in (rec.get('claims') or {}).values():
+            if c.get('state') in ('reserved', 'live'):
+                c['state'] = 'restored'
+        rec.update(restored=kit_stamp(), effects=[{**e, 'state': 'unknown'} if e.get('state') == 'intent' else e for e in rec.get('effects') or []])
     return rec
 
 
 def open_units(skip_lost=False):
     """The records not done. An unreadable one raises Lost (it may hold the work asked for); skip_lost: a reader that only looks."""
     out = []
-    for name in sorted({osp.basename(f).split('.json')[0] for f in glob.glob(osp.join(glob.escape(kit_path('work-units')), '*.json*'))}):
+    names = (re.fullmatch(r'(.+)\.json(?:\.bak)?(?:\.tmp)?', osp.basename(f)) for f in glob.glob(osp.join(glob.escape(kit_path('work-units')), '*.json*')))
+    for name in sorted({m[1] for m in names if m}):
         try:
             rec = read(name)
         except Lost:
@@ -60,14 +67,22 @@ def open_units(skip_lost=False):
     return out
 
 
+@contextlib.contextmanager
 def _lock():
     """One lock for all units: a claim is checked against every open unit."""
-    return locked(osp.join(kit_path('work-units', create=True), '_units'))
+    if getattr(_MINE, 'on', False):
+        raise RuntimeError('no reserve, join or change inside a change block: the work lock is taken')
+    with locked(osp.join(kit_path('work-units', create=True), '_units')):
+        _MINE.on = True
+        try:
+            yield
+        finally:
+            _MINE.on = False
 
 
 def _save(rec, was=None):
-    n = 0
-    while len(dumps(rec).encode('utf-8')) > MAX and rec.get('parts'):
+    n, cap = 0, max(MAX, len(dumps({**rec, 'parts': []}).encode('utf-8')) + ROOM)
+    while len(dumps(rec).encode('utf-8')) > cap and rec.get('parts'):
         rec['parts'].pop(0)
         n += 1
     if n:
@@ -80,11 +95,13 @@ def _save(rec, was=None):
 def alive(c):
     """A claim that is reserved or taken and whose session runs (not known: it runs). A dead agent of a live session counts as alive: its
     coordinator knows better (takeover)."""
-    return bool(c) and c.get('state') in ('reserved', 'live') and (not c.get('pid') or proc.pid_alive(c['pid'], c.get('start') or None))
+    return bool(c) and c.get('state') in ('reserved', 'live', 'restored') and (not c.get('pid') or proc.pid_alive(c['pid'], c.get('start') or None))
 
 
 def _work_keys(rec):
-    """What two open units may not share: task + area, MR, branch in one repo, worktree."""
+    """What two open units may not share: task + area, MR, branch in one repo, worktree. A done unit holds nothing."""
+    if rec.get('done'):
+        return set()
     p = rec.get('place') or {}
     out = {('task', str(t).lower(), str(rec.get('area') or '').lower()) for t in rec.get('tasks') or []} | {('mr', str(x).lower()) for x in p.get('mrs') or []}
     if p.get('branch'):
@@ -121,6 +138,7 @@ def reserve(key, takeover=False, **fields):
     unit, role, _, _ = parse_key(key)
     with _lock():
         rec = {'unit': unit, 'claims': {}, **(read(unit) or {}), **fields}
+        rec.pop('done', None)   # a new claim opens the unit again
         c = rec['claims'].get(role) or {}
         if alive(c) and not takeover:
             raise _held(unit, role, c)
@@ -143,11 +161,17 @@ def join(key, agent, session='', name='', step='', attempt=0):
         c = rec['claims'].get(role) or {}
         known = (n, token) == (c.get('n'), c.get('token'))
         if c.get('state') == 'live' and (agent, session) == (c.get('agent'), c.get('session')) and (known or not n):
+            h = proc.holder()
+            if (h['holderPid'], h['holderStart']) != (c.get('pid'), c.get('start')):   # its session was started again
+                c.update(pid=h['holderPid'], start=h['holderStart'])
+                _save(rec)
             return rec, _key(unit, role, c)
         if n and not (known and c.get('state') == 'reserved'):
             raise _held(unit, role, c)
         if not n and alive(c) and not (step and (step, session) == (c.get('step'), c.get('session')) and attempt > int(c.get('attempt') or 0)):
             raise _held(unit, role, c)
+        if rec.pop('done', None):
+            _no_overlap(rec)
         new = _claim(c, 'live', agent=agent, name=name, session=session, step=step, attempt=attempt)
         rec['claims'][role] = {**new, 'n': n, 'token': token} if n else new
         _save(rec)
@@ -176,9 +200,12 @@ def change(key):
 # ---- place: where an agent's work stands, the record first, today's files second
 def place(name, run=''):
     """{unit, step, next, worktrees, mrs, handoff} of a board id: from the open unit it claims, else its checkpoint and board row."""
-    rec = next((r for r in open_units(skip_lost=True) if (not run or r.get('run') == run) and any(c.get('name') == name for c in r['claims'].values())), None)
+    rec, role = next(((r, k) for r in open_units(skip_lost=True) if not run or r.get('run') == run
+                      for k, c in r['claims'].items() if c.get('name') == name and c.get('state') in ('live', 'restored')), (None, ''))
     if rec:
         p, parts = rec.get('place') or {}, rec.get('parts') or []
+        if role != 'work':   # a review reads the unit, it has no place in it
+            return {'unit': rec['unit'], 'step': '', 'next': '', 'worktrees': [], 'mrs': list(p.get('mrs') or []), 'handoff': ''}
         return {'unit': rec['unit'], 'step': str(parts[-1].get('part') or '') if parts else '', 'next': str((rec.get('now') or {}).get('next') or ''),
                 'worktrees': [p['worktree']] if p.get('worktree') else [], 'mrs': list(p.get('mrs') or []), 'handoff': ''}
     ck = read_state(checkpoint_file(name, run)) or {}
