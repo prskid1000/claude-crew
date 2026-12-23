@@ -434,9 +434,17 @@ def tested_hint(sha, branch, areas, clean):
     return f'hint: HEAD {sha[:12]} already ran these {len(areas)} area(s) green ({max(done[a] for a in areas)}): the land train reuses this sha\'s run unless another boarded branch touches an area'
 
 
+def param_overrides():
+    """The KIT_PARAM_* settings of this process: a run under them proves nothing for the defaults (no receipt, no reuse)."""
+    return sorted(k for k in os.environ if k.upper().startswith('KIT_PARAM_'))
+
+
 def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='', wait=None):
     """One row {at, tree, clean, branch, areas, reused, sha, waitMin}: waitMin the run's queue for test slots; reused areas are copied passes the push gate never counts as a run; sha (a clean
-    checkout's HEAD) lets the land train reuse the author's run of the boarded head. Appended; cut to the newest keep rows once over keep + 10 %."""
+    checkout's HEAD) lets the land train reuse the author's run of the boarded head. Appended; cut to the newest keep rows once over keep + 10 %.
+    Under KIT_PARAM_* overrides: no row (gate-os-leases passed with a set slot count and landed red on the default, 2026-12-23)."""
+    if param_overrides():
+        return
     f = osp.join(logs, 'kit-tests-areas.jsonl')
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
                       **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
@@ -720,11 +728,15 @@ def run_chunks(areas, o, out, runner=None):
 
 
 def run(argv=None, out=print):
-    """One run: returns the exit code (see the header); --slow's KIT_TESTS_SLOW is restored after (an in-process caller must not leak it)."""
+    """One run: returns the exit code (see the header); --slow's KIT_TESTS_SLOW is restored after (an in-process caller must not leak it).
+    The land train tests the defaults: the KIT_PARAM_* of the shell that started its conductor are off for the run."""
     before = os.environ.get('KIT_TESTS_SLOW')
+    own = param_overrides()
+    off = {k: os.environ.pop(k) for k in own} if own and head_line()[0] == 'kit/train' else {}
     try:
         return _run(argv, out)
     finally:
+        os.environ.update(off)
         if before is None:
             os.environ.pop('KIT_TESTS_SLOW', None)
         else:
@@ -765,6 +777,8 @@ def _run(argv, out):
     if o.smoke is None:   # a chunk of a pick: printed once by the pick
         root = root_line()
         (out if 'WARN' in root else keep)(root)
+        if param_overrides():
+            out(f'NO-RECEIPT this run has {", ".join(param_overrides())}: it proves nothing for the defaults (push gate, reuse, land train); unset, then run again')
     have = area_files()
     full = o.full or 'all' in o.area or o.set_ == 'all' or (bool(os.environ.get('KIT_TESTS_FULL')) and not o.area and not o.set_ and not o.marker)
     named = [a for x in o.area for a in x.split(',') if a]
@@ -822,7 +836,7 @@ def _run(argv, out):
     if hint:
         out(hint)
     narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
-    reused = [] if o.no_reuse else reusable(tree, areas) if narrow else same_tree_passes(tree, areas) if kind == 'set' else []
+    reused = [] if o.no_reuse or param_overrides() else reusable(tree, areas) if narrow else same_tree_passes(tree, areas) if kind == 'set' else []
     if reused and narrow:
         keep(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
     elif reused:
