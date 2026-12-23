@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-412 context · L415-550 idle
+Sections: L25-123 crash · L126-209 plain · L212-279 warm · L282-417 context · L420-555 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -318,9 +318,9 @@ def repeat_why(why, raw, session, agent, cache):
         m = re.search(r'\buse (.+?), e\.g\.', why, re.I)
         use = m.group(1) if m else 'another tool or command (the reason below)'
         seen = f'this exact call was denied {rn} times' if rn >= stop else f'this rule denied {rr} of your calls in a row within {win / 60:g} min, reworded or not'
-        why = f'kit guard STOP: {seen} and never passes: do not send another like it; {instead or f"use {use}"}. {why}'
+        why = f'kit guard STOP: {seen} and never passes: do not send another like it; {instead or f"use {use}"}. {"" if eg else why}'.rstrip()
     elif instead and (rn >= 2 or rr >= 2):
-        why = f'kit guard: denied again; {instead}. {why}'
+        why = f'kit guard: denied again; {instead}.'
     alert = ''
     if rr == 5 and agent:   # once per streak: the coordinator steps in (the main session is the coordinator)
         alert = (f"guard: agent {agent} (session {session}) sent 5 calls in a row that {tag.group(0)[1:] if tag else 'one rule'} denies; "
@@ -361,7 +361,12 @@ def cache_dir():
         return ''
 
 
-REWRITE = {}   # image_rule: the Read's file_path becomes its smaller copy
+REWRITE = {}   # image_rule: the Read's file_path becomes its smaller copy; read_rule: its limit the largest allowed
+
+
+def bypass():
+    """True in bypass mode: only there a Read may run rewritten (its allow would skip a permission prompt in any other mode)."""
+    return isinstance(HOOK, dict) and str(HOOK.get('permission_mode') or '').lower() == 'bypasspermissions'
 
 
 def read_out(j, note):

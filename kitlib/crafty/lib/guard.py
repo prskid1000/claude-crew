@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-915 guard state · L918-937 entry"""
+Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-920 guard state · L923-942 entry"""
 import copy, inspect, json, os, re, sys
 import os.path as osp
 
@@ -512,7 +512,7 @@ class _Guard(_FileRules, _CommandRules):
         self.cmd = str(self.ti.get('command')) if self.ti.get('command') else ''
         self.cmd_in = self.cmd
         self.raw = None
-        self.rw_cmd, self.rw_why = None, []
+        self.rw_cmd, self.rw_why, self.rw_set = None, [], {}
         self.layout_note = None
         self.off = []
         self.win = is_win()
@@ -611,17 +611,19 @@ class _Guard(_FileRules, _CommandRules):
 
     def send_rewrite(self, notes):
         """Emit Hook rewritten-command response if rewrite changed command text."""
-        if self.rw_cmd is None or self.rw_cmd == self.cmd_in:   # a rewrite that changes nothing is not one
+        same = self.rw_cmd is None or self.rw_cmd == self.cmd_in
+        if same and not self.rw_set:   # a rewrite that changes nothing is not one
             return
         h = self.in_
-        why = f"kit guard rewrote your command ({'; '.join(_uniq(self.rw_why))}); it ran as: {self.rw_cmd}"
+        why = f"kit guard rewrote your command ({'; '.join(_uniq(self.rw_why))}); it ran as: {self.rw_cmd}" if not same else '; '.join(_uniq(self.rw_why))
         if h.get('session_id'):
             write_log('guard', 'rewrite', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'tool': self.tool, 'why': why,
                                            'cmd': re.sub(r'[\r\n\t]+', ' // ', self.cmd_in)})
         ti = copy.deepcopy(self.ti)
-        ti['command'] = self.rw_cmd   # its other fields (description, timeout) kept
+        ti['command'] = self.cmd_in if same else self.rw_cmd   # its other fields (description, timeout) kept unless a rule set them
+        ti = {k: v for k, v in dict(ti, **self.rw_set).items() if v is not None}
         # owner 2026-11-30: a kit command runs rewritten with no prompt in any mode; other commands: the person sees the rewrite
-        dec = 'allow' if _ieq(h.get('permission_mode'), 'by' + 'passPermissions') or self.kit_command(self.rw_cmd) else 'ask'
+        dec = 'allow' if _ieq(h.get('permission_mode'), 'by' + 'passPermissions') or self.kit_command(ti['command']) else 'ask'
         raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': dec, 'permissionDecisionReason': why,
                                                'updatedInput': ti, 'additionalContext': '\n'.join(x for x in [why] + list(notes) if x)}}))
 
@@ -848,8 +850,11 @@ class _Guard(_FileRules, _CommandRules):
             if isinstance(why, dict):
                 if why.get('note'):
                     notes.append(why['note'])
-                elif why.get('rewrite'):
-                    self.set_rewrite(why['rewrite'], why.get('why'))
+                elif why.get('rewrite') or why.get('set'):
+                    self.set_rewrite(why.get('rewrite'), why.get('why'))
+                    if why.get('set'):
+                        self.rw_set.update(why['set'])
+                        self.rw_why = _uniq(self.rw_why + [why.get('why')])
             elif why:
                 self.deny(str(why))
         return notes

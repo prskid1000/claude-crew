@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-41 Guard ·
-  L43-54 Notes, resources, dashboard and adapters · L56-62 Roles · L64-72 Modes · L74-169 Switches ·
-  L171-189 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-44 Guard ·
+  L46-57 Notes, resources, dashboard and adapters · L59-65 Roles · L67-75 Modes · L77-172 Switches ·
+  L174-192 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -36,6 +36,9 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
   passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch, webfetch,
   notebook, timeout, chain, bigout, bigdiff. Default `on`; lsp and bigdiff default to `warn`; grep and glob are `off` in the
   desktop Code tab, which has no Grep / Glob tool.
+  A read, grep or listing that prints little runs as typed. In bypass mode a longer one runs capped, a Read over the cap runs
+  with the largest limit, and a long foreground wait gets the capped timeout or the background. Still denied: private files
+  (secret store, `*.local.*`, `.env`, keys) and calls that also deploy, push, delete or run SQL, a cloud CLI or kit tests.
 - **Write places** (`guard.layout`): an agent's write into `.runtime` / `.state` outside its named place is noted (`warn`)
   or refused (`block`). `guard.writeRoots` adds folders agents may create files in.
 - **Env flags:** see "Switches outside the settings catalog".
