@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-201 helpers · L204-486 merge · L489-597 mr · L600-697 pick · L700-746 resume"""
+Sections: L19-221 helpers · L224-510 merge · L513-627 mr · L630-727 pick · L730-776 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -80,6 +80,26 @@ def _row(c, names=(), claim=False):
         except Exception:   # noqa: BLE001 (unreadable: it may have gone out)
             return None
     return process_gates.deploy_row(c['decision'], str(c['rc'].get('name') or osp.basename(c['repo'])), c['env_name'], c['to'], names, claim, state)
+
+
+def stopped_inside(repo, name, head, live='', since=None):
+    """'' or why this deploy waits: head brings a merged MR of stopped work that is not live yet (live: the commit there now; since: the last deploy's time).
+    An MR the host cannot show counts: what is unknown never ships under a stop."""
+    from _kit.clock import parse
+    has = lambda sha, tip: _ok(util.git('merge-base', '--is-ancestor', sha, tip, cwd=repo))
+    for s in stops.stops():
+        for ref in s.get('mrs') or []:
+            r, _, n = khost.norm_ref(ref).rpartition('!')
+            if r.split('/')[-1].lower() != str(name or osp.basename(str(repo or ''))).lower():
+                continue
+            g = khost.invoke('mr.get', {'repo': khost.host_project(r, raw=True), 'n': n}, no_memo=True) or {}
+            if g.get('state') in ('opened', 'closed'):
+                continue
+            sha, at = str(g.get('merge_commit_sha') or g.get('squash_commit_sha') or ''), parse(g.get('merged_at')) if g.get('merged_at') else None
+            if since and at and at < since or sha and (head and not has(sha, head) or live and has(sha, live)):
+                continue
+            return stops.refusal(s, f"deploy of {name or repo} with {ref} in it{'' if sha else ' (its merge commit is unknown)'}") + '; or deploy pick -Mrs <the others>'
+    return ''
 
 
 def subject(dep, from_, to, env):
@@ -389,6 +409,10 @@ def _tag(repo, dep, from_, src, to, push, c):
     if not push:
         print(f'tagged {tag}: git -C {repo} push origin {tag}')
         return 0
+    last = [t for t in util.git('tag', '--list', re.sub(r'\{(n|date)\}', '*', tag_t), '--merged', src, '--sort=-creatordate', cwd=repo).out.split() if t != tag]
+    if why := stopped_inside(repo, c['rc'].get('name'), src, last[0] if last else ''):
+        print(f'REFUSED deploy merge: {why}; {tag} not pushed')
+        return 1
     if why := _row(c, [f'tag {tag}'], claim=True):
         print(f'REFUSED deploy merge: {why}; {tag} not pushed')
         return 1
@@ -499,6 +523,9 @@ def _open_mr(c, wt, br, old_head, ahead):
     if not _ok(util.git('merge-base', '--is-ancestor', f'origin/{to}', 'HEAD', cwd=wt)):
         print(f'origin/{to} moved while merging - re-run')
         return 1
+    if why := stopped_inside(wt, c['rc'].get('name') or osp.basename(c['repo']), 'HEAD', f'origin/{to}'):
+        print(f'REFUSED deploy merge: {why}; nothing pushed, worktree kept: {wt}')
+        return 1
     r = util.git('push', '-q', f'--force-with-lease=refs/heads/{br}:{old_head}', 'origin', f'HEAD:refs/heads/{br}', cwd=wt)   # only the head seen above
     if not _ok(r):
         print(f'push of {br} FAILED (exit {r.code}): no deploy MR; worktree kept: {wt}')
@@ -559,6 +586,9 @@ def _merge_on_green(c, iid, url, made, ahead):
         print(f"deploy MR {url} head moved ({str(cur.get('sha'))[:8]}, checked {want[:8]}): run it again; not merged")
         return 1
     if why := deploy_word(c['env_name'], c['decision'], c['agent'], repo=str(rc.get('name') or ''), started=True)[1]:   # a no given while it waited for green
+        print(f'REFUSED deploy merge: {why}; {url} not merged')
+        return 1
+    if c.get('src') and (why := stopped_inside(c['repo'], rc.get('name'), str(cur.get('sha')) if _rev(c['repo'], str(cur.get('sha'))) else c['src'], f'origin/{to}')):   # a stop while it waited
         print(f'REFUSED deploy merge: {why}; {url} not merged')
         return 1
     t0 = time.time()

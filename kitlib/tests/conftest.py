@@ -36,6 +36,8 @@ def pytest_configure(config):
     os.environ.update(GIT_ENV)
     if hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0):   # a test's children: a kit copy's path is new each run, its bytecode was never read again (4.8 GB of links and files a day in the shared folder); xdist's workers keep theirs
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
+    from _kit import stops
+    stops.TEST_ROOT = (paths.main_clone(SRC), config._kit_runtime)   # the owner's open stops never refuse a test
     os.environ['KIT_TESTS_SNAPSHOT'] = '1'   # in-process supervise: no weekly kit-tests run, no land conductor (kit_admin)
     done = os.environ.pop('KIT_TESTS_DONE', '')   # the main process only: neither a worker nor a test's own pytest run inherits it
     if done and not hasattr(config, 'workerinput'):

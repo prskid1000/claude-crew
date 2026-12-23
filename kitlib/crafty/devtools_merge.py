@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-359 merge
+# Sections: L6-365 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -70,6 +70,11 @@ def _final(H, iid, put, st, proj, sha, target):
         return f'merged !{iid}\nMERGED'
     if m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or put.get('auto_merge') == 'kit':   # kit: emulated (bossy.py track run)
         _remember_automerge(f'{proj}!{iid}', sha, diff_key(H('mr.changes'), sha), target)
+        from _kit import jsonio, stops
+        if s := stops.stop_for(mr=f'{proj}!{iid}'):   # the stop came after the merge call, before the list held it: nobody else takes it back
+            H('mr.unauto')
+            jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
+            return f'{stops.refusal(s, "merge when green")}: taken back, check !{iid}\nNOT_MERGED'
         return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds\nSCHEDULED'
     if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
         return f'conflict on !{iid}: {RESOLVE}\nCONFLICT'
@@ -286,7 +291,8 @@ def _auto_merge(worktree, iid, max_wait, head=''):
         return f'!{iid}: no MR state from the git host for {proj} (auth status? network? path?); reply: {str(raw)[:300]}\nWAIT'
     if m.get('state') != 'opened':
         return f'!{iid} is {m.get("state")}, not open\nNOT_MERGED'
-    if head and not str(m.get('sha') or '').lower().startswith(str(head).strip().lower()):   # the head this call merges, not the adapter's earlier read
+    a, b = str(m.get('sha') or '').lower(), str(head or '').strip().lower()
+    if head and not (min(len(a), len(b)) >= 7 and (a.startswith(b) or b.startswith(a))):   # the head this call merges, not the adapter's earlier read; a host may give a short sha
         return f'HEAD MOVED: !{iid} is at {str(m.get("sha") or "?")[:12]}, the reviewed head is {str(head)[:12]}: review the later commits\nNOT_MERGED'
     ref = f'{proj.rsplit("/", 1)[-1]}!{iid}'
     if globs := merge_scope(SCOPE, scope_of(worktree, '', ref, branch=m.get('source_branch') or '')):   # the host's diff: what merges

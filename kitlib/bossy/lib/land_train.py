@@ -779,7 +779,7 @@ def train_push(wt, impact_ok='', branches=()):
     env = dict(os.environ, KIT_IMPACT_OK=impact_ok) if impact_ok else None
     for wait in (*PUSH_BACKOFF_SEC, None):
         r = stops.push(wt, 'origin', 'HEAD:main', timeout=600, env=env, what='origin/main', branches=list(branches))   # param-ok: hang bound; each try reads the stops
-        if not r.code or wait is None or not TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):
+        if not r.code or wait is None or r.err.startswith('STOPPED') or not TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):
             return r
         _say(f'push: network error, retry in {wait} s:', ((r.out or '') + (r.err or '')).strip()[-200:])
         time.sleep(wait)

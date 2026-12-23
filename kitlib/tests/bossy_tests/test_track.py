@@ -192,6 +192,23 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         flags = []
         supervise.track_flag(types.SimpleNamespace(flag=lambda *a: flags.append(a[0])), said[-1])
         assert armed or flags == ['ACT']
+    from _kit import stops   # a stop refuses one re-arm: said, and the next armed MR and the tasks still get their turn
+    said, asked, t = [], [], object.__new__(track._Track)
+    t.out, t.o = [], {}
+
+    def host_call(v, a, no_memo=False):
+        if v == 'mr.merge':
+            asked.append(a['n'])
+            if a['n'] == '7':
+                raise stops.Stopped('STOPPED: stop-1')
+        return {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': {'status': 'running'}} if v == 'mr.get' else {'merge_when_pipeline_succeeds': True}
+    monkeypatch.setattr(track.jsonio, 'read_tracking', lambda: {'automerge': {'g/web!7': was, 'g/web!8': was}})
+    monkeypatch.setattr(track.host, 'invoke', host_call)
+    for n in ('producer_open', 'in_flight', 'pending_ask'):
+        monkeypatch.setattr(t, n, lambda *a: '', raising=False)
+    monkeypatch.setattr(t, 'say', said.append, raising=False)
+    t.rearm()
+    assert asked == ['7', '8'] and said[0].startswith('HOLD g/web!7: STOPPED') and 're-armed' in said[1]
     for entry, head, now, failed, back in ((was, 'new', ch('new', 'z'), False, 'was cancelled'), (was, 'new', ch('new', 'z'), True, 'could NOT be cancelled'), (no_target, 'old', None, False, 'was cancelled'),
                                            (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), False, '')):   # still armed on the host after a push: taken back unless the code is the reviewed one
         calls, said, t = [], [], object.__new__(track._Track)

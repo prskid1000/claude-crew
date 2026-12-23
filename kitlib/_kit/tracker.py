@@ -423,7 +423,7 @@ def tr_a(verb, a=None):
     if a.get('parent'):
         a['parent'] = hook('resolve_tracker_id')(str(a['parent']), False)
     r = adapters.invoke('tracker', TYPE, verb, a)
-    if verb not in adapters.READS['tracker']:   # again once the write landed: a view in between kept pre-write data
+    if not adapters.is_read('tracker', verb, a):   # again once the write landed: a view in between kept pre-write data
         for i in ids:
             clear_memo(i)
     return r
@@ -649,8 +649,11 @@ def _outbox_add(op, i, arg, why):
 def write(op, task_id, arg, call):
     """Execute tracker write call(), queuing to outbox on transient network failure."""
     from .net import transient
+    from .stops import Stopped
     try:
         return call()
+    except Stopped:   # never queued: its text holds the owner's words, which may read like a network error
+        raise
     except Exception as e:
         if DRY or os.environ.get('KIT_NO_OUTBOX') == '1' or not transient(str(e)):
             raise
@@ -694,7 +697,7 @@ def flush_outbox(dry_run=False):
                 out.append(f"GAVE UP {e['op']} {e.get('id')} -> {e.get('arg')}: queued > 24 h ago (a person may have moved it)")
                 continue
             try:
-                if e.get('op') != 'status' and _comment_there(e['id'], e['arg']):
+                if e.get('op') != 'status' and _comment_there(e['id'], e['arg'], e.get('at')):
                     out.append(f"ALREADY THERE {e['op']} {e['id']} (queued {e.get('at')}): not sent again")
                     continue
                 r = hook('send_queued_status')(e['id'], e['arg']) if e.get('op') == 'status' else _add_comment_raw(e['id'], e['arg'])
@@ -716,15 +719,17 @@ def flush_outbox(dry_run=False):
     return out
 
 
-def _comment_there(i, text):
-    """The task already has this comment (its letters and digits: trackers rewrite the markup): the call that queued it, or a cut replay, had sent it.
+def _comment_there(i, text, at=None):
+    """The task already has this comment, written since it was queued at `at` (no date: it counts) (its letters and digits: trackers rewrite the markup): the call that queued it, or a cut replay, had sent it.
     A read that fails raises: unknown is not "not there"."""
     from .markdown import letters
     clear_memo(i)
     want, cs = letters(tr_text(text)), tr_a('comments', {'id': i})
     if not isinstance(cs, list):
         raise RuntimeError(f'tracker: timed out or no answer reading the comments of {i}')   # transient: tried again
-    return bool(want) and any(letters(str(c.get('text') or '')) == want for c in cs if isinstance(c, dict))
+    age = minutes_since(at) if at else None
+    since = lambda c: age is None or (a := minutes_since(c.get('date'))) is None or a <= age + 5   # param-ok: clock slack
+    return bool(want) and any(letters(str(c.get('text') or '')) == want and since(c) for c in cs if isinstance(c, dict))
 
 
 def _set_status_raw(i, status, scope=''):

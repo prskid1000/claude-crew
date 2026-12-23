@@ -3,12 +3,12 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-117 refs · L120-1098 track · L1101-1145 rebuild · L1148-1162 verb"""
+Sections: L16-54 helpers · L57-117 refs · L120-1102 track · L1105-1149 rebuild · L1152-1166 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
 
-from _kit import cli, config, host, jsonio, log, markdown, os_, paths, proc, tracker
+from _kit import cli, config, host, jsonio, log, markdown, os_, paths, proc, stops, tracker
 from _kit.clock import stored as _stamp
 from bossy.lib import util
 
@@ -749,7 +749,11 @@ class _Track:
             if not same:
                 self.say(f'NEEDS REVIEW {ref}: head {sha[:8] or "?"} is not the one set to merge ({str(was.get("sha") or "not recorded")[:8]}): no re-arm; review it, then devtools.py merge')
                 continue
-            r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': sha, 'auto': hp != 'success'}) or {}
+            try:
+                r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': sha, 'auto': hp != 'success'}) or {}
+            except stops.Stopped as e:   # this MR waits; the tasks after it do not
+                self.say(f'HOLD {ref}: {e}')
+                continue
             st = 'merged' if r.get('state') == 'merged' else 'scheduled' if r.get('merge_when_pipeline_succeeds') else 'FAILED - check the MR'
             self.say(f're-armed merge-when-green for {ref} (it was dropped, probably by a push after scheduling): {st}')
         gone = [r for r in am if r not in keep]

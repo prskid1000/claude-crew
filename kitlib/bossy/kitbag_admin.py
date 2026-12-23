@@ -704,7 +704,12 @@ def cmd_release(a):
             if not gh:
                 print('kitbag release: gh not on PATH: the GitHub release was not published')
                 return 1
-            rc, o, err = run([gh, 'release', 'create', ver, '-F', nf, '--title', ver], cwd=kit)
+            from _kit import stops
+            try:
+                with stops.acting(f'release {ver}', run='kit-release'):   # no task's work: only a stop of everything holds it
+                    rc, o, err = run([gh, 'release', 'create', ver, '-F', nf, '--title', ver], cwd=kit)
+            except stops.Stopped as e:
+                rc, o, err = 1, '', str(e)
             print(o or err)
             return rc
     return 0

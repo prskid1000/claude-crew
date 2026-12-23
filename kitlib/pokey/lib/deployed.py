@@ -6,7 +6,7 @@ Sections: L20-83 helpers · L86-256 probe · L259-688 kinds · L691-1085 deploye
 import base64, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import adapters, clock, host, stops
+from _kit import adapters, clock, host, log, stops
 from _kit.config import setting, split_list, value
 from _kit.fmt import text_of as _s
 from _kit.jsonio import read_json, read_text, write_atomic
@@ -280,11 +280,13 @@ def run_deploy_kind(d, verb, a=None):
 
 def _unless_stopped(verb, a, f):
     """f(a, verb) unless the owner's stop covers the MRs or the agent of this deploy or restart: a deploy answers {notStarted}, a restart raises."""
-    tgt, named, began = _s(_g(a['d'], 'target')), os.environ.get('KIT_RUN') or os.environ.get('KIT_AGENT'), False
+    tgt, began, was = _s(_g(a['d'], 'target')), False, {k: os.environ.get(k) for k in ('KIT_RUN', 'KIT_AGENT')}
+    me = log.CALL.get('who') or {}
     try:
         with stops.acting(f'{verb} {tgt}', agent=a.get('agent'), mrs=_list(a.get('mrs'))):
-            if not named:   # its child (deploy merge) pushes for this deploy, checked here
-                os.environ['KIT_RUN'] = f'deploy-{slug(tgt)}'
+            for k, v in (('KIT_AGENT', _s(a.get('agent') or me.get('agent'))), ('KIT_RUN', _s(me.get('run')) or f'deploy-{slug(tgt)}')):   # its child (deploy merge) pushes under this name: a later stop of the deployer finds it
+                if v and not was[k]:
+                    os.environ[k] = v
             began = True
             return f(a, verb)
     except stops.Stopped as e:
@@ -292,8 +294,8 @@ def _unless_stopped(verb, a, f):
             raise
         return {'notStarted': True, 'note': str(e)}
     finally:
-        if not named:
-            os.environ.pop('KIT_RUN', None)
+        for k, v in was.items():
+            os.environ.pop(k, None) if v is None else os.environ.update({k: v})
 
 
 def _cmd(d, verb, a):

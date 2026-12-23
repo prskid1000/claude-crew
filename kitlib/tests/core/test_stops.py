@@ -12,9 +12,14 @@ def fake(kit_env, monkeypatch):
     ran = []
     for kind in adapters.READS:
         monkeypatch.setitem(adapters.ADAPTERS.setdefault(kind, {}), 'fk', {'*': lambda a, v: ran.append(v) or v})
-    for k in ('KIT_RUN', 'KIT_AGENT'):
+    for k in ('KIT_RUN', 'KIT_AGENT', 'CLAUDE_AGENT'):
         monkeypatch.delenv(k, raising=False)
     return ran
+
+
+def stops_time(day):
+    from _kit.clock import parse
+    return parse(f'{day}T10:00:00Z')
 
 
 def _verbs():
@@ -37,8 +42,29 @@ def test_stop_all_lets_reads_through_and_refuses_every_write(fake):
                 adapters.invoke(kind, 'fk', v, {'id': 'T1'})
     assert wrote > 12 and all(any(v in r for r in adapters.READS.values()) for v in fake)
     assert stops.push('.', 'origin', 'x', branch='x').code == 1
+    with pytest.raises(stops.Stopped):   # `dependencies` reads, but sets the links it is given
+        adapters.invoke('tracker', 'fk', 'dependencies', {'id': 'T1', 'on': ['T2']})
     stops.clear_stops([s['id']])
     assert adapters.invoke('tracker', 'fk', 'comment', {'id': 'T1'}) == 'comment'
+
+
+def test_a_stop_by_kit_key_covers_the_native_id_and_back(fake):
+    jsonio.write_state(paths.osp.join(paths.kit_path('cache', create=True), 'task-keys.json'), {'WEB-LOG-001': '86abc1'})
+    for name in ('WEB-LOG-001', '86abc1'):
+        s = stops.add_stop('task', name)
+        for a in ({'id': '86abc1'}, {'parent': '86abc1'}, {'key': 'WEB-LOG-001'}):
+            with pytest.raises(stops.Stopped):
+                adapters.invoke('tracker', 'fk', 'describe', a)
+        assert adapters.invoke('tracker', 'fk', 'describe', {'id': '86zzz9'})
+        stops.clear_stops([s['id']])
+
+
+def test_a_refusal_with_network_words_is_never_queued(fake):
+    from _kit import tracker
+    stops.add_stop('task', 'T1', word='the network is down, connection reset all day')
+    with pytest.raises(stops.Stopped):
+        tracker.write('comment', 'T1', 'hello', lambda: adapters.invoke('tracker', 'fk', 'comment', {'id': 'T1'}))
+    assert not paths.osp.exists(paths.kit_path('outbox'))
 
 
 def test_stop_of_a_task_or_run_covers_its_work_only(fake, monkeypatch):
@@ -56,13 +82,34 @@ def test_stop_of_a_task_or_run_covers_its_work_only(fake, monkeypatch):
     assert stops.add_stop('task', 'T3')['id'] == 'stop-3'
 
 
-def test_a_stop_between_check_and_act_sees_the_write_under_way(fake):
+def test_a_stop_between_check_and_act_sees_the_write_under_way(fake, monkeypatch):
     with stops.acting('push x', task='T1'):
         s = stops.add_stop('task', 'T1')
         assert [m['what'] for m in stops.in_flight(s)] == ['push x'] and not stops.in_flight({'scope': 'task', 'name': 'T9'})
     assert not stops.in_flight(s)
     with pytest.raises(stops.Stopped), stops.acting('push x', task='T1'):
         raise AssertionError('acted under a stop')
+    stops.clear_stops([s['id']])
+    monkeypatch.setenv('KIT_RUN', 'r1')
+    with stops.acting('comment', task='T9'):   # the run only this process knows is in its mark
+        monkeypatch.delenv('KIT_RUN')
+        assert stops.in_flight({'scope': 'run', 'name': 'r1'})
+    f = paths.osp.join(stops.marks(), '999999-0.json')   # a killed verb: its child may still push
+    jsonio.write_atomic(f, json.dumps({'what': 'push y', 'pid': 999999, 'start': 'x', 'who': {'tasks': ['t1']}}))
+    assert [m['dead'] for m in stops.in_flight({'scope': 'task', 'name': 'T1'})] == [True]
+    paths.os.utime(f, (1, 1))
+    assert not stops.in_flight({'scope': 'task', 'name': 'T1'}) and not paths.osp.exists(f)
+
+
+def test_an_agent_without_a_board_row_is_named_by_its_run(fake, monkeypatch):
+    stops.add_stop('task', 'T1')
+    assert stops.stop_for(agent='opsy-9')
+    monkeypatch.setenv('KIT_RUN', 'other')
+    assert not stops.stop_for(agent='opsy-9')
+
+
+def test_the_live_stop_file_is_out_of_reach_of_tests():
+    assert not paths.same(paths.osp.dirname(stops._file()), paths.osp.dirname(paths.kit_path('stops', kit=paths.main_clone())))
 
 
 @pytest.fixture
@@ -80,22 +127,37 @@ def crew(fake, monkeypatch):
     return calls
 
 
-def test_stop_and_start_verbs_of_one_task(crew, capsys):
+def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
+    from _kit import log
     from bossy.lib import stop, util
+    monkeypatch.setitem(log.CALL, 'who', {'run': 'other-run', 'agent': '', 'task': ''})   # the command line's own names are not the MRs'
+    assert stop.stop(run='other-run', wait=0) == 0 and crew == [] and len(jsonio.read_tracking()['automerge']) == 2
+    stops.clear_stops(['stop-1'])
+    monkeypatch.setitem(log.CALL, 'who', {'run': '', 'agent': '', 'task': 'abc12345'})
+    capsys.readouterr()
     assert stop.stop(task='abc12345', word='wait for me', wait=0) == 0
     out = capsys.readouterr().out
     assert crew == [('mr.unauto', 'grp/web!7')] and list(jsonio.read_tracking()['automerge']) == ['grp/web!8']
-    assert all(x in out for x in ('STOPPED stop-1 (task abc12345', 'wait for me', 'merge when green taken back: grp/web!7', 'bossy.py start -Task abc12345'))
+    assert all(x in out for x in ('STOPPED stop-2 (task abc12345', 'wait for me', 'merge when green taken back: grp/web!7', 'bossy.py start -Task abc12345'))
     assert util.active_pause('r1', 'devy-1') and not util.active_pause('r1', 'devy-2')   # one run, two tasks
     stops.add_stop('all')
     assert stop.start(task='abc12345') == 1 and 'bossy.py start -All' in capsys.readouterr().out and len(stops.stops()) == 2   # the wider stop holds, the narrow one keeps what it took back
-    stops.clear_stops(['stop-2'])
-    assert stop.start(list_=True) == 0 and 'stop-1 (task abc12345' in capsys.readouterr().out
+    stops.clear_stops(['stop-3'])
+    assert stop.start(list_=True) == 0 and 'stop-2 (task abc12345' in capsys.readouterr().out
     assert stop.start(task='abc12345') == 0 and stops.stops() == []
     out = capsys.readouterr().out
-    assert 'STARTED: stop-1' in out and 'set it again after a look at the head' in out and "board join -Agent devy-1 -Run 'r1' -Resume" in out
+    assert 'STARTED: stop-2' in out and 'set it again after a look at the head' in out and "board join -Agent devy-1 -Run 'r1' -Resume" in out
     assert crew == [('mr.unauto', 'grp/web!7')]   # start sends nothing: no merge, no deploy
     assert stop.stop() == 2 and stop.start() == 2
+    monkeypatch.setitem(log.CALL, 'who', None)
+    assert stop.start(task='abc12345') == 0 and 'devy-1 still runs' in capsys.readouterr().out   # never stopped, still beating: no second copy
+    cf = paths.checkpoint_file('devy-2', 'r1', write=True)   # agents started one by one: no launch record
+    jsonio.write_state(cf, {'agent': 'devy-2', 'run': 'r1', 'next': 'review'})
+    stop.stop(run='r1', wait=0)
+    capsys.readouterr()
+    assert stop.start(run='r1') == 0
+    out = capsys.readouterr().out
+    assert "board join -Agent devy-2 -Run 'r1' -Resume" in out and 'devy-1' not in out.split('cleared')[1]   # devy-1 has no open checkpoint
 
 
 def test_a_stopped_agent_leaves_with_its_place_and_no_launch_starts(crew, capsys, tmp_path):
@@ -139,6 +201,15 @@ def test_a_stop_holds_the_mrs_a_deploy_merge_or_pick_carries(crew, monkeypatch, 
     s = stops.add_stop('task', 'abc12345')
     for verb in (dm.deploy_merge, dm.deploy_pick):   # refused before the checkout is read or the word is used
         assert verb(repo='no-such-checkout', to='stg', mrs=['web!8', 'web!7']) == 1 and s['id'] in capsys.readouterr().out
+    mr = {'state': 'merged', 'merge_commit_sha': 'c7', 'merged_at': '2026-12-20T10:00:00Z'}
+    monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: mr)
+    line = {('c7', 'head'), ('c7', 'later')}   # commit, tip that holds it
+    monkeypatch.setattr(dm.util, 'git', lambda *a, **k: type('R', (), {'code': 0 if a[2:4] in line else 1, 'out': '', 'err': ''})())
+    inside = lambda head, live='', **k: dm.stopped_inside('.', 'web', head, live, **k)   # -Mrs names another MR, the head brings the stopped one
+    assert 'web!7' in inside('head') and s['id'] in inside('head') and not inside('older') and not inside('head', 'later') and not dm.stopped_inside('.', 'api', 'head')
+    assert not inside('', since=stops_time('2026-12-21')) and inside('', since=stops_time('2026-12-19'))   # deploy run: merged before or after the last deploy
+    mr.clear()
+    assert 'unknown' in inside('head')   # the host does not answer
     ran = []
 
     @stops.carries_mrs('ship')

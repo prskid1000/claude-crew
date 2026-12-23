@@ -2,7 +2,7 @@
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover]; resume() is called by bossy.py start.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18-194 area · L197-395 recover · L398-410 state · L413-551 resume"""
+Sections: L18-194 area · L197-397 recover · L400-412 state · L415-553 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -315,6 +315,8 @@ def _recover_run(s, everyone, wf_dirs):
         out(f'  resume brief: {rf}')
     aj = lch.add_resume_config(aj, s['leaf'])   # today's tiers / models; the recorded args stay a byte-exact prefix
     sp = str(s.get('script') or '').replace('\\', '/')
+    if s.get('runId') and (s['leaf'] == 'buildy.js' and agents or a.get('runDir')):
+        out('  run ONE of the next two calls, never both: RESUME; RELAUNCH only when RESUME is refused')
     if s.get('runId'):
         ref = ' (refused: its session ended, use RELAUNCH)' if util.holder_alive(s.get('record') or lr) is False else ''
         out(f"  RESUME{ref}: Workflow({{ scriptPath: '{sp}', resumeFromRunId: '{s['runId']}', args: {aj} }})")

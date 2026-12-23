@@ -534,6 +534,9 @@ def test_outbox_cut_or_stopped_sends_each_comment_once(kit_env, monkeypatch):
     stops.clear_stops([s['id']])
     assert [x.split()[0] for x in T.flush_outbox()] == ['SENT'] and not osp.exists(f)
     assert [x.split()[-1] for x in there] == ['one', 'two', 'three'] and jsonio.read_text(f + '.bad') == '{cut\n'
+    monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', lambda a, v: [{'text': x, 'date': '2026-01-01 10:00'} for x in there])
+    jsonio.write_atomic(f, rows[0] + '\n')   # the same words in an older round are not this comment
+    assert [x.split()[0] for x in T.flush_outbox()] == ['SENT']
 
 
 @pytest.mark.parametrize('check', ['queued', 'sent', 'real'])

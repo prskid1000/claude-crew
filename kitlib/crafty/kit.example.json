@@ -200,13 +200,13 @@
    "retros": "logs/retros/", "local-fallbacks": "logs/local-fallbacks.jsonl", "kitty-audits": "logs/kitty-audits/", "localenv": "work/localenv/",
    "localenv-logs": "logs/localenv/",
    "localenv-history": "cache/localenv-history.json", "media": "cache/media/", "outcomes-sweep": "cache/outcomes-sweep.txt", "tracker-statuses": "cache/tracker-statuses/",
-   "tmp": "tmp/", "build-gate": "work/build-gate/", "acting": "work/acting/", "tools": "tools/", "file-locks": "cache/file-locks/", "pyc": "cache/pyc/"
+   "tmp": "tmp/", "build-gate": "work/build-gate/", "tools": "tools/", "file-locks": "cache/file-locks/", "pyc": "cache/pyc/"
   },
   "durable": {
    "signals": "learning.jsonl", "notes": "notes/", "last-retro": "learning.stamp", "last-kitty-audit": "kitty-audit.stamp",
    "kit-protect": "kit-protect.txt", "tracking": "tracking.json",
    "deploy-log": "deploys.jsonl", "decisions-log": "decisions.jsonl", "scope-log": "scopes.jsonl", "audit": "audit/",
-   "outbox": "outbox.jsonl", "pauses": "pauses/", "stops": "stops.json", "programs": "programs/",
+   "outbox": "outbox.jsonl", "pauses": "pauses/", "stops": "stops.json", "acting": "acting/", "programs": "programs/",
    "tracker-none": "tracker-none/", "published": "published/", "desc-backups": "desc-backups/", "wip-patches": "wip-patches/", "orphans": "orphans/",
    "localenv-env": "localenv/",
    "browser-ports": "browser-ports.json", "owner-apps": "owner-apps.json", "runtimes": "runtimes/", "locks": "runtimes/locks.json", "storage": "storage/",

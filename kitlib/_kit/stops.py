@@ -1,16 +1,17 @@
 """Stops (.state/stops.json): the owner's stop words, and the one answer to "may this unit act?" before every write outside the machine.
 acting() leaves its mark, then reads the stops; a stop is written, then the marks are read: one of the two always sees the other.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Stopped = a stop covers the unit: do nothing.
-Sections: L17-96 stops · L99-163 units · L166-235 act"""
-import contextlib, functools, glob, itertools, json, os, os.path as osp, re
+Sections: L18-109 stops · L112-188 units · L191-264 act"""
+import contextlib, functools, glob, itertools, json, os, os.path as osp, re, time
 
 from . import log, proc
 from .jsonio import read_json, read_safe, read_state, read_tracking, write_safe
 from .locks import locked
-from .paths import kit_path, kit_stamp, main_clone
+from .paths import kit_path, kit_stamp, main_clone, same
 
 BROKEN = 'broken'   # the id of the stop a broken file stands for
 _SEQ = itertools.count()
+TEST_ROOT = ()   # (the live clone, a temp folder): conftest.py's, so a test outside kit_env never meets the owner's open stops
 _MRS = []   # the MRs the running deploy carries (carries_mrs)
 
 
@@ -19,8 +20,13 @@ class Stopped(RuntimeError):
     """The owner stopped this work: nothing was sent."""
 
 
+def _place(name):
+    root = main_clone()
+    return osp.join(TEST_ROOT[1], name) if TEST_ROOT and same(root, TEST_ROOT[0]) else kit_path(name, kit=root)
+
+
 def _file():
-    return kit_path('stops', kit=main_clone())
+    return _place('stops')
 
 
 def stops():
@@ -71,10 +77,17 @@ STOP_LINE = ("KIT STOP from the coordinator (bossy.py stop: {why}): end your tur
              "pushes, merges and tracker writes are refused. The owner's start brings the work back at its last finished part.")
 
 
+def hhmm(at):
+    """A stored time as local HH:MM, '' when there is none."""
+    from .clock import parse
+    t = parse(at) if at else None
+    return t.astimezone().strftime('%H:%M') if t else ''
+
+
 def names(s):
     """A stop in words: 'stop-3 (run buildy-7, 14:02: <the owner's word>)'."""
     what = 'everything' if s.get('scope') == 'all' else f"{s.get('scope')} {s.get('name')}"
-    return f"{s.get('id')} ({what}{', ' + str(s['at'])[11:16] if s.get('at') else ''}{': ' + str(s['word']) if s.get('word') else ''})"
+    return f"{s.get('id')} ({what}{', ' + hhmm(s['at']) if s.get('at') else ''}{': ' + str(s['word']) if s.get('word') else ''})"
 
 
 def start_words(s):
@@ -85,7 +98,7 @@ def start_words(s):
 def refusal(s, what=''):
     if s.get('unnamed'):   # which stops are in the way, how other work passes, who lifts them
         return (f"STOPPED: {what + ' not done: ' if what else ''}it names no run or task the kit knows, so it may be the work of {'; '.join(names(x) + ', lifted by ' + start_words(x) for x in s['unnamed'])}. "
-                "Other work: set KIT_RUN=<its run> on the command and run it again (a git push: as crafty.py wt push -Dir <worktree>). The stopped work itself: only the owner's word lifts its stop")
+                "Other work: set KIT_RUN=<its run> on the command and run it again (a branch typed as git push: crafty.py wt push -Dir <worktree>; a deploy tag: bossy.py deploy merge .. -Push). The stopped work itself: only the owner's word lifts its stop")
     return f"STOPPED: {what + ' not done: ' if what else ''}{names(s)}. Only the owner's word starts it again: {start_words(s)}"
 
 
@@ -119,14 +132,23 @@ def rows_of(run='', agent=''):
     return [r for r in rows if (run and str(r.get('run') or '').lower() == run.lower()) or (agent and str(r.get('agent') or '').lower() == agent.lower())]
 
 
-def unit_of(**who):
+def both_ids(tasks):
+    """These task ids, lower case, each also under its other name: the kit key and the tracker's native id (cache task-keys.json)."""
+    low = _low(tasks)
+    m = read_state(osp.join(kit_path('cache'), 'task-keys.json')) if low else None
+    return low | {str(x).lower() for k, v in (m if isinstance(m, dict) else {}).items() if {str(k).lower(), str(v).lower()} & low for x in (k, v)}
+
+
+def unit_of(own=True, **who):
     """{runs, agents, tasks, branches, mrs} of a call, lower case. Known from the caller: run, agent, task, branch, mr; the rest is looked up:
-    the verb's own run and agent, the agent's live board row, the task ids in a branch name, the task an MR is tracked under."""
-    call = log.CALL.get('who') or {}
+    the verb's own run and agent (own=False: somebody else's work, never the caller's), the agent's live board row, the task ids in a branch
+    name, the task an MR is tracked under."""
+    call = (log.CALL.get('who') or {}) if own else {}
+    env = lambda *ks: next((os.environ[k] for k in ks if own and os.environ.get(k)), '')
     given = lambda *k: _low(x for n in k for x in (who.get(n) if isinstance(who.get(n), (list, tuple, set)) else [who.get(n)]))
     u = {'runs': given('run', 'runs'), 'agents': given('agent', 'agents'), 'tasks': given('task', 'tasks'), 'branches': given('branch', 'branches'), 'mrs': {_mr_ref(x) for x in given('mr', 'mrs')}}
     if not u['runs'] and not u['agents']:
-        u['runs'], u['agents'] = _low([call.get('run') or os.environ.get('KIT_RUN')]), _low([call.get('agent') or os.environ.get('KIT_AGENT')])
+        u['runs'], u['agents'] = _low([call.get('run') or env('KIT_RUN')]), _low([call.get('agent') or env('KIT_AGENT', 'CLAUDE_AGENT')])
         u['tasks'] |= _low([call.get('task')])
     for b in list(u['branches']):
         u['tasks'] |= _low(_tasks_in(b))
@@ -138,6 +160,8 @@ def unit_of(**who):
                 u['tasks'].add(str(t).lower())
     for a in list(u['agents']):
         u['runs'] |= _low(r.get('run') for r in rows_of(agent=a) if r.get('status') != 'left')
+    if not u['runs']:   # an agent with no live row: the run the caller named
+        u['runs'] = _low([call.get('run') or env('KIT_RUN')])
     return u
 
 
@@ -148,6 +172,7 @@ def covers(s, u):
     held = {k: _low(s.get(k) or []) for k in ('runs', 'agents', 'tasks', 'branches')}
     held['mrs'] = {_mr_ref(x) for x in s.get('mrs') or []}
     held.setdefault({'run': 'runs', 'task': 'tasks'}[s['scope']], set()).add(str(s.get('name') or '').lower())
+    held['tasks'] = both_ids(held['tasks'])   # now, not at the stop: a key may be learned later
     return any(held[k] & u[k] for k in held)
 
 
@@ -164,8 +189,10 @@ def stop_for(**who):
 
 
 # ---- act: the last check before a write, and what is still on its way
-def _marks():
-    return kit_path('acting', create=True, kit=main_clone())
+def marks():
+    d = _place('acting')   # beside the stops: a caller with another CLAUDE_RUNTIME sees them too
+    os.makedirs(d, exist_ok=True)
+    return d
 
 
 @contextlib.contextmanager
@@ -173,11 +200,11 @@ def acting(what, **who):
     """with acting('push x', branch=..): Stopped when a stop covers the unit, else the write may go. While it runs `stop` sees it (in_flight)."""
     if _MRS:
         who['mrs'] = [*(who.get('mrs') or []), *_MRS]
-    h = proc.holder()
-    f = osp.join(_marks(), f'{os.getpid()}-{next(_SEQ)}.json')
+    h, u = proc.holder(), unit_of(**who)
+    f = osp.join(marks(), f'{os.getpid()}-{next(_SEQ)}.json')
     with open(f, 'w', encoding='utf-8') as fh:   # before the read: a stop written from here on sees this mark
         json.dump({'what': what, 'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'at': kit_stamp(), 'session': h.get('holderPid'),
-                   'who': {k: sorted(map(str, v)) if isinstance(v, (list, tuple, set)) else v for k, v in who.items() if v}}, fh, default=str)
+                   'who': {k: sorted(v) for k, v in u.items() if v}}, fh, default=str)   # with the run and agent only this process knows
     try:
         if s := stop_for(**who):
             raise Stopped(refusal(s, what))
@@ -209,20 +236,22 @@ def carries_mrs(what):
 
 
 def in_flight(s):
-    """The writes under way in live processes that stop s covers or that name no unit; the marks of dead processes are taken away."""
+    """The writes under way that stop s covers or that name no unit. A verb takes its own mark away when it ends, so a dead process's mark is a cut
+    verb: listed as dead for 10 minutes (its git or ssh child may still finish), then taken away."""
     out = []
-    for f in glob.glob(osp.join(glob.escape(_marks()), '*.json')):
+    for f in glob.glob(osp.join(glob.escape(marks()), '*.json')):
         m = read_json(f)
         pid = int(osp.basename(f).split('-')[0])
-        if not proc.pid_alive(pid, (m or {}).get('start') or None):
-            with contextlib.suppress(OSError):
+        dead = not proc.pid_alive(pid, (m or {}).get('start') or None)
+        with contextlib.suppress(OSError):
+            if dead and (not m or time.time() - osp.getmtime(f) > 600):   # param-ok: past any push or restart call
                 os.remove(f)
-            continue
+                continue
         if not m:   # its writer is between open and write: it reads the stops after this, and finds s
             continue
-        u = unit_of(**(m.get('who') or {}))
+        u = unit_of(own=False, **(m.get('who') or {}))
         if covers(s, u) or not (u['runs'] or u['tasks']):
-            out.append({**m, 'file': f})
+            out.append({**m, 'file': f, 'dead': dead})
     return out
 
 

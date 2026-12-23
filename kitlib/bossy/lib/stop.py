@@ -3,7 +3,7 @@ Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; bossy.py 
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
 Exit codes: 0 ok · 1 a merge could not be taken back, or a wider stop still holds · 2 usage.
 
-Sections: L17-174 launch · L177-243 stop · L246-288 start"""
+Sections: L17-174 launch · L177-248 stop · L251-314 start"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -178,13 +178,14 @@ def close_finished_runs(hours=168):
 def _holds(run, task):
     """The runs, tasks, agents, branches and MRs a stop of this run or task covers, as they stand now."""
     from bossy.lib import launch, recover
-    rows = [r for r in stops.rows_of(run=run)] if run else [r for r in util.read_json_files(paths.kit_path('board')) if [x.lower() for x in util.item_tasks(r.get('items'))] == [task.lower()]]
+    ids = stops.both_ids([task])
+    rows = [r for r in stops.rows_of(run=run)] if run else [r for r in util.read_json_files(paths.kit_path('board')) if (its := {x.lower() for x in util.item_tasks(r.get('items'))}) and its <= ids]
     items = [r.get('items') for r in rows]
     if run:
         recs = [r for r in util.read_json_files(paths.kit_path('launches')) if str(r.get('run') or launch.launch_run_name(r.get('args') or {}) or '').lower() == run.lower()]
         items += [a.get('items') for r in recs for a in (r.get('args') if isinstance(r.get('args'), dict) else {}).get('agents') or [] if isinstance(a, dict)]
     tasks = {t for i in items for t in util.item_tasks(i)} | ({task} if task else set())
-    low = {t.lower() for t in tasks}
+    low = stops.both_ids(tasks)
     return {'tasks': tasks, 'agents': {r.get('agent') for r in rows}, 'runs': {run} if run else {r.get('run') for r in rows if r.get('run') and r.get('run') == r.get('agent')},
             'branches': {recover.wt_state(w).get('branch') for r in rows for w in r.get('worktrees') or [] if osp.isdir(str(w))},
             'mrs': {m for t, x in (jsonio.read_tracking().get('tasks') or {}).items() if str(t).lower() in low for m in (x or {}).get('mrs') or []}}
@@ -192,7 +193,7 @@ def _holds(run, task):
 
 def _take_back(s):
     """The covered MRs' merge-when-green: off the kit's list, then cancelled on the host -> (cancelled, could not)."""
-    refs = [r for r in (jsonio.read_tracking().get('automerge') or {}) if stops.covers(s, stops.unit_of(mr=r))]
+    refs = [r for r in (jsonio.read_tracking().get('automerge') or {}) if stops.covers(s, stops.unit_of(own=False, mr=r))]
     if refs:
         jsonio.update_tracking(lambda t: [(t.get('automerge') or {}).pop(r, None) for r in refs])   # first: no sweep arms it again
     ok, bad = [], []
@@ -216,14 +217,18 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
     from _kit.os_ import wait_change
     from bossy.lib import launch, recover
     from bossy.lib.release_cleanup import stop_agent_builds
-    wait_change(lambda: not stops.in_flight(s), [paths.kit_path('acting', create=True)], 60 * float(wait), 5, backstop=5)
-    late = [f"{m['what']} (process {m['pid']}, since {str(m.get('at'))[11:16]})" for m in stops.in_flight(s)]
-    late += [f'deploy {osp.basename(f)[8:-5]} (it goes on at its target)' for f in glob.glob(osp.join(glob.escape(paths.kit_path('deploys')), 'running-*.json')) if all_]
-    ok, bad = _take_back(s)
+    ok, bad = _take_back(s)   # before the wait: an armed merge does not wait
+    wait_change(lambda: not [m for m in stops.in_flight(s) if not m['dead']], [stops.marks()], 60 * float(wait), 5, backstop=5)
+    late = [f"{m['what']} ({'its process died, its child may still finish: check the remote' if m['dead'] else 'process ' + str(m['pid'])}, since {stops.hhmm(m.get('at'))})" for m in stops.in_flight(s)]
+    for f in glob.glob(osp.join(glob.escape(paths.kit_path('deploys')), 'running-*.json')):
+        j = jsonio.read_json(f)
+        if all_ or not isinstance(j, dict) or stops.covers(s, stops.unit_of(own=False, mrs=j.get('mrs'), agent=j.get('agent'))):
+            late.append(f'deploy {osp.basename(f)[8:-5]} (it goes on at its target)')
+    ok, bad = [a + b for a, b in zip((ok, bad), _take_back(s))]   # and what a call under way armed meanwhile
     if ok or bad:
         stops.note_stop(s['id'], disarmed=ok + bad)
     why = f"STOP ({word or 'the owner'})"
-    rows = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and util.holder_alive(b) is not False and stops.covers(s, stops.unit_of(agent=b.get('agent'), run=b.get('run')))]
+    rows = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and util.holder_alive(b) is not False and stops.covers(s, stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run')))]
     builds = stop_agent_builds('*', why) if all_ else [x for b in rows for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []))]
     marked = [r for r in launch.stopped_runs(hours=24, all_=True) if all_ or str(r.get('run')).lower() == run.lower()]   # param-ok: what `start` finds without a mark
     for r in marked:   # however long the stop holds, `start` finds the run
@@ -244,6 +249,25 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
 
 
 # ---- start: the owner's start word: its stops go, then one start line per run
+def _agent_lines(rows, mine, goal=''):
+    """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself."""
+    from bossy.lib import orphans
+    out, last = [], {}
+    for b in sorted(rows, key=lambda b: str(b.get('beat') or '')):
+        last[b.get('agent')] = b
+    for a, b in last.items():
+        ck = util.checkpoint(a, str(b.get('run') or '')) or {}
+        if b.get('type') == 'coordinator' or any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished')) or ck.get('done') or not (ck or goal):
+            continue
+        covered = any(stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run'))) for s in mine)
+        if not covered and b.get('status') != 'left' and util.holder_alive(b) is not False and util.minutes_since(b.get('beat'), None, 1e9) < util.fparam('idle.beatMinutes'):
+            out.append(f'{a} still runs: nothing to start')
+            continue
+        g = goal or f'run {b.get("run")}'
+        out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {g}', f"Go on with {g}: board join -Agent {a} -Run '{b.get('run')}' -Resume, then your checkpoint's next step; never redo a finished one."))
+    return out
+
+
 @cli.aliases(all_=['All'], list_=['List'])
 def start(*, run='', task='', all_=False, list_=False, word='', wait: float = 0, hours: int = 24, max_seconds: int = 150):
     """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
@@ -277,12 +301,14 @@ def start(*, run='', task='', all_=False, list_=False, word='', wait: float = 0,
     if back:
         print(f"  merge when green was taken back, set it again after a look at the head (devtools.py merge): {', '.join(back)}")
     if task:
-        from bossy.lib import orphans
-        rows = sorted((b for b in util.read_json_files(paths.kit_path('board')) if task.lower() in [x.lower() for x in util.item_tasks(b.get('items'))]), key=lambda b: str(b.get('beat') or ''))
-        if not rows:
-            print(f'no agent worked on {task} before: start it as new work')
-            return 0
-        b = rows[-1]
-        print(orphans.format_agent(b.get('type') or 'devy', f'go on with {task}', f"Go on with {task}: board join -Agent {b.get('agent')} -Run '{b.get('run')}' -Resume, then your checkpoint's next step; never redo a finished one."))
+        ids = stops.both_ids([task])
+        rows = sorted((b for b in util.read_json_files(paths.kit_path('board')) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
+        util.emit(_agent_lines(rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
+        return 0
+    launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
+    lines = _agent_lines([b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('run') or '').lower() not in launched
+                          and (all_ or str(b.get('run') or '').lower() == run.lower()) and util.minutes_since(b.get('beat'), None, 1e9) < hours * 60], mine)
+    util.emit(lines)   # agents started one by one: no launch record names them
+    if lines and run:
         return 0
     return recover.resume(run=run, all_=all_, wait=wait, hours=hours, max_seconds=max_seconds, everyone=True)

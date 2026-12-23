@@ -402,6 +402,21 @@ def _claim_run(rf, d, me, decision=''):
     return why
 
 
+def _stopped_in(r, d):
+    """'' or why this row waits: its head holds a merged MR of stopped work, merged since the target's last deploy."""
+    if not stops.stops():
+        return ''
+    from bossy.lib.deploy_merge import stopped_inside
+    from pokey.lib import deployed
+    if r.get('checkout'):   # a deploy ships the remote's head, not the last fetched one
+        util.git('fetch', '-q', 'origin', cwd=r['checkout'])
+    try:
+        ld = deployed.run_deploy_kind(d, 'lastDeploy', {'repo': host.host_project(str(r.get('name')), raw=True), 'name': str(r.get('name'))})
+    except Exception:
+        ld = None
+    return stopped_inside(r.get('checkout') or '.', str(r.get('name')), str(deployed._head(r, d) or ''), since=util.parse_at(ld.get('at')) if isinstance(ld, dict) else None)
+
+
 def deploy_run(to, repo, mrs, decision, agent):
     """Execute one scheduled deploy run entry."""
     rows = [(r, d) for r in config.repos() if not repo or r.get('name') == repo for d in _ls(r.get('deploys')) if str(d.get('target')) == to]
@@ -429,7 +444,7 @@ def deploy_run(to, repo, mrs, decision, agent):
             print(f"REFUSED deploy run {r.get('name')} -> {to}: {why}; nothing started")
             continue
         rf, t0 = run_files(to, str(r.get('name')))[0], paths.kit_stamp()
-        why = _claim_run(rf, d, {'word': word.split()[1], 'target': to, 'repo': str(r.get('name')), 'commit': str(deployed._head(r, d) or ''), 'mrs': mrs, 'agent': agent,
+        why = _stopped_in(r, d) or _claim_run(rf, d, {'word': word.split()[1], 'target': to, 'repo': str(r.get('name')), 'commit': str(deployed._head(r, d) or ''), 'mrs': mrs, 'agent': agent,
                                  'at': t0, 'kind': kd, 'pid': os.getpid(), 'start': proc.pid_start(os.getpid())}, decision)
         if why:
             failed += 1

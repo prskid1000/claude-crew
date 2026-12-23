@@ -2,8 +2,8 @@
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-56 _unit · L59-86 invoke · L89-95 add_api_call ·
-  L98-106 ttl_get · L109-129 ttl_put · L135-138 _ttl_file · L141-143 _ttl_min · L146-156 has_cap"""
+Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-54 is_read · L57-61 _unit · L64-91 invoke ·
+  L94-100 add_api_call · L103-111 ttl_get · L114-134 ttl_put · L140-143 _ttl_file · L146-148 _ttl_min · L151-161 has_cap"""
 import contextlib, importlib, json, logging, os, re, time
 
 from .config import setting
@@ -49,6 +49,11 @@ READS = {'tracker': ('view', 'url', 'statuses', 'comments', 'images', 'files', '
          'ci': ('runs', 'jobs', 'log', 'status', 'config', 'failure', 'parseUrl'), 'deploy-kind': ('isDeployed', 'lastDeploy', 'isRunning', 'plan')}
 
 
+def is_read(kind, verb, a=None):
+    """True when this call only reads: `dependencies` with links in `on` sets them."""
+    return verb in READS.get(kind, (verb,)) and not (verb == 'dependencies' and (a or {}).get('on'))
+
+
 def _unit(kind, a):
     """What names the unit of a write (stops.unit_of): the task, or the MR and its source branch."""
     if kind == 'tracker':
@@ -69,7 +74,7 @@ def invoke(kind, name, verb, a=None):
         logging.warning('%s (%s): no adapter or verb %s (kitlib/crafty/parity.json)', kind, name, verb)
         return None
     add_api_call(kind, verb)
-    if verb in READS.get(kind, (verb,)):
+    if is_read(kind, verb, a):
         v = f(a or {}, verb)
     else:   # a write: refused while the owner's stop covers its task, MR or branch
         from .stops import acting
