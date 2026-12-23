@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L20-128 impact · L130-510 receipt · L513-719 coverage
+Sections: L20-128 impact · L130-510 receipt · L513-716 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -514,15 +514,14 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
 def changed_units(kit, data, path, mb, skip=()):
     """{unit: changed line count} of one code file since mb (lines in skip left out): each line's innermost function (flow graph),
     else '(main)'."""
-    fl = plugin('flow')
     files = [f['id'] for f in data['files']]
     fi = files.index(path) if path in files else -1
     nodes = data['nodes']
-    fns = fl.fns_of(nodes, fi)
+    fns = fns_of(nodes, fi)
     out = {}
-    for ln in (x for x in fl.hunk_lines(kit, mb, path) if x not in skip):
-        hold = fl.fns_at(nodes, fns, ln)
-        u = f"{path}#{str(nodes[fl.innermost(nodes, hold)][0]).removesuffix('()')}" if hold else f'{path}#(main)'
+    for ln in (x for x in hunk_lines(kit, mb, path) if x not in skip):
+        hold = fns_at(nodes, fns, ln)
+        u = f"{path}#{str(nodes[innermost(nodes, hold)][0]).removesuffix('()')}" if hold else f'{path}#(main)'
         out[u] = out.get(u, 0) + 1
     return out
 
@@ -584,9 +583,8 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
     cu = changed_units(kit, data, path, mb)
     if not cu or any(u not in m['by'] for u in cu):
         return None
-    fl = plugin('flow')
-    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {a for f in texts if (a := fl.area_of(f))})
-    named = set(fl.named_areas(texts, path))   # coverage drops only graph-only areas (a child process run is not traced)
+    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {a for f in texts if (a := area_of(f))})
+    named = set(named_areas(texts, path))   # coverage drops only graph-only areas (a child process run is not traced)
     un = sorted(set(whole) - set(m['area'].values()))
     if not hit or len(hit) > cap or len(un) > cap:   # nothing ran it / a hub / most areas never captured: the name / graph pick
         return None
@@ -617,7 +615,7 @@ def moved_unit(kit, mb, m, f, fn, new_src):
         with contextlib.suppress(OSError), open(op, encoding='utf-8-sig', errors='replace') as fh:
             if def_source(fh.read(), fn):   # still defined there: a copy, never covered by the original's checks
                 continue
-        if def_source(plugin('flow').git(kit, 'show', f"{mb}:{u.split('#', 1)[0]}")[1], fn) == body:
+        if def_source(git(kit, 'show', f"{mb}:{u.split('#', 1)[0]}")[1], fn) == body:
             return u
     return ''
 
@@ -626,14 +624,13 @@ def moved_as_is(kit, mb, changed, f, fn, new_src, cache):
     """True when fn's body (signature too) stood the same at mb in a changed .py file, f included: a pure move or de-dup, no new code
     (a move the coverage map never saw: moved_unit needs a map entry). cache: {path: source at mb}."""
     body = def_source(new_src, fn) if f.endswith('.py') and fn != '(main)' else ''
-    fl = plugin('flow')
     for o in [x for x in changed if x.endswith('.py')] if body else []:
         if o != f:
             with contextlib.suppress(OSError), open(osp.join(kit, o), encoding='utf-8-sig', errors='replace') as fh:
                 if def_source(fh.read(), fn):
                     continue   # still defined there: a copy, never a move
         if o not in cache:
-            cache[o] = fl.git(kit, 'show', f'{mb}:{fl.renamed_from(kit, mb, o) or o}')[1]
+            cache[o] = git(kit, 'show', f'{mb}:{renamed_from(kit, mb, o) or o}')[1]
         if def_source(cache[o], fn) == body:
             return True
     return False
@@ -642,7 +639,7 @@ def moved_as_is(kit, mb, changed, f, fn, new_src, cache):
 def verb_runs(data, fi, fn, src, at):
     """True when a test runs a verb within 3 call hops of fn (calls / impl upstream; fn passed as a value, as timed(.., fn) or a
     module-level RULES = [fn]: the functions of its file naming it or that name): a subprocess run the coverage capture never traces."""
-    fl, nodes, inn = plugin('flow'), data['nodes'], data['_inn']
+    nodes, inn = data['nodes'], data['_inn']
     own = {k for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn}
     todo = {c for k in own for c in inn.get(k, ()) if nodes[c][1] in ('fn', 'cmd')}
     if own and not todo:
@@ -650,14 +647,14 @@ def verb_runs(data, fi, fn, src, at):
         refs = [i for i, ln in enumerate(lines, 1) if rx.search(ln.split('#', 1)[0]) and not re.match(r'\s*(async\s+)?def\s', ln)]
         for i in [i for i in refs if (m := re.match(r'([A-Z_][A-Z0-9_]*)\s*=', lines[i - 1]))]:   # RULES = [fn]: the readers of RULES
             refs += [j for j, ln in enumerate(lines, 1) if j != i and re.search(r'(?<![\w.])' + m.group(1) + r'(?!\w)', ln.split('#', 1)[0])]
-        fns = [k for k in fl.fns_of(nodes, fi) if k not in own]
-        todo = {fl.innermost(nodes, hold) for ln in refs if (hold := fl.fns_at(nodes, fns, ln))}
+        fns = [k for k in fns_of(nodes, fi) if k not in own]
+        todo = {innermost(nodes, hold) for ln in refs if (hold := fns_at(nodes, fns, ln))}
     seen, depth = set(), {k: 1 for k in todo}
     while todo and len(seen) < 400:
         k = todo.pop()
         seen.add(k)
         if nodes[k][1] == 'cmd':
-            if any(fl.part_hit(nodes[k], t) for t in at.values()):
+            if any(part_hit(nodes[k], t) for t in at.values()):
                 return True
             continue
         if depth[k] < 3:   # a verb further up is no proof it runs fn
@@ -672,29 +669,29 @@ def diff_gap(kit, data, texts, changed, mb):
     direct caller or the verb it serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold
     it; a tested verb upstream: verb_runs), renamed (the line only applies function renames, kitbag_flow.py diff_renames: no new test; the impact pick's green run is
     the rename's one-time proof), gap (none of these). Docstring, comment and blank lines are no code lines (doc_lines)."""
-    m, fl = load_map('kit', kit), plugin('flow')
-    at, nodes, files = fl.area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
-    inn = fl.inbound(data)
+    m = load_map('kit', kit)
+    at, nodes, files = area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
+    inn = inbound(data)
     out = {'lines': 0, 'covered': 0, 'named': 0, 'renamed': 0, 'moved': 0, 'gap': 0, 'units': [], 'renames': {}}
     code = [f for f in changed if f.endswith(CODE_EXT) and not f.startswith('kitlib/tests/') and osp.isfile(osp.join(kit, f))]
     was_src = {}
-    rn = fl.diff_renames(kit, mb, code) if mb else {}
+    rn = diff_renames(kit, mb, code) if mb else {}
     was = {v: k for k, v in rn.items()}
     for f in code:
         fi = files.index(f) if f in files else -1
-        old = fl.renamed_from(kit, mb, f)   # a moved file: the map knows its units by the old path
-        diff = fl.diff_u0(kit, mb, f) if mb else ''
-        rl = fl.rename_lines(diff, rn) if mb else set()
+        old = renamed_from(kit, mb, f)   # a moved file: the map knows its units by the old path
+        diff = diff_u0(kit, mb, f) if mb else ''
+        rl = rename_lines(diff, rn) if mb else set()
         if rl:
             out['lines'] += len(rl)
             out['renamed'] += len(rl)
             out['renames'] = rn
         with open(osp.join(kit, f), encoding='utf-8-sig', errors='replace') as fh:
             new_src = fh.read()
-            old_src = fl.git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
+            old_src = git(kit, 'show', f'{mb}:{old or f}')[1] if mb and f.endswith('.py') else ''
             doc = doc_skip(new_src, old_src, diff) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
-        hunks = fl.hunks(diff)
-        gone = {s for s, n in hunks if not n} - {ln for s, n in hunks if n for ln in range(s, s + n)}
+        hk = hunks(diff)
+        gone = {s for s, n in hk if not n} - {ln for s, n in hk if n for ln in range(s, s + n)}
         # a pure deletion of whole defs adds no code line; one inside a surviving body removes logic: still counted
         cut = {s for s in gone if not any(nd[3] <= s < nd[6] for nd in nodes if nd[2] == fi and nd[1] == 'fn' and nd[6])}
         for u, n in changed_units(kit, data, f, mb, rl | doc | cut).items():
@@ -705,8 +702,8 @@ def diff_gap(kit, data, texts, changed, mb):
             if m and (u in m['by'] or old and f'{old}#{fn}' in m['by'] or fn in was and f'{old or f}#{was[fn]}' in m['by']
                       or (mb and moved_unit(kit, mb, m, f, fn, new_src))):   # moved unchanged from another file: covered under its old path
                 out['covered'] += n
-            elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
-                    or any(fl.part_hit(c, t) for c in callers for t in at.values()):
+            elif (fn == '(main)' and named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
+                    or any(part_hit(c, t) for c in callers for t in at.values()):
                 out['named'] += n
             elif mb and moved_as_is(kit, mb, changed, f, fn, new_src, was_src):
                 out['moved'] += n

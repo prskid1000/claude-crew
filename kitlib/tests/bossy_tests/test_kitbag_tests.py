@@ -136,17 +136,17 @@ def test_gap_skips_docstring_and_comment_lines(kitbag):
 
 
 def test_gap_counts_a_function_moved_unchanged_as_covered(monkeypatch, tmp_path, kitbag):
-    """kitbag_tests moved_unit: a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
-    kt = kitbag.plugin('tests')
+    """kitbag_impact moved_unit: a def moved unchanged into a part file is covered by its old path's map entry; a changed body is not."""
+    kt = kitbag.plugin('impact')
     old = 'import os\ndef f(x):\n    return x + 1\n'
-    monkeypatch.setattr(kitbag.plugin('flow'), 'git', lambda kit, *a: (0, old) if a[-1] == 'mb:a.py' else (1, ''))
+    monkeypatch.setattr(kt, 'git', lambda kit, *a: (0, old) if a[-1] == 'mb:a.py' else (1, ''))
     m = {'by': {'a.py#f': [0], 'a.py#g': [1]}}
     assert kt.def_source('class K:\n    def f(self):\n        return 2\n', 'K.f') == 'def f(self):\n    return 2'
     assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', '# part\ndef f(x):\n    return x + 1\n') == 'a.py#f'
     assert kt.moved_unit('k', 'mb', m, 'a_part.py', 'f', 'def f(x):\n    return x + 2\n') == ''
     (tmp_path / 'a.py').write_text(old, encoding='utf-8')   # still defined in a.py: a copy, not a move
     assert kt.moved_unit(str(tmp_path), 'mb', m, 'a_part.py', 'f', old) == ''
-    monkeypatch.setattr(kitbag.plugin('flow'), 'renamed_from', lambda *a: '')   # moved_as_is: no map entry, the same body at mb in a changed file
+    monkeypatch.setattr(kt, 'renamed_from', lambda *a: '')   # moved_as_is: no map entry, the same body at mb in a changed file
     assert kt.moved_as_is('k', 'mb', ['a.py', 'b.py'], 'b.py', 'f', '# b\ndef f(x):\n    return x + 1\n', {})
     assert not kt.moved_as_is('k', 'mb', ['a.py', 'b.py'], 'b.py', 'f', 'def f(x):\n    return x + 2\n', {})
     assert not kt.moved_as_is('k', 'mb', ['b.py'], 'b.py', 'f', old, {})   # a.py not in the diff

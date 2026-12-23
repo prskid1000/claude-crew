@@ -1610,7 +1610,7 @@ def supervise_flags_faults(auto_fix=False, sw=None):
                  'action': 'Pull the live clone (git -C <kit> pull --ff-only) when nothing runs; the next tick rescans.'}]
     if n:
         return [{'level': 'ACT', 'what': f"SCRIPT-FAULTS: {n} open recurring failure(s) of agents' commands, no fault kitty live (top: {top})",
-                 'action': 'Spawn ONE kitty (kind fix, subject script-faults, low priority): kitbag.py faults next --n 5; per class a guard (crafty lib/guard_scripts.py), helper, lint or doc line, its prevention + since in kitbag_faults.py FAULT_CLASSES, a test each, bossy.py learn; push (bossy K1).'}]
+                 'action': 'Spawn ONE kitty (kind fix, subject script-faults, low priority): kitbag.py faults next --n 5; per class a guard (crafty lib/guard_scripts.py), helper, lint or doc line, its prevention + since in the kitbag_faults.json classes, a test each, bossy.py learn; push (bossy K1).'}]
     return []
 
 
