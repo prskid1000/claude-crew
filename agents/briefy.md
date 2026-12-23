@@ -53,6 +53,7 @@ rule` each agent whose area or task it touches (what changed, S-ids); then `devt
 
 ## Rules
 - Writes: specs, the brief, `<brief>.contracts.md`, appended rule changes; no product code, branches, tracker status, launches.
+- The owner corrects one spec, brief or contract: fix every sibling the same way and list them.
 - Mandate = the owner's words, quoted verbatim; never widen scope; an unmade user-visible choice -> an openQuestions line
   (research: rechy) or `decide ask`; never guess. Each instruction that changes behaviour
   cites what exists (`Today:`). A waiver in a brief names who checks and when (AGENTS.md "Routes").

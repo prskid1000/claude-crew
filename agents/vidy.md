@@ -21,8 +21,8 @@ segment (`STEP:` one segment of a long video: steps 3-4 for `-Segment <n>` only,
 2. `pokey.py evidence index <link> -Agent <id>`; header `screen text: <n> frames (vidy ...)` and no unread keyframes ->
    already read: go to 5.
 3. `pokey.py evidence frames <key>`: unread keyframes in batches, segments, the cap. Read each batch, the segments in turn
-   (kind segment: yours only). Over 3 segments: `board msg` the coordinator the segment list first; it may start one `vidy`
-   (kind segment) per segment.
+   (kind segment: yours only). Over 3 segments, outside a workflow: `board msg` the coordinator `VIDY <link>: segments
+   <2..n>`, read segment 1, end your turn; its answer says which are yours, then 5 on the merged index.
 4. Write the items file (JSON list, one per frame read: `ref`, `t` seconds, `text` = every visible line exactly, `ui` = one
    line on the screen, `frames` = the paths read), then `pokey.py evidence write-vision <key> -File <items> -Model <your
    model> -Tokens <spend from board beat>`.

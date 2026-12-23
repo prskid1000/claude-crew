@@ -253,7 +253,7 @@ def debate(action: Literal['start', 'brief', 'put', 'ask'] = None, *, file='', r
         jsonio.write_state(f, {'id': id_, 'run': run, 'agent': agent, 'item': item, 'question': question, 'options': opts, 'trigger': why, 'owner': bool(own)})
         print(f'DEBATE {f}')
         if agent == 'coordinator':   # a workflow runs the turns itself (buildy p6-ship.js debateRun)
-            print("TURNS (you start each as a fresh agent, told only: kind debate-turn, bossy.py debate brief -File <f> -Side <s> -Round <n>): 1. rechy A and B, round 0, at once "
+            print("TURNS (you start each as a fresh agent, rechy on model sonnet unless the owner names one, told only: kind debate-turn, bossy.py debate brief -File <f> -Side <s> -Round <n>): 1. rechy A and B, round 0, at once "
                   "(blind) · 2. rechy A and B, round 1, at once · 3. revy -Side revy -Round 1 · 4. only when its settleBy names a check: revy -Round 2. Then: debate ask -File <f>. No argument or option of your own.")
         return 0
     if action == 'brief':

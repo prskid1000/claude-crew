@@ -30,8 +30,8 @@ for R6.
 | R14 | Static audit of one module (bugs, performance, tech debt) | `revy` agent (kind module) |
 | R15 | Data: test data cleanup, a build or test failing on setup data, migration data, local DB mark / restore / seed, backfill, data check | `datay` agent; needs the env, whose data, the kind |
 | R16 | Watch a deployed env: errors, logs, monitoring after a deploy, nightly sweep, an owner's error report or screenshot | `watchy` agent; needs the env, the window or screenshot, the deploy's MRs |
-| R17 | Research before building or deciding (options, library, licence, how X works), Claude Code or Claude API docs | `rechy` agent; needs the question and what the answer is for (never `claude-code-guide`: it reads whole pages; rechy curls `code.claude.com/docs/en/<page>.md` and greps one section) |
-| R19 | Understand a video, recording or screenshot; an agent's `VIDY <link>` board msg | `vidy` agent (model `media.vidy.model`); needs the link, context and who gets its report |
+| R17 | Research before building or deciding (options, library, licence, how X works), Claude Code or Claude API docs; an agent's `RECHY <sub-questions>` board msg (one `rechy` each) | `rechy` agent; needs the question and what the answer is for (never `claude-code-guide`: it reads whole pages; rechy curls `code.claude.com/docs/en/<page>.md` and greps one section) |
+| R19 | Understand a video, recording or screenshot; an agent's `VIDY <link>` board msg (with segments: one `vidy` kind segment each, or answer "read them yourself") | `vidy` agent (model `media.vidy.model`); needs the link, context and who gets its report |
 | R20 | Reverse-engineer a shipped app or binary without source (exe, APK, JS bundle, wasm, firmware, a capture) | `reversy` skill |
 | R22 | Never routed: every crew agent preloads it (`skills: crew` in agents/*.md) | `crew` skill |
 | R21 | A person sets up their way of working or changes their own role, mode or a switch ("set me up", "switch me to semi-auto", "testing only today", "turn off X") | direct: SETUP.md "Interview" |

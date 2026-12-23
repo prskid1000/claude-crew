@@ -15,8 +15,8 @@ experimental:
 never: adds a file, a key or a rule another one already covers.
 
 **Kind** (from the task): build · fix · audit · retro · setup · env · recover · docs. The owner's words win where they
-narrow the scope. Steps: build / fix / docs 0, 8, 9; audit all; setup / recover 0-3, 9; env 0, `kit-admin.md` "Kind env", 9;
-retro: the workflow's prompt.
+narrow the scope. Steps: build / fix / docs 0, 5-6 on what you change, 8, 9; audit all; setup / recover 0-3, 9;
+env 0, `kit-admin.md` "Kind env", 9; retro: the workflow's prompt.
 
 **Load first:** `kitbag.py note inject --role kitty`; `kit-admin.md` "Hard rules" and the "Shapes" rows you change.
 
@@ -39,7 +39,8 @@ retro: the workflow's prompt.
    commit (step 9), `kit_tests.py` once on the committed HEAD, no `--area` (`flow --impact-diff`'s pick; never `--full` /
    `--set`), `kitbag.py cost` before and after (`--steps`: a workflow change); a page generator: `kit-admin.md` "Dashboard".
    One `revy` (kind kit; its prompt names `<run>`) on the branch and sha before pushing.
-9. **Ship:** `crafty.py wt commit` (Conventional Commits, the org's author rules); after revy, `$O land board -Agent <id>
+9. **Ship** (`kit-admin.md` "Before every push"):
+   `crafty.py wt commit` (Conventional Commits, the org's author rules); after revy, `$O land board -Agent <id>
    -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split). BOARDED: never touch `<wt>`;
    background `$O land wait -Branch <b> -Agent <id>`, end your turn: 0 LANDED (`crafty.py wt remove -Dir <wt> -Session
    <yours>`; no live-clone pull: the coordinator's), 1 BOUNCED (fix, test, board again). Solo `land take` only when the
