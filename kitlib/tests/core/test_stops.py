@@ -132,7 +132,7 @@ def crew(fake, monkeypatch):
 
 def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
     from _kit import log
-    from bossy.lib import stop, util
+    from bossy.lib import start, stop, util
     monkeypatch.setitem(log.CALL, 'who', {'run': 'other-run', 'agent': '', 'task': ''})   # the command line's own names are not the MRs'
     assert stop.stop(run='other-run', wait=0) == 0 and crew == [] and len(jsonio.read_tracking()['automerge']) == 2
     stops.clear_stops(['stop-1'])
@@ -144,27 +144,27 @@ def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
     assert all(x in out for x in ('STOPPED stop-2 (task abc12345', 'wait for me', 'merge when green taken back: grp/web!7', 'bossy.py start -Task abc12345'))
     assert util.active_pause('r1', 'devy-1') and not util.active_pause('r1', 'devy-2')   # one run, two tasks
     stops.add_stop('all')
-    assert stop.start(task='abc12345') == 1 and 'bossy.py start -All' in capsys.readouterr().out and len(stops.stops()) == 2   # the wider stop holds, the narrow one keeps what it took back
+    assert start.start(task='abc12345') == 1 and 'bossy.py start -All' in capsys.readouterr().out and len(stops.stops()) == 2   # the wider stop holds, the narrow one keeps what it took back
     stops.clear_stops(['stop-3'])
-    assert stop.start(list_=True) == 0 and 'stop-2 (task abc12345' in capsys.readouterr().out
-    assert stop.start(task='abc12345') == 0 and stops.stops() == []
+    assert start.start(list_=True) == 0 and 'stop-2 (task abc12345' in capsys.readouterr().out
+    assert start.start(task='abc12345') == 0 and stops.stops() == []
     out = capsys.readouterr().out
     assert 'STARTED: stop-2' in out and 'set it again after a look at the head' in out and "board join -Agent devy-1 -Run 'r1' -Resume" in out
     assert crew == [('mr.unauto', 'grp/web!7')]   # start sends nothing: no merge, no deploy
-    assert stop.stop() == 2 and stop.start() == 2
+    assert stop.stop() == 2 and start.start() == 2
     monkeypatch.setitem(log.CALL, 'who', None)
     monkeypatch.setenv('KIT_RUN', 'r9')   # typed in the shell of another run, which has its own stop: not this task's
     r9 = stops.add_stop('run', 'r9')
-    assert stop.start(task='zzz00000') == 0 and not util.active_pause('', 'opsy-3')
+    assert start.start(task='zzz00000') == 0 and not util.active_pause('', 'opsy-3')
     stops.clear_stops([r9['id']])
     monkeypatch.delenv('KIT_RUN')
     capsys.readouterr()
-    assert stop.start(task='abc12345') == 0 and 'devy-1 still runs' in capsys.readouterr().out   # never stopped, still beating: no second copy
+    assert start.start(task='abc12345') == 0 and 'devy-1 still runs' in capsys.readouterr().out   # never stopped, still beating: no second copy
     cf = paths.checkpoint_file('devy-2', 'r1', write=True)   # agents started one by one: no launch record
     jsonio.write_state(cf, {'agent': 'devy-2', 'run': 'r1', 'next': 'review'})
     stop.stop(run='r1', wait=0)
     capsys.readouterr()
-    assert stop.start(run='r1') == 0
+    assert start.start(run='r1') == 0
     out = capsys.readouterr().out
     assert "board join -Agent devy-2 -Run 'r1' -Resume" in out and 'devy-1' not in out.split('cleared')[1]   # devy-1 has no open checkpoint
     old = dict(jsonio.read_json(paths.osp.join(paths.kit_path('board'), 's2.json')), beat='2026-01-01T10:00:00Z')
@@ -174,21 +174,21 @@ def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
     for scope in ({'run': 'r1'}, {'task': 'def67890'}):   # a long stop; a reviewer of the task finished later
         stop.stop(**scope, wait=0)
         capsys.readouterr()
-        assert stop.start(**scope) == 0
+        assert start.start(**scope) == 0
         out = capsys.readouterr().out
         assert '-Agent devy-2' in out and 'revy-3' not in out, scope
     row = lambda n, **k: jsonio.write_state(paths.osp.join(paths.kit_path('board'), f's{n}.json'), {**old, 'agent': f'devy-{n}', 'session': f's{n}', **k})
     row(4, beat='2026-01-01T10:30:00Z')   # on the task, no checkpoint yet
     for k, two in (({}, True), ({'handoffBrief': 'x'}, False)):   # both work on it; devy-2 handed over to devy-4
         row(2, **k)
-        assert stop.start(task='def67890') == 0
+        assert start.start(task='def67890') == 0
         out = capsys.readouterr().out
         assert '-Agent devy-4' in out and ('-Agent devy-2' in out) is two, k
     ago = lambda h: time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - h * 3600))
     live = {**old, 'holderPid': paths.os.getpid()}
     own, other = {'scope': 'run', 'name': 'r1', 'at': ago(10)}, {'scope': 'run', 'name': 'r2', 'at': ago(0)}
     for beat, mine, warned in ((ago(0.02), [dict(own, at=ago(0.01))], True), (ago(5), [own, other], True), (ago(20), [own, other], False)):   # silent since just before the stop; beat after its own stop; long silent
-        out = '\n'.join(stop._agent_lines([{**live, 'beat': beat}], mine))
+        out = '\n'.join(start._agent_lines([{**live, 'beat': beat}], mine))
         assert ('may still run' in out) is warned and '-Agent devy-2' in out, beat
 
 

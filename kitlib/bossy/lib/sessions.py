@@ -146,7 +146,7 @@ def owned_line(s, everyone):
     if not o:
         return None
     if not everyone:
-        return f"== OWNED: {s.get('leaf')} run {s.get('run')} belongs to {o} (another coordinator): resume or recover it there, or add -Takeover"
+        return f"== OWNED: {s.get('leaf')} run {s.get('run')} belongs to {o} (another coordinator): start it there"
     if str(s.get('run')) not in _TOOK_OVER:
         _TOOK_OVER.add(str(s.get('run')))
         log.write_log('leases', 'takeover', {'kind': 'run', 'run': str(s.get('run')), 'owner': o})

@@ -372,7 +372,7 @@ def set_status_state(r, now=None, stuck_min=0):
     now, last = _now(now), _dt(r.get('last'))
     s = ('STOPPED' if r.get('stopped') else 'FINISHED' if r.get('done') else 'WAITING' if r.get('wait')
          else 'ACTIVE' if last and (now - last).total_seconds() / 60 < stuck_min else 'STUCK')
-    rc = 'bossy.py recover' + (f" -Run {r['run']}" if r.get('run') else '')
+    rc = 'bossy.py start -List' + (f" -Run {r['run']}" if r.get('run') else '')
     r['state'] = s
     r['since'] = {'ACTIVE': r.get('started'), 'WAITING': r.get('waitAt'), 'STUCK': r.get('last')}.get(s, r.get('ended'))
     r['next'] = {'WAITING': r.get('waitNext'), 'STUCK': f'read its transcript tail; resume it or {rc}', 'STOPPED': rc}.get(s, r.get('next'))

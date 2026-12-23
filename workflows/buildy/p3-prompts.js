@@ -44,7 +44,7 @@ ${a.note || ''}
 ${depNote(a)}${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}`
 }
 function synth(a) {
- const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open', lp = s.loop || {}, st = LOOP_OFF(a) && lp.status === 'FAIL' ? 'NONE' : lp.status || 'NONE'   // lp: bossy.py recover's loop record; none = not proven, never a PASS; a FAIL holds only where the loop gates
+ const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open', lp = s.loop || {}, st = LOOP_OFF(a) && lp.status === 'FAIL' ? 'NONE' : lp.status || 'NONE'   // lp: bossy.py start's loop record; none = not proven, never a PASS; a FAIL holds only where the loop gates
  return { mrs: (s.mrs || []).map((m) => ({ ...m, merged: !!m.merged, mergeState: m.merged ? 'MERGED' : 'OPEN' })), worktrees: uniqPath(s.worktrees || []), done: String(a.items || '').split(',').map((x) => x.trim()).filter(Boolean),
   deferred: [], needsDecision: [], needsEnvFix: [], localTest: { status: st, env: `${['PASS', 'FAIL'].includes(lp.status) ? `recorded ${lp.status}` : 'not proven'} (resume: ${stage}): ${lp.evidence || 'no local loop recorded'}`, rounds: 0, failing: st === 'FAIL' ? [lp.evidence] : [], goalsDoc: '' }, needsLiveCheck: [], seed: [], foreignHooks: [],
   summary: `resumed: skipped ${ls(s.skip).join(', ')}`, testerGuide: s.doc || '', resumed: stage }

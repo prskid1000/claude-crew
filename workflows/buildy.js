@@ -139,7 +139,7 @@ async function waitAnswer(id, label, tries, ph = 'Decide') {
 // args (`.args.json`: devtools.py render writes it; unknown keys refused, badArgs): brief (required), agents[] (the spec's,
 //   no repos / services; migrationRange -> migrations, startAfter -> dependsOn / note; + kind, branch(es), debate), mode
 //   (feature | bugfix | resume), mandate, task, openQuestions, holdMerge, kitDir, label, debateModels, resume + config
-//   (bossy.py recover), complex, phases, learn (+ 'auto'), batch, runtimeDir, run, argsFile, steps (class b: + stepsDecision;
+//   (bossy.py start), complex, phases, learn (+ 'auto'), batch, runtimeDir, run, argsFile, steps (class b: + stepsDecision;
 //   c: refused), localWaiver
 // returns: outcome, { resumedDone } / { refused, batch | taskGaps, next } / { spikeOpen, next }
 const ARG0 = argsOf('pass the args object (workflows/buildy.js "args" comment), e.g. the content of briefy\'s <brief>.args.json')
@@ -172,7 +172,7 @@ const BLOCK = (mrs, problem, fix) => ({ mr: urls(mrs), file: '-', severity: 'blo
 const consumersOf = (id) => A.agents.filter((c) => DEPS[c.id].includes(id)).map((c) => c.id)
 const MODE = A.mode || 'feature'
 const RES = MODE === 'resume' && A.resume && typeof A.resume === 'object' ? A.resume : {}
-const DONE_STEPS = ['build', 'review', 'ci', 'merge', 'testing-doc', 'tracker']   // recover's per-area skip list (STEPS: the leaf values)
+const DONE_STEPS = ['build', 'review', 'ci', 'merge', 'testing-doc', 'tracker']   // bossy.py start's per-area skip list (STEPS: the leaf values)
 const skips = (a, s) => [].concat((RES[a.id] || {}).skip || []).includes(s)
 const allDone = (a) => DONE_STEPS.every((s) => skips(a, s))
 if (!['feature', 'bugfix', 'resume'].includes(MODE)) throw new Error(`args.mode '${MODE}' is not supported`)
@@ -360,7 +360,7 @@ ${a.note || ''}
 ${depNote(a)}${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}`
 }
 function synth(a) {
- const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open', lp = s.loop || {}, st = LOOP_OFF(a) && lp.status === 'FAIL' ? 'NONE' : lp.status || 'NONE'   // lp: bossy.py recover's loop record; none = not proven, never a PASS; a FAIL holds only where the loop gates
+ const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open', lp = s.loop || {}, st = LOOP_OFF(a) && lp.status === 'FAIL' ? 'NONE' : lp.status || 'NONE'   // lp: bossy.py start's loop record; none = not proven, never a PASS; a FAIL holds only where the loop gates
  return { mrs: (s.mrs || []).map((m) => ({ ...m, merged: !!m.merged, mergeState: m.merged ? 'MERGED' : 'OPEN' })), worktrees: uniqPath(s.worktrees || []), done: String(a.items || '').split(',').map((x) => x.trim()).filter(Boolean),
   deferred: [], needsDecision: [], needsEnvFix: [], localTest: { status: st, env: `${['PASS', 'FAIL'].includes(lp.status) ? `recorded ${lp.status}` : 'not proven'} (resume: ${stage}): ${lp.evidence || 'no local loop recorded'}`, rounds: 0, failing: st === 'FAIL' ? [lp.evidence] : [], goalsDoc: '' }, needsLiveCheck: [], seed: [], foreignHooks: [],
   summary: `resumed: skipped ${ls(s.skip).join(', ')}`, testerGuide: s.doc || '', resumed: stage }

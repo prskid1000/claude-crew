@@ -1647,7 +1647,7 @@ def silent_run(name, silent_hours, quiet, now):
     if name not in quiet:
         quiet[name] = stamp(now)
         flag = {'level': 'WATCH', 'what': f'run {name} silent ' + (f'{int(silent_hours / 24)} days' if silent_hours >= 48 else f'{int(silent_hours)} h') + ' with unfinished agents',
-                'action': f'Resume it (bossy.py recover -RunId {name}) or let it go: this flag does not repeat'}
+                'action': f'Resume it (bossy.py start -List -Run {name}) or let it go: this flag does not repeat'}
     return {'skip': True, 'flag': flag}
 
 

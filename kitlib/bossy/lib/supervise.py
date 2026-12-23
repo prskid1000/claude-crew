@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-399 board · L402-512 status · L515-642 tracker ·
-  L645-780 QA · L783-820 decisions · L823-876 retro · L879-913 anomalies · L916-1063 sweep · L1066-1103 server ·
-  L1106-1317 heartbeat
+  L645-780 QA · L783-821 decisions · L824-877 retro · L880-914 anomalies · L917-1064 sweep · L1067-1104 server ·
+  L1107-1318 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -290,9 +290,9 @@ def sec_board(sw):
         if board.holder_gone(e, entries):
             if sw.auto_fix:
                 mark_left(e)
-                sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) marked left: its session process {e.get('holderPid')} is gone", 'Resume its work if unfinished (bossy.py recover).')
+                sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) marked left: its session process {e.get('holderPid')} is gone", 'Its work if unfinished: bossy.py start -List.')
             else:
-                sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", "the server's sweep marks it left (not under a stop of everything); bossy.py recover lists its work.")
+                sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", "the server's sweep marks it left (not under a stop of everything); bossy.py start -List lists its work.")
     bm = param('idle.beatMinutes')
 
     def quiet(e):   # minutes since the beat or the transcript's last write
@@ -802,7 +802,8 @@ def sec_decisions(sw):
         mins, q = f"{int((sw.now - epoch(b[0].get('at'))) / 60)} min", ' / '.join(str(x.get('question')) for x in b)
         more = f'; {len(blk) - 4} more next' if len(blk) > 4 else ''
         sw.flag('ACT', f"DECISION {', '.join(str(x.get('id')) for x in b)} (blocking, oldest {mins}{more}): {q}",
-                'ONE AskUserQuestion call from bossy.py decide list -Ask -Json (no tool or a missing id: its text); then decide answer -Id <id> per pick',
+                'ONE AskUserQuestion call from bossy.py decide list -Ask -Json (no tool or a missing id: its text); then decide answer -Id <id> per pick'
+                + ''.join(f"; {x['id']} is the crash ask: bossy.py start -Ask {x['id']}" for x in b if x.get('units')),
                 kind='DECISION', who=', '.join(str(x.get('agent')) for x in b), age=mins, problem=q)
     if fyi:
         sw.flag('WATCH', f"DECISION {len(fyi)} FYI: {', '.join(str(x.get('id')) for x in fyi)}", "In your report: decide list -Fyi; the owner's '1 A, 2 B' -> decide answer per number",
@@ -841,16 +842,16 @@ def sec_retro(sw):
 
 def sec_handoffs(sw):
     """Update live agent spend and flag overdue token handoffs."""
-    from bossy.lib import usage
+    from bossy.lib import crash, usage
     usage.update_board_spend(sw.active, paths.kit_path('board'))
     for e in sw.active:
         if e.get('budget') and (e.get('spend') or 0) >= (e.get('handoff') or 0):
             p = f"past its handoff point: {e.get('spend')} of {e.get('handoff')} tokens ({e.get('capBy')})"
-            sw.flag('WATCH', f"{e.get('agent')} ({e.get('run')}) {p}", 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.py recover).', kind='BUDGET', who=f"{e.get('agent')} ({e.get('run')})", problem=p)
+            sw.flag('WATCH', f"{e.get('agent')} ({e.get('run')}) {p}", 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.py start -List).', kind='BUDGET', who=f"{e.get('agent')} ({e.get('run')})", problem=p)
     by_wf = usage.handoff_by_workflow
     for h in usage.handoffs(24, close=sw.auto_fix) or []:
         age = int((sw.now - epoch(h.get('beat'))) / 60)
-        if age < 15 or by_wf(h):
+        if age < 15 or by_wf(h) or crash.held(h.get('agent'), h.get('run') or ''):
             continue
         sw.flag('ACT', f"HANDOFF {h.get('agent')} ({h.get('run')}) {age} min ago, no fresh agent yet",
                 f"Spawn a fresh {h.get('type') or 'agent'} (-Agent {h.get('agent')} -Run {h.get('run')} in its prompt): continue from {h.get('handoffBrief')}",

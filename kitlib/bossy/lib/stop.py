@@ -1,9 +1,9 @@
-"""stop.py: the owner's stop and start words (the flag and its check: _kit.stops), finished runs closed, a stopped run's signals kept.
-Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; bossy.py start -Task | -Run | -All | -List; the rest is imported
+"""stop.py: the owner's stop word (the flag and its check: _kit.stops; start: start.py), finished runs closed, a stopped run's signals kept.
+Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; the rest is imported
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
-Exit codes: 0 ok · 1 a merge could not be taken back, or a wider stop still holds · 2 usage.
+Exit codes: 0 ok · 1 a merge could not be taken back · 2 usage.
 
-Sections: L17-174 launch · L177-248 stop · L251-322 start"""
+Sections: L17-174 launch · L177-248 stop"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -50,11 +50,11 @@ def stop_learn(s, by):
     if not recs or any((jsonio.read_json(f) or {}).get('learned') for f in recs):
         return []
     wfs = list(status.workflow_dirs())
-    from bossy.lib import launch, recover
+    from bossy.lib import launch, start
     rid = s.get('runId') or launch.resolve_run_id(s, wfs)
-    # one run, several self records (record, retry, verify, resume): its signals once (tidy-19: recover, then launch -Done, 9x the same runs)
+    # one run, several self records (record, retry, verify, resume): its signals once (tidy-19: start, then launch -Done, 9x the same runs)
     if rid and not _stop_claim(rid):
-        recover.set_launch_field(recs, 'learned', f'{stored()} ({by}; run {rid} already learned)')
+        start.set_launch_field(recs, 'learned', f'{stored()} ({by}; run {rid} already learned)')
         return []
     try:
         return _stop_signals(s, by, recs, wfs, rid)
@@ -120,8 +120,8 @@ def _stop_signals(s, by, recs, wfs, rid):
             n += 1
         if rid:   # waves/<id>.json; bounded: a stop must stay quick
             run_cmd('orch', ['report', '-Run', rid, '-Stopped'], 30)
-    from bossy.lib import recover
-    recover.set_launch_field(recs, 'learned', f'{stored()} ({by})')
+    from bossy.lib import start
+    start.set_launch_field(recs, 'learned', f'{stored()} ({by})')
     return [f"learn: run {s.get('run')} stopped by {by} - {f'{n} signal(s) recorded' if n else 'nothing to record (finished, or its own Learn phase ran)'}"]
 
 
@@ -149,7 +149,7 @@ def close_finished_runs(hours=168):
     wfs = list(status.workflow_dirs())
     now = stored()
     out = []
-    from bossy.lib import launch, recover
+    from bossy.lib import launch, start
     for s in launch.stopped_runs(hours=hours, raw=True):
         sj = jsonio.read_json(s['selfFile']) if not s.get('runId') and s.get('selfFile') else None
         sj = sj or {}
@@ -166,10 +166,10 @@ def close_finished_runs(hours=168):
         if not wf or not journal_finished(str(wf), s.get('leaf'), 10 if hl else 2):
             continue
         fs = [f for f in (s.get('file'), s.get('selfFile')) if f]
-        recover.set_launch_field(fs, 'completed', now)
+        start.set_launch_field(fs, 'completed', now)
         for f in fs:   # its own Learn phase ran
             if not (jsonio.read_json(f) or {}).get('learned'):
-                recover.set_launch_field([f], 'learned', f'{now} (finished: journal)')
+                start.set_launch_field([f], 'learned', f'{now} (finished: journal)')
         out.append(f"closed finished run {s.get('run')} ({osp.basename(str(wf))}): its journal ended at the last phase")
     return out
 
@@ -177,7 +177,7 @@ def close_finished_runs(hours=168):
 # ---- stop: the owner's stop word: the flag first, then what is under way, merges taken back, builds ended
 def _holds(run, task):
     """The runs, tasks, agents, branches and MRs a stop of this run or task covers, as they stand now."""
-    from bossy.lib import launch, recover
+    from bossy.lib import launch, start
     ids = stops.both_ids([task])
     rows = [r for r in stops.rows_of(run=run)] if run else [r for r in util.read_json_files(paths.kit_path('board')) if (its := {x.lower() for x in util.item_tasks(r.get('items'))}) and its <= ids]
     items = [r.get('items') for r in rows]
@@ -187,7 +187,7 @@ def _holds(run, task):
     tasks = {t for i in items for t in util.item_tasks(i)} | ({task} if task else set())
     low = stops.both_ids(tasks)
     return {'tasks': tasks, 'agents': {r.get('agent') for r in rows}, 'runs': {run} if run else {r.get('run') for r in rows if r.get('run') and r.get('run') == r.get('agent')},
-            'branches': {recover.wt_state(w).get('branch') for r in rows for w in r.get('worktrees') or [] if osp.isdir(str(w))},
+            'branches': {start.wt_state(w).get('branch') for r in rows for w in r.get('worktrees') or [] if osp.isdir(str(w))},
             'mrs': {m for t, x in (jsonio.read_tracking().get('tasks') or {}).items() if str(t).lower() in low for m in (x or {}).get('mrs') or []}}
 
 
@@ -215,7 +215,7 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
         return 2
     s = stops.add_stop('all' if all_ else 'run' if run else 'task', run or task, word, **({} if all_ else _holds(run, task)))
     from _kit.os_ import wait_change
-    from bossy.lib import launch, recover
+    from bossy.lib import launch, start
     from bossy.lib.release_cleanup import stop_agent_builds
     ok, bad = _take_back(s)   # before the wait: an armed merge does not wait
     wait_change(lambda: not [m for m in stops.in_flight(s) if not m['dead']], [stops.marks()], 60 * float(wait), 5, backstop=5)
@@ -232,7 +232,7 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
     builds = stop_agent_builds('*', why) if all_ else [x for b in rows for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []))]
     marked = [r for r in launch.stopped_runs(hours=24, all_=True) if all_ or str(r.get('run')).lower() == run.lower()]   # param-ok: what `start` finds without a mark
     for r in marked:   # however long the stop holds, `start` finds the run
-        recover.set_launch_field([r.get('file'), r.get('selfFile')], 'paused', s['at'])
+        start.set_launch_field([r.get('file'), r.get('selfFile')], 'paused', s['at'])
     print(f"STOPPED {stops.names(s)}: no push, merge, deploy or tracker write of it goes out")
     for x in late:
         print(f'  still under way, not cut: {x}')
@@ -246,77 +246,3 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
         print(f"  now TaskStop: {', '.join(dict.fromkeys([str(r.get('run')) for r in marked] + [str(b.get('agent')) for b in rows]))}")
     print(f"  files, commits and the local env are kept. Again: bossy.py start {'-All' if all_ else f'-Run {run}' if run else f'-Task {task}'}")
     return 1 if bad else 0
-
-
-# ---- start: the owner's start word: its stops go, then one start line per run
-def _agent_lines(rows, mine, goal=''):
-    """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself."""
-    from bossy.lib import orphans
-    out, last = [], {}
-    for b in sorted(rows, key=lambda b: str(b.get('beat') or '')):
-        last[b.get('agent')] = b
-    for a, b in last.items():
-        ck = util.checkpoint(a, str(b.get('run') or '')) or {}
-        if b.get('type') == 'coordinator' or any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished')) or ck.get('done') or not (ck or goal):
-            continue
-        by = [s for s in mine if stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run')))]
-        covered, beat = bool(by), util.minutes_since(b.get('beat'), None, 1e9)
-        if not covered and b.get('status') != 'left' and util.holder_alive(b) is not False and beat < util.fparam('idle.beatMinutes'):
-            out.append(f'{a} still runs: nothing to start')
-            continue
-        if covered and b.get('status') != 'left' and util.holder_alive(b) is True and beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)):   # it may not have seen the stop
-            out.append(f'{a} may still run (its last beat is {int(beat)} min old): TaskStop it first, then this call:')
-        g = goal or f'run {b.get("run")}'
-        out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {g}', f"Go on with {g}: board join -Agent {a} -Run '{b.get('run')}' -Resume, then your checkpoint's next step; never redo a finished one."))
-    return out
-
-
-@cli.aliases(all_=['All'], list_=['List'])
-def start(*, run='', task='', all_=False, list_=False, word='', wait: float = 0, hours: int = 24, max_seconds: int = 150):
-    """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
-    from bossy.lib import launch, recover
-    seen = stops.stops()
-    if list_:
-        rows = launch.stopped_runs(hours=hours)
-        for s in seen:
-            print(f'{stops.names(s)}')
-        for r in rows:
-            print(f"{'stopped' if r.get('paused') else 'crashed'} {r['leaf']} {r['run']}: bossy.py start -Run {r['run']}")
-        if not (seen or rows):
-            print('nothing is stopped')
-        return 0
-    if bool(run) + bool(task) + bool(all_) != 1:
-        print('usage: bossy.py start -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Wait <min> for the network] | -List')
-        return 2
-    mine = [s for s in seen if all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower()))]
-    unit = {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
-    held = next((s for s in seen if s not in mine and stops.covers(s, stops.unit_of(own=False, **unit))), None)   # a wider stop holds: its own stop stays too, with what it took back
-    if not held:
-        stops.clear_stops([s['id'] for s in mine])   # only what was read above: a stop written since holds
-        held = next((s for s in stops.stops() if stops.covers(s, stops.unit_of(own=False, **unit))), None)
-    if held:
-        print(stops.refusal(held, 'start'))
-        return 1
-    if mine:
-        log.write_log('calls', 'start', {'stops': [s['id'] for s in mine], 'word': word})
-        print(f"STARTED: {', '.join(map(stops.names, mine))} cleared")
-    back = [m for s in mine for m in s.get('disarmed') or []]
-    if back:
-        print(f"  merge when green was taken back, set it again after a look at the head (devtools.py merge): {', '.join(back)}")
-    if task:
-        ids = stops.both_ids([task])
-        rows = sorted((b for b in util.read_json_files(paths.kit_path('board')) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
-        going = [b for b in rows if not (c := util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}).get('done') and (c or b.get('status') != 'left')]   # no checkpoint yet: open until it leaves
-        util.emit(_agent_lines(going, mine, task) or _agent_lines(rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
-        return 0
-
-    def recent(b):   # beat within `hours`, counted back from a cleared stop: a stop over a weekend loses nobody
-        age, own = util.minutes_since(b.get('beat'), None, 1e9), stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run'))
-        return age < hours * 60 or any(age < hours * 60 + util.minutes_since(s.get('at'), None, 0) if s.get('scope') == 'all' else stops.covers(s, own) for s in mine)
-    launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
-    lines = _agent_lines([b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('run') or '').lower() not in launched
-                          and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b)], mine)
-    util.emit(lines)   # agents started one by one: no launch record names them
-    if lines and run:
-        return 0
-    return recover.resume(run=run, all_=all_, wait=wait, hours=hours, max_seconds=max_seconds, everyone=True)

@@ -1,18 +1,17 @@
-"""Recover, and the reading half of `start`: inspect stopped runs with per-area state from host, tracker, and worktrees;
-resume briefs from checkpoints (done steps verified: sha, MR, never redone).
-Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover]; resume() is called by bossy.py start.
-Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18-194 area · L197-397 recover · L400-412 state · L415-553 resume"""
+"""start: the owner's start word, and the answer to the one ask after a crash (crash.py). Reads each stopped or cut run's per-area
+state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
+Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
+Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
+Sections: L17-193 area · L196-381 run · L384-396 state · L399-534 resume · L537-624 start"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
-from _kit import cli, config, jsonio, paths, proc, steps as kit_steps
+from _kit import cli, config, jsonio, log, paths, proc, steps as kit_steps, stops
 from bossy.lib import launch as lch, util
 
 _STATES = ['unknown', 'start', 'build', 'open', 'merged', 'done']
 _STEPS = ['build', 'review', 'ci', 'merge', 'testing-doc', 'tracker']
-_ONCE = {}   # per recover: one call per task, comment, MR
-_DEADLINE = None   # resume and its recover share one time budget
+_ONCE = {}   # per start: one call per task, comment, MR
 
 
 # ---- area: state = least done item; failed call = unknown
@@ -194,7 +193,7 @@ def _loop_state(items, wts, tracked):
     return dict(zip(('status', 'evidence'), min(out, key=lambda x: ['FAIL', 'NONE', 'PASS'].index(x[0])))) if out else {}
 
 
-# ---- recover: stopped runs; area state from host, tracker, worktrees
+# ---- run: a stopped run, area state from host, tracker, worktrees
 def _local(t, f):
     return t.astimezone().strftime(f) if t else ''
 
@@ -224,9 +223,9 @@ def _pending_decisions(run):
     return [o for o in records() if o.get('status') == 'pending' and o.get('run') == run]
 
 
-def _recover_run(s, everyone, wf_dirs):
-    """One stopped run's lines: board, per-area worktrees + state, resume brief, RESUME / RELAUNCH calls."""
-    out = print
+def _run_lines(s, wf_dirs, go, only=()):
+    """One run's areas (done, left with the steps that still run); go: its resume brief and its Workflow call too, for the areas of `only` (none: all left)."""
+    out, more = print, print if go else lambda *a: None
     lr = jsonio.read_json(s.get('selfFile') or s['file']) or {}
     a = lr.get('args') if isinstance(lr.get('args'), dict) else {}
     aj = lch.launch_args_json(lr)
@@ -234,18 +233,18 @@ def _recover_run(s, everyone, wf_dirs):
         a['runDir'] = lr['runDir']
     out(f"== {s['leaf']} run {s.get('runId') or '<id unknown>'} ({s['run']}), launched {_local(s['at'], '%Y-%m-%d %H:%M')}")
     from bossy.lib import supervise_resources
-    if not s.get('paused') and util.holder_alive(s.get('record') or lr) is not True:
-        for x in supervise_resources.stop_learn(s, 'recover') or []:
+    if go and not s.get('paused') and util.holder_alive(s.get('record') or lr) is not True:
+        for x in supervise_resources.stop_learn(s, 'start') or []:
             out(f'  {x}')
-    out(f"  args: {s['selfFile'] + ' (.args, written by the workflow: exact)' if s.get('selfFile') else s['file'] + ' (.args, typed by the coordinator: a missing field breaks resumeFromRunId)'}")
+    more(f"  args: {s['selfFile'] + ' (.args, written by the workflow: exact)' if s.get('selfFile') else s['file'] + ' (.args, typed by the coordinator: a missing field breaks resumeFromRunId)'}")
     lin = lch.lineage(s, wf_dirs)
     board = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('run') in lin['runs']]   # relaunch continues ancestors' agents
     for b in sorted([b for b in board if b.get('status') != 'left' or b.get('paused') or b.get('crashed')], key=lambda b: str(b.get('agent') or '').lower()):
         stt = 'paused' if b.get('paused') else 'crashed' if b.get('crashed') else b.get('status')
-        out(f"  board: {b.get('agent')} {stt}, last beat {_local(util.parse_at(b.get('beat')), '%d %b %H:%M')}{', session gone' if util.holder_alive(b) is False else ''} | {b.get('area')}")
+        more(f"  board: {b.get('agent')} {stt}, last beat {_local(util.parse_at(b.get('beat')), '%d %b %H:%M')}{', session gone' if util.holder_alive(b) is False else ''} | {b.get('area')}")
     nl = len([b for b in board if b.get('status') == 'left'])
     if nl:
-        out(f'  board: {nl} entr(ies) left')
+        more(f'  board: {nl} entr(ies) left')
     brief, resume = [], {}
     waves = [(jsonio.read_json(f) or {}).get('agents') for f in (osp.join(paths.kit_path('waves'), f'{i}.json') for i in lin['ids']) if osp.exists(f)]
     if a.get('agents'):
@@ -256,6 +255,7 @@ def _recover_run(s, everyone, wf_dirs):
             if b.get('agent') not in seen:
                 seen[b.get('agent')] = True
                 agents.append({'id': b.get('agent'), 'items': b.get('items')})
+    want = [g.get('id') for g in agents if g.get('id') in (only or s.get('left') or [x.get('id') for x in agents])]
     cks, ours, own, rep, dirs, sib = {}, {}, {}, {}, {}, {}   # all areas first: an MR on a sibling's branch is the sibling's
     for ix, ag in enumerate(agents):
         ck = next((c for c in (util.checkpoint(ag.get('id'), str(r)) for r in lin['runs']) if c and c.get('run') in lin['runs']), None) or util.checkpoint(ag.get('id')) or {}
@@ -276,7 +276,7 @@ def _recover_run(s, everyone, wf_dirs):
             up = proc.git_out(d, 'rev-list', '--count', '@{u}..HEAD') or ahead   # no upstream: every commit unpushed
             last = proc.git_out(d, 'log', '-1', '--format=%h %cr %s')
             line = f"{ag.get('id')} {d}: branch {br} (target {tg or '?'}), {ahead} commit(s) not on the target, {dirty} uncommitted file(s); last: {last}"
-            out(f'  worktree: {line}')
+            more(f'  worktree: {line}')
             brief.append(f'- {line}')
             mine.append({'dir': d, 'branch': br, 'dirty': dirty, 'unpushed': up})
         st = area_state(ag, own[ix], mine, lin['since'], [b for j in sib if j != ix for b in sib[j]], rep[ix])
@@ -298,10 +298,14 @@ def _recover_run(s, everyone, wf_dirs):
         if ours[ix] and not ck.get('done'):
             dn = '; '.join(f"{x.get('step')} {x.get('evidence') or ''}".strip() for x in ck.get('steps') or [])
             ln = f"{ag.get('id')} checkpoint: next {ck.get('next')}; done: {dn}"
-            out(f'  {ln}')
+            more(f'  {ln}')
             brief.append(f"- {ln} (start there; crafty.py checkpoint -Agent {ag.get('id')} -Read)")
     for d in _pending_decisions(s['run']):
         out(f"  decision pending: {d.get('id')} {d.get('agent')} item {d.get('item')}: {d.get('question')}")
+    if not go:
+        fin = [i for i, v in resume.items() if v['state'] == 'done']
+        out(f"  {len(fin)} of {len(agents)} area(s) done{': ' + ', '.join(map(str, fin)) if fin else ''}; start: bossy.py start -Run {s['run']}")
+        return
     if s['leaf'] == 'testy.js' and a.get('runDir'):
         out(f"  QA run folder: {a['runDir']} (unpublished items: below)")
     rf = ''
@@ -315,23 +319,32 @@ def _recover_run(s, everyone, wf_dirs):
         out(f'  resume brief: {rf}')
     aj = lch.add_resume_config(aj, s['leaf'])   # today's tiers / models; the recorded args stay a byte-exact prefix
     sp = str(s.get('script') or '').replace('\\', '/')
-    if s.get('runId') and (s['leaf'] == 'buildy.js' and agents or a.get('runDir')):
-        out('  run ONE of the next two calls, never both: RESUME; RELAUNCH only when RESUME is refused')
-    if s.get('runId'):
-        ref = ' (refused: its session ended, use RELAUNCH)' if util.holder_alive(s.get('record') or lr) is False else ''
-        out(f"  RESUME{ref}: Workflow({{ scriptPath: '{sp}', resumeFromRunId: '{s['runId']}', args: {aj} }})")
+    live = s.get('runId') and not only and not s.get('left') and util.holder_alive(s.get('record') or lr) is True   # its session runs on: the journal's results count
+    if live:
+        out(f"  RESUME: Workflow({{ scriptPath: '{sp}', resumeFromRunId: '{s['runId']}', args: {aj} }})")
     if s['leaf'] == 'buildy.js' and agents:
         na = json.loads(aj)
-        na.update(brief=rf.replace('\\', '/'), mode='resume', resume=resume)
-        if not na.get('agents'):
-            na['agents'] = [{'id': x.get('id'), 'items': x.get('items')} for x in agents]
-        for ra, v in resume.items():
-            for u in v['uncommitted']:
+        na.update(brief=rf.replace('\\', '/'), mode='resume', resume={i: resume[i] for i in want},
+                  agents=[x for x in a.get('agents') or [{'id': x.get('id'), 'items': x.get('items')} for x in agents] if x.get('id') in want])
+        if set(s.get('left') or resume) - set(want):   # the areas not picked stay with the old run: another name, or it would count as relaunched
+            na['run'] = _free_name(s['run'])
+        for ra in want:
+            for u in resume[ra]['uncommitted']:
                 out(f'  UNCOMMITTED: {ra} {u}: the relaunched agent keeps them (never reset)')
-        out(f"  RELAUNCH (resume refused; finished steps skipped per area): Workflow({{ scriptPath: '{sp}', args: {json.dumps(na, ensure_ascii=False, separators=(',', ':'))} }})")
+        why = 'finished steps skipped per area'
     elif a.get('runDir'):
-        out(f"  RELAUNCH (resume refused): Workflow({{ scriptPath: '{sp}', args: {{ runDir: '{a['runDir']}', kitDir: '{paths.KIT_DIR.replace(chr(92), '/')}' }} }}) (item claims skip published items)")
+        na, why = {'runDir': a['runDir'], 'kitDir': paths.KIT_DIR.replace('\\', '/'), **{k: a[k] for k in ('only', 'instance') if a.get(k)}}, 'item claims skip published items'
+    else:
+        na, why = None, 'it had saved nothing to go on from'
+    out(f"  {'only if that call is refused, ' if live else ''}RELAUNCH ({why}): Workflow({{ scriptPath: '{sp}', args: {json.dumps(na, ensure_ascii=False, separators=(',', ':')) if na else aj} }})")
     out(f"  then: bossy.py launch -RunId <new id> ... ; the old one: bossy.py launch -Done -RunId {s.get('runId') or '<id>'}")
+
+
+def _free_name(run):
+    """<run>-2, -3 ..: the first no launch record has."""
+    base = re.sub(r'-\d$', '', str(run))
+    names = {str(r.get('run') or lch.launch_run_name(r.get('args'))).lower() for r in util.read_json_files(paths.kit_path('launches'))}
+    return next(x for x in (f'{base}-{n}' for n in range(2, 1000)) if x.lower() not in names)
 
 
 def _read1(f):
@@ -339,62 +352,33 @@ def _read1(f):
         return fh.read().strip()
 
 
-@cli.aliases(everyone=['Takeover'])
-def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 150, everyone=False):
-    """Inspect stopped runs -> per-area state, resume briefs, RESUME/RELAUNCH commands, plus QA/lease/outbox recovery."""
-    global _DEADLINE, _ONCE
-    from _kit import log, status, tracker
-    from bossy.lib import hooks, sessions
-    run = config.split_list(run or [])
-    if not _DEADLINE:   # resume did both: one budget, one scan
-        _DEADLINE = util.now() + datetime.timedelta(seconds=max_seconds)
-        hooks.run('close_finished_runs')
-    runs = [s for s in lch.stopped_runs(hours=hours, all_=bool(run_id or run)) if (not run_id or s.get('runId') == run_id) and (not run or s['run'] in run)]
-    if run_id and not runs:
-        print(f'no launch record for {run_id} within {hours} h (bossy.py launch -List)')
-        return 0
+def _runs(hours, pick):
+    """The stopped and cut runs that pick(s) takes, each once, its run id read from the transcript (it beats time pairing)."""
+    from _kit import status
     cut = util.now().timestamp() - hours * 3600
     wf_dirs = [d for d in status.workflow_dirs() if osp.getmtime(d) > cut]
-    for s in runs:   # transcript beats time pairing
+    runs = lch.stopped_runs(hours=hours)
+    for s in runs:
         if s.get('selfFile'):
-            r = lch.resolve_run_id(s, wf_dirs, fnv_only=bool(s.get('runId')))
-            if r:
-                s['runId'] = r
-    runs = sorted(lch._group_last(runs), key=lambda s: s['at'])
-    _ONCE = {}
-    for ri, s in enumerate(runs):
-        if util.now() >= _DEADLINE:   # host + tracker calls add up per area: stop in time, say what is left
-            rest = runs[ri:]
-            print(f"partial: time budget ({max_seconds} s) used; {len(rest)} run(s) not checked: {', '.join(str(x['run']) for x in rest)}. "
-                  f"Rerun: bossy.py recover -Run '{','.join(dict.fromkeys(str(x['run']) for x in rest))}'")
-            break
-        ow = sessions.owned_line(s, everyone)
-        if ow:
-            print(ow)
-            continue
-        _recover_run(s, everyone, wf_dirs)
-    if not runs:
-        print('no stopped workflow runs')
+            s['runId'] = lch.resolve_run_id(s, wf_dirs, fnv_only=bool(s.get('runId'))) or s.get('runId')
+    return sorted(lch._group_last([s for s in runs if pick(s)]), key=lambda s: s['at']), wf_dirs
+
+
+def _owed(hours):
+    """Work due that no run names: QA results never published, leases and handoffs nobody holds, tracker writes that wait."""
+    from _kit import tracker
+    from bossy.lib import board, hooks
     pokey = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
     for q in lch.orphan_qa(hours):
-        if q.get('owner') and not everyone:
-            print(f"== OWNED: QA run {q['run']} belongs to {q['owner']}: finalize it there, or -Takeover")
-            continue
-        if q.get('owner'):
-            log.write_log('leases', 'takeover', {'kind': 'qa-run', 'run': q['run'], 'owner': q['owner']})
         fl = f" (unverified FAIL in {', '.join(q['fails'])}: checky first)" if q.get('fails') else ''
-        print(f"== QA {q['run']}: tested, never published: {', '.join(q.get('codes') or [])}{fl}")
-        for c in q.get('codes') or []:
+        print(f"== QA {q['run']}: tested, never published: {', '.join(q.get('codes') or [])}{fl}{' (owned by ' + q['owner'] + ')' if q.get('owner') else ''}")
+        for c in [] if q.get('owner') else q.get('codes') or []:
             print(f"  python -X utf8 {pokey} finalize -RunDir '{q['dir']}' -Code {c}")
-    util.emit(hooks.run('recover_lines'))   # env and phone leases with no live holder
-    from bossy.lib import board as brd
-    for b in brd.handoffs(hours) or []:
-        print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): a fresh {b.get('type') or 'agent'} with -Agent {b.get('agent')} -Run {b.get('run')} "
-              f"continues from {b.get('handoffBrief')} (a workflow agent: its workflow starts it)")
+    util.emit(hooks.run('lease_lines'))   # env and phone leases with no live holder
+    for b in board.handoffs(hours) or []:
+        print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): no fresh agent yet, brief {b.get('handoffBrief')}")
     for ln in tracker.flush_outbox(dry_run=True) or []:
         print(f"== tracker outbox: {ln} (the server's sweep replays it)")
-    print(f'== heartbeat: {sessions.beat_arm_line()}')
-    return 0
 
 
 # ---- state: a worktree, a launch record's field
@@ -412,8 +396,8 @@ def set_launch_field(files, name, value):
         util.update_entry(x, lambda j: {**{k: v for k, v in j.items() if k != name}, **({} if value is None else {name: value})})
 
 
-# ---- resume: paused and crashed runs; done steps verified (sha, MR), never redone
-_MR_NOW = {}   # one fresh read per MR per resume: agents share MRs
+# ---- resume: stopped and cut runs; done steps verified (sha, MR), never redone
+_MR_NOW = {}   # one fresh read per MR per start: agents share MRs
 
 
 def step_evidence(st):
@@ -455,8 +439,8 @@ def _restore(pauses):
                 jsonio.write_atomic(cf, json.dumps(a['checkpoint'], indent=2, ensure_ascii=False))
 
 
-def _resume_run(s):
-    """One paused / crashed run: its agents' resume briefs; True: it goes to recover."""
+def _agent_briefs(s, only=()):
+    """One stopped / cut run: its agents' resume briefs."""
     from _kit import markdown, status
     board = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('run') == s['run']]
     set_launch_field([s.get('file'), s.get('selfFile')], 'paused', None)
@@ -473,7 +457,7 @@ def _resume_run(s):
     cks = [c.get('agent') for f in glob.glob(osp.join(glob.escape(ad), 'resume*.json')) + glob.glob(osp.join(glob.escape(ad), '*', 'resume*.json'))
            for c in [jsonio.read_json(f)] if isinstance(c, dict) and c.get('run') == s['run']]
     la = lr.get('args') if isinstance(lr.get('args'), dict) else {}
-    ags = list(dict.fromkeys(x for x in [g.get('id') for g in la.get('agents') or [] if isinstance(g, dict)] + [b.get('agent') for b in board] + cks if x))
+    ags = list(dict.fromkeys(x for x in [g.get('id') for g in la.get('agents') or [] if isinstance(g, dict)] + [b.get('agent') for b in board] + cks if x and (not only or x in only)))
     for ag in ags:
         my = [x for x in steps if x['who'] == ag]
         ck = util.checkpoint(ag, str(s['run']))
@@ -501,53 +485,140 @@ def _resume_run(s):
         jsonio.write_atomic(bf, '\n'.join(b) + '\n')
         print(f"  {ag}: resume at '{ck.get('next')}' -> {bf}")   # streamed: each line as it is known
     if mrs and not [m for m in mrs if m['state'] != 'merged'] and not no_mr:
-        print(f'  all {len(mrs)} MR(s) merged: the relaunch runs only the missing post-merge steps (recover\'s per-area skip list)')
-    return True
+        print(f'  all {len(mrs)} MR(s) merged: the relaunch runs only the missing post-merge steps (per-area skip list)')
 
 
-@cli.aliases(everyone=['Takeover'])
-def resume(*, run='', all_=False, wait: float = 0, hours: int = 24, max_seconds: int = 150, everyone=False):
-    """Resume paused runs and recently crashed runs via generated resume briefs and recover commands."""
-    global _DEADLINE
+def start_runs(run='', all_=False, picks=None, wait: float = 0, hours: int = 168, max_seconds: int = 150, go=True):
+    """Each stopped or cut run of `run`, all, or picks {run: [area ids]}: its state; go: its briefs and one Workflow call."""
+    global _ONCE
     from _kit import net
-    from bossy.lib import board as brd, hooks, sessions
-    if not (run or all_):
-        print('usage: bossy.py start -Run <run> | -All [-Wait <min> for the network] [-Hours 24] [-MaxSeconds 150] [-Takeover]')
-        return 2
+    from bossy.lib import board as brd, crash, hooks, sessions
     until = util.now() + datetime.timedelta(minutes=wait)
-    while not online():
+    while go and not online():
         if util.now() >= until:
             print(f'OFFLINE: {config.conf().git_host}:443 unreachable; start needs the git host and the tracker. Connect, then run bossy.py start again (-Wait <min> waits for the network)')
             return 1
         net.poll_wait(30)
-    pauses = [p for p in util.read_json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed' and (everyone or not sessions.run_owner(p))
-              and (all_ or p.get('run') in ('*', run))]   # another live coordinator's pause: its own resume
+    pauses = [p for p in util.read_json_files(paths.kit_path('pauses')) if go and p.get('state') != 'resumed' and (all_ or p.get('run') in ('*', run))]
     _restore(pauses)
-    _DEADLINE = util.now() + datetime.timedelta(seconds=max_seconds)   # recover below shares it
-    hooks.run('close_finished_runs')
-    brd.set_crashed()
-    go, todo = [], [s for s in lch.stopped_runs(hours=hours) if all_ or s['run'] == run]
+    end, _ONCE = util.now() + datetime.timedelta(seconds=max_seconds), {}
+    _MR_NOW.clear()
+    if go:
+        hooks.run('close_finished_runs')
+        brd.set_crashed()
+    low = {str(x).lower() for x in ([run] if run else picks or ())}
+    todo, wf_dirs = _runs(hours, lambda s: all_ or low & {str(s['run']).lower(), str(s.get('runId') or '').lower()})
     for ri, s in enumerate(todo):
-        if util.now() >= _DEADLINE:
-            rest = todo[ri:]
-            print(f"partial: time budget ({max_seconds} s) used; {len(rest)} run(s) not resumed: {', '.join(str(x['run']) for x in rest)}. Rerun: bossy.py start -Run <run> (one each)")
+        if util.now() >= end:   # host + tracker calls add up per area: stop in time, say what is left
+            print(f"partial: time budget ({max_seconds} s) used; {len(todo) - ri} run(s) not read: {', '.join(str(x['run']) for x in todo[ri:])}. Rerun: bossy.py start {'' if go else '-List '}-Run <run> (one each)")
             pauses = []
             break
-        ow = sessions.owned_line(s, everyone)
-        if ow:   # its pause stays
+        if ow := sessions.owned_line(s, go):
             print(ow)
-            pauses = [p for p in pauses if p.get('run') != s['run']]
             continue
-        print(f"== {s['leaf']} run {s['run']} ({'stopped' if s.get('paused') else 'crashed'})")
-        if _resume_run(s):
-            go.append(s['run'])
+        if go and not picks and (why := crash.held(run=s['run'])):   # -All, or a run id: what the owner left out waits for its own word
+            print(f"== {s['run']} not started: {why}")
+            continue
+        only = next((v for k, v in (picks or {}).items() if k.lower() == str(s['run']).lower()), None) or []
+        if go:
+            _agent_briefs(s, only)
+        _run_lines(s, wf_dirs, go, only)
     for p in pauses:   # '*' pause resumed for one run: others stay paused
         def upd(j):
             if all_ or j.get('run') != '*':
                 return {**j, 'state': 'resumed', 'resumedAt': paths.kit_stamp()}
             return {**j, 'released': list(dict.fromkeys(x for x in list(j.get('released') or []) + [run] if x))}
         util.update_entry(p['_file'], upd)
-    if go:
-        return recover(run=go, hours=hours, max_seconds=max_seconds, everyone=everyone)
-    print('nothing to relaunch')
+    if not todo and go:
+        print('nothing to relaunch')
     return 0
+
+
+# ---- start: the owner's start word: its stops go, then one start line per run
+def no_deploy(b):
+    return ' Start or repeat no deploy: read what its target runs and report it.' if b.get('type') == 'opsy' else ''
+
+
+def _agent_lines(rows, mine, goal=''):
+    """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself."""
+    from bossy.lib import orphans
+    out, last = [], {}
+    for b in sorted(rows, key=lambda b: str(b.get('beat') or '')):
+        last[b.get('agent')] = b
+    for a, b in last.items():
+        ck = util.checkpoint(a, str(b.get('run') or '')) or {}
+        if b.get('type') == 'coordinator' or any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished')) or ck.get('done') or not (ck or goal):
+            continue
+        by = [s for s in mine if stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run')))]
+        covered, beat = bool(by), util.minutes_since(b.get('beat'), None, 1e9)
+        if not covered and b.get('status') != 'left' and util.holder_alive(b) is not False and beat < util.fparam('idle.beatMinutes'):
+            out.append(f'{a} still runs: nothing to start')
+            continue
+        if covered and b.get('status') != 'left' and util.holder_alive(b) is True and beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)):   # it may not have seen the stop
+            out.append(f'{a} may still run (its last beat is {int(beat)} min old): TaskStop it first, then this call:')
+        g = goal or f'run {b.get("run")}'
+        out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {g}', f"Go on with {g}: board join -Agent {a} -Run '{b.get('run')}' -Resume, then your checkpoint's next step; never redo a finished one." + ('' if ck or not b.get('transcript') else f" It has no checkpoint: its order is in its transcript, {b['transcript']}.") + no_deploy(b)))
+    return out
+
+
+@cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'])
+def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
+    """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
+    from bossy.lib import crash, launch
+    seen = stops.stops()
+    if list_:
+        for s in seen:
+            print(f'{stops.names(s)}')
+        start_runs(run, not run, hours=hours, max_seconds=max_seconds, go=False)
+        if not run:
+            util.emit(crash.lines(hours) + crash.left_lines(hours))
+            _owed(hours)
+        return 0
+    if ask:
+        return crash.answer(ask, pick, word, wait=wait, max_seconds=max_seconds)
+    if bool(run) + bool(task) + bool(all_) != 1:
+        print('usage: bossy.py start -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
+        return 2
+    mine = [s for s in seen if all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower()))]
+    crash.refresh()
+    if not mine and (n := crash.unanswered(run, task)):   # its question comes first; a stop the owner lifts here is his word already
+        print(n)
+        return 1
+    unit = {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
+    held = next((s for s in seen if s not in mine and stops.covers(s, stops.unit_of(own=False, **unit))), None)   # a wider stop holds: its own stop stays too, with what it took back
+    if not held:
+        stops.clear_stops([s['id'] for s in mine])   # only what was read above: a stop written since holds
+        held = next((s for s in stops.stops() if stops.covers(s, stops.unit_of(own=False, **unit))), None)
+    if held:
+        print(stops.refusal(held, 'start'))
+        return 1
+    if mine:
+        log.write_log('calls', 'start', {'stops': [s['id'] for s in mine], 'word': word})
+        print(f"STARTED: {', '.join(map(stops.names, mine))} cleared")
+    back = [m for s in mine for m in s.get('disarmed') or []]
+    if back:
+        print(f"  merge when green was taken back, set it again after a look at the head (devtools.py merge): {', '.join(back)}")
+    took = [] if all_ else crash.take(run, task)   # left out of an answered crash ask: this word starts them
+    if task and took:
+        return crash.start_units(took, wait, max_seconds)
+    if task:
+        ids = stops.both_ids([task])
+        rows = sorted((b for b in util.read_json_files(paths.kit_path('board')) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
+        going = [b for b in rows if not (c := util.checkpoint(b.get('agent'), str(b.get('run') or '')) or {}).get('done') and (c or b.get('status') != 'left')]   # no checkpoint yet: open until it leaves
+        util.emit(_agent_lines(going, mine, task) or _agent_lines(rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
+        return 0
+
+    def recent(b):   # beat within `hours`, counted back from a cleared stop: a stop over a weekend loses nobody
+        age, own = util.minutes_since(b.get('beat'), None, 1e9), stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run'))
+        old = 24 * 60 if all_ else hours * 60   # param-ok: -All means today's work, not every old checkpoint
+        return age < old or any(age < old + util.minutes_since(s.get('at'), None, 0) if s.get('scope') == 'all' else stops.covers(s, own) for s in mine)
+    launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
+    solo = [u for u in took if u['kind'] != 'run']
+    crash.start_units(solo, quiet=True)
+    lines = _agent_lines([b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('run') or '').lower() not in launched
+                          and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b) and (b.get('agent'), b.get('run') or '') not in {(u['agent'], u['run']) for u in solo}
+                          and not crash.held(b.get('agent') or '', b.get('run') or '')], mine)
+    util.emit(lines)   # agents started one by one: no launch record names them
+    if (lines or solo) and run:
+        return 0
+    return start_runs(run, all_, wait=wait, hours=hours, max_seconds=max_seconds)

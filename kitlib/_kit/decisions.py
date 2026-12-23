@@ -167,7 +167,7 @@ def decision_data(rows, link='', task=''):
 
 def ask_payload(decisions, max_=4):
     """blocking decisions as ONE native question call (4 questions, 2-4 options, header <= 12 chars)."""
-    ds = [d for d in decisions or [] if len(order(d)) >= 2][:max_]
+    ds = [d for d in decisions or [] if len(order(d)) >= 2 and not d.get('units')][:max_]   # units: the crash ask, bossy.py start -Ask prints it
     qs = []
     for d in ds:
         h = s_(d.get('item')) or 'Decision'
