@@ -387,6 +387,10 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
     assert git(g, 'rev-parse', 'origin/f').stdout == git(g, 'rev-parse', 'f').stdout
     from types import SimpleNamespace as NS   # over sync.maxCommits: refused, at it: synced
     from crafty.lib import wt as W
+    with pytest.MonkeyPatch.context() as mp:   # git cannot count: refused, never pushed as up to date
+        mp.setattr(W, 'behind', lambda *a: None)
+        with pytest.raises(W.WtError, match='cannot compare'):
+            W._push(NS(dir=str(g), agent=''))
     (g / 'm9.txt').write_text('m\n')
     git(g, 'checkout', '-q', '-B', 'tmp', 'origin/main')
     save_git_repo(g, 'theirs 9')

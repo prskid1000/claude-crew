@@ -1,7 +1,7 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L30-259 base"""
+Sections: L30-262 base"""
 import datetime, glob, os, re, shutil, time
 import os.path as osp
 
@@ -98,7 +98,10 @@ def _update(c, app_dir, branch, dirty):
     if dirty:
         warn(f'checkout has uncommitted changes: not updating; building {branch} as it is')
         return
-    if not behind(app_dir, f'origin/{branch}'):
+    n = behind(app_dir, f'origin/{branch}')
+    if n is None:
+        warn(f'cannot compare {branch} with origin/{branch}: building the local branch')
+    if not n:
         return
     if git(app_dir, 'merge', '-q', '--ff-only', f'origin/{branch}').code:
         warn(f'cannot fast-forward {branch} to origin/{branch} (local commits?): building the local branch')
