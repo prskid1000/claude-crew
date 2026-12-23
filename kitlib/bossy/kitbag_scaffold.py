@@ -786,7 +786,7 @@ def _entry_verbs(text):
     import ast
     out = {}
     lit = lambda n: n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else None
-    for st in ast.parse(text).body:
+    for st in py_tree(text).body:
         v = getattr(st, 'value', None)
         tg = (getattr(st, 'targets', None) or [None])[0]
         if isinstance(tg, ast.Name) and tg.id == 'VERBS' and isinstance(v, ast.DictComp) and isinstance(v.generators[0].iter, ast.Tuple):
@@ -810,7 +810,7 @@ def port_lint(kit, files=None):
         if not f.endswith(('.py', '.js')) or f.startswith('kitlib/tests/'):   # tests name processes and fixtures
             continue
         text = read(osp.join(kit, f))
-        for n, ln in enumerate(text.split('\n'), 1):
+        for n, ln in enumerate(text.split('\n') if NODE_PY.search(text) or WF_SHELL.search(text) else (), 1):
             if NODE_PY.search(ln) and 'ref-ok:' not in ln:
                 out.append(('PORT-NODE-PY', f'{f}:{n}', f'{ln.strip()[:100]}: node cannot run a .py -> [python_exe(), "-X", "utf8", <file>]'))
             if f.startswith('workflows/') and WF_SHELL.search(ln) and 'Bash:' not in ln:
@@ -843,7 +843,7 @@ def _module_names(kit, mod):
         if osp.isfile(p):
             import ast
             names = set()
-            for n in ast.parse(read(p)).body:
+            for n in py_tree(read(p)).body:
                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     names.add(n.name)
                 elif isinstance(n, (ast.Assign, ast.AnnAssign)):
@@ -887,11 +887,11 @@ def amp_lint(kit, files=None):
             continue
         text = read(osp.join(kit, f))
         try:
-            tree = ast.parse(text)
+            tree = py_tree(text)
         except SyntaxError:
             continue
         lines = text.split('\n')
-        for nd in ast.walk(tree):
+        for nd in py_nodes(tree):
             if isinstance(nd, ast.JoinedStr):
                 s = ''.join(p.value if isinstance(p, ast.Constant) else '{x}' for p in nd.values)
             elif isinstance(nd, ast.Constant) and isinstance(nd.value, str):

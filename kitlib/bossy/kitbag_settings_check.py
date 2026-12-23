@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # the verb and lint_hook live in kitbag_settings.py; this part finds the problems
 Exit codes: none of its own (kitbag_settings.py cmd_settings).
-Sections: L9-14 names · L17-137 audit · L140-264 features · L267-333 naming · L336-491 noread
+Sections: L9-14 names · L17-137 audit · L140-264 features · L267-337 naming · L340-495 noread
 """
 from fnmatch import fnmatchcase
 
@@ -313,18 +313,22 @@ def legacy_names(kit, files=None, base=None):
 def dup_helpers(kit, files=None, base=None):
     """NAME-DUP-HELPER: top-level defs (3+ lines) with the same body (docstring aside) in two or more modules, extra copies over
     _facets.dupHelpers: import the one in _kit instead."""
-    groups = {}
+    groups, rows = {}, []
     for f in _code_files(kit, files):
         src = src_of(kit, f)
         try:
-            tree = ast.parse(src)
+            tree = py_tree(src)
         except SyntaxError:
             continue
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno - node.lineno >= 2:
                 body = node.body[1:] if isinstance(node.body[0], ast.Expr) and isinstance(getattr(node.body[0], 'value', None), ast.Constant) else node.body
-                if body:
-                    groups.setdefault(ast.dump(ast.Module(body=body, type_ignores=[])), []).append(f'{f}:{node.lineno} {node.name}')
+                if body:   # the shape first: only equal shapes are dumped whole
+                    rows.append((tuple((type(x).__name__, len(py_nodes(x))) for x in body), body, f'{f}:{node.lineno} {node.name}'))
+    shapes = Counter(s for s, _, _ in rows)
+    for s, body, where in rows:
+        if shapes[s] > 1:
+            groups.setdefault(ast.dump(ast.Module(body=body, type_ignores=[])), []).append(where)
     dup = [g for g in groups.values() if len({x.split(':')[0] for x in g}) > 1]
     extra = sum(len(g) - 1 for g in dup)
     if base is None or extra <= int(base):

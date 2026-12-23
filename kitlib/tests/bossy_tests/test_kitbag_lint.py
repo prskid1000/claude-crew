@@ -32,6 +32,67 @@ def parity(mods):
     return kp, kt.manifest(kp.dir)
 
 
+def test_lint_reads_once(kitbag, tmp_path, monkeypatch):
+    """In a held() block notes and parsed sources are read once and shared; outside one each call reads again. The flat node list is ast.walk's."""
+    import ast
+    from _kit import jsonio, notes
+    reads = []
+    monkeypatch.setattr(notes, '_load_all', lambda kit: reads.append(kit) or [])
+    src = 'def f(a, *b, c=1):\n    return [x for x in b if x] or {"k": lambda: a}\n'
+    with jsonio.held():
+        assert notes.load_all(str(tmp_path)) == notes.load_all(str(tmp_path)) == [] and len(reads) == 1
+        assert kitbag.py_tree(src) is kitbag.py_tree(src)
+        for _ in 'ab':
+            with pytest.raises(SyntaxError):
+                kitbag.py_tree('def f(:')
+    notes.load_all(str(tmp_path)), notes.load_all(str(tmp_path))
+    tree = kitbag.py_tree(src)
+    assert len(reads) == 3 and kitbag.py_tree(src) is not tree and kitbag.py_nodes(tree) == list(ast.walk(tree))
+
+
+def test_lint_parts_side_by_side(kitbag, monkeypatch, capsys):
+    """A child's rows count only when it read the same files; one that failed or saw others is named and its steps run here."""
+    limits = []
+    kit, calls, reply = kitbag.KIT_DIR, [], {'arch': (0, json.dumps({'key': 'k1', 'rows': {'arch_lint': [['A', 'w', 'm']]}}), 'WARN said'),
+                        'settings': (0, json.dumps({'key': 'other', 'rows': {'kitbag_settings': []}}), ''), 'code': (2, '', 'unknown option')}
+    monkeypatch.setattr(kitbag, 'run', lambda cmd, timeout: limits.append(timeout) or calls.append(cmd[3:]) or reply[cmd[cmd.index('--part') + 1]])
+    monkeypatch.setattr(kitbag, 'root_stray_warns', lambda kit: [('R', kit, '')])
+    monkeypatch.setattr(kitbag.os, 'cpu_count', lambda: 16)
+    monkeypatch.delenv('KIT_TESTS_SLOTS', raising=False)
+    side = kitbag.lint_side(kit, 'k1', [], {'--warn': True})
+    assert side['arch_lint']() == [('A', 'w', 'm')] and side['root_stray']() == [('R', kit, '')]
+    assert [side[s]() for p in ('settings', 'code') for s in kitbag.LINT_PARTS[p]] == [None] * 5
+    err = capsys.readouterr().err
+    assert 'WARN said' in err and 'part settings ran in this process: it read other files or plugins' in err and 'part code ran in this process: its own failed (2) unknown option' in err
+    assert all(c[1:] and kitbag.check_args(c[1], c[2:]) is None for c in calls) and len(calls) == 3   # the option the children get is a known one
+    assert max(limits) <= 150   # a hung child and the rerun of its steps end inside the commit hook's 300 s
+    assert kitbag.cmd_lint([kit, '--part', 'nope']) == 2 and 'one of arch, settings, code' in capsys.readouterr().err
+    assert kitbag.lint_side(kit, 'k1', [], {'--ratchet': True}) == {} and len(calls) == 3
+    monkeypatch.setenv('KIT_TESTS_SLOTS', '1')
+    assert kitbag.lint_side(kit, 'k1', [], {}) == {}
+
+
+def test_lint_hook_completes_earlier_rows(kitbag, tmp_path, monkeypatch, capsys):
+    """A plugin's hook works on the problems found so far, not on a list of its own (kitbag_forget.py adds its hint to a BUDGET row)."""
+    import types
+    def hook(k, rows, flags):
+        rows[:] = [(c, w, m + ' + hint') for c, w, m in rows]
+    k = types.SimpleNamespace(dir=str(tmp_path), files=[], texts={}, local_only=[])
+    for name, v in {'load': lambda kit: k, 'graph': lambda k: None, 'lint': lambda *a: [('BUDGET', 'f.md', 'too big')], 'lint_side': lambda *a: {}, 'LINT_HOOKS': [hook]}.items():
+        monkeypatch.setattr(kitbag, name, v)
+    assert kitbag.cmd_lint([str(tmp_path), '--summary', '--json', str(tmp_path / 'p.json')]) == 1
+    assert [p['problem'] for p in json.loads((tmp_path / 'p.json').read_text(encoding='utf-8'))] == ['too big + hint']
+
+
+def test_live_rx_keeps_every_line_match(kitbag):
+    """A file is skipped only for a regex that matches none of its lines: anchors hold per line, a lookaround is never judged on the whole text."""
+    import re
+    lines = ['x = 1', 'gh api', 'y', '  z']
+    for p in (r'^gh\b', r'api$', r'(?<!\n)gh', r'gh api(?!\s*y)', r'\Agh', r'api\Z', r'nowhere'):
+        rx = re.compile(p)
+        assert bool(kitbag.live_rx([rx], '\n'.join(lines))) == any(rx.search(x) for x in lines), p
+
+
 @pytest.mark.real
 def test_parity_kit(mods, parity):
     p0 = _par(*parity, mods)

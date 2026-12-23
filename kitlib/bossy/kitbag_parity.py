@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py parity [--all: the whole matrix] [--json] | parity next [--n 3; 0 = all]   # next: cells to close first
 Exit codes: 0 ok · 1 parity problems.
-Sections: L8-345 parity
+Sections: L8-347 parity
 """
 
 # ---- parity: every adapter x its family's verbs (kit-admin.md "Parity", kitlib/crafty/parity.json)
@@ -134,15 +134,17 @@ def _top_keys(b, py=False):
     out.update({x: False for x in re.findall(r'\$\w+\.(\w+)\s*=', b)})
     return out
 
+def _ad_regs(k):
+    """[(file, text without comment lines, [registration match])] of the tracked kitlib code that registers an adapter."""
+    rows = [(f, re.sub(AD_COMMENT, '', t)) for f, t in k.texts.items() if f.startswith('kitlib/') and not f.startswith('kitlib/tests/') and f.endswith(AD_EXT) and '.local.' not in f]
+    return [(f, t, regs) for f, t in rows if (regs := list(AD_REG.finditer(t)))]
+
 def adapter_code(k, kind):
     """{name: (code, file)} of every registration of `kind` in the kit's tracked kitlib/**/*.py (local overlays and
     comment lines excluded)."""
     out = {}
-    for f, t in k.texts.items():
-        if not (f.startswith('kitlib/') and not f.startswith('kitlib/tests/') and f.endswith(AD_EXT)) or '.local.' in f:
-            continue
-        t = re.sub(AD_COMMENT, '', t)
-        for m in AD_REG.finditer(t):
+    for f, t, regs in jsonio.once(('ad_regs', id(k)), lambda: _ad_regs(k)):
+        for m in regs:
             kn, n = (m.group(1), m.group(2)) if m.group(1) else (m.group(3) or m.group(4), m.group(5))
             if kn != kind:
                 continue

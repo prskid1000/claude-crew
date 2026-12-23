@@ -5,7 +5,7 @@ import functools, os, re, types
 import os.path as osp
 
 from . import paths
-from .jsonio import read_json
+from .jsonio import once, read_json
 
 ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')   # never from the org layer
 
@@ -229,7 +229,7 @@ def vocab(kit=None):
 
 def example(kit=None):
     """kitlib/crafty/kit.example.json (the kit's sample values, `_manifest`, `_paths`); {} when missing or not an object."""
-    ex = read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json'), {})
+    ex = once(('example', kit or paths.KIT_DIR), lambda: read_json(osp.join(kit or paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json'), {}))
     return ex if isinstance(ex, dict) else {}
 
 

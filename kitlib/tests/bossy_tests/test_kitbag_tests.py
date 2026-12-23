@@ -9,7 +9,7 @@ import json
 from helpers import kit_import_path, save_git_repo, write_tree
 
 kit_import_path('bossy')
-import kitbag_tests as t  # noqa: E402
+t = importlib.import_module('kitbag').plugin('tests')   # as lint loads it: with kitbag.py's names
 
 NOW = datetime.datetime(2026, 12, 20, 12, tzinfo=datetime.timezone.utc)
 ago = lambda d: NOW - datetime.timedelta(days=d)

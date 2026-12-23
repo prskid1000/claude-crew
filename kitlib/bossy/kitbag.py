@@ -27,11 +27,11 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-915 load · L917-1111 lint ·
-  L1113-1588 lint areas · L1590-1618 report · L1620-1845 lint command · L1847-1977 audit · L1979-2011 registry ·
-  L2013-2068 runOn · L2070-2156 tools · L2158-2569 registries · L2571-2864 arch lint · L2866-2871 words · L2875-2956 budget ·
-  L2959-3092 plugins · L3094-3331 state lint · L3333-3409 main"""
-import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
+Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-939 load · L941-1136 lint ·
+  L1138-1617 lint areas · L1619-1647 report · L1649-1942 lint command · L1944-2074 audit · L2076-2110 registry ·
+  L2112-2167 runOn · L2169-2255 tools · L2257-2671 registries · L2673-2974 arch lint · L2976-2981 words · L2985-3066 budget ·
+  L3069-3202 plugins · L3204-3441 state lint · L3443-3519 main"""
+import ast, base64, contextlib, datetime, difflib, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
 from pathlib import Path
@@ -534,6 +534,30 @@ def read(p, raw=False):
         return ''
     return text if raw else text.replace('\r\n', '\n')
 
+def py_tree(src):
+    """ast.parse(src), one tree per source in a held() block (every lint check shares it: never change a node)."""
+    return jsonio.once(('py', src), lambda: ast.parse(src))
+
+def py_nodes(node):
+    """list(ast.walk(node)), kept on the node of a tree nobody changes."""
+    got = getattr(node, '_flat', None)
+    if got is None:
+        got = [node]
+        for n in got:   # grows as it goes: ast.walk's order at half its time
+            for name in n._fields:
+                v = getattr(n, name, None)
+                if isinstance(v, ast.AST):
+                    got.append(v)
+                elif isinstance(v, list):
+                    got += [x for x in v if isinstance(x, ast.AST)]
+        node._flat = got
+    return got
+
+def live_rx(rxs, text):
+    """The regexes a check that searches line by line needs for text: those that match somewhere in it (^ and $ hold at each line) and
+    each with a lookaround or an end-of-text mark, which can match a line alone and not the whole text."""
+    return [r for r in rxs if re.search(r'\(\?<?[!=]|\\[AZ]', r.pattern) or re.compile(r.pattern, r.flags | re.M).search(text)]
+
 def frontmatter(text):
     """Parse YAML-style frontmatter key/value pairs from markdown header block."""
     m = re.match(r'^---\s*\n(.*?)\n---', text, re.S)
@@ -874,10 +898,10 @@ def graph(k):
             if hit:
                 add(src, hit)
         for name, f in [(s, f'skills/{s}/SKILL.md') for s in k.skills] + list(k.agents.items()):
-            if re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', text):
+            if name in text and re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', text):
                 add(src, f)
         for name, f in k.workflows.items():
-            if re.search(r'(?<![\w-])/?' + re.escape(name) + r'(?![\w-])', text):
+            if name in text and re.search(r'(?<![\w-])/?' + re.escape(name) + r'(?![\w-])', text):
                 add(src, f)
     for tgt in hook_targets:
         if 'settings.json' in nodes:
@@ -1067,13 +1091,13 @@ HIDDEN_RX = {   # (hit, its pass from 2 lines above to 3 below, tests/ too); arc
 def push_hits(ls):
     """PUSH-GATE: line numbers of a git push that asks no stop: stops.push and util.git ask; a `push-ok: <why>` line passes."""
     rx = re.compile(r'''(?:(?<!util\.)\b_?git\w*|\brun_exe|\brun|\bPopen)\([^#]*['"]push['"]''')
-    return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and not re.search(r'push-ok:\s*\S', line) and rx.search(line)]
+    return [i for i, line in enumerate(ls, 1) if 'push' in line and not re.match(r'\s*#', line) and not re.search(r'push-ok:\s*\S', line) and rx.search(line)]
 
 
 def refused_shape_hits(ls):
     """REFUSED-SHAPE: line numbers of a literal opening with a bare REFUSED: or refused: (no verb); raw strings and '# refused-ok: <why>' pass."""
     rx = re.compile(r'''(?<![rR\w])[fF]?['"](?:REFUSED|[Rr]efused):''')
-    return [i for i, line in enumerate(ls, 1) if not re.match(r'\s*#', line) and 'refused-ok' not in line and rx.search(line)]
+    return [i for i, line in enumerate(ls, 1) if ('REFUSED:' in line or 'efused:' in line) and not re.match(r'\s*#', line) and 'refused-ok' not in line and rx.search(line)]
 
 
 CLOCK_PARSE_SCOPE = ('kitlib/_kit/',)   # each area joins once its copies move onto _kit.clock
@@ -1090,15 +1114,16 @@ def clock_parse_hits(path, ls):
 def hidden_window_hits(ext, ls, path=''):
     """HIDDEN-WINDOW: (line no, why) of each start of a program that can put a console window on the desktop (path: kit-relative)."""
     out, text, test = [], '\n'.join(ls), path.replace('\\', '/').startswith(('tests/', 'kitlib/tests/'))
-    for i, line in enumerate(ls):
+    rules = [r for r in HIDDEN_RX.get(ext, []) if ext != '.py' or re.search(r[0], text, re.I)]   # .js: its lookaheads may read past a line
+    for i, line in enumerate(ls if rules else ()):
         if re.match(r"\s*(#|//|@\(\s*')", line) or 'hidden-ok' in line:
             continue
-        for hit, ok, why, *every in HIDDEN_RX.get(ext, []):
+        for hit, ok, why, *every in rules:
             if (every and not every[0] and (test or path.endswith('_kit/proc.py'))) or (ext != '.py' and 'child_process' not in text and 'detached' not in hit):
                 continue
             if re.search(hit, line, re.I) and not (ok and re.search(ok, '\n'.join(ls[max(0, i - 2):i + 4]), re.I)):
                 out.append((i + 1, why))
-    spawn = next((i for i, x in enumerate(ls) if re.search(r'\bsubprocess\.(?:Popen|run|call|check_call|check_output)\(|\bos\.popen\(', x) and not re.match(r'\s*#', x)), None)
+    spawn = next((i for i, x in enumerate(ls) if ('subprocess.' in x or 'os.popen' in x) and re.search(r'\bsubprocess\.(?:Popen|run|call|check_call|check_output)\(|\bos\.popen\(', x) and not re.match(r'\s*#', x)), None)
     if ext == '.py' and not test and spawn is not None and not re.search(r'^\s*(?:from|import)\s+(?:_kit|kitbag\w*|\.)', text, re.M) and not osp.basename(path).startswith('kitbag'):
         out.append((spawn + 1, 'spawns without importing _kit (its hidden default: no window from a console-less parent)'))
     return out
@@ -1420,13 +1445,13 @@ def waste_lint(k, bad, counted):
         for i, line in enumerate(ls):
             if re.match(r'\s*#', line):
                 continue
-            m = re.search(r'\btime\.sleep\((\d+)\)|\bpoll_wait\((\d+)\)', line)
+            m = re.search(r'\btime\.sleep\((\d+)\)|\bpoll_wait\((\d+)\)', line) if 'sleep(' in line or 'poll_wait(' in line else None
             if m and int(m.group(1) or m.group(2)) <= 60:
                 win = '\n'.join(ls[max(0, i - 8):i + 1])
                 if re.search(r'\b(while|for)\b', win) and re.search(rx_call, win) and not re.search(r'poll\.maxSec|backoff|poll-ok|\*\s*2\b|\*\*', win, re.I):
                     bad('POLL-BACKOFF', f'{f}:{i + 1}', 'a fixed short sleep in a loop that calls the host, ssh or re-reads a file: a local file wakes on its change (_kit/os_.py wait_change), '
                         'a remote one backs off (double up to poll.maxSec, reset on a change), or mark the loop "# poll-ok: <why>"')
-            if f.startswith('kitlib/bossy/') and re.search(r'\bos\.walk\(', line) and not re.search(r'walk-ok|dn\[:\]', '\n'.join(ls[i:i + 4])) \
+            if 'os.walk(' in line and f.startswith('kitlib/bossy/') and re.search(r'\bos\.walk\(', line) and not re.search(r'walk-ok|dn\[:\]', '\n'.join(ls[i:i + 4])) \
                     and re.search(r'qa-runs|\bwork\b|\bcache\b|\blanes\b|\baudit\b|kit_path\(|\brt\b', line):
                 bad('DEEP-WALK', f'{f}:{i + 1}', 'an os.walk over the runtime trees with no depth bound: bound it (the qa-runs file helper) or mark the line "# walk-ok: <why>"')
         for ln, what in poll_write_hits(k.texts.get(f, '')):
@@ -1437,7 +1462,7 @@ def waste_lint(k, bad, counted):
         if f.endswith('.py') and not f.startswith('kitlib/tests/'):
             ls = k.texts.get(f, '').splitlines()
             for i, line in enumerate(ls):
-                if re.search(r"""\[['"](leases|holds)['"]\]\[[^\]]+\]\s*=\s*\{""", line) and not re.search(r'new_(?:kit_)?lease|holder', '\n'.join(ls[i:i + 6])):
+                if ('leases' in line or 'holds' in line) and re.search(r"""\[['"](leases|holds)['"]\]\[[^\]]+\]\s*=\s*\{""", line) and not re.search(r'new_(?:kit_)?lease|holder', '\n'.join(ls[i:i + 6])):
                     bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without _kit.leases.new_lease: nothing would free it')
 
 
@@ -1470,10 +1495,11 @@ def paths_lint(k, bad):
     for f in k.files:
         if f in PATH_HELPERS or not f.endswith(('.py', '.js')):
             continue
-        for ln, line in enumerate(k.texts.get(f, '').splitlines(), 1):
+        here = [(rx, what) for rx, what in raw if rx.search(k.texts.get(f, ''))]
+        for ln, line in enumerate(k.texts.get(f, '').splitlines() if here else (), 1):
             if re.match(r'\s*const rp = ', line):
                 continue   # the workflow helper itself
-            for rx, what in raw:
+            for rx, what in here:
                 if rx.search(line):
                     bad('RUNTIME-RAW', f'{f}:{ln}', f'{what}: use paths.kit_path(<name>), workflows rp(<name>) (names in {PATHS_JSON})')
                     break
@@ -1481,7 +1507,7 @@ def paths_lint(k, bad):
     app = re.compile(r'Add-Content|Out-File\b[^|\n]*-Append|AppendAllText|appendFile|\bopen\([^)]*[\'"]a[\'"]|(?<!>)>>(?!>)')
     tgt = re.compile(r'\.jsonl\b|\.log\b|[\w-]-log\b|\bsignals\b', re.I)
     for f in k.files:
-        if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/'):
+        if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/') and app.search(k.texts.get(f, '')):
             for ln, line in enumerate(k.texts.get(f, '').splitlines(), 1):
                 if app.search(line) and tgt.search(line):
                     bad('LOG-DIRECT', f'{f}:{ln}', 'appends a log line by hand: _kit.log / kitlog() (kitbag.py), streams in kit.example.json _paths.log')
@@ -1539,7 +1565,8 @@ def words_lint(k, bad, org_terms):
     for f in tracked(k.dir):
         if not (f.endswith(TEXT_EXT) or f.startswith(('.githooks/', '.github/'))) or not osp.isfile(osp.join(k.dir, f)):
             continue
-        for i, line in enumerate((k.texts.get(f) or read(osp.join(k.dir, f)) or '').split('\n')):
+        text = k.texts.get(f) or read(osp.join(k.dir, f)) or ''
+        for i, line in enumerate(text.split('\n') if retired.search(text) else ()):
             if retired.search(line):
                 bad('RETIRED-WORD', f'{f}:{i + 1}', 'the retired optional-part word: name the file, adapter or feature instead')
     for f in (x for x in k.files if WAIT_WORDS_FILES.match(x)):   # owner 2026-12-22: one background wait verb, never a poll
@@ -1576,6 +1603,8 @@ def lint(k, g=None, org_terms=None):
     registry_lint(k, bad)
     params_lint(k, bad)
     steps_lint(k, bad)
+    if hasattr(k, 'arch_of'):   # cmd_lint: from its own process
+        k.arch = k.__dict__.pop('arch_of')()
     for c, w, m in arch_lint(k):   # the rest print as WARN (cmd_lint)
         if c in ARCH_COUNTED or c == 'ARCH-VOCAB':
             bad(c, w, m)
@@ -1677,12 +1706,70 @@ def lint_cap(rows, every=False, cap=LINT_PER_CODE):
             out.append((c, w, m))
     return out + [('', '', f'  ... {n - cap} more {c}') for c, n in seen.items() if n > cap and not every]
 
+# the parts that need nothing from another part: each a list of lint_hook modules (kitbag_<name>.py) or a function of k
+LINT_PARTS = {'arch': ('arch_lint',), 'settings': ('kitbag_settings', 'nosrc_warns'), 'code': ('kitbag_flow', 'kitbag_tests', 'kitbag_scaffold')}
+
+def lint_step(k, name, flags, rows=None):
+    """The rows of one step; a plugin's hooks work on rows (every problem so far: kitbag_forget.py completes the BUDGET ones)."""
+    if name in ('arch_lint', 'nosrc_warns'):
+        return globals()[name](k)
+    rows = [] if rows is None else rows
+    for hook in [h for h in LINT_HOOKS if h.__module__ == name]:
+        hook(k, rows, flags)
+    return rows
+
+def lint_side(kit, key, a, flags):
+    """{step: a call that gives its rows} of LINT_PARTS, one child process per part (`lint ... --part <name>`): 100 s of one core took each
+    commit two minutes. {} (every step runs here) in a test slot (one worker each), on under 8 cores and with --ratchet (it writes).
+    A child that fails, or read other files than this process (key), gives nothing: its steps run here."""
+    if os.environ.get('KIT_TESTS_SLOTS') or (os.cpu_count() or 1) < 8 or '--ratchet' in flags:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(len(LINT_PARTS) + 1)
+
+    def child(part):
+        code, out, err = run([sys.executable, '-X', 'utf8', osp.abspath(__file__), 'lint', kit, '--part', part, *[x for x in ('--warn', '--no-flow') if x in flags]], timeout=120)   # param-ok: hang bound; the rerun must end inside kit_admin._kitbag's 300 s
+        try:
+            got = json.loads(out) if code == 0 else {}
+        except ValueError:
+            got = {}
+        if got.get('key') != key:   # never silent: the steps still run, one after the other
+            print(f"kitbag lint: part {part} ran in this process: {'it read other files or plugins' if got else f'its own failed ({code}) {(err or out)[-200:]}'}", file=sys.stderr)
+            return {'rows': {}, 'err': ''}
+        return {'rows': got['rows'], 'err': err}
+    jobs, stray = {part: pool.submit(child, part) for part in LINT_PARTS}, pool.submit(root_stray_warns, kit)   # stray: git walks the live clone
+    pool.shutdown(wait=False)
+
+    def rows(part, step):
+        got = jobs[part].result()
+        if got['err'] and step == LINT_PARTS[part][0]:
+            print(got['err'], file=sys.stderr)
+        return [tuple(x) for x in got['rows'][step]] if step in got['rows'] else None
+    return {'root_stray': stray.result, **{step: functools.partial(rows, part, step) for part, steps in LINT_PARTS.items() for step in steps}}
+
 def cmd_lint(a):
     """CLI handler for `kitbag.py lint` supporting --warn, --all, --no-flow, --json, and --org-terms."""
-    flags, rest = parse_opts(a, {'--org-terms', '--json'})
+    was = gc.isenabled()
+    gc.disable()   # every parsed tree stays until the end: each collection walks them all for nothing
+    try:
+        with jsonio.held():
+            return _lint_run(a)
+    finally:
+        if was:
+            gc.enable()
+
+def _lint_run(a):
+    flags, rest = parse_opts(a, {'--org-terms', '--json', '--part'})
+    if flags.get('--part', 'arch') not in LINT_PARTS:
+        print(f"kitbag lint: --part {flags['--part']}: one of {', '.join(LINT_PARTS)} (a child of lint)", file=sys.stderr)
+        return 2
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
     k = load(kit)
     key, stamp = lint_key(k, flags), osp.join(kit_path('cache', create=True, kit=kit), 'lint-clean.json')
+    base = [lint_key(k, {}), [h.__module__ for h in LINT_HOOKS]]   # a child that could not load a plugin has other hooks: not used
+    if '--part' in flags:   # a child of lint_side
+        print(json.dumps({'key': base, 'rows': {step: lint_step(k, step, flags) for step in LINT_PARTS[flags['--part']]}}))
+        return 0
     if '--reuse' in flags and '--no-flow' in flags and lint_reused(stamp, key):
         if '--json' in flags:
             with open(flags['--json'], 'w', encoding='utf-8') as fh:
@@ -1691,17 +1778,27 @@ def cmd_lint(a):
         for c, w, m in ui_check_warns(kit) + desc_near_warns(kit):
             print(f'WARN {c:10} {w}: {m}', file=sys.stderr)
         return 0
-    problems = lint(k, graph(k), org_terms_of(flags['--org-terms']) if '--org-terms' in flags else None)
-    for hook in LINT_HOOKS:   # plugins (kitbag_flow.py: FLOW-* issues)
-        hook(k, problems, flags)
+    terms = org_terms_of(flags['--org-terms']) if '--org-terms' in flags else None
+    side = lint_side(kit, base, a, flags)
+
+    def step(name):
+        got = side[name]() if name in side else None
+        return lint_step(k, name, flags) if got is None else got
+    k.arch_of = functools.partial(step, 'arch_lint')
+    problems = lint(k, graph(k), terms)
+    for mod in dict.fromkeys(h.__module__ for h in LINT_HOOKS):   # plugins (kitbag_flow.py: FLOW-* issues)
+        if (got := side[mod]() if mod in side else None) is None:
+            lint_step(k, mod, flags, problems)
+        else:
+            problems += got
     if not problems:
         with contextlib.suppress(OSError):   # concurrent lints share the cache; a failure leaves the old file
             jsonio.write_atomic(stamp, json.dumps({'key': key, 'at': time.time()}))
     if '--json' in flags:
         with open(flags['--json'], 'w', encoding='utf-8') as fh:
             json.dump([{'code': c, 'where': w, 'problem': m} for c, w, m in problems], fh, indent=1)
-    warns = [] if '--summary' in flags else literal_warns(k, '--ratchet' in flags) + nosrc_warns(k) + getattr(k, 'restates', []) + \
-        [p for p in arch_lint(k) if p[0] not in ARCH_COUNTED | {'ARCH-VOCAB'}] + [p for h in WARN_HOOKS for p in h(k)] + root_stray_warns(kit)   # not counted (WARN; an error later)
+    warns = [] if '--summary' in flags else literal_warns(k, '--ratchet' in flags) + step('nosrc_warns') + getattr(k, 'restates', []) + \
+        [p for p in arch_lint(k) if p[0] not in ARCH_COUNTED | {'ARCH-VOCAB'}] + [p for h in WARN_HOOKS for p in h(k)] + (side['root_stray']() if side else root_stray_warns(kit))   # not counted (WARN; an error later)
     if '--summary' in flags:
         if problems:
             c, w, m = problems[0]
@@ -2004,11 +2101,13 @@ PARITY_JSON = 'kitlib/crafty/parity.json'   # the adapter families (manifest 'ad
 
 def manifest(kit=None):
     """Load parsed `_manifest.json` from kit root (or KIT_DIR)."""
-    try:
-        man = json.loads(read(osp.join(kit or KIT_DIR, PATHS_JSON)) or '{}').get('_manifest') or {}
-        return {**man, 'adapters': (json.loads(read(osp.join(kit or KIT_DIR, PARITY_JSON)) or '{}').get('adapters') or {})} if man else man
-    except ValueError:
-        return {}
+    def make():
+        try:
+            man = json.loads(read(osp.join(kit or KIT_DIR, PATHS_JSON)) or '{}').get('_manifest') or {}
+            return {**man, 'adapters': (json.loads(read(osp.join(kit or KIT_DIR, PARITY_JSON)) or '{}').get('adapters') or {})} if man else man
+        except ValueError:
+            return {}
+    return jsonio.once(('manifest', kit or KIT_DIR), make)
 
 # ---- runOn: the run units of models.runOn (cloud | local each): <agent> and <agent>@<kind | role> (coordinator spawns) from
 # _manifest.agents, <agentType>:<step label> (workflow steps) from _manifest.workflows.<w>.units { <Phase>: "unit ..." };
@@ -2380,7 +2479,7 @@ def leaves_lint(k, reg, steps, bad):
     for leaf, why in fixed.items():
         if not leaf.startswith('_') and not str(why or '').strip():
             bad('STEP-LEAF', STEPS_JSON, f'_fixed {leaf}: say why it is never switched')
-    cp = next((n.value for n in ast.parse(k.texts.get('kitlib/crafty/lib/checkpoint.py') or '').body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'STEPS'), None)
+    cp = next((n.value for n in py_tree(k.texts.get('kitlib/crafty/lib/checkpoint.py') or '').body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'STEPS'), None)
     for st in (ast.literal_eval(cp)[:-1] if cp else []):   # each dev-flow stage (checkpoint.py STEPS, without done): a leaf of its own or a _fixed why
         own = [x for x, e in steps.items() if e.get('stage') == st and e.get('class') != 'c' and len(e.get('modes') or []) > 1]
         if not own and f'dev.{st}' not in fixed:
@@ -2460,11 +2559,11 @@ def literal_sites(k):
                 hits[f].add(i)
         if f.endswith('.py'):
             try:
-                tree = ast.parse(t)
+                tree = py_tree(t)
             except SyntaxError:
                 continue
             num = lambda n: isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool) and abs(n.value) > 1
-            for n in ast.walk(tree):
+            for n in py_nodes(tree):
                 if isinstance(n, ast.Call):
                     fn = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, 'id', '')
                     if (any(num(kw.value) and re.match(r'(timeout|stale|seconds|minutes|hours|days)$', kw.arg or '') for kw in n.keywords) or (fn in ('sleep', 'timedelta') and any(map(num, n.args)))) \
@@ -2529,14 +2628,17 @@ def obs_var_sites(texts):
 
 def param_unmeasured(k=None, texts=None):
     """Return learned registry keys with no observed param_obs telemetry call site (collecting state)."""
-    keys, fams = set(), set()
     py = {f: t or '' for f, t in (texts if texts is not None else k.texts).items() if f.endswith('.py') and not f.startswith('kitlib/tests/')}
+    return jsonio.once(('unmeasured', k.dir if k else KIT_DIR, frozenset(py.items())), lambda: _unmeasured(py, k.dir if k else KIT_DIR))
+
+def _unmeasured(py, kit):
+    keys, fams = set(), set()
     for t in py.values():
         for m in OBS_SITE.finditer(t):
             (fams if m.group(2) in '${' else keys).add(m.group(1))
     wk, wf = obs_var_sites(py)
     keys, fams = keys | wk, fams | wf
-    params = (load_json(osp.join(k.dir if k else KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
+    params = (load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}
     return sorted(x for x, s in params.items() if param_spec(s)['how'] != 'config' and x not in keys and not any(x.startswith(p) for p in fams))
 
 
@@ -2581,6 +2683,8 @@ def word_rx(words):
 
 def code_line(line, cm):
     """The line without its trailing comment (a comment marker inside quotes is data)."""
+    if cm not in line:
+        return line
     q = None
     for i, ch in enumerate(line):
         if q:
@@ -2611,16 +2715,17 @@ def wait_words_hits(text):
 
 def poll_write_hits(text):
     """[(line, 'call/call')] of timer loops (while, for-range) that sleep and call a whole-file state write, minus `write-ok: <why>` loops."""
-    import ast
+    if 'sleep' not in text:
+        return []
     try:
-        tree, ls = ast.parse(text), text.splitlines()
+        tree, ls = py_tree(text), text.splitlines()
     except (SyntaxError, ValueError):
         return []
     out = []
-    for node in ast.walk(tree):
+    for node in py_nodes(tree):
         if not (isinstance(node, ast.While) or isinstance(node, ast.For) and isinstance(node.iter, ast.Call) and getattr(node.iter.func, 'id', '') == 'range'):
             continue
-        calls = [c for c in ast.walk(node) if isinstance(c, ast.Call)]
+        calls = [c for c in py_nodes(node) if isinstance(c, ast.Call)]
         hit = sorted({getattr(c.func, 'attr', getattr(c.func, 'id', '')) for c in calls} & STATE_WRITES)
         if hit and any(getattr(c.func, 'attr', '') == 'sleep' for c in calls) and not re.search(r'write-ok:\s*\S', ls[node.lineno - 1]):
             out.append((node.lineno, '/'.join(hit)))
@@ -2724,6 +2829,7 @@ def arch_lint(k):
     code = [f for f in base if f.endswith(CODE_EXT)]
     core = [f for f in code if '/adapters/' not in f and not named(f)]
     lines = {f: arch_lines(f, k.texts.get(f) or read(osp.join(k.dir, f))) for f in code}
+    plain = {f: '\n'.join(c for _, c, _ in ls) for f, ls in lines.items()}
     selftest = re.compile(r"^\s*@\(\s*'")   # guard self-test rows hold command text as data
     # ARCH-DEFAULT: a config key's default literal names a vendor, stack, status, env or org marker
     drx = [rx_of[n] for n, x in fams.items() if x.get('default') and rx_of[n]]
@@ -2760,8 +2866,9 @@ def arch_lint(k):
     # ARCH-VENDOR-API: vendor CLI / REST calls belong in adapters/ or vendor-named files
     vrx = [re.compile(p, re.I) for p in voc.get('vendorApi') or []]
     for f in core:
-        for n, c, _ in lines[f]:
-            if not selftest.match(c) and (h := next((m for r in vrx if (m := r.search(c))), None)):
+        rxs = live_rx(vrx, plain[f])
+        for n, c, _ in lines[f] if rxs else ():
+            if not selftest.match(c) and (h := next((m for r in rxs if (m := r.search(c))), None)):
                 call = h.group(0).strip(' \t;|({=&\'"')[:40]
                 probs.append(('ARCH-VENDOR-API', f'{f}:{n}', f'vendor call "{call}": move it to an adapter verb '
                               '(kitlib/<skill>/adapters/<vendor>.py) and call the verb'))
@@ -2772,7 +2879,8 @@ def arch_lint(k):
     tcode = [f for f in k.files if re.match(r'kitlib/tests/.*\.py$', f)]
     for f in [f for f in code + tcode if not re.search(r'(?i)windows|win32|schtasks', osp.basename(f))]:   # arch-ok: platform-named files
         ls, rxs = (lines[f], prx) if f in lines else (arch_lines(f, k.texts.get(f) or read(osp.join(k.dir, f))), trx)
-        for i, (n, c, _) in enumerate(ls):
+        rxs = live_rx(rxs, plain[f] if f in plain else '\n'.join(c for _, c, _ in ls))
+        for i, (n, c, _) in enumerate(ls if rxs else ()):
             if selftest.match(c) or not (h := next((m for r in rxs if (m := r.search(c))), None)) or grd.search(c):
                 continue
             if not arch_guarded(f, ls, i, grd):
@@ -2782,8 +2890,9 @@ def arch_lint(k):
     trx, pyt = [re.compile(p) for p in voc.get('osTemp') or []], re.compile(r'\btempfile\.\w+|\bgettempdir\(|\bfrom\s+tempfile\s+import\b')
     for f in code:
         kb = osp.basename(f).startswith('kitbag') or re.search(r'^\s*(?:from kitbag import|import kitbag)', k.texts.get(f) or read(osp.join(k.dir, f)), re.M)
-        for n, c, _ in lines[f]:
-            h = None if selftest.match(c) else next((m for r in trx if (m := r.search(c))), None) or (pyt.search(c) if f.endswith('.py') and not kb else None)
+        rxs, py = live_rx(trx, plain[f]), f.endswith('.py') and not kb and pyt.search(plain[f])
+        for n, c, _ in lines[f] if rxs or py else ():
+            h = None if selftest.match(c) else next((m for r in rxs if (m := r.search(c))), None) or (pyt.search(c) if f.endswith('.py') and not kb else None)
             if h:
                 probs.append(('ARCH-TEMP', f'{f}:{n}', f'OS temp "{h.group(0)[:30]}": _kit.paths tmp helpers, kitPath(\'tmp\') (node) '
                               'or import kitbag; an external tool\'s own temp: `arch-ok: <why>`'))
@@ -2845,12 +2954,13 @@ def dead_keys(k):
                 keys.setdefault(x)
     readers = '\n'.join(k.texts.get(f) or read(osp.join(k.dir, f)) for f in k.files
                         if (f.endswith(CODE_EXT) or f.startswith('.githooks/')) and not f.startswith('kitlib/tests/'))
+    named = set(re.findall(r'[.$]([A-Za-z_]\w*)', readers)) | set(re.findall(r'''['"`]([A-Za-z_]\w*)(?=['"`.])''', readers))   # one pass; the regex below: only what it missed
     probs = []
     for key in keys:
         leaf = key.rsplit('.', 1)[-1]
         if not re.match(r'^[A-Za-z_]\w*$', leaf):
             continue   # a data name in a map (model id, host), not a config key
-        if not re.search(r"""['"`](?:""" + re.escape(key) + '|' + re.escape(leaf) + r""")['"`.]|[.$]""" + re.escape(leaf) + r'\b', readers):
+        if leaf not in named and not re.search(r"""['"`](?:""" + re.escape(key) + '|' + re.escape(leaf) + r""")['"`.]|[.$]""" + re.escape(leaf) + r'\b', readers):
             probs.append(('ARCH-DEAD-KEY', PATHS_JSON, f'"{key}" is documented but no script reads it: drop it (and its README row) or read it'))
     return probs
 
@@ -3333,7 +3443,7 @@ def cmd_state(a):
 # ---- main: argument checks, command dispatch
 # per command: switches, value flags, kit dir positional? (`lint --help` once became a kit dir)
 PROSE_VALUED = {'--kind', '--fit', '--code', '--target'}   # prose's value flags: also its forget hint (kitbag_forget.py)
-ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json'}, True),
+ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json', '--part'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, PROSE_VALUED, False),
   'budget': ({'--modes', '--all'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix', '--show'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json', '--all'}, {'--n'}, False)}

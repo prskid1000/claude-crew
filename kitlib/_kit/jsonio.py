@@ -1,11 +1,35 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-258 io · L261-306 state · L309-395 tracking
+Sections: L10-31 once · L34-282 io · L285-330 state · L333-419 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
 
 from .locks import locked
 from .paths import kit_stamp, task_file
+
+# ---- once: one command that only reads (kitbag.py lint) reads each thing once
+_HELD = None   # {key: value} while a held() block runs
+
+
+@contextlib.contextmanager
+def held():
+    """In this block once() makes each value one time; its callers share it and never change it. Nothing is kept after the block."""
+    global _HELD
+    was, _HELD = _HELD, {} if _HELD is None else _HELD
+    try:
+        yield
+    finally:
+        _HELD = was
+
+
+def once(key, make):
+    """make(), run once per held() block and key; outside a block: each time."""
+    if _HELD is None:
+        return make()
+    if key not in _HELD:
+        _HELD[key] = make()
+    return _HELD[key]
+
 
 # ---- io: text, JSON, JSON lines, atomic writes
 

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-175 model · L178-442 select · L445-700 hook · L703-1030 write · L1033-1164 tidy · L1167-1178 moved"""
+Sections: L16-181 model · L184-448 select · L451-706 hook · L709-1036 write · L1039-1170 tidy · L1173-1184 moved"""
 import hashlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -115,6 +115,10 @@ def render(n):
 
 def load_all(kit=None):
     """Every note with its level, path and pending flag; a pending kit note already tracked is listed once (the tracked file)."""
+    return list(jsonio.once(('notes', kit or paths.KIT_DIR), lambda: _load_all(kit)))
+
+
+def _load_all(kit):
     out = []
     for lv, dirs in roots(kit).items():
         seen = set()
@@ -155,10 +159,12 @@ def losers(top):
 
 def live_notes(kit=None, ws=''):
     """The notes that load in folder <ws> (default: the kit's workspace): the winner per id among them, minus the losers of open contradictions."""
-    home = kit_ws(kit)
-    top = winners([n for n in load_all(kit) if ws_ok(n, ws_norm(ws) or home, home)])[0]   # another folder's note never hides this one's
-    out = losers(top)
-    return [n for n in top if n['id'] not in out]
+    def make():
+        home = kit_ws(kit)
+        top = winners([n for n in load_all(kit) if ws_ok(n, ws_norm(ws) or home, home)])[0]   # another folder's note never hides this one's
+        out = losers(top)
+        return [n for n in top if n['id'] not in out]
+    return list(jsonio.once(('live_notes', kit or paths.KIT_DIR, ws), make))
 
 
 def use_file(kit=None):
@@ -166,7 +172,7 @@ def use_file(kit=None):
 
 
 def use(kit=None):
-    u = jsonio.read_json(use_file(kit), {})
+    u = jsonio.once(('notes_use', kit or paths.KIT_DIR), lambda: jsonio.read_json(use_file(kit), {}))
     return u if isinstance(u, dict) else {}
 
 

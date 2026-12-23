@@ -37,7 +37,7 @@ def sec_ends(lines, starts):
 def sec_defs_py(lines):
     """[(start, end, name)] of a script's top-level def / class (ast: from its first decorator to its last line)."""
     try:
-        tree = ast.parse('\n'.join(lines))
+        tree = py_tree('\n'.join(lines))
     except (SyntaxError, ValueError):
         return []
     return [(min([d.lineno for d in x.decorator_list] + [x.lineno]), x.end_lineno, x.name) for x in tree.body

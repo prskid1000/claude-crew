@@ -849,9 +849,9 @@ FN_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 def real_uses(fn, fixtures, calls):
     """fn takes one of fixtures or calls one of calls (a call by its dotted name; a name fn binds itself is its own fake)."""
-    own = {m.name for m in ast.walk(fn) if isinstance(m, FN_DEFS) and m is not fn} | \
-        {t.id for m in ast.walk(fn) if isinstance(m, ast.Assign) for t in m.targets if isinstance(t, ast.Name)}
-    return bool({a.arg for a in fn.args.args} & fixtures or any(isinstance(c, ast.Call) and ast.unparse(c.func) in calls - own for c in ast.walk(fn)))
+    own = {m.name for m in py_nodes(fn) if isinstance(m, FN_DEFS) and m is not fn} | \
+        {t.id for m in py_nodes(fn) if isinstance(m, ast.Assign) for t in m.targets if isinstance(t, ast.Name)}
+    return bool({a.arg for a in fn.args.args} & fixtures or any(isinstance(c, ast.Call) and ast.unparse(c.func) in calls - own for c in py_nodes(fn)))
 
 def unmarked_real_tests(src, wide=False, fixtures=(), helpers=()):
     """{test name: line}: tests (module level, Test* class methods, async too) taking run / git_kit / mysqld or calling entry(),
@@ -859,7 +859,7 @@ def unmarked_real_tests(src, wide=False, fixtures=(), helpers=()):
     proc.git calls, one level of the module's fixtures or helpers doing any of these, fixtures (conftest's that do) and helpers
     (helpers.py's that do, when this module imports them)."""
     try:
-        tree = ast.parse(src)
+        tree = py_tree(src)
     except SyntaxError:
         return {}
     real = lambda nodes: any('mark.real' in ast.unparse(n) for n in nodes)
@@ -867,11 +867,11 @@ def unmarked_real_tests(src, wide=False, fixtures=(), helpers=()):
         return {}
     fix, calls = (REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS) if wide else (REAL_FIXTURES, {'entry'})
     if wide:   # one level: a module fixture or helper that spawns makes its users real; an import alias spawns as its target
-        alias = {a.asname: a.name for m in ast.walk(tree) if isinstance(m, ast.Import) for a in m.names if a.asname}
-        alias |= {a.asname or a.name: f'{m.module}.{a.name}' for m in ast.walk(tree) if isinstance(m, ast.ImportFrom) and m.module in ('subprocess', 'os') for a in m.names}
+        alias = {a.asname: a.name for m in py_nodes(tree) if isinstance(m, ast.Import) for a in m.names if a.asname}
+        alias |= {a.asname or a.name: f'{m.module}.{a.name}' for m in py_nodes(tree) if isinstance(m, ast.ImportFrom) and m.module in ('subprocess', 'os') for a in m.names}
         calls = calls | {f'{k}.{c.split(".", 1)[1]}' for k, v in alias.items() for c in calls if c.startswith(v + '.')} | {k for k, v in alias.items() if v in calls}
         names = {n.name for n in tree.body if isinstance(n, FN_DEFS) and not n.name.startswith('test_') and real_uses(n, fix, calls)}
-        used = {a.asname or a.name for m in ast.walk(tree) if isinstance(m, ast.ImportFrom) and m.module == 'helpers' for a in m.names if a.name in helpers}
+        used = {a.asname or a.name for m in py_nodes(tree) if isinstance(m, ast.ImportFrom) and m.module == 'helpers' for a in m.names if a.name in helpers}
         fix, calls = fix | names | set(fixtures), calls | names | used
     tests = [(n, []) for n in tree.body if isinstance(n, FN_DEFS)]
     tests += [(m, c.decorator_list) for c in tree.body if isinstance(c, ast.ClassDef) and c.name.startswith('Test') for m in c.body if isinstance(m, FN_DEFS)]
@@ -880,11 +880,11 @@ def unmarked_real_tests(src, wide=False, fixtures=(), helpers=()):
 def bad_smokes(src):
     """{test name: line}: a @pytest.mark.smoke test that is async, inside a class or not also @pytest.mark.real."""
     try:
-        tree = ast.parse(src)
+        tree = py_tree(src)
     except SyntaxError:
         return {}
     has = lambda n, m: any(f'mark.{m}' in ast.unparse(d) for d in n.decorator_list)   # noqa: E731
-    return {n.name: n.lineno for n in ast.walk(tree) if isinstance(n, FN_DEFS) and n.name.startswith('test_') and has(n, 'smoke')
+    return {n.name: n.lineno for n in py_nodes(tree) if isinstance(n, FN_DEFS) and n.name.startswith('test_') and has(n, 'smoke')
             and (isinstance(n, ast.AsyncFunctionDef) or n not in tree.body or not has(n, 'real'))}
 
 # ---- lint TEST-BUGNAME (owner 2026-12-09): kit tests cover features and their cases, never one test per bug (kit-admin.md "Hard rules")
@@ -896,7 +896,7 @@ def bug_named_tests(src):
     """{test name: line}: module-level tests named for one bug (regression / issue / ticket words, ids, dates) or whose docstring
     opens with an incident date or run id ('2026-12-08: ...', 'faults 2026-12-08: ...'); an 'owner <date>' spec citation is fine."""
     try:
-        tree = ast.parse(src)
+        tree = py_tree(src)
     except SyntaxError:
         return {}
     return {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
@@ -934,10 +934,10 @@ def prefix_problems(files, texts, runner_text=''):
                 out.append(('NAME-TESTPREFIX', f, f'{name}: tests mirror kitlib: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py for kitlib/<pkg>/../<module>.py '
                                                   f'or skills/<pkg>/scripts/<module>.py (core: kitlib/_kit, runner: kitlib/tests; conftest.py header)'))
         try:
-            tree = ast.parse(texts.get(f) or '')
+            tree = py_tree(texts.get(f) or '')
         except SyntaxError:
             continue
-        for n in ast.walk(tree):
+        for n in py_nodes(tree):
             if isinstance(n, ast.FunctionDef) and n.name.startswith('test_') and n.col_offset == 0:
                 if not is_test:
                     out.append(('NAME-TESTPREFIX', f'{f}:{n.lineno}', f'{n.name}: test_* names only tests; rename this helper or fixture'))
@@ -953,7 +953,7 @@ def lint_hook(k, problems, flags):
     outer = {}   # conftest: fixtures (taken as args); helpers.py: functions (called once imported)
     for f in ('kitlib/tests/conftest.py', 'kitlib/tests/helpers.py'):
         with contextlib.suppress(SyntaxError):
-            outer[f] = {n.name for n in ast.parse(k.texts.get(f) or '').body if isinstance(n, FN_DEFS)
+            outer[f] = {n.name for n in py_tree(k.texts.get(f) or '').body if isinstance(n, FN_DEFS)
                         and real_uses(n, REAL_FIXTURES | WIDE_FIXTURES, {'entry'} | WIDE_CALLS)}
     for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
         src = k.texts.get(f) or ''
