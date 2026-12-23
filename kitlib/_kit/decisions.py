@@ -79,9 +79,9 @@ def records(d=None):
     import os
     import os.path as osp
     from .jsonio import read_json
-    from .paths import kit_path
+    from .paths import file_ticks, kit_path
     d = d or kit_path('decisions')
-    fs = sorted((osp.join(d, f) for f in os.listdir(d) if f.endswith('.json')), key=osp.getmtime) if osp.isdir(d) else []
+    fs = sorted((osp.join(d, f) for f in os.listdir(d) if f.endswith('.json')), key=lambda f: file_ticks(f) or 0) if osp.isdir(d) else []   # removed since the listing: 0
     return [o for o in (read_json(f) for f in fs) if isinstance(o, dict)]
 
 

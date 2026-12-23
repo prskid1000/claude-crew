@@ -71,6 +71,15 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
             assert r.status == 403 and r.read()
         import os
         assert sv._alive({'port': srv.server_port, 'pid': os.getpid()}, 5) and not sv._alive({'port': srv.server_port, 'pid': -1})   # one /health check (supervise dash_up)
+        import socket
+        other = socket.socket()
+        other.bind(('127.0.0.1', 0))
+        other.listen(1)
+        threading.Thread(target=lambda: other.accept()[0].sendall(b'SSH-2.0-x\r\n'), daemon=True).start()
+        try:
+            assert not sv._alive({'port': other.getsockname()[1], 'pid': os.getpid()}, 5)   # a non-HTTP program on the port: down, no crash
+        finally:
+            other.close()
         c.request('GET', '/events')
         r = c.getresponse()
         assert r.status == 200 and r.getheader('Content-Type') == 'text/event-stream'

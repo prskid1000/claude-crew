@@ -259,7 +259,7 @@ def server_alive(st, timeout=1.0):
             return r.status == 200 and json.loads(r.read()).get('pid') == st.get('pid')
         finally:
             c.close()
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException):   # a non-HTTP program on the port
         return False
 
 
