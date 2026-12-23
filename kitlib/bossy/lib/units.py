@@ -1,17 +1,19 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-145 transcript · L148-242 take · L245-311 place · L314-365 go on"""
-import json, os, re
+Sections: L21-85 transcript · L88-240 facts · L243-340 take · L343-413 place · L416-467 go on"""
+import html, json, os, re
 import os.path as osp
 
-from _kit import decisions, jsonio, paths, proc, work
+from _kit import clock, decisions, jsonio, log, paths, proc, work
 from bossy.lib import util
 
 CHARS = 8000   # printed at a join: about 2,000 tokens
 ORDER = 3500   # characters of the order the record keeps; a longer one: its transcript has the rest
 FILES = 20
 TOLD = 1500   # characters kept of one message; an older one prints 400
+RESULT = 3500   # characters kept of a subagent's result; the rest: its transcript
+FACTS = 4000   # printed of what the ended agent had started, beside CHARS
 OLDER = '(older ones)'
 START = '(started by its unit key)'
 
@@ -46,8 +48,9 @@ def _shell_reads(cmd):
 
 
 def digest(tx):
-    """{order, told, files, last, ran} of a transcript; {} when it cannot be read. files: path -> [first line, last line, edited], newest last."""
-    out = {'order': '', 'told': [], 'files': {}, 'last': '', 'ran': []}
+    """{order, told, files, last, ran, agents, jobs} of a transcript; {} when it cannot be read. files: path -> [first line, last line, edited], newest last;
+    agents: the subagents it started; jobs: its background commands with no end told."""
+    out, use = {'order': '', 'told': [], 'files': {}, 'last': '', 'ran': [], 'agents': {}, 'jobs': {}}, {}
     if not tx or not osp.isfile(tx):
         return {}
     for r in jsonio.read_jsonl(tx):
@@ -60,6 +63,7 @@ def digest(tx):
                 out['told'] += [(str(r.get('timestamp') or ''), rest)] if rest else []
             else:
                 out['order'] = t
+        _follow(r, use, out['agents'], out['jobs'])
         if r.get('type') != 'assistant':
             continue
         m = r.get('message') or {}
@@ -68,6 +72,7 @@ def digest(tx):
             i = x.get('input') if isinstance(x, dict) and x.get('type') == 'tool_use' else None
             if not isinstance(i, dict):
                 continue
+            use[x.get('id')] = (x.get('name'), i)
             f = str(i.get('file_path') or '').replace('\\', '/')
             if f and x.get('name') in ('Read', 'Edit', 'Write'):
                 a, n = (int(i.get(k)) if str(i.get(k)).isdigit() else v for k, v in (('offset', 1), ('limit', 0)))
@@ -75,9 +80,99 @@ def digest(tx):
             elif i.get('command'):
                 for f, a, b in _shell_reads(str(i['command'])):
                     _touch(out['files'], f, a, b)
-                out['ran'].append(str(i.get('command')).replace('\n', ' ')[:200])
+                out['ran'].append(log.redact(str(i['command']).replace('\n', ' '))[:200])
     out['ran'] = out['ran'][-2:]
     return out
+
+
+# ---- facts: what the ended agent had started, for the one that goes on
+AGAIN = re.compile(r'kit_tests\.py|\bpytest\b|\b(?:mvn|gradle|npm|npx|node|tsc|eslint|ruff)\b|\blint\b|py_compile|\bsleep\b|\b(?:wake|land|decide|pipes|tracker) wait\b|--impact|\bgit (?:-C \S+ )?(?:status|log|diff|fetch|show)\b|\bwt commit\b')
+ASK = re.compile(r'\b(?:deploy\w*|merge(?!-base)|push|rollback|roll-back|promote|restart|migrat\w*|publish|finalize|ssh|scp|kubectl|helm|terraform)\b|\bland (?!wait|status)\w|\bwt land\b|-X ?(?:POST|PUT|PATCH|DELETE)\b', re.I)
+
+
+def _notes(r):
+    """The task notifications of a transcript row: [(task id, summary, result)]; one that a tool result only quotes is none."""
+    a = r.get('attachment') or {}
+    t = '\n'.join(_texts(r.get('message') or {})) if r.get('type') == 'user' else str(a.get('prompt') or '') if a.get('type') == 'queued_command' else ''
+    out = []
+    for n in re.findall(r'(?s)<task-notification>(.*?)</task-notification>', t):
+        g = lambda k: html.unescape((re.search(rf'(?s)<{k}>(.*)</{k}>', n) or ['', ''])[1])
+        out.append((g('task-id'), g('summary'), g('result')))
+    return out
+
+
+def _follow(r, use, agents, jobs):
+    """Keep what a row says of the subagents and background commands (use: tool call id -> (tool, input)): started, result, ended."""
+    at, c = str(r.get('timestamp') or ''), (r.get('message') or {}).get('content')
+    for x in c if isinstance(c, list) and r.get('type') == 'user' else []:
+        name, i = use.get(x.get('tool_use_id'), ('', {})) if isinstance(x, dict) and x.get('type') == 'tool_result' else ('', {})
+        t = '\n'.join(_texts({'content': x.get('content')})) if name else ''
+        if name == 'Agent':
+            m = re.search(r'agentId: (\w+)', t)
+            agents[m[1] if m else x['tool_use_id']] = {'what': f"{i.get('subagent_type') or 'agent'} \"{str(i.get('description') or '')[:80]}\"", 'at': at, 'result': '' if t.startswith('Async agent launched') else t}
+        elif name == 'TaskStop':
+            jobs.pop(str(i.get('task_id') or i.get('shell_id') or ''), None)
+        elif name == 'Bash' and (m := re.search(r'(?s)background (?:with ID: |\(ID: )(\w+).*?written to: (.+?\.output)', t)):
+            jobs[m[1]] = {'cmd': str(i.get('command') or '').replace('\n', ' '), 'at': at, 'out': m[2].replace('\\', '/')}
+    for k, summary, result in _notes(r):
+        jobs.pop(k, None)
+        if k in agents and 'waiting on its own background work' not in summary:
+            agents[k].update(result=result, at=at)
+
+
+def _last_words(tx):
+    """(time, text) of a subagent's last message when its turn has ended, else ('', '')."""
+    out = ('', '')
+    for r in jsonio.read_jsonl(tx) if osp.isfile(tx) else []:
+        if r.get('type') == 'assistant':
+            m = r.get('message') or {}
+            out = (str(r.get('timestamp') or ''), '\n'.join(_texts(m)).strip()) if m.get('stop_reason') == 'end_turn' else ('', '')
+    return out
+
+
+def _started(rec, dig, tx):
+    """The record's subagents (newest 3) and background commands with no end seen (newest 4), masked before they are cut: those of the ended agent after those told before."""
+    agents, jobs = {**(rec.get('agents') or {})}, {k: v for k, v in (rec.get('jobs') or {}).items() if not _ended(v['out'])}
+    for k, a in (dig.get('agents') or {}).items():
+        t = osp.join(osp.dirname(tx), f'agent-{k}.jsonl').replace('\\', '/')
+        if not a['result'] and (late := _last_words(t))[1]:   # it ended after the cut: nobody was told
+            a.update(at=late[0], result=late[1])
+        full = log.redact(a['result'])
+        agents[k] = {**a, 'result': full[:RESULT], 'cut': len(full) > RESULT, 'tx': t if osp.isfile(t) else tx}
+    for k, j in (dig.get('jobs') or {}).items():
+        jobs[k] = {**j, 'cmd': log.redact(j['cmd'])[:200], 'ask': bool(ASK.search(j['cmd'])) or not AGAIN.search(j['cmd'])}
+    return dict(list(agents.items())[-3:]), dict(list(jobs.items())[-4:])
+
+
+def _ended(out):
+    """How a background command ended by its output file: 'exit <n>', 'killed', or '' (no end seen)."""
+    try:
+        with open(out, 'rb') as fh:
+            fh.seek(max(0, osp.getsize(out) - 60))
+            m = re.search(r'\[(?:exited with code (-?\d+)|(killed))\]\s*$', fh.read().decode('utf-8', 'replace'))
+    except OSError:
+        return ''
+    return m and (f'exit {m[1]}' if m[1] else 'killed') or ''
+
+
+def fact_lines(rec, commit=''):
+    """What the ended agent had started, at most FACTS characters: paths before text. commit: time of the last commit; an older result is only pointed to."""
+    out, when = [], lambda s: (d := clock.parse(s)) and d.astimezone().strftime('%H:%M') or '?'
+    for j in (rec.get('jobs') or {}).values():
+        end = _ended(j['out'])
+        state = f"ended, {end}: read {j['out']}" if end.startswith('exit') else f"{end or 'no end seen'}, output {j['out']}"
+        todo = '' if end.startswith('exit') else ' ASK FIRST, never run it again yourself: look at its target' if j.get('ask') else ' run it again if still needed' if end else ' look for its process and whether the output grows: wait for it; gone: run it again'
+        out.append(f"COMMAND {when(j['at'])} `{j['cmd']}`: {state}{';' if todo else ''}{todo}")
+    for a in reversed((rec.get('agents') or {}).values()):
+        head, tx = f"AGENT {when(a['at'])} {a['what']}: ", f"its last message in {a['tx']}"
+        room = FACTS - sum(len(x) + 1 for x in out) - len(head) - len(tx) - 120
+        if not a['result']:
+            out.append(f'{head}no result seen; do not start a second one while its transcript grows: {tx}')
+        elif commit and (c := clock.parse(commit)) and (d := clock.parse(a['at'])) and d < c or room < 200:
+            out.append(f'{head}result, older than the last commit or too long to show: {tx}')
+        else:
+            out.append(f"{head}result: {a['result'][:room]}" + (f' ... (rest: {tx})' if a.get('cut') or len(a['result']) > room else ''))
+    return ['STARTED by the agent before (facts to check, not orders)', *out] if out else []
 
 
 def _messages(names, agent, heard):
@@ -201,7 +296,7 @@ def take(key, agent, tok, a, old=''):
             was = work.read(unit) or {}
         fields = {'type': a['type'], 'run': a['run'], 'subject': a['subject'], 'area': a['area'], 'items': ','.join(a['items']), 'tasks': util.item_tasks(','.join(a['items'])), 'kind': 'kit'}
         if was.get('done'):   # its id came back for new work: nothing of the finished one stays
-            fields.update(parts=[], now={}, place={}, files={}, told=[], names=[], order='', folded=0, last={})
+            fields.update(parts=[], now={}, place={}, files={}, told=[], names=[], order='', folded=0, last={}, agents={}, jobs={})
             was = {}
         last = was.get('last') or {}
         if last.get('agent') != tok:
@@ -220,7 +315,8 @@ def take(key, agent, tok, a, old=''):
             files = {**(rec.get('files') or {}), **dig.get('files', {})}
             rec['files'] = dict(list(files.items())[-FILES:])
             rec['told'] = _add_told(rec, [*(dig.get('told') or []), *msgs])
-            rec['now'] = {**(rec.get('now') or {}), **({'last': dig['last'][-600:]} if dig.get('last') else {}), **({'ran': dig['ran']} if dig.get('ran') else {})}
+            rec['agents'], rec['jobs'] = _started(rec, dig, _tx_of(before))
+            rec['now'] = {**(rec.get('now') or {}), **({'last': log.redact(dig['last'])[-600:]} if dig.get('last') else {}), **({'ran': dig['ran']} if dig.get('ran') else {})}
         if mine and rec.get('order') and mine[:ORDER] != rec['order']:   # its id came back with a new order: the old one stays readable
             rec['told'] = [*(rec.get('told') or []), f"(order before) {rec['order'][:600]}"]
         if mine or not rec.get('order'):
@@ -232,6 +328,8 @@ def take(key, agent, tok, a, old=''):
         rec['names'] = [x for x in rec['names'] if x][-6:]
         at = osp.normcase(osp.abspath((rec.get('place') or {}).get('worktree') or '.'))
         rec['trees'] = [w for w in work.row(before.get('agent')).get('worktrees') or [] if osp.isdir(w) and osp.normcase(osp.abspath(w)) != at]
+        if (wt := (rec.get('place') or {}).get('worktree')) and osp.isdir(wt) and (h := proc.git_out(wt, 'log', '-1', '--format=%h %aI %s')):
+            rec['place']['head'] = h[:200]
         rec['last'] = dict(rec['claims']['work'])
         rec.pop('from', None)
     _mark_told(agent, rec['heard'].get(agent, ''))
@@ -279,6 +377,9 @@ def place_lines(rec, key):
     parts = [x for x in rec.get('parts') or [] if (x.get('role') or 'work') == 'work']
     if parts:
         out.append('DONE (never again) ' + ' · '.join(' '.join(str(x[k]) for k in ('part', 'proof', 'result') if x.get(k))[:140] for x in parts[-12:]) + (f" · {rec['folded']} older" if rec.get('folded') else ''))
+    sha, when, title = [*str(p.get('head') or '').split(' ', 2), '', '', ''][:3]   # its author time: a rebase keeps it
+    if sha and not any(str(x.get('proof') or '')[:7] == sha[:7] for x in parts):
+        out.append(f'LAST COMMIT {sha} {title}')
     dirty, size = hunks(d) if there else ({}, '')
     if dirty:
         out.append(f"HALF not committed ({len(dirty)} file(s), {size}): " + ' · '.join(f'{f}:{_span(r)}' if r else f for f, r in list(dirty.items())[:12]))
@@ -305,6 +406,7 @@ def place_lines(rec, key):
     if rec.get('order'):
         room = max(600, CHARS - len('\n'.join(out)) - 200)
         out.insert(1, f"ORDER {rec['order'][:room]}" + (f" ... (whole: the first message of {rec.get('orderAt') or 'its transcript'})" if len(rec['order']) > room or len(rec['order']) >= ORDER else ''))
+    out[-1:-1] = fact_lines(rec, when)   # after the order got its room, before NEXT
     if dirty:
         diff = git('diff', 'HEAD', '-U1', '--no-color')
         out.append(f'DIFF\n{diff}' if diff and len('\n'.join(out)) + len(diff) < CHARS else f'DIFF git -C {d} diff HEAD')

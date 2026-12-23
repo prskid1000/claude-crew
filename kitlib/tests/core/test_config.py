@@ -213,6 +213,7 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     assert rows and rows[-1]['agent'] == 'a1' and rows[-1]['verb'] == 'dir' and rows[-1]['token'] == '[redacted]'
     kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
     assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]
+    assert log.redact('mysql -uroot -pabc1 db; x --api-key abc1 --token-file f -p db') == 'mysql -uroot -p[redacted] db; x --api-key [redacted] --token-file f -p db'
     import threading
     f = osp.join(str(kit_env), 'torn.jsonl')   # writers at once: each line lands whole (calls.jsonl had torn lines)
     put = lambda w: [log.append_line(f, (json.dumps({'w': w, 'i': i, 'pad': 'x' * (i * 37 % 900)}) + '\n').encode()) for i in range(150)]
