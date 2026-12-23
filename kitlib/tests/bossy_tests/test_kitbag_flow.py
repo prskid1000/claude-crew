@@ -85,6 +85,11 @@ def test_flow_issue_codes_from_linked_parts(kitbag):
         fl.doc_control(rec, 'ROUTER.md#E1', line, 1)
     beat = fl.NAMED[0][1][0][1]
     assert [bool(re.search(beat, x[1])) for x in timers if x[2] == 'timer'] == [True, False]
+    N = {'t': ['', 'every supervise.heartbeatMinutes', 'timer'], 'e1': ['', 'E1', 'row'], 's': ['', 'bossy.py supervise', 'cmd'],
+         'a': ['', 'ACT x', 'outcome'], 'x1': ['', 'x1', 'doc'], 'x2': ['', 'x2', 'doc'], 'x3': ['', 'x3', 'doc']}
+    run = lambda *es: fl.named_cycles(N, {i: (a, b, 'next', '', '') for i, (a, b) in enumerate(es)}, [])[0]['gaps']
+    ring = [('s', 'a'), ('a', 'e1'), ('e1', 't')]   # the timer's hop to supervise: 3 edges at most, never a detour through shared docs
+    assert run(('t', 'e1'), ('e1', 's'), *ring) == [] and run(('t', 'x1'), ('x1', 'x2'), ('x2', 'x3'), ('x3', 's'), *ring) != []
     assert 'NO-BOUND' not in {c for c, _ in got} and [x['deliberate'] for x in d['deliberate'] if x['code'] == 'NO-BOUND'] == ['polls until killed']
 
 

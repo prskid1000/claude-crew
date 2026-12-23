@@ -10,8 +10,8 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path). --impact / --impact-diff run in kitbag_impact.py
 (re-exported here); the page template: kitbag_flow.html (PAGE_FILE).
-Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-915 link · L917-994 cycles · L996-1133 pack ·
-  L1135-1156 page · L1157-1292 command
+Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-915 link · L917-995 cycles · L997-1134 pack ·
+  L1136-1157 page · L1158-1293 command
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -256,7 +256,7 @@ def doc_control(p, src, text, ln):
         if m:
             cid = p.part(f'{src}~{kind}', short(m.group(0), 28), kind, ln + text.count('\n', 0, m.start()), text[max(0, m.start() - 60):m.end() + 140])
             p.ref('edge', *((cid, src, 'triggers') if kind in ('human', 'event') else (src, cid, 'has')), short(m.group(0), 40), '')
-    m = re.search(r'every\s+\d+\s*(?:min\w*|h\w*|days?)\b|every\s+`[\w.]+(?:Minutes|Hours|Sec|Days)`|\b(?:weekly|daily|hourly)\b|\bcron\b[^.\n]*\d', text, re.I)   # a number or the setting that holds it
+    m = re.search(r'every\s+\d+\s*(?:min\w*|h\w*|days?)\b|every\s+`[\w.]+(?:Minutes|Min|Hours|Seconds|Sec|Days)`|\b(?:weekly|daily|hourly)\b|\bcron\b[^.\n]*\d', text, re.I)   # a number or the setting that holds it
     if m:
         b = doc_bound(text[m.start():m.end() + 40]) or short(m.group(0), 30)
         cid = p.part(f'{src}~timer', short(m.group(0), 40), 'timer', ln + text.count('\n', 0, m.start()), text[max(0, m.start() - 60):m.end() + 140])   # 40: a setting name stays whole
@@ -915,8 +915,8 @@ def link(k, parsed, problems):
     return pack(k, N, E, issues, named)
 
 # ---- cycles: named flows, hops, branch targets
-# the crew's named cycles: each hop (<= 4 edges) must exist; a missing hop is a GAP, never drawn
-NAMED = [('heartbeat', [('timer', r'(?i)^cron |^every supervise\.heartbeat'), ('cmd', r'bossy\.py supervise$'), ('outcome|decision', r'^ACT\b'),
+# the crew's named cycles: each hop must exist within its edge limit (a third item; else 8); a missing hop is a GAP, never drawn
+NAMED = [('heartbeat', [('timer', r'(?i)^cron |^every supervise\.heartbeat', 3), ('cmd', r'bossy\.py supervise$'), ('outcome|decision', r'^ACT\b'),
       ('row', r'^E\d+'), ('timer', r'(?i)^cron |^every supervise\.heartbeat')]),   # the real heartbeat: its setting, never another '30 min' row
   ('learn -> retro -> notes', [('cmd', r'bossy\.py learn$'), ('state', r'^signals$'), ('slash', r'^/learny$'),
           ('cmd', r'kitbag\.py note$')]),   # closes through agents: step 0 `note inject` prints the notes /learny saved, then they learn
@@ -931,10 +931,11 @@ def named_cycles(N, E, issues):
             out[a].append(b)
     found = []
     for name, hops in NAMED:
-        sets = [[i for i, n in N.items() if re.fullmatch(k, n[2]) and re.search(rx, n[1])] for k, rx in hops]
+        sets = [[i for i, n in N.items() if re.fullmatch(h[0], n[2]) and re.search(h[1], n[1])] for h in hops]
         nodes, gaps = [], []
-        for (ka, ra), (kb, rb), A, B in zip(hops, hops[1:], sets, sets[1:]):
-            path = hop(out, A, set(B)) if A and B else None
+        for ha, hb, A, B in zip(hops, hops[1:], sets, sets[1:]):
+            ra, rb = ha[1], hb[1]
+            path = hop(out, A, set(B), ha[2] if len(ha) > 2 else 8) if A and B else None   # a near hop: a long detour through shared docs proves nothing
             if path:
                 nodes += path
             else:
