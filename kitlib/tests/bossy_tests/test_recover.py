@@ -40,8 +40,12 @@ def test_area_state_merged_open_unknown_and_done(kit_env, monkeypatch):
     assert loop() == {'status': 'NONE', 'evidence': 'def67890 logout: no local loop recorded'}
     mrs['g/api!2']['sha'] = 'aaaaaaa1111'
     for ev, head, want in (('round 2 PASS', 'aaaaaaa', 'PASS'), ('round 2 FAIL', 'aaaaaaa', 'FAIL'), ('round 2 PASS', 'bbbbbbb', 'NONE'), ('round 2 PASS', '', 'NONE'),
-                           ('round 2 FAIL', 'bbbbbbb', 'NONE'), ('PASS owner word: skip it', 'bbbbbbb', 'PASS'), ('BLOCKED env', 'aaaaaaa', 'NONE')):
+                           ('round 2 FAIL', 'bbbbbbb', 'NONE'), ('PASS owner word: skip it', 'bbbbbbb', 'PASS'), ('BLOCKED env', 'aaaaaaa', 'NONE'), ('PASS, no owner word needed', 'bbbbbbb', 'NONE')):
         assert loop(evidence=ev, head=head)['status'] == want, (ev, head)
+    two = [{'state': 'opened', 'sha': s} for s in ('aaaaaaa1111', 'ccccccc2222')]   # two open MRs: the loop proves only the head it ran on
+    for ev, want in (('round 2 PASS', 'NONE'), ('round 2 FAIL', 'FAIL')):
+        loop(evidence=ev, head='aaaaaaa')
+        assert recover._loop_state([{'item': 'x', 'task': 'def67890', 'state': 'open', 'mrs': two}], (), {})['status'] == want
     assert checkpoint.newest_loop('abc12345', {'abc12345': {'mrs': ['web!1']}, 'def67890': {'mrs': ['web!1']}}) and not checkpoint.newest_loop('abc12345', {})   # a shared MR counts
     status['def67890'] = 'in test'   # tested on a deployed env: every dev step done
     got = state()

@@ -176,21 +176,21 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
 
 
 def _loop_state(items, wts, tracked):
-    """{status, evidence} of the open items' recorded local loops, the worst one: PASS or FAIL only when it ran on the code the open MR
-    holds (or PASS on the owner's word), else NONE = not proven; {} = no open item."""
+    """{status, evidence} of the open items' recorded local loops, the worst one: PASS only when it ran on the code every open MR
+    holds (or on the owner's word), FAIL on any of them, else NONE = not proven; {} = no open item."""
     from crafty.lib.checkpoint import loop_passed, newest_loop
     out = []
     for i in [i for i in items if i['state'] == 'open']:
         rec = newest_loop(i['task'], tracked) if i['task'] else None
         ev, hd = str((rec or {}).get('evidence') or ''), str((rec or {}).get('head') or '')
-        heads = [m['sha'] for m in i['mrs'] if m['state'] == 'opened' and m['sha']]
-        same = bool(hd) and any(s.startswith(hd) or [w for w in wts if util.git('diff', '--quiet', hd, s, cwd=w['dir']).code == 0] for s in heads)
-        if loop_passed(rec) and (same or re.search(r'(?i)\bowner word\b', ev)):
+        heads = [m['sha'] for m in i['mrs'] if m['state'] == 'opened']
+        hits = [bool(hd and s) and (s.startswith(hd) or any(util.git('diff', '--quiet', hd, s, cwd=w['dir']).code == 0 for w in wts)) for s in heads]
+        if loop_passed(rec) and ((hits and all(hits)) or re.search(r'(?i)\bPASS\W+owner word\b', ev)):
             out.append(('PASS', f"{i['item']}: {ev}"))
-        elif same and re.search(r'\bFAIL\b', ev):
+        elif any(hits) and re.search(r'\bFAIL\b', ev):
             out.append(('FAIL', f"{i['item']}: {ev}"))
         else:
-            out.append(('NONE', f"{i['item']}: " + (f"last loop '{ev[:80]}' at {hd or 'no head'}, MR head {', '.join(s[:10] for s in heads) or 'unknown'}" if rec else 'no local loop recorded')))
+            out.append(('NONE', f"{i['item']}: " + (f"last loop '{ev[:80]}' at {hd or 'no head'}, MR head {', '.join(s[:10] or '?' for s in heads)}" if rec else 'no local loop recorded')))
     return dict(zip(('status', 'evidence'), min(out, key=lambda x: ['FAIL', 'NONE', 'PASS'].index(x[0])))) if out else {}
 
 

@@ -277,7 +277,7 @@ def run_command(kind, commands, verb, a):
         logging.warning('%s (command): no commands.%s in kit.local.json', kind, verb)
         return None
     t = split_command(line, a)
-    r = retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish', verb, re.I)))
+    r = retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish|^(deploy|restart)$', verb, re.I)))   # a write runs once: never again after a timeout
     if r.code:
         _fail(f'{verb} exit {r.code}: {r.err}')
         logging.warning('%s (command) %s failed (exit %s): %s', kind, verb, r.code, r.err)

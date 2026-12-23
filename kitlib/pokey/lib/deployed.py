@@ -288,9 +288,9 @@ def _merge(a, push=False):
 
 
 def repeatable(d):
-    """A row whose deploy verb starts nothing twice: a deploy merge (resumes its open MR, else nothing to merge), a person's deploy, the local lane APK build."""
+    """A row whose deploy verb starts nothing twice: a deploy merge (resumes its open MR, else nothing to merge), a tag (one per head), a person's deploy, the local lane APK build."""
     s = _g(d, 'ssh') or {}
-    return deploy_kind(d) in ('ci-job', 'branch-mr', 'manual', 'laneApk') or (deploy_kind(d) == 'ssh' and not _g(s, 'deployCmd'))
+    return deploy_kind(d) in ('ci-job', 'branch-mr', 'tag', 'manual', 'laneApk') or (deploy_kind(d) == 'ssh' and not _g(s, 'deployCmd'))
 
 
 def _lock(d):
@@ -543,11 +543,11 @@ def _aws_deploy(a, v):
     """aws cloudformation deploy of deploys[].template at the deploy head, deploys[].capabilities per row; none = a person."""
     d, rp = a['d'], a.get('repo') or {}
     if not _g(d, 'template'):
-        return {'note': 'no deploys[].template: a person updates the stack'}
+        return {'notStarted': True, 'note': 'no deploys[].template: a person updates the stack'}
     sha = _head(rp, d)
     body = _git(_s(_g(rp, 'checkout')), 'show', f"{sha}:{_s(d['template']).lstrip('/')}")
     if body.code or not body.out:
-        return {'note': f"template {_s(d['template'])} not in {_s(_g(rp, 'name'))} at {sha}"}
+        return {'notStarted': True, 'note': f"template {_s(d['template'])} not in {_s(_g(rp, 'name'))} at {sha}"}
     from _kit.os_ import temp_dir
     tf = osp.join(temp_dir(), f"kit-stack-{os.getpid()}-{osp.basename(_s(d['template']))}")
     with open(tf, 'w', encoding='utf-8', newline='\n') as fh:

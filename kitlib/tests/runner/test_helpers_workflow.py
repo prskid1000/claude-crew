@@ -320,7 +320,7 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
     resume = lambda **k: {'mode': 'resume', 'resume': {'a': {'skip': ['build'], 'mrs': built(1)['mrs'], **k}}}   # noqa: E731
     out, labels = buildy({}, **resume(loop={'status': 'PASS', 'evidence': 'round 2 PASS'}))   # resumed past the build: the stopped run may still hold leases
     assert 'PART release' in step(out, 'ci:a')['prompt'] and not {'build:a', 'local:a', 'release:a'} & set(labels) and 'ship:a' in labels, labels
-    assert 'local test: PASS on recorded (resume: open): round 2 PASS' in step(out, 'review:a')['prompt']
+    assert 'local test: PASS on recorded PASS (resume: open): round 2 PASS' in step(out, 'review:a')['prompt']
     for loop in ({}, {'loop': {'status': 'NONE', 'evidence': 'T-1: no local loop recorded'}}):   # never a made-up PASS: the loop runs, its own result counts
         out, labels = buildy({'local:a': built(1), 'none-word:a': {'ok': False, 'output': 'NO-WORD'}}, **resume(**loop))
         assert labels.index('local:a') < labels.index('review:a') < labels.index('ship:a') and 'build:a' not in labels, labels
@@ -329,6 +329,8 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
     assert 'local:a' in labels and not {'review:a', 'ship:a'} & set(labels), labels
     out, labels = buildy({}, config={'steps': {'_': {'steps.dev.local': 'off'}, 'by': {}}}, **resume())   # the loop switched off: nothing runs, the review reads what is true
     assert 'local:a' not in labels and 'ship:a' in labels and 'local test: NONE on not proven' in step(out, 'review:a')['prompt'], labels
+    out, labels = buildy({}, config={'steps': {'_': {'steps.dev.local': 'off'}, 'by': {}}}, **resume(loop={'status': 'FAIL', 'evidence': 'round 1 FAIL'}))
+    assert 'local:a' not in labels and 'ship:a' in labels and 'local test: NONE on recorded FAIL' in step(out, 'review:a')['prompt'], labels
 
 
 @pytest.mark.real

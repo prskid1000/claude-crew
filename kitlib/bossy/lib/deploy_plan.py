@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-496 plan"""
+Sections: L18-499 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -160,9 +160,12 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             em = mrs or [m for m in pend_mrs if e in t_of.get(_repo_of(m), [])]
             log.write_log('deploy-log', 'record', {'target': e, 'mrs': mrs, 'batch': [] if mrs else em, 'by': by, 'note': note})
             for f in [f for n in {_repo_of(_c(m)) for m in mrs} if n for f in run_files(e, n)] if mrs else run_files(e):   # a cut deploy run of a recorded row is settled
-                if not run_alive(jsonio.read_json(f)):
-                    with contextlib.suppress(OSError):
-                        os.remove(f)
+                with locks.locked(f):
+                    j = jsonio.read_json(f)
+                    own = {_c(m) for m in _ls(j.get('mrs'))} if isinstance(j, dict) else set()
+                    if not run_alive(j) and (not mrs or own <= {_c(m) for m in mrs}):
+                        with contextlib.suppress(OSError):
+                            os.remove(f)
             if em and not mrs:
                 print(f"deploy record {e}: no -Mrs: its {len(em)} requested MR(s) recorded as the batch ({', '.join(em)})")
         params.add_trigger('deploy')

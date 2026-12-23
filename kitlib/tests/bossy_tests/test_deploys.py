@@ -248,7 +248,7 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
             starts.append(jsonio.read_json(deploys.run_files('env-x', a['repo']['name'])[0]))
             if says.get('cut'):
                 raise KeyboardInterrupt
-            return {'id': 'run-1'}
+            return says.get('out') or {'id': 'run-1'}
         return says.get(verb)
     monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: (uses.append(osp.exists(rf)) if '-Use' in a else None) or NS(out=f'WORD {word[0]} (deploy env-x): "yes"', code=0))
     monkeypatch.setattr('bossy.lib.deploy_merge.decision_pin', lambda i: {})
@@ -281,7 +281,7 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
         fh.write(b'\0' * 200)
     word[0] = 'dec-2'
     code, n, o = go()
-    assert (code, n) == (1, 0) and 'unreadable intent file' in o and 'delete that file' in o, o
+    assert (code, n) == (1, 0) and 'unreadable intent file' in o and f'delete {rf}' in o, o
     deploy_plan.plan('record', ['env-x'], ['svc!4'], '', '', '', False, None, 14, True, 60)
     assert not osp.exists(rf)
     dead()
@@ -289,10 +289,36 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     assert go()[1] == 1
     word[0] = 'dec-1'
     dead()
-    deploy_plan.plan('record', ['env-x'], ['web!4'], '', '', '', False, None, 14, True, 60)
-    assert osp.exists(rf)   # another repo's record settles nothing here
+    deploy_plan.plan('record', ['env-x'], ['web!4', 'svc!9'], '', '', '', False, None, 14, True, 60)
+    assert osp.exists(rf)   # another repo's or another MR's record settles nothing here
     deploy_plan.plan('record', ['env-x'], ['svc!4'], '', '', '', False, None, 14, True, 60)
     assert not osp.exists(rf) and go()[1] == 1
+    says['out'] = {'note': 'timed out'}   # no known outcome: it may still run
+    assert go()[:2] == (1, 1) and osp.exists(rf)
+    dead()
+    code, n, o = go()
+    assert (code, n) == (1, 0) and 'ended without a result' in o, o
+    says['out'] = {'notStarted': True, 'note': 'no template'}
+    word[0] = 'dec-3'
+    assert [go()[1], go()[1]] == [1, 1]
+    says.clear()
+    real, reads = deploys._read_run, []
+
+    def cut_between(f):   # another start claims and is cut while this one asks the target
+        if len(reads) == 1:
+            dead()
+        reads.append(f)
+        return real(f)
+    with monkeypatch.context() as mp:
+        mp.setattr(deploys, '_read_run', cut_between)
+        code, n, o = go()
+    assert (code, n) == (1, 0) and 'intent changed' in o, o
+    os.remove(rf)
+    from _kit import net
+    from _kit.proc import ExeResult
+    tries = []
+    monkeypatch.setattr(net, 'net_exe', lambda x, a=(), **k: tries.append(x) or ExeResult(124, '', 'timed out', timed_out=True))
+    assert net.run_command('deploy-kind', {'deploy': 'x y'}, 'deploy', {}) is None and len(tries) == 1   # a deploy command is never retried after a timeout
     pf = osp.join(paths.kit_path('deploys'), 'pending.json')
     ask = lambda *m, run='r1': deploy_plan.plan('request', [], list(m), run, '', '', False, None, 14, True, 60)   # noqa: E731
     reqs = lambda: [(q['run'], q['mrs']) for q in jsonio.read_json(pf)['requests']]   # noqa: E731
