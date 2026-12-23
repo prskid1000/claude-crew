@@ -12,7 +12,7 @@ from _kit.config import uniq as _uniq
 from bossy.lib import util
 from bossy.lib.deploys import (Child, _c, _hhmm_s, _ls, _mem, _nt, _repo_of, _rows, canon_mr, deployed_by_ancestry, mr_deploy_targets, mr_target_branch,
                                mr_tb_memo, no_test_rx, run_alive, run_files)
-from bossy.lib.deploy_supervise import deploy_word_kind, rec_answer
+from bossy.lib.deploy_supervise import deploy_word_kind
 
 
 # ---- plan: request, record, plan
@@ -23,7 +23,7 @@ def _record_env_change(odd, envs, decision, by, note):
         w = jsonio.read_json(df) or {}
         named = {x.strip().lower() for x in str(w.get('item') or '').split(',')}
         bad = [e for e in odd if e.lower() not in named]
-        kind, spent = deploy_word_kind(rec_answer(w), w.get('question'), item=w.get('item')), w.get('usedBy') == 'deploy record'   # one word, one option change
+        kind, spent = deploy_word_kind(w), w.get('usedBy') == 'deploy record'   # one word, one option change
         if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad or kind != 'yes' or spent or len(odd) != len(envs) or not note:
             why = ('-Note <the option change> missing' if not note else f"{decision} is no answered deploy word naming {', '.join(bad or odd)}"
                    if w.get('status') != 'answered' or w.get('gate') != 'deploy' or bad else f'{decision} answered {kind}: no go'

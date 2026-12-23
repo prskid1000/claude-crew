@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-607 supervise"""
+Sections: L16-576 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -72,19 +72,6 @@ GO = r'yes+|yep|yeah|yup|y|sure|ok|okay|go|proceed|approved?|confirm(?:ed)?|lgtm
 GO_VERBS = {'deploy': 'deploy|deployment|ship|include|cherrypick', 'merge': 'merge', 'premerge': 'merge', 'rollback': 'rollback|revert'}
 FILLER = 'it|this|them|now|please|pls|thanks|thank|you|both|all|everything|full|the|a|and|to|on|of|do|ahead|just|only|also|let|mrs?|recommended'
 REF = rf'https?://\S+?/{host.MR_SEG_RX}/\d+|[\w./-]*!\d+'   # the refs deploy_word_pin reads: one it misses is a go with no pin
-# what a bare yes says yes to: a question, or a sentence of it, that OPENS with the gate's own verb (an allow-list, as for the answers) ..
-ASK_PRE = r"(?i)(?:^|[.!?;:]\s)\W*(?:(?:is it )?(?:ok(?:ay)?|ready|fine) to |(?:can|may|shall|should) (?:i|we) )?(?:full |(?:cherry[ -]pick|merge) and )?"
-ASK_Q = {'deploy': r'(?<=full )deploy of|(?:re-?)?deploy(?:ing)?|(?:re-?)?releas(?:e|ing)|ship(?:ping)?|roll(?:ing)? ?out|go live', 'merge': r'merg(?:e|ing)', 'premerge': r'merg(?:e|ing)',
-         'rollback': r'rollback of|roll(?:ing)?(?:,? (?:the|it|this|them|and|deploy|release))* ?back|rollback|revert', 'option': r'turn|set|enable|disable|switch|change|restart|update|add|remove'}
-HOLD_Q = r"(?i)\b(no|not|never|don['’]?t|hold(ing)?|held|wait(?!ing (?:batch|mrs?)\b)\w*|skip\w*|stop\w*|cancel\w*|keep\w*|avoid\w*|leav(e|ing)|stay\w*|remain\w*|postpon\w*|paus\w*|delay\w*|defer\w*|freez\w*|frozen|block\w*|abort\w*|"\
-    r"exclud\w*|without|instead|later|until|unless|tonight|tomorrow|weekend|next|after|once|when|if|or|before|following|during|pending|soon|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"\
-    r"morning|afternoon|evening|midnight|noon|lunch|o['’]clock|(?:at|by|around|from|past) (?:\d+(?! (?:merged )?(?:mrs?|commits?)\b)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|\d{1,2}:\d\d\w*|"\
-    r"(?:\d+|an?|half an|one|two|three|few|couple of) ?(?:h|hrs?|hours?|m|mins?|minutes?|days?|weeks?)|\d+ ?[ap]m|\d+(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)\w*|(?:january|february|march|april|may|june|july|august|september|october|november|december) \d+|(?:end|close|start) of|eod|tmrw|overnight|this (?:week|sprint|month|quarter)|in a (?:bit|while)|in (?:january|february|march|april|may|june|july|august|september|october|november|december)|\d{4}-\d\d-\d\d|\d{1,2}/\d{1,2}|(?:mon|tues?|wed|thu(?:rs)?|fri)|except|but|minus|apart from|other than|drop(?!-)\w*|fine(?! to\b)|provided|providing|assuming|as long as|subject to|as planned|fail\w*|finished|done|running|any issues|(?:release|maintenance|deploy|change) window)\b"   # .. and holds back or schedules nothing
-# .. as a verb, not a noun ('Release notes for X', 'Deploy plan'): what follows it, and each name ('it'), is an object, an addition or the end
-ASK_NEXT = r"\W*$|\s*[,()+&/\n]|\s+[-–—]\s|:? (?:(?:mrs? |prs? )?it|\d+ (?:merged )?mrs?)\b|:? \(| (?:now|this|them|these|both|all(?! (?!(?:it|of|the|to|now|mrs?|merged|waiting|changes)\b)\w)|every\w*|full|again|please|to|for|and (?:run|test|check|verify)|(?:and|on) (?:the )?it|(?:only|just) (?:it|the|to|\d+)|with (?:it|all|every\w*|the|both|squash|\d+))\b"
-ASK_OBJ = rf"(?:{ASK_NEXT}| (?:the|an?) (?:(?:waiting|whole|full|current|latest|new) )*(?:it|batch|mrs?|fix(?:es)?|changes?|build|app)\b| (?:the|an?|main|latest|commit|version|hotfix|my|our|waiting|\S*\d\S*)\b(?!.*\b(?:lock|lease|notes?|plan|pool|hold)\b).*(?:\b(?:to|on) (?:the )?it|\binto (?!it\b)\S+|\bfix(?:es)? it\b)| (?:the )?(?:last )?(?:deploy|release)(?:\W*$| (?:of|on) it))"
-ASK_IT = rf"(?:{ASK_NEXT}| (?:main|at (?:commit|sha)|into|onto|via|incl\w*|as)\b| (?:batch|build|version|app|deploy|release)(?:\W*$| (?:to|now|back)\b| ?\())"
-ASK_OPT = r"(?!.* (?:on|for|in) (?!it\b)(?:\S+-\S|(?!(?:the|an?|on|off|for|now|all|\d+)\b)[a-z]+\b(?![=_])))(?: (?:(?:it|on|off)\b|(?:the|an?)\b.*\bit\b|<|\S*[A-Z\d_=]\S*)|\W*$| (?!of\b|up\b|notes?\b|plan\b).*\b(?:on|for|in) it\b)"
 SHA = r'(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b'
 
 
@@ -103,57 +90,38 @@ def _own_names(its):
     return {t for x in re.findall(r'[a-z0-9]+', its[0].lower()) if x in known for t in (x, same.get(x, x), *(k for k, v in same.items() if v == x))} if len(its) == 1 else set()
 
 
-def asks_now(question, gate, item=''):
-    """True when a bare yes to <question> is a go: no question, or its first one opens with the gate's verb on an object and nothing in it holds back or names a time."""
+def fixed_question(rec):
+    """The one question the kit writes for a word-gate record (its gate, item, MRs, commit), '' when the record does not name what would go out: a target,
+    MRs or version missing, a name that is none. Its bare yes covers what it names, so nothing is ever read out of a hand-worded question."""
     from crafty.lib import process_gates
-    if not str(question or '').strip():
-        return True
-    if len(str(question)) > 4000:   # no yes / no question: asked again
-        return False
-    q = re.sub(r"`|\*\*|(?<!\w)'(?=\S+'(?!\w))|(?<=\S)'(?!\w)", '', re.sub(r'"[^"]*"', ' ', str(question)))   # a quoted answer or MR title asks nothing; nor does its own name: 'Merge fix/stop-button now?'
-    its = sorted((x.strip() for x in str(item or '').split(',') if x.strip()), key=len, reverse=True)
-    tgs = {str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')}
-    mine = {t for t in tgs if [x for x in its if process_gates.deploy_covers(x, t)]}   # none: the item is an MR, a task or an option
-    refs = {canon_mr(x) for x in its if re.fullmatch(REF, x)}
-    if refs and [x for x in re.findall(REF, q) if canon_mr(x) not in refs and not (x.startswith('!') and [r for r in refs if r.endswith(x)])]:   # another MR than the item's
-        return False
-    if refs and re.search(r'(?i)\b(all|every\w*)\b', q) and not re.search(REF, q) and not [x for x in its if x in q]:   # 'Merge all MRs?' for one of them
-        return False
-    said = lambda n: re.search(rf'(?i)(?<![\w/-]){re.escape(n)}(?![\w/-])', q)   # noqa: E731
-    part = {t for t in mine if said(t)}
-    if part and part != mine and not [x for x in its if x not in mine and '!' not in x and said(x)]:   # 'Deploy svc-test?' for svc-test,svc-prod or svc: a yes to a part
-        return False
-    names = [*its, *sorted({str(n) for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases'))) if n and (not mine or [t for t in mine if process_gates.deploy_covers(n, t)])}, key=len, reverse=True), *_own_names(its)]
-    q = re.sub(REF, 'it', re.sub(rf"(?i)(?<![\w/-])(?:{'|'.join(re.escape(x) for x in its)})(?![\w/-])", 'it', q) if its else q)
-    for t in sorted(tgs if mine else (), key=len, reverse=True):   # another target, 'web-test' or 'web test': this yes is not for it
-        rx = r'(?i)(?<![\w/-])' + r'[\s_/-]+'.join(map(re.escape, re.split(r'[\s_/-]+', t))) + r'(?![\w/-])'
-        if t not in mine and re.search(rx, q):
-            return False
-        q = re.sub(rx, 'it', q)
-    q = re.sub(rf"(?i)(?<![\w/])(?:{'|'.join(map(re.escape, names))})(?![\w/!])", 'it', q) if names else q
-    q = re.sub(r'\bit(?:[ -]it)+\b', 'it', q)
-    toks = lambda ns: {t for n in ns for t in process_gates._env_tokens(str(n or '').lower())}   # noqa: E731
-    other = toks([*tgs, *(n for r in config.repos() for n in (r.get('name'), *_ls(r.get('aliases'))))]) - toks([*mine, *names]) if mine else set()
-    if [w for w in re.findall(r'(?i)\b(?:to|on|in|and)(?: the)? ([a-z0-9]+)', q) if toks([w]) & other]:   # 'Deploy svc to staging?' for svc-prod
-        return False
-    if mine and [r for r in config.repos() if r.get('name') and str(r['name']) not in names and re.search(rf"(?i)\bthe {re.escape(str(r['name']))} (?:build|image|version|release)\b", q)]:
-        return False
-    q = re.sub(r'(?i)\b(?:it|this) takes (?:about |around )?\d+ \w+|\b\d+ \w+ old\b|(?<=version) before (?:the )?it\b', ' ', q)   # how long it runs, how old it is: no time to start
-    if re.search(HOLD_Q, q):
-        return False
-    for verb, opt in ((ASK_Q[gate], False), *([(ASK_Q['option'], True)] if gate == 'deploy' and option_item(item) else [])):
-        for m in re.finditer(rf'{ASK_PRE}(?:{verb})\b', q):
-            rest = re.split(r'[.?!;](?:\s|$)', q[m.end():])[0]
-            if '?' not in q[:m.start() + 1] and (re.match(ASK_OPT, rest) if opt else re.match(ASK_OBJ, rest, re.I) and all(re.match(ASK_IT, rest[x.end():], re.I) for x in re.finditer(r'\bit\b', rest))):
-                return True
-    return False
+    g, rl = rec.get('gate') or 'deploy', process_gates.rec_list(rec)
+    refs = {process_gates.pin_ref(x) for x in [*rl['refs'], *_ls(rec.get('mrs'))] if x}
+    rest = [x for x in rl['list'] if process_gates.pin_ref(x) not in refs]
+    if [x for x in refs if not re.fullmatch(r'[\w.-]+!\d+', x)]:
+        return ''
+    mrs = ', '.join(sorted(refs, key=lambda x: (x.split('!')[0], int(x.split('!')[1]))))
+    if g in ('merge', 'premerge'):
+        return f'Merge {mrs} now?' if refs and not rest else ''
+    tgs = _uniq([str(d['target']) for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')])
+    hits = [[t for t in tgs if process_gates.deploy_covers(x, t)] for x in rest]
+    if not hits or not all(hits):
+        return ''
+    to = ', '.join(sorted({t for h in hits for t in h}))
+    if g == 'rollback':
+        v = str(rec.get('commit') or '')
+        return f'Roll back {to} to {v} now?' if re.fullmatch(r'(?=\S*\d)[\w.+-]+', v) and not refs else ''
+    return f"Deploy {to} now{f': {mrs}' if mrs else ''}?"
 
 
-def bare_go(rec):
-    """True for a plain yes to a deploy question that leaves nothing out, whatever else keeps it from being a go (a time, an unknown wording): asked again, it takes no MR out (deploy_left_out)."""
-    q = str(rec.get('question') or '')
-    return bool(is_go(rec_answer(rec), 'deploy', str(rec.get('item') or '')) and re.match(rf"{ASK_PRE}(?:{ASK_Q['deploy']})\b", q) and not re.search(
-        r"(?i)\b(no|not|never|don['’]?t|hold\w*|held|skip\w*|without|exclud\w*|except|but|leav\w*|keep\w*|drop\w*|minus|instead|apart from|other than)\b", q))
+def asked_fixed(rec):
+    """True when a bare yes to this record is a go: its whole question is the kit's own (fixed_question; an env option: 'Change <KEY=value> on <env> now?'), its options only Yes / No."""
+    from _kit import decisions
+    q, item = str(rec.get('question') or '').strip(), str(rec.get('item') or '')
+    if [c for c in decisions.order(rec) if c.get('label') not in ('Yes', 'No') or c.get('description')]:
+        return False
+    if (rec.get('gate') or 'deploy') == 'deploy' and ',' not in item and not rec.get('mrs') and option_item(item):
+        return bool(re.fullmatch(rf'Change [\w.:-]+=[\w.:/@%+-]+ on {re.escape(item)} now\?', q))
+    return bool(q) and q == fixed_question(rec)
 
 
 def is_go(answer, gate='deploy', item=''):
@@ -176,8 +144,9 @@ def is_go(answer, gate='deploy', item=''):
     return all(re.fullmatch(f"{GO}|{verb}|{FILLER}{'|merge' if gate == 'deploy' and re.search(r'\b(deploy|deployment|ship)\b', a) else ''}", w) for w in left) and any(re.fullmatch(f'{GO}|{verb}', w) for w in left)
 
 
-def deploy_word_kind(answer, question='', gate='deploy', item=''):
-    """Classify a word gate's answer (deploy, merge, premerge, rollback) -> yes (is_go) | wait | no | noAll (a clear refusal) | unclear (all else: asked once more, never a go)."""
+def deploy_word_kind(rec):
+    """Classify a word-gate record's answer (deploy, merge, premerge, rollback) -> yes (is_go, to the kit's own question or with the gate's verb) | wait | no | noAll (a clear refusal) | unclear (all else: asked once more, never a go)."""
+    answer, gate = rec_answer(rec), rec.get('gate') or 'deploy'
     a, verb = answer_text(answer), gate if gate in ('deploy', 'rollback') else 'merge'
     aw = config.setting('deploy.answerWords', None) if gate == 'deploy' else None
     own = False
@@ -187,9 +156,9 @@ def deploy_word_kind(answer, question='', gate='deploy', item=''):
             if k != 'yes':
                 return k
             own = True
-    if own or is_go(answer, gate, item):
-        return 'yes' if asks_now(question, gate, item) or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'
-    if proceed_word(a, question):   # 'no problem, go': no refusal, but no plain yes
+    if own or is_go(answer, gate, str(rec.get('item') or '')):
+        return 'yes' if asked_fixed(rec) or re.search(rf"(?i)\b({GO_VERBS[gate]}|roll(ing)? ?(it |this |them )?back|cherry[ -]pick)\b", a) else 'unclear'
+    if proceed_word(a, rec.get('question')):   # 'no problem, go': no refusal, but no plain yes
         return 'unclear'
     if re.match(r'(?i)^(wait|later|retry|not yet)\b', a) or (not re.match(r'(?i)^(no|nope|nah)\b', a) and re.search(r'(?i)\b(tomorrow|tonight|later today)\b', a.split('(')[0])):
         return 'wait'
@@ -281,7 +250,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):
         its = config.split_list([str(d.get('item') or '')])
-        wide = deploy_word_kind(d.get('answer'), d.get('question'), item=d.get('item')) != 'yes'   # a no on the repo or a group holds each target (deploy_no)
+        wide = deploy_word_kind(d) != 'yes'   # a no on the repo or a group holds each target (deploy_no)
         for t in [t for t in tgs if t in its or (wide and any(process_gates.deploy_covers(x, t) for x in its))]:
             words.setdefault(t, []).append(d)
     cfg_hold = config.split_list(_ls(config.setting('deploy.hold', [])))
@@ -307,7 +276,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         if not ws:
             continue
         d = ws[-1]
-        sid, kind = _sid(d), deploy_word_kind(d.get('answer'), d.get('question'), item=d.get('item'))
+        sid, kind = _sid(d), deploy_word_kind(d)
         cond = deploy_condition(d.get('answer')) if kind in ('wait', 'no', 'noAll') else None
         if cond:
             asked_id = str(_mem(cache.get('condAsked'), t) or '')
@@ -327,13 +296,13 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                 ub = used[str(d.get('id'))]
                 if ub and any(str(b.get('agent')) == ub and b.get('status') != 'left' for b in util.read_json_files(paths.kit_path('board'))):
                     hold[t] = {'target': t, 'state': 'held', 'sid': sid, 'new': [], 'text': f'{t} deploying: word {sid} used by {ub}'}
-                elif auto_word(t) and (old := next((x for x in reversed(ws[:-1]) if deploy_word_kind(x.get('answer'), x.get('question'), item=x.get('item')) in ('no', 'noAll', 'wait')), None)):
+                elif auto_word(t) and (old := next((x for x in reversed(ws[:-1]) if deploy_word_kind(x) in ('no', 'noAll', 'wait')), None)):
                     hold[t] = {'target': t, 'state': 'held', 'sid': _sid(old), 'new': [], 'text': f'{t} held: the yes after {_sid(old)} is used; a new yes or decide withdraw'}
                 continue
             if kind == 'unclear':   # decide check hands it back too
-                hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
+                hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'ask': fixed_question({**d, 'item': t, 'mrs': [*_ls(d.get('mrs')), *process_gates.rec_list(d)['refs']]}), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
                 continue
-            w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question'), item=x.get('item')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
+            w = [x for x in ws if deploy_word_kind(x) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
             pin = process_gates.deploy_word_pin(d) or {}
             covers = covers or process_gates.deploy_pin_covers
             mrs = _ls(_mem(cache.get('mrsOf'), t))
@@ -558,7 +527,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         holds = deploy_holds(cache, pc, now, fold=auto_fix)
         for a in [a for a in _ls((cache or {}).get('ask')) if str(a).strip() and config.deploy_trigger(str(a).split(':', 1)[0].strip()) == 'ask']:
             h = holds.get(str(a).split(':', 1)[0].strip()) or {}
-            stt = h.get('state')
+            env, stt = str(a).split(':', 1)[0].strip(), h.get('state')
             if stt in ('held', 'waiting', 'until', 'met', 'asked', 'unclear'):
                 continue
             if stt == 'due':
@@ -577,12 +546,12 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                      f"Deploy {h['target']} now with that decision (opsy, bossy E5){f', deploy merge -Commit ' + pn['commit'] if pn.get('commit') else ''}{', only the MRs it covers' if pn.get('pinned') else ''}; no ask.")
                 continue
             flag('ACT', f"DEPLOY ASK {a} merged, not deployed, window open{f' (new since hold ' + h['sid'] + ': ' + ', '.join(h['new']) + ')' if stt == 'ask' else ''}{ask_stale}",
-                 'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy; after the deploy: deploy record -Env <target> -Mrs <refs>, then deploy intest -Apply.')
+                 f"python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE, exactly 'Deploy {env} now?'; their yes: decide record -Gate deploy -Item {env} -Question '<that text>' -Source askuser, its id to opsy; after the deploy: deploy record -Env {env} -Mrs <refs>, then deploy intest -Apply.")
         for h in [h for h in holds.values() if h.get('state') == 'unclear']:
-            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE 'Deploy {h['target']} now?', quoting it in \"..\" ('yes, deploy' always counts); record their words: decide record -Gate deploy -Item {h['target']}.")
+            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE exactly '{h['ask']}' ('yes, deploy' always counts); record their words: decide record -Gate deploy -Item {h['target']} -Question '<that text>', its MRs in -Mrs.")
         for h in [h for h in holds.values() if h.get('state') == 'met']:
             flag('ACT', f"DEPLOY ASK {h['target']}: {h['why']} (wait {h['sid']}), merged, not deployed",
-                 'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy.')
+                 f"python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE, exactly 'Deploy {h['target']} now?'; their yes: decide record -Gate deploy -Item {h['target']} -Question '<that text>' -Source askuser, its id to opsy.")
         for d in [x for x in _ls((cache or {}).get('autoDue')) if isinstance(x, dict)]:
             lag = util.minutes_since(d.get('since'), now)
             if lag is None or lag < util.fparam('deploy.autoDueMinutes') or (holds.get(d.get('target')) or {}).get('state') not in (None, 'go', 'due'):

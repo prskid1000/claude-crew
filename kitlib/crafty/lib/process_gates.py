@@ -2,7 +2,7 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-835 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-836 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -492,14 +492,14 @@ def pin_ref(r):
 
 
 def deploy_word_pin(d):
-    """Parse commit/MR/exclusion pins from a deploy decision word text into {commit, mrs, not, pinned, full}."""
+    """Parse commit/MR/exclusion pins from a deploy decision word (item, -Mrs, answer text) into {commit, mrs, not, pinned, full}."""
     ans, sha = str(d.get('answer') or ''), str(d.get('commit') or '').strip().lower()
     rx = rf'(?i)https?://\S+?/{host.MR_SEG_RX}/\d+|[\w./-]*![0-9]+'
     if not sha:
         m = re.search(r'(?i)\b(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+((?=[0-9a-f]*\d)[0-9a-f]{7,40})\b', ans)
         if m:
             sha = m.group(1).lower()
-    inn = [pin_ref(str(x)) for x in d.get('mrs') or [] if x]
+    inn = [pin_ref(str(x)) for x in [*(rec_list(d)['refs'] if d.get('gate') == 'deploy' else []), *(d.get('mrs') or [])] if x]
     out = []
 
     def refs(s):
@@ -658,11 +658,10 @@ def merge_no(recs, bad, word, asked):
 
 
 def deploy_left_out(decision, envs):
-    """[(record, MR ref)] a person leaves out of envs: each MR that an answer other than a plain yes names (its item, its -Mrs or its text: 'no' on svc!5,
+    """[(record, MR ref)] a person leaves out of envs: each MR that a record other than a yes names (its item, its -Mrs, its answer, an unclear one's question: 'no' on svc!5,
     'yes but not svc!5'), on the env or on no target, until a later yes names that MR. A plain yes for the env does not take it back in: asked again."""
     from _kit import decisions
     from bossy.lib.decide import word_kind
-    from bossy.lib.deploy_supervise import bare_go
     recs = word_answers(decisions.records(), 'deploy', decision)
     if decision and not [r for r in recs if str(r.get('id')).lower() == str(decision).lower()]:   # decide check refuses it
         return []
@@ -672,21 +671,23 @@ def deploy_left_out(decision, envs):
         t = [t for t in every if any(deploy_covers(x, t) for x in rec_list(r)['list'])]
         return e in t or not t
 
-    def named(r):
+    def named(r, k):
         pin = deploy_word_pin(r)   # its text and -Mrs
-        refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not']]
+        asked = deploy_word_pin({'answer': r.get('question')}) if k == 'unclear' and not r.get('noGate') else {'mrs': [], 'not': []}   # 'Deploy svc-prod now, svc!5 later?' + yes
+        refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not'], *asked['mrs'], *asked['not']]
         repos = {left_repo(x) for x in refs} - {''}
         return list(dict.fromkeys(x if left_repo(x) or len(repos) != 1 else f"{min(repos)}!{str(x).split('!')[-1]}" for x in refs))   # 'release!4 and !6': its one repo
     out = []
     for e in envs:
         cur = []
         for r in sorted(recs, key=_at):
-            k, refs = word_kind(r), named(r)
+            k = word_kind(r)
+            refs = named(r, k)
             if not refs or not on(r, e):
                 continue
             if k == 'yes':
                 cur = [c for c in cur if not deploy_pin_covers({'mrs': refs}, c[1])]
-            elif k != 'unclear' or not bare_go(r):
+            else:
                 cur += [(r, x) for x in refs if not left_repo(x) or deploy_covers(left_repo(x), e)]   # another product's MR is no news here
         out += [c for c in cur if c not in out]
     return out

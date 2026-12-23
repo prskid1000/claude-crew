@@ -13,8 +13,13 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   not svc!5` keeps that MR out until a yes that covers it. An unreadable decision record refuses every deploy.
 - Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
   target has no interval: it deploys on every merge.
-- The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Source chat|askuser`) and spawns `opsy`
-  with its id (router R7), which runs these steps at once, end to end, no question back:
+- **Asking:** a bare yes is a go only to the whole question the kit writes: `Deploy <target> now?` (all that waits), `Deploy
+  <target> now: <MRs>?` (only those), `Merge <MRs> now?`, `Roll back <target> to <sha or version> now?`, `Change <KEY=value> on
+  <env> now?` (env option). `decide ask -Agent <id> -Gate deploy|merge|rollback -Item <target | MR> [-Mrs] [-Commit]` writes and records
+  it; never word it by hand: a yes to any other question is asked once more (CONFIRM prints the text), and an MR it names stays
+  out until a yes names it. `yes, deploy` / `yes, merge` / `yes, roll back` always count.
+- The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Question <as asked> -Source chat|askuser`) and
+  spawns `opsy` with its id (router R7), which runs these steps at once, end to end, no question back:
 
 1. `bossy.py deploy plan -Env <env> [-Decision <word>]`: every session's merged-not-deployed MRs for that env; `riding`
    (text: `RIDING` lines): every MR between the deploy branch and the pin (first-parent log), tracked or UNTRACKED: report the untracked.

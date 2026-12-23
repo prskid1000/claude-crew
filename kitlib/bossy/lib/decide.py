@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-604 record · L607-768 check ·
-  L771-826 verb"""
+Sections: L22-132 helpers · L135-229 ask · L232-310 list · L313-388 answer · L391-414 wait · L417-616 record · L619-780 check ·
+  L783-838 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -171,19 +171,25 @@ def _repeat_say(d, o, q, mrs=(), no_publish=False):
 
 
 def _ask(d, a):
+    from bossy.lib import deploy_supervise
+    fixed = deploy_supervise.fixed_question({**a, 'mrs': config.split_list(a['mrs'])}) if a['gate'] in WORD_GATES else ''
+    own = bool(fixed) and a['question'] in ('', fixed) and not (a['context'] or a['options'] or a['diagnostic'])   # the kit's own question, nothing beside it: its bare yes is a go
+    if own:
+        a = {**a, 'question': fixed, 'options': ['A: Yes', 'B: No']}
     if not (a['agent'] and a['question']):
         print('usage: decide ask -Run <run> -Agent <id> -Item <item> -Context "today: <what happens now>" -Question "<q>" -Options "A: <label> — <its effect>" "B: .." -Recommend A [-Fyi] [-Contracts <file>]')
+        print('   or, a deploy, merge or rollback word: decide ask -Agent <id> -Gate deploy|merge|rollback -Item <target | MR> [-Mrs <refs>] [-Commit <sha to roll back to>]: the kit writes the whole question')
         return 2
     parts = option_parts(a['options'])
     opts = decisions.choices(parts, a['recommend'])
     from bossy.lib import outcomes
-    gap = outcomes.ask_gap(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
+    gap = '' if own else outcomes.ask_gap(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
     if gap:
         util.emit(gap)
         return 1
     q = a['question'] + (f" (checked: {a['diagnostic']})" if a['diagnostic'] else '')
     ctx = re.sub(r'^today\s*:\s*', '', a['context'].strip(), flags=re.I).rstrip('.') if a['context'] else ''
-    shown = (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
+    shown = q if own else (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
     task = util.norm_task(a['task']) if a['task'] else (util.norm_task(a['item']) if a['item'] and util.norm_task(a['item']) else '')
     if a['kind'] != 'envfix' and (prev := _repeat(d, q, task, a['item'], a['gate'], a['run'])):
         return _repeat_say(d, prev, q, config.split_list(a['mrs']), a['no_publish'])
@@ -435,17 +441,23 @@ def word_kind(rec):
     from bossy.lib import deploy_supervise
     if rec.get('source') == 'rule' and rec.get('gate') != 'deploy':
         return 'yes'
-    return deploy_supervise.deploy_word_kind(deploy_supervise.rec_answer(rec), str(rec.get('question') or ''), rec['gate'], str(rec.get('item') or ''))
+    return deploy_supervise.deploy_word_kind(rec)
+
+
+def confirm_ask(rec):
+    """The question to ask for a word-gate record: the kit's own, or its form with what the record lacks in <..>."""
+    from bossy.lib.deploy_supervise import fixed_question, option_item
+    g, item = rec.get('gate'), rec.get('item')
+    return fixed_question(rec) or (f'Change <KEY=value> on {item} now?' if g == 'deploy' and option_item(item) else
+                                   {'rollback': 'Roll back <target> to <sha or version, -Commit> now?', 'deploy': 'Deploy <target, -Item> now: <its MRs, -Mrs>?'}.get(g, 'Merge <MR, -Item> now?'))
 
 
 def confirm_text(rec):
     """What to do with an unclear answer: one confirmation; it is stored neither as a go nor as a no."""
-    from bossy.lib.deploy_supervise import option_item
     g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60].replace('"', "'")
-    do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
-    ask = f'Change <the option> on {item} now?' if g == 'deploy' and option_item(item) else f'{do} {item} now?'
-    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{ask}\", with its MRs when the answer limits them), "
-            f"quoting it in \"..\"; their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]; their no: the same with it")
+    return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes to the kit's own question, so no go yet. Ask the person ONCE, exactly \"{confirm_ask(rec)}\" (only some MRs may go: "
+            f"those in it and in -Mrs), nothing added; then decide record -Gate {g} -Item {item} [-Mrs <the MRs in it>] -Question '<that text>' -Answer '<their words>'. "
+            f"'yes, {dict(rollback='roll back', deploy='deploy').get(g, 'merge')}' always counts")
 
 
 def _negative(rec):
@@ -536,7 +548,7 @@ def _record(d, a, crew):
         bad = [f'-Gate {g or "(none)"} (one of {"|".join(GATES)})'] if g not in GATES else []
         bad += [f for f, v in (('-Item', item), ('-Question', q), ('-Answer', ans), ('-Source', src)) if not v]
         print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task <id>] [-Supersedes <ids>] [-NoPublish]")
-        print(f"decide record: missing or wrong: {', '.join(bad)}")   # after usage: the fault class keys on ^usage: (faults 2026-12-14: -Gate test, no -Question)
+        print(f"decide record: missing or wrong: {', '.join(bad)}{f'; the question to ask: {confirm_ask(dict(a, mrs=config.split_list(a['mrs'])))}' if g in WORD_GATES and item and not q else ''}")   # after usage: the fault class keys on ^usage: (faults 2026-12-14: -Gate test, no -Question)
         return 2
     if src == 'coordinator':   # the coordinator's own choice: logged as its own, never a person's word (decide check: "no person")
         if (a['agent'] and a['agent'] != 'coordinator') or g not in ('other', 'plan') or a['sup_ids']:
