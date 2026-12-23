@@ -4,14 +4,14 @@
 # Sections: L6-357 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
-def _remember_automerge(ref, sha='', diff=''):
-    """GitLab drops merge-when-green on a new push (e.g. a rebase): record the intent, its head and that head's diff key in .state/automerge.json
+def _remember_automerge(ref, sha='', diff='', target=''):
+    """GitLab drops merge-when-green on a new push (e.g. a rebase): record the intent, its head, that head's diff key and the target in .state/automerge.json
     (under the tracking lock, _kit.jsonio.update_tracking); bossy.py track run re-arms that head, or a rebase with the same diff, until the MR merges."""
     path = kit_path('automerge')
     try:
         with locked(os.path.join(kit_path('tasks', create=True), '_tracking')):
             am = (state_read(path) or {}).get('refs') or {}
-            am[ref] = {'at': kit_stamp(), 'sha': sha, 'diff': diff}
+            am[ref] = {'at': kit_stamp(), 'sha': sha, 'diff': diff, 'target': target}
             state_write(path, {'refs': am})
     except Exception as e:   # a lost intent is never re-armed
         print(f'[merge] could not record the merge-when-green intent for {ref} in {path}: {e}', file=sys.stderr)
@@ -51,8 +51,8 @@ def _failed(H, hp, iid):
     return f'pipeline {hp.get("status")} on !{iid}: fix it, do not merge\nPIPELINE_FAILED'
 
 
-def _final(H, iid, put, st, proj, sha):
-    """Re-read the MR after the merge call for head sha -> result text + status word."""
+def _final(H, iid, put, st, proj, sha, target):
+    """Re-read the MR after the merge call for head sha into target -> result text + status word."""
     from _kit.host import diff_key
     m, t0 = {}, time.monotonic()
     for i in range(4):
@@ -69,7 +69,7 @@ def _final(H, iid, put, st, proj, sha):
     if m.get('state') == 'merged':
         return f'merged !{iid}\nMERGED'
     if m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or put.get('auto_merge') == 'kit':   # kit: emulated (bossy.py track run)
-        _remember_automerge(f'{proj}!{iid}', sha, diff_key(H('mr.changes'), sha))
+        _remember_automerge(f'{proj}!{iid}', sha, diff_key(H('mr.changes'), sha), target)
         return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds\nSCHEDULED'
     if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
         return f'conflict on !{iid}: {RESOLVE}\nCONFLICT'
@@ -354,4 +354,4 @@ def _auto_merge(worktree, iid, max_wait):
     if st == 'scheduled':
         return f'pipeline scheduled (delayed job) on !{iid}: run merge again once it runs\nWAIT'
     put = H('mr.merge', sha=m.get('sha') or '', auto=st != 'success' and not no_ci)   # sha: a later push refuses it
-    return _final(H, iid, put, st, proj, m.get('sha') or '')
+    return _final(H, iid, put, st, proj, m.get('sha') or '', m.get('target_branch') or '')

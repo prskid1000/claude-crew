@@ -26,7 +26,7 @@ def kit_auto(repo, n, drop=False, sha=''):
         if drop:
             t['automerge'].pop(f'{repo}!{n}', None)
         else:
-            t['automerge'][f'{repo}!{n}'] = {'at': now(naive=True).strftime('%Y-%m-%dT%H:%M:%S'), 'sha': sha}
+            t['automerge'][f'{repo}!{n}'] = {**(o if isinstance(o := t['automerge'].get(f'{repo}!{n}'), dict) else {}), 'at': now(naive=True).strftime('%Y-%m-%dT%H:%M:%S'), 'sha': sha}
     update_tracking(ch)
 
 

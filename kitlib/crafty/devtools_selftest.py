@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-379 selftest · L382-1008 selftest helpers
+# Sections: L6-383 selftest · L386-1012 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -336,6 +336,10 @@ def selftest():
         expect('a timeout: fix it, not INFRA', 'INFRA' not in r and 'fix it' in r)
         calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'auto_merge': 'kit'})
         expect('kit-emulated merge-when-green: SCHEDULED', merge_word(auto_merge('.', '7')) == 'SCHEDULED')
+        seen, rem0, f = [], g['_remember_automerge'], g['_host']; g['_remember_automerge'] = lambda *a: seen.append(a)
+        g['_host'] = lambda v, **a: {'sha': 'abc', 'changes': [{'old_path': 'a', 'new_path': 'a', 'diff': '@@ -1 +1 @@\n-x\n+y\n'}]} if v == 'mr.changes' else f(v, **a)
+        auto_merge('.', '7'); g['_remember_automerge'] = rem0
+        expect('SCHEDULED records the head, its diff key and the target', len(seen) == 1 and seen[0][:2] == ('g/r!7', 'abc') and bool(seen[0][2]) and seen[0][3] == 'main')
     finally:
         g.update(saved); time.sleep = sleep0; shutil.rmtree(mt, ignore_errors=True)
     # holdMerge, unreadable tracking, lost intent

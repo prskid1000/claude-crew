@@ -296,7 +296,7 @@ def files(fs):
 
 def diff_key(ch, sha):
     """A hash of an mr.changes answer for that head sha, equal after a clean rebase (line numbers left out); '' when the answer is for
-    another head or a file's change is not readable whole (cut, binary, no diff text)."""
+    another head or a file's change is not readable whole (cut, binary, no diff text). A hunk moved inside one function keeps the key."""
     import hashlib
     fs = ch.get('changes') if isinstance(ch, dict) else None
     if not sha or not fs or ch.get('sha') != sha or ch.get('overflow'):
@@ -304,9 +304,9 @@ def diff_key(ch, sha):
     rows = []
     for f in fs:
         d = _s(f.get('diff'))
-        if f.get('too_large') or f.get('collapsed') or re.search(r'(?m)^(Binary files |GIT binary patch)', d) or not (d or f.get('renamed_file')):
+        if f.get('too_large') or f.get('collapsed') or re.search(r'(?m)^(Binary files |GIT binary patch)', d) or not (d or f.get('renamed_file') or f.get('too_large') is False and f.get('collapsed') is False):   # the last: an empty file
             return ''
-        rows.append([f.get('old_path'), f.get('new_path'), f.get('a_mode'), f.get('b_mode'), re.sub(r'(?m)^@@ .*$', '@@', d)])
+        rows.append([f.get('old_path'), f.get('new_path'), f.get('a_mode'), f.get('b_mode'), re.sub(r'(?m)^@@ -\S+ \+\S+ @@', '@@', d)])
     return hashlib.sha1(repr(sorted(rows, key=repr)).encode('utf-8')).hexdigest()
 
 

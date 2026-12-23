@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-401 board · L404-514 status · L517-643 tracker ·
-  L646-781 QA · L784-821 decisions · L824-877 retro · L880-914 anomalies · L917-1064 sweep · L1067-1104 server ·
-  L1107-1318 heartbeat
+Sections: L27-30 helpers · L33-150 context · L153-280 workflows · L283-401 board · L404-514 status · L517-644 tracker ·
+  L647-782 QA · L785-822 decisions · L825-878 retro · L881-915 anomalies · L918-1065 sweep · L1068-1105 server ·
+  L1108-1319 heartbeat
 """
 import datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
@@ -521,6 +521,7 @@ TRACK_RULES = [
     (r'^CONFIG', 'INFO', None, 'A kit.local.json key is missing for this task; add it or register its MRs by hand.'),
     (r'^LAG', 'ACT', None, "Promote it (python -X utf8 {dev} tracker status <id> <status>) or hold it on purpose (bossy.py track add -Task <id> -HoldPromotion '<why>')."),
     (r'^HOLD \S+: .*\(stale: ', 'ACT', None, 'Its run ended with the area never started: relaunch the area, or drop the hold (the command in the line).'),
+    (r'^NEEDS REVIEW \S+: ', 'ACT', None, 'It changed after its merge was scheduled: review it as it is now, then devtools.py merge (records the new head).'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
     (r'^ATTENTION \S+: could not set status', 'ACT', None, 'MRs merged, the tracker refused the status (track retries each round): check auth and tracker.statuses (python -X utf8 {dev} tracker view <id>), or set it by hand.'),
     (r'^ATTENTION \S+: MRs merged, task id not readable', 'ACT', None, 'Re-track its MRs under the native id: track add -Task <id> -Mrs <refs>; track remove -Task <key> -Mrs <refs>.'),

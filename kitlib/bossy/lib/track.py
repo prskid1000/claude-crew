@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-128 refs · L131-1100 track · L1103-1147 rebuild · L1150-1164 verb"""
+Sections: L16-54 helpers · L57-128 refs · L131-1103 track · L1106-1150 rebuild · L1153-1167 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -748,6 +748,9 @@ class _Track:
                 self.say(f'HOLD {ref}: decision {ask} is pending: no re-arm until it is answered')
                 continue
             sha, was = str(h.get('sha') or ''), am[ref] if isinstance(am[ref], dict) else {}
+            if was.get('target') and was['target'] != h.get('target_branch'):
+                self.say(f"NEEDS REVIEW {ref}: its target is now {h.get('target_branch')}, set to merge into {was['target']}: no re-arm; review it, then devtools.py merge")
+                continue
             if not sha or sha != was.get('sha') and not (was.get('diff') and was['diff'] == host.diff_key(host.invoke('mr.changes', {'repo': m['proj'], 'n': m['iid']}, no_memo=True), sha)):
                 self.say(f'NEEDS REVIEW {ref}: head {sha[:8] or "?"} is not the one set to merge ({str(was.get("sha") or "not recorded")[:8]}): no re-arm; review it, then devtools.py merge')
                 continue
