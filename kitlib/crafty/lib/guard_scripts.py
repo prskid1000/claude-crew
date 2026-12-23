@@ -310,9 +310,9 @@ def check_script_faults(a, verb=None):
                 and not re.search(r'\bexport\b[^;\n]*\bPYTHONUNBUFFERED=1', raw)):   # this segment's own or an exported one
             jv_ed.append((s_at, 0, 'PYTHONUNBUFFERED=1 ', 'a python that timeout stops loses what it printed but not yet wrote out: PYTHONUNBUFFERED=1 keeps it (script-fault timeout-silent)'))
         # pyflakes - opens a file named '-' (faults 12-21..22: 3 agents' git show | python -m pyflakes -): with no file word it reads stdin
-        pf = next((k for k in range(wi, len(words) - 1) if words[k] == 'pyflakes' and (k == wi or words[k - 1] == '-m')), -1) if is_bash and s_at >= 0 else -1
+        pf = next((k for k in range(wi, len(words) - 1) if words[k] == 'pyflakes' and (k == wi or (words[k - 1] == '-m' and re.match(r'^(python[\d.]*|py)$', leaf)))), -1) if is_bash and s_at >= 0 else -1
         if pf >= 0 and (dk := next((k for k in range(pf + 1, len(words)) if words[k] == '-'), -1)) > 0 and (cw := cmd_word_at(seg, dk, s_at, st)):
-            jv_ed.append((cw[0] - 1, cw[1] + 1, '', "pyflakes reads a file named '-': with no file word it reads stdin (script-fault path-missing)"))
+            jv_ed.append((cw[0] - 1, cw[1] + 1, '', "pyflakes reads a file named '-': without it pyflakes reads its file words, or stdin when there are none (script-fault path-missing)"))
         if re.match(r'^(pwsh|powershell)$', leaf):   # ref-ok: a typed shell launcher; the payload it gets after Bash removed the quotes
             ci = next((k for k, w in enumerate(words) if re.match(r'^-(c|command)$', w, re.I)), -1)
             src = bash_words(seg, True)

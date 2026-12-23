@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-785 base tools"""
+Sections: L16-54 edits · L57-787 base tools"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -724,6 +724,8 @@ def check_base_tools(a, verb=None):
                         hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
                         hit['more'] = ('the narrower call above shows the rest' if big_git else 'more: one diff per call' if hit['grp']
                                        else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
+                        if st is sts[-1]:   # the last statement alone: the fallback when the group cannot run
+                            hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}', 'the narrower call above shows the rest' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                     elif bash and len(pipe) > 1 and not big_git and not to_file:   # a prompting mode: the note alone
                         say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
@@ -742,8 +744,8 @@ def check_base_tools(a, verb=None):
             'one call per step; code over 8 lines: Write a file, run it')
     if hit['deny']:
         return hit['deny']
-    if hit.get('grp') and seg_n:   # a changing step behind head could die mid-way when head closes the pipe: the hint alone
-        hit['cap'] = None
+    if hit.get('grp') and (seg_n or re.search(r'(^|[;&|\n(]\s*)cd\s', raw)):   # a changing step behind head could die mid-way; a grouped cd would not move the shell
+        hit['cap'], hit['more'] = hit.get('last') or (None, '')
         say('bigdiff', 'a git diff / show before another statement prints in full', 'one diff per call', f'<the diff> | sed -n 1,{git_cap()}p')
     if hit.get('cap'):
         return {'rewrite': hit['cap'], 'why': '\n'.join(notes + [f'kit guard: first {hit["n"]} lines (up to {git_cap_chars()} chars) shown; {hit["more"]}'])}

@@ -68,7 +68,8 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900' and 'first 200 lines (up to 18900 chars) shown' in gd[0]['why']   # lines and chars
     assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
     assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
-    assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push')   # a changing step: never behind head
+    assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push') and 'rewrite' not in run('cd r && git diff a...b -- x.py; git status')   # a changing step, a cd: never grouped
+    assert run('git -C r diff a...b -- x.py; git -C r push; git -C r diff b -- y.py')['rewrite'].endswith('y.py | head -n 200 | head -c 18900')   # the last statement still capped
     assert all('rewrite' not in x and 'note' in x for x in gd[2:])   # a comment, a prompting mode: the hint alone
     nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
     assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 200 | head -c 18900' and 'sed -n 201,400p' in nf['why']

@@ -499,7 +499,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path)
     assert run('PYTHONUNBUFFERED=1 python a.py; timeout 9 python b.py')['rewrite'].endswith('PYTHONUNBUFFERED=1 timeout 9 python b.py')   # another segment's variable
     assert run('export PYTHONUNBUFFERED=1; timeout 9 python b.py') is None
     pf = run('git show HEAD:a.py | python -X utf8 -m pyflakes - 2>&1 | grep -v x; pyflakes - ; python -m pyflakes a.py')   # faults 12-21..22: '-' is a file name to pyflakes
-    assert pf['rewrite'] == 'git show HEAD:a.py | python -X utf8 -m pyflakes 2>&1 | grep -v x; pyflakes ; python -m pyflakes a.py' and 'reads stdin' in pf['why']
+    assert pf['rewrite'] == 'git show HEAD:a.py | python -X utf8 -m pyflakes 2>&1 | grep -v x; pyflakes ; python -m pyflakes a.py' and 'or stdin' in pf['why']
+    assert run('sort -m pyflakes -') is None   # -m of another program
     pipe = 'python -X utf8 kitbag.py flow --json 2>&1 | python -X utf8 -c "import sys,json;d=json.load(sys.stdin);print(d)"'
     assert 'script-fault json-stderr' in run(pipe) and 'i.e. 2>/dev/null | python -X utf8 -c' in run(pipe)   # the rewritten pipe, not a hint
     assert run(pipe.replace('2>&1', '2>/dev/null')) is None
