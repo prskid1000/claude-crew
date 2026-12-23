@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-234 read (log, images, secrets, ranges, notes) · L236-292 sql · L293-385 glob, grep, fetch · L386-517 runtime index
+Sections: L13-234 read · L237-292 sql · L295-386 search · L389-520 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -10,6 +10,7 @@ import os.path as osp
 gc = None   # the running guard_client module: guard_client.context() sets it after this file runs
 
 
+# ---- read: the read log, images, secret files, ranges, path notes
 def seen_lines(who, ext, key, rec=None):
     """One agent's read log (guard-reads/<who><ext>): its prior lines whose part before a tab equals key; rec (when given) appended; a new session prunes (48 h)."""
     cache = gc.cache_dir()
@@ -233,6 +234,7 @@ def path_notes(f, who, agent_type):
         return ''
 
 
+# ---- sql: row and column caps of a SELECT
 def _blank(t):
     """Paren bodies blanked (same length): the top level only (subqueries, CTE bodies return no rows to the agent)."""
     d, o = 0, []
@@ -290,6 +292,7 @@ def sql_rule(ti):
     gc.deny(f'kit guard: a row query without LIMIT can fill your context: add LIMIT <= {gc._js(mx)} (guard.sqlMaxRows), or aggregate (COUNT, GROUP BY ... LIMIT)')
 
 
+# ---- search: Glob over the runtime tree, the Grep line cap, Markdown WebFetch
 def glob_rule(ti, cwd=''):
     """Deny a Glob matching guard.globMaxHits+ runtime files (from the tree, inside it, or recursive from a folder above it): up to
     100 long paths, 6-11k tokens a call (usage -Context 12-15..12-21); a small folder lists whole (guard log 12-21: 21 denied **/* of item folders)."""
@@ -383,6 +386,7 @@ def fetch_rule(j):
 # Its gap: files added 5+ levels deep within that age (a folder 3+ deep walks live; _index_stale reads 3 levels).
 
 
+# ---- index: repos under a folder, the runtime name index, the live walk
 def _child_repos(folder):
     """The child folders holding a .git, when folder itself is in no repo (a workspace root); [] inside a repo or unreadable."""
     if gc._in_repo(folder):

@@ -446,6 +446,8 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(fp, 'file_findings', lambda st, df, done, save, a: calls.append(a['fmt'](df[0], 'QA1')) or {'items': ['QA1'], 'bugs': ['B-1'], 'missing': []})
     r5 = pub(force=True)['subtasks'][4]
     assert (r5['findings'], r5['bug'], r5['keptOpen']) == (['QA1'], 'B-1', 'QA findings QA1 are open Items on it: supervise ACT -> bugbrief fix wave, then a retest')
+    checks.append({'id': 'C6', 'subtask_id': 'S9', 'result': 'FAIL', 'defect': 'own'})   # an orphan keeps a passing subtask open
+    assert pub(force=True)['subtasks'][0]['keptOpen'] == '1 check(s) name no subtask of this item (S9): fix their subtask_id, finalize again'
     assert '### QA1 — \n**Steps:** check T1 C5: \n\n**Saw:** \n\n**Independent re-test:** FAIL again\n\n**Evidence:** none\n' in calls   # the finding text bugbrief parses
 
 
