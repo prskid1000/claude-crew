@@ -443,7 +443,7 @@ def ensure_conductor():
         for brk in ([subprocess.CREATE_BREAKAWAY_FROM_JOB] if os.name == 'nt' else []) + [0]:   # out of the caller's job: outlives its shell
             try:
                 proc.spawn_hidden(cmd, group=os.name != 'nt', extra=brk, cwd=main_root(), stdin=subprocess.DEVNULL, stdout=log_fh,
-                                  stderr=subprocess.STDOUT, env=dict(os.environ, **{CONDUCTOR_ENV: '1'}))
+                                  stderr=subprocess.STDOUT, env={**{k: v for k, v in os.environ.items() if k not in ('KIT_RUN', 'KIT_AGENT', 'CLAUDE_AGENT')}, CONDUCTOR_ENV: '1'})   # it lands for everyone, not for the run that boarded first
                 break
             except OSError:   # a job that forbids breakaway
                 continue

@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-221 helpers · L224-510 merge · L513-627 mr · L630-727 pick · L730-776 resume"""
+Sections: L19-234 helpers · L237-524 merge · L527-641 mr · L644-741 pick · L744-790 resume"""
 import glob, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -86,17 +86,30 @@ def stopped_inside(repo, name, head, live='', since=None):
     """'' or why this deploy waits: head brings a merged MR of stopped work that is not live yet (live: the commit there now; since: the last deploy's time).
     An MR the host cannot show counts: what is unknown never ships under a stop."""
     from _kit.clock import parse
+    if not (open_ := stops.stops()):
+        return ''
     has = lambda sha, tip: _ok(util.git('merge-base', '--is-ancestor', sha, tip, cwd=repo))
-    for s in stops.stops():
-        for ref in s.get('mrs') or []:
+    same = lambda c, tip: util.git('cherry', tip, c, f'{c}^', cwd=repo).out.startswith('-')   # an equal patch: a pick has its own sha
+    picked = set(re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', util.git('log', '--format=%B', f'{live}..{head}', cwd=repo).out)) if live and head else set()
+    tracked = (jsonio.read_tracking() or {}).get('tasks') or {}
+    for s in open_:
+        ids = stops.both_ids([*(s.get('tasks') or []), s.get('name') if s.get('scope') == 'task' else ''])
+        for ref in dict.fromkeys([*(s.get('mrs') or []), *(r for t, x in tracked.items() if str(t).lower() in ids for r in (x or {}).get('mrs') or [])]):   # and those tracked since the stop
             r, _, n = khost.norm_ref(ref).rpartition('!')
             if r.split('/')[-1].lower() != str(name or osp.basename(str(repo or ''))).lower():
                 continue
-            g = khost.invoke('mr.get', {'repo': khost.host_project(r, raw=True), 'n': n}, no_memo=True) or {}
+            try:
+                g = khost.invoke('mr.get', {'repo': khost.host_project(r, raw=True), 'n': n}, no_memo=True) or {}
+            except Exception:   # noqa: BLE001 (unreadable: it counts)
+                g = {}
             if g.get('state') in ('opened', 'closed'):
                 continue
             sha, at = str(g.get('merge_commit_sha') or g.get('squash_commit_sha') or ''), parse(g.get('merged_at')) if g.get('merged_at') else None
-            if since and at and at < since or sha and (head and not has(sha, head) or live and has(sha, live)):
+            if not sha and g.get('sha') and head and has(str(g['sha']), head):
+                sha = str(g['sha'])   # a fast-forward: the MR's head is what landed
+            cs = _pick_commits(repo, g) if sha and head else []
+            if since and at and at < since or sha and head and not (has(sha, head) or picked & {sha, *cs} or any(same(c, head) for c in cs)) \
+                    or sha and live and (has(sha, live) or cs and all(has(c, live) or same(c, live) for c in cs)):
                 continue
             return stops.refusal(s, f"deploy of {name or repo} with {ref} in it{'' if sha else ' (its merge commit is unknown)'}") + '; or deploy pick -Mrs <the others>'
     return ''
@@ -409,7 +422,8 @@ def _tag(repo, dep, from_, src, to, push, c):
     if not push:
         print(f'tagged {tag}: git -C {repo} push origin {tag}')
         return 0
-    last = [t for t in util.git('tag', '--list', re.sub(r'\{(n|date)\}', '*', tag_t), '--merged', src, '--sort=-creatordate', cwd=repo).out.split() if t != tag]
+    on = {x.split('refs/tags/')[-1].replace('^{}', '') for x in util.git('ls-remote', '--tags', 'origin', cwd=repo).out.splitlines()}   # a refused run leaves its tag here only: never live
+    last = [t for t in util.git('tag', '--list', re.sub(r'\{(n|date)\}', '*', tag_t), '--merged', src, '--sort=-creatordate', cwd=repo).out.split() if t != tag and t in on]
     if why := stopped_inside(repo, c['rc'].get('name'), src, last[0] if last else ''):
         print(f'REFUSED deploy merge: {why}; {tag} not pushed')
         return 1
@@ -588,7 +602,7 @@ def _merge_on_green(c, iid, url, made, ahead):
     if why := deploy_word(c['env_name'], c['decision'], c['agent'], repo=str(rc.get('name') or ''), started=True)[1]:   # a no given while it waited for green
         print(f'REFUSED deploy merge: {why}; {url} not merged')
         return 1
-    if c.get('src') and (why := stopped_inside(c['repo'], rc.get('name'), str(cur.get('sha')) if _rev(c['repo'], str(cur.get('sha'))) else c['src'], f'origin/{to}')):   # a stop while it waited
+    if why := stopped_inside(c['repo'], rc.get('name'), str(cur.get('sha')) if _rev(c['repo'], str(cur.get('sha'))) else c.get('src') or '', f'origin/{to}'):   # a stop while it waited; a pick MR named by hand
         print(f'REFUSED deploy merge: {why}; {url} not merged')
         return 1
     t0 = time.time()

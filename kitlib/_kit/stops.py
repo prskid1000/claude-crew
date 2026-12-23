@@ -1,11 +1,11 @@
 """Stops (.state/stops.json): the owner's stop words, and the one answer to "may this unit act?" before every write outside the machine.
 acting() leaves its mark, then reads the stops; a stop is written, then the marks are read: one of the two always sees the other.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Stopped = a stop covers the unit: do nothing.
-Sections: L18-109 stops · L112-188 units · L191-264 act"""
+Sections: L18-109 stops · L112-188 units · L191-266 act"""
 import contextlib, functools, glob, itertools, json, os, os.path as osp, re, time
 
 from . import log, proc
-from .jsonio import read_json, read_safe, read_state, read_tracking, write_safe
+from .jsonio import read_json, read_safe, read_state, read_tracking, write_atomic, write_safe
 from .locks import locked
 from .paths import kit_path, kit_stamp, main_clone, same
 
@@ -135,8 +135,8 @@ def rows_of(run='', agent=''):
 def both_ids(tasks):
     """These task ids, lower case, each also under its other name: the kit key and the tracker's native id (cache task-keys.json)."""
     low = _low(tasks)
-    m = read_state(osp.join(kit_path('cache'), 'task-keys.json')) if low else None
-    return low | {str(x).lower() for k, v in (m if isinstance(m, dict) else {}).items() if {str(k).lower(), str(v).lower()} & low for x in (k, v)}
+    ms = [read_state(osp.join(d, 'task-keys.json')) for d in {kit_path('cache'), kit_path('cache', kit=main_clone())}] if low else []   # a kit worktree has its own cache
+    return low | {str(x).lower() for m in ms if isinstance(m, dict) for k, v in m.items() if {str(k).lower(), str(v).lower()} & low for x in (k, v)}
 
 
 def unit_of(own=True, **who):
@@ -244,7 +244,9 @@ def in_flight(s):
         pid = int(osp.basename(f).split('-')[0])
         dead = not proc.pid_alive(pid, (m or {}).get('start') or None)
         with contextlib.suppress(OSError):
-            if dead and (not m or time.time() - osp.getmtime(f) > 600):   # param-ok: past any push or restart call
+            if dead and m and not m.get('died'):   # the 10 minutes run from here: it may have worked for long before
+                write_atomic(f, json.dumps({**m, 'died': kit_stamp()}))
+            elif dead and (not m or time.time() - osp.getmtime(f) > 600):   # param-ok: past any push or restart call
                 os.remove(f)
                 continue
         if not m:   # its writer is between open and write: it reads the stops after this, and finds s

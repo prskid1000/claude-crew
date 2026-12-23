@@ -728,7 +728,8 @@ def _comment_there(i, text, at=None):
     if not isinstance(cs, list):
         raise RuntimeError(f'tracker: timed out or no answer reading the comments of {i}')   # transient: tried again
     age = minutes_since(at) if at else None
-    since = lambda c: age is None or (a := minutes_since(c.get('date'))) is None or a <= age + 5   # param-ok: clock slack
+    utc = lambda d: f'{d}Z' if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d', str(d or '')) else d   # tr_date: UTC without a zone
+    since = lambda c: age is None or (a := minutes_since(utc(c.get('date')))) is None or a <= age + 5   # param-ok: clock slack
     return bool(want) and any(letters(str(c.get('text') or '')) == want and since(c) for c in cs if isinstance(c, dict))
 
 

@@ -3,7 +3,7 @@ Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; bossy.py 
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
 Exit codes: 0 ok · 1 a merge could not be taken back, or a wider stop still holds · 2 usage.
 
-Sections: L17-174 launch · L177-248 stop · L251-314 start"""
+Sections: L17-174 launch · L177-248 stop · L251-321 start"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -263,6 +263,8 @@ def _agent_lines(rows, mine, goal=''):
         if not covered and b.get('status') != 'left' and util.holder_alive(b) is not False and util.minutes_since(b.get('beat'), None, 1e9) < util.fparam('idle.beatMinutes'):
             out.append(f'{a} still runs: nothing to start')
             continue
+        if covered and b.get('status') != 'left' and util.holder_alive(b) is True and util.minutes_since(b.get('beat'), None, 1e9) < min(util.minutes_since(s.get('at'), None, 1e9) for s in mine):
+            out.append(f'{a} may still run (it beat after the stop): TaskStop it first, then this call:')
         g = goal or f'run {b.get("run")}'
         out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {g}', f"Go on with {g}: board join -Agent {a} -Run '{b.get('run')}' -Resume, then your checkpoint's next step; never redo a finished one."))
     return out
@@ -287,10 +289,10 @@ def start(*, run='', task='', all_=False, list_=False, word='', wait: float = 0,
         return 2
     mine = [s for s in seen if all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower()))]
     unit = {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
-    held = next((s for s in seen if s not in mine and stops.covers(s, stops.unit_of(**unit))), None)   # a wider stop holds: its own stop stays too, with what it took back
+    held = next((s for s in seen if s not in mine and stops.covers(s, stops.unit_of(own=False, **unit))), None)   # a wider stop holds: its own stop stays too, with what it took back
     if not held:
         stops.clear_stops([s['id'] for s in mine])   # only what was read above: a stop written since holds
-        held = stops.stop_for(**unit)
+        held = next((s for s in stops.stops() if stops.covers(s, stops.unit_of(own=False, **unit))), None)
     if held:
         print(stops.refusal(held, 'start'))
         return 1
@@ -303,11 +305,16 @@ def start(*, run='', task='', all_=False, list_=False, word='', wait: float = 0,
     if task:
         ids = stops.both_ids([task])
         rows = sorted((b for b in util.read_json_files(paths.kit_path('board')) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
-        util.emit(_agent_lines(rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
+        going = [b for b in rows if (c := util.checkpoint(b.get('agent'), str(b.get('run') or ''))) and not c.get('done')]   # a reviewer that finished later is not the one to start
+        util.emit(_agent_lines(going or rows[-1:], mine, task) or f'no agent has open work on {task}: start it as new work')
         return 0
+
+    def recent(b):   # beat within `hours`, counted back from a cleared stop: a stop over a weekend loses nobody
+        age, own = util.minutes_since(b.get('beat'), None, 1e9), stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run'))
+        return age < hours * 60 or any(age < hours * 60 + util.minutes_since(s.get('at'), None, 0) if s.get('scope') == 'all' else stops.covers(s, own) for s in mine)
     launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
     lines = _agent_lines([b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('run') or '').lower() not in launched
-                          and (all_ or str(b.get('run') or '').lower() == run.lower()) and util.minutes_since(b.get('beat'), None, 1e9) < hours * 60], mine)
+                          and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b)], mine)
     util.emit(lines)   # agents started one by one: no launch record names them
     if lines and run:
         return 0

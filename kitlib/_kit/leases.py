@@ -45,7 +45,7 @@ def pause_covers(p, run='', agent=''):
     run = str(run or '')
     if p.get('scope'):   # a stop (_kit.stops.open_holds)
         from . import stops
-        return p['scope'] == 'all' or bool(run or agent) and stops.covers(p, stops.unit_of(run=run, agent=agent))
+        return p['scope'] == 'all' or bool(run or agent) and stops.covers(p, stops.unit_of(own=False, run=run, agent=agent))
     if run and run in list(p.get('released') or []):
         return False
     if agent and any(isinstance(a, dict) and a.get('agent') == agent and (not a.get('run') or a.get('run') == run) for a in p.get('agents') or []):

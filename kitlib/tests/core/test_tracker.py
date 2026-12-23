@@ -537,6 +537,10 @@ def test_outbox_cut_or_stopped_sends_each_comment_once(kit_env, monkeypatch):
     monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', lambda a, v: [{'text': x, 'date': '2026-01-01 10:00'} for x in there])
     jsonio.write_atomic(f, rows[0] + '\n')   # the same words in an older round are not this comment
     assert [x.split()[0] for x in T.flush_outbox()] == ['SENT']
+    now = T.tr_date(int(__import__('time').time() * 1000))   # UTC without a zone: just now in every time zone
+    monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', lambda a, v: [{'text': x, 'date': now} for x in there])
+    jsonio.write_atomic(f, rows[0] + '\n')
+    assert [x.split()[0] for x in T.flush_outbox()] == ['ALREADY']
 
 
 @pytest.mark.parametrize('check', ['queued', 'sent', 'real'])
