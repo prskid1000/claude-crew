@@ -388,6 +388,15 @@ def test_a_damaged_worktree_is_usable_for_the_next_agent(tree):
     assert 'REPAIRED a.py' in ''.join(wip._files(d, 'u.kit', sign)) and boot
     wip._write(osp.join(d, '.git'), '\0' * 40)
     assert 'its .git link' in ''.join(wip.repair(rec)) and git(d, 'status', '--porcelain').returncode == 0
+    os.remove(osp.join(gd, 'index'))
+    open(osp.join(gd, 'index.lock'), 'w').close()   # fresh: it stays
+    out = ''.join(wip.repair(rec))
+    assert 'could not be built again' in out and 'index built again' not in out
+    os.remove(osp.join(gd, 'index.lock'))
+    assert 'index built again' in ''.join(wip.repair(rec))
+    (tree / 'empty.py').write_bytes(b'')   # new and empty by intent
+    os.utime(tree / 'empty.py', (sign - 60, sign - 60))
+    assert 'empty.py' not in ''.join(wip._files(d, 'u.kit', sign))
 
 
 @pytest.mark.real

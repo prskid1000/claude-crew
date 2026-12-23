@@ -1,7 +1,7 @@
 """wip.py: a work unit's uncommitted code: local git snapshots under refs/kit/wip/<unit>/<worktree>/<time> (never pushed, gone with the unit), and the
 repair of a worktree a machine stop damaged, when the unit's next agent joins.
 Usage: import from an entry or a lib module (no CLI; ctx_hook.py takes the snapshots). Exit codes: none (library).
-Sections: L20-126 snapshots · L129-249 repair"""
+Sections: L20-126 snapshots · L129-250 repair"""
 import contextlib, datetime, os, re, shutil, time, zlib
 import os.path as osp
 
@@ -161,7 +161,7 @@ def _put_back(d, unit):
     ref, sha, _ = have[-1]
     if proc.git_out(d, 'rev-parse', f'{sha}^') != proc.git_out(d, 'rev-parse', 'HEAD'):
         return f'; the snapshot {ref} is older than its last commit: git -C {d} diff {sha}^ {sha}'
-    return f'; uncommitted code NOT put back, take it from {ref}' if proc.git(d, 'restore', f'--source={sha}', '--worktree', '--', '.').code else f'; uncommitted code put back from {ref} (never in it: private files, files over {BIG >> 20} MB, those past the size cap)'
+    return f'; uncommitted code NOT put back, take it from {ref}' if proc.git(d, 'restore', f'--source={sha}', '--worktree', '--', '.').code else f'; uncommitted code put back from {ref} (not in it: private files, files over {BIG >> 20} MB, those past the size cap, any another program held then: an older snapshot may have those)'
 
 
 def _read(f):
@@ -199,7 +199,8 @@ def _git_data(d, b):
     if (named or not osp.exists(idx)) and proc.git_out(d, 'rev-parse', '-q', '--verify', 'HEAD'):
         if osp.exists(idx):
             os.replace(idx, idx + '.damaged')
-        proc.git(d, 'reset', '-q')
+        if proc.git(d, 'reset', '-q').code:
+            return out + [f'REPAIR {d}: its index is gone and could not be built again; commit nothing before: git -C {d} reset -q']
         out.append(f'REPAIRED {d}: index built again from HEAD, files untouched (what was staged shows as changed)')
     return out if changed(d) is not None else out + [f'REPAIR {d}: git still cannot read it: git -C {d} status']
 
