@@ -207,6 +207,7 @@ def test_an_answer_is_a_go_only_when_every_word_says_so(kit_env, kit_conf, ans, 
         kind = lambda a: decide.word_kind({'gate': 'deploy', 'answer': a, 'item': 'rm-staging', 'question': 'Deploy it now?'})   # noqa: E731
         assert kind(f'yes {u}') == 'yes' and kind(f'yes but not {u}') != 'yes' and pg.deploy_word_pin({'answer': f'yes {u}'})['mrs'] == ['svc!5']
         assert pg.rec_list({'gate': 'deploy', 'item': u})['refs'] == ['svc!5']
+    assert pg.rec_list({'gate': 'deploy', 'item': 'Deploy-svc-prod, svc!5'}) == {'list': ['svc-prod', 'svc!5'], 'refs': ['svc!5']}
 
 
 @pytest.fixture
@@ -333,7 +334,7 @@ def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf):
     for q in ('Deploy MR svc!5 to svc-test?', 'Deploy `svc-test` now?', 'Deploy main to svc-test?', 'Deploy svc-test\nMRs: svc!5, svc!6\nOK?', 'Deploy svc-test? It takes 5 minutes.', 'Release svc!5 (driver save fix) to svc-test?', 'Deploy the save fix to svc-test?', 'Deploy svc-test (3 MRs in the batch)?', 'Full deploy of svc-test?', 'Tests are green. Deploy svc-test?', 'Deploy svc-test now? You said: "at 18:00"'):
         assert go('deploy', 'svc-test', q), q
     assert go('merge', 'web!7', 'Merge web!7 into main?') and go('rollback', 'svc-test', 'Roll svc-test back to the previous version?') and go('deploy', 'svc-test', 'Deploy svc-test at 18:00?', 'yes, deploy')
-    assert go('deploy', 'deploy-svc-test', 'Deploy svc-test now?') and not go('deploy', 'deploy-svc-test', 'Restart it?') and not go('deploy', 'https://x.test/g/svc/-/merge_requests/5', 'Restart it?')   # no option items
+    assert go('deploy', 'deploy-svc-test', 'Deploy svc-test now?') and not [x for x in ('deploy-svc-test', 'Deploy-svc-test') if go('deploy', x, 'Restart it?')] and not go('deploy', 'https://x.test/g/svc/-/merge_requests/5', 'Restart it?')   # no option items
     from bossy.lib.deploy_supervise import _own_names, asks_now, is_go, option_item
     assert asks_now('', 'deploy', 'svc-test') and asks_now('Deploy svc-test and web?', 'deploy', 'svc-test,web') and not asks_now('Deploy svc-test and web-test?', 'deploy', 'svc-test')   # no question; each item it covers; one it does not
     assert _own_names(['svc-test']) == {'svc', 'test'} and _own_names(['svc-test', 'web']) == set() and _own_names(['fix-stop']) == set()

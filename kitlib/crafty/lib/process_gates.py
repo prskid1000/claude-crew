@@ -546,8 +546,8 @@ def watch_decisions(d, max_minutes):
 
 
 def rec_list(d):
-    """Strip '<gate>-' prefix from a decision word item and extract MR refs -> {list, refs}."""
-    l = [x.strip() for x in re.sub('^' + re.escape(str(d.get('gate') or '')) + '-', '', str(d.get('item') or '')).split(',') if x.strip()]
+    """Strip '<gate>-' prefix (any case) from a decision word item and extract MR refs -> {list, refs}."""
+    l = [x.strip() for x in re.sub('(?i)^' + re.escape(str(d.get('gate') or '')) + '-', '', str(d.get('item') or '')).split(',') if x.strip()]
     return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(rf'(?i)(!|/{host.MR_SEG_RX}/)\d+$', x)]}
 
 
