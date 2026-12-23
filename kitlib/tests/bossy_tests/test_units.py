@@ -536,6 +536,87 @@ def test_a_no_outlives_the_records_it_was_about(desk, capsys, monkeypatch):
     assert [k for k in [{'agent': 'kitty-h', 'run': 'rh'}, {'task': 'abc12346'}] if not crash.ask_first(**k)] == []
 
 
+
+def _wave(capsys, *agents, **k):
+    launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'a1', 'items': 'abc12345 x', 'area': 'x'}]}, **k)
+    for a in agents:
+        join(capsys, type_='devy', agent=a, run='wave', items=['abc12345'])
+        checkpoint.checkpoint(agent=a, run='wave', step='build', evidence='x', next='ship')
+
+
+def _runs_started(monkeypatch):
+    got = []
+    monkeypatch.setattr(start, 'start_runs', lambda *a, **k: got.append(k) or 0)
+    return got
+
+
+def _no_launches():
+    for r in util.read_json_files(paths.kit_path('launches')):
+        os.remove(r['_file'])
+
+
+def test_a_no_to_a_run_covers_every_agent_it_had(desk, capsys, monkeypatch):
+    """The launch record is cleaned before the board rows: none of its agents is asked about as new work, and his later word finds them."""
+    _runs_started(monkeypatch)
+    launched('qa-1', script='D:/k/workflows/testy.js', args={'runDir': 'D:/qa/qa-1'})
+    join(capsys, type_='checky', agent='checky-1', run='qa-1')
+    checkpoint.checkpoint(agent='checky-1', run='qa-1', step='test', evidence='x', next='report')
+    _wave(capsys, 'shippy-a1')
+    cut_runs(desk)
+    assert sorted(asked()) == ['', 'a1']
+    answer()
+    _no_launches()
+    assert crash.refresh() is None and crash.ask_first('checky-1', 'qa-1') and crash.ask_first('shippy-a1', 'wave')
+    capsys.readouterr()
+    assert start.start(run='wave') == 0 and '-Agent shippy-a1' in capsys.readouterr().out and not crash.ask_first('shippy-a1', 'wave')
+
+
+def test_a_second_cut_after_his_yes_is_asked_again(desk, capsys, monkeypatch):
+    got = _runs_started(monkeypatch)
+    _wave(capsys, 'devy-a1')
+    cut_runs(desk)
+    i = crash.refresh()['id']
+    start.start(ask=i)
+    assert start.start(ask=i, pick='all') == 0 and got[0]['picks'] == {'wave': ['a1']}
+    join(capsys, type_='devy', agent='devy-a1', run='wave', items=['abc12345'], resume=True)
+    _no_launches()
+    desk.crash()
+    assert asked() == ['devy-a1'] and crash.ask_first('devy-a1', 'wave') and crash.ask_first(task='abc12345')
+
+
+def test_a_yes_given_a_week_late_starts_all_of_it(desk, capsys, monkeypatch):
+    got = _runs_started(monkeypatch)
+    _wave(capsys)
+    board.board('leave', session=join(capsys, type_='kitty', agent='kitty-h', run='rh', items=['abc12346'])[2], handoff='D:/h.md')
+    join(capsys, type_='kitty', agent='kitty-k', run='rk', items=['abc12347'])
+    cut_runs(desk)
+    i, now = crash.refresh()['id'], util.now
+    monkeypatch.setattr(util, 'now', lambda: now() + datetime.timedelta(days=8))
+    start.start(ask=i)
+    capsys.readouterr()
+    assert start.start(ask=i, pick='all') == 0
+    out = capsys.readouterr().out
+    assert 'kitty-h' in out and 'kitty-k' in out and got[0]['picks'] == {'wave': ['a1']} and got[0]['hours'] == crash.AGE
+
+
+def test_a_run_cut_more_than_a_week_ago_starts_on_his_word(desk, capsys, monkeypatch):
+    got = _runs_started(monkeypatch)
+    _wave(capsys, at=(util.now() - datetime.timedelta(days=8)).isoformat())
+    desk.dead.add(1)
+    assert crash.ask_first(task='abc12345') or crash.ask_first(run='wave')
+    assert start.start(run='wave') == 0 and got[0]['hours'] == crash.AGE
+    assert 'never asked' in crash.ask_first(task='abc12345')
+
+
+def test_a_finished_run_nobody_closed_is_not_cut(desk, capsys, monkeypatch):
+    from bossy.lib import stop, supervise
+    _wave(capsys)
+    monkeypatch.setattr(stop, 'close_finished_runs', lambda *a: [util.update_entry(r['_file'], lambda x: {**x, 'completed': paths.kit_stamp()}) for r in util.read_json_files(paths.kit_path('launches'))])
+    desk.dead.add(1)
+    _swept(supervise.sec_board)
+    assert asked() == []
+
+
 def test_work_cut_long_before_the_first_ask_starts_on_his_word_only(desk, capsys):
     old = join(capsys, type_='kitty', agent='kitty-o', run='ro', items=['abc12345'])[2]
     desk.crash()
@@ -556,7 +637,8 @@ def test_start_never_goes_past_a_cut_nobody_has_marked(desk, capsys, monkeypatch
     join(capsys, type_='kitty', agent='kitty-k', run='rk', items=['abc12345'])
     desk.dead.add(1)
     monkeypatch.setattr(board, '_tx_moved', lambda *a: time.time())
-    assert start.start(**how) == 1
+    monkeypatch.setattr(start, 'start_runs', lambda *a, **k: 0)
+    assert start.start(**how) == (0 if 'all_' in how else 1)   # -All: it waits, the others start
     out = capsys.readouterr().out
     assert 'NOT STARTED' in out and 'Agent(' not in out
 
@@ -660,13 +742,17 @@ def test_a_held_flag_shows_the_reason_and_a_bad_gate_says_no(desk):
 
 
 def test_qa_offers_no_fix_of_a_task_whose_work_is_cut(desk, capsys, monkeypatch, tmp_path):
+    from _kit import tracker
     from bossy.lib import supervise
     from crafty.lib import process_gates as gates, task_items
     f = tmp_path / 'qa' / 'i1' / 'finalize.json'
     f.parent.mkdir(parents=True)
     f.write_text(json.dumps({'subtasks': [{'id': i, 'failedTesting': True} for i in ('abc12345', 'abc12346')]}), encoding='utf-8')
     monkeypatch.setattr(gates, 'qa_run_files', lambda *a: [str(f)])
-    monkeypatch.setattr(gates, 'QA_BUGS', {'recent': [], 'parents': []}, raising=False)
+    monkeypatch.setattr(gates, 'QA_BUGS', {'recent': [], 'parents': ['ppp12345']}, raising=False)
+    monkeypatch.setattr(gates, 'qa_bug_subtasks', lambda *a: [{'id': i, 'name': 'x', 'status': 'open'} for i in ('abc12345', 'abc12346')])
+    monkeypatch.setattr(task_items, 'bug_task', lambda s: True)
+    monkeypatch.setattr(tracker, 'status_is', lambda *a, **k: True)
     monkeypatch.setattr(supervise, 'qa_findings', lambda: {'abc12345': ['QA1'], 'abc12346': ['QA2']})
     monkeypatch.setattr(supervise.Sweep, 'bounded', lambda *a, **k: [])
     monkeypatch.setattr(task_items, 'failed_live', lambda ids, *a: ids)
@@ -675,7 +761,7 @@ def test_qa_offers_no_fix_of_a_task_whose_work_is_cut(desk, capsys, monkeypatch,
     def offered():
         fl = crash.gate_flags(_swept(supervise.sec_qa_bugs, supervise.sec_failed_testing, auto_fix=False).flags)
         assert all(any(i in x['what'] for x in fl) for i in ('abc12345', 'abc12346'))   # each is named, offered or waiting
-        return sorted((x.get('kind') or 'QA', i) for x in fl if x['level'] == 'ACT' for i in ('abc12345', 'abc12346') if i in x['what'])
+        return sorted({(x.get('kind') or 'QA', i) for x in fl if x['level'] == 'ACT' for i in ('abc12345', 'abc12346') if i in x['what']})
     both = lambda *ids: sorted((k, i) for k in ('FAILED TESTING', 'QA') for i in ids)
     assert offered() == both('abc12345', 'abc12346')
     join(capsys, type_='devy', agent='devy-b', run='rb', items=['abc12345'])

@@ -723,6 +723,11 @@ def sec_qa_bugs(sw):
         if subs is not None:
             read.append(par)
         new = [s for s in subs or [] if is_bug(s) and tracker.status_is(s.get('status'), 'open') and s.get('id') not in tracked]
+        from bossy.lib import crash
+        waits = {str(s.get('id')): why for s in new if (why := crash.ask_first(task=str(s.get('id')), once=sw))}
+        if waits:
+            sw.flag('WATCH', f"{len(waits)} QA bug task(s), their cut fix waits: {', '.join(waits)}", next(iter(waits.values())))
+        new = [s for s in new if str(s.get('id')) not in waits]
         if not new:
             continue
         lst = '; '.join(f"{s.get('id')} {str(s.get('name'))[:70]}" for s in new)

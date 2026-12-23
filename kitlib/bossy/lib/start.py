@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-643 start"""
+Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-647 start"""
 import datetime, glob, json, os, re, select, socket, types
 import os.path as osp
 
@@ -596,10 +596,11 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
         print('usage: bossy.py start -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
         return 2
     mine = [s for s in seen if all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower()))]
+    hours = max(hours, crash.AGE) if run else hours   # a run he names, however old
     board.set_crashed()   # cut a moment ago: asked too
     launch.mark_cut()
     crash.refresh()
-    if not mine and (n := crash.unanswered(run, task) or crash.unseen(run, task)):   # its question comes first; a stop the owner lifts here is his word already
+    if not mine and (n := crash.unanswered(run, task) or not all_ and crash.unseen(run, task)):   # its question comes first; a stop the owner lifts here is his word already
         print(n)
         return 1
     unit = {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
@@ -634,9 +635,12 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
     solo = [u for u in took if u['kind'] != 'run']
     crash.start_units(solo, quiet=True)
     now = crash._Now()
+    if all_ and (n := crash.unseen()):   # it waits, the others start
+        print(n)
     lines = _agent_lines([b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if str(b.get('run') or '').lower() not in launched
                           and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b) and (b.get('agent'), b.get('run') or '') not in {(u['agent'], u['run']) for u in solo}
-                          and not crash.held(b.get('agent') or '', b.get('run') or crash.NO_RUN, now=now)], mine, takeover=takeover)
+                          and not crash.held(b.get('agent') or '', b.get('run') or crash.NO_RUN, now=now)
+                          and not (all_ and any(w['state'] == 'unseen' for w in crash.whose(b.get('agent') or '', b.get('run') or crash.NO_RUN, now=now)))], mine, takeover=takeover)
     util.emit(lines)   # agents started one by one: no launch record names them
     if (lines or solo) and run:
         return 0
