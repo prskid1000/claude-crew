@@ -63,7 +63,10 @@ def test_compare_two_branches(repo, monkeypatch, capsys):
     assert mr('Merge branch f', 'See merge request g/w!5') == '5' and mr("Merge pull request 'Fix' (#8) from f into main", t='gitea') == '8'   # host form
     assert mr('Merged PR 9: fix') == '9' and mr('Merge pull request #7 from u/f') == '7'   # fallback: today's texts on any host
     assert not mr('fix totals (#34)')   # none: on GitLab '(#n)' is an issue
-    assert dc.compare(['w'], 'staging', '', [], '', '') == 2 and dc.compare(['w'], 'a', 'b', [], 'soon', '') == 2   # usage
+    for a in (['w'], 'staging', '', [], '', ''), (['w'], 'a', 'b', [], 'soon', ''):   # usage: exit 2
+        with pytest.raises(dc.cli.Stop) as e:
+            dc.compare(*a)
+        assert e.value.code == 2
     assert dc.compare(['w'], 'staging', 'nope', [], '', '') == 1 and 'ref nope not found' in capsys.readouterr().out
     monkeypatch.setattr(dc.util, 'fparam', lambda *a, **k: -1)   # deadline gone: no MR list, every task status says why; -Json prints the sidecar
     assert dc.compare(['w'], 'staging', 'main', [], '2026-12-14', '2026-12-14', json_=True) == 0

@@ -117,6 +117,7 @@ def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path, monkeypatch
     sent = []   # the agent goes to decide check only with a -Decision (its spent word must not outrank a recorded no), never from pick's pre-check
     monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: sent.append('-Agent' in a) or NS(out='NO-WORD d', code=1))
     monkeypatch.setattr('bossy.lib.deploy_supervise.auto_word', lambda e: 'auto')
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {})
     for d, want in (('', [False] * 3), ('d', [True, True, False])):
         sent.clear()
         assert [deploys.deploy_run('env-a', '', ['svc!4'], d, 'o-1'), dm.deploy_merge(repo=str(tmp_path), to='env-a', from_='main', mrs=['svc!4'], decision=d, agent='o-1'),
@@ -208,7 +209,7 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     reply = {'mr.get': {'state': 'merged', 'target_branch': 'main', 'squash_commit_sha': fix}, 'mr.list': []}
     monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: reply[verb] if verb in reply else made.append(a) or {'iid': 50, 'web_url': 'u50'})
     monkeypatch.setattr(dm, 'deploy_merge', lambda **k: handed.append(k) or 0)
-    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: '')
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD d', ''))
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0
     head = g('rev-parse', 'origin/deploy/crit-pick-9')
     assert g('rev-parse', f'{head}^') == g('rev-parse', 'origin/crit') and g('show', f'{head}:a.txt').endswith('l4\nfix') and 'b.txt' not in g('ls-tree', '--name-only', head)
