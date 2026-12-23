@@ -967,14 +967,14 @@ def _loop_end(code, m):
 
 
 def _own_break(code, m):
-    """The for loop m heads has a break of its own (not an inner loop's, not text); a loop the parser does not find: True (only its first file is certain)."""
+    """The for loop m heads has a break of its own (not an inner loop's, not text); code the parser cannot read (a shell $N in it): any break in the text."""
     import ast
     try:
         todo = next((list(n.body) for n in ast.walk(ast.parse(code)) if isinstance(n, ast.For) and n.lineno == code.count('\n', 0, m.start('v')) + 1), None)
     except (SyntaxError, ValueError):
         todo = None
     if todo is None:
-        return True
+        return bool(re.search(r'(?m)(?:^|[:;])[ \t]*break\b', code[m.end():_loop_end(code, m)]))
     while todo:
         n = todo.pop()
         if isinstance(n, ast.Break):
@@ -989,7 +989,7 @@ def py_loop_files(code):
     if re.search(r'[\'"][wax]\+?b?[\'"]', code):
         return []
     src = code
-    for m in re.finditer(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+)\s*,?){2,6})\s*[\])][ \t]*:', code):
+    for m in re.finditer(r'(?m)^(?P<ind>[ \t]*)for[ \t]+(?P<v>\w+)[ \t]+in[ \t]*[\[(](?P<l>(?:\s*(?:([\'"])[^\'"\r\n{}$*?%]+\4|\d+(?!\d))\s*,?){2,6})\s*[\])][ \t]*:', code):
         v, items = m.group('v'), re.findall(r'([\'"])([^\'"\r\n]+)\1|(\d+)', m.group('l'))
         code = src[:m.end()] + re.sub(rf'''\bopen\(\s*(?:(['"])(?P<a>[^'"\r\n{{}}\\]*)\1\s*\+\s*)?{v}\s*\+\s*(['"])(?P<b>[^'"\r\n{{}}\\]*)\3(?=\s*[,)])''',
                                        lambda c: f"open(f'{c['a'] or ''}{{{v}}}{c['b']}'", src[m.end():])   # open('e/' + n + '.json') read as its f-string (faults 2026-12-23)

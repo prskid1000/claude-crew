@@ -7,7 +7,7 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-606 commands · L608-665 agent id · L667-717 reads · L720-732 moved"""
+Sections: L30-607 commands · L609-666 agent id · L668-718 reads · L721-733 moved"""
 import glob
 import importlib
 import json
@@ -430,8 +430,9 @@ def check_script_faults(a, verb=None):
                     return (f"kit guard: {pm_dir} does not exist ({'it is at ' + ' or '.join(pm_real) if pm_real else pm_up + ' holds: ' + pm_has}): "
                             f'{pm_leaf} to the real folder (repo folders: the repos setting, kitbag.py settings explain repos) (script-fault path-missing).')
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
+            to_seg = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", lambda q: q[0].replace('>', ' '), seg)   # a > in quotes is text
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)
-                           and not re.search(rf'>\s*["\']?{re.escape(w)}(?=["\'\s;&|)]|$)', seg)), '')   # a redirect's target is no script
+                           and not re.search(rf'>\s*["\']?{re.escape(w)}(?=["\'\s;&|)]|$)', to_seg)), '')   # a redirect's target is no script
             py_f = drive_path(py_arg.replace('\\', '/'))
             ch_abs = (py_f if re.match(r'^[A-Za-z]:|^/', py_f) else _join_path(cwd, py_f) if cwd else '') if py_f.lower().endswith('.py') else ''
             if ch_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', ch_abs, re.I) and os.path.isfile(ch_abs) and os.path.getsize(ch_abs) < SCRIPT_SCAN_MAX_BYTES:

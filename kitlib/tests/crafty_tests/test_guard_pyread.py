@@ -64,29 +64,8 @@ def test_only_a_loops_own_break_stops_its_walk(tmp_path):
         assert 'b.json' in str(gs.py_file_read(head + body, str(tmp_path), '')), body
     for body in ("    print(d['s'])\n    break\n", "    print(d['s'])\n    for x in d['s']: pass\n    else: break\n"):   # its own: b.json may never be read
         assert gs.py_file_read(head + body, str(tmp_path), '') is None, body
-
-
-def test_stacked_loops_cost_a_bounded_number_of_walks(tmp_path, monkeypatch):
-    gs, pr = (importlib.import_module('crafty.lib.' + n) for n in ('guard_scripts', 'guard_pyread'))
-    (tmp_path / 'm.json').write_text('{"k": 1}', encoding='utf-8')
-    calls, real = [], pr.py_file_read
-
-    def count(*a, **k):
-        calls.append(1)
-        assert len(calls) < 500   # stops an uncapped run early
-        return real(*a, **k)
-    for mod in (pr, gs):
-        monkeypatch.setattr(mod, 'py_file_read', count)
-    code = 'import json\n' + ''.join(f"for v{i} in ['m','m','m','m','m','m']: print(json.load(open(v{i}+'.json')))\n" for i in range(5))
-    pr.py_file_read(code, str(tmp_path), '')
-    assert 1 < len(calls) <= 43   # 1 + 6 + 36
-    calls.clear()
-    cmd = '\n'.join([f"python -X utf8 - <<'EOF'\n{code}EOF"] * 8)   # many steps share one cap
-    gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
-    assert 43 < len(calls) <= 8 + 60
-    calls.clear()
-    pr.py_file_read(code, str(tmp_path), '', work=[60, 0])   # out of time
-    assert len(calls) == 1
+    sh = head.replace('for f', 'N=$N\nfor f') + "    print(d['s'])\n"   # a shell $N: not parsable, its text decides
+    assert 'b.json' in str(gs.py_file_read(sh, str(tmp_path), '')) and gs.py_file_read(sh + '    break\n', str(tmp_path), '') is None
 
 
 def test_reads_run_on_the_real_document(tmp_path):
@@ -468,7 +447,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
                f'cd {sub.as_posix()} |& python x.py', f'cd {sub.as_posix()} && ls x.py || ./gen.sh; python x.py'):   # an argument, -m, a cwd not known, a step that makes it
         assert run(ok) is None, ok
     for ok in (f"cd {sub.as_posix()} && python > out.py <<'EOF'\nprint(1)\nEOF", f'cd {sub.as_posix()} && python --version > ver.py',
-               f'python --version >"{sub.as_posix()}/ver.py"'):   # a redirect's target is no script
+               f'python --version >"{sub.as_posix()}/ver.py"', f'cd {sub.as_posix()} && python real.py "old.py -> real.py"'):   # a redirect's target is no script, a quoted > no redirect
         assert run(ok) is None, ok
     for bad in ('missing.py > out.txt', '> out.py missing.py'):
         assert 'script missing.py does not exist' in str(run(f'cd {sub.as_posix()} && python {bad}')), bad

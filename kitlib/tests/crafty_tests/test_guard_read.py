@@ -755,3 +755,26 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
 
 
+def test_stacked_loops_cost_a_bounded_number_of_walks(tmp_path, monkeypatch):
+    gs, pr = (importlib.import_module('crafty.lib.' + n) for n in ('guard_scripts', 'guard_pyread'))
+    (tmp_path / 'm.json').write_text('{"k": 1}', encoding='utf-8')
+    calls, real = [], pr.py_file_read
+
+    def count(*a, **k):
+        calls.append(1)
+        assert len(calls) < 500   # stops an uncapped run early
+        return real(*a, **k)
+    for mod in (pr, gs):
+        monkeypatch.setattr(mod, 'py_file_read', count)
+    code = 'import json\n' + ''.join(f"for v{i} in ['m','m','m','m','m','m']: print(json.load(open(v{i}+'.json')))\n" for i in range(5))
+    pr.py_file_read(code, str(tmp_path), '')
+    assert 1 < len(calls) <= 43   # 1 + 6 + 36
+    calls.clear()
+    cmd = '\n'.join([f"python -X utf8 - <<'EOF'\n{code}EOF"] * 8)   # many steps share one cap
+    gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
+    assert 43 < len(calls) <= 8 + 60
+    calls.clear()
+    pr.py_file_read(code, str(tmp_path), '', work=[60, 0])   # out of time
+    assert len(calls) == 1
+    t = time.process_time()
+    assert pr.py_loop_files('for r in (' + '1' * 60 + ' x): pass') == [] and time.process_time() - t < 2   # one long number: no backtracking
