@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1899 cards · L1902-2163 page assets
+Sections: L18-1900 cards · L1903-2164 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -399,7 +399,9 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
             return None
     from crafty.lib import local_model
     from _kit import test_slots
-    lms, roc, tsl = opt(local_model.local_model_seats), opt(local_model.run_on_counts), opt(test_slots.status)
+    roc, tsl = opt(local_model.run_on_counts), opt(test_slots.status)
+    lms = opt(lambda: local_model.local_model_seats(idle=bool(roc)))
+    srv = opt(local_model.local_model_server) if lms else None
     mp = num(mem_pct) if mem_pct is not None else None
     act_p, watch_p = param('supervise.tileActPct'), param('supervise.tileWatchPct')
     tone = lambda v: 'act' if v is not None and v >= act_p else ('watch' if v is not None and v >= watch_p else None)
@@ -407,20 +409,19 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
           {'v': round(num(gs.get('running'))) if gs else fm(nw.get('gr')), 'l': 'builds running'}, {'v': gq, 'l': 'builds queued', 't': 'watch' if gq >= param('supervise.tileQueuedBuilds') else None},
           {'v': round(num(gs.get('today'))), 'l': 'builds today'} if gs else None, {'v': n1(gw), 'u': ' min', 'l': 'longest gate wait', 't': 'act' if gw >= param('supervise.longWaitMinutes') else None},
           {'v': f"{fm(nw.get('seats'))} / {fm(nw.get('seatsMax'))}", 'l': 'QA seats'} if nw.get('seatsMax') is not None else None]
-    if lms:
-        hl = lms.get('holders') or []
-        ts.append({'v': f"{ps(lms.get('used'))} / {ps(lms.get('max'))}", 'l': f"local model seats · {ps(lms.get('mode'))}", 't': 'watch' if num(lms.get('used')) >= num(lms.get('max')) else None,
-                   'tip': f"local model seats: clients on the local model server now (crafty.py local, lease local-model) of models.local.maxConcurrent {ps(lms.get('max'))}; mode {ps(lms.get('mode'))} (models.mode, env KIT_MODEL_MODE){': ' + ', '.join(hl) if hl else ''}"})
     if tsl:
         rows = [f"slot {r['slot']} {r['kind']} {ps(r['branch'] or r['holder'])} tree {ps(r['tree'])} {ps(r['ageMin'])} min" + (f" (runner gone, freed in {r['graceLeft']} min)" if r['graceLeft'] is not None else '')
                 for r in tsl['rows']]
         q = tsl['queued']
         ts.append({'v': f"{tsl['used']} / {tsl['max']}", 'l': 'kit test slots' + (f' · {q} queued' if q else ''), 't': 'watch' if q else None,
                    'tip': f"kit test slots (kitTests.slots; _kit/test_slots.py): one kit_tests.py worker each, the land train first{': ' + '; '.join(rows) if rows else ''}"})
-    if roc:
-        fb = roc.get('fallbacks')
-        ts.append({'v': f"{ps(roc.get('local'))} / {ps(roc.get('cloud'))}", 'l': f"runOn local / cloud{f' · {ps(fb)} fallbacks 24 h' if fb else ''}", 't': 'watch' if fb else None,
-                   'tip': f"models.runOn units (crafty.py local status): {ps(roc.get('local'))} on the local model, {ps(roc.get('cloud'))} on the cloud (models.mode {ps(roc.get('mode'))}); local runs that fell back to the cloud in 24 h: {ps(fb)}{f', last {ps(roc.get('last'))}' if roc.get('last') else ''}"})
+    if lms:
+        up, wq, hl = bool(srv and srv['up']), lms['waiting'], lms['holders']
+        sv = 'state unknown' if not srv else f"up, {srv['model'] or 'no model'} loaded" if up else f"down ({srv['error']})"
+        ro = f"; runOn units {roc['local']} local / {roc['cloud']} cloud, {roc['fallbacks']} fallbacks to the cloud in 24 h{f', last {roc['last']}' if roc['last'] else ''}" if roc else ''
+        ts.append({'v': f"{lms['used']} / {lms['max']}" if up else '—', 't': 'watch' if wq else None,
+                   'l': 'local model slots' + ('' if up else ' · down' if srv else ' · unknown') + (f' · {wq} waiting' if wq else ''),
+                   'tip': f"local model slots (crafty.py local status): {lms['used']} of {lms['max']} in use{' by ' + ', '.join(hl) if hl else ''}; server {sv}; models.mode {lms['mode']}{ro}"})
     ts += [{'v': f"{ps(gs.get('leased'))} / {ps(gs.get('lanes'))}", 'l': 'phone lanes leased'} if gs.get('lanes') else None,
            {'v': gs.get('emulators'), 'l': 'emulators running'} if gs.get('emulators') else None,
            {'v': gs.get('browsers'), 'l': f"test browsers · {n1(gs.get('browserGB'))} GB"} if gs.get('browsers') else None]
