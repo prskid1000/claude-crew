@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-470 plan"""
+Sections: L18-467 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -55,10 +55,6 @@ def deploy_running(to):
     return bool(proc.pid_alive(int(j['pid']), j.get('start')))
 
 
-MR_OF_MERGE = re.compile(r'See merge request \S*?!(\d+)')   # GitLab: the body line names the MR (a '(#N)' there is an issue)
-PR_OF_SUBJECT = (re.compile(r'^Merge pull request #(\d+)'), re.compile(r'\(#(\d+)\)$'))   # GitHub: a merge or squash subject
-
-
 def riding_mrs(repo, checkout, branch, pin, tracked, github=False):
     """[{mr, tracked, subject}] of every MR a deploy of <branch> up to <pin> carries (first-parent log origin/<branch>..<pin>), tracked or not
     (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); None: the log failed."""
@@ -68,8 +64,9 @@ def riding_mrs(repo, checkout, branch, pin, tracked, github=False):
     out = []
     for c in (r.out or '').split('\x1e'):
         c = c.strip()
-        m = MR_OF_MERGE.search(c) or (next((x for x in (rx.search(c.split('\n')[0]) for rx in PR_OF_SUBJECT) if x), None) if github else None)
-        ref = f'{repo}!{m.group(1)}' if m else ''
+        subject, _, body = c.partition('\n')
+        n = host.mr_of_commit(subject, body, 'github' if github else None)   # the host's own merge text (KA8-53d G1-06)
+        ref = f'{repo}!{n}' if n else ''
         if ref and ref not in [x['mr'] for x in out]:
             out.append({'mr': ref, 'tracked': ref in tracked, 'subject': c.split('\n')[0][:100]})
     return out

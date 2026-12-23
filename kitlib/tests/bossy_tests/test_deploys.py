@@ -11,13 +11,14 @@ def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
     from bossy.lib import deploy_plan, util
     seen = []
     log = ('\x1eMerge branch \'fix-totals\' into \'main\'\n\nfix: totals (#34)\n\nCloses #34\n\nSee merge request grp/svc!12\n'
-           '\x1eFix the totals (#78)\n\n\x1eMerge pull request #56 from x/y\n\x1ePlain commit\n')
+           '\x1eFix the totals (#78)\n\n\x1eMerge pull request #56 from x/y\n\x1eSync\n\nMerge pull request #57 from x/z\n\x1ePlain commit\n')
     monkeypatch.setattr(util, 'git', lambda *a, cwd=None, **k: seen.append(a) or ExeResult(0, log, ''))
+    monkeypatch.setattr('_kit.host.host_type', lambda *a, **k: 'gitlab')
     got = deploy_plan.riding_mrs('svc', '/co', 'stage', 'abc123', {'svc!12'})   # GitLab: '(#N)' is an issue, never an MR
     assert [(x['mr'], x['tracked']) for x in got] == [('svc!12', True)]
     assert seen[0][:2] == ('log', '--first-parent') and seen[0][-1] == 'origin/stage..abc123'
-    got = deploy_plan.riding_mrs('svc', '/co', 'stage', 'abc123', set(), github=True)
-    assert [x['mr'] for x in got] == ['svc!12', 'svc!78', 'svc!56']
+    got = deploy_plan.riding_mrs('svc', '/co', 'stage', 'abc123', set(), github=True)   # each host's own text: a GitLab line is no PR, a body merge line is
+    assert [x['mr'] for x in got] == ['svc!78', 'svc!56', 'svc!57']
 
 
 def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):

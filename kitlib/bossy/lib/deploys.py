@@ -516,7 +516,7 @@ _MOVED = {
         'intest_probe_sec', 'intest_summary', 'keep_why', 'mark_in_test', 'track_blocker'
     ),
     'bossy.lib.deploy_plan': (
-        'MR_OF_MERGE', 'PR_OF_SUBJECT', '_json_part', '_pend_edit', '_probe_plan', '_record_env_change', 'deploy_running', 'plan', 'plan_data',
+        '_json_part', '_pend_edit', '_probe_plan', '_record_env_change', 'deploy_running', 'plan', 'plan_data',
         'plan_riding', 'riding_mrs'
     ),
     'bossy.lib.deploy_supervise': (
