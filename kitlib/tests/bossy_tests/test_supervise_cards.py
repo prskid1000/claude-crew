@@ -8,7 +8,8 @@ from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS
 
 def test_map_rollup():
     from bossy.lib.supervise_stats import map_rollup
-    cx = lambda pk: {'n': 1, 's0': 10, 'pk': pk, 'sum': pk}
+    from bossy.lib.usage_context import NC
+    cx = lambda pk: {'n': 1, 's0': 10, 'pk': pk, 'sum': pk, 'car': [0] * NC}
     rows = [{'m': [10] + [0] * 23, 'sp': {'tok': 100, 'cost': 1.0, 'min': 10, 'tm': [1, 0, 0, 0, 0, 9], 'cx': cx(500), 'hrs': {'h': [1, 2, 3, 4, 0, 0, 0, 0]}}, 'wall': 12},
             {'m': [55, 5] + [0] * 22, 'sp': {'tok': 50, 'cost': 0.5, 'min': 60, 'tm': [2, 0, 0, 0, 0, 58], 'cx': cx(900), 'hrs': {'h': [1, 1, 1, 1, 0, 0, 0, 0]}}, 'wall': 60},
             {'m': [0] * 24, 'sp': None, 'wall': 5}]
