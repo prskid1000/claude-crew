@@ -91,7 +91,7 @@ def test_real_github_adapter_keeps_contract(kit_conf, name, verb, args):
     kit_conf({'gitHostType': 'github'})
     v = _invoke(verb, args, slug)
     from _kit import host, net
-    assert not hasattr(net.run_exe, 'kit_real'), 'a fake gh of an earlier test answered (conftest.py isolated)'
+    assert not hasattr(net.run_exe, 'kit_real'), 'a fake gh of an earlier test answered (conftest.py real_exe)'
     assert v, f'{verb}: no answer: {host.LAST_ERROR}'
     assert contracts.check(name, v) == []
 
@@ -115,17 +115,39 @@ def test_fake_tracker_fixture(fake_tracker):
     assert adapters.invoke('tracker', 'fake', 'view', {'id': 'T1'})['status'] == 'open' and fake_tracker.calls[0][0] == 'view'
 
 
-def test_real_local_files_refused(kit_env):
-    """The logins file resolves inside the test kit; a real one (this checkout's or its main clone's) is refused, even when no such file exists."""
+def test_real_local_files_refused(kit_env, tmp_path, monkeypatch):
+    """The logins file resolves inside the test kit; every route to a real one is refused (dummy files, the guard's root pointed at them)."""
     import conftest
     from _kit import paths
     from _kit.vendors import secret_store
     assert paths.same(secret_store.secret_file(), f'{kit_env}/skills/pokey/targets.local.json')
-    for kit in {conftest.SRC, paths.main_clone(conftest.SRC)}:
-        for ref, flags in (('skills/pokey/targets.local.json', os.O_RDONLY), ('skills/nosuch/x.local.json', os.O_WRONLY)):   # no O_CREAT: writes nothing
-            with pytest.raises(AssertionError, match='reached the real local file'):
-                os.open(f'{kit}/{ref}', flags)
+    logins, conf, src = (str(tmp_path / 'real' / n) for n in ('targets.local.json', 'kit.local.json', 'plain.json'))
+    os.mkdir(tmp_path / 'real')
+    for p in (logins, conf, src):
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write('{}')
+    monkeypatch.setitem(conftest._LIVE, 'roots', (os.path.normcase(str(tmp_path / 'real')) + os.sep,))
+    routes = [lambda: open(logins, encoding='utf-8'), lambda: open(conf, 'a', encoding='utf-8'), lambda: open(os.fsencode(conf), 'ab'),
+              lambda: shutil.copy2(src, conf), lambda: shutil.copy2(logins, src), lambda: os.replace(src, conf), lambda: os.link(src, conf + '.local.x'),
+              lambda: os.truncate(conf, 0), lambda: os.remove(conf)]
+    for i, route in enumerate(routes):
+        with pytest.raises(AssertionError, match='reached the real local file'):
+            route()
+        assert len(conftest._LIVE['hits']) == i + 1
     conftest._LIVE['hits'].clear()
+    with open(conf, encoding='utf-8') as fh:   # reading the machine config stays allowed
+        assert fh.read() == '{}'
+
+
+def test_fake_exe_leaves_no_late_import(fake_exe, monkeypatch):
+    import sys, types
+    import conftest
+    from _kit import proc
+    real, late = proc.run_exe.kit_real, types.ModuleType('kit_late')
+    late.run_exe = proc.run_exe   # what `from _kit.proc import run_exe` binds during the test
+    monkeypatch.setitem(sys.modules, 'kit_late', late)
+    conftest.restore_exe(real)
+    assert late.run_exe is real and proc.run_exe is real
 
 
 def test_fakes_fail_closed():

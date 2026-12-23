@@ -44,37 +44,60 @@ def pytest_unconfigure(config):
 
 
 _LIVE = {'roots': (), 'on': False, 'hits': []}
+_GUARDED = {'open': 1, 'os.remove': 1, 'os.truncate': 1, 'os.rename': 2, 'os.link': 2, 'os.symlink': 2, '_winapi.CopyFile2': 2}   # event -> its path args
 
 
 def _live_guard(event, args):
-    """Audit hook: while a test runs, writing, replacing or removing a *.local.* file of the real kit (this checkout or its main clone; the
-    test kits under .runtime are no real kit), or only reading its logins file, raises: test_secret_store wrote its login into the real one."""
-    if _LIVE['on'] and event in ('open', 'os.rename', 'os.remove'):
-        write = event != 'open' or args[2] & (os.O_WRONLY | os.O_RDWR)
-        for p in args[:2] if event == 'os.rename' else args[:1]:
-            if isinstance(p, (str, os.PathLike)) and '.local.' in (n := osp.basename(p)) and (write or n.startswith('targets.')):
-                f = osp.normcase(osp.abspath(p))
-                if any(f.startswith(r) and not f[len(r):].startswith(('.runtime', '.state')) for r in _LIVE['roots']):
-                    _LIVE['hits'].append(f'{event} {f}')
-                    raise AssertionError(f'a test reached the real local file {f}: isolate it (kit_env)')
+    """Audit hook: while a test runs, writing, replacing, linking or removing a *.local.* file of the real kit (this checkout or its main
+    clone; the test kits in its runtime tmp folder are no real kit), or only reading its logins file, raises: test_secret_store wrote to the real one."""
+    n_paths = _GUARDED.get(event, 0) if _LIVE['on'] else 0
+    for i, p in enumerate(args[:n_paths]):
+        if not isinstance(p, (str, bytes, os.PathLike)):
+            continue
+        p = os.fsdecode(p).removeprefix('\\\\?\\')
+        n = osp.basename(p).lower()
+        write = args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC) if event == 'open' else event != '_winapi.CopyFile2' or i == 1
+        if '.local.' in n and (write or n.startswith('targets.')):
+            f = osp.normcase(osp.abspath(p))
+            if any(f.startswith(r) and not f.startswith(r + osp.join('.runtime', 'tmp') + os.sep) for r in _LIVE['roots']):
+                _LIVE['hits'].append(f'{event} {f}')
+                raise AssertionError(f'a test reached the real local file {f}: isolate it (kit_env)')
 
 
 sys.addaudithook(_live_guard)
 
 
-@pytest.fixture(autouse=True)
-def isolated():
-    """Every test: no write to a real *.local.* file, no read of the real logins (_live_guard; a swallowed hit fails here), and no fake
-    run_exe left behind: a module first imported while _kit.proc.run_exe was faked kept the fake, so a later `real` test asked a fake gh."""
-    from _kit import paths, proc
-    real = proc.run_exe
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    from _kit import paths   # hooks, no fixture: a module or session fixture is guarded too
     _LIVE.update(roots=tuple(osp.normcase(osp.abspath(r)) + os.sep for r in {SRC, paths.main_clone(SRC)}), on=True, hits=[])
-    yield
-    _LIVE['on'] = False
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item):
+    try:
+        res = yield
+    finally:
+        _LIVE['on'] = False
+    assert not _LIVE['hits'], f"real local files reached: {_LIVE['hits'][:3]}"   # kit code may swallow the guard's error
+    return res
+
+
+def restore_exe(real):
+    """Every module's run_exe back to the real one."""
     for mod in list(sys.modules.values()):
         if getattr(mod, 'run_exe', real) is not real:
             mod.run_exe = real
-    assert not _LIVE['hits'], f"real local files reached: {_LIVE['hits'][:3]}"
+
+
+@pytest.fixture(autouse=True)
+def real_exe():
+    """No fake run_exe outlives its test: a module first imported while _kit.proc.run_exe was faked kept the fake, so a later `real` test
+    asked a fake gh."""
+    from _kit import proc
+    real = proc.run_exe
+    yield
+    restore_exe(real)
 
 
 def pytest_collection_modifyitems(items):
@@ -753,7 +776,7 @@ def fake_exe(monkeypatch):
             breaks.extend(f'{" ".join([name, *args])}: {b}' for b in bad)
         return r
     fake_run.kit_real = real
-    for mod in list(sys.modules.values()):   # proc too; a module imported mid-test: `isolated` gives it the real one back
+    for mod in list(sys.modules.values()):   # proc too; a module imported mid-test: `real_exe` gives it the real one back
         if getattr(mod, 'run_exe', None) is real:
             monkeypatch.setattr(mod, 'run_exe', fake_run)
 
