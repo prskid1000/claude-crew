@@ -1125,7 +1125,7 @@ _FULL_RX = (r'(?i)(?:HTTP|status|code|error)\W{0,3}413\b|payload too large|entit
             r'storage (?:limit|quota)|(?:size|upload|attachment|file) limit|exceeds? (?:the )?(?:max\w* )?(?:file |upload |attachment )?size')
 
 
-def _drive_link(task_id, path, kind):
+def _drive_link(task_id, path, kind, key=''):
     """The file on Drive (devtools evidence --type gdocs) -> (url, why); only under reports.share domain:<d>."""
     from .paths import KITLIB
     from .proc import python_exe, run_exe
@@ -1134,7 +1134,7 @@ def _drive_link(task_id, path, kind):
         return '', f"reports.share is '{sh or 'anyone (default)'}', Drive files are shared only to the org domain (ASK set reports.share domain:<org domain>)"
     try:
         r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'{kind} {task_id}', osp.abspath(path), '--type', 'gdocs',   # param-ok: hang bound
-                                   '--key', f'{task_id}:{kind}'] + (['--dry-run'] if DRY else []), timeout=300)
+                                   '--key', key or f'{task_id}:{kind}'] + (['--dry-run'] if DRY else []), timeout=300)
         dv = (str(r.out or '') + str(r.err or '')).strip()
         url = str((((json.loads(dv.splitlines()[-1]).get('files') or {}).get(leaf)) or {}).get('link') or '')
     except Exception as e:
@@ -1142,7 +1142,7 @@ def _drive_link(task_id, path, kind):
     return (url, '') if url else ('', f'Drive upload failed: {tr_short(dv)}')
 
 
-def attach_or_link(task_id, path, text='', kind='comment', link='', native=True):
+def attach_or_link(task_id, path, text='', kind='comment', link='', native=True, key=''):
     """The one attach route: the tracker's attachment, else Drive + a comment with its link, else a comment naming why
     and link (the run folder or doc); the comment is always posted -> {'how': attached | drive | text, 'out', 'why'}."""
     if not osp.isfile(path):
@@ -1154,7 +1154,7 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True)
         except Exception as e:
             m = tr_short(str(e))
             why = 'tracker storage full or file too large' if re.search(_FULL_RX, m) else 'the tracker refused the attachment'
-    url, dwhy = _drive_link(task_id, path, kind)
+    url, dwhy = _drive_link(task_id, path, kind, key)   # key: one upload shared by every task that posts the same file
     if not native and not url:   # docs.codeSink drive: a config gap, not an attach failure
         raise RuntimeError(f'tracker attach: {leaf} not on Drive: {dwhy}')
     if native:

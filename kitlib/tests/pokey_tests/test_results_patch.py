@@ -458,6 +458,17 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, 'add_comment', lambda i, t, k='comment': said.append((i, t)))
     s1 = pub(force=True)['subtasks'][0]
     assert not s1.get('commentFailed') and said[0][0] == 'S1' and said[0][1].endswith('report.md could not be attached (tracker storage full or file too large): kept with the run')   # FL: no web link
+    ev2 = json.dumps({**json.loads(ev), 'folderLink': 'https://drive.example/F1'})   # a web folderLink is named in the text comment
+    monkeypatch.setattr(fp, 'py_run', lambda *a: (0, [ev2] if a[1] == 'evidence' else [str(rf)], []))
+    said.clear()
+    assert not pub(force=True)['subtasks'][0].get('commentFailed') and said[0][1].endswith('(tracker storage full or file too large): https://drive.example/F1')
+    from _kit import proc   # Drive on: every refused subtask links one upload of the report, keyed by the run
+    keys = []
+    monkeypatch.setattr(tracker, 'setting', lambda k, dv=None: 'domain:x.org')
+    monkeypatch.setattr(proc, 'run_exe', lambda exe, a, **k: keys.append(a[a.index('--key') + 1]) or SimpleNamespace(out=json.dumps({'files': {'report.md': {'link': 'https://d/r'}}}), err=''))
+    said.clear()
+    pub(force=True)
+    assert set(keys) == {'r:T1:qa-report-file'} and said and all(t.endswith('[report.md](https://d/r)') for i, t in said)
 
 
 def test_finalize_bug_needs_an_ask_unless_top_level():
