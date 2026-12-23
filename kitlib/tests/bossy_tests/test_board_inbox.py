@@ -84,8 +84,9 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     assert wake.wake(max_minutes=0) == 4   # re-armed: a handled row never prints again
     from _kit import log   # a job's owner by its folder: a relative claim or a name prefix is nobody's
     monkeypatch.delenv('KIT_AGENT')
-    import kitbag
     from _kit import paths
+    monkeypatch.syspath_prepend(os.path.join(paths.KITLIB, 'bossy'))
+    import kitbag
     monkeypatch.chdir(tmp_path)   # '.' read against the caller's own folder named devy-1
     own, main = tmp_path / 'wt-1', paths.main_clone()
     for claims, at, want in ((['.'], tmp_path, ''), ([main], main, ''), ([str(own)], tmp_path / 'wt-10', ''), ([str(own)], own / 'sub', 'devy-1'), ([str(own)], own, 'devy-1')):
@@ -284,6 +285,17 @@ def test_grep_answer_grouped_and_whole(tmp_path):   # ctx_hook.grep_out: each pa
     j = {'tool_name': 'Grep', 'tool_input': {}, 'cwd': str(tmp_path), 'tool_response': {'mode': 'content', 'content': text, 'numLines': 6}}
     got = ctx_hook.grep_out(j)
     assert got['numLines'] == 6 and got['content'].split('\n') == [
-        f"under {one[:-len('one.py')]}", 'one.py', '1:X = 1', '2-@deco', '--', '@run 2..5', '4:    a = X', '5:    return 7:b', 'two-3-b.md', '1:X']
-    for over in ({'tool_name': 'Bash'}, {'tool_input': {'-n': False}}, {'tool_response': dict(j['tool_response'], content='1:X = 1')}, {'tool_response': 'an error'}):
+        f"under {one[:-len('one.py')]}", 'one.py', '1:X = 1', '@run 2..5', '2-@deco', '--', '4:    a = X', '5:    return 7:b', 'two-3-b.md', '1:X']
+    for over in ({'tool_name': 'Bash'}, {'tool_input': {'-n': False}}, {'tool_input': {'-n': 'false'}}, {'tool_response': dict(j['tool_response'], content='1:X = 1')}, {'tool_response': 'an error'}):
         assert ctx_hook.grep_out({**j, **over}) is None
+    (tmp_path / 'm').mkdir()
+    for f in ('m/run', 'm/run-20-b.txt', 'm/001-a.sql', 'm/002-b.sql'):
+        (tmp_path / f).write_text('x\n')
+    (tmp_path / 'm/f.py').write_text('def a():\n    x = 1\n\n\ndef b():\n    y = 1\n')
+
+    def grouped(*ls):
+        return ctx_hook.grep_out({**j, 'tool_response': {'mode': 'content', 'content': '\n'.join(ls)}})['content'].split('\n')
+    assert grouped('m/run:1:x', 'm/run:2:x', 'm/run:3:x', 'm/run-20-b.txt-1-x')[-1] == 'm/run-20-b.txt-1-x'   # a name that goes on after a known one
+    assert './001-a.sql' in grouped('m/001-a.sql:1:xx', 'm/001-a.sql:2:xx', 'm/002-b.sql:1:xx', 'm/002-b.sql:2:xx')   # never read as line 1
+    got = grouped(*[f'm/f.py{s}{n}{s}x' for n, s in ((1, '-'), (2, ':'), (3, '-'), (4, '-'), (5, '-'), (6, ':'))])
+    assert got.index('@b 5..6') < got.index('5-x')   # a context line under its own function

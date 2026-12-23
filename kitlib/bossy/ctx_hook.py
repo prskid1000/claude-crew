@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L21-68 context · L71-163 events · L166-217 search · L220-335 main
+Sections: L21-68 context · L71-163 events · L166-220 search · L223-338 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -184,7 +184,7 @@ def grep_out(j):
     """The replacement tool_response of a content Grep, or None (nothing to gain, or a form this does not know). The tool repeats the whole path on
     every line: a third of its text (kitty-read-cut, 2026-12-23). Every matched and context line stays, in its order, with its number."""
     ti, r = j.get('tool_input') or {}, j.get('tool_response')
-    if j.get('tool_name') != 'Grep' or not isinstance(r, dict) or r.get('mode') != 'content' or not isinstance(r.get('content'), str) or ti.get('-n') is False:
+    if j.get('tool_name') != 'Grep' or not isinstance(r, dict) or r.get('mode') != 'content' or not isinstance(r.get('content'), str) or str(ti.get('-n')).lower() == 'false':
         return None
     text, cwd = r['content'], str(j.get('cwd') or os.getcwd())
     real = {p: osp.join(cwd, p) for p in dict.fromkeys(re.findall(r'(?m)^((?:[A-Za-z]:)?[^:\n]+):\d+:', text))}
@@ -196,6 +196,8 @@ def grep_out(j):
     out, cur, fn, left, defs = [f'under {root}'] if root else [], None, None, 1_000_000, {}   # left: bytes of source still parsed for ranges, ~0.5 s in all
     for ln in text.split('\n'):
         m = line.match(ln)
+        if m and m.group(3) == '-' and any(osp.isfile(osp.join(cwd, ln[:x.start()])) for x in re.finditer(r'-(?=\d+-)', ln) if x.start() > m.end(1)):
+            m = None   # a longer file name fits too: the line stays whole
         if not m:   # `--` between two hits, or an unknown form: as it came
             out.append(ln)
             cur = cur if ln == '--' else None
@@ -203,12 +205,13 @@ def grep_out(j):
         p, n = m.group(1), int(m.group(2))
         if p != cur:
             cur, fn = p, None
-            out.append(p[len(root):])
+            name = p[len(root):]
+            out.append(('./' if re.match(r'\d+[:-]', name) else '') + name)   # 001-init.sql reads as a context line
             if p not in defs:
                 size = osp.getsize(real[p]) if p.endswith('.py') else left + 1
                 defs[p] = spans(real[p]) if size <= left else []
                 left -= size if size <= left else 0
-        hit = next((d for d in reversed(defs[p]) if d[0] <= n <= d[1]), None) if m.group(3) == ':' else fn
+        hit = next((d for d in reversed(defs[p]) if d[0] <= n <= d[1]), None)
         if hit and hit != fn:
             out.append(f'@{hit[2]} {hit[0]}..{hit[1]}')
         fn = hit
