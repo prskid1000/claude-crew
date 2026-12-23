@@ -2,6 +2,9 @@
 searches, poll loops, long foreground runs, capped git diffs); base tools off on the desktop client; the inline-script cap names a tool the role has.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-basetools. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
+import json
+
+import pytest
 
 
 def test_poll_loops_and_long_commands_name_the_background_one_shot(monkeypatch, tmp_path):
@@ -129,10 +132,22 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
         assert run(c)['rewrite'].endswith(end) and 'capped' in run(c)['why'] and 'base-tool' in run(c, 'default'), c   # a prompting mode: the deny
     gg = "git grep -n 'a b' -- d | cut -c1-90"   # uncapped: 18 of 187 printed 100-700 lines (2026-12-23); its cut says what it hid, so no note
     cut = run(gg + '; cat a.py')
-    assert cut['rewrite'].startswith(gg + ' | awk ') and cut['rewrite'].endswith("'; cat a.py") and not cut['why'] and run(gg + '; cat a.py', 'default') is None
-    from crafty.lib.guard import changed_part as ch   # 170 notices a day's agents carried echoed the whole command (2026-12-23)
-    assert [ch(a, b) for a, b in (('git diff a', 'git diff a | head -n 9'), ('cat a; ls', 'cat a | head -n 9; ls'), ('py x.py', 'python -X utf8 x.py'))] == [
-        '... | head -n 9', '... | head -n 9 ...', 'python -X utf8 ...'] and len(ch('x ' * 900, 'y ' * 900)) < 220
+    assert cut['rewrite'].startswith(gg + ' | awk ') and cut['rewrite'].endswith("'; cat a.py") and run(gg)['rewrite'].endswith("'; (exit ${PIPESTATUS[@]: -2:1})") and not cut['why'] and run(gg + '; cat a.py', 'default') is None
+    from crafty.lib import guard as gd
+    ch = gd.changed_part   # 170 notices a day's agents carried echoed the whole command (2026-12-23)
+    assert [ch(a, b) for a, b in (('git diff a', 'git diff a | head -n 9'), ('cat a; ls', 'cat a | head -n 9; ls'), ('py x.py', 'python -X utf8 x.py'), ('cat /d/x/a.py y', 'cat D:/x/a.py y'))] == [
+        '... | head -n 9', '... | head -n 9 ...', 'python -X utf8 ...', '... D:/x/a.py ...'] and len(ch('x ' * 900, 'y ' * 900)) < 220
+
+    def notice(cmd, why):   # (what the agent reads, what a person reads) of a rewrite
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': tmp_path.as_posix(), 'permission_mode': 'bypassPermissions'})
+        g.set_rewrite(cmd + ' | head', why)
+        with pytest.raises(gd._Done) as e:
+            g.send_rewrite([])
+        o = json.loads(e.value.out)['hookSpecificOutput']
+        assert o['updatedInput']['command'] == cmd + ' | head' and o['permissionDecisionReason'].endswith(cmd + ' | head')
+        return o['additionalContext'], o['permissionDecisionReason']
+    assert notice('git grep -n x', '')[0] == '' and '()' not in notice('git grep -n x', '')[1]
+    assert notice('cat big.txt', 'capped')[0] == 'kit guard rewrote your command (capped): ... | head'
     assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000'   # a plain read after the diff: one cap
     assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',

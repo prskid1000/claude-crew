@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-273 rows · L276-562 record · L565-666 ledger · L669-887 summaries · L890-1127 context flags ·
-  L1130-1270 waste
+Sections: L24-51 context · L54-286 rows · L289-575 record · L578-679 ledger · L682-900 summaries · L903-1140 context flags ·
+  L1143-1283 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -56,7 +56,7 @@ _KIT_PATH = re.compile(r'(?i)[/-]\.claude(/|$)')
 _HOME_PATH = re.compile(r'(?i)(^~|/(users|home)/[^/]+)/\.claude/')
 _TASK_PATH = re.compile(r'(?i)resume-[\w.-]+\.md$|/briefs?/|/contracts?[\w-]*\.(md|json)$|/lead-notes[\w.-]*\.md$|/guides/[^/]+\.md$|/mandate[\w.-]*\.(md|json)$')
 _KIT_CMD = re.compile(r'\b(bossy|crafty|kitbag|envy|devtools|pokey|phoney|kit_tests|kitbag_\w+|ctx_hook|video_bench)\.py["\']?((?:\s+-X\s+\S+)?(?:\s+[\w-]+){0,2})')
-_KIT_RUN = re.compile(r'''(?:\bpy(?:thon[\d.]*)?(?:\.exe)?["']?(?:\s+-X\s+\S+|\s+-[\d.uBEIs]+)*\s+|(?:^|[\s;&|(])\w+=)(?:"[^"\n]*|'[^'\n]*|[^\s;&|]*)$''')   # what stands before a script that is run (or named in a variable), not read
+_KIT_RUN = re.compile(r'''(?:(?:(?<!\.)\bpy(?:thon[\d.]*)?(?:\.exe)?|\$\{?PY\w*\}?)["']?(?:\s+-[XW]\s*\S+|\s+-[\d.uBEIs]+)*\s+|(?:^|[\s;&|("'])\w+=)(?:"[^"\n]*|'[^'\n]*|[^\s;&|]*)$''')   # what stands before a script that is run (or named in a variable), not read
 _VERB2 = ('board', 'land', 'state', 'note', 'mr', 'track', 'tracker', 'deploy', 'decide', 'wt', 'host')   # verbs whose sub-verb names the output
 _KIT_NAMES = {}
 
@@ -165,8 +165,10 @@ def context_sections(txt, name):
     return [(f"{name} § {m.group(1).strip() if (m := re.match(r'#{1,3} ([^\n(:]{1,40})', p)) else 'top'}", p) for p in re.split(r'(?m)^(?=#{1,3} )', txt) if p.strip()]
 
 
-_CODE_READ = re.compile(r'(?:^|[;&({\n]|\b(?:do|then)\s)\s*(?:git\s+(?:-C\s+\S+\s+|--no-\S+\s+)*(grep|show|diff)|(grep|rg))\s')   # a statement's own first word: after a pipe it filters
+_CODE_READ = re.compile(r'(?:^|[;&({\n]|\b(?:do|then)\s)[ \t]*(?:git\s+(?:-C\s+\S+\s+|--no-\S+\s+)*(grep|show|diff)|(grep|rg))\s')   # a statement's own first word: after a pipe it filters
 _CODE_LINE = re.compile(r'(?:[0-9a-f]{7,40}:)?[\w./@-]+\.\w+[:-]\d+[:-]')   # a grep hit or its context: <file>:<line>:
+_HUNK = re.compile(r'@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@')
+_DIFF_HEAD = re.compile(r'---|\+\+\+|index |(?:new|deleted|old) (?:file )?mode |similarity |rename |copy |Binary ')
 
 
 def _chain_reads(c):
@@ -180,9 +182,20 @@ def context_chain_items(cat, item, reads, txt):
     rest stays the script's output; plain text a chain printed is not told apart."""
     if cat != KO or not reads:
         return [(cat, item, txt)]
-    out, diff = ([], []), False
+    out, seen, head, a, b = ([], []), False, False, 0, 0   # a, b: old and new lines the hunk still owes
     for ln in txt.splitlines(True):
-        diff = 'd' in reads and ln.startswith('diff --git ') or diff and bool(re.match(r'[-+ @\\\n]|index |(?:new|deleted|old) (?:file )?mode |similarity |rename |Binary ', ln))
+        h = _HUNK.match(ln) if seen else None
+        if 'd' in reads and ln.startswith('diff --git '):
+            seen, head, a, b, diff = True, True, 0, 0, True
+        elif h:
+            head, a, b, diff = False, int(h.group(1) or 1), int(h.group(2) or 1), True
+        elif (a > 0 or b > 0) and ln[0] in ' +-\n':
+            a, b, diff = a - (ln[0] in ' -\n'), b - (ln[0] in ' +\n'), True
+        elif seen and ln.startswith('\\ No newline'):
+            diff = True
+        else:
+            head = diff = head and bool(_DIFF_HEAD.match(ln))
+            a = b = 0
         out[diff or 'g' in reads and bool(_CODE_LINE.match(ln))].append(ln)
     return [(c, i, ''.join(t)) for c, i, t in ((KO, item, out[0]), (CD, 'shell reads', out[1])) if t]
 

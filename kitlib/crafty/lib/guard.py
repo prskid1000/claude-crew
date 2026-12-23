@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-931 guard state · L934-953 entry"""
+Sections: L31-199 helpers · L202-252 shell parse · L255-458 ps parse · L461-932 guard state · L935-954 entry"""
 import copy, inspect, json, os, re, sys
 import os.path as osp
 
@@ -508,6 +508,7 @@ def changed_part(old, new):
     a = osp.commonprefix([old, new])
     a = len(a) if new[len(a):len(a) + 1].isspace() else a.rfind(' ') + 1
     b = len(osp.commonprefix([old[a:][::-1], new[a:][::-1]]))
+    b -= len(re.match(r'[\w./:\\-]*', new[len(new) - b:]).group())   # to the word's end
     mid = new[a:len(new) - b].strip()
     return ('... ' if a else '') + (mid if len(mid) <= 200 else f'{mid[:80]} ... {mid[-110:]}') + (' ...' if b else '')
 

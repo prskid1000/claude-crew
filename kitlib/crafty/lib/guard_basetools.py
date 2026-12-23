@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-54 edits · L57-443 base tools · L446-766 small reads · L769-1175 check"""
+Sections: L16-54 edits · L57-443 base tools · L446-766 small reads · L769-1177 check"""
 import json, os, re
 
 from _kit import adapters, paths
@@ -1126,6 +1126,8 @@ def check_base_tools(a, verb=None):
         base_ = out = re.sub(r'[\s;]+$', '', raw)
         for at, n, told in reversed(plan):
             out = f"{out[:at]} | {_told_cut(n) if told else f'head -n {n} | head -c {git_cap_chars()}'}{out[at:]}"
+        if plan[-1][2] and plan[-1][0] == len(base_):   # the call's last step ends with its own exit code, not awk's: a failed grep is no 'no hits'
+            out += '; (exit ${PIPESTATUS[@]: -2:1})'
         hit['cap'] = hit['cap'].replace(base_, out, 1) if hit.get('cap') else out
         if any(not told for _, _, told in plan):
             notes.append(f'kit guard: long output capped ({", ".join(str(n) for _, n, told in plan if not told)} lines, {git_cap_chars()} chars): more: Read / Grep with offset (base-tool read)')
