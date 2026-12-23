@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L45-61 coverage · L63-78 paths · L80-151 state · L153-227 kitlog · L229-917 load · L919-1107 lint ·
-  L1109-1581 lint areas · L1583-1611 report · L1613-1838 lint command · L1840-1970 audit · L1972-2004 registry ·
-  L2006-2061 runOn · L2063-2149 tools · L2151-2562 registries · L2564-2857 arch lint · L2859-2864 words · L2868-2949 budget ·
-  L2952-3085 plugins · L3087-3324 state lint · L3326-3402 main"""
+Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-919 load · L921-1115 lint ·
+  L1117-1591 lint areas · L1593-1621 report · L1623-1848 lint command · L1850-1980 audit · L1982-2014 registry ·
+  L2016-2071 runOn · L2073-2159 tools · L2161-2572 registries · L2574-2867 arch lint · L2869-2874 words · L2878-2959 budget ·
+  L2962-3095 plugins · L3097-3334 state lint · L3336-3412 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
