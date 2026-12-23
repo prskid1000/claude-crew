@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-352 read · L355-410 sql · L413-569 search · L572-703 index
+Sections: L13-352 read · L355-410 sql · L413-568 search · L571-702 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -96,7 +96,7 @@ def secret_paths():
 
 
 PRIVATE = re.compile(r'(?i)(^|[._-])local\.\w+$|\.local\.|^\.env|\.env$|^\.(netrc|npmrc|pypirc|pgpass|my\.cnf|git-credentials)$|^environ$|credential|secret|'
-                     r'\.(pem|key|pfx|p12|jks|keystore)$|^id_[a-z0-9]+$|\.env\.|(^|[._-])tokens?\.json$|^\.claude\.json$|mcp[\w.-]*\.json$|^\.htpasswd$|^\.dockercfg$')
+                     r'\.(pem|key|pfx|p12|p8|ppk|jks|keystore)$|^id_[a-z0-9_]+$|\.env\.|(^|[._-])tokens?\.json$|^\.claude\.json$|mcp[\w.-]*\.json$|^\.htpasswd$|^\.dockercfg$')
 
 
 def private_name(f):
@@ -479,9 +479,9 @@ def grep_rule(j):
 
 
 GREP_NODES = 20000   # names one Grep's private-file look walks (~0.2 s); a larger tree: git's list, outside a repo private names are left out by pattern
-_ANY = ['.env', '.env.*', '*.env', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.my.cnf', '.git-credentials', '.htpasswd', '.dockercfg', '.claude.json', '*.pem', '*.key', '*.pfx', '*.p12', '*.jks',
-        '*.keystore', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', 'credentials', 'credentials.*', '*.local.*', '*[-_]local.*', 'local.*', '*token.json', '*tokens.json', '*mcp*.json',
-        '*{secret,credential}*.{json,yml,yaml,properties,txt,env,ini,conf,cfg,toml,csv}', '.aws/**', '.kube/**', '.docker/**', '.ssh/**', '.gnupg/**']
+_ANY = ['.env*', '*.env', '*.env.*', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.my.cnf', '.git-credentials', '.htpasswd', '.dockercfg', '.claude.json', '*.pem', '*.key', '*.pfx', '*.p12', '*.p8', '*.ppk', '*.jks',
+        '*.keystore', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', 'credentials', 'credentials.*', '*.local.*', '{*[-_],}local.{json,yml,yaml,properties,txt,env,ini,conf,cfg,toml,xml,config,bat}', '*token.json', '*tokens.json', '*mcp*.json',
+        '*{secret,credential}*.{json,yml,yaml,properties,txt,env,ini,conf,cfg,toml,csv}', '**/.aws/**', '**/.kube/**', '**/.docker/**', '**/.ssh/**', '**/.gnupg/**']
 
 
 def _git_files(p):
@@ -527,8 +527,7 @@ def private_grep(j):
     more = ''
     if left < 0:
         out = [re.sub('[a-z]', lambda m: f'[{m.group(0)}{m.group(0).upper()}]', g) for g in _ANY]   # the tool's globs mind the case
-        if asked:
-            more = f'kit guard: private-named files are left out of this large tree ({", ".join(asked[:4])}): name the file as path, its masked view is searched (rule private-file)'
+        more = 'kit guard: private-named files (.env*, *.local.*, secrets, keys) are left out of this large tree: name one as path, its masked view is searched (rule private-file)'
     else:
         held = [f for f in found if private_tier(f)]
         out = ['**/' + re.sub(r'[\s,{}\[\]!*]', '?', '/'.join(osp.relpath(f, p).replace('\\', '/').split('/')[-3:])) for f in held]

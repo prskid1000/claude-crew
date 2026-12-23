@@ -55,7 +55,8 @@ def test_views_show_keys_and_plain_values_only():
     assert 'hunter' not in y and all(x in y for x in ('username: root', 'password: <masked>', 'value: debug', 'port: 8080', 'API_TOKEN'))
     j = json.loads(pf.view(json.dumps({'Settings': [{'OptionName': 'DB_PASSWORD', 'Value': 'hunter'}, {'OptionName': 'PORT', 'Value': '80'}], 'auth': {'password': {'a': 'hunter'}}, 'on': True}), ''))   # a CLI's output
     assert [x['Value'] for x in j['Settings']] == [pf.MASK, '80'] and j['auth']['password']['a'] == pf.MASK and j['on'] is True
-    for text, leaf in (('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa')):
+    for text, leaf in (('DB_PW=hunter\nWIFI_PSK=hunter\nSEED=hunter\nAUTH_CODE=hunter\nMNEMONIC="witch hunter"\nDB_CREDS=hunter\nA_TOKEN=x1Yz # was hunter\n', '.env'), ('[passwords]\ndb = "hunter"\n', 'secrets.toml'), ('- name: API_TOKEN\n  value: hunter\n', ''),
+                       ('passwords:\n  db: hunter\n', ''), ('items:\n  - kind: Secret\n    data:\n      db: hunter\n', 'x.yml'), ('{"args": ["--password", "hunter"]}', 'credentials.json'), ('hunter2\n', 'secret.txt'), ('| admin | hunter2 |\n# Logins hunter3x\n', 'n.local.md'), ('{hunter2', 'x.json'), ('//r.example.com/:_authToken=hunter2\n', '.npmrc'), ('hunter2Token9x\n', 'id_rsa')):
         assert 'hunter' not in pf.view(text, leaf), leaf
 
 
@@ -65,7 +66,9 @@ def test_views_show_keys_and_plain_values_only():
     ('settings.local.json', '{"permissions": {"allow": ["Bash(export PGPASSWORD=hunter22 psql)"]}}', 'values'), ('kit.local.json', '{"a": {"password": "hunter"}}', 'values'),
     ('kit.local.json', '{"login": {"pin": "1234"}}', 'values'), ('application-local.yml', 'db:\n  password: ${DB_PASSWORD}\n', ''), ('application-local.yml', 'db:\n  password: hunter\n', 'values'),
     ('application-local.yml', 'db:\n  password: ${DB_PASSWORD:hunter}\n', 'values'), ('rules.local.md', '# Rules\n- Never print a password or a token.\n', ''), ('x.local.json', '{broken', 'values'),
-    ('credential-check.yaml', 'steps:\n  - tap: Login\n', ''), ('x.local.txt', 'https://bob:hunter2@example.com\n', 'values')])
+    ('a.local.json', '{"secret_key": "hunter"}', 'values'), ('a.local.yml', 'tokens:\n  - hunter\n', 'values'), ('id_rsa_work', 'x', 'values'), ('secrets.yml', 'a: hunter\n', 'values'), ('k.p8', 'x', 'values'),
+    ('a.local.md', '| env | password |\n|---|---|\n| qa | hunter |\n', 'values'), ('a.local.md', '**Password**: hunter\n', 'values'), ('a.local.md', 'the password is hunter\n', 'values'), ('app.local.config', '<add key="DbPassword" value="hunter"/>', 'values'),
+    ('a.local.properties', 'db.password hunter\n', 'values'), ('design-tokens.json', '{"tokens": {"color": "blue"}}', ''), ('credential-check.yaml', 'steps:\n  - tap: Login\n', ''), ('x.local.txt', 'https://bob:hunter2@example.com\n', 'values')])
 def test_the_text_decides_for_local_files(tmp_path, name, text, want):
     f = tmp_path / name
     f.write_text(text, encoding='utf-8')
@@ -92,19 +95,39 @@ def test_env_set_shows_no_value(tmp_path, monkeypatch, capsys):
     assert run('set', file=str(open_file), key='DB_PASSWORD', from_store='x')[0] == 1 and not open_file.exists()
     (tmp_path / 'store.json').write_text('{}')
     assert all(run(d, file=str(tmp_path / 'store.json'), key='A', value='1')[0] == 1 for d in ('show', 'set'))
-    assert run('show', file=str(e), key='DB_PASSWORD') == (0, 'DB_PASSWORD: set (<masked>  # note)\n') and run('show', file=str(e), key='NOPE') == (1, 'NOPE: not there\n')
+    assert run('show', file=str(e), key='DB_PASSWORD') == (0, 'DB_PASSWORD: set (<masked>  # <masked>)\n') and run('show', file=str(e), key='NOPE') == (1, 'NOPE: not there\n')
     monkeypatch.setattr('sys.stdin', io.StringIO('{"SecretString": "{\\"a\\": 1}", "Name": "x"}'))
     assert pf.MASK in run('show', file='-')[1]
     y = tmp_path / 'application-local.yml'
     y.write_text('db:\n  url: x\n  password: old\n', encoding='utf-8')
     assert run('set', file=str(y), key='db.password', value='new')[0] == 0 and run('set', file=str(y), key='mail.host', value='h')[0] == 0
-    assert y.read_text() == 'db:\n  url: x\n  password: new\nmail.host: h\n'
+    assert run('set', file=str(y), key='db.pool.size', value='012')[0] == 0
+    assert y.read_text() == 'db:\n  pool:\n    size: "012"\n  url: x\n  password: new\nmail:\n  host: h\n'
     j = tmp_path / 'a.local.json'
     assert run('set', file=str(j), key='a.on', value='true')[0] == 0 and json.loads(j.read_text()) == {'a': {'on': True}}
     assert pf.env_('set', file=str(e)) == 2
+    j.write_text('{"token": "q", "db.pw": "old"}', encoding='utf-8')   # a stored value the view would show is refused; a flat key stays flat, a text stays one
+    assert run('set', file=str(j), key='tokenUrl', from_store='x')[0] == 1 and 'tokenUrl' not in j.read_text()
+    assert run('set', file=str(j), key='db.pw', value='654')[0] == 0 and json.loads(j.read_text())['db.pw'] == '654'
+    assert [p.name for p in tmp_path.glob('*.env.*')] == []
+
+
+@pytest.mark.parametrize('leaf, text, key, value, want', [
+    ('a.properties', 'db.password=old #x\n', 'db.password', 'C:\\new', 'db.password=C:\\\\new\n'), ('.env', 'B="x\nA=in\n"\nA=1\nA=2\n', 'A', 'p;w&x', 'B="x\nA=in\n"\nA=1\nA=\'p;w&x\'\n'),
+    ('x.yml', 'pin: "054"\n', 'pin', '12', 'pin: "12"\n'), ('x.yml', 'on: false\n', 'on', 'true', 'on: true\n'), ('x.yml', 'a:\n  b: 1\n', 'a.c', 'x', 'a:\n  c: x\n  b: 1\n')])
+def test_a_set_keeps_the_format(leaf, text, key, value, want):
+    assert pf.with_key(text, leaf, key, value)[0] == want
+
+
+def test_an_anchor_is_not_set():
+    with pytest.raises(ValueError):
+        pf.with_key('token: &p old\n', 'x.yml', 'token', 'new')
 
 
 def test_a_diff_shows_which_private_keys_changed():
     d = 'diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n@@ -1,2 +1,2 @@ X=hunter0\n-DB_PASSWORD=hunter1\n+DB_PASSWORD=hunter2\n+MIIhunterEndsWithEquals1=\n PORT=80\n'
     got = pf.mask_diff(d.format('app/.env') + d.format('a.py'))
+    moved = 'diff --git a/.env b/env.txt\nrename from .env\nrename to env.txt\n--- a/.env\n+++ b/env.txt\n@@ -1 +1 @@\n-API_KEY=hunter\n+x: 1\n'
+    nested = d.format('a.local.yml').replace('PORT=80', 'passwords:\n+  db: hunter')
+    assert 'hunter' not in pf.mask_diff(moved) + pf.mask_diff(nested) and 'hunter' in pf.mask_diff(nested, lambda names: False)
     assert 'hunter' not in got.split('a.py')[0] and '+DB_PASSWORD=<masked>' in got and ' PORT=80' in got and got.endswith(d.format('a.py'))

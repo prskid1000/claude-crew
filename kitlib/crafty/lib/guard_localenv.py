@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-722 private files ·
-  L725-760 full-tests"""
+Sections: L18-27 helpers · L30-72 deployed-env · L74-146 large-writes · L148-245 secrets · L248-776 private files ·
+  L779-814 full-tests"""
 import os
 import re
 
@@ -359,7 +359,19 @@ def _free_words(st, i, W, text):
     if leaf in _PRIV_FREE - ({'tee'} if '<' in st[i] else set()) or leaf == 'find':
         ok = W[1:]
     elif leaf == 'cp' and len(W) > 2 and all(re.fullmatch(r'-[nfpav]+', x) for x in W[1:] if x[:1] == '-'):
+        ops = [x for x in W[1:] if x[:1] != '-']
+        alone = not re.search(r'[;&|\n]', re.sub(r'^\s*cd\s+[\w./:~-]+\s*&&', '', text).strip())
+        if alone and len(ops) == 2 and re.search(r'(?i)^\.env|\.env$', private_files.leaf_of(ops[1])) and '$' not in ops[1] and not os.path.isdir(ops[1]):
+            return ops   # .env to another .env, nothing after it
         return W[-1:]   # written, not read
+    elif leaf == 'openssl' and W[1:2] == ['x509'] and '-noout' in W:
+        return W[2:]   # a certificate's own fields
+    elif leaf == 'curl':
+        return [W[k + 1] for k, x in enumerate(W[:-1]) if x in ('--cert', '--key', '--cacert', '-E')]   # used, never printed
+    elif leaf == 'docker' and W[1:2] == ['compose'] and set(W) & {'up', 'down', 'ps', 'build', 'pull', 'restart', 'stop', 'start'} and not set(W) & {'config', 'run', 'exec'}:
+        return [W[k + 1] for k, x in enumerate(W[:-1]) if x == '--env-file']
+    elif leaf == 'node' and W[2:] and all(x[:1] != '-' or re.match(r'--env-file(-if-exists)?=', x) for x in W[1:]):
+        return [x for x in W[1:] if x[:2] == '--']   # a script file: it loads them itself
     elif leaf == 'git':
         k = 3 if W[1:2] == ['-C'] else 1
         if W[k:k + 1] == ['grep']:
@@ -535,7 +547,7 @@ def _kit_text(raw):
     """The command without what kit calls only name: the quoted texts of a todo, note, learn or message (naming is not reading), the files of
     crafty.py env show / set (masked output). Only in a call that starts a statement, outside quotes and heredocs, with nothing renamed."""
     raw = str(raw or '')
-    if 'kitlib' not in raw or re.search(r'\b(?:python3?|timeout|git)\s*\(\s*\)|\b(?:function|alias)\b', raw):
+    if 'kitlib' not in raw or re.search(r'\b(?:python3?|timeout|git)\s*\(\s*\)|\b(?:function|alias)\b|\$\{?_(?!\w)', raw):   # $_: the last argument
         return raw
 
     def named(m, rx):
@@ -619,7 +631,7 @@ def _private_in(text, cwd, stores, left, mixed, most):
                     if os.path.isdir(d) and (d := os.path.abspath(d)) not in bases:
                         bases.append(d)
     if (m := re.match(r'''\s*cd\s+("[^"$`]+"|[^\s;&|"'$`]+)\s*(?:&&|;|\n)''', text)) and len(re.findall(r'\b(?:cd|pushd|popd)\b', text)) == 1 and '..' not in text[m.end():] and os.path.isdir(d := full(m.group(1).strip('"'), cwd)):
-        bases = [b for b in bases if b != cwd or os.path.abspath(d) == cwd]   # a leading cd to a folder that is here: the session's own folder is left
+        bases = [os.path.abspath(d)] + [b for b in bases if b not in (cwd, os.path.abspath(d))]   # a leading cd to a folder that is here: the session's own folder is left
     lost = re.search(r'''(?:\b(?:cd|pushd|chdir|set-location|push-location)|\s-C|--directory)[\s=]+["']?(?:[^\s;&|"']*[$`%]|-(?=[\s;&|]|$))''', text, re.I) or not cwd or len(bases) >= 16   # the folder is not known: a private name is enough
 
     def real(f):
@@ -648,7 +660,7 @@ def _private_in(text, cwd, stores, left, mixed, most):
                     return hit.replace('\\', '/')
             continue
         named = _private_leaf(p, stores)
-        if named and (re.search(r'\$[\w{(@*?!#-]', p) or re.search(r'(?:^|[;&|\n])\s*(?:mv|ln|rsync|tar|cp\s+-\w*[rRa])\s', text) and not os.path.exists(full(p, bases[0])) or '%' in p or lost or host(p) or os.name == 'nt' and p in whole and re.match(r'/(?![A-Za-z](/|$))', p)) and re.search(r'\.\w|environ$', p.rsplit('/', 1)[-1]):
+        if named and (re.search(r'\$[\w{(@*?!#-]', p) or re.search(r'(?:^|[;&|\n])\s*(?:mv|ln|rsync|tar|cp)\s', text) and not os.path.exists(full(p, bases[0])) or '%' in p or lost or host(p) or os.name == 'nt' and p in whole and re.match(r'/(?![A-Za-z](/|$))', p)) and re.search(r'\.\w|environ$', p.rsplit('/', 1)[-1]):
             return p   # an unknown folder, a Git Bash root
         if (cwd or named) and (hit := next((f for b in bases if real(f := full(p, b))), '')):
             return hit.replace('\\', '/')
@@ -667,10 +679,12 @@ def _private_in(text, cwd, stores, left, mixed, most):
     scripts = [text] + ([m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if shell else [])
     for part in (re.sub(_g('QUOTED_RX'), lambda q: 'x' if re.search(r'[\s;&|]', q.group(0)) else q.group(0), s) for s in scripts):
         for m in _PRIV_TREE.finditer(part):
-            names = [x for w in re.findall(r'''--include[= ]["']?([^\s"']+)|\s-g\s*["']?([^\s"'!]+)''', m.group(0)) for x in _glob_form((w[0] or w[1]).replace('\\', ''))]
-            if re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and re.search(r'(?<!\|)\|\s*$', part[:m.start()]) and len([w for w in _words(m.group(0))[1:] if w[:1] != '-']) < 2:
+            names = [x for w in re.findall(r'''--include[= ]["']?([^\s"']+)|\s(?:-g|--i?glob)[= ]*["']?([^\s"'!]+)''', m.group(0)) for x in _glob_form((w[0] or w[1]).replace('\\', ''))]
+            pattern = r'''\s(?:-(?!-)\w*[ef]\s*|--(?:regexp|file)[= ]\s*)(?:"[^"]*"|'[^']*'|\S+)'''
+            if re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and re.search(r'(?<!\|)\|\s*$', part[:m.start()]) \
+                    and len([w for w in _words(re.sub(pattern, ' ', m.group(0)))[1:] if w[:1] != '-']) < (1 if re.search(pattern, m.group(0)) else 2):
                 continue   # a pattern alone: it reads the pipe
-            searched = re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and not re.search(r'\s(?:-(?!-)\w*[u.]|--hidden|--no-ignore|--unrestricted)', m.group(0))   # hidden and ignored files stay out
+            searched = re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and not re.search(r'\s(?:-(?!-)\w*[u.]|--hidden|--no-ignore|--unrestricted|(?:-g|--i?glob)[= ]*["\']?[^\s"\'!])', m.group(0))   # a -g that names files, hidden and ignored files stay out
             if hit := _tree_private(folders(m.group(0)), names, stores, left, hidden=not searched, out=re.findall(r'''--exclude[= ]["']?([^\s"']+)''', m.group(0)), skip=_ignored if searched else None):
                 return hit
         lists = list(re.finditer(r'(?<![\w./-])(?:find|fd|ls|gci|get-childitem|git\s+ls-files)\b[^;|\n)]*', part, re.I))
@@ -682,6 +696,42 @@ def _private_in(text, cwd, stores, left, mixed, most):
             ls = m.group(0).lower().startswith(('ls', 'g')) and not m.group(0).startswith('git')
             if hit := _tree_private(folders(re.split(r'\s-(?:exec|ok|i?name|type)', m.group(0))[0]), names, stores, left, not ls or bool(re.search(r'\s-(\w*R|r)', m.group(0))), not ls or bool(re.search(r'(?i)\s-(\w*a|force)', m.group(0)))):
                 return hit
+    for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
+        if hit := _git_grep(s if isinstance(s, str) else ''.join(s), bases, full, stores):
+            return hit
+    return ''
+
+
+def _git_grep(text, bases, full, stores):
+    """The tracked private file a git grep of the text would print a line of: git itself is asked, with the pattern alone."""
+    from crafty.lib.guard_basetools import split_shell_statements
+    for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b.*\sgrep\b', x, re.S)):
+        W = _words(st)
+        if 'grep' not in W or not any(re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w) for w in W[:W.index('grep')]):
+            continue
+        k = W.index('grep')
+        A = W[k + 1:W.index('--')] if '--' in W[k:] else W[k + 1:]
+        pats = [A[i + 1] if x == '-e' and i + 1 < len(A) else x[2:] for i, x in enumerate(A) if x[:2] == '-e'] or _grep_pattern(['grep', *A])[-1:]
+        odd = not pats or any(re.match(r'-\w*[vfO]|--(?:not|and|or|inv|open|no-index|untracked|no-exclude|file)', x) or '$' in x for x in A if x[:1] == '-') or any('$' in p for p in pats)
+        revs = [x for x in A if x[:1] != '-' and x not in pats and re.fullmatch(r'[\w./~^@-]+', x) and not re.fullmatch(r'\d+', x) and not os.path.exists(full(x, bases[0]))]
+        flags = [f'-{c}' for c in 'iwEFPG' if any(re.match(r'-(?!-)\w', x) and c in x.split('e')[0] for x in A)] + ['-i'] * ('--ignore-case' in A)
+        git = _g('_git')
+        spec = (W[W.index('--') + 1:] if '--' in W[k:] else []) + [x for x in A if x[:1] != '-' and x not in pats and x not in revs]
+        spec = [] if any('$' in x for x in spec) else spec
+        at = [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
+        for b in [full(at[-1], b) for b in bases] if at else bases:
+            if revs and not odd:   # an old commit may hold one that is gone here
+                got = git('-C', b, 'grep', '-l', '-z', '--full-name', *flags, *(y for p in pats for y in ('-e', p)), *revs[:5], '--', *spec)
+                if hit := next((f for f in (got.out or '').split('\0') if f and _private_leaf(f, stores)), ''):
+                    return hit
+            got = git('-C', b, 'ls-files', '-z', '--full-name', *(['--', *spec] if spec else [':/']))
+            held = [f for f in (got.out or '').split('\0') if f and _private_leaf(f, stores)] if not got.code else []
+            top = git('-C', b, 'rev-parse', '--show-toplevel').out.strip() if held else ''
+            held = [f for f in held if _holds(os.path.join(top, f), stores) or not os.path.exists(os.path.join(top, f))][:200]
+            if held and odd:
+                return f'{top}/{held[0]}'
+            if held and git('-C', top, 'grep', '-l', *flags, *(y for p in pats for y in ('-e', p)), *revs[:5], '--', *held).code != 1:   # 1: no match; an error counts as one
+                return f'{top}/{held[0]}'
     return ''
 
 
@@ -714,6 +764,10 @@ def private_command(raw, cwd=''):
         if sec_leaf.search(part) and (_SEC_READ.search(part) or (
                 re.search(r'\b(grep|egrep|rg|findstr|Select-String|sls)\b', part, re.I) and sec_path.search(part))):
             return private_why(', '.join(sp), 'store')
+    if re.search(r'\benv\s+set\b', raw) and ' kit-env ' in sec_cmd:   # the file it writes may not be there yet
+        rest = re.sub(r' kit-env [^;&|\n]*', ' ', sec_cmd)
+        if _PRIV_TREE.search(rest) or any(pat or private_files.by_name(p) for p, pat in _pieces(rest, True)):
+            return private_why('the file env set writes in this call')
     if hit := private_read(sec_cmd, cwd or os.getcwd()):
         return private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')
     return None
