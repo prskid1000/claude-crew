@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L45-61 coverage · L63-77 paths · L79-113 state · L114-288 the one name normaliser (owner 2026-11-25) · L290-380 kitlog ·
-  L382-1076 load · L1078-1658 lint · L1660-1999 lint command · L2001-2131 audit · L2133-2165 registry · L2167-2222 runOn ·
-  L2224-2310 tools · L2312-3079 parity · L3081-3374 arch lint · L3376-3505 prose · L3507-3704 code · L3706-3946 sections ·
-  L3948-4022 budget · L4024-4288 migrate · L4290-4431 plugins · L4433-4626 state lint · L4628-4704 main"""
+  L382-1082 load · L1084-1664 lint · L1666-2005 lint command · L2007-2137 audit · L2139-2171 registry · L2173-2228 runOn ·
+  L2230-2316 tools · L2318-3085 parity · L3087-3380 arch lint · L3382-3511 prose · L3513-3710 code · L3712-3952 sections ·
+  L3954-4028 budget · L4030-4294 migrate · L4296-4437 plugins · L4439-4632 state lint · L4634-4710 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -423,13 +423,19 @@ def start_local(k):
     """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md + the notes view rules/notes/*.md) tokens: this
     machine's files that load at session start too (in start_rows), with start_standing. A linked worktree has none (git-ignored):
     the main clone's count."""
-    skills = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
+    skills = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md')) + wt_org_descs(k)
     base = main_clone(k.dir)
     rd = osp.join(base, 'rules')
     loc = [f'rules/{f}' for f in (sorted(os.listdir(rd)) if osp.isdir(rd) else []) if f.endswith('.local.md')]
     org = [osp.join(od, f) for od in (osp.join(rd, 'org'), osp.join(rd, 'notes')) for f in (sorted(os.listdir(od)) if osp.isdir(od) else []) if f.endswith('.md')]
     rules = sum(tokens(t) for t in [read(osp.join(base, r)) or '' for r in loc if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
     return skills, rules
+
+def wt_org_descs(k):
+    """Tokens of the org skill descriptions the main clone links (setup) but this worktree lacks: a worktree's start = the live clone's."""
+    gone = [n for n in getattr(k, 'org_skills', []) if n not in k.skills]
+    base = main_clone(k.dir) if gone else k.dir
+    return sum(tokens(frontmatter(read(osp.join(base, 'skills', n, 'SKILL.md')) or '').get('description', '')) for n in gone) if osp.normcase(base) != osp.normcase(k.dir) else 0
 
 def start_standing(k):
     """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut; a worktree: the main clone's)."""
@@ -524,7 +530,7 @@ def start_rows(k, over=None):
     later, through a pointer."""
     ftok = lambda rel: tokens(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
     rules = [f for f in k.files if re.match(r'rules/[^/]+\.md$', f) and not f.endswith('.local.md') and 'paths' not in frontmatter(k.texts.get(f, ''))]
-    descs = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
+    descs = sum(tokens(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills) + wt_org_descs(k)
     always = descs + ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1] + start_standing(k)
     rows = []
     for agent, m in (manifest(k.dir).get('agents') or {}).items():

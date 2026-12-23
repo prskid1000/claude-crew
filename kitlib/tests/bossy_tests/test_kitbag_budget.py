@@ -83,6 +83,13 @@ def test_start_local_counts_main_clone_rules_from_a_worktree(tmp_path, monkeypat
     monkeypatch.setattr(kb, 'main_clone', lambda d: str(live))
     k = type('K', (), {'dir': str(wt), 'texts': {}, 'skills': [], 'local_rules': []})()
     assert kb.start_local(k) == (0, 110) and kb.start_standing(k) == 20
+    # an org skill the main clone links: its description counts from the worktree too (worktree cost = live cost), once
+    (live / 'skills' / 'db').mkdir(parents=True)
+    (live / 'skills' / 'db' / 'SKILL.md').write_text('---\nname: db\ndescription: ' + 'd' * 40 + '\n---\n', encoding='utf-8')
+    k.org_skills = ['db', 'unlinked']
+    assert kb.start_local(k) == (10, 110) and kb.wt_org_descs(k) == 10
+    k.skills = ['db']   # the live clone lists it itself
+    assert kb.wt_org_descs(k) == 0
 
 
 def test_skill_start_counts_the_named_parts(monkeypatch, kitbag):
