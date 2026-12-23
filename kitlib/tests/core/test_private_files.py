@@ -281,6 +281,37 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
 
 
 @pytest.mark.real
+def test_a_script_that_opens_a_private_file_is_refused(tmp_path):
+    import subprocess
+    from crafty.lib import guard_localenv as gl
+    f = tmp_path / 'conf' / 'kit.local.json'
+    f.parent.mkdir()
+    f.write_text('{"deploy": {"n": 1}, "mail": {"token": "made_up"}}', encoding='utf-8')
+    (tmp_path / 'open.local.json').write_text('{"deploy": {"n": 1}}', encoding='utf-8')
+    p, d = f.as_posix(), f.parent.as_posix()
+    run = lambda c, who='devy': gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': tmp_path.as_posix(), 'agent_id': 'a', 'agent_type': who}}) or ''
+
+    def script(text, name='q.py'):
+        (tmp_path / name).write_text(text, encoding='utf-8')
+        return f'python -X utf8 {name}' if name.endswith('.py') else f'node {name}'
+    for x in (f"import json\nc = json.load(open('{p}'))", f"P = '{p}'\ndef f():\n    return open(P, encoding='utf-8').read()", f"from pathlib import Path\nPath('{p}').read_text()", f"D = '{d}/'\nopen(D + 'kit.local.json', 'r')", f"import os\nopen(os.path.join('{d}', 'kit.local.json'))", f"D = '{d}'\nopen(f'{{D}}/kit.local.json')",
+              "open('conf/kit.local.json')", "from pathlib import Path\n(Path(__file__).parent / 'conf' / 'kit.local.json').open()", f"for f in ('a.txt', '{p}'):\n    print(open(f).read())", f"import shutil\nshutil.copy('{p}', 'x.txt')", f"with open(file=r'{p}') as h:\n    h.read()"):
+        c = script(x)
+        assert 'env show -File' in run(c) and 'q.py:' in run(c) and 'made_up' not in run(c), x
+        assert not run(c, 'kitty'), x
+    for c in ('cd conf && python ../q.py', f'timeout 60 python {tmp_path.as_posix()}/q.py a b | head', f'S={tmp_path.as_posix()}; python $S/q.py > o.txt', 'ls; A=1 python -u q.py'):
+        assert 'q.py:' in run(c), c
+    assert 'q.js:' in run(script(f"const c = JSON.parse(require('fs').readFileSync('{p}', 'utf8'))", 'q.js')) and 'q.js:' in run(script("require('./conf/kit.local.json')", 'q.js'))
+    for x in ("open('open.local.json')", f"print('{p}')", f"open('{p}', 'w')", f"open('{p}', mode='a')", "open('gone/.env')", f"import subprocess\nsubprocess.run(['python', 'crafty.py', 'env', 'show', '-File', '{p}'])", f"# open('{p}')\nopen('a.txt')", f"import os\nos.path.exists('{p}')", "open('conf/kit.local.json'"):
+        assert not run(script(x)), x
+    c = script(f"open('{p}')")
+    assert not run('python -m pytest q.py') and not run('ls q.py') and not run('python none.py')
+    for a in (['init', '-q'], ['add', 'q.py']):   # a repo's own script loads its settings
+        subprocess.run(['git', '-C', str(tmp_path), *a], check=True, capture_output=True)
+    assert not run(c)
+
+
+@pytest.mark.real
 def test_a_git_patch_of_a_private_file_is_refused(tmp_path, monkeypatch):
     import subprocess
     from crafty.lib import guard, guard_localenv as gl

@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1212 private files ·
-  L1215-1250 full-tests"""
+Sections: L19-28 helpers · L31-73 deployed-env · L75-147 large-writes · L149-246 secrets · L249-1332 private files ·
+  L1335-1370 full-tests"""
 import os
 import re
 import shlex
@@ -1031,6 +1031,118 @@ def _tracked(git, b, spec, stores):
     return top, [f for f in held if _holds(os.path.join(top, f), stores) or not os.path.exists(os.path.join(top, f))]
 
 
+# a script file that opens a private file by a literal path (revy-2441: json.load(open('<kit>/../kit.local.json')) in a probe)
+_SR_JS = re.compile(r'''\b(?:readFile(?:Sync)?|createReadStream|openSync|copyFileSync|require)\(\s*(?:"([^"\n]+)"|'([^'\n]+)'|`([^`$\n]+)`)''')
+
+
+def _py_opens(code, path):
+    """[(line, file)] each open or read call of a Python text whose path is literal: a name set from literals, joined parts and __file__ count."""
+    import ast
+    try:
+        nodes = list(ast.walk(ast.parse(code)))
+    except (SyntaxError, ValueError, RecursionError):
+        return []
+    sets = {'__file__': [path]}
+    for n in nodes:
+        for t in n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.For, ast.AnnAssign, ast.comprehension)) else ():
+            if isinstance(t, ast.Name):
+                src = getattr(n, 'iter', None) or n.value
+                sets.setdefault(t.id, []).extend(src.elts[:50] if isinstance(src, (ast.Tuple, ast.List, ast.Set)) and not isinstance(n, ast.Assign) else [src])
+
+    def texts(n, deep=0):   # the values of an expression, [] when one part is not known
+        if isinstance(n, str):
+            return [n]
+        if deep > 6 or n is None:
+            return []
+        if isinstance(n, ast.Constant):
+            return [n.value] if isinstance(n.value, str) else []
+        if isinstance(n, ast.Name):
+            return [x for v in sets.get(n.id, [])[:50] for x in texts(v, deep + 1)][:50]
+        if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Div)):
+            return joined([n.left, n.right], '/' if isinstance(n.op, ast.Div) else '', deep)
+        if isinstance(n, ast.JoinedStr):
+            return joined([v.value if isinstance(v, ast.FormattedValue) else v for v in n.values], '', deep)
+        if isinstance(n, ast.Attribute) and n.attr == 'parent':
+            return [os.path.dirname(x) for x in texts(n.value, deep + 1)]
+        if isinstance(n, ast.Call):
+            leaf = getattr(n.func, 'attr', getattr(n.func, 'id', ''))
+            if leaf in ('join', 'joinpath', 'Path', 'PurePath'):
+                own = [n.func.value] if leaf == 'joinpath' else []
+                return joined([*own, *n.args], '/', deep) if n.args else []
+            if leaf in ('resolve', 'absolute', 'expanduser') and not n.args:
+                return texts(n.func.value, deep + 1)
+            if leaf in ('str', 'abspath', 'realpath', 'normpath', 'expanduser', 'fspath') and len(n.args) == 1:
+                return texts(n.args[0], deep + 1)
+            if leaf == 'dirname' and len(n.args) == 1:
+                return [os.path.dirname(x) for x in texts(n.args[0], deep + 1)]
+        return []
+
+    def joined(parts, sep, deep):
+        out = ['']
+        for k, p in enumerate(parts):
+            out = [(os.path.join(a, b) if k else b) if sep else a + b for a in out for b in texts(p, deep + 1)][:50]
+        return out
+    out = []
+    for n in nodes:
+        if not isinstance(n, ast.Call):
+            continue
+        leaf = getattr(n.func, 'attr', getattr(n.func, 'id', ''))
+        base = getattr(getattr(n.func, 'value', None), 'id', '')
+        if leaf in ('read_text', 'read_bytes') or leaf == 'open' and isinstance(n.func, ast.Attribute) and base not in ('io', 'codecs', 'os', 'gzip'):
+            src, mode = n.func.value, n.args[:1]
+        elif leaf in ('open', 'copy', 'copy2', 'copyfile', 'dotenv_values') and (n.args or n.keywords):
+            src, mode = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg == 'file'), None), n.args[1:2]
+        else:
+            continue
+        mode = next((k.value for k in n.keywords if k.arg == 'mode'), mode[0] if mode and leaf == 'open' else None)
+        if isinstance(mode, ast.Constant) and re.match(r'[wax]b?t?$', str(mode.value)):
+            continue   # written, not read
+        out += [(n.lineno, x) for x in texts(src)]
+    return out
+
+
+def _script_read(raw, cwd):
+    """(script, line, private file) for a python or node script of a command that opens one by a literal path; a script git tracks loads its own settings."""
+    from crafty.lib.guard_basetools import split_shell_statements
+    if not re.search(r'(?i)\.(?:py|[cm]?js)\b', raw):
+        return None
+    stores = {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}
+
+    def full(p, base):
+        p = _g('drive_path')(os.path.expanduser(p) if p[:1] == '~' else p)
+        return p if _g('is_rooted')(p) else os.path.join(base, p)
+    from crafty.guard_client import KIT
+    kit = os.path.abspath(KIT).replace('\\', '/').lower()
+    own = re.compile(rf'{re.escape(kit)}/kitlib/|{re.escape(os.path.dirname(kit))}/\.kit-worktrees/[^/]+/kitlib/')   # the kit's scripts: large, read by review
+    seen = set()
+    for t in _with_vars(raw):
+        folders = None
+        for W in (_words(_no_targets(x)) for st in split_shell_statements(t, 'Bash') for x in st if re.search(r'(?i)\b(?:py|python[\d.]*|node)(?:\.exe)?\s', x)):
+            k = next((k for k, w in enumerate(W) if re.fullmatch(r'(?i)(?:.*[\\/])?(?:py|python[\d.]*|node)(?:\.exe)?', w)), len(W)) + 1
+            while k < len(W) and W[k][:1] == '-' and W[k] not in ('-c', '-m', '-e', '-p', '-'):
+                k += 2 if W[k] in ('-X', '-W', '-r') else 1
+            if k >= len(W) or not re.search(r'(?i)\.(?:py|[cm]?js)$', W[k]):
+                continue
+            folders = folders or _cd_folders(t, cwd, cwd, full, [_PRIV_NODES])[0]
+            for f in dict.fromkeys(os.path.abspath(full(W[k], b)) for b in folders):
+                if f in seen or own.match(f.replace('\\', '/').lower()) or not os.path.isfile(f) or os.path.getsize(f) > 400_000:
+                    continue
+                seen.add(f)
+                with open(f, encoding='utf-8-sig', errors='replace') as h:
+                    code = h.read()
+                if not any(2 < len(x) < 300 and _private_leaf(x, stores) for x in set(re.split(r'''["'`\n]''', code))):
+                    continue   # most scripts end here: no literal with such a name
+                js = f[-2:].lower() == 'js'
+                opens = [(code.count('\n', 0, m.start()) + 1, m.group(1) or m.group(2) or m.group(3)) for m in _SR_JS.finditer(code)] if js else _py_opens(code, f)
+                for line, p in opens:
+                    for x in dict.fromkeys(full(p, b) for b in [*([os.path.dirname(f)] if js else []), *folders]):
+                        if _private_leaf(x, stores) and not re.match(r'[\\/]{2}', x) and os.path.isfile(x) and _holds(x, stores):
+                            if _g('_git')('-C', os.path.dirname(f), 'ls-files', '--error-unmatch', '--', os.path.basename(f)).code == 0:
+                                break
+                            return f.replace('\\', '/'), line, os.path.normpath(x).replace('\\', '/')
+    return None
+
+
 # the start of a Claude Code session. The lock is the variable: every agent shell carries KIT_PRIVATE_READER=0 (kit_admin.mark_shells), so a session
 # started from it, in whatever words, reads no private file. This rule refuses undoing it and answers the usual forms before they run.
 _CL_SKIP = set('env command exec nohup time timeout sudo nice stdbuf xargs builtin do then else elif if while until ! { } ( )'.split())   # what follows them is the program
@@ -1206,6 +1318,14 @@ def private_command(raw, cwd=''):
             return private_why('the file env set writes in this call')
     if hit := private_read(sec_cmd, cwd or os.getcwd()):
         return private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')
+    if hit := _script_read(sec_cmd, cwd or os.getcwd()):
+        script, line, f = hit
+        if private_files.leaf_of(f).lower() in {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in sp}:
+            return private_why(f, 'store')
+        from crafty.guard_client import KIT
+        return (f'kit guard: {script}:{line} opens {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its settings with <masked> secrets '
+                f"(JSON stays JSON): python -X utf8 {KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env show -File {f} > <your work folder>/masked.json, then open that one in the script. "
+                'A value you need: ask the coordinator to use it, never for the value')
     return None
 
 
