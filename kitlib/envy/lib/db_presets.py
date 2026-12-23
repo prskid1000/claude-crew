@@ -1,12 +1,12 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-63 value helpers · L66-96 presets · L99-179 engine dispatch · L182-289 marks · L292-380 snapshot marks ·
-  L383-483 temp · L486-607 pool"""
+Sections: L21-52 value helpers · L55-85 presets · L88-168 engine dispatch · L171-278 marks · L281-369 snapshot marks ·
+  L372-472 temp · L475-596 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
 from _kit import adapters, config as kc, log, paths, proc, params, gate, jsonio
-from _kit.fmt import first_line
+from _kit.fmt import exact_text, first_line
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
@@ -19,23 +19,12 @@ GB, MB, KB = 1024 ** 3, 1024 ** 2, 1024
 
 
 # ---- value helpers: scalar string/numeric formatting helpers
-def _s(v):
-    """Stringify scalars (None -> '', bools True/False, integral floats without .0, sequences space-joined)."""
-    if v is None:
-        return ''
-    if isinstance(v, bool):
-        return 'True' if v else 'False'
-    if isinstance(v, float):
-        return _n(v)
-    if isinstance(v, (list, tuple)):
-        return ' '.join(_s(x) for x in v)
-    return str(v)
+_s = exact_text
 
 
 def _n(x):
     """A [double] as the former shell prints it (7.0 -> 7)."""
-    x = float(x)
-    return str(int(x)) if x.is_integer() and abs(x) < 1e15 else repr(x)
+    return exact_text(float(x))
 
 
 def _d(v):

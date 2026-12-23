@@ -1,6 +1,6 @@
-"""envy cleanup: remove unused worktrees, logs, runs, old releases, and dataRoots orphans (test_readonly_sql also lives here).
+"""envy cleanup: remove unused worktrees, logs, runs, old releases, and dataRoots orphans.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-204 base"""
+Sections: L14-198 base"""
 import glob, json, os, re, shutil, time
 import os.path as osp
 
@@ -196,9 +196,3 @@ def env_cleanup(quick=False, dry_run=False):
                     print(f"  ran ({q.get('name')}): {f'FAILED ({db.get_shell_why(rc)})' if rc else 'ok'}")
     mb = round(freed[0] / MB, 1)
     print(f"localenv cleanup{' -Quick' if quick else ''}: {verb} {int(mb) if mb.is_integer() else mb} MB{' (dry run)' if dry_run else ''}")
-
-
-def test_read_only_sql(q):
-    return bool(re.search(r'^\s*(select|show|describe|desc|explain|with|pragma)\b|^\s*db\.\w+\.(find|findOne|count\w*|aggregate|distinct)\(', q, re.I)) \
-        and not re.search(r'["`]|;\s*\S', q) \
-        and not re.search(r'\b(insert|update|delete|drop|alter|create|truncate|replace|merge|grant|revoke|rename|call|exec|execute|set|load|copy|attach|into|out)\b|\.(insert|update|delete|drop|remove)\w*\(', q, re.I)

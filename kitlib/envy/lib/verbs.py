@@ -2,13 +2,13 @@
 migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, refresh, teardown, restore, lanes, _exec)
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-33 base · L36-81 value formatting · L84-99 lane names in shown text · L102-132 process / lease / pool helpers ·
-  L135-419 verb helpers · L422-539 the verb · L542-770 verb bodies · L773-1205 service verb bodies · L1208-1228 entry verbs"""
+Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
+  L123-407 verb helpers · L410-527 the verb · L530-758 verb bodies · L761-1193 service verb bodies · L1196-1216 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
 from _kit import adapters, cli, config as kc, log, paths, proc, clock, leases, os_, params
-from _kit.fmt import fmt_dt, json_text
+from _kit.fmt import exact_text, fmt_dt, json_text, show_text
 from envy.lib import config, kitlib, state
 
 
@@ -35,25 +35,13 @@ def _has(m):
 
 # ---- value formatting: scalar rendering and JSON output helpers
 def _rt(v):
-    """Format a float with shortest round-trip representation (integral without '.0')."""
-    if isinstance(v, float):
-        if v.is_integer() and abs(v) < 1e15:
-            return str(int(v))
-        return repr(v).replace('e', 'E')
-    return _s(v)
+    """A float read back (repr, integral without '.0'); anything else as _s."""
+    return exact_text(v, 'E') if isinstance(v, float) else _s(v)
 
 
 def _s(v):
-    """Format scalar/list cleanly: None -> '', bools True/False, floats G15, sequences space-joined."""
-    if v is None:
-        return ''
-    if isinstance(v, bool):
-        return 'True' if v else 'False'
-    if isinstance(v, float):
-        return format(v, '.15g').replace('e', 'E')
-    if isinstance(v, (list, tuple)):
-        return ' '.join(_s(x) for x in v)
-    return str(v)
+    """A value for display (floats '.15g', 1E+20 exponents)."""
+    return show_text(v, 'E')
 
 
 def _hm(v, fmt='%H:%M'):
@@ -1097,7 +1085,7 @@ def _v_sql(p):   # read-only via db.query (engine preset or env hook); -Query sc
         q = eng.get('schemaSizes')
         if not q:
             raise RuntimeError(f'engine {db_presets.get_db_engine_name(e)}: no schemaSizes query (lib/db_engines.py)')
-    if not cleanup.test_read_only_sql(q):
+    if not db.read_only_sql(q):
         raise RuntimeError('sql needs -Query with ONE read-only statement (select / show / explain / with ...)')
     err = db.run_hook(e, 'query', {'sql': q})
     _say(list(getattr(db, 'HOOK_OUT', None) or []))
