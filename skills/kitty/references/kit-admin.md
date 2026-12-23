@@ -14,7 +14,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Parity** [PARITY] (Claude Code only): a kit feature works on every adapter of its family
   (native, or a documented fallback, same outcome); done once `kitbag.py parity` passes. `parity.json`: new verb in
   `verbs` / `fallback`; gaps only `n/a: <doc link> <why>`. `kitbag.py new adapter <kind> <name>` (`command`: a CLI per verb).
-- **Renames**: no forwarders or old-name stand-ins; outside callers of a renamed path or name (settings, scheduled tasks,
+- **Renames**: no forwarders or old-name stand-ins; outside callers (settings, scheduled tasks,
   notes, local files) get the exact edit as a report coordinator step.
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every
   workflow `agent()` names a crew agentType.
@@ -49,8 +49,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   <why>; <fix>` · 2 usage (compare pins it) · 3 not run: queued, busy · 4+ as listed);
   shared params `-Env -Run -Item -Repo -Dir -Agent -Mr -Text -DryRun -Json -Quiet`; a failed
   call is UNKNOWN; paths via `kit_path` / `rp()`; `encoding='utf-8'`, `shutil.which` for shims, bounded calls; no desktop
-  opens without `--open`. State writes: temp + rename, or append-only; a lease, gate slot or board row keeps pid +
-  its start time (a reused pid holds nothing).
+  opens without `--open`; a comment is one line: why. State writes: temp + rename, or append-only; a lease, gate slot or
+  board row keeps pid + start time (a reused pid holds nothing).
 - **Skill** [SKILL-DESC, SKILL-BLOCK, SKILL-NAME, FILES-*]: `name` = folder; `description: "Load when: ... Not when: ... ->
   <sibling>."`; blocks Load when, Not when, Hands off to, Files (each with its step), steps, Rules (preloaded: no blocks).
 - **Agent** [AGENT-SPAWN, AGENT-SKILL, AGENT-BLOCK, TOOLS-SCOPE]: description = what it does + "Not for"; ROUTER.md says who needs what
