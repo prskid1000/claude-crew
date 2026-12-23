@@ -76,6 +76,7 @@ def test_context_categories_of_commands_and_paths(kit_env):
         assert cat(c) != uc.KO, c
     for c in ('K=D:/k/kitlib/bossy/kitbag.py; python -X utf8 $K lint', 'timeout 60 python3 -X utf8 "D:/my k/kitbag.py" lint; git diff a.py', "cd k; for x in a b; do python -X utf8 kitbag.py flow --impact $x; done"):
         assert cat(c) == uc.KO, c
+    assert uc.context_cmd_cat('python -X utf8 k/kitbag.py sections --show skills/crafty/SKILL.md Steps') == (uc.KI, 'show crafty/SKILL.md')   # a doc's part is an instruction
     lint, diff = '- [x] 0 issues\n a.py says so\n', 'diff --git a/a.py b/a.py\nindex 1..2\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n'
     ci = lambda cmd, tx: uc.context_chain_items(*(p := uc.context_pend('Bash', {'command': cmd}))[:2], p[5], tx)
     assert ci('python kitbag.py lint; git diff; git grep -n q', lint + diff + 'done\nk/a.py:12:q\n') == [(uc.KO, 'kitbag lint', lint + 'done\n'), (uc.CD, 'shell reads', diff + 'k/a.py:12:q\n')]

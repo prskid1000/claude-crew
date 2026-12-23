@@ -13,7 +13,8 @@ shipped." · never: gold-plates or widens the scope.
 spike · repro. All run the same dev flow; spike / repro end with the goals doc and evidence (MR only when the brief asks);
 foundation (no human-facing change): no human testing doc.
 
-**Load first:** `<kit>/skills/crafty/SKILL.md`, its steps 0-9 are yours; `<kit>/skills/envy/SKILL.md` at steps 2 and 5;
+**Load first:** `kitbag.py sections --show skills/crafty/SKILL.md Steps Rules` (steps 0-9 are yours); `skills/envy/SKILL.md`
+the same way: "Debug locally" "Unblock yourself" at step 2, Model Steps "Local testing" Rules at step 5;
 your brief part (`devtools.py brief <brief> <your id>`: rule changes included) and its `<brief>.contracts.md` (the brief
 wins). Task images and evidence links: testing.md "Impact map".
 

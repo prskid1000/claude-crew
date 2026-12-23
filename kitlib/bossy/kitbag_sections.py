@@ -1,8 +1,9 @@
-"""kitbag_sections.py (plugin): the "Sections:" map of a file's first 40 lines vs its markers (lint SECTION-*, HEADER-TYPE).
+"""kitbag_sections.py (plugin): the "Sections:" map of a file's first 40 lines vs its markers (lint SECTION-*, HEADER-TYPE); a doc's named parts.
 
   python -X utf8 kitlib/bossy/kitbag.py sections [--fix] [<file> ...]   # each type's generator (SEC_GEN) draws the map
-Exit codes: 0 ok · 1 maps off their markers.
-Sections: L8-250 sections
+  python -X utf8 kitlib/bossy/kitbag.py sections --show <doc> ["<part>" ...]   # prints only those parts; none named: the parts and their sizes
+Exit codes: 0 ok · 1 maps off their markers, --show: no such part · 2 --show: no such doc, or several.
+Sections: L9-309 sections
 """
 
 # ---- sections: the "Sections:" map in a file's first 40 lines vs its markers (`<comment> ---- <name>: <what>`; a doc: its headings)
@@ -97,6 +98,58 @@ def sec_parse(lines):
         ents = [x.strip() for x in re.split(r'·|\s(?=L\d+(?:-\d+)? )', body[:len(body) - len(tail)]) if x.strip()]
         return i, j, pre, [(int(e.group(1)), e.group(2)) if (e := re.match(r'L(\d+)(?:-\d+)? (.+)$', x)) else (0, x) for x in ents], tail
     return None
+
+def sec_part(lines, name):
+    """(start, end) line indexes of a doc's part: `top` (all above its second heading), a heading by its first words, a `**Name**` block
+    or list item, an item id (`- D1.`), a table row (`| E5 |`); None: no such part. A fenced `# ` line is no heading."""
+    fence, heads, free, nm = '', [], [], re.escape(name.lstrip('# ')) + r'(?!\w)'
+    for i, l in enumerate(lines):
+        if (fm := re.match(r'\s*(`{3,}|~{3,})', l)) and (not fence or fm.group(1).startswith(fence)):
+            fence = '' if fence else fm.group(1)
+        elif not fence:
+            free.append(i)
+            if m := re.match(r'(#+) (.+)', l):
+                heads.append((i, len(m.group(1)), m.group(2)))
+    if name == 'top':
+        return 0, heads[1][0] if len(heads) > 1 else len(lines)
+    if hit := next((h for h in heads if re.match(nm, h[2])), None):
+        return hit[0], next((i for i, lv, _ in heads if i > hit[0] and lv <= hit[1]), len(lines))
+    for rx in (rf'(\s*)((?:[-*] |\d+\. )?)\*\*{nm}', rf'(\s*)(- ){nm}\.', rf'()()\|\s*{nm}\s*\|'):
+        for i in free:
+            if m := re.match(rx, lines[i]):
+                if rx.startswith('()'):
+                    return i, i + 1
+                end = (lambda x, n=len(m.group(1)): x.strip() and len(x) - len(x.lstrip()) <= n) if m.group(2) else (lambda x: x.startswith(('#', '**')))
+                return i, next((j for j in free if j > i and end(lines[j])), len(lines))
+    return None
+
+def sec_doc(arg):
+    """The path of a doc given as a path, from the kit folder, or by its last parts (`kit-admin.md`, `crafty/SKILL.md`); else the list that matches."""
+    arg = arg.replace('\\', '/').removeprefix('<kit>/')
+    if p := next((p for p in (osp.join(KIT_DIR, arg), osp.abspath(arg)) if osp.isfile(p)), None):
+        return p
+    hits = [f for f in counted_files(KIT_DIR) if f.endswith('.md') and f.endswith('/' + arg)]
+    return osp.join(KIT_DIR, hits[0]) if len(hits) == 1 else hits
+
+def sec_show(doc, names):
+    """kitbag.py sections --show: the named parts of a doc, so a pointer to a section never costs the whole file."""
+    p = sec_doc(doc)
+    if not isinstance(p, str):
+        print(f"kitbag sections --show: {doc}: {'several docs: ' + ', '.join(p) if p else 'no such doc'}", file=sys.stderr)
+        return 2
+    lines = read(p).replace('\r', '').split('\n')
+    spans = [(n, sec_part(lines, n)) for n in names]
+    out = []
+    for _, s in spans:
+        if s and not any(a <= s[0] and s[1] <= b for a, b in out):   # a part inside one already printed
+            out.append(s)
+    if out:
+        print('\n\n'.join('\n'.join(lines[a:b]).rstrip() for a, b in out))
+    lost = [n for n, s in spans if not s]
+    if lost or not names:
+        have = ' · '.join(f"{nm} {tokens(chr(10).join(lines[s - 1:e]))}t" for s, e, nm in sec_parts_md(lines))
+        print(f"{osp.basename(p)}: {'no part ' + ', '.join(lost) + '; ' if lost else ''}parts: top · {have}")
+    return 1 if lost else 0
 
 def sec_insert(f, ext, lines):
     """lines with an empty `Sections:` placeholder where the fixer writes a new map, or None: a doc under its title (front matter:
@@ -221,8 +274,14 @@ def sec_main_as_is(kit):
 
 
 def cmd_sections(a):
-    """kitbag.py sections [--fix] [<file> ...]: the Sections: map of each file (default: every counted file with a SEC_GEN generator); --fix rewrites it."""
+    """kitbag.py sections [--fix] [<file> ...]: the Sections: map of each file (default: every counted file with a SEC_GEN generator); --fix rewrites it.
+    sections --show <doc> ["<part>" ...]: those parts of a doc (none: its parts and sizes)."""
     flags, rest = parse_opts(a)
+    if '--show' in flags:
+        if not rest:
+            print(cmd_sections.__doc__, file=sys.stderr)
+            return 2
+        return sec_show(rest[0], rest[1:])
     left = 0
     keep = sec_main_as_is(KIT_DIR) if '--fix' in flags and not rest else set()
     if keep:   # tidy-23: a fresh worktree rewrote 11 files the branch never touched

@@ -1,4 +1,4 @@
-"""kitbag_cost.py (plugin): start tokens per agent type and each workflow run's prompts (kitty step 8 after a workflow change).
+"""kitbag_cost.py (plugin): start tokens per agent type and each workflow run's prompts (kitty step 9 after a workflow change).
 
   python -X utf8 kitlib/bossy/kitbag.py cost [<kit>] [--steps] [--all] [--json] | --waits   # --all: every row; --waits: wait turns a day
 
@@ -9,7 +9,7 @@ Exit codes: 0 ok · 2 usage error.
 import json, shutil, sys
 import os.path as osp
 
-# ---- cost: start tokens per agent type + workflow prompts (kitty step 8 after a workflow change)
+# ---- cost: start tokens per agent type + workflow prompts (kitty step 9 after a workflow change)
 # Runs every workflow under node with mock agents (one canned result per step label) and records each prompt's size.
 COST_MJS = osp.join(osp.dirname(osp.abspath(__file__)), 'kitbag_cost.mjs')   # ref-ok: a node ES module that renders the workflows
 

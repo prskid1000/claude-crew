@@ -85,6 +85,6 @@ tracker create -Spec`, never free text.
 - K1. ONE `kitty` (`subagent_type: 'kitty'`, kind build / fix / docs / audit / setup / env / recover), the change in the
   owner's words; kinds fix / docs / env / retro: `model: 'sonnet'`; a supervise `model override` line: that model on every
   spawn and learny `args.model`. HANDOFF: pass its run id on. A queued `- [ ]` in `work/agents/kitty/kit-*.md` = a kitty now.
-- K2. Its checks and `revy` (kind kit): kitty step 8, in its own kit worktree, never the live clone.
+- K2. Its checks and `revy` (kind kit): kit-admin.md "Before every push", in its own kit worktree, never the live clone.
 - K3. It boards the land train (`land board`; TRAIN STOPPED: fix main, `land conduct`), retires the lesson (`learn -Fixed`).
   You pull the live clone when idle and relay ASK lines.

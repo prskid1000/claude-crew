@@ -100,6 +100,7 @@ def test_skill_start_counts_the_named_parts(monkeypatch, kitbag):
     assert kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` "Nope"'), 'x', 's') == whole   # a part that matches nothing: whole
     part = kb.skill_start_tokens(k('`<kit>/skills/s/SKILL.md` Steps 1-2, E5 and "Rule"'), 'x', 's')
     assert part == (len('\n' * 39 + '1. early\n1. a\n2. b\n| E5 | ee |\n**Rule** rr\n\nmore') + 3) // 4   # top 40 lines + each part (steps under ## Steps)
+    assert kb.skill_start_tokens(k('`kitbag.py sections --show skills/s/SKILL.md E5 "Rule"` x'), 'x', 's') == (len('| E5 | ee |\n**Rule** rr\n\nmore') + 3) // 4   # a printed part: no top
 
 
 def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):

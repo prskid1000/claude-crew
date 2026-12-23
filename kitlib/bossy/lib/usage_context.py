@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-286 rows · L289-575 record · L578-679 ledger · L682-900 summaries · L903-1142 context flags ·
-  L1145-1285 waste
+Sections: L24-51 context · L54-288 rows · L291-577 record · L580-681 ledger · L684-902 summaries · L905-1144 context flags ·
+  L1147-1287 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -105,6 +105,8 @@ def context_cmd_cat(c):
     read = _READ.search(c)
     if not read and re.search(r'note\s+inject', c):
         return KI, 'note inject' + (' +' if any('inject' not in m.group(2) for m in _kit_runs(c)) else '')
+    if not read and (m := re.search(r'sections\s+--show\s+["\']?(?:\S*?/)??([\w-]+/SKILL|[\w-]+)\.md', c)):   # a doc's parts: an instruction read
+        return KI, f'show {m.group(1)}.md'
     vs = []
     for m in () if read else _kit_runs(c):
         w = [x for x in m.group(2).split() if not x.startswith('-')]

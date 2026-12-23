@@ -1,8 +1,8 @@
 # Changing the kit
-Sections: L7-21 Parts · L23-43 Hard rules · L45-67 Shapes · L69-76 Before every push · L78-85 Dashboard · L87-92 kitty steps 1-3 ·
-  L94-96 Kind env · L98-103 kitty step 4 · L105-109 kitty step 7 · L111-117 kitty steps 5-6 · L119-131 Audit report
+Sections: L7-20 Parts · L22-42 Hard rules · L44-66 Shapes · L68-78 Before every push · L80-86 Dashboard · L88-93 kitty steps 1-3 ·
+  L95-97 Kind env · L99-104 kitty step 4 · L106-110 kitty step 7 · L112-117 kitty steps 5-6 · L119-131 Audit report
 
-Read by `kitty` (step 0), `revy` (kind kit); `[CODE]`: its lint code.
+`[CODE]` = lint code.
 
 ## Parts
 Add, rename or remove a part with the scaffold (`kitbag.py new | rename | remove <kind> <name>`, `new adr <title>`: template,
@@ -18,7 +18,6 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   notes, local files) get the exact edit as a report coordinator step.
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every
   workflow `agent()` names a crew agentType.
-- **Versions**: SemVer from Conventional Commits (`kitbag.py release`).
 
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
@@ -38,7 +37,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   rules, roles, org and project notes -> the org layer (SETUP.md "Org layer") [NOTE-ORG]; a person's -> `*.local.*`, user notes.
 - **Neutral** [ARCH-*, `lint-vocab.json`]: defaults off / none; vendor calls in `adapters/`; Windows calls checked. A changed
   default = a `kitbag.py migrate` LEGACY_DEFAULTS row.
-- **Tests** (note rule-tests-only): one behaviour, one case; code-level logic only (a page: `ui-check`);
+- **Tests** (note rule-tests-only): one behaviour, one case, never one per bug; code-level logic only (a page: `ui-check`);
   `--set essential` = safety gates + core flows; policy: crafty testing.md "Test policy". A checkable prose rule gets its
   check (crafty ship.md "Checks").
 
@@ -53,7 +52,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   opens without `--open`. State writes: temp + rename, or append-only; a lease, gate slot or board row keeps pid +
   its start time (a reused pid holds nothing).
 - **Skill** [SKILL-DESC, SKILL-BLOCK, SKILL-NAME, FILES-*]: `name` = folder; `description: "Load when: ... Not when: ... ->
-  <sibling>."`; blocks Load when, Not when, Hands off to, Files (each with its step), steps, Rules.
+  <sibling>."`; blocks Load when, Not when, Hands off to, Files (each with its step), steps, Rules (preloaded: no blocks).
 - **Agent** [AGENT-SPAWN, AGENT-SKILL, AGENT-BLOCK, TOOLS-SCOPE]: description = what it does + "Not for"; ROUTER.md says who needs what
   ("needs");
   `tools` = `_manifest` allowlist; body = the `new agent` stub; the shared rest: skills/crew/SKILL.md (`skills: crew`).
@@ -67,27 +66,29 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 - **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
-- `agents/kitty.md` step 8; wide runs: idle sweeps only (`kitTests.fullEveryDays`; owner ask: coordinator `kit_tests.py --ask-full`).
-- Before vs after: live clone vs `<wt>`, never a kit copy (cleanup drops them in 24 h).
+1. **Check in `<wt>`:** lint 0 (0 counted flow issues), `crafty.py wt commit` (Conventional Commits, the org's author rules),
+   `kit_tests.py` once on the committed HEAD, no `--area`, `--full`, `--set` (wide runs: idle sweeps, `kitTests.fullEveryDays`;
+   owner ask: coordinator `kit_tests.py --ask-full`); `kitbag.py cost` before (live clone, never a kit copy) and after; a page
+   generator: "Dashboard".
+2. **Review:** one `revy` (kind kit; its prompt names `<run>`) on the branch and sha.
+3. **Ship:** `$O land board -Agent <id> -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split); do
+   what it prints. No live-clone pull (the coordinator's); solo `land take` only on the coordinator's word.
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
-- `main`: fast-forward only (guard; host protection: `bossy.py setup`, `health`).
-  Landing queue (`bossy.py land`): one `kit/*` branch at a time (pre-push enforces).
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (only `tick.py` stops it); a changing POST is signed;
   no section value computed in the server [SERVE-SECTION]; files written only when their bytes change.
 - A page generator changed: `kitbag.py ui-check <page>` 0 clipped, then read its shots (overlap, gaps, contrast; never a
   graph traded for text, every bar labelled).
-- Live: a tab holds `GET /events` (SSE, ping `dashboard.keepAliveSec`).
 - Layout: each fact once, no empty group, in the owner's action order; flags one table, ACT first; short
   items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/kitlib/bossy/kitbag.py audit`; kinds setup / recover: `SETUP.md` first)
 1. **Setup:** `bossy.py setup -Check` first: the MISSING layers in order, safe ones run, the owner asked only for MANUAL
    rows (a new check: an id in lib/setup_check.py and SETUP.md). `$A setup` (CLIs and auth: check only); `$A setup --fix`
-   runs `bossy.py setup` (idempotent).
+   runs `bossy.py setup`.
 2. **Missing config:** `$A config`; `--fill` rewrites legacy calls (never copies defaults). Org values = ASK lines `<file> <key>: why` (AGENTS.md "Secrets"), never guessed.
 3. **Recover:** `$A recover`; `--fix` only when nothing runs; unmerged work: listed with its exact command, never deleted.
 
@@ -112,12 +113,11 @@ when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed 
 5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; each hard-coded org
    value ("Generic" above) -> config key with default, org value in report additions.
 6. **Consistency:** Files indexes vs disk; documented config keys vs script keys; manifest vs agents, skills, workflows,
-   Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py budget`; a test file over its cap: `kitbag.py
-   forget` first, then move a self-contained block to an area file with room), script headers, parity
+   Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py budget`), script headers, parity
    (`kitbag.py parity --all`). Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts.
 
 ## Audit report
-Saved to `<runtime>/logs/kitty-audits/<run>.md` (kitty step 9); then `$A stamp`.
+`<runtime>/logs/kitty-audits/<run>.md`, then `$A stamp`:
 ```markdown
 # Kit audit <run> (<date>, <commit>, branch kit/<run>)
 ## Result

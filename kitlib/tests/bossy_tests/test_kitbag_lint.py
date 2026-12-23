@@ -145,6 +145,22 @@ def test_doc_section_map_written_under_title(mods):
     assert kt.sec_check('r.md', '---\nname: x\n---\n' + pad + '\n## A\n## B\n## C\n') == ([], None)   # front matter stays first
 
 
+def test_sections_show_prints_only_the_named_parts(mods, tmp_path, capsys):
+    """A heading, a bold block or item, an item id, a table row; a fenced `# ` line ends no part; a part inside a printed one once; exit 1 / 2."""
+    kt, _ = mods
+    p = tmp_path / 'r.md'
+    p.write_text('# T\nintro\n## Steps (all)\n```\n# note\n## Rules\nrun\n```\n### Sub\ns\n- D1. one\n  more\n- D2. two\n## Rules\n- **Scope:** a\n  b\n- **Tests:** c\n| E5 | row |\n', encoding='utf-8', newline='\r\n')
+    def show(*names):
+        rc = kt.cmd_sections(['--show', str(p), *names])
+        return rc, capsys.readouterr().out.replace('\r', '')
+    assert show('Steps', 'D1') == (0, '## Steps (all)\n```\n# note\n## Rules\nrun\n```\n### Sub\ns\n- D1. one\n  more\n- D2. two\n')
+    assert show('Scope', 'D1', 'E5') == (0, '- **Scope:** a\n  b\n\n- D1. one\n  more\n\n| E5 | row |\n')
+    assert show('top') == (0, '# T\nintro\n')
+    rc, out = show('Rules', 'Rule')
+    assert rc == 1 and out.startswith('## Rules\n- **Scope') and 'no part Rule; parts: top · Steps ' in out
+    assert kt.cmd_sections(['--show', 'no-such-doc.md', 'x']) == 2
+
+
 def test_script_map_generated_per_type(mods):
     """py: ast top-level defs (decorators, nested, async, class) into the docstring; js: column-0 functions after the top comments;
     a start-only map stays valid; --fix twice: no change; a type with no generator: no map."""

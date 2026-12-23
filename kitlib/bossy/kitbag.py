@@ -9,7 +9,7 @@
   python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code (kitbag_prose.py)
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--all] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_faults.py)
-  python -X utf8 kitbag.py sections [--fix] [<file> ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE; kitbag_sections.py)
+  python -X utf8 kitbag.py sections [--fix] [<file> ...] | --show <doc> ["<part>" ...]   # `Sections: L<start>-<end>` maps by each type's generator (SEC_GEN; lint SECTION-*, HEADER-TYPE); --show: only those parts of a doc (kitbag_sections.py)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
   python -X utf8 kitbag.py budget [show] [--all] [--accept "<why>"]   # the roles over budget.instructions.start (lint START-BUDGET: local rules count too); --all: every role, repo and tests totals; --accept: the START-GROWTH baseline
   python -X utf8 kitbag.py budget --modes [--json <out>] [--compare <saved>]   # per role x work mode (notes' `when`), the delta against a saved run
@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-919 load · L921-1115 lint ·
-  L1117-1591 lint areas · L1593-1621 report · L1623-1848 lint command · L1850-1980 audit · L1982-2014 registry ·
-  L2016-2071 runOn · L2073-2159 tools · L2161-2572 registries · L2574-2867 arch lint · L2869-2874 words · L2878-2959 budget ·
-  L2962-3095 plugins · L3097-3334 state lint · L3336-3412 main"""
+Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-915 load · L917-1111 lint ·
+  L1113-1588 lint areas · L1590-1618 report · L1620-1845 lint command · L1847-1977 audit · L1979-2011 registry ·
+  L2013-2068 runOn · L2070-2156 tools · L2158-2569 registries · L2571-2864 arch lint · L2866-2871 words · L2875-2956 budget ·
+  L2959-3092 plugins · L3094-3331 state lint · L3333-3409 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -335,36 +335,32 @@ def mode_overlays(k):
         modes = plugin('modes').builtin_modes()
     return {m: e['set'] for m, e in modes.items() if isinstance(e, dict) and isinstance(e.get('set'), dict) and keys & set(e['set'])}
 
-READ_TOP = 40   # crew skill "File inspection": the map lines first
+READ_TOP = 40   # a ranged Read: the map lines first
 
 def skill_start_tokens(k, agent, skill):
-    """Tokens of the agent's skill at start: the whole SKILL.md, or, when the agent file names parts right after it (`"<heading or
-    **bold** block>"`, `Steps a-b`, a table row id like E5), the top READ_TOP lines + those parts (what a ranged Read loads; a part
-    that matches nothing: whole)."""
+    """Tokens of the agent's skill at start: the whole SKILL.md; the parts its `sections --show` command names; or, when the agent file names
+    parts right after the path (`"<heading or **bold** block>"`, `Steps a-b`, a table row id like E5), the top READ_TOP lines + those parts
+    (what a ranged Read loads). A part that matches nothing: whole."""
     text = (read(osp.join(k.dir, f'skills/{skill}/SKILL.md')) or '').replace('\r', '')
     m = re.search(rf'skills/{skill}/SKILL\.md` ((?:"[^"\n]+"|[Ss]teps? \d+(?:-\d+)?|[A-Z]\d+)(?:(?: and |, | )(?:"[^"\n]+"|[A-Z]\d+))*)', k.texts.get(f'agents/{agent}.md', '') or '')
+    show = re.search(rf'sections --show (?:<kit>/)?skills/{skill}/SKILL\.md((?: (?:"[^"\n]+"|[\w-]+))+)', k.texts.get(f'agents/{agent}.md', '') or '')
     whole = tokens(text)
-    if not m:
+    if not m and not show:
         return whole
-    ls, keep = text.split('\n'), set(range(min(READ_TOP, len(text.split('\n')))))
-    for name, a, b, row in re.findall(r'"#*\s*([^"]+)"|[Ss]teps? (\d+)(?:-(\d+))?|\b([A-Z]\d+)\b', m.group(1)):
-        if name:
-            i = next((j for j, x in enumerate(ls) if re.match(rf'(#+ |\*\*){re.escape(name)}\b', x)), None)
-            lv = len(ls[i]) - len(ls[i].lstrip('#')) if i is not None else 0
-            stop = (lambda x: re.match(rf'#{{1,{lv}}} ', x)) if lv else (lambda x: x.startswith(('#', '**')))
-        elif a:
+    ls = text.split('\n')
+    keep = set() if show else set(range(min(READ_TOP, len(ls))))
+    parts = [(q or w, '', '', '') for q, w in re.findall(r'"([^"]+)"|([\w-]+)', show.group(1))] if show else re.findall(r'"#*\s*([^"]+)"|[Ss]teps? (\d+)(?:-(\d+))?|\b([A-Z]\d+)\b', m.group(1))
+    for name, a, b, row in parts:
+        if a:
             s0 = next((j for j, x in enumerate(ls) if re.match(r'#+ .*\bSteps\b', x)), 0)   # the numbered list under the Steps heading
             i = next((j for j in range(s0, len(ls)) if ls[j].startswith(f'{a}. ')), None)
-            stop = lambda x, b=str(int(b or a) + 1): x.startswith((f'{b}. ', '#'))
+            stop = str(int(b or a) + 1)
+            span = None if i is None else (i, next((j for j in range(i + 1, len(ls)) if ls[j].startswith((f'{stop}. ', '#'))), len(ls)))
         else:
-            i = next((j for j, x in enumerate(ls) if x.startswith(f'| {row} |')), None)
-            stop = lambda x: True
-        if i is None:
+            span = plugin('sections').sec_part(ls, name or row)
+        if span is None:
             return whole
-        j = i + 1
-        while j < len(ls) and not stop(ls[j]):
-            j += 1
-        keep |= set(range(i, j))
+        keep |= set(range(*span))
     return tokens('\n'.join(ls[j] for j in sorted(keep)))
 
 def start_rows(k, over=None):
@@ -1149,6 +1145,7 @@ def router_lint(k, bad):
 
 def skills_lint(k, bad):
     """SKILL-*, FILES-*: the description, the blocks, the Files index vs disk."""
+    preloaded = {s for f, t in k.texts.items() if re.match(r'agents/[^/]+[.]md$', f) for s in re.findall(r'[\w-]+', frontmatter(t).get('skills') or '')}   # in every start: no routing blocks
     for s in k.skills:
         base, p = f'skills/{s}/', f'skills/{s}/SKILL.md'
         text = k.texts.get(p, '')
@@ -1157,7 +1154,7 @@ def skills_lint(k, bad):
             bad('SKILL-DESC', p, 'description must read "Load when: <conditions>. Not when: <condition> -> <sibling>. ..."')
         if len(desc) > 450:
             bad('SKILL-DESC', p, f'description is {len(desc)} chars (keep it under 450)')
-        for blk in BLOCKS:
+        for blk in () if s in preloaded else BLOCKS:
             if not re.search(r'^\*\*' + blk + r':?\*\*', text, re.M):
                 bad('SKILL-BLOCK', p, f'no **{blk}** block')
         listed = set()
@@ -3056,7 +3053,7 @@ _MOVED = {
     'prose': ('CODE_LINE', 'CODE_MAX', 'LOCAL_PATH_RX', 'NAME_RE', 'NA_BARE', 'REQ_RX', 'cmd_prose', 'code_findings', 'code_of', 'commit_rx', 'env_change_rx', 'fixed_words',
               'locale_terms', 'notes_fit', 'prose_check', 'prose_fit', 'prose_parts', 'result_notes', 'section_gaps', 'sentence_words'),
     'sections': ('SEC_BIG', 'SEC_DEFS_MAX', 'SEC_FN', 'SEC_GEN', 'SEC_INDIRECT', 'SEC_LINES', 'SEC_MD_MIN', 'SEC_MD_SKIP', 'SEC_SKIP', 'SEC_WIDTH', 'cmd_sections', 'sec_check',
-                 'sec_defs_py', 'sec_ends', 'sec_files', 'sec_insert', 'sec_main_as_is', 'sec_marker_rx', 'sec_marks', 'sec_own', 'sec_parse', 'sec_parts_js', 'sec_parts_md',
+                 'sec_defs_py', 'sec_ends', 'sec_files', 'sec_insert', 'sec_main_as_is', 'sec_marker_rx', 'sec_marks', 'sec_own', 'sec_parse', 'sec_part', 'sec_parts_js', 'sec_parts_md',
                  'sec_parts_py', 'sec_render', 'sec_sizes', 'sec_spans', 'sec_verbs'),
     'migrate': ('BLOCK_LINE', 'CONFIG_VERSION', 'LEGACY_DEFAULTS', 'LEGACY_LOCAL', 'SPLIT_INSTALLS', 'cmd_migrate', 'legacy_rows', 'migrate_config', 'move_split_installs',
                 'rename_keys', 'retire_ports', 'stamp_standing_rules'),
@@ -3338,7 +3335,7 @@ def cmd_state(a):
 PROSE_VALUED = {'--kind', '--fit', '--code', '--target'}   # prose's value flags: also its forget hint (kitbag_forget.py)
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, PROSE_VALUED, False),
-  'budget': ({'--modes', '--all'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
+  'budget': ({'--modes', '--all'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix', '--show'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click', '--open'}, False), 'parity': ({'--json', '--all'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests', 'note')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'budget': cmd_budget, 'state': cmd_state, 'ui-check': cmd_ui_check}   # parity, prose, sections, migrate: their plugins
