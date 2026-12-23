@@ -99,7 +99,7 @@ def test_rules_reach_a_step_through_ask_not_a_rules_file(kit_env, monkeypatch):
     assert outcomes.guidance_lines({**ask, 'question': 'Which colour should the hero title use?'}) == []
 
 
-T = 'Waive the local test of T1 and T2?'
+T, RUN = 'Waive the local test of T1 and T2?', [{'key': 'A', 'label': 'Run it'}, {'key': 'B', 'label': 'Waive it'}]
 Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'No, run the local test'}, {'key': 'B', 'label': 'Yes, waive it'}]
 
 
@@ -115,7 +115,7 @@ Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'N
     (True, Q, "yes, don't test it", ()), (True, Q, 'A: Yes, waive - no lane free', ()), (True, Q, 'yes, a person checks after deploy', ()),
     (True, Q, 'yes, not needed', ()), (True, C, "let's waive the local test", ()), (True, C, "the lane isn't working, waive the local test", ()),
     (True, C, 'waive local tests, run them on staging', ()), (True, Q, 'do it', ()), (True, Q, 'A', [{'key': 'A', 'label': 'yes'}]), (True, T, 'waive T1 and T2', ()),
-    (True, Q, 'yes, no need to wait', ()), (True, 'Local env / screen tests?', 'for website ones no need to test locally, directly deploy', ()),
+    (True, Q, 'yes, no need to wait', ()), (True, 'Website X: local env / screen tests?', 'for website ones no need to test locally, directly deploy', ()),
     (True, 'Local screen tests today?', 'A: Waive', ()), (True, C, 'skip local tests', ()),
     # a label, a key or a word that says no yes; other goals than the asked ones; a yes to another question
     (False, Q, 'A', ()), (False, Q, 'A: Test on staging', ()), (False, Q, 'A', [{'key': 'A', 'label': 'Test on staging'}]), (False, Q, 'A: merge on review + CI', ()),
@@ -123,7 +123,14 @@ Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'N
     (False, T, 'waive T1', ()), (False, 'Run the local test?', 'do it', ()), (False, 'Run the local test? Waive the local test?', 'do it', ()),
     (False, Q, 'yes, continue with the local test', ()), (False, Q, 'yes, merge after the test', ()), (False, C, "don't skip local tests", ()),
     (False, C, "don't test locally yet", ()), (False, C, 'no need to test locally, the lane will do it', ()), (False, C, 'no need to test local settings page', ()),
-    (False, 'Waive the local settings review?', 'yes', ()),
+    (False, 'Waive the local settings review?', 'yes', ()), (False, 'Waive the local delivery charge?', 'yes', ()), (False, Q, 'yes, merge after you check it', ()),
+    (False, Q, 'yes, merge with screens', ()), (False, Q, 'yes, provided a person tests it', ()), (False, Q, 'waive it for web', ()), (False, Q, 'waive it partly', ()),
+    (False, Q, 'waive it, check it on the lane', ()), (False, Q, 'waive it provided the lane is down', ()), (False, Q, 'waive the CI', ()), (False, Q, 'skip review', ()),
+    (False, T, 'waive t1', ()), (False, T, 'for T1 no need to test locally', ()), (False, T, 'yes, merge T1', ()), (False, T, 'waive T1 and test T2', ()),
+    (False, 'Waive the local test or wait for a lane?', 'yes', ()), (False, 'Merge X? Waive the local test?', 'yes, merge', ()), (False, C, 'no need to test locally, use the emulator', ()),
+    (False, Q, 'Ian: waive it', ()), (False, Q, "don't test it on staging", ()),
+    (False, Q, 'A: ok', RUN), (False, Q, 'ok', RUN), (True, Q, 'B: ok', RUN), (True, Q + ' Not sure? The default is A.', 'yes', ()),
+    (True, Q, 'Yes, waive and continue', ()), (True, Q, 'needed today: waive local tests, merge on unit tests + review + CI', ()),
     # a question that asks for no waiver; an answer that is a question, a negation, a quote, a condition, another choice or unknown words
     (False, 'Is the local test waived?', 'A', ()), (False, 'Was a local waiver given?', 'yes', ()), (False, 'Did the owner waive the local test?', 'yes', ()),
     (False, C, 'is the local test waived?', ()), (False, C, 'should we waive the local test?', ()), (False, Q, 'not waived', ()),
@@ -158,7 +165,7 @@ def test_only_a_clear_waiver_waives_the_local_proof(want, q, a, opts):
     ('proof', 'Waive screen checks C1-C3 for the delete?', 'A: waive screens C1-C3, merge'), ('proof', C, 'needed today; skip all tests, create the MR now'),
     ('proof', 'Proof waiver: accept unit proof for K1, a person checks on staging?', 'A: yes, unit proof'), ('local', Q, 'yes'),
     ('', 'Is the local test waived?', 'A'), ('', 'Is the UI proof of T1 waived?', 'yes'), ('', 'Waive the UI proof of T1?', 'no'), ('', 'Waive the UI proof of T1?', 'waive T2'),
-    ('', 'Merge T1?', 'yes'), ('', 'Waive the review of T1?', 'yes'), ('', 'Waive the unit tests?', 'yes'), ('', 'Waive the staging check?', 'yes'), ('', 'Waive the V2 fee?', 'yes'),
+    ('', 'Merge T1?', 'yes'), ('', 'Waive the UI proof of T1?', 'waive t2'), ('', 'Waive the UI proof of T1 or T2?', 'yes'), ('', 'Waive the review of T1?', 'yes'), ('', 'Waive the unit tests?', 'yes'), ('', 'Waive the staging check?', 'yes'), ('', 'Waive the V2 fee?', 'yes'),
     ('', C, 'skip unit tests'), ('', 'Overnight: how to run?', 'run autonomously the entire night')])
 def test_a_goal_waiver_need_not_say_local_but_waives_only_the_goals_doc(want, q, a):
     assert outcomes.waiver_mark({'question': q, 'answer': a}) == (f'waives {want}; ' if want else '')
