@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-576 verb · L579-699 remove
+Sections: L25-81 helpers · L84-127 deps · L130-575 verb · L578-698 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Literal
 
 from _kit import cli, host, params, paths, status
-from _kit.proc import git, kit_cmd, python_exe, run_exe
+from _kit.proc import behind, git, kit_cmd, python_exe, run_exe
 from crafty.lib import wt_pool as P
 from crafty.lib.wt_pool import WtError, g, git_dir, meta, set_meta
 
@@ -302,8 +302,7 @@ def _push(o):
     if not (t and br):
         raise WtError(f'wt push: {d} has no target or is on a detached HEAD: wt lease / new records the target')
     g(d, 'fetch', '-q', 'origin', t)
-    n = _out(git(d, 'rev-list', '--count', f'HEAD..origin/{t}'))
-    if n not in ('', '0'):
+    if n := behind(d, f'origin/{t}'):
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
     up = _out(git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
     lease = [f'--force-with-lease={br}:{up}'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync

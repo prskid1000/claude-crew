@@ -211,6 +211,8 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     log.write_log('calls', 'start', {'token': 's3cret', 'args': 'x'}, {'agent': 'a1', 'run': '', 'task': ''})
     rows = list(log.read_log(['calls']))
     assert rows and rows[-1]['agent'] == 'a1' and rows[-1]['verb'] == 'dir' and rows[-1]['token'] == '[redacted]'
+    kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
+    assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]
     import threading
     f = osp.join(str(kit_env), 'torn.jsonl')   # writers at once: each line lands whole (calls.jsonl had torn lines)
     put = lambda w: [log.append_line(f, (json.dumps({'w': w, 'i': i, 'pad': 'x' * (i * 37 % 900)}) + '\n').encode()) for i in range(150)]
@@ -277,7 +279,7 @@ def test_skeleton_config_jsonio_paths(kit_env):
     config.set_cfg_at(o, 'a.b.c', 1)
     assert config.cfg_at(o, 'a.b.c') == 1 and config.cfg_at(o, 'a.x.c') is None
     config.set_cfg_at(o, 'a.b.c', None)
-    assert o == {'a': {'b': {}}} and config._empty('') and config._empty([]) and not config._empty(0) and not config._empty(False)
+    assert o == {'a': {'b': {}}} and config.unset('') and config.unset([]) and not config.unset(0) and not config.unset(False)
     assert config.merge_config({'r': [{'name': 'x', 'a': 1}], 'k': 1}, {'r': [{'name': 'x', 'b': 2}, {'name': 'y'}]}) == {'r': [{'name': 'x', 'a': 1, 'b': 2}, {'name': 'y'}], 'k': 1}
     assert config.resolve_config({'t': 1, '_locks': {'t': True}}, None, {'t': 2, 'u': 3}) == {'t': 1, '_locks': {'t': True}, 'u': 3}
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:

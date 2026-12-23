@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-357 read · L360-415 sql · L418-573 search · L576-743 index
+Sections: L13-358 read · L361-416 sql · L419-574 search · L577-744 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -99,10 +99,11 @@ PRIVATE = re.compile(r'(?i)(^|[._-])local\.\w+$|\.local\.|^\.env|\.env$|^\.(netr
                      r'\.(pem|key|pfx|p12|p8|ppk|jks|keystore)$|^id_[a-z0-9_]+$|\.env\.|(^|[._-])tokens?\.json$|^\.claude\.json$|mcp[\w.-]*\.json$|^\.htpasswd$|^\.dockercfg$')
 
 
-def private_name(f):
-    """A file whose text no rewritten or freed read may print: the secret store's (by name), *.local.*, .env, keys."""
+def private_name(f, stores=None):
+    """A file whose text no rewritten or freed read may print: the secret store's (by name), *.local.*, .env, keys. stores: secret_paths()
+    read once by a caller with many names (each read copies the config)."""
     n = re.split(r'[\\/]', str(f))[-1].rstrip('. ').lower()
-    return bool(PRIVATE.search(n)) or bool(re.search(r'(?i)[\\/]\.(aws|kube|docker|ssh|gnupg)[\\/]', str(f))) or any(n == p.rsplit('/', 1)[-1] for p in secret_paths())
+    return bool(PRIVATE.search(n)) or bool(re.search(r'(?i)[\\/]\.(aws|kube|docker|ssh|gnupg)[\\/]', str(f))) or any(n == p.rsplit('/', 1)[-1] for p in (secret_paths() if stores is None else stores))
 
 
 def private_reader(j):
@@ -518,15 +519,15 @@ def private_grep(j):
     if private_name(osp.join(p, 'x')):   # ~/.ssh and the like
         gc.deny(private_why(p))
     import fnmatch
-    rt, left, found = osp.normcase(osp.join(gc.KIT, gc._paths()['runtimeDir'].strip('/\\'))), GREP_NODES, []
+    rt, left, found, stores = osp.normcase(osp.join(gc.KIT, gc._paths()['runtimeDir'].strip('/\\'))), GREP_NODES, [], secret_paths()
     for d, subs, files in os.walk(p):
         subs[:] = [s for s in subs if s not in ('.git', 'node_modules') and osp.normcase(osp.join(d, s)) != rt]   # what the tool skips too
         left -= len(subs) + len(files)
         if left < 0:
             break
-        found += [osp.join(d, n) for n in files if private_name(osp.join(d, n))]
+        found += [osp.join(d, n) for n in files if private_name(osp.join(d, n), stores)]
     if left < 0 and (named := _git_files(p)) is not None:
-        left, found = 0, [osp.join(p, n) for n in named if private_name(osp.join(p, n))]
+        left, found = 0, [osp.join(p, n) for n in named if private_name(osp.join(p, n), stores)]
     globs = [g for w in str(ti.get('glob') or '').split() for g in (_brace_alts(w) if '{' in w else w.split(',')) if g and g[0] != '!']
     asked = [g for g in globs if private_name(re.sub(r'[*?]+', 'x', g.rsplit('/', 1)[-1]))]
     more = ''

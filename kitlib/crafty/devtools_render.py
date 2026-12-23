@@ -97,9 +97,9 @@ def render_cases(c, kind, tid=''):
     return plugin('docs').render(f'cases-{kind}', cases_data(c, kind, tid))
 
 
-def doc_path(name, ext='.md'):
-    """work/docs/<name><ext>; each run of characters outside letters, digits, _ . - becomes one _."""
-    return os.path.join(kit_path('docs', create=True), re.sub(r'[^\w.-]+', '_', name) + ext)
+def doc_path(name, ext='.md', create=True):
+    """work/docs/<name><ext>, its folder made when create; each run of characters outside letters, digits, _ . - becomes one _."""
+    return os.path.join(kit_path('docs', create=create), re.sub(r'[^\w.-]+', '_', name) + ext)
 
 
 def cases_file(tid, kind):

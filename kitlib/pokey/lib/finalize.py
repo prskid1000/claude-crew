@@ -1,12 +1,13 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L20-256 helpers · L259-306 evidence · L309-497 guards · L500-724 check · L727-834 entry · L837-846 moved"""
+Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-723 check · L726-833 entry · L836-845 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, paths
 from _kit.cli import aliases
 from _kit.clock import parse as when   # an ISO stamp (naive = local) -> aware datetime | None
+from _kit.docs import PRE_EXISTING
 from _kit.jsonio import read_json, read_text, write_atomic
 from pokey.lib.common import say
 from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, KIT_CAUSED_FIX, NT_MIN_WORDS, kit_caused_fails, note_full, nt_vague, pass_says_nt, ps as s, report_md, task_link,
@@ -601,9 +602,7 @@ def _text_checks(x, checks):
     if said_nt:
         fail = True
         say(f"{code} status check: PASS but the text says NOT_TESTED, or the row ran differently (notAsWritten): set result NOT_TESTED with env_fix, or reword / run it as written: {', '.join(said_nt)}")
-    pre_rx = (r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|failure|error|overlap|'
-              r'problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
-    pre_ex = [s(c.get('id')) for c in checks if re.match(r'^PASS', s(c.get('result')), re.I) and re.search(pre_rx, note_full(d, c, 'observed'))]
+    pre_ex = [s(c.get('id')) for c in checks if re.match(r'^PASS', s(c.get('result')), re.I) and PRE_EXISTING.search(note_full(d, c, 'observed'))]
     if pre_ex:
         fail = True
         say(f"{code} pre-existing check: a check of the doc is the task's own: a defect in it is FAIL (defect own; outside the change: new), never waived as pre-existing: {', '.join(pre_ex)}")

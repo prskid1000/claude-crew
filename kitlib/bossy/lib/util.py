@@ -5,7 +5,7 @@ Sections: L19-28 time · L31-59 files · L62-90 params · L93-178 tasks"""
 import datetime, json, os, re, sys
 import os.path as osp
 
-from _kit import clock, config, jsonio, locks, paths, proc
+from _kit import clock, config, host, jsonio, locks, paths, proc
 from _kit.fmt import ps_num as _num   # noqa: F401  (value form: 90 not 90.0)
 from _kit.leases import holder_alive, pause_covers   # noqa: F401
 from _kit.params import param   # noqa: F401
@@ -107,12 +107,12 @@ def norm_task(t):
 
 
 def mr_ref(m):
-    """ConvertTo-MrRef: an MR URL -> '<repo>!<n>'; 'group/repo!n' -> 'repo!n'; else trimmed."""
-    s = str(m or '')
-    u = re.match(r'^https?://[^/\s]+/(?P<p>[^\s?#]+?)/(?:(?:-/)?merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', s)
-    if u and not re.search(r'(^|/)(-|api/v\d+/projects)(/|$)', u.group('p')):   # .../-/project/<id>/...: no repo path
-        return f"{u.group('p').replace('/_git/', '/').split('/')[-1]}!{u.group('n')}"
-    return re.sub(r'^[\w./-]+/(?=[\w.-]+!\d+$)', '', s.strip())
+    """An MR URL -> '<repo>!<n>'; 'group/repo!n' -> 'repo!n'; else trimmed. Every group goes: decisions store the short form
+    (host.norm_ref, the tracked form, drops gitHostGroup only and maps repoAliases)."""
+    s = str(m or '').strip()
+    if u := host.mr_url_parts(s):
+        return f"{u['repo'].split('/')[-1]}!{u['n']}"
+    return re.sub(r'^[\w./-]+/(?=[\w.-]+!\d+$)', '', s)
 
 
 def id_alias(i, d):

@@ -71,7 +71,7 @@ from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir  # noqa: E40
 from _kit import jsonio   # noqa: E402
 from _kit.jsonio import bak_name   # noqa: E402,F401
 from _kit import config as kit_config, log as kit_log, params as kit_params   # noqa: E402
-from _kit.log import CALL as _CALL, LOG, _MASKS, log_file, mask, write_log as kitlog  # noqa: E402,F401  (devtools.py reads kitbag._MASKS)
+from _kit.log import CALL as _CALL, LOG, log_file, mask, write_log as kitlog  # noqa: E402,F401
 from _kit.paths import common_dir, task_file   # noqa: E402,F401
 from _kit.fmt import tokens   # noqa: E402
 from _kit.steps import _dot   # noqa: E402

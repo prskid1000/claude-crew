@@ -190,7 +190,11 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     named, private = [], guard_client.private_name
     monkeypatch.setattr(guard_client, 'private_name', lambda *a: named.append(a[0]) or private(*a), raising=False)
     assert gb.read_plan('\n' * 6000 + 'x', '.') is None and gb.read_plan('echo ' + 'a ' * 1900 + '$(x)', '.') is None and not named
+    ctx, reads = guard_client.context(), []
+    real = ctx.secret_paths
+    monkeypatch.setattr(ctx, 'secret_paths', lambda: reads.append(1) or real())
     assert gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and 400 < len(named) <= 3100   # one count a call: 60 walks of 400 names stop at 3000
+    assert 0 < len(reads) <= 20   # the store's names are read per grep, not per file (3.5 s)
     assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
     for c in ('make x', 'python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st'):

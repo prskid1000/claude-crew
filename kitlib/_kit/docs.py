@@ -1,6 +1,6 @@
 """The document engine core: definitions (skills/bossy/assets/formats.json + overrides), conditions, the detail dial and
 render (markdown | html). Commands, existing-text merges and golden checks: kitlib/bossy/kitbag_docs.py (`kitbag.py doc`).
-Sections: L14-100 model · L103-165 conditions · L168-218 detail · L221-333 render
+Sections: L14-103 model · L106-168 conditions · L171-221 detail · L224-336 render
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import json, math, re
 import os.path as osp
@@ -24,6 +24,9 @@ PRESETS = {'compact': 15, 'detailed': 50, 'full': 85}   # docs.presets: a preset
 SHAPES = {'small': 'compact', 'medium': 'detailed', 'large': 'full'}   # docs.shapes: a task shape -> its preset (tracker -Shape, task spec shape)
 WEIGHTS = {'items': 6, 'areas': 15, 'repos': 15, 'files': 1, 'migrations': 25, 'risks': 20, 'decisions': 5, 'bump': 1}   # docs.weights
 BLOCK_TYPES = ('heading', 'text', 'table', 'list', 'checklist', 'kv', 'code', 'link', 'marker', 'each')
+# a PASS row whose text waives a defect, not data that was there before (crafty finish, pokey finalize)
+PRE_EXISTING = re.compile(r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|'
+                          r'failure|error|overlap|problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
 FIELD_TYPES = ('string', 'text', 'number', 'scalar', 'bool', 'enum', 'list', 'object', 'any')
 
 

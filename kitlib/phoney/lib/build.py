@@ -1,13 +1,13 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L30-260 base"""
+Sections: L30-259 base"""
 import datetime, glob, os, re, shutil, time
 import os.path as osp
 
 from _kit import cli
 from _kit.jsonio import dumps, read_text, write_atomic
-from _kit.proc import git, git_out
+from _kit.proc import behind, git, git_out
 from _kit.net import split_command
 from _kit.os_ import copy_file, exe_name
 from _kit.params import num
@@ -98,8 +98,7 @@ def _update(c, app_dir, branch, dirty):
     if dirty:
         warn(f'checkout has uncommitted changes: not updating; building {branch} as it is')
         return
-    n = git_out(app_dir, 'rev-list', '--count', f'HEAD..origin/{branch}')
-    if not (n.isdigit() and int(n) > 0):
+    if not behind(app_dir, f'origin/{branch}'):
         return
     if git(app_dir, 'merge', '-q', '--ff-only', f'origin/{branch}').code:
         warn(f'cannot fast-forward {branch} to origin/{branch} (local commits?): building the local branch')

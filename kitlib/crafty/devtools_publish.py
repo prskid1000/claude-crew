@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L6-250 docs · L253-590 publish · L593-927 testing-doc quality (owner 2026-12-10)
+# Sections: L6-238 docs · L241-575 publish · L578-912 testing-doc quality (owner 2026-12-10)
 
 # ---- docs: make_doc / make_evidence -> ADAPTERS['report'][reports.type]
 _q = lambda s: subprocess.list2cmdline([str(s)]) if os.name == 'nt' else __import__('shlex').quote(str(s))
@@ -195,19 +195,7 @@ def with_tags(text, ext, tags):
 
 
 def redact_files(files):
-    """Text evidence masked in place before upload (retro: a saved request body with a test password reached Drive): JSON keys
-    matching _paths.log.secretKey -> [redacted], strings through the log's secret masks (emails stay: test data)."""
-    import kitbag
-    rxs = [(rx, r) for rx, r in kitbag._MASKS if 'redacted' in r]
-
-    def red(v):
-        if isinstance(v, dict):
-            return {k: '[redacted]' if re.search(kitbag.LOG['secretKey'], str(k)) and v[k] not in (None, '') else red(x) for k, x in v.items()}
-        if isinstance(v, list):
-            return [red(x) for x in v]
-        for rx, r in rxs if isinstance(v, str) else ():
-            v = rx.sub(r, v)
-        return v
+    """Text evidence masked in place before upload (retro: a saved request body with a test password reached Drive)."""
     for f in [f for f in files if re.search(r'\.(json|har|txt|log)$', str(f), re.I) and os.path.isfile(f)]:
         try:
             t = open(f, encoding='utf-8-sig', newline='').read()
@@ -215,9 +203,9 @@ def redact_files(files):
             continue
         try:
             j = json.loads(t)
-            n = t if red(j) == j else json.dumps(red(j), indent=2, ensure_ascii=False)
+            n = t if (m := klog.redact(j)) == j else json.dumps(m, indent=2, ensure_ascii=False)
         except ValueError:
-            n = red(t)
+            n = klog.redact(t)
         if n != t:
             open(f, 'w', encoding='utf-8', newline='').write(n)
             print(f'[evidence] {os.path.basename(f)}: secrets redacted before upload', file=sys.stderr)
@@ -436,9 +424,6 @@ def sample_run_doc(tmp):
 
 NO_RUN = re.compile(r'(?is)\s*(|[—–-]|(n/?a|not[ _]tested([ _]local)?|untested|out[ _]of[ _]scope|skip(ped)?|pending|blocked)\b.*)')
 EVIDENCE_LINK = re.compile(r'(?i)https?://|!\[|<img\b')
-# a waiver, not data; same regex: pokey.py $preEx
-PRE_EXISTING = re.compile(r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|'
-                          r'failure|error|overlap|problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
 RAN = re.compile(r'(?i)^[\W_]*(pass|not[ _]tested[ _]local)')   # a Result that ran (markup allowed)
 THRESHOLD = re.compile(r'(?i)(>=|<=|[<>≥≤=]|\b(at least|at most|max|min)\b)\s*\d')   # a measured Expected
 # a quality to measure: a word after a requirement cue or a bound with a unit; qa.qualityWords overrides ('' = off)
@@ -479,7 +464,7 @@ def case_gaps(ai_md, human_md=None, task_md='', prior=(), where='testing-ai', hu
     rows, earlier = split_rows(ai_md, prior)
     passed = lambda r: (m := RAN.match(r or '')) and m.group(1).lower() == 'pass'
     local = lambda r: (m := RAN.match(r or '')) and m.group(1).lower() != 'pass'
-    pre_of = lambda rs: [i for i, r, _, _ in rs if passed(r) and PRE_EXISTING.search(r)]
+    pre_of = lambda rs: [i for i, r, _, _ in rs if passed(r) and kdocs.PRE_EXISTING.search(r)]
     old = {'waive a failure as pre-existing': pre_of(earlier)}
     if pre := pre_of(rows):
         out.append(f'row(s) {", ".join(pre)} waive a failure as pre-existing: a case here is the task\'s own check: FAIL it, fix it'
@@ -656,7 +641,7 @@ def ui_facts(tid):
             continue
         if loop and m.get('merged_at') and _at_time({'at': m['merged_at']}) < _at_time(last):   # merged before this round's loop: an earlier round's MR (!7214)
             continue
-        co = next((x.get('checkout') for x in CFG.get('repos') or [] if isinstance(x, dict) and r[0] in [x.get('name')] + list(x.get('aliases') or [])), '')
+        co = checkout_of(r[0])
         if co and os.path.isdir(co):
             git(co, 'fetch', '-q', 'origin', m.get('target_branch') or 'main', m.get('source_branch') or '')
             if not git(co, 'cat-file', '-e', f'{m["sha"]}^{{commit}}').returncode:
@@ -916,7 +901,7 @@ def _render(key, rec, title, rounds, runs, parent=None):
     text, ext = _compose(title, rounds, runs, key.rpartition(':')[2])
     tg = doc_tags(key.rpartition(':')[0])
     text = with_tags(text, ext, tg) if naming_on() else text   # naming off: the doc as before
-    out = os.path.join(kit_path('docs', create=True), re.sub(r'[^\w.-]+', '_', key) + ext)
+    out = doc_path(key, ext)
     with open(out, 'w', encoding='utf-8', newline='') as fh:
         fh.write(text)
     own = {'markdown': out, 'html': os.path.splitext(out)[0] + '.doc.html'}.get(REPORT_TYPE)   # kept types: one file per key, never per title

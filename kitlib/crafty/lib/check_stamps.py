@@ -3,7 +3,7 @@ Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
 Sections: L15-45 check builds · L48-130 check stamps · L133-210 main skip · L213-295 java incremental · L298-313 ci runs ·
-  L316-361 run digest
+  L316-362 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -320,7 +320,8 @@ FAIL_TEST = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|
 FAIL_ANY = r'(?i)\b(error|errors|fail(ed|ure|ures|ing)?|exception|assert\w*|traceback|panic|fatal|expected|not ok)\b|^\s*[✗×✖]|(?-i:^E\s)'
 
 
-def _cut(x):
+def cut_line(x):
+    """A line for the screen: its first 200 characters."""
     x = str(x)
     return x[:200] + ' …' if len(x) > 200 else x
 
@@ -330,7 +331,7 @@ def run_digest(path, code):
     ls = (read_text(path) or '').splitlines()
     cap = int(params.num('check.printLines'))
     if len(ls) <= min(cap, int(params.num('check.wholeLines'))):
-        return [_cut(l) for l in ls] + (run_failures(ls) if code else [])
+        return [cut_line(l) for l in ls] + (run_failures(ls) if code else [])
     tail, out, first = 10, (run_failures(ls) if code else []), -1
     if code:   # supervise 2026-12-09: agents pasted whole failure digests; the first error explains the rest
         body = ls[:len(ls) - tail]
@@ -341,8 +342,8 @@ def run_digest(path, code):
             first = hit[0]
             lo = max(0, first - min(2, room // 4))
             blk = list(range(lo, min(len(body), lo + room, first + 9)))
-            out += ['[gate] first error:'] + [f'  {_cut(ls[i])}' for i in blk] + (['  ...'] if blk[-1] < len(body) - 1 else [])
-    out += [_cut(l) for l in ls[-tail:]]
+            out += ['[gate] first error:'] + [f'  {cut_line(ls[i])}' for i in blk] + (['  ...'] if blk[-1] < len(body) - 1 else [])
+    out += [cut_line(l) for l in ls[-tail:]]
     fl = f'the first error at line {first + 1}, ' if first >= 0 else ''
     out.append(f'[gate] {len(ls)} lines, {fl}the last {tail} shown; the full log: {path} (read a range: never the whole file)')
     return out
@@ -357,5 +358,5 @@ def write_run_digest(path, code):
 def run_failures(lines):
     """Extract '[gate] first failures:' header and up to 8 compile/test failure lines from step output."""
     got = [l for l in lines if re.search(FAIL_CMP, l)] + [l for l in lines if re.search(FAIL_TEST, l) and not re.search(FAIL_CMP, l) and not re.search(DIGEST_NOISE, l)]
-    got = list(dict.fromkeys(_cut(l.strip()) for l in got))[:8]
+    got = list(dict.fromkeys(cut_line(l.strip()) for l in got))[:8]
     return ['[gate] first failures:'] + [f'  {g}' for g in got] if got else []

@@ -1,8 +1,8 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L19-31 mask · L34-43 log_file · L46-52 claim_holds · L55-85 who · L88-103 write_log · L109-129 _append_nt ·
-  L132-145 append_line · L148-164 read_log"""
+Sections: L19-31 mask · L34-43 redact · L46-55 log_file · L58-64 claim_holds · L67-97 who · L100-115 write_log ·
+  L121-141 _append_nt · L144-157 append_line · L160-176 read_log"""
 import datetime, json, os, re, time
 import os.path as osp
 
@@ -29,6 +29,18 @@ def mask(v, d=0):
     if isinstance(v, (list, tuple)) and d < 5:
         return [mask(x, d + 1) for x in v]
     return mask(str(v))
+
+
+def redact(v):
+    """Evidence kept readable: values under secret-named keys and secret-shaped text -> [redacted]; emails, empty values and
+    numbers stay (mask, for log lines, hides emails and every value of such a key)."""
+    if isinstance(v, dict):
+        return {k: '[redacted]' if re.search(LOG['secretKey'], str(k)) and x not in (None, '') else redact(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [redact(x) for x in v]
+    for rx, r in _MASKS if isinstance(v, str) else ():
+        v = rx.sub(r, v) if 'redacted' in r else v
+    return v
 
 
 def log_file(stream, day=None, create=False):

@@ -664,7 +664,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                     found += [osp.join(d, x) for x in tracked if osp.basename(x).lower().startswith(w + '.')]
             by_name = re.search(JVM_STACK + '|dotnet|msbuild', st['stack'], re.I)
             sel = list(dict.fromkeys(osp.splitext(osp.basename(f))[0] if by_name else osp.relpath(f, d).replace('\\', '/') for f in found if f))
-            print(f"[check] -Touched: {len(sel)} test(s) for {len(chg)} changed file(s){': ' + cs._cut(', '.join(sel)) if sel else ''}")
+            print(f"[check] -Touched: {len(sel)} test(s) for {len(chg)} changed file(s){': ' + cs.cut_line(', '.join(sel)) if sel else ''}")
             if sel:
                 tests = ','.join(dict.fromkeys([x for x in re.split(r'[,\s]+', tests) if x] + sel))
                 ck['tests'] = tests

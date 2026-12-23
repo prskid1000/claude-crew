@@ -66,6 +66,8 @@ def test_proc_git_lines_and_merge_base(tmp_path):
     assert proc.merge_base(d, 'HEAD') == head and proc.git_lines(d, 'rev-parse', 'HEAD') == [head]
     assert proc.merge_base(d) == '' and proc.merge_base(d, 'origin/main', fallback='HEAD') == 'HEAD'
     assert proc.git_lines(d, 'rev-parse', 'origin/main') == []
+    assert proc.git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'two').code == 0
+    assert (proc.behind(d, 'HEAD', head), proc.behind(d, head), proc.behind(d, 'origin/main')) == (1, 0, None)   # None: unread, never "up to date"
 
 
 def test_gate_locks_and_gpu_state(kit_env):

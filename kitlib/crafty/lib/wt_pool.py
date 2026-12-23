@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-128 worktrees · L131-450 lanes · L453-661 names · L664-757 helpers ·
-  L760-1219 branches · L1222-1252 sweep · L1255-1338 pool · L1341-1394 progress · L1397-1412 moved
+Sections: L18-25 git · L28-72 slots · L75-128 worktrees · L131-449 lanes · L452-660 names · L663-756 helpers ·
+  L759-1218 branches · L1221-1251 sweep · L1254-1337 pool · L1340-1393 progress · L1396-1411 moved
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -12,7 +12,7 @@ from _kit.config import BIRDS, bird_name   # noqa: F401  (envy kitlib re-exports
 from _kit.jsonio import read_json, read_state, read_text, write_atomic
 from _kit.leases import slot_file
 from _kit.locks import locked
-from _kit.proc import git, run_exe
+from _kit.proc import behind, git, run_exe
 
 
 # ---- git: one call, its lines
@@ -440,8 +440,7 @@ def lane_resync(dry_run=False):
                         out.append(f"synced [{e}] {rl}: origin/{r['target']} @ {ts[:8]}" + (f' + {len(kept)} layer(s) re-merged' if kept else '')
                                    + (f"; dropped {', '.join(gone)}" if gone else ''))
                 row['head'] = _rev(d)
-                bh = git(d, 'rev-list', '--count', f"HEAD..origin/{r['target']}").out.strip()
-                row['behind'] = int(bh) if bh.isdigit() else 0
+                row['behind'] = behind(d, f"origin/{r['target']}") or 0
                 rows.append(row)
             if not dry_run and json.dumps(st, sort_keys=True, default=str) != was:
                 write_atomic(sf, json.dumps(st, indent=2, default=str))   # the layers that stayed, written only when changed

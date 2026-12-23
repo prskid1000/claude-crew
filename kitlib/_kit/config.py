@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-354 read
+Sections: L13-113 layers · L116-355 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -127,7 +127,8 @@ def reload():
         f.cache_clear()
 
 
-def _empty(v):
+def unset(v):
+    """None, '' or an empty list: the default applies (0, False and {} are values)."""
     return v is None or (isinstance(v, list) and not v) or (not isinstance(v, (dict, list, bool, int, float)) and str(v) == '')
 
 
@@ -137,7 +138,7 @@ def setting(key, default=None, kit=None):
     v = cfg_at(effective(kit), key)
     if isinstance(default, dict) and isinstance(v, dict):
         return merge_config(default, v)
-    return default if _empty(v) else v
+    return default if unset(v) else v
 
 
 def value(name, default=None, kit=None):

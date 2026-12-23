@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-34 tools · L37-80 windows · L83-169 run · L172-279 pids"""
+Sections: L11-34 tools · L37-80 windows · L83-175 run · L178-285 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 from . import clock
@@ -121,6 +121,12 @@ def git_lines(d, *args, timeout=120):
     """git's non-blank stdout lines; [] when it fails."""
     r = git(d, *args, timeout=timeout)
     return [x for x in r.out.splitlines() if x.strip()] if r.code == 0 else []
+
+
+def behind(d, base, head='HEAD', timeout=120):
+    """How many commits of base head lacks; None when git cannot say (a missing ref, no repo, a hung git)."""
+    n = git_out(d, 'rev-list', '--count', f'{head}..{base}', timeout=timeout)
+    return int(n) if n.isdigit() else None
 
 
 def merge_base(d, base='origin/main', head='HEAD', fallback='', timeout=120):

@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-372 rules · L375-560 diff checks · L563-807 context · L810-882 verb · L885-1085 selftest · L1088-1214 areas"""
+Sections: L39-372 rules · L375-560 diff checks · L563-808 context · L811-883 verb · L886-1086 selftest · L1089-1215 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.private_files import AWS_ID
@@ -636,9 +636,10 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
          'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f},
          'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]}
     if gdir and base and head and DT.step('steps.dev.precheck.BEHIND', DT.CFG) != 'off':
-        n = git(gdir, 'rev-list', '--count', f'{head}..{base}').strip()
-        c['behind'], (c['conflicts'], err) = int(n) if n.isdigit() else 0, timed('behind', merge_conflicts, gdir, base, head)
-        c['behindErr'] = '; '.join(x for x in ('' if n.isdigit() else f'git rev-list {head}..{base} unread', err) if x)
+        from _kit import proc
+        n = proc.behind(gdir, base, head)
+        c['behind'], (c['conflicts'], err) = n or 0, timed('behind', merge_conflicts, gdir, base, head)
+        c['behindErr'] = '; '.join(x for x in ('' if n is not None else f'git rev-list {head}..{base} unread', err) if x)
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
         files, commits, eol = git_facts(gdir, base, head)
@@ -799,7 +800,7 @@ def mr_targets(tid, refs, wt, spec):
         if tracked and (own := DT.task_of_branch(m.get('source_branch') or '')) and own.lower() != str(tid).lower():   # a task-wide run flagged other tasks' MRs
             print(f'precheck {tid}: {ref} skipped: its branch is task {own}\'s (precheck {own}, or --mr {ref})', file=sys.stderr)
             continue
-        co = wt or next((x.get('checkout') for x in DT.CFG.get('repos') or [] if isinstance(x, dict) and r[0] in [x.get('name')] + list(x.get('aliases') or [])), '')
+        co = wt or DT.checkout_of(r[0])
         gdir = co if co and os.path.isdir(co) else ''
         if gdir:
             DT._run(['git', '-C', gdir, 'fetch', '-q', 'origin', m.get('target_branch') or 'main', *([] if m.get('state') == 'merged' else [m.get('source_branch') or ''])])   # merged: its branch is gone

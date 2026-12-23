@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L52-95 config · L97-182 run · L185-388 tracker · L391-698 process · L701-769 git host · L772-891 scope · L894-1148 MR ·
-  L1151-1252 republish · L1255-1590 artefact verbs · L1593-1608 plugins · L1611-1755 CLI
+Sections: L52-91 config · L93-178 run · L181-384 tracker · L387-694 process · L697-765 git host · L768-887 scope · L890-1149 MR ·
+  L1152-1253 republish · L1256-1591 artefact verbs · L1594-1609 plugins · L1612-1756 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -44,7 +44,7 @@ os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # probes never rewrite the index
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 from _kit.steps import off_under, step_on   # noqa: E402  (kitbag put kitlib on the path)
-from _kit import host as khost   # noqa: E402
+from _kit import config as kconfig, docs as kdocs, host as khost, log as klog   # noqa: E402
 from _kit import stops   # noqa: E402
 from _kit.paths import glob_rx as _glob_rx   # noqa: E402
 
@@ -58,13 +58,9 @@ except Exception:
 
 
 def cfg(path, default=None):
-    """kit.local.json value at a dotted path; missing / None / '' -> default (_kit.config.setting)."""
-    cur = CFG
-    for p in path.split('.'):
-        if not isinstance(cur, dict) or p not in cur:
-            return default
-        cur = cur[p]
-    return default if cur is None or cur == '' or cur == [] else cur
+    """CFG's value at a dotted path; missing / None / '' / [] -> default (_kit.config.setting over this module's CFG)."""
+    v = kconfig.cfg_at(CFG, path)
+    return default if kconfig.unset(v) else v
 
 
 def py_rx(rx):
@@ -531,7 +527,7 @@ def _finish_strict(p):
     ak, hk = url_key(ai, 'testing-ai'), url_key(guide, 'testing-doc')
     rounds = _pub_read(ak).get('rounds') or []
     if not ai and 'testing-ai' in off_under('steps.docs.', cfg=CFG):   # AI doc off: the doc given, else the task's latest rendered one, never a stale published round
-        ai = next((f for f in (p.get('ai_src'), os.path.join(kit_path('docs'), re.sub(r'[^\w.-]+', '_', f'{tid}-ai') + '.md')) if f and os.path.isfile(f)), None)
+        ai = next((f for f in (p.get('ai_src'), doc_path(f'{tid}-ai', create=False)) if f and os.path.isfile(f)), None)
     ai_md = rd(ai) if os.path.isfile(ai or '') else ((rounds or [{}])[-1].get('body') or '' if ai or 'testing-ai' not in off_under('steps.docs.', cfg=CFG) else '')
     own = rounds[:-1] if rounds and rounds[-1].get('body') == ai_md else rounds   # the newest round, already published, is the caller's
     gaps = case_gaps(ai_md, rd(guide) if os.path.isfile(guide or '') else None, own_part(t.get('description') or '', t.get('name') or ''), [r['body'] for r in own],
@@ -583,7 +579,7 @@ def _newest_doc(tid, kind, ck, doc):
             or _pub_read(f'{tid}:{kind}').get('url') != doc or kind not in {d['key'] for d in docs()}:
         return doc
     rd = (_pub_read(f'{tid}:{kind}').get('rounds') or [{}])[-1]
-    rp = os.path.join(kit_path('docs'), re.sub(r'[^\w.-]+', '_', f'{sk}-{ck}') + '.md')
+    rp = doc_path(f'{sk}-{ck}', create=False)
     if rd.get('src') != os.path.normcase(os.path.abspath(rp)):   # a hand-written (or unmarked older) round: as given
         return doc
     sf = task_file(sk)
@@ -942,13 +938,18 @@ def with_doc_lines(body, tid):
     return '\n'.join(lines[:at] + add + lines[at:]) if add else body, [d['key'] for d in dk if d['required'] and not urls[d['key']]]
 
 
+def checkout_of(repo):
+    """The checkout of the repos[] row with this name or alias (exact); '' when none."""
+    return next((r.get('checkout') for r in CFG.get('repos') or [] if isinstance(r, dict) and repo in [r.get('name')] + list(r.get('aliases') or [])), '')
+
+
 def _ref_path(host, repo):
     """A tracked ref's repo -> its host path: as is with a '/', gitHostGroup/<repo>, else the origin of repos[] <repo>'s checkout."""
     if '/' in repo:
         return repo
     if host == 'gitlab' and host_group():
         return f"{host_group()}/{repo}"
-    co = next((r.get('checkout') for r in CFG.get('repos') or [] if isinstance(r, dict) and repo in [r.get('name')] + list(r.get('aliases') or [])), '')
+    co = checkout_of(repo)
     return remote(co)[1] if co and os.path.isdir(co) else repo
 
 

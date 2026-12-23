@@ -582,8 +582,8 @@ def _shallow(x):
 def _paths_of(words, cwd, made, seen, dirs=False):
     """The existing files (dirs: folders too) the words name, globs of * and ? expanded; none private, by its name or its link's target."""
     import glob
-    from crafty.guard_client import private_name
-    out = []
+    from crafty.guard_client import private_name, secret_paths
+    out, stores = [], secret_paths()
     _need(words)
     for x, quoted, _ in words:
         f = drive_path(x)
@@ -596,7 +596,7 @@ def _paths_of(words, cwd, made, seen, dirs=False):
         seen[0] += len(hits)
         _need(hits and seen[0] <= 3000)   # a call opens or walks 3000 names at most (the hook's 30 s)
         for h in hits:
-            _need(not private_name(h) and not private_name(os.path.realpath(h)) and (h in made or os.path.isfile(h) or dirs and os.path.isdir(h)))
+            _need(not private_name(h, stores) and not private_name(os.path.realpath(h), stores) and (h in made or os.path.isfile(h) or dirs and os.path.isdir(h)))
         out += hits
     return out
 
@@ -639,14 +639,14 @@ def _view_size(leaf, args, cwd, made, seen):
 
 def _grep_size(args, cwd, made, seen):
     """Bytes of the files a grep opens (0: it prints a line a file at most); a folder: every file under it is walked, none private."""
-    from crafty.guard_client import private_name
+    from crafty.guard_client import private_name, secret_paths
     import fnmatch
     inc = [x[10:] for x, _, _ in args if x.startswith('--include=')]
     _need(all(re.fullmatch(r'[\w.*?-]+', g) for g in inc))
     opts, rest = _opts([a for a in args if not a[0].startswith('--include=')], _GREP + r'|-[nioEFwcHhlsv]*r[nioEFwcHhlsv]*', 'ABCm')
     deep = any(re.fullmatch(r'-[a-zA-Z]*r[a-zA-Z]*', x) for x in opts)
     _need(rest and not _globs(rest[0]) and (len(rest) > 1 or deep))   # an expanded pattern names files
-    files = []
+    files, stores = [], secret_paths()
     for f in _paths_of(rest[1:] or [('.', False, '')], cwd, made, seen, dirs=deep):
         if not os.path.isdir(f):
             files.append(f)
@@ -655,7 +655,7 @@ def _grep_size(args, cwd, made, seen):
             seen[0] += len(names) + len(subs)
             _need(seen[0] <= 3000)
             names = [n for n in names if not inc or any(fnmatch.fnmatch(n, g) for g in inc)]
-            _need(not any(private_name(os.path.join(d, n)) or os.path.islink(os.path.join(d, n)) and private_name(os.path.realpath(os.path.join(d, n))) for n in names))
+            _need(not any(private_name(os.path.join(d, n), stores) or os.path.islink(os.path.join(d, n)) and private_name(os.path.realpath(os.path.join(d, n)), stores) for n in names))
             files += [os.path.join(d, n) for n in names]
     if len(files) <= 60 and any(re.fullmatch(r'-[a-zA-Z]*[cl][a-zA-Z]*', x) for x in opts):
         return 0

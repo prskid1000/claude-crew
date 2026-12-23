@@ -534,9 +534,9 @@ def live_clone_lag(run='', dry_run=False, paused=False):
         return 'not a clone, lag unknown'
     if git('fetch', '-q', 'origin', 'main', t=120).code:
         return 'fetch failed, lag unknown'
-    n = _s(git('rev-list', '--count', 'HEAD..origin/main').out).strip()
-    if not n.isdigit() or not int(n):
-        return 'current' if n.isdigit() else 'lag unknown'
+    n = proc.behind(kit, 'origin/main', timeout=60)   # param-ok: hang bound
+    if not n:
+        return 'current' if n == 0 else 'lag unknown'
     live = [l for l in _json_files('launches', 'self-*.json', 48) if not l.get('completed') and _s(l.get('run')) != run and util.holder_alive(l) is True]
     why = ('dry run' if dry_run else 'a stop holds auto-fixes' if paused else f'{len(live)} other run(s) live' if live and not config.setting('launch.pullWhileLive', False)
            else 'tracked changes in the live clone' if _s(git('status', '--porcelain', '--untracked-files=no').out).strip() else '')
