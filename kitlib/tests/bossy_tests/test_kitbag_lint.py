@@ -355,6 +355,14 @@ def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):
     assert 'no finding' in capsys.readouterr().err
 
 
+def test_a_generated_handoff_matches_its_shape_under_the_marker(tmp_path, kitbag):
+    from crafty.lib.checkpoint import MARK
+    f, shape = tmp_path / 'handoff-a.generated.md', next(s for k, _, _, s in kitbag.artefacts() if k == 'handoff')
+    for text, ok in ((f'{MARK}\n# Resume brief: a', True), ('# Resume brief: a', True), (f'{MARK}\n# Notes', False), (MARK, False)):
+        f.write_text(text, encoding='utf-8')
+        assert kitbag.shape_ok(shape, str(f)) is ok, text
+
+
 # ---- prose: every over-long sentence in one run
 @pytest.mark.real
 def test_prose_reports_every_over_long_sentence(tmp_path):

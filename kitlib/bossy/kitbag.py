@@ -3136,7 +3136,7 @@ def artefact_lint(kit, scripts):
     return out
 
 def shape_ok(shape, f):
-    """A file vs an Artefacts shape: md = first line matches, json = an object with those keys."""
+    """A file vs an Artefacts shape: md = first line matches (under crafty.py checkpoint's marker), json = an object with those keys."""
     if not shape or shape == 'any':
         return True
     if shape.startswith('json '):
@@ -3144,7 +3144,7 @@ def shape_ok(shape, f):
         return isinstance(o, dict) and all(k in o for k in shape[5:].split())
     try:
         with open(f, encoding='utf-8-sig', errors='replace') as fh:
-            lines = [ln.strip() for ln in fh if ln.strip()]
+            lines = [ln.strip() for ln in fh if ln.strip() not in ('', '<!-- checkpoint -->')]
     except OSError:
         return False
     kind, _, rx = shape.partition(' ')   # todo: + every checkbox line is a TODO_ITEM
