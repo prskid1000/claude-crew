@@ -3,8 +3,8 @@ until it is answered: a second session or crash adds what it finds, never a seco
 Usage: bossy.py start -Ask <id> (the questions) | -Ask <id> -Pick all|none|1,3 (his answer; start.py calls answer). Used by the session start, start.py, orphans.py, supervise.py.
 Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
-Sections: L16-57 units · L60-148 ask · L151-195 hold · L198-264 answer"""
-import json, re
+Sections: L16-58 units · L61-169 ask · L172-216 hold · L219-288 answer"""
+import json, re, time
 import os.path as osp
 
 from _kit import decisions, jsonio, locks, paths, stops, work
@@ -28,7 +28,8 @@ def _dead_rows(taken):
 
 def units(hours=168):
     """Every unfinished task a crash cut and no stop holds -> [{key, run, agent, kind, what}]: an area of a workflow run, a run without
-    areas, an agent started alone, a handoff nobody took. The key names this crash of it: cut again later, it is asked again."""
+    areas, an agent started alone, a handoff nobody took. The key names this crash of it: cut again later, it is asked again. One found finished
+    (drop_finished) is no unit any more, in whatever ask it stands."""
     from bossy.lib import board, launch, sessions
     out, taken = [], {str(r.get('run') or launch.launch_run_name(r.get('args'))).lower() for r in util.read_json_files(paths.kit_path('launches')) if r.get('script') and not r.get('completed')}
     for s in launch.stopped_runs(hours=hours):
@@ -49,8 +50,8 @@ def units(hours=168):
         if util.holder_alive(b) is False and str(b.get('run') or '').lower() not in runs:
             out.append({'at': b.get('beat') or '', 'run': b.get('run') or '', 'agent': b.get('agent') or '', 'kind': 'handoff', 'tasks': util.item_tasks(b.get('items')),
                         'what': f"handed over, not taken yet: {b.get('items') or b.get('subject') or b.get('type') or ''}"})
-    held = stops.stops()
-    return [{**u, 'key': f"{u['run']}|{u['agent']}|{u['at']}"} for u in out if u['at'] and not _stop_of(held, u)]
+    held, over = stops.stops(), {u['key'] for o in decisions.records() for u in (o.get('units') if isinstance(o.get('units'), list) else []) if u.get('done')}
+    return [u for u in ({**u, 'key': f"{u['run']}|{u['agent']}|{u['at']}"} for u in out if u['at']) if u['key'] not in over and not _stop_of(held, u)]
 
 
 def _stop_of(held, u):
@@ -71,10 +72,10 @@ def _save(o):
     decide._save(paths.kit_path('decisions', create=True), o)
 
 
-def refresh(hours=168):
-    """The open ask with today's units (made when a crash cut something nobody was asked about), or None."""
+def refresh(hours=168, us=None):
+    """The open ask with today's units (made when a crash cut something nobody was asked about), or None; us: units() read just now."""
     with _lock():
-        asks, us = _asks(), units(hours)
+        asks, us = _asks(), units(hours) if us is None else us
         o = next((a for a in asks if a['status'] == 'pending'), None)
         known = {u['key'] for a in asks for u in a['units']}
         first = min([t.timestamp() for a in decisions.records() if isinstance(a.get('units'), list) and (t := util.parse_at(a.get('at')))] + [util.now().timestamp()])
@@ -93,12 +94,31 @@ def refresh(hours=168):
             for i, u in enumerate(new, len(o['units']) + 1):
                 o['units'].append({**u, 'n': i})
         if o and not _open(o):
-            o.update(status='withdrawn', withdrawnWhy='nothing of it is left to start')
+            o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy='kit', withdrawnWhy='moot: nothing of it is left to start')
             _save(o)
             return None
         if o and (new or moved):
             _save(o)
         return o
+
+
+def drop_finished(seconds, hours=168):
+    """(the open ask, units()) without the work host and tracker show as finished (start.finished: start -List's rule); what it could not read
+    stays. Only where the ask is made or shown: it asks the network, so never in a gate. An ask left with nothing closes itself, with no answer in it."""
+    from bossy.lib import start
+    us, t0 = units(hours), time.monotonic()
+    refresh(hours, us)
+    live = {u['key'] for u in us}
+    todo = sorted((u for a in _asks() for u in a['units'] if u['key'] in live), key=lambda u: str(u.get('checked') or ''))   # what an earlier check did not reach comes first
+    if got := start.finished(todo, seconds, hours) if todo else {}:
+        with _lock():
+            for a in _asks():
+                if hit := [u for u in a['units'] if u['key'] in got]:
+                    for u in hit:
+                        u.update(checked=paths.kit_stamp(), **({'done': True} if got[u['key']] else {}))
+                    _save(a)
+    us = [u for u in us if not got.get(u['key'])] if time.monotonic() - t0 < 10 else units(hours)   # param-ok: a long check: work may have started since
+    return refresh(hours, us), us
 
 
 def _open(o):
@@ -136,14 +156,15 @@ def again(runs):
     return ' and '.join(f"bossy.py start -Ask {a['id']}" for a in _asks() if any(u.get('picked') and _run(u) in low for u in a['units']))
 
 
-def lines(hours=168):
-    """The session start's and start -List's lines: the open ask, and picks that never started."""
-    o, out = refresh(hours), []
+def lines(hours=168, seconds=4):   # param-ok: the session start hook has 15 s for everything
+    """The session start's and start -List's lines: the open ask, and picks that never started. Work not checked yet is counted, not named."""
+    (o, live), out = drop_finished(seconds, hours), []
     if o:
-        us = _open(o)
-        out.append(f"CRASH: {len(us)} unfinished task(s), start NONE before the owner's answer: bossy.py start -Ask {o['id']} prints the one ask to put to him "
-                   f"({'; '.join(map(_name, us[:4]))}{f'; +{len(us) - 4}' if len(us) > 4 else ''})")
-    for a, got in _unstarted(units(hours)):
+        us = [u for u in _open(o) if u.get('checked')]
+        more = len(_open(o)) - len(us)
+        said = '; '.join([*map(_name, us[:4]), *([f'+{len(us) - 4}'] if len(us) > 4 else []), *([f'{more} not checked against host and tracker yet'] if more else [])])
+        out.append(f"CRASH: {len(_open(o))} unfinished task(s), start NONE before the owner's answer: bossy.py start -Ask {o['id']} prints the one ask to put to him ({said})")
+    for a, got in _unstarted(live):
         out.append(f"CRASH: the owner picked {len(got)} task(s) that never started ({'; '.join(map(_name, got[:4]))}): bossy.py start -Ask {a['id']}")
     return out
 
@@ -197,7 +218,10 @@ def take(run='', task=''):
 
 # ---- answer: the owner's pick, then the start lines of what he picked
 def answer(ask, pick='', word='', wait=0, max_seconds=150):
-    refresh()
+    if pick:
+        refresh()
+    else:
+        drop_finished(min(90, max_seconds))   # param-ok: under the 120 s a shell call has
     with _lock():
         o = next((a for a in _asks() if a['id'] == ask), None)
         if not o:

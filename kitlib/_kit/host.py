@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L30-59 basics · L62-199 kinds · L202-440 helpers · L443-640 verbs · L643-741 refs · L744-976 repos
+Sections: L31-60 basics · L63-200 kinds · L203-441 helpers · L444-641 verbs · L644-742 refs · L745-977 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -12,6 +12,7 @@ from . import adapters, paths
 from .config import conf, setting, split_list, value
 from .fmt import as_list
 
+FAILS = 0   # failed calls of this process: a caller of many sees one that a later success hides
 LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
 LAST_ERROR = ''       # $global:KitHostError
 MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
@@ -45,8 +46,8 @@ _list = as_list   # an API field that is one item or many (vendors import it)
 
 
 def _fail(msg):
-    global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR = True, msg
+    global LAST_FAILED, LAST_ERROR, FAILS
+    LAST_FAILED, LAST_ERROR, FAILS = True, msg, FAILS + 1
 
 
 def _git_timed(key, args, env=None):
