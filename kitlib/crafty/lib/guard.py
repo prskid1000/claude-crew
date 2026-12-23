@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-267 shell parse · L270-473 ps parse · L476-995 guard state · L998-1017 entry"""
+Sections: L31-214 helpers · L217-267 shell parse · L270-491 ps parse · L494-1015 guard state · L1018-1037 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -278,11 +278,20 @@ class _Bad(Exception):
     pass
 
 
-def _ps_parse(text):
-    """-> (commands, sets) | None; a command = [(kind, value, text, pos)]; sets = [(var lower, pos, rhs text)]."""
+def _ps_parse(text, odd=None):
+    """-> (commands, sets) | None; a command = [(kind, value, text, pos)]; sets = [(var lower, pos, rhs text)]. odd: a list, filled with the
+    index of each blank between words that is no space, tab or CR."""
     s = text or ''
     n = len(s)
     cmds, sets = [], []
+
+    def skip(i, ends):
+        """The index after the blanks at i: all that read_word stops at, or the scan never moves on."""
+        while i < n and s[i].isspace() and s[i] not in ends:
+            if odd is not None and s[i] not in ' \t\r':
+                odd.append(i)
+            i += 1
+        return i
 
     def read_word(i):
         st, vals, depth, first = i, [], 0, s[i]
@@ -382,8 +391,8 @@ def _ps_parse(text):
 
         while i < n:
             c = s[i]
-            if c in ' \t\r':
-                i += 1
+            if c != '\n' and c.isspace():
+                i = skip(i, '\n')
                 continue
             if c == '`' and s[i + 1:i + 2] in ('\n', '\r'):
                 i += 3 if s[i + 1:i + 3] == '\r\n' else 2
@@ -420,8 +429,7 @@ def _ps_parse(text):
             if rd and (c == '>' or rd.group(0) != c):
                 i += len(rd.group(0))
                 if not rd.group(1):
-                    while i < n and s[i] in ' \t':
-                        i += 1
+                    i = skip(i, '\r\n')
                     if i < n and s[i] not in ';|&\n)}':
                         i = read_word(i)[0]
                 continue
@@ -453,6 +461,16 @@ def ps_commands(text):
     """PowerShell tool text (ref-ok: the tool's commands) -> commands, each a list of (kind 'str'|'param'|'expr', value, text); None = a parse error."""
     p = _ps_parse(text)
     return None if p is None else [[(k, v, t) for k, v, t, _ in c] for c in p[0]]
+
+
+def _plain_blanks(text):
+    """PowerShell tool text (ref-ok: the tool's commands) with a space for each odd blank between words: many rules know space and tab only."""
+    odd, out = [], list(text)
+    if re.search(r'[^\S \t\r\n]', text):
+        _ps_parse(text, odd)
+    for i in odd:
+        out[i] = ' '
+    return ''.join(out)
 
 
 def _ps_const(e):
@@ -535,6 +553,8 @@ class _Guard(_FileRules, _CommandRules):
         self.ti = ti if isinstance(ti, dict) else {}
         self.tool = _s(hook.get('tool_name'))
         self.cmd = str(self.ti.get('command')) if self.ti.get('command') else ''
+        if not _ieq(self.tool, 'Bash'):
+            self.cmd = _plain_blanks(self.cmd)
         self.cmd_in = self.cmd
         self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands
         self.rw_cmd, self.rw_why, self.rw_set = None, [], {}

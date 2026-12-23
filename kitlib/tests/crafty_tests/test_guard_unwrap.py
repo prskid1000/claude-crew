@@ -3,6 +3,9 @@ string, a free one stays free, and text that cannot be read for certain is left 
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-unwrap. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import base64
 import json
+import os
+import subprocess
+import sys
 import time
 
 import pytest
@@ -11,6 +14,23 @@ BLOCKS = ('for f in a; do {}; done', 'for f in a b\ndo\n  {}\ndone', 'for ((i=0;
           'if true; then {}; fi', 'if false; then :; elif {}; then :; else :; fi', 'case x in\n  (a|b) echo ")";;\n  *) {} ;;\nesac', '{{ {}; }}', '( {} )', 'f() {{ {}; }}; f', 'function f {{ {}; }}; f',
           'X=$({})', 'echo "a `{}`"', '! {}', 'time {{ {}; }}', "# it's\nfor f in a; do {} & done", 'bash <<E\n{}\nE', 'if [[ a > b ]]; then echo "it\'s"; {}; fi')
 STRINGS = ('bash -c "{}"', 'sh -lc "{}"', 'timeout 60 bash -o pipefail -c "{}"', 'A=1 /usr/bin/bash -c "{}"', 'eval "{}"', 'echo "{}" | bash', 'bash <<< "{}"', 'C="{}"; bash -c "$C"', 'cmd //c "{}"', 'cmd /c "if exist a ({})"', 'pwsh -NoProfile -Command "{}"')   # ref-ok: typed launchers
+
+ODD_BLANKS = r"""
+import faulthandler, json, sys
+from crafty.lib import guard as g
+g.write_log = lambda *a, **k: None
+def judge(tool, cmd):
+    faulthandler.dump_traceback_later(5, exit=True)   # an endless scan ends here, long before its memory counts
+    x = g._Guard({'tool_name': tool, 'cwd': sys.argv[1], 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}})
+    try:
+        x.run()
+    except g._Done as d:
+        o = json.loads(d.out)['hookSpecificOutput']
+        return o.get('permissionDecision', ''), o.get('permissionDecisionReason', '').replace(json.loads(sys.argv[2]), ' ')
+    return '', ''
+for tool, cmd in json.load(sys.stdin):
+    print(json.dumps(judge(tool, cmd)), flush=True)
+"""
 
 
 @pytest.fixture
@@ -114,3 +134,20 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
               'main() { say "build && git push --force origin main is refused"; ls; }\nsay() { echo "$@"; }\nmain', f'main() {{ fmt < {live}/a.py; }}\nfmt() {{ tee "$@"; }}\nmain'):   # a cd inside a called function; a helper after its caller
         assert not run(c), c
     assert run('if a; then f() { git push --force; }; else f() { :; }; fi; f')
+
+
+@pytest.mark.real
+def test_an_odd_blank_ends_a_word_like_a_space(tmp_path):   # it was never stepped over: one call filled the memory (2026-12-24)
+    texts = ('echo hi~x', 'git~stash', 'git stash~x', 'git push~--force origin main', 'start~a.md', 'echo a >~x.txt', 'echo a;~git~stash', '~git stash', 'if (1) {~git~stash~}', '$x~=~1;~git stash', 'git status~', 'X=~git push --force origin main')
+    calls = [('PowerShell', t) for t in texts] + [('Bash', f'pwsh -c "{t}"') for t in texts if '$' not in t]   # ref-ok: the PowerShell tool's commands
+
+    def judge(blank):
+        p = subprocess.run([sys.executable, '-X', 'utf8', '-c', ODD_BLANKS, str(tmp_path), json.dumps(blank)], input=json.dumps([(t, c.replace('~', blank)) for t, c in calls]), capture_output=True, text=True,
+                           encoding='utf-8', timeout=120, env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
+        out = p.stdout.splitlines()
+        assert p.returncode == 0, (ascii(blank), calls[len(out)], p.stderr[-300:])
+        return out
+    want = judge(' ')
+    assert sum('deny' in x for x in want) >= 10
+    for blank in '\u00a0\v\f\u2028\u3000':
+        assert judge(blank) == want, ascii(blank)
