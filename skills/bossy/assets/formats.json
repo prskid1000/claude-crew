@@ -1693,7 +1693,7 @@
  },
  "deploy-plan": {
   "kind": "deploy-plan",
-  "doc": "bossy.py deploy plan (chat): per test env its status, the reason, the last deploy and the batch MRs (files, OUT-OF-AREA). Writer: lib/deploys.py plan_data (values arrive as text).",
+  "doc": "bossy.py deploy plan (chat): per test env its status, the reason, the last deploy and the batch MRs (files, OUT-OF-AREA). Writer: lib/deploy_plan.py plan_data (values arrive as text).",
   "join": "\n",
   "fields": {
    "plan": {

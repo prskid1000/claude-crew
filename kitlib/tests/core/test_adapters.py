@@ -406,7 +406,7 @@ def test_transcript_adapter(kit_env, tmp_path, monkeypatch, check):
     if check == 'wfdirs':
         assert 'wf1' in [osp.basename(str(x)) for x in kitfn('_kit.status', 'workflow_dirs')()]
     elif check == 'find':
-        assert str(kitfn('crafty.lib.supervise_report', 'find_transcript')('marker-tx-77', 'agent-*.jsonl')).endswith('agent-a1.jsonl')
+        assert str(kitfn('bossy.lib.supervise_report', 'find_transcript')('marker-tx-77', 'agent-*.jsonl')).endswith('agent-a1.jsonl')
     elif check == 'meta':
         assert osp.basename(str(adapters.invoke('transcript', 'claude', 'agent-meta', {'id': 'a1b2c3d4e5f6a'}))) == 'agent-a1b2c3d4e5f6a.meta.json'
     else:

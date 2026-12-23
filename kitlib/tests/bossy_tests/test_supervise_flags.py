@@ -155,7 +155,7 @@ def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_pat
     sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
     sv.sec_workflows(sw)
     assert [f['what'] for f in sw.flags if 'LOOP' in f['what']] == ['DECISION LOOP wf_open']
-    from crafty.lib.supervise_report import running_now
+    from bossy.lib.supervise_report import running_now
     st = [{'agentId': a, 'label': l} for a, l in (('v0', 'verify:T1'), ('v1', 'verify:T1~retry1'), ('c0', 'close:T1'), ('c1', 'close-retry:T1'),
                                                    ('v2', 'verify:T1'), ('v3', 'verify:T2~retry1'), ('v4', 'verify:T2~retry2'))]
     from _kit import status as kst   # run_state / run_closeable count through journal_running
@@ -239,7 +239,7 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     from bossy.lib import supervise as sup
     sw = sup.Sweep(time.time(), {}, budget=60)   # a flags hook's calls name it: '<section>:<hook>'
     sw.cur = 'flags'
-    sw.phase('bossy.lib.deploys:supervise_flags_deploys')
+    sw.phase('bossy.lib.deploy_supervise:supervise_flags_deploys')
     adapters.invoke('tracker', 'apifake', 'view', {'id': 7})
     assert pg.api_beat_flag() is None and pg.API_TOP == ['flags:supervise_flags_deploys (view) 1']   # under the cap; every beat's top callers go to the sweep log line
     monkeypatch.setattr(T, '_ensure', lambda: 'apifake')   # a later beat reuses a view (supervise.apiCacheMinutes); a kit write, fresh or age refetch

@@ -225,7 +225,7 @@ def builds_over(ends, mx):
 
 def send_builds_rule(owner, n, mx, now):
     """over gate.buildsPerHour: the batching rule to that owner's inbox, once per gate.ruleEveryMinutes."""
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     if not supervise_report.board_agent(owner):
         return None
     f = supervise_report.inbox_file(owner)

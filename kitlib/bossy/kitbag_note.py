@@ -47,7 +47,7 @@ def _session(given):
     if given or os.environ.get('KIT_SESSION'):
         return given or os.environ['KIT_SESSION']
     try:
-        from crafty.lib import supervise_report
+        from bossy.lib import supervise_report
         return supervise_report.find_caller_session('note save') or ''
     except Exception:
         return ''

@@ -426,12 +426,12 @@ NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|not now|withdrawn?)
 def _negative(rec):
     """'' for a go; else the kind of a no: a deploy answer by deploy_word_kind (no, noAll, wait), a yes / no gate by NEG_RX."""
     ans, q = str(rec.get('answer') or ''), str(rec.get('question') or '')
-    from bossy.lib import deploys
+    from bossy.lib import deploy_supervise
     if rec.get('gate') == 'deploy':
-        k = deploys.deploy_word_kind(ans, q)
+        k = deploy_supervise.deploy_word_kind(ans, q)
         return k if k in ('no', 'noAll', 'wait') else ''
     go_gates = ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
-    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) and not deploys.proceed_word(ans, q) else ''
+    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, ans) and not deploy_supervise.proceed_word(ans, q) else ''
 
 
 def full_suite_word(did):
@@ -634,11 +634,11 @@ def _check(d, a, crew):
     tgs = config.setting('deploy.triggers', None) if not i and 'deploy' in gates else None
     rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
 
-    def auto(k):   # deploy.triggers {<env | repo>: auto}; a repo: every target it deploys to; production only under its own key (deploys.auto_word)
-        from bossy.lib import deploys
+    def auto(k):   # deploy.triggers {<env | repo>: auto}; a repo: every target it deploys to; production only under its own key (deploy_supervise.auto_word)
+        from bossy.lib import deploy_supervise
         tg = [dp.get('target') for r in config.repos() if r.get('name') == k
               for dp in (r.get('deploys') or []) if isinstance(dp, dict) and dp.get('target')]
-        return all(deploys.auto_word(t) for t in tg) if tg else deploys.auto_word(k)
+        return all(deploy_supervise.auto_word(t) for t in tg) if tg else deploy_supervise.auto_word(k)
     all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]
     held = False
     for dd in [r for r in answered if ok(r)]:

@@ -63,7 +63,7 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
     if usage:   # detached: a week's backlog (~150 s) once, then new lines only
         usage_mod.show_usage(util.fparam('usage.passSec'), json_)
         return 0
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     if run:
         sfs = sorted([o for o in util.read_json_files(_launches(), 'self-*.json') if o.get('run') == run], key=lambda o: _at(o) or util.now(), reverse=True)
         if not sfs:   # outside a workflow (lib/usage.py)

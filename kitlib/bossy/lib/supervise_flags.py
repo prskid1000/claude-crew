@@ -210,7 +210,7 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
 
 def set_flag_age(flags, state, now):
     """Track how long each ACT / WATCH flag text has been active (restarts if absent > flagGapMinutes)."""
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     key = supervise_report.flag_key
     seen = state.get('flagSeen') if isinstance(state.get('flagSeen'), dict) else {}
     keep = {}

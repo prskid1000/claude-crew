@@ -63,7 +63,7 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
             gate.save_lock_state(st)
             return dict(line=land_line(st), next=nxt, out=out, gone=gone, back=back)
     r = _with_main(body)
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     if r['back'] and not mine(r['back']):
         try:
             supervise_report.send_board_msg(agent or 'supervise', r['back'].get('holder'),
@@ -490,7 +490,7 @@ def _phase(p, branches=None):
 
 
 def _notify(e, text):
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     send = supervise_report.send_board_msg
     for to in dict.fromkeys([e.get('agent'), 'coordinator']):
         try:

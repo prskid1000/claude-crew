@@ -80,7 +80,7 @@
       "fallback": {
         "lastDeploy": "the kit's deploy log (bossy.py deploy run / record) of the target: the deploy board's last time (manual, probe: a person deploys, no system records it)",
         "deploy": "the row's command.deploy line ({sha} {repo} {mr}; bossy.py deploy run), else UNSUPPORTED: a person deploys, then bossy.py deploy record (probe: it only reads the live commit)",
-        "isRunning": "a bossy.py deploy run of the target in flight (deploys/running-<target>.json, its process alive: lib/deploys.py Test-KitDeployRunning; manual, probe: no system to ask; laneApk: the build runs inside deploy run)",
+        "isRunning": "a bossy.py deploy run of the target in flight (deploys/running-<target>.json, its process alive: lib/deploy_plan.py deploy_running; manual, probe: no system to ask; laneApk: the build runs inside deploy run)",
         "restart": "the row's command.restart line ({service}), else its ssh block (host, manager or restartCmd), else bossy.py deploy restart refuses naming them (a kind is the delivery path, not the runtime: the row says how its service restarts)"
       },
       "accepted": {

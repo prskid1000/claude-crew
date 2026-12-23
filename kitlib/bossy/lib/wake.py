@@ -43,7 +43,7 @@ def _line(r, me, live):
     if ag == me:
         whole = src == 'board-msg' and r.get('key') and len(text) < 300   # the line carries the whole message: board inbox skips it (ctx_hook's .pushed keys)
         if whole:
-            from crafty.lib.supervise_report import inbox_file
+            from bossy.lib.supervise_report import inbox_file
             with open(osp.splitext(inbox_file(me))[0] + '.pushed', 'a', encoding='utf-8', newline='\n') as fh:
                 fh.write(f"{r['key']}\n")
         return f"WAKE {me} {what}: bossy.py board inbox -Agent {me}" if src == 'board-msg' and not whole else f'WAKE {me} {what}'

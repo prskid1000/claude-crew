@@ -1095,7 +1095,7 @@ def launch_sum(lines):
 def decision_loops(events, d):
     """Collect decision-loop rows `{label, created, what, action, cols}` from a workflow run folder."""
     from _kit import status
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     lw = _at(status.workflow_last_write(d))
     if not lw or (util.now() - lw).total_seconds() / 3600 >= 24:
         return []

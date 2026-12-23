@@ -81,29 +81,29 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
     monkeypatch.setattr(dc.host, 'invoke', _host(runs[1:]))   # only the reset's run, no reflog: the base is unknown, said so
     got, lines = dc.reached_mrs(['stage'], since)
     assert 'reset or force-push in range is not visible' in lines[0]
-    from bossy.lib import deploys
+    from bossy.lib import deploy_intest
     monkeypatch.setattr(dc, 'reached_mrs', lambda envs, s, u=None: ({'w!5': ['abc']}, ['REACH w staging']))
-    monkeypatch.setattr(deploys.tracker, 'me', lambda: None)
-    deploys.mark_in_test(env=['stage'], budget_sec=1)   # no kit deploy record: the reached MRs name the tasks
+    monkeypatch.setattr(deploy_intest.tracker, 'me', lambda: None)
+    deploy_intest.mark_in_test(env=['stage'], budget_sec=1)   # no kit deploy record: the reached MRs name the tasks
     o = capsys.readouterr().out
     assert 'REACH w staging' in o and 'MAP   w!5 -> abc' in o
-    deploys.mark_in_test(env=['stage'], task=['zz9'], budget_sec=1)   # -Task filters: no env sweep
+    deploy_intest.mark_in_test(env=['stage'], task=['zz9'], budget_sec=1)   # -Task filters: no env sweep
     o = capsys.readouterr().out
     assert 'REACH' not in o and 'abc' not in o
     with monkeypatch.context() as mp:
-        mp.setattr(deploys.jsonio, 'read_tracking', lambda *a, **k: {'tasks': {'abc': {'mrs': ['w!5']}}})
-        deploys.mark_in_test(from_mrs=['w!5'], task=['zz9'], budget_sec=1)   # -Task filters -Mrs too
+        mp.setattr(deploy_intest.jsonio, 'read_tracking', lambda *a, **k: {'tasks': {'abc': {'mrs': ['w!5']}}})
+        deploy_intest.mark_in_test(from_mrs=['w!5'], task=['zz9'], budget_sec=1)   # -Task filters -Mrs too
     o = capsys.readouterr().out
     assert 'MAP   w!5 -> abc' in o and 'abc' not in o.split('MAP', 1)[-1].split('\n', 1)[-1]
-    monkeypatch.setattr(deploys.tracker, 'me', lambda: 'u1')   # tracker.mineOnly does not apply: a reached task of someone else's is checked and moved
-    monkeypatch.setattr(deploys.tracker, 'mine_only', lambda: True)
-    monkeypatch.setattr(deploys.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'promoted', 'assignees': []})
-    deploys.mark_in_test(env=['stage'], apply=True, budget_sec=1)
+    monkeypatch.setattr(deploy_intest.tracker, 'me', lambda: 'u1')   # tracker.mineOnly does not apply: a reached task of someone else's is checked and moved
+    monkeypatch.setattr(deploy_intest.tracker, 'mine_only', lambda: True)
+    monkeypatch.setattr(deploy_intest.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'promoted', 'assignees': []})
+    deploy_intest.mark_in_test(env=['stage'], apply=True, budget_sec=1)
     assert 'SKIP  abc  no MRs found' in capsys.readouterr().out   # past the assignee check, at the MR probe
 
 
 def test_intest_skip_names_the_track_blocker():
-    from bossy.lib.deploys import track_blocker
+    from bossy.lib.deploy_intest import track_blocker
     trk = {'tasks': {'A': {'mrs': ['w!1'], 'holdPromotion': 'deferred G1'}, 'B': {'mrs': []}, 'C': {'mrs': ['w!2', 'j!3']},
                      'D': {'mrs': ['w!4'], 'routes': [{'to': 'run-x'}], 'routedMrs': []}}}
     assert 'promotion held: deferred G1' in track_blocker('A', trk) and 'no MRs tracked' in track_blocker('B', trk)
@@ -116,16 +116,16 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     """supervise: due tasks run deploy intest by name (the sweep cursor may hold them); a waiting one stays due; LIVE / ERROR: ACT."""
     from types import SimpleNamespace
     from _kit import jsonio, paths
-    from bossy.lib import deploys
+    from bossy.lib import deploy_supervise
     from crafty.lib import task_items
     jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'task': 'T1', 'inTestDue': paths.kit_stamp()}, 'T2': {'task': 'T2'}}))
     task_items.complete_status_write('T2', 'promoted', 'ok', {}, '')   # its promote makes it due (a test run starts no child)
     calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500',
                         'ERROR T3  tracker view failed: 503', "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted' | x"]   # on hold: WATCH each round
     sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or (lines if '-Task' in a else []))
-    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # one job a round: the overdue sweep first; its lines name no due task
+    deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)   # one job a round: the overdue sweep first; its lines name no due task
     assert calls == [['deploy', 'intest', '-Apply']] and jsonio.read_tracking()['tasks']['T2'].get('inTestDue')
-    res = deploys.supervise_flags_deploys(auto_fix=True, sw=sw)
+    res = deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
     assert calls[1:] == [['deploy', 'intest', '-Apply', '-Task', 'T1,T2']]
     acts = [r['what'] for r in res if r.get('level') == 'ACT']
     assert acts == ["LIVE NOT IN TEST O1: status 'Open', every MR live on stage, not promoted", 'LIVE NOT IN TEST T2: every MR live, still promoted: could not set status: 500']
@@ -134,5 +134,5 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     assert any(w.startswith("ON HOLD H1: status 'blocked'") for w in watch)
     tk = jsonio.read_tracking()['tasks']
     assert tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # T1 waits on its deploy; T2's error makes it due again
-    deploys.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs
+    deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs
     assert len(calls) == 2

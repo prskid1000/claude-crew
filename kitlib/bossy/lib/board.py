@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-393 helpers · L396-606 check · L609-686 verbs · L689-795 handoffs"""
+Sections: L18-394 helpers · L397-609 check · L612-689 verbs · L692-798 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -179,7 +179,8 @@ def _join_locked(a, d, stale):
     if typ == 'kitty' and area:
         notes += area_overlap(typ, run, area, [e for e in every if e.get('type') == 'kitty' and e.get('status') != 'left' and _age(e, util.now()) < stale and util.holder_alive(e) is not False])
     auto = bool(typ) and typ != 'coordinator' and agent in ('', typ)   # one coordinator per session: its role is its name
-    from crafty.lib import supervise_report, task_items
+    from bossy.lib import supervise_report
+    from crafty.lib import task_items
     if auto:   # a legacy row (area id or <type>-<run>) keeps its id
         old = sorted([e for e in every if run and area and e.get('type') == typ and e.get('run') == run and e.get('area') == area
                       and (not e.get('subject') or not a['subject'] or str(e.get('subject')) == str(a['subject']))   # another subject: another agent (a left retro row lent its id)
@@ -314,7 +315,7 @@ def _join_locked(a, d, stale):
 
 # ---- beat
 def _beat(a, d, stale):
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     s = a['session'] or supervise_report.find_caller_session('board beat')
     f = osp.join(d, f'{s}.json')
     if not s or not osp.exists(f):
@@ -489,7 +490,8 @@ def _leave(a, d, stale):
         return _leave_stopped(a, every)
     s, agent, run = a['session'], a['agent'], a['run']
     mine = [e for e in every if e.get('agent') == agent and e.get('status') != 'left' and (not run or e.get('run') == run)] if not s and agent else []
-    from crafty.lib import supervise_report, wt_pool
+    from bossy.lib import supervise_report
+    from crafty.lib import wt_pool
     if mine and not a['force']:   # token lost: the agent's newest live row
         s = sorted(mine, key=lambda e: (util.holder_alive(e) is not False, str(e.get('beat') or '')), reverse=True)[0]['session']
     elif a['force'] and not s:   # else a gone / quiet one
@@ -573,7 +575,8 @@ def _msg(a, d, stale):
         miss = ', '.join(n for n, v in (('the sender (-From; no -Session, KIT_AGENT or CLAUDE_AGENT)', agent), ('-To', to), ('-Text', text)) if not v)
         print(f"missing {miss}; e.g. board msg -From coordinator -To {to or 'kitty-1'} -Text '<message>' (the main session sends as coordinator)")
         return 2
-    from crafty.lib import supervise_report, task_items
+    from bossy.lib import supervise_report
+    from crafty.lib import task_items
     to = task_items.resolve_agent_alias(to)
     if kind not in MSG_KINDS:
         print(f"board msg: -Kind '{kind}' unknown ({', '.join(MSG_KINDS)})")
@@ -597,7 +600,7 @@ def _inbox(a):
     if not a['agent']:
         print('usage: board inbox -Agent <me> [-All]')
         return 2
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     if not osp.exists(supervise_report.inbox_file(a['agent'])):
         print('inbox: empty')
         return 0

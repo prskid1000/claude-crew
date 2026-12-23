@@ -67,7 +67,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     import datetime, os.path as osp
     from types import SimpleNamespace as NS
     from _kit import jsonio, log, paths
-    from bossy.lib import deploy_schedule as ds, deploys, waits
+    from bossy.lib import deploy_plan, deploy_schedule as ds, deploy_supervise, deploys, waits
     full, old = 'abc123'.ljust(40, '0'), 'd' * 40
     kit_conf({'repos': [{'name': 'mc', 'deploys': [{'target': 'env-s', 'branch': 'staging/x', 'ssh': {'host': 'u@box', 'shaFile': '/srv/mc/.sha', 'repoDir': '/srv/mc'}},
                                                    {'target': 'env-c', 'branch': 'main-c', 'job': 'deploy*'}, {'target': 'env-m', 'manual': True}]}]})
@@ -75,12 +75,12 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     marks, live = [], []
     with monkeypatch.context() as mp:
         mp.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD deploy auto', code=0))
-        mp.setattr(deploys, 'auto_word', lambda t: True)
-        mp.setattr(deployed, '_merge', lambda a, push=False: live.append(deploys.deploy_running('env-s')) or 'MERGED mc!7')   # in flight: its running file reads alive
+        mp.setattr(deploy_supervise, 'auto_word', lambda t: True)
+        mp.setattr(deployed, '_merge', lambda a, push=False: live.append(deploy_plan.deploy_running('env-s')) or 'MERGED mc!7')   # in flight: its running file reads alive
         mp.setattr(ds, 'mark_run', lambda *a: marks.append(a))
         assert deploys.deploy_run('env-s', 'mc', [], '', '') == 0
         assert 'DEPLOY mc -> env-s (ssh): MERGED mc!7' in (o := capsys.readouterr().out) and 'Next: bossy.py deploy watch -Env env-s -Started mc=<merge sha>' in o and not marks
-        assert live == [True] and not deploys.deploy_running('env-s')
+        assert live == [True] and not deploy_plan.deploy_running('env-s')
         mp.setattr(deployed, '_merge', lambda a, push=False: 1 / 0)
         assert deploys.deploy_run('env-s', 'mc', [], '', '') == 1 and 'FAILED mc -> env-s' in capsys.readouterr().out
     f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-s.json')

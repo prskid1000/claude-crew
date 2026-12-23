@@ -29,7 +29,7 @@ def test_inbox_all_lists_read_messages(run):
 def test_msg_to_a_left_agent_reaches_its_successor(kit_env):   # supervise_report.send_board_msg -> the resolved target; read_inbox_new
     import json
     from bossy.lib import board
-    from crafty.lib import supervise_report as srp
+    from bossy.lib import supervise_report as srp
     row = {'run': 'r1', 'area': 'kit', 'type': 'kitty', 'beat': '2026-12-22T00:00:00Z'}
     for s, agent, status in (('s1', 'kitty-a', 'left'), ('s2', 'kitty-b', 'working')):
         with open(f'{board.board_dir()}/{s}.json', 'w', encoding='utf-8') as fh:
@@ -52,7 +52,7 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     import json, os, time
     from _kit import wake as wk
     from bossy.lib import board, wake
-    from crafty.lib import supervise_report as srp
+    from bossy.lib import supervise_report as srp
     idle, busy = tmp_path / 'agent-a0123456789abc.jsonl', tmp_path / 'agent-a1111111111111.jsonl'
     for s, ag, tr in (('s1', 'devy-1', idle), ('s2', 'devy-2', busy)):
         tr.write_text('')

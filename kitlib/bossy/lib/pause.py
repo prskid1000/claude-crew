@@ -3,7 +3,7 @@ releases (self holder, stop-learn, pause holds). Moved from supervise_resources.
 Usage: imported by supervise_resources (_MOVED), bossy.lib.hooks and bossy.py verbs (pause, resume, launch); no CLI of its own.
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 
-Sections: L18-134 launch · L137-409 pause"""
+Sections: L18-134 launch · L137-410 pause"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -158,7 +158,8 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
     if run and foreign.get(run):
         return [f'OWNED: run {run} belongs to {foreign[run]}: pause it in that session, or add -Everyone'], 1
     pd = paths.kit_path('pauses', create=True)
-    from crafty.lib import supervise_report, task_items
+    from bossy.lib import supervise_report
+    from crafty.lib import task_items
     pf = osp.join(pd, f"{task_items.new_name('pause', (kind or 'all') if all_ else run, pd)}.json")
     rec = {'at': stored(), 'reason': reason, 'line': pause_line(reason, '{session}'), 'run': '*' if all_ else run, 'kind': kind, 'state': 'pausing', 'wait': wait,
            'finisher': os.getpid() if wait_given else None, 'agents': [], 'runs': [], 'released': list(foreign), **sessions.me()}
@@ -199,7 +200,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
 
 def journal_finished(d, leaf, quiet_min=2.0):
     """Return True if a workflow journal ended or its final step returned with no active steps."""
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     j = osp.join(str(d or ''), 'journal.jsonl')
     if not d or not osp.isfile(j) or (time.time() - osp.getmtime(j)) / 60 < quiet_min:
         return False

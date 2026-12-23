@@ -175,7 +175,7 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
 def test_deploy_holds_register_a_wait_and_a_hold_word(kit_env, kit_conf, capsys):
     """deploy_holds reads the decision log twice (withdrawn ids, then answers): an owner's wait or hold on an ask target shows as a hold."""
     from bossy.lib.decide import decide
-    from bossy.lib.deploys import deploy_holds
+    from bossy.lib.deploy_supervise import deploy_holds
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a'}, {'target': 'env-b'}]}]})
     for env, ans in (('env-a', 'wait'), ('env-b', 'hold')):
         decide('record', gate='deploy', item=env, question=f'Deploy {env}?', answer=ans, source='chat', by='owner', no_publish=True)

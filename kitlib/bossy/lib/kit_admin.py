@@ -1107,7 +1107,7 @@ def health(*, flow=False, fetch=False, checks=False):
                         'finished ones: bossy.py launch -Done -RunId <id>.')
     if with_py:
         try:
-            from crafty.lib import supervise_report
+            from bossy.lib import supervise_report
             msgs += list(supervise_report.background_call('health checks', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), ['health', '-Checks']) or [])
         except Exception as e:
             print(f'health: background checks: {e}', file=sys.stderr)

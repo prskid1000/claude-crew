@@ -41,7 +41,7 @@ HOOKS = {
         'bossy.lib.outcomes:supervise_flags_area_tasks',
         'bossy.lib.usage_context:supervise_flags_context',
         'bossy.lib.supervise_resources:supervise_flags_dash',
-        'bossy.lib.deploys:supervise_flags_deploys',
+        'bossy.lib.deploy_supervise:supervise_flags_deploys',
         'bossy.lib.supervise_stats:supervise_flags_faults',
         'bossy.lib.supervise_flags:supervise_flags_kit_todo',
         'bossy.lib.localenv_supervise:supervise_flags_local_env',

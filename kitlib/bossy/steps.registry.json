@@ -74,7 +74,7 @@
   "steps.tags.flow": { "class": "b", "default": "off", "modes": ["on", "off"], "off": { "say": "no flow=dev-env tag: precheck reads the kind from the track record (--kind dev-env)" }, "alias": "naming.tags.flow", "aliasMap": { "false": "off", "*": "on" }, "reads": ["kitlib/bossy/kitbag_naming.py"], "group": "Tags" },
   "steps.watch.flags": { "alias": "steps.flags.watch", "class": "a", "default": "on", "modes": ["on", "info", "off"], "reads": ["kitlib/bossy/lib/supervise.py"], "group": "Flags" },
   "steps.watch.parity": { "alias": "steps.flags.parity", "class": "a", "default": "off", "modes": ["on", "off"], "reads": ["kitlib/bossy/lib/supervise_stats.py"], "group": "Flags" },
-  "steps.deploy.intestSweep": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/lib/deploys.py"], "group": "Deploy" },
+  "steps.deploy.intestSweep": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/lib/deploy_supervise.py"], "group": "Deploy" },
   "testing.strategy.bug": { "class": "a", "default": "regression", "modes": ["full", "scenario", "regression", "smoke"], "reads": ["kitlib/bossy/kitbag_docs.py"], "group": "Testing" },
   "testing.strategy.feature": { "class": "a", "default": "scenario", "modes": ["full", "scenario", "regression", "smoke"], "reads": ["kitlib/bossy/kitbag_docs.py"], "group": "Testing" },
   "testing.strategy.default": { "class": "a", "default": "full", "modes": ["full", "scenario", "regression", "smoke"], "reads": ["kitlib/bossy/kitbag_docs.py"], "group": "Testing" },

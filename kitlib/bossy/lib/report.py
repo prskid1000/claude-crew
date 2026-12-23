@@ -37,7 +37,7 @@ def wave_report(run, session='', stopped=False):
     started = [e for e in ev if e.get('type') == 'started']
     done_ids = [e.get('agentId') for e in ev if e.get('type') == 'result']
     from bossy.lib import supervise
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     running = [] if run in (supervise.finished_runs() or []) else [s.get('label') for s in srep.running_now(started, done_ids)]
     cut0 = running if stopped else []
     if stopped:

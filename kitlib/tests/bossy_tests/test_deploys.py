@@ -1,4 +1,5 @@
-"""deploys (bossy/lib/deploys.py): the plan's riding MRs, deploy intest on fix MRs, auto deploys due past the lag. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploys. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""deploys (bossy/lib/deploys.py, deploy_intest.py, deploy_plan.py, deploy_supervise.py): the plan's riding MRs, deploy intest on fix MRs, auto deploys due past the lag,
+the split modules' re-exports. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploys. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, os
 import os.path as osp
 
@@ -7,22 +8,22 @@ from _kit.proc import ExeResult
 
 def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
     """deploy plan riding: every MR of the first-parent log between the deploy branch and the pin, tracked or not."""
-    from bossy.lib import deploys, util
+    from bossy.lib import deploy_plan, util
     seen = []
     log = ('\x1eMerge branch \'fix-totals\' into \'main\'\n\nfix: totals (#34)\n\nCloses #34\n\nSee merge request grp/svc!12\n'
            '\x1eFix the totals (#78)\n\n\x1eMerge pull request #56 from x/y\n\x1ePlain commit\n')
     monkeypatch.setattr(util, 'git', lambda *a, cwd=None, **k: seen.append(a) or ExeResult(0, log, ''))
-    got = deploys.riding_mrs('svc', '/co', 'stage', 'abc123', {'svc!12'})   # GitLab: '(#N)' is an issue, never an MR
+    got = deploy_plan.riding_mrs('svc', '/co', 'stage', 'abc123', {'svc!12'})   # GitLab: '(#N)' is an issue, never an MR
     assert [(x['mr'], x['tracked']) for x in got] == [('svc!12', True)]
     assert seen[0][:2] == ('log', '--first-parent') and seen[0][-1] == 'origin/stage..abc123'
-    got = deploys.riding_mrs('svc', '/co', 'stage', 'abc123', set(), github=True)
+    got = deploy_plan.riding_mrs('svc', '/co', 'stage', 'abc123', set(), github=True)
     assert [x['mr'] for x in got] == ['svc!12', 'svc!78', 'svc!56']
 
 
 def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):
     """deploy intest: a failed task whose fix MRs are live moves to inTest; every skipped task is printed with its reason."""
     from _kit import jsonio, paths, tracker
-    from bossy.lib import deploys
+    from bossy.lib import deploy_intest, deploy_plan
     st, mrs, sets = failed_task
     jsonio.update_tracking(lambda t: t['tasks'].update({'F2': {'task': 'F2', 'mrs': ['w!3'], 'done': False}}))
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!2']))
@@ -34,15 +35,15 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
 
         def wait(self, cap):
             return True
-    monkeypatch.setattr(deploys, 'Child', _Child)
-    monkeypatch.setattr(deploys.host, 'invoke', lambda *a, **k: {})
+    monkeypatch.setattr(deploy_intest, 'Child', _Child)
+    monkeypatch.setattr(deploy_intest.host, 'invoke', lambda *a, **k: {})
     monkeypatch.setattr(tracker, 'me', lambda: None)
-    deploys.mark_in_test(apply=True, task=['F1', 'F2'])
+    deploy_intest.mark_in_test(apply=True, task=['F1', 'F2'])
     o = capsys.readouterr().out
     assert ('F1', 'inTest', '') in sets and 'MARKED  F1' in o and 'w!2 on stage' in o
     assert "SKIP  F2  status 'failed testing'" in o and 'no fix MR marked' in o
     st['F1'] = 'failed testing'   # fails again: its old fix MR is retired, never moves it twice
-    deploys.mark_in_test(apply=True, task=['F1'])
+    deploy_intest.mark_in_test(apply=True, task=['F1'])
     assert 'MARKED' not in capsys.readouterr().out and jsonio.read_tracking()['tasks']['F1']['fixedMrs'] == ['w!2']
     # live only on a production target: a deploys[].inTest one moves it, another one never
     jsonio.update_tracking(lambda t: t['tasks'].update({'C1': {'task': 'C1', 'mrs': ['w!95'], 'done': False}}))
@@ -50,19 +51,19 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     class _Crit(_Child):
         def __init__(self, skill, args):
             self.out, self.err = [json.dumps({'mr': 'w!95', 'state': 'DEPLOYED', 'target': 'crit'})], []
-    was = (deploys.no_test_rx, deploys.intest_targets)
-    monkeypatch.setattr(deploys, 'Child', _Crit)
-    monkeypatch.setattr(deploys, 'no_test_rx', lambda lanes=False, intest=False: '^()$' if intest else '^(crit)$')
+    was = (deploy_intest.no_test_rx, deploy_intest.intest_targets)
+    monkeypatch.setattr(deploy_intest, 'Child', _Crit)
+    monkeypatch.setattr(deploy_intest, 'no_test_rx', lambda lanes=False, intest=False: '^()$' if intest else '^(crit)$')
     for hot, moved in ((set(), False), ({'crit'}, True)):
-        monkeypatch.setattr(deploys, 'intest_targets', lambda h=hot: h)
-        deploys.mark_in_test(apply=True, task=['C1'])
+        monkeypatch.setattr(deploy_intest, 'intest_targets', lambda h=hot: h)
+        deploy_intest.mark_in_test(apply=True, task=['C1'])
         assert ('MARKED  C1' in (o := capsys.readouterr().out)) == moved and (not moved or 'w!95 on crit' in o)
-    monkeypatch.setattr(deploys, 'Child', _Child)
-    monkeypatch.setattr(deploys, 'no_test_rx', was[0])
-    monkeypatch.setattr(deploys, 'intest_targets', was[1])
+    monkeypatch.setattr(deploy_intest, 'Child', _Child)
+    monkeypatch.setattr(deploy_intest, 'no_test_rx', was[0])
+    monkeypatch.setattr(deploy_intest, 'intest_targets', was[1])
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!4']))
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
-    deploys.mark_in_test(apply=True, task=['F1'])
+    deploy_intest.mark_in_test(apply=True, task=['F1'])
     assert 'STALE F1  failed testing, fix MRs deployed' in capsys.readouterr().out
     # an MR tracked while the probe runs: the task waits for the next run, never moves on its older MRs
     jsonio.update_tracking(lambda t: t['tasks'].update({'L1': {'task': 'L1', 'mrs': ['w!7'], 'done': True}}))
@@ -72,10 +73,10 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
         def __init__(self, skill, args):
             super().__init__(skill, args)
             jsonio.update_tracking(lambda t: t['tasks']['L1']['mrs'].append('w!8'))
-    monkeypatch.setattr(deploys, 'Child', _Late)
-    deploys.mark_in_test(apply=True, task=['L1'])
+    monkeypatch.setattr(deploy_intest, 'Child', _Late)
+    deploy_intest.mark_in_test(apply=True, task=['L1'])
     assert 'WAIT  L1  w!8 tracked since this check began' in (o := capsys.readouterr().out) and 'KEPT  L1' not in o
-    monkeypatch.setattr(deploys, 'Child', _Child)
+    monkeypatch.setattr(deploy_intest, 'Child', _Child)
     # a named parent brings its promoted subtasks into the same probe; a done task live on a test env, never promoted: LIVE
     live = {'task': '', 'mrs': ['w!6'], 'done': True, 'liveOn': ['stage']}   # O2 failed testing, P2 follows its open subtask: no LIVE
     jsonio.update_tracking(lambda t: t['tasks'].update({'S1': {'task': 'S1', 'mrs': ['w!5'], 'done': True}, **{k: {**live, 'task': k} for k in ('O1', 'O2', 'P2')}}))
@@ -83,30 +84,30 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     subs = {'P1': [{'id': 'S1', 'status': 'promoted'}, {'id': 'S2', 'status': 'in progress'}], 'P2': [{'id': 'S2', 'status': 'in progress'}]}
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'subtasks': subs.get(i, [])})
     monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append((i, s, back)) or 'ok')
-    deploys.mark_in_test(apply=True, task=['P1', 'O1', 'O2', 'P2'])
+    deploy_intest.mark_in_test(apply=True, task=['P1', 'O1', 'O2', 'P2'])
     o = capsys.readouterr().out
     assert ('S1', 'inTest', '') in sets and '  S2  ' not in o and "LIVE  O1  status 'Open', every MR live on stage, not promoted" in o
     assert 'LIVE  O2' not in o and 'LIVE  P2' not in o and "SKIP  P2  status 'in progress'" in o and "it follows its 1 open subtask(s): S2 'in progress'" in o
     # a held parent: HELD while an open subtask lags, never moved on its own; to inTest once every open subtask is in test
     st.update({'H1': 'blocked', 'S3': 'for test', 'S4': 'promoted', 'H2': 'paused'})
     subs['H1'] = [{'id': 'S3', 'status': 'for test'}, {'id': 'S4', 'status': 'promoted'}]
-    deploys.mark_in_test(apply=True, task=['H1', 'H2'])
+    deploy_intest.mark_in_test(apply=True, task=['H1', 'H2'])
     o = capsys.readouterr().out
     assert "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted'" in o and ('H1', 'inTest', '') not in sets
     assert "HELD  H2  status 'paused': no MRs and no open subtask to prove it live" in o and '2 held (onHold)' in o
     subs['H1'][1]['status'] = 'in test'
-    deploys.mark_in_test(apply=True, task=['H1'])
+    deploy_intest.mark_in_test(apply=True, task=['H1'])
     assert 'MARKED  H1  in test (2 open subtask(s) in test)' in capsys.readouterr().out and ('H1', 'inTest', '') in sets
     # its subtask moved in the same run rolls the held parent up: MARKED, not HELD
     subs['H1'][1]['status'], st['H1'] = 'promoted', 'blocked'
     jsonio.update_tracking(lambda t: t['tasks'].update({'S4': {'task': 'S4', 'mrs': ['w!10'], 'done': True}}))
     monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': (st.__setitem__('H1', 'in test') if i == 'S4' else None) or sets.append((i, s, back)) or 'ok')
-    deploys.mark_in_test(apply=True, task=['H1'])
+    deploy_intest.mark_in_test(apply=True, task=['H1'])
     assert 'MARKED  H1  in test (its open subtasks moved it)' in (o := capsys.readouterr().out) and 'HELD  H1' not in o and 'held' not in o
     # the dry run says what -Apply does: a parent that follows a lagging subtask is KEPT, and the summary counts every outcome
     jsonio.update_tracking(lambda t: t['tasks'].update({'K1': {'task': 'K1', 'mrs': ['w!9'], 'done': True}}))
     st['K1'], subs['K1'] = 'promoted', [{'id': 'S2', 'status': 'in progress'}]
-    deploys.mark_in_test(task=['K1'])
+    deploy_intest.mark_in_test(task=['K1'])
     o = capsys.readouterr().out
     assert 'KEPT  K1  would keep it: not set to inTest: it follows its 1 open subtask(s)' in o and '1 kept (follows its subtasks)' in o and 'MARK  K1' not in o
     # a list with no inTest status: the dry run and -Apply both say KEPT and count it
@@ -115,38 +116,38 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     st['K2'] = 'promoted'
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'subtasks': subs.get(i, []), 'list': 'L7' if i == 'K2' else ''})
     monkeypatch.setattr(task_items, 'role_names', lambda role, scope='': [] if scope == 'L7' else ['x'])
-    deploys.mark_in_test(task=['K2'])
+    deploy_intest.mark_in_test(task=['K2'])
     o = capsys.readouterr().out
     assert 'KEPT  K2  would keep it: scope L7 has no inTest status' in o and '1 kept (its scope has no inTest status)' in o and 'MARK  K2' not in o
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: "SKIPPED: K2 kept 'promoted': scope L7 has no inTest status (step skipped)")
-    deploys.mark_in_test(apply=True, task=['K2'])
+    deploy_intest.mark_in_test(apply=True, task=['K2'])
     assert '1 kept (its scope has no inTest status)' in capsys.readouterr().out
     # -Env, no -Mrs: the env's recent deploy records name the MRs; a record with none (deploy record without -Mrs) checks every task
     from _kit import log
     log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': ['w!5']})
-    deploys.mark_in_test(env=['stage'])
+    deploy_intest.mark_in_test(env=['stage'])
     assert 'MAP   w!5 -> S1' in capsys.readouterr().out
     log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': []})
-    deploys.mark_in_test(env=['stage'])
+    deploy_intest.mark_in_test(env=['stage'])
     o = capsys.readouterr().out
     assert 'MAP' not in o and 'task(s) checked (' in o and 'promoted by the kit in 14 d' in o   # the full sweep, never only the older record's MRs
     # deploy record without -Mrs records the pending requests it clears as its batch: -Env checks their tasks, not the full sweep
-    monkeypatch.setattr(deploys.config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage'}]}])
-    deploys.plan('request', [], ['w!5'], 'r1', '', '', False, None, 14, True, 60)
-    deploys.plan('record', ['stage'], [], '', '', '', False, None, 14, True, 60)
-    deploys.mark_in_test(env=['stage'])
+    monkeypatch.setattr(deploy_plan.config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage'}]}])
+    deploy_plan.plan('request', [], ['w!5'], 'r1', '', '', False, None, 14, True, 60)
+    deploy_plan.plan('record', ['stage'], [], '', '', '', False, None, 14, True, 60)
+    deploy_intest.mark_in_test(env=['stage'])
     o = capsys.readouterr().out
     assert 'recorded as the batch (w!5)' in o and 'MAP   w!5 -> S1' in o
     assert [r.get('mrs') for r in log.read_log(['deploy-log']) if r.get('batch')] == [[]]   # a batch is no deploy proof (the probe still runs)
     log.write_log('deploy-log', 'record', {'target': 'other', 'mrs': []})
-    deploys.mark_in_test(env=['stage', 'other'])
+    deploy_intest.mark_in_test(env=['stage', 'other'])
     assert 'MAP' not in capsys.readouterr().out   # one env's newest record names nothing: the full sweep
     # deploy plan: a kit deploy record inside deploy.minIntervalHours (a record-only target) gives WAIT from the kit log
     monkeypatch.setenv('KIT_PARAM_DEPLOY_MININTERVALHOURS', '4')
-    monkeypatch.setattr(deploys.config, 'deploy_trigger', lambda t: 'ask')
+    monkeypatch.setattr(deploy_plan.config, 'deploy_trigger', lambda t: 'ask')
     fx = paths.kit_path('deploys') + '/fx.json'
     jsonio.write_atomic(fx, json.dumps({'mrs': {'w!5': {'rows': [{'target': 'stage', 'state': 'NOT-DEPLOYED'}]}}}))
-    deploys.plan('plan', ['stage'], ['w!5'], '', '', '', True, fx, 14, True, 60)
+    deploy_plan.plan('plan', ['stage'], ['w!5'], '', '', '', True, fx, 14, True, 60)
     p = json.loads(capsys.readouterr().out)[0]
     assert (p['status'], p['lastSource'][:7]) == ('WAIT', 'kit log')
 
@@ -156,7 +157,7 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     import json
     from types import SimpleNamespace
     from _kit import paths
-    from bossy.lib import deploys
+    from bossy.lib import deploy_supervise
     now = datetime.datetime(2026, 1, 5, 12, 0, tzinfo=datetime.timezone.utc)
     monkeypatch.setenv('KIT_NOW', now.isoformat())
     conf = lambda **dp: kit_conf({'deploy': {'trigger': 'ask', **dp}, 'repos': [
@@ -171,7 +172,7 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
         if osp.exists(pc):
             os.remove(pc)
         sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(m).splitlines())
-        res = deploys.supervise_flags_deploys(sw=sw)
+        res = deploy_supervise.supervise_flags_deploys(sw=sw)
         return [r['what'] for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')], [r['info'] for r in res if r.get('info')]
     conf(triggers={'svc': 'auto'})
     assert flags(120)[0] == ['AUTO DEPLOY DUE svc-staging: 3 merged MR(s) on main not deployed for 120 min']   # web: ask; svc-prod: a group key only
@@ -187,11 +188,24 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     pc = osp.join(paths.kit_path('deploys'), 'plan-cache.json')
     if osp.exists(pc):
         os.remove(pc)
-    act = [r['action'] for r in deploys.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
+    act = [r['action'] for r in deploy_supervise.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
     assert len(act) == 1 and 'deploy merge -Repo svc -To svc-staging -Mr' in act[0] and 'deploy run' not in act[0]   # its row's own verb: a branch deploy merges
     kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
         {'target': 'svc-staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
     os.remove(pc)
-    res = deploys.supervise_flags_deploys(sw=sw)
+    res = deploy_supervise.supervise_flags_deploys(sw=sw)
     assert not [r for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')]   # no deployCmd, no branch: a person deploys, no opsy word
     assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)
+
+
+def test_split_modules_reexport():   # KA8-73b move: old deploys callers reach the intest, plan and supervise names
+    import importlib
+    import pytest
+    from bossy.lib import deploys
+    for mod, names in deploys._MOVED.items():
+        m = importlib.import_module(mod)
+        assert all(getattr(deploys, n) is getattr(m, n) for n in names), mod
+    from bossy.lib.deploys import mark_in_test, plan, supervise_flags_deploys   # from-import reaches them too
+    assert [f.__module__ for f in (mark_in_test, plan, supervise_flags_deploys)] == ['bossy.lib.deploy_intest', 'bossy.lib.deploy_plan', 'bossy.lib.deploy_supervise']
+    with pytest.raises(AttributeError):
+        deploys.no_such_name

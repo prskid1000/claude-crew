@@ -490,7 +490,7 @@ def shown_name(kind, name, topic='', role=''):
 
 
 def _flag_cells(f, fill=False):
-    from crafty.lib import supervise_report
+    from bossy.lib import supervise_report
     return supervise_report.flag_cells(f, fill)
 
 
@@ -612,7 +612,7 @@ def qa_day_rows(h, qa):
 
 def flag_table(h, flags, fixed, notes):
     """Render deduplicated ACT / WATCH flag table (with counts) and folded fixes/notes rows."""
-    from crafty.lib import supervise_report as sr
+    from bossy.lib import supervise_report as sr
     dash = '<span class=m>—</span>'
     gl = sorted([[{'f': f, 'c': _flag_cells(f, True)} for f in g] for g in sr.flag_groups(flags)], key=lambda g: {'ACT': 0, 'WATCH': 1}.get(ps(g[0]['f'].get('level')), 2))
     txt = lambda t: h.long(ps(t)) if ps(t).strip() else dash

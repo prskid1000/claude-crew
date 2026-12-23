@@ -1344,7 +1344,7 @@ def drive_writes(days):
 def flag_kind(what, kind=''):
     """Return the category kind for a supervise flag cell."""
     try:
-        from crafty.lib import supervise_report
+        from bossy.lib import supervise_report
         return str(supervise_report.flag_cells({'what': what, 'kind': kind}).get('kind') or '').strip()
     except Exception:
         pass

@@ -35,8 +35,8 @@ def decision_pin(id_):
 
 def deploy_word(decision, env, agent='', use=False):
     """'' when a person's word covers <env> (no -Decision: the standing deploy.triggers auto word, as deploy run), else why not (dec-kit-ask)."""
-    from bossy.lib import deploys
-    if not decision and not deploys.auto_word(env):
+    from bossy.lib import deploy_supervise
+    if not decision and not deploy_supervise.auto_word(env):
         return f'no -Decision and no deploy.triggers auto word for {env}'
     a = ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', env]
     wd = ' '.join(util.kit_cmd('orch', a + (['-Use', '-Agent', agent] if use and decision and agent else [])).out.split())

@@ -116,7 +116,7 @@ class Sweep:
 
     def background(self, name, skill, a):
         """Run a periodic check detached via supervise_report and return its last finished lines."""
-        from crafty.lib import supervise_report as srep
+        from bossy.lib import supervise_report as srep
         return list(srep.background_call(name, proc.kit_entry(skill), list(a)) or [])
 
     def __getitem__(self, key):
@@ -126,7 +126,7 @@ class Sweep:
 
     def bounded(self, skill, a):
         """Run a check with its configured sweep mode (90 s run budget; plan/deployed/intest/scope inline)."""
-        from crafty.lib import supervise_report as srep
+        from bossy.lib import supervise_report as srep
         call = srep.sweep_call
         mode = srep.sweep_mode(list(a))
         return list(call(self, ' '.join([osp.basename(proc.kit_entry(skill))] + list(a[:2])), proc.kit_entry(skill), list(a),
@@ -156,7 +156,7 @@ def sec_workflows(sw):
     from _kit import status as kstatus
     from bossy.lib import outcomes
     from bossy.lib import supervise_stats as sstats
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     st = sw.state
     st.setdefault('quietRuns', {})
     st.setdefault('closedRuns', {})
@@ -446,7 +446,7 @@ def returned(sw, rows):
 def sec_status_rows(sw):
     """Gather live agent status rows and emit stuck, QA-question, and left-out flags."""
     from _kit import status as kstatus
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     sw.rows = rows = list(srep.status_rows(sw.dt, sw.scope) or [])
     park_paused(sw, rows)
     link = sr.left_out_link if sw.auto_fix else None
@@ -880,7 +880,7 @@ def sec_run_budgets(sw):
 # ---- anomalies: vs last round, outbox, agent errors, API beat (L1462-1464)
 def sec_anomalies(sw):
     """Detect sudden rises in tool errors or outbox depth compared to the previous sweep."""
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     ob = paths.kit_path('outbox')
     cur = {'toolErrors': sw.tool_err, 'errorRun': sw.err_run, 'outbox': len((jsonio.read_text(ob) or '').splitlines()) if osp.exists(ob) else 0}
     an = srep.anomalies(cur, sw.state.get('anom')) or {}
@@ -952,7 +952,7 @@ def _keep_others(st, s1, now):
 
 def _acks(sw):
     """Re-read the state (an -Ack during the sweep), age and filter the flags."""
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     st = sw.state
     _keep_others(st, jsonio.read_json(state_file(), {}) or {}, sw.now)
     sr.set_flag_age(sw.flags, st, sw.dt)
@@ -1088,7 +1088,7 @@ def server_sweep(json_=False):
 
 
 def _server_sweep(json_):
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     now = time.time()
     p = util.active_pause('') or util.active_pause('kit-sweep')
     os.environ['KIT_NET_TIMEOUT_SEC'], os.environ['KIT_NET_TRIES'] = '20', '2'
@@ -1128,7 +1128,7 @@ def owner_flags_now(j):
     if dec:   # rebuilt, not filtered: a line naming answered ids next to open ones ('4 more next') stayed whole
         fresh = Sweep(time.time(), {})
         sec_decisions(fresh)
-        from crafty.lib import supervise_report as srep
+        from bossy.lib import supervise_report as srep
         acks = (jsonio.read_json(state_file(), {}) or {}).get('acks') or {}   # the sweep's ack filter: an acked line stays hidden
         own = {id(f) for f in fresh.flags}
         fresh.flags = [f for f in srep.select_flags(fresh.flags, acks, fresh.dt) or [] if id(f) in own]   # its added 'N hidden' line: the report has one
@@ -1159,7 +1159,7 @@ def saved_rows(j):
 def heartbeat(brief=False, json_=False, full=False):
     """The coordinator's beat: its mark (coordAt, health OVERDUE), the server kept up, the last sweep's ACT / WATCH lines (-Brief: a
     repeat of the last beat cut to its head, -Full whole)."""
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     try:
         from bossy.lib import sessions
         sessions.coordinator_beat()
@@ -1220,7 +1220,7 @@ def dash_shell_path():
 def status(*, watch: bool = False, seconds: int = 30, json_: bool = False, session='', agents: bool = False):
     """Display live agent/run rows and resource leases, optionally refreshing every N seconds."""
     from bossy.lib import orphans
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     if agents:   # orphans (area bossy)
         ag = list(orphans.status_agents() or [])
         print(json.dumps(ag, indent=2, default=str) if json_ else orphans.format_status_agents(ag))
@@ -1295,7 +1295,7 @@ def brief_repeats(lines, seen, hm):
 def supervise(*, json_: bool = False, brief: bool = False, full: bool = False, ack: str = None, reason='', collect: bool = False, sections='', out='', auto_fix: bool = False):
     """The session's heartbeat, the server's sweep (-Collect), its Runs refresh (-Collect -Sections) or a flag ack (-Ack);
     -AutoFix (the old heartbeat cron prompt, gone 2026-12-07): one line naming the new prompt, exit 2."""
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     if auto_fix:
         from bossy.lib import sessions
         print(f'WATCH · heartbeat cron prompt is old (supervise -AutoFix is gone: the dashboard server sweeps and fixes) -> CronDelete it, '

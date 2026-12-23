@@ -230,7 +230,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
             if f"{w}|{ps(a.get('name'))}" not in have:
                 ag2.append(dict(a, run=w))
         agents = ag2
-    from crafty.lib import supervise_report as srep
+    from bossy.lib import supervise_report as srep
     n_act, n_watch = len(srep.flag_groups(flags, ('ACT',))), len(srep.flag_groups(flags, ('WATCH',)))   # a group = one watch
     next_min = h.next_min
     mt = re.search(r'\((.+)\)\s*$', ps(j.get('next')))

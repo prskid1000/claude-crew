@@ -4,7 +4,7 @@ Compare: commits in a not in b and b not in a (git --cherry-mark: a cherry-pick 
 fast-forward of the other), merged branches (source -> target counts). Env: repos[].deploys rows of the target: the deploy branch's pushes from its CI runs
 (merge, fast-forward of its source, push, force-push; no runs: git dates) and every commit they brought, deploys done outside the kit included.
 Each commit -> its MR (the message's ref, else mr.list merge / squash / head sha on any git host, else the merge that brought it) -> its tasks (track record,
-else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploys.mark_in_test imports reached_mrs (intest -Env).
+else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploy_intest.mark_in_test imports reached_mrs (intest -Env).
 Outputs: counts + a people table; sidecar <runtime>/deploys/compare-<slug>.json (-Json: that JSON on stdout). Read-only on repos, host and tracker.
 Exit codes: 0 ok · 1 a checkout, ref or git call failed · 2 usage.
 Sections: L20-89 dates and git · L92-167 links · L170-269 compare and env · L272-385 report and verb"""
