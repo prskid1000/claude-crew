@@ -697,14 +697,10 @@ def run_chunks(areas, o, out, runner=None):
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
     first, smoked, red, smoke_red, tree = 0, False, [], [], work_tree()[0]
     for i, chunk in enumerate(chunks, 1):
-        if i > 1 and work_tree()[0] != tree:   # a red chunk hides its TREE-MOVED (exit 1); the pick's smokes ran on the first tree only
-            out(f'stopped: the working files changed since chunk 1; not run: {",".join(a for c in chunks[i - 1:] for a in c)}')
-            first = first or 5
-            break
         out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
         seen = []
         smoke = '' if smoked else ','.join(areas)   # the pick's real smokes once (each chunk ran them: 54-69 s kit copies twice)
-        code = runner(['--area', ','.join(chunk), '--smoke', smoke, *(['--smoke-red', ','.join(smoke_red)] if smoke_red else []), *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
+        code = runner(['--area', ','.join(chunk), '--smoke', smoke, *(['--tree', tree] if tree else []), *(['--smoke-red', ','.join(smoke_red)] if smoke_red else []), *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
         smoked = smoked or not any(re.match(r'0 failure\(s\) in 0 area\(s\), \d+ reused', x) for x in seen)   # a chunk all reused meanwhile ran none: the next one does
         first = first or code
         red += [x for x in seen if re.match(r'  \[[\w-]+\] |TEST-(MYSQLD|ROOT) |== .*(no test result|real smoke .* failed)', x)]
@@ -749,6 +745,7 @@ def _run(argv, out):
     ap.add_argument('--agent', default='')   # whose wake row the run's end writes (__main__)
     ap.add_argument('--no-reuse', action='store_true')   # a flake proof: every area runs, no green receipt reused (the gate's rule unchanged)
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick; the areas whose real smokes it runs ('': none)
+    ap.add_argument('--tree', default='', help=argparse.SUPPRESS)   # run_chunks: the tree the pick started on (its real smokes ran there only)
     ap.add_argument('--smoke-red', default='', help=argparse.SUPPRESS)   # run_chunks: the areas an earlier chunk's red smoke fails
     try:
         o = ap.parse_args(argv)
@@ -817,6 +814,9 @@ def _run(argv, out):
         return 0
     started = time.time()
     tree, clean = work_tree()
+    if o.tree and tree != o.tree:
+        out('TREE-MOVED the working files changed since the pick started: this chunk did not run; rerun once the edits stop')
+        return 5
     branch, sha = head_line()
     hint = tested_hint(sha, branch, areas, clean)
     if hint:

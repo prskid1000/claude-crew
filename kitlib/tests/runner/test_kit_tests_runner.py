@@ -120,6 +120,7 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
     calls, o = [], types.SimpleNamespace(slow=False, detail=True, no_reuse=True)
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 0) == 0
     f = ['--detail', '--no-reuse']
+    f = ['--tree', 't', *f]
     assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', *f], ['--area', 'c,d', '--smoke', '', *f], ['--area', 'e', '--smoke', '', *f]]   # the pick's real smokes once
     for name, fake in (('area_files', lambda: {'a': ['f']}), ('root_line', lambda: ''), ('work_tree', lambda: ('t', True)), ('head_line', lambda: ('main', 's')),
                        ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: list(areas)),
@@ -148,10 +149,8 @@ def test_pick_over_cap_runs_in_area_chunks(kt, monkeypatch):
     for stop in (3, 5):   # queued out or files changed: the later chunks cannot count
         calls.clear()
         assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out, stop=stop: calls.append(argv) or stop) == stop and len(calls) == 1
-    for code, want in ((1, 1), (0, 5)):   # files changed during or after chunk 1: its smokes do not count for the new tree
-        calls.clear()
-        monkeypatch.setattr(kt, 'work_tree', lambda: (f't{len(calls)}', True))
-        assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out, code=code: calls.append(argv) or code) == want and len(calls) == 1
+    said.clear()
+    assert kt.run(['--area', 'a', '--smoke', '', '--tree', 'old'], out=said.append) == 5 and said[-1].startswith('TREE-MOVED')   # files changed since chunk 1: its smokes do not count for the new tree
 
 
 def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):
@@ -344,11 +343,14 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
     saves().change(add={'sa': row})
     bad.clear()
     assert kt.run([], out=seen.append) == 0 and ran[-1] == ['sb', 'sm'] and receipt() == {'sa': 'pass', 'sb': 'pass'} and saves().read() == {}
+    owed, start = [], kt.Saves.start
+    monkeypatch.setattr(kt.Saves, 'start', lambda self, done, need, open_, cov=None: (owed.append(list(open_)), start(self, done, need, open_, cov))[1])
     for add in ({'sa': row}, {}):   # a later chunk after a red smoke (--smoke-red): saved or run green, the receipt keeps it red
         saves().change(add=add)
         n = len(ran)
         kt.run(['--area', 'sa', '--smoke', '', '--smoke-red', 'sa'], out=seen.append)
         assert receipt() == {'sa': 'fail'} and saves().read() == {} and len(ran) == n + (not add), (add, seen)
+    assert 'sa' in owed[-1]   # cut here, the saved area still owes the red smoke
     for cov, names, build in ((None, ['sa', 'sb'], []), (str(tmp_path / 'gone'), ['sa', 'sb'], []), ('', ['sb'], []), (str(tmp_path), ['sb'], [str(tmp_path)])):
         saves().change(add={'sa': {**row, 'smoke': False, 'cov': cov}})
         built.clear()

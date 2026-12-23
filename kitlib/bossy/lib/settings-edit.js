@@ -1,5 +1,5 @@
 // settings-edit.js: the dashboard Settings edit page JS (settings_edit.edit_js strips these comment lines).
-// Sections: L3-74 page
+// Sections: L3-76 page
 // ---- page: the Settings edit core (kcSetCore) and its controls
 function kcSetCore(env){var w=env.win,X=env.data,te=new TextEncoder();
 function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
@@ -55,7 +55,9 @@ async function send(tr,edits){var x=tr.nextElementSibling,er=x.querySelector('.s
 function act(tr,a){var r=R[tr.dataset.k],x=tr.nextElementSibling,c=x&&x.querySelector('.sc'),ly=x&&x.querySelector('[data-sa=level]');
  if(a==='cancel'){close(tr);tr.querySelector('td.tv').focus();return}
  if(a==='reset')return send(tr,[{key:r.k,reset:true,level:r.ly}]);
- if(a==='save'){var v,e='';try{v=read(r,c);e=check(r,v)}catch(z){e='not valid JSON: '+z.message}if(e){x.querySelector('.serr').textContent=e;return}return send(tr,[{key:r.k,value:v,level:ly.value}])}}
+ if(a==='save'){var v,e='';try{v=read(r,c);e=check(r,v)}catch(z){e='not valid JSON: '+z.message}if(e){x.querySelector('.serr').textContent=e;return}
+  if(v==='auto'&&cur(r)==='auto'){close(tr);return}
+  return send(tr,[{key:r.k,value:v,level:ly.value}])}}
 d.querySelectorAll('.tkt tr[data-k]').forEach(mark);
 d.addEventListener('click',function(e){if(e.target.closest('.tks'))d.querySelectorAll('tr.ed').forEach(close)},true);
 d.addEventListener('click',function(e){var t=e.target,b=t.closest('[data-sa]'),tr;
