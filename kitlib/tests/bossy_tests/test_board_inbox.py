@@ -1,4 +1,5 @@
-"""board inbox -All (bossy/lib/board.py): read messages are listed again; a plain inbox shows unread ones once (main 2026-12-05); join warns on a kitty area overlap; a crash mark spares a resumed agent.
+"""board inbox -All (bossy/lib/board.py): read messages are listed again; a plain inbox shows unread ones once (main 2026-12-05); join warns on a kitty area overlap; a crash mark spares a resumed agent;
+the PostToolUse hook (bossy/ctx_hook.py) answers a content Grep grouped.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area board-inbox. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
@@ -272,3 +273,17 @@ def test_join_area_overlap_watch(kit_env):
     peers = [dict(a, items='T1,T2,T3', status='working', beat='2026-12-22T10:00:00Z', budget=400000) for a in live[:1]] + [{'agent': 'kitty-c', 'run': 'r1', 'status': 'check X (1/3)'}]
     rows = usage.show_board_rows(peers, brief=True)
     assert len(rows) == 2 and rows[1].endswith(': kitty-a T1,T2 +1 · kitty-c check X (1/3) (rows: board show -Run r1)') and 'beat' not in rows[1], rows
+
+
+def test_grep_answer_grouped_and_whole(tmp_path):   # ctx_hook.grep_out: each path once, function ranges, every line kept in its order
+    from bossy import ctx_hook
+    (tmp_path / 'one.py').write_text('X = 1\n@deco\ndef run():\n    a = X\n    return a\n')
+    (tmp_path / 'two-3-b.md').write_text('X\n')
+    one, two = str(tmp_path / 'one.py'), str(tmp_path / 'two-3-b.md')
+    text = '\n'.join([f'{one}:1:X = 1', f'{one}-2-@deco', '--', f'{one}:4:    a = X', f'{one}:5:    return 7:b', f'{two}:1:X'])
+    j = {'tool_name': 'Grep', 'tool_input': {}, 'cwd': str(tmp_path), 'tool_response': {'mode': 'content', 'content': text, 'numLines': 6}}
+    got = ctx_hook.grep_out(j)
+    assert got['numLines'] == 6 and got['content'].split('\n') == [
+        f"under {one[:-len('one.py')]}", 'one.py', '1:X = 1', '2-@deco', '--', '@run 2..5', '4:    a = X', '5:    return 7:b', 'two-3-b.md', '1:X']
+    for over in ({'tool_name': 'Bash'}, {'tool_input': {'-n': False}}, {'tool_response': dict(j['tool_response'], content='1:X = 1')}, {'tool_response': 'an error'}):
+        assert ctx_hook.grep_out({**j, **over}) is None

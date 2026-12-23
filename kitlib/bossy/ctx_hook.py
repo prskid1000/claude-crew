@@ -3,11 +3,11 @@ coordinator (owner 2026-11-23; port of ctx_hook.py). At budget.reviewAt x budget
 one CONTEXT-CHECK line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.py board check
 -Decision). Matches `_kit.usage` context check format. Also drives the event queue: a joined agent's unread board msgs
 (inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line), notes saved since the agent started (notes.inject_live)
-and notes whose task word came up (notes.inject_cue).
+and notes whose task word came up (notes.inject_cue). A content Grep comes back grouped (grep_out): each path once, no line dropped.
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
-Sections: L21-68 context · L71-163 events · L166-272 main
+Sections: L21-68 context · L71-163 events · L166-217 search · L220-335 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -163,7 +163,61 @@ def inbox_lines(row, board):
             pass
 
 
-# ---- main: inbox lines, the KIT PAUSE line, then the context check
+# ---- search: a content Grep's answer with each path once and the line range of the functions hit
+def spans(file):
+    """(first line, last line, name) of a Python file's functions, classes and methods, outer first; [] when it does not parse."""
+    import ast
+    try:
+        with open(file, 'rb') as h:
+            tree = ast.parse(h.read())
+    except (OSError, ValueError, SyntaxError, RecursionError, MemoryError):
+        return []
+    defs = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    out = []
+    for n in tree.body:
+        for x, name in ([(n, n.name)] if isinstance(n, defs) else []) + [(m, f'{n.name}.{m.name}') for m in (n.body if isinstance(n, ast.ClassDef) else []) if isinstance(m, defs)]:
+            out.append((min([x.lineno] + [d.lineno for d in x.decorator_list]), x.end_lineno, name))
+    return out
+
+
+def grep_out(j):
+    """The replacement tool_response of a content Grep, or None (nothing to gain, or a form this does not know). The tool repeats the whole path on
+    every line: a third of its text (kitty-read-cut, 2026-12-23). Every matched and context line stays, in its order, with its number."""
+    ti, r = j.get('tool_input') or {}, j.get('tool_response')
+    if j.get('tool_name') != 'Grep' or not isinstance(r, dict) or r.get('mode') != 'content' or not isinstance(r.get('content'), str) or ti.get('-n') is False:
+        return None
+    text, cwd = r['content'], str(j.get('cwd') or os.getcwd())
+    real = {p: osp.join(cwd, p) for p in dict.fromkeys(re.findall(r'(?m)^((?:[A-Za-z]:)?[^:\n]+):\d+:', text))}
+    real = {p: f for p, f in real.items() if osp.isfile(f)}
+    if not real:
+        return None
+    line = re.compile(f"({'|'.join(re.escape(p) for p in sorted(real, key=len, reverse=True))})[:-](\\d+)([:-])")
+    root = re.match(r'(.*[\\/])?', osp.commonprefix(list(real))).group(0) if len(real) > 1 else ''
+    out, cur, fn, left, defs = [f'under {root}'] if root else [], None, None, 1_000_000, {}   # left: bytes of source still parsed for ranges, ~0.5 s in all
+    for ln in text.split('\n'):
+        m = line.match(ln)
+        if not m:   # `--` between two hits, or an unknown form: as it came
+            out.append(ln)
+            cur = cur if ln == '--' else None
+            continue
+        p, n = m.group(1), int(m.group(2))
+        if p != cur:
+            cur, fn = p, None
+            out.append(p[len(root):])
+            if p not in defs:
+                size = osp.getsize(real[p]) if p.endswith('.py') else left + 1
+                defs[p] = spans(real[p]) if size <= left else []
+                left -= size if size <= left else 0
+        hit = next((d for d in reversed(defs[p]) if d[0] <= n <= d[1]), None) if m.group(3) == ':' else fn
+        if hit and hit != fn:
+            out.append(f'@{hit[2]} {hit[0]}..{hit[1]}')
+        fn = hit
+        out.append(ln[m.end(1) + 1:])
+    new = '\n'.join(out)
+    return dict(r, content=new) if len(new) < len(text) else None
+
+
+# ---- main: the grouped Grep, inbox lines, the KIT PAUSE line, then the context check
 def _cfg_at(o, path):
     for k in path.split('.'):
         o = o.get(k) if isinstance(o, dict) else None
@@ -258,13 +312,22 @@ def ask_line(tf, ctx, first, every, cache):
 
 def main():
     """Hook entrypoint inspecting context/cache thresholds and delivering pending board inbox lines."""
-    out = []
+    out, ans, j = [], {}, {}
     try:
-        check(json.loads(sys.stdin.buffer.read().decode('utf-8')), out)
+        j = json.loads(sys.stdin.buffer.read().decode('utf-8'))
+        check(j, out)
     except Exception:
         pass
     if out:
-        sys.stdout.write(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': '\n'.join(out)}}, ensure_ascii=False, separators=(',', ':')))
+        ans['additionalContext'] = '\n'.join(out)
+    try:
+        new = grep_out(j)
+        if new:
+            ans['updatedToolOutput'] = new
+    except Exception:
+        pass
+    if ans:
+        sys.stdout.buffer.write(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', **ans}}, ensure_ascii=False, separators=(',', ':')).encode('utf-8', 'replace'))
     return 0
 
 
