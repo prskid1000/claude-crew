@@ -1,6 +1,6 @@
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
-// Sections: L1-118 shared
+// Sections: L1-119 shared
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
 // launch record: bossy.py launch -Self checks the args file by FNV-1a (-Fnv) or by value (-Canon: same values, other bytes)
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
@@ -49,7 +49,8 @@ const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|wa
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
 // run setup (kitPaths() first): args, kit paths, launch record, CONFIG, budget, decide waits
-const argsOf = (hint) => { if (typeof args !== 'string') return args || {}; try { return JSON.parse(args) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): ${hint}`) } }
+// a plain-text args (a skill's "Invoke:" line passes one) = the owner's words: { mandate: [text] }
+const argsOf = (hint) => { if (typeof args !== 'string') return args || {}; const s = args.trim(); if (!/^[{[]/.test(s)) return s ? { mandate: [s] } : {}; try { return JSON.parse(s) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): ${hint}`) } }
 // = kit.example.json _paths (lint RUNTIME-MAP)
 const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/", "retros": "logs/retros/", "qa-runs": "work/qa-runs/"}, "durable": {}}
 const ABS = /^([A-Za-z]:|[\\/])/, trim = (p) => p.replace(/[\\/]+$/, '')

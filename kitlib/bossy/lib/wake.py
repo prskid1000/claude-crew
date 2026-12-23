@@ -4,10 +4,10 @@ Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 10]  
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs; H2 a
-subagent whose last message says it waits while none of its background tasks runs. No background_tasks in the input: allowed.
+subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L19-96 wait · L99-137 stop-wait"""
+Sections: L19-96 wait · L99-141 stop-wait"""
 import glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -101,9 +101,11 @@ H1 = ('agents are live and no `bossy.py wake wait` runs: start it as one backgro
       'then end your turn (skills/crew/SKILL.md "Waits", Coordinator)')
 H2 = ('your wait has no waker: none of your background commands runs. Start the wait as one background command whose exit wakes you '
       '(a kit wait verb or the command itself), or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
+H3 = ("your spawned agent still runs and its end wakes no ended turn: arm one background wait whose exit wakes you (run_in_background: "
+      "timeout 3300 bash -c 'until <its output file holds its final report>; do sleep 20; done'), then end your turn (skills/crew/SKILL.md \"Waits\")")
 
 
-WAIT_SAID = re.compile(r"(?i)\b(i.ll wait|i am waiting|waiting (for|on) (its|the|my|a)\b|until it (finishes|exits|lands)|(exit|notice) wakes? me|wakes? me)\b")
+WAIT_SAID = re.compile(r"(?i)\b(i.ll wait|i am waiting|waiting (for|on) \w+|until it (finishes|exits|lands)|(exit|notice) wakes? me|wakes? me)\b")
 
 
 def stop_verdict(j, event, live=None, holder=None):
@@ -114,6 +116,8 @@ def stop_verdict(j, event, live=None, holder=None):
     run = [t for t in bt if isinstance(t, dict) and str(t.get('status') or 'running').lower() in ('running', 'pending')]
     if event == 'subagent':   # a final report (JSON) or a step runner never waits; only the message's end says what comes next
         m = str(j.get('last_assistant_message') or '').strip()
+        if run and j.get('agent_type') != 'steppy' and all('agent' in str(t.get('type') or '').lower() for t in run):
+            return H3   # only spawned agents (revy) run: no shell to wake it
         return H2 if not run and not m.startswith(('{', '[')) and j.get('agent_type') != 'steppy' and WAIT_SAID.search(m[-300:]) else ''
     if j.get('agent_type') or os.environ.get('CLAUDE_CODE_ENTRYPOINT', 'cli').startswith('sdk') or any('wake wait' in str(t.get('command') or '') for t in run):
         return ''   # a subagent, a -p / SDK run (local model steps) or an armed wait

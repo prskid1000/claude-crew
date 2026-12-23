@@ -80,7 +80,7 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
 
 
 def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
-    from bossy.lib.wake import stop_verdict, H1, H2
+    from bossy.lib.wake import stop_verdict, H1, H2, H3
     shell = {'type': 'shell', 'status': 'running', 'command': 'python bossy.py wake wait -MaxMinutes 55'}
     live = [{'agent': 'devy-1'}]
     assert stop_verdict({'background_tasks': []}, 'stop', live=live, holder='') == H1
@@ -94,6 +94,11 @@ def test_stop_hooks_block_a_wait_with_no_waker():   # bossy.py stop-wait: H1 (St
     assert stop_verdict({**said, 'background_tasks': []}, 'subagent') == H2
     assert stop_verdict({**said, 'background_tasks': [dict(shell, command='crafty.py pipes')]}, 'subagent') == ''
     assert stop_verdict({**said, 'background_tasks': [dict(shell, status='completed')], 'stop_hook_active': True}, 'subagent') == ''
+    revy = {'type': 'local_agent', 'status': 'running', 'description': 'revy kit review'}   # a live spawned revy wakes no ended turn
+    assert stop_verdict({'last_assistant_message': 'Committed; waiting for revy.', 'background_tasks': [revy]}, 'subagent') == H3
+    assert stop_verdict({'last_assistant_message': '{"verdict": "ok"}', 'background_tasks': [revy]}, 'subagent') == H3
+    assert stop_verdict({'last_assistant_message': 'Waiting for revy.', 'background_tasks': [revy, shell]}, 'subagent') == ''   # an armed wait
+    assert stop_verdict({'last_assistant_message': 'waiting for revy', 'background_tasks': []}, 'subagent') == H2
     for done in ('Done: 3 files fixed.', '{"verdict": "changes", "summary": "a Monitor finding; the land train is waiting"}',
                  'Reviewed: the Monitor rule and the waiting agents are fine.'):   # final reports: never a wait
         assert stop_verdict({'last_assistant_message': done, 'background_tasks': []}, 'subagent') == ''

@@ -11,7 +11,7 @@ export const meta = {
  ],
 }
 
-// Sections: L15-131 shared · L132-142 args · L143-172 ingest · L174-184 route · L186-239 judge · L241-275 land · L277-290 close
+// Sections: L15-132 shared · L133-143 args · L144-173 ingest · L175-185 route · L187-240 judge · L242-276 land · L278-291 close
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -62,7 +62,8 @@ const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|wa
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
 // run setup (kitPaths() first): args, kit paths, launch record, CONFIG, budget, decide waits
-const argsOf = (hint) => { if (typeof args !== 'string') return args || {}; try { return JSON.parse(args) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): ${hint}`) } }
+// a plain-text args (a skill's "Invoke:" line passes one) = the owner's words: { mandate: [text] }
+const argsOf = (hint) => { if (typeof args !== 'string') return args || {}; const s = args.trim(); if (!/^[{[]/.test(s)) return s ? { mandate: [s] } : {}; try { return JSON.parse(s) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): ${hint}`) } }
 // = kit.example.json _paths (lint RUNTIME-MAP)
 const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/", "retros": "logs/retros/", "qa-runs": "work/qa-runs/"}, "durable": {}}
 const ABS = /^([A-Za-z]:|[\\/])/, trim = (p) => p.replace(/[\\/]+$/, '')
