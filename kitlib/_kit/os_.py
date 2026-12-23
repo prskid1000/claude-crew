@@ -183,7 +183,7 @@ def _ps_elapsed(e):
 
 def sys_procs(name='', no_command_line=False):
     """Get-SysProcs: [{Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu}]; name = a regex on Name
-    (case-insensitive, like -match). no_command_line: faster, no CommandLine / Created. Under a sweep memo one full scan serves all."""
+    (case-insensitive, like -match). no_command_line: faster, no CommandLine (Created: Windows only). Under a sweep memo one full scan serves all."""
     pm = PROC_MEMO
     flt = (lambda rows: [r for r in rows if re.search(name, str(r['Name'] or ''), re.I)]) if name else list
     if pm is not None and pm.get('all') is not None:
@@ -200,7 +200,7 @@ def sys_procs(name='', no_command_line=False):
             getattr(psutil.process_iter, 'cache_clear', lambda: None)()
         at = time.time()
         ppids = psutil._ppid_map() if IS_WINDOWS and hasattr(psutil, '_ppid_map') else None   # there psutil's ppid builds this whole map per process (400 processes: 4 s)
-        attrs = ['pid', 'name', 'memory_info'] + (['ppid'] if ppids is None else []) + ([] if no_command_line else ['cmdline', 'exe', 'create_time', 'cpu_times'])
+        attrs = ['pid', 'name', 'memory_info'] + (['ppid'] if ppids is None else ['create_time']) + ([] if no_command_line else ['cmdline', 'exe', 'create_time', 'cpu_times'])
         for p in psutil.process_iter(attrs, ad_value=None):
             i = p.info
             if ppids is not None:
