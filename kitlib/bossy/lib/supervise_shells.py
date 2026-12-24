@@ -291,7 +291,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         busy = any(str(t) in gated for t in tree) or any(kc[k] - (float(base[k]) if base and k in base else 0) >= 1 for k in kc)
         s.update(cpu=cpu, kids=kc, age=round(age, 1))
         if not s.get('bg') and age < 10:
-            continue   # a foreground tool call ends within the Bash tool's 10 min cap
+            continue   # a foreground call, or one moved to the background: listed from 10 min on
         ot = out_of(s.get('out'))
         out_moved = bool(ot) and (ot['bytes'] != int(s.get('outBytes') or 0) or ot['ticks'] != int(s.get('outTicks') or 0))
         if ot:

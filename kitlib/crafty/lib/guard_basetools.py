@@ -115,7 +115,7 @@ _LONG_RX = (rf'(?i)(?P<kit>{_KIT_LONG})|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&
             r'|\bmvnw?(?:\.cmd)?\s+(?:[^;&|\n]*\s)?(?:package|install|verify|test)\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?build\b|\bng\s+build\b')
 
 
-FG_WAIT_SEC = 600   # the longest timeout a Bash call may ask for; Claude Code 2.1.358 itself moves a subagent's command to the background after 180 s
+FG_WAIT_SEC = 600   # the timeout a kit wait asks for; Claude Code (seen from 2.1.352) moves a subagent's command to the background after 180 s at the latest
 
 
 def _wait_verb(cmd):

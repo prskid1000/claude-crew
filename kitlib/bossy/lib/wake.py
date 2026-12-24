@@ -9,7 +9,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L21-123 wait · L126-182 stop-wait"""
+Sections: L21-123 wait · L126-184 stop-wait"""
 import contextlib, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -131,7 +131,9 @@ H2 = ('your wait has no waker: none of your background commands runs. Run the ki
 H3 = ('your spawned agent still runs and its end notice reaches only a turn a background command keeps live: start '
       '`bossy.py wake wait -Agent <you> -MaxMinutes 55` (run_in_background), end your turn, stop it (TaskStop) on the notice; '
       'your report needs nothing from the agent: TaskStop it by the id your Agent call returned, never another task (skills/crew/SKILL.md "Waits")')
-OWN_ID = re.compile(r'"(?:backgroundTaskId|taskId|agentId)"\s*:\s*"([\w-]+)"')   # toolUseResult's own keys (shell, Monitor, Agent): the task id background_tasks shows; a quoted one is escaped
+# toolUseResult's own keys (shell, Monitor, Agent), or a shell result's first words (a workflow agent's transcript has no toolUseResult): the task id
+# background_tasks shows; a quoted one is escaped
+OWN_ID = re.compile(r'(?:"(?:backgroundTaskId|taskId|agentId)"\s*:\s*"|"content"\s*:\s*"Command [^"\\]{0,90}?\bID: )([\w-]+)')
 
 
 def _own_ids(path):

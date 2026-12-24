@@ -168,7 +168,11 @@ def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait
     mine = {'agent_id': 'a1', 'agent_type': 'kitty', 'agent_transcript_path': str(tr), **said}
     assert stop_verdict({**mine, 'background_tasks': [shell, me, revy, dict(revy, id='a9', agent_type='devy')]}, 'subagent') == H3
     assert stop_verdict({**mine, 'background_tasks': [shell, me]}, 'subagent') == H2
+    res = lambda s: {'message': {'content': [{'type': 'tool_result', 'content': s}]}}   # a workflow agent's line: no toolUseResult
     for line, own in (({'toolUseResult': {'backgroundTaskId': 'b0', 'timedOutAfterMs': 180000}}, True), ({'toolUseResult': {'taskId': 'b1'}}, True),   # a shell started or moved there, a Monitor
+                      (res('Command running in background with ID: b3. Output'), True),
+                      (res('Command did not complete within its 180s timeout and was moved to the background (ID: b4). Output'), True),
+                      (res('{"content":"Command running in background with ID: b5. Output"}'), False),
                       ({'text': 'moved to the background (ID: b2) {"backgroundTaskId": "b2"}'}, False)):   # quoted: another agent's
         with open(tr, 'a', encoding='utf-8') as fh:
             fh.write(json.dumps(line) + '\n')
