@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L19-74 verbs · L77-213 parse · L216-327 run · L330-357 dispatch"""
+Sections: L19-74 verbs · L77-230 parse · L233-346 run · L349-376 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -144,6 +144,23 @@ def call_args(tokens):
     return cut(str(log.mask(' '.join(out))), 500)
 
 
+def safe_tokens(fn, tokens):
+    """The tokens for a log: what follows an option named in fn.__kit_secret__ is [redacted], up to the next option fn knows."""
+    secret, out, hide = getattr(fn, '__kit_secret__', ()), [], False
+    if not secret:
+        return tokens
+    known = [_norm(n) for n in _sig(fn).parameters]
+    for x in map(str, tokens):
+        m = re.match(r'(?s)(--?([A-Za-z][\w-]*))(?:[:=](.*))?$', x)
+        name = _norm(m.group(2)) if m else ''
+        if name and any(k.startswith(name) for k in known):
+            hide = any(k.startswith(name) for k in secret)
+            out.append(f'{m.group(1)}:[redacted]' if hide and m.group(3) else x)
+        else:
+            out.append('[redacted]' if hide else x)
+    return out
+
+
 def parse(fn, tokens, verb):
     """Bind CLI tokens to (positional, named) per fn's signature, raising usage Stop on errors."""
     sig = _sig(fn)
@@ -274,6 +291,8 @@ def run_verb(script, verb, fn, tokens, usage=''):
         if use:
             msg += f' Usage: {use.group(0).strip()}'
         msg += getattr(fn, '__kit_stop_note__', lambda t: '')(tokens)   # a verb's own ending (pokey api: nothing saved)
+        if any(str(x).split(':')[0] in msg for x, s in zip(tokens, safe_tokens(fn, tokens)) if s != x and s == '[redacted]'):   # the message quotes a secret value
+            msg = f"{verb}: a value that starts with - is read as an option: give it as -{flag(fn.__kit_secret__[0])}:'<value>'"
         if logon:
             log.CALL['who'] = log.who()
             log.write_log('calls', 'end', {'pid': os.getpid(), 'rc': 2, 'ms': int((time.time() - t0) * 1000), 'error': msg})
@@ -282,7 +301,7 @@ def run_verb(script, verb, fn, tokens, usage=''):
     log.CALL['who'] = log.who(named) if logon else None   # quiet verbs (hooks): who() only when a line is written
     clock = None
     if logon:
-        log.write_log('calls', 'start', {'pid': os.getpid(), 'args': call_args(tokens[int(sub):])})
+        log.write_log('calls', 'start', {'pid': os.getpid(), 'args': call_args(safe_tokens(fn, tokens)[int(sub):])})
         with contextlib.suppress(Exception):   # the task clock never fails a verb
             clock = clock_phase(script, log.CALL['verb'], named)
         if clock:
