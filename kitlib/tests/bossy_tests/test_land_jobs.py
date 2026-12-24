@@ -118,7 +118,14 @@ class World:
             json.dump({'role': 'revy', 'agent': agent, 'run': 'r1', 'kind': 'kit', 'sha': sha, 'verdict': 'pass', 'findings': [], 'at': paths.kit_stamp(), **k}, fh)
         with open(osp.join(d, 'resume-r1.json'), 'w', encoding='utf-8') as fh:
             json.dump({'agent': agent, 'run': 'r1', 'steps': [{'step': 'review', 'evidence': ck or sha}]}, fh)
+        self.board_row(agent, type='revy', status='left')
         return f
+
+    def board_row(self, agent, **k):
+        from _kit import paths
+        os.makedirs(paths.kit_path('board'), exist_ok=True)
+        with open(osp.join(paths.kit_path('board'), f'{agent}-s.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': agent, 'session': f'{agent}-s', **k}, fh)
 
     def finish(self, **k):
         return self.lj.finish(**{**dict(agent='kitty-1', session='', dir_=self.wt, sha=self.sha, review=self.review() if 'review' not in k else '', rows=['l.md:T1'], after=[]), **k})
@@ -326,6 +333,114 @@ def test_the_ring_names_a_kept_branch_only_when_it_is_there(w, monkeypatch, gone
     assert ('branch kept' in w.rings()[0]['text']) is not gone
 
 
+@pytest.mark.real
+def test_an_older_version_on_main_is_not_this_sha(w):
+    """Same subject and files, other content: the finish takes the old one off the train, and the old one on main proves nothing for the new sha."""
+    w.write(w.main, 'other.txt', 'main moved')
+    w.g('push', '-q', 'origin', 'main')
+    w.finish()
+    w.until('landing')
+    old = w.sha
+    with open(osp.join(w.wt, 'a.txt'), 'w', encoding='utf-8') as fh:
+        fh.write('a FIXED\n')
+    git(w.wt, 'commit', '-qa', '--amend', '--no-edit')
+    w.sha = w.g('rev-parse', 'HEAD', d=w.wt)
+    live = dict(pid=os.getpid(), start=w.lj.proc.pid_start(os.getpid()), branches=[BR])
+    w.lt.train_state(lambda s: s.update(run=live))
+    assert w.finish() == 1 and w.lj.job_of(BR)['sha'] == old   # the running train carries the old one
+    w.lt.train_state(lambda s: s.pop('run'))
+    assert w.finish() == 0 and not w.lt.train_state()['boarded']
+    w.g('cherry-pick', old), w.g('push', '-q', 'origin', 'main')   # a train that had read its list before
+    w.until('landing')
+    assert w.lt.on_main(dict(head=w.sha), w.main) and not w.lt.drop_landed()
+    w.lt.train_state(lambda s: s.update(boarded=[]))
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    j = w.lj.job_of(BR)
+    assert (j['landed'], w.rows['T1'], osp.isdir(w.wt), w.rings()) == ('', '- [ ]', True, [])
+
+
+def test_a_landed_job_that_still_cleans_up_is_not_replaced(w, capsys):
+    w.finish()
+    w.until('rows')
+    w.write(w.wt, 'b.txt', 'b')
+    w.sha = w.g('rev-parse', 'HEAD', d=w.wt)
+    assert w.finish() == 1 and 'still cleans up' in capsys.readouterr().out
+
+
+def test_a_bounce_is_told_once_and_a_gone_branch_ends_the_wait(w, monkeypatch):
+    got = []
+    monkeypatch.setattr(w.lj.wake, 'post', lambda *a, **k: got.append(a))
+    w.lj.record_wait(BR, 'kitty-w')
+    w.lt.train_record('t', w.lt.util.now(), dict(branch=BR, head=w.sha, agent='kitty-1', session='', dir=w.wt), result='BOUNCED', why='red')
+    for _ in range(3):
+        w.lj.kick()
+    assert len(got) == 1 and len(w.rings('kitty-w')) == 1
+    os.remove(w.sr.inbox_file('kitty-w'))   # what is left of a row read more than a day ago
+    w.lj.kick()
+    assert not w.rings('kitty-w') and w.lj.waits()
+    w.g('worktree', 'remove', '--force', w.wt), w.g('branch', '-D', BR)
+    w.lj.kick()
+    assert w.rings('kitty-w')[0]['text'].startswith(f'GONE {BR}') and not w.lj.waits()
+    assert w.lj.record_wait('kit/typo', 'kitty-w') == 1 and not w.lj.waits()
+
+
+def test_what_is_left_after_a_held_landing_rings_too(w):
+    w.finish()
+    w.until('worktree')
+    w.write(w.wt, 'late.txt', 'late')
+    w.crash = 'the crash ask c1'
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    os.remove(w.sr.inbox_file('coordinator'))   # read, and a day passed
+    w.crash = ''
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    assert w.go()['left'] and [('LEFT: worktree' in r['text']) for r in w.rings()] == [True]
+
+
+def test_landed_and_held_at_the_ring_step_is_said_at_once(w):
+    w.finish()
+    w.until('ring')
+    w.crash = 'the crash ask c1'
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    assert len(w.rings()) == 1 and 'HELD' not in w.rings()[0]['text']
+    w.crash = ''
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    assert w.go()['status'] == 'done' and len(w.rings()) == 1
+
+
+def test_a_boarded_job_the_train_leaves_out_is_named_held(w):
+    w.finish()
+    w.until('landing')
+    w.crash = 'the crash ask c1 is not answered'
+    w.lj._put(w.lj.job_of(BR), since='2026-01-01T10:00:00Z')
+    assert [f['kind'] for f in w.lj.supervise_flags_jobs()] == ['JOB HELD'] and any('waits for the crash answer' in x for x in w.lt.train_lines())
+
+
+def test_the_reviewers_next_review_does_not_stop_the_job(w):
+    w.finish()
+    w.review(sha='4' * 40)
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    assert w.lj.job_of(BR)['step'] == 'board'
+
+
+def test_a_bounce_of_a_branch_boarded_by_hand_stops_the_job(w):
+    w.green, w.ride = True, ['red']
+    w.land_board('kitty-1', '', w.wt, BR, [], False, sha=w.sha)
+    w.finish()
+    assert w.go()['status'] == 'stopped' and w.did.count('board') == 0
+
+
+def test_a_rerun_after_a_kill_before_the_leave_leaves(w, monkeypatch):
+    keep = w.lj._leave
+    w.board_row('kitty-1', type='kitty', status='working')
+    monkeypatch.setattr(w.lj, '_leave', lambda *a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        w.finish(session='kitty-1-s')
+    monkeypatch.setattr(w.lj, '_leave', keep)
+    assert w.finish(session='kitty-1-s') == 0 and len(w.left) == 1
+    w.board_row('kitty-1', type='kitty', status='left')
+    assert w.finish(session='kitty-1-s') == 0 and len(w.left) == 1
+
+
 REFUSED = {
     'sha': dict(sha='1' * 40), 'short sha': dict(sha='abc'), 'row': dict(rows=['l.md:NONE']), 'row shape': dict(rows=['T1']), 'no review': dict(review='')}
 
@@ -346,6 +461,13 @@ def test_the_review_gate(w, ok, k):
         with open(f, 'w', encoding='utf-8') as fh:
             json.dump({**d, **k}, fh)
     assert (w.lj.review_problem(f, w.sha, 'kitty-1') == '') is ok
+
+
+def test_a_reviewer_the_board_does_not_know_does_not_count(w):
+    f = w.review()
+    from _kit import paths
+    os.remove(osp.join(paths.kit_path('board'), 'revy-1-s.json'))
+    assert 'no revy' in w.lj.review_problem(f, w.sha, 'kitty-1') and not w.lj.review_problem(f, w.sha, 'kitty-1', handover=False)
 
 
 def test_a_later_fail_of_another_reviewer_counts(w):
