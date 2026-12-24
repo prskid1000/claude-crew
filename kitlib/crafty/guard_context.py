@@ -516,7 +516,7 @@ def private_grep(j):
         if tier == 'store' or not gc.cache_dir():
             gc.deny(private_why(p, tier))
         return {k: v for k, v in dict(ti, path=masked_copy(p)).items() if k not in ('glob', 'type')}, f'kit guard: {p} holds secrets: its masked view was searched (rule private-file)'
-    if private_name(osp.join(p, 'x')):   # ~/.ssh and the like
+    if private_name(osp.join(p, 'x')) or private_name(osp.join(osp.realpath(p), 'x')):   # ~/.ssh and the like, a link to it
         gc.deny(private_why(p))
     import fnmatch
     rt, left, found, stores = osp.normcase(osp.join(gc.KIT, gc._paths()['runtimeDir'].strip('/\\'))), GREP_NODES, [], secret_paths()
