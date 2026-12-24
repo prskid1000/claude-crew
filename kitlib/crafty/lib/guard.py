@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-267 shell parse · L270-491 ps parse · L494-1015 guard state · L1018-1037 entry"""
+Sections: L31-214 helpers · L217-267 shell parse · L270-496 ps parse · L499-1020 guard state · L1023-1042 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -278,6 +278,11 @@ class _Bad(Exception):
     pass
 
 
+def _ps_blank(c):
+    """True: a blank to the PowerShell parser (ref-ok: the tool's commands); U+001C to U+001F are letters there."""
+    return c.isspace() and not '\x1c' <= c <= '\x1f'
+
+
 def _ps_parse(text, odd=None):
     """-> (commands, sets) | None; a command = [(kind, value, text, pos)]; sets = [(var lower, pos, rhs text)]. odd: a list, filled with the
     index of each blank between words that is no space, tab or CR."""
@@ -287,7 +292,7 @@ def _ps_parse(text, odd=None):
 
     def skip(i, ends):
         """The index after the blanks at i: all that read_word stops at, or the scan never moves on."""
-        while i < n and s[i].isspace() and s[i] not in ends:
+        while i < n and _ps_blank(s[i]) and s[i] not in ends:
             if odd is not None and s[i] not in ' \t\r':
                 odd.append(i)
             i += 1
@@ -346,7 +351,7 @@ def _ps_parse(text, odd=None):
                 vals.append(c)
                 i += 1
                 continue
-            if c.isspace() or c in ';|&)}<>' or (c == '(' and i > st and first not in '$[') or (c == '{' and i > st and first not in '$@') \
+            if _ps_blank(c) or c in ';|&)}<>' or (c == '(' and i > st and first not in '$[') or (c == '{' and i > st and first not in '$@') \
                     or (c == '=' and first == '$' and i > st):
                 break
             if c in '([{':
@@ -391,7 +396,7 @@ def _ps_parse(text, odd=None):
 
         while i < n:
             c = s[i]
-            if c != '\n' and c.isspace():
+            if c != '\n' and _ps_blank(c):
                 i = skip(i, '\n')
                 continue
             if c == '`' and s[i + 1:i + 2] in ('\n', '\r'):
@@ -437,7 +442,7 @@ def _ps_parse(text, odd=None):
                 start()
                 st, j = i, i + (1 if c in '({' else 2)
                 i = parse(j, '}' if c == '{' else ')')
-                while i < n and not s[i].isspace() and s[i] not in ';|&)}<>(':   # .Member / [i] after a paren
+                while i < n and not _ps_blank(s[i]) and s[i] not in ';|&)}<>(':   # .Member / [i] after a paren
                     i += 1
                 cur['el'].append(('expr', s[st:i], s[st:i], st))
                 continue
@@ -467,7 +472,7 @@ def _plain_blanks(text):
     """PowerShell tool text (ref-ok: the tool's commands) with a space for each odd blank between words: many rules know space and tab only."""
     odd, out = [], list(text)
     if re.search(r'[^\S \t\r\n]', text):
-        _ps_parse(text, odd)
+        _ps_parse(re.sub(_HS_RX, lambda m: "'" + 'x' * (len(m[0]) - 2) + "'", text), odd)   # a here-string is data, whatever quotes it holds
     for i in odd:
         out[i] = ' '
     return ''.join(out)
@@ -553,7 +558,7 @@ class _Guard(_FileRules, _CommandRules):
         self.ti = ti if isinstance(ti, dict) else {}
         self.tool = _s(hook.get('tool_name'))
         self.cmd = str(self.ti.get('command')) if self.ti.get('command') else ''
-        if not _ieq(self.tool, 'Bash'):
+        if _ieq(self.tool, 'PowerShell'):   # ref-ok: the Claude Code tool name; Bash and Monitor run bash, where these are letters
             self.cmd = _plain_blanks(self.cmd)
         self.cmd_in = self.cmd
         self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands

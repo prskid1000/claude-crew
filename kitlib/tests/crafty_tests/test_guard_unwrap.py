@@ -26,8 +26,8 @@ def judge(tool, cmd):
         x.run()
     except g._Done as d:
         o = json.loads(d.out)['hookSpecificOutput']
-        return o.get('permissionDecision', ''), o.get('permissionDecisionReason', '').replace(json.loads(sys.argv[2]), ' ')
-    return '', ''
+        return o.get('permissionDecision', ''), o.get('permissionDecisionReason', ''), (o.get('updatedInput') or {}).get('command', '')
+    return '', '', ''
 for tool, cmd in json.load(sys.stdin):
     print(json.dumps(judge(tool, cmd)), flush=True)
 """
@@ -141,13 +141,16 @@ def test_an_odd_blank_ends_a_word_like_a_space(tmp_path):   # it was never stepp
     texts = ('echo hi~x', 'git~stash', 'git stash~x', 'git push~--force origin main', 'start~a.md', 'echo a >~x.txt', 'echo a;~git~stash', '~git stash', 'if (1) {~git~stash~}', '$x~=~1;~git stash', 'git status~', 'X=~git push --force origin main')
     calls = [('PowerShell', t) for t in texts] + [('Bash', f'pwsh -c "{t}"') for t in texts if '$' not in t]   # ref-ok: the PowerShell tool's commands
 
-    def judge(blank):
-        p = subprocess.run([sys.executable, '-X', 'utf8', '-c', ODD_BLANKS, str(tmp_path), json.dumps(blank)], input=json.dumps([(t, c.replace('~', blank)) for t, c in calls]), capture_output=True, text=True,
-                           encoding='utf-8', timeout=120, env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
-        out = p.stdout.splitlines()
+    def judge(calls, blank):
+        p = subprocess.run([sys.executable, '-X', 'utf8', '-c', ODD_BLANKS, str(tmp_path)], input=json.dumps([(t, c.replace('~', blank)) for t, c in calls]), capture_output=True, text=True, encoding='utf-8', timeout=120,
+                           env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
+        out = [json.loads(x) for x in p.stdout.splitlines()]
         assert p.returncode == 0, (ascii(blank), calls[len(out)], p.stderr[-300:])
         return out
-    want = judge(' ')
-    assert sum('deny' in x for x in want) >= 10
+    want = judge(calls, ' ')
+    assert sum(x[0] == 'deny' for x in want) >= 10
     for blank in '\u00a0\v\f\u2028\u3000':
-        assert judge(blank) == want, ascii(blank)
+        assert [[x.replace(blank, ' ') for x in row] for row in judge(calls, blank)] == want, ascii(blank)
+    data, letters, comment = judge([('PowerShell', "$b = @'\nit's a~b\n'@\nkitbag.py note find x"), ('Monitor', 'echo a~b; kitbag.py note find x'), ('PowerShell', 'echo a\x1c# ; git stash')], '\u00a0')   # ref-ok: the PowerShell tool's commands
+    assert 'a\u00a0b' in data[2] and 'a\u00a0b' in letters[2]   # a here-string's text and a bash word go out as typed
+    assert comment[0] == 'deny'   # U+001C starts no comment: the stash runs
