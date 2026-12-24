@@ -341,7 +341,7 @@ def _prepare(job, job_file, job_base):
     if lfx:   # the coordinator acts at once (bossy E6)
         msg = f"LEFT-OUT {len(lfx)} task(s) of {osp.basename(d)}: " + ' · '.join(f"{x['id']} {x['reason']} -> {x['fix']}" for x in lfx)
         try:
-            kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Text', msg[:1900], timeout=120)   # param-ok: hang bound
+            kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Kind', 'blocked', '-Text', msg[:1900], timeout=120)   # param-ok: hang bound
         except Exception:
             pass
     line = run_line(d, run)

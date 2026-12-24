@@ -9,7 +9,7 @@ Readers: vidy, any agent given a video or screenshot link (pokey "Evidence"), an
   chunk) plus frames on demand; no agent watches a bug video whole.
 - `pokey.py evidence index <link>` fetches, indexes and prints the index. Chunks marked `keyframes (unread: run vidy)` go to
   `vidy`, which reads them and writes the screen text back.
-- **No vidy yet:** `board msg -Agent <you> -To coordinator -Text "VIDY <link>: <task, its testing doc, your question>"`, end
+- **No vidy yet:** `board msg -Agent <you> -To coordinator -Kind question -Text "VIDY <link>: <task, its testing doc, your question>"`, end
   your turn; vidy sends you its report. Inside a workflow, or with no coordinator: read them yourself (agents/vidy.md steps 3-4).
 - Later agents use its report or the index's `analysis doc:`, then (one point to check) `pokey.py evidence read-chunk <key>
   <start> <end> | -At <m:ss> -Window <s> | -AroundError [-Frames 3] [-Size 1280] [-Item <task>]` for one window's events,

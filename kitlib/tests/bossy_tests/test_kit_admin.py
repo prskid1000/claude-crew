@@ -303,10 +303,10 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     assert not ka.on_main(dict(ents[0], head='0' * 40), str(w)) and not ka.on_main(dict(ents[0], head=''), str(w))   # unknown head: kept
     assert ka.land_unboard() == 0 and [e['branch'] for e in ka.train_state()['boarded']] == ['kit/b'] and ka.train_state()['stopped']
     told = []
-    monkeypatch.setattr(ka, '_notify', lambda e, t: told.append((e.get('agent'), t)))
+    monkeypatch.setattr(ka, '_notify', lambda e, t, kind='note': told.append((e.get('agent'), t, kind)))
     assert ka.land_unboard('b', 'org term') == 0 and not ka.train_state()['boarded'] and 'stopped' not in ka.train_state()   # empty: the stop goes
     row = ka.train_state()['trains'][-1]['branches'][-1]   # never silent: a BOUNCED line with the why, the owner told
-    assert (row['branch'], row['result']) == ('kit/b', 'BOUNCED') and 'org term' in row['why'] and told[0][0] == 'b' and told[0][1].startswith('BOUNCED kit/b')
+    assert (row['branch'], row['result']) == ('kit/b', 'BOUNCED') and 'org term' in row['why'] and told[0][0] == 'b' and told[0][1].startswith('BOUNCED kit/b') and told[0][2] == 'red'
     g(w, 'checkout', '-q', '-B', 'redo', 'origin/main')
     (w / 'f.txt').write_text('b, redone\n')
     g(w, 'commit', '-qam', 'kit/b'), g(w, 'push', '-q', 'origin', 'redo:main'), g(w, 'fetch', '-q')
@@ -344,7 +344,7 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
     monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: NS(code=1, out='', err='', timed_out=False))
     assert ka.train_test(str(tmp_path), ['a', 'b']) == {'b'}
     caps, told = [], []   # a hung chunk: tree killed past kitTests.trainChunkMinutes + the queue wait, run once more, then a stop; the coordinator told
-    monkeypatch.setattr(ka, '_notify', lambda e, t: told.append((e.get('agent'), t)))
+    monkeypatch.setattr(ka, '_notify', lambda e, t, kind='note': told.append((e.get('agent'), t)))
     codes = iter([3, 3, -1, -1])   # queued twice, then two hangs: the queue tries never use up the hang rerun
     monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: caps.append(k['timeout']) or (lambda c: NS(code=c, out='', err='', timed_out=c == -1))(next(codes)))
     with pytest.raises(ka.TrainStop, match='hung past kitTests.trainChunkMinutes') as x:
@@ -474,7 +474,8 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     monkeypatch.setattr(ka, 'train_build', build), monkeypatch.setattr(ka, 'main_touched', lambda *a: set())
     monkeypatch.setattr(ka, 'train_areas', lambda wt: (['X', 'Y'], {'x.py': ['X'], 'y.py': ['Y']}))
     monkeypatch.setattr(ka, 'train_test', lambda wt, areas, smoke=(): {'X'} & set(areas) if 'kit/a' in cur else set())
-    monkeypatch.setattr(ka, '_notify', lambda e, t: sent.append(t.split(':')[0]))
+    kinds = {}   # what rings the coordinator
+    monkeypatch.setattr(ka, '_notify', lambda e, t, kind='note': (sent.append(t.split(':')[0]), kinds.update({t.split()[0]: kind})))
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=push['code'], out='', err='rejected'))
     synced = []
     monkeypatch.setattr(ka, 'sync_mirrors', lambda kit=None: synced.append(kit) or [])
@@ -489,6 +490,7 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     push['code'], sent[:] = 1, []
     ka.train_state(lambda s: s.update(boarded=[dict(ents[1])]))
     assert ka.run_train([dict(ents[1])]) is False and 'push refused' in ka.train_state()['stopped']['why'] and ka.train_state()['boarded']   # a gate refusal: stop, keep boarded
+    assert kinds == {'BOUNCED': 'red', 'LANDED': 'landed', 'TRAIN': 'blocked'}
     org = 'pre-push: BLOCKED - 3 problem(s):\n  ORG TERM    x.py: contains org term "acme"\n  ORG TERM    commit abcdef12 adds "acme": +x\n  LOCAL FILE  x.py is git-ignored'
     ln = [x.strip() for x in org.splitlines()]
     assert ka.gate_culprits(org, [dict(ents[0], files=['x.py']), dict(ents[1], files=['y.py'], commits=['abcdef12ff'])]) == \
@@ -543,7 +545,7 @@ def test_train_runs_the_smokes_of_its_changed_areas(kit_env, tmp_path, monkeypat
             fh.write(json.dumps({'branch': lt.TRAIN_BRANCH, 'areas': {**dict.fromkeys(named, 'pass'), **({'sa': 'fail'} if red else {})}}) + '\n')
         return NS(code=int(red), out='', err='', timed_out=False)
     for name, fake in (('_train_wt', lambda: str(tmp_path)), ('_git', lambda *a, **k: (0, [])), ('_git1', lambda *a, **k: ' '.join(cur)), ('train_build', build),
-                       ('train_areas', lambda wt: (['sa', 'sb'], {'sa.py': ['sa'], 'sb.py': ['sb']})), ('sync_mirrors', lambda kit=None: []), ('_notify', lambda e, t: sent.append(t.split(':')[0]))):
+                       ('train_areas', lambda wt: (['sa', 'sb'], {'sa.py': ['sa'], 'sb.py': ['sb']})), ('sync_mirrors', lambda kit=None: []), ('_notify', lambda e, t, kind='note': sent.append(t.split(':')[0]))):
         monkeypatch.setattr(lt, name, fake)
     monkeypatch.setattr(lt.proc, 'run_exe', exe)
     for left in (['sb'], []):   # sb still to run; every area reused

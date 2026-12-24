@@ -184,7 +184,10 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(learny.util, 'fparam', cap)
     monkeypatch.setattr(learny.os_, 'start_detached', done)
     monkeypatch.setattr(learny, '_ship_run', lambda *a: 1 / 0)
-    assert 'RED ship job crashed' in go('ship')[1]
+    msgs = []
+    monkeypatch.setattr(learny.proc, 'run_exe', lambda exe, a=(), **k: (msgs.append(list(a)) if 'msg' in a else None) or fake(exe, a, **k))
+    assert 'RED ship job crashed' in go('ship')[1] and [m[m.index('-Kind') + 1] for m in msgs] == ['red']   # its caller may be gone: this rings
+    monkeypatch.setattr(learny.proc, 'run_exe', fake)
     monkeypatch.setattr(learny, '_ship_run', job)
     f = learny.state_file('learny-5')
     assert learny.open_run('learny-6') is None   # written a moment ago: its agent may still be at work

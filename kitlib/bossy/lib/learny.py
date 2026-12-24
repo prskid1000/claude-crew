@@ -963,7 +963,7 @@ def learny_ship(run, worker=False):
         if nxt == 'none':
             _ship_marks(s, head)
         else:   # its caller may be gone
-            proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'board', 'msg', '-From', s['claim']['agent'], '-To', 'coordinator', '-Kind', 'report',
+            proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'board', 'msg', '-From', s['claim']['agent'], '-To', 'coordinator', '-Kind', 'red',
                                              '-Text', f"learny {run}: {s['place']['branch']} is not boarded: {_cut(why, 300)}. Its ship step repairs it; ended: the next /learny goes on with it"], timeout=60)   # param-ok: hang bound
         return 0
     until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - SLICE
