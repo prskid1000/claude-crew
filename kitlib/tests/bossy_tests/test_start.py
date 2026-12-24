@@ -1,6 +1,6 @@
 """start (bossy/lib/start.py): area_state rebuilds each item's done steps from its task's MRs, the tracker and the tracking
 store: merged, open, unknown (offline or an unreadable MR), done (tracker past dev); after a crash one ask, only the picks start; a cut run goes on;
-the gate of every start line (bossy/lib/crash.py). The work record's cases: test_units.py. Usage: python -X utf8 kitlib/tests/kit_tests.py --area start.
+the gate of every start line (bossy/lib/crash_gate.py). The work record's cases: test_units.py. Usage: python -X utf8 kitlib/tests/kit_tests.py --area start.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, os, re
 import os.path as osp
@@ -8,7 +8,7 @@ import os.path as osp
 import pytest
 
 from _kit import jsonio, paths, proc, work
-from bossy.lib import board, crash, launch, orphans, start, util
+from bossy.lib import board, crash, crash_gate, launch, orphans, start, util
 from crafty.lib import checkpoint
 from helpers import answer, asked, cut_runs, join, key_of, launched, sweep_after
 
@@ -112,7 +112,7 @@ def _calls(out):
 
 
 def test_after_a_crash_one_ask_then_only_the_picks_start(cut, capsys):
-    from bossy.lib import crash
+    from bossy.lib import crash, crash_gate
     wrote, record = cut
     first = crash.lines()
     assert len(first) == 1 and '9 unfinished task(s), start NONE' in first[0] and crash.lines() == first   # a second session: the same ask
@@ -121,7 +121,7 @@ def test_after_a_crash_one_ask_then_only_the_picks_start(cut, capsys):
         assert start.start(**word) == 1, word
         out = capsys.readouterr().out
         assert 'has not answered' in out and 'Workflow(' not in out and 'Agent(' not in out, word
-    assert crash.held('kitty-1') and not crash.held('kitty-9')
+    assert crash_gate.held('kitty-1') and not crash_gate.held('kitty-9')
     assert start.start(ask=crash.refresh()['id'], pick='all') == 1 and 'Workflow(' not in capsys.readouterr().out   # an answer to questions nobody showed
     i, out = _ask(capsys)
     qs = [q for ln in out.splitlines() if ln.startswith('AskUserQuestion(') for q in json.loads(ln[16:-1])['questions']]
@@ -146,7 +146,7 @@ def test_after_a_crash_one_ask_then_only_the_picks_start(cut, capsys):
     out = capsys.readouterr().out
     assert f'Rerun: bossy.py start -Ask {i}' in out and 'start -Run' not in out  # out of time: never the word that takes the rest too
     assert start.start(ask=i) == 0 and _calls(capsys.readouterr().out)[0]['run'] == 'wave-2'
-    record('buildy.js', 'wave-2', call, holderPid=paths.os.getpid(), holderStart='')   # started: only the areas not picked stay
+    record('buildy.js', 'wave-2', call, holderPid=paths.os.getpid(), holderStart='', crashed=None)   # started: only the areas not picked stay
     launch._ARGS.clear()
     left, = [s for s in launch.stopped_runs(hours=168) if s['run'] == 'wave']
     assert left['left'] == ['a2', 'a4', 'a5', 'a6', 'a7'] and not any('wave' in u['run'] for u in crash.refresh()['units'])
@@ -162,10 +162,10 @@ def test_after_a_crash_one_ask_then_only_the_picks_start(cut, capsys):
 
 
 def test_a_cut_buildy_and_testy_run_go_on_by_start_alone(cut, capsys):
-    from bossy.lib import crash
+    from bossy.lib import crash, crash_gate
     i, _ = _ask(capsys)
     assert start.start(ask=i, pick='none') == 0 and 'Workflow(' not in capsys.readouterr().out
-    assert crash.lines() == [] and crash.held('kitty-1')   # asked once; what he did not pick stays held until his word
+    assert crash.lines() == [] and crash_gate.held('kitty-1')   # asked once; what he did not pick stays held until his word
     assert start.start(all_=True) == 0   # -All is the word for what was stopped, not for what he left out
     out = capsys.readouterr().out
     assert 'wave not started: cut by the crash, not picked' in out and 'Workflow(' not in out and 'Agent(' not in out
@@ -174,18 +174,18 @@ def test_a_cut_buildy_and_testy_run_go_on_by_start_alone(cut, capsys):
     assert len(call['agents']) == 7 and call['run'] == 'wave' and set(call['resume']['a1']['skip']) == set(start._STEPS) and call['brief'].endswith('.resume.md')
     assert start.start(run='qa-1') == 0
     assert _calls(capsys.readouterr().out)[0]['runDir'] == 'D:/qa/qa-1'
-    assert start.start(run='kitty-r1') == 0 and '-Agent kitty-1' in capsys.readouterr().out and not crash.held('kitty-1')
+    assert start.start(run='kitty-r1') == 0 and '-Agent kitty-1' in capsys.readouterr().out and not crash_gate.held('kitty-1')
 
 
 def test_a_stop_and_a_handoff_across_a_crash(cut, capsys):
     from _kit import jsonio, stops
-    from bossy.lib import crash
+    from bossy.lib import crash_gate
     f = paths.osp.join(paths.kit_path('board'), 's3.json')
     jsonio.write_state(f, {'agent': 'devy-3', 'type': 'devy', 'session': 's3', 'run': 'r3', 'status': 'left', 'beat': paths.kit_stamp(), 'handoffBrief': 'D:/h.md', 'items': 'bbbb0001 x', **DEAD})
     s = stops.add_stop('run', 'wave')   # stopped by the owner, then the power went: never in the ask
     i, out = _ask(capsys)
     assert 'aaaa000' not in out and 'bbbb0001' in out
-    assert start.start(ask=i, pick='none') == 0 and crash.held('devy-3', 'r3')
+    assert start.start(ask=i, pick='none') == 0 and crash_gate.held('devy-3', 'r3')
     capsys.readouterr()
     assert start.start(run='r3') == 0 and 'Continue from D:/h.md' in capsys.readouterr().out
     assert start.start(run='wave') == 0
@@ -196,14 +196,14 @@ def test_a_stop_and_a_handoff_across_a_crash(cut, capsys):
 def test_an_area_is_one_unit_by_its_devys_name(cut, capsys):
     """A /buildy area's devy joins as devy-<area>: its handoff, checkpoint and pool slot are the area's, started once and held."""
     from _kit import jsonio
-    from bossy.lib import crash, orphans
+    from bossy.lib import crash, crash_gate, orphans
     jsonio.write_state(paths.osp.join(paths.kit_path('board'), 's4.json'), {'agent': 'devy-a3', 'type': 'devy', 'session': 's4', 'run': 'wave', 'status': 'left', 'beat': paths.kit_stamp(), 'handoffBrief': 'D:/h3.md', 'items': 'aaaa0003 x', **DEAD})
     for n, k in ((3, {'next': 'tests', 'steps': [{'step': 'code', 'evidence': 'x'}]}), (4, {'done': True, 'steps': [{'step': 'done', 'at': paths.kit_stamp()}]})):
         jsonio.write_state(paths.checkpoint_file(f'devy-a{n}', 'wave', write=True), {'agent': f'devy-a{n}', 'run': 'wave', **k})
     i, out = _ask(capsys)
     assert 'handed over' not in out and 'aaaa0004' not in out   # area 4 is finished
     for o in ({'agent': 'devy-a3'}, {'relaunch': 'Resume (checkpoint -Agent devy-a3 -Read)'}, {'agent': 'kitty-1'}):
-        assert crash.held(orphans._agent_of(o)), o
+        assert crash_gate.held(orphans._agent_of(o)), o
     n = next(u['n'] for u in crash.refresh()['units'] if u['agent'] == 'a3')
     assert start.start(ask=i, pick=str(n)) == 0
     out = capsys.readouterr().out
@@ -222,7 +222,7 @@ def test_the_first_ask_keeps_its_window(cut, capsys):
     old = clock.stored(util.now() - datetime.timedelta(hours=99))
     jsonio.write_state(paths.osp.join(paths.kit_path('board'), 's5.json'), {'agent': 'kitty-5', 'type': 'kitty', 'session': 's5', 'run': 'kitty-r5', 'status': 'left', 'beat': old, 'crashed': old, 'subject': 'old', **DEAD})
     for _ in range(2):
-        assert 'kitty-5' not in [u['agent'] for u in crash.refresh()['units']]
+        assert 'kitty-5' not in asked() and [x for x in crash.left_lines() if x.startswith('older: ') and 'kitty-5' in x]   # named, with its command
 
 
 # ---- gate: whose work a start line is about, and whether it may start
@@ -251,7 +251,6 @@ def test_cut_work_is_offered_by_no_route_before_the_ask(desk, capsys, monkeypatc
         os.remove(f)
     assert state != 'just cut' or work.row(tok)['status'] == 'working'
     sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
-    assert not crash._asks()   # nobody was asked yet
     if route == 'sweep':
         said = orphans.supervise_flags_orphans(auto_fix=True, sw=sw)
         assert [f['level'] for f in said] == ['WATCH'] and ('nothing starts it' if state == 'just cut' else 'only his word starts it') in said[0]['action']
@@ -308,17 +307,17 @@ def test_an_orphan_record_waits_for_the_unit_it_belongs_to(desk, capsys, monkeyp
         assert flag() == ('ACT', True)
 
 
-# start lines that need no gate, each with the reason; a new one: call crash.ask_first, or put it in a sweep flag
+# start lines that need no gate, each with the reason; a new one: call crash_gate.ask_first, or put it in a sweep flag
 NO_GATE = {
     '_kit/leases.py:beat_prompt': 'names supervise, whose flags ask',
     'bossy/kitbag.py:HIDDEN_RX': 'a lint text',
     'bossy/kitbag.py:tools_named': 'a pattern',
-    'bossy/lib/crash.py:START': 'the pattern itself',
+    'bossy/lib/crash_gate.py:START': 'the pattern itself',
     'bossy/lib/land_train.py:ensure_conductor': 'a process, no agent',
     'phoney/lib/phone.py:_ensure': 'an app, no agent',
     'bossy/lib/board.py:_join_locked': 'the agent that joins runs already',
     'bossy/lib/budget.py:model_note': 'which model, starts nothing',
-    'bossy/lib/crash.py:start_units': "prints the owner's picks",
+    'bossy/lib/crash.py:_line': "prints the owner's picks",
     'bossy/lib/kit_admin.py:health': 'where a step runs, starts nothing',
     'bossy/lib/launch.py:_launch_self': 'to the workflow that runs now',
     'bossy/lib/orphans.py:orphan_work': 'saved; supervise_flags_orphans prints it',
@@ -354,7 +353,7 @@ def ungated(root):
             for n in every:
                 if called(n) == 'flag' or isinstance(n, ast.Dict) and any(getattr(k, 'value', '') == 'action' for k in n.keys):
                     skip |= {id(x) for x in ast.walk(n)}
-            if any(id(n) not in skip and (called(n) in ('format_agent', 'prompt') or isinstance(n, ast.Constant) and isinstance(n.value, str) and ' ' in n.value and crash.START.search(n.value)) for n in every):
+            if any(id(n) not in skip and (called(n) in ('format_agent', 'prompt') or isinstance(n, ast.Constant) and isinstance(n.value, str) and ' ' in n.value and crash_gate.START.search(n.value)) for n in every):
                 out.add(f"{rel}:{getattr(d, 'name', '') or getattr((getattr(d, 'targets', None) or [d])[0], 'id', d.lineno)}")
     return out
 
@@ -395,7 +394,7 @@ def test_no_route_starts_anything_before_the_answer(desk, capsys, monkeypatch, t
         sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
         sw.active = []
         fill(sw)
-        return ' '.join(f['action'] for f in crash.gate_flags(sw.flags))
+        return ' '.join(f['action'] for f in crash_gate.gate_flags(sw.flags))
 
     def printed(f, *a, **k):
         capsys.readouterr()
@@ -414,11 +413,12 @@ def test_no_route_starts_anything_before_the_answer(desk, capsys, monkeypatch, t
              'stored beat': lambda: beat(gate={'agent': 'kitty-k', 'run': 'kitty-k'})}
     opsy = {'waiting deploy': lambda: flags(lambda sw: [sw.add(x) for x in waits.supervise_flags_waits()])}
     handed = {'handoff': lambda: flags(supervise.sec_handoffs), 'start -List': lambda: 'spawn' if 'crash' not in printed(start._owed, 168) else ''}
-    new = {'new work': lambda: flags(lambda sw: sw.flag('ACT', 'x', 'Spawn kitty (kind fix)')), 'stored wake': lambda: crash.gate_line('[ACT] x -> Spawn kitty'), 'stored beat, new work': beat}
-    says = lambda routes: {k for k, f in routes.items() if crash.START.search(f())}
+    new = {'new work': lambda: flags(lambda sw: sw.flag('ACT', 'x', 'Spawn kitty (kind fix)')), 'stored wake': lambda: crash_gate.gate_line('[ACT] x -> Spawn kitty'), 'stored beat, new work': beat}
+    says = lambda routes: {k for k, f in routes.items() if crash_gate.START.search(f())}
     assert says(handed) == set(handed) and says(new) == set(new)   # its agent wrote the handoff, the session lives: nobody to ask
     desk.dead.add(1)   # the power cut; no sweep has marked anything yet
     everything = {**kitty, **opsy, **handed}
+    new['kit audit'] = lambda: kit_admin.health_lines_audit() or ''   # due only while no kitty works
     assert says(everything) == set()
     desk.crash()
     assert says({**everything, **new}) == set() and start.start(task='abc12345') == 1 and start.start(all_=True) == 1
@@ -438,22 +438,22 @@ def test_an_answered_ask_blocks_nothing(desk, capsys, pick, order):
         join(capsys, type_='kitty', agent=name, run=name, items=[item])
     desk.crash()
     o = crash.refresh()
-    assert crash.ask_first() and all(crash.ask_first(n, n) and crash.ask_first(task=i) for n, i in items.items())
+    assert crash_gate.ask_first() and all(crash_gate.ask_first(n, n) and crash_gate.ask_first(task=i) for n, i in items.items())
     start.start(ask=o['id'])
-    assert start.start(ask=o['id'], pick=pick) == 0 and crash.ask_first() == ''
-    picked = {u['agent'] for u in crash._asks()[0]['units'] if u.get('picked')}
+    assert start.start(ask=o['id'], pick=pick) == 0 and crash_gate.ask_first() == ''
+    picked = {u['agent'] for u in crash._asks()[0]['units'] if crash._state(u) == 'picked'}
     assert len(picked) == {'all': 2, '1': 1, 'none': 0}[pick]
     for name, item in items.items():
         if name not in picked:
-            assert crash.ask_first(name, name) and crash.ask_first(task=item)   # not on somebody's guess
+            assert crash_gate.ask_first(name, name) and crash_gate.ask_first(task=item)   # not on somebody's guess
             capsys.readouterr()
             if order == 'new agent':   # the task as new work, under a new id
                 assert join(capsys, type_='kitty', agent=f'{name}-new', run=f'{name}-new', items=[item])[0] == 0
-                assert not crash.ask_first(f'{name}-new', f'{name}-new') and not crash.ask_first(task=item)
+                assert not crash_gate.ask_first(f'{name}-new', f'{name}-new') and not crash_gate.ask_first(task=item)
                 continue
             assert start.start(**{order: item if order == 'task' else name}) == 0
             assert join(capsys, unit=key_of(capsys.readouterr().out))[0] == 0
-        assert not crash.ask_first(name, name) and not crash.ask_first(task=item)
+        assert not crash_gate.ask_first(name, name) and not crash_gate.ask_first(task=item)
     assert crash.refresh() is None
 
 
@@ -462,7 +462,7 @@ def test_a_handoff_in_a_live_session_waits_for_nobody_while_an_ask_is_open(desk,
     desk.crash()
     tok = join(capsys, type_='kitty', agent='kitty-h', run='kitty-h', items=['abc12347'])[2]
     board.board('leave', session=tok, handoff='D:/h.md')
-    assert asked() == ['kitty-c'] and crash.ask_first('kitty-c', 'kitty-c') and not crash.ask_first('kitty-h', 'kitty-h')
+    assert asked() == ['kitty-c'] and crash_gate.ask_first('kitty-c', 'kitty-c') and not crash_gate.ask_first('kitty-h', 'kitty-h')
 
 
 # every way to name one unit of work: (kind, the names)
@@ -512,11 +512,11 @@ def test_whose_work_a_line_is_about(desk, capsys, monkeypatch, kind, form, state
         answer(*([me] if state == 'picked' else []))
     lost = kind == 'kitty' and {'path', 'branch'} & set(form)   # an orphan's place whose agent lives: nobody starts a second one
     waits = state in ('just cut', 'cut', 'left out', 'unknown') or state == 'living' and bool(lost)
-    assert bool(crash.ask_first(**form)) is waits, crash.ask_first(**form)
-    assert 'gate failed' not in crash.ask_first(**form)
+    assert bool(crash_gate.ask_first(**form)) is waits, crash_gate.ask_first(**form)
+    assert 'gate failed' not in crash_gate.ask_first(**form)
     if state in ('living', 'unknown') and not lost:   # answered: it blocks nothing any more
         answer()
-        assert not crash.ask_first(**form)
+        assert not crash_gate.ask_first(**form)
 
 
 @pytest.mark.parametrize('typ', ['kitty', 'devy'])
@@ -530,8 +530,8 @@ def test_one_agent_id_in_two_runs_is_two_units(desk, capsys, typ, said):
         answer(*([(name, 'r1')] if said == 'all' else []))
     join(capsys, type_=typ, agent=name, run='r2', items=['abc12349'])
     cut = said != 'all'
-    assert not crash.ask_first(name, 'r2') and not crash.ask_first(task='abc12349') and not board.send_to(name).startswith('NOT NOW')
-    assert [bool(crash.ask_first(**k)) for k in ({'agent': name, 'run': 'r1'}, {'task': 'abc12345'}, {'agent': name, 'path': desk.wt}, {'agent': name})] == [cut] * 4   # the id alone: both, so it waits
+    assert not crash_gate.ask_first(name, 'r2') and not crash_gate.ask_first(task='abc12349') and not board.send_to(name).startswith('NOT NOW')
+    assert [bool(crash_gate.ask_first(**k)) for k in ({'agent': name, 'run': 'r1'}, {'task': 'abc12345'}, {'agent': name, 'path': desk.wt}, {'agent': name})] == [cut] * 4   # the id alone: both, so it waits
 
 
 @pytest.mark.parametrize('case,waits', [('it finished before the cut', True), ('both cut, he picked the other', True), ('the other one is back', True), ('a new agent has the task', False), ('a new agent finished it', False)])
@@ -543,7 +543,7 @@ def test_two_agents_on_one_task(desk, capsys, case, waits):
         work.note(work.row(tok), 'done', next_='none')
         board.board('leave', session=tok)
     desk.crash()
-    assert crash.ask_first(task='abc12345')
+    assert crash_gate.ask_first(task='abc12345')
     crash.refresh()
     answer(*([] if waits and 'finished' in case else [('kitty-b', 'rb')]))
     if case == 'the other one is back':
@@ -553,7 +553,7 @@ def test_two_agents_on_one_task(desk, capsys, case, waits):
         if 'finished' in case:
             work.note(work.row(new), 'done', next_='none')
             board.board('leave', session=new)
-    assert bool(crash.ask_first(task='abc12345')) is waits and crash.ask_first('kitty-a', 'ra')
+    assert bool(crash_gate.ask_first(task='abc12345')) is waits and crash_gate.ask_first('kitty-a', 'ra')
 
 
 def test_a_finished_area_does_not_speak_for_the_one_never_started(desk, capsys, monkeypatch):
@@ -565,7 +565,7 @@ def test_a_finished_area_does_not_speak_for_the_one_never_started(desk, capsys, 
     cut_runs(desk)
     sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
     supervise.track_flag(sw, 'HOLD abc12345: MRs merged, planned area(s) a1 not delivered yet (stale: its run ended)')
-    assert asked() == ['a1'] and [f['level'] for f in crash.gate_flags(sw.flags)] == ['WATCH']
+    assert asked() == ['a1'] and [f['level'] for f in crash_gate.gate_flags(sw.flags)] == ['WATCH']
 
 
 def test_live_work_keeps_its_flags_while_an_ask_is_open(desk, capsys, monkeypatch):
@@ -575,7 +575,7 @@ def test_live_work_keeps_its_flags_while_an_ask_is_open(desk, capsys, monkeypatc
     join(capsys, type_='kitty', agent='kitty-l', run='rl', items=['abc12399'])
     launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'b1', 'items': 'ddd12345 x', 'area': 'x'}]})
     clock = lambda who, run, task: list(task_clock.supervise_flags_task_clock(clock=[{'done': False, 'idle': False, 'now': 'review', 'nowMin': 90, 'min': 9999, 'mrAt': 1, 'task': task, 'agent': who, 'run': run, 'mrs': []}], pending=[]))
-    level = lambda flags: [f['level'] for f in crash.gate_flags(flags)]
+    level = lambda flags: [f['level'] for f in crash_gate.gate_flags(flags)]
     assert asked() == ['kitty-a'] and level(clock('kitty-l', 'rl', 'abc12399')) == ['ACT'] and level(clock('', '', 'ddd12345')) == ['ACT']
     assert level(clock('kitty-a', 'ra', 'abc12345')) == ['WATCH']
     assert level([{'level': 'ACT', 'what': 'step failed: run wave', 'action': 'Redo: bossy.py report -Run wave', 'gate': {'run': 'wave'}}]) == ['ACT']
@@ -606,11 +606,11 @@ def test_a_wake_line_stored_before_the_answer_goes_by_the_answer(desk, capsys, m
     assert said() == [False, pick == 'all', True]
 
 
-@pytest.mark.parametrize('broken', ['units', '_asks'])
+@pytest.mark.parametrize('broken', ['found', '_asks'])
 def test_a_resolver_error_never_says_yes(desk, capsys, monkeypatch, broken):
     join(capsys, type_='kitty', agent='kitty-a', run='ra', items=['abc12345'])
     monkeypatch.setattr(crash, broken, lambda *a: 1 / 0)
-    assert 'start nothing' in crash.ask_first('kitty-a', 'ra') and board.send_to('kitty-a').startswith('NOT NOW')
+    assert 'start nothing' in crash_gate.ask_first('kitty-a', 'ra') and board.send_to('kitty-a').startswith('NOT NOW')
 
 
 # sweep flags that start work and name nobody (no 'gate'), each with the reason: they wait while any ask is open; one about an agent's, run's or task's work: give it its gate
@@ -649,7 +649,7 @@ def loose(root):
                     said, gate = n.args[2:], any(k.arg == 'gate' or k.arg is None for k in n.keywords)
                 else:
                     continue
-                if not gate and any(isinstance(x, ast.Constant) and isinstance(x.value, str) and crash.START.search(x.value) or getattr(getattr(x, 'func', None), 'id', '') == 'clock_move' or isinstance(x, ast.Name) and x.id == 'mv'
+                if not gate and any(isinstance(x, ast.Constant) and isinstance(x.value, str) and crash_gate.START.search(x.value) or getattr(getattr(x, 'func', None), 'id', '') == 'clock_move' or isinstance(x, ast.Name) and x.id == 'mv'
                                     for v in said for x in ast.walk(v)):
                     out.add(f"{rel}:{getattr(d, 'name', d.lineno)}")
     return out

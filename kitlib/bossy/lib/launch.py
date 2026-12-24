@@ -274,7 +274,7 @@ def mark_cut(hours=24 * 400):   # as crash.AGE: what the gate reads gets its mar
         at = last_life(s)
         for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
             try:
-                util.update_entry(x, lambda j, at=at: None if j.get('crashed') else {**j, 'crashed': at})
+                util.update_entry(x, lambda j, at=at: None if j.get('crashed') else {**j, 'crashed': at, 'noticed': paths.kit_stamp()})
             except Exception:   # noqa: BLE001 (one bad record never keeps the others unmarked)
                 pass
 

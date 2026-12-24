@@ -66,7 +66,8 @@ def health_lines_audit():
     busy = [e for e in util.read_json_files(paths.kit_path('board'))
             if (e.get('type') == 'kitty' or str(e.get('agent', '')).startswith('kitty')) and e.get('status') != 'left' and (util.minutes_since(e.get('beat')) or 1e9) < live]
     if not busy:
-        return f"Kit audit due (last {last.astimezone().strftime('%Y-%m-%d') if last else 'never'}, every {util._num(every)} days): {crash.ask_first() or 'spawn one kitty agent (bossy E13).'}"
+        from bossy.lib import crash_gate
+        return f"Kit audit due (last {last.astimezone().strftime('%Y-%m-%d') if last else 'never'}, every {util._num(every)} days): {crash_gate.ask_first() or 'spawn one kitty agent (bossy E13).'}"
     return None
 
 

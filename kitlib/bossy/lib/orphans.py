@@ -404,7 +404,7 @@ def _agent_of(o):
 
 
 def _gate(o):
-    """Whose work a record holds, for crash.ask_first."""
+    """Whose work a record holds, for crash_gate.ask_first."""
     return {'agent': _agent_of(o), 'path': o.get('path') or '', 'branch': o.get('branch') or ''}
 
 
@@ -418,19 +418,19 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     dropped = []
     recs = unowned(orphan_records(kit, dropped), at, board)
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
-    from bossy.lib import crash
+    from bossy.lib import crash_gate
     for o in recs:
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
         out.append({'level': 'ACT', 'what': f"ORPHAN: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
                     'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{o.get('relaunch')} (record {o['file']})", 'gate': _gate(o)})
-    return crash.gate_flags(out, sw)
+    return crash_gate.gate_flags(out, sw)
 
 
 def health_lines_orphans(kit=None):
     """Emit SessionStart orphan reminder lines so abandoned work is noticed across sessions."""
-    from bossy.lib import crash
+    from bossy.lib import crash_gate
     once = types.SimpleNamespace()
-    n = [o for o in unowned(orphan_records(kit)) if not crash.ask_first(**_gate(o), once=once)]
+    n = [o for o in unowned(orphan_records(kit)) if not crash_gate.ask_first(**_gate(o), once=once)]
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])

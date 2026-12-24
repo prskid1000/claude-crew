@@ -584,7 +584,7 @@ def desk(kit_env, tmp_path, monkeypatch):
         dead.add(me['pid'])
         me['pid'] += 1
         board.set_crashed()
-    return type('Desk', (), {'wt': str(d), 'crash': staticmethod(crash_), 'dead': dead})
+    return type('Desk', (), {'wt': str(d), 'crash': staticmethod(crash_), 'dead': dead, 'me': me})
 
 
 @pytest.fixture
