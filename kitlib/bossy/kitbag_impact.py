@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-583 receipt · L586-789 coverage
+Sections: L21-140 impact · L142-586 receipt · L589-792 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -288,7 +288,7 @@ def reach_areas(kit, data, texts, path, mb):
     """Every area a change of path since mb can reach, never cut to kitTests.maxAreas (the reuse key: kit_admin._change_pick); None: any area.
     Shared by all: kitlib/_kit but its vendors, a .json _kit loads (config defaults, registries), a code file over the cap's own areas. Else who names,
     loads or calls it, every area with real tests, who the coverage map saw run a changed part (a part it lacks: any part of the file) and, for an area or a file the
-    map never captured, who reaches it over two calls."""
+    map never captured or captured with another test file, who reaches it over two calls."""
     lib = [f for f in texts if f.startswith('kitlib/_kit/') and '/vendors/' not in f]
     if path in lib or path.startswith('kitlib/_kit/') and path not in texts or path.endswith('.json') and any(osp.basename(path) in texts[f] for f in lib):
         return None
@@ -306,7 +306,10 @@ def reach_areas(kit, data, texts, path, mb):
     cu = changed_units(kit, data, path, mb)
     us = cu if all(u in m['by'] for u in cu) else [u for u in m['by'] if u.startswith(path + '#')]
     ran = {m['area'][i] for u in us for i in m['by'][u]} & set(area_texts(texts))
-    return sorted(near | ran | (far - (set(m['area'].values()) - set(m.get('late') or ())) if us else far))
+    if us and far - near - ran:   # an area whose test file changed since the map was built: its row is another test's
+        rc, out, _ = git(kit, 'diff', '--name-only', m['tree'], '--', 'kitlib/tests') if m.get('tree') else (1, '', '')
+        far -= set() if rc else set(m['area'].values()) - set(m.get('late') or ()) - {area_of(f) for f in out.split('\n') if AREA_RX.match(f)}
+    return sorted(near | ran | far)
 
 def merge_base(kit, base='origin/main', fallback=''):
     return proc.merge_base(kit, base, fallback=fallback, timeout=kit_param('flow.gitTimeoutSec'))
