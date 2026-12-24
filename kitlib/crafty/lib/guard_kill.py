@@ -1,11 +1,11 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-64 helpers · L67-676 shell"""
+Sections: L15-69 helpers · L72-685 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
-from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
+from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, hash_letters, is_rooted
 from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _join_path, bash_words, close_paren, py_code
 
 KILL_HOW = ('TaskStop task_id <your background shell id>; in the call that starts it: <cmd> & P=$!; ...; kill $P; your own container by its name; '   # arch-ok: a hint text, runs none
@@ -24,7 +24,7 @@ _PIPE_END = re.compile(r'[;\n]|&&|\|\||(?<![>|])&(?!>)')   # 2>&1, &> and |& end
 _LOOP = re.compile(r'(?:[;\n&|({]|\b(?:do|then|else)\b)\s*(do|done)\b')
 _ARM = r'''\(?(?:"[^"]*"|'[^']*'|[^()\s;|"'])+(?:\s*\|\s*(?:"[^"]*"|'[^']*'|[^()\s;|"'])+)*\)'''   # a case arm's patterns
 _READS = re.compile(r"""(?s)[\s({]*(?:(?:then|do|else)\s+)?(?:(?:cat|tee|ls|chmod|git|rm|wc|head|tail|sed|grep|echo|printf|shellcheck|diff|stat|file)\b(?!.*\|\s*(?:\S*/)?(?:(?:ba|z|da)?sh|python\S*|node|ssh)\b)|(?:ba|z|da)?sh\s+-n\b|\S*py\S*\s.*\bpy_compile\b)""")   # a script's name here runs nothing
-_LANG = {'py': 'py', 'sh': 'sh', 'ps1': 'ps', 'js': 'js', 'mjs': 'js', 'cjs': 'js', 'bat': 'sh', 'cmd': 'sh'}
+_LANG = {'py': 'py', 'sh': 'sh', 'ps1': 'ps', 'js': 'js', 'mjs': 'js', 'cjs': 'js', 'bat': 'cmd', 'cmd': 'cmd'}
 
 
 class _Foreign(Exception):
@@ -36,7 +36,12 @@ def kill_why(text, ps=False, cwd=''):
     if not _HINT.search(text or ''):
         return ''
     try:
-        _Call(cwd).run('ps' if ps else 'sh', text.replace('\x01', ''))
+        for second in (False, True):   # then with each # that starts no comment as a letter: it only adds a refusal
+            call = _Call(cwd)
+            call.second = second
+            call.run('ps' if ps else 'sh', text.replace('\x01', ''))
+            if not call.hashes:
+                break
     except _Foreign as e:
         return str(e)
     except RecursionError:   # nested past what can be read: no answer
@@ -74,12 +79,16 @@ class _Call:
         self.seen = up.seen if up else set()   # script files read or written by this call
         self.subs = up.subs if up else {}   # one table: a nested text keeps the marks it was cut from
         self.binds, self.known, self.text, self.ps = {}, {}, '', None   # ps: the own-pid test of a ps text
+        self.second = self.hashes = False   # the top call's: reads hash_letters' text; met a text that differs there
         self.docs = {}   # script name -> (language, body) a heredoc of this call wrote
 
     def run(self, lang, text):
-        """Check a text in its language (sh, ps, py, js)."""
+        """Check a text in its language (sh, cmd, ps, py, js)."""
         if self.depth <= 8:
-            {'sh': self.shell, 'ps': self.ps_text, 'py': self.python, 'js': self.node}[lang](text)
+            if lang in ('sh', 'cmd', 'ps') and (as_letters := hash_letters(text, lang)) != text:
+                self.top.hashes = True
+                text = as_letters if self.top.second else text
+            {'sh': self.shell, 'cmd': self.shell, 'ps': self.ps_text, 'py': self.python, 'js': self.node}[lang](text)
 
     def child(self, lang, text):
         """Check a nested text."""
@@ -282,7 +291,7 @@ class _Call:
         elif lf == 'cmd':
             at = next((k for k, a in enumerate(av) if re.fullmatch(r'//?[ckCK]', a)), None)
             if at is not None:
-                self.child('sh', ' '.join(av[at + 1:]))
+                self.child('cmd', ' '.join(av[at + 1:]))
         elif lf == 'wsl':
             k = 0
             while k < len(av) and av[k].startswith('-'):

@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,6 +32,15 @@ def judge(tool, cmd):
 for tool, cmd in json.load(sys.stdin):
     print(json.dumps(judge(tool, cmd)), flush=True)
 """
+
+
+def judge(tmp_path, calls, blank=' '):
+    """The guard's answer per (tool, command), ~ the blank, in a process that ends itself on an endless scan."""
+    p = subprocess.run([sys.executable, '-X', 'utf8', '-c', ODD_BLANKS, str(tmp_path)], input=json.dumps([(t, c.replace('~', blank)) for t, c in calls]), capture_output=True, text=True, encoding='utf-8', timeout=120,
+                       env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
+    out = [json.loads(x) for x in p.stdout.splitlines()]
+    assert p.returncode == 0, (ascii(blank), calls[len(out)], p.stderr[-300:])
+    return out
 
 
 @pytest.fixture
@@ -141,16 +151,45 @@ def test_an_odd_blank_ends_a_word_like_a_space(tmp_path):   # it was never stepp
     texts = ('echo hi~x', 'git~stash', 'git stash~x', 'git push~--force origin main', 'start~a.md', 'echo a >~x.txt', 'echo a;~git~stash', '~git stash', 'if (1) {~git~stash~}', '$x~=~1;~git stash', 'git status~', 'X=~git push --force origin main')
     calls = [('PowerShell', t) for t in texts] + [('Bash', f'pwsh -c "{t}"') for t in texts if '$' not in t]   # ref-ok: the PowerShell tool's commands
 
-    def judge(calls, blank):
-        p = subprocess.run([sys.executable, '-X', 'utf8', '-c', ODD_BLANKS, str(tmp_path)], input=json.dumps([(t, c.replace('~', blank)) for t, c in calls]), capture_output=True, text=True, encoding='utf-8', timeout=120,
-                           env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
-        out = [json.loads(x) for x in p.stdout.splitlines()]
-        assert p.returncode == 0, (ascii(blank), calls[len(out)], p.stderr[-300:])
-        return out
-    want = judge(calls, ' ')
+    want = judge(tmp_path, calls)
     assert sum(x[0] == 'deny' for x in want) >= 10
     for blank in '\u00a0\v\f\u2028\u3000':
-        assert [[x.replace(blank, ' ') for x in row] for row in judge(calls, blank)] == want, ascii(blank)
-    data, letters, comment = judge([('PowerShell', "$b = @'\nit's a~b\n'@\nkitbag.py note find x"), ('Monitor', 'echo a~b; kitbag.py note find x'), ('PowerShell', 'echo a\x1c# ; git stash')], '\u00a0')   # ref-ok: the PowerShell tool's commands
+        assert [[x.replace(blank, ' ') for x in row] for row in judge(tmp_path, calls, blank)] == want, ascii(blank)
+    data, letters, comment = judge(tmp_path, [('PowerShell', "$b = @'\nit's a~b\n'@\nkitbag.py note find x"), ('Monitor', 'echo a~b; kitbag.py note find x'), ('PowerShell', 'echo a\x1c# ; git stash')], '\u00a0')   # ref-ok: the PowerShell tool's commands
     assert 'a\u00a0b' in data[2] and 'a\u00a0b' in letters[2]   # a here-string's text and a bash word go out as typed
     assert comment[0] == 'deny'   # U+001C starts no comment: the stash runs
+
+
+@pytest.mark.real
+def test_a_hash_after_a_blank_the_shell_does_not_know_hides_nothing(tmp_path):   # each shell asked with a harmless echo, 2026-12-24
+    end = 'taskkill /F /IM a.exe'
+    hidden = [('Bash', t.replace('~', b)) for b in '\r\v\f\x1c\x1f\x85\u00a0\u2028\u3000' for t in ('echo a~# ; git stash', f'echo a~# ; {end}', 'for f in a; do echo a~# ; git stash; done', f'bash -c "echo a~# ; {end}"')]
+    hidden += [('Bash', f'cmd /c "echo a # & {end}"'), ('Bash', f'pwsh -c "echo a\x1c# ; {end}"'), ('Monitor', 'echo a\u00a0# ; git stash')]   # ref-ok: typed launchers
+    hidden += [('PowerShell', t) for t in ('echo a\x1c# ; git stash', f'echo a\x1f# ; {end}', f'if (1) {{ echo a\x1c# ; {end} }}')]   # ref-ok: the PowerShell tool's commands
+    hidden += [('Bash', f'bash -c "echo a\u00a0# ; {x}"') for x in ('git push --force origin main', 'adb kill-server', 'git commit --no-verify -m x')] + [('Bash', 'if true; then git stash; fi; echo a\v\u00a0# b')]
+    # refused before the second reading, and still: the quote after such a # would hide the next line in that reading alone
+    hidden += [(t, f"echo a\x1c# it's\n{end}\necho b # it's") for t in ('Bash', 'PowerShell')] + [('Bash', f"cmd /c \"echo a # ' & x\n{end}\"")]   # ref-ok: the PowerShell tool's commands
+    free = [(t, f'echo a{b}# ; git stash ; {end}') for t in ('Bash', 'PowerShell', 'Monitor') for b in ' \t\n'] + [('PowerShell', f'echo a{b}# ; git stash ; {end}') for b in '\u00a0\u3000']   # ref-ok: the PowerShell tool's commands
+    free += [('Bash', f'pwsh -c "echo a{b}# ; {x}"') for b in '\u00a0\v\u3000' for x in (end, 'git stash')] + [('Bash', f"cat > work/agents/a/x.ps1 <<'E'\necho a\u00a0# ; {end}\nE\npwsh -File work/agents/a/x.ps1")]   # ref-ok: typed launchers
+    free += [('Bash', f"cmd /c \"bash -c 'echo a # ; {end}'\"")]
+    free += [('Bash', t) for t in ('echo a\u00a0# b ; ls', "echo 'a\u00a0# b' # ; git stash", f'ls\r\n# ; {end}\r\nls', 'cmd /c "echo a # b"')]
+    assert [c for c, x in zip(hidden, judge(tmp_path, hidden)) if x[0] != 'deny'] == []
+    assert [c for c, x in zip(free, judge(tmp_path, free)) if x[0] == 'deny'] == []
+    from crafty.lib.guard_kill import kill_why   # Monitor's own way: guard_client asks this one alone
+    assert kill_why(f'echo a\u00a0# ; {end}') and kill_why(f'cmd /c "echo a # & {end}"') and not kill_why(f'echo a # ; {end}')
+    t = time.process_time()
+    assert not kill_why('echo kill' + '\u00a0' * 40000 + 'b') and time.process_time() - t < 3   # 11 s: each blank of the run was a start
+
+
+def test_the_second_reading_uses_a_decision_once(tmp_path, monkeypatch):
+    from crafty.lib import guard as g, guard_localenv as gl
+    used = []
+    monkeypatch.setattr(gl.proc, 'kit_cmd', lambda *a, **k: (used.append(a), SimpleNamespace(code=0, err='', out='WORD yes' if len(used) == 1 else 'used'))[1])
+    change = 'KIT_DECISION=dec-x aws elasticbeanstalk update-environment --environment-name env-a'
+    for tool, cmd in (('Bash', f'{change}; echo a\u00a0# b'), ('PowerShell', f"iex '{change}'; echo a\x1c# b")):   # ref-ok: the PowerShell tool's commands
+        used.clear()
+        try:
+            g._Guard({'tool_name': tool, 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}}).run()
+        except g._Done as d:
+            assert '"deny"' not in d.out, d.out
+        assert len(used) == 1, cmd

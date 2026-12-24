@@ -48,7 +48,7 @@ def check_deployed_env(a, verb=None):
         env_txt = [_g('strip_data')(env_doc)] + [(m.group(1) or '') + (m.group(2) or '') for m in re.finditer(_g('C_ARG'), env_doc)]
         return next((em.group('verb') for em in map(rx.search, env_txt) if em), None)
     hit = change(raw)
-    if hit is None or a.get('typed') and change(a['typed']):   # typed: judged already, its decision is used
+    if hit is None or any(map(change, a.get('typed') or ())):   # typed: judged already, its decision is used
         return None
     m = _ENV_TGT.search(raw)
     tgt = (m.group('t1') or m.group('t2')) if m else ''

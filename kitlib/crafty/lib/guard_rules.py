@@ -569,7 +569,7 @@ class _CommandRules:
             vm = em and re.match(r'''(?:"([^"]+)"|'([^']+)'|([^\s;'"]+))''', mr_j[em.end():])
             if vm:
                 no_task = (vm.group(1) or '') + (vm.group(2) or '') + (vm.group(3) or '')
-        if no_task:
+        if no_task and not self.second:   # the first reading logged it
             write_log('guard', 'no-task', {'session': _s(self.in_.get('session_id')), 'reason': no_task, 'cmd': raw[:300]})
         if no_task and not hold_set:   # KIT_NO_TASK: only the merge-hold check runs
             return

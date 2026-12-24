@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-267 shell parse · L270-496 ps parse · L499-1020 guard state · L1023-1042 entry"""
+Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1042 guard state · L1045-1064 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -227,6 +227,13 @@ def strip_data(t, bash=False):
     """strip_docs, then every quoted string emptied; bash: an escaped char outside quotes ('\\'' idiom, \\\\) stays a literal (2026-12-08)."""
     esc = r'''\\[\\"']|''' if bash else ''
     return re.sub(esc + QUOTED_RX, lambda m: m.group(0) if m.group(0)[0] == '\\' else '""', strip_docs(t))
+
+
+def hash_letters(text, lang):
+    """Shell text with dots for each # that is a letter there and the odd blanks before it, letters too (cmd: each #): the text after it runs.
+    Each shell asked 2026-12-24: bash knows space, tab and newline only, PowerShell more, none U+001C to U+001F; text that names another shell: those alone."""   # ref-ok: which shell reads what
+    other = lang == 'ps' or re.search(r'(?i)\b(pwsh|powershell)\b|\.ps1\b' + (r'|\b(ba|z|da)?sh\b' if lang == 'cmd' else ''), text)   # ref-ok: typed launchers
+    return re.sub(r'(?<![\x1c-\x1f])[\x1c-\x1f]+#' if other else '#' if lang == 'cmd' else r'(?<![^\S \t\n])[^\S \t\n]+#', lambda m: '.' * len(m[0]), text)
 
 
 def split_command_segments(text, tool):
@@ -561,7 +568,8 @@ class _Guard(_FileRules, _CommandRules):
         if _ieq(self.tool, 'PowerShell'):   # ref-ok: the Claude Code tool name; Bash and Monitor run bash, where these are letters
             self.cmd = _plain_blanks(self.cmd)
         self.cmd_in = self.cmd
-        self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands
+        self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands or its second reading
+        self.second, self.judged = False, []   # judged: the texts whose decision is used
         self.rw_cmd, self.rw_why, self.rw_set = None, [], {}
         self.layout_note = None
         self.off = []
@@ -900,7 +908,7 @@ class _Guard(_FileRules, _CommandRules):
             check = (rules[name] or {}).get('check')
             if not check or kit_step(f'steps.guard.{name}', cfg=self.kc if isinstance(self.kc, dict) else {}) == 'off':   # a rule's leaf (class c rules never go off)
                 continue
-            a = {'cmd': ad_cmd, 'raw': ad_raw, 'config': self.kc, 'hook': self.in_, 'rw': self.rw_cmd if self.rw_cmd is not None else self.cmd_in}
+            a = {'cmd': ad_cmd, 'raw': ad_raw, 'config': self.kc, 'hook': self.in_, 'rw': self.rw_cmd if self.rw_cmd is not None else self.cmd_in, 'typed': self.judged}
             why = check(a, None) if _two_args(check) else check(a)   # runtimes registered fn(a, verb)
             if isinstance(why, dict):
                 if why.get('note'):
@@ -965,6 +973,9 @@ class _Guard(_FileRules, _CommandRules):
         bg = self.bg_note()
         notes = self.run_adapters()
         self.check_inner()
+        if self.second:
+            return None
+        self.check_hash()
         self.layout_check()
         notes = [x for x in notes + [self.layout_note, bg, self.cue_notes()] if x]
         self.send_rewrite(notes)
@@ -991,8 +1002,9 @@ class _Guard(_FileRules, _CommandRules):
         flat = guard_unwrap.unwrap(self.raw, self.tn != 'Bash', self.here)
         if not flat:
             return
-        was = self.raw, self.cmd, self.off
-        self.typed, self.raw, self.cmd, self.off = self.raw, flat, strip_data(flat), []
+        was, sent = (self.raw, self.cmd, self.off), self.typed
+        self.judged = [*self.judged, self.raw]
+        self.typed, self.raw, self.cmd, self.off = sent or self.raw, flat, strip_data(flat), []
         _git_left[:] = [60, time.monotonic() + 5]
         try:
             self.judge_lines(flat)
@@ -1001,12 +1013,22 @@ class _Guard(_FileRules, _CommandRules):
         finally:
             _git_left.clear()
             self.raw, self.cmd, self.off = was
-            self.typed = None
+            self.judged.append(flat)
+            self.typed = sent
+
+    def check_hash(self):
+        """Every rule once more over the command with the # that starts no comment as a letter (hash_letters). It only adds a refusal:
+        the first reading's answer stands, so a quote after such a # hides nothing that was refused before."""
+        text = hash_letters(self.cmd_in, 'ps' if _ieq(self.tool, 'PowerShell') else 'sh')   # ref-ok: the Claude Code tool name
+        if text != self.cmd_in:
+            x = _Guard(dict(self.in_, tool_input=dict(self.ti, command=text)))
+            x.typed, x.second, x.judged = self.cmd_in, True, [self.cmd_in, *self.judged]
+            x.run()
 
     def judge_lines(self, flat):
         """check_inner's rules over its lines: those that ask no git first, the one that uses up a decision last."""
         from crafty.lib import guard_basetools as gb, guard_localenv as gl
-        a = {'cmd': self.cmd, 'raw': flat, 'config': self.kc, 'hook': self.in_, 'rw': flat, 'typed': self.typed}
+        a = {'cmd': self.cmd, 'raw': flat, 'config': self.kc, 'hook': self.in_, 'rw': flat, 'typed': self.judged}
         self.check_adb()
         self.check_hooks()
         if why := gl._sql_cli(a):
