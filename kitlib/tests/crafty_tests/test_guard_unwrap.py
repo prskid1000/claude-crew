@@ -193,3 +193,26 @@ def test_the_second_reading_uses_a_decision_once(tmp_path, monkeypatch):
         except g._Done as d:
             assert '"deny"' not in d.out, d.out
         assert len(used) == 1, cmd
+
+
+def test_a_name_in_a_for_list_opens_no_file(monkeypatch):
+    """Rule open-file: the names of a bash for list are data in every form; a file at a command's place is still refused."""
+    from crafty.lib import guard
+    monkeypatch.setenv('KIT_GUARD_OS', 'windows')
+    g = guard._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': '.'})
+    g.hl, do = '', '; do wc -l "$f"; done'
+
+    def opens(c):
+        g.raw, g.rw_cmd = c, None
+        try:
+            return g.check_open() or g.rw_cmd
+        except guard._Done:
+            return 'deny'
+    for c in ('a b/X.md', 'a \\\n b/X.md', 'a \\\n b/x.py', '{a,b}/X.md', '$(ls) b/X.md'):
+        assert not opens(f'for f in {c}{do}'), c
+        assert opens(f'for f in {c}; do b/X.md; done') and opens(f'for f in {c}{do}; b/X.md'), c
+    for c in (f'for f in a $(b/X.md){do}', '# ; for f in a \\\nb/X.md\ndo', 'for f in a \\\\\nb/X.md\ndo',   # each runs b/X.md
+              "while cat <<'E\\'\nfor f in a \\\nE\\\nb/X.md\ndo break; done", "while cat <<'E'\nfor f in a \\\nE\ndo b/X.md; break; done\ncat <<'E'\nx\nE",
+              'for f in $(while : #) a \\\nb/X.md\ndo break; done); do echo $f; done', 'for f in $(case x in x) b/X.md\ndo-x;; esac); do echo $f; done'):
+        assert opens(c), c
+    assert opens(f'x.py; for f in a \\\n b/x.py{do}') == f'python -X utf8 x.py; for f in a \\\n b/x.py{do}'   # the list stays as typed

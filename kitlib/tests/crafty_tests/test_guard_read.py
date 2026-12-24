@@ -665,8 +665,8 @@ def test_gws_download_without_output_denied():
     assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
 
 
-def test_open_file_skips_data(monkeypatch):
-    """rule open-file treats quoted -Patch JSON, open('x.json') inside $(...) and the names of a for list as data; a file at a command's place is still caught."""
+def test_open_file_skips_quoted_data_in_a_python_call():
+    """rule open-file treats quoted -Patch JSON and open('x.json') inside $(...) as data; a real file argument is still caught."""
     gd = importlib.import_module('crafty.lib.guard')
     g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}, 'cwd': '.'})
     k = "python -X utf8 'D:/k/kitlib/pokey/pokey.py' results patch -RunDir 'D:/k/qa' -Code T6 -Patch "
@@ -679,20 +679,6 @@ def test_open_file_skips_data(monkeypatch):
         assert g.find_runs_file(c, 'Bash', '.') == 'notes/a.md', c
     assert g.open_doc('. ./build.conf && make', 'Bash') is None   # a sourced config runs, it opens no app
     assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
-    monkeypatch.setenv('KIT_GUARD_OS', 'windows')
-
-    def opens(c):
-        g.raw, g.rw_cmd = c, None
-        try:
-            return g.check_open() or g.rw_cmd
-        except gd._Done:
-            return 'deny'
-    g.hl, do = '', '; do wc -l "$f"; done'
-    for c in ('a b/X.md', 'a \\\n b/X.md', 'a \\\n b/x.py', '{a,b}/X.md', '$(ls) b/X.md'):   # names in a for list
-        assert not opens(f'for f in {c}{do}') and all(map(opens, (f'for f in {c}; do b/X.md; done', f'for f in {c}{do}; b/X.md'))), c
-    for c in (f'for f in a $(b/X.md){do}', '# ; for f in a \\\nb/X.md\ndo', 'for f in a \\\\\nb/X.md\ndo'):
-        assert opens(c), c
-    assert opens(f'x.py; for f in a \\\n b/x.py{do}') == f'python -X utf8 x.py; for f in a \\\n b/x.py{do}'
     assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 

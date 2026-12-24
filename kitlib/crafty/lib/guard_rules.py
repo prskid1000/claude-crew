@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-118 helpers · L121-543 file rules · L546-1085 command rules"""
+Sections: L16-120 helpers · L123-545 file rules · L548-1087 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -79,13 +79,15 @@ def run_matches(text, heads, items, tail, flags=0):
 
 
 _FOR_LIST = re.compile(r'''(?:^|[;&|({\n]|\b(?:do|then|else)\b)[ \t]*for[ \t]+\w+[ \t]+in(?=[ \t])'''
-                       r'''((?:\$\([^()`'"\\\n]*\)|\$(?!\()|[\w./:*?~{}@%+=^,!\[\] \t-]|\\\n){1,1500})(?=[;\n]\s*do\b)''')
+                       r'''((?:\$\([^()`'"\\\n#]*\)|\$(?!\()|[\w./:*?~{}@%+=^,!\[\] \t-]|\\\n){1,1500})(?=[;\n][ \t\n]*do(?=[ \t\n(]|$))''')
 
 
 def for_names(text):
     """[(start, end)] of the plain words in each bash 'for x in ...' list: names, never commands; a $(...) between them runs, so it is left out.
-    None after a # on the line or beside another shell: there a \\ at the line end joins nothing."""
+    None after a # on the line, from the first heredoc's line on or beside another shell: there a \\ at the line end may join nothing."""
     out = []
+    if hd := re.search(r'<(?:\\\n)*<', text):
+        text = text[:text.rfind('\n', 0, hd.start()) + 1]
     if re.search(r'(?i)pwsh|powershell|\bcmd\b', text):   # ref-ok: typed shell launchers
         return out
     for m in _FOR_LIST.finditer(text):
