@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-280 tracker · L283-417 git-host · L420-506 ci
+Sections: L16-49 gh · L52-280 tracker · L283-419 git-host · L422-508 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import html, os, re
 
@@ -330,7 +330,9 @@ def _mr_merge(a, v):
             return None
         st = host.invoke('ci.status', {'repo': a.get('repo'), 'sha': m['sha']}, no_memo=True)
         if (st or {}).get('status') != 'success':   # the kit's own list (bossy.py track run) merges it once green
-            why = '' if st else f'its checks could not be read ({host.LAST_ERROR[:200]})' if host.LAST_FAILED else 'no check result on its head yet'
+            s = (st or {}).get('status')
+            why = ('' if s in ('running', 'pending', 'failed', 'canceled') else f'its checks are {s}, none is green') if st else \
+                f'its checks could not be read ({host.LAST_ERROR[:200]})' if host.LAST_FAILED else 'no check result on its head yet'
             return {**m, 'auto_merge': 'kit', 'auto_why': why}
         if not a.get('sha'):
             x += ['--match-head-commit', m['sha']]

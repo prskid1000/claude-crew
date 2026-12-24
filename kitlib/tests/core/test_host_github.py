@@ -93,6 +93,7 @@ def test_github_host(gh_host, check):
 
 @pytest.mark.parametrize('checks, why', [
     ('{"total_count":1,"check_runs":[{"id":1,"status":"in_progress"}]}', ''), ('{"total_count":1,"check_runs":[{"id":1,"status":"completed","conclusion":"failure"}]}', ''),
+    ('{"total_count":1,"check_runs":[{"id":1,"status":"completed","conclusion":"skipped"}]}', 'none is green'),
     ('{"total_count":0,"check_runs":[]}', 'no check result'), ((1, '', 'gh: Server Error (HTTP 500)'), 'could not be read'),
     ('{"total_count":1,"check_runs":[{"id":1,"status":"completed","conclusion":"success"}]}', None)])
 def test_auto_merge_waits_for_green_in_the_kit(kit_conf, fake_exe, checks, why):

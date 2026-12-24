@@ -1,6 +1,8 @@
 """track (bossy/lib/track.py): task refs, fix MRs, promotion past duplicates and on subtask docs, area MRs per item task, a dead workflow's hold, the pending ask by task or MR. Usage: python -X utf8 kitlib/tests/kit_tests.py --area track. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, types
 
+import pytest
+
 
 def _put(d, name, body):
     os.makedirs(d, exist_ok=True)
@@ -209,6 +211,16 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         monkeypatch.setattr(t, 'say', said.append, raising=False)
         t.rearm()
         assert [x.split(':')[0] for x in said] == (['HOLD g/web!7'] if why else [])
+    for pipe, r, line in ((None, None, 'HOLD g/web!7: no check result on its head yet: not merged'),   # no merge call: nothing to judge by
+                          ({'status': 'success'}, None, 'HOLD g/web!7: its checks are green, the host did not merge it (review required)'),
+                          ({'status': 'success'}, {'state': 'merged'}, 'merged g/web!7: its checks are green')):
+        said, calls = [], []
+        monkeypatch.setattr(track.host, 'LAST_FAILED', r is None)
+        monkeypatch.setattr(track.host, 'LAST_ERROR', 'review required')
+        monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False, pipe=pipe, r=r: calls.append(v) or (r if v == 'mr.merge' else {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': pipe}))
+        monkeypatch.setattr(t, 'say', said.append, raising=False)
+        t.rearm()
+        assert said == [line] and ('mr.merge' in calls) == bool(pipe)
     from _kit import stops   # a stop refuses one re-arm: said, and the next armed MR and the tasks still get their turn
     said, asked, t = [], [], object.__new__(track._Track)
     t.out, t.o = [], {}
@@ -241,15 +253,15 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         assert ('mr.unauto' in calls) == bool(back) and 'mr.merge' not in calls and (not back or back in said[-1]), (entry, head, said)
 
 
-@pytest.mark.parametrize('read, want', [({'automerge': {'o/r!7': {}}}, 'SCHEDULED'), ({}, 'OPEN'), (None, 'OPEN')])
+@pytest.mark.parametrize('read, want', [({'automerge': {'o/r!7': {'sha': 'abc'}}}, 'SCHEDULED'), ({'automerge': {'o/r!7': {'sha': 'old'}}}, 'OPEN'), ({}, 'OPEN'), (None, 'OPEN')])
 def test_wave_report_shows_a_merge_the_kit_waits_for(kit_env, monkeypatch, read, want):
-    """wave_report: an open MR on the kit's own merge-when-green list is SCHEDULED; a tracking file that cannot be read never costs the report."""
+    """wave_report: an open MR on the kit's own merge-when-green list for this head is SCHEDULED; a tracking file that cannot be read never costs the report."""
     from bossy.lib import report, supervise
     monkeypatch.setattr(report.status, 'workflow_dirs', lambda s: ['wf-1'])
     monkeypatch.setattr(report, '_journal', lambda d: [{'type': 'started', 'agentId': 'a', 'label': 'build:web'},
                                                        {'type': 'result', 'agentId': 'a', 'result': {'mrs': [{'url': 'https://github.com/o/r/pull/7'}]}}])
     monkeypatch.setattr(supervise, 'finished_runs', lambda: ['wf-1'])
-    monkeypatch.setattr(report.host, 'invoke', lambda v, a: {'state': 'opened'})
+    monkeypatch.setattr(report.host, 'invoke', lambda v, a: {'state': 'opened', 'sha': 'abc'})
 
     def tracking():
         if read is None:

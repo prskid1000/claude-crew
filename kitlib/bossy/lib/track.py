@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-117 refs · L120-1108 track · L1111-1155 rebuild · L1158-1172 verb"""
+Sections: L16-54 helpers · L57-117 refs · L120-1112 track · L1115-1159 rebuild · L1162-1176 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -735,8 +735,8 @@ class _Track:
             if process_gates.merge_held(m['proj']):
                 continue
             hp = host.ci_state(str((h.get('head_pipeline') or {}).get('status') or '')) if h.get('head_pipeline') else ''
-            if hp == 'unknown' and not h.get('merge_when_pipeline_succeeds'):
-                self.say(f"HOLD {ref}: its checks could not be read ({str(h['head_pipeline'].get('why') or '')[:200]}): not merged")
+            if not h.get('merge_when_pipeline_succeeds') and (hp == 'unknown' or not h.get('head_pipeline')):   # a wait nobody can judge is said
+                self.say(f'HOLD {ref}: ' + (f"its checks could not be read ({str(h['head_pipeline'].get('why') or '')[:200]})" if hp == 'unknown' else 'no check result on its head yet') + ': not merged')
             if h.get('merge_when_pipeline_succeeds') or h.get('draft') or h.get('has_conflicts') or h.get('detailed_merge_status') == 'conflict' \
                     or hp in ('failed', 'canceled', 'unknown') or not h.get('head_pipeline'):
                 continue
@@ -759,6 +759,10 @@ class _Track:
             if r.get('auto_merge') == 'kit':   # no merge-when-green on the host: this list waits for green
                 if r.get('auto_why'):
                     self.say(f"HOLD {ref}: {r['auto_why']}: not merged")
+                continue
+            if hp == 'success' and not r.get('merge_when_pipeline_succeeds'):   # the kit's own wait ended: merged, or the host's reason
+                self.say(f'merged {ref}: its checks are green' if r.get('state') == 'merged' else
+                         f"HOLD {ref}: its checks are green, the host did not merge it ({(host.LAST_ERROR if host.LAST_FAILED else '')[:200] or 'no reason given'})")
                 continue
             st = 'merged' if r.get('state') == 'merged' else 'scheduled' if r.get('merge_when_pipeline_succeeds') else 'FAILED - check the MR'
             self.say(f're-armed merge-when-green for {ref} (it was dropped, probably by a push after scheduling): {st}')

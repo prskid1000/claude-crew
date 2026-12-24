@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
-Sections: L13-185 report · L188-301 audit"""
+Sections: L13-187 report · L190-303 audit"""
 import re
 import os.path as osp
 
@@ -100,7 +100,9 @@ def wave_report(run, session='', stopped=False):
                 h = {}
             if isinstance(h, dict) and h.get('state') in ('merged', 'opened', 'closed'):
                 m['merged'] = h['state'] == 'merged'
-                m['mergeState'] = 'MERGED' if m['merged'] else 'NOT_MERGED' if h['state'] == 'closed' else 'SCHEDULED' if h.get('merge_when_pipeline_succeeds') or f"{u.get('repo')}!{u.get('n')}" in armed else 'OPEN'
+                e = armed.get(f"{u.get('repo')}!{u.get('n')}")
+                kit = isinstance(e, dict) and bool(e.get('sha')) and e['sha'] == h.get('sha')   # another head is not what was set to merge
+                m['mergeState'] = 'MERGED' if m['merged'] else 'NOT_MERGED' if h['state'] == 'closed' else 'SCHEDULED' if h.get('merge_when_pipeline_succeeds') or kit else 'OPEN'
     out = {'run': run, 'at': paths.kit_stamp(), 'running': running, 'stopped': cut0, 'agents': agents, 'openFindings': open_, 'qa': qa, 'learn': learn,
            '_addressed': addressed}
     wf = osp.join(paths.kit_path('waves', create=True), f'{run}.json')
