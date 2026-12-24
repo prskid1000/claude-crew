@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L21-135 named · L138-159 mask, redact · L162-293 log lines"""
+Sections: L22-136 named · L139-160 mask, redact · L163-294 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -11,9 +11,10 @@ from .private_files import AWS_ID
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
 _MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
-_MASKS.append((re.compile(r"""(\benv[ \t]+set\b(?:\\\r?\n|[^|;&\n]){0,600}?[ \t](?:\\{0,3}["'])?--?v(?:a(?:l(?:ue?)?)?)?(?:\\{0,3}["'])?(?:[ \t]+|[:=]))"""
-                          r"""(?:(?<=[\s:=])(?:(\\{1,3}["']).{0,4000}?\2|"(?:[^"\\]|\\.){0,4000}"|'[^']{0,4000}')|["'](?![\s,;|&)}\]]|$)|\\[;|&]|[^\s"'|;&]|[ \t](?!--?[A-Za-z]))+""", re.I | re.S),
-               r'\g<1>[redacted]', ['env']))   # crafty.py env set -Value X, whatever the key
+_MASKS.append((re.compile(r"""((?:\benv["',\s\\]{1,8}set\b|\bcrafty(?:\.py)?["']?[ \t]+env\b(?!["']?[ \t]+(?:show|set)\b))(?=.{0,600}?(?<![\w-])--?(?:k(?:ey?)?|v(?:a\w*|l\w*)?)(?![\w-]))"""
+                          r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from\w*)(?:[ \t]+|:)(?:"[^"\\]*"|'[^']*'|[\w./:@~%<>][\w./:@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
+                          r"""(?!\s*(?:$|[;|&)]|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
+               r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
