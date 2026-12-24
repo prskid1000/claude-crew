@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-524 receipt · L527-730 coverage
+Sections: L21-140 impact · L142-552 receipt · L555-758 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -16,7 +16,7 @@ from _kit import fmt, proc
 _FL, _TS = plugin('flow'), plugin('tests')
 STR, TESTF, page_data, short = _FL.STR, _FL.TESTF, _FL.page_data, _FL.short
 CODE_EXT, keep_reasons, load_map = _TS.CODE_EXT, _TS.keep_reasons, _TS.load_map
-WHY_ACT = re.compile(r'WARN |GAP |RENAME ')   # a pick reason the author acts on
+WHY_ACT = re.compile(r'WARN |NO OWN AREA |GAP |RENAME ')   # a pick reason the author acts on
 
 # ---- impact: the blast radius of one part, from the model (kitty step 0, revy kind kit)
 def impact_seeds(data, q):
@@ -267,6 +267,21 @@ def named_areas(texts, path):
     rx = file_rx(path, list(texts))
     return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
 
+def own_areas(texts, path):
+    """The areas that test code file path itself: the one named after it, else those whose test loads it or names the file ([]: none)."""
+    from bossy.lib.kit_admin import owns
+    how = {a: owns(path, area_path(texts, a), t) for a, t in area_texts(texts).items()}
+    return sorted(a for a, h in how.items() if h == 'named') or sorted({a for a, h in how.items() if h} | set(named_areas(texts, path)))
+
+def ran_areas(kit, data, texts, path, mb):
+    """The areas the coverage map saw run a part of code file path changed since mb; a changed part the map lacks: any part of the file."""
+    m = load_map('kit', kit) if path.endswith(CODE_EXT) and not path.startswith('kitlib/tests/') else None
+    if not m:
+        return []
+    cu = changed_units(kit, data, path, mb)
+    us = cu if all(u in m['by'] for u in cu) else [u for u in m['by'] if u.startswith(path + '#')]
+    return sorted({m['area'][i] for u in us for i in m['by'][u]} & set(area_texts(texts)))
+
 def merge_base(kit, base='origin/main', fallback=''):
     return proc.merge_base(kit, base, fallback=fallback, timeout=kit_param('flow.gitTimeoutSec'))
 
@@ -440,7 +455,20 @@ def innermost(nodes, hold):
     return min(hold, key=lambda n: nodes[n][6] - nodes[n][3])
 
 def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
-    """([area], [why line]) to run for one changed file: with a coverage map (cover, kitbag_tests.py cover_pick) the areas whose checks
+    """([area], [why line]) to run for one changed file: change_areas plus the file's own areas (own_areas) on every path; more own
+    areas than kitTests.maxAreas (paths.py): change_areas narrows them. A code file only the graph ties to a test: a NO OWN AREA line."""
+    got, why = change_areas(kit, data, texts, path, mb, r, stable, cover)
+    if not path.endswith(CODE_EXT) or path.startswith('kitlib/tests/') or path not in texts or BUNDLE_SRC.match(path) or path == plugin('scaffold').SHARED:
+        return got, why
+    own = own_areas(texts, path)
+    if not own and got:
+        why = why + [f'NO OWN AREA {path}: no test is named after it, loads it or names it; only its callers\' areas run: {fmt.names(got)}']
+    if len(own) > int(kit_param('kitTests.maxAreas')) or not set(own) - set(got):
+        return got, why
+    return sorted({*got, *own}), why + [f'{path}: own area(s): {",".join(own)}']
+
+def change_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
+    """([area], [why line]) a changed file's diff asks for: with a coverage map (cover, kitbag_tests.py cover_pick) the areas whose checks
     ran each changed function + guards; else the areas naming it or its graph neighbours (impact depth 1; a stable-tier area,
     kitbag_tests.py, only when it names the file: stable None = the live tier, set() = none); a hub (more than
     kitTests.maxAreas of them) narrows to its changed functions: diff hunks -> the functions holding them -> the areas naming those, their
@@ -484,7 +512,7 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
         held = sorted((set(graph) - named) & set(stable))   # graph only: the weekly full run covers a stable area (owner 2026-12-03)
         held = held if len(held) < len(whole) else []   # never no area for a file (the push gate: IMPACT no test area)
         whole = [a for a in whole if a not in held]
-        return whole, ([f'{path}: {len(whole)} area(s) name it'] if whole else [] if path.endswith('.md') else [f'WARN {path}: no area names it: add a case to the area that owns it']) + \
+        return whole, ([f'{path}: {len(whole)} area(s) name or reach it'] if whole else [] if path.endswith('.md') else [f'WARN {path}: no area names it: add a case to the area that owns it']) + \
             ([f'{path}: stable tier, graph only, weekly full run: {",".join(held)}'] if held else [])
     if path.endswith('.md'):
         return [], [f'{path}: a doc {len(whole)} areas name (over kitTests.maxAreas {cap}): no area picked; lint checks it at commit']

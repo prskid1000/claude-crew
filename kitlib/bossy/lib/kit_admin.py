@@ -3,9 +3,9 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-650 impact gate ·
-  L653-737 prepush · L740-777 land · L780-898 weekly tests · L901-928 state lint · L931-989 precommit · L992-1204 health verb ·
-  L1207-1226 moved"""
+Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-679 impact gate ·
+  L682-766 prepush · L769-806 land · L809-927 weekly tests · L930-957 state lint · L960-1018 precommit · L1021-1233 health verb ·
+  L1236-1255 moved"""
 import ast, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
@@ -472,17 +472,41 @@ def branch_receipts(br):
     return (jsonio.read_json(osp.join(main_path('work'), 'impact', re.sub(r'[^\w.-]', '-', br) + '.json')) or {}).get('receipts') or []
 
 
-def reusable_areas(root, areas, tree, br):
+def reusable_areas(root, areas, tree, br, src=None):
     """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (_red_areas strict:
-    a train reuse row never counts)."""
+    a train reuse row never counts). src: a dict filled with {area: the record it is green from}."""
     rc = (branch_receipts(br) or [{}])[-1]
     f_area = {f: [x for x in (v or rc.get('areas') or []) if x] for f, v in (rc.get('fileAreas') or {}).items()}   # receipt_cover's map: a no-area file touches every area, as the push gate sees it
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=root)
     for f, v in (receipt_cover(br, push_blobs(mb, 'HEAD', root=root))[2] if mb else {}).items():   # the gate's per-blob map: an older receipt can widen a file
         if v:   # an empty map leaves the file to the strict pick
             f_area[f] = sorted(set(f_area.get(f, [])) | set(v))
-    red = _red_areas(root, areas, f_area, tree, strict=True)
+    red = _red_areas(root, areas, f_area, tree, strict=True, src=src)
     return [a for a in areas if a not in red]
+
+
+@functools.lru_cache(maxsize=4096)
+def _own_rx(f):
+    """(the test files named after code file f, how a test loads f) as patterns: its package's test_<stem>[_<n>].py (_kit: core/);
+    its dotted name (kitfn('crafty.lib.gate')), from <pkg> import it, a top-level import, plugin('<x>') for kitbag_<x>.py."""
+    pkg, _, mod = f[:-3].replace('/', '.').rpartition('.')
+    m, loads = re.escape(mod), [rf'^\s*(?:from|import)\s+{re.escape(mod)}\b(?!\.)']
+    if not pkg.startswith('kitlib.'):   # a skill's own script: no package, no test folder
+        return None, re.compile('(?m)' + loads[0])
+    pkg = pkg[7:]
+    p, folder = re.escape(pkg), 'core' if pkg.split('.')[0] == '_kit' else re.escape(pkg.split('.')[0]) + '_tests'
+    loads += [rf'(?<![\w.]){p}\.{m}\b', rf'\bfrom {p} import (?:\([^)]*|[^\n]*)\b{m}\b']
+    if f.startswith('kitlib/bossy/kitbag_'):
+        loads.append(rf"""plugin\(['"]{re.escape(mod[7:])}['"]\)""")
+    return re.compile(rf'kitlib/tests/{folder}/test_{m}(?:_\d+)?\.py'), re.compile('(?m)' + '|'.join(loads))
+
+
+def owns(f, test, text):
+    """'named' (the test file is named after code file f), 'loads' (its text imports f), else '': the one rule of the pick (kitbag_impact.own_areas) and the reuse key."""
+    if not f.endswith('.py') or f.startswith('kitlib/tests/'):
+        return ''
+    named, loads = _own_rx(f)
+    return 'named' if named and named.fullmatch(test) else 'loads' if loads.search(text) else ''
 
 
 def receipt_cover(br, blobs):
@@ -509,7 +533,8 @@ def area_recs():
 def _change_pick(root, tree):
     """pick(f, t): the areas the blast-radius pick (kitbag_impact pick_areas) maps for f's change from tree or commit t to root's files (at tree)
     ([]: no area knows it); None: unknown (the pick failed, or the file is deleted and no doc or area test). Where it names none of a hub's changed parts:
-    every area that knows the file. It looks one call deep, as every kit pick. One model per tree, one pick per old blob."""
+    every area that knows the file. A pick is cut to a hub's few areas, a reuse is not: every area the coverage map saw run a changed part (a part the
+    map lacks: any part of the file) counts too, a config default: every area reading it. One model per tree, one pick per old blob."""
     model, blobs, seen = {}, {}, {}
 
     def pick(f, t):
@@ -527,11 +552,16 @@ def _change_pick(root, tree):
                     fl, k = kitbag.plugin('impact'), kitbag.load(root)
                     model.update(fl=fl, data=fl.page_data(k, []), texts={x: k.texts.get(x, '') for x in k.files})
                 fl, data, texts = (model[x] for x in ('fl', 'data', 'texts'))
-                got, why = fl.pick_areas(root, data, texts, f, t, stable=set())   # a stable-tier area the branch needs is no reason to skip it
+                if osp.basename(f) == 'kit.example.json':
+                    got, why = fl.key_areas(root, texts, f, t, len(texts))
+                else:
+                    got, why = fl.pick_areas(root, data, texts, f, t, stable=set())   # a stable-tier area the branch needs is no reason to skip it
                 if not osp.exists(osp.join(root, f)) and not fl.is_doc(f) and not fl.AREA_RX.match(f):   # its graph is gone: who used it is unknown
                     got = None
-                elif not got and any(w.startswith('WARN ') for w in why):
-                    got = sorted({*fl.impact(data, f, 1, texts)['areas'], *fl.named_areas(texts, f)})
+                else:
+                    if any(w.startswith('WARN ') for w in why):
+                        got = {*got, *fl.impact(data, f, 1, texts)['areas'], *fl.named_areas(texts, f)}
+                    got = sorted({*got, *fl.ran_areas(root, data, texts, f, t)})
                 seen[key] = got
             except Exception:
                 seen[key] = None
@@ -579,12 +609,12 @@ def _same_code(root, t1, t2, f):
         (p := _py_code(proc.git(root, 'cat-file', '-p', f'{t1}:{f}'))) is not None and p == _py_code(proc.git(root, 'cat-file', '-p', f'{t2}:{f}'))
 
 
-def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
+def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None, src=None):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
     recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (touches and tests pass their own: no pick then).
     f_area maps the branch's own change only; what main or a rebase brought is mapped by pick(file, old tree) -> [area] | None (None:
     unknown, it touches every area; _change_pick), else an area main changed under the branch lands untested (GATE-MAIN-ONLY-AREA).
-    strict: a train reuse row never counts; without a pick a kit file the receipt never mapped touches every area.
+    strict: a train reuse row never counts; without a pick a kit file the receipt never mapped touches every area. src: filled with {green area: its record}.
     A code change to kitlib/tests/<file> (setup every run loads: conftest, helpers, mysqld, contracts, pytest.ini) or to the area's
     test file in any marker folder (deleted too) touches it."""
     recs = area_recs() if recs is None else recs
@@ -610,10 +640,7 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
             a_txt[a] = '\n'.join(jsonio.read_text(osp.join(root, x)) or '' for x in rel(a))
         if re.search(r'(?<![\w.-])' + re.escape(f.split('/')[-1]) + r'(?![\w-])', a_txt[a]):
             return True
-        if f.endswith('.py') and re.search(rf'(?m)^\s*(?:from|import)\s+{re.escape(f.split("/")[-1][:-3])}\b(?!\.)', a_txt[a]):   # from helpers import x: the pythonpath top-level import
-            return True
-        pkg, _, mod = (f[7:-3].replace('/', '.') if f.startswith('kitlib/') and f.endswith('.py') else '').rpartition('.')   # kitfn('crafty.lib.gate'), from crafty.lib import gate
-        return bool(mod) and re.search(rf'(?<![\w.]){re.escape(pkg)}\.{mod}\b|from {re.escape(pkg)} import [^\n]*\b{mod}\b', a_txt[a]) is not None
+        return any(owns(f, x, a_txt[a]) for x in rel(a))
 
     def brought_hit(t, a, f):
         """Whether f's change since t touches a beyond f_area: by the pick, also for a mapped file (main can change its other functions)."""
@@ -647,6 +674,8 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
                      or not strict and a in (r.get('fromAreas') or {}) and str(r.get('tree')) == tree)), None)   # a train reuse: the push gate, its exact tree only
         if not last or {**(last.get('fromAreas') or {}), **last['areas']}.get(a) != 'pass':
             red.append(a)
+        elif src is not None:
+            src[a] = last
     return red
 
 

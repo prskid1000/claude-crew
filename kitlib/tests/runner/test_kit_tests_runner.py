@@ -239,7 +239,7 @@ def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):
     f = ['--tree', 't', *f]
     assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', *f], ['--area', 'c,d', '--smoke', '', *f], ['--area', 'e', '--smoke', '', *f]]   # the pick's real smokes once
     for name, fake in (('area_files', lambda: {'a': ['f']}), ('root_line', lambda: ''), ('work_tree', lambda: ('t', True)), ('head_line', lambda: ('main', 's')),
-                       ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: list(areas)), ('param_overrides', list),
+                       ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: dict.fromkeys(areas, 'abc123def')), ('param_overrides', list),
                        ('refuse_wide', lambda full, s, n, m, env=None: f'left {n}' if n else '')):   # stops right after the reuse step
         monkeypatch.setattr(kt, name, fake)
     log = tmp_path / 'last.txt'
@@ -247,11 +247,12 @@ def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):
     for argv, want in ((['--area', 'a'], '0 failure(s) in 0 area(s), 1 reused'), (['--area', 'a', '--no-reuse'], 'left 1')):   # a flake proof reruns a green area
         seen = []
         kt.run(argv, out=seen.append)
-        assert want in seen, (argv, seen)
+        assert want in seen and ('1 area reused as green from abc123def: a' in seen) == ('--no-reuse' not in argv), (argv, seen)
+    assert kt.reused_lines({'b': 's1', 'a': 's1', 'c': 'tree t2'}) == ['2 areas reused as green from s1: a, b', '1 area reused as green from tree t2: c']
     log.write_text('chunk 1\n', encoding='utf-8')
     seen = []
     assert kt.run(['--area', 'a', '--smoke', ''], out=seen.append) == 0 and seen[-1] == f'full: {log}'
-    assert log.read_text(encoding='utf-8').startswith('chunk 1\n') and 'reused: 1 area(s)' in log.read_text(encoding='utf-8')   # a chunk adds its rows
+    assert log.read_text(encoding='utf-8').startswith('chunk 1\n') and '1 area reused as green from abc123def: a' in log.read_text(encoding='utf-8')   # a chunk adds its rows
     calls.clear()
     assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or out('0 failure(s) in 0 area(s), 2 reused') or 0) == 0
     assert [c[3] for c in calls] == ['a,b,c,d,e'] * 3   # a chunk all reused meanwhile ran no smokes: the next one does
@@ -457,7 +458,7 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
     ran, built, bad = [], [], ['sb']
     for name, fake in {
             'area_files': lambda: have, 'pick': lambda: (['sa', 'sb'], [], 1, 'b'), 'work_tree': lambda kit=None: ('t1', True), 'head_line': lambda *a: ('kit/x', 's'),
-            'root_line': lambda: '', 'tested_hint': lambda *a: '', 'reusable': lambda t, a: [], 'real_smokes': lambda files, skip=(): smoke if have['sa'][0] in files else {},
+            'root_line': lambda: '', 'tested_hint': lambda *a: '', 'reusable': lambda t, a: {}, 'real_smokes': lambda files, skip=(): smoke if have['sa'][0] in files else {},
             'run_temp': lambda keep=(): str(tmp_path), 'last_log': lambda *a: str(tmp_path / 'x-kit-tests-last.txt'), 'logs_dir': lambda *a: str(tmp_path), 'drive_roots': lambda: {},
             'record_history': lambda *a: '', 'rm_tree': lambda d: None, 'cov_start': lambda k, rt, out: '', 'cov_build': lambda d, t, out: built.append(d)}.items():
         monkeypatch.setattr(kt, name, fake)

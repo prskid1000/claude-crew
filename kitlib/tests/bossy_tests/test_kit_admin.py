@@ -46,10 +46,10 @@ def test_train_bisect_blames_only_the_culprit():
 @pytest.mark.real
 def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     from bossy.lib import kit_admin as ka
-    recs = [{'tree': 'T0', 'areas': {'a': 'pass', 'b': 'pass', 'c': 'fail'}}]
+    recs, src = [{'tree': 'T0', 'areas': {'a': 'pass', 'b': 'pass', 'c': 'fail'}}], {}
     diff = lambda t1, t2: (0, ['skills/x.py'])   # main or another boarded branch changed x.py, which area b covers
     assert ka._red_areas(str(tmp_path), ['a', 'b', 'c'], {'skills/x.py': ['b']}, 'T1', recs=recs, diff=diff) == ['b', 'c']
-    assert ka._red_areas(str(tmp_path), ['a'], {}, 'T0', recs=recs, diff=diff) == []
+    assert ka._red_areas(str(tmp_path), ['a', 'c'], {}, 'T0', recs=recs, diff=diff, src=src) == ['c'] and src == {'a': recs[0]}   # which run a reuse is from
     assert ka._red_areas(str(tmp_path), ['a'], {}, 'T0', recs=[{**recs[0], 'reused': ['a']}], diff=diff) == ['a']   # a copied pass is no run
     (tmp_path / 'kitlib' / 'tests' / 'core').mkdir(parents=True)
     (tmp_path / 'kitlib' / 'tests' / 'core' / 'test_a.py').write_text("f = kitfn('crafty.lib.gate', 'x')\nfrom _kit import clock, paths\n", encoding='utf-8')
@@ -57,7 +57,7 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     (tmp_path / 'kitlib' / 'tests' / 'runner' / 'test_a.py').write_text("import kitbag_tests as t\n", encoding='utf-8')   # the area's file in a second marker folder
     for f, red in (('kitlib/crafty/lib/gate.py', ['a']), ('kitlib/_kit/paths.py', ['a']), ('kitlib/crafty/lib/wt.py', []), ('kitlib/tests/runner/test_a.py', ['a']),
                    ('kitlib/tests/gone/test_a.py', ['a']), ('kitlib/tests/core/test_ab.py', []), ('kitlib/bossy/kitbag_tests.py', ['a']), ('kitlib/bossy/kitbag.py', []),
-                   ('kitlib/tests/helpers.py', ['a']), ('kitlib/tests/pytest.ini', ['a'])):   # imported by name, the area's files (any marker, deleted), shared setup
+                   ('kitlib/_kit/a.py', ['a']), ('kitlib/crafty/a.py', []), ('skills/x/scripts/kitbag_tests.py', ['a']), ('kitlib/tests/helpers.py', ['a']), ('kitlib/tests/pytest.ini', ['a'])):   # imported by name, the file test_a is named after, the area's files (any marker, deleted), shared setup
         assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=lambda t1, t2: (0, [f])) == red, f
     unmapped = lambda t1, t2: (0, ['kitlib/crafty/lib/wt.py'])   # a rebase brought a kit file the pick never mapped
     assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=unmapped, strict=True) == ['a']
@@ -83,14 +83,24 @@ def test_change_pick_maps_by_the_old_blob(monkeypatch):
     fl = kitbag.plugin('impact')
     monkeypatch.setattr(kitbag, 'load', lambda r: type('K', (), {'files': ['d.md'], 'texts': {}})()), monkeypatch.setattr(fl, 'page_data', lambda k, x: {})
     monkeypatch.setattr(fl, 'pick_areas', lambda kit, data, texts, f, t, **k: calls.append((f, t)) or (['a'] if t == 'T3' else [], []))
+    monkeypatch.setattr(fl, 'load_map', lambda *a: None)
     pick = ka._change_pick(root, 'T')
     f = 'kitlib/bossy/bossy.py'
     assert pick(f, 'T1') == [] and pick(f, 'T2') == [] and calls == [(f, 'T1')]   # the same old blob: one pick
     assert pick(f, 'T3') == ['a']
-    monkeypatch.setattr(fl, 'pick_areas', lambda *a, **k: ([], ['WARN x: no area names its changed parts']))
+    monkeypatch.setattr(fl, 'pick_areas', lambda *a, **k: (['own'], ['WARN x: no area names its changed parts']))
     monkeypatch.setattr(fl, 'impact', lambda *a: {'areas': ['hub']}), monkeypatch.setattr(fl, 'named_areas', lambda texts, f: ['named'])
     ka._change_pick.cache_clear()
-    assert ka._change_pick(root, 'T')('d.md', 'T1') == ['hub', 'named'] and ka._change_pick(root, 'T')('kitlib/gone.py', 'T1') is None   # a hub's unnamed part; a deleted file
+    assert ka._change_pick(root, 'T')('d.md', 'T1') == ['hub', 'named', 'own'] and ka._change_pick(root, 'T')('kitlib/gone.py', 'T1') is None   # a hub's unnamed part; a deleted file
+    monkeypatch.setattr(fl, 'pick_areas', lambda *a, **k: (['a'], []))   # a hub's cut pick: a reuse also counts who ran the changed part
+    monkeypatch.setattr(fl, 'load_map', lambda *a: {'by': {f + '#f': {1}, f + '#g': {2}, 'o.py#f': {3}}, 'area': {1: 'r1', 2: 'r2', 3: 'r3'}})
+    monkeypatch.setattr(fl, 'area_texts', lambda t: dict.fromkeys(('a', 'r1', 'r2', 'r3'), ''))
+    for units, want in (({f + '#f': 1}, ['a', 'r1']), ({f + '#new': 1}, ['a', 'r1', 'r2'])):   # a part the map lacks: any part of the file
+        monkeypatch.setattr(fl, 'changed_units', lambda *a, u=units: u)
+        ka._change_pick.cache_clear()
+        assert ka._change_pick(root, 'T')(f, 'T1') == want
+    monkeypatch.setattr(fl, 'key_areas', lambda kit, texts, p, mb, cap: (['all'] if cap >= len(texts) else [], []))
+    assert ka._change_pick(root, 'T')('kitlib/crafty/kit.example.json', 'T1') == ['all']   # a config default: every reader, no cap
     monkeypatch.setattr(fl, 'pick_areas', lambda *a, **k: 1 / 0)
     ka._change_pick.cache_clear()
     assert ka._change_pick(root, 'T')('d.md', 'T1') is None   # a failed pick: unknown
