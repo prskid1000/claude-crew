@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L28-156 named · L159-180 mask, redact · L183-314 log lines"""
+Sections: L28-154 named · L157-178 mask, redact · L181-312 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -11,16 +11,16 @@ from .private_files import AWS_ID
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
 _MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
-_GAP = r"""(?>(?:\\{1,4}n|["',\\`]|//|(?>[ \t]+)|(?<=[,\\`])\r?\n){1,12})"""   # between two words of a call: blanks, quotes, a list's comma, a continued line
-_MASKS.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:[^;|&\n]|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){{0,600}}?\s[\\"']{{0,4}}--?(?:file|key|val?(?:ue?)?|from(?:store|file))\b)|\bcrafty(?:\.py)?{_GAP}env\b(?={_GAP}(?:-|set\b))(?!{_GAP}(?:show|set)\b))"""
-                          r"""(?=(?:[^;|&\n]|\n(?=\s*-)|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){0,600}?(?<![\w-])--?(?:do|f(?:i(?:le?)?)?|from\w*|k(?:ey?)?|v(?:a\w*|l\w*)?)(?![\w-]))"""
-                          r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from(?:[sf]\w*)?)(?:[ \t]+|:)(?:"(?:[a-z]:)?[^"\\:=]*"|'(?:[a-z]:)?[^':=]*'|(?:[a-z]:)?[\w./@~%<>\\][\w./@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
-                          r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
-               r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
 _LATE = [(re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;,\s'\\)&]|$))+""", re.I), r'\g<1>[redacted]', ['cookie'])]   # a cookie header, to its end; _LATE: after the names, whose words these rules hide
 _FIELD, _TYPE = r'(?:passw(?:or)?d|pwd|(?<![a-z])(?:pass|pw)(?![a-z]))', r'(?:fill|type|press_?sequentially|send_?keys|set_?value|insert_?text)'
 _LATE.append((re.compile(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\){{1,2}}(?:\.(?:first|last|nth)\(\d{{0,3}}\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""
                     r"""\b(?:log_?in|sign_?in|authenticate)\([^\n()]{0,80}?["'`]\s{0,8},\s{0,8}\\{0,3}["'`](?![/.#])(?=[^"'`\\\s]{0,60}[\d!@#$%^&*]))[^"'`\\\n]+""", re.I), r'\g<1>[redacted]', ['pass', 'pw', 'login', 'log_in', 'signin', 'sign_in', 'authenticate']))   # fill('#password', 'X'), login('bob', 'X')
+_GAP = r"""(?>(?:\\{1,4}n|["',\\`]|//|(?>[ \t]+)|(?<=[,\\`])\r?\n){1,12})"""   # between two words of a call: blanks, quotes, a list's comma, a continued line
+_LATE.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:[^;|&\n]|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){{0,600}}?\s[\\"']{{0,4}}--?(?:file|key|val?(?:ue?)?|from(?:store|file))\b)|\bcrafty(?:\.py)?{_GAP}env\b(?={_GAP}(?:-|set\b))(?!{_GAP}(?:show|set)\b))"""
+                          r"""(?=(?:[^;|&\n]|\n(?=\s*-)|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){0,600}?(?<![\w-])--?(?:do|f(?:i(?:le?)?)?|from\w*|k(?:ey?)?|v(?:a\w*|l\w*)?)(?![\w-]))"""
+                          r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from(?:[sf]\w*)?)(?:[ \t]+|:)(?:"(?:[a-z]:)?[^"\\:=]*"|'(?:[a-z]:)?[^':=]*'|(?:[a-z]:)?[\w./@~%<>\\][\w./@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
+                          r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
+               r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
@@ -45,7 +45,7 @@ _STATE = re.compile(_NOTHING.pattern + r'|(?:ok|pass(?:ed)?|fail(?:ed|s)?|skip(?
 _PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*(?:/[a-z0-9_.-]+)+', re.S)
 _KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi|cli|gh|\d{3}', re.I)
 _SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
-_SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-[A-Za-z]{0,5}u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
+_SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
 _URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
@@ -98,7 +98,7 @@ def _named(v):
 
 def _short(v):
     """mysql -pX, sshpass -p X, curl -u user:X: -p holds a password only for some programs."""
-    out, at, seen, login, spaced, curl = [], 0, 0, False, False, next((c.start() for c in re.finditer('curl', v, re.I)), -1)
+    out, at, seen, login, spaced = [], 0, 0, False, False
     for m in _SHORT.finditer(v):
         *cut, part = re.split(r'[|;&\n]', v[seen:m.start()])
         login, spaced, seen = bool(_LOGIN.search(part)) or login and not cut, bool(_SPACED.search(part)) or spaced and not cut, m.start()
@@ -107,8 +107,6 @@ def _short(v):
         if m.start() < at or not val:
             continue
         if m.group(1):
-            if re.match(r'-[A-Za-z]+u', m.group(1)) and not 0 <= curl < m.start():   # -su: curl only
-                continue
             if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') and _URL.fullmatch(m.group(3)):   # uid:gid, D:/x, a url
                 continue
         elif not (login and (spaced or not gap or v[m.end()] in '"\'')) or gap and v[m.end()] in '-/\\' or re.fullmatch(r'\d+:\d+(?:/\w+)?', val.group()):
@@ -136,7 +134,7 @@ def _text(v, mail=True):
         if n in low:
             v = _named(v)
             break
-    return _rules(_LATE, _short(v) if '-p' in v or '-u' in v or 'curl' in low else v, low, mail)
+    return _rules(_LATE, _short(v) if '-p' in v or '-u' in v else v, low, mail)
 
 
 @functools.lru_cache(4096)
