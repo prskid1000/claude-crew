@@ -200,14 +200,14 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     jobs[2]['status'] = 'failed'   # the deploy job failed while the pipeline still runs: FAILED now
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
     web = {**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}
-    for down, st, old, want in ((True, 'failed', {}, 'running'), (True, 'running', {'noJob': 'old'}, 'running'), (False, 'failed', {}, 'failed'), (False, 'success', {}, 'success')):
+    for down, st, old, want in ((True, 'failed', {}, 'running'), (True, 'running', {'noJob': 'old', 'pipeline': 4, 'jobIds': [3]}, 'running'), (False, 'failed', {}, 'failed'), (False, 'success', {}, 'success')):
         # its jobs lost on the network: asked again, an old NO JOB forgotten; no job list (Jenkins freestyle, a ci command): the pipeline decides
         jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**web, **old}]}))
         monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: (ds.host._fail('lost', down), None)[1] if verb == 'ci.jobs' else [{**run, 'status': st}])
         capsys.readouterr()
         ds.watch(['env-s'], [], [], 0)
         row = jsonio.read_json(f)['items'][0]
-        assert (row['status'], 'noJob' in row, 'NO JOB' in capsys.readouterr().out) == (want, False, False), (down, st)
+        assert (row['status'], 'noJob' in row, 'NO JOB' in capsys.readouterr().out, down and 'jobIds' in row) == (want, False, False, False), (down, st)   # nor the old pipeline's job ids
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [web]}))
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     capsys.readouterr()
