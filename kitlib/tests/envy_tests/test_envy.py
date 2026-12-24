@@ -2,7 +2,9 @@
 db search timeouts, sql -Fix and teardown refusals, tenant plan / clone / drop and restore.after orphans, cleanup roots, mask salt;
 config merge and lane ports, log tails, cleanup's read-only SQL check.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json
 import os.path as osp
+import re
 import types
 
 import pytest
@@ -577,10 +579,11 @@ def test_restore_after_runs_the_tenant_orphans(monkeypatch):
     assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
 
 
-def test_tenant_plan_clone_and_drop(monkeypatch):
+def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
     """tenant_schema on a stub registry (tenant <- site.tenant_id): the plan walks the FK; the clone inserts the tenant row first and
-    maps site.tenant_id to its new id; drop refuses unknown and kept names and drops the listed spelling; an FK walk past its bound refuses."""
-    from envy.lib import config, db, state, tenant_schema as ts
+    maps site.tenant_id to its new id; drop refuses unknown and kept names and drops the listed spelling; an FK walk past its bound refuses.
+    Import: where table names fold, a case-only pair loads its one table with rows whatever the dump's order; both with rows refuse."""
+    from envy.lib import code, config, db, db_engines, db_presets, state, tenant_schema as ts
     cfg = {'schema': 'adm', 'table': 'tenant', 'key': 'id', 'name': 'name', 'idColumns': [], 'nameColumns': []}
     fks = [['site', 'tenant_id', 'tenant', 'id', 'fk_site']]
     ran, gone = [], []
@@ -614,6 +617,65 @@ def test_tenant_plan_clone_and_drop(monkeypatch):
     assert [(s['table'], s['where'], s['rows']) for s in ts.get_tenant_plan('shop', 'Acme', [])['steps']] == [('tenant', "`id` IN ('1')", 1), ('site', "`tenant_id` IN ('1')", 1)]
     c = ts.get_tenant_clone_sql('shop', 'Acme', 'Neo', {})
     assert c['counts'] == ['tenant 1', 'site 1'] and "SELECT 'Neo' FROM `adm`.`tenant` WHERE `id` = '1'" in c['sql'] and "WHEN '1' THEN @kit_k0" in c['sql'], c['sql']
+    cache = tmp_path / 'tenant-import'
+    cache.mkdir()
+    dump, meta, loaded, srv = cache / 'src-neo-personal-00000000.sql', cache / 'src-neo-personal-00000000.sql.meta.json', {}, {}
+
+    def section(t, row, code_=''):
+        return (f'--\n-- Table structure for table `{t}`\n--\n\nDROP TABLE IF EXISTS `{t}`;\nCREATE TABLE `{t}` (\n  `id` int\n);\n'
+                f'--\n-- Dumping data for table `{t}`\n--\n' + (f'INSERT INTO `{t}` VALUES ({row});\n' if row else '') + code_)
+
+    def load(exe, args, *a, **k):   # the server: DROP + CREATE replace a table of the same name, folded where names fold
+        body = False
+        for ln in open(args[-1][len('source '):], encoding='utf-8'):
+            body = ln.startswith('DELIMITER ;;') or (body and not ln.startswith('DELIMITER ;'))
+            m = None if body else re.match(r'(?:CREATE TABLE|INSERT INTO) `(\w+)`(?: VALUES \((\d+)\))?', ln)
+            if m:
+                loaded[m[1] if srv['fold'] == '0' else m[1].lower()] = m[2]
+        for _ in range(srv['lost']):
+            loaded.popitem()
+        return types.SimpleNamespace(code=0, out='', err='')
+
+    def import_sql(e, q, *a):
+        if 'lower_case_table_names' in q:
+            return [[srv['fold']]]
+        if q.startswith('SELECT COUNT(*) FROM information_schema.TABLES'):
+            return [[str(len(loaded))]]
+        if "`name` = 'neo'" in q:
+            return [['7']]
+        return [] if q.startswith(('CREATE DATABASE', 'DROP DATABASE')) or 'SCHEMATA' in q or 'MAX(' in q else sql(e, q, *a)
+    body = 'DELIMITER ;;\n-- Table structure for table `x`\nCREATE TABLE `INNER` (\nINSERT INTO `log` VALUES (9);\nDELIMITER ;\n'   # code, no table of the dump
+    big, small, one, end = section('LOG', 5, body), section('log', 0), section('a', 1), f"--\n-- Dumping routines for database 'neo'\n--\n{body}-- Dump completed\n"
+    kept = {'log': '5', 'a': '1'}
+    with monkeypatch.context() as mp:
+        for o, n, v in ((ts, '_sql', import_sql), (ts, 'get_import_cfg', lambda e: {'template': 'Acme'}), (ts, 'get_import_source', lambda *a: {'cfg': {'maxMB': 9}}),
+                        (ts, 'src_sql', lambda c, e, q: [['1']] if 'read_only' in q else [['3', '0.5', '3']] if 'COUNT(*)' in q else [['utf8mb4', 'c']]),
+                        (ts, 'get_tenant_rows', lambda e: [{'id': '1', 'name': 'Acme'}]), (ts.paths, 'kit_path', lambda *a, **k: str(tmp_path)),
+                        (ts.proc, 'run_exe', load), (db_engines, 'db_conn', lambda e: {}), (config, 'env_vars', lambda *a: {}), (config, 'event', lambda *a, **k: None),
+                        (state, 'read_state', lambda e: {'leases': {}, 'holds': {}}), (db, 'new_mark', lambda *a: None), (db, 'reset_missing_routines', lambda *a: []),
+                        (code, 'restore_after', lambda *a, **k: []), (db_presets, 'test_cascade_guard', lambda e: False)):
+            mp.setattr(o, n, v)
+        (cache / f'{dump.name}.profile.json').write_text('{"_salt":"machine-v1"}')
+        for fold, lost, parts, saved, want in (   # saved: the source's table count (None: not known yet); want: the loaded tables, or the refusal
+                ('1', 0, [big, small, one], 3, kept), ('1', 0, [small, one, big], 3, kept), ('2', 0, [one, big, small], None, kept),
+                ('1', 0, [section('LOG', 0), small, one], 3, {'log': None, 'a': '1'}), ('1', 0, [big, section('log', 6), one], 3, 'refused.*LOG / log.*skipData'),
+                ('1', 1, [big, small, one], 3, 'load incomplete: 1 of 2'), ('1', 1, [big, small, one], None, 'load incomplete: 1 of 2'),
+                ('1', 0, [big, small], 3, 'load incomplete: 1 of 3'), ('0', 0, [big, small, one], 3, {'LOG': '5', 'log': None, 'a': '1'}),
+                ('0', 1, [big, small, one], 3, 'load incomplete: 2 of 3')):
+            loaded.clear()
+            srv.update(fold=fold, lost=lost)
+            dump.write_text(''.join(parts) + end, encoding='utf-8', newline='\n')
+            meta.unlink(missing_ok=True)
+            if saved:
+                meta.write_text(f'{{"tables":{saved}}}')
+            if isinstance(want, str):
+                with pytest.raises(RuntimeError, match=want):
+                    list(ts.tenant_import('shop', 'src', 'neo', mask='personal'))
+            else:
+                out = list(ts.tenant_import('shop', 'src', 'neo', mask='personal'))
+                assert loaded == want and out[-1].startswith(f'[shop] tenant neo imported: {len(want)} table(s)'), (fold, loaded, out)
+                assert json.loads(meta.read_text())['tables'] == 3   # the dump's own count: the next target may not fold
+            assert not list(cache.glob('*.load'))
     monkeypatch.setattr(ts, 'get_tenant_list', lambda e: [{'name': 'Acme', 'registry': True, 'keep': None}, {'name': 'Kept', 'registry': True, 'keep': 'tenants.keep'}])
     monkeypatch.setattr(state, 'read_state', lambda e: {'leases': {}, 'holds': {}})
     monkeypatch.setattr(db, 'new_mark', lambda *a: 'm1')

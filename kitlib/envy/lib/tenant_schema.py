@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-48 small helpers · L51-350 tenants · L353-726 tenant import"""
+Sections: L18-48 small helpers · L51-350 tenants · L353-788 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -520,6 +520,48 @@ def same_salt(dump, mode):
     return osp.exists(pf) and (json.loads(open(pf, encoding='utf-8-sig').read()) or {}).get('_salt') == mode
 
 
+def _dump_lines(f):
+    """(line, the table whose section holds it or '', in a DELIMITER ;; body) for each line of a mysqldump file, as bytes."""
+    cur, body = '', False
+    with open(f, 'rb') as fh:
+        for ln in fh:
+            if body:
+                body = ln.rstrip() != b'DELIMITER ;'
+                yield ln, cur, True
+                continue
+            body = ln.rstrip() == b'DELIMITER ;;'
+            m = re.match(rb'-- Table structure for table `((?:[^`]|``)+)`', ln)
+            if m:
+                cur = m[1].decode('utf-8', 'surrogateescape').replace('``', '`')
+            elif re.match(rb'-- (Temporary|Final|Dump completed|Dumping (?!data ))', ln):   # views, routines, events: after the tables
+                cur = ''
+            yield ln, cur, body
+
+
+def dump_tables(f):
+    """{table: it has rows} of a dump, in load order."""
+    out = {}
+    for ln, t, body in _dump_lines(f):
+        if t and not body and ln.startswith(b'CREATE TABLE `'):
+            out[t] = False
+        elif t in out and not body and ln.startswith(b'INSERT INTO `'):
+            out[t] = True
+    return out
+
+
+def folded_tables(tabs):
+    """{lower name: the table to load} of dump_tables' answer where the server folds names: of a case-only pair the one with rows, else the last."""
+    keep = {}
+    for t, rows in tabs.items():
+        o = keep.get(_lc(t))
+        if o and rows and tabs[o]:
+            raise RuntimeError(f'tables {o} / {t} differ only in case and both have rows; this server keeps one of them: list {_lc(t)} in the mask '
+                               "profile's skipData (both load empty) and run with -Refresh, or import on a server with lower_case_table_names 0")
+        if not o or rows or not tabs[o]:
+            keep[_lc(t)] = t
+    return keep
+
+
 def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=False):
     """Generator importing/anonymizing one schema from a read-only non-prod source (refusing over maxMB or active lease/hold/train);
     dry_run runs checks only, and failed load/registration cleans up the created schema."""
@@ -643,6 +685,18 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         yield (f"[{e}] masked dump: {m.get('tables')} table(s), {m.get('rows')} row(s), {num_text(round(float(m.get('bytes') or 0) / 1048576, 1))} MB; "
                f"masked {len(m.get('masked') or {})} column(s), {m.get('emailsInText')} text value(s) with emails{'; data skipped: ' + ', '.join(map(str, sk)) if sk else ''}")
     want = int(sz[2])
+    tabs, drop = {}, set()
+    if str(_sql(e, 'SELECT @@lower_case_table_names')[0][0]) != '0':   # names fold here: the last table of a case-only pair would replace the first
+        tabs = dump_tables(f)
+        try:
+            keep = folded_tables(tabs)
+        except RuntimeError as ex:
+            raise RuntimeError(f'[{e}] tenant import refused: {ex}') from ex
+        drop = set(tabs) - set(keep.values())
+        if tabs and want in (-1, len(tabs)):   # a dump short of the source keeps the source's count: refused after the load
+            want = len(keep)
+        if drop:
+            yield f"[{e}] table names fold here: left out {', '.join(sorted(drop))} (empty; {', '.join(keep[_lc(x)] for x in sorted(drop))} is loaded)"
     dbc = db_engines.db_conn(e)
     busy()   # the dump can take minutes: a lease may have started since
     try:
@@ -663,16 +717,24 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
             top[_lc(r[0])] = {'pk': r[1], 'max': r[2]}
     try:
         _sql(e, f'CREATE DATABASE {_id(as_)} CHARACTER SET {_q(cs[0][0])} COLLATE {_q(cs[0][1])}')
-        with config.with_env(config.env_vars(e, {})):
-            ld = proc.run_exe(_g(dbc, 'mysql'), ['-h', _g(dbc, 'host'), '-P', _g(dbc, 'port'), *(_g(dbc, 'userArgs') or []), '--default-character-set=utf8mb4', as_,
-                                                 '-e', f"source {f.replace(chr(92), '/')}"], 7200)   # param-ok: hang bound
+        src = f'{f}.{os.getpid()}.load' if drop else f
+        try:
+            if drop:
+                with open(src, 'wb') as fh:
+                    fh.writelines(ln for ln, tb, _ in _dump_lines(f) if tb not in drop)
+            with config.with_env(config.env_vars(e, {})):
+                ld = proc.run_exe(_g(dbc, 'mysql'), ['-h', _g(dbc, 'host'), '-P', _g(dbc, 'port'), *(_g(dbc, 'userArgs') or []), '--default-character-set=utf8mb4', as_,
+                                                     '-e', f"source {src.replace(chr(92), '/')}"], 7200)   # param-ok: hang bound
+        finally:
+            if drop and osp.exists(src):
+                os.remove(src)
         if ld.code:
             raise RuntimeError(f"load failed: {([x for x in str(ld.err or '').split(chr(10)) if x] or [''])[-1]}")
         have = kitlib.count(_sql(e, f"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = {_q(as_)} AND TABLE_TYPE = 'BASE TABLE'"))
         if have != want and (want >= 0 or not have):
             raise RuntimeError(f'load incomplete: {have} of {want} table(s)')
-        if not osp.exists(f'{f}.meta.json'):   # the copy's table count, from a verified load
-            _write_text(f'{f}.meta.json', jsonio.compact({'tables': have}))
+        if not osp.exists(f'{f}.meta.json'):   # the copy's own table count (pairs not folded), from a verified load
+            _write_text(f'{f}.meta.json', jsonio.compact({'tables': len(tabs) or have}))
             want = have
         if reg_cmd:
             rc = db.run_shell(reg_cmd, config.log_file(e, 'tenant'), config.env_vars(e, {}), 600)   # param-ok: hang bound

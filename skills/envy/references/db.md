@@ -1,6 +1,6 @@
 # Local env DB (envy SKILL.md "Model" detail)
 Sections: L10-14 Migration tool · L16-31 DB marks, restore, seed · L33-36 Test data · L38-40 DB temp · L42-44 DB buffer pool ·
-  L46-59 Tenants
+  L46-60 Tenants
 
 Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
 - `db.engine`: a `lib/db_engines.py` adapter (a missing verb refuses). The cascade guard and schema tenants need mysql /
@@ -53,7 +53,8 @@ Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
   `tenants.import` (`sources`, `template`, `skipTables`, `set`, `restart`, `prodPattern`, `cacheHours`, `profiles`) and
   top-level `masking` (the org's rules for every 'personal' profile).
 - Import refused: a prod source (marked or `prodPattern`), a writable one (`@@read_only` 0), over `maxMB`
-  (`localEnv.db.importMaxMB` 500), a taken name, a live lease, hold or train.
+  (`localEnv.db.importMaxMB` 500), a taken name, a live lease, hold or train; on a server that folds table names
+  (`lower_case_table_names` not 0), two tables whose names differ only in case and both have rows (an empty one is left out).
 - The schema streams through the mask and is never stored unmasked; registered by cloning the `template` tenant's rows;
   then `db.migrations.runAt`, `verify`, `seed -Check`. One masked copy per source + tenant + profile is reused until
   `-Refresh` or `cacheHours`. Lanes: import per lane (`-Env <env><k>`). A failed load deletes only the rows it inserted.
