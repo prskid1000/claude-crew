@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1042 guard state · L1045-1064 entry"""
+Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1061 guard state · L1064-1083 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -667,12 +667,29 @@ class _Guard(_FileRules, _CommandRules):
             kit += 1
         return kit > 0
 
+    def caller_export(self, cmd, free):
+        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. free: this call asks nobody;
+        else only a line of nothing but board and wt commit verbs, so a person's prompt is neither added nor skipped for another verb."""
+        if 'transcript_path' not in self.in_ or not re.search(r'\b(bossy|crafty|kitbag)\.py\b', cmd):
+            return cmd
+        if not free and (len(re.findall(r'\.py\b', cmd)) != len(re.findall(r'\.py["\']?\s+(?:board\s+(?:join|beat|leave)|wt\s+commit)\b', cmd)) or not self.kit_command(cmd)):
+            return cmd
+        from bossy.ctx_hook import transcript_of
+        tx = transcript_of(self.in_)
+        if re.search(r"['\r\n]", tx) or (self.tn != 'Bash' and re.match(r'(?i)\s*(param\b|using\b|#|\[)', cmd)):   # ref-ok: PowerShell takes these only as the first line
+            return cmd
+        return f"{'export ' if self.tn == 'Bash' else '$env:'}KIT_TRANSCRIPT='{tx}'; {cmd}"
+
     def send_rewrite(self, notes):
         """Emit Hook rewritten-command response if rewrite changed command text."""
         same = self.rw_cmd is None or self.rw_cmd == self.cmd_in
-        if same and not self.rw_set:   # a rewrite that changes nothing is not one
-            return
         h = self.in_
+        bypass = _ieq(h.get('permission_mode'), 'by' + 'passPermissions')
+        if same and not self.rw_set:   # a rewrite that changes nothing is not one
+            if (to := self.caller_export(self.cmd_in, bypass)) != self.cmd_in:
+                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call names its agent to the kit script',
+                                                       'updatedInput': dict(self.ti, command=to), **({'additionalContext': '\n'.join(notes)} if notes else {})}}))
+            return
         said = '; '.join(x for x in _uniq(self.rw_why) if x)
         why = said if same else f"kit guard rewrote your command{f' ({said})' if said else ''}; it ran as: {self.rw_cmd}"   # whole in the log and a person's prompt
         note = re.sub(r'(?:; )?PYTHONUNBUFFERED=1 set: [^()]*\(script-fault timeout-silent\)', '', said).removeprefix('; ')   # the unbuffered variable asks nothing of the agent; none: the cut reports itself
@@ -686,7 +703,9 @@ class _Guard(_FileRules, _CommandRules):
         ti['command'] = self.cmd_in if same else self.rw_cmd   # its other fields (description, timeout) kept unless a rule set them
         ti = {k: v for k, v in dict(ti, **self.rw_set).items() if v is not None}
         # owner 2026-11-30: a kit command runs rewritten with no prompt in any mode; other commands: the person sees the rewrite
-        dec = 'allow' if _ieq(h.get('permission_mode'), 'by' + 'passPermissions') or self.kit_command(ti['command']) else 'ask'
+        dec = 'allow' if bypass or self.kit_command(ti['command']) else 'ask'
+        if dec == 'allow':
+            ti['command'] = self.caller_export(ti['command'], True)
         raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': dec, 'permissionDecisionReason': why,
                                                'updatedInput': ti, 'additionalContext': '\n'.join(x for x in [note] + list(notes) if x)}}))
 

@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-381 board messages · L384-393 inbox · L396-470 supervise out ·
-  L473-578 transcripts · L581-623 doing · L626-696 sweep · L699-1007 status rows
+  L473-584 transcripts · L587-629 doing · L632-702 sweep · L705-1013 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -532,6 +532,12 @@ def transcript_marker(file, marker):
 def find_caller_session(verb='board leave', rows=None):
     """Find-KitCallerSession: a bare board verb's caller = this session's one transcript (2 min) whose tail runs verb -> its board row's session."""
     from _kit import adapters
+    from bossy import ctx_hook
+    from bossy.lib import units
+    if own := units.caller_tx():
+        me = ctx_hook.row_of(own, paths.kit_path('board'))
+        if me or ctx_hook.GONE:
+            return me['session'] if me and (rows is None or any(x.get('session') == me['session'] for x in rows)) else None
     r = adapters.invoke('transcript', 'claude', 'root') or {}
     sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
     if not r.get('dir') or not sid:

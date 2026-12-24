@@ -425,6 +425,34 @@ def test_the_sql_rule_answers_when_its_module_loads_first():   # guard_rules can
     assert 'host db' in r.stdout, r.stderr[-400:]
 
 
+def test_a_kit_call_carries_its_callers_transcript(tmp_path):
+    from _kit import paths
+    from bossy.lib import supervise_shells
+    from crafty.lib import guard as gd
+    sub = tmp_path / 's1' / 'subagents'
+    sub.mkdir(parents=True)
+    (sub / 'agent-x1.jsonl').write_text('', encoding='utf-8')
+    main, own = str(tmp_path / 's1.jsonl'), str(sub / 'agent-x1.jsonl')
+    boss, dev = (f'python -X utf8 {paths.KIT_DIR}/kitlib/{x}.py'.replace('\\', '/') for x in ('bossy/bossy', 'crafty/crafty'))
+
+    def ran(cmd, mode='bypassPermissions', tool='Bash', agent='x1'):   # the command that runs; None: as typed
+        g = gd._Guard({'tool_name': tool, 'tool_input': {'command': cmd, 'timeout': 9}, 'cwd': str(tmp_path), 'permission_mode': mode, 'transcript_path': main, 'agent_id': agent})
+        try:
+            g.send_rewrite([])
+        except gd._Done as e:
+            o = json.loads(e.out)['hookSpecificOutput']
+            assert o['permissionDecision'] == 'allow' and o['updatedInput']['timeout'] == 9
+            return o['updatedInput']['command']
+    for c in (f'{boss} board join -Type kitty', f"cd d && {dev} wt commit -Message 'a b'", f"O='{boss}'; $O board beat"):
+        assert ran(c) == f"export KIT_TRANSCRIPT='{own}'; {c}" and supervise_shells.shell_command(f'bash -c "{ran(c)}"') == c   # the shell table reads the command as its transcript has it
+    c = f'{boss} board join -Type kitty'
+    assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT=''; {c}"   # its own not found: never its parent's
+    assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None and ran('git status') is None   # ref-ok: the tool's name
+    assert ran(c, 'default').endswith(c) and ran(f'{dev} wt commit -Message x', 'default').endswith(' x')
+    for x in (f'{c}; rm x', f'{c} && {boss} deploy merge', f'{boss} deploy merge', f'{c} > o.txt'):   # a person is asked about these as before
+        assert ran(x, 'default') is None, x
+
+
 def test_a_read_hint_names_a_usable_path_and_the_rest_of_the_call(tmp_path):
     from crafty.lib import guard_basetools as gb
     at = tmp_path.as_posix()

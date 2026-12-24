@@ -475,7 +475,7 @@ def root_line(kit=KIT, top=None):
 
 # ---- saves: a cut run's finished areas
 SAVE_ENV = re.compile(r'(?:KIT_|PYTHON|PYTEST_|NODE_|GIT_|LC_|ANDROID_)|(?:CLAUDECODE|CLAUDE_RUNTIME|JAVA_HOME|GH_HOST|GITLAB_HOST)$')   # with conftest.KEEP_ENV: the env settings a saved pass depends on
-SAVE_ENV_NOT = ('KIT_AGENT', 'KIT_RUN')   # who runs it, never what it runs
+SAVE_ENV_NOT = ('KIT_AGENT', 'KIT_RUN', 'KIT_TRANSCRIPT')   # who runs it, never what it runs
 
 
 def file_key(path):
