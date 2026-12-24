@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-403 selftest · L406-1032 selftest helpers
+# Sections: L6-403 selftest · L406-1039 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -974,11 +974,18 @@ def _publish_selftest(expect, refused):
             g['TAG'] = tg
         sw = [a[0] for a in calls if a[0] in ('update', 'describe')]
         st0, CFG['steps'] = CFG.get('steps'), {'docs': {'testing-doc': 'off', 'testing-ai': 'off'}, 'policy': {'precheck': {'LOOP': 'off'}}}
+        tg0, g['spec_trace_gaps'], s_id = spec_trace_gaps, lambda t: ['S9'], ''
         try:
+            try:
+                finish('T6', '-')
+            except SystemExit as e:
+                s_id = str(e)
+            CFG['steps']['docs']['goals'] = 'off'
             with contextlib.redirect_stderr(io.StringIO()) as se6:
                 calls.clear(); finish('T6', '-')
         finally:
-            CFG['steps'] = st0
+            CFG['steps'], g['spec_trace_gaps'] = st0, tg0
+        expect('finish: an S-id no case cites is refused with the docs off, passes with steps.docs.goals off too (no cases spec is due)', 'S9 have no test case' in s_id)
         expect('finish on a spec-rendered task (tagged id too): links into its spec (tracker update), never describe; steps.docs off: no write',
                sw == ['update'] and not [a for a in calls if a[0] in ('update', 'describe')] and 'no doc link to add' in se6.getvalue())
         calls.clear(); finish('B7', 'https://x/h', ai='https://x/ai-doc')

@@ -584,7 +584,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
     ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'ai_src': ai_src, 'status': status, 't': t, 'ts': ts})
     if not ok:
         raise SystemExit(f'finish {tid}: {why}{"" if how.startswith("builtin:") else f" (steps.policy.gates.finish {how})"}. Nothing was written.')
-    if gaps := spec_trace_gaps(tid):   # every spec rule is proven by a case (templates.md "Spec")
+    if 'goals' not in off and (gaps := spec_trace_gaps(tid)):   # every spec rule is proven by a case (templates.md "Spec"); steps.docs.goals off: no cases spec, no proof gate
         raise SystemExit(f'finish {tid}: spec S-id(s) {", ".join(gaps)} have no test case: cases add a check or case with "spec" naming each. Nothing was written.')
     if (sr := spec_rec(tid)).get('data') and not sr.get('retired') and (dg := spec_diagram_gap(sr['data'])):   # owner 2026-11-24: proper diagrams
         raise SystemExit(f'finish {tid}: spec section {dg} has no diagram: spec write a Mermaid diagram (or {{"diagrams": {{"na": "<why>"}}}}). Nothing was written.')
