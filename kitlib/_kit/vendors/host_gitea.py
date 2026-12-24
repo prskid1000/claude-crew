@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-123 git-host · L126-178 ci
+Sections: L12-135 git-host · L138-190 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import re
 
@@ -43,16 +43,28 @@ def _mr_list(a, v):
 
 
 def _merge(a, v):
+    if a.get('auto'):   # never merge_when_checks_succeed: without required checks it merges at once (IsPullCommitStatusPass)
+        m = host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
+        if not m:
+            return None
+        if a.get('sha') and m['sha'] != a['sha']:
+            host._fail(f"gitea merge {a.get('n')}: its head is {m['sha'] or 'unknown'}, not {a['sha']}")
+            return None
+        if w := host.wait_green(a, m):
+            return w
     n = host.fails()
     gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'POST', {'Do': a['method'] if a.get('method') in ('merge', 'rebase') else 'squash',
-                                                                  'delete_branch_after_merge': host.delete_branch(a), 'head_commit_id': _s(a.get('sha')),
-                                                                  'merge_when_checks_succeed': bool(a.get('auto'))})
+                                                                  'delete_branch_after_merge': host.delete_branch(a), 'head_commit_id': _s(a.get('sha') or (m['sha'] if a.get('auto') else ''))})
     if host.fails() != n:   # a refused merge: None (net.http set LAST_FAILED / LAST_ERROR), never the open PR
         return None
-    m = host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
-    if m and a.get('auto') and m['state'] == 'opened':
-        m['merge_when_pipeline_succeeds'] = True
-    return m
+    return host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
+
+
+def _unauto(a, v):
+    """A merge scheduled on Gitea off; a 404: none is, the kit's own waits are not there."""
+    if gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'DELETE', probe=True) is None:
+        host._fail(f"gitea merge {a.get('n')}: its scheduled merge could not be cancelled")
+    return host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
 
 
 def _labels(a, v):
@@ -110,7 +122,7 @@ adapters.register('git-host', 'gitea', {
     'mr.create': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')})),
     'mr.note': lambda a, v: {'note': (gt(f"repos/{a.get('repo')}/issues/{a.get('n')}/comments", 'POST', {'body': a.get('body')}) or {}).get('id')},   # a PR is an issue
     'mr.merge': _merge,
-    'mr.unauto': lambda a, v: (gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'DELETE'), host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}")))[1],
+    'mr.unauto': _unauto,
     'mr.url': lambda a, v: f"https://{host.git_host()}/{a.get('repo')}/pulls/{a.get('n')}",
     'mr.labels': _labels,
     # automatically linked references: #7, !7 in a['repo']; URLs, owner/repo#7: core

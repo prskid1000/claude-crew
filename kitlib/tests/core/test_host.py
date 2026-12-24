@@ -320,7 +320,7 @@ def test_half_read_ci_is_never_green_nor_none(hst, wire, monkeypatch, bad):
     _on(hst, monkeypatch, 'github')
     pr = {'number': 1, 'state': 'open', 'head': {'ref': 'b', 'sha': 's'}, 'base': {'ref': 'main'}}
     rows = {'success': ({'status': 'completed', 'conclusion': 'success'}, 'success'), 'failure': ({'status': 'completed', 'conclusion': 'failure'}, 'failure'), 'busy': ({'status': 'in_progress'}, 'pending'), 'skipped': ({'status': 'completed', 'conclusion': 'skipped'}, 'skipped'), 'none': None}
-    wire.say(lambda p: bad if half in p else (0, json.dumps(pr if '/pulls/' in p else {'check_runs': [rows[st][0]] if rows[st] else [], 'statuses': [{'state': rows[st][1]}] if rows[st] else []})))
+    wire.say(lambda p: bad if half in p else (0, json.dumps(pr if '/pulls/' in p else {'check_runs': [rows[st][0]] if rows[st] else [], 'statuses': [{'state': rows[st][1]}] if rows[st] else [], 'workflow_runs': []})))
     for half in ('/check-runs', '/status'):
         for st, want in (('success', 'unknown'), ('none', 'unknown'), ('skipped', 'unknown'), ('failure', 'failed'), ('busy', 'pending' if half == '/check-runs' else 'running')):
             v = hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'})
@@ -332,7 +332,7 @@ def test_a_ci_of_many_checks_is_read_whole(hst, wire, monkeypatch):
     import re
     _on(hst, monkeypatch, 'github')
     page = lambda p: int((re.search(r'[?&]page=(\d+)', p) or [0, 1])[1])
-    say = lambda red, lost=0: wire.say(lambda p: (502, '') if page(p) == lost else (0, json.dumps({'total_count': 0, 'statuses': []} if '/status?' in p else {'total_count': 250, 'check_runs': [
+    say = lambda red, lost=0: wire.say(lambda p: (502, '') if page(p) == lost else (0, json.dumps({'total_count': 0, 'statuses': []} if '/status?' in p else {'total_count': 250, 'workflow_runs': [], 'check_runs': [
         {'status': 'completed', 'conclusion': 'failure' if i == red else 'success'} for i in range(100 * page(p) - 100, min(250, 100 * page(p)))]})))
     for red, lost, want in ((-1, 0, 'success'), (249, 0, 'failed'), (-1, 3, None), (5, 3, 'failed')):   # none red, the last one red, the last page lost
         hst.MEMO.clear()
@@ -355,7 +355,7 @@ def test_a_ci_page_that_lies_is_no_green(hst, wire, monkeypatch):
                                       ('450 rows', [(450, ids(i, min(450, i + 100))) for i in range(0, 450, 100)], None, 'success')):
             def say(p):
                 if half not in p:
-                    return 0, '{"total_count": 0, "statuses": [], "check_runs": []}'
+                    return 0, '{"total_count": 0, "statuses": [], "check_runs": [], "workflow_runs": []}'
                 n = int((re.search(r'[?&]page=(\d+)', p) or [0, 1])[1])
                 top, rows = pages[n - 1] if n <= len(pages) else (pages[0][0], [])
                 word = lambda i: 'failure' if i == red else 'success'
@@ -566,6 +566,33 @@ def test_rest_vendors_bitbucket_gitea_azure(hst, web, monkeypatch):
     web.answer = {'id': 31}
     assert hst.invoke('mr.note', {'repo': 'o/p/r', 'n': 9, 'body': 'Doc: u'}) == {'note': 31}
     assert web.calls[-1][:2] == ('POST', 'https://dev.azure.com/o/p/_apis/git/repositories/r/pullRequests/9/threads?api-version=7.1')
+
+
+@pytest.mark.parametrize('name', ['bitbucket', 'azure', 'gitea'])
+def test_auto_merge_waits_for_green_in_the_kit_on_every_host(hst, web, monkeypatch, name):
+    """A merge-when-green of these hosts merges at once, or waits for required checks only: the kit waits, a merge call goes out on green (wait_green)."""
+    monkeypatch.setitem(hst._ST, 'ctx', ('git.example.org', name))
+    pr = {'bitbucket': {'id': 9, 'state': 'OPEN', 'source': {'branch': {'name': 'f'}, 'commit': {'hash': 'h'}}}, 'azure': {'pullRequestId': 9, 'status': 'active', 'lastMergeSourceCommit': {'commitId': 'h'}},
+          'gitea': {'number': 9, 'state': 'open', 'head': {'ref': 'f', 'sha': 'h'}, 'base': {'ref': 'main'}}}[name]
+    said = {'bitbucket': lambda w: {'values': [{'state': w}]}, 'azure': lambda w: {'value': [{'id': 1, 'status': 'completed', 'result': w}] if w == 'success' else [{'id': 1, 'status': w}]},
+            'gitea': lambda w: {'statuses': [{'status': w}]}}[name]
+    none = {'values': [], 'value': [], 'statuses': []}
+    ask = lambda sha='h': hst.invoke('mr.merge', {'repo': 'o/p/r' if name == 'azure' else 'o/r', 'n': 9, 'sha': sha, 'auto': True})
+    sent = lambda: [c for c in web.calls if c[0] != 'GET']
+    for ci, why in ((said('pending'), ''), (none, 'no check result'), (None, 'could not be read')):
+        web.answer = lambda m, u, b: (ci or net._fail('HTTP 502')) if '/status' in u or 'build/builds' in u else pr
+        r = ask()
+        assert r['auto_merge'] == 'kit' and why in r['auto_why'] and bool(why) == bool(r['auto_why']) and not sent(), (ci, r)
+    web.answer = lambda m, u, b: said('success') if '/status' in u or 'build/builds' in u else pr
+    assert ask('old') is None and not sent() and ask() and len(sent()) == 1 and 'merge_when_checks_succeed' not in sent()[0][2]
+
+
+@pytest.mark.parametrize('code, failed', [(True, False), (False, False), (None, True)])
+def test_gitea_unauto_with_nothing_scheduled_is_no_failure(hst, monkeypatch, code, failed):
+    """A 404 on the cancel: no merge is scheduled there (the kit's own wait); any other refusal is a failure the caller sees."""
+    monkeypatch.setitem(hst._ST, 'ctx', ('git.example.org', 'gitea'))
+    monkeypatch.setattr(hst, 'rest', lambda base, env, auth, method, path, body=None, probe=False, log=False: code if method == 'DELETE' else {'number': 9, 'state': 'open'})
+    assert hst.invoke('mr.unauto', {'repo': 'o/r', 'n': 9})['iid'] == 9 and hst.LAST_FAILED == failed
 
 
 def test_jenkins_runs_failure_parse(hst, web, monkeypatch):

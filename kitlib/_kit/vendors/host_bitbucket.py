@@ -67,17 +67,17 @@ def _mr_list(a, v):
 
 
 def _merge(a, v):
-    sha = (bb_mr(bb(_pr(a))) or {}).get('sha')
+    m = bb_mr(bb(_pr(a)))
+    sha = (m or {}).get('sha')
     if a.get('sha') and sha != a['sha']:   # the merge call takes no commit
         host._fail(f"bitbucket merge {a.get('n')}: its head is {sha or 'unknown'}, not {a['sha']}")
         return None
     if a.get('auto'):
-        if (host.invoke('ci.status', {'repo': a.get('repo'), 'sha': sha}, no_memo=True) or {}).get('status') != 'success':
+        if not m:
+            return None
+        if w := host.wait_green(a, m):
             kit_auto(a.get('repo'), a.get('n'), sha=sha)
-            m = bb_mr(bb(_pr(a)))
-            if m:
-                m['auto_merge'] = 'kit'
-            return m
+            return w
     strat = {'merge': 'merge_commit', 'rebase': 'fast_forward'}.get(_s(a.get('method')), 'squash')
     return bb_mr(bb(_pr(a, '/merge'), 'POST', {'merge_strategy': strat, 'close_source_branch': host.delete_branch(a)}))
 

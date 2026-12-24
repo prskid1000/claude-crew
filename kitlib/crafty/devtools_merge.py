@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-362 merge
+# Sections: L6-368 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -13,8 +13,10 @@ def _remember_automerge(ref, sha='', diff='', target=''):
             am = (state_read(path) or {}).get('refs') or {}
             am[ref] = {'at': kit_stamp(), 'sha': sha, 'diff': diff, 'target': target}
             state_write(path, {'refs': am})
+        return True
     except Exception as e:   # a lost intent is never re-armed
         print(f'[merge] could not record the merge-when-green intent for {ref} in {path}: {e}', file=sys.stderr)
+        return False
 
 
 MERGE_WORDS = ('MERGED', 'SCHEDULED', 'WAIT', 'CONFLICT', 'PIPELINE_FAILED', 'NOT_MERGED')
@@ -54,28 +56,31 @@ def _failed(H, hp, iid):
 def _final(H, iid, put, st, proj, sha, target):
     """Re-read the MR after the merge call for head sha into target -> result text + status word."""
     from _kit.host import diff_key
-    m, t0 = {}, time.monotonic()
+    m, t0, put = {}, time.monotonic(), put if isinstance(put, dict) else {}
+    kit = put.get('auto_merge') == 'kit'   # emulated: nothing settles on the host, bossy.py track run merges it
     for i in range(4):
         m = H('mr.get')
         m = m if isinstance(m, dict) else {}
-        if m.get('state') == 'merged' or m.get('merge_when_pipeline_succeeds') or i == 3:
+        if m.get('state') == 'merged' or m.get('merge_when_pipeline_succeeds') or kit or i == 3:
             if i and m.get('state') == 'merged':   # how long the host took to settle after the merge call
                 param_obs('merge.rereadSec', time.monotonic() - t0, unit='s')
             break
         _progress(f're-reading !{iid} ({m.get("detailed_merge_status") or m.get("state")})')
         time.sleep(kit_param('merge.rereadSec'))
-    put = put if isinstance(put, dict) else {}
     hp = (m.get('head_pipeline') or {}).get('status')
     if m.get('state') == 'merged':
         return f'merged !{iid}\nMERGED'
-    if m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or put.get('auto_merge') == 'kit':   # kit: emulated (bossy.py track run)
-        _remember_automerge(f'{proj}!{iid}', sha, diff_key(H('mr.changes'), sha), target)
+    if kit and hp in ('failed', 'canceled'):   # red since the first read
+        return _failed(H, m.get('head_pipeline'), iid)
+    if m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or kit:
+        if not _remember_automerge(f'{proj}!{iid}', sha, diff_key(H('mr.changes'), sha), target) and kit:
+            return f"!{iid}: the kit's merge list could not be written, nothing else merges it: clear that error, run merge again\nNOT_MERGED"
         from _kit import jsonio, stops
         if s := stops.stop_for(mr=f'{proj}!{iid}'):   # the stop came after the merge call, before the list held it: nobody else takes it back
             H('mr.unauto')
             jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
             return f'{stops.refusal(s, "merge when green")}: taken back, check !{iid}\nNOT_MERGED'
-        by = f' (the kit merges it: bossy.py track run{"; " + put["auto_why"] if put.get("auto_why") else ""})' if put.get('auto_merge') == 'kit' else ''
+        by = f' (the kit merges it: bossy.py track run{"; " + put["auto_why"] if put.get("auto_why") else ""})' if kit else ''
         return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds{by}\nSCHEDULED'
     if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
         return f'conflict on !{iid}: {RESOLVE}\nCONFLICT'
@@ -159,9 +164,10 @@ def held(proj):
     return merge_held(proj, CFG)
 
 
-def no_mr_pipelines(proj):
-    """repos[].ci.mrPipelines false: the repo runs CI only on other branches (deploy), so an MR never gets a pipeline."""
-    return any(isinstance(r, dict) and isinstance(r.get('ci'), dict) and r['ci'].get('mrPipelines') is False
+def mr_pipelines(proj, on):
+    """repos[].ci.mrPipelines is set to on: false = CI runs only on other branches (deploy), an MR never gets a pipeline; true = every MR
+    gets checks, from an external CI too (no CI config in the repo is then no proof of no CI)."""
+    return any(isinstance(r, dict) and isinstance(r.get('ci'), dict) and r['ci'].get('mrPipelines') is on
                and any(_same_repo(str(n), proj) for n in [r.get('name') or ''] + list(r.get('aliases') or []) if n)
                for r in CFG.get('repos') or [])
 
@@ -319,12 +325,12 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     # no CI config: merge now; no pipeline 5 min after an update: NOT_MERGED
     no_ci = False
     if st in (None, 'unknown'):
-        if no_mr_pipelines(proj):
+        if mr_pipelines(proj, False):
             no_ci = True
             _progress(f'repos[].ci.mrPipelines is false for {proj} (CI runs on other branches only): merging !{iid} on review + local checks')
         elif st:   # not read is no proof of anything: neither green nor 'no CI'
             return f'the CI state of !{iid} could not be read ({str(m["head_pipeline"].get("why") or "")[:200]}): not merged; run merge again, or fix the token when the host refuses it\nWAIT'
-        elif H('ci.config', ref=m.get('target_branch') or '') is False:
+        elif not mr_pipelines(proj, True) and H('ci.config', ref=m.get('target_branch') or '') is False:
             no_ci = True
             _progress(f'repo has no CI (no CI config on {m.get("target_branch")}): merging !{iid} now')
         else:

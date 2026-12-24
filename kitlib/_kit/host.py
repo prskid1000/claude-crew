@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-500 helpers · L503-746 verbs · L749-847 refs · L850-1100 repos
+Sections: L32-71 basics · L74-211 kinds · L214-512 helpers · L515-758 verbs · L761-859 refs · L862-1112 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -461,6 +461,18 @@ def gh_mr(p):
                    'detailed_merge_status': 'conflict' if p.get('mergeable_state') == 'dirty' or p.get('mergeable') is False else _s(p.get('mergeable_state')),
                    'merge_when_pipeline_succeeds': bool(p.get('auto_merge')), 'web_url': p.get('html_url'), 'author': (p.get('user') or {}).get('login'),
                    'description': _s(p.get('body'))})
+
+
+def wait_green(a, m):
+    """merge-when-green on a host whose own would merge at once, or wait for required checks only: None when the checks of MR m are green, else m
+    for the kit's list (bossy.py track run merges it once green) with what it could not tell."""
+    st = invoke('ci.status', {'repo': a.get('repo'), 'sha': m['sha'], 'ref': m.get('source_branch'), 'n': a.get('n')}, no_memo=True)
+    s = (st or {}).get('status')
+    if s == 'success':
+        return None
+    why = ('' if s in ('running', 'pending', 'failed', 'canceled') else f'its checks are {s}, none is green') if st else \
+        f'its checks could not be read ({LAST_ERROR[:200]})' if LAST_FAILED else 'no check result on its head yet'
+    return {**m, 'auto_merge': 'kit', 'auto_why': why}
 
 
 def ci_state(word):

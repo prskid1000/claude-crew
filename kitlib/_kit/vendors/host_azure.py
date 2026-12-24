@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
-azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
+azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete (it waits for required policies only) once green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14-175 git-host · L178-258 ci
+Sections: L14-181 git-host · L184-264 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import json, re
 
@@ -76,10 +76,16 @@ def _changes(a, v):
 
 
 def _merge(a, v):
-    sha = (az_mr(az(a.get('repo'), _pr(a))) or {}).get('sha')
+    m = az_mr(az(a.get('repo'), _pr(a)))
+    sha = (m or {}).get('sha')
     if a.get('sha') and sha != a['sha']:   # auto-complete takes no commit: compared here, a later push is the sweep's (track rearm)
         host._fail(f"azure merge {a.get('n')}: its head is {sha or 'unknown'}, not {a['sha']}")
         return None
+    if a.get('auto'):   # auto-complete merges at once unless a required policy blocks it
+        if not m:
+            return None
+        if w := host.wait_green(a, m):
+            return w
     b = {'completionOptions': {'mergeStrategy': {'merge': 'noFastForward', 'rebase': 'rebase'}.get(_s(a.get('method')), 'squash'), 'deleteSourceBranch': host.delete_branch(a)}}
     if a.get('auto'):
         b['autoCompleteSetBy'] = {'id': _g(az(a.get('repo'), '/connectionData'), 'authenticatedUser', 'id')}

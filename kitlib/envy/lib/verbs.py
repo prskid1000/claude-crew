@@ -469,7 +469,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
         else:
             raise RuntimeError(m)
     names_all = config.env_names()
-    named = _named_lane(env_name, names_all)
+    named = _named_lane(env_name, names_all, typed)
     if env_name:
         env_name = config.resolve_env_alias(env_name)
         lanes = config.lane_names(env_name) if lane else []
@@ -514,9 +514,9 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
     return _adapter_verb(action, p)
 
 
-def _named_lane(raw, names_all):
-    """-Env as typed is a lane id, not an old alias or the group name (laneIds unset: lane 1 id == group): use / task stay on it."""
-    return raw in names_all and raw != config.get_env_cfg(raw).get('group')
+def _named_lane(raw, names_all, typed=''):
+    """-Env names a lane (raw: its id after the label lookup), not an old alias or, as typed, the group name (laneIds unset: lane 1 id == group): use / task stay on it."""
+    return raw in names_all and _s(typed or raw).lower() != _s(config.get_env_cfg(raw).get('group')).lower()
 
 
 def _adapter_verb(action, p):

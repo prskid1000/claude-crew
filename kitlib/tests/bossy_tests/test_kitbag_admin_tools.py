@@ -205,7 +205,7 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip in ('kit/a', 'main'))   # main: the sha the fake rev-parse gives
     pt.cmd_recover(kit, False)
     landed = {r[2]: r[4] for r in rows if r[1] == 'RECOVER-LANDED'}
-    assert list(landed) == ['X:/a'] and 'wt remove -Dir X:/a' in landed['X:/a'] and 'push origin --delete kit/a' in landed['X:/a']
+    assert list(landed) == ['X:/a'] and 'wt remove -Dir X:/a && ' in landed['X:/a'] and 'push origin --delete kit/a' in landed['X:/a']
     from bossy.lib import land_train
     monkeypatch.setattr(land_train, 'land_busy', lambda: (set(), set()))
     answers['ls-remote'] = '1\trefs/heads/kit/a\n1\trefs/heads/wip/kit/a'
@@ -222,6 +222,12 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
         rows[:], calls[:] = [], []
         pt.cmd_recover(kit, True)
         assert [(r[0], 'branch -D' in r[4]) for r in rows if r[1] == want and r[2] == 'X:/a'] == [('ACT' if refused else 'WARN', False)] and 'push' not in calls, rows
+    monkeypatch.setattr(pt, 'content_landed', lambda k, tip: True)
+    monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: (1, '', 'claimed by devy-1'))   # a living agent's worktree: no command that deletes its branch
+    rows[:], calls[:] = [], []
+    pt.cmd_recover(kit, True)
+    assert [('claimed by devy-1' in r[3], '-D' in r[4] or '--delete' in r[4]) for r in rows if r[1] == 'RECOVER-LANDED' and r[2] == 'X:/a'] == [(True, False)] and 'push' not in calls, rows
+    monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: (0, '', ''))
     # --fix: an untracked root file identical to its kitty work-dir copy is removed; a different one stays and is reported
     wd = tmp_path / 'kit' / '.runtime' / 'work' / 'agents' / 'kitty'
     wd.mkdir(parents=True)
