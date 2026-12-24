@@ -135,7 +135,7 @@ def test_work_cut_long_before_the_first_ask_starts_on_his_word_only(desk, capsys
     _row(old, crashed=long_ago, beat=long_ago, joined=long_ago)
     join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12346'])
     desk.crash()
-    assert asked() == ['kitty-n']
+    assert asked() == ['kitty-n'] and [x for x in crash.lines() if '1 older pieces of unfinished work, cut 7' in x]
     answer(('kitty-n', 'rn'))
     assert 'has not said that it goes on' in crash_gate.ask_first(task='abc12345') and [x for x in crash.left_lines() if x.startswith('older: ') and 'abc12345' in x]
     capsys.readouterr()
@@ -779,6 +779,107 @@ def test_a_start_line_alone_is_no_sign_that_a_pick_went_on(desk, capsys):
     assert 'Work unit' in _says(capsys, 'all')
     crash.refresh()
     assert any('kitty-k' in x for x in crash.lines())
+
+
+@pytest.mark.parametrize('how', ['closed', 'relaunched', 'an agent of it joined'])
+def test_a_run_without_areas_is_off_the_ask_once_it_goes_on(desk, capsys, how):
+    """No agent of it ever joined: its own record speaks for it, or without one the first agent that starts."""
+    _qa(capsys)
+    cut_runs(desk)
+    assert asked() == [''] and crash_gate.ask_first(run='qa-1')
+    if how == 'closed':
+        r, = util.read_json_files(paths.kit_path('launches'))
+        util.update_entry(r['_file'], lambda x: {**x, 'completed': paths.kit_stamp()})
+    elif how == 'relaunched':
+        answer()
+        launched('qa-1-b', script='D:/k/workflows/testy.js', args={'runDir': 'D:/qa/qa-1-b', 'brief': 'D:/b/qa-1.resume.md'})
+    else:
+        _no_launches()
+        _worker(capsys, 'checky-3', 'abc12340', 'qa-1', 'checky')
+    assert asked() == [] and crash.lines() == crash.left_lines() == [] and not crash_gate.ask_first(run='qa-1')
+
+
+def test_a_handoff_somebody_closed_is_off_the_ask(desk, capsys):
+    tok = join(capsys, type_='kitty', agent='kitty-h', run='rh', items=['abc12346'])[2]
+    board.board('leave', session=tok, handoff='D:/h.md')
+    desk.crash()
+    assert asked() == ['kitty-h']
+    _row(tok, continuedBy='closed: landed')
+    assert asked() == [] and not crash_gate.ask_first('kitty-h', 'rh')
+
+
+def test_a_lost_row_of_a_later_life_finishes_nothing(desk, capsys):
+    """Resumed, cut again, its new row lost: the work record names the later life and is open, so the old row's word is no finish."""
+    _worker(capsys, 'kitty-k', 'abc12345', 'rk', 'kitty')
+    desk.crash()
+    assert asked() == ['kitty-k']
+    tok = _worker(capsys, 'kitty-k', 'abc12345', 'rk', 'kitty', resume=True)
+    os.remove(osp.join(board.board_dir(), f'{tok}.json'))
+    desk.crash()
+    assert asked() == ['kitty-k'] and crash_gate.ask_first('kitty-k', 'rk')
+
+
+def test_a_built_area_is_named_and_an_agent_cut_in_it_is_asked(desk, capsys):
+    """Its devy finished: named as built, never an option; its shippy joins after that and is cut: an option, of the shippy alone."""
+    _areas('a1')
+    board.board('leave', session=_worker(capsys, 'devy-a1', 'abc12340'))
+    cut_runs(desk)
+    assert asked() == [] and [x for x in crash.lines() if '1 areas of wave: build ended, review / merge not confirmed' in x]
+    _worker(capsys, 'shippy-a1', 'abc12340', typ='shippy')
+    desk.crash()
+    assert asked() == ['a1'] and not [x for x in crash.lines() if 'build ended' in x]
+    assert [m['name'] for u in crash.refresh()['units'] for m in u['members']] == ['shippy-a1']
+
+
+def test_a_unit_that_cannot_be_read_is_kept_and_named_and_its_work_asked_again(desk, capsys):
+    _worker(capsys, 'kitty-a', 'abc12340', 'ra', 'kitty')
+    _worker(capsys, 'kitty-b', 'abc12341', 'rb', 'kitty')
+    desk.crash()
+    i = crash.refresh()['id']
+    f = osp.join(paths.kit_path('decisions'), f'{i}.json')
+    util.update_entry(f, lambda x: {**x, 'units': [{k: v for k, v in u.items() if k != 'what'} if u['agent'] == 'kitty-b' else u for u in x['units']]})
+    assert asked() == ['kitty-a', 'kitty-b'] and [x for x in crash.lines() if f'1 unit(s) of {i} cannot be read' in x]
+    _says(capsys, 'all')
+    for a, t, r in (('kitty-a', 'abc12340', 'ra'), ('kitty-b', 'abc12341', 'rb')):
+        board.board('leave', session=_worker(capsys, a, t, r, 'kitty', resume=True))
+    crash.refresh()
+    with open(f, encoding='utf-8') as h:   # nothing else is open in it: still on disk, still named
+        assert [u['agent'] for u in json.load(h)['unread']] == ['kitty-b'] and osp.normcase(osp.abspath(f)) in crash.kept()
+    assert [x for x in crash.lines() if 'cannot be read' in x]
+
+
+@pytest.mark.parametrize('word', ['all', 'none'])
+def test_an_answered_ask_takes_no_second_all_or_none(desk, capsys, word):
+    _worker(capsys, 'kitty-a', 'abc12340', 'ra', 'kitty')
+    _worker(capsys, 'kitty-b', 'abc12341', 'rb', 'kitty')
+    desk.crash()
+    i = crash.refresh()['id']
+    _says(capsys, '1')
+    capsys.readouterr()
+    assert crash.answer(i, word) == 1 and 'is answered already' in (out := capsys.readouterr().out) and not _went(out)
+    assert [bool(crash_gate.ask_first(a, r)) for a, r in (('kitty-a', 'ra'), ('kitty-b', 'rb'))] == [False, True]
+
+
+def test_one_living_agent_is_not_started_twice_by_its_name(desk, capsys):
+    """No ask knows it: it goes on by itself, unless the caller says he ended it; a name nobody has starts nothing."""
+    _worker(capsys, 'kitty-k', 'abc12345', 'rk', 'kitty')
+    out = _out(capsys, start.start, run='rk', agent='kitty-k')
+    assert 'still runs' in out and not _went(out)
+    out = _out(capsys, start.start, run='rk', agent='kitty-k', takeover='kitty-k')
+    assert _went(out) and key_of(out), out
+    out = _out(capsys, start.start, run='rk', agent='kitty-x')
+    assert 'no open work of kitty-x' in out and not _went(out)
+
+
+def test_one_launch_record_that_cannot_be_written_leaves_no_other_unmarked(desk, capsys, monkeypatch):
+    from bossy.lib import launch
+    _areas('a1')
+    _areas('b1', wave='other')
+    desk.dead.add(1)
+    real = util.update_entry
+    monkeypatch.setattr(util, 'update_entry', lambda f, *a, **k: 1 / 0 if 'self-wave' in f else real(f, *a, **k))
+    launch.mark_cut()
+    assert {r['run']: bool(r.get('crashed')) for r in util.read_json_files(paths.kit_path('launches'))} == {'wave': False, 'other': True}
 
 
 def _clean(what):
