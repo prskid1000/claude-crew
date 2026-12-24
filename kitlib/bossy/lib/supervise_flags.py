@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-784 supervise"""
+Sections: L22-788 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -705,7 +705,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
     conf = config.conf()
     names = list(getattr(conf, 'tracker_repos', None) or []) or [r.get('name') for r in config.value('repos', []) or [] if isinstance(r, dict)]
     rat = lambda rp: _dt((um['repos'].get(rp) or {}).get('at'))
-    due = sorted((rp for rp in names if rp and (not um['repos'].get(rp) or _min(now, rat(rp)) >= ttl)), key=lambda rp: rat(rp) or datetime.datetime(1970, 1, 2, tzinfo=UTC))[:2]
+    due = sorted((rp for rp in names if rp and (not um['repos'].get(rp) or _min(now, rat(rp)) >= ttl)), key=lambda rp: _dt((um.get('tried') or {}).get(rp)) or rat(rp) or datetime.datetime(1970, 1, 2, tzinfo=UTC))[:2]
     if due:
         hu = (state.get('hostUser') or {}).get('v') if (state.get('hostUser') or {}).get('v') and _min(now, _dt(state['hostUser'].get('at'))) / 60 < _p('supervise.hostUserHours') else None
         if not hu:
@@ -721,6 +721,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
         for rp in (due if hu else []):
             if not within():
                 break
+            um.setdefault('tried', {})[rp] = stored(now)   # a list that fails each beat waits behind the others
             try:
                 got = host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': since, 'per_page': 50})
             except Exception:
@@ -746,7 +747,10 @@ def untracked_mr_flag(state, now, within=lambda: True):
                         fs = [c.get('new_path') for c in (ch or {}).get('changes') or [] if c.get('new_path')]
                         if fs:
                             um['ci'][ck] = not [f for f in fs if not re.search(r'(^|/)\.gitlab-ci[^/]*\.ya?ml$|^\.gitlab/ci/|^\.github/workflows/', f)]
-                        ci = None if ch is None else um['ci'].get(ck, False)   # None: not read, its repo is listed again next beat
+                        if ch is None and ck not in um['ci']:
+                            um['ci'][ck] = ci = None   # not read: asked once more next beat, then flagged
+                        else:
+                            ci = bool(um['ci'].get(ck))
                     else:
                         ci = um['ci'][ck]
                 mrs.append({'repo': rp, 'iid': str(m['iid']), 'title': str(m.get('title') or ''), 'branch': str(m.get('source_branch') or ''), 'target': str(m.get('target_branch') or ''),

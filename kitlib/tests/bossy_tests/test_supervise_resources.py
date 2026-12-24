@@ -64,6 +64,20 @@ def test_untracked_failed_changes_reasked(untracked):
     assert f'{c4}:{h4}:{i4}:{u["chg"]}' == '1:False:a!2:2'
 
 
+@pytest.mark.parametrize('lost', ['mr.list', 'mr.changes'])
+def test_an_unreadable_repo_takes_no_turn_from_the_others(untracked, kit_conf, monkeypatch, lost):
+    """Two repos a beat: a and b stay refused, c and d are flagged by the second beat; an MR whose files stay unread by its second ask."""
+    from _kit import host as khost
+    kit_conf({'trackerRepos': ['a', 'b', 'c', 'd']})
+    real = khost.invoke
+    _patch_all(monkeypatch, khost, 'invoke', lambda v, p=None, **k: None if v == lost and p['repo'] in 'ab' else real(v, p))
+    s, seen = untracked['s'](), []
+    for i in range(4):
+        w = _what(untracked['flag'](s, untracked['now'] + dt.timedelta(minutes=i)))
+        seen.append([r for r in 'abcd' if f'{r}!3' in w])
+    assert seen[1] == ['c', 'd'] and seen[3] == (['c', 'd'] if lost == 'mr.list' else ['a', 'b', 'c', 'd']), seen
+
+
 def test_untracked_ci_answer_kept(untracked):
     u, n = untracked, untracked['now']
     s = u['s']()
