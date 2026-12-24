@@ -294,8 +294,8 @@ def test_set_tracker_status_internal_proof(kit_conf, monkeypatch):
     from crafty.lib import task_status
     log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': ['webapp!6']})
     said = {}
-    monkeypatch.setattr(host, 'invoke', lambda verb, a, **k: said.get(str(a['n'])))
-    for mrs, states, miss in ((['web!5', 'web!6'], {'5': 'closed'}, ''), (['web!5', 'web!6'], {'5': 'opened'}, 'webapp!5'),
+    monkeypatch.setattr(host, 'invoke', lambda verb, a, **k: 1 / 0 if said.get(str(a['n'])) == {'state': 'down'} else said.get(str(a['n'])))
+    for mrs, states, miss in ((['web!5', 'web!6'], {'5': 'down'}, 'webapp!5'), (['web!5', 'web!6'], {'5': 'closed'}, ''), (['web!5', 'web!6'], {'5': 'opened'}, 'webapp!5'),
                               (['web!5', 'web!6'], {'5': 'merged'}, 'webapp!5'), (['web!5', 'web!6'], {}, 'webapp!5'),   # {}: the host gave no answer
                               (['web!5', 'web!7'], {'5': 'closed', '7': 'closed'}, 'webapp!5, webapp!7'),
                               (['web!5', 'web!7'], {'5': 'closed', '7': 'merged'}, 'webapp!7')):

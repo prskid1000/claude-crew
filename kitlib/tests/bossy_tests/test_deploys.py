@@ -78,6 +78,7 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     cv = deploy_intest.config.value
     with monkeypatch.context() as mp:
         mp.setattr(deploy_intest, 'Child', _NA)
+        mp.setattr(deploy_intest.host, 'invoke', lambda verb, *a, **k: [] if verb == 'mr.list' else {'state': 'merged'})
         mp.setattr(deploy_intest.config, 'value', lambda k, d=None, kit=None: [{'pathRegex': '^app/', 'targetRegex': '^app-', 'label': 'app env'}] if k == 'productTargets' else cv(k, d, kit))
         app = [{'target': 'app-stage', 'branch': 'app', 'paths': ['app/src/**']}]   # the product has a row whose paths leave the file out: moves
         for f, extra, moved, why, cut in (('app/x.ts', [], False, 'not live on: app env', 0), ('docs/x.md', [], True, 'n/a on every test target', 0),

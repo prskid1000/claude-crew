@@ -1,11 +1,14 @@
 """deploy_intest: bossy.py deploy intest (lib/deploy_intest.py): promoted tasks whose MRs are live on a test env -> inTest.
 Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14] (-Env: + MRs that reached the env branches, deploy_compare.py;
- the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
+ the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names). A promoted task moves on its own recorded, else tagged
+ or linked MRs, all live; a subtask without one: on its parent's merged MRs; a parent without one: on its subtasks. Any other merged MR that
+ names it only holds it; a person's comment after the last merge, a record hold or a check that did not finish: it stays, one line says why.
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-460 intest"""
+Sections: L19-635 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
+from concurrent.futures import ThreadPoolExecutor
 
 from _kit import clock, config, host, jsonio, log, params, paths, tracker
 from _kit.config import uniq as _uniq
@@ -30,7 +33,84 @@ def track_blocker(task_id, trk=None, status='', opn=()):
     return f' ({why}{route}; bossy.py track show {task_id})'
 
 
+KEPT_WORD = 'kept (its record holds it)'
 KEPT_SCOPE, KEPT_SUBS, HELD = 'kept (its scope has no inTest status)', 'kept (follows its subtasks)', 'held (onHold)'
+FOLLOWS = 'not set to inTest: it follows its '
+LINK_RX = r'(?!\d+/merge_requests/)(?P<r>[\w.-]+)(?:!|/(?:-/)?merge_requests/|/pulls?/)(?P<n>\d+)'
+
+
+class _Facts:
+    """What the tracker and the host say about tasks, read 6 at a time and once per run; a failed read stays as its exception."""
+    def __init__(self, track, role):
+        self.track, self.role, self.got, self.conf = track, role, {}, config.conf()
+
+    def rec(self, i):
+        return _uniq([_c(m) for m in _ls((self.track.get(i) or {}).get('mrs')) if m])
+
+    def read(self, kind, ids):
+        ids = [i for i in _uniq(ids) if i and (kind, i) not in self.got]
+
+        def one(i):
+            try:
+                return {'view': tracker.get_task, 'notes': tracker.get_comments, 'listed': self._listed}[kind](i)
+            except Exception as e:
+                return e
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            self.got.update(zip([(kind, i) for i in ids], pool.map(one, ids)))
+
+    def get(self, kind, i):
+        self.read(kind, [i])
+        v = self.got[(kind, i)]
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    def load(self, ids):
+        """The views of ids; for the promoted ones what proves or holds them too."""
+        self.read('view', ids)
+        up = [(i, str(v.get('parent') or '')) for i in ids for v in [self.got[('view', i)]]
+              if isinstance(v, dict) and tracker.status_is(str(v.get('status') or ''), self.role, str(v.get('list') or ''))]
+        for kind in ('view', 'notes', 'listed'):
+            self.read(kind, [x for ip in up for x in ip])
+
+    def _listed(self, i):
+        """The merged MRs tagged with the task's id in title or branch."""
+        out, tag = [], f'{self.conf.tracker_tag}{i}'
+        for r in _ls(self.conf.tracker_repos):
+            rows = host.invoke('mr.list', {'repo': host.host_project(r, raw=True), 'search': tag, 'state': 'merged', 'per_page': 100})
+            if rows is None or len(_ls(rows)) >= 100:
+                raise RuntimeError(f'the merged MRs of {i} in {r} were not read' if rows is None else f'{r} has 100 or more merged MRs of {i}: the list is cut')
+            out += [_c(f"{r}!{m['iid']}") for m in _ls(rows) if m.get('iid') and re.search(r'(?<![0-9a-z])' + re.escape(tag) + r'(?![0-9a-z])', f"{m.get('title')} {m.get('source_branch')}", re.I)]
+        return _uniq(out)
+
+    def linked(self, i):
+        """The MRs of known repos its description and comments name."""
+        txt = '\n'.join([str((self.get('view', i) or {}).get('description') or '')] + [str(c.get('text') or '') for c in self.get('notes', i) or []])
+        return _uniq([_c(f"{m['r']}!{m['n']}") for m in re.finditer(LINK_RX, txt) if config.repo_row(m['r'])])
+
+    def named(self, i):
+        return _uniq(self.rec(i) + self.get('listed', i) + self.linked(i))
+
+    def person_said(self, ids, since):
+        """The date of the newest comment no kit record knows, later than `since` (None: any); '' = none."""
+        for i in ids:
+            kit = {str(v) for v in ((jsonio.read_state(paths.task_file(i)) or {}).get('comments') or {}).values()}
+            tracker.clear_memo(i)   # one written while this run probed counts too
+            for c in reversed(tracker.get_comments(i)):
+                d = str(c.get('date') or '')
+                at = util.parse_at(d + 'Z' if re.fullmatch(r'[\d-]+T[\d:.]+', d) else d)   # tracker.tr_date: UTC without a zone
+                if str(c.get('id') or '?') not in kit and not (at and since and at <= since):
+                    return d[:16] or 'no date'
+        return ''
+
+
+def merged_state(mr):
+    """The MR's (state, merge time), asked live: 'n/a' and 'no target' are said of a linked MR before its state is read."""
+    r, _, n = mr.rpartition('!')
+    h = host.invoke('mr.get', {'repo': host.host_project(r.split('/')[-1], raw=True), 'n': n}, no_memo=True) or {}
+    if not h.get('state'):
+        raise RuntimeError(f'{mr}: the host did not say its state')
+    return str(h['state']), util.parse_at(h.get('merged_at'))
 
 
 def keep_why(info):
@@ -42,7 +122,7 @@ def keep_why(info):
     opn = ti.open_subtasks(info)
     keys = [ti.tracker_status_key(str(s.get('status') or ''), sc) for s in opn]
     if opn and ti.parent_status_target(ti.tracker_status_key(str(info.get('status') or ''), sc), keys) != 'inTest':
-        return f'not set to inTest: it follows its {len(opn)} open subtask(s)'
+        return f'{FOLLOWS}{len(opn)} open subtask(s)'
     return ''
 
 
@@ -127,15 +207,17 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     n_kit, n_list = len(cand), 0
     src_role = next((r for r in ('promoted', 'review', 'inProgress') if not tracker.status_off(r)), 'promoted')
     lists = [] if (scoped or task) else _uniq([x for x in _ls(config.value('trackerLists', []))])
-    for l in lists:
+    named = set()
+    for l in ([] if scoped or task else ['']) + lists:   # '': the whole tracker with its subtasks (a list query leaves them out)
         try:
-            arr = tracker.get_tasks(l, src_role) or []
+            arr = (tracker.get_tasks(l, src_role) if l else tracker.get_tasks('', src_role, everywhere=True)) or []
         except Exception as e:
-            print(f'WARNING: mark-in-test: list {l} lookup failed: {e}', file=sys.stderr)
+            print(f"WARNING: mark-in-test: {f'list {l}' if l else 'whole tracker'} lookup failed: {e}", file=sys.stderr)
             arr = []
         for t in arr:
+            named.add(t.get('id'))
             if t.get('id') not in cand:
-                cand[t['id']] = {'mrs': [], 'name': t.get('name') or ''}
+                cand[t['id']] = {'mrs': _ls((track.get(t['id']) or {}).get('mrs')), 'name': t.get('name') or ''}
                 n_list += 1
             elif not cand[t['id']]['name']:
                 cand[t['id']]['name'] = t.get('name') or ''
@@ -156,6 +238,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     if not isinstance(cur, dict) or str(cur.get('scope')) != scope or not _ls(cur.get('left')) or not started or started < util.now() - datetime.timedelta(hours=due_h):
         rest = sorted([k for k in cand if k not in first], key=lambda k: k)
         rest.sort(key=lambda k: util.parse_at((track.get(k) or {}).get('doneAt')) or clock.MIN, reverse=True)
+        rest.sort(key=lambda k: k not in named)   # promoted now: first
         cur = {'scope': scope, 'startedAt': paths.kit_stamp(), 'page': 0, 'done': [], 'left': first + rest}
     cur['page'] = int(cur.get('page') or 0) + 1
     cur_done = set(x for x in _ls(cur.get('done')))
@@ -179,17 +262,19 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     def add(outcome, detail):
         tally.setdefault(outcome, []).append(detail)
 
-    n_it, chk, unpr, queue = 0, [], [], list(cand)
+    n_it, chk, unpr, queue, facts = 0, [], [], list(cand), _Facts(track, src_role)
     for id_ in queue:
         n_it += 1
         if budget_sec and id_ not in first and n_it > len(first) + 1 and time.time() - t0 > 0.6 * budget_sec:
             add('not checked (time budget)', id_)
-            out(f'SKIP  {id_}  not checked: time budget (the next run starts with it)')
+            out(f'WAIT  {id_}  not checked: time budget (the next run starts with it)')
             continue
         prog(f'task {n_it}/{len(cand)} {id_}')
         chk.append(id_)
+        if ('view', id_) not in facts.got:
+            facts.load(queue[n_it - 1:n_it + 17])
         try:
-            info = tracker.get_task(id_)
+            info = facts.get('view', id_)
         except Exception as e:
             if jsonio.remove_gone_task(id_, e):
                 gone.append(id_)
@@ -234,6 +319,26 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             continue
         name = info.get('name') or cand[id_]['name'] or ''
         short = name[:70]
+        if not fix and not held:   # promoted
+            par, subs = str(info.get('parent') or ''), [x for x in _ls(info.get('subtasks')) if isinstance(x, dict)]
+            try:
+                own, via, names = facts.rec(id_) or facts.get('listed', id_) or facts.linked(id_), '', facts.named(id_)
+                if not own and not subs and par:
+                    own, via = facts.named(par), par
+            except Exception as e:
+                add('not checked', id_)
+                out(f'WAIT  {id_}  not checked: {e} | {short}')
+                continue
+            if (track.get(id_) or {}).get('holdPromotion'):   # its own; a parent's keeps only the parent
+                add(KEPT_WORD, id_)
+                out(f"KEPT  {id_}  promotion held: {track[id_]['holdPromotion']} (bossy.py track show {id_}) | {short}")
+                continue
+            if not own and not subs:
+                add('no MRs found', id_)
+                out(f"SKIP  {id_}  no MRs found: none recorded, tagged with its id or linked{f', none on its parent {par}' if par else ''} | {short}")
+                continue
+            ready.append({'id': id_, 'short': short, 'mrs': _uniq(own + names), 'own': own, 'via': via, 'subs': subs, 'info': info, 'par': par})
+            continue
         mrs = fix or [m for m in cand[id_]['mrs'] if m]
         conf = config.conf()
         if not mrs and conf.tracker_repos:
@@ -298,61 +403,122 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     ig_mr = [_c(k) for k in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]
     lanes_rx, hot_t = no_test_rx(True), intest_targets()
     from pokey.lib import deployed
+
+    def judge(mr, strict=False):
+        """One checked MR -> (where it is live, why it is not). strict: every env it feeds must say live now, a deploy record or n/a proves nothing."""
+        mk = _c(mr)
+        rows = rows_of[mk]
+        ok = [r for r in rows if r.get('state') == 'DEPLOYED' and not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
+        hot = _uniq([str(r.get('target')) for r in rows if r.get('state') == 'DEPLOYED' and r.get('target') in hot_t])
+        if hot:   # live on a deploys[].inTest target (a critical pick): enough, whatever else it feeds
+            return f"{mr} on {'+'.join(hot)}", None
+        bad = [r for r in rows if r.get('state') not in ('DEPLOYED', 'N/A') and not re.search(lanes_rx, str(r.get('target') or ''), re.I)] if strict else []
+        if strict and (bad or not ok):
+            return '', f"{mr} not live on: {'; '.join(_uniq([(str(r.get('target') or '') or 'a test env') + f" ({r.get('state')}: {r.get('detail')})" for r in bad])) or 'any test env'}"
+        missing, matched, need = [], False, []
+        rn = mk.split('!')[0].split('/')[-1]
+        rp = next((r for r in repos if r.get('name') == rn), {})
+        deps = [d for d in _ls(rp.get('deploys')) if d.get('target') and not re.search(lanes_rx, d['target'], re.I)]
+        pathy = [d for d in deps if d.get('from') or deployed.deploy_paths(d)]
+        tb = mr_target_branch(mr, None) if (len([d for d in deps if d.get('branch')]) >= 2 or pathy) else None
+        dm = bool(tb and any(d.get('branch') == tb for d in deps))
+        fed = [t for t in mr_deploy_targets(mr, repos) if t in [d['target'] for d in deps]] if (dm or pathy) else []
+        tst = [r for r in rows if not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
+        pts = mr_paths(mr) if not fed else []
+        # n/a everywhere is live only when no product target without a deploys[] row here owns its files (unknown files: held)
+        prod = bool(product_targets) and (pts is None or any(re.search(pt.get('pathRegex', ''), p) and not any(re.search(pt.get('targetRegex', ''), d['target']) for d in deps)
+                                                              for pt in product_targets for p in pts))
+        pts = pts or []
+        if not fed and not ok and tst and not [r for r in tst if r.get('state') != 'N/A'] and not prod:
+            return f'{mr} n/a on every test target', None
+        if fed:
+            missing = [t for t in fed if not any(r.get('target') == t for r in ok) and not (dm and not strict and rec_of.get(f'{mk}|{t}'))]
+            need = [f'^{re.escape(t)}$' for t in missing]
+            if not missing:
+                return f"{mr} on {'+'.join(fed)}", None
+            matched = True
+        for pt in ([] if fed else product_targets):
+            if any(re.search(pt.get('pathRegex', ''), p) for p in pts):
+                matched = True
+                if not any(re.search(pt.get('targetRegex', ''), str(r.get('target') or '')) for r in ok):
+                    missing.append(pt.get('label'))
+                    need.append(pt.get('targetRegex'))
+        if not matched and not ok:
+            missing.append('any test env')
+        if ok and not missing:
+            return f"{mr} on {'+'.join(r.get('target') for r in ok)}", None
+        r0 = next((r for r in rows if r.get('state') not in ('DEPLOYED', 'N/A') and (not need or any(re.search(n, str(r.get('target') or '')) for n in need))), None)
+        return '', f"{mr} not live on: {', '.join(missing) if missing else 'a test env'}" + (f" ({r0.get('state')}: {r0.get('detail')})" if r0 else '')
+
+    def promoted(rd):
+        """A promoted task -> (its proof, why it stays, the check did not finish)."""
+        id_, live, lacks, undone, since, tag_rx = rd['id'], [], [], [], None, util.task_tag_rx()
+        mine = {x.lower() for x in [id_, rd['par']] + [str(x.get('id') or '') for x in rd['subs']] if x}
+        for mr in rd['mrs']:
+            if mr not in rows_of:
+                undone.append(why_of.get(mr) or f'{mr} not checked')
+                continue
+            rows, own = rows_of[mr], mr in rd['own']
+            unsaid = all(r.get('state') in ('N/A', 'NO-TARGET') for r in rows)
+            st, when = merged_state(mr) if unsaid else (next((str(r.get('detail')) for r in rows if r.get('state') == 'NOT-MERGED'), 'merged'), None)
+            if st == 'closed' or (st != 'merged' and (rd['via'] or not own)):   # ships nothing; of its parent, or beside its own ones, only the merged count
+                continue
+            if st != 'merged':
+                lacks.append(f'{mr} not merged ({st})')
+            elif unsaid and rows and not all(': merged into ' in str(r.get('detail')) for r in rows):
+                if not any(r.get('state') == 'N/A' for r in rows):   # its repo ships to production only: neither proof nor hold
+                    continue
+                at, no = judge(mr)   # main's rule: n/a on every test target, unless a product target with no deploys[] row owns its files
+                if no:
+                    lacks.append(no)
+                elif mr in facts.rec(id_) + facts.get('listed', id_):   # a merely linked one proves nothing
+                    live.append(at)
+                    since = max([t for t in (since, when) if t], default=None)
+            else:
+                at, no = judge(mr, True)
+                tags = {x.group('id').lower() for r in rows for x in re.finditer(tag_rx, str(r.get('source') or ''))} if tag_rx else set()
+                if no:
+                    lacks.append(no)
+                elif own and (mr in facts.rec(id_) or not tags or tags & mine):   # one tagged for another task proves nothing here
+                    live.append(at)
+                    since = max([t for t in [since] + [util.parse_at(r.get('mergedAt')) for r in rows] if t], default=None)
+        if undone or lacks:
+            return live, '; '.join((['not checked: ' + ', '.join(undone)] if undone else []) + lacks), bool(undone)
+        sc = str(rd['info'].get('list') or '')
+        lag = [f"{x.get('id')} '{x.get('status')}'" for x in rd['subs'] if not tracker.status_is(str(x.get('status') or ''), ['closed', 'inTest'], sc)]
+        if lag:
+            return live, f"{FOLLOWS}{len(lag)} open subtask(s), not in test: {', '.join(lag)}{'; live: ' + '; '.join(live) if live else ''}", False
+        if not live and (rd['own'] or not rd['subs']):
+            return live, f"no proof: none of {', '.join(rd['own'])} is merged, its own and live on a test env", False
+        said = facts.person_said([id_] + ([rd['via']] if rd['via'] else []), since)
+        if said:
+            env = next((x.split(' on ')[-1].split('+')[0] for x in live if ' n/a on ' not in x), '<env>')
+            return live, (f"a person commented {'after the merge' if since else 'and no merge of its own is known'} ({said}): look, then move by hand: "
+                          f'crafty.py tracker status {id_} inTest -Deployed {env}'), False
+        return live or ['every subtask in test or closed'], '', False
+
     for rd in ready:
         id_, short, mrs = rd['id'], rd['short'], rd['mrs']
         live, why, unprobed = [], None, False
-        for mr in mrs:
+        if 'own' in rd:
+            try:
+                live, why, unprobed = promoted(rd)
+            except Exception as e:
+                live, why, unprobed = [], f'not checked: {e}', True
+            if rd['via'] and (why or live):
+                why, live = why and f"by its parent {rd['via']}: {why}", [f"by its parent {rd['via']}: {'; '.join(live)}"]
+        for mr in ([] if 'own' in rd else mrs):
             mk = _c(mr)
             if mk not in rows_of:
                 why = why_of.get(mk) or f'{mr} not checked'
                 unprobed = 'budget' in why
                 break
-            rows = rows_of[mk]
-            if mk in ig_mr and any(r.get('state') == 'NOT-MERGED' and str(r.get('detail')) == 'closed' for r in rows):
+            if mk in ig_mr and any(r.get('state') == 'NOT-MERGED' and str(r.get('detail')) == 'closed' for r in rows_of[mk]):
                 continue
-            ok = [r for r in rows if r.get('state') == 'DEPLOYED' and not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
-            hot = _uniq([str(r.get('target')) for r in rows if r.get('state') == 'DEPLOYED' and r.get('target') in hot_t])
-            if hot:   # live on a deploys[].inTest target (a critical pick): enough, whatever else it feeds
-                live.append(f"{mr} on {'+'.join(hot)}")
-                continue
-            missing, matched, need = [], False, []
-            rn = mk.split('!')[0].split('/')[-1]
-            rp = next((r for r in repos if r.get('name') == rn), {})
-            deps = [d for d in _ls(rp.get('deploys')) if d.get('target') and not re.search(lanes_rx, d['target'], re.I)]
-            pathy = [d for d in deps if d.get('from') or deployed.deploy_paths(d)]
-            tb = mr_target_branch(mr, None) if (len([d for d in deps if d.get('branch')]) >= 2 or pathy) else None
-            dm = bool(tb and any(d.get('branch') == tb for d in deps))
-            fed = [t for t in mr_deploy_targets(mr, repos) if t in [d['target'] for d in deps]] if (dm or pathy) else []
-            tst = [r for r in rows if not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
-            pts = mr_paths(mr) if not fed else []
-            # n/a everywhere is live only when no product target without a deploys[] row here owns its files (unknown files: held)
-            prod = bool(product_targets) and (pts is None or any(re.search(pt.get('pathRegex', ''), p) and not any(re.search(pt.get('targetRegex', ''), d['target']) for d in deps)
-                                                                  for pt in product_targets for p in pts))
-            pts = pts or []
-            if not fed and not ok and tst and not [r for r in tst if r.get('state') != 'N/A'] and not prod:
-                live.append(f'{mr} n/a on every test target')
-                continue
-            if fed:
-                missing = [t for t in fed if not any(r.get('target') == t for r in ok) and not (dm and rec_of.get(f'{mk}|{t}'))]
-                need = [f'^{re.escape(t)}$' for t in missing]
-                if not missing:
-                    live.append(f"{mr} on {'+'.join(fed)}")
-                    continue
-                matched = True
-            for pt in ([] if fed else product_targets):
-                if any(re.search(pt.get('pathRegex', ''), p) for p in pts):
-                    matched = True
-                    if not any(re.search(pt.get('targetRegex', ''), str(r.get('target') or '')) for r in ok):
-                        missing.append(pt.get('label'))
-                        need.append(pt.get('targetRegex'))
-            if not matched and not ok:
-                missing.append('any test env')
-            if ok and not missing:
-                live.append(f"{mr} on {'+'.join(r.get('target') for r in ok)}")
-                continue
-            r0 = next((r for r in rows if r.get('state') not in ('DEPLOYED', 'N/A') and (not need or any(re.search(n, str(r.get('target') or '')) for n in need))), None)
-            why = f"{mr} not live on: {', '.join(missing) if missing else 'a test env'}" + (f" ({r0.get('state')}: {r0.get('detail')})" if r0 else '')
-            break
+            at, why = judge(mr)
+            if why:
+                break
+            live.append(at)
         if not why and not live and rd['subs']:   # a held parent with no MRs: its open subtasks, all in test, prove it
             live = [f"{rd['subs']} open subtask(s) in test"]
         if not why and not live:
@@ -360,7 +526,11 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if unprobed:
             add('not checked (time budget)', id_)
             unpr.append(id_)
-            out(f'SKIP  {id_}  not checked: {why}')
+            out(f"WAIT  {id_}  {'' if 'own' in rd else 'not checked: '}{why} | {short}")
+            continue
+        if why and why.startswith(FOLLOWS):
+            add(KEPT_SUBS, id_)
+            out(f"KEPT  {id_}  {'' if apply else 'would keep it: '}{why} | {short}")
             continue
         if why:
             add('not deployed yet', id_)
@@ -369,6 +539,11 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         now_t = jsonio.read_state(paths.task_file(id_)) or {}
         late = [m for m in _ls((now_t.get('track') if isinstance(now_t.get('track'), dict) else jsonio.read_tracking()['tasks'].get(id_) or {}).get('mrs'))
                 if _c(m) not in {_c(x) for x in _ls((track.get(id_) or {}).get('mrs'))}]
+        hold = ((now_t.get('track') or {}) if isinstance(now_t.get('track'), dict) else {}).get('holdPromotion')
+        if 'own' in rd and hold:   # set while this run probed
+            add(KEPT_WORD, id_)
+            out(f'KEPT  {id_}  promotion held: {hold} | {short}')
+            continue
         if late:   # tracked while this run probed (12-11: a merged, undeployed fix MR; its task went in test on the old MRs)
             add('not deployed yet', id_)
             out(f"WAIT  {id_}  {', '.join(late)} tracked since this check began: the next run probes it | {short}")
@@ -440,7 +615,7 @@ def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
     src = 'the tasks named (-Task / -Mrs / -Env)' if named else ', '.join(
         ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more promoted in trackerLists'] if from_lists else []))
     order = ['moved to in test', 'would move to in test (no -Apply)', 'already closed', 'already in test'] + [k for k in tally if k.startswith('now ')] + \
-        [KEPT_SCOPE, KEPT_SUBS, HELD, 'not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
+        [KEPT_SCOPE, KEPT_SUBS, KEPT_WORD, HELD, 'not deployed yet', 'no MRs found', 'not checked', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
     parts = []
     for k in [k for k in order if k in tally] + [k for k in tally if k not in order]:   # every outcome counted (12-21: 5 kept tasks went unsaid)
         v = tally[k]

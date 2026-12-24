@@ -109,6 +109,115 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
     assert 'SKIP  abc  no MRs found' in capsys.readouterr().out   # past the assignee check, at the MR probe
 
 
+def test_intest_moves_a_promoted_task_only_on_its_own_proof(kit_env, monkeypatch, capsys):
+    """Promoted: own recorded or linked MRs, a subtask's parent's merged MRs, a parent's subtasks; everything else stays, one line says why."""
+    from _kit import config, jsonio, paths, tracker
+    from bossy.lib import deploy_intest as di
+    from crafty.lib import task_status
+    P, url = 'promoted', 'https://git.example.com/grp/w/-/merge_requests/'
+    live, shut, wait = ('DEPLOYED', 'on stage'), ('NOT-MERGED', 'closed'), ('NOT-DEPLOYED', 'not on stage yet')
+    #        MR: its probe row; w!9 is cut off, docs! has no deploys, w!6 is tagged for task ZZ, w!7 went to a branch nothing takes
+    rows = {'w!1': live, 'w!2': shut, 'w!3': wait, 'w!4': ('NOT-MERGED', 'opened'), 'w!5': live, 'w!6': live, 'docs!1': ('N/A', 'n/a: no deploys'), 'docs!2': ('N/A', 'n/a: no deploys'),
+            'w!7': ('N/A', 'n/a for stage: merged into dev, not main'), 'w!8': ('UNKNOWN', 'git host did not answer'), 'w!9': live}
+    before, after, newest = '2026-12-20T09:00:00', '2026-12-24T09:00:00', '2026-12-26T09:00:00'
+    #       id: (status, parent, record, description, comments, the start of its line)
+    T = {'rec': (P, '', ['w!1', 'w!2'], '', [], 'MARK  rec  would set in test (w!1 on stage)'),   # beside a closed duplicate (12-24: three tasks)
+         'link': (P, '', [], url + '1 replaces w!2', [], 'MARK  link '),
+         'docs': (P, '', ['w!1', 'docs!1'], '', [], 'MARK  docs '),
+         'shut': (P, '', ['w!2'], '', [], 'WAIT  shut  no proof: none of w!2 is merged'),
+         'open': (P, '', ['w!1', 'w!4'], '', [], 'WAIT  open  w!4 not merged (opened)'),
+         'odoc': (P, '', ['w!1', 'docs!2'], '', [], 'WAIT  odoc  docs!2 not merged (opened)'),   # 'n/a' is said before its state is read
+         'ndoc': (P, '', ['docs!1'], '', [], 'MARK  ndoc  would set in test (docs!1 n/a on every test target)'),   # ships nowhere by its kind: as before
+         'ldoc': (P, '', [], 'see docs!1', [], 'WAIT  ldoc  no proof: '), 'sdoc': (P, '', ['docs!1'], '', [(after, 'more to do')], 'WAIT  sdoc  a person commented after the merge'),
+         'dev': (P, '', ['w!1', 'w!7'], '', [], 'WAIT  dev  w!7 not live on: '),
+         'unk': (P, '', ['w!8'], '', [], 'WAIT  unk  w!8 not live on: stage (UNKNOWN'),
+         'more': (P, '', ['w!1'], 'then w!3', [], 'WAIT  more  w!3 not live on: stage (NOT-DEPLOYED'),   # 1 of 2 recorded
+         'mopen': (P, '', ['w!1'], 'see w!4', [], 'MARK  mopen '),
+         'alone': (P, '', ['w!2'], 'see w!1', [], 'WAIT  alone  no proof: none of w!2'),   # a mentioned MR never proves it
+         'other': (P, '', [], 'like w!6', [], 'WAIT  other  no proof: '),
+         'fixed': (P, '', [], '', [(after, 'already fixed on main by abcdef1234')], 'SKIP  fixed  no MRs found'),
+         'none': (P, '', [], '', [], 'SKIP  none  no MRs found'),
+         'said': (P, '', ['w!1'], '', [(after, 'great, thanks')], f'WAIT  said  a person commented after the merge ({after[:16]}): look, then move by hand: crafty.py tracker status said inTest -Deployed stage'),
+         'old': (P, '', ['w!1'], '', [(before, 'Not done: part 2')], 'MARK  old '),
+         'late': (P, '', ['w!1'], 'and w!5', [(after, 'part 2 is missing')], 'WAIT  late  a person commented after the merge'),   # w!5 merged later, only mentioned
+         'kit': (P, '', ['w!1'], '', [(after, 'kit result')], 'MARK  kit '),
+         'both': (P, '', ['w!3', 'w!9'], '', [], 'WAIT  both  not checked: w!9 '),
+         'cut': (P, '', ['w!1'], 'w!9', [], 'WAIT  cut  not checked: w!9 '),
+         'unread': (P, '', ['w!1'], '', None, 'WAIT  unread  not checked: '),
+         'hold': (P, '', ['w!1'], '', [], 'KEPT  hold  promotion held: part 2'),
+         'A': ('closed', '', ['w!2', 'w!4'], 'w!1', [], ''), 'A1': (P, 'A', [], '', [], 'MARK  A1  would set in test (by its parent A: w!1 on stage)'),
+         'A2': (P, 'A', ['w!3'], '', [], 'WAIT  A2  w!3 not live'), 'B': ('closed', '', ['w!1', 'w!3'], '', [], ''), 'B1': (P, 'B', [], '', [], 'WAIT  B1  by its parent B: w!3 not live'),
+         'C': ('closed', '', ['w!1'], '', [(after, 'C1 is not done')], ''), 'C1': (P, 'C', [], '', [], 'WAIT  C1  by its parent C: a person commented after the merge'),
+         'D': ('closed', '', ['w!1'], '', [], ''), 'D1': (P, 'D', [], '', [], 'MARK  D1  would set in test (by its parent D: w!1 on stage)'),   # a parent's hold keeps only the parent
+         'H': (P, '', ['w!1'], '', [], 'KEPT  H  promotion held: deferred items'), 'H1': (P, 'H', ['w!2', 'w!1'], '', [], 'MARK  H1 '), 'H2': ('in test', 'H', [], '', [], ''),
+         'O': ('closed', '', ['w!6'], '', [], ''), 'O1': (P, 'O', [], '', [], 'WAIT  O1  by its parent O: no proof: '),   # the parent's MR is another subtask's
+         'E': (P, '', [], '', [], 'MARK  E  would set in test (every subtask in test or closed)'), 'E1': ('in test', 'E', [], '', [], ''), 'E2': ('closed', 'E', [], '', [], ''),
+         'F': (P, '', [], '', [], "KEPT  F  would keep it: not set to inTest: it follows its 1 open subtask(s), not in test: F1 'blocked'"), 'F1': ('blocked', 'F', [], '', [], ''),
+         'G': (P, '', ['w!3'], '', [], 'WAIT  G  w!3 not live'), 'G1': ('in test', 'G', [], '', [], '')}
+    st = {k: v[0] for k, v in T.items()}
+
+    class _Child:
+        def __init__(self, skill, args):
+            self.err, self.ask = [], args[2].split(',')
+            self.out = [json.dumps({'mr': m, 'state': rows[m][0], 'detail': rows[m][1], 'target': '' if m[0] == 'd' else 'stage', 'source': 'f/T-ZZ-x' if m == 'w!6' else 'f/x',
+                                    **({'mergedAt': f"{'2026-12-25' if m == 'w!5' else '2026-12-22'}T10:00:00+00:00"} if rows[m][0] == 'DEPLOYED' else {})}) for m in sorted(self.ask, key=lambda m: m == 'w!9')]
+
+        def wait(self, cap):
+            return 'w!9' not in self.ask
+
+    def host(verb, a=None, **k):
+        return {'mr.list': []}.get(verb, {'state': 'opened' if (a or {}).get('n') == '2' else 'merged', 'merged_at': '2026-12-22T10:00:00Z'})
+    monkeypatch.setattr(di, 'Child', _Child)
+    monkeypatch.setattr(di, 'no_test_rx', lambda *a, **k: '^(prod)$')   # as a config with a production target
+    monkeypatch.setattr(config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage', 'branch': 'stage'}]}, {'name': 'docs'}])
+    monkeypatch.setattr(di.host, 'invoke', host)
+    monkeypatch.setattr(di.util, 'task_tag_rx', lambda: r'T-(?P<id>\w+?)-')
+    subs = lambda i: [{'id': k, 'status': st[k]} for k, v in T.items() if v[1] == i]
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'parent': T[i][1], 'description': T[i][3], 'subtasks': subs(i)})
+    monkeypatch.setattr(tracker, 'get_comments', lambda i: [{'id': f'{i}{n}', 'date': d, 'text': t} for n, (d, t) in enumerate(T[i][4])])   # None: the read fails
+    asked = []
+    monkeypatch.setattr(tracker, 'get_tasks', lambda l='', s='', mine=None, everywhere=False: asked.append(everywhere) or [{'id': k, 'name': 'x'} for k in st if st[k] == P])
+    holds = {'hold': 'part 2', 'D': 'later', 'H': 'deferred items'}
+    jsonio.update_tracking(lambda t: t['tasks'].update({k: {'task': k, 'mrs': v[2], **({'holdPromotion': holds[k]} if k in holds else {})} for k, v in T.items() if v[2]}))
+    jsonio.update_task_index('kit', lambda x: x['comments'].update(result='kit0'))
+    di.mark_in_test(budget_sec=0)   # the sweep: the whole tracker's promoted tasks, subtasks too
+    o = capsys.readouterr().out.splitlines()
+    assert asked[0] is True
+    off = []
+    for k, v in T.items():
+        got = [x for x in o if x.split()[1:2] == [k] and x.split()[0] in ('MARK', 'WAIT', 'KEPT', 'SKIP', 'ERROR')]
+        if not ((len(got) == 1 and got[0].startswith(v[5])) if st[k] == P else not got):
+            off.append((k, v[5], got))
+    assert not off, off
+    both = next(x for x in o if x.startswith('WAIT  both'))
+    assert 'w!3 not live on: stage' in both   # a timeout never hides the other reason
+    capsys.readouterr()
+    di.mark_in_test(task=['rec', 'old'], budget_sec=1e-9)   # no time: said, never moved
+    assert not [x for x in capsys.readouterr().out.splitlines() if x.startswith('SKIP')]
+    # the real status write: a promoted parent never moves by its subtasks alone, a replayed write proves nothing; proven, it moves
+    monkeypatch.setattr(tracker, '_set_status_raw', lambda i, s, scope='': st.__setitem__(i, tracker.resolve_status(s)) or 'ok')
+    st['E1'] = P
+    tracker.set_status('E1', 'inTest', '', 'deploy-intest')
+    assert st['E1'] == 'in test' and st['E'] == P
+    assert task_status.sync_tracker_parent(parent_id='G') is None and st['G'] == P
+    assert task_status.send_queued_status('G', 'inTest').startswith('dropped: G') and st['G'] == P
+    di.mark_in_test(apply=True, task=['E', 'G'], budget_sec=0)
+    assert st['E'] == 'in test' and st['G'] == P and 'MARKED  E ' in capsys.readouterr().out
+    di.mark_in_test(apply=True, task=['H', 'H1'], budget_sec=0)   # 12-24: the last subtask moves, its held parent stays
+    di.mark_in_test(apply=True, task=['H'], budget_sec=0)
+    assert st['H1'] == 'in test' and st['H'] == P
+    st.update(E='blocked')   # on hold: as before, it follows its subtasks
+    assert task_status.sync_tracker_parent(parent_id='E') and st['E'] == 'in test'
+    # the merged MRs tagged with the exact id; a list that was not read is no 'none'
+    facts, lst = di._Facts({}, P), [{'iid': 1, 'title': 't-AB: x'}, {'iid': 2, 'source_branch': 'f/T-abc'}, {'iid': 3, 'title': 'xT-ab'}]
+    facts.conf = type('C', (), {'tracker_tag': 'T-', 'tracker_repos': ['w']})
+    monkeypatch.setattr(di.host, 'invoke', lambda *a, **k: lst)
+    assert facts._listed('ab') == ['w!1']
+    lst = None
+    with pytest.raises(RuntimeError, match='the merged MRs of ab in w were not read'):
+        facts._listed('ab')
+
+
 def test_intest_skip_names_the_track_blocker():
     from bossy.lib.deploy_intest import track_blocker
     trk = {'tasks': {'A': {'mrs': ['w!1'], 'holdPromotion': 'deferred G1'}, 'B': {'mrs': []}, 'C': {'mrs': ['w!2', 'j!3']},
