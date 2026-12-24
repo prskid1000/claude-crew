@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-63 helpers · L66-109 code · L112-114 migrations · L117-445 migration tool · L448-716 shared builds"""
+Sections: L14-19 base · L22-65 helpers · L68-111 code · L114-116 migrations · L119-447 migration tool · L450-718 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -47,6 +47,8 @@ def _gate(d, cmd, on_line=None):
     p = subprocess.Popen([proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'crafty.py'), 'gate', '-Dir', d, '-Cmd', cmd],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace')
     for ln in p.stdout:
+        if ln.startswith('[gate] refused'):   # no build log then: the only reason
+            print(f'  {ln.rstrip()}')
         if on_line:
             on_line(ln.rstrip('\r\n'))
     return p.wait()

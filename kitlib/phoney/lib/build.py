@@ -128,7 +128,7 @@ def _gradle(c, app_dir, android, gw, task, build_args, java_home, local, log, t0
         os.environ['KIT_LOCAL_MANIFESTS'] = ','.join(map(str, as_list(c['app'].get('localManifests'))))
         build_args = f'{build_args} -I "{init}"'
     # --no-daemon: a daemon kept the gate's inherited pipe open, so build waited 14 min past BUILD SUCCESSFUL (2026-12-10)
-    rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '')}\" --no-daemon --console=plain > \"{log}\" 2>&1")
+    rc = _gate_run(android, f"{gw} {task} {build_args} \"-Dorg.gradle.java.home={os.environ.get('JAVA_HOME', '').rstrip(chr(92))}\" --no-daemon --console=plain > \"{log}\" 2>&1")
     say(*[x for x in (read_text(log) or '').splitlines() if re.search('BUILD|FAILURE|error:', x, re.I)][-15:])
     if rc != 0:
         raise Throw(f'Gradle build failed (exit {rc}) - see {log}')

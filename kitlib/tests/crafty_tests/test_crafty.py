@@ -217,6 +217,7 @@ def test_gate_refuses_a_quoted_part_cmd_would_run(module_kit, tmp_path):   # 202
     esc = kitfn('crafty.lib.gate', 'cmd_escapes')
     assert not [c for c in ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more") if esc(c)]
     assert [esc(c) for c in (r'sh -c "a \"b\"; c"', r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b')] == ['', r'; c\" d"', '; -o b']
+    assert all(esc(c) for c in ('''grep -E '^"(a|b)"' f''', r"a $'it\'s; b '", 'a # b & c')) and not esc('exit 0 #qa-seat')
 
 
 @pytest.mark.real

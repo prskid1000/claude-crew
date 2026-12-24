@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-221 helpers · L224-502 run
+Sections: L20-83 kinds · L86-223 helpers · L226-506 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -149,18 +149,20 @@ def top_users(snap):
 
 
 def cmd_escapes(c):
-    """From the first ; & | < > the caller's shell reads as quoted text and cmd.exe (only " quotes there) as its own: that part would run on this machine; '' none."""
+    """From the first ; & | < > the caller's shell reads as quoted text or a comment and cmd.exe (only " quotes there) as its own: that part would run on this machine; '' none."""
     sh, in_q, i = '', False, 0
     while i < len(c):
         esc = c[i] == '\\' and sh != "'" and i + 1 < len(c)
         i += esc
         ch = c[i]
-        if ch in ';&|<>' and (sh or esc) and not in_q:
+        if not in_q and (ch in ';&|<>' and (sh or esc) or c[i:i + 2] == '^"'):   # ^" is a letter to cmd.exe
             return c[i:]
         if ch == '"':
             in_q = not in_q
-        if ch in ('"', "'") and not esc and sh in ('', ch):
-            sh = '' if sh else ch
+        if not esc and not sh:
+            sh = "$'" if ch == "'" and c[i - 1:i] == '$' else ch if ch in ('"', "'") or ch == '#' and (not i or c[i - 1] in ' \t;&|()') else ''
+        elif not esc and sh != '#' and ch == sh[-1]:
+            sh = ''
         i += 1
     return ''
 
@@ -241,8 +243,10 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
         _say(f'[gate] refused: {cut_line(cmd)} runs the whole e2e suite: use crafty.py check -Dir <module> -Step e2e (the diff\'s specs; whole suite: -AllTests on the owner\'s word)')
         return 2
     if IS_WIN:
-        if inner := cmd_escapes(cmd):   # 2026-12-24: the sed of a docker run ... sh -c '...; find ...' ran in the live kit
-            _say(f'[gate] refused: cmd.exe would run this quoted part on this machine: {cut_line(inner)}: Write the command to a .sh file, then -Cmd "bash <file>"')
+        # 2026-12-24: the sed of a docker run ... sh -c '...; find ...' ran in the live kit
+        why = 'cmd.exe runs only the first line' if '\n' in cmd.strip() else f'cmd.exe would run this quoted part on this machine: {cut_line(inner)}' if (inner := cmd_escapes(cmd)) else ''
+        if why:
+            _say(f'[gate] refused: {why}: Write that part to a .sh file and run it (docker run ... sh /<mount>/x.sh), or -Cmd "bash <file>" -NeedGB <n>')
             return 2
         semi = cmd_separators(cmd)
         if semi != cmd:
