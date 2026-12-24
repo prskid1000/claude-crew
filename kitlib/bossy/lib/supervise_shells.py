@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-582 memory"""
+Sections: L20-439 shells · L442-583 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -530,7 +530,8 @@ def _marked(pid):
 
 # a script's name, and what may hold a secret that looks like one: a quoted url, a url, a login (name:word@host), a token (JWT)
 SCRIPT = re.compile(r'(?i)(?<![^\s"\'\\/])[^\s"\'\\/=]+\.(?:py|[cm]?js|ts|sh|ps1)\b')
-HOLDS_SECRET = re.compile(r"""(?is)(["'])[^\s"']{0,200}(?<!file)://.*?(?:(?<!\\)\1|$)\S*|(?<!file)://\S*|(?<![^\s"'/\\])[^\s"'/\\:]*:[^\s"'/\\]+@\S*|\beyJ[\w.-]*""")
+HOLDS_SECRET = re.compile(r"""(?is)(\\{0,3}["'])(?![a-z_]\w*=)[^\s"']{0,200}(?<!file):(?:\\?/){2}.*?(?:(?<!\\)\1|$)[^\s;)]*|(?<!file):(?:\\?/){2}\S*|"""
+                          r"""(?<![^\s"'/\\])[^\s"'/\\:]*:(?!:)[^\s"'/\\]+@\S*|\b(?-i:eyJ)[\w.-]*""")
 
 
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
