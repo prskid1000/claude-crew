@@ -575,6 +575,8 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     at = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).isoformat()
     rows = [{'session': n, 'done': 'turn complete', 'tx': tx(n), 'last': at(2 if n != 'x' else 0)} for n in 'wefx']
     assert [e['agent'] for e in sv.returned(sw, rows)] == ['e', 'f']
+    shells[f'{os.getpid()}@a']['bg'] = False   # started in the foreground, then moved to the background: it still waits
+    assert [e['agent'] for e in sv.returned(sw, rows)] == ['e', 'f']
     bd = paths.kit_path('board', create=True)   # sec_board: a quiet row whose run's other agents all left (12-22: kitties left while waiting)
     for n, run, j, st in (('k1', 'r1', 1, 'working'), ('v1', 'r1', .9, 'left'), ('p2', 'r2', 1, 'left'), ('s2', 'r2', .8, 'working'),
                           ('w', 'r3', .8, 'working'), ('v3', 'r3', 1, 'left'),   # quiet 48-60 min: stale, short of the 120 min rule

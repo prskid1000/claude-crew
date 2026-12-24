@@ -115,7 +115,7 @@ _LONG_RX = (rf'(?i)(?P<kit>{_KIT_LONG})|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&
             r'|\bmvnw?(?:\.cmd)?\s+(?:[^;&|\n]*\s)?(?:package|install|verify|test)\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?build\b|\bng\s+build\b')
 
 
-FG_WAIT_SEC = 600   # Claude Code's longest foreground Bash call; past it the command goes on in the background
+FG_WAIT_SEC = 600   # the longest timeout a Bash call may ask for; Claude Code 2.1.358 itself moves a subagent's command to the background after 180 s
 
 
 def _wait_verb(cmd):
@@ -896,7 +896,7 @@ def check_base_tools(a, verb=None):
                 pass
             elif bypass and base_mode('monitor').lower() == 'on':
                 new['timeout'] = fg_max * 1000
-                notes.append(f'kit guard: waits here up to {fg_max // 60} min; still running then: end your turn, its exit wakes you (base-tool monitor)')
+                notes.append('kit guard: waits here up to 3 min; moved to the background then: end your turn, its exit wakes you (base-tool monitor)')
             else:
                 say('monitor', f'{long_.group(0).strip()} runs for minutes', 'a longer timeout', f'the same call with timeout {fg_max * 1000} (ms)')
         elif bypass and base_mode('monitor').lower() == 'on' and known:

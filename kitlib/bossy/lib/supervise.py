@@ -437,9 +437,9 @@ def _norm_tx(f):
 
 
 def waiting_tx(sw):
-    """Transcripts with a live background shell or Monitor of their own: a quiet agent waiting for that notice, never finished.
+    """Transcripts with a live shell (started in the background or moved there) or Monitor of their own: a quiet agent waiting for that notice, never finished.
     The last sweep's shells (guards runs later), each still alive now; one started since wrote its transcript: not quiet."""
-    return {_norm_tx(s['tx']) for k, s in (sw.state.get('shells') or {}).items() if isinstance(s, dict) and s.get('tx') and s.get('bg') and not s.get('ended')
+    return {_norm_tx(s['tx']) for k, s in (sw.state.get('shells') or {}).items() if isinstance(s, dict) and s.get('tx') and not s.get('ended')
             and not s.get('killed') and str(k).split('@')[0].isdigit() and proc.pid_alive(int(str(k).split('@')[0]))}
 
 

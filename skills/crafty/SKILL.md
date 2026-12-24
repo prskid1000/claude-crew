@@ -73,7 +73,7 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   kit. Deps-differ warning -> `-LinkFrom <target checkout>`. Worktrees link the `repos[].linkFromByTarget` stores, never
   copy or install (configuration.md "Dependency stores").
 - **Gate:** every build and test runs through `crafty.py check` (or `gate -Cmd "<cmd>"`, the memory gate); waits and kills
-  are normal; run it in the foreground (no stdin read); past 10 min it goes on in the background: end your turn.
+  are normal; run it in the foreground (no stdin read); past 3 min it goes on in the background: end your turn.
   Still queued when you must stop: push, Draft MR `Not run: <gate>`, report NOT_MERGED.
   No dev servers by hand; at most one headless browser; Docker / WSL / VMs: `crafty.py runtime use -Name
   <r>` first, `release` when done.
