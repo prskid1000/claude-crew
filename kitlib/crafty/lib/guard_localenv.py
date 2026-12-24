@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1424 private files ·
-  L1427-1462 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1447 private files ·
+  L1450-1485 full-tests"""
 import os
 import re
 import shlex
@@ -491,9 +491,14 @@ def _ignored(f):
 def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=(), skip=None):
     """The first private file under the roots whose name fits one of the patterns ('' none; a tree over the node cap: its folder)."""
     import fnmatch
-    code = names and all(_PRIV_CODE_GLOB.search(n) and not n.startswith('.') for n in names)
+    code, seen = names and all(_PRIV_CODE_GLOB.search(n) and not n.startswith('.') for n in names), set()
     for r in roots:
-        for d, subs, files in os.walk(r):
+        for d, subs, files in os.walk(r, followlinks=True):
+            real = os.path.realpath(d)   # a link to ~/.kube: its target's name counts too
+            if real in seen:   # a link back up, or a folder named twice
+                subs[:] = []
+                continue
+            seen.add(real)
             subs[:] = [s for s in subs if deep and s not in ('.git', 'node_modules') and (hidden or s[0] != '.')]
             left[0] -= len(files) + len(subs)
             if left[0] < 0 and code:   # only an x.local.md could hide here
@@ -502,9 +507,27 @@ def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=(), sk
             if left[0] < 0:
                 return f'a private file under {r} (too many files to check: name a smaller folder)'
             for n in files:
-                if (hidden or n[0] != '.') and (not names or any(fnmatch.fnmatch(n.lower(), g.lower()) for g in names)) and not any(fnmatch.fnmatch(n, g) for g in out) and _private_leaf(os.path.join(d, n), stores) and _holds(os.path.join(d, n), stores) and not (skip and skip(os.path.join(d, n))):
-                    return os.path.join(d, n).replace('\\', '/')
+                if (hidden or n[0] != '.') and (not names or any(fnmatch.fnmatch(n.lower(), g.lower()) for g in names)) and not any(fnmatch.fnmatch(n, g) for g in out):
+                    f = os.path.join(d, n)
+                    if any(_private_leaf(x, stores) and _holds(x, stores) for x in {f, os.path.join(real, n), os.path.realpath(f) if os.path.islink(f) else f}) and not (skip and os.path.normcase(real) == os.path.normcase(os.path.abspath(d)) and skip(f)):   # its target's repo ignores nothing here
+                        return f.replace('\\', '/')
     return ''
+
+
+_MAY_VANISH = re.compile(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|\$\((?:[^()]|\([^()]*\))*(?:\)|$)|`[^`]*(?:`|$)|\$\{[^{}]*\}|\$(?:\w+|[@*!])''')
+
+
+def _no_folder(part, text):
+    """True when a search's unquoted $(..), `..` or $x may be empty and leave it no folder: it then reads the one it runs in."""
+    loops = {m.group(1) for m in re.finditer(r'''\bfor\s+(\w+)\s+in\s+[^;\n"'$`]*[;\n]''', text)} - set(re.findall(r'\b(\w+)\+?=', text))   # never empty
+    marked = _MAY_VANISH.sub(lambda m: m.group(1) or ('x' if m.group(0).strip('${}') in loops else '\x01'), part)
+    if '\x01' not in marked:
+        return False
+    W, n = _words(re.sub(r'\d*[<>]+&?\s*\S*', ' ', marked)), 0
+    for k, w in enumerate(W[1:]):
+        n += w[:1] != '-' and bool(w.strip('\x01')) and not (k and re.fullmatch(r'-\w*[ABCmdtTgef]|--[\w-]+', W[k]))   # an option's value is no folder
+    pattern = re.match(r'(?i)(?:[ref]?grep|rg|ag|ack|fd)$', W[0]) and not any(re.match(r'-(?!-)\w*[ef]|--(?:reg|fil)', w) for w in W[1:])
+    return n < (2 if pattern else 1)
 
 
 def _docs(text, fn):
@@ -689,10 +712,10 @@ def _private_in(text, cwd, stores, left, mixed, most):
                 src.remove(w)
         if re.match(r'(?i)(?:cp|scp|rsync|robocopy|copy-item)$', _first(part)) and len(src) > 2:
             src = [w for w in src if w[:1] != '-'][:-1]   # its last word is written
-        part = ' '.join(src)
+        gone, part = _no_folder(part, text), ' '.join(src)
         ps = [x for x in _pieces(part, True) if '$' not in x[0] and not host(x[0]) and (x[0].strip('/\\') or x[0] == '/' and '/' in _words(part))]
         dirs = [os.path.abspath(d) for p, pat in ps for b in bases for d in ((_expand(full(p, b), left, False) or []) if pat else [full(p, b)]) if os.path.isdir(d)]
-        return list(dict.fromkeys(dirs or ([] if len([w for w in _words(part)[1:] if w[:1] != '-']) > 1 else bases)))   # a folder that is not here (a remote host's)
+        return list(dict.fromkeys(dirs + bases if gone else dirs or ([] if len([w for w in _words(part)[1:] if w[:1] != '-']) > 1 else bases)))   # a folder that is not here (a remote host's)
     scripts = [text] + ([m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if shell else [])
     for part in (re.sub(_g('QUOTED_RX'), lambda q: 'x' if re.search(r'[\s;&|]', q.group(0)) else q.group(0), s) for s in scripts):
         for m in _PRIV_TREE.finditer(part):

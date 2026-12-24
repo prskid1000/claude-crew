@@ -210,6 +210,10 @@ def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
     assert (left_out == []) if reads else sorted(left_out) == sorted(['!**/.env', '!**/application-local.yml', '!**/a.local.json', '!**/skills/pokey/targets.local.json'])
     one = call('Grep', path=str(root), pattern='x', glob='*-local.yml', output_mode='content')
     assert ('glob' in one) if reads else ('glob' not in one and 'masked-view' in one['path'])
+    (tmp_path / '.aws').mkdir()
+    __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), str(root / 'lnk')) if os.name == 'nt' else (root / 'lnk').symlink_to(tmp_path / '.aws')
+    linked = call('Grep', path=str(root / 'lnk'), pattern='x')   # a link to a private folder is one
+    assert (linked['path'] == str(root / 'lnk')) if reads else 'rule private-file' in linked
     monkeypatch.setitem(guard_client.context().__dict__, 'GREP_NODES', 1)
     monkeypatch.setitem(guard_client.context().__dict__, '_git_files', lambda p: None)
     assert reads or '!.[eE][nN][vV]*' in call('Grep', path=str(root), pattern='x')['glob'].split()
@@ -304,6 +308,12 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
     for f in ('a.py', 'd/x.py', 's/app.py', 's/kit.local.json', 'e/.env', 'e/ok.txt', 'src/db/1_app_secret.xml', 'src/db/SecretPatterns.class', 'app/.env', 'conf/x.local.json', 'd/app.json'):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
         (root / f).write_text('API_KEY=made_up\n', encoding='utf-8')
+    (tmp_path / 'far/in').mkdir(parents=True)
+    for link, to in ((root / 'lnk', tmp_path / 'c/.aws'), (tmp_path / 'far/in/lnk', tmp_path / 'c/.aws'), (tmp_path / 'far/in/up', tmp_path / 'far')):
+        if os.name == 'nt':
+            __import__('_winapi').CreateJunction(str(to), str(link))
+        else:
+            link.symlink_to(to, target_is_directory=True)
     run2 = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': root.as_posix()}})
     for c in ('printf e/.env | sort --files=-',
               'wc --files=e/.env',
@@ -357,6 +367,8 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
               'find d -type f -exec cat {} +; find conf -type f -exec cat {} +',
               'ls d; mapfile -t A < <(find conf -type f); cat "${A[@]}"',
               'grep -rn conf conf',
+              'grep -rn KEY lnk | sort', 'cd lnk; grep -rn KEY . | sort', 'rg KEY lnk', 'find lnk -type f | xargs sort', 'cp -r lnk/. d/new', 'grep -Rn KEY ../far | sort',   # a link is judged by its target
+              'grep -r $(true) a.py | sort', 'grep -r $(true) d | sort', 'grep -r `true` d | sort', 'grep -r KEY $(true) | sort', 'grep -rn $nope d | sort', 'grep -r -A 3 $(true) d',   # an empty word leaves the search its own folder
               'grep -rn KEY conf d',
               'grep -rne KEY conf',
               "grep -rn 'x$' d; grep -rn 'KEY' conf",
@@ -392,6 +404,7 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
               "grep -n 'foo$' a.py; ls e/.env",
               'python -c "import re; print(re.sub(r\'\\.env\', \'\', \'x\'))"',
               'grep -rn "app" d',
+              'grep -rn KEY $(true) d', 'grep -rn "$nope" d', 'for t in a b; do grep -rn $t d; done', 'X=a; grep -rn $X d',
               'grep -rn conf d',
               "grep -rn '/' d",
               "grep -rn 'C:\\\\' d",
