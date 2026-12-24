@@ -52,7 +52,7 @@ def pytest_configure(config):
     os.environ.pop('KIT_PRIVATE_READER', None)   # an agent shell's mark (kit_admin.mark_shells)
     done = os.environ.pop('KIT_TESTS_DONE', '')   # the main process only: neither a worker nor a test's own pytest run inherits it
     if done and not hasattr(config, 'workerinput'):
-        from kit_tests import DonePlugin
+        from helpers import DonePlugin
         config.pluginmanager.register(DonePlugin(done), 'kit-done')
     if os.environ.get('KIT_COV_DIR') and (hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0)):   # a capture run's test process (xdist's controller replays logstart)
         from kit_tests import CovPlugin
