@@ -16,7 +16,8 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
     def no_record(*a, **k):
         raise AssertionError('a fix loop records nothing')
     real_overrides, branch = kit_tests.param_overrides, ['kit/x']   # not the branch this test itself runs on: the train and an idle run take KIT_PARAM_* off
-    monkeypatch.delenv('KIT_TESTS_WIDE', raising=False)
+    for k in (*real_overrides(), 'KIT_TESTS_WIDE'):
+        monkeypatch.delenv(k, raising=False)
     for name, fake in {'KIT': str(tmp_path), 'head_line': lambda *a: (branch[0], 's'), 'param_overrides': list, 'area_files': lambda: have, 'last_log': lambda *a: log, 'work_tree': lambda: (trees.pop() if trees else 't', False), 'run_temp': lambda: str(tmp_path / 'rt'),
                        'Slots': lambda *a, **k: types.SimpleNamespace(take=lambda *a: None, release=lambda: None, dirs=['s']), 'write_receipt': no_record, 'record_history': no_record, 'Saves': no_record}.items():
         monkeypatch.setattr(kit_tests, name, fake)
