@@ -382,6 +382,10 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     git(kc, 'add', '--', 'SETUP.md')   # neither an agent nor the manifest
     kit_admin.precommit()
     assert devy.read_text(encoding='utf-8') == now
+    mj['_manifest']['agents']['devy']['tools'] += ', LSP'
+    Path(mfx).write_text(json.dumps(mj, indent=2), encoding='utf-8')   # not staged: its lines are not this commit's
+    kit_admin.precommit()
+    assert git(kc, 'diff', '--cached', '--name-only').stdout.split() == ['SETUP.md']
 
 
 @pytest.mark.real
