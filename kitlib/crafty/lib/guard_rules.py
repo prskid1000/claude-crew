@@ -725,7 +725,7 @@ class _CommandRules:
         # command position only; ${v}, a=(...), X=path, > path are data
         t = re.sub(r'\$\{[^}\s]*\}', '$v', strip_data(text, tool == 'Bash'))
         t = re.sub(r'(?m)\bcode(-insiders)?(\.exe)?(?=\s+(--version|-v|--list-extensions|--help|-h|--status)(\s|$))', 'codeinfo', t)
-        sep = [h + r'\s*' + k for h in ('^', r'(?:[;|{\r\n]|(?<!=)\(|&&)') for k in (r'(?:do|then|else|elif)\s+', '')], [r'\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+']
+        sep = [h + r'\s*' + k for h in ('^', r'(?:[;|{\r\n]|(?<!=)\(|&&)') for k in (r'(?:(?:do|then|else|elif|if|while|until|!)\s+)+', '')], [r'\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+']
         fe = r'(\s|;|\||\)|$)'
 
         def has(p):
