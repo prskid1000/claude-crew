@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L19-74 verbs · L77-230 parse · L233-346 run · L349-376 dispatch"""
+Sections: L19-74 verbs · L77-232 parse · L235-349 run · L352-379 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -145,19 +145,21 @@ def call_args(tokens):
 
 
 def safe_tokens(fn, tokens):
-    """The tokens for a log: what follows an option named in fn.__kit_secret__ is [redacted], up to the next option fn knows."""
-    secret, out, hide = getattr(fn, '__kit_secret__', ()), [], False
+    """The tokens for a log. A verb with __kit_secret__ shows its first word and its known options with one word each; all else is [redacted]."""
+    secret, out, show, bare = getattr(fn, '__kit_secret__', ()), [], True, False
     if not secret:
         return tokens
     known = [_norm(n) for n in _sig(fn).parameters]
     for x in map(str, tokens):
-        m = re.match(r'(?s)(--?([A-Za-z][\w-]*))(?:[:=](.*))?$', x)
-        name = _norm(m.group(2)) if m else ''
-        if name and (not hide or re.match(r'^-[A-Za-z][\w-]*(:.*)?$', x)) and any(k.startswith(name) for k in known):   # inside a value: only what parse ends it at
-            hide = any(k.startswith(name) for k in secret)
-            out.append(f'{m.group(1)}:[redacted]' if hide and m.group(3) else x)
+        m = re.fullmatch(r'-([A-Za-z][\w-]*)(?::(.*))?', x)
+        hit = [k for k in known if m and k.startswith(_norm(m.group(1)))]
+        if hit:
+            hide = bare or any(k in secret for k in hit)   # bare: -Value -key X, the value may be X
+            out.append(f'-{m.group(1)}:[redacted]' if hide and m.group(2) else x)
+            show, bare = not hide and not m.group(2), hide and not m.group(2)
         else:
-            out.append('[redacted]' if hide else x)
+            out.append(x if show else '[redacted]')
+            show = bare = False
     return out
 
 
@@ -291,8 +293,9 @@ def run_verb(script, verb, fn, tokens, usage=''):
         if use:
             msg += f' Usage: {use.group(0).strip()}'
         msg += getattr(fn, '__kit_stop_note__', lambda t: '')(tokens)   # a verb's own ending (pokey api: nothing saved)
-        if any((str(x).split(':')[0] if s == '[redacted]' else str(x)) in msg for x, s in zip(tokens, safe_tokens(fn, tokens)) if s != str(x)):   # the message quotes a secret value
-            msg = f"{verb}: a value that starts with - is read as an option: give it as -{flag(fn.__kit_secret__[0])}:'<value>'"
+        if getattr(fn, '__kit_secret__', ()):   # the message may quote the value
+            msg = (f"{verb}: arguments not understood (not shown: one may be the value). Valid: {' '.join('-' + flag(k) for k in _sig(fn).parameters)}; "
+                   f"a value that starts with -: -{flag(fn.__kit_secret__[0])}:'<value>'")
         if logon:
             log.CALL['who'] = log.who()
             log.write_log('calls', 'end', {'pid': os.getpid(), 'rc': 2, 'ms': int((time.time() - t0) * 1000), 'error': msg})
