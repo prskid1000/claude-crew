@@ -1,7 +1,7 @@
 """The finish job (bossy.lib.land_jobs): what `land finish` refuses, the review gate, the chain to LANDED, stops, hold and resume, recorded waits, and a
 fault table: the chain is killed before and after every state write and every outside effect and must end as the run nobody touched.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area land-jobs. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, subprocess, sys, threading
+import json, os, subprocess, sys, threading, time, types
 import os.path as osp
 
 import pytest
@@ -31,7 +31,7 @@ class World:
         self.write(self.wt, 'a.txt', 'a')
         self.sha = git(self.wt, 'rev-parse', 'HEAD').stdout.strip()
         mp.setattr(lt, 'main_root', lambda: self.main)
-        mp.setattr(lj, 'crash_hold', lambda j: self.crash)
+        mp.setattr(lj, 'crash_hold', lambda j, once=None: self.crash)
         mp.setattr(lt, 'lander_red', lambda d, b, a=(): ([] if self.green else ['x'], []))
         mp.setattr(lt, 'land_board', self.effect('board', self.land_board))
         mp.setattr(lt, 'ensure_conductor', lambda: '')
@@ -428,19 +428,56 @@ def test_a_killed_process_frees_the_job(tmp_path):
     h.close()
 
 
+@pytest.mark.real
+def test_a_step_outlives_the_server_that_started_it(tmp_path):
+    """The starter is killed for real while the step's process works: the step ends its work."""
+    out = tmp_path / 'done.txt'
+    step = f"import os, time; time.sleep(1.5); open({str(out)!r}, 'w').write(str(os.environ.get('KIT_IMPACT_OK')))"
+    code = (f"import sys, time; sys.path.insert(0, {osp.dirname(osp.dirname(_kit.__file__))!r}); from bossy.lib import land_jobs as lj; "
+            f"lj._argv = lambda j: ['-c', {step!r}]; lj._spawn({{'id': 'x'}}); print('up', flush=True); time.sleep(60)")
+    p = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', code], stdout=subprocess.PIPE, text=True, env={**os.environ, 'KIT_IMPACT_OK': 'dec-1'})
+    try:
+        assert p.stdout.readline().strip() == 'up' and not out.exists()
+    finally:
+        p.kill(), p.wait()
+    for _ in range(100):
+        if out.exists() and out.read_text():
+            break
+        time.sleep(0.1)
+    assert out.read_text() == 'None'   # and without its starter's words
+
+
+def test_the_server_thread_looks_again_after_a_fault(w, kitbag, monkeypatch):
+    s, srv, looks = kitbag.plugin('serve'), types.SimpleNamespace(done=False), []
+
+    def kick():
+        looks.append(1)
+        srv.done = len(looks) == 3
+        if len(looks) < 3:
+            raise OSError('state unreadable')
+    monkeypatch.setattr(w.lj, 'kick', kick)
+    s.land_watch(srv, every=0)
+    with open(osp.join(s.kit_path('cache'), 'dash-jobs.err'), encoding='utf-8') as fh:
+        assert len(looks) == 3 and fh.read().count('state unreadable') == 1
+
+
 def test_a_real_crash_ask_holds_jobs_and_what_was_boarded_before_it(desk, capsys, monkeypatch):
-    """Other work is cut: the job of an agent that ended normally waits all the same, and a branch boarded before; one boarded since by a living agent rides."""
+    """Other work is cut: the job of an agent that ended normally waits all the same, and a branch boarded before; one boarded or handed over since goes on,
+    however long the ask stays open."""
     from bossy.lib import board, land_jobs, land_train
     old = join(capsys, type_='kitty', agent='kitty-e', run='re', items=['abc12341'])[2]
     board.board('leave', session=old)
     cut = join(capsys, type_='kitty', agent='kitty-c', run='rc', items=['abc12342'])[2]
-    j = dict(agent='kitty-e', run='re', dir=desk.wt, branch='kit/e')
+    j = dict(agent='kitty-e', run='re', dir=desk.wt, branch='kit/e', at=land_jobs.paths.kit_stamp())
     rows = [dict(branch='kit/e', session=old, at=land_jobs.paths.kit_stamp()), dict(branch='kit/c', session=cut, at=land_jobs.paths.kit_stamp())]
     assert land_jobs.crash_hold(j) == '' and land_train.riding(rows) == rows
     cut_runs(desk)
     new = join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12343'])[2]
     rows.append(dict(branch='kit/n', session=new, at=land_jobs.paths.kit_stamp()))
     assert 'is not answered' in land_jobs.crash_hold(j) and [e['branch'] for e in land_train.riding(rows)] == ['kit/n']
+    late = lambda agent, run, n: dict(agent=agent, run=run, dir=f'{desk.wt}-{n}', branch=f'kit/{n}', at=land_jobs.paths.kit_stamp())
+    assert land_jobs.crash_hold(late('kitty-n', 'rn', 'n')) == '' == land_jobs.crash_hold(late('kitty-x', 'rx', 'x'))   # new work, also when no record names its agent any more
+    assert 'cut by the crash' in land_jobs.crash_hold(late('kitty-c', 'rc', 'c2'))   # the cut work itself, however late
     answer()
     assert land_jobs.crash_hold(j) == '' and land_train.riding(rows) == rows
     monkeypatch.setattr('bossy.lib.crash_gate.look', lambda once: 1 / 0)
@@ -450,7 +487,7 @@ def test_a_real_crash_ask_holds_jobs_and_what_was_boarded_before_it(desk, capsys
 def test_the_train_after_a_crash(w, monkeypatch):
     """An open ask: what was boarded before it waits, with what is built on it; a living agent's branch boarded since rides."""
     rows = [dict(branch='kit/old', at='2026-01-01T10:00:00Z'), dict(branch='kit/on-old', at='2026-01-01T12:00:00Z', after=['kit/old']), dict(branch='kit/new', at='2026-01-01T12:00:00Z')]
-    monkeypatch.setattr(w.lj, 'crash_time', lambda: None)
+    monkeypatch.setattr(w.lj, 'crash_time', lambda once: None)
     assert w.lt.riding(rows) == rows
-    monkeypatch.setattr(w.lj, 'crash_time', lambda: w.lt.util.parse_at('2026-01-01T11:00:00Z'))
+    monkeypatch.setattr(w.lj, 'crash_time', lambda once: w.lt.util.parse_at('2026-01-01T11:00:00Z'))
     assert [e['branch'] for e in w.lt.riding(rows)] == ['kit/new']
