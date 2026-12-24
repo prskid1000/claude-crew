@@ -131,7 +131,7 @@ def sec_doc(arg):
         return p
     docs = [f for f in counted_files(KIT_DIR) if f.endswith('.md')]
     hits = [f for f in docs if f.endswith('/' + arg)]
-    if not hits and not osp.isabs(arg) and len(named := [f for f in docs if f.endswith('/' + osp.basename(arg))]) == 1:
+    if not hits and not osp.isabs(arg) and len(named := [f for f in docs if osp.basename(f) == osp.basename(arg)]) == 1:
         hits = named   # agents guess the skill folder (227 refusals: bossy/references/templates.md)
     return osp.join(KIT_DIR, hits[0]) if len(hits) == 1 else hits
 
