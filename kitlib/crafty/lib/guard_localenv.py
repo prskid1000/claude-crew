@@ -1144,9 +1144,9 @@ def _py_opens(code, path):
             continue
         leaf = getattr(n.func, 'attr', getattr(n.func, 'id', ''))
         base = getattr(getattr(n.func, 'value', None), 'id', '')
-        if leaf in ('read_text', 'read_bytes') or leaf == 'open' and isinstance(n.func, ast.Attribute) and base not in ('io', 'codecs', 'os', 'gzip'):
+        if isinstance(n.func, ast.Attribute) and (leaf in ('read_text', 'read_bytes') or leaf == 'open' and base not in ('io', 'codecs', 'os', 'gzip')):
             src, mode = n.func.value, n.args[:1]
-        elif leaf in ('open', 'copy', 'copy2', 'copyfile', 'move', 'rename', 'dotenv_values', 'load_dotenv', 'FileIO', 'getlines', 'input', 'read', 'read_json', 'read_csv') and (n.args or n.keywords):
+        elif leaf in ('open', 'read_text', 'read_bytes', 'copy', 'copy2', 'copyfile', 'move', 'rename', 'dotenv_values', 'load_dotenv', 'FileIO', 'getlines', 'input', 'read', 'read_json', 'read_csv') and (n.args or n.keywords):
             src, mode = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg in ('file', 'dotenv_path')), None), n.args[1:2]
         else:
             continue
@@ -1386,7 +1386,7 @@ def private_command(raw, cwd=''):
     """The deny text of a shell command that could print a file with secrets, else None."""
     from crafty.guard_client import private_why
     sec_cmd, most = _kit_text(raw), _int('guard.cmdMaxChars')
-    if most and len(raw) > most and not re.search(r'kitlib[\\/]\w+[\\/]\w+\.py', raw):   # before the look at each word (31,000 characters took 5 s)
+    if most and len(raw) > most and (raw.count('git ') > 200 or not re.search(r'kitlib[\\/]\w+[\\/]\w+\.py', raw)):   # before the look at each word (31,000 characters took 5 s; 1000 git words 50 s)
         return f'kit guard: a {len(raw)}-char command (cap {most}: guard.cmdMaxChars): one call per step; long code: Write a file, run it (base-tool chain)'
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:

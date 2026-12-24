@@ -318,3 +318,16 @@ def test_text_and_names_a_call_only_holds_refuse_nothing(tmp_path):
              'cd other; cd ../sub; grep -r A x | sort', 'ls; cd sub; grep -r A x | sort']
     got = judge(tmp_path, [('Bash', c) for c in free + held])
     assert [c for c, g in zip(free, got) if g[0] == 'deny'] == [] and [c for c, g in zip(held, got[len(free):]) if g[0] != 'deny'] == []
+
+
+def test_a_long_call_of_many_git_words_is_refused_at_once(tmp_path):   # 2026-12-24: 1000 of them beside a kit script took 50 s
+    import time
+    from crafty.lib.guard_localenv import private_command
+    t0 = time.time()
+    assert 'char command' in (private_command('python kitlib/crafty/crafty.py dir; ' + 'git diff ' * 1000, tmp_path.as_posix()) or '')
+    assert time.time() - t0 < 5
+
+
+def test_a_plain_function_named_read_text_is_read_like_open():   # it crashed the check
+    from crafty.lib.guard_localenv import _py_opens
+    assert [x for _, x in _py_opens("from h import read_text\nprint(read_text('.env'))", 'a.py')] == ['.env']
