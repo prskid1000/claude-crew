@@ -115,7 +115,9 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     fl, f, cfg = kitbag.plugin('impact'), 'kitlib/crafty/lib/zed.py', 'kitlib/crafty/kit.example.json'
     texts = {**{f'kitlib/tests/core/test_{a}.py': 'import hub\n' for a in ('near', 'r1', 'r2', 'far', 'new')}, f: '', 'kitlib/crafty/hub.py': '', **{f'kitlib/tests/core/test_h{i}.py': 'import hub\n' for i in range(2)}, 'kitlib/_kit/net.py': "P = 'kit.example.json'\n",
              'kitlib/_kit/vendors/v.py': '', cfg: '{}', 'kitlib/crafty/other.json': '{}'}
-    m = {'by': {f + '#f': {1}, f + '#g': {2}}, 'area': {1: 'r1', 2: 'r2', 3: 'far', 4: 'near'}}
+    m = {'by': {f + '#f': {1}, f + '#g': {2}}, 'area': {1: 'r1', 2: 'r2', 3: 'far', 4: 'near'}, 'tree': 'M'}
+    since = [0, 'kitlib/tests/core/test_r1.py\nkitlib/tests/helpers.py\n']   # git's test files changed since the map's tree
+    monkeypatch.setattr(fl, 'git', lambda kit, *a: (*since, '') if a == ('diff', '--name-only', 'M', '--', 'kitlib/tests') else (1, '', ''))
     monkeypatch.setattr(fl, 'kit_param', lambda k: 4)
     monkeypatch.setattr(fl, 'load_map', lambda *a: m)
     monkeypatch.setattr(fl, 'impact', lambda data, p, depth, texts: {'areas': ['near'] + ['far', 'new'] * (depth > 1)})
@@ -126,6 +128,8 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     m['late'] = {'far'}   # its row is from an older map that lost hits: no proof it never ran the file
     assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']
     del m['late']
+    for since[:] in ([0, 'kitlib/tests/core/test_far.py\n'], [128, '']):   # its test file is not the one the map saw; the map's tree is gone
+        assert reach(f) == ['far', 'near', 'new', 'r1', 'r2'], since
     assert reach('kitlib/_kit/vendors/v.py') == reach('kitlib/crafty/other.json') == ['far', 'near', 'new']   # the map never saw the file
     texts = {**texts, 'kitlib/tests/core/test_far.py': '@pytest.mark.real\n'}   # it may start a child process, which the map does not trace
     assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']

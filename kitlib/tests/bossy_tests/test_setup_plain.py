@@ -135,6 +135,23 @@ def test_size_plan_phone_gb_reads_the_merged_key():
     assert '6 GB a phone' in why({'devices': {'type': 'android', 'phoneGB': 6}}) and '5 GB a phone' in why({'gate': {'kindGB': {'emulator': 5}}})
 
 
+def test_backup_files_leave_out_a_file_named_nul(tmp_path, monkeypatch):
+    """Windows reads its full path as the null device: relpath raised, no backup at all."""
+    import os
+    from _kit import config
+    from bossy.lib import setup_check
+    (tmp_path / 'skills' / 'own').mkdir(parents=True)
+    (tmp_path / '.state').mkdir()
+    for f in ('skills/own/a.json', '.state/b.json'):
+        (tmp_path / f).write_text('{}', encoding='utf-8')
+    (tmp_path / 'cfg.json').write_text(json.dumps({'localOnly': ['skills/own']}), encoding='utf-8')
+    monkeypatch.setattr(setup_check, '_root', lambda: str(tmp_path))
+    monkeypatch.setattr(config.conf(), 'config_file', str(tmp_path / 'cfg.json'))
+    walk = os.walk   # as os.walk lists such a file; a real one would outlive pytest's cleanup
+    monkeypatch.setattr(setup_check.os, 'walk', lambda d: ((p, ds, [*fs, 'nul']) for p, ds, fs in walk(d)))
+    assert setup_check.backup_files() == ['skills/own/a.json', '.state/b.json']
+
+
 def test_restore_keeps_newer_files_and_refuses_paths_outside_the_kit(tmp_path, monkeypatch):
     import shutil, zipfile
     from bossy.lib import setup_check

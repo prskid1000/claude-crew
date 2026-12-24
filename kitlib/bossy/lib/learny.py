@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-552 learny · L555-733 the issue ledger · L736-1016 the run record
+Sections: L21-554 learny · L557-735 the issue ledger · L738-1018 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -152,6 +152,8 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
 @cli.aliases(prep_run=['Run'])
 def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach=False, judged='', part='', dir_='', agent='', session='', items='', file='', worker=False):
     """Run `bossy.py learny prep | done | part | ship` (old verb: tidy), print its lines, and return the exit code."""
+    if dry_run and action in ('part', 'ship'):
+        cli.no_preview(f'learny {action}', 'prep, done')
     if action == 'done':
         return learny_done(at, judged, prep_run, dry_run)
     if action == 'part':

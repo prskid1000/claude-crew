@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-504 check · L507-767 services · L770-963 template · L966-1070 backup"""
+Sections: L17-264 machine+presets · L267-504 check · L507-767 services · L770-963 template · L966-1074 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -989,6 +989,8 @@ def backup_files(full=False):
             for dp, _, fs in os.walk(fp):
                 for n in fs:
                     a = osp.join(dp, n)
+                    if not osp.isfile(a):   # a file named nul: Windows makes its path the null device, relpath raises
+                        continue
                     rel = osp.relpath(a, kit).replace('\\', '/')
                     if re.search(r'(?i)node_modules|__pycache__', a) or rel in files:
                         continue
@@ -1003,6 +1005,8 @@ def backup_files(full=False):
     for dp, _, fs in os.walk(sd):
         for n in fs:
             a = osp.join(dp, n)
+            if not osp.isfile(a):   # as above
+                continue
             rel = osp.relpath(a, sd).replace('\\', '/')
             try:
                 big = osp.getsize(a) > cap

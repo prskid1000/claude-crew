@@ -72,6 +72,7 @@ def test_machine_level_refuses_other_levels():
 
 def test_a_changing_verb_without_a_preview_refuses_dry_run(kit_env, monkeypatch):
     """Refused before the verb's first step; one with a preview, or that only reads, goes on."""
+    from bossy.lib import learny
     from crafty.lib import wt
     from envy.lib import verbs
     from pokey.lib import seat
@@ -80,9 +81,9 @@ def test_a_changing_verb_without_a_preview_refuses_dry_run(kit_env, monkeypatch)
     def first_step(*a, **k):
         ran.append(1)
         raise cli.Stop('it went on')
-    for mod, name in ((wt, 'SimpleNamespace'), (seat, 'Seats'), (verbs, '_localenv')):
+    for mod, name in ((wt, 'SimpleNamespace'), (seat, 'Seats'), (verbs, '_localenv'), *((learny, f) for f in ('learny_done', 'learny_part', 'learny_ship', 'retro_since'))):
         monkeypatch.setattr(mod, name, first_step)
-    table = [(wt.wt, 'new sync commit push release remove', 'lease pool sweep', {}), (seat.seat, 'acquire release', 'cleanup status', {}),
+    table = [(learny.run_learny, 'part ship', 'prep done', {}), (wt.wt, 'new sync commit push release remove', 'lease pool sweep', {}), (seat.seat, 'acquire release', 'cleanup status', {}),
              (verbs.localenv, 'mark seed teardown deploy drop refresh use release up unhold restart down promote task sql dbtemp priority', 'restore lanes cleanup tenant status', {}),
              (verbs.localenv, '', 'drop', {'stale': True}), (verbs.localenv, 'doctor', '', {'fix': True}), (verbs.localenv, '', 'doctor', {})]
     for fn, refused, goes_on, more in table:

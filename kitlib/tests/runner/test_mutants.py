@@ -45,7 +45,9 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(tmp_path,
             Path(live, 'x.py').write_text(name or 'check', encoding='utf-8')
         if 'new' in broken:   # clean before the run
             status[1] = '?? y.py\0'
-        for phase in {'(setup)', '(call)'} & {*broken}:   # of a test before the killer
+        if 'commit' in broken:   # dirty before the run
+            status[1] = ''
+        for phase in {'(setup)', '(call)', '(teardown)'} & {*broken}:   # of a test before the killer
             Path(m['mark'] + '-wrote').write_text(f'core/test_b.py::test_b {phase}\t/kit/a\n', encoding='utf-8')
         if 'guard' in broken:   # without a mutant too: that excuses no kill
             Path(m['mark'] + '-wrote').write_text('core/test_a.py::test_f[x] (call)\t/kit/a\n', encoding='utf-8')
@@ -80,10 +82,13 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(tmp_path,
     assert go([row('dead')]) == 0 and not any('note:' in x for x in said)   # dirty before, untouched during the run
     broken[:] = ['live']
     assert go([row('dead')]) == 0 and any(x.startswith('mutants: note: 1 file(s) changed') and 'another session' in x and x.endswith(': x.py') for x in said)
+    broken[:] = ['commit']
+    assert go([row('dead')]) == 0 and any(x.startswith('mutants: note: 1 file(s) changed or were committed') and x.endswith(': x.py') for x in said)
     status[1], broken[:] = '', ['new']
     assert go([row('dead')]) == 0 and any(x.startswith('mutants: note: 1 file(s) changed') and x.endswith(': y.py') for x in said)
-    broken[:] = ['(setup)']   # maybe a shared fixture's: it can fail the killer
-    assert go([row('dead')]) == 1 and 'NOT PROVEN' in said[0]
+    for phase in ('(setup)', '(teardown)'):   # maybe a shared fixture's: it can fail the killer
+        broken[:] = [phase]
+        assert go([row('dead')]) == 1 and 'NOT PROVEN' in said[0] and "or in a test's setup or teardown before it" in said[0], phase
     broken[:] = ['(call)']
     assert go([row('dead')]) == 0 and 'KILLED' in said[0]
     status[:] = [128, '']

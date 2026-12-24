@@ -7,7 +7,7 @@ one in a worktree added during the run, one outside the kit's checkouts. No rece
 Usage: python -X utf8 <worktree>/kitlib/tests/kit_tests.py --mutants <spec.json> [--area a[,b]] (only tests of these areas; needed when the mutants reach over kitTests.maxAreas)
 Inputs: spec = [{"name", "file": "kitlib/...py", "old": <text found once>, "new"}]; more tests for one: "tests": ["kitlib/tests/...py::test_x"].
 Outputs: a line per mutant: KILLED by <test, or the time limit> | SURVIVED <n> passed | NOT REACHED (only a child process runs that code, unchanged) |
-  NOT PROVEN (the write guard stopped a write to a kit checkout in the killing test or any test's setup: the mutant's, or a test is not isolated);
+  NOT PROVEN (the write guard stopped a write to a kit checkout in the killing test or any test's setup or teardown: the mutant's, or a test is not isolated);
   a survivor's line also counts the covering tests that did not run the change and those outside --area.
 Exit codes: 0 all killed · 1 one survived, not reached, not proven, TREE-MOVED, or a killing test fails without a mutant too · 2 a bad spec, too many areas.
 Sections: L19-79 plugin · L82-258 run"""
@@ -186,10 +186,10 @@ def run(path, out, agent='', areas=(), slow=False):
     keep = {'mark': mark, 'roots': [kt.KIT, paths.main_clone(kt.KIT), *trees], 'free': [osp.dirname(osp.dirname(rt)), *slots.dirs, *filter(None, [sys.pycache_prefix])]}
 
     def notes(file):
-        """{(test, what)} as hit wrote them; None: no file. A guarded write in a setup names no test: a shared fixture may fail a later one."""
+        """{(test, what)} as hit wrote them; None: no file. A guarded write in a setup or teardown names no test: a shared fixture may fail a later one."""
         if not osp.exists(file):
             return None
-        shared = lambda t: file.endswith('-wrote') and t.endswith(' (setup)')  # noqa: E731
+        shared = lambda t: file.endswith('-wrote') and t.endswith((' (setup)', ' (teardown)'))  # noqa: E731
         with open(file, encoding='utf-8') as fh:
             return {('' if shared(t) else t.split('[')[0].rsplit(' (', 1)[0], what) for t, _, what in (x.rpartition('\t') for x in fh.read().splitlines())}
 
@@ -233,7 +233,7 @@ def run(path, out, agent='', areas=(), slow=False):
             bad += not dead
             away = [t for t in m['ran'] if t.removeprefix('kitlib/tests/') not in {h for h, _ in hits}] if hits and m['line'] else []   # line 0: top-level code
             missed = f"; {len(away)} covering test(s) did not run it here (in a child, slow or skipped): {', '.join(away[:5])}" if away else ''
-            out(f"{m['name']}: " + (f'NOT PROVEN (the write guard stopped {test or "pytest"} at {stopped[0]}: the change, or a test that is not isolated)' if stopped else 'NOT REACHED (no test ran the change in its own process; a child runs the code unchanged)' + m['left'] if rc == 0 and hits is None else f'KILLED by {test or (told[0] if rc is None else f"a pytest crash, exit {rc}")}' if dead
+            out(f"{m['name']}: " + (f'NOT PROVEN (the write guard stopped a write to {stopped[0]} in {test or "pytest"} or in a test\'s setup or teardown before it: the change, or a test that is not isolated)' if stopped else 'NOT REACHED (no test ran the change in its own process; a child runs the code unchanged)' + m['left'] if rc == 0 and hits is None else f'KILLED by {test or (told[0] if rc is None else f"a pytest crash, exit {rc}")}' if dead
                                     else f'SURVIVED {told[-1]}{missed}{m["left"]}' if rc == 0 else f'pytest exit {rc}: {" | ".join(told)}'))
         for tests, limit in [*([(sorted(killers), LIMIT * len(spec))] if killers else []), *((t, LIMIT) for t in timed)]:
             rc, told, _ = one({}, tests, limit)
