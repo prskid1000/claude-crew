@@ -2,8 +2,8 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-211 area · L214-273 run · L276-497 finished · L500-512 state · L515-650 resume · L653-767 start"""
-import datetime, glob, json, os, re, select, socket, threading, time, types
+Sections: L17-211 area · L214-273 run · L276-499 finished · L502-514 state · L517-652 resume · L655-769 start"""
+import concurrent.futures, datetime, glob, json, os, re, select, socket, threading, time, types
 import os.path as osp
 
 from _kit import cli, config, jsonio, log, paths, proc, steps as kit_steps, stops, work
@@ -375,8 +375,10 @@ def _run_lines(s, wf_dirs, go, only=()):
                 seen[b.get('agent')] = True
                 agents.append({'id': b.get('agent'), 'items': b.get('items')})
     want = [g.get('id') for g in agents if g.get('id') in (only or s.get('left') or [x.get('id') for x in agents])]
-    for ag, ck, ours, read in _areas(agents, board, lin):
-        mine, st = read()
+    got = _areas(agents, board, lin)
+    with concurrent.futures.ThreadPoolExecutor(1 if go else 8) as pool:   # param-ok: a listing reads 8 areas side by side, 18 one by one took 3 min
+        reads = list(pool.map(lambda g: g[3](), got))
+    for (ag, ck, ours, _), (mine, st) in zip(got, reads):
         for w in [w for w in mine if not w['branch']]:
             line = f"{ag.get('id')} {w['dir']}: on no branch of a known task, {w['dirty']} uncommitted file(s), nothing says whose they are: look before anyone writes there"
             more(f'  not handed over: {line}')

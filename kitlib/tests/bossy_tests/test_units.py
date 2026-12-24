@@ -10,7 +10,7 @@ from _kit import jsonio, paths, work
 from bossy import ctx_hook
 from bossy.lib import board, crash, land_train, orphans, start, units, util
 from crafty.lib import checkpoint
-from helpers import answer, asked, join, key_of, repo, sweep_after
+from helpers import answer, asked, git, join, key_of, repo, sweep_after
 
 
 OWN = units.own_transcript   # desk stubs it
@@ -23,7 +23,16 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     row = work.row(tok)
     assert rc == 0 and row['unit'].startswith('kitty-x.kit#1-') and 'UNIT ' not in out   # new work: nothing to go on with
     assert board.board('check', worktree=desk.wt, session=tok) == 0
+    work.note(work.row(tok), place={'branch': 'kit/other'})   # it worked in another tree before
     checkpoint.checkpoint(agent='kitty-x', run='kitty-x', step='commit', evidence='abc1234', next='write the second case', dir=desk.wt)
+    assert work.read('kitty-x.kit')['place']['branch'] == 'kit/x'   # the old name would keep that branch from its next agent
+    git(desk.wt, 'checkout', '-q', '--detach')   # in a rebase: no branch, the recorded one stays
+    checkpoint.checkpoint(agent='kitty-x', run='kitty-x', step='commit', evidence='abc1234', next='write the second case', dir=desk.wt)
+    assert work.read('kitty-x.kit')['place']['branch'] == 'kit/x'
+    git(desk.wt, 'checkout', '-q', 'kit/x')
+    work.note({'unit': work.row(tok)['unit']}, place={'worktree': str(tmp_path)})
+    assert 'branch' not in work.read('kitty-x.kit')['place']   # another tree: not the old one's branch
+    work.note({'unit': work.row(tok)['unit']}, place={'worktree': desk.wt, 'branch': 'kit/x'})
     work.note(work.row(tok), doing='wt commit -MessageFile m2.txt')   # cut in the minutes its hook runs
     tx = tmp_path / 'agent-a1.jsonl'
     say = lambda t, *use: {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': t}, *({'type': 'tool_use', 'name': n, 'input': i} for n, i in use)]}}

@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-96 record · L99-212 claims · L215-314 verbs · L317-335 place"""
+Sections: L20-96 record · L99-218 claims · L221-323 verbs · L326-344 place"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -158,9 +158,10 @@ def reserve_unit(key, takeover=False, **fields):
         return _key(unit, role, rec['claims'][role])
 
 
-def join_unit(key, agent, session='', name='', step='', attempt=0):
+def join_unit(key, agent, session='', name='', step='', attempt=0, transcript=''):
     """Take a unit -> (its record, the claim's key). agent: the hook's agent id, never reused; name: its board id. With a number: the reserved
-    claim, once. Without one: no claim is alive, or this is a later attempt of the same workflow step. The caller's own claim: given again."""
+    claim, once. Without one: no claim is alive, or this is a later attempt of the same workflow step. The caller's own claim: given again.
+    `from`: the agents before whose words nobody has read yet (units.take reads and drops them: a joiner cut before that adds itself)."""
     unit, role, n, token = parse_key(key)
     if not agent:
         raise ValueError(f'{key}: a claim needs its agent id')
@@ -185,6 +186,11 @@ def join_unit(key, agent, session='', name='', step='', attempt=0):
         new = _claim(c, 'live', agent=agent, name=name, session=session, step=step, attempt=attempt)
         rec['claims'][role] = {**new, 'n': n, 'token': token} if n else new
         if role == 'work':
+            if transcript:
+                rec['claims'][role]['transcript'] = transcript
+            if (rec.get('last') or {}).get('agent'):
+                f = [*(rec.get('from') or []), rec['last']]
+                rec['from'] = f[:1] + f[1:][-5:]   # the first did the work
             rec['last'] = dict(rec['claims'][role])
         _save(rec)
         return rec, _key(unit, role, rec['claims'][role])
@@ -244,6 +250,9 @@ def note(row, part='', proof='', result='', place=None, next_='', gone='', reviv
                 add_part(rec, part, proof, result)
                 (rec.get('now') or {}).pop('doing', None)   # its agent went on: that call has ended
             if place:
+                was = (rec.get('place') or {}).get('worktree')
+                if was and place.get('worktree') and osp.normcase(osp.abspath(was)) != osp.normcase(osp.abspath(place['worktree'])):
+                    place = {'branch': '', **place}   # another tree: the old branch is not its
                 rec['place'] = {k: v for k, v in {**(rec.get('place') or {}), **place}.items() if v}
             at = (rec.get('place') or {}).get('worktree')
             if gone and at and osp.normcase(osp.abspath(at)) == osp.normcase(osp.abspath(gone)):   # another tree of this agent leaves its place alone

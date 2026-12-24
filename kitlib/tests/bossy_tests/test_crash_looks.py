@@ -1,12 +1,12 @@
 """crash (bossy/lib/crash.py, start.finished): the ask names work that looks finished in one line and never asks about it, drops it or marks it done; every sign of
 open work and every failed read asks. The join gate (board.py): no join goes on with cut work before his yes. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crash-looks.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
-import os, re, sys, threading, time, types
+import datetime, os, re, sys, threading, time, types
 import os.path as osp
 
 import pytest
 
-from _kit import jsonio, leases, paths, proc, work
+from _kit import clock, jsonio, leases, paths, proc, work
 from bossy.lib import board, crash, crash_gate, launch, start, units, util
 from crafty.lib import checkpoint
 from helpers import answer, asked, cut_runs, git, join, key_of, launched, repo
@@ -129,6 +129,32 @@ def test_one_none_settles_all_the_question_and_its_line_named(world, capsys, mon
     left = [x for x in crash.left_lines() if '(solo devy-s)' in x]
     capsys.readouterr()
     assert len(left) == 1 and start.start(**_words(left[0])) == 0 and '-Agent devy-s' in capsys.readouterr().out
+
+
+def test_what_is_listed_only_is_never_a_question(world, capsys):
+    """12-24: his answer left old and built work in a pending ask with nothing to choose. It waits as listed work: not a question, not an answer of his."""
+    world.status.update({f'abc1234{n}': 'in progress' for n in (1, 2, 3)})
+    old = clock.stored(util.now() - datetime.timedelta(hours=99))
+    jsonio.write_state(osp.join(paths.kit_path('board'), 's5.json'), {'agent': 'kitty-5', 'type': 'kitty', 'session': 's5', 'run': 'r5', 'status': 'left', 'beat': old, 'crashed': old, 'subject': 'old', 'holderPid': 1, 'holderStart': ''})
+    o = crash.refresh()['id']
+    start.start(ask=o)
+    assert start.start(ask=o, pick='none') == 0
+    ask = lambda: next(a for a in crash._asks() for u in a['units'] if u['agent'] == 'kitty-5')
+    a = ask()
+    assert a['id'] != o and a['status'] == 'listed' and not a.get('answer') and crash._state(a['units'][0]) == 'pending' and crash.refresh() is None
+    u, = a['units']
+    crash._save({**a, 'status': 'pending', 'units': [u, {**u, 'n': u['n'] + 1, 'agent': 'kitty-6', 'old': False, 'built': True, 'members': [{**m, 'name': 'kitty-6'} for m in u['members']]}]})   # one an older kit left open: old and built work
+    capsys.readouterr()
+    assert start.start(ask=a['id'], pick='none') == 0 and 'no answer is needed' in capsys.readouterr().out and {crash._state(x) for x in ask()['units']} == {'pending'}
+    assert crash.refresh() is None and ask()['status'] == 'listed' and not ask().get('answer') and crash_gate.ask_first('kitty-5', 'r5')
+    world.crash()
+    assert join(capsys, type_='devy', agent='devy-n', run='late', items=['abc12344'])[0] == 0
+    checkpoint.checkpoint(agent='devy-n', run='late', step='build', evidence='x', next='ship')
+    world.crash()
+    assert asked() == ['devy-n'] and ask()['status'] == 'pending'   # something to choose: the same record asks
+    left, = [x for x in crash.left_lines() if x.startswith('older: ')]
+    capsys.readouterr()
+    assert start.start(**_words(left)) == 0 and '-Agent kitty-5' in capsys.readouterr().out
 
 
 def test_none_is_about_the_question_put_to_him_only(world, capsys):
