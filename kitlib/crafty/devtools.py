@@ -1394,7 +1394,7 @@ def cases_cmd(a):
     print(f'cases {tid}: {verb} ok' + (f' (render refuses until fixed: {"; ".join(gaps)})' if gaps else ''))
     if mgap:
         print(f'WARN cases {tid}: {mgap} (the spec\'s "matrix" field renders that line); doc and finish refuse until then', file=sys.stderr)
-    if verb == 'add' and (sg := spec_trace_gaps(tid)):
+    if verb == 'add' and 'goals' not in off_under('steps.docs.', cfg=CFG) and (sg := spec_trace_gaps(tid)):
         print(f'WARN cases {tid}: spec S-id(s) {", ".join(sg)} have no check or case citing them ("spec"); finish refuses until then', file=sys.stderr)
     return 0
 
