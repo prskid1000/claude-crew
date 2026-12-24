@@ -21,8 +21,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 
 ## Hard rules
 Lint names the fix of each `[CODE]`.
-- **File caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: no new doc or template file: fold it into a SKILL.md, an agent or
-  crafty `templates.md`. Tests mirror `kitlib` [NAME-TESTPREFIX].
+- **File caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: prefer no new doc: fold a template or text into a SKILL.md, an
+  agent or crafty `templates.md`; at the cap, merge first. Tests mirror `kitlib` [NAME-TESTPREFIX].
 - **Token budgets** (`kitbag.py budget [--modes]`) [START-BUDGET, BUDGET, NOTE-*]; mode text: `--when` notes, ROUTER `when`
   blocks [MODE-*]. Over: `kitbag.py forget` first (never hard rules, owner decisions, guards; features only on the owner's
   yes), then trim (dedupe, no golf) or move detail behind a pointer.

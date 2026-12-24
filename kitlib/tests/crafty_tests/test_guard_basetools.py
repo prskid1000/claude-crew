@@ -83,6 +83,8 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
     assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900' and gd[0]['why'].count('\n') == 0 and 'kit guard: first 200 lines / 18900 chars shown; the rest: ' in gd[0]['why'] and gd[0]['why'].endswith('(base-tool bigdiff)')   # lines and chars, one line
     assert run("git diff a; git show b -- '*.ts'; git show c")['why'].count('(base-tool bigdiff)') == 1   # one hint a call
+    mid = run('git diff a...b; git push; git diff c...d')
+    assert '| head -n 200' in mid['rewrite'] and 'chars shown; the rest: ' in mid['why'] and '-Head d' in mid['why']   # a cut is always told
     assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
     assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
     assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push') and 'rewrite' not in run('git diff a...b -- x.py; cd r; git status')   # a changing step, a later cd: never grouped

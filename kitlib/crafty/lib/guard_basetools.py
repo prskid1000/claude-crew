@@ -1170,10 +1170,10 @@ def check_base_tools(a, verb=None):
 
 
 def _told_once(notes):
-    """The notes of one call: each line once, one narrower-diff hint (a call with four greps or diffs repeated it four times)."""
-    out, big = [], '(base-tool bigdiff)'
+    """The notes of one call: each line once, one narrower-diff hint; a note that says what was cut always stays."""
+    out, hint = [], 'use the narrower call first'
     for n in notes:
-        if n not in out and not (n.endswith(big) and any(o.endswith(big) for o in out)):
+        if n not in out and not (hint in n and any(hint in o for o in out)):
             out.append(n)
     return '\n'.join(out)
 
