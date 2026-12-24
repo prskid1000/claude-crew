@@ -836,8 +836,8 @@ def precheck_cmd(argv):
         c.update(pipeline=pipe, ref=ref, state=state)
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
-        if gdir and base and head and not c.get('globs') and '--json' not in argv:   # a silent SCOPE read as in-area (lessons 2026-12-05/06)
-            print(f'SCOPE: no area for {ref or branch} (no --scope, wt lease -Scope or scope log for {branch or "its branch"}): not checked')
+        if gdir and base and head and not c.get('globs'):   # a silent SCOPE read as in-area (lessons 2026-12-05/06)
+            print(f'SCOPE: no area for {ref or branch} (no --scope, wt lease -Scope or scope log for {branch or "its branch"}): not checked', file=sys.stderr if '--json' in argv else sys.stdout)
         for code, problem, fix in run_rules(c):   # steps.dev.precheck.<CODE>: block | warn (printed, not counted) | off
             if (pol := DT.step(code_key(code), DT.CFG)) != 'off':
                 (warned if pol == 'warn' else found).append({'mr': ref, 'code': code, 'problem': problem, 'fix': fix})

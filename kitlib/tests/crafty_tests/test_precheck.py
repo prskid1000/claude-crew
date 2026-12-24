@@ -34,7 +34,7 @@ def test_precheck_without_an_area_says_so_and_walks_no_agent_folder(module_kit, 
     listed = (tmp_path / 'seen.txt').read_text(encoding='utf-8').splitlines()
     assert listed and not [x for x in listed if 'copy' in re.split(r'[\\/]', x)], out
     assert out.count('SCOPE: no area for') == 1 and ' SCOPE: 1 file' not in out, out   # one line, and the other checks go on
-    assert 'precheck AR1:' in out and ' SCOPE: 1 file' in pc('--scope', 'b/**'), out
+    assert 'precheck AR1:' in out and ' SCOPE: 1 file' in pc('--scope', 'b/**') and pc('--json').count('SCOPE: no area for') == 1, out
     import importlib.util
     sp = importlib.util.spec_from_file_location('precheck_t', osp.join(module_kit, 'kitlib', 'crafty', 'adapters', 'precheck.py'))
     mod = importlib.util.module_from_spec(sp)
