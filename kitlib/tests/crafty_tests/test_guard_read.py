@@ -214,6 +214,10 @@ def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
     __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), str(root / 'lnk')) if os.name == 'nt' else (root / 'lnk').symlink_to(tmp_path / '.aws')
     linked = call('Grep', path=str(root / 'lnk'), pattern='x')   # a link to a private folder is one
     assert (linked['path'] == str(root / 'lnk')) if reads else 'rule private-file' in linked
+    (tmp_path / 'conf').mkdir()
+    (tmp_path / 'conf/x.local.json').write_text(text['json'], encoding='utf-8')
+    __import__('_winapi').CreateJunction(str(tmp_path / 'conf'), str(root / 'clnk')) if os.name == 'nt' else (root / 'clnk').symlink_to(tmp_path / 'conf')
+    assert reads or call('Grep', path=str(root / 'clnk'), pattern='x')['glob'] == '!**/x.local.json'
     monkeypatch.setitem(guard_client.context().__dict__, 'GREP_NODES', 1)
     monkeypatch.setitem(guard_client.context().__dict__, '_git_files', lambda p: None)
     assert reads or '!.[eE][nN][vV]*' in call('Grep', path=str(root), pattern='x')['glob'].split()
@@ -235,7 +239,8 @@ def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
 
 def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391: sort, awk, a later pipe stage and bash -c read a .env past the guard
     from crafty.lib import guard_localenv as gl
-    monkeypatch.setattr(gl, '_ignored', lambda f: False)   # no .gitignore hides these files from rg
+    asked = gl._ignored
+    monkeypatch.setattr(gl, '_ignored', lambda f: '/c/repo' in os.path.realpath(f).replace('\\', '/') and asked(f))   # no .gitignore hides the other files from rg
     for f in ('a.py', 'd/x.py', 's/app.py', 's/kit.local.json', 'e/.env', 'e/ok.txt', 'c/.aws/config', 'k/server.pem', 'src/secret_store.py', 'src/.env.example',
               '.env', 's/n.local.md', 'k/id_x.pub', *(f'z{i}/x' for i in range(16))):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
@@ -308,12 +313,25 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
     for f in ('a.py', 'd/x.py', 's/app.py', 's/kit.local.json', 'e/.env', 'e/ok.txt', 'src/db/1_app_secret.xml', 'src/db/SecretPatterns.class', 'app/.env', 'conf/x.local.json', 'd/app.json'):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
         (root / f).write_text('API_KEY=made_up\n', encoding='utf-8')
-    (tmp_path / 'far/in').mkdir(parents=True)
-    for link, to in ((root / 'lnk', tmp_path / 'c/.aws'), (tmp_path / 'far/in/lnk', tmp_path / 'c/.aws'), (tmp_path / 'far/in/up', tmp_path / 'far')):
+    for d in ('far/in', 'c/two/a/kube', 'c/two/z', 'c/plain'):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / 'c/two/a/kube/config').write_text('token: made_up\n', encoding='utf-8')
+    (tmp_path / 'c/plain/a.txt').write_text('made up\n', encoding='utf-8')
+    for link, to in ((tmp_path / 'c/two/z/.kube', tmp_path / 'c/two/a/kube'), (tmp_path / 'c/two/a/.kube', tmp_path / 'c/two/a/kube'), (tmp_path / 'c/plain/venv', tmp_path / 'c/.aws'), (root / 'lnk', tmp_path / 'c/.aws'), (tmp_path / 'far/in/lnk', tmp_path / 'c/.aws'), (tmp_path / 'far/in/up', tmp_path / 'far')):
         if os.name == 'nt':
             __import__('_winapi').CreateJunction(str(to), str(link))
         else:
             link.symlink_to(to, target_is_directory=True)
+    repo = tmp_path / 'c/repo'   # rg skips an ignored file, not an ignored folder it is given
+    (repo / 'conf').mkdir(parents=True)
+    (repo / '.gitignore').write_text('conf/\n*.local.yml\n', encoding='utf-8')
+    for f in ('conf/x.local.json', 'a.local.yml'):
+        (repo / f).write_text('{"password": "made_up"}\n', encoding='utf-8')
+    __import__('subprocess').run(['git', 'init', '-q', str(repo)], check=True)
+    if os.name == 'nt':
+        __import__('_winapi').CreateJunction(str(repo / 'conf'), str(root / 'clnk'))
+    else:
+        (root / 'clnk').symlink_to(repo / 'conf', target_is_directory=True)
     run2 = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': root.as_posix()}})
     for c in ('printf e/.env | sort --files=-',
               'wc --files=e/.env',
@@ -368,6 +386,12 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
               'ls d; mapfile -t A < <(find conf -type f); cat "${A[@]}"',
               'grep -rn conf conf',
               'grep -rn KEY lnk | sort', 'cd lnk; grep -rn KEY . | sort', 'rg KEY lnk', 'find lnk -type f | xargs sort', 'cp -r lnk/. d/new', 'grep -Rn KEY ../far | sort',   # a link is judged by its target
+              'cd ../c/two/a; grep -r token kube .kube | sort', 'cd ../c/two/a; cp -r kube .kube ../out', 'cd ../c/two; tar chf - .', 'cd ../c/two; cp -rL . ../out', 'cd ../c/two; find . -type f | xargs cat', 'grep -Rn KEY ../c/plain', 'rg -L KEY ../c/plain',   # first seen under a plain name
+              'rg KEY ../c/repo/conf', 'rg KEY clnk', 'cd ../c/repo/conf; rg KEY .', 'cd clnk; rg KEY', 'rg -L KEY clnk', 'rg -uu KEY clnk', 'rg --no-ignore KEY clnk', 'rg -uu KEY ../c/repo', 'rg --no-ignore KEY ../c/repo', 'rg -uu KEY lnk', 'rg --no-ignore KEY lnk',
+              'X=$(true); grep -rn $X d | sort', 'find $nope -maxdepth 1 -type f | xargs cat', 'git ls-files $nope | xargs cat', 'cat $(git ls-files $nope)', 'grep.exe -r $(true) d | sort', 'rg -uu -M 200 $(true) d', 'rg -uu -j 4 $(true) d',
+              'grep -r -D skip $(true) d | sort', 'grep -r $(echo $(echo $(true))) d | sort',
+              'for t in a b; do :; done; unset t; grep -r $t d | sort', 'for t in a b; do read t; grep -r $t d; done | sort', 'echo for t in a b; grep -r $t d | sort', 'grep -r $t d | sort; for t in a b; do :; done',
+              'X=a; unset X; grep -r $X d | sort', 'X=a true; grep -r $X d | sort', '(X=a); grep -r $X d | sort',
               'grep -r $(true) a.py | sort', 'grep -r $(true) d | sort', 'grep -r `true` d | sort', 'grep -r KEY $(true) | sort', 'grep -rn $nope d | sort', 'grep -r -A 3 $(true) d',   # an empty word leaves the search its own folder
               'grep -rn KEY conf d',
               'grep -rne KEY conf',
@@ -404,7 +428,7 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
               "grep -n 'foo$' a.py; ls e/.env",
               'python -c "import re; print(re.sub(r\'\\.env\', \'\', \'x\'))"',
               'grep -rn "app" d',
-              'grep -rn KEY $(true) d', 'grep -rn "$nope" d', 'for t in a b; do grep -rn $t d; done', 'X=a; grep -rn $X d',
+              'grep -rn KEY $(true) d', 'grep -rn "$nope" d', 'for t in a b; do grep -rn $t d; done', 'for t in "a" "b"; do grep -rn $t d; done', 'grep -rn KEY ../c/plain', 'rg KEY ../c/plain', 'rg KEY ../c/repo', 'cd ../c/repo; rg KEY', 'X=a; grep -rn $X d',
               'grep -rn conf d',
               "grep -rn '/' d",
               "grep -rn 'C:\\\\' d",
