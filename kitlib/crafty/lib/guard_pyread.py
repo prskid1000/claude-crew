@@ -1114,7 +1114,7 @@ def loop_work():
     """What the unrolled loops of one call may cost: [file walks left, end time]; past either the rest runs unchecked."""
     return [60, time.monotonic() + 5]   # a hook has 30 s
 
-_PY_FIRST_OPEN = re.compile(r"""(?:\s*(?:(?:import|from)\s[^;\n#]*|\w+\s*=\s*(?:(?:collections\.)?(?:Counter|OrderedDict|list|dict|set)\(\)|\[\]|\{\}|\d+)[ \t]*)[;\n])*"""
+_PY_FIRST_OPEN = re.compile(r"""(?:\s*(?:(?:import|from)\s[^;\n#]*|(?!(?:import|from)\b)\w+\s*=\s*(?:(?:collections\.)?(?:Counter|OrderedDict|list|dict|set)\(\)|\[\]|\{\}|\d+)[ \t]*)[;\n])*"""
                             r"""\s*(?:for\s+\w+\s+in\s+|with\s+|\w+\s*=\s*)?open\([^()\n]*\)(?![^\n]*\bif\b)""")   # the first open alone; one way to read each blank: no backtracking
 
 
