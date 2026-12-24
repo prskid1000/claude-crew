@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-457 base tools · L460-780 small reads · L783-1222 check"""
+Sections: L17-55 edits · L58-468 base tools · L471-791 small reads · L794-1235 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -157,6 +157,12 @@ def _inline_use(code, run):
     return 'Write, then run the file', f'{_dir_call()}, Write the program there, then {run} <that path>'
 
 
+def _usable(path):
+    """An example's path with an open $name or a glob in it -> (its folder, the rest as a glob); else (path, '')."""
+    m = re.match(r'([^$*?]+)/([^/$*?]*[$*?].*)$', path)
+    return (m[1] + '/' * m[1].endswith(':'), re.sub(r'\$\{[^}]*\}|\$\([^)]*\)|\$(?:env:)?\w*', '*', m[2])) if m else (path, '')
+
+
 def format_base_call(cls, p, cwd, head):
     """Format-KitBaseCall: the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13)."""
     av = list(p.get('args') or [])
@@ -233,7 +239,10 @@ def format_base_call(cls, p, cwd, head):
         # grep's basic regex: \| \( \) are the operators, bare ( ) + ? { } literal; ripgrep reads them the other way round
         if not ext:
             pat = re.sub(r'\\([|(){}+?])|([(){}+?])', lambda m: m.group(1) if m.group(1) is not None else '\\' + m.group(2), pat or '')
-        where = full(pths[0]) if pths else cwd.replace('\\', '/')
+        where, names = _usable(full(pths[0]) if pths else cwd.replace('\\', '/'))
+        if names.strip('*') and '.' not in names.rsplit('/', 1)[-1]:   # maybe a folder: its files too
+            names = f'{{{names},{names}/**}}'
+        flags += f' glob "{names}"' if names and ' glob "' not in flags else ''
         more = f' (+{len(pths) - 1} more path(s): one call each, or their folder)' if len(pths) > 1 else ''
         return f'Grep pattern "{pat or ""}" path "{where}" output_mode {mode}{" -n true" if mode == "content" else ""}{flags}{hl}{more}'
     if cls == 'glob':
@@ -266,20 +275,22 @@ def format_base_call(cls, p, cwd, head):
         return f'Glob pattern "{"**/" if deep else ""}{name}" path "{full(dir_) if dir_ else cwd.replace(chr(92), "/")}"'
     if cls == 'read':
         f = next((x for x in av if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x) and not re.match(r'^\d+,\d+p$', x, re.I)), None)
+        at, names = _usable(full(f))
+        at, found = (at.rstrip('/') + '/<file>', f' (Glob pattern "{names}" path "{at}" names it)') if names else (at, '')
         off, lim = 1, 40
         # the end of a file: Read takes an offset, so the call names the file and the count (its line count - N + 1)
         if leaf == 'tail' or re.search(r'\s-Tail\s+\d', text, re.I):
             tm = re.search(r'(?:\s-n\s*|\s-|-Tail\s+)(\d+)\b', text, re.I)
             tn = int(tm.group(1)) if tm else 10
-            return (f'Read file_path "{full(f)}" offset <its line count - {tn - 1}> limit {tn} (the last {tn} lines; a growing log: offset = the last '
-                    'line you saw + 1)')
+            return (f'Read file_path "{at}" offset <its line count - {tn - 1}> limit {tn} (the last {tn} lines; a growing log: offset = the last '
+                    f'line you saw + 1){found}')
         if leaf in ('head', 'get-content', 'gc') and (hm := re.search(r'(?:\s-n\s*|\s-|-TotalCount\s+|-Head\s+|-First\s+)(\d+)\b', text, re.I)):
             lim = int(hm.group(1))
         elif leaf == 'sed' and (sm := re.search(r'(\d+),(\d+)p', text, re.I)):
             off, lim = int(sm.group(1)), int(sm.group(2)) - int(sm.group(1)) + 1
         elif head:
             lim = head
-        return f'Read file_path "{full(f)}" offset {off} limit {lim}'
+        return f'Read file_path "{at}" offset {off} limit {lim}{found}'
     return None
 
 
@@ -812,7 +823,9 @@ def check_base_tools(a, verb=None):
             use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'
             eg = f"Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat"
         what = '' if eg.startswith(f'{use} ') and cls in ('read', 'grep', 'glob') and ' (a symbol: ' not in what else f'{what}: '   # the call says it
-        msg = f'kit guard: {what}use {use}, e.g. {eg} (base-tool {cls})'
+        part = '; nothing in this call ran: resend it without this part' if cls in ('read', 'grep', 'glob') and mode != 'warn' and len(split_shell_statements(raw, tool)) > 1 \
+            and not re.search(r'\b(do|then)\b|\{', raw) else ''   # a loop or block left empty is a syntax error
+        msg = f'kit guard: {what}use {use}, e.g. {eg}{part} (base-tool {cls})'
         if mode == 'warn':
             notes.append(msg)
         else:
@@ -1065,7 +1078,7 @@ def check_base_tools(a, verb=None):
                     continue
                 rm_ = sed_address(sed_s)   # a /regex/ address: find its line first
                 eg = (f"Read file_path {files[0]}{' pages 1-5' if re.search(r'[.]pdf$', files[0], re.I) else ''}" if media
-                      else f'Grep pattern "{rm_}" path "{format_base_call("read", dict(p, args=rf), cwd_b, 0).split(chr(34))[1]}" -n, then Read from that line'
+                      else format_base_call('grep', dict(p, leaf='rg', args=['-e', rm_, *rf]), cwd_b, 0) + ', then Read from that line'
                       if lf == 'sed' and rm_ else format_base_call('read', dict(p, args=rf), cwd_b, head_n))
                 say('read', f"{lf} reads a file{' (image / PDF)' if media else ''}", 'Read', eg)
             quiet = bool([x for x in av if re.match(r'^(-[a-zA-Z]*q|--quiet)$', x)])   # a condition (if grep -q ...): the shell needs its exit code

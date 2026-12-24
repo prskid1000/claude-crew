@@ -601,10 +601,14 @@ def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl
     run = lambda cmd: gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
     get = 'curl -o j.json u; wc j.json; python -c "import json;json.load(open(\'j.json\'))"'
     assert [bool(run(get.replace(a, b))) for a, b in (('', ''), ('-o', '>'), ('curl', 'pokey.py api'), ('wc', 'kitbag.py shape'), ('-o j.json u', '-o /dev/null u; cp x j.json'),
-                                                       ('-o j', '-o aj'), ('curl -o', 'wget -o'))] == [True] * 3 + [False] * 4
+                                                       ('curl -o', 'wget -o'))] == [True] * 3 + [False] * 3
     kit = 'crafty.py tracker view 1 --json > j.json; python -c "import json;print(json.load(open(\'j.json\')).get(\'a\'))"'   # faults 2026-12-21: assignees are names
     assert [bool(run(kit.replace(a, b))) for a, b in (('', ''), ('--json', '-Json'), (".get('a')", '[0]'), ('--json ', ''), ('j.json;', 'j.json; kitbag.py shape j.json;'),
                                                        (".get('a'))\"", ")\"; for x in a; do echo $x; done"))] == [True] * 3 + [False] * 3   # only the code reading j.json counts
+    other = get.replace('-o j', '-o aj')   # it fetches aj.json: j.json is missing, no fetched page; once there it is read
+    assert 'opens j.json, which does not exist' in run(other)
+    (tmp_path / 'j.json').write_text('{}', encoding='utf-8')
+    assert run(other) is None
 
 
 def test_truncating_write_one_liner_denied(tmp_path):

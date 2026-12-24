@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1278 json walk"""
+Sections: L12-1280 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -350,12 +350,14 @@ _RO_SEG = re.compile(r'(?m)(?:^|(?<=[;&|]))\s*(?:grep|egrep|rg|ls|cat|head|tail|
 
 
 def _named_twice(raw, leaf, code=''):
-    """leaf is named twice outside read-only shell steps (an earlier step may write it); code: the python -c text, counted as typed."""
+    """leaf is named twice outside read-only shell steps (an earlier step may write it; nm.zip, a.json.gz too), as a whole path part: no nm in
+    tmp1inm6 or nm-old. code: the python -c text, counted as typed."""
+    part = re.compile(r'(?<![\w.-])(?:-[A-Za-z]{1,6})?' + re.escape(leaf) + r'(?![\w-])')   # curl -sodata.json: a flag's own value
     at = raw.find(code[:40]) if code else -1
     if code and at < 0:
-        return raw.count(leaf) > 1   # code not found as typed: no split
+        return len(part.findall(raw)) > 1   # code not found as typed: no split
     shell = raw[:at] + raw[at + len(code):] if code else raw
-    return _RO_SEG.sub('', shell).count(leaf) + code.count(leaf) > 1
+    return len(part.findall(_RO_SEG.sub('', shell)) + part.findall(code)) > 1
 
 
 def _tests_dir(raw, d, cwd=''):

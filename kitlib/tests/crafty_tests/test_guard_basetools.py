@@ -389,6 +389,7 @@ def test_rules_read_long_runs_of_words_in_bounded_time(monkeypatch):   # 2026-12
                         ('yaml anchors', lambda: private_files._parent('k', '&' * (n + 4) + ' !a ') == 'k' and private_files._parent('k', '&' * (n + 4) + ' x') == ''),
                         ('a sys.path list', lambda: py._PY_SYSPATH.search('sys.path[:0] = [' + "'a' " * n + ']') and not py._PY_SYSPATH.search('sys.path[:0] = [' + "'a' " * n + 'x')),
                         ('a loaded part', lambda: re.search(py._PY_LOADED_PART, '=json.loads(' + '(a)' * n + ')[') and not re.search(py._PY_LOADED_PART, '=json.loads(' + '(a)' * n + ')')),
+                        ('lines of X=1', lambda: g.open_doc('X=1\n' * 4000 + 'b.ts', 'Bash') and not g.open_doc('X=1\n' * 4000 + 'q r b.ts', 'Bash')),   # 1,000 lines took 2.7 s
                         ('a sed address', lambda: gb.sed_address(r'/a\/b/p') == r'a\/b' and gb.sed_address('/' + r'\a' * n) == '')):
         t = time.process_time()
         assert check(), name
@@ -407,3 +408,18 @@ def test_the_sql_rule_answers_when_its_module_loads_first():   # guard_rules can
     code = f"import sys; sys.path.insert(0, {str(Path(lib).parents[2])!r}); from crafty.lib import guard_localenv as le; print(le._sql_cli({{'raw': 'psql -h db'}}))"
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert 'host db' in r.stdout, r.stderr[-400:]
+
+
+def test_a_read_hint_names_a_usable_path_and_the_rest_of_the_call(tmp_path):
+    from crafty.lib import guard_basetools as gb
+    at = tmp_path.as_posix()
+
+    def why(cmd):
+        return str(gb.check_base_tools({'raw': cmd, 'hook': {'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': at}}))
+    assert f'path "{at}/d" output_mode' in why('grep -n x d/$f.py') and 'glob "*.py"' in why('grep -n x d/$f.py')
+    assert f'Glob pattern "err-*.txt" path "{at}/d"' in why('cat d/err-$m.txt') and '$m' not in why('cat d/err-$m.txt')
+    assert f'path "{at}/a.py"' in why('grep -n x a.py') and 'nothing in this call ran' not in why('grep -n x a.py')
+    assert 'nothing in this call ran' in why('python a.py; grep -n x a.py') and 'nothing in' not in why('for f in a b; do cat d/$f.txt; done')
+    assert 'glob "{*/src,*/src/**}"' in why('grep -rn x d/*/src')
+    assert gb._usable('D:/$x') == ('D:/', '*') and gb._usable('D:/d/$(date).txt') == ('D:/d', '*.txt')
+    assert 'glob "*.py"' in why("sed -n '/x/p' d/$f.py") and '<file>' not in why("sed -n '/x/p' d/$f.py")

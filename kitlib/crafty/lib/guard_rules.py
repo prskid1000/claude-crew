@@ -695,11 +695,11 @@ class _CommandRules:
         # command position only; ${v}, a=(...), X=path, > path are data
         t = re.sub(r'\$\{[^}\s]*\}', '$v', strip_data(text, tool == 'Bash'))
         t = re.sub(r'(?m)\bcode(-insiders)?(\.exe)?(?=\s+(--version|-v|--list-extensions|--help|-h|--status)(\s|$))', 'codeinfo', t)
-        sep = r'(?m)(^|[;|{\r\n]|(?<!=)\(|&&)\s*((do|then|else|elif)\s+)?(\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+)*'
+        sep = [h + r'\s*' + k for h in ('^', r'(?:[;|{\r\n]|(?<!=)\(|&&)') for k in (r'(?:do|then|else|elif)\s+', '')], [r'\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+']
         fe = r'(\s|;|\||\)|$)'
 
         def has(p):
-            return re.search(sep + p, t, re.I)
+            return any(run_matches(t, *sep, p, re.I | re.M))
         if has(r'((&|\.)\s+)?[^\s;|&<>=]+\.(' + se + ')' + fe) or has(r'(start|Start-Process|saps|cmd(\.exe)?\s+[/-]+[ck](\s+start(\s+"")?)?)\s+[^\s;|&<>]+\.(' + se + ')' + fe):
             return 'script'
         if has(r'((&|\.)\s+)?[^\s;|&<>=]+\.(' + de_run + ')' + fe) or \

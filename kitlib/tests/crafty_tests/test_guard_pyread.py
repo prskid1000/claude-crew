@@ -5,6 +5,7 @@ import importlib
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -440,6 +441,24 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
         assert 'script missing.py does not exist' in str(run(f'cd {sub.as_posix()} && python {bad}')), bad
     nm = f"python -c \"open('{sub.as_posix()}/nm/p.json')\""
     assert f'nearest existing: {sub}' in run(nm) and run('npm ci && ' + nm) is None and run('npm ci\n' + nm) is None and 'nearest' in run('cd . 2>&1 && ' + nm)   # a missing folder on the way; an earlier step may make it
+    for near in ('tmp1inm6', 'nm-old'):   # the folder's name inside another one is no second naming (failed at random on a pytest folder, 2026-12-24)
+        (sub / near).mkdir()
+        assert 'nearest existing' in run(nm.replace('/nm/', f'/{near}/nm/')), near
+    # two logged commands that worked: allowed while what they read is there, refused once it is swept
+    ev = f"python -X utf8 -c \"import json;d=json.load(open('{sub.as_posix()}/T1/evidence/T1-a_evidence.json',encoding='utf8'));print(d['x'])\""
+    (sub / 'T1').mkdir()
+    assert 'nearest existing' in run(ev)
+    (sub / 'T1' / 'evidence').mkdir()
+    (sub / 'T1' / 'evidence' / 'T1-a_evidence.json').write_text('{"x": 1}', encoding='utf-8')
+    assert run(ev) is None
+    own = tmp_path / 'work' / 'agents' / 'a' / 'rules.py'   # an agent's own script: the import rule reads no other
+    own.parent.mkdir(parents=True)
+    chain = f'python -X utf8 {own.as_posix()}; python -X utf8 {sub.as_posix()}/real.py lib/decide_rules.py'
+    for lib, there in ((sub / 'gone' / 'kitlib', False), (Path(__file__).resolve().parents[2], True)):   # the worktree its sys.path names
+        own.write_text(f"import sys\nsys.path.insert(0, '{lib.as_posix()}')\nfrom bossy.lib import outcomes\nprint(outcomes)\n", encoding='utf-8')
+        got = run(chain)
+        assert got is None if there else 'imports bossy.lib' in str(got), lib
+    assert run('unzip nm.zip && ' + nm) is None and run('curl -sonm.zip http://localhost/a && tool -onm && ' + nm) is None and run('tool "-onm" && ' + nm) is None
     nl = f"cd {sub.as_posix()} && python -c \"\nimport glob\nprint(glob.glob('nm/p*'))\nprint(open('nm/p.json').read())\n\""   # code on a new line; a printed glob (faults 2026-12-22)
     assert 'nearest' in run(nl) and run(nl.replace('print(glob', 'g=(glob')) is None
     assert run('python -X utf8 ./real.py')['rewrite'] == 'python -X utf8 ./sub/real.py'   # tidy-20
