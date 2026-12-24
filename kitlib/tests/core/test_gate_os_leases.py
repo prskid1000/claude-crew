@@ -177,15 +177,15 @@ def test_os_start_detached_routes(kit_env, tmp_path, monkeypatch):
         assert os_.start_detached('emu', breakaway=True) == 7 and [c[1] for c in calls[n + 1:]] == [0x01000000, 0]   # refused: plain start
     finally:
         fh.close()
-    popen = []
-    monkeypatch.setattr(os_.subprocess, 'Popen', lambda argv: popen.append(argv) or type('P', (), {'pid': 9, 'wait': lambda s: 0})())
+    popen, envs = [], []
+    monkeypatch.setattr(os_.subprocess, 'Popen', lambda argv, env=None: popen.append(argv) or envs.append(env) or type('P', (), {'pid': 9, 'wait': lambda s: 0})())
     monkeypatch.setattr(os_.os, 'name', 'posix')
     assert os_.start_detached('/usr/bin/tool', ['a'], cwd='/w') == 9 and len(calls) == n + 3
     sh, _, script, _, cwd, log, *argv = popen[-1]
     assert sh == '/bin/sh' and 'command -v setsid' in script and '$s nohup "$@" >"$log" 2>&1 </dev/null &' in script
     assert cwd == '/w' and argv == ['/usr/bin/tool', 'a'] and log == osp.join(os_.temp_dir(), f'kit-bg-tool-{os.getpid()}.log')
-    os_.start_detached('/usr/bin/tool', log='/l/t.log')
-    assert popen[-1][5] == '/l/t.log'
+    os_.start_detached('/usr/bin/tool', log='/l/t.log', env={'A': '1'})
+    assert popen[-1][5] == '/l/t.log' and envs == [None, {'A': '1'}]
 
 
 @pytest.mark.real   # a real process tree
