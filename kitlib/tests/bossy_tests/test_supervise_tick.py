@@ -400,7 +400,8 @@ def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
     sent, gb = [], 2 ** 30
     big = [(31, 'python.exe', 49 * gb, 's'), (21, 'python.exe', 5 * gb, 's'), (22, 'python.exe', 6 * gb, 's'), (23, 'python.exe', 9 * gb, 's'), (24, 'java.exe', 9 * gb, 's'), (40, 'python.exe', 9 * gb, 's')]
-    hits = {31: {'file': 'a1'}, 21: {'file': 'a1'}, 22: {'file': 'b2', 'shared': True}, 24: {'file': 'a1'}}
+    hits = {p: {'file': f, 'cmd': c, 'at': _family()[0]['created'].isoformat(), 'shared': f == 'b2'} for p, f, c in (
+        (31, 'a1', 'python D:/w/compare.py --all'), (21, 'a1', 'python D:/w/compare.py --all'), (22, 'b2', 'python D:/w/other.py --all'), (40, 'a1', 'wc -l D:/owner/model.py'))}
     go = lambda: shells.name_big(big, 4, procs=_family(), hits=hits, send=lambda *a: sent.append((a[1], a[2])))  # noqa: E731
     lines = go()
     assert [to for to, _ in sent] == ['a1', 'coordinator', 'revy-9', 'coordinator', 'coordinator']   # an owner in doubt: the coordinator alone
@@ -410,7 +411,8 @@ def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
 
 
 def test_an_agent_ends_only_its_own_process(kit_env, monkeypatch):
-    me, a1, b2 = os.getpid(), {'file': 'D:/p/a1.jsonl'}, {'file': 'D:/p/b2.jsonl'}
+    me, a1 = os.getpid(), {'file': 'D:/p/a1.jsonl', 'cmd': 'python D:/w/compare.py --all', 'at': _family()[0]['created'].isoformat()}
+    b2 = dict(a1, file='D:/p/b2.jsonl')
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: pid != 23)
     procs = [dict(p, pid=me) if p['pid'] == 22 else p for p in _family()]
     killed = []
@@ -421,6 +423,42 @@ def test_an_agent_ends_only_its_own_process(kit_env, monkeypatch):
                       (11, {}), (12, {}), (1, {}), (23, {}), (77, {})):   # 11 holds java, 12 this command, 1 is the CLI, 23 has ended, 77 is none
         assert go(pid, **hits), (pid, hits)
     assert len(killed) == 1
+
+
+CASES = [   # what runs, when A's call came (s before now) and what it was, B's call, does A's shells -End 500 end it
+    ('own orphan', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'cd D:/w && nohup python D:/w/loop.py --all &'), None, True),
+    ('own shell', [(12, 1, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all'), None, True),
+    ('own, in the guard wrapper', [(12, 1, 'bash.exe', 'bash -c eval \'{ python D:/w/loop.py --all\n} | tee "D:/k/inline-1.txt" | awk "NR < 200 { print } END { a very long tail of the wrapper }"\'', 300),
+                                   (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all'), None, True),
+    ('only read the file', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'wc -l /d/owner/train_model.py'), None, False),
+    ('only wrote the command', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'echo "python D:/owner/train_model.py"'), None, False),
+    ('called after its start', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (290, 'python D:/w/loop.py --all'), None, False),
+    ("another's shell, its call long before", [(12, 1, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)],
+     (290, 'python D:/w/loop.py --all'), (480, 'python D:/w/loop.py --all'), False),
+    ('two ran it', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all'), (302, 'python D:/w/loop.py --all'), False),
+    ('a child of the held server', [(600, 900, 'python.exe', 'python D:/k/run_all.py', 300), (500, 600, 'python.exe', 'python bossy.py supervise -Collect', 5)], (301, 'python D:/k/run_all.py'), None, False),
+    ('the guard server', [(500, 900, 'python.exe', 'python D:/k/guard_server.py -Pipe x', 300)], (301, 'python D:/k/guard_server.py -Pipe x'), None, False),
+    ('the land conductor', [(12, 1, 'bash.exe', "bash -c eval 'python D:/k/bossy.py land board -Agent a'", 60), (500, 12, 'python.exe', 'python D:/k/bossy.py land conduct', 55)],
+     (61, 'python D:/k/bossy.py land board -Agent a'), None, False)]
+
+
+@pytest.mark.parametrize('rows, mine, other, ends', [c[1:] for c in CASES], ids=[c[0] for c in CASES])
+def test_a_call_that_only_names_a_process_proves_nothing(kit_env, monkeypatch, tmp_path, rows, mine, other, ends):
+    import datetime
+    now, me = datetime.datetime.now(datetime.timezone.utc), os.getpid()
+    ago = lambda s: now - datetime.timedelta(seconds=s)  # noqa: E731
+    end = 'python D:/k/bossy.py shells -End 500'
+    for name, calls in (('a.jsonl', [mine, (1, end)]), ('b.jsonl', [other] if other else [])):
+        (tmp_path / name).write_text(''.join(json.dumps({'timestamp': ago(s).isoformat().replace('+00:00', 'Z'), 'message': {'content': [
+            {'type': 'tool_use', 'id': 't', 'name': 'Bash', 'input': {'command': c}}]}}) + '\n' for s, c in calls), encoding='utf-8')
+    monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': str(tmp_path), 'filter': '*.jsonl'})
+    monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
+    monkeypatch.setattr(shells, 'land_line', lambda: [{'pid': 600}])
+    procs = [dict(zip(('pid', 'ppid', 'name', 'cmd', 'created'), (*r[:4], ago(r[4])))) for r in [
+        (1, 0, 'claude.exe', 'claude', 9999), (11, 1, 'bash.exe', f"bash -c eval '{end}'", 0), (me, 11, 'python.exe', end, 0), *rows]]
+    killed = []
+    why = shells.end_own(500, procs=procs, kill=lambda p, t: killed.append(p))
+    assert (killed, not why) == (([500], True) if ends else ([], False)), why
 
 
 def test_started_by_reads_the_shell_or_the_orphans_own_arguments(kit_env, monkeypatch):

@@ -4,8 +4,8 @@ process over supervise.procMaxGB: named to it, ended by it (bossy.py shells -End
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-550 memory"""
-import datetime, glob, json, os, re
+Sections: L20-439 shells · L442-579 memory"""
+import datetime, glob, json, os, re, time
 import os.path as osp
 
 from _kit import clock, jsonio, log, params, paths, proc
@@ -103,7 +103,7 @@ def _claude_call(o, frag):
     for u in content if isinstance(content, list) else []:
         if isinstance(u, dict) and u.get('type') == 'tool_use' and frag in str((u.get('input') or {}).get('command') or ''):
             mon = str(u.get('name')) == 'Monitor'
-            return {'bg': bool((u.get('input') or {}).get('run_in_background')) or mon, 'mon': mon, 'id': str(u.get('id') or '')}
+            return {'bg': bool((u.get('input') or {}).get('run_in_background')) or mon, 'mon': mon, 'id': str(u.get('id') or ''), 'cmd': str(u['input']['command'])}
     return None
 
 
@@ -162,7 +162,7 @@ def find_shell_transcripts(want):
                     if gap <= 120:
                         seen.setdefault(k, set()).add(_norm_path(f))
                     if gap <= 120 and (k not in out or gap < out[k]['gap']):
-                        out[k] = {'file': f, 'bg': u['bg'], 'mon': u['mon'], 'gap': gap, 'tuid': u['id'], 'out': out_path(text, u['id']) if kind == 'claude' else ''}
+                        out[k] = {'file': f, 'cmd': u['cmd'], 'at': o.get('timestamp'), 'bg': u['bg'], 'mon': u['mon'], 'gap': gap, 'tuid': u['id'], 'out': out_path(text, u['id']) if kind == 'claude' else ''}
     for k, v in out.items():
         v['shared'] = len(seen.get(k, ())) > 1   # the same command in two transcripts at that moment: owner unproven
     return out
@@ -441,6 +441,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
 
 # ---- memory: whose process is it; one over supervise.procMaxGB named to its agent, an agent's own one ended by pid
 SERVICE = re.compile(r'(?i)^(javaw?|mysqld|mariadbd|postgres|mongod|redis-server|sqlservr|vmmem\w*)(\.exe)?$')   # builds, databases, WSL: their own caps and stop verbs
+KIT_SERVICE = re.compile(r'(?i)\b(guard_server|kitbag_serve)\.py\b|\bkitbag\.py["\']?\s+serve\s+run\b|\bbossy\.py["\']?\s+(land\s+conduct|learny\s+ship\b.*-Worker)\b')   # shared by all agents
 CAPPED = re.compile(r'(?i)^(node|claude)(\.exe)?$')   # V8 caps its own heap (a web build's: 6-8 GB)
 SHELL = re.compile(r'(?i)^(bash|sh|zsh|pwsh|powershell)(\.exe)?$')   # ref-ok: shell process names
 
@@ -457,13 +458,30 @@ def _chain(pid, by_id):
     return out, bool(q)
 
 
+def _own_text(cl):
+    """shell_command without the guard's own output wrapper (guard_basetools _filed_cut): no transcript holds that."""
+    return re.sub(r'(?s)\{ ([^\n]*(?:\n(?!\} \| tee ).*?)*)\n\} \| tee "[^"]*/inline-.*$', r'\1', shell_command(cl))
+
+
+def _ran(hit, top, below):
+    """True when that call ran this process, not only named it: it came first and is the shell's whole command, or has the orphan's program and
+    arguments where a command starts."""
+    if not hit or not hit.get('at') or not top.get('created') or top['created'] < _dt(hit['at']) - datetime.timedelta(seconds=2):
+        return False
+    run, args = (re.sub(r'\s+', ' ', re.sub(r'["\']', '', _norm_dir(x)).replace('\n', ' ; ')).strip() for x in (hit['cmd'], _own_text(top['cmd'])))
+    if below:
+        return bool(run) and run in args
+    prog = re.escape(re.sub(r'(?i)\.exe$', '', top['name']).lower())
+    return bool(args and re.search(rf'(?:^|[;&|({{])\s*(?:(?:nohup|time|env|timeout \S+|\w+=\S*) )*(?:\S*/)?{prog}[\d.]*(?:\.exe)? {re.escape(args)}(?=$|[\s;&|)])', run))
+
+
 def started_by(pids, procs):
     """{pid: the tool call that started it (find_shell_transcripts)}: found by the agent's shell above it or, that shell ended, by the top process' own arguments."""
     by_id, want = {p['pid']: p for p in procs}, {}
     for pid in pids:
         chain, below = _chain(pid, by_id)
         if chain and (SHELL.match(chain[-1]['name']) or not below):   # below the CLI but no shell: its MCP or language server
-            cmd = shell_command(chain[-1]['cmd'])
+            cmd = _own_text(chain[-1]['cmd'])
             if len(cmd) >= 12 and chain[-1].get('created'):
                 want[pid] = {'cmd': cmd, 'created': chain[-1]['created']}
     return find_shell_transcripts(want) if want else {}
@@ -494,11 +512,12 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
         if not chain:
             continue
         hit, folder = hits.get(pid), work.search(_norm_dir(' '.join([*(p['cmd'] for p in chain), _cwd(pid)])))
-        if hit and not hit.get('shared'):
+        ran = _ran(hit, chain[-1], below)
+        if ran and not hit.get('shared'):
             who = shell_owner(hit['file'], board)['name']
         elif folder:   # its shell ended: the work folder it runs from
             who = folder[1]
-        elif hit or (below and SHELL.match(chain[-1]['name'])):
+        elif ran or (below and SHELL.match(chain[-1]['name'])):
             who = ''
         else:
             continue
@@ -528,7 +547,8 @@ def end_own(pid, procs=None, hits=None, kill=None):
     mine, its = hits.get(me), hits.get(pid)
     if not mine or mine.get('shared'):
         return 'your own call was not found in one transcript; run it as a Bash call of its own'
-    if not its or its.get('shared') or _norm_path(its['file']) != _norm_path(mine['file']):
+    chain, below = _chain(pid, by_id)
+    if not its or its.get('shared') or _norm_path(its['file']) != _norm_path(mine['file']) or not chain or not _ran(its, chain[-1], below):
         return f'pid {pid} is not proven to be yours; tell the coordinator (bossy.py board msg)'
     tree, todo = [], [by_id[pid]]
     while todo:
@@ -537,14 +557,23 @@ def end_own(pid, procs=None, hits=None, kill=None):
             tree.append(q)
             todo += [p for p in procs if p['ppid'] == q['pid']]
     held = {str(e.get('pid')) for e in [*_json_files(gate_ledger()), *land_line(), jsonio.read_json(osp.join(paths.kit_path('cache'), 'dash-server.json')) or {}]}
+    for q in [*chain, *tree]:
+        if str(q['pid']) in held or (not SHELL.match(q['name']) and KIT_SERVICE.search(q['cmd'])):
+            return f"pid {pid} is part of a kit service, a gated build or the land queue: {q['name']} {q['pid']}"
     for q in tree:
-        why = 'this command itself' if q['pid'] == me else 'an agent' if agent_cli(q) else 'a service (envy.py down)' if SERVICE.match(q['name']) else \
-            'a gated build, the land queue or the dashboard' if str(q['pid']) in held else ''
+        why = 'this command itself' if q['pid'] == me else 'an agent' if agent_cli(q) else 'a service (envy.py down)' if SERVICE.match(q['name']) else ''
         if why:
             return f"pid {pid} holds {why}: {q['name']} {q['pid']}"
     made = by_id[pid].get('created')
     if not made or not proc.pid_alive(pid, made.isoformat()):
         return f'pid {pid} has ended'
     (kill or _kill_shell)(pid, [q['pid'] for q in tree])
+    for _ in range(20 if not kill else 0):   # a refused kill raises nothing
+        if not proc.pid_alive(pid, made.isoformat()):
+            break
+        time.sleep(0.25)
+    else:
+        if not kill:
+            return f'pid {pid} still runs after the kill; tell the coordinator (bossy.py board msg)'
     log.write_log('calls', 'shell-kill', {'pid': pid, 'owner': osp.basename(mine['file']), 'why': 'ended by its own agent (shells -End)', 'what': shell_short(shell_command(by_id[pid]['cmd']))})
     return ''
