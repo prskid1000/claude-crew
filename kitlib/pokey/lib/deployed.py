@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-761 kinds · L764-1175 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-751 kinds · L754-1165 deployed"""
 import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -325,16 +325,6 @@ def _merge_args(a):
     return ['-Repo', _s(_g(a.get('repo'), 'checkout') or _g(a.get('repo'), 'name') or '<checkout>'), *_merge_to(a)]
 
 
-def apk_gap(r, d):
-    """Why a lane APK of this checkout would not be exactly the newest commit of its branch; '' when it is."""
-    co = _s(_g(r, 'checkout'))
-    if _git(co, 'status', '--porcelain').out.strip():
-        return 'uncommitted files in the checkout: commit or remove them, the build refuses them'
-    b = _s(_g(d, 'branch')) or _git(co, 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
-    tip = _git(co, 'rev-parse', '--verify', '--quiet', f'origin/{b}').out.strip()
-    return '' if tip and tip == _head(r, d) else f'the checkout is not at the newest commit of origin/{b}: update it first'
-
-
 def _merge(a, push=False):
     """__DkMerge: bossy deploy merge as a child (its exit would end deploy run before its other rows) -> its last line."""
     rp = a.get('repo') or {}
@@ -501,17 +491,15 @@ def _ci_last(a, v):
 
 
 def live_commit(r, d):
-    """(the commit that runs on a row's target, '') as the target itself reports it (probe, ssh, the APK stamp), else as a CI that can tell its last deploy job does; ('', why not)."""
-    kd, a = deploy_kind(d), {'d': d, 'repo': host.host_project(_s(_g(r, 'name')), raw=True)}
-    if _g(d, 'probe') or kd in ('ssh', 'laneApk'):
-        said = _s(probe({**d, 'tag': ''}, r)) if _g(d, 'probe') else _s(_g(_ssh_last(a, '') if kd == 'ssh' else lane_apk(d), 'commit'))
-        return said, '' if said else 'the target does not say it'
-    if not (_g(d, 'job') and _g(d, 'branch')) or _g(d, 'tag'):
-        return '', 'its deploys[] row has no probe and no deploy job on a branch'
-    ci = host.ci_type(a['repo'], host.host_type())
+    """(the commit that runs on a row's target, '') as a CI that can tell its last deploy job says; ('', why not) for every other row: a probe, an ssh record or an APK stamp
+    does not show a deploy that still goes on."""
+    if deploy_kind(d) != 'ci-job' or not (_g(d, 'job') and _g(d, 'branch')) or _g(d, 'tag'):
+        return '', f"the kit reads it only from a deploy job on a branch, this row is {deploy_kind(d) or 'of no kind'}{'' if _g(d, 'job') else ' without a job'}"
+    rp = host.host_project(_s(_g(r, 'name')), raw=True)
+    ci = host.ci_type(rp, host.host_type())
     if not adapters.has_cap('ci', ci, 'live'):
         return '', f'the kit does not read it from {ci} CI'
-    o = host.invoke('ci.live', {'repo': a['repo'], 'ref': d['branch'], 'job': d['job']}, no_memo=True) or {'why': 'the CI did not answer'}
+    o = host.invoke('ci.live', {'repo': rp, 'ref': d['branch'], 'job': d['job']}, no_memo=True) or {'why': 'the CI did not answer'}
     return _s(o.get('sha')), _s(o.get('why'))
 
 
@@ -736,13 +724,15 @@ def _apk_deploy(a, v):
     if not _g(rp, 'checkout'):
         return {'note': f"repos[].checkout of {_s(_g(rp, 'name'))} unset: phoney.py build -AppDir <checkout> by hand"}
     sha = a.get('sha') if a.get('decision') else ''   # the auto word has no list: that build updates the checkout itself
-    if sha and (why := apk_gap(rp, a['d']) or ('' if _head(rp, a['d']) == sha else 'the checkout moved after the check: run it again')):
-        return {'notStarted': True, 'note': why}
+    clean = lambda: _head(rp, a['d']) == sha and not _git(rp['checkout'], 'status', '--porcelain').out.strip()   # noqa: E731
+    b = _s(_g(a['d'], 'branch')) or _git(rp['checkout'], 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
+    if sha and not (clean() and _git(rp['checkout'], 'rev-parse', '--verify', '--quiet', f'origin/{b}').out.strip() == sha):
+        return {'notStarted': True, 'note': f'the checkout is not exactly the checked {sha[:8]} at the newest commit of origin/{b}, or has uncommitted files: put it there, then run it again'}
     code, o = kit_cmd('phoney', 'build', '-AppDir', rp['checkout'], *(['-NoUpdate'] if sha else []))
     if code:
         return {'note': f"phoney.py build failed (exit {code}): {(o or [''])[-1]}"}
-    if sha and not ((built := _s(_g(lane_apk(a['d']), 'commit'))) and sha.startswith(built)):
-        return {'note': f'the APK was built from {built or "an unknown commit"}, not from the checked {sha[:8]}: build it again before a phone takes it'}
+    if sha and not ((built := _s(_g(lane_apk(a['d']), 'commit'))) and sha.startswith(built) and clean()):   # clean: the stamp is read before the compile
+        return {'note': f'the APK was built from {built or "an unknown commit"}, not from the checked {sha[:8]}, or the checkout changed meanwhile: build it again before a phone takes it'}
     return {'id': f"lane APK {_s(_g(lane_apk(a['d']), 'commit'))}", 'note': 'phones get it on their next phoney.py acquire'}
 
 

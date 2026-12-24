@@ -19,10 +19,12 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   their yes to it: `decide record -Gate deploy -Item <env> -Source chat|askuser -Answer yes -List <id>`. Never `-List` for a list
   they did not see, nor for a yes that limits it (`-Commit`, or `deploy pick`: its refusal prints the pick's own list).
   Each start with a `-Decision` compares again: another head, another commit running, or a yes without a list = REFUSED with
-  the new list: show it, ask for a yes to it. The auto word (no `-Decision`) has no list.
+  the new list: show it, ask for a yes to it. The auto word (no `-Decision`) has no list: a yes on an auto target
+  holds to its list only when its id is given.
   `deploy run` ships the commit it was checked at; a deploy command must take `{sha}` and deploy that: one that pulls the
-  branch itself can ship what came later (no `{sha}` in it = `list not checked`). CI says what runs only on GitLab,
-  and only for a `job` that names one job (a pattern = `list not checked`). With a `-Decision` a lane APK
+  branch itself can ship what came later (no `{sha}` in it = `list not checked`). What runs is read only for a
+  row that deploys by a GitLab job on a branch, named exactly (no pattern); every other row (ssh, probe, tag, command, lane APK,
+  another CI) = `list not checked`. `NOT IN THE LIST` after a merge: a push joined during it, tell the person at once. With a `-Decision` a lane APK
   starts only from a clean checkout at its branch's newest commit, and is built from it as it is.
 - The coordinator records that yes and spawns `opsy` with its id (router R7), which runs these steps at once, end to end, no question back:
 
