@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-549 status roles"""
+Sections: L16-532 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -307,34 +307,19 @@ def _closed_mr(ref):
         return False
 
 
-def _needed_live(repo, m):
-    """What must be on a test env for this merged MR: itself; nothing for one into a production-only deploy branch; for one into a side
-    branch the merged MR that took that branch on (none yet: itself). None: no answer."""
+def _production_only(repo, branch):
+    """A deploy branch that only production targets take: its MRs never reach a test env. Never a main line (a repo may deploy production from it)."""
     from _kit import host
     from bossy.lib.deploys import no_test_rx
-    lines, prod = host.main_lines(repo), no_test_rx(intest=True)
-
-    def ships(b):   # the main line first: a repo may deploy production from it
-        ds = [_d(d) for d in host.repo_conf(repo, 'deploys', []) or [] if b and _d(d).get('branch') == b]
-        return 'line' if b in lines or [d for d in ds if not re.search(prod, _s(d.get('target')), re.I)] else 'prod' if ds else ''
-    tb = _s(m.get('target_branch'))
-    if ships(tb) == 'prod':
-        return []
-    if tb and lines and not ships(tb):
-        up = host.invoke('mr.list', {'repo': host.host_project(repo, raw=True), 'source_branch': tb, 'state': 'merged', 'per_page': 20})
-        if up is None:
-            return None
-        on = [f"{repo}!{x['iid']}" for x in up if _d(x).get('iid') and ships(_s(x.get('target_branch'))) == 'line']
-        if on:
-            return on
-    return [f"{repo}!{m['iid']}"]
+    ds = [_d(d) for d in host.repo_conf(repo, 'deploys', []) or [] if branch and _d(d).get('branch') == branch]
+    return bool(ds) and branch not in host.main_lines(repo) and all(re.search(no_test_rx(intest=True), _s(d.get('target')), re.I) for d in ds)
 
 
 def task_merged_mrs(id, record=None):
-    """The merged MRs (trackerRepos) that carry the task's tag, in the title, else in the branch; with its track record only what must be
-    live (_needed_live) and it lacks (tracked, routed, taken off and ignored ones are known). None when a read gave no answer: never "none there"."""
+    """The merged MRs (trackerRepos) that carry the task's tag, in the title, else in the branch, and that its track record lacks (tracked,
+    routed, taken off and ignored ones are known); none that only production gets. None when a read gave no answer: never "none there"."""
     from _kit import host
-    c, out = conf(), []
+    c, out, record = conf(), [], record or {}
     tag = f'{c.tracker_tag}{id}'
     rx = re.compile(rf'(?i)(?<![a-z0-9]){re.escape(tag)}(?![a-z0-9])')
     named = re.compile(rf'(?i)(?<![a-z0-9]){re.escape(c.tracker_tag)}[a-z0-9]') if c.tracker_tag else None
@@ -347,12 +332,10 @@ def task_merged_mrs(id, record=None):
             rows += [m for m in got if _d(m).get('iid')]
         for m in {str(m['iid']): m for m in rows}.values():
             t = _s(m.get('title'))
-            if rx.search(t) or not (named and named.search(t)) and rx.search(_s(m.get('source_branch'))):
-                need = [f"{r}!{m['iid']}"] if record is None else _needed_live(r, m)
-                if need is None:
-                    return None
-                out += need
-    if record is not None and out:
+            mine = rx.search(t) or not (named and named.search(t)) and rx.search(_s(m.get('source_branch')))
+            if mine and not _production_only(r, _s(m.get('target_branch'))):
+                out.append(f"{r}!{m['iid']}")
+    if out:
         off = [_d(x).get('mr') for x in record.get('removed') or []] + list(_d(_d(read_state(kit_path('mr-ignore'))).get('mrs')))
         known = host.mr_keys([m for m in [*(record.get('mrs') or []), *(record.get('routedMrs') or []), *off] if m])
         out = [m for m in out if host.mr_keys([m])[0] not in known]

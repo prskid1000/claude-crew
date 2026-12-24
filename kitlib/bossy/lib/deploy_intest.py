@@ -253,7 +253,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         searched = not mrs
         if searched:
             from crafty.lib.task_items import task_merged_mrs
-            mrs = task_merged_mrs(id_)
+            mrs = task_merged_mrs(id_, track.get(id_))
             if mrs is None:
                 add('not deployed yet', id_)
                 out(f'WAIT  {id_}  {UNREAD} | {short}')
@@ -322,7 +322,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             rd['blind'] = f'its merged MRs were not searched: the run used its {int(probe_end - t0)} s budget; run deploy intest again'
             return
         from crafty.lib.task_items import task_merged_mrs
-        rd['new'] = task_merged_mrs(rd['id'], track.get(rd['id']) or {})
+        rd['new'] = task_merged_mrs(rd['id'], track.get(rd['id']))
         if rd['new'] is None:
             rd['new'], rd['blind'] = [], UNREAD
         probe([_c(m) for m in rd['new'] if _c(m) not in rows_of])
@@ -391,7 +391,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             why = f"{mr} not live on: {', '.join(missing) if missing else 'a test env'}" + (f" ({r0.get('state')}: {r0.get('detail')})" if r0 else '')
             break
         if why and mr in rd.get('new', ()):
-            why += f'; merged with its tag, not in its record (bossy.py track add -Task {id_} -Mrs {mr})'
+            why += f'; merged with its tag, not in its record (bossy.py track add -Task {id_} -Mrs {mr}; not needed there: then track remove the same)'
         elif not why and rd.get('blind'):
             why, unprobed = rd['blind'], 'budget' in rd['blind']
         if not why and not live and rd['subs']:   # a held parent with no MRs: its open subtasks, all in test, prove it

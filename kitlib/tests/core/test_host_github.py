@@ -311,12 +311,10 @@ def test_set_tracker_status_internal_proof(kit_conf, monkeypatch):
 
 @pytest.mark.parametrize('rows, want', [
     ([(3, 'fix (CU-T1)', 'x', 'main')], ['web!3']), ([(3, 'fix (CU-T1)', 'x', 'production')], []), ([(3, 'fix', 'fix/CU-T1-a', 'main')], ['web!3']),
-    ([(3, 'fix (CU-T2)', 'fix/CU-T1-a', 'main')], []), ([(3, 'fix (CU-T1)', 'x', 'f/side')], ['web!3']),
-    ([(3, 'fix (CU-T1)', 'x', 'f/side'), (4, 'side', 'f/side', 'main')], ['web!4']),
-    ([(3, 'fix (CU-T1)', 'x', 'f/side'), (1, 'side', 'f/side', 'main')], [])],
-    ids=['main', 'production-backport', 'tag-in-branch-only', 'title-names-another', 'side-branch', 'side-branch-merged', 'side-branch-recorded'])
+    ([(3, 'fix (CU-T2)', 'fix/CU-T1-a', 'main')], []), ([(3, 'fix (CU-T1)', 'x', 'f/side'), (4, 'side', 'f/side', 'main')], ['web!3'])],
+    ids=['main', 'production-backport', 'tag-in-branch-only', 'title-names-another', 'side-branch'])
 def test_task_merged_mrs_names_what_must_be_live(kit_env, monkeypatch, rows, want):
-    """The merged MRs a record (web!1) lacks: none that only production gets; one into a side branch counts as the MR that took that branch on."""
+    """The merged MRs a record (web!1) lacks, none that only production gets; a task with no record: the same."""
     from _kit import config, host
     from bossy.lib import deploys
     from crafty.lib import task_status
@@ -327,10 +325,9 @@ def test_task_merged_mrs_names_what_must_be_live(kit_env, monkeypatch, rows, wan
     monkeypatch.setattr(deploys, 'no_test_rx', lambda *a, **k: '^(live)$')
 
     def invoke(verb, a=None, no_memo=False):   # as a real host: search reads titles, never branch names
-        return [{'iid': n, 'title': t, 'source_branch': s, 'target_branch': b} for n, t, s, b in rows
-                if a.get('search', '') in t and a.get('source_branch', s) == s]
+        return [{'iid': n, 'title': t, 'source_branch': s, 'target_branch': b} for n, t, s, b in rows if a.get('search', '') in t]
     monkeypatch.setattr(host, 'invoke', invoke)
-    assert task_status.task_merged_mrs('T1', {'mrs': ['web!1']}) == want
+    assert [task_status.task_merged_mrs('T1', o) for o in ({'mrs': ['web!1']}, None)] == [want, want]
 
 
 @pytest.mark.parametrize('rows, why', [([{'iid': 9, 'title': 'later (CU-T1)'}], r'web!9 merged with its tag, not in its record'),
