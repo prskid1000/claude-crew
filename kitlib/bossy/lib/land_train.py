@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-956 land train"""
+Sections: L21-177 land · L180-960 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -294,7 +294,8 @@ def train_lines():
         pa = util.parse_at(r.get('phaseAt')) if r.get('phaseAt') else None   # a silent phase shows its age (a 45 min hang looked like a fresh one)
         out.append(f"TRAIN running since {util.hhmm(r.get('at'))}: {r.get('phase')}" + (f" ({round((util.now() - pa).total_seconds() / 60)} min)" if pa else '')
                    + f": {', '.join(r.get('branches') or [])}")
-    out += [f"BOARDED #{i + 1} {e.get('agent')} {e.get('branch')} {str(e.get('head'))[:8]} since {util.hhmm(e.get('at'))}"
+    go = {e.get('branch') for e in riding(s.get('boarded') or [])}
+    out += [f"BOARDED #{i + 1} {e.get('agent')} {e.get('branch')} {str(e.get('head'))[:8]} since {util.hhmm(e.get('at'))}" + ('' if e.get('branch') in go else ' (waits for the crash answer)')
             for i, e in enumerate(train_order(s.get('boarded') or []))]
     seen, res = {e.get('branch') for e in s.get('boarded') or []}, []
     for t in reversed((s.get('trains') or [])[-3:]):   # one line per branch, the newest: a wait on its branch never wakes on an older result (learny-5 p1)
@@ -369,7 +370,7 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
         print(f'LAND NOT READY {br}: HEAD is {head[:12]}, not {sha[:12]}')
         return 1
     e = dict(agent=agent, session=session, branch=br, dir=osp.abspath(dir_), head=head, after=[x for x in after if x], alone=bool(alone),
-             at=paths.kit_stamp(), run=os.environ.get('KIT_RUN', ''), **({'impactOk': ok} if ok else {}))
+             at=paths.kit_stamp(), boardedAt=paths.kit_stamp(), run=os.environ.get('KIT_RUN', ''), **({'impactOk': ok} if ok else {}))
 
     def put(s):
         b = [x for x in s.get('boarded') or [] if x.get('branch') != br]
@@ -396,9 +397,9 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
     return 0
 
 
-def on_main(e, root):
-    """True: every commit of the boarded entry is on origin/main already: same patch, or (re-made by a rebase onto a moved main)
-    a main commit since the merge-base with the same subject and files."""
+def on_main(e, root, exact=False):
+    """True: every commit of the boarded entry is on origin/main already: same patch, or (re-made by a rebase onto a moved main; not exact)
+    a main commit since the merge-base with the same subject and files. exact: a job's sha, which an older version of it never proves."""
     h = e.get('head')
     if not h or _git('cat-file', '-e', f'{h}^{{commit}}', root=root)[0]:
         return False
@@ -407,6 +408,8 @@ def on_main(e, root):
     c, out = _git('cherry', 'origin/main', h, root=root)
     if not c and out and all(x.startswith('-') for x in out):
         return True
+    if exact:
+        return False
     base = _git1('merge-base', h, 'origin/main', root=root)
 
     def commits(ref):
@@ -423,9 +426,10 @@ def on_main(e, root):
 
 def drop_landed():
     """Remove boarded entries whose commits are on origin/main; -> the dropped entries."""
+    from bossy.lib import land_jobs
     root = main_root()
     _git('fetch', '-q', 'origin', root=root, timeout=180)   # param-ok: hang bound
-    gone = [e for e in train_state().get('boarded') or [] if on_main(e, root)]
+    gone = [e for e in train_state().get('boarded') or [] if on_main(e, root, exact=land_jobs.owns(e))]
     tid = paths.kit_stamp()
     for e in gone:   # a LANDED row: a land wait on it ends LANDED, never NOT BOARDED
         train_record(tid, util.now(), e, result='LANDED', sha=str(e.get('head') or '')[:12], why='already on origin/main')

@@ -4,7 +4,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), tell, rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L16-92 record · L95-195 finish · L198-239 holds · L242-448 steps · L451-512 waits · L515-582 server"""
+Sections: L16-92 record · L95-212 finish · L215-256 holds · L259-464 steps · L467-537 waits · L540-608 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -93,8 +93,9 @@ def _mine(jid):
 
 
 # ---- finish: the checks, then the job is written and its agent leaves
-def review_problem(file, sha, agent):
-    """'' = this file is a kit reviewer's own pass of exactly this sha. A gate against slips: whoever forges the file passes it."""
+def review_problem(file, sha, agent, handover=True):
+    """'' = this file is a kit reviewer's own pass of exactly this sha. A gate against slips: whoever forges the file passes it. handover: its board row and
+    newest checkpoint too; later the row ages out and the checkpoint is its next review's."""
     r = jsonio.read_json(file) if file and osp.isfile(file) else None
     if not isinstance(r, dict):
         return f"no review file {file or '(-Review <the reviewer file review-<sha>.json>)'}"
@@ -104,7 +105,7 @@ def review_problem(file, sha, agent):
     if r.get('role') != 'revy' or r.get('kind') != 'kit' or who == agent:
         return f"not a kit review by somebody else (role {r.get('role')}, kind {r.get('kind')}, agent {who})"
     rows = [b for b in util.read_json_files(lt.main_path('board')) if b.get('agent') == who]
-    if rows and not any(b.get('type') == 'revy' for b in rows):
+    if (rows or handover) and not any(b.get('type') == 'revy' for b in rows):
         return f'{who} is no revy on the board'
     if r.get('sha') != sha:
         return f"it read {str(r.get('sha'))[:12]}, not {sha[:12]}: review this one"
@@ -113,7 +114,7 @@ def review_problem(file, sha, agent):
         return f"verdict {r.get('verdict')}, {len(bad)} blocking finding(s)"
     ck = jsonio.read_json(osp.join(osp.dirname(file), f"resume-{paths.slug(str(r.get('run') or ''))}.json")) or jsonio.read_json(osp.join(osp.dirname(file), 'resume.json')) or {}
     seen = [str(s.get('evidence') or '') for s in ck.get('steps') or [] if s.get('step') == 'review'][-1:]
-    if not seen or len(seen[0]) < 9 or not sha.startswith(seen[0]):
+    if handover and (not seen or len(seen[0]) < 9 or not sha.startswith(seen[0])):
         return f"{who}'s last review checkpoint names {seen[0] if seen else 'nothing'}, not {sha[:12]}"
     for f in glob.glob(osp.join(glob.escape(lt.main_path('agents')), '*', f'review-{sha}.json')):
         o = jsonio.read_json(f)
@@ -152,9 +153,10 @@ def finish(agent='', session='', dir_='', sha='', review='', rows=None, after=No
     if not (j and j['status'] == 'open' and j['sha'] == sha):
         why = _refusal(agent, session, dir_, br, sha, review, rows)
         if not why and j and j['status'] == 'open':
-            run = lt.train_state().get('run') or {}
             with _mine(j['id']) as free:
-                why = '' if free and not (br in (run.get('branches') or []) and proc.pid_alive(run.get('pid'), run.get('start'))) else f"job {j['id']} is at work on {j['sha'][:12]}: wait for its ring"
+                why = f"job {j['id']} landed {j['sha'][:12]} and still cleans up: wait for its ring, then a new branch" if j['landed'] else '' if free else f"job {j['id']} is at work on {j['sha'][:12]}: wait for its ring"
+        if not why and not _unboard_other(br, sha):
+            why = 'the running train carries another commit of it: wait for its result'
         if why:
             print(f'LAND FINISH REFUSED {br}: {why}')
             return 1
@@ -162,16 +164,31 @@ def finish(agent='', session='', dir_='', sha='', review='', rows=None, after=No
         j = dict(id=f'{_name(br)}-{sha[:8]}-{secrets.token_hex(2)}', branch=br, sha=sha, agent=agent, session=session, run=str(row.get('run') or ''), tasks=util.item_tasks(row.get('items')),
                  dir=dir_, review=osp.abspath(review), rows=rows, after=[x for x in after or [] if x], status='open', step='tests', at=now, since=now, starts=0, fails=0, reboards=0, due=0, held='',
                  landed='', left=[], stopped='', kept='', ringAt='', rung='')
+        j['tried'] = now if _entry(j) else ''   # boarded by hand already: its result counts from now on
         with locks.locked(_file(br)):
             _write(_file(br), j)
         work.note(row, 'handed to job', sha[:12], j['id'], next_=f"nothing: job {j['id']} lands it and rings")
-        if _leave(agent, session):
-            print(f'  board leave refused: do what it says, then bossy.py board leave -Session {session}')
+        stay = True
+    else:   # a rerun after a kill or a refused leave
+        stay = session == j['session'] and work.row(session).get('status') not in (None, 'left')
+    if stay and _leave(agent, session):
+        print(f'  board leave refused: do what it says, then bossy.py board leave -Session {session}')
     print(f"LAND FINISH {br} {sha[:12]}: job {j['id']} at {j['step']}. End now with your report: no wait, no edit in {j['dir']}; it rings the coordinator once")
     if wait:
         return _run_here(br)
     print(f'  {_server()}')
     return 0
+
+
+def _unboard_other(br, sha):
+    """Take this branch's entry of another commit off the train; False when the running train carries it."""
+    def take(s):
+        run, old = s.get('run') or {}, [e for e in s.get('boarded') or [] if e.get('branch') == br and e.get('head') != sha]
+        if old and br in (run.get('branches') or []) and proc.pid_alive(run.get('pid'), run.get('start')):
+            return False
+        s['boarded'] = [e for e in s.get('boarded') or [] if e not in old]
+        return True
+    return lt.train_state(take)
 
 
 def _leave(agent, session):
@@ -227,7 +244,7 @@ def waiting(entries):
     except Exception as e:   # noqa: BLE001
         print(f'crash gate failed, the boarded branches wait ({type(e).__name__}: {e})', file=sys.stderr)
         t = util.now()
-    early = lambda e: bool(t) and (util.parse_at(e.get('at')) or t) <= t and util.holder_alive(work.row(e.get('session'))) is not True
+    early = lambda e: bool(t) and (util.parse_at(e.get('boardedAt') or e.get('at')) or t) <= t and util.holder_alive(work.row(e.get('session'))) is not True
     out = {e['branch'] for e in entries if (crash_hold(job_of(e['branch']), once) if owns(e) else early(e))}
     while more := {e['branch'] for e in entries if set(e.get('after') or []) & out} - out:
         out |= more
@@ -269,7 +286,7 @@ def _moved(j):
         return f"the tree is not clean: {', '.join(d[:3])}"
     if work.row(j['session']).get('takenOverBy'):
         return 'another agent took this work over'
-    return (w := review_problem(j['review'], j['sha'], j['agent'])) and f'the review: {w}'
+    return (w := review_problem(j['review'], j['sha'], j['agent'], handover=False)) and f'the review: {w}'
 
 
 def _lines(out, n=5):
@@ -326,7 +343,7 @@ def _landing(j):
             return 'next', 'tests', {'tried': ''}
         return 'stop', f"BOUNCED: {x.get('why')}"
     lt._git('fetch', '-q', 'origin', root=lt.main_root(), timeout=180)   # param-ok: hang bound
-    if lt.on_main({'head': j['sha']}, lt.main_root()):
+    if lt.on_main({'head': j['sha']}, lt.main_root(), exact=True):
         return 'next', 'tell', {'landed': lt._git1('rev-parse', 'origin/main', root=lt.main_root())}
     return ('next', 'board', {'reboards': j['reboards'] + 1, 'tried': ''}) if j['reboards'] < 1 else ('stop', 'it left the train twice without a result')
 
@@ -362,10 +379,9 @@ def _worktree(j):
         c, out = _kit('kitlib/crafty/crafty.py', 'wt', 'remove', '-Dir', d, *(['-Session', j['session']] if j['session'] else []))
         if c or osp.isdir(d):
             return 'again', _lines(out)
-    there = lambda: lt._git('rev-parse', '--verify', '-q', f'refs/heads/{br}', root=lt.main_root())[1]
-    if there():
+    if _ref(br):
         kept = _drop_branch(br)
-    return 'next', 'ring', {'kept': kept if kept and there() else ''}   # gone after all: the wt remove of a killed step was still at it
+    return 'next', 'ring', {'kept': kept if kept and _ref(br) else ''}   # gone after all: the wt remove of a killed step was still at it
 
 
 def _live_clone():
@@ -393,11 +409,10 @@ def _ring(j):
 
 
 def _say_once(j, what, text):
-    if not j['ringAt']:
-        _put(j, ringAt=paths.kit_stamp())
-    old = (util.now() - (util.parse_at(j['ringAt']) or util.now())).total_seconds() > 86400   # read rows leave the inbox after a day: it was sent
-    if not old or _inbox('coordinator', f"{j['id']}:{what}"):
-        _send('coordinator', 'red' if j['stopped'] else 'landed', text, f"{j['id']}:{what}")
+    if j['ringAt'] == what:
+        return
+    _send('coordinator', 'red' if j['stopped'] else 'landed', text, f"{j['id']}:{what}")   # its ref: a rerun finds it sent
+    _put(j, ringAt=what)   # after the message: cut here and off for a day it rings twice, never not at all
 
 
 DO = dict(tests=_tests, board=_board, landing=_landing, tell=_tell_step, rows=_rows, worktree=_worktree, ring=_ring)
@@ -416,8 +431,9 @@ def jobstep(jid):
 
 def _step(j):
     if why := _held(j):
-        if j['landed'] and not j['rung'] and j['step'] != 'ring':
-            _say_once(j, 'landed', _ring_text(j, f"{', '.join(STEPS[STEPS.index(j['step']):-1])} ({why})"))
+        if j['landed'] and not j['rung']:
+            rest = ', '.join(STEPS[STEPS.index(j['step']):-1])   # none at the ring: it says everything now
+            _say_once(j, 'left' if j['left'] and not rest else 'landed', _ring_text(j, f'{rest} ({why})' if rest else ''))
             _put(j, rung=paths.kit_stamp())
         _put(j, held=why, due=time.time() + PAUSE)
         return 3
@@ -477,24 +493,31 @@ def _change_waits(fn):
         _write(_waits_file(), fn(waits()))
 
 
-def _tell(branch, sha, text, landed):
-    for w in [w for w in waits() if w['branch'] == branch]:
-        _send(w['agent'], 'landed' if landed else 'note', text, f"{branch}:{sha[:12]}:{'landed' if landed else 'stopped'}")
-        if landed:
-            _change_waits(lambda ws: [x for x in ws if x != w])
+def _tell(branch, sha, text, landed, over=False):
+    """Each waiter once per result; landed or over: its wait ends."""
+    ref = f"{branch}:{sha[:12]}:{'landed' if landed else 'stopped'}"
+    for w in [w for w in waits() if w['branch'] == branch and w.get('told') != ref]:
+        _send(w['agent'], 'landed' if landed else 'note', text, ref)
+        _change_waits(lambda ws: [x for x in ws if x != w] if landed or over else [{**x, 'told': ref} if x == w else x for x in ws])
 
 
 def _last(branch):
     return next((x for t in reversed(lt.train_state().get('trains') or []) for x in reversed(t.get('branches') or []) if x.get('branch') == branch), None)
 
 
+def _ref(br):
+    return lt._git1('rev-parse', '--verify', '-q', f'refs/heads/{br}', root=lt.main_root())
+
+
 def record_wait(branch, agent):
     """land wait -Record: the row first, then a look, so a landing in between is not missed."""
     br = branch if branch.startswith('kit/') else f'kit/{branch}'
     w = dict(branch=br, agent=agent, at=paths.kit_stamp())
+    if not (_ref(br) or job_of(br) or _last(br)):
+        print(f'WAIT REFUSED {br}: no such branch, job or landing')
+        return 1
     _change_waits(lambda ws: [x for x in ws if (x['branch'], x['agent']) != (br, agent)] + [w])
-    x, head = _last(br), lt._git1('rev-parse', '--verify', '-q', f'refs/heads/{br}', root=lt.main_root())
-    j = job_of(br)
+    x, head, j = _last(br), _ref(br), job_of(br)
     if x and x['result'] == 'LANDED' and not (j and j['status'] == 'open' and not j['landed']) and (not head or lt.on_main({'head': head}, lt.main_root())):
         _change_waits(lambda ws: [y for y in ws if y != w])
         print(f"LANDED {br} {x.get('sha')}: on origin/main already; go on")
@@ -510,6 +533,8 @@ def answer_waits():
         if x and not (j and j['status'] == 'open') and any(w['branch'] == br and str(x.get('at') or '') >= w['at'] for w in waits()):
             ok = x['result'] == 'LANDED'
             _tell(br, str(x.get('head') or x.get('sha') or ''), f"{x['result']} {br} {x.get('sha') or x.get('why') or ''}: {'rebase and go on' if ok else 'your wait goes on'}", ok)
+        if not j and not _ref(br) and br not in {e.get('branch') for e in lt.train_state().get('boarded') or []}:   # landed by land take, or dropped
+            _tell(br, 'gone', f'GONE {br}: the branch is gone without a train result; your wait is over: look on origin/main yourself', False, over=True)
 
 
 # ---- server: the thread's look, -Wait, and what the sweep names
@@ -531,11 +556,12 @@ def kick():
         if free:
             _spawn(j)
     answer_waits()
-    for j in jobs('done'):
-        if (util.minutes_since(j['since'], util.now()) or 0) > KEEP_DAYS * 1440:
-            for f in (_file(j['branch']), osp.join(folder(), f"{j['id']}.lock")):
-                with contextlib.suppress(OSError):
-                    os.remove(f)
+    old = [_file(j['branch']) for j in jobs('done') if (util.minutes_since(j['since'], util.now()) or 0) > KEEP_DAYS * 1440]
+    held = glob.glob(osp.join(glob.escape(folder()), '*.lock'))   # read before the jobs: a new job's lock is never taken for a left one
+    ids = {j['id'] for j in jobs()}
+    for f in old + [f for f in held if osp.basename(f)[:-5] not in ids]:
+        with contextlib.suppress(OSError):   # a lock another process holds stays
+            os.remove(f)
 
 
 def _server():
@@ -567,14 +593,14 @@ def supervise_flags_jobs(at=None):
         m = int(util.minutes_since(j['since'], at) or 0)
         who = {'who': j['agent'], 'age': f'{m} min'}
         if j['status'] == 'stopped':
-            if not lt._git('rev-parse', '--verify', '-q', f"refs/heads/{j['branch']}", root=lt.main_root())[1]:
+            if not _ref(j['branch']):
                 with contextlib.suppress(OSError):
                     os.remove(_file(j['branch']))
                 continue
             out.append({'level': 'ACT', 'kind': 'JOB STOPPED', 'what': f"JOB STOPPED {j['branch']} at {j['stopped'][:200]}", 'problem': 'its branch is not on main', **who,
                         'action': f"fix in {j['dir']}, then land finish again, or bossy.py land finish -Drop {j['branch']}"})
-        elif j['held']:
-            out.append({'level': 'INFO', 'kind': 'JOB HELD', 'what': f"JOB HELD {j['branch']} at {j['step']}: {j['held']}", 'problem': 'held', **who, 'action': 'Nothing to do: it goes on after his word.'})
+        elif why := j['held'] or m > EXPECT[j['step']] and _held(j):   # one on the train starts no step that would say it
+            out.append({'level': 'INFO', 'kind': 'JOB HELD', 'what': f"JOB HELD {j['branch']} at {j['step']}: {why}", 'problem': 'held', **who, 'action': 'Nothing to do: it goes on after his word.'})
         elif m > EXPECT[j['step']]:
             stp = (lt.train_state().get('stopped') or {}).get('why') if j['step'] == 'landing' else ''
             out.append({'level': 'ACT', 'kind': 'JOB LATE', 'what': f"JOB LATE {j['branch']}: {m} min at {j['step']} (expected {EXPECT[j['step']]}){f'; the train is stopped: {stp}' if stp else ''}",
