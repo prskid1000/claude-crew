@@ -474,6 +474,15 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
         mp.setattr(T, 'hook', lambda n, h=T.hook: (lambda r, s='': ['ready for qa'] if s == 'L1' else names(r, s)) if n == 'role_names' else h(n))
         T.get_tasks('', 'promoted', everywhere=True)   # a list with its own name for the role
         assert 'statuses%5B%5D=ready%20for%20qa' in urls[-1]
+        from _kit.vendors import tracker_jira as J
+        mp.setattr(T, 'LIST_CUT', [])
+        mp.setattr(J, 'jira', lambda m, u, *a: {'issues': [{'key': 'J-1'}], 'nextPageToken': 'x'})
+        assert len(J.list_({'everywhere': True, 'status': 's1'})) == 1
+        mp.setattr(T, 'TYPE', 'linear')
+        mp.setattr(T, '_ensure', lambda: 'linear')
+        mp.setattr(T, 'tr_a', lambda v, a=None: [{'id': str(n)} for n in range(200)])
+        T.get_tasks('', 's2', everywhere=True)
+        assert T.LIST_CUT == ['s1', 's2']   # a cut list is told, never taken as all
     long = 'W1 · fix it · ' + ' '.join(f'https://g/r/-/merge_requests/{n}' for n in range(30))
     assert CU.item_cap(long, 120) == 'W1 · fix it · https://g/r/-/merge_requests/0 https://g/r/-/merge_requests/1 https://g/r/-/merge_requests/2 +27 MRs'
     assert CU.item_cap('W1 · ' + 'w' * 50, 20) == 'W1 · ' + 'w' * 14 + '…' and CU.item_cap('W1 · ok') == 'W1 · ok'   # checklist names within ClickUp's cap

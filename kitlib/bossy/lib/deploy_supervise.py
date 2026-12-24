@@ -505,7 +505,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 continue
             m = re.match(r'^MARKED\s+(?P<t>\S+)\s+in test \((?P<l>[^|]*?)\)\s*(\||$)', l2)
             if m:
-                flag('INFO', f"auto-fixed: FIXED {m['t']}: -> in test, every MR live ({m['l']})", 'Tracker set to inTest; nothing to do.')
+                flag('INFO', f"auto-fixed: FIXED {m['t']}: -> in test{'' if 'open subtask' in m['l'] else ', every MR live'} ({m['l']})", 'Tracker set to inTest; nothing to do.')
                 continue
             m = re.match(r'^STALE (?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:

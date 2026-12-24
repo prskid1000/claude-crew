@@ -1,6 +1,6 @@
 """tracker-jira (_kit/vendors/tracker_jira.py): Jira Cloud (tracker.type jira: REST v3, ADF texts, JIRA_BASE_URL + JIRA_EMAIL +
 JIRA_API_TOKEN) and Jira Server / Data Center (jira-server: REST v2, wiki texts, JIRA_TOKEN bearer or email + token).
-Sections: L14-115 texts · L118-138 rest · L141-336 tracker
+Sections: L14-115 texts · L118-138 rest · L141-338 tracker
 Usage: imported by _kit.tracker.init when tracker.type is jira | jira-server (registers both). Exit codes: none (library)."""
 import base64, os, re
 from urllib.parse import quote, urlparse
@@ -280,6 +280,8 @@ def list_(a, v=''):
     pj = f"project = \"{a['list']}\" AND " if a.get('list') else ''
     q = quote(f"{pj}status = \"{a.get('status')}\"", safe='')
     j = jira('GET', f"{'search/jql' if T.TYPE == 'jira' else 'search'}?jql={q}&fields=summary,assignee&maxResults=200") or {}
+    if a.get('everywhere') and isinstance(j, dict) and (j.get('nextPageToken') or int(j.get('total') or 0) > len(j.get('issues') or [])):
+        T.LIST_CUT.append(str(a.get('status')))
     out = []
     for x in (j.get('issues') or [] if isinstance(j, dict) else []):
         if x and x.get('key'):

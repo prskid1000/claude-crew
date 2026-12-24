@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-472 status roles"""
+Sections: L16-474 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -263,7 +263,7 @@ def back_reopen(status, cur, back):
     return bool(back) and STATUS_RANK.get(status, 9) <= STATUS_RANK['inProgress'] < STATUS_RANK.get(cur, -1)
 
 
-def status_write(id, status, back, was):
+def status_write(id, status, back, was, proof=''):
     """Check if status update should be skipped (returning UNCHANGED / SKIPPED reason, or '' to proceed)."""
     from _kit.leases import live
     was = _d(was)
@@ -280,7 +280,7 @@ def status_write(id, status, back, was):
     opn = open_subtasks(was)
     if status == 'failedTesting' or back_reopen(status, cur, back) or not opn:   # a QA reopen of a parent: its open subtasks never block it
         return ''
-    sy = sync_tracker_parent(parent_id=id)
+    sy = sync_tracker_parent(parent_id=id, own_proof=proof == 'deploy-intest', proven=id if status == 'inTest' else '')   # in_test_write asked for its proof
     if _s(sy).endswith(f'-> {tracker.resolve_status(status)} (follows its open subtasks)'):
         return f'MOVED: {id} set to {status} by its open subtasks ({sy})'   # not SKIPPED: the caller sees it moved
     return f"SKIPPED: {id} not set to {status}: it follows its {len(opn)} open subtask(s){f' ({sy})' if sy else ''}"
@@ -419,9 +419,11 @@ def tracker_key(id):
     return re.sub('^' + re.escape(tag), '', v, flags=re.I) if tag else v
 
 
-def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0, own_proof=False):
-    """Sync-TrackerParent: the parent follows its open subtasks; dry_run returns the plan; never raises. own_proof (deploy intest): a promoted
-    parent is not moved to inTest here, that run proves its own MRs."""
+def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0, own_proof=False, proven=''):
+    """Sync-TrackerParent: the parent follows its open subtasks; dry_run returns the plan; never raises. A promoted
+    parent with recorded MRs is not moved to inTest here: deploy intest proves them (proven: this one is; own_proof: that run asks for
+    every parent)."""
+    from _kit.jsonio import read_tracking
     from _kit.log import write_log
     if tracker.DRY or depth > 3:
         return None
@@ -450,7 +452,7 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
             return None   # a subtask status the kit does not know: guess nothing, say it
         frm = tracker_status_key(_s(p.get('status')), _s(p.get('list')))
         t = parent_status_target(frm, keys, new_child, reopen)
-        if own_proof and frm == 'promoted' and t == 'inTest':
+        if frm == 'promoted' and t == 'inTest' and parent_id != proven and (own_proof or _d(_d(_d(read_tracking()).get('tasks')).get(parent_id)).get('mrs')):
             return None
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
             return None
