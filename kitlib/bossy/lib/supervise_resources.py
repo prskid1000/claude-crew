@@ -754,7 +754,7 @@ _MOVED = {
         'GATE_GO_ON_MIN', '_TRACK_NO_MRS', '_tree_gb', 'browser_gb', 'deny_who', 'gate_queue_flags', 'guard_rule',
         'land_log_gone', 'left_out_link', 'no_mrs', 'pause_flags', 'prior_foreign', 'qa_left_out_flags', 'qa_question_flags',
         'qa_run_held', 'run_live', 'set_flag_age', 'still_in_test', 'stuck_flags', 'supervise_flags_kit_todo',
-        'supervise_flags_prior', 'supervise_guard_resources', 'untracked_mr_flag', 'wasted_trips'
+        'supervise_flags_prior', 'supervise_guard_resources', 'unread_mrs_flag', 'untracked_mr_flag', 'wasted_trips'
     ),
     'bossy.lib.supervise_shells': (
         'POLL_RX', 'SHELL_CALL', '_PRE', '_claude_call', '_iso', '_kill_shell', '_transcript_root', 'agent_cli',

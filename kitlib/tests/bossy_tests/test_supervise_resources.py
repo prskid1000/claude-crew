@@ -59,7 +59,7 @@ def test_untracked_failed_changes_reasked(untracked):
         return wn['n'] < 3
     s = u['s']()
     u['flag'](s, n, more)
-    c4, h4, i4 = u['chg'], bool(s['untrackedMrs']['repos'].get('a')), ','.join(s['untrackedMrs']['ci'])
+    c4, h4, i4 = u['chg'], bool(s['untrackedMrs']['repos']['a'].get('mrs')), ','.join(s['untrackedMrs']['ci'])
     u['flag'](s, n + dt.timedelta(minutes=1))
     assert f'{c4}:{h4}:{i4}:{u["chg"]}' == '1:False:a!2:2'
 
@@ -74,7 +74,7 @@ def test_untracked_ci_answer_kept(untracked):
     assert f'{c1}:{u["chg"]}:{"a!3" in _what(f)}' == '2:2:True'
 
 
-def test_untracked_tracked_mr_not_asked(untracked, monkeypatch):
+def test_untracked_tracked_mr_not_asked(untracked, kit_conf, monkeypatch):
     from _kit import host as khost
     u, n, real, on = untracked, untracked['now'], khost.mr_tracked, {'v': True}
     monkeypatch.setattr(khost, 'mr_tracked', lambda r, i, t=None: (on['v'] and str(i) == '3') or real(r, i, t))
@@ -82,8 +82,290 @@ def test_untracked_tracked_mr_not_asked(untracked, monkeypatch):
     f = u['flag'](s, n)
     assert (u['chg'], 'a!3' in _what(f), s['untrackedMrs']['repos']['a']['mrs'][2]['ciOnly']) == (1, False, None)
     on['v'] = False   # untracked since the list: not flagged unasked; its repo is listed and asked next beat
-    assert 'a!3' not in _what(u['flag'](s, n + dt.timedelta(minutes=1))) and 'a' not in s['untrackedMrs']['repos']
+    assert 'a!3' not in _what(u['flag'](s, n + dt.timedelta(minutes=1))) and s['untrackedMrs']['repos']['a']['again']
     assert 'a!3' in _what(u['flag'](s, n + dt.timedelta(minutes=2))) and u['chg'] == 2
+    kit_conf({'trackerRepos': ['a', 'b']})   # listed again it hangs until the beat is over: one turn at the front, not every one
+    call, late, on['v'], s = khost.invoke, {'v': False}, True, u['s']()
+    u['flag'](s, n)
+    on['v'] = False
+    _patch_all(monkeypatch, khost, 'invoke', lambda v, p=None, **k: late.update(v=True) if p['repo'] == 'a' else call(v, p))
+    for i in range(1, 5):
+        late['v'] = False
+        u['flag'](s, n + dt.timedelta(minutes=40 * i), lambda: not late['v'])
+    assert dt.datetime.fromisoformat(s['untrackedMrs']['repos']['b']['at'].replace('Z', '+00:00')) > n + dt.timedelta(minutes=50)
+
+
+@pytest.mark.parametrize('bad, cut, hangs, seen', [
+    ('a', 99, False, ['b', 'bcd', 'bcd', 'bcd']), ('d', 99, False, ['ab', 'abc', 'abc', 'abc']), ('ab', 99, False, ['', 'cd', 'cd', 'cd']),
+    ('abcd', 99, False, ['', '', '', '']), ('a', 2, True, ['', 'b', 'bc', 'bcd']), ('a', 2, False, ['', 'b', 'bc', 'bcd'])])
+def test_an_unread_repo_costs_the_others_nothing(untracked, kit_conf, monkeypatch, bad, cut, hangs, seen):
+    """Each repo keeps its own outcome: the readable ones are flagged, the unread ones named 'not checked' (never 'no MRs') until they answer."""
+    from _kit import host as khost
+    from bossy.lib import supervise_flags as sf
+    kit_conf({'trackerRepos': list('abcd')})
+    real, n, down, at, s = khost.invoke, {'n': 0}, {'v': bad}, untracked['now'], untracked['s']()
+
+    def invoke(v, p=None, **k):
+        n['n'] += 1
+        if p['repo'] in down['v']:
+            if hangs:   # until its time limit: the beat is over
+                n['n'] += 99
+                raise TimeoutError('timeout')
+            return None
+        return [m for m in real(v, p) if m['iid'] == 3] if v == 'mr.list' else real(v, p)
+    _patch_all(monkeypatch, khost, 'invoke', invoke)
+
+    def beat(i, c=99):
+        n['n'] = 0
+        w = _what(untracked['flag'](s, at + dt.timedelta(minutes=i), lambda: n['n'] < c))
+        return ''.join(r for r in 'abcd' if f'{r}!3' in w)
+    assert [beat(i, cut) for i in range(4)] == seen
+    w = _what(sf.unread_mrs_flag(s))
+    assert 'not checked' in w and [r for r in 'abcd' if f'{r} (last read never)' in w] == list(bad)
+    down['v'] = ''
+    beat(40)
+    assert beat(41) == 'abcd' and sf.unread_mrs_flag(s) is None
+    down['v'] = 'a'   # unread later: its known MRs stay
+    beat(99)
+    assert beat(100) == 'abcd'
+    w = _what(sf.unread_mrs_flag(s))
+    assert 'a (last read ' in w and 'never' not in w
+
+
+def test_a_cut_beat_after_a_refused_repo_still_reaches_the_next(untracked, kit_conf, monkeypatch):
+    """a stays refused and each beat ends after two host calls: b keeps its turn and its answers, flagged by the third beat."""
+    from _kit import host as khost
+    kit_conf({'trackerRepos': ['a', 'b']})
+    real, n = khost.invoke, {'n': 0}
+
+    def invoke(v, p=None, **k):
+        n['n'] += 1
+        return None if p['repo'] == 'a' else real(v, p)
+    _patch_all(monkeypatch, khost, 'invoke', invoke)
+    s = untracked['s']()
+    for i in range(3):
+        n['n'] = 0
+        w = _what(untracked['flag'](s, untracked['now'] + dt.timedelta(minutes=i), lambda: n['n'] < 2))
+    assert 'b!3' in w
+
+
+KINDS = ('ok', 'refused', 'raises', 'hangs', 'files hang', 'late')
+
+
+@pytest.mark.parametrize('seed', range(40))
+def test_every_readable_repo_is_read_within_n_beats(untracked, kit_conf, monkeypatch, seed):
+    """Any mix of refused, hanging and slow repos, any budget one readable repo fits in: nobody is first twice while another waits, so each
+    readable repo is read in every n beats (n = the repos; once, while a big one saves its 9 answers, 9 more), the others are named 'not checked'."""
+    import random
+    from _kit import host as khost
+    from bossy.lib import supervise_flags as sf
+    rng = random.Random(seed)
+    repos = list('abcdefgh')[:rng.randint(2, 8)]
+    kind = {r: rng.choice(KINDS) for r in repos} | {rng.choice(repos): 'ok'}
+    big, cut = rng.choice([r for r in repos if kind[r] == 'ok']), rng.randint(3, 6)
+    kit_conf({'trackerRepos': repos})
+    n, s = {'n': 0}, untracked['s']()
+    mrs = lambda r: [{'iid': i, 'title': 'feat: y', 'source_branch': 'b', 'target_branch': 'main', 'author': {'username': 'u'}, 'merged_at': untracked['now'].isoformat()}
+                     for i in range(1, 10 if r == big else 3)]
+
+    def invoke(v, p=None, **k):
+        r, ls = p['repo'], v == 'mr.list'
+        n['n'] += 100 if kind[r] in ('hangs', 'raises', 'late') or kind[r] == 'files hang' and not ls else 1
+        if kind[r] == 'raises':
+            raise TimeoutError('timeout')
+        if kind[r] in ('refused', 'hangs') or kind[r] == 'files hang' and not ls:
+            return None
+        return mrs(r) if ls else {'changes': [{'new_path': 'src/a.ts'}]}
+    _patch_all(monkeypatch, khost, 'invoke', invoke)
+    read, last = {r: -1 for r in repos}, {}
+    for i in range(12 * len(repos)):
+        n['n'], at = 0, untracked['now'] + dt.timedelta(minutes=40 * i)   # past the cache time: every repo waits in every beat
+        s['hostUser']['at'] = str(at)
+        untracked['flag'](s, at, lambda: n['n'] < cut)
+        for r in repos:
+            a = (s['untrackedMrs']['repos'].get(r) or {}).get('at')
+            if a != last.get(r):
+                last[r], read[r] = a, i
+            wait = len(repos) + (0 if 0 <= read[big] <= i - len(repos) else 9)
+            assert kind[r] != 'ok' or i - read[r] < wait, (kind, cut, i, r)
+    assert read[big] >= 0 and len(s['untrackedMrs']['repos'][big]['mrs']) == 9
+    w = _what(sf.unread_mrs_flag(s))
+    assert [r for r in repos if f'{r} (last read never)' in w] == [r for r in repos if kind[r] != 'ok']
+
+
+def test_a_repo_that_needs_several_beats_is_done_before_the_next(untracked, kit_conf, monkeypatch):
+    """Two host calls a beat, two answers a repo: one repo flagged every two beats; at the back after each beat all four came only at the end."""
+    from _kit import host as khost
+    kit_conf({'trackerRepos': list('abcd')})
+    real, n, s, seen = khost.invoke, {'n': 0}, untracked['s'](), []
+
+    def invoke(v, p=None, **k):
+        n['n'] += 1
+        return real(v, p)
+    _patch_all(monkeypatch, khost, 'invoke', invoke)
+    for i in range(8):
+        n['n'] = 0
+        w = _what(untracked['flag'](s, untracked['now'] + dt.timedelta(minutes=i), lambda: n['n'] < 2))
+        seen.append(''.join(r for r in 'abcd' if f'{r}!3' in w))
+    assert seen == ['', 'a', 'a', 'ab', 'ab', 'abc', 'abc', 'abcd']
+
+
+def test_a_killed_sweep_has_its_try_on_disk(untracked, kit_conf, monkeypatch):
+    """The sweep dies inside a's read: the next one starts at b, no other key of the state file is touched; a sweep that only looks writes nothing."""
+    from _kit import host as khost, jsonio
+    from bossy.lib import supervise
+    kit_conf({'trackerRepos': ['a', 'b'], 'tracker': {'type': 'clickup'}})
+    asked, real = [], khost.invoke
+
+    def invoke(v, p=None, **k):
+        asked.append(p['repo'])
+        if p['repo'] == 'a':
+            raise KeyboardInterrupt
+        return real(v, p)
+    _patch_all(monkeypatch, khost, 'invoke', invoke)
+    jsonio.write_atomic(supervise.state_file(), jsonio.dumps({'known': {'x': '1'}}))
+    for write in (False, True, True):
+        st = jsonio.read_json(supervise.state_file())
+        st['hostUser'] = {'at': str(untracked['now']), 'v': 'u'}
+        sw = supervise.Sweep(untracked['now'].timestamp(), st, budget=60)
+        sw.write = write
+        with pytest.raises(KeyboardInterrupt):
+            supervise.sec_untracked_mrs(sw)
+        asked.append('|')
+        assert jsonio.read_json(supervise.state_file())['known'] == {'x': '1'}
+    assert ''.join(asked) == 'a|a|bbba|'
+
+
+def test_the_sweep_shows_an_unread_repo_and_an_ack_hides_only_that_one(untracked, kit_conf, monkeypatch):
+    from bossy.lib import supervise, supervise_report
+    kit_conf({'trackerRepos': ['api', 'web'], 'tracker': {'type': 'clickup'}})
+    st = {'untrackedMrs': {'user': 'u', 'repos': {r: {'at': str(untracked['now'])} for r in ('api', 'web')}, 'ci': {}}}
+
+    def sweep():
+        sw = supervise.Sweep(untracked['now'].timestamp(), st, budget=60)
+        supervise.sec_untracked_mrs(sw)
+        return [f for f in sw.flags if f.get('kind') == 'MRS NOT CHECKED']
+    st['untrackedMrs']['repos']['api']['miss'] = str(untracked['now'])
+    f = sweep()
+    assert len(f) == 1 and 'api (' in f[0]['what'] and 'web (' not in f[0]['what']
+    st['known'] = {r: str(untracked['now']) for r in f[0]['refs']}   # what supervise -Ack keeps for a flag with refs
+    st['acks'] = {} if f[0]['refs'] else {supervise_report.flag_key(f[0]['what']): {'at': str(untracked['now'])}}
+    assert sweep() == []
+    st['untrackedMrs']['repos']['web']['miss'] = str(untracked['now'])
+    f = supervise_report.select_flags(sweep(), st['acks'], untracked['now'])
+    assert len(f) == 1 and 'web (' in f[0]['what'] and 'api (' not in f[0]['what']
+
+
+def test_a_repo_read_in_part_is_named_not_checked(untracked):
+    from bossy.lib import supervise_flags as sf
+    n, s = {'n': 0}, untracked['s']()
+
+    def once():
+        n['n'] += 1
+        return n['n'] < 3
+    assert untracked['flag'](s, untracked['now'], once) is None and 'a (last read never)' in _what(sf.unread_mrs_flag(s))
+    untracked['flag'](s, untracked['now'] + dt.timedelta(minutes=1))
+    assert sf.unread_mrs_flag(s) is None
+
+
+def test_the_sweep_tells_its_sections_if_it_writes(kit_conf, monkeypatch):
+    from bossy.lib import supervise
+    seen = []
+    monkeypatch.setattr(supervise, '_beat', lambda sw, fix: seen.append(sw.write))
+    monkeypatch.setattr(supervise, '_acks', lambda sw: None)
+    monkeypatch.setattr(supervise, '_finish', lambda sw, *a: sw)
+    for w in (True, False):
+        supervise.sweep(write=w)
+    assert seen == [True, False]
+
+
+def test_an_unreadable_state_file_is_not_written_over(untracked, kit_conf, monkeypatch):
+    from _kit import jsonio
+    from bossy.lib import supervise
+    kit_conf({'trackerRepos': ['a'], 'tracker': {'type': 'clickup'}})
+    jsonio.write_atomic(supervise.state_file(), jsonio.dumps({'known': {'x': '1'}}))
+    real = jsonio.read_json
+    text = jsonio.read_text
+    monkeypatch.setattr(jsonio, 'read_text', lambda p: None if p == supervise.state_file() else text(p))
+    sw = supervise.Sweep(untracked['now'].timestamp(), untracked['s'](), budget=60)
+    sw.write = True
+    supervise.sec_untracked_mrs(sw)
+    monkeypatch.setattr(jsonio, 'read_text', text)
+    assert real(supervise.state_file()) == {'known': {'x': '1'}}
+
+
+def test_a_failed_save_does_not_stop_the_read(untracked, kit_conf, monkeypatch):
+    from _kit import jsonio
+    from bossy.lib import supervise
+    kit_conf({'trackerRepos': ['a'], 'tracker': {'type': 'clickup'}})
+
+    def refuse(*a, **k):
+        raise PermissionError('held')
+    monkeypatch.setattr(jsonio, 'write_atomic', refuse)
+    sw = supervise.Sweep(untracked['now'].timestamp(), untracked['s'](), budget=60)
+    sw.write = True
+    supervise.sec_untracked_mrs(sw)
+    assert any('a!3' in f['what'] for f in sw.flags)
+
+
+def test_a_refused_repo_is_asked_again_only_after_the_cache_time(untracked, monkeypatch):
+    from _kit import host as khost
+    asked, s = [], untracked['s']()
+    _patch_all(monkeypatch, khost, 'invoke', lambda v, p=None, **k: asked.append(v))
+    for i in (0, 1, 40):
+        untracked['flag'](s, untracked['now'] + dt.timedelta(minutes=i))
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize('text', [None, '', '{"known": {"x"', 'null'])
+def test_a_missing_or_broken_state_file_still_gets_the_try(untracked, kit_conf, text):
+    from _kit import jsonio
+    from bossy.lib import supervise
+    kit_conf({'trackerRepos': ['a'], 'tracker': {'type': 'clickup'}})
+    if text is not None:
+        with open(supervise.state_file(), 'w', encoding='utf-8') as h:
+            h.write(text)
+    sw = supervise.Sweep(untracked['now'].timestamp(), untracked['s'](), budget=60)
+    sw.write = True
+    supervise.sec_untracked_mrs(sw)
+    assert jsonio.read_json(supervise.state_file())['untrackedMrs']['repos']['a']['try']
+    assert jsonio.read_text(supervise.state_file() + '.bad') == (text or None)   # what it held is kept beside it
+
+
+def test_a_repo_not_reached_yet_is_named_not_checked(untracked, kit_conf):
+    from bossy.lib import supervise_flags as sf
+    kit_conf({'trackerRepos': ['a', 'b', 'c']})
+    s = untracked['s']()
+    untracked['flag'](s, untracked['now'])
+    w = _what(sf.unread_mrs_flag(s))
+    assert 'c (last read never)' in w and 'a (' not in w
+
+
+def test_a_cut_read_keeps_the_known_mrs(untracked):
+    from bossy.lib import supervise_flags as sf
+    n, s = {'n': 0}, untracked['s']()
+
+    def once():
+        n['n'] += 1
+        return n['n'] < 3
+    assert 'a!3' in _what(untracked['flag'](s, untracked['now']))
+    s['untrackedMrs']['ci'].clear()
+    assert 'a!3' in _what(untracked['flag'](s, untracked['now'] + dt.timedelta(minutes=40), once))
+    w = _what(sf.unread_mrs_flag(s))
+    assert 'a (last read ' in w and 'never' not in w
+
+
+def test_an_unknown_host_user_is_not_checked(untracked, monkeypatch):
+    from _kit import host as khost
+    from bossy.lib import supervise_flags as sf
+    monkeypatch.setattr(khost, 'host_user', lambda: '')
+    s, n = {}, untracked['now']
+    monkeypatch.setattr(khost, 'host_type', lambda *a: '')   # no git host set up: nothing to check, nothing said
+    assert untracked['flag'](s, n) is None and sf.unread_mrs_flag(s) is None
+    monkeypatch.setattr(khost, 'host_type', lambda *a: 'gitlab')
+    assert untracked['flag'](s, n) is None and 'a (last read never)' in _what(sf.unread_mrs_flag(s))
+    monkeypatch.setattr(khost, 'host_user', lambda: 'u')   # known again: read in the next beat
+    assert 'a!3' in _what(untracked['flag'](s, n + dt.timedelta(minutes=1))) and sf.unread_mrs_flag(s) is None
 
 
 def test_untracked_off_without_tracker(kit_conf, monkeypatch):

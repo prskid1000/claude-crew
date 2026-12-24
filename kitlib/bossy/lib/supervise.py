@@ -8,11 +8,11 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-159 context · L162-289 workflows · L292-405 board · L408-519 status · L522-649 tracker ·
-  L652-787 QA · L790-828 decisions · L831-884 retro · L887-928 anomalies · L931-1078 sweep · L1081-1118 server ·
-  L1121-1332 heartbeat
+Sections: L27-30 helpers · L33-160 context · L163-290 workflows · L293-406 board · L409-520 status · L523-667 tracker ·
+  L670-805 QA · L808-846 decisions · L849-902 retro · L905-946 anomalies · L949-1097 sweep · L1100-1137 server ·
+  L1140-1351 heartbeat
 """
-import datetime, hashlib, importlib, json, os, re, sys, time, traceback
+import contextlib, datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp
 
 from _kit import config, gate, jsonio, locks, log, paths, proc
@@ -48,6 +48,7 @@ class Sweep:
         sv = state.get('sweep') if isinstance(state.get('sweep'), dict) else {}
         self.cost = dict(sv.get('cost') or {}) if sv.get('v') == 2 else {}   # seconds per section and call (EWMA 0.3)
         self.starved = [x for x in sv.get('starved') or [] if isinstance(x, str) and x]   # skipped last round
+        self.write = False   # sweep(write=True) keeps the state file
         self.went, self.hook_secs = set(), {}   # names within() let run; seconds per guard and flags hook
 
     def within(self, name):
@@ -625,9 +626,26 @@ def sec_untracked_mrs(sw):
     """Flag merged owner MRs in configured repos not yet associated with any tracked task."""
     if str(config.conf().tracker_type or '') == 'none':   # was a TrackerType attr no conf has
         return
-    x = sr.untracked_mr_flag(sw.state, sw.dt, lambda: sw.within('untracked MRs'))   # one flag or None
-    if x:
-        sw.add(x)
+    def save(um):
+        """The tries on disk before the read: a sweep killed in it does not start with the same repo again."""
+        if not sw.write:
+            return
+        try:
+            with locks.locked(state_file()):
+                t = jsonio.read_text(state_file())
+                if t is None and os.path.exists(state_file()):   # in use just now: its acks are not written over
+                    return
+                s0 = jsonio.loads_or_text(t or '{}')
+                if not isinstance(s0, dict):   # broken: a copy beside it, then a fresh start, else the try is never saved
+                    with contextlib.suppress(OSError):
+                        jsonio.write_atomic(state_file() + '.bad', t)
+                    s0 = {}
+                jsonio.write_atomic(state_file(), jsonio.dumps({**s0, 'untrackedMrs': um}))
+        except OSError:   # not saved: the read still runs, _finish saves the try
+            pass
+    for x in (sr.untracked_mr_flag(sw.state, sw.dt, lambda: sw.within('untracked MRs'), save), sr.unread_mrs_flag(sw.state)):   # one flag or None each
+        if x:
+            sw.add(x)
 
 
 def sec_tags(sw):
@@ -980,6 +998,7 @@ def sweep(auto_fix=False, write=True, budget=None):
     now = time.time()
     state = jsonio.read_json(state_file(), {}) or {}
     sw = Sweep(now, state, auto_fix, budget=budget)
+    sw.write = write
     sr._PROCS.clear()
     try:
         from bossy.lib import supervise_stats as sstats

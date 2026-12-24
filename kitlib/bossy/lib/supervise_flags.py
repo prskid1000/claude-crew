@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-781 supervise"""
+Sections: L22-810 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -692,8 +692,11 @@ def land_log_gone(row, line):
     return [a for a in row['agents'] if a not in on]
 
 
-def untracked_mr_flag(state, now, within=lambda: True):
-    """Return ONE WATCH for owner MRs merged in windowHours not tracked by any task (repo host lists cached 2 beats, max 2/beat)."""
+def untracked_mr_flag(state, now, within=lambda: True, save=lambda um: None):
+    """Return ONE WATCH for owner MRs merged in windowHours not tracked by any task (repo host lists cached 2 beats, max 2/beat).
+    A repo's record: try = when its last read began (saved before it), at + mrs = its last good read, miss = that try gave no whole answer,
+    again = due at once. The oldest try goes first, so whatever hangs is at the back when the next beat begins;
+    a cut read gets its place back when it saved a new answer (once per MR at most) or began late in the beat."""
     from _kit import host
     um = state.get('untrackedMrs') if isinstance(state.get('untrackedMrs'), dict) else {}
     if not isinstance(um.get('repos'), dict):
@@ -704,8 +707,9 @@ def untracked_mr_flag(state, now, within=lambda: True):
     since = (now.astimezone(UTC) - datetime.timedelta(hours=_p('supervise.windowHours'))).isoformat()
     conf = config.conf()
     names = list(getattr(conf, 'tracker_repos', None) or []) or [r.get('name') for r in config.value('repos', []) or [] if isinstance(r, dict)]
-    rat = lambda rp: _dt((um['repos'].get(rp) or {}).get('at'))
-    due = sorted((rp for rp in names if rp and (not um['repos'].get(rp) or _min(now, rat(rp)) >= ttl)), key=lambda rp: rat(rp) or datetime.datetime(1970, 1, 2, tzinfo=UTC))[:2]
+    rec = lambda rp: um['repos'].get(rp) or {}
+    tried = lambda rp: _dt(rec(rp).get('try', rec(rp).get('at')))
+    due = sorted((rp for rp in names if rp and (rec(rp).get('again') or _min(now, tried(rp)) >= ttl)), key=lambda rp: tried(rp) or datetime.datetime(1970, 1, 2, tzinfo=UTC))[:2]
     if due:
         hu = (state.get('hostUser') or {}).get('v') if (state.get('hostUser') or {}).get('v') and _min(now, _dt(state['hostUser'].get('at'))) / 60 < _p('supervise.hostUserHours') else None
         if not hu:
@@ -718,14 +722,22 @@ def untracked_mr_flag(state, now, within=lambda: True):
         if hu and hu != um.get('user'):
             um = {'user': hu, 'repos': {}, 'ci': {}}
         tr0 = jsonio.read_tracking()
+        um['noUser'] = bool(not hu and host.host_type())   # whose MRs is not known: no repo is checked, none loses its turn
+        state['untrackedMrs'] = um
         for rp in (due if hu else []):
             if not within():
                 break
+            was = um['repos'].get(rp)
+            um['repos'][rp] = {**rec(rp), 'try': stored(now), 'miss': True, 'again': True}
+            save(um)
             try:
-                got = list(host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': since, 'per_page': 50}) or [])
+                got = host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': since, 'per_page': 50})
             except Exception:
-                continue   # failed: retried next beat (an empty list is a result)
-            mrs, cut = [], False
+                got = None
+            if got is None:   # not read (an empty list is a result): its known MRs stay, its next try waits as long as after a read
+                del um['repos'][rp]['again']
+                continue
+            mrs, cut, gain = [], False, False
             for m in (m for m in got if m.get('iid')):
                 ck = f"{rp}!{m['iid']}"
                 ci = bool(re.match(r'^ci(\(.+?\))?!?:', str(m.get('title') or '')))
@@ -744,21 +756,24 @@ def untracked_mr_flag(state, now, within=lambda: True):
                         except Exception:
                             pass
                         if fs:
+                            gain = True
                             um['ci'][ck] = not [f for f in fs if not re.search(r'(^|/)\.gitlab-ci[^/]*\.ya?ml$|^\.gitlab/ci/|^\.github/workflows/', f)]
                     ci = bool(um['ci'].get(ck))
                 mrs.append({'repo': rp, 'iid': str(m['iid']), 'title': str(m.get('title') or ''), 'branch': str(m.get('source_branch') or ''), 'target': str(m.get('target_branch') or ''),
                             'author': au or str(m.get('author') or ''), 'merged_at': str(m.get('merged_at') or ''), 'ciOnly': ci})
-            if cut:
+            if cut:   # its answers so far stay; read in part is 'not checked'
+                if gain or rp != due[0]:
+                    um['repos'][rp] = {**(was or {}), 'miss': True}
                 break
-            um['repos'][rp] = {'at': stored(now), 'mrs': mrs}
+            um['repos'][rp] = {'try': stored(now), 'at': stored(now), 'mrs': mrs}
             keep = {f"{rp}!{x['iid']}" for x in mrs}
             for ck in [c for c in um['ci'] if c.startswith(f'{rp}!') and c not in keep]:
                 del um['ci'][ck]
-        state['untrackedMrs'] = um
     allm = [m for r in um['repos'].values() for m in (r.get('mrs') or [])]
     tr = jsonio.read_tracking()
     for m in [m for m in allm if m.get('ciOnly') is None and not host.mr_tracked(m['repo'], m['iid'], tr)]:
-        um['repos'].pop(m['repo'], None)   # tracked at list time, not now: its repo is listed again next beat
+        if not um['repos'][m['repo']].get('miss'):   # tracked at list time, not now: its repo is listed again next beat, first; once, a failed try waits its turn
+            um['repos'][m['repo']].update({'try': '', 'again': True})
     cut_t = now.astimezone(UTC) - datetime.timedelta(hours=_p('supervise.windowHours'))
     ig = {'tasks': {'ignored': {'mrs': list(((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {}).keys())}}}
     known = list((state.get('known') or {}).keys())
@@ -779,3 +794,17 @@ def untracked_mr_flag(state, now, within=lambda: True):
                 f"Link each to its task: {'; '.join(adds)}{no_task}; then track run (no task: supervise -Ack '{len(un)} MR(s) of {um['user']} merged' -Reason '<why>'; not the owner's: track ignore -Mrs <MR> -Reason '<why>').",
                 kind='UNTRACKED MR', who=um['user'], problem=f"{', '.join(refs[:5])}{f' +{len(refs) - 5}' if len(refs) > 5 else ''} merged, no task",
                 next='track add -Task <id> -Mrs <MR> each (full: report)', refs=refs)
+
+
+def unread_mrs_flag(state):
+    """Return ONE WATCH for the repos whose merged MRs could not be read, or not to the end, at their last try: not checked, never 'no MRs'."""
+    um = state.get('untrackedMrs') if isinstance(state.get('untrackedMrs'), dict) else {}
+    repos = um.get('repos') or {}
+    names = list(getattr(config.conf(), 'tracker_repos', None) or []) or [r.get('name') for r in config.value('repos', []) or [] if isinstance(r, dict)]
+    known = state.get('known') or {}   # acked: hidden repo by repo, a new one still shows
+    bad = [rp for rp in sorted(filter(None, names)) if (um.get('noUser') or um.get('user') and rp not in repos or (repos.get(rp) or {}).get('miss')) and f'mrs-unread:{rp}' not in known]
+    un = [f"{rp} (last read {_hm((repos.get(rp) or {}).get('at'), '%m-%d %H:%M') or 'never'})" for rp in bad]
+    if not un:
+        return None
+    return flag('WATCH', f"untracked-MR watch: not checked, could not be read: {', '.join(un)}", 'Tried again by itself; it stays: check the git host login and the repo name.',
+                kind='MRS NOT CHECKED', who='git host', problem=', '.join(un), next='check the host login', refs=[f'mrs-unread:{rp}' for rp in bad])
