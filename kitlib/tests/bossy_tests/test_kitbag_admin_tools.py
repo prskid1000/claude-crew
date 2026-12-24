@@ -661,6 +661,10 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('cd s; python -X utf8 setup_roles.py','FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
     nf = "FileNotFoundError: [Errno 2] No such file or directory: 'e/T2-x.json'"
     assert fc('cd s; NN0=40 python -X utf8 verify_t2.py c9', nf)[0] == 'own-file'   # a name its own run built
+    own_miss = "python.exe: can't open file 'D:\\\\k\\\\work\\\\agents\\\\a\\\\t.py': [Errno 2] No such file or directory"   # its Write was refused
+    assert [fc('cd w; python -I -X utf8 t.py go', t)[0] for t in (own_miss, own_miss.replace('work', 'kitlib'), "AttributeError: 'Assign' object has no attribute 'elts'", "ModuleNotFoundError: No module named 'slot'")] == ['own-file', 'path-missing', 'own-file', 'own-module']
+    assert fc('python -B own.py 3', "AttributeError: 'float' object has no attribute 'tzinfo'", True)[0] == 'log-since' and fc('python -B own.py', "ModuleNotFoundError: No module named '_kit'")[0] != 'own-module'
+    assert [fc('python own.py', t)[0] for t in ('isql failed: Statement failed, SQLSTATE = 42000', 'fatal: not a git repository (or any of the parent directories): .git')] == ['query-refused', 'probe']
     assert [fc(c, nf)[0] for c in ('git diff -- a.py b.py', 'S=w.py; git diff -- a.py $S')].count('own-file') == 0   # a path after another .py runs nothing
     assert fc('git diff -- a.py D:/w/work/x.py', 'ModuleNotFoundError: No module named x')[0] != 'py-import'
     for lit in ("python -X utf8 -c \"open('e/T2-x.json')\"", "python -X utf8 work/mk.py && python -X utf8 -c \"open('e/T2-x.json')\""):

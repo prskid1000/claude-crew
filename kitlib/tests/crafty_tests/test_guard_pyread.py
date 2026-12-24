@@ -554,6 +554,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     op = "python -X utf8 -c \"print(open('sub/miss.py').read())\""   # python -c opening a missing literal file
     for named in (op, f'git ls-files | grep -i "miss.py"; {op}', f'ls sub/miss.py; {op}'):   # a read of the name writes nothing
         assert 'script-fault path-missing' in str(run(named)), named
+    tried = 'python -c "\n%sfor l in open(\'sub/miss.py\'):\n    try: int(l)\n    except ValueError: 0\n"'   # faults 2026-12-24
+    assert 'script-fault path-missing' in str(run(tried % '')) and run(tried % 'try: 1/0\nexcept OSError: 0\n') is None
     for made in (f'git show HEAD:x > sub/miss.py; {op}', f'cp a sub/miss.py; {op}', f'git show HEAD:x | tee sub/miss.py; {op}',
                  f'cat a >> sub/miss.py; {op}', f'git diff --output=sub/miss.py; {op}', f'git ls-files | grep miss.py | xargs -I{{}} cp {{}} sub/; {op}'):
         assert run(made) is None, made   # an earlier step may write it

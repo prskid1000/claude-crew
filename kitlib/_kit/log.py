@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L29-248 named · L251-272 mask, redact · L275-406 log lines"""
+Sections: L29-248 named · L251-272 mask, redact · L275-407 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -388,9 +388,10 @@ def append_line(p, data, tries=40):
 
 
 def read_log(streams=None, since=None):
-    """dicts with 'stream' added, at >= since (default 24 h ago; ALL: every row); bad lines skipped."""
+    """dicts with 'stream' added, at >= since (a time, or the last n hours; default 24; ALL: every row); bad lines skipped."""
     from .jsonio import read_jsonl
-    since = since or datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+    if not isinstance(since, datetime.datetime):
+        since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=since or 24)
     if since.tzinfo is None:
         since = since.astimezone()
     for s in streams or LOG['streams']:

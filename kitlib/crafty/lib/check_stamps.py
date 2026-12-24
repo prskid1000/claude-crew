@@ -314,7 +314,7 @@ def exit_ci_runs(ck, step, touched=False):
 
 
 # ---- run digest: what a gated run prints (crafty gate -Log, check)
-DIGEST_NOISE = r'(?i)\b(Failures|failed): 0\b.*\bErrors?: 0\b|^\s*\[WARN(ING)?\]'
+DIGEST_NOISE = r'(?i)\b(Failures|failed): 0\b.*\bErrors?: 0\b|^\s*\[WARN(ING)?\]|^\s*●\s+Console\b'
 FAIL_CMP = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|cannot find symbol|does not exist|incompatible)\b|^e: \S+\.kts?\b|\berror (TS|CS)\d+\b|COMPILATION ERROR|\bSyntaxError\b|\bcannot find symbol\b)'
 FAIL_TEST = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|^\s*(FAIL|FAILED|not ok)\b|^\s*●|AssertionError|\bexpected\b.*\b(but|to (be|equal))\b|(?-i:^E\s))'
 FAIL_ANY = r'(?i)\b(error|errors|fail(ed|ure|ures|ing)?|exception|assert\w*|traceback|panic|fatal|expected|not ok)\b|^\s*[✗×✖]|(?-i:^E\s)'
@@ -327,25 +327,25 @@ def cut_line(x):
 
 
 def run_digest(path, code):
-    """digest lines: a short log whole; else (failed) the failing tests / errors and the first error with context, the last 10, the path; the error block fits check.printLines (none when no room)."""
+    """digest lines: a short log whole; else (failed) the failing tests / errors, the first error and the 8 lines after it, the runner's count, the path; the last 10 only when no line names an error."""
     ls = (read_text(path) or '').splitlines()
     cap = int(params.num('check.printLines'))
     if len(ls) <= min(cap, int(params.num('check.wholeLines'))):
-        return [cut_line(l) for l in ls] + (run_failures(ls) if code else [])
+        return [cut_line(l) for l in ls]
     tail, out, first = 10, (run_failures(ls) if code else []), -1
     if code:   # supervise 2026-12-09: agents pasted whole failure digests; the first error explains the rest
-        body = ls[:len(ls) - tail]
-        hit = [i for i, l in enumerate(body) if (re.search(FAIL_CMP, l) or re.search(FAIL_TEST, l)) and not re.search(DIGEST_NOISE, l)]
-        hit = hit or [i for i, l in enumerate(body) if re.search(FAIL_ANY, l) and not re.search(DIGEST_NOISE + r'|\bWARN(ING)?\b', l)]
-        room = cap - tail - len(out) - 3
-        if hit and room > 0:   # the error line first: lines before it only when there is room
+        hit = [i for i, l in enumerate(ls) if (re.search(FAIL_CMP, l) or re.search(FAIL_TEST, l)) and not re.search(DIGEST_NOISE, l)]
+        hit = hit or [i for i, l in enumerate(ls) if re.search(FAIL_ANY, l) and not re.search(DIGEST_NOISE + r'|\bWARN(ING)?\b', l)]
+        if hit:
             first = hit[0]
-            lo = max(0, first - min(2, room // 4))
-            blk = list(range(lo, min(len(body), lo + room, first + 9)))
-            out += ['[gate] first error:'] + [f'  {cut_line(ls[i])}' for i in blk] + (['  ...'] if blk[-1] < len(body) - 1 else [])
-    out += [cut_line(l) for l in ls[-tail:]]
-    fl = f'the first error at line {first + 1}, ' if first >= 0 else ''
-    out.append(f'[gate] {len(ls)} lines, {fl}the last {tail} shown; the full log: {path} (read a range: never the whole file)')
+            blk = [l for l in ls[first:first + max(1, min(9, cap - len(out) - 2))] if l.strip()]
+            out += ['[gate] first error:'] + [f'  {cut_line(l)}' for l in blk]
+    if first < 0:
+        out += [cut_line(l) for l in ls[-tail:]]
+    else:
+        out += [cut_line(l) for l in ls[max(first + 1, len(ls) - tail):] if re.search(r'\b[1-9]\d* failed\b', l) and f'  {cut_line(l)}' not in out]   # the runner's count
+    fl = f'the first error at line {first + 1}' if first >= 0 else f'the last {tail} shown'
+    out.append(f'[gate] {len(ls)} lines, {fl}; the full log: {path} (read a range: never the whole file)')
     return out
 
 
