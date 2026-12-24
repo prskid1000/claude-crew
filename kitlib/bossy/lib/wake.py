@@ -9,7 +9,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L21-112 wait · L115-171 stop-wait"""
+Sections: L21-123 wait · L126-182 stop-wait"""
 import contextlib, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -48,16 +48,26 @@ def _unread(me):
     return {msg_key(m) for m in jsonio.read_jsonl(f) if not m.get('read')} - shown
 
 
+def _whole(r):
+    """True: r's line carries the whole board message, so board inbox skips it once shown."""
+    return r.get('source') == 'board-msg' and r.get('key') and len(r.get('text') or '') < 300
+
+
+def _show(lines, rows, me):
+    """Print, then mark the rows shown (ctx_hook's .pushed keys): a cut between the two repeats a line, never loses one."""
+    print('\n'.join(lines), flush=True)
+    if keys := [r['key'] for r in rows if r.get('agent') == me and _whole(r)]:
+        from bossy.lib.supervise_report import inbox_file
+        with open(osp.splitext(inbox_file(me))[0] + '.pushed', 'a', encoding='utf-8', newline='\n') as fh:
+            fh.write(''.join(f'{k}\n' for k in keys))
+
+
 def _line(r, me, live):
     """A row -> its WAKE line, '' when no relay is due."""
     ag, src, rc, text = str(r.get('agent') or ''), r.get('source') or '?', r.get('rc'), r.get('text') or ''
     what = f"{src}{'' if rc is None else f' rc={rc}'}{f' {text}' if text else ''}"
     if ag == me:
-        whole = src == 'board-msg' and r.get('key') and len(text) < 300   # the line carries the whole message: board inbox skips it (ctx_hook's .pushed keys)
-        if whole:
-            from bossy.lib.supervise_report import inbox_file
-            with open(osp.splitext(inbox_file(me))[0] + '.pushed', 'a', encoding='utf-8', newline='\n') as fh:
-                fh.write(f"{r['key']}\n")
+        whole = _whole(r)
         return f"WAKE {me} {what}: bossy.py board inbox -Agent {me}" if src == 'board-msg' and not whole else f'WAKE {me} {what}'
     what = what.split(': ', 1)[0] if src == 'board-msg' else what   # a relay names the sender only: the agent's hook shows the message
     mine = sorted((e for e in live if e.get('agent') == ag and e.get('status') != 'left'), key=lambda e: str(e.get('joined') or ''))   # as send_to
@@ -83,7 +93,7 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
     if not isinstance(seen, dict):   # the first wait: history is not replayed
         seen = {'offsets': {osp.basename(f): osp.getsize(f) for f in files()}, 'pending': []}
         jsonio.write_atomic(cf, jsonio.compact(seen))   # kept even when this wait is killed: later rows are not skipped
-    offs, pending, out = seen.get('offsets') or {}, list(seen.get('pending') or []), []
+    offs, pending, out, rung = seen.get('offsets') or {}, list(seen.get('pending') or []), [], []
 
     def ready():
         fs = files()
@@ -100,14 +110,15 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
             live = board.rows() if live is None else live
             if ln := _line(r, me, live):
                 out.append(ln)
+                rung.append(r)
         return out
     wait_change(ready, [d], max_minutes * 60, min(grace_sec, 10), backstop=min(grace_sec, 10), names=False)
-    print('\n'.join(out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait']), flush=True)   # shown before the state drops it: a kill repeats a line, never loses one
+    _show(out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'], rung, me)   # before the state drops them
     held = [r for r in pending if r.get('quiet')]
     new = _unread(me) if held else ()
     for r in held:
         if r.get('key') in new:
-            print(_line(r, me, []), flush=True)
+            _show([_line(r, me, [])], [r], me)
     jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': [r for r in pending if r not in held]}))
     return 0 if out else 4
 

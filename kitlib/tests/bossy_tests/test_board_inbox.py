@@ -120,11 +120,13 @@ def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board 
     assert ring() == (4, said('progress')) and ring() == (4, [])   # alone it ends no wait; one that ends with no event shows it, once
     say('progress')
     assert len(srp.read_inbox_new('coordinator')) == 1 and ring() == (4, [])   # read in the inbox: not shown again
-    say('progress', 'red')   # killed while it looks up the progress: the ring is out already, and the next wait shows both
-    with monkeypatch.context() as mp, pytest.raises(KeyboardInterrupt):
-        mp.setattr(wake, '_unread', lambda me: (_ for _ in ()).throw(KeyboardInterrupt()))
-        wake.wake(max_minutes=0)
-    assert capsys.readouterr().out.splitlines() == said('red') and ring() == (0, said('red', 'progress'))
+    for lines in (0, 1):   # cut before its first or second line: the next wait shows whatever nobody saw
+        say('progress', 'red')
+        left = iter([print] * lines)
+        with monkeypatch.context() as mp, pytest.raises(StopIteration):
+            mp.setattr(wake, 'print', lambda *a, **k: next(left)(*a, **k), raising=False)
+            wake.wake(max_minutes=0)
+        assert capsys.readouterr().out.splitlines() == said('red')[:lines] and ring() == (0, said('red', 'progress')), lines
     idle = tmp_path / 'agent-a0123456789abc.jsonl'
     idle.write_text('')
     os.utime(idle, (time.time() - 600,) * 2)
