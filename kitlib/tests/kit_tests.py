@@ -26,7 +26,7 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from _kit import fmt  # noqa: E402
-from helpers import AREA_PRINT_LINES, area_print, last_on, real_smokes, reused_lines, rm_tree, runs_again, smoke_areas, write_fail_log  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
+from helpers import AREA_PRINT_LINES, area_print, file_key, last_on, real_smokes, reused_lines, rm_tree, runs_again, smoke_areas, write_fail_log  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in one set, by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
 EXTENDED = ('crash-events', 'crash-looks', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
@@ -441,46 +441,6 @@ SAVE_ENV = re.compile(r'(?:KIT_|PYTHON|PYTEST_|NODE_|GIT_|LC_|ANDROID_)|(?:CLAUD
 SAVE_ENV_NOT = ('KIT_AGENT', 'KIT_RUN', 'KIT_TRANSCRIPT')   # who, not what
 
 
-def file_key(path):
-    """'<folder>/test_<name>.py' of a node id or a repo path."""
-    return '/'.join(path.replace('\\', '/').split('::')[0].split('/')[-2:])
-
-
-class DonePlugin:
-    """The pytest main process's hooks (conftest.py pytest_configure): a line in file for each test file whose every collected test
-    ended without a failure, and "!<test file>" at a file's first failure."""
-
-    def __init__(self, file):
-        self.file, self.left, self.bad = file, {}, set()
-
-    def expect(self, ids):
-        if not self.left:   # each xdist worker reports the same list
-            for i in ids:
-                self.left.setdefault(file_key(i), set()).add(i)
-
-    def pytest_collection_finish(self, session):
-        self.expect([i.nodeid for i in session.items])
-
-    def pytest_xdist_node_collection_finished(self, node, ids):
-        self.expect(ids)
-
-    def pytest_runtest_logreport(self, report):
-        f = file_key(report.nodeid)
-        again = getattr(report, 'skipped', False) and runs_again(f"{getattr(report, 'wasxfail', '')} {report.longrepr}")
-        if (report.failed or again) and f not in self.bad:   # any phase, a crashed worker's test too
-            self.bad.add(f)
-            self.write('!' + f)
-        if report.when == 'teardown' and f in self.left:
-            self.left[f].discard(report.nodeid)
-            if not self.left[f] and f not in self.bad:
-                del self.left[f]
-                self.write(f)
-
-    def write(self, line):
-        with contextlib.suppress(OSError), open(self.file, 'a', encoding='utf-8') as fh:
-            fh.write(line + '\n')
-
-
 class Saves:
     """The areas a run passed so far (<check-logs>/<kit folder>-kit-tests-saved.json, jsonio.write_safe), each written as it ends, so a cut run goes on
     with the rest. A pass counts for the same key only (key_now); a failure is never saved; a broken file or its older copy counts as not run.
@@ -714,7 +674,7 @@ def _run(argv, out):
     ap.add_argument('--ask-full', action='store_true')
     ap.add_argument('--agent', default='')   # whose wake row the run's end writes (__main__)
     ap.add_argument('--no-reuse', action='store_true')   # a flake proof: every area runs, no green receipt reused (the gate's rule unchanged)
-    ap.add_argument('--mutants', default='')   # a spec file: mutants.py
+    ap.add_argument('--mutants', default=None)   # a spec file: mutants.py
     ap.add_argument('--test', action='append', default=[])   # fixloop.py, --failed too
     ap.add_argument('--failed', action='store_true')
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks, the land train: an --area chunk; the areas whose real smokes it runs ('': none)
@@ -728,7 +688,7 @@ def _run(argv, out):
     if o.ask_full:
         out(ask_full())
         return 0
-    if o.mutants:
+    if o.mutants is not None:
         import mutants
         return mutants.run(o.mutants, out, o.agent, [a for x in o.area for a in x.split(',') if a], o.slow)
     kept = []   # lines only the last_log file holds (--detail: printed too)
@@ -762,8 +722,8 @@ def _run(argv, out):
     if (o.area or o.marker) and not (named or markers):   # an empty shell variable: never the plain pick instead
         out('kit_tests.py: --area / --marker names nothing: nothing ran')
         return 2
-    if o.set_ and named:
-        out('kit_tests.py: --set and --area are exclusive')
+    if bool(o.set_) + bool(named) + bool(markers) > 1:   # --area and --marker: a reused area hid that no marker test ran
+        out('kit_tests.py: --set, --area and --marker go alone: nothing ran')
         return 2
     msg = refuse_wide(full, o.set_, 0, bool(markers))   # an area count is checked after reuse
     if msg:

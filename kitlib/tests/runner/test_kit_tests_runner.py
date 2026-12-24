@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, clean_env
-from helpers import git
+from helpers import DonePlugin, git
 
 
 @pytest.fixture(scope='module')
@@ -90,7 +90,7 @@ def test_a_run_that_selects_no_test_fails(kt, monkeypatch):
     for name, fake in {'root_line': lambda: 'root', 'wide_ok': lambda *a: True, 'area_files': lambda: {'usage': []}, 'pick': lambda: (picked[-1], [], 1, 'b')}.items():
         monkeypatch.setattr(kt, name, fake)
     for argv, areas, code in ((['--area', ''], [], 2), (['--area', ','], [], 2), (['--marker', ''], [], 2), (['--marker', 'core'], [], 2), (['--set', 'essential'], [], 2),
-                              ([], ['gone'], 2), (['--test', ','], [], 2), ([], [], 0)):
+                              ([], ['gone'], 2), (['--test', ','], [], 2), (['--mutants', ''], [], 2), (['--area', 'usage', '--marker', 'core'], [], 2), ([], [], 0)):
         picked.append(areas)
         said.clear()
         assert kt.run(argv, out=said.append) == code and ('nothing ran' in said[-1]) == bool(code) and 'red test' not in said[-1], (argv, said)
@@ -292,7 +292,7 @@ def test_a_test_file_is_done_only_when_every_test_ended_green(kt, tmp_path):
     """DonePlugin: a failure in any phase or a crashed worker ('???') keeps the file out."""
     import types
     runs, done = dict(a=['', ''], b=['call', ''], c=['teardown'], d=['???'], e=['gh is not logged in'], f=['never here: no cv2']), tmp_path / 'done'
-    pl, node = kt.DonePlugin(str(done)), 'crafty/test_{}.py::t{}'.format
+    pl, node = DonePlugin(str(done)), 'crafty/test_{}.py::t{}'.format
     for _worker in range(2):   # each reports the same list
         pl.pytest_xdist_node_collection_finished(None, [node(f, i) for f, ts in runs.items() for i in range(len(ts))])
     for f, ts in runs.items():

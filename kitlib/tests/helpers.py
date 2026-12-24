@@ -35,6 +35,46 @@ def runs_again(why):
     return NEVER not in why
 
 
+def file_key(path):
+    """'<folder>/test_<name>.py' of a node id or a repo path."""
+    return '/'.join(path.replace('\\', '/').split('::')[0].split('/')[-2:])
+
+
+class DonePlugin:
+    """The pytest main process's hooks (conftest.py pytest_configure): a line in file for each test file whose every collected test
+    ended without a failure, and "!<test file>" at a file's first failure."""
+
+    def __init__(self, file):
+        self.file, self.left, self.bad = file, {}, set()
+
+    def expect(self, ids):
+        if not self.left:   # each xdist worker reports the same list
+            for i in ids:
+                self.left.setdefault(file_key(i), set()).add(i)
+
+    def pytest_collection_finish(self, session):
+        self.expect([i.nodeid for i in session.items])
+
+    def pytest_xdist_node_collection_finished(self, node, ids):
+        self.expect(ids)
+
+    def pytest_runtest_logreport(self, report):
+        f = file_key(report.nodeid)
+        again = getattr(report, 'skipped', False) and runs_again(f"{getattr(report, 'wasxfail', '')} {report.longrepr}")
+        if (report.failed or again) and f not in self.bad:   # any phase, a crashed worker's test too
+            self.bad.add(f)
+            self.write('!' + f)
+        if report.when == 'teardown' and f in self.left:
+            self.left[f].discard(report.nodeid)
+            if not self.left[f] and f not in self.bad:
+                del self.left[f]
+                self.write(f)
+
+    def write(self, line):
+        with contextlib.suppress(OSError), open(self.file, 'a', encoding='utf-8') as fh:
+            fh.write(line + '\n')
+
+
 def real_smokes(files, py_root=osp.dirname(osp.abspath(__file__)), skip=(), own=None):
     """The `smoke` tests (@pytest.mark.smoke, a module pytestmark) of each marker folder a picked file sits in, outside the picked files and skip
     (a reused area's: green on this tree): a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}.

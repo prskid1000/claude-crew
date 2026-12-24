@@ -149,7 +149,7 @@ def run(path, out, agent='', areas=(), slow=False):
     from _kit import paths, proc
     spec, why = read_spec(path, kt.KIT)
     if not spec:
-        out(f'mutants: {why}\n{__doc__.split("Outputs:")[0].strip()}')
+        out(f'mutants: nothing ran: {why}\n{__doc__.split("Outputs:")[0].strip()}')
         return 2
     sys.path.insert(1, osp.join(kt.KIT, 'kitlib', 'bossy'))
     import kitbag
