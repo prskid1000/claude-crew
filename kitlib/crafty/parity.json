@@ -59,6 +59,9 @@
       "config": "ci.type",
       "file": "kitlib/_kit/host.py",
       "verbs": "runs jobs log status config failure parseUrl",
+      "fallback": {
+        "live": "deploy list prints 'list not checked' and a person says yes to that: only a CI whose run and job lists were checked on real deploys may say what runs"
+      },
       "names": "command none",
       "values": "host",
       "vendors": "github gitlab bitbucket azure gitea jenkins"

@@ -20,6 +20,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   they did not see, nor for a yes that limits it (`-Commit`, or `deploy pick`: its refusal prints the pick's own list).
   Each start with a `-Decision` compares again: another head, another commit running, or a yes without a list = REFUSED with
   the new list: show it, ask for a yes to it. The auto word (no `-Decision`) has no list.
+  `deploy run` ships the commit it was checked at; a deploy command must take `{sha}` and deploy that: one that pulls the
+  branch itself can ship what came later (no `{sha}` in it = `list not checked`). CI says what runs only on GitLab.
 - The coordinator records that yes and spawns `opsy` with its id (router R7), which runs these steps at once, end to end, no question back:
 
 1. `bossy.py deploy plan -Env <env> [-Decision <word>]`: every session's merged-not-deployed MRs for that env; `riding`

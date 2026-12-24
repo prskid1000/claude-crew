@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-761 kinds · L764-1175 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-751 kinds · L754-1165 deployed"""
 import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -305,11 +305,11 @@ def _cmd(d, verb, a):
 
 
 def _head(r, d):
-    """__DkHead: the commit a deploy ships: the deploy branch's remote head in the checkout, else its HEAD."""
+    """__DkHead: the commit a deploy ships: the deploy branch's remote head in the checkout, else its HEAD (a lane APK: always, it is built from the checkout)."""
     co = _g(r, 'checkout')
     if not co:
         return ''
-    h = _git(co, 'rev-parse', '--verify', '--quiet', f"origin/{_g(d, 'branch') or 'HEAD'}").out.strip()
+    h = '' if deploy_kind(d) == 'laneApk' else _git(co, 'rev-parse', '--verify', '--quiet', f"origin/{_g(d, 'branch') or 'HEAD'}").out.strip()
     return h or _git(co, 'rev-parse', 'HEAD').out.strip()
 
 
@@ -415,7 +415,7 @@ def _cmd_deploy(a, v=''):
     if not _g(_g(d, 'command'), 'deploy'):
         return {'notStarted': True, 'note': 'no deploys[].command.deploy: a person deploys'}
     host.LAST_FAILED = None
-    o = _cmd(d, 'deploy', {'sha': _head(rp, d), 'repo': _s(_g(rp, 'name')), 'mr': ','.join(map(str, _list(a.get('mrs'))))})
+    o = _cmd(d, 'deploy', {'sha': a.get('sha') or _head(rp, d), 'repo': _s(_g(rp, 'name')), 'mr': ','.join(map(str, _list(a.get('mrs'))))})
     return {'note': 'command.deploy failed or timed out'} if host.LAST_FAILED else {'id': _s(o).strip() or 'command.deploy'}
 
 
@@ -490,34 +490,19 @@ def _ci_last(a, v):
     return None
 
 
-def _ci_live(a):
-    """The commit of the newest green deploy job on the row's branch; '' = none, one that failed, was canceled or runs since, or a list that may end early."""
-    runs = host.invoke('ci.runs', {'repo': a['repo'], 'ref': _g(a['d'], 'branch'), 'per_page': 100, 'whole': True}, no_memo=True)
-    if not runs or not all(_g(r, 'updated_at') for r in runs):
-        return ''
-    best = None
-    for pl in sorted(runs, key=_run_at, reverse=True):   # by update: an old run's job run again counts from its own finish
-        if best and _run_at(pl) < best[0]:
-            return best[1]
-        jobs = host.invoke('ci.jobs', {'repo': a['repo'], 'id': _g(pl, 'id')}, no_memo=True)
-        st, end = host.deploy_job(jobs, _s(_g(a['d'], 'job'))) if jobs is not None and len(jobs) < 100 else ('failed', '')
-        if st != 'none' and not (st == 'success' and end):
-            return ''
-        if st == 'success' and (not best or _local(end) > best[0]):
-            best = (_local(end), _s(_g(pl, 'sha')))
-    return best[1] if best and len(runs) < 100 else ''
-
-
 def live_commit(r, d):
-    """The commit that runs on a row's target: what the target itself reports (probe, ssh, the APK stamp), else its last deploy job; '' = cannot be read."""
+    """(the commit that runs on a row's target, '') as the target itself reports it (probe, ssh, the APK stamp), else as a CI that can tell its last deploy job does; ('', why not)."""
     kd, a = deploy_kind(d), {'d': d, 'repo': host.host_project(_s(_g(r, 'name')), raw=True)}
-    return _s(probe({**d, 'tag': ''}, r)) if _g(d, 'probe') else _s(_g(_ssh_last(a, ''), 'commit')) if kd == 'ssh' else _s(_g(lane_apk(d), 'commit')) if kd == 'laneApk' else \
-        _ci_live(a) if _g(d, 'job') and _g(d, 'branch') and not _g(d, 'tag') else ''
-
-
-def ships(r, d):
-    """The ref a deploy run of this row ships: the lane APK is built from the checkout as it stands, all else from the branch's remote head."""
-    return 'HEAD' if deploy_kind(d) == 'laneApk' else _s(_head(r, d))
+    if _g(d, 'probe') or kd in ('ssh', 'laneApk'):
+        said = _s(probe({**d, 'tag': ''}, r)) if _g(d, 'probe') else _s(_g(_ssh_last(a, '') if kd == 'ssh' else lane_apk(d), 'commit'))
+        return said, '' if said else 'the target does not say it'
+    if not (_g(d, 'job') and _g(d, 'branch')) or _g(d, 'tag'):
+        return '', 'its deploys[] row has no probe and no deploy job on a branch'
+    ci = host.ci_type(a['repo'], host.host_type())
+    if not adapters.has_cap('ci', ci, 'live'):
+        return '', f'the kit does not read it from {ci} CI'
+    o = host.invoke('ci.live', {'repo': a['repo'], 'ref': d['branch'], 'job': d['job']}, no_memo=True) or {'why': 'the CI did not answer'}
+    return _s(o.get('sha')), _s(o.get('why'))
 
 
 def _ci_running(a, v):
@@ -567,7 +552,7 @@ def _ssh_deploy(a, v):
     s = _g(a['d'], 'ssh') or {}
     if not _g(s, 'deployCmd'):
         return {'id': _merge(a), 'merged': True} if _g(a['d'], 'branch') else {'note': 'no deploys[].ssh.deployCmd: a person deploys'}
-    c = _s(s['deployCmd']).replace('{sha}', _head(a.get('repo'), a['d'])).replace('{branch}', _s(_g(a['d'], 'branch')))
+    c = _s(s['deployCmd']).replace('{sha}', a.get('sha') or _head(a.get('repo'), a['d'])).replace('{branch}', _s(_g(a['d'], 'branch')))
     lk = sq(_lock(a['d']))
     c = f'echo $$ > {lk}; trap "rm -f {lk}" EXIT\n{c}'   # the lock isRunning reads: this host shell's pid while it runs
     b64 = base64.b64encode(c.encode('utf-8')).decode()
@@ -665,7 +650,7 @@ def _aws_deploy(a, v):
     d, rp = a['d'], a.get('repo') or {}
     if not _g(d, 'template'):
         return {'notStarted': True, 'note': 'no deploys[].template: a person updates the stack'}
-    sha = _head(rp, d)
+    sha = a.get('sha') or _head(rp, d)   # sha: the commit the start was checked at
     body = _git(_s(_g(rp, 'checkout')), 'show', f"{sha}:{_s(d['template']).lstrip('/')}")
     if body.code or not body.out:
         return {'notStarted': True, 'note': f"template {_s(d['template'])} not in {_s(_g(rp, 'name'))} at {sha}"}
@@ -740,9 +725,14 @@ def _apk_deploy(a, v):
     rp = a.get('repo') or {}
     if not _g(rp, 'checkout'):
         return {'note': f"repos[].checkout of {_s(_g(rp, 'name'))} unset: phoney.py build -AppDir <checkout> by hand"}
+    sha, dirty = a.get('sha'), _git(rp['checkout'], 'status', '--porcelain').out.strip()
+    if sha and (dirty or _head(rp, a['d']) != sha):
+        return {'notStarted': True, 'note': f'the checkout is no longer the commit that was checked ({sha[:8]}): run it again'}
     code, o = kit_cmd('phoney', 'build', '-AppDir', rp['checkout'])
     if code:
         return {'note': f"phoney.py build failed (exit {code}): {(o or [''])[-1]}"}
+    if sha and not ((built := _s(_g(lane_apk(a['d']), 'commit'))) and sha.startswith(built)):
+        return {'note': f'the APK was built from {built or "an unknown commit"}, not from the checked {sha[:8]}: build it again before a phone takes it'}
     return {'id': f"lane APK {_s(_g(lane_apk(a['d']), 'commit'))}", 'note': 'phones get it on their next phoney.py acquire'}
 
 

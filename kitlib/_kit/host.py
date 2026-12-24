@@ -552,7 +552,7 @@ def _ci_said(v):
 
 
 _SHAPE = {   # read verb -> is v an answer to it, no error object is (a verb without a row: anything else)
-    'mr.get': lambda v: bool(v) and _has('iid', 'state')(v), 'mr.list': _rows, 'ci.runs': _rows, 'ci.jobs': _rows, 'ci.status': _ci_said,
+    'mr.get': lambda v: bool(v) and _has('iid', 'state')(v), 'mr.list': _rows, 'ci.runs': _rows, 'ci.jobs': _rows, 'ci.status': _ci_said, 'ci.live': lambda v: isinstance(v, dict) and bool(v.get('sha') or v.get('why')),
     'mr.changes': lambda v: isinstance(v, dict) and isinstance(v.get('changes'), list), 'repo.compare': lambda v: isinstance(v, dict) and isinstance(v.get('diffs'), list),
     'repo.base': _has('id'), 'repo.commit': _has('id'), 'ci.config': lambda v: not isinstance(v, (dict, list)), 'whoami': lambda v: bool(v) and isinstance(v, (str, int)),
     'ci.failure': lambda v: isinstance(v, dict) and (not v or 'job' in v), 'ci.parseUrl': _has('url', 'run', 'job'), 'mr.parseRef': _has('n'), 'mr.url': lambda v: isinstance(v, str)}

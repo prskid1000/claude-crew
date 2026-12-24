@@ -269,6 +269,7 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     monkeypatch.setattr(dm, 'deploy_merge', lambda **k: handed.append(k) or 0)
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0
     head = g('rev-parse', 'origin/deploy/crit-pick-9')
+    assert g('log', '-1', '--format=%at %ct', head) == g('log', '-1', '--format=%ct %ct', fix)   # never the clock: the same pick again is the commit the list showed
     assert g('rev-parse', f'{head}^') == g('rev-parse', 'origin/crit') and g('show', f'{head}:a.txt').endswith('l4\nfix') and 'b.txt' not in g('ls-tree', '--name-only', head)
     assert [(m['source'], m['target']) for m in made] == [('deploy/crit-pick-9', 'crit')] and handed[0]['mrs'] == ['svc!50'] and handed[0]['picks'] == {'svc!50': ['svc!9']}
     for ref in (head, fix):   # live already, as a pick or by ancestry: nothing to pick
@@ -334,7 +335,7 @@ def listed(kit_env, kit_conf, monkeypatch, capsys, origin_clone):
     from _kit import config
     rc = config.repo_row('svc')
     k.put, k.ask, k.yes = put, ask, yes
-    monkeypatch.setattr(deployed, 'live_commit', lambda r, d: k.live)
+    monkeypatch.setattr(deployed, 'live_commit', lambda r, d: (k.live, '' if k.live else 'the CI did not answer'))
     monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
     monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **kw: [{'iid': 5, 'merge_commit_sha': k.five}] if verb == 'mr.list' else {'iid': 5, 'merge_commit_sha': k.five})
     k.live = k.base = put('base', a='1\n')
@@ -361,14 +362,16 @@ def test_a_yes_covers_only_the_list_it_was_shown_with(listed):
     assert 'differs' in k.ask(did=did) and 'differs' in k.ask(did=did, early=True) and 'GOES OUT: 3 commits' in k.out
     k.live = k.six   # another deploy went out since the yes
     assert 'differs' in k.ask('HEAD~1', did=did)
-    k.row.pop('branch')
+    k.row['command'] = {'deploy': 'pull the branch'}   # it chooses itself what ships
+    assert k.ask() and 'list not checked: its deploy command takes no {sha}' in k.out
+    k.row.pop('command'), k.row.pop('branch')
     assert k.ask('HEAD~2') and 'GOES OUT: 0 commits\nGOES AWAY (rollback): runs now, would not any more: 1 commits\n' in k.out
 
 
 @pytest.mark.real   # real git: a shallow or stale checkout
 def test_a_list_that_cannot_be_read_says_so_and_stops(listed):
     k = listed
-    for live, why in (('', 'list not checked: what runs there cannot be read'), ('f' * 40, 'is not in the checkout'), ('prod', 'is not in the checkout')):
+    for live, why in (('', 'list not checked: what runs there is unknown: the CI did not answer'), ('f' * 40, 'is not in the checkout'), ('prod', 'is not in the checkout')):
         k.live = live
         assert k.ask() and why in k.out and 'only what joins the deploy branch\nGOES OUT: 2 commits' in k.out, live
     did = k.yes()   # a person may still say yes to a list that says so; once it can be read, it is another list
@@ -400,21 +403,72 @@ def test_every_route_asks_for_the_list(kit_env, kit_conf, monkeypatch, capsys, t
     assert used and not any(used)
 
 
-def test_what_runs_is_the_last_green_deploy_job(kit_env, monkeypatch):
-    """By the job's own finish, over runs in update order; a newer deploy that failed or runs, a run list that may end early or an unread one: unknown."""
+def test_what_runs_is_what_the_target_or_a_known_ci_says(kit_env, monkeypatch):
+    """probe, ssh, the APK stamp, GitLab's deploy job; any other CI and a row with nothing to ask: unknown, with the reason."""
     from pokey.lib import deployed
-    at = lambda m: f'2026-12-24T10:{m:02}:00Z'   # noqa: E731
-    runs, jobs = [{'id': 1, 'sha': 'c1', 'updated_at': at(50)}, {'id': 5, 'sha': 'c5', 'updated_at': at(30)}], {}
-    monkeypatch.setattr(deployed.host, 'invoke', lambda verb, a=None, **k: runs if verb == 'ci.runs' else jobs[a['id']])
-    live = lambda: deployed.live_commit({'name': 'svc'}, {'target': 't', 'branch': 'prod', 'job': 'ship'})   # noqa: E731
-    job = lambda st, m: [{'name': 'ship', 'status': st, 'finished_at': at(m)}]   # noqa: E731
-    for st, want in (('success', 'c1'), ('skipped', 'c5'), ('failed', ''), ('canceled', ''), ('running', ''), ('created', '')):   # c1 ran again after c5: a rollback
-        jobs.update({1: job(st, 50), 5: job('success', 29)})
-        assert live() == want, st
-    jobs[1] = None
-    assert live() == ''
-    jobs.update({i: job('skipped', 1) for i in [1, *range(6, 104)]})
-    runs += [{'id': i, 'sha': 'x', 'updated_at': at(40)} for i in range(6, 104)]
-    assert len(runs) == 100 and live() == ''   # c5 is the oldest on a full page: an older run may have run again
-    runs = None
-    assert live() == ''
+    ci, job = ['gitlab'], {'target': 't', 'branch': 'prod', 'job': 'ship'}
+    monkeypatch.setattr(deployed.host, 'ci_type', lambda *a: ci[0])
+    monkeypatch.setattr(deployed.host, 'invoke', lambda verb, a=None, **k: {'sha': 'c1'} if (verb, a['ref'], a['job']) == ('ci.live', 'prod', 'ship') else None)
+    monkeypatch.setattr(deployed, 'probe', lambda d, r: 'c2')
+    monkeypatch.setattr(deployed, '_ssh_last', lambda a, v: {'commit': 'c3'})
+    monkeypatch.setattr(deployed, 'lane_apk', lambda d: None)
+    live = lambda **d: deployed.live_commit({'name': 'svc'}, {**job, **d})   # noqa: E731
+    assert [live(), live(probe='x'), live(ssh={'host': 'h'}), live(laneApk=True)] == [('c1', ''), ('c2', ''), ('c3', ''), ('', 'the target does not say it')]
+    assert all(live(**d)[0] == '' and live(**d)[1] for d in ({'job': ''}, {'branch': ''}, {'tag': 'v{n}'}))
+    for t in ('github', 'azure', 'bitbucket', 'gitea', 'command', 'jenkins'):
+        ci[0] = t
+        assert live() == ('', f'the kit does not read it from {t} CI')
+    ci[0] = 'gitlab'
+    monkeypatch.setattr(deployed.host, 'invoke', lambda *a, **k: None)
+    assert live() == ('', 'the CI did not answer')
+
+
+def test_a_deploy_run_ships_the_commit_it_was_checked_at(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
+    """A push after the check: the command, the ssh command and the stack template still get the checked commit; a lane APK of another commit is refused."""
+    from types import SimpleNamespace as NS
+    from bossy.lib import deploy_merge as dm, deploys
+    from pokey.lib import deployed
+    old, new = 'a' * 40, 'b' * 40
+    head, sent = [old], []
+
+    def checked(did, env, rc, dep, repo, src, **k):
+        src()
+        head[0] = new   # pushed and fetched right after the check
+        return ''
+    monkeypatch.setattr(dm, 'unlisted', checked)
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {})
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD d', ''))
+    monkeypatch.setattr('crafty.lib.process_gates.deploy_row', lambda *a, **k: '')
+    monkeypatch.setattr(deployed, '_head', lambda r, d: head[0])
+    monkeypatch.setattr(deployed, '_cmd', lambda d, verb, a: sent.append(a['sha']) or 'ok' if verb == 'deploy' else 'no')
+    monkeypatch.setattr(deployed, 'bounded_ssh', lambda a, s: sent.append(__import__('base64').b64decode(a[-1].split()[1]).decode()) or ['KIT_DEPLOY_OK'] if 'base64' in a[-1] else [])
+    monkeypatch.setattr(deployed, '_git', lambda d, *a, **k: sent.append(a[-1]) or NS(code=1, out='') if a[0] == 'show' else NS(code=0, out=''))
+    built = []
+    monkeypatch.setattr(deployed, 'kit_cmd', lambda *a: built.append(a) or (0, ['ok']))
+    for row in ({'command': {'deploy': 'x {sha}'}}, {'ssh': {'host': 'h', 'deployCmd': 'go {sha}'}}, {'awsStack': 's', 'template': 't.yml'}):
+        head[0] = old
+        sent.clear()
+        kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'x', **row}]}]})
+        deploys.deploy_run('x', '', [], 'd', '')
+        assert sent and all(old in x and new not in x for x in sent), (row, sent, capsys.readouterr().out)
+    head[0] = old
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'x', 'laneApk': True}]}]})
+    assert deploys.deploy_run('x', '', [], 'd', '') == 1 and 'no longer the commit that was checked' in capsys.readouterr().out and not built
+    monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, repo, src, **k: src() and '')
+    for stamp in (new[:9], new, old[:9], ''):
+        monkeypatch.setattr(deployed, 'lane_apk', lambda d, stamp=stamp: {'commit': stamp})
+        head[0] = new
+        assert deploys.deploy_run('x', '', [], 'd', '') == (0 if stamp and new.startswith(stamp) else 1), stamp
+
+
+def test_two_picks_on_one_yes_are_refused(kit_env, monkeypatch, capsys):
+    """Each merge moves the branch the next one's list was made on."""
+    from bossy.lib import deploy_merge as dm, util
+    monkeypatch.setattr(util, 'git', lambda *a, **k: ExeResult(0, 'abc1234', ''))
+    monkeypatch.setattr(dm, '_target', lambda *a: ({'name': 'web'}, {'target': 'prod', 'branch': 'prod'}, 'main'))
+    monkeypatch.setattr(dm, '_host_ha', lambda *a: {})
+    monkeypatch.setattr(dm, '_direct_mrs', lambda *a: ({'8': {'sha': 'h8'}, '9': {'sha': 'h9'}}, False))
+    monkeypatch.setattr(dm, '_cherry_src', lambda *a: '')
+    monkeypatch.setattr(dm, 'pin_refusal', lambda *a: ({}, ''))
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: pytest.fail('the word was used'))
+    assert dm.deploy_merge(repo='/r', to='prod', mr=True, mrs=['web!8', 'web!9'], decision='d') == 1 and 'one MR to prod per deploy' in capsys.readouterr().out

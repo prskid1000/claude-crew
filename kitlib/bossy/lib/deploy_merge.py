@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-539 helpers · L542-643 list · L646-950 merge · L953-1080 mr · L1083-1184 pick · L1187-1233 resume"""
+Sections: L19-539 helpers · L542-646 list · L649-953 merge · L956-1083 mr · L1086-1187 pick · L1190-1236 resume"""
 import collections, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -568,9 +568,12 @@ def _list_row(env, rc, dep, repo, src):
         return {**row, 'why': 'the commit to deploy cannot be read (git fetch origin failed, or no such commit)'}
     row['heads'] = heads
     try:
-        row['from'] = c if (said := str(deployed.live_commit(rc, dep) or '').lower()) and (c := _rev(repo, said)).startswith(said) else ''   # a sha, never a branch or tag of that name
+        said, why = deployed.live_commit(rc, dep)
+        row['from'] = c if said and (c := _rev(repo, said)).startswith(said.lower()) else ''   # a sha, never a branch or tag of that name
+        cmd = str((dep.get('ssh') or {}).get('deployCmd') or (dep.get('command') or {}).get('deploy') or '{sha}')
         row['why'] = 'the checkout has no full history' if util.git('rev-parse', '--is-shallow-repository', cwd=repo).out != 'false' else \
-            'what runs there cannot be read (never said, or the last deploy failed or still runs)' if not said else f'what runs there ({said[:12]}) is not in the checkout' if not row['from'] else \
+            f'what runs there is unknown: {why}' if not said else f'what runs there ({said[:12]}) is not in the checkout' if not row['from'] else \
+            'its deploy command takes no {sha}: it chooses itself what ships' if '{sha}' not in cmd else \
             'uncommitted files in the checkout go out too' if deployed.deploy_kind(dep) == 'laneApk' and util.git('status', '--porcelain', cwd=repo).out else ''
         if base := row['from'] or (heads[1] if tb else ''):
             row['new'], row['gone'] = _commits(repo, heads, [base]), _commits(repo, [base], heads)
@@ -631,7 +634,7 @@ def deploy_list(envs, repos=(), commit='', mrs=()):
     for env in envs:
         rows = []
         for r, d in [(r, d) for r in config.repos() if not repos or r.get('name') in repos for d in r.get('deploys') or [] if d.get('target') == env]:
-            co, src = str(r.get('checkout') or ''), commit or (lambda r=r, d=d: deployed.ships(r, d))
+            co, src = str(r.get('checkout') or ''), commit or (lambda r=r, d=d: str(deployed._head(r, d) or ''))
             if not commit and by_merge(d) and (d.get('branch') or d.get('tag')):
                 if isinstance(t := _target(co, env, str(d.get('branch') or ''), '', 'deploy list'), int):
                     return t
@@ -696,7 +699,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     t = _target(repo, to, branch, from_)
     if isinstance(t, int):
         return t
-    rc, dep, from_ = t
+    rc, dep, from_ = t[0], t[1] or {'branch': to}, t[2]   # -To a branch no row names: its list still says what joins it
     src, pin = f'origin/{from_}', ''   # no -Commit: the source line's head (lost in the _target split)
     tb = str(dep.get('branch') or to)
     direct, direct_ha = {}, {}   # -Mrs that target the deploy branch itself (a cherry-pick MR): merged as they are, no deploy MR
@@ -1102,7 +1105,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     t = _target(repo, to, branch, from_, 'deploy pick')
     if isinstance(t, int):
         return t
-    rc, dep, from_ = t
+    rc, dep, from_ = t[0], t[1] or {'branch': to}, t[2]   # -To a branch no row names: its list still says what joins it
     tb, env_name = str(dep.get('branch') or to), str(dep.get('target') or to)
     if dep.get('tag') or tb == from_:
         print(f"REFUSED deploy pick: -To {to} {'deploys by tag' if dep.get('tag') else 'deploys from ' + from_ + ' itself'}: no deploy branch to pick onto; nothing picked")

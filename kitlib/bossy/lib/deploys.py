@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-283 helpers · L286-343 deploy · L346-505 run · L508-522 health · L525-627 restart · L630-652 moved"""
+Sections: L20-283 helpers · L286-343 deploy · L346-506 run · L509-523 health · L526-628 restart · L631-653 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -378,7 +378,7 @@ def _claim_run(rf, d, me, decision=''):
             return deployed.run_deploy_kind(d, verb, {'repo': host.host_project(me['repo'], raw=True), 'name': me['repo']})
         except Exception:
             return None
-    was, why = _read_run(rf), ''
+    was, why, ship = _read_run(rf), '', {}
     live = run_alive(was)
     if not live and not deployed.repeatable(d):
         if ask('isRunning'):
@@ -396,8 +396,8 @@ def _claim_run(rf, d, me, decision=''):
             why = NO_FETCH
         why = why or deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1] or pin_refusal(word, me['mrs'], envs=[me['target']])[1] or \
             carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or '')) or \
-            unlisted(decision, me['target'], rp, d, str(rp.get('checkout') or ''), lambda: deployed.ships(rp, d), mrs=me['mrs'])   # -Mrs names what it is for, the code says what ships
-        if (tip := str(deployed._head(rp, d) or '')) and tip != me['commit'] and not why:   # that check fetched
+            unlisted(decision, me['target'], rp, d, str(rp.get('checkout') or ''), lambda: ship.setdefault('sha', str(deployed._head(rp, d) or '')), mrs=me['mrs'])   # -Mrs names what it is for, the code says what ships
+        if (tip := ship.get('sha') or str(deployed._head(rp, d) or '')) and tip != me['commit'] and not why:   # that check fetched
             why = 'the deploy branch moved after the stop check, and a stop is open: run the same command again' if stops.stops() else ''
             me['commit'] = tip
     with locks.locked(rf):
@@ -466,17 +466,18 @@ def deploy_run(to, repo, mrs, decision, agent):
             print(f"REFUSED deploy run {r.get('name')} -> {to}: {why}; nothing started")
             continue
         rf, t0 = run_files(to, str(r.get('name')))[0], paths.kit_stamp()
-        why = _stopped_in(r, d) or _claim_run(rf, d, {'word': word.split()[1], 'target': to, 'repo': str(r.get('name')), 'commit': str(deployed._head(r, d) or ''), 'mrs': mrs, 'agent': agent,
-                                 'at': t0, 'kind': kd, 'pid': os.getpid(), 'start': proc.pid_start(os.getpid())}, decision)
+        me = {'word': word.split()[1], 'target': to, 'repo': str(r.get('name')), 'commit': str(deployed._head(r, d) or ''), 'mrs': mrs, 'agent': agent,
+              'at': t0, 'kind': kd, 'pid': os.getpid(), 'start': proc.pid_start(os.getpid())}
+        why = _stopped_in(r, d) or _claim_run(rf, d, me, decision)
         if why:
             failed += 1
             print(f"REFUSED deploy run {r.get('name')} -> {to}: {why}; nothing started")
             continue
         try:
             if not has:
-                o = deployed.cmd_deploy({'d': d, 'repo': r, 'mrs': mrs})
+                o = deployed.cmd_deploy({'d': d, 'repo': r, 'mrs': mrs, 'sha': me['commit']})
             else:
-                o = deployed.run_deploy_kind(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision}) or {}
+                o = deployed.run_deploy_kind(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision, 'sha': me['commit']}) or {}   # sha: the checked commit ships, wherever the branch is by now
         except Exception as e:
             o = {'note': str(e)}
         o = o if isinstance(o, dict) else {'id': str(o)}

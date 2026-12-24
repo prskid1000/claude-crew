@@ -124,8 +124,8 @@ adapters.register('git-host', 'gitea', {
 
 
 # ---- ci: Gitea Actions tasks + commit statuses (no job log API: the log is the run link)
-def _tasks(repo, whole=False):
-    return [x for x in host.mr_rows(gt(f'repos/{repo}/actions/tasks?limit=50'), 'workflow_runs', whole=whole) if x]
+def _tasks(repo):
+    return [x for x in host.mr_rows(gt(f'repos/{repo}/actions/tasks?limit=50'), 'workflow_runs') if x]
 
 
 def _failure(a, v):
@@ -167,7 +167,7 @@ def _config(a, v):
 
 adapters.register('ci', 'gitea', {
     'runs': lambda a, v: [host.ci_run(x.get('id'), x.get('head_sha'), host.ci_word(x.get('status')), x.get('created_at'), x.get('updated_at'), x.get('url'))
-                          for x in _tasks(a.get('repo'), bool(a.get('whole'))) if x.get('head_branch') == a.get('ref') and (not a.get('sha') or x.get('head_sha') == a['sha'])],
+                          for x in _tasks(a.get('repo')) if x.get('head_branch') == a.get('ref') and (not a.get('sha') or x.get('head_sha') == a['sha'])],
     'jobs': lambda a, v: [host.ci_job(x.get('id'), x.get('name'), host.ci_word(x.get('status')), x.get('updated_at'), {'failure': 'script', 'cancelled': 'canceled'}.get(_s(x.get('status')), ''))
                           for x in _tasks(a.get('repo')) if _s(x.get('id')) == _s(a.get('id'))],
     'log': _log,

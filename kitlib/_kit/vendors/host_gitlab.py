@@ -1,12 +1,13 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-180 ci · L183-425 tracker
+Sections: L14-38 glab · L41-111 git-host · L114-202 ci · L205-447 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
 
 from .. import adapters, host, tracker
+from ..clock import parse
 from ..host import _list, _s, enc
 
 
@@ -169,8 +170,29 @@ def _config(a, v):
     return False if re.search(r'\b404\b', net.no_urls(t)) and 'file_name' not in t else None
 
 
+def _live(a, v):
+    """{sha}: the commit of the deploy job (a -like name) that ran last on the branch, over every try of every run; {why}: it cannot be told. A run's updated_at is never before the end of
+    its jobs, so a run older than the last try found has none later (real runs, 2026-12-24)."""
+    runs, last = host.mr_rows(gp(a, f"/pipelines?ref={enc(a['ref'])}&per_page=100&order_by=updated_at")), None
+    if [r for r in runs if r.get('status') not in ('success', 'failed', 'canceled', 'skipped')]:
+        return {'why': 'a pipeline on the deploy branch has not finished'}
+    for pl in runs:
+        if last and parse(pl['updated_at']) < last[0]:
+            break
+        jobs = host.mr_rows(gp(a, f"/pipelines/{pl['id']}/jobs?per_page=100&include_retried=true"))
+        tries = [j for j in jobs if host.job_like(j.get('name'), a['job']) and j.get('started_at')]
+        if len(jobs) >= 100 or [j for j in tries if not j.get('finished_at')]:
+            return {'why': 'the jobs of a pipeline on the deploy branch cannot be read whole'}
+        last = max([(parse(j['finished_at']), j['status'] == 'success', pl['sha']) for j in tries] + [last] * bool(last), default=None)
+    else:
+        if len(runs) >= 100:
+            return {'why': 'the last deploy is not in the newest 100 pipelines'}
+    return {'sha': last[2]} if last and last[1] else {'why': 'the last deploy job did not succeed' if last else 'no deploy job ran on the deploy branch'}
+
+
 adapters.register('ci', 'gitlab', {
-    'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}{'&order_by=updated_at' if a.get('whole') else ''}")),
+    'live': _live,
+    'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")),
     'jobs': _jobs,
     'failure': _failure,
     'log': _log,

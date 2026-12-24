@@ -733,3 +733,27 @@ def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
     out = host.wip_snapshot(str(d))
     assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()
+
+
+def test_gitlab_live_is_the_try_that_ended_last(kit_env, monkeypatch):
+    """ci.live: the last deploy try over all runs decides; an unfinished run, a cut page or a last try that is not green: why, never a commit."""
+    from _kit.vendors import host_gitlab as gl
+    at = lambda m: f'2026-12-24T{10 + m // 60}:{m % 60:02}:00Z'   # noqa: E731
+    job = lambda st, m, name='ship', began=True: {'name': name, 'status': st, 'started_at': at(m - 1) if began else None, 'finished_at': None if st == 'running' else at(m)}   # noqa: E731
+
+    def live(*runs):   # (sha, status, updated, jobs), as GitLab sorts them; its pages hold 100
+        rows = sorted(runs, key=lambda r: -r[2])[:100]
+        monkeypatch.setattr(gl, 'gp', lambda a, rest: [{'id': i, 'sha': r[0], 'status': r[1], 'updated_at': at(r[2])} for i, r in enumerate(rows)] if rest.startswith('/pipelines?')
+                            else rows[int(rest.split('/')[2])][3] if 'include_retried=true' in rest else [])
+        return gl._live({'repo': 'g/svc', 'ref': 'prod', 'job': 'ship'}, 'live')
+    c5 = ('c5', 'success', 30, [job('success', 29), job('failed', 40, 'e2e')])
+    assert live(c5) == {'sha': 'c5'} == live(('c6', 'failed', 35, [job('skipped', 34, began=False)]), c5)
+    assert live(('c1', 'success', 50, [job('success', 50), job('success', 5)]), c5) == {'sha': 'c1'}   # an old run deployed again
+    for st in ('failed', 'canceled'):   # .. and was tried once more: what it left there is unknown; a try that never began left c1
+        assert 'did not succeed' in live(('c1', 'failed', 55, [job(st, 55), job('success', 50)]), c5)['why']
+        assert live(('c1', 'failed', 55, [job(st, 55, began=False), job('success', 50)]), c5) == {'sha': 'c1'}
+    for st in ('running', 'pending', 'created', 'scheduled', 'manual', 'canceling'):   # any unfinished run, however old its last update
+        assert 'has not finished' in live(c5, ('c1', st, 1, [job('running', 28)]))['why'], st
+    other = [(f'x{i}', 'success', 60 + i, [job('success', 60, 'test')]) for i in range(100)]
+    assert 'newest 100' in live(c5, *other)['why'] and live(c5, *other[:98]) == {'sha': 'c5'}
+    assert 'whole' in live(('c5', 'success', 30, [job('success', 29)] * 100))['why'] and 'no deploy job ran' in live()['why']

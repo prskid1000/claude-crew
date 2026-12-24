@@ -157,7 +157,7 @@ def _steps(a):
 def _runs(a, v):
     p = bb(f"repositories/{a.get('repo')}/pipelines?target.branch={enc(a.get('ref'))}&sort=-created_on&pagelen={a.get('per_page') or 20}")
     sha = _s(a.get('sha'))
-    return [r for r in (bb_run(x) for x in host.mr_rows(p, 'values', whole=bool(a.get('whole'))) if x) if not sha or _s(r.get('sha')).startswith(sha[:12])]
+    return [r for r in (bb_run(x) for x in host.mr_rows(p, 'values') if x) if not sha or _s(r.get('sha')).startswith(sha[:12])]
 
 
 def _log(a, v):

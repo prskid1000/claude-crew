@@ -46,7 +46,7 @@ def load(kind, name):
 # kinds that write outside the machine -> the verbs a stop lets through: its reads, and taking a scheduled merge back; any other verb is a write
 READS = {'tracker': ('view', 'url', 'statuses', 'comments', 'images', 'files', 'image', 'list', 'owner', 'dependencies', 'parseUrl', 'me', 'search'),
          'git-host': ('mr.get', 'mr.list', 'mr.changes', 'mr.url', 'mr.parseRef', 'whoami', 'repo.base', 'repo.commit', 'repo.compare', 'mr.unauto'),
-         'ci': ('runs', 'jobs', 'log', 'status', 'config', 'failure', 'parseUrl'), 'deploy-kind': ('isDeployed', 'lastDeploy', 'isRunning', 'plan')}
+         'ci': ('runs', 'jobs', 'log', 'status', 'config', 'failure', 'parseUrl', 'live'), 'deploy-kind': ('isDeployed', 'lastDeploy', 'isRunning', 'plan')}
 
 
 def is_read(kind, verb, a=None):
