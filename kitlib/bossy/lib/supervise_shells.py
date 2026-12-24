@@ -1,11 +1,11 @@
 """Supervise shells: agents' background shells: the Shells table, ORPHAN / STALLED flags, -AutoFix kills (never a shell whose
 agent holds or waits in the land queue), shell owners from transcripts, the shells a leaving agent left behind, and an agent's
-process over supervise.procMaxGB: named to it, ended by it (bossy.py shells -End <pid>).
+process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-449 shells · L452-607 memory"""
-import contextlib, datetime, glob, json, os, re, time
+Sections: L20-439 shells · L442-541 memory"""
+import datetime, glob, json, os, re
 import os.path as osp
 
 from _kit import clock, jsonio, log, params, paths, proc
@@ -13,8 +13,8 @@ from _kit.clock import stored
 from _kit.clock import parse as _dt
 from bossy.lib import util
 from bossy.lib.supervise_resources import (
-    IS_WIN, UTC, _json_files, _live, _min, _norm_dir, _norm_path, _now, _p, _within, flag, gate_ledger, held_dirs, land_agents, land_line,
-    reap_ok, sweep_procs)
+    IS_WIN, UTC, _json_files, _live, _min, _norm_dir, _norm_path, _now, _p, _within, flag, gate_ledger, held_dirs, land_agents, reap_ok,
+    sweep_procs)
 
 
 # ---- shells: agents' background shells (Shells table, ORPHAN / STALLED, -AutoFix kills)
@@ -119,17 +119,8 @@ def _transcript_root(kind):
         return {'dir': d, 'filter': '*.jsonl'} if kind == 'claude' else {}
 
 
-def _answered(text, tuid, at):
-    """True when that call's result was written before at."""
-    i = text.find(f'"tool_use_id":"{tuid}"')
-    line = text[text.rfind('\n', 0, i) + 1:(text.find('\n', i) + 1 or len(text))] if i >= 0 else ''
-    m = re.search(r'"timestamp":"([^"]+)"', line)
-    return bool(m and '"tool_result"' in line and _dt(m[1]) < at)
-
-
-def find_shell_transcripts(want, back=120):
-    """per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start; shared: another transcript has that
-    call too, up to back s before the start (a call may wait for its hook; one over 120 s older that has its result started no shell now)."""
+def find_shell_transcripts(want):
+    """per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start."""
     out, frags, seen = {}, {}, {}
     for k, w in want.items():
         fs = sorted(re.findall(r'[^"\\\r\n\t]{8,}', w['cmd']), key=len, reverse=True)
@@ -137,7 +128,7 @@ def find_shell_transcripts(want, back=120):
             frags[k] = fs[0][:120]
     if not frags:
         return out
-    frm = min(want[k]['created'] for k in frags) - datetime.timedelta(seconds=max(60, back))
+    frm = min(want[k]['created'] for k in frags) - datetime.timedelta(minutes=1)
     from bossy.lib import supervise_stats
     tail = supervise_stats.read_file_tail
     out_path = supervise_stats.find_shell_output_path
@@ -158,7 +149,7 @@ def find_shell_transcripts(want, back=120):
                     line = text[s0:e]
                     i = text.find(fr, e)
                     m = re.search(r'"timestamp":"([^"]+)"', line)
-                    if sc['want'] not in line or (m and not -120 <= (want[k]['created'] - _dt(m[1])).total_seconds() <= back):
+                    if sc['want'] not in line or (m and abs((_dt(m[1]) - want[k]['created']).total_seconds()) > 120):
                         continue
                     try:
                         o = json.loads(line)
@@ -167,14 +158,13 @@ def find_shell_transcripts(want, back=120):
                     u = sc['call'](o, fr)
                     if not u or not o.get('timestamp'):   # no time of its own: a copy of an earlier request (api-request-blob), no call
                         continue
-                    lead = (want[k]['created'] - _dt(o['timestamp'])).total_seconds()
-                    gap = abs(lead)
-                    if -120 <= lead <= back and not (lead > 120 and _answered(text, u['id'], want[k]['created'])):
+                    gap = abs((_dt(o['timestamp']) - want[k]['created']).total_seconds())
+                    if gap <= 120:
                         seen.setdefault(k, set()).add(_norm_path(f))
                     if gap <= 120 and (k not in out or gap < out[k]['gap']):
                         out[k] = {'file': f, 'cmd': u['cmd'], 'at': o.get('timestamp'), 'bg': u['bg'], 'mon': u['mon'], 'gap': gap, 'tuid': u['id'], 'out': out_path(text, u['id']) if kind == 'claude' else ''}
     for k, v in out.items():
-        v['shared'] = len(seen.get(k, ())) > 1   # the same command in two transcripts: owner unproven
+        v['shared'] = len(seen.get(k, ())) > 1   # the same command in two transcripts at that moment: owner unproven
     return out
 
 
@@ -449,9 +439,8 @@ def supervise_guard_shells(auto_fix=False, sw=None):
         return [flag('WATCH', f'shell sweep failed: {e}', 'Fix kitlib/bossy/lib/supervise_resources.py shell_sweep.')]
 
 
-# ---- memory: whose process is it; one over supervise.procMaxGB named to its agent, an agent's own one ended by pid
+# ---- memory: whose process is it; one over supervise.procMaxGB named to its agent
 SERVICE = re.compile(r'(?i)^(javaw?|mysqld|mariadbd|postgres|mongod|redis-server|sqlservr|vmmem\w*)(\.exe)?$')   # builds, databases, WSL: their own caps and stop verbs
-KIT_SERVICE = re.compile(r'(?i)\b(guard_server|kitbag_serve)\.py\b|\bkitbag\.py["\']?\s+serve\s+run\b|\bbossy\.py["\']?\s+(land\s+conduct|learny\s+ship\b.*-Worker)\b')   # shared by all agents
 CAPPED = re.compile(r'(?i)^(node|claude)(\.exe)?$')   # V8 caps its own heap (a web build's: 6-8 GB)
 SHELL = re.compile(r'(?i)^(bash|sh|zsh|pwsh|powershell)(\.exe)?$')   # ref-ok: shell process names
 
@@ -490,7 +479,7 @@ def _ran(hit, top, below):
     return bool(args and re.search(rf'(?:^|[;&|({{])\s*(?:(?:nohup|time|env|timeout \S+|\w+=\S*) )*(?:\S*/)?{prog}[\d.]*(?:\.exe)? {re.escape(args)}(?=$|\s*(?:[;&|)}}]|\d*[<>]))', run))
 
 
-def started_by(pids, procs, back=120):
+def started_by(pids, procs):
     """{pid: the tool call that started it (find_shell_transcripts)}: found by the agent's shell above it or, that shell ended, by the top process' own arguments."""
     by_id, want = {p['pid']: p for p in procs}, {}
     for pid in pids:
@@ -499,7 +488,7 @@ def started_by(pids, procs, back=120):
             cmd = _own_text(chain[-1]['cmd'])
             if len(cmd) >= 12 and chain[-1].get('created'):
                 want[pid] = {'cmd': cmd.replace('PYTHONUNBUFFERED=1 ', '\n'), 'created': chain[-1]['created']}
-    return find_shell_transcripts(want, back) if want else {}
+    return find_shell_transcripts(want) if want else {}
 
 
 def _cwd(pid):
@@ -511,8 +500,8 @@ def _cwd(pid):
 
 
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
-    """One line per agent on its processes in big [(pid, name, private bytes, start)], to it and the coordinator; each process once (cache/mem-named.json).
-    No agent's process: no line. Ends nothing."""
+    """One line per agent (its proven processes and those in doubt apart) on big [(pid, name, private bytes, start)], to it and the
+    coordinator; each process once (cache/mem-named.json). No agent's process: no line. Ends nothing."""
     f = osp.join(paths.kit_path('cache', create=True), 'mem-named.json')
     was = jsonio.read_json(f, {}) or {}
     big = sorted((b for b in big if f'{b[0]}@{b[3]}' not in was and not SERVICE.match(b[1]) and not CAPPED.match(b[1])), key=lambda b: -b[2])
@@ -529,79 +518,24 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
         hit, folder = hits.get(pid), work.search(_norm_dir(' '.join([*(p['cmd'] for p in chain), _cwd(pid)])))
         ran = _ran(hit, chain[-1], below)
         if ran and not hit.get('shared'):
-            who = shell_owner(hit['file'], board)['name']
+            who, sure = shell_owner(hit['file'], board)['name'], below
         elif folder:   # its shell ended: the work folder it runs from
-            who = folder[1]
+            who, sure = folder[1], False
         elif ran or (below and SHELL.match(chain[-1]['name'])):
-            who = ''
+            who, sure = '', False
         else:
             continue
         run = shell_command(next((p for p in reversed(chain) if not SHELL.match(p['name'])), chain[0])['cmd'])
         script = re.search(r'(?i)[^\s"\'\\/]+\.(?:py|[cm]?js|ts|sh|ps1)\b', run)
-        of.setdefault(who, []).append((pid, bool(who and below), f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({script[0] if script else shell_short(run)})"))
+        of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({script[0] if script else shell_short(run)})"))
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []
-    for who, rows in of.items():
+    for (who, sure), rows in of.items():
         more = f"; also over it: pid {', '.join(str(r[0]) for r in rows[1:])}" if rows[1:] else ''
-        lines.append(f"MEMORY of {who or 'an agent not known'}: {rows[0][2]}, limit {limit_gb:g} GB (supervise.procMaxGB){more}. "
-                     + (f'Its agent ends it now: bossy.py shells -End {rows[0][0]}' if rows[0][1] else 'Owner not proven, shells -End refuses it: the coordinator checks whose it is first'))
+        lines.append(f"MEMORY of {who or 'an agent not known'}: {rows[0][1]}, limit {limit_gb:g} GB (supervise.procMaxGB){more}. "
+                     + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg to the coordinator' if sure else 'Owner not proven: the coordinator checks whose it is, nobody ends it before'))
         for to in dict.fromkeys([who or 'coordinator', 'coordinator']):
             send('supervise', to, lines[-1], 'rule', 'supervise.procMaxGB')
     keep = {k: v for k, v in was.items() if int(k.split('@')[0]) in by_id}
     jsonio.write_atomic(f, json.dumps({**keep, **{f'{b[0]}@{b[3]}': 1 for b in big}}))
     return lines
-
-
-def _end_tree(pid, tree):
-    """End exactly the scanned processes, parent first: a pid with another start time is another process, one born since is not touched."""
-    for q in tree:
-        if proc.pid_alive(q['pid'], q['created'].isoformat()):
-            with contextlib.suppress(OSError):
-                os.kill(q['pid'], 9)
-
-
-def end_own(pid, procs=None, hits=None, kill=None):
-    """End a process the calling agent started, with its children -> '' or why not. Both must run in a live shell under the same agent CLI, each
-    shell started by a call in the same transcript; a process whose shell is gone (timeout, &) has no proof."""
-    procs = sweep_procs(fresh=True) if procs is None else procs
-    by_id, me = {p['pid']: p for p in procs}, os.getpid()
-    if pid not in by_id:
-        return f'no process {pid} (a Windows pid, not Git Bash\'s $!)'
-    hits = {**started_by([pid], procs, back=3600), **started_by([me], procs)} if hits is None else hits
-    mine, its = hits.get(me), hits.get(pid)
-    top, under = _chain(me, by_id)
-    if not mine or mine.get('shared') or not under or not _ran(mine, top[-1], under):
-        return 'your own call was not found in one transcript; run it as a plain Bash call of its own (no timeout)'
-    chain, below = _chain(pid, by_id)
-    if not its or its.get('shared') or _norm_path(its['file']) != _norm_path(mine['file']) or not below or not chain or not _ran(its, chain[-1], below):
-        return f'pid {pid} is not proven to be yours (its shell must still run under your agent); if it is, ask the coordinator to end it (bossy.py board msg)'
-    if chain[-1]['ppid'] != top[-1]['ppid']:
-        return f'pid {pid} runs under another agent CLI'
-    tree, todo = [], [by_id[pid]]
-    while todo:
-        q = todo.pop()
-        if q not in tree:
-            tree.append(q)
-            todo += [p for p in procs if p['ppid'] == q['pid'] and (_older(q, p) or not p.get('created'))]   # an older one: its parent's pid was reused
-    held = {str(e.get('pid')) for e in [*_json_files(gate_ledger()), *land_line(), jsonio.read_json(osp.join(paths.kit_path('cache'), 'dash-server.json')) or {}]}
-    for q in [*chain, *tree]:
-        if str(q['pid']) in held or (not SHELL.match(q['name']) and KIT_SERVICE.search(q['cmd'])):
-            return f"pid {pid} is part of a kit service, a gated build or the land queue: {q['name']} {q['pid']}"
-    for q in tree:
-        why = 'a process with no start time' if not q.get('created') else 'this command itself' if q['pid'] == me else 'an agent' if agent_cli(q) else 'a service (envy.py down)' if SERVICE.match(q['name']) else ''
-        if why:
-            return f"pid {pid} holds {why}: {q['name']} {q['pid']}"
-    made = by_id[pid]['created']
-    if not proc.pid_alive(pid, made.isoformat()):
-        return f'pid {pid} has ended'
-    (kill or _end_tree)(pid, tree)
-    for _ in range(20 if not kill else 0):   # a refused kill raises nothing
-        left = [str(q['pid']) for q in tree if proc.pid_alive(q['pid'], q['created'].isoformat())]
-        if not left:
-            break
-        time.sleep(0.25)
-    else:
-        if not kill:
-            return f'pid {", ".join(left)} still runs after the kill; tell the coordinator (bossy.py board msg)'
-    log.write_log('calls', 'shell-kill', {'pid': pid, 'owner': osp.basename(mine['file']), 'why': 'ended by its own agent (shells -End)', 'what': shell_short(shell_command(by_id[pid]['cmd']))})
-    return ''

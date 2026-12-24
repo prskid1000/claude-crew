@@ -5,7 +5,7 @@ The HTML cards and page assets live in supervise_cards (re-exported here); the p
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1364 writes (owner 2026-11-18 ·
-  L1367-1420 flags · L1423-1571 shells · L1574-1656 parity + faults · L1659-1678 moved
+  L1367-1420 flags · L1423-1566 shells · L1569-1651 parity + faults · L1654-1673 moved
 """
 import datetime, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -1529,14 +1529,9 @@ def tree_delta(trees, sampler, gap_seconds):
     return res
 
 
-def shells(*, json_: bool = False, gap_seconds: float = 2, end: int = 0):
-    """Inspect live and recently ended agent background shells (read-only); -End <pid>: end a process the calling agent started."""
+def shells(*, json_: bool = False, gap_seconds: float = 2):
+    """Inspect live and recently ended agent background shells (read-only)."""
     from bossy.lib import supervise_resources as sr
-    if end:
-        from bossy.lib.supervise_shells import end_own
-        why = end_own(end)
-        print(f'REFUSED shells: {why}' if why else f'ended pid {end} and its children')
-        return int(bool(why))
     sst = jsonio.read_json(paths.kit_path('supervise-state'), {}) or {}
     now0 = _D.now()
     sw = sr.shell_sweep(sst, now0, gap_seconds=gap_seconds, read_only=True, sample_all=True)
