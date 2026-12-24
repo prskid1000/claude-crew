@@ -1114,8 +1114,8 @@ def loop_work():
     """What the unrolled loops of one call may cost: [file walks left, end time]; past either the rest runs unchecked."""
     return [60, time.monotonic() + 5]   # a hook has 30 s
 
-_PY_FIRST_OPEN = re.compile(r"""(?:\s*(?:(?:import|from)\s[^;\n#]*|\w+\s*=\s*(?:(?:collections\.)?(?:Counter|OrderedDict|list|dict|set)\(\)|\[\]|\{\}|\d+))[ \t]*[;\n])*"""
-                            r"""\s*(?:for\s+\w+\s+in\s+|with\s+|\w+\s*=\s*)?open\([^\n]*""")   # up to the end of the first open's line
+_PY_FIRST_OPEN = re.compile(r"""(?:\s*(?:(?:import|from)\s[^;\n#]*|\w+\s*=\s*(?:(?:collections\.)?(?:Counter|OrderedDict|list|dict|set)\(\)|\[\]|\{\}|\d+)[ \t]*)[;\n])*"""
+                            r"""\s*(?:for\s+\w+\s+in\s+|with\s+|\w+\s*=\s*)?open\([^()\n]*\)(?![^\n]*\bif\b)""")   # the first open alone; one way to read each blank: no backtracking
 
 
 def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
@@ -1134,8 +1134,8 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
     caught = re.search(r'\bexcept\b', code)
     if caught:   # sure to raise: an open with only imports and empty values before it (faults 2026-12-24: for l in open(<guess>): try: json.loads(l))
         sure = _PY_FIRST_OPEN.match(code) if _alone(raw, at0) else None
-        if not sure:
-            return None
+        if not sure or not all(_is_std(n.split('.')[0]) for n in _py_import_names(sure.group(0))):
+            return None   # its own module may make the file
         code = sure.group(0)
     src_n = _PY_PRINT_GLOB.sub('', src)   # a printed glob guards no open and names no file twice (faults 2026-12-22)
     raw_n = raw.replace(src, src_n) if src in raw else raw

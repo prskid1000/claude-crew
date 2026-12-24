@@ -556,7 +556,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
         assert 'script-fault path-missing' in str(run(named)), named
     tried = 'python -c "\n%sfor l in open(\'sub/miss.py\'):\n    try: 0\n    except: 0\n"'
     assert 'path-missing' in run(tried % 'import json\nc=dict()\n')
-    assert not any(run(a + tried % b) for a, b in (('a; ', ''), ('', 'try: 0\nexcept: 0\n'), ('', 'if 0:\n '), ('', 'import os\nos.chdir(\'sub\')\n'), ('', '#')))
+    assert not any(map(run, ['a; ' + tried % ''] + [tried % x for x in ('if 0:\n ', '#', 'import pytest\n', "open('k','w');", "x=open('sub/miss.py') if 0 else 0\n", 'import os \n' * 40 + '0\n')]))   # last: no backtracking
     for made in (f'git show HEAD:x > sub/miss.py; {op}', f'cp a sub/miss.py; {op}', f'git show HEAD:x | tee sub/miss.py; {op}',
                  f'cat a >> sub/miss.py; {op}', f'git diff --output=sub/miss.py; {op}', f'git ls-files | grep miss.py | xargs -I{{}} cp {{}} sub/; {op}'):
         assert run(made) is None, made   # an earlier step may write it
@@ -575,8 +575,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     assert rw['rewrite'] == 'PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py' and run('timeout 9 python -u a.py') is None
     assert run('PYTHONUNBUFFERED=1 python a.py; timeout 9 python b.py')['rewrite'].endswith('PYTHONUNBUFFERED=1 timeout 9 python b.py')   # another segment's variable
     assert run('export PYTHONUNBUFFERED=1; timeout 9 python b.py') is None
-    for lp, kw in (('for f in a b; do timeout 9 python $f; done', 'do'), ('if true; then timeout 9 python a.py; fi', 'then')):   # faults 12-22..23: the variable before do / then broke the loop
-        assert run(lp)['rewrite'] == lp.replace(f'{kw} timeout', f'{kw} PYTHONUNBUFFERED=1 timeout'), lp
+    for lp, kw in (('for f in a b; do timeout 9 python $f; done', 'do'), ('if true; then timeout 9 python a.py; fi', 'then')):        assert run(lp)['rewrite'] == lp.replace(f'{kw} timeout', f'{kw} PYTHONUNBUFFERED=1 timeout'), lp
     pf = run('git show HEAD:a.py | python -X utf8 -m pyflakes - 2>&1 | grep -v x; pyflakes - ; python -m pyflakes a.py')   # '-' is a file name to pyflakes
     assert pf['rewrite'] == 'git show HEAD:a.py | python -X utf8 -m pyflakes 2>&1 | grep -v x; pyflakes ; python -m pyflakes a.py' and 'or stdin' in pf['why']
     assert run('sort -m pyflakes -') is None   # -m of another program
