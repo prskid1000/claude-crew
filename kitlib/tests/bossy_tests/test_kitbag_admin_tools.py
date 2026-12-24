@@ -174,7 +174,7 @@ def test_state_todo_show_list_and_archive(tmp_path, mods, capsys, monkeypatch):
     assert (tmp_path / 'big.md').read_bytes() + arc.read_bytes() == before
 
 
-def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch):
+def test_recover_worktree_push_state_and_slow_status(kit_env, tmp_path, mods, monkeypatch):
     """audit recover: one ls-remote for all branches, exact names (a wip/ copy is not the branch); a timed-out status skips that worktree only."""
     _, pt = mods
     kit, rows, calls = str(tmp_path / 'kit'), [], []

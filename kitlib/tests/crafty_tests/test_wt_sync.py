@@ -222,7 +222,7 @@ def test_sweep_keeps_a_branch_git_itself_would_not_delete(tmp_path, monkeypatch,
 
 @pytest.mark.real
 @pytest.mark.parametrize('path', ['sweep', 'remove', 'sync'])
-def test_a_commit_after_the_verdict_keeps_its_branch(tmp_path, monkeypatch, path):
+def test_a_commit_after_the_verdict_keeps_its_branch(kit_env, tmp_path, monkeypatch, path):
     """kit_sweep, delete_branch_if_safe (wt remove, wt release) and sync_repo: a commit made between the verdict and the delete keeps the branch, listed as kept."""
     host, repo = tmp_path / 'host.git', tmp_path / 'a'
     git(tmp_path, 'init', '-q', '--bare', '-b', 'main', str(host))
