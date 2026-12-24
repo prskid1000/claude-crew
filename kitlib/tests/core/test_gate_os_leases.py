@@ -420,14 +420,16 @@ def test_wait_change_wakes_on_a_rename_and_ends_at_its_time(tmp_path, monkeypatc
 CONTEND = r'''
 import json, sys, time
 from _kit import test_slots
-kind, want, hold, out, rt = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), sys.argv[4], sys.argv[5]
+kind, want, hold, out, rt = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]   # hold: seconds, or the file it waits for
 got = test_slots.acquire(kind, want, wait_minutes=3, say=lambda s: None, rt=rt, poll=0.05)
 import os
 from _kit import paths
 led = paths.kit_path('build-gate')
 rec = {'kind': kind, 'got': got, 'gotAt': time.time(), 'ledger': json.load(open(os.path.join(led, f'{os.getpid()}.json')))['need']}
 open(out, 'w').write(json.dumps(rec))
-time.sleep(hold)
+end = time.time() + (120 if hold.endswith('.json') else float(hold))
+while time.time() < end and not os.path.isfile(hold):
+    time.sleep(0.05)
 freed = time.time()   # before the release: the next one may have it at once
 test_slots.release(got, rt=rt)
 open(out, 'w').write(json.dumps({**rec, 'freedAt': freed}))
@@ -455,7 +457,7 @@ def _record(tmp_path, name, key, timeout=60):
 @pytest.mark.real   # real processes contend for one pool
 def test_test_slots_serve_the_train_first_and_leave_nothing(tmp_path):   # owner 2026-12-09: the train never waits behind agent runs
     rt = str(tmp_path / 'slots')
-    blocker = _contender(tmp_path, rt, 'blocker', 'agent', 3, 3)
+    blocker = _contender(tmp_path, rt, 'blocker', 'agent', 3, tmp_path / 'train.json')   # until the train has its slot
     b = _record(tmp_path, 'blocker', 'gotAt')
     assert b['got'] == [1, 2]   # agent runs share all but one slot (3 slots)
     agent = _contender(tmp_path, rt, 'agent', 'agent', 2, 0.2)
@@ -622,6 +624,52 @@ W = lambda pid, agent: {'kind': 'agent', 'pid': pid, 'agent': agent, 'at': f'202
 def test_test_slot_grant_order(me, live, waiting, want):
     from _kit import test_slots
     assert test_slots._grant(me, live, waiting, 3) == want
+
+
+@pytest.mark.parametrize('held,waiting,want', [   # a set number of 12: 11 for agent runs
+    (0, 'a', 3),
+    (7, 'a', 3),   # others at work: as many as alone, never fewer while they are free
+    (10, 'a', 1),   # the last one but the train's
+    (0, 'abcdef', 2),
+])
+def test_a_run_leaves_test_slots_for_the_next_ones(held, waiting, want):   # owner 2026-12-24: each agent has its own slot
+    from _kit import test_slots
+    live = {i: {'kind': 'agent', 'agent': f'h{i}'} for i in range(20, 20 + held)}
+    runs = [W(i, a) for i, a in enumerate(waiting, 1)]
+    assert len(test_slots._grant(runs[0], live, runs, 12, cap=True)) == want
+
+
+def test_a_waiting_run_follows_a_changed_slot_setting(tmp_path, monkeypatch):
+    """Queued under auto on a busy machine, the file then says 12: capped, no more samples. Back on auto: uncapped."""
+    from _kit import config, proc, test_slots
+    conf, rt, load, seen = tmp_path / 'kit.local.json', tmp_path / 'slots', [_load(99)], []
+    put = lambda v: conf.write_text(json.dumps({'kitTests': {'slots': v}}), encoding='utf-8')
+    monkeypatch.delenv('KIT_PARAM_KITTESTS_SLOTS', raising=False)
+    monkeypatch.setattr(config, 'config_file', lambda kit=None: str(conf))
+    monkeypatch.setattr(test_slots, '_ledger', lambda *a, **k: None)
+    monkeypatch.setattr(test_slots, 'maximum', lambda: 8)
+    rt.mkdir()
+    for n in (1, 2):
+        (rt / f'{n}.json').write_text(json.dumps({'slot': n, 'kind': 'agent', 'agent': 'b', 'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid())}), encoding='utf-8')
+
+    def sample():
+        seen.append(1)
+        if load[0]['cpu'] == 99:
+            put(12)
+        return load[0]
+    monkeypatch.setattr(test_slots, 'sample', sample)
+    ask = lambda: test_slots.acquire('agent', 8, rt=str(rt), agent='a', say=lambda s: None, wait_minutes=0.5, poll=0.01)
+    put('auto')
+    config.reload()
+    try:
+        assert ask() == [3, 4, 6] and len(seen) == 1   # 9 free for agent runs: RUN_SLOTS
+        test_slots.release([1, 2, 3, 4, 6], rt=str(rt))
+        put('auto')
+        load[0] = _load(10)
+        assert ask() == [1, 2, 3, 4, 6, 7]   # auto: no cap
+    finally:
+        monkeypatch.undo()
+        config.reload()
 
 
 def test_agent_runs_leave_the_slot_number_an_older_train_looks_for():

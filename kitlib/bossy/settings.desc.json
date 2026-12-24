@@ -166,7 +166,7 @@
   "kitTests.fullEveryDays": "Days between full kit suite runs while kit is idle; higher = rarer; 0 = off",
   "kitTests.landHoldMinutes": "Longest kit landing turn while others wait; 0 = no cap",
   "kitTests.maxAreas": "Most areas targeted kit test run may name (more: refused as near-full); higher = wider runs (count)",
-  "kitTests.slots": "Machine-wide kit test slots, one test worker each, one kept for the train; auto = follows CPU use and free memory; a number (min 2) = fixed, higher = faster, more RAM",
+  "kitTests.slots": "Machine-wide kit test slots, one test worker each, one kept for the train; auto = follows CPU use and free memory; a number (min 2) = fixed, max 3 per agent run; higher = more runs, more RAM",
   "kitTests.retryHours": "Wait before failed idle kit suite run (full or essential) retries; higher = fewer retries",
   "kitTests.stableRuns": "Green runs in row before kit test area enters stable tier (weekly full run, or changed file it names); higher = later (runs)",
   "kitTests.stableDays": "Days of green history kit test area needs for stable tier, and how long per-check results are kept; higher = later",
