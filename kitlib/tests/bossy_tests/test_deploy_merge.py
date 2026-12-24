@@ -15,6 +15,13 @@ def _ctx(**kw):
     return c
 
 
+@pytest.fixture(autouse=True)
+def shown(request, monkeypatch):
+    """The person said yes to the list, but in the tests of the list itself."""
+    if 'listed' not in request.fixturenames:
+        monkeypatch.setattr('bossy.lib.deploy_merge.unlisted', lambda *a, **k: '')
+
+
 def test_title_without_template(kit_env):
     from bossy.lib import deploy_merge as dm
     assert dm.mr_title({}, 'main', 'staging', 'staging') == 'chore(deploy): main into staging (staging)'
@@ -262,6 +269,7 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     monkeypatch.setattr(dm, 'deploy_merge', lambda **k: handed.append(k) or 0)
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0
     head = g('rev-parse', 'origin/deploy/crit-pick-9')
+    assert g('log', '-1', '--format=%at %ct', head) == g('log', '-1', '--format=%ct %ct', fix)   # never the clock: the same pick again is the commit the list showed
     assert g('rev-parse', f'{head}^') == g('rev-parse', 'origin/crit') and g('show', f'{head}:a.txt').endswith('l4\nfix') and 'b.txt' not in g('ls-tree', '--name-only', head)
     assert [(m['source'], m['target']) for m in made] == [('deploy/crit-pick-9', 'crit')] and handed[0]['mrs'] == ['svc!50'] and handed[0]['picks'] == {'svc!50': ['svc!9']}
     for ref in (head, fix):   # live already, as a pick or by ancestry: nothing to pick
@@ -271,6 +279,9 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and len(made) == 2   # a diverged context line: a clean pick still passes
     put('a.txt', 'l1\nl2\ncrit\nl4\nown\n', 'crit own'), g('push', '-q', 'origin', '-f', 'HEAD:crit')
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not apply cleanly' in capsys.readouterr().out and len(made) == 2
+    g('push', '-q', 'origin', f'{base}:refs/heads/other')
+    monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, *a, **k: f'asked for {dep}')
+    assert dm.deploy_pick(repo=str(co), to='other', mrs=['svc!9']) == 1 and "asked for {'branch': 'other'}" in capsys.readouterr().out   # no row names it: the list still says what joins it
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
@@ -293,3 +304,226 @@ def test_merge_commit_prose_passes(kitbag, monkeypatch, capsys):
     rc = kitbag.plugin('docs').cmd_doc(['render', 'merge-commit', '--set', 'from=master', '--set', 'to=falcon-staging-mobile-support-shop-app', '--set', 'conflicts=true'])
     monkeypatch.setattr('sys.stdin', io.StringIO(capsys.readouterr().out))
     assert not rc and kitbag.cmd_prose(['--kind', 'commit', '-']) == 0, capsys.readouterr().out
+
+
+@pytest.fixture
+def listed(kit_env, kit_conf, monkeypatch, capsys, origin_clone):
+    """svc with one deploy branch prod (at its first commit) in a real repo; .put a commit, .ask the word check, .yes to the list last printed."""
+    import re
+    from types import SimpleNamespace as NS
+    from bossy.lib import deploy_merge as dm
+    from bossy.lib.decide import decide
+    from helpers import git
+    _, co = origin_clone()
+    k = NS(co=co, out='', row={'target': 'svc-prod', 'branch': 'prod', 'job': 'ship', 'paths': ['app/**']}, g=lambda *a: git(co, *a).stdout.strip())
+
+    def put(msg, **files):
+        for f, t in files.items():
+            (co / f).write_text(t, encoding='utf-8')
+        k.g('add', '-A'), k.g('commit', '-q', '--allow-empty', '-m', msg)
+        return k.g('rev-parse', 'HEAD')
+
+    def ask(src='HEAD', did='dec-1', **kw):
+        k.g('push', '-q', '-f', 'origin', '--all')
+        why = dm.unlisted(did, 'svc-prod', rc, k.row, str(co), k.g('rev-parse', src), **kw)
+        k.out = capsys.readouterr().out
+        return why
+
+    def yes(answer='yes', **kw):
+        code = decide('record', gate='deploy', item='svc-prod', answer=answer, source='chat', list_=re.findall(r'list-[0-9a-f]{12}', k.out)[-1], **kw)
+        out = capsys.readouterr().out
+        return out.split()[1] if code == 0 else out
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'main', 'deploys': [k.row]}]})
+    from _kit import config
+    rc = config.repo_row('svc')
+    k.put, k.ask, k.yes = put, ask, yes
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **kw: [{'iid': 5, 'merge_commit_sha': k.five}] if verb == 'mr.list' else {'iid': 5, 'merge_commit_sha': k.five})
+    k.base = put('base', a='1\n')
+    k.g('push', '-q', 'origin', 'HEAD:prod'), k.g('branch', 'prod')
+    k.five, k.six = put('fix: five', a='2\n'), put('by hand', b='1\n')
+    return k
+
+
+@pytest.mark.real   # real git: the range is what is tested
+def test_a_yes_covers_only_the_list_it_was_shown_with(listed):
+    """Every commit is listed, in or out of the row's paths; a yes without the list, one that limits it or one to another list stops; none is called checked."""
+    k = listed
+    assert 'given without one' in k.ask(mrs=['svc!5'])
+    assert 'list not checked: compare by hand with what runs there\nknown: 2 commits join the deploy branch' in k.out and f'{k.five[:8]} fix: five | svc!5 | .\n' in k.out and f'{k.six[:8]} by hand | MR unknown | . | NOT NAMED' in k.out
+    assert all('REFUSED' in k.yes(**a) for a in ({'answer': 'yes, only the login fix'}, {'answer': 'yes, only #5'}, {'mrs': ['svc!5']}, {'question': 'Deploy svc-prod now: only svc!5?'}))
+    did = k.yes('yes, deploy it')
+    assert k.ask(did=did) == k.ask(did=did, early=True) == '' and k.out == ''
+    k.g('checkout', '-q', '-b', 'm', 'prod'), k.g('merge', '-q', '--no-ff', '-m', 'the deploy merge', 'main')   # what the MR ships: the listed two, nothing typed into it
+    assert k.ask(did=did) == ''
+    (k.co / 'c').write_text('typed\n', encoding='utf-8')
+    k.g('add', '-A'), k.g('commit', '-q', '--amend', '--no-edit')
+    assert 'differs' in k.ask(did=did) and 'the deploy merge' in k.out
+    k.g('checkout', '-q', 'main'), k.put('joined later', b='2\n')
+    assert 'differs' in k.ask(did=did) and 'differs' in k.ask(did=did, early=True) and 'known: 3 commits' in k.out
+    k.g('branch', '-f', 'prod', k.five)   # another deploy went out since the yes
+    assert 'differs' in k.ask('HEAD~1', did=did) and 'known: 1 commits' in k.out
+    k.row.pop('branch')   # nothing to compare with: said so, no commit is claimed
+    assert k.ask() and 'list not checked: compare by hand' in k.out and 'known:' not in k.out
+    from bossy.lib import deploy_merge as dm
+    from pokey.lib.deployed import _head
+    assert len({dm._list_row('svc-prod', {'name': 'svc'}, d, '', '')['key'] for d in ({'laneApk': True}, {'ssh': {'deployCmd': 'x'}})}) == 2   # two rows of one repo and env: each its own list
+    assert [_head({'checkout': str(k.co)}, {'branch': 'prod', **d}) for d in ({}, {'laneApk': True})] == [k.g('rev-parse', 'origin/prod'), k.g('rev-parse', 'HEAD')]
+
+
+@pytest.mark.real   # real git: a shallow or stale checkout
+def test_a_list_that_cannot_be_read_says_so_and_stops(listed):
+    k = listed
+    from bossy.lib import deploy_merge as dm
+    k.ask()
+    did = k.yes()
+    assert k.ask(did=did) == ''
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(dm, '_commits', lambda *a: 1 / 0)
+        assert k.ask(did=did) and 'reading failed' in k.out and 'no yes can cover this' in k.out
+    for name in ('shallow', 'info/grafts'):   # history cut in this checkout: git would leave commits out without a word
+        f = k.co / '.git' / name
+        f.parent.mkdir(exist_ok=True), f.write_text(k.g('rev-parse', 'HEAD') + '\n')
+        assert k.ask(did=did) and 'the checkout is shallow' in k.out and 'no yes can cover this' in k.out, name
+        f.unlink()
+    assert k.ask(did=did) == ''
+    k.g('remote', 'set-url', 'origin', str(k.co / 'gone'))
+    assert dm.unlisted(did, 'svc-prod', {'name': 'svc'}, k.row, str(k.co), 'HEAD')
+
+
+def test_every_route_asks_for_the_list(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
+    """merge (first check and right before the merge), tag, run: each stops on unlisted's answer, before the word is used."""
+    from bossy.lib import deploy_merge as dm, deploys, util
+    rows = [{'target': 'a', 'branch': 'a'}, {'target': 't', 'tag': 'v{n}'}, {'target': 's', 'branch': 's', 'ssh': {'deployCmd': 'x'}}]
+    kit_conf({'repos': [{'name': 'web', 'checkout': str(tmp_path), 'target': 'main', 'deploys': rows}]})
+    used = []
+    monkeypatch.setattr(dm, 'unlisted', lambda *a, **k: 'NOT SHOWN')
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {})
+    monkeypatch.setattr(dm, 'carries_left_out', lambda *a, **k: '')
+    monkeypatch.setattr(util, 'git', lambda *a, **k: ExeResult(0, '', ''))
+    monkeypatch.setattr(util, 'kit_cmd', lambda s, a, **k: used.append('-Use' in a) or ExeResult(0, 'WORD d', ''))
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: used.append(verb == 'mr.merge') or {'state': 'opened', 'sha': 's', 'detailed_merge_status': 'mergeable'})
+    monkeypatch.setattr('pokey.lib.deployed.run_deploy_kind', lambda d, verb, a=None: used.append(verb == 'deploy'))
+    monkeypatch.setattr('crafty.lib.process_gates.deploy_row', lambda *a, **k: '')
+    for go in (lambda: dm.deploy_merge(repo=str(tmp_path), to='a', from_='main', decision='d'), lambda: dm.deploy_merge(repo=str(tmp_path), to='t', from_='main', decision='d', push=True),
+               lambda: deploys.deploy_run('s', '', [], 'd', ''), lambda: dm._merge_on_green(_ctx(decision='d'), 7, 'u', {}, 0)):
+        assert go() == 1 and 'NOT SHOWN' in capsys.readouterr().out
+    assert used and not any(used)
+    monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, *a, **k: f'asked for {dep}')
+    assert dm.deploy_merge(repo=str(tmp_path), to='other', from_='main', decision='d') == 1 and "asked for {'branch': 'other'}" in capsys.readouterr().out   # no row names it
+
+
+@pytest.mark.real   # real git: the deploy branch at the merge
+def test_a_push_to_the_deploy_branch_at_the_merge_is_refused_or_told(listed, monkeypatch, capsys):
+    """The merge call pins only the MR's head: a push to the deploy branch after the last check is refused, one during the call itself is told."""
+    from _kit import config
+    from bossy.lib import deploy_merge as dm
+    k, sent, late, how = listed, [], [lambda: None, lambda: None], ['merge', False]
+    k.ask()
+    did, first = k.yes(), k.g('rev-parse', 'origin/prod')
+    k.g('checkout', '-q', '-b', 'dep', first), k.g('merge', '-q', '--no-ff', '-m', 'the deploy merge', 'main')
+    head = k.g('rev-parse', 'HEAD')
+
+    def push():
+        k.g('checkout', '-q', '-B', 'oth', 'origin/prod'), (k.co / f'hand{len(sent)}').write_text('x', encoding='utf-8'), k.g('add', '-A'), k.g('commit', '-q', '-m', 'by hand on prod'), k.g('push', '-q', 'origin', 'oth:prod')
+
+    def invoke(verb, a=None, **kw):
+        if verb == 'mr.merge':
+            late[1]()
+            k.g('fetch', '-q', 'origin'), k.g('checkout', '-q', '-B', 'host', 'origin/prod')
+            if how[0] == 'rebase' and not how[1]:
+                k.g('checkout', '-q', '-B', 'host', head), k.g('rebase', '-q', 'origin/prod'), k.g('push', '-q', 'origin', 'host:prod')
+                return {'state': 'merged', 'sha': head}
+            k.g('merge', '-q', '--no-ff', '-m', 'merge MR', head), how[1] and k.g('push', '-q', 'origin', 'host:prod')
+            sent.append(k.g('rev-parse', 'HEAD'))
+            return {'state': 'merged', 'merge_commit_sha': sent[-1]}
+        return {'iid': 9, 'state': 'opened', 'sha': head, 'detailed_merge_status': 'mergeable', 'head_pipeline': {'status': 'success'}} if verb == 'mr.get' else []
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    monkeypatch.setattr(dm, '_row', lambda *a, **kw: '')
+    monkeypatch.setattr(dm, 'carries_left_out', lambda *a, **kw: '')
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **kw: ('WORD', ''))
+    monkeypatch.setattr(dm, 'stopped_inside', lambda *a, **kw: late[0]() or '')   # the last thing asked before the merge
+    go = lambda: (dm._merge_on_green(_ctx(repo=str(k.co), env_name='svc-prod', decision=did, rc=config.repo_row('svc'), dep=k.row, to='prod', dmm=how[0]), 9, 'u', None, ''), capsys.readouterr().out)   # noqa: E731
+    r, out = go()
+    assert r == 0 and len(sent) == 1 and 'NOT IN THE LIST' not in out
+    late[1] = push
+    r, out = go()
+    assert r == 0 and len(sent) == 2 and 'NOT IN THE LIST: prod moved during the merge' in out
+    from pokey.lib import deployed   # deploy run starts the merge as a child: it passes the warning on
+    monkeypatch.setattr(deployed, 'kit_cmd', lambda *a: (0, out.splitlines()))
+    assert deployed._merge({'repo': {'name': 'svc'}, 'd': k.row}).startswith('NOT IN THE LIST: prod moved')
+    k.g('push', '-q', '-f', 'origin', f'{first}:prod'), k.g('fetch', '-q', 'origin')
+    late[:] = [push, lambda: None]
+    r, out = go()
+    assert r == 1 and len(sent) == 2 and f'prod is no longer at the {first[:8]} of the list' in out
+    how[0] = 'rebase'   # a host may set the commits anew, drop one that is there already, or make a merge commit: a push meanwhile is told each time, and only then
+    k.g('checkout', '-q', '-B', 'oth', first), k.g('cherry-pick', k.five)
+    k.g('commit', '-q', '--amend', '-m', 'five, picked before')
+    picked = k.g('rev-parse', 'HEAD')
+    for base, host_merges, push_now in [(b, h, p) for b in (first, picked) for h in (False, True) for p in (None, push)]:
+        k.g('push', '-q', '-f', 'origin', f'{base}:prod'), k.g('fetch', '-q', 'origin')
+        monkeypatch.setattr(dm, '_shown', lambda *a, base=base: {'heads': [head, base]})
+        late[:], how[1] = [lambda: None, push_now or (lambda: None)], host_merges
+        r, out = go()
+        assert r == 0 and ('NOT IN THE LIST' in out) is bool(push_now), (base == first, host_merges, out)
+
+
+def test_a_deploy_run_ships_the_commit_it_was_checked_at(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
+    """A push after the check: the command, the ssh command and the stack template still get the checked commit; a lane APK is built from exactly that commit or not at all."""
+    from types import SimpleNamespace as NS
+    from bossy.lib import deploy_merge as dm, deploys
+    from pokey.lib import deployed
+    old, new = 'a' * 40, 'b' * 40
+    head, sent, tip, dirty = [old], [], [new], ['']
+
+    def checked(did, env, rc, dep, repo, src, **k):
+        src()
+        head[0] = new   # pushed and fetched right after the check
+        return ''
+    monkeypatch.setattr(dm, 'unlisted', checked)
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {})
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD d', ''))
+    monkeypatch.setattr('crafty.lib.process_gates.deploy_row', lambda *a, **k: '')
+    monkeypatch.setattr(deployed, '_head', lambda r, d: head[0])
+    monkeypatch.setattr(deployed, '_cmd', lambda d, verb, a: sent.append(a['sha']) or 'ok' if verb == 'deploy' else 'no')
+    monkeypatch.setattr(deployed, 'bounded_ssh', lambda a, s: sent.append(__import__('base64').b64decode(a[-1].split()[1]).decode()) or ['KIT_DEPLOY_OK'] if 'base64' in a[-1] else [])
+    monkeypatch.setattr(deployed, '_git', lambda d, *a, **k: sent.append(a[-1]) or NS(code=1, out='') if a[0] == 'show' else NS(code=0, out=dirty[0] if a[0] == 'status' else tip[0] if a[1] == '--verify' else 'main'))
+    built = []
+    monkeypatch.setattr(deployed, 'kit_cmd', lambda *a: built.append(a) or (0, ['ok']))
+    for row in ({'command': {'deploy': 'x {sha}'}}, {'probe': 'x', 'command': {'deploy': 'x {sha}'}}, {'ssh': {'host': 'h', 'deployCmd': 'go {sha}'}}, {'awsStack': 's', 'template': 't.yml'}):
+        head[0] = old
+        sent.clear()
+        kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'x', **row}]}]})
+        deploys.deploy_run('x', '', [], 'd', '')
+        assert sent and all(old in x and new not in x for x in sent), (row, sent, capsys.readouterr().out)
+    head[0] = old
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'x', 'laneApk': True}]}]})
+    assert deploys.deploy_run('x', '', [], 'd', '') == 1 and 'the checkout is not exactly the checked' in capsys.readouterr().out and not built
+    monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, repo, src, **k: src() and '')
+    for tip[0], dirty[0] in ((old, ''), ('', ''), (new, ' M x')):   # behind its branch, no such branch, uncommitted files
+        assert deploys.deploy_run('x', '', [], 'd', '') == 1 and 'newest commit of origin/main, or has uncommitted' in capsys.readouterr().out and not built
+    dirty[0] = ''
+    for stamp in (new[:9], new, old[:9], ''):
+        monkeypatch.setattr(deployed, 'lane_apk', lambda d, stamp=stamp: {'commit': stamp})
+        head[0] = new
+        assert deploys.deploy_run('x', '', [], 'd', '') == (0 if stamp and new.startswith(stamp) else 1), stamp
+        assert built.pop()[-1] == '-NoUpdate'   # never updated after the check
+    monkeypatch.setattr(deployed, 'lane_apk', lambda d: {'commit': new})
+    monkeypatch.setattr(deployed, 'kit_cmd', lambda *a: dirty.insert(0, ' M x') or (0, ['ok']))   # another agent changes the checkout while it compiles
+    assert deploys.deploy_run('x', '', [], 'd', '') == 1 and 'the checkout changed meanwhile' in capsys.readouterr().out
+    monkeypatch.setattr(deployed, 'kit_cmd', lambda *a: built.append(a) or (0, ['ok']))
+    tip[0] = old   # the auto word shows no list: the build updates the checkout itself, as ever
+    assert deploys.deploy_run('x', '', [], '', '') == 0 and '-NoUpdate' not in built.pop()
+
+
+def test_two_picks_on_one_yes_are_refused(kit_env, monkeypatch, capsys):
+    """Each merge moves the branch the next one's list was made on."""
+    from bossy.lib import deploy_merge as dm, util
+    monkeypatch.setattr(util, 'git', lambda *a, **k: ExeResult(0, 'abc1234', ''))
+    monkeypatch.setattr(dm, '_target', lambda *a: ({'name': 'web'}, {'target': 'prod', 'branch': 'prod'}, 'main'))
+    monkeypatch.setattr(dm, '_host_ha', lambda *a: {})
+    monkeypatch.setattr(dm, '_direct_mrs', lambda *a: ({'8': {'sha': 'h8'}, '9': {'sha': 'h9'}}, False))
+    monkeypatch.setattr(dm, '_cherry_src', lambda *a: '')
+    monkeypatch.setattr(dm, 'pin_refusal', lambda *a: ({}, ''))
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: pytest.fail('the word was used'))
+    assert dm.deploy_merge(repo='/r', to='prod', mr=True, mrs=['web!8', 'web!9'], decision='d') == 1 and 'one MR to prod per deploy' in capsys.readouterr().out

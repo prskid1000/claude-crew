@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-604 record · L607-768 check ·
-  L771-826 verb"""
+Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-613 record · L616-777 check ·
+  L780-835 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -445,7 +445,7 @@ def confirm_text(rec):
     do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
     ask = f'Change <the option> on {item} now?' if g == 'deploy' and option_item(item) else f'{do} {item} now?'
     return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{ask}\", with its MRs when the answer limits them), "
-            f"quoting it in \"..\"; their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]; their no: the same with it")
+            f"quoting it in \"..\"; their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]{' (a deploy: deploy list shown first, -List <its id>, no -Mrs)' if ask.startswith('Deploy') else ''}; their no: the same with it")
 
 
 def _negative(rec):
@@ -523,19 +523,28 @@ def _deploy_item(item):
             f"(-Item {near[0][0]}); a word for staging never counts for production. Deploy targets: {', '.join(dict.fromkeys(t for t, _, _ in ts))}")
 
 
+def _to_list(a):
+    """-List: the yes to a list of commits the person was shown (deploy list): the kit words the question, the answer is a plain yes; '' or the refusal."""
+    x = jsonio.read_json(osp.join(paths.kit_path('deploys'), f"{a['list']}.json")) if re.fullmatch(r'list-[0-9a-f]+', a['list']) else None
+    if a['gate'] != 'deploy' or not isinstance(x, dict) or x.get('env') != a['item']:
+        return f"REFUSED decide record: -List {a['list']} is no list shown for a deploy of {a['item']} (bossy.py deploy list -Env {a['item']})"
+    if a['question'] or a['mrs'] or a['commit'] or not re.fullmatch(r'\W*(?:(?:yes|yep|ok|okay|sure|go|ahead|please|approved?|deploy|ship|it|all|everything)\b\W*)+', a['answer'].lower()):
+        return 'REFUSED decide record: a yes to a list is a plain yes to all of it, no -Question, -Mrs or -Commit; else show a list of only what may go (deploy list -Commit, deploy pick)'
+    a.update(question=f"Deploy {a['item']} now?", list=x)
+    return ''
+
+
 def _record(d, a, crew):
     if not a['item'] and a['task'] and a['gate'] != 'deploy':   # -Item takes a task id: -Task alone names it, -Rule too; a deploy word names its target (faults 2026-12-18)
         a['item'] = a['task']
-    if a['rule']:
-        why = _rule_fill(a)
-        if why:
-            print(why)
-            return 1
+    if why := _rule_fill(a) if a['rule'] else _to_list(a) if a['list'] else '':
+        print(why)
+        return 1
     g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
     if not (g in GATES and item and q and ans and src):
         bad = [f'-Gate {g or "(none)"} (one of {"|".join(GATES)})'] if g not in GATES else []
         bad += [f for f, v in (('-Item', item), ('-Question', q), ('-Answer', ans), ('-Source', src)) if not v]
-        print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task <id>] [-Supersedes <ids>] [-NoPublish]")
+        print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit | -List <the deploy list shown before the yes; no -Question>] [-Task <id>] [-Supersedes <ids>] [-NoPublish]")
         print(f"decide record: missing or wrong: {', '.join(bad)}")   # after usage: the fault class keys on ^usage: (faults 2026-12-14: -Gate test, no -Question)
         return 2
     if src == 'coordinator':   # the coordinator's own choice: logged as its own, never a person's word (decide check: "no person")
@@ -560,7 +569,7 @@ def _record(d, a, crew):
     o = {'id': task_items.new_name('dec', q, d, cap=16), 'kind': 'decision', 'run': a['run'], 'agent': 'coordinator', 'item': item, 'gate': g,
          'question': q, 'options': [], 'blocking': False, 'contracts': a['contracts'], 'status': 'answered', 'at': now, 'task': task,
          'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])], 'answer': ans, 'by': by, 'source': src, 'answeredAt': now,
-         'supersedes': a['sup_ids'], 'commit': a['commit']}
+         'supersedes': a['sup_ids'], 'commit': a['commit'], **({'list': a['list']} if a['list'] else {})}
     _save(d, o)
     if task:
         _track_decision(task, o['id'])
@@ -775,7 +784,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat', 'coordinator'] = '', max_hours: int = 12, use=False, supersedes: list = None,
-           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo=''):
+           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo='', list_=''):
     """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
     cli.machine_level(level, 'log')
     d = paths.kit_path('decisions', create=True)
@@ -787,7 +796,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     a = dict(run=run, agent=agent, item=item, question=question, options=list(options or []), recommend=recommend, contracts=contracts,
              id=alias(id_, d) if id_ else '', answer=answer, by=by, max_minutes=max_minutes, pending=pending, json=json_, fyi=fyi, ask=ask, max=max_,
              kind=kind, task=task, mrs=list(mrs or []), commit=commit, parent_id=parent_id, rationale=rationale, gate=gate, source=source,
-             max_hours=max_hours, use=use, sup_ids=sup_ids, link=link, no_publish=no_publish, context=context, diagnostic=diagnostic, rule=rule, repo=repo)
+             max_hours=max_hours, use=use, sup_ids=sup_ids, link=link, no_publish=no_publish, context=context, diagnostic=diagnostic, rule=rule, repo=repo, list=list_)
     crew = _crew_rx()   # a gate word is a person's: an agent or the coordinator as -By is none
     if action == 'ask':
         return _ask(d, a)
