@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-475 helpers · L478-706 check · L709-786 verbs · L789-900 handoffs"""
+Sections: L18-501 helpers · L504-732 check · L735-812 verbs · L815-926 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -118,6 +118,28 @@ def _set(path, **kv):
         x.update(kv)
         return x
     return util.update_entry(path, ch)
+
+
+def bind(tok, tx):
+    """Store that session tok is the last board join of transcript tx (ctx_hook.row_of). After the row: a cut between them leaves the agent not replaced."""
+    from bossy import ctx_hook
+    f = ctx_hook.pointer(tx, board_dir())
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    jsonio.write_state(f, {'session': tok})
+
+
+def _bind_late(e, tx):
+    """A beat's row whose join did not store its transcript: the call (tx) and the join's own output in it both name it."""
+    from bossy import ctx_hook
+    from bossy.lib import supervise_report
+    s, at = e.get('session'), e.get('transcript')
+    if not s or at and ctx_hook.stem(at) != ctx_hook.stem(tx) or (jsonio.read_json(ctx_hook.pointer(tx, board_dir())) or {}).get('session') == s:
+        return at
+    if (ctx_hook.row_of(tx, board_dir()) or e).get('session') != s or s not in supervise_report.transcript_sessions(tx):
+        return at
+    _set(osp.join(board_dir(), f'{s}.json'), transcript=tx)
+    bind(s, tx)
+    return tx
 
 
 def _tx_moved(e, every=None):
@@ -315,15 +337,18 @@ def _join_locked(a, d, stale):
             notes.append(f"TAKEOVER: replaced session {o.get('session')} ({why}; joined {_hm(o.get('joined'))}, last beat {_hm(o.get('beat'))})")
         except Exception as e:
             notes.append(f"could not take over session {o.get('session')}: {e}")
+    tx = units.caller_tx()
     me = dict(agent=agent, type=typ or os.environ.get('CLAUDE_AGENT_TYPE', ''), session=tok, run=run, subject=a['subject'], area=area,
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
               joined=joined, beat=paths.kit_stamp('stored', now), pid=os.getpid(), pidStart=proc.pid_start(os.getpid()), **(proc.holder() or {}),
-              callerSession=os.environ.get('CLAUDE_CODE_SESSION_ID', ''), **({'unit': ukey} if ukey else {}))   # the session that spawned it: the dashboard's session group with no transcript
+              callerSession=os.environ.get('CLAUDE_CODE_SESSION_ID', ''), **({'unit': ukey} if ukey else {}), **({'transcript': tx} if tx else {}))   # the session that spawned it: the dashboard's session group with no transcript
     bg = bud.budget(tool=a['tool'], model=a['model'], role=me['type']) or {}
     me.update(tool=bg.get('tool'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'), spend=None)
     mf = osp.join(d, f'{tok}.json')
     with locks.locked(mf):
         jsonio.write_state(mf, me)
+    if tx:
+        bind(tok, tx)
     lin, heir = run_lineage, area_heir
     hos = [h for h in (handoffs(1e6, tok) or [])
            if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me) or worktree_heir(h, me)]
@@ -427,7 +452,8 @@ def _beat(a, d, stale):
     work.note(me)   # it lives: its claim follows a new session process
     from _kit import adapters, os_, status
     rt = adapters.invoke('transcript', status.transcript_kind(me['tool']), 'root') if me.get('tool') else None
-    tf = me.get('transcript')
+    from bossy.lib import units
+    tf = _bind_late(me, tx) if (tx := units.caller_tx()) else me.get('transcript')
     if not tf and rt and not (me.get('txTry') and util.minutes_since(me['txTry']) < util.fparam('supervise.transcriptRetryMinutes', None)):
         _set(f, txTry=paths.kit_stamp())
         tf = supervise_report.find_transcript(f'(pass -Session {s} to beat', rt.get('filter'), rt.get('dir'))

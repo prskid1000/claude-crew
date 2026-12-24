@@ -188,7 +188,7 @@
   },
   "runtime": {
    "work": "work/", "cache": "cache/", "logs": "logs/", "waves": "work/waves/", "qa-runs": "work/qa-runs/",
-   "board": "work/board/", "live-sessions": "work/live-sessions/", "briefs": "work/briefs/", "phones": "work/phones/", "wt-slots": "work/wt-slots/", "qa-seats": "work/qa-seats/",
+   "board": "work/board/", "board-transcripts": "work/board/by-transcript/", "live-sessions": "work/live-sessions/", "briefs": "work/briefs/", "phones": "work/phones/", "wt-slots": "work/wt-slots/", "qa-seats": "work/qa-seats/",
    "launches": "work/launches/", "decisions": "work/decisions/", "disputes": "work/disputes/", "wake": "work/wake/",
    "deploys": "work/deploys/", "audits": "work/audits/", "docs": "work/docs/", "evidence": "work/evidence/",
    "shots": "work/shots/", "chrome-profiles": "cache/chrome-profiles/", "sessions": "cache/sessions/",
@@ -220,7 +220,7 @@
     ["//[^/\\s:@]*:(?!\\d+/)[^\\s@\"']{1,500}@(?:[^\\s@\"'/]{1,200}@)*", "//[redacted]@", "@"], ["://[^/\\s:@]+:[^/\\s@]+@", "://[redacted]@", "@"],
     ["(?<![\\w.+-])(?:[\\w.+-]+@[\\w-]+(\\.[\\w-]+)*\\.[A-Za-z]{2,}\\b)+", "[email]", "@"]] },
   "keep": { "_readme": "cleanup: hours an entry of the path stays after its last write ([hours, newest N kept]); unnamed entries: 72 h in the runtime root, 168 h in work/, 720 h in cache/ and logs/ (.state: never).",
-   "sessions": 8, "tokens": 8, "android-tmp": 72, "shots": 72, "launches": 72, "agents": 168, "node-spec": 168, "apks": [72, 3], "evidence": 168, "waves": 168, "board": 168,
+   "sessions": 8, "tokens": 8, "android-tmp": 72, "shots": 72, "launches": 72, "agents": 168, "node-spec": 168, "apks": [72, 3], "evidence": 168, "waves": 168, "board": 168, "board-transcripts": 168,
    "qa-seats": 168, "decisions": 336, "briefs": 720, "docs": 720, "tsbuild": 720, "check-logs": 72, "audit": 720, "retros": 2160, "kitty-audits": 2160, "media": 168, "background": 72, "tmp": 24, "wake": 24 }
  },
  "api": { "tokenFields": null,"defaultUser": null},

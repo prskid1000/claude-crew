@@ -488,6 +488,71 @@ def test_own_transcript_is_the_callers_not_another_joiners(desk, monkeypatch, tm
     assert OWN('-Type kitty', 'r1').endswith('agent-a.jsonl') and OWN('-Type kitty', 'r2') == ''
 
 
+@pytest.mark.real
+def test_a_replaced_agent_is_refused_and_one_that_joined_again_is_not(desk, capsys, monkeypatch, tmp_path):
+    from bossy.lib import supervise_report as sr
+    from crafty.lib import wt
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 's1')
+    d, kw = board.board_dir(), dict(type_='kitty', agent='kitty-x', run='kitty-x')
+    line = lambda tok: f'SESSION {tok}   (pass -Session {tok} to beat\n'
+
+    def on(name, text=''):   # the calls after it come from this agent, as the guard says it; '': the guard said nothing
+        tx = tmp_path / f'agent-{name}.jsonl'
+        if name:
+            with open(tx, 'a', encoding='utf-8') as fh:
+                fh.write(text)
+        monkeypatch.setenv('KIT_TRANSCRIPT', str(tx) if name else '')
+        return str(tx)
+
+    def heir(of):
+        desk.crash()
+        return join(capsys, unit=key_of(units.prompt(work.row(of)['unit'].split('#')[0])), agent='kitty-y')[2]
+    me = lambda tx: (ctx_hook.row_of(tx, d) or {}).get('session')
+    repo(desk.wt)
+    a = on('a')
+    tok = join(capsys, **kw)[2]
+    assert me(a) == tok == sr.find_caller_session('board beat') and units.replaced() == units.replaced(tok) == ('', '')   # known from its join on: no beat, no text
+    b = on('b')
+    tok2 = heir(tok)
+    assert me(b) == tok2 == sr.find_caller_session('board beat') and units.replaced() == ('', '')
+    on('a', line(tok) + line(tok2))   # it read its successor's join; its own call began hours ago
+    os.utime(a, (1, 1))
+    assert me(a) is None and tok2 in ctx_hook.replaced_line() and all(tok2 in units.replaced(s)[0] for s in ('', tok, tok2)) and sr.find_caller_session('board beat') is None
+    (tmp_path / 'wt' / 'a.py').write_text('three\n', encoding='utf-8')
+    for ses in ('', tok):
+        with pytest.raises(SystemExit):
+            wt.wt('commit', dir=desk.wt, message='fix: x', session=ses)
+        assert 'nothing was staged' in capsys.readouterr().err and not subprocess.run(['git', '-C', desk.wt, 'diff', '--cached', '--name-only'], capture_output=True).stdout
+    q = on('q', line(tok) + line(tok2))   # a reviewer or the main session only quotes the lines
+    assert me(q) is None and not ctx_hook.replaced_line() and units.replaced() == units.replaced(tok) == ('', '')
+    on('')
+    assert tok2 in units.replaced(tok)[0] and units.replaced(tok2) == ('', '') and units.replaced()[0] == '' and '-Session' in units.replaced()[1]   # not known who calls: it goes on, with a notice
+    on('a')
+    tok3 = join(capsys, **kw)[2]   # replaced, then a join of its own
+    assert me(a) == tok3 != tok2 and not ctx_hook.replaced_line() and units.replaced() == units.replaced(tok) == ('', '') and me(b) == tok2
+    on('a', line(tok3) + 'x' * 600_000)
+    desk.crash()
+    tok4 = join(capsys, resume=True, **kw)[2]   # far down its transcript
+    f = ctx_hook.pointer(a, d)
+    for cut in (lambda: None, lambda: jsonio.write_state(f, {'session': tok3}), lambda: os.remove(f)):   # as stored; cut between row and pointer; joined before pointers
+        cut()
+        assert work.row(tok3)['takenOverBy'] == tok4 and me(a) == tok4 and not ctx_hook.replaced_line() and units.replaced() == ('', '')
+    c = on('c')
+    tok5 = heir(tok4)
+    on('')
+    tok6 = join(capsys, **kw)[2]   # a join the guard did not see
+    jsonio.write_state(f, {'session': tok4})
+    on('a', line(tok6))
+    assert me(c) == tok5 and me(a) == tok6 and not ctx_hook.GONE   # the text has a newer live row of its own: not replaced
+    monkeypatch.setattr(sr, 'transcript_sessions', lambda t: {tok6} if t == a else set())
+    on('q')
+    board.board('beat', session=tok6)   # a beat for another agent takes nothing
+    assert not work.row(tok6).get('transcript') and not osp.exists(ctx_hook.pointer(q, d))
+    on('a')
+    board.board('beat', session=tok6)
+    assert work.row(tok6)['transcript'] == a and jsonio.read_json(f)['session'] == tok6
+
+
 def test_other_types_and_rows_without_a_unit_work_as_before(desk, capsys, monkeypatch):
     _, _, tok = join(capsys, type_='devy', run='run-1', agent='devy-a')
     assert 'unit' not in work.row(tok) and work.note(work.row(tok), 'x') == '' and not work.open_units()
