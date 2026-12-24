@@ -406,7 +406,7 @@ def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
     lines = go()
     assert [to for to, _ in sent] == ['a1', 'coordinator', 'revy-9', 'coordinator', 'coordinator']   # an owner in doubt: the coordinator alone
     assert 'python.exe pid 31 holds 49.0 GB (compare.py)' in lines[0] and 'also over it: pid 21' in lines[0] and '-End 31' in lines[0]
-    assert '(loop.py)' in lines[1] and not re.search(r'pid (24|40)', ' '.join(lines))   # a build's java, the owner's program
+    assert '(loop.py)' in lines[1] and 'Owner not proven' in lines[1] and 'Owner not proven' in lines[2] and not re.search(r'pid (24|40)', ' '.join(lines))   # a build's java, the owner's program
     assert go() == [] and len(sent) == 5
 
 
@@ -429,18 +429,15 @@ def test_an_agent_ends_only_its_own_process(kit_env, monkeypatch):
 
 
 CASES = [   # what runs, when A's call came (s before now) and what it was, B's call, does A's shells -End 500 end it
-    ('own orphan', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'cd D:/w && nohup python D:/w/loop.py --all &'), None, True),
+    ('own orphan: no tree, no proof', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'cd D:/w && nohup python D:/w/loop.py --all &'), None, False),
     ('own shell', [(12, 1, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all'), None, True),
     ('own, in the guard wrapper', [(12, 1, 'bash.exe', 'bash -c eval \'{ python D:/w/loop.py --all\n} | tee "D:/k/inline-1.txt" | awk "NR < 200 { print } END { a very long tail of the wrapper }"\'', 300),
                                    (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all'), None, True),
     ('only read the file', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'wc -l /d/owner/train_model.py'), None, False),
     ('only wrote the command', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'echo "python D:/owner/train_model.py"'), None, False),
-    ('written in a heredoc', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'cat > run.sh <<EOF\npython D:/owner/train_model.py\nEOF'), None, False),
-    ('written in a heredoc with no end', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'cat > run.sh <<\\E-F\npython D:/owner/train_model.py\nE-F'), None, False),
     ('written after a separator', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'echo "it\'s next; python D:/owner/train_model.py"'), None, False),
-    ('written in a comment', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'ls # then; python D:/owner/train_model.py'), None, False),
-    ('ran it with more arguments', [(500, 900, 'python.exe', 'python D:/w/loop.py', 300)], (301, 'python D:/w/loop.py --all'), None, False),
-    ('own orphan, its output in a file', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all > x.log 2>&1 &'), None, True),
+    ("another's shell, a caller whose own shell is gone", [(12, 2, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300),
+      (0, 901, 'python.exe', 'python D:/k/bossy.py shells -End 500', 0)], (301, 'python D:/w/loop.py --all'), None, False),
     ('own shell, unbuffered by the guard', [(12, 1, 'bash.exe', "bash -c eval 'cd D:/w && PYTHONUNBUFFERED=1 timeout 600 python loop_all.py --all'", 300), (500, 12, 'python.exe', 'python loop_all.py --all', 300)],
      (301, 'cd D:/w && timeout 600 python loop_all.py --all'), None, True),
     ("another CLI's shell, its call in no transcript", [(12, 2, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)],
@@ -490,6 +487,15 @@ def test_a_long_heredoc_with_a_brace_is_read_at_once():
     body = 'python - <<PY\nd = { 1: 2 }\n' + 'x = 1\n' * 24 + 'PY'
     t = time.perf_counter()
     assert shells._own_text(f"bash -c eval '{body}'") == body and time.perf_counter() - t < 1   # was: twice the time per line
+
+
+@pytest.mark.parametrize('why, code', [('', 0), ('not yours', 1)])
+def test_shells_end_reports_a_refusal(monkeypatch, capsys, why, code):
+    from bossy.lib import supervise_stats
+    monkeypatch.setattr(shells, 'end_own', lambda pid: why)
+    monkeypatch.setattr(sr, 'shell_sweep', lambda *a, **k: pytest.fail('swept'))
+    assert supervise_stats.shells(end=500) == code
+    assert ('REFUSED shells: not yours' in capsys.readouterr().out) == bool(why)
 
 
 def test_a_reused_pid_is_not_ended(monkeypatch):
