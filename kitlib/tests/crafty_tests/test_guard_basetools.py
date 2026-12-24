@@ -180,7 +180,7 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
               'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "grep -h '^d.*' a.py d/x.py", "find d -name '*.py' | head -5",
               'export CLAUDE_AGENT=kitty-1; cat a.py; ls', 'cd d && export CLAUDE_AGENT=x-2 && cat x.py', 'wc -l a.py b.py; cat a.py', "git grep -l 'a b' -- d; cat a.py", 'git grep -n x | head -5; ls', 'git grep -n x && ls', 'git worktree list; git branch --show-current; git merge-base a b; cat a.py',
               'git log --oneline HEAD~3..HEAD; cat a.py', 'git range-diff a b c | head -20; cat a.py', 'git log | sed -n 5,20p; cat a.py', 'cat a.py; date +%H:%M', 'grep -rnI ^def d; cat a.py', 'grep -n "text$" a.py', f'cd {kit}/d; F=x.py; cat $F', f'cat a.py; cd {kit}/d; cat x.py',
-              f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt status; cat a.py'):   # more forms that only read (owner 2026-12-24, dec-may-guard)
+              f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt status; cat a.py', 'grep -nE "[\'\\"]text|a\\"b" a.py; ls', f'python -X utf8 {kit}/kitlib/crafty/crafty.py diff -Repo . -Base origin/main -Head abc -Part 1; cat a.py'):   # more forms that only read (owner 2026-12-24, dec-may-guard)
         assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
     for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000'),
                    ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls'),
@@ -219,6 +219,8 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
     held = ["git log | sed -n '1w o'", "git log | sed -n '1e rm a.py'", 'git log | sed -i 1,2p a.py', 'git log | sed -n 1,2p e/.env', 'git log --oneline --output=o', 'git log --onelin --out=o', 'git range-diff --ext-diff a b c', 'git range-diff --output=o a b c',
             'date -s 10:00', 'date --set=+1', 'cat a.py; date + x', 'cat ~/x', 'cat a.py ~', 'cat "$HOME" a.py', 'grep "$F" a.py', 'grep "a$(rm b.py)" a.py', f'false && cd {kit}/d; cat x.py', 'cat a.py; cd d; cat x.py', f'cat a.py; cd {kit}/e; cat .env', f'cd {kit}/e; F=.env; cat $F', 'cd d; ls; F=x.py; cat $F',
+            *(f'python -X utf8 {kit}/kitlib/crafty/crafty.py diff -Repo . {x}; cat a.py' for x in ('-Head --output=o', '-Head=--output=o', '-Base --output=o -Head a')), f'python -X utf8 {kit}/kitlib/bossy/bossy.py diff; cat a.py',
+            'grep "a\\\\" e/.env "b" a.py', 'grep "a\\"b" e/.env', 'cat a.py "x\\"; rm b.py; echo \\""; rm b.py', 'cat x"a\\"b" a.py', 'grep "a\\"$(rm b.py)" a.py',
             f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt commit; cat a.py', f'python -X utf8 {kit}/kitlib/bossy/bossy.py land board; cat a.py']   # beside the forms added for dec-may-guard
     held += ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
             '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',
@@ -252,8 +254,8 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     ctx, reads = guard_client.context(), []
     real = ctx.secret_paths
     monkeypatch.setattr(ctx, 'secret_paths', lambda: reads.append(1) or real())
-    assert gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and 400 < len(named) <= 3100   # one count a call: 60 walks of 400 names stop at 3000
-    assert 0 < len(reads) <= 20   # the store's names are read per grep, not per file (3.5 s)
+    assert gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and 400 < len(named) <= 10100   # one count a call: 60 walks of 400 names stop at 10,000
+    assert len(reads) == 1   # the store's names are read once a call, not per grep or file (3.5 s)
     assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
     for c in ('python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st', 'make x; sleep 300', 'cat big.txt; make x'):

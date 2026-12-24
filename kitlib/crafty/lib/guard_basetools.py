@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-476 base tools · L479-804 small reads · L807-1271 check"""
+Sections: L17-55 edits · L58-476 base tools · L479-813 small reads · L816-1280 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -478,7 +478,7 @@ def agent_writes(agent_type):
 
 # ---- small reads: a call made only of the forms below runs, its long reads cut; anything else keeps every deny (owner 2026-12-23: 1,768 denied calls in 24 h)
 # an allow list, never a deny list: two reviews (revy-2383, revy-2387) walked 20 inputs past a list of what to refuse
-_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|(?<=[\w^])~|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^"\\$`\n]|\$(?="))*")+))''')
+_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|(?<=[\w^])~|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^\\$`\n]|\$(?="))*")+))''')
 _COUNT = re.compile(r'-(?:n ?)?(\d+)|--lines=(\d+)')
 _VAR = re.compile(r'''(?:^|(?<=[;\n]))[ \t]*([A-Z][A-Z0-9]?|WT|DIR|OUT|LOG|KIT|ROOT|REPO)=(["']?)([\w./:-]+)\2[ \t]*(?=;|\n|&&)''')
 _KIT_VERBS = {'kitbag.py': 'note|cost|lint|budget|flow|paths|prose|shape|sections|naming|parity|state', 'bossy.py': 'board|audit|usage|decide|learn',
@@ -530,10 +530,10 @@ def _tokens(raw):
         else:
             start, end = back[m.start()] if start is None else start, back[pos - 1] + 1
             w = m.group('w') or ''
-            if w[:1] in ('"', "'") and w[-1] == w[0] and w.count(w[0]) == 2:
-                cur.append((w[1:-1], True, ''))
+            if (q := re.fullmatch(r'''"((?:[^"\\]|\\.)*)"|'([^']*)\'''', w)):
+                cur.append((q[2] if q[1] is None else q[1].replace('\\"', '"'), True, ''))
             else:
-                _need(not ('"' in w and "'" in w))
+                _need(not ('"' in w and "'" in w) and '\\"' not in w)
                 cur.append((re.sub(r'''['"]''', '', w), False, (m.group('red') or '').replace(' ', '')))
     if cur or stages:
         _need(cur)
@@ -609,11 +609,19 @@ def _shallow(x):
     return sum(bool(re.search(r'[*?]', p)) for p in re.split(r'[\\/]', x)) <= 2
 
 
+def _stores(seen):
+    """The secret store's names, read once a call (seen: [names walked, these])."""
+    from crafty.guard_client import secret_paths
+    if len(seen) == 1:
+        seen.append(secret_paths())
+    return seen[1]
+
+
 def _paths_of(words, cwd, made, seen, dirs=False):
     """The existing files (dirs: folders too) the words name, globs of * and ? expanded; none private, by its name or its link's target."""
     import glob
-    from crafty.guard_client import private_name, secret_paths
-    out, stores = [], secret_paths()
+    from crafty.guard_client import private_name
+    out, stores = [], _stores(seen)
     _need(words)
     for x, quoted, _ in words:
         f = drive_path(x)
@@ -624,7 +632,7 @@ def _paths_of(words, cwd, made, seen, dirs=False):
         else:
             hits = [f]
         seen[0] += len(hits)
-        _need(hits and seen[0] <= 3000)   # a call opens or walks 3000 names at most (the hook's 30 s)
+        _need(hits and seen[0] <= 10000)   # a call opens or walks 10,000 names at most (5,000: 0.05 s; kitlib with its node_modules: 5,100)
         for h in hits:
             _need(not private_name(h, stores) and not private_name(os.path.realpath(h), stores) and (h in made or os.path.isfile(h) or dirs and os.path.isdir(h)))
         out += hits
@@ -669,21 +677,21 @@ def _view_size(leaf, args, cwd, made, seen):
 
 def _grep_size(args, cwd, made, seen):
     """Bytes of the files a grep opens (0: it prints a line a file at most); a folder: every file under it is walked, none private."""
-    from crafty.guard_client import private_name, secret_paths
+    from crafty.guard_client import private_name
     import fnmatch
     inc = [x[10:] for x, _, _ in args if x.startswith('--include=')]
     _need(all(re.fullmatch(r'[\w.*?-]+', g) for g in inc))
     opts, rest = _opts([a for a in args if not a[0].startswith('--include=')], _GREP + r'|-[nioEFwcHhlsvI]*r[nioEFwcHhlsvI]*', 'ABCm')
     deep = any(re.fullmatch(r'-[a-zA-Z]*r[a-zA-Z]*', x) for x in opts)
     _need(rest and not _globs(rest[0]) and (len(rest) > 1 or deep))   # an expanded pattern names files
-    files, stores = [], secret_paths()
+    files, stores = [], _stores(seen)
     for f in _paths_of(rest[1:] or [('.', False, '')], cwd, made, seen, dirs=deep):
         if not os.path.isdir(f):
             files.append(f)
             continue
         for d, subs, names in os.walk(f):
             seen[0] += len(names) + len(subs)
-            _need(seen[0] <= 3000)
+            _need(seen[0] <= 10000)
             names = [n for n in names if not inc or any(fnmatch.fnmatch(n, g) for g in inc)]
             _need(not any(private_name(os.path.join(d, n), stores) or os.path.islink(os.path.join(d, n)) and private_name(os.path.realpath(os.path.join(d, n)), stores) for n in names))
             files += [os.path.join(d, n) for n in names]
@@ -730,7 +738,8 @@ def _kit_call(words, cwd, made):
     f = drive_path(vals[i])
     f = os.path.abspath(f if is_rooted(f) else os.path.join(cwd, f)).replace('\\', '/')
     verbs = _KIT_VERBS.get(f.rsplit('/', 1)[-1])
-    _need(verbs and re.search(r'/kitlib/(bossy|crafty)/\w+\.py$', f) and os.path.isfile(f) and (re.fullmatch(verbs, vals[i + 1]) or vals[i + 1:i + 3] in (['wt', 'status'], ['land', 'status'])))
+    _need(verbs and re.search(r'/kitlib/(bossy|crafty)/\w+\.py$', f) and os.path.isfile(f) and (re.fullmatch(verbs, vals[i + 1]) or vals[i + 1:i + 3] in (['wt', 'status'], ['land', 'status']) or f.endswith('/crafty.py') and vals[i + 1] == 'diff'
+                    and all(re.fullmatch(r'-(?:Repo|Head|Base|Path|Part)|[^-].*', x) for x in vals[i + 2:])))   # -Head --output=x: git would write x
     _need(not re.search(r'(?i)kit_tests|deploy|--fix|--write|-Cmd\b|--delete|\bprune\b', ' '.join(vals[i + 2:])))
     for k, (x, _, red) in enumerate(words):
         if red == '>':
