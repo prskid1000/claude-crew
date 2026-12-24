@@ -3,7 +3,7 @@ Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
 Sections: L15-45 check builds · L48-130 check stamps · L133-210 main skip · L213-295 java incremental · L298-313 ci runs ·
-  L316-362 run digest
+  L316-364 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -319,6 +319,8 @@ FAIL_CMP = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|can
 FAIL_TEST = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|^\s*(FAIL|FAILED|not ok)\b|^\s*●|AssertionError|\bexpected\b.*\b(but|to (be|equal))\b|(?-i:^E\s))'
 FAIL_ANY = r'(?i)\b(error|errors|fail(ed|ure|ures|ing)?|exception|assert\w*|traceback|panic|fatal|expected|not ok)\b|^\s*[✗×✖]|(?-i:^E\s)'
 
+FAIL_END = FAIL_ANY + r'|^\s*[\w.]*(Error|Exception)\b|\bKilled\b|\bnot met\b|\bcore dumped\b'   # in the last 10 lines: the cause can stand after the first error
+
 
 def cut_line(x):
     """A line for the screen: its first 200 characters."""
@@ -327,7 +329,7 @@ def cut_line(x):
 
 
 def run_digest(path, code):
-    """digest lines: a short log whole; else (failed) the failing tests / errors, the first error and the 8 lines after it, the runner's count, the path; the last 10 only when no line names an error."""
+    """digest lines: a short log whole; else (failed) the failing tests / errors, the first error and the 8 lines after it, the failure lines of the last 10, the path; the last 10 only when no line names an error."""
     ls = (read_text(path) or '').splitlines()
     cap = int(params.num('check.printLines'))
     if len(ls) <= min(cap, int(params.num('check.wholeLines'))):
@@ -343,7 +345,7 @@ def run_digest(path, code):
     if first < 0:
         out += [cut_line(l) for l in ls[-tail:]]
     else:
-        out += [cut_line(l) for l in ls[max(first + 1, len(ls) - tail):] if re.search(r'\b[1-9]\d* failed\b', l) and f'  {cut_line(l)}' not in out]   # the runner's count
+        out += [cut_line(l) for l in ls[-tail:] if re.search(FAIL_END, l) and not re.search(DIGEST_NOISE, l) and f'  {cut_line(l)}' not in out]
     fl = f'the first error at line {first + 1}' if first >= 0 else f'the last {tail} shown'
     out.append(f'[gate] {len(ls)} lines, {fl}; the full log: {path} (read a range: never the whole file)')
     return out

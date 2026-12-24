@@ -1131,8 +1131,8 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
     caught = re.search(r'\bexcept\b', code)
     if caught:   # only an open before the first try is sure to raise (faults 2026-12-24: for l in open(<guess>): try: json.loads(l))
         code = code[:re.search(r'\btry\s*:|\bexcept\b', code).start()]
-        if re.search(r'\bdef\b|\blambda\b', code):
-            return None   # its call may be in the try
+        if not _alone(raw, at0) or re.search(r'\b(def|lambda|if|suppress|subprocess|system)\b', code):
+            return None   # an earlier step or the code may make the file, or the open may not run or be caught
     src_n = _PY_PRINT_GLOB.sub('', src)   # a printed glob guards no open and names no file twice (faults 2026-12-22)
     raw_n = raw.replace(src, src_n) if src in raw else raw
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
