@@ -3,12 +3,13 @@ its function (the coverage map, kitbag.py tests coverage), then the test files t
 and one temp folder removed at the end. No file on disk changes; no receipt.
 Usage: python -X utf8 <worktree>/kitlib/tests/kit_tests.py --mutants <spec.json> [--area a[,b]] (only tests of these areas; needed when the mutants reach over kitTests.maxAreas)
 Inputs: spec = [{"name", "file": "kitlib/...py", "old": <text found once>, "new"}]; more tests for one: "tests": ["kitlib/tests/...py::test_x"].
-Outputs: a line per mutant: KILLED by <test> | SURVIVED <n> passed | NOT LOADED (only a child process runs that code, it runs unchanged there).
+Outputs: a line per mutant: KILLED by <test, or the time limit> | SURVIVED <n> passed | NOT LOADED (only a child process runs that code, it runs unchanged there).
 Exit codes: 0 all killed · 1 one survived, not loaded, or a killing test fails without a mutant too · 2 a bad spec, too many areas.
 Sections: L14-41 plugin · L44-135 run"""
 import json, os, re, sys
 import os.path as osp
 
+LIMIT = 600   # s per mutant: one may loop for ever
 ENV = 'KIT_MUTANT'   # a mutant as JSON: this module is then pytest's plugin (-p mutants)
 # ---- plugin: compiles one kit file with the change in memory, runs the covering tests first
 
@@ -114,7 +115,7 @@ def run(path, out, agent='', areas=()):
     tree, slots, bad = kt.work_tree()[0], kt.Slots('', wide=False), 0
     slots.take(out, lambda s: None, agent)
     rt = kt.run_temp()
-    mark, limit = osp.join(rt, 'loaded'), 600   # a mutant may loop for ever
+    mark = osp.join(rt, 'loaded')
 
     def one(m, tests):
         """(exit code, its FAILED / ERROR lines and total, loaded); None: stopped at the time limit."""
@@ -123,9 +124,9 @@ def run(path, out, agent='', areas=()):
         args = kt.pytest_args([], tests, [], False, False, osp.join(rt, 'junit.xml'), first_fail=True, basetemp=osp.join(rt, 'tmp'))
         env = {**kt.pytest_env(rt, slots, tree), ENV: json.dumps({'first': [], **m, 'mark': mark})}
         try:
-            r = kt.run_pytest([*args, '-p', 'mutants'], lambda s: None, beat=5, limit=limit, cwd=kt.KIT, env=env)
+            r = kt.run_pytest([*args, '-p', 'mutants'], lambda s: None, beat=5, limit=LIMIT, cwd=kt.KIT, env=env)
         except TimeoutError:
-            return None, [f'the {limit} s limit'], osp.exists(mark)
+            return None, [f'the {LIMIT} s limit'], osp.exists(mark)
         lines = (r.stdout + r.stderr).splitlines()
         told = [x[:400] for x in lines if re.match(r'(FAILED|ERROR) ', x) or re.search(r'\d+ (passed|failed|error)', x)]
         return r.returncode, told or lines[-6:] or ['no output'], osp.exists(mark)
@@ -133,10 +134,11 @@ def run(path, out, agent='', areas=()):
     try:
         for m in spec:
             rc, told, loaded = one(m, m['run'])
-            test = re.sub('^(FAILED|ERROR) ', '', told[0]).split(' - ')[0].replace('\\', '/')
-            killers |= {test} if loaded and rc == 1 else set()
-            bad += not (loaded and rc in (1, None))
-            out(f"{m['name']}: " + ('NOT LOADED (a child process runs it, unchanged)' if rc == 0 and not loaded else f'KILLED by {test}' if loaded and rc in (1, None)
+            hit = re.match(r'(?:FAILED|ERROR) (.+?)(?: - |$)', told[0])
+            test, dead = hit[1].replace('\\', '/') if hit else '', loaded and rc != 0
+            killers |= ({test} if test else set(m['run'])) if dead else set()   # no test named (time limit, a crash at import): all must pass without it
+            bad += not dead
+            out(f"{m['name']}: " + ('NOT LOADED (a child process runs it, unchanged)' if rc == 0 and not loaded else f'KILLED by {test or told[-1]}' if dead
                                     else f'SURVIVED {told[-1]}' if rc == 0 else f'pytest exit {rc}: {" | ".join(told)}'))
         rc, told, _ = one({}, sorted(killers)) if killers else (0, [], False)
         if rc != 0:

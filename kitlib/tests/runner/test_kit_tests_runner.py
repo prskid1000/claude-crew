@@ -105,6 +105,8 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
         os.makedirs(tmp_path / 'rt', exist_ok=True)
         if m.get('name') not in (None, 'child'):
             Path(m['mark']).touch()
+        if m.get('name') == 'loops':
+            raise TimeoutError
         dead = m.get('name') == 'dead' or (not m.get('name') and broken)
         return types.SimpleNamespace(returncode=int(bool(dead)), stdout=f'FAILED {T}test_f[x] - assert\n1 failed' if dead else '1 passed in 1s', stderr='')
     monkeypatch.setattr(kit_tests, 'run_pytest', pytest_run)
@@ -116,7 +118,9 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     assert [x.split(' (')[0] for x in said] == [f'dead: KILLED by {T}test_f[x]', 'alive: SURVIVED 1 passed in 1s', 'child: NOT LOADED', '1 of 3 killed']
     assert not (tmp_path / 'rt').exists()
     assert go([row('dead')]) == 0
+    assert go([row('loops')]) == 0 and 's limit' in said[0] and ran[-1] == (None, [T + 'test_f', T + 'test_new'])   # no test named: all must pass without it
     broken.append(1)
+    assert go([row('loops')]) == 1
     assert go([row('dead')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
     assert go([row('alive', 'return 2')], ['a']) == 1 and ran[-1] == ('alive', [T + 'test_new'])   # g's own test is in area b
     n = len(ran)
