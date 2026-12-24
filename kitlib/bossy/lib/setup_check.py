@@ -977,7 +977,7 @@ def backup_files(full=False):
     r = proc.git(kit, 'ls-files', '--others', '--ignored', '--exclude-standard', timeout=60)
     for f in (r.out.splitlines() if r.code == 0 else []):
         f = f.replace('\\', '/')
-        if re.search(r'^(\.runtime|\.state|node_modules)/|/node_modules/|__pycache__|\.lock$|\.bak', f, re.I):
+        if not osp.isfile(osp.join(kit, f)) or re.search(r'^(\.runtime|\.state|node_modules)/|/node_modules/|__pycache__|\.lock$|\.bak', f, re.I):
             continue
         if re.search(r'\.local\.|^settings\.local|swarm(\.config)?\.json$', f, re.I) or any(f == n or f.startswith(n + '/') for n in clean):
             files.append(f)

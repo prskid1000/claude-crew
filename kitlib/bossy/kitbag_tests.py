@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-848 policy ·
-  L850-895 lint TEST-REAL (owner 2026-12-04) · L897-915 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L917-1047 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-849 policy ·
+  L851-896 lint TEST-REAL (owner 2026-12-04) · L898-916 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L918-1048 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -715,7 +715,8 @@ def build_map(raw, project='kit', tree='', kit=None, known=None):
                 names[i], area[i] = (old.get('names') or {}).get(i, ''), (old.get('area') or {}).get(i, '')
     known = known if known is not None else known_units(kit)
     late = _late(old) - ran if isinstance(old, dict) else set()
-    out = {'v': MAP_V, 'late': sorted(late & set(area.values())), 'at': kit_stamp(), 'tree': tree[:12], 'project': project, 'units': sorted(units, key=units.get),
+    out = {'v': MAP_V, 'late': sorted(late & set(area.values())), 'at': kit_stamp(), 'project': project, 'units': sorted(units, key=units.get),
+           'tree': str(old.get('tree') or '') if set(area.values()) - ran else tree[:12],   # rows kept from an older run: their tree (reach_areas: which test files changed since)
            'known': len(known | set(units)), 'tests': {i: sorted(v) for i, v in tests.items()}, 'names': names, 'area': area}
     if project == 'kit':   # the counts the dashboard shows (proposals need the flow graph: once here, not per sweep)
         pr = proposals(kit, out, known=known)

@@ -137,7 +137,7 @@ def test_size_plan_phone_gb_reads_the_merged_key():
 
 def test_backup_files_leave_out_a_file_named_nul(tmp_path, monkeypatch):
     """Windows reads its full path as the null device: relpath raised, no backup at all."""
-    import os
+    import os, types
     from _kit import config
     from bossy.lib import setup_check
     (tmp_path / 'skills' / 'own').mkdir(parents=True)
@@ -147,6 +147,7 @@ def test_backup_files_leave_out_a_file_named_nul(tmp_path, monkeypatch):
     (tmp_path / 'cfg.json').write_text(json.dumps({'localOnly': ['skills/own']}), encoding='utf-8')
     monkeypatch.setattr(setup_check, '_root', lambda: str(tmp_path))
     monkeypatch.setattr(config.conf(), 'config_file', str(tmp_path / 'cfg.json'))
+    monkeypatch.setattr(setup_check.proc, 'git', lambda *a, **k: types.SimpleNamespace(code=0, out='skills/own/nul\nskills/own/a.json\n'))   # ls-files lists it too
     walk = os.walk   # as os.walk lists such a file; a real one would outlive pytest's cleanup
     monkeypatch.setattr(setup_check.os, 'walk', lambda d: ((p, ds, [*fs, 'nul']) for p, ds, fs in walk(d)))
     assert setup_check.backup_files() == ['skills/own/a.json', '.state/b.json']
