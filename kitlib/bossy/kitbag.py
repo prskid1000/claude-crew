@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-940 load · L942-1137 lint ·
   L1139-1618 lint areas · L1620-1648 report · L1650-1943 lint command · L1945-2075 audit · L2077-2111 registry ·
   L2113-2168 runOn · L2170-2256 tools · L2258-2672 registries · L2674-2975 arch lint · L2977-2982 words · L2986-3067 budget ·
-  L3070-3203 plugins · L3205-3442 state lint · L3444-3520 main"""
+  L3070-3203 plugins · L3205-3443 state lint · L3445-3521 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3286,7 +3286,7 @@ def todo_save(f, lines):
     jsonio.write_atomic(f, text)
 
 def todo_cmd(a):
-    """state todo add <file> <code> "<desc>" <ref> | done <file> <code> [<ref>] | show <file> <code> ... (whole rows, done ones too) |
+    """state todo add <file> <code> "<desc>" [<ref>] | done <file> <code> [<ref>] | show <file> <code> ... (whole rows, done ones too) |
     list <file> (open rows, cut) | lint <file>: a kitty to-do list; a bare name: <runtime>/work/agents/kitty/."""
     if len(a) < 2 or a[0] not in ('add', 'done', 'show', 'list', 'lint') or (a[0] == 'show' and len(a) < 3):
         print(todo_cmd.__doc__, file=sys.stderr)
@@ -3323,12 +3323,13 @@ def todo_write(verb, f, a):
     """todo add / done on list f (its lock held)."""
     lines, arc = todo_lines(f) or ['# Kit to-do', '', ''], osp.splitext(f)[0] + '.done.md'
     code = a[2] if len(a) > 2 else ''
+    a = [*a, time.strftime('%Y-%m-%d')] if verb == 'add' and len(a) == 4 else a   # no ref: the day it was added
     at, old = todo_row(lines, code), todo_row(todo_lines(arc), code)
     if verb == 'add':
         why = ('missing ' + ', '.join(['code', 'desc', 'ref'][len(a) - 2:]) if len(a) < 5 else 'desc holds a ·' if '·' in a[3]
                else f'code {code} is already in {f if at is not None else arc}' if at is not None or old is not None else '')
         if why:   # name the slip and show a filled line: agents guessed the shape 3x
-            raise SystemExit(f'state todo add: {why}; usage: state todo add <file> <code> "<desc, no ·>" <ref> (task, commit, file:line)\n'
+            raise SystemExit(f'state todo add: {why}; usage: state todo add <file> <code> "<desc, no ·>" [<ref>] (task, commit, file:line; none: today)\n'
                              '  e.g. kitbag.py state todo add todo.md L1 "lint skips unmerged entries" kitbag.py:812')
         lines.insert(len(lines) - (1 if lines[-1] == '' else 0), f'- [ ] {code} · {a[3]} · {a[4]}')
     elif at is None:

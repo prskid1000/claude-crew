@@ -172,6 +172,7 @@ def test_state_todo_show_list_and_archive(tmp_path, mods, capsys, monkeypatch):
         kt.todo_cmd(['done', f, 'b'])
     monkeypatch.undo()
     assert (tmp_path / 'big.md').read_bytes() + arc.read_bytes() == before
+    assert kt.todo_cmd(['add', f, 'e', 'no ref']) == 0 and kt.todo_cmd(['lint', f]) == 0   # no ref: today's date, a well-formed row
 
 
 def test_recover_worktree_push_state_and_slow_status(kit_env, tmp_path, mods, monkeypatch):
@@ -373,6 +374,14 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     assert any(ln.startswith('tools:') and 'NotebookEdit' in ln for ln in staged.splitlines())
     assert 'agents/revy.md' not in git(kc, 'diff', '--cached', '--name-only').stdout.split()
     assert 'person edit' in Path(kc, 'agents', 'revy.md').read_text(encoding='utf-8')
+    git(kc, 'commit', '-q', '--no-verify', '-m', 'x')
+    devy, probs[:] = Path(kc, 'agents', 'devy.md'), []
+    now = devy.read_text(encoding='utf-8')
+    devy.write_text(re.sub(r'(?m)^tools:.*$', 'tools: Read', now), encoding='utf-8')   # as a rebase over a manifest change leaves it
+    Path(kc, 'SETUP.md').write_text('# x\n', encoding='utf-8')
+    git(kc, 'add', '--', 'SETUP.md')   # neither an agent nor the manifest
+    kit_admin.precommit()
+    assert devy.read_text(encoding='utf-8') == now
 
 
 @pytest.mark.real

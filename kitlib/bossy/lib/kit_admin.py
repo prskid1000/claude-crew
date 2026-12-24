@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-669 impact gate ·
-  L672-756 prepush · L759-796 land · L799-917 weekly tests · L920-947 state lint · L950-1008 precommit · L1011-1217 health verb ·
-  L1220-1239 moved"""
+  L672-756 prepush · L759-796 land · L799-917 weekly tests · L920-947 state lint · L950-1007 precommit · L1010-1216 health verb ·
+  L1219-1238 moved"""
 import ast, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
@@ -972,12 +972,11 @@ def precommit():
         if r.code:
             print(f"pre-commit: BLOCKED - py_compile {f}: {' '.join(f'{r.out}{r.err}'.splitlines()[:4])}")
             return 1
-    if _git('diff', '--cached', '--name-only', '--', 'agents/*', 'kitlib/crafty/kit.example.json')[1]:
-        dirty = _git('diff', '--name-only', '--', 'agents/*')[1]   # a person's unstaged agent edit is never staged for them
-        _kitbag('tools', '--write')
-        for f in [f for f in _git('diff', '--name-only', '--', 'agents/*')[1] if f not in dirty]:
-            _git('add', '--', f)
-            print(f'pre-commit: {f} regenerated from the manifest and staged')
+    dirty = _git('diff', '--name-only', '--', 'agents/*')[1]   # a person's unstaged agent edit is never staged for them
+    _kitbag('tools', '--write')   # every commit: a rebase over a manifest change leaves stale tools lines git does not show (the kittools filter)
+    for f in [f for f in _git('diff', '--name-only', '--', 'agents/*')[1] if f not in dirty]:
+        _git('add', '--', f)
+        print(f'pre-commit: {f} regenerated from the manifest and staged')
     stb = {}
     for ln in _git('-c', 'core.quotepath=off', 'diff', '--cached', '--raw', '--no-renames', '--no-abbrev')[1]:
         m = re.match(r'^:\S+ \S+ \S+ (\w+) \w+\t(.+)$', ln)
