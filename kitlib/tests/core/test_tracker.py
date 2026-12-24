@@ -67,6 +67,19 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
         mp.setattr(T, 'get_task', lambda i, fresh=False: {'id': 'P', 'name': 'p', 'status': 'to do', 'subtasks': [{'id': 'a', 'status': 'in test'}]})
         ts.complete_status_write('P', 'inProgress', 'ok', par, 'QA found a defect')
         assert ts.sync_tracker_parent(parent_id='P') is None
+    with monkeypatch.context() as mp:   # a parent with a hold on its own record (done too) stays out of in test until the release
+        from _kit import jsonio
+        kid = {'id': 'a', 'name': 'a', 'status': 'promoted', 'parent': 'HP'}
+        hpar, wrote = {'id': 'HP', 'name': 'p', 'status': 'promoted', 'subtasks': [{'id': 'a', 'status': 'in test'}]}, []
+        mp.setattr(T, 'get_task', lambda i, fresh=False: hpar if i == 'HP' else kid)
+        mp.setattr(T, '_set_status_raw', lambda i, s, scope='': wrote.append((i, s)) or 'ok')
+        jsonio.update_tracking(lambda t: t['tasks'].update({'HP': {'task': 'HP', 'mrs': ['w!1'], 'done': True, 'holdPromotion': 'deferred items: x'}}))
+        assert ts.sync_tracker_parent(parent_id='HP') is None and not wrote
+        assert 'it follows its 1 open subtask(s) (promotion held: deferred items: x)' in ts.status_write('HP', 'inTest', '', hpar)
+        T.set_status('a', 'inTest', '', 'deploy-intest')
+        assert wrote == [('a', 'inTest')]   # its subtask is not kept back
+        jsonio.update_tracking(lambda t: t['tasks']['HP'].pop('holdPromotion'))
+        assert ts.sync_tracker_parent(parent_id='HP') and wrote[1:] == [('HP', 'inTest')]
     monkeypatch.setattr(ts, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
     assert ti.scopes_check(['L9', 'L2']) == ([('L9', ['odd'])], ['L2'])   # the setup -Check row: unmapped names, lists not read
     with monkeypatch.context() as mp:   # retag -DryRun whose naming plan is no JSON: the error, and the tracker stays dry

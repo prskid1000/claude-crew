@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-460 intest"""
+Sections: L16-467 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -41,8 +41,9 @@ def keep_why(info):
         return f'scope {sc} has no inTest status (step skipped; crafty.py tracker roles {sc})'
     opn = ti.open_subtasks(info)
     keys = [ti.tracker_status_key(str(s.get('status') or ''), sc) for s in opn]
-    if opn and ti.parent_status_target(ti.tracker_status_key(str(info.get('status') or ''), sc), keys) != 'inTest':
-        return f'not set to inTest: it follows its {len(opn)} open subtask(s)'
+    held = ti.record_hold(info.get('id')) if opn else ''
+    if opn and (held or ti.parent_status_target(ti.tracker_status_key(str(info.get('status') or ''), sc), keys) != 'inTest'):
+        return f'not set to inTest: it follows its {len(opn)} open subtask(s){held}'
     return ''
 
 
@@ -386,6 +387,12 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 out(stale + 'not moved (no -Apply)')
             continue
         try:
+            tracker.clear_memo(id_)   # its status was read before the probe (minutes ago): a tester's change since then stays
+            now, role = tracker.get_task(id_, fresh=True) or {}, lambda x: tracker.hook('tracker_status_key')(str(x.get('status') or ''), str(x.get('list') or ''))
+            if role(now) not in (role(rd['info']), 'inTest'):
+                add(f"now '{now.get('status') or ''}'", id_)
+                out(f"WAIT  {id_}  status '{rd['info'].get('status')}' -> '{now.get('status') or ''}' since this check began: not moved | {short}")
+                continue
             r = str(tracker.set_status(id_, 'inTest', '', 'deploy-intest') or '')
             mm = re.match(r'^SKIPPED: (.*)', r)
             if mm:

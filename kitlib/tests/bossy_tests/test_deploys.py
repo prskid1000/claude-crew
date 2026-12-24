@@ -128,6 +128,23 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     subs['H1'][1]['status'] = 'in test'
     deploy_intest.mark_in_test(apply=True, task=['H1'])
     assert 'MARKED  H1  in test (2 open subtask(s) in test)' in capsys.readouterr().out and ('H1', 'inTest', '') in sets
+    # a status a tester changes while the probe runs stays (read again past the memo, right before the write); a failed read: no write
+    jsonio.update_tracking(lambda t: t['tasks'].update({k: {'task': k, 'mrs': ['w!12'], 'done': True} for k in ('T1', 'T2', 'T3')}))
+    st.update({'T1': 'promoted', 'T2': 'blocked', 'T3': 'promoted'})
+
+    class _Moved(_Child):
+        def __init__(self, skill, args):
+            super().__init__(skill, args)
+            st.update(T1='failed testing', T2='in progress')
+            st.pop('T3')
+    with monkeypatch.context() as mp:
+        cleared = []
+        mp.setattr(deploy_intest, 'Child', _Moved)
+        mp.setattr(tracker, 'clear_memo', lambda i='': cleared.append(i))
+        deploy_intest.mark_in_test(apply=True, task=['T1', 'T2', 'T3'])
+    o = capsys.readouterr().out
+    assert not [x for x in sets if x[0] in ('T1', 'T2', 'T3')] and cleared == ['T1', 'T2', 'T3'] and 'ERROR T3' in o
+    assert "WAIT  T1  status 'promoted' -> 'failed testing' since this check began" in o and "WAIT  T2  status 'blocked' -> 'in progress'" in o
     # its subtask moved in the same run rolls the held parent up: MARKED, not HELD
     subs['H1'][1]['status'], st['H1'] = 'promoted', 'blocked'
     jsonio.update_tracking(lambda t: t['tasks'].update({'S4': {'task': 'S4', 'mrs': ['w!10'], 'done': True}}))

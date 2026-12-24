@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-474 status roles"""
+Sections: L16-483 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -283,7 +283,14 @@ def status_write(id, status, back, was):
     sy = sync_tracker_parent(parent_id=id)
     if _s(sy).endswith(f'-> {tracker.resolve_status(status)} (follows its open subtasks)'):
         return f'MOVED: {id} set to {status} by its open subtasks ({sy})'   # not SKIPPED: the caller sees it moved
-    return f"SKIPPED: {id} not set to {status}: it follows its {len(opn)} open subtask(s){f' ({sy})' if sy else ''}"
+    return f"SKIPPED: {id} not set to {status}: it follows its {len(opn)} open subtask(s){f' ({sy})' if sy else record_hold(id) if status == 'inTest' else ''}"
+
+
+def record_hold(id):
+    """' (promotion held: <why>)' from the task's own track record (a done record holds too), else ''."""
+    from _kit.jsonio import read_tracking
+    h = _s(_d(read_tracking()['tasks'].get(_s(id))).get('holdPromotion'))
+    return f' (promotion held: {h})' if h else ''
 
 
 def _closed_mr(ref):
@@ -455,6 +462,8 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         frm = tracker_status_key(_s(p.get('status')), _s(p.get('list')))
         t = parent_status_target(frm, keys, new_child, reopen)
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
+            return None
+        if t == 'inTest' and record_hold(parent_id):   # its own hold; its subtasks move on without it
             return None
         if _d(read_state(task_file(parent_id))).get('backAt'):   # a QA reopen (-Back): held until one of its subtasks moves
             if not child_id or dry_run:
