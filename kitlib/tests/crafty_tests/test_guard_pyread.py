@@ -506,7 +506,7 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     for bad in (f'[ -d sub ] && echo; git -C {sub.as_posix()}/nope status', f'X=1; [ -d "$X" ] && echo; git -C {gone} status', f'[ -d {gone}-old ] && echo; git -C {gone} status'):
         assert 'path-missing' in str(run(bad)), bad
     assert run(f'C={gone}; C={tmp_path.as_posix()}; git -C $C status') is None   # set twice: no single value
-    assert 'path-missing' in run(f'for r in {tmp_path.as_posix()} {gone}; do git -C $r status 2>&1; done')   # faults 2026-12-15
+    assert 'path-missing' in run(f'for r in {tmp_path.as_posix()} {gone}; do git -C $r status 2>&1; done')
     assert run(f'for r in {tmp_path.as_posix()}; do git -C $r status; done') is None
     assert run(f'for r in {tmp_path.as_posix()} {gone}; do [ -d "$r" ] && git -C "$r" status; done') is None   # the loop probes its folder
     assert run(f'for r in {tmp_path.as_posix()}/{{a,b}}; do git -C $r status; done') is None   # a brace word is no folder
@@ -554,8 +554,9 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     op = "python -X utf8 -c \"print(open('sub/miss.py').read())\""   # python -c opening a missing literal file
     for named in (op, f'git ls-files | grep -i "miss.py"; {op}', f'ls sub/miss.py; {op}'):   # a read of the name writes nothing
         assert 'script-fault path-missing' in str(run(named)), named
-    tried = 'python -c "\n%sfor l in open(\'sub/miss.py\'):\n    try: int(l)\n    except ValueError: 0\n"'   # faults 2026-12-24
-    assert 'script-fault path-missing' in str(run(tried % '')) and run(tried % 'try: 1/0\nexcept OSError: 0\n') is None
+    tried = 'python -c "\n%sfor l in open(\'sub/miss.py\'):\n    try: 0\n    except: 0\n"'
+    assert 'path-missing' in run(tried % '')
+    assert not any(run(a + tried % b) for a, b in (('a; ', ''), ('', 'try: 0\nexcept: 0\n'), ('', 'from contextlib import suppress\nwith suppress():\n '), ('', 'if 0:\n '), ('', 'import subprocess\n')))
     for made in (f'git show HEAD:x > sub/miss.py; {op}', f'cp a sub/miss.py; {op}', f'git show HEAD:x | tee sub/miss.py; {op}',
                  f'cat a >> sub/miss.py; {op}', f'git diff --output=sub/miss.py; {op}', f'git ls-files | grep miss.py | xargs -I{{}} cp {{}} sub/; {op}'):
         assert run(made) is None, made   # an earlier step may write it
@@ -576,10 +577,10 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     assert run('export PYTHONUNBUFFERED=1; timeout 9 python b.py') is None
     for lp, kw in (('for f in a b; do timeout 9 python $f; done', 'do'), ('if true; then timeout 9 python a.py; fi', 'then')):   # faults 12-22..23: the variable before do / then broke the loop
         assert run(lp)['rewrite'] == lp.replace(f'{kw} timeout', f'{kw} PYTHONUNBUFFERED=1 timeout'), lp
-    pf = run('git show HEAD:a.py | python -X utf8 -m pyflakes - 2>&1 | grep -v x; pyflakes - ; python -m pyflakes a.py')   # faults 12-21..22: '-' is a file name to pyflakes
+    pf = run('git show HEAD:a.py | python -X utf8 -m pyflakes - 2>&1 | grep -v x; pyflakes - ; python -m pyflakes a.py')   # '-' is a file name to pyflakes
     assert pf['rewrite'] == 'git show HEAD:a.py | python -X utf8 -m pyflakes 2>&1 | grep -v x; pyflakes ; python -m pyflakes a.py' and 'or stdin' in pf['why']
     assert run('sort -m pyflakes -') is None   # -m of another program
-    xa = 'git diff HEAD --name-only{} -- "*.py" | grep -v x | xargs -r python -X utf8 a.py'   # faults 2026-12-23: a deleted file's name reached open()
+    xa = 'git diff HEAD --name-only{} -- "*.py" | grep -v x | xargs -r python -X utf8 a.py'   # a deleted file's name reached open()
     assert run(xa.format(''))['rewrite'] == xa.format(' --diff-filter=d')
     for bad in ('git diff --name-only{} | xargs cat', 'git -C . diff --name-only{} | grep -E "\\.(py|js)$" | xargs -P 4 cat x'):
         assert run(bad.format(''))['rewrite'] == bad.format(' --diff-filter=d')
