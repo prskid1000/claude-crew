@@ -437,7 +437,7 @@ def test_a_call_carries_its_callers_transcript(tmp_path):
     assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT=''; {c}"   # its own not found: never its parent's
     assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(f'# why\nusing namespace System.IO\n{c}', tool='PowerShell') is ran(f'<# a\nb #>\nparam($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
-    assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
+    assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'# why\rparam($a)\n{c}', tool='PowerShell') is None  # ref-ok: the tool's name
     for x in (c, 'git status', f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
         assert ran(x, 'default') is ran(x, 'plan') is None, x
 
