@@ -6,7 +6,7 @@ import os.path as osp
 
 import pytest
 
-from _kit import jsonio, paths, work
+from _kit import jsonio, paths, stops, work
 from bossy import ctx_hook
 from bossy.lib import board, crash, land_train, orphans, start, units, util
 from crafty.lib import checkpoint
@@ -867,8 +867,8 @@ def test_an_area_is_not_the_one_its_name_ends_with(desk, capsys, ids, pick):
     for n, a in enumerate(ids):
         _worker(capsys, f'shippy-{a}', f'abc1234{n}', typ='shippy')
     cut_runs(desk)
-    crash.refresh()
-    answer((pick, 'wave'))
+    assert asked() == asked() == list(ids)   # a second look drops none
+    _says(capsys, str(ids.index(pick) + 1))
     _no_launches()
     assert {a: bool(crash.ask_first(f'shippy-{a}', 'wave')) for a in ids} == {a: a != pick for a in ids}
 
@@ -1032,7 +1032,7 @@ def test_open_work_of_a_helper_is_named_and_starts_on_his_word_only(desk, capsys
     _no_launches()
     out = _out(capsys, start.start, ask=i)
     line = [x for x in out.splitlines() if 'checky-7' in x]
-    assert len(line) == 1 and 'not started by your answer' in line[0] and 'abc12349' in line[0] and 'start -Task abc12349' in line[0] and 'Agent(' not in line[0]
+    assert len(line) == 1 and 'not started by your answer' in line[0] and 'abc12349' in line[0] and 'start -Run other -Agent checky-7' in line[0] and 'Agent(' not in line[0]
     assert [x for x in crash.lines() if 'checky-7' in x]
     out = _out(capsys, start.start, task='abc12349')
     assert out.count('Agent(') == 1 and '-Agent checky-7' in out
@@ -1054,3 +1054,108 @@ def test_a_finished_checkpoint_of_an_older_run_finishes_nothing_new(desk, capsys
     join(capsys, type_='devy', agent='devy-a1', run='wave', items=['abc12340'])
     cut_runs(desk)
     assert asked() == ['a1' if kind == 'area' else 'devy-a1']
+
+
+def _says(capsys, pick):
+    """The owner's answer by the kit's own command -> what it printed."""
+    i = crash.refresh()['id']
+    crash.answer(i)
+    return _out(capsys, crash.answer, i, pick)
+
+
+def test_one_agent_cut_in_a_run_and_without_one_is_two_units(desk, capsys):
+    _worker(capsys, 'kitty-a', 'abc12340', 'r1', 'kitty')
+    _worker(capsys, 'kitty-a', 'abc12341', '', 'kitty')
+    desk.crash()
+    board.set_crashed()
+    assert asked() == asked() == ['kitty-a', 'kitty-a'] and crash.ask_first(task='abc12341')
+
+
+def test_a_step_that_left_ends_no_area_he_left_out(desk, capsys, monkeypatch):
+    """The area's first agent finished and left, its devy had not joined; then the launch record is cleaned."""
+    _starts(monkeypatch)
+    _areas('a1', 'a2')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    board.board('leave', session=join(capsys, type_='planny', agent='planny-a2', run='wave', items=['abc12341'])[2])
+    cut_runs(desk)
+    assert asked() == ['a1', 'a2']
+    _says(capsys, '1')
+    _no_launches()
+    crash.refresh()
+    assert any('a2' in x for x in crash.left_lines()) and crash.ask_first(task='abc12341')
+
+
+@pytest.mark.parametrize('who', ['devy-a1', 'kitty-h', 'checky-9'])
+def test_a_task_only_the_row_names_waits_for_the_answer(desk, capsys, monkeypatch, who):
+    _starts(monkeypatch)
+    _areas('a1', 'a2')
+    _worker(capsys, 'devy-a2', 'abc12341')
+    _worker(capsys, who, 'abc77777', typ=who.partition('-')[0])
+    cut_runs(desk)
+    out = _out(capsys, start.start, task='abc77777')
+    assert 'NOT STARTED' in out and not _went(out)
+    _says(capsys, 'none')
+    assert crash.ask_first(task='abc77777')
+
+
+@pytest.mark.parametrize('rows', ['rows', 'no rows'])
+@pytest.mark.parametrize('said', ['', 'all', 'none'])
+def test_an_ask_of_the_old_kit_loses_no_unit_with_its_records(desk, capsys, monkeypatch, said, rows):
+    _starts(monkeypatch)
+    _areas('a1')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    cut_runs(desk)
+    i = crash.refresh()['id']
+    if said:
+        _says(capsys, said)
+    util.update_entry(osp.join(paths.kit_path('decisions'), f'{i}.json'), lambda x: {**x, 'units': [{k: v for k, v in u.items() if k not in ('members', 'life', 'unplaced')} for u in x['units']]})
+    _no_launches()
+    for b in util.read_json_files(board.board_dir()) if rows == 'no rows' else []:
+        os.remove(b['_file'])
+    first = asked()
+    assert len(first) == 1 and first[0].endswith('a1') and asked() == first and crash.ask_first(task='abc12340')
+    assert '-Agent devy-a1' in _says(capsys, 'all')
+
+
+def test_a_check_code_two_areas_share_makes_no_tester_a_helper(desk, capsys, monkeypatch):
+    _starts(monkeypatch)
+    launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'a1', 'items': 'abc12340 F1'}, {'id': 'a2', 'items': 'abc12341 F1'}]})
+    _worker(capsys, 'checky-5', 'abc12340 F1', typ='checky')
+    cut_runs(desk)
+    crash.refresh()
+    _no_launches()
+    assert '-Agent checky-5' in _says(capsys, '1') and not crash.ask_first('checky-5', 'wave')
+
+
+def test_a_pick_without_records_starts_its_devy_or_says_why_not(desk, capsys, monkeypatch):
+    _starts(monkeypatch)
+    _areas('a3')
+    _worker(capsys, 'revy-a3', 'abc12340', typ='revy')
+    _qa(capsys)
+    cut_runs(desk)
+    assert sorted(asked()) == ['', 'a3']
+    _no_launches()
+    out = _says(capsys, 'all')
+    assert '-Agent devy-a3' in out and 'NOT STARTED qa-1' in out and out.count('Agent(') == 1
+
+
+def test_a_helpers_command_starts_the_helper_alone(desk, capsys, monkeypatch):
+    """It is on the tasks of two areas he said no to; its row stays while it is open."""
+    _starts(monkeypatch)
+    _areas('a1', 'a2')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    _worker(capsys, 'devy-a2', 'abc12341')
+    join(capsys, type_='checky', agent='checky-9', run='wave', items=['abc12340', 'abc12341'])
+    checkpoint.checkpoint(agent='checky-9', run='wave', step='build', evidence='x', next='ship')
+    cut_runs(desk)
+    _says(capsys, 'none')
+    _no_launches()
+    line, = [x for x in crash.lines() if 'checky-9' in x]
+    assert line.endswith('start -Run wave -Agent checky-9')
+    row, = [b for b in util.read_json_files(board.board_dir()) if b['agent'] == 'checky-9']
+    assert osp.normcase(osp.abspath(row['_file'])) in crash.kept()
+    out = _out(capsys, start.start, run='wave', agent='checky-9')
+    assert out.count('Agent(') == 1 and '-Agent checky-9' in out and crash.ask_first('devy-a1', 'wave')
+    assert start.start(task='abc12340', agent='checky-9') == 2
+    stops.add_stop('run', 'wave')
+    assert not _went(_out(capsys, start.start, run='wave', agent='checky-9')) and stops.stops()   # one agent's word lifts no stop of its run

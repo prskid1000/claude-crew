@@ -4,7 +4,7 @@ Usage: bossy.py start -Ask <id> (the questions) | -Ask <id> -Pick all|none|1,3 (
 Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An asked unit stores its members {runs, agents: {name: tasks}, sessions, tasks}: member_of alone says whose work a name is, so a cleaned record changes no answer.
-Sections: L22-114 units · L117-292 ask · L295-307 hold · L310-443 whose · L446-524 gate · L527-605 answer"""
+Sections: L22-115 units · L118-311 ask · L314-328 hold · L331-466 whose · L469-547 gate · L550-631 answer"""
 import functools, json, re, types
 import os.path as osp
 
@@ -51,6 +51,7 @@ def _members(u, recs):
     hit = [r for r in recs.launches if r['name'] == run] if u['kind'] == 'run' else []
     for g in (g for r in hit for g in r['areas']):
         areas.setdefault(str(g['id']), set()).update(_ids(str(g.get('items') or '')))
+    areas = {a: t - {x for b, s in areas.items() if b != a for x in s} for a, t in areas.items()}   # an id two areas share (a check code) claims for none
     works = lambda b: [a for a in areas if _fits(b.get('agent'), a)] or [a for a, t in areas.items() if _on(b.get('items'), t)]
     rows = [b for b in recs.rows if _low(b.get('run')) == run and b.get('type') != 'coordinator' and (u['kind'] == 'run' or b.get('agent') == u['agent'])]
     own = [b for b in rows if not area or works(b) == [area]]
@@ -118,14 +119,14 @@ def _stop_of(held, u):
 def _asks(every=None, recs=None):
     """The asks, oldest first. A unit an older kit stored gets its members here, by its exact run, agent and area; one no record places counts as not answered."""
     out = [o for o in (decisions.records() if every is None else every) if isinstance(o.get('units'), list) and o.get('status') in ('pending', 'answered')]
-    for u in (u for o in out for u in o['units'] if 'members' not in u):
+    for o, u in ((o, u) for o in out for u in o['units'] if 'members' not in u):
         recs = recs or _Recs()
         u['members'] = _members(u, recs)
         if u['kind'] == 'run':
             found = any(r['name'] == _low(u['run']) and (u['agent'] in [str(g['id']) for g in r['areas']] if u['agent'] else not r['areas']) for r in recs.launches)
         else:
             found = bool(u['members']['sessions'])
-        u['unplaced'] = not found
+        u['unplaced'] = not found and o['status'] == 'answered'   # a pending one is still to be answered as it stands
     return sorted(out, key=lambda o: str(o.get('at') or ''))
 
 
@@ -133,22 +134,27 @@ def _state(a, u):
     return 'cut' if a['status'] == 'pending' or u.get('unplaced') else 'picked' if u.get('picked') else 'left out'
 
 
-def member_of(agent='', run='', session='', task='', asks=None):
+def member_of(agent='', run='', session='', task='', asks=None, runs=()):
     """[(ask, unit)] these names mean, exact, newest ask first; [] = in no ask. A unit asked about again later is named by the later ask only."""
     ids, out = stops.both_ids(task.split(',')) if task else (), []
     for a in reversed(_asks() if asks is None else asks):
-        got = [(a, u) for u in a['units'] if (agent or run or session or task) and _match(u, agent, {_low(run)} if run else (), session, ids)]
+        got = [(a, u) for u in a['units'] if (agent or run or runs or session or task) and _match(u, agent, runs or ({_low(run)} if run else ()), session, ids)]
         out += [(a, u) for a, u in got if not any(_same(u, v) for b, v in out if b is not a)]
     return out
 
 
+def _who(u):
+    """The agent name of a unit: an area's devy, so the area web-api is never read as an agent of api."""
+    return f"devy-{u['agent']}" if u['kind'] == 'run' and u['agent'] else u['agent']
+
+
 def _same(u, v):
-    return bool(set(u['members']['runs']) & set(v['members']['runs'])) and (not v['agent'] or bool(u['agent']) and (_fits(v['agent'], u['agent']) or _fits(u['agent'], v['agent'])))
+    return bool(set(u['members']['runs']) & set(v['members']['runs'])) and (not v['agent'] or bool(u['agent']) and (_fits(_who(v), u['agent']) or _fits(_who(u), v['agent'])))
 
 
 def _asked_as(u, asks):
     """The asked unit an open unit is, or None: in no ask, or it worked again after his answer and was cut anew."""
-    a, o = next(((a, o) for a, o in member_of(u['agent'], u['members']['runs'][0], asks=asks) if not o.get('unplaced') and (u['agent'] or not o['agent'])), (None, None))
+    a, o = next(((a, o) for a, o in member_of(_who(u), asks=asks, runs=u['members']['runs']) if not o.get('unplaced') and (u['agent'] or not o['agent'])), (None, None))
     said = o and a['status'] == 'answered' and (o.get('pickedAt') or a.get('answeredAt'))
     return None if said and util.parse_at(u['life']) > util.parse_at(said) else o
 
@@ -171,12 +177,15 @@ def _follow(a, o, is_open, recs, held):
         m['runs'] = sorted({*m['runs'], *(r['name'] for r in recs.launches if r['parent'] in {f'{paths.slug(x)}.resume.md'.lower() for x in m['runs']} and area(r))})
     rows = [b for b in recs.rows if b.get('type') not in ('coordinator', *NO_ASK_TYPES) and b.get('agent') not in m['helpers'] and _match(o, b.get('agent'), {_low(b.get('run'))})]
     runs = [r for r in recs.launches if o['kind'] == 'run' and r['name'] in m['runs'] and area(r)]
+    own = (_low(o['agent']), f"devy-{_low(o['agent'])}")
+    ended = lambda b: b.get('status') != 'left' or o['agent'] and _low(b.get('agent')) in own and wu.state(b).get('done')
+    shown = runs or (rows if o['kind'] != 'run' else [b for b in rows if ended(b)])   # a step's agent that left says nothing of its area
     if o.get('picked') and not o.get('went'):
         since = util.parse_at(o.get('pickedAt') or a.get('answeredAt'))
         later = [t for x in [*rows, *runs] for k in ('at', 'joined', 'beat', 'resumedAt') if since and (t := util.parse_at(x.get(k))) and t > since]
-        if later or (rows or runs) and not is_open:
+        if later or shown and not is_open:
             o['went'] = paths.kit_stamp()
-    if o.get('unplaced') or not is_open and (rows or runs or _stop_of(held, o)):
+    if o.get('unplaced') or not is_open and (shown or _stop_of(held, o)):
         o['gone'] = True
     elif is_open:
         o.pop('gone', None)
@@ -206,6 +215,8 @@ def refresh(hours=168, seen=None):
             seen += [us, recs]
         is_of = [(u, _asked_as(u, asks)) for u in us]
         opened = {id(o) for _, o in is_of if o}
+        lost = [{k: v for k, v in o.items() if k not in ('unplaced', 'picked', 'pickedAt', 'shown', 'n')} for a in asks for o in a['units']
+                if o.get('unplaced') and not o.get('gone') and not any(_same(o, u) or _same(u, o) for u in us)]   # no record at all: he is asked again
         for a in asks:
             if any([_follow(a, o, id(o) in opened, recs, held) for o in a['units']]) or id(a) in old:
                 _save(a)
@@ -213,8 +224,8 @@ def refresh(hours=168, seen=None):
         first = min([t.timestamp() for a in every if isinstance(a.get('units'), list) and (t := util.parse_at(a.get('at')))] + [util.now().timestamp()])
         recent = max(util.now().timestamp() - hours * 3600, first - 24 * 3600)   # param-ok: what was cut a day before the install's first ask is left to start -List
         new = [u for u, was in is_of if not was and (t := util.parse_at(u['at'])) and t.timestamp() > recent]
-        if new:
-            o = _ask_too(o, new)
+        if new or lost:
+            o = _ask_too(o, new + lost)
         if o and not _open(o):
             o.update(status='withdrawn', withdrawnWhy='nothing of it is left to start')
             _save(o)
@@ -223,9 +234,11 @@ def refresh(hours=168, seen=None):
 
 
 def kept():
-    """The files no cleanup removes by age: launch records and board rows of units not answered or picked and not started, and each ask with a unit still open."""
-    out, recs = set(), _Recs()
-    for a in _asks(recs=recs):
+    """The files no cleanup removes by age: launch records and board rows of units not answered or picked and not started, rows of open helpers, and each ask with a unit still open."""
+    recs = _Recs()
+    asks = _asks(recs=recs)
+    out = {b['_file'] for b in _open_helpers(recs, asks) if b.get('_file')}
+    for a in asks:
         live = [u for u in a['units'] if not (u.get('gone') or u.get('went'))]
         out |= {osp.join(paths.kit_path('decisions'), f"{a['id']}.json")} if live else set()
         for u in (u for u in live if _state(a, u) != 'left out'):
@@ -275,15 +288,21 @@ def lines(hours=168):
     return out + _helper_lines()
 
 
-def _helper_lines():
-    """Open work of a helper no area starts again, its run's launch record being gone: named, and started on the owner's word only."""
-    recs, held, out = _Recs(), stops.stops(), []
-    said = [u for a in _asks(recs=recs) if a['status'] == 'answered' for u in a['units'] if not u.get('unplaced')]   # unplaced: he is asked about it again
+def _open_helpers(recs, asks):
+    """The rows of helpers with open work that no area starts again, their run's launch record being gone."""
+    held = stops.stops()
+    said = [u for a in asks if a['status'] == 'answered' for u in a['units'] if not u.get('unplaced')]   # unplaced: he is asked about it again
     for b in _dead_rows(recs.rows, {r['name'] for r in recs.launches if not r.get('completed')}):
-        n, run, tasks = b.get('agent'), b.get('run') or '', util.item_tasks(b.get('items'))
-        if any(n in u['members']['helpers'] and _low(run) in u['members']['runs'] for u in said) and not _stop_of(held, {'run': run, 'agent': n, 'tasks': tasks}):
-            out.append(f"CRASH: not started by your answer: {n} ({run}), open work {', '.join(tasks) or b.get('subject') or b.get('type')}; start it: bossy.py start {f'-Task {tasks[0]}' if tasks else f'-Run {run}'}")
-    return out
+        n, run = b.get('agent'), b.get('run') or ''
+        if any(n in u['members']['helpers'] and _low(run) in u['members']['runs'] for u in said) and not _stop_of(held, {'run': run, 'agent': n, 'tasks': util.item_tasks(b.get('items'))}):
+            yield b
+
+
+def _helper_lines():
+    """Each open helper named, with the command that starts it alone on the owner's word."""
+    recs = _Recs()
+    return [f"CRASH: not started by your answer: {b['agent']} ({b['run']}), open work {', '.join(util.item_tasks(b.get('items'))) or b.get('subject') or b.get('type')}; start it: bossy.py start -Run {b['run']} -Agent {b['agent']}"
+            for b in _open_helpers(recs, _asks(recs=recs))]
 
 
 def left_lines():
@@ -297,6 +316,8 @@ def unanswered(run='', task=''):
     """A line when the open ask holds this run, task, or (neither named) anything; '' = free to start."""
     o = next((a for a in _asks() if a['status'] == 'pending'), None)
     hit = [u for u in _open(o) if _match(u, runs={_low(run)} if run else (), ids=stops.both_ids([task]) if task else ())] if o else []
+    if o and task and not hit:   # a task only a row names: its agent's unit
+        hit = [w for w in whose(run=run, task=task) if w['state'] == 'cut']
     return f"NOT STARTED: the owner has not answered the crash ask {o['id']} yet ({'; '.join(map(_name, hit[:4]))}): bossy.py start -Ask {o['id']}, then -Pick {','.join(str(u['n']) for u in hit)} on his word" if hit else ''
 
 
@@ -397,8 +418,10 @@ class _Now(_Recs):
             return bool(at) and any(t and t > at and typ == (row.get('type') or 'devy') and not (p and p == proc_of(row)) and not goes_on(b, u.get('key')) for t, b, typ, p in came)   # one of the same process was cut with it
         found = {u['key']: u for u in self.units if _match(u, ids=ids)}
         for b in {me(b): b for b in rows}.values():
-            for w in self.of_agent(b.get('agent'), {_low(b.get('run'))}):
-                if not w.get('members') or _match(w, ids=ids):
+            ws = self.of_agent(b.get('agent'), {_low(b.get('run'))})
+            on = [w for w in ws if w.get('members') and _match(w, ids=ids)]
+            for w in ws:
+                if not w.get('members') or w in on or not on:   # a task only the row names: all its agent's units
                     found.setdefault(w.get('key') or (w['agent'], w['run']), w if w.get('at') else {**w, 'at': b.get('beat')})
         return [w for w in found.values() if w['state'] not in WAITS or not given_on(w)] + [{'agent': g['id'], 'run': r['name'], 'state': 'living'} for r, g in going]
 
@@ -587,11 +610,14 @@ def start_units(us, wait=0, max_seconds=150, quiet=False):
         if run := launched(u, recs):
             picks.setdefault(run, []).extend([u['agent']] if u['agent'] else [])
             continue
-        for name in u['members']['agents'] or [f"devy-{u['agent']}" if u['kind'] == 'run' and u['agent'] else u['agent']]:
+        typ = lambda n: (rows.get((n, _low(u['run']))) or {}).get('type') or n.partition('-')[0]
+        names = [n for n in u['members']['agents'] if u['kind'] != 'run' or typ(n) not in NO_ASK_TYPES] or [_who(u)]   # a helper's step: its area's agent starts it again
+        if names == ['']:
+            print(f"NOT STARTED {u['run']}: no launch record and no agent of it is left to go on from: start it as new work")
+            continue
+        for name in names:
             b = rows.get((name, _low(u['run']))) or {'agent': name, 'run': u['run'], 'type': name.partition('-')[0], 'status': 'left'}   # its row was cleaned: the ask knows it
             st = wu.state(b)
-            if u['kind'] == 'run' and b['type'] in NO_ASK_TYPES:   # its area's agent starts it again
-                continue
             if u['kind'] != 'handoff':
                 util.emit(start._agent_lines([b], [], u['what']))
                 continue
