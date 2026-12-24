@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7-20 Parts · L22-38 Hard rules · L40-62 Shapes · L64-73 Before every push · L75-81 Dashboard · L83-88 kitty steps 1-3 ·
-  L90-92 Kind env · L94-99 kitty step 4 · L101-105 kitty step 7 · L107-112 kitty steps 5-6 · L114-126 Audit report
+Sections: L7-20 Parts · L22-38 Hard rules · L40-62 Shapes · L64-74 Before every push · L76-82 Dashboard · L84-89 kitty steps 1-3 ·
+  L91-93 Kind env · L95-100 kitty step 4 · L102-106 kitty step 7 · L108-113 kitty steps 5-6 · L115-127 Audit report
 
 `[CODE]` = lint code.
 
@@ -67,7 +67,8 @@ Lint names the fix of each `[CODE]`.
    the coordinator's `--ask-full`; `kitbag.py cost` before (live clone, never a kit copy) and after; a page generator: "Dashboard".
 2. **Review:** one `revy` (kind kit; its prompt names `<run>`) on the branch and sha.
 3. **Ship,** your last act: `$O land finish` (bare: its flags; `-After <branch>`: a producer first). A split (`-Alone`) or an owner's skip: `$O land board`.
-   No live-clone pull; solo `land take` only on the coordinator's word.
+   No live-clone pull; solo `land take` only on the coordinator's word, after
+   `kit_tests.py --area <changed areas> --smoke <the same>` on the final sha (the push gate reads no smoke).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.

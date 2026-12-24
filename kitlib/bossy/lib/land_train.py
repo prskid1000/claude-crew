@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-175 land · L178-966 land train"""
+Sections: L21-175 land · L178-967 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -726,7 +726,8 @@ def _train_chunks(wt, areas, smoke=None):
     qmax = float(os.environ.get('KIT_TESTS_QUEUE_MINUTES') or 60)   # the kill bounds the run, never kit_tests' own queue wait (exit 3)
     for i in range(0, max(len(areas), 1 if smoke else 0), n):
         part, hung, queued = areas[i:i + n], 0, 0
-        args = [*(['--area', ','.join(part)] if part else []), '--smoke', '' if i else ','.join(smoke), *(['--smoke-red', ','.join(sorted(smoke_red))] if smoke_red else [])]
+        args = [*(['--area', ','.join(part)] if part else []), '--smoke', '' if i else ','.join(smoke), *([] if i else ['--smoke-own', ','.join(areas)]),
+                *(['--smoke-red', ','.join(sorted(smoke_red))] if smoke_red else [])]
         what = ' '.join(args[:2])   # --area <areas>, or --smoke <areas> alone
         while True:   # exit 3 (queued): up to 3 tries; a hang (tree killed): one more run
             _phase(f"test {','.join(part) or 'the smokes'}")
@@ -912,7 +913,7 @@ def run_train(train):
         if failed:
             if c is None:
                 return stop(f"area(s) {','.join(sorted(failed))} fail without any boarded branch touching them (main red?)")
-            bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch in the train: python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} after a rebase")
+            bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch in the train: python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} --smoke {','.join(sorted(failed))} after a rebase")
             continue
         _phase('push')
         om = _git1('rev-parse', 'origin/main', root=wt)
@@ -942,7 +943,7 @@ def run_train(train):
                 if failed and c is None:
                     return stop(f"area(s) {','.join(sorted(failed))} fail on origin/main alone (main red): fix main, then bossy.py land conduct")
                 if c:
-                    bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch (pre-push gate): python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} after a rebase, then land board again")
+                    bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch (pre-push gate): python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} --smoke {','.join(sorted(failed))} after a rebase, then land board again")
                 continue   # green now: the same tree pushes with its fresh records
             _git('fetch', '-q', 'origin', root=main_root(), timeout=180)   # param-ok: hang bound
             if pushes > 2 or _git1('rev-parse', 'origin/main', root=wt) == om:   # main did not move: a gate refused it

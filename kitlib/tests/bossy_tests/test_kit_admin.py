@@ -537,7 +537,7 @@ def test_train_runs_the_smokes_of_its_changed_areas(kit_env, tmp_path, monkeypat
             return NS(code=0, out='', err='')
         opt = dict(zip(args[3::2], args[4::2]))
         named, smoke = (list(filter(None, opt.get(x, '').split(','))) for x in ('--area', '--smoke'))
-        runs.append((list(cur), named, smoke, opt.get('--smoke-red', '')))
+        runs.append((list(cur), named, smoke, opt.get('--smoke-red', ''), opt.get('--smoke-own')))
         red = 'kit/a' in cur and 'sa' in smoke
         with open(areas_file, 'a', encoding='utf-8') as fh:
             fh.write(json.dumps({'branch': lt.TRAIN_BRANCH, 'areas': {**dict.fromkeys(named, 'pass'), **({'sa': 'fail'} if red else {})}}) + '\n')
@@ -551,12 +551,12 @@ def test_train_runs_the_smokes_of_its_changed_areas(kit_env, tmp_path, monkeypat
         runs.clear(), sent.clear()
         lt.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
         assert lt.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'], (left, sent, runs)
-        assert runs[0] == (['kit/a', 'kit/b'], left, ['sa', 'sb'], '') and runs[-1] == (['kit/b'], left, ['sa', 'sb'], ''), runs
+        assert runs[0] == (['kit/a', 'kit/b'], left, ['sa', 'sb'], '', ','.join(left)) and runs[-1] == (['kit/b'], left, ['sa', 'sb'], '', ','.join(left)), runs   # own: only what runs as an area
     cur[:] = ['kit/a']
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '1')
     runs.clear()
     assert lt.train_test(str(tmp_path), ['x', 'y'], ['sa', 'x', 'y']) == {'sa'}   # once per train; the later chunks keep its red
-    assert [r[1:] for r in runs] == [(['x'], ['sa', 'x', 'y'], ''), (['y'], [], 'sa')]
+    assert [r[1:] for r in runs] == [(['x'], ['sa', 'x', 'y'], '', 'x,y'), (['y'], [], 'sa', None)]
     monkeypatch.setattr(lt.proc, 'run_exe', lambda *a, **k: NS(code=1, out='', err='', timed_out=False))
     with open(areas_file, 'a', encoding='utf-8') as fh:
         fh.write(json.dumps({'branch': lt.TRAIN_BRANCH, 'areas': {}}) + '\n')

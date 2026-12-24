@@ -422,6 +422,20 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
     assert ran[-1] == ['sa']   # green again: no smoke owed
     with monkeypatch.context() as m:   # the land train: its changed areas' smokes with no area left to run, or beside one reused meanwhile
         m.setattr(kt, 'reusable', lambda t, a: dict.fromkeys(a, 's'))
+        m.setitem(have, 'sm', ['kitlib/tests/crafty/test_sm.py'])   # sm is a changed area too, but reused: its smoke runs all the same
+        m.setattr(kt, 'real_smokes', lambda files, skip=(), own=None: smoke if have['sm'][0] not in (files if own is None else own) else {})
+        reused = ['sa', 'sm']
+        (tmp_path / 'kit-tests-areas.jsonl').unlink()   # sm ran green on this tree above
+        m.setattr(kt, 'reusable', lambda t, a: {x: 's' for x in a if x in reused})
+        for own, left, bad[:], want in (('', reused, ['sm'], {'sa': 'fail', 'sm': 'fail'}), ('sm', reused, ['sm'], {'sa': 'fail', 'sm': 'fail'})):   # sm: a bisect names it, the smaller tree reuses it
+            assert kt.run(['--smoke', 'sa,sm', '--smoke-own', own], out=seen.append) == 1 and ran[-1] == ['sm'] and receipt() == want, (own, seen)
+        reused.remove('sm')
+        (tmp_path / 'kit-tests-areas.jsonl').unlink()
+        assert kt.run(['--area', 'sa', '--smoke', 'sa,sm', '--smoke-own', 'sa,sm'], out=seen.append) == 0 and receipt() == {'sa': 'pass'}   # sm runs as an area in a later chunk
+        (tmp_path / 'kit-tests-areas.jsonl').write_text('', encoding='utf-8')
+        m.delitem(have, 'sm')
+        m.setattr(kt, 'real_smokes', lambda files, skip=(): smoke if have['sa'][0] in files else {})
+        m.setattr(kt, 'reusable', lambda t, a: dict.fromkeys(a, 's'))
         for argv, green in ((['--smoke', 'sa,sb'], {}), (['--area', 'sa', '--smoke', 'sa'], {'sa': 'pass'})):
             (tmp_path / 'kit-tests-areas.jsonl').unlink()
             for bad[:], want in ((['sm'], {'sa': 'fail'}), ([], green)):

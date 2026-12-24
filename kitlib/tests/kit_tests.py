@@ -721,6 +721,7 @@ def _run(argv, out):
     ap.add_argument('--test', action='append', default=[])   # fixloop.py, --failed too
     ap.add_argument('--failed', action='store_true')
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks, the land train: an --area chunk; the areas whose real smokes it runs ('': none)
+    ap.add_argument('--smoke-own', default=None, help=argparse.SUPPRESS)   # the land train: those of --smoke that run as areas, not reused
     ap.add_argument('--tree', default='', help=argparse.SUPPRESS)   # run_chunks: the tree the pick started on (its real smokes ran there only)
     ap.add_argument('--smoke-red', default='', help=argparse.SUPPRESS)   # run_chunks: the areas an earlier chunk's red smoke fails
     try:
@@ -839,7 +840,9 @@ def _run(argv, out):
     files = sorted({f for a in areas for f in have[a]})
     owed = []
     if o.smoke is not None:
-        smokes = real_smokes(sorted({f for a in o.smoke.split(',') if a in have for f in have[a]}))
+        own = [a for a in (o.smoke_own or '').split(',') if a in have]
+        kw = {} if o.smoke_own is None else {'own': {f for a in set(own) - set(reusable(tree, own)) for f in have[a]}}
+        smokes = real_smokes(sorted({f for a in o.smoke.split(',') if a in have for f in have[a]}), **kw)
         ran = {} if o.no_reuse or o.slow or param_overrides() else last_on(tree, logs_dir(), key='smokes')   # the author's plain run of this same tree
         if green := [a for a in smokes if ran.get(a) == 'pass']:
             out(f'real smokes green on this same tree, not run again: {", ".join(green)}')
