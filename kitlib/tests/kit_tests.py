@@ -466,7 +466,7 @@ class Saves:
         from _kit import config
         from conftest import KEEP_ENV
         try:
-            env = sorted((k, v) for k, v in os.environ.items() if (k.upper() in KEEP_ENV or SAVE_ENV.match(k)) and k not in SAVE_ENV_NOT)
+            env = sorted((k, v) for k, v in os.environ.items() if (k.upper() in KEEP_ENV or SAVE_ENV.match(k)) and k not in SAVE_ENV_NOT and not k.startswith('KIT_API_'))
             tracked = subprocess.run(['git', '-C', self.kit, 'ls-files', '-z'], capture_output=True, text=True, encoding='utf-8', check=True).stdout
             return hashlib.sha256(json.dumps([tree, tracked, self.slow, self.fixed, env, config.layers(self.kit)], sort_keys=True).encode('utf-8')).hexdigest() if tree else ''
         except (OSError, ValueError, TypeError, subprocess.SubprocessError):

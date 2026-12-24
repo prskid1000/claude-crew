@@ -4,9 +4,9 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-669 impact gate ·
-  L672-756 prepush · L759-796 land · L799-920 weekly tests · L923-950 state lint · L953-1012 precommit · L1015-1221 health verb ·
-  L1224-1243 moved"""
-import ast, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading
+  L672-756 prepush · L759-796 land · L799-928 weekly tests · L931-958 state lint · L961-1020 precommit · L1023-1229 health verb ·
+  L1232-1251 moved"""
+import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading
 import os.path as osp
 
 from _kit import clock, config, jsonio, net, notes, os_, paths, proc, stops
@@ -849,32 +849,40 @@ def weekly_tests(idle):
         tail, ess = (tails[-1] if tails else ''), s.get('set') == 'essential'
         kind = 'essential' if ess else 'full'
         queued = not tail and any(x.startswith('kit-tests: QUEUED-SKIP') for x in log)
-        moved = any(x.startswith('TREE-MOVED') for x in log)   # a landing updated the clone mid-run: no result, red or green
+        moved = bool(tail) and any(x.startswith('TREE-MOVED') for x in log[log.index(tail):])   # the runner's own line, after its total
+        reds = dict(s.get('reds') or {})
         from _kit import leases
         boot = leases.boot_time()
         st0 = util.parse_at(s.get('start'))
-        if st0 and (moved or not tail and (queued or (boot and util.parse_at(boot) > st0))):   # void, or cut by a restart or a full queue: due again at the next idle beat
+        if not tail and st0 and (queued or (boot and util.parse_at(boot) > st0)):   # cut by a restart or a full queue: due again at the next idle beat
             s['essAt' if ess else 'at'] = paths.kit_stamp('stored', st0 - datetime.timedelta(days=1))
-            s['cut'] = 'files changed' if moved else 'queued' if queued else 'machine restart'
+            s['cut'] = 'queued' if queued else 'machine restart'
             if queued:
                 out.append(f'kit tests ({kind}): skipped, queued behind another kit-tests run; due again at the next idle beat')
+        elif moved and not s.get('answers'):
+            pass   # a landing updated the clone mid-run: no result, red or green; the new tree is due, the same one after retryHours
         elif tail.startswith('0 failure') and not moved:
+            reds.pop('essential', None)
             if not ess:
-                s['greenAt'] = s.get('start')
+                s['greenAt'], reds = s.get('start'), {}
             s['essTree'] = str(s.get('tree') or '')
             _answer_ask(fs, s)
         else:
             _answer_ask(fs, s)
-            s['red'] = f"kit tests ({kind}): {tail or 'no total (crashed)'}{' (TREE-MOVED: not counted)' if tail.startswith('0 failure') else ''}, {len([x for x in log if x.startswith('  [')])} failed check(s): {lf}"
+            keep = osp.join(osp.dirname(lf), f'kit-tests-{kind}-red.txt')   # the next run starts a new log
+            with contextlib.suppress(OSError):
+                shutil.copyfile(lf, keep)
+            reds = {**(reds if ess else {}), kind: f"kit tests ({kind}): {tail or 'no total (crashed)'}{' (TREE-MOVED: not counted)' if moved else ''}, {len([x for x in log if x.startswith('  [')])} failed check(s): {keep}"}
+        s['reds'] = reds
         jsonio.write_atomic(sf, json.dumps(s, separators=(',', ':')))
     s = s if isinstance(s, dict) else {}
-    if s.get('red'):   # at each beat until the next run starts: said once, it was gone before anyone acted
-        out.append(s['red'])
+    tree = _git1('rev-parse', 'HEAD^{tree}')
+    # at each beat until a green run of its set: said once, it was gone before anyone acted; back on the last green tree it is over
+    out += [x for k, x in (s.get('reds') or {}).items() if k == 'full' or not tree or tree != s.get('essTree')]
     if not idle or (s and proc.pid_alive(s.get('pid'), s.get('start'))):
         return out
     asked = fs['asked']   # kit_tests.py --ask-full: an owner-asked full run at this idle beat
-    tree = _git1('rev-parse', 'HEAD^{tree}')   # an unchanged kit (its tree green-stamped) never reruns
-    if tree and green_tree_date(tree) and not asked:
+    if tree and green_tree_date(tree) and not asked:   # an unchanged kit (its tree green-stamped) never reruns
         return out
     retry, days = util.fparam('kitTests.retryHours', 24), util.fparam('kitTests.fullEveryDays', 7)
 
@@ -890,7 +898,7 @@ def weekly_tests(idle):
     cmd = [proc.python_exe(), '-X', 'utf8', kt, *(['--full'] if kind == 'full' else ['--set', 'essential']), '--detached']
     env = dict(os.environ, KIT_PRIORITY='background', KIT_TESTS_WIDE='idle')   # 'idle': wide even when the heartbeat runs in an agent session
     st = dict(at=paths.kit_stamp() if kind == 'full' else str(s.get('at') or ''), read=False, greenAt=str(s.get('greenAt') or ''), set=kind, tree=tree,
-              essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp(), answers=asked)   # a full run's try counts for essential too; a cut asked run runs again
+              essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp(), answers=asked, reds=s.get('reds') or {})   # a full run's try counts for essential too; a cut asked run runs again
     try:
         os.makedirs(osp.dirname(lf), exist_ok=True)
         with open(lf, 'w', encoding='utf-8') as log_fh:   # the child keeps its own handle

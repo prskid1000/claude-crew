@@ -340,7 +340,7 @@ def test_a_saved_pass_counts_for_the_same_code_and_settings_only(kt, tmp_path, m
     layers['pin'] = 2
     assert new().read() == {}
     layers['pin'] = 1
-    for obj, name, val, want in ((None, 'KIT_PARAM_X', '1', []), (None, 'KIT_AGENT', 'kitty-next', ['a']), (kt.sys, 'version', 'other', [])):   # another agent goes on with it
+    for obj, name, val, want in ((None, 'KIT_PARAM_X', '1', []), (None, 'KIT_AGENT', 'kitty-next', ['a']), (None, 'KIT_API_BEAT', 'b2', ['a']), (kt.sys, 'version', 'other', [])):   # another agent goes on with it
         with monkeypatch.context() as m:
             m.setattr(obj, name, val) if obj else m.setenv(name, val)
             assert list(new().read()) == want, name

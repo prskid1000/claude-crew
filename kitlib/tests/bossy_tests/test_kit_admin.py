@@ -592,21 +592,23 @@ def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
         fh.write('0 failure(s) in 56 areas\n')
     ka.weekly_tests(True)
     assert not osp.exists(fs['ask']) and len(cmds) == 1   # answered: no second run
-    ka.jsonio.write_atomic(fs['file'], json.dumps({'read': False, 'pid': 1, 'start': 's', 'tree': 't2'}))
+    ka.jsonio.write_atomic(fs['file'], json.dumps({'read': False, 'pid': 1, 'start': 's', 'tree': 't2', 'answers': 'x'}))
     with open(fs['log'], 'w', encoding='utf-8') as fh:
         fh.write('0 failure(s) in 56 area(s), 9 s, tree t1\nTREE-MOVED the working files changed\n')
     assert 'TREE-MOVED' in ' '.join(ka.weekly_tests(False))   # a moved run's green is no green tree
     assert 'greenAt' not in ka.jsonio.read_json(fs['file'])
 
 
-def test_a_red_idle_run_is_flagged_each_beat_a_moved_one_is_void(kit_env, monkeypatch):
-    """A red run's line comes back at every beat until the next run starts; a run the live clone changed under is no result and due again."""
+def test_a_red_idle_run_is_flagged_until_green_a_moved_one_is_void(kit_env, monkeypatch):
+    """A red run's line comes back at every beat until a green run of its set (a full one clears both); a run the live clone changed under is
+    no result: no flag, no red lost, the same tree not run again at each beat."""
     from bossy.lib import kit_admin as ka
     kt = osp.join(ka._root(), 'kitlib', 'tests', 'kit_tests.py')
     os.makedirs(osp.dirname(kt))
     open(kt, 'w').close()
     monkeypatch.delenv('KIT_TESTS_SNAPSHOT', raising=False)
-    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 't1')
+    head = ['t1']
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: head[0])
     monkeypatch.setattr(ka, 'green_tree_date', lambda t: '')
     monkeypatch.setattr(ka.util, 'fparam', lambda k, d=None: 0 if k == 'kitTests.fullEveryDays' else d)
     cmds, now = [], ka.paths.kit_stamp()
@@ -616,15 +618,34 @@ def test_a_red_idle_run_is_flagged_each_beat_a_moved_one_is_void(kit_env, monkey
     monkeypatch.setattr(ka.os, 'setpriority', lambda *a: None, raising=False)
     fs, red = ka.full_tests_state(), '2 failure(s) in 9 area(s), 9 s, tree t1\n'
 
-    def end_run(text):
-        ka.jsonio.write_atomic(fs['file'], json.dumps({'set': 'essential', 'read': False, 'pid': 1, 'start': now, 'essAt': now, 'tree': 't1'}))
+    def end_run(text, kind='essential'):
+        old = ka.jsonio.read_json(fs['file']) if osp.exists(fs['file']) else {}
+        ka.jsonio.write_atomic(fs['file'], json.dumps({**old, 'set': kind, 'read': False, 'pid': 1, 'start': now, 'essAt': now, 'tree': head[0]}))
         with open(fs['log'], 'w', encoding='utf-8') as fh:
             fh.write(text)
     end_run(red)
     beats = [ka.weekly_tests(idle) for idle in (False, True, False)]
     assert '2 failure(s)' in beats[0][0] and beats == [beats[0]] * 3 and not cmds   # the same tree: no rerun yet
-    end_run(red + 'TREE-MOVED the working files changed\n')
-    assert ka.weekly_tests(False) == [] and ka.weekly_tests(True) == [] and len(cmds) == 1   # void: no flag, run again
+    head[0] = 't2'   # a landing: its run starts, the red stays until a result
+    assert ka.weekly_tests(True) == beats[0] and len(cmds) == 1
+    moved = 'TREE-MOVED the working files changed\n'
+    end_run('5 failure(s) in 9 area(s)\n' + moved)
+    assert [ka.weekly_tests(True) for _ in range(3)] == [beats[0]] * 3 and len(cmds) == 1   # void: the older red stays, no rerun of t2 each beat
+    end_run(moved + red)
+    assert '2 failure(s)' in ka.weekly_tests(False)[0] and 'MOVED' not in ka.weekly_tests(False)[0]   # a failure's own text voids nothing
+    end_run(red, 'full')
+    end = '0 failure(s) in 9 area(s)\n'
+    assert len(ka.weekly_tests(False)) == 1
+    end_run(end)
+    full = ka.weekly_tests(False)
+    assert len(full) == 1 and '(full)' in full[0] and osp.isfile(full[0].split('check(s): ')[1])   # an essential green proves no full one
+    end_run(end, 'full')
+    assert ka.weekly_tests(False) == []
+    end_run(red)
+    head[0] = 't3'
+    assert len(ka.weekly_tests(False)) == 1
+    head[0] = 't2'   # back on the last green tree
+    assert ka.weekly_tests(False) == []
 
 
 @pytest.mark.real
