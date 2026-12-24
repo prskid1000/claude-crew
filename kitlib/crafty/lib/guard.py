@@ -674,7 +674,7 @@ class _Guard(_FileRules, _CommandRules):
             return cmd
         from bossy.ctx_hook import transcript_of
         tx, sh = transcript_of(self.in_), self.tn == 'Bash' or _ieq(self.tool, 'Monitor')   # Monitor runs bash
-        if re.search(r"['\r\n]", tx) or (not sh and re.match(r'(?i)\s*(param\b|using\b|<?#|\[)', cmd)):   # ref-ok: PowerShell takes these only as the first line
+        if re.search(r"['\r\n]", tx) or (not sh and re.match(r'(?is)(?:\s|<#(?:(?!#>).)*#>|#(?!requires)[^\n]*(?:\n|$))*(?:param\b|using\b|#requires|\[)', cmd)):   # ref-ok: PowerShell takes these only as the first line
             return cmd
         return f"{'export ' if sh else '$env:'}KIT_TRANSCRIPT='{tx}'; {cmd}"
 
