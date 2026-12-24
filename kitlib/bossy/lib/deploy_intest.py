@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-506 intest"""
+Sections: L16-507 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -329,6 +329,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         yield from rd['new']
 
     probe(_uniq([_c(m) for rd in ready for m in rd['mrs']]))
+    probe_end = max(probe_end, time.time() + 30)   # param-ok: the searches' own share, else a slow first probe skips a live task on every run
     if rnd > 1:
         out(f"PROBE {len(rows_of)} MR(s) checked in {rnd} round(s){f', {len(why_of)} left: ' + ', '.join(why_of) if why_of else ''}")
     ig_mr = [_c(k) for k in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]

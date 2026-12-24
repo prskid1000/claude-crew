@@ -1,6 +1,6 @@
 """deploys (bossy/lib/deploys.py, deploy_intest.py, deploy_plan.py, deploy_supervise.py): the plan's riding MRs, deploy intest on fix MRs, auto deploys due past the lag,
 the split modules' re-exports. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploys. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os
+import datetime, json, os, types
 import os.path as osp
 
 import pytest
@@ -33,7 +33,8 @@ def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
     ([('w!21', 'fix: another task (CU-U12)')], 'NOT-DEPLOYED', 'MARKED  U1'),
     ([('w!20', 'fix: recorded (CU-U1)'), ('w!22', 'fix: taken off (CU-U1)')], 'NOT-DEPLOYED', 'MARKED  U1'),
     (None, 'DEPLOYED', 'WAIT  U1  its merged MRs were not read'),
-    (None, '', 'WAIT  U1  its merged MRs were not read')], ids=['not-live', 'live', 'other-tag', 'known', 'host-down', 'host-down-none-recorded'])
+    (None, '', 'WAIT  U1  its merged MRs were not read'),
+    ([], 'SLOW', 'MARKED  U1')], ids=['not-live', 'live', 'other-tag', 'known', 'host-down', 'host-down-none-recorded', 'first-probe-took-the-budget'])
 def test_intest_checks_merged_mrs_the_record_lacks(failed_task, monkeypatch, capsys, host_rows, later, said):
     """A task that would move: a merged MR with its tag that its record lacks must be live too; no search for a task that waits anyway."""
     from _kit import jsonio
@@ -48,12 +49,15 @@ def test_intest_checks_merged_mrs_the_record_lacks(failed_task, monkeypatch, cap
             self.out, self.err = [json.dumps({'mr': m, 'state': state.get(m, later), 'target': 'stage'}) for m in args[2].split(',')], []
 
         def wait(self, cap):
+            clock[0] += 9999 if later == 'SLOW' else 1
             return True
+    clock = [1000.0]
+    monkeypatch.setattr(deploy_intest, 'time', types.SimpleNamespace(time=lambda: clock[0]))
 
     def invoke(verb, a=None, no_memo=False):
         if verb != 'mr.list':
             return {}
-        asked.append(a['search'])
+        asked.extend([a['search']] if 'search' in a else [])
         return None if host_rows is None else [{'iid': r.split('!')[1], 'title': t, 'source_branch': 'x', 'state': 'merged'} for r, t in host_rows]
     monkeypatch.setattr(deploy_intest, 'Child', _Child)
     monkeypatch.setattr(deploy_intest.host, 'invoke', invoke)
