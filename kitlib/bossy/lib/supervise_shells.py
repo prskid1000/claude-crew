@@ -4,8 +4,8 @@ process over supervise.procMaxGB: named to it, ended by it (bossy.py shells -End
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-579 memory"""
-import datetime, glob, json, os, re, time
+Sections: L20-450 shells · L453-603 memory"""
+import contextlib, datetime, glob, json, os, re, time
 import os.path as osp
 
 from _kit import clock, jsonio, log, params, paths, proc
@@ -119,8 +119,18 @@ def _transcript_root(kind):
         return {'dir': d, 'filter': '*.jsonl'} if kind == 'claude' else {}
 
 
-def find_shell_transcripts(want):
-    """per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start."""
+def _answered(text, tuid, at):
+    """True when that call's result was written before at."""
+    i = text.find(f'"tool_use_id":"{tuid}"')
+    line = text[text.rfind('\n', 0, i) + 1:(text.find('\n', i) + 1 or len(text))] if i >= 0 else ''
+    m = re.search(r'"timestamp":"([^"]+)"', line)
+    return bool(m and '"tool_result"' in line and _dt(m[1]) < at)
+
+
+def find_shell_transcripts(want, back=120):
+    """per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start; shared: another transcript has that
+    call too, up to back s before the start (a call may wait for its hook; 'shell': the process is the call's own shell, so a call over
+    120 s older that has its result did not start it)."""
     out, frags, seen = {}, {}, {}
     for k, w in want.items():
         fs = sorted(re.findall(r'[^"\\\r\n\t]{8,}', w['cmd']), key=len, reverse=True)
@@ -128,7 +138,7 @@ def find_shell_transcripts(want):
             frags[k] = fs[0][:120]
     if not frags:
         return out
-    frm = min(want[k]['created'] for k in frags) - datetime.timedelta(minutes=1)
+    frm = min(want[k]['created'] for k in frags) - datetime.timedelta(seconds=max(60, back))
     from bossy.lib import supervise_stats
     tail = supervise_stats.read_file_tail
     out_path = supervise_stats.find_shell_output_path
@@ -149,22 +159,23 @@ def find_shell_transcripts(want):
                     line = text[s0:e]
                     i = text.find(fr, e)
                     m = re.search(r'"timestamp":"([^"]+)"', line)
-                    if sc['want'] not in line or (m and abs((_dt(m[1]) - want[k]['created']).total_seconds()) > 120):
+                    if sc['want'] not in line or (m and not -120 <= (want[k]['created'] - _dt(m[1])).total_seconds() <= back):
                         continue
                     try:
                         o = json.loads(line)
                     except ValueError:
                         continue
                     u = sc['call'](o, fr)
-                    if not u:
+                    if not u or not o.get('timestamp'):   # no time of its own: a copy of an earlier request (api-request-blob), no call
                         continue
-                    gap = abs((_dt(o['timestamp']) - want[k]['created']).total_seconds()) if o.get('timestamp') else 119
-                    if gap <= 120:
+                    lead = (want[k]['created'] - _dt(o['timestamp'])).total_seconds()
+                    gap = abs(lead)
+                    if -120 <= lead <= back and not (lead > 120 and want[k].get('shell') and _answered(text, u['id'], want[k]['created'])):
                         seen.setdefault(k, set()).add(_norm_path(f))
                     if gap <= 120 and (k not in out or gap < out[k]['gap']):
                         out[k] = {'file': f, 'cmd': u['cmd'], 'at': o.get('timestamp'), 'bg': u['bg'], 'mon': u['mon'], 'gap': gap, 'tuid': u['id'], 'out': out_path(text, u['id']) if kind == 'claude' else ''}
     for k, v in out.items():
-        v['shared'] = len(seen.get(k, ())) > 1   # the same command in two transcripts at that moment: owner unproven
+        v['shared'] = len(seen.get(k, ())) > 1   # the same command in two transcripts: owner unproven
     return out
 
 
@@ -446,13 +457,18 @@ CAPPED = re.compile(r'(?i)^(node|claude)(\.exe)?$')   # V8 caps its own heap (a 
 SHELL = re.compile(r'(?i)^(bash|sh|zsh|pwsh|powershell)(\.exe)?$')   # ref-ok: shell process names
 
 
+def _older(up, p):
+    return bool(up.get('created') and p.get('created') and up['created'] <= p['created'])
+
+
 def _chain(pid, by_id):
-    """(the process and its live ancestors below the agent CLI, True when that CLI is above them); a parent younger than its child is a reused pid."""
+    """(the process and its live ancestors below the agent CLI, True when that CLI is above them); a parent not proven older than its child
+    is a reused pid."""
     out, q = [], by_id.get(pid)
     while q and not agent_cli(q) and len(out) < 64:
         out.append(q)
         up = by_id.get(q['ppid'])
-        if up in out or (up and up.get('created') and q.get('created') and up['created'] > q['created']):
+        if up and (up in out or not _older(up, q)):
             return out, False
         q = up
     return out, bool(q)
@@ -475,7 +491,7 @@ def _ran(hit, top, below):
     return bool(args and re.search(rf'(?:^|[;&|({{])\s*(?:(?:nohup|time|env|timeout \S+|\w+=\S*) )*(?:\S*/)?{prog}[\d.]*(?:\.exe)? {re.escape(args)}(?=$|[\s;&|)])', run))
 
 
-def started_by(pids, procs):
+def started_by(pids, procs, back=120):
     """{pid: the tool call that started it (find_shell_transcripts)}: found by the agent's shell above it or, that shell ended, by the top process' own arguments."""
     by_id, want = {p['pid']: p for p in procs}, {}
     for pid in pids:
@@ -483,8 +499,8 @@ def started_by(pids, procs):
         if chain and (SHELL.match(chain[-1]['name']) or not below):   # below the CLI but no shell: its MCP or language server
             cmd = _own_text(chain[-1]['cmd'])
             if len(cmd) >= 12 and chain[-1].get('created'):
-                want[pid] = {'cmd': cmd, 'created': chain[-1]['created']}
-    return find_shell_transcripts(want) if want else {}
+                want[pid] = {'cmd': cmd, 'created': chain[-1]['created'], 'shell': below}
+    return find_shell_transcripts(want, back) if want else {}
 
 
 def _cwd(pid):
@@ -536,6 +552,14 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
     return lines
 
 
+def _end_tree(pid, tree):
+    """End exactly the scanned processes, parent first: a pid with another start time is another process, one born since is not touched."""
+    for q in tree:
+        if proc.pid_alive(q['pid'], q['created'].isoformat()):
+            with contextlib.suppress(OSError):
+                os.kill(q['pid'], 9)
+
+
 def end_own(pid, procs=None, hits=None, kill=None):
     """End a process the calling agent started, with its children -> '' or why not. Who calls and who started it are read from the process
     tree and the transcripts, never from an argument."""
@@ -543,7 +567,7 @@ def end_own(pid, procs=None, hits=None, kill=None):
     by_id, me = {p['pid']: p for p in procs}, os.getpid()
     if pid not in by_id:
         return f'no process {pid} (a Windows pid, not Git Bash\'s $!)'
-    hits = started_by([me, pid], procs) if hits is None else hits
+    hits = {**started_by([pid], procs, back=3600), **started_by([me], procs)} if hits is None else hits
     mine, its = hits.get(me), hits.get(pid)
     if not mine or mine.get('shared'):
         return 'your own call was not found in one transcript; run it as a Bash call of its own'
@@ -555,19 +579,19 @@ def end_own(pid, procs=None, hits=None, kill=None):
         q = todo.pop()
         if q not in tree:
             tree.append(q)
-            todo += [p for p in procs if p['ppid'] == q['pid']]
+            todo += [p for p in procs if p['ppid'] == q['pid'] and (_older(q, p) or not p.get('created'))]   # an older one: its parent's pid was reused
     held = {str(e.get('pid')) for e in [*_json_files(gate_ledger()), *land_line(), jsonio.read_json(osp.join(paths.kit_path('cache'), 'dash-server.json')) or {}]}
     for q in [*chain, *tree]:
         if str(q['pid']) in held or (not SHELL.match(q['name']) and KIT_SERVICE.search(q['cmd'])):
             return f"pid {pid} is part of a kit service, a gated build or the land queue: {q['name']} {q['pid']}"
     for q in tree:
-        why = 'this command itself' if q['pid'] == me else 'an agent' if agent_cli(q) else 'a service (envy.py down)' if SERVICE.match(q['name']) else ''
+        why = 'a process with no start time' if not q.get('created') else 'this command itself' if q['pid'] == me else 'an agent' if agent_cli(q) else 'a service (envy.py down)' if SERVICE.match(q['name']) else ''
         if why:
             return f"pid {pid} holds {why}: {q['name']} {q['pid']}"
-    made = by_id[pid].get('created')
-    if not made or not proc.pid_alive(pid, made.isoformat()):
+    made = by_id[pid]['created']
+    if not proc.pid_alive(pid, made.isoformat()):
         return f'pid {pid} has ended'
-    (kill or _kill_shell)(pid, [q['pid'] for q in tree])
+    (kill or _end_tree)(pid, tree)
     for _ in range(20 if not kill else 0):   # a refused kill raises nothing
         if not proc.pid_alive(pid, made.isoformat()):
             break
