@@ -498,6 +498,11 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     tb = lambda *fs: 'Traceback (most recent call last):\n' + ''.join(f'  File "{f}", line 3, in f\n    x\n' for f in fs) + "KeyError: 'at'"
     beside, own_f, kit_f, std_f = 'python r/work/agents/a/own.py; python k/crafty/crafty.py check', 'D:/k/r/work/agents/a/own.py', 'D:\\k\\.claude\\kitlib\\_kit\\log.py', 'C:\\Py\\Lib\\json\\decoder.py'
     assert [fc(c, tb(*fs))[0] for c, fs in ((beside, (own_f,)), (beside, (kit_f, own_f)), (beside, (kit_f,)), (beside, (own_f, kit_f, std_f)), (here(row.format('; from _kit import log;', t1)), ('<stdin>', kit_f)))] == ['data-live'] * 2 + ['data-shape'] * 3   # the deepest frame tells a kit crash
+    at = lambda err, *fs: 'Traceback (most recent call last):\n' + ''.join(f'  File "{f}", line 3, in {n}\n    x\n' for f, n in fs) + err
+    me, lib, wrap, part_f = (own_f, '<module>'), ('C:\\Py\\Lib\\subprocess.py', 'run'), ('D:/k/kitlib/_kit/proc.py', 'hidden_init'), ('D:/k/kitlib/bossy/kitbag_settings.py', 'catalog')
+    gone, name = 'FileNotFoundError: [WinError 2] The system cannot find the file specified', "NameError: name 'load_json' is not defined"
+    assert [adm.fault_kit(at(gone, *fs)) for fs in ((me, lib, wrap, lib), (me, part_f, lib, wrap, lib))] == [False, True]   # the kit's Popen wrapper only passes the caller's own missing program on
+    assert [adm.fault_kit(at(e, *fs)) for e, fs in ((name, (me, part_f)), (name, (me, ('D:/k/kitlib/bossy/kitbag.py', 'main'), part_f)), ("KeyError: 'a'", (me, part_f)))] == [False, True, True]   # a part loaded without its entry: the caller's slip
     assert fc(beside, "KeyError: 'at'", True)[0] == 'data-shape'   # a stored record keeps only the error line: its kit flag
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js

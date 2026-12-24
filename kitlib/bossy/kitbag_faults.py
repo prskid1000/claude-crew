@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-322 faults · L324-447 popups
+Sections: L16-324 faults · L326-449 popups
 Exit codes: 0 ok · 1 faults next: an open item · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -82,12 +82,14 @@ def fault_line(text):
         return next((x for x in reversed(ls) if re.match(r'[\w.]+(Error|Exception|Exit)\b', x)), ls[-1])
     return next((x for x in ls if FAULT_ERR.search(x) and not re.match(r'(File "|at |\+ |\||- )', x)), '')   # '- ' / '|': lesson and table lines a kit verb prints
 
-FAULT_FRAME = re.compile(r'^\s*File "([^"\n]+)", line \d+', re.M)
+FAULT_FRAME = re.compile(r'^\s*File "([^"\n]+)", line \d+(?:, in (\S+))?', re.M)
 def fault_kit(text):
-    """True when the last traceback's deepest frame outside python's own library is kit code: a kit crash, whatever the call ran beside it."""
-    kit = re.compile(r'(?:^|[\\/])kitlib[\\/]')
-    fs = [f for f in FAULT_FRAME.findall(str(text).rpartition('Traceback (most recent call last)')[2]) if kit.search(f) or not re.search(r'(?i)^<frozen|[\\/]lib[\\/]', f)]
-    return bool(fs) and bool(kit.search(fs[-1]))
+    """True when the last traceback's deepest frame outside python's own library is kit code: a kit crash, whatever the call ran beside it.
+    Not one: the Popen wrapper's frame (_kit/proc.py hidden_init), a NameError in a part (kitbag_x, devtools_x) loaded without its entry."""
+    kit, tb = re.compile(r'(?:^|[\\/])kitlib[\\/]'), str(text).rpartition('Traceback (most recent call last)')[2]
+    fs = [f for f, fn in FAULT_FRAME.findall(tb) if fn != 'hidden_init' and (kit.search(f) or not re.search(r'(?i)^<frozen|[\\/]lib[\\/]', f))]
+    part = re.search(r'[\\/](kitbag|devtools)_\w+\.py$', fs[-1]) if fs and re.search(r'^NameError: ', tb, re.M) else None
+    return bool(fs) and bool(kit.search(fs[-1])) and not (part and not any(re.search(rf'[\\/]{part[1]}\.py$', f) for f in fs))
 
 def fault_class(cmd, text, kit=False):
     """(class, prevention, since) of one failed command; a kit crash (kit, or its traceback says so) never gets an accepted class."""
