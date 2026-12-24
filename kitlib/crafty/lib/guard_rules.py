@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-120 helpers · L123-545 file rules · L548-1087 command rules"""
+Sections: L16-121 helpers · L124-546 file rules · L549-1089 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -79,7 +79,8 @@ def run_matches(text, heads, items, tail, flags=0):
 
 
 _FOR_LIST = re.compile(r'''(?:^|[;&|({\n]|\b(?:do|then|else)\b)[ \t]*for[ \t]+\w+[ \t]+in(?=[ \t])'''
-                       r'''((?:\$\((?![^()`'"\\\n#]*\bcase\b)[^()`'"\\\n#]*\)|\$(?!\()|[\w./:*?~{}@%+=^,!\[\] \t-]|\\\n){1,1500})(?=[;\n][ \t\n]*do(?=[ \t\n(]|$))''')
+                       r'''((?:\$\((?![^()`'"\\\n#]*\bcase[ \t][^()`'"\\\n#]*[ \t]in[ \t])[^()`'"\\\n#]*\)|\$(?!\()|[\w./:*?~{}@%+=^,!\[\] \t-]|\\\n){1,1500})(?=[;\n][ \t\n]*do(?=[ \t\n(]|$))''')
+_THEN = re.compile(r'(?:^|[;&|\n)}])\s*(?:then|do)(?![\w-])')   # a condition runs only with its then / do
 
 
 def for_names(text):
@@ -724,8 +725,8 @@ class _CommandRules:
                 return inner
         # command position only; ${v}, a=(...), X=path, > path are data
         t = re.sub(r'\$\{[^}\s]*\}', '$v', strip_data(text, tool == 'Bash'))
-        t = re.sub(r'(?m)\bcode(-insiders)?(\.exe)?(?=\s+(--version|-v|--list-extensions|--help|-h|--status)(\s|$))', 'codeinfo', t)
-        sep = [h + r'\s*' + k for h in ('^', r'(?:[;|{\r\n]|(?<!=)\(|&&)') for k in (r'(?:do|then|else|elif)\s+', '')], [r'\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+']
+        t = re.sub(r'(?m)\bcode(-insiders)?(\.exe)?(?=\s+(--version|-v|--list-extensions|--help|-h|--status)([\s;&|)]|$))', 'codeinfo', t)
+        sep = [h + r'\s*' for h in ('^', r'(?:[;|{\r\n]|(?<!=)\(|&&)')], [r'(?:do|then|else|elif|!' + ('|if|while|until' if _THEN.search(t) else '') + r')\s+', r'\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+']
         fe = r'(\s|;|\||\)|$)'
 
         def has(p):
@@ -807,9 +808,10 @@ class _CommandRules:
         parsed = _ps_parse(text) if tool != 'Bash' else None
         if parsed is None:
             calls = re.sub(r'''\b(\w+)\(\s*(['"])[^'"\r\n;&|]*\2''', r'\1(_', re.sub(r'\\\r?\n', ' ', strip_docs(text)))   # open('x.json') in nested code: an argument (2026-12-08)
+            then = _THEN.search(calls)
             for seg in split_command_segments(calls, tool):   # a \-continued line is one command
                 m = re.match(SEG_RX, seg, re.I)
-                if not m:
+                if not m or not then and re.match(r'(?i)\s*(?:if|while|until)\s', m.group(1)):
                     continue
                 w0, rest = m.group(2).strip('\'"'), m.group(3).strip()
                 am = re.match(r'''^(?:-\S+\s+)*("[^"]+"|'[^']+'|[^\s"']+)''', rest)

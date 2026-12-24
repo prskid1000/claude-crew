@@ -1,7 +1,7 @@
 """guard_unwrap.py: the commands inside loops, blocks, functions and one-line shell strings as plain lines, for the guard's rules (guard.check_inner).
 What cannot be read for certain, or is past the work bounds, is left out: the rules' answer to the typed command stands. No disk access.
 Usage: from crafty.lib.guard_unwrap import unwrap. Exit codes: none (library).
-Sections: L27-125 words · L128-326 lexer · L329-844 reader"""
+Sections: L27-126 words · L129-327 lexer · L330-845 reader"""
 import base64, re
 
 from crafty.lib.guard import CD_WORDS, _HS_RX, _ps_parse, drive_path, is_rooted
@@ -50,9 +50,10 @@ def _close(s, i):
     return j
 
 
-_SKIP = re.compile(r"""(?s)\\.|\$?\(\((?:[^()]|\([^()]*\))*\)\)|\$'(?:[^'\\]|\\.)*'|'[^']*'|<<<|<<(-?)[ \t]*(?:\\?([\w.-]+)|'([^'\n]+)'|"([^"\n]+)")|(?<![^\s;&|()])(?:\#[^\n]*|"""
-                   r"""case(?=\s+(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^()]*\)|\$\{[^}\n]{0,200}\}|\$(?![({])|[^\s"'$])+\s+in\s)|esac(?![\w-]))|[\n"()]""")
-_STARTS = re.compile(r'(?:^|[;&|()\n`]|(?<![\w-])(?:then|do|else|elif|if|while|until|!|\{))\s*$')
+# an odd blank is a letter in a word; before a # the guard's second reading knows it (read so here, a refusal is lost: the text ends in a stray bracket)
+_SKIP = re.compile(r"""(?s)\\.|\$?\(\((?:[^()]|\([^()]*\))*\)\)|\$'(?:[^'\\]|\\.)*'|'[^']*'|<<<|<<(-?)[ \t]*(?:\\?([^ \t\r\n;&|<>()'"`$\\]+)|'([^'\n]+)'|"([^"\n]+)")|(?<![^\s;&|()])\#[^\n]*|(?<![^ \t\r\n;&|()])(?:"""
+                   r"""case(?=[ \t\r\n]+(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^()]*\)|\$\{[^}\n]{0,200}\}|\$(?![({])|[^ \t\r\n"'$])+[ \t\r\n]+in[ \t\r\n])|esac(?![\w-]))|[\n"()]""")
+_STARTS = re.compile(r'(?:^|[;&|()\n`]|(?<![\w-])(?:then|do|else|elif|if|while|until|!|\{))[ \t\r\n]*$')
 
 
 def _sub_end(s, i):
@@ -315,10 +316,10 @@ class _Lex:
                 self.inner(s[i + 1:j])
                 put('$_')
                 i = j + 1
-            elif ch.isspace() or ch in ';|&<>()':
+            elif ch in ' \t\r\n;|&<>()':
                 break
-            else:
-                put(ch)
+            else:   # an odd blank is a letter to bash, never a blank to the rules
+                put('_' if ch.isspace() else ch, ch)
                 i += 1
         if i == at and i < n and s[i] not in ')\n':   # an operator where a word must stand
             raise _Lost

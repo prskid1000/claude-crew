@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1059 guard state · L1062-1081 entry"""
+Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1061 guard state · L1064-1083 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -15,7 +15,7 @@ K = osp.dirname(osp.dirname(osp.abspath(__file__)))   # skills/crafty ($PSScript
 _KIT_CMD = {'dev': 'kitlib/crafty/crafty.py', 'devtools': 'kitlib/crafty/devtools.py', 'orch': 'kitlib/bossy/bossy.py',
             'qa': 'kitlib/pokey/pokey.py', 'local': 'kitlib/envy/envy.py', 'kitbag': 'kitlib/bossy/kitbag.py'}
 # shell text -> command segments; SEG_RX groups: 1 = prefix words, 2 = command word, 3 = rest (use with re.I)
-SEG_RX = (r'''(?s)^\s*((?:(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*|do|then|else|elif|time|exec|nohup|env|xargs|timeout|command|sudo|\{|!|\d+[smh]?|-\S+)\s+)*)'''
+SEG_RX = (r'''(?s)^\s*((?:(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*|do|then|else|elif|if|while|until|time|exec|nohup|env|xargs|timeout|command|sudo|\{|!|\d+[smh]?|-\S+)\s+)*)'''
           r'''("[^"]+"|'[^']+'|[^\s"']+)(.*)$''')
 _HD_RX = r'''(?ms)<<-?\s*(['"]?)(\w+)\1([^\n]*)\n(.*?)^\s*\2\s*$'''
 _SHELL_C = r'''\b(?:(?:ba|z|da)?sh|pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?:c|Command)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')'''   # ref-ok: a typed shell -c / -Command payload
@@ -949,6 +949,8 @@ class _Guard(_FileRules, _CommandRules):
             if ctx:
                 raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': ctx}}))
             return None
+        if re.search(r'(?:(?:\r\n|\r(?!\n)|\n)[^\S\r\n]*){100}', self.cmd):   # param-ok: every rule reads such a run from each of its lines, 20,000 take minutes; logged calls have 80 at most
+            self.deny('kit guard: over 100 empty lines or carriage returns in a row: take them out and send the command again')
         # quoted text and heredocs are data
         self.raw = self.cmd
         self.cmd = strip_data(self.cmd)
