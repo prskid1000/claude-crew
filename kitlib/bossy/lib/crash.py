@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L25-100 records · L103-185 found · L188-378 ask · L381-526 derived · L529-682 answer"""
+Sections: L25-100 records · L103-185 found · L188-358 ask · L361-506 derived · L509-662 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -190,21 +190,14 @@ def _runs(u):
     return set(u['runs'])
 
 
-def _asks(recs=None, changed=None):
-    """The asks, oldest first, each unit with members; one member lives in one ask: the newest. changed: gets those an older kit wrote. What cannot be read is set aside, never dropped."""
+def _asks():
+    """The asks, oldest first, each unit with members; one member lives in one ask: the newest. What cannot be read is set aside, never dropped."""
     out = sorted((o for o in decisions.records() if isinstance(o.get('units'), list) and o.get('id') and o.get('status') in (*WAITING, 'answered')), key=lambda o: str(o.get('at') or ''))
     for o in out:
         good = [u for u in o['units'] if isinstance(u, dict) and isinstance(u.get('n'), int) and all(isinstance(u.get(k), str) for k in ('run', 'agent', 'kind', 'what'))
-                and (u.get('at') if not isinstance(u.get('members'), list) else isinstance(u.get('runs'), list) and all(isinstance(m, dict) and {'name', 'type', 'run', 'state', 'at', 'cut', 'noticed', 'tasks', 'what'} <= set(m) for m in u['members']))]
+                and isinstance(u.get('members'), list) and isinstance(u.get('runs'), list) and all(isinstance(m, dict) and {'name', 'type', 'run', 'state', 'at', 'cut', 'noticed', 'tasks', 'what'} <= set(m) for m in u['members'])]
         if len(good) < len(o['units']):
             o['unread'], o['units'] = [*(o.get('unread') or []), *(u for u in o['units'] if not any(u is g for g in good))], good
-    if old := [o for o in out if any(not isinstance(u.get('members'), list) for u in o['units'])]:
-        recs = recs or _Recs()
-        now = found(recs, [{'units': [{**u, 'runs': [_low(u['run'])]} for u in o['units']]} for o in old])
-        for o in old:
-            o['units'] = [u if isinstance(u.get('members'), list) else _convert(o, u, now) for u in o['units']]
-        if changed is not None:
-            changed += old
     seen = set()
     for o in reversed(out):
         mine = set()
@@ -214,18 +207,6 @@ def _asks(recs=None, changed=None):
             mine |= {k for m in u['members'] for k in keys(m)}
         seen |= mine
     return out
-
-
-def _convert(o, u, now):
-    """The one reader of an older kit's unit: its members from today's records, else its own agent; what he said carries over."""
-    state = 'ended' if (u.get('gone') or u.get('done')) and not any((v['runs'], _low(v['agent'])) == ([_low(u['run'])], _low(u['agent'])) for v in now) else 'pending' if o['status'] == 'pending' else 'picked' if u.get('picked') else 'left out'
-    at = str(u.get('pickedAt') or o.get('answeredAt') or u['at']) if state in ('picked', 'left out') else u['at']
-    kind = 'agent' if u['kind'] == 'handoff' else u['kind']
-    v = next((v for v in now if (v['runs'], _low(v['agent']), v['kind']) == ([_low(u['run'])], _low(u['agent']), kind)), None)
-    ms = v['members'] if v else [_member({'agent': f"devy-{u['agent']}" if kind == 'run' and u['agent'] else u['agent'], 'type': '' if kind == 'agent' or not u['agent'] else 'devy', 'run': u['run'], 'items': ' '.join(u.get('tasks') or [])},
-                                                 None, what=u['what'], **({'brief': u['brief']} if u.get('brief') else {}))]
-    ms = [{**m, 'state': state, 'at': at, 'why': 'asked by an older kit', 'cut': str(u.get('life') or u['at']) if state != 'pending' or not v else m['cut'], 'noticed': u['at'], **({'pickedAt': at} if state == 'picked' else {})} for m in ms]
-    return {**_unit(u['run'], u['agent'], kind, u['what'], [*(u.get('tasks') or []), *_ids(u['what'])], ms), 'n': u['n'], **{k: u[k] for k in ('key', 'at', 'shown') if u.get(k)}}
 
 
 def _lock():
@@ -333,8 +314,7 @@ def _same_run(m, run, u, v):
 def refresh(seen=None):
     """Today's marks and events put into the asks -> the open ask when it has an option to show, else None. seen: a list that gets the state read (one load for a caller's whole pass)."""
     with _lock():
-        recs, changed = _Recs(), []
-        asks = _asks(recs=recs, changed=changed)
+        recs, asks = _Recs(), _asks()
         was = {a['id']: json.dumps(a, sort_keys=True, default=str) for a in asks}
         for a, u in [(a, u) for a in asks for u in a['units']]:
             if u['kind'] == 'run':   # a continue names its parent's resume brief: an exact key
@@ -370,7 +350,7 @@ def refresh(seen=None):
         elif o:
             _rank(o, asks, recs)
         for a in sorted(asks, key=lambda a: a is not o):   # the open ask first: a session that dies in between leaves a member twice, never nowhere
-            if any(a is c for c in changed) or json.dumps(a, sort_keys=True, default=str) != was.get(a['id']):
+            if json.dumps(a, sort_keys=True, default=str) != was.get(a['id']):
                 _save(a)
         asks = [a for a in asks if a['status'] != 'withdrawn']
         if seen is not None:
@@ -435,7 +415,7 @@ def check(asks, recs, seconds):
     if all(bool(u.get('looks')) == (u['key'] in over) for u in us):
         return False
     with _lock():
-        for a in (a for a in _asks(recs=recs) if a['status'] == 'pending'):
+        for a in (a for a in _asks() if a['status'] == 'pending'):
             for u in a['units']:
                 u['looks'] = cut(u) in looks   # cut again meanwhile: asked
                 u['named'] = bool(u['looks'] or u.get('named'))   # its number was printed: it stays good when it no longer looks finished
@@ -506,7 +486,7 @@ def left_lines():
     from bossy.lib import launch
     recs, named = _Recs(), {_low(s['run']) for s in launch.stopped_runs(hours=168)}   # param-ok: start -List's window
     say = lambda a, u: f"{_name(u)}: {_cmd(a, [u])} (no longer wanted: {_cmd(a, [u], 'Drop')})"
-    asks = _asks(recs=recs)
+    asks = _asks()
     return [('build ended, not confirmed: ' if u.get('built') else 'older: ') + say(a, u) for a in asks for u in a['units'] if (u.get('old') or u.get('built')) and _go(u, recs)] \
         + ['not picked after the crash: ' + say(a, u) for a in asks for u in a['units'] if _state(u) != 'pending' and _go(u, recs, 'left out') and (u['kind'] != 'run' or not named & _runs(u) or _state(u) == 'picked')]
 
@@ -514,7 +494,7 @@ def left_lines():
 def kept():
     """The files no cleanup removes by age: launch records and board rows of what is pending or picked, checkpoints of that and of what he left out, untaken handoffs, each ask with a member still open."""
     recs, out = _Recs(), set()
-    for a in _asks(recs=recs):
+    for a in _asks():
         if a.get('unread') or any(m['state'] != 'ended' or _dropped(m) for u in a['units'] for m in u['members']):
             out.add(osp.join(paths.kit_path('decisions'), f"{a['id']}.json"))
         for u, m in [(u, m) for u in a['units'] for m in u['members'] if m['state'] in (*OPEN, 'left out')]:
@@ -534,7 +514,7 @@ def take(run='', task='', agent='', lifted=()):
         return out
     with _lock():
         recs = _Recs()
-        asks = _asks(recs=recs)
+        asks = _asks()
         names, recs.held = recs.names(run) if run else set(), lifted or recs.held
         for a in asks:
             got = []
@@ -567,7 +547,7 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
         check(*seen, min(90, max_seconds))   # param-ok: under the 120 s a shell call has
     with _lock():
         recs = _Recs()
-        asks = _asks(recs=recs)
+        asks = _asks()
         o = next((a for a in asks if a['id'] == ask), None)
         if to := _moved(ask, re.findall(r'\d+', drop or pick), asks):
             print(f"asked again under new numbers: {' and '.join(_cmd(a, us, 'Drop' if drop else 'Pick') for a, us in to)}")
@@ -660,7 +640,7 @@ def start_units(got, wait=0, max_seconds=150, quiet=False):
             print('nothing to start; the rest stays listed: bossy.py start -List')
         return 0
     recs, picks, back = _Recs(), {}, []   # back: the runs whose call works on; that of finished areas runs nothing
-    asks = _asks(recs=recs)
+    asks = _asks()
     over = start.finished([u for _, u, _ in got if u['kind'] == 'run' and u['agent']], min(30, max_seconds)) if any(u.get('helper') for _, u, _ in got) else ()   # param-ok: now, not the ask's mark
     for o, u, ms in sorted(got, key=lambda g: bool(g[1].get('helper'))):   # the areas first
         if u.get('helper') and (by := next((r for r in back if _low(r) in _runs(u)), '')):

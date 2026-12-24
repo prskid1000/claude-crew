@@ -464,6 +464,28 @@ def test_cut_work_of_one_agent_is_held_under_another_name_in_its_run(desk, go):
     assert go('revy-2', 'revy', 'rd', 'abc12346') and go('devy-e', run='rd', task='abc12347') and go('kitty-c', 'kitty', 'r2', 'abc12349', area='kit')
 
 
+@pytest.mark.parametrize('windows,mine,cut', [(['12:30'], '12:30', True), (['12:30'], '', True), (['12:30'], '11:00', False), (['12:30', '11:00'], '12:30', False), ([], '12:30', False), ([''], '12:30', False), (['12:30', None], '12:30', False)])
+def test_he_comes_back_minutes_after_the_crash(desk, go, monkeypatch, tmp_path, windows, mine, cut):
+    """12-18: agents joined on cut work 2 to 8 minutes after a crash. No window that runs now was open at its last word: cut, he is asked first. One that was, or one
+    that is not known: it may live there, so nothing is held before the 20 minutes are over."""
+    tx = tmp_path / 'y.jsonl'
+    tx.write_text('{}', encoding='utf-8')
+    monkeypatch.setenv('KIT_TRANSCRIPT', str(tx))
+    assert go('kitty-y', 'kitty', 'ry', 'abc12345')
+    monkeypatch.delenv('KIT_TRANSCRIPT')
+    at = lambda hhmm: datetime.datetime.fromisoformat(f'2026-12-18T{hhmm}:00+00:00')
+    monkeypatch.setattr(proc, 'holder', lambda: {'holderPid': desk.me['pid'], 'holderStart': mine and at(mine).isoformat()})   # mine: the caller's own window
+    monkeypatch.setattr(time, 'time', lambda: at('12:35').timestamp())
+    os.utime(tx, (at('12:28').timestamp(),) * 2)
+    for n, w in enumerate(['10:00', *windows]):   # the first one died with it
+        jsonio.write_state(osp.join(paths.kit_path('live-sessions', create=True), f's{n}.json'), {'session': f's{n}', 'holderPid': w is not None and desk.me['pid'] + n, 'holderStart': w and at(w).isoformat()})
+    desk.crash()
+    assert ('kitty-y' in asked()) is cut and go('kitty-y', 'kitty', 'ry', 'abc12345', resume=True) is not cut and go('kitty-n', 'kitty', 'rn', 'abc12346')
+    if cut:
+        answer(('kitty-y', 'ry'))
+        assert go('kitty-y', 'kitty', 'ry', 'abc12345', resume=True)
+
+
 def test_an_area_is_not_held_for_another_with_the_same_task(go):
     """Two checks of one task are two areas; one that names no area of its own may be either."""
     asked()
