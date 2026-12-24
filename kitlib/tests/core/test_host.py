@@ -392,6 +392,26 @@ def test_a_part_is_no_answer_and_not_kept(hst, wire, monkeypatch):
     assert (v['job'], failed, kept) == ('unit', True, 0)   # the red job is known, its log is not
     for name, cap in (('github', 100), ('gitea', 50)):   # a full page of files: said to be cut
         assert ['overflow' in ask(name, 'mr.changes', [{'filename': f'f{i}'} for i in range(n)])[0] for n in (cap - 1, cap)] == [False, True]
+    gh, az = lambda n: {'files': [{'filename': f'f{i}'} for i in range(n)]}, lambda n: {'changes': [{'item': {'path': f'/f{i}', 'gitObjectType': 'tree' if i % 2 else 'blob'}} for i in range(n)]}
+    for name, whole, cut in (('github', gh(299), gh(300)), ('azure', az(99), az(100)), ('bitbucket', {'values': []}, {'values': [], 'next': 'https://x/2'})):   # so is a compare
+        assert ['overflow' in ask(name, 'repo.compare', b)[0] for b in (whole, cut)] == [False, True], name
+    jobs = lambda p: (0, json.dumps({'total_count': 101, 'jobs': [{'id': 101, 'name': 'last', 'conclusion': 'failure'}] if 'page=2' in p else [{'id': i, 'name': f'j{i}', 'conclusion': 'success'} for i in range(1, 101)]}) if '/jobs?' in p else '[]')
+    assert len(ask('github', 'ci.jobs', jobs)[0]) == 101 and ask('github', 'ci.failure', jobs)[0]['job'] == 'last'
+
+
+def test_a_404_in_a_url_is_no_404(hst, wire, monkeypatch):
+    """ci.config: False (no CI there) only on the host's own 404, never on a repo or branch called 404 in the URL of another failure."""
+    for name in ('gitlab', 'github'):
+        _on(hst, monkeypatch, name)
+        for code, text, want in ((500, 'GET https://h/api/projects/404/files/x: oops', None), (404, 'GET https://h/api/projects/7/files/x: Not Found', False)):
+            hst.MEMO.clear()
+            wire.say(lambda p: (0, '{"id": 7}') if name == 'gitlab' and '/files/' not in p else (code, text))
+            assert hst.invoke('ci.config', {'repo': 'g/404', 'ref': 'main'}) is want, (name, code)
+    _on(hst, monkeypatch, 'azure')
+    for body, want in (('{"value": [{"id": 1}], "count": 1}', True), ('{"value": [], "count": 0}', False)):
+        hst.MEMO.clear()
+        wire.say(0, body)
+        assert hst.invoke('ci.config', {'repo': 'o/p/r', 'ref': 'main'}) is want
 
 
 def test_a_healthy_answer_is_never_refused(hst, wire, monkeypatch):
@@ -430,7 +450,8 @@ def test_transient_reads_the_words_not_the_url(hst, wire):
             net.http('POST', u, {'a': 1})
             assert net.transient(f'tracker (x) comment: {hst.LAST_ERROR}'), hst.LAST_ERROR
     for t, want in (('GET https://h/api/v4/mr/502: 404 not found', False), ('http GET https://h:8443/pulls/502:HTTP Error 404: Not Found', False), ('http GET https://h/a:b/503:HTTP Error 404: x', False),
-                    ('http GET https://h/a/7:HTTP Error 502: Bad Gateway', True), ('Get "https://h/x/502": EOF', True)):
+                    ('<urlopen error [Errno 11001] getaddrinfo failed>', True), ('[WinError 10053] x', True), ('[WinError 10054] An existing connection was forcibly closed by the remote host', True), ('[WinError 10060] x', True),
+                    ('[WinError 10061] x', True), ('Remote end closed connection without response', True), ('[WinError 5] Access is denied', False), ('http GET https://h/a/7:HTTP Error 502: Bad Gateway', True), ('Get "https://h/x/502": EOF', True)):
         assert net.transient(t) == want, t
 
 

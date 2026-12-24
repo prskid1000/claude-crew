@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-781 supervise"""
+Sections: L22-784 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -722,8 +722,10 @@ def untracked_mr_flag(state, now, within=lambda: True):
             if not within():
                 break
             try:
-                got = list(host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': since, 'per_page': 50}) or [])
+                got = host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': since, 'per_page': 50})
             except Exception:
+                got = None
+            if got is None:
                 continue   # failed: retried next beat (an empty list is a result)
             mrs, cut = [], False
             for m in (m for m in got if m.get('iid')):
@@ -737,15 +739,16 @@ def untracked_mr_flag(state, now, within=lambda: True):
                         if not within():
                             cut = True
                             break
-                        fs = []
                         try:
-                            ch = host.invoke('mr.changes', {'repo': host.host_project(rp, raw=True), 'n': m['iid']}) or {}
-                            fs = [c.get('new_path') for c in ch.get('changes') or [] if c.get('new_path')]
+                            ch = host.invoke('mr.changes', {'repo': host.host_project(rp, raw=True), 'n': m['iid']})
                         except Exception:
-                            pass
+                            ch = None
+                        fs = [c.get('new_path') for c in (ch or {}).get('changes') or [] if c.get('new_path')]
                         if fs:
                             um['ci'][ck] = not [f for f in fs if not re.search(r'(^|/)\.gitlab-ci[^/]*\.ya?ml$|^\.gitlab/ci/|^\.github/workflows/', f)]
-                    ci = bool(um['ci'].get(ck))
+                        ci = None if ch is None else um['ci'].get(ck, False)   # None: not read, its repo is listed again next beat
+                    else:
+                        ci = um['ci'][ck]
                 mrs.append({'repo': rp, 'iid': str(m['iid']), 'title': str(m.get('title') or ''), 'branch': str(m.get('source_branch') or ''), 'target': str(m.get('target_branch') or ''),
                             'author': au or str(m.get('author') or ''), 'merged_at': str(m.get('merged_at') or ''), 'ciOnly': ci})
             if cut:
@@ -758,7 +761,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
     allm = [m for r in um['repos'].values() for m in (r.get('mrs') or [])]
     tr = jsonio.read_tracking()
     for m in [m for m in allm if m.get('ciOnly') is None and not host.mr_tracked(m['repo'], m['iid'], tr)]:
-        um['repos'].pop(m['repo'], None)   # tracked at list time, not now: its repo is listed again next beat
+        um['repos'].pop(m['repo'], None)   # tracked at list time, not now, or its files not read: its repo is listed again next beat
     cut_t = now.astimezone(UTC) - datetime.timedelta(hours=_p('supervise.windowHours'))
     ig = {'tasks': {'ignored': {'mrs': list(((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {}).keys())}}}
     known = list((state.get('known') or {}).keys())

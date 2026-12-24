@@ -307,6 +307,17 @@ def test_guide_map_ranges_match_headings(tmp_path):
     assert s.read_text(encoding='utf-8') == '# Guide\n\n## A\nrow\n'
 
 
+def test_an_unread_change_list_proves_no_path_absent(monkeypatch):
+    from _kit import host
+    from pokey.lib import prepare
+    monkeypatch.setattr(prepare, 'task_mrs', lambda d, t: ['a!1'])
+    monkeypatch.setattr(host, 'host_project', lambda *a, **k: 'g/a')
+    for ch, why in ((None, 'not read'), ({'changes': [{'new_path': 'x'}]}, 'no qa.targets.test rule')):
+        monkeypatch.setattr(host, 'invoke', lambda v, a, **k: ch)
+        it, _, left = prepare._item_for('t', {}, 'n', '', {'target': 'test', 'rules': [{'pathRegex': '^api/', 'target': 'hm'}], 'by_deploy': [], 'local': ''}, None)
+        assert it is None and why in left, left
+
+
 def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     """A deploy group resolves to the target where the MRs are deployed; local and unknown groups are not deploy groups.
     Deploy rows come in-process on one Probe per prepare: shared over tasks, failed answers asked again, a new prepare starts fresh."""

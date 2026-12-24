@@ -412,12 +412,12 @@ def _item_for(tid, tk, nm, in_list, job_t, g_spec):
         repo_names = [x.split('!')[0] for x in mrs]
         got, cut = {}, []
 
-        def mr_paths():   # asked once; a cut list cannot prove a path is absent (K68s)
+        def mr_paths():   # asked once; a cut or unread list cannot prove a path is absent (K68s)
             if 'p' not in got:
                 got['p'] = []
                 for x in mrs:
                     r0 = x.split('!')
-                    ch = invoke('mr.changes', {'repo': host_project(r0[0], raw=True), 'n': r0[1]}) or {}
+                    ch = invoke('mr.changes', {'repo': host_project(r0[0], raw=True), 'n': r0[1]}) or {'overflow': True}   # None: not read
                     if ch.get('overflow') or len(ch.get('changes') or []) >= 100:
                         cut.append(x)
                     got['p'] += [str(c.get('new_path') or '') for c in ch.get('changes') or []]
@@ -434,7 +434,7 @@ def _item_for(tid, tk, nm, in_list, job_t, g_spec):
                     cut_rule = rule
                     break
         if cut_rule:
-            return None, '', (f"qa.targets.{target} rule -> {cut_rule.get('target')}: {', '.join(cut)} changes list cut by the host, pathRegex unprovable "
+            return None, '', (f"qa.targets.{target} rule -> {cut_rule.get('target')}: {', '.join(cut)} changes list cut by the host or not read, pathRegex unprovable "
                               "(name the task's target in the job)")
         if not hit:
             return None, '', f'no qa.targets.{target} rule matches'

@@ -1,14 +1,14 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-194 net · L197-299 http
+Sections: L16-48 exe · L51-199 net · L202-304 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
 
 from .proc import ExeResult, kill_tree, run_exe, spawn_hidden, which
 
-NO_CONNECT = r'(?i)could not resolve|no such host|connection refused|unreachable|dial tcp'
-TRANSIENT = NO_CONNECT + r'|timed? ?out|connection (reset|closed|aborted)|\bEOF\b|TLS handshake|temporar|\b(429|50[0234])\b|bad gateway|service unavailable|too many requests'
+NO_CONNECT = r'(?i)could not resolve|no such host|connection refused|unreachable|dial tcp|getaddrinfo failed|actively refused|WinError 10061'
+TRANSIENT = NO_CONNECT + r'|timed? ?out|connection (reset|closed|aborted)|closed connection without|forcibly closed|WinError 100(5[34]|60)|\bEOF\b|TLS handshake|temporar|\b(429|50[0234])\b|bad gateway|service unavailable|too many requests'
 HTTP_CODE = 0          # $global:KitHttpCode: the last http() failure's status
 _BACKOFF = False       # $script:KitNetBackoff: a timeout -> the next call waits x1.5 (RFC 6298)
 
@@ -49,6 +49,11 @@ def receive_exe(h, timeout=60):
 
 
 # ---- net: transient errors, timeouts, budget, retries
+def no_urls(text):
+    """The text without its URLs: an MR 502 or a repo 404 in one is no code; '<url>:timed out' keeps its words."""
+    return re.sub(r'https?://(?:\S*/[^\s:]*|[^\s:]*(?::\d+)?)', ' ', '' if text is None else str(text))
+
+
 def transient(text, connect=False):
     """Return True if exception chain or error text matches transient network failure patterns (or connect-only when connect=True)."""
     import socket
@@ -64,7 +69,7 @@ def transient(text, connect=False):
                 return True
             x = getattr(x, 'reason', None) if isinstance(getattr(x, 'reason', None), BaseException) else (x.__cause__ or x.__context__)
         text = str(text)
-    return bool(re.search(NO_CONNECT if connect else TRANSIENT, re.sub(r'https?://(?:\S*/[^\s:]*|[^\s:]*(?::\d+)?)', ' ', '' if text is None else str(text))))   # an MR 502 in a URL is no code; '<url>:timed out' keeps its words
+    return bool(re.search(NO_CONNECT if connect else TRANSIENT, no_urls(text)))
 
 
 def net_timeout(cli=''):

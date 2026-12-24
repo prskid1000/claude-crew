@@ -49,9 +49,9 @@ def test_untracked_failed_changes_reasked(untracked):
     u['fail'] = True
     s = u['s']()
     w1 = 'a!2' in _what(u['flag'](s, n))
-    s['untrackedMrs']['repos'].pop('a')
+    s['untrackedMrs']['repos'].pop('a', None)   # not kept: listed again next beat
     f = u['flag'](s, n + dt.timedelta(minutes=1))
-    assert (w1, 'a!2' not in _what(f), u['chg']) == (True, True, 3)
+    assert (w1, 'a!2' not in _what(f), u['chg']) == (False, True, 3)   # its files not read: asked again before it is flagged
     u['chg'], wn = 0, {'n': 0}
 
     def more():   # a beat cut mid-list keeps the answers fetched, not the half list

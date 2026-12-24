@@ -247,6 +247,15 @@ def test_ssh_last_deploy_names_the_commit_the_host_runs(monkeypatch):
     assert deployed._ssh_last({'d': {'ssh': {'host': 'h', 'repoDir': '/srv'}}}, '') is None   # no time: no last deploy
 
 
+def test_an_unread_change_list_is_asked_again(monkeypatch):
+    from bossy.lib import deploys
+    says = [None, {'changes': [{'new_path': 'a'}]}]
+    monkeypatch.setattr(deploys, '_MR_CH', {})
+    monkeypatch.setattr(deploys.host, 'host_project', lambda *a, **k: 'g/r')
+    monkeypatch.setattr(deploys.host, 'invoke', lambda v, a, **k: says.pop(0))
+    assert deploys.mr_changes('r!1') == {} and deploys.mr_changes('r!1')['changes'] and deploys.mr_changes('r!1')['changes'] and not says
+
+
 def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys):
     """deploy run: the intent (word, target, commit) is on disk before the start and gone at the end; a live run or a cut one that went out,
     or may have, refuses a second start; deploy request: a run's MRs are stored once."""

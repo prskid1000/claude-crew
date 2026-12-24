@@ -3,7 +3,7 @@ No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked ta
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings] [-Agent <you>]
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled or a bad url (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). Run it in the background: its end wakes you (crew SKILL "Waits").
-Sections: L17-63 state · L66-143 pipes
+Sections: L17-69 state · L72-149 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -31,7 +31,9 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
     m = re.match(r'^branch:(.+)@([^@]+)$', str(url))
     if m:
         rq = {'repo': host.host_project(m[1], raw=True)}
-        runs = host.invoke('ci.runs', {**rq, 'ref': m[2], 'per_page': 10 if sha else 1}, no_memo=True) or []
+        runs = host.invoke('ci.runs', {**rq, 'ref': m[2], 'per_page': 10 if sha else 1}, no_memo=True)
+        if runs is None:   # not read is not "no pipeline"
+            return {'mr': url, 'status': 'unknown'}
         bp = next((r for r in runs if r and (not sha or str(r.get('sha') or '').startswith(sha))), None)
         if not bp:
             return {'mr': url, 'status': 'no-pipeline'}
@@ -39,7 +41,11 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
         pat = next((str(d.get('job')) for r in (config.value('repos', []) or []) if isinstance(r, dict) and m[1].lower() in [str(n).lower() for n in [r.get('name')] + list(r.get('aliases') or [])]
                     for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('branch') == m[2] and d.get('job')), '')
         if pat and o['status'] != 'success':   # a deploy branch is done when its deploy job is: post-deploy tests (e2e) never gate record / verify
-            js = host.deploy_job(host.invoke('ci.jobs', {**rq, 'id': bp.get('id')}, no_memo=True) or [], pat)[0]
+            n = host._downs()
+            jobs = host.invoke('ci.jobs', {**rq, 'id': bp.get('id')}, no_memo=True)
+            if jobs is None and host._downs() != n:   # lost on the network; a CI without a job list: the pipeline decides
+                return {'mr': url, 'status': 'unknown'}
+            js = host.deploy_job(jobs or [], pat)[0]
             if js == 'none':
                 print(f"pipes: deploy job {pat} not in the run of {m[2]} (yet): waiting for the whole pipeline until it shows", file=sys.stderr)
             if js == 'success' or (js == 'failed' and o['status'] in BUSY):
