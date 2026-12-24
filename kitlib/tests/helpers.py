@@ -156,6 +156,17 @@ def write_fail_log(directory, area, info, run_info):
         return f'failed area log not written: {e}'
 
 
+AREA_PRINT_LINES = 40   # failure lines kit_tests.py prints per area; the log file holds all
+
+
+def area_print(out_lines, area, cap=AREA_PRINT_LINES):
+    """A failed area's failure text as printed lines: each cut to 200 chars, at most cap (None: all), then a pointer to the full logs."""
+    shown = [x[:200] for t in out_lines for x in t.splitlines()]
+    if cap is None or len(shown) <= cap:
+        return shown
+    return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: its failed-area log or the full: file below (read a range)']
+
+
 def reused_lines(reused):
     """One line per commit (or tree) the reused areas ran green on: '<n> areas reused as green from <sha>: <names>'."""
     by = {}

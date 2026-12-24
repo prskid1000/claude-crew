@@ -29,7 +29,7 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from _kit import fmt  # noqa: E402
-from helpers import reused_lines, rm_tree, write_fail_log # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
+from helpers import AREA_PRINT_LINES, area_print, reused_lines,rm_tree, write_fail_log # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in exactly one set, a new one by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
 EXTENDED = ('crash-events', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
@@ -38,19 +38,12 @@ ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wi
              'config-lanes', 'container-tests', 'contracts', 'crafty', 'crash', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
              'deploy-schedule', 'deploys', 'envy', 'events', 'fixloop', 'gate-os-leases', 'guard-basetools', 'guard-pyread', 'guard-read', 'guard-server', 'guard-unwrap',
              'helpers-workflow', 'host', 'kit-admin', 'kit-tests-runner', 'kitbag-budget', 'kitbag-flow', 'kitbag-modes', 'kitbag-serve-live',
-             'kitbag-settings-check', 'kitbag-tests', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mysqld', 'notes',
+             'kitbag-settings-check', 'kitbag-tests', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mutants', 'mysqld', 'notes',
              'orphans-pushed', 'outcomes-agent-perf', 'outcomes-step-failures', 'params-core', 'phase-steps', 'phone-ios-engine', 'phone-lease-live', 'private-files',
              'practice', 'practice-capture', 'process-gates', 'report-nt-reasons', 'results-patch', 'reversy', 'session-history',
              'sessions', 'sessions-section', 'setup-plain', 'start', 'status', 'stops', 'supervise-cards', 'supervise-owner-of', 'supervise-stats', 'supervise-tick',
              'supervise-verbs', 'task-rollup', 'track', 'tracker', 'ui-matrix', 'units', 'util', 'video-doc', 'waits', 'work', 'wt', 'wt-lease', 'wt-pool', 'wt-sync')   # --set essential
-AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
 FAIL_TEMP_HOURS = 24   # a failed run's pytest temp (0.2-0.6 GB) is kept this long for debugging
-def area_print(out_lines, area, cap=AREA_PRINT_LINES):
-    """A failed area's failure text as printed lines: each cut to 200 chars, at most cap (None: all), then a pointer to the full logs."""
-    shown = [x[:200] for t in out_lines for x in t.splitlines()]
-    if cap is None or len(shown) <= cap:
-        return shown
-    return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: its failed-area log or the full: file below (read a range)']
 
 
 # ---- areas and pick
@@ -282,7 +275,7 @@ def parse_junit(xml_path):
     except (OSError, ET.ParseError):
         return areas
     for tc in root.iter('testcase'):
-        a = areas.setdefault(area_of(tc.get('classname', '')), {'s': 0.0, 'pass': 0, 'fail': 0, 'pending': 0, 'checks': [], 'out': [], 'waits': []})
+        a = areas.setdefault(area_of(tc.get('classname') or tc.get('name', '')), {'s': 0.0, 'pass': 0, 'fail': 0, 'pending': 0, 'checks': [], 'out': [], 'waits': []})
         secs = float(tc.get('time') or 0)
         a['s'] += secs
         name = tc.get('name', '')
@@ -699,8 +692,12 @@ def run_chunks(areas, o, out, runner=None):
     n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
     flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail), ('--no-reuse', o.no_reuse)) if on] + (['--agent', o.agent] if getattr(o, 'agent', '') else [])
     chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
-    first, smoked, red, smoke_red, tree = 0, False, [], [], work_tree()[0]
+    first, smoked, red, smoke_red, new, tree = 0, False, [], [], new_files(), work_tree()[0]
     for i, chunk in enumerate(chunks, 1):
+        if i > 1 and new_files() != new:   # the same tree id, but the smokes ran on other kit copies
+            out(f'TREE-MOVED git tracks other files since chunk 1: rerun; not run: {",".join(a for c in chunks[i - 1:] for a in c)}')
+            first = first or 5
+            break
         out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
         seen = []
         smoke = '' if smoked else ','.join(areas)   # the pick's real smokes once (each chunk ran them: 54-69 s kit copies twice)
@@ -839,6 +836,7 @@ def _run(argv, out):
     started = time.time()
     new = new_files()   # before the tree: a git add meanwhile hides them
     tree, clean = work_tree()
+    clean = clean and not new   # git status failed or hides them
     if o.tree and tree != o.tree:
         out('TREE-MOVED the working files changed since the pick started: this chunk did not run; rerun once the edits stop')
         return 5

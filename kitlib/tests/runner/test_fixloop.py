@@ -56,6 +56,8 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
             (['--failed'], [A + '::test_old'], 0, 0, ok_a, 0, [A], [], 'test_old'),   # renamed: its whole file
             (['--failed'], [C + '::test_old'], 0, 0, ok_c, 1, [C], [C + '::test_old'], C + '::test_slow'),
             (['--failed', '--slow'], [C + '::test_old'], 0, 0, [*ok_c, ('c', 'test_slow', 'P')], 0, [C], [], ''),
+            (['--failed'], [C], 0, 0, ok_c, 1, [C], [C], C + '::test_slow'),   # C did not load: its slow test is still unknown
+            (['--failed'], [A + '::test_old'], 0, 0, [('a', 'test_f', 'P'), ('a', 'test_same', 'S')], 1, [A], [A + '::test_old'], 'did not run'),   # its new name may be the skipped one
             (['--failed'], [gone], 0, 0, [], 2, None, [], gone),   # its file is gone too: said once
             (['--failed'], [gone, B], 0, 0, ok_b, 1, [B], [], gone)):
         said, n = [], len(ran)
@@ -64,7 +66,8 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
         monkeypatch.setattr(kit_tests, 'param_overrides', lambda param=param: ['KIT_PARAM_X'] * param)
         assert kit_tests.run(argv, out=said.append) == code and text in '\n'.join(said) and red() == left, (argv, before, said, red())
         assert ran[n:] == ([ids] if ids else []), (argv, before, ran[n:])
-    assert fixloop.slow_tests('def (') == []   # a file that does not parse still gets its result noted
+    assert fixloop.ended([A], 3) == [] and fixloop.slow_tests('pytestmark = pytest.mark.slow\ndef test_x(): pass') == ['test_x']   # 3: pytest itself crashed
+    assert fixloop.slow_tests('def (') == []  # a file that does not parse still gets its result noted
     from _kit import jsonio
 
     def refuse(*a, **k):
