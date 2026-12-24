@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-90 helpers · L93-515 file rules · L518-1055 command rules"""
+Sections: L16-118 helpers · L121-543 file rules · L546-1085 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -76,6 +76,34 @@ def run_matches(text, heads, items, tail, flags=0):
                 yield s.start(), hit
                 at = hit.end()
                 break
+
+
+_FOR_LIST = re.compile(r'''(?:^|[;&|({\n]|\b(?:do|then|else)\b)[ \t]*for[ \t]+\w+[ \t]+in(?=[ \t])'''
+                       r'''((?:\$\([^()`'"\\\n]*\)|\$(?!\()|[\w./:*?~{}@%+=^,!\[\] \t-]|\\\n){1,1500})(?=[;\n]\s*do\b)''')
+
+
+def for_names(text):
+    """[(start, end)] of the plain words in each bash 'for x in ...' list: names, never commands; a $(...) between them runs, so it is left out.
+    None after a # on the line or beside another shell: there a \\ at the line end joins nothing."""
+    out = []
+    if re.search(r'(?i)pwsh|powershell|\bcmd\b', text):   # ref-ok: typed shell launchers
+        return out
+    for m in _FOR_LIST.finditer(text):
+        at, end = m.span(1)
+        if '#' in text[text.rfind('\n', 0, at) + 1:at]:
+            continue
+        for c in re.finditer(r'\$\([^)]*\)', m[1]):
+            out.append((at, m.start(1) + c.start()))
+            at = m.start(1) + c.end()
+        out.append((at, end))
+    return out
+
+
+def no_for_names(text):
+    """text with those names out: what is left at a command position is a command."""
+    for a, b in reversed(for_names(text)):
+        text = f'{text[:a]} _ {text[b:]}'
+    return text
 
 
 _GIT_AT = [r'(?:^|[;&|(\n])\s*(?:\S*[\\/])?git(?:\.exe)?\s+'], [r'-C\s+"[^"]*"\s+', r'-C\s+\S+\s+']   # git and its -C / -c words; with re.I (-C|-c) would read each in two ways
@@ -713,11 +741,11 @@ class _CommandRules:
         """Each script in command position run through its interpreter ('' = none); the rest of the line stays."""
         rw_rx = (r'''(?m)(?P<lead>(?:^|&&|\|\||[;&|(])\s*(?:\w+=[^\s;&|]*\s+)*)(?:[&.]\s+)?(?P<q>['"]?)(?P<s>[^\s'";|&<>()]+\.(?P<x>ps1|py|m?js))(?P=q)'''
                  r'(?=[\s;|&)]|$)')
-        qs = list(re.finditer(QUOTED_RX, text))
+        qs, names = list(re.finditer(QUOTED_RX, text)), for_names(text) if self.tn == 'Bash' else []
 
         def rep(m):
             si = m.start('s')
-            if [q for q in qs if q.start() < si < q.end() and q.group(0) != m.group('q') + m.group('s') + m.group('q')]:   # inside quoted text: data
+            if any(a <= si < b for a, b in names) or [q for q in qs if q.start() < si < q.end() and q.group(0) != m.group('q') + m.group('s') + m.group('q')]:   # inside quoted text: data
                 return m.group(0)
             ext = m.group('x').lower()
             if ext == 'ps1' and self.tn != 'Bash':   # that tool runs its own scripts in place
@@ -840,6 +868,8 @@ class _CommandRules:
                 if re.search(r'\b(pwsh|powershell)(\.exe)?\s.*-(c|Command)\s+-(\s|$)', hd.group('open'), re.I):   # ref-ok: typed shell launchers
                     bodies.append(hd.group('body'))
                     bash_text = bash_text.replace(hd.group(0), hd.group('open'))
+        plain = no_for_names if tn == 'Bash' else str
+        bash_text = plain(bash_text)
         od = self.open_doc(bash_text, tn)
         for pb in bodies:
             if not od:
@@ -856,7 +886,7 @@ class _CommandRules:
             rf = None
         if (od == 'script' or re.search(r'\.(ps1|py|mjs|cjs|js)$', _s(rf), re.I)) and not bodies:
             fix = self.script_rewrite(self.rw_cmd if self.rw_cmd is not None else raw)
-            if fix and not self.open_doc(fix, tn) and not self.find_runs_file(fix, tn, self.here):
+            if fix and not self.open_doc(plain(fix), tn) and not self.find_runs_file(plain(fix), tn, self.here):
                 self.set_rewrite(fix, 'a script file runs through its interpreter, not its desktop app (rule open-file)')
                 od, rf = None, None
         if od or rf:
