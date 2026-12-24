@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-214 helpers · L217-500 run
+Sections: L20-83 kinds · L86-219 helpers · L222-506 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -148,14 +148,19 @@ def top_users(snap):
     return ', '.join(f'{n} {gb:,.1f} GB' for n, gb in sorted(by.items(), key=lambda x: -x[1])[:5])
 
 
-# text bash and cmd.exe read alike, an allow list (two reviews walked nine quoting forms past a list of what to refuse)
-_ALIKE = re.compile(r"""(?:[^'"`\\#$^\n]|"(?:[^"`\\$\n]|\\(?!["`$])|\$(?![({]))*"|'[^'";&|<>^\n]*'|\\\\|\\(?![\\'"`;&|<>#$\n])|\$(?!['"({])|(?<![\s;&|()])#|\^(?!["^]))*""")
+# text bash and cmd.exe read alike, an allow list (reviews walked nine quoting forms past a list of what to refuse); _WORDS: shell words and || .. && cmd.exe reads its own way
+_ALIKE = re.compile(r"""(?:[^'"`\\#$^;\n]|;(?=\s|$)|"(?:[^"`\\$\n]|\\(?!["`$])|\$(?![({\[]))*"|'[^'";&|<>^\n]*'|\\\\|\\(?![\\'"`;&|<>#$\n])|\$(?!['"({\[])|(?<=[^\s;&|()<>])#)*""")
+_WORDS = re.compile(r"(?:^|[;&|(])\s*(?::|(?:\{|\[\[|do|then|else|case|while|until)(?=\s)|\(\(|[\w-]+\s*\(\))|\|\|[^;]*&&|[<>]\(")
 
 
 def cmd_escapes(c):
     """The rest of a command from where cmd.exe may read it other than the caller's shell, so quoted text could run on this machine; '' = alike, or nothing there to split it."""
-    rest = c[_ALIKE.match(c).end():]
-    return rest if '\n' in c or c.count('"') % 2 or re.search('[;&|<>]', c) else ''
+    if not ('\n' in c or c.count('"') % 2 or re.search('[;&|<>]', c)):
+        return ''
+    if rest := c[_ALIKE.match(c).end():]:
+        return rest
+    m = _WORDS.search(re.sub(r'"[^"]*"|\'[^\']*\'', lambda q: 'Q' * len(q.group()), c))
+    return c[m.start():] if m else ''
 
 
 def cmd_separators(c):
@@ -220,6 +225,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     from _kit import gate as G, log as klog, leases, os_, params
     from _kit.proc import git_out, pid_alive, pid_start
     d = dir or os.getcwd()
+    log = osp.abspath(osp.join(d, log)) if log else ''   # where the command, run in d, writes it
     wait_learned = wait_minutes < 0
     if wait_learned:
         wait_minutes = params.num('gate.waitMinutes')

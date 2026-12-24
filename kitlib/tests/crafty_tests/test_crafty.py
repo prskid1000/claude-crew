@@ -201,6 +201,12 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
         ran.clear()
         ckf(dir=str(tmp_path / 'kitlib'), step='test', tests=t, force=True)
         assert ran and ran[0].rstrip().endswith(w), (t, ran)
+    kept = []   # a failure is kept for the next check, a command the gate refused (no log) is not
+    monkeypatch.setattr('crafty.lib.check_stamps.save_stamp', lambda *a: kept.append(a[2]))
+    for code, makes_log in ((2, False), (1, True)):
+        monkeypatch.setattr('crafty.lib.gate.gate', lambda cmd, dir, log, code=code, makes_log=makes_log: (makes_log and open(log, 'w').close(), code)[1])
+        assert ckf(dir=str(tmp_path / 'kitlib'), step='test', tests='crafty_tests/test_a.py', force=True) == code
+    assert kept == [1]
     from _kit import cli
     with pytest.raises(cli.Stop, match='no such path'):
         ckf(dir=str(tmp_path / 'kitlib'), step='test', tests='kitlib/nope/test_zz.py')
@@ -215,9 +221,13 @@ def test_gate_refuses_a_quoted_part_cmd_would_run(module_kit, tmp_path):   # 202
     inner = crafty(module_kit, 'gate', '-Dir', tmp_path, '-Cmd', """echo docker run img sh -c 'cd /a; echo x > host.txt; find . -name "*.py" -exec sed -i s/a/b/ {} +'""", env={'CLAUDE_GATE_KEEP_FREE_GB': '0'}).out
     assert not (tmp_path / 'host.txt').exists() and ('refused' in inner) == (os.name == 'nt'), inner
     esc = kitfn('crafty.lib.gate', 'cmd_escapes')
-    alike = ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more", 'exit 0 #qa-seat', 'mvn t -Dtest=A#b && b', 'go test -run "^(A|B)$" ./... > "l"', """sh -c 'a "b"'""")
+    alike = ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more", 'exit 0 #qa-seat', 'mvn t -Dtest=A#b && b', 'go test -run "^(A|B)$" ./... > "l"',
+             """sh -c 'a "b"'""", 'a || b', 'a && b || c', 'jest "src/[[...slug]]/a.ts" 2>&1 && b', 'jest src/[[...slug]]/a.ts && b', '(a && b) > "l" 2>&1', 'a;', 'x -k "p; do y" && b')
     assert not [c for c in alike if esc(c)]
-    other = ("sh -c 'a; b'", r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b', """grep -E '^"(a|b)"' f""", r"a $'it\'s; b '", r"""a \$'b\' c '; d '""", 'a # b & c',
+    other = ('# build & echo H', '#x; echo H', 'echo $[ 5 & 3 ]', 'echo "$["2 & echo H "]"', '[[ b > a ]] && echo Y', '((5 > 3)) && echo Y', 'echo a ^& echo H', 'echo a ^> f',
+             'git diff HEAD^ && b', 'echo a || echo b && echo c', 'echo a;echo b', ': a & echo H', ':; echo H', 'false && { echo a; echo H; }', 'while false; do a; b; done',
+             'f() { a; b; }', 'cat <(a; b)', 'echo a ># b & c',
+             "sh -c 'a; b'", r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b', """grep -E '^"(a|b)"' f""", r"a $'it\'s; b '", r"""a \$'b\' c '; d '""", 'a # b & c',
              'sh -c "$(a "b && c")"', '"`a "b & c "`"', '"${X:-"b; c"}"', 'a\nb', """a 'say "' && b""")
     assert not [c for c in other if not esc(c)]
 

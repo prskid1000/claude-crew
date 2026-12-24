@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L22-70 lock · L73-164 repo · L167-224 python env · L227-325 e2e lanes · L328-517 e2e · L520-548 migrations ·
-  L551-803 steps
+  L551-804 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -733,7 +733,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f'{s} : {cmd}')
                 continue
             ck.update(cmd=cmd, step=s)
-            unrun, run_log, run_text, bt0 = False, None, None, dt.datetime.now().astimezone()
+            unrun, refused, run_log, run_text, bt0 = False, False, None, None, dt.datetime.now().astimezone()
             slot = f'{s}|{cs.hash12(cmd)}' if s in ('compile', 'typecheck', 'test') else None   # build: its output may be gone
             was = cs.test_stamp(d, slot, force, ck) if slot else -1
             if was == 0:
@@ -761,6 +761,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 bt0 = dt.datetime.now().astimezone() - dt.timedelta(seconds=2)   # param-ok: clock slack
                 try:
                     rc = gate(cmd=cmd, dir=d, log=run_log)
+                    refused = rc == 2 and not osp.exists(run_log)   # by the gate: nothing ran; asked before the earlier batches' text is put back
                 finally:
                     if lk:
                         from _kit.gate import remove_lock
@@ -785,7 +786,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 return check(dir=dir, step=step, tests=tests, files=files, all_tests=all_tests, since=since, show=show, touched=touched,
                              real_angular=real_angular, force=True, lane=lane)
             if rc:   # a code failure (not gate / unrun / kill) is kept
-                if slot and run_log and osp.exists(run_log) and rc > 0 and rc not in FREE_RC:   # no log: the gate refused it, nothing ran
+                if slot and run_log and not refused and rc > 0 and rc not in FREE_RC:
                     cs.save_stamp(d, slot, rc, run_log, cs.run_failures((read_text(run_log) or '').splitlines()), ck)
                 print(f"[check] {s} FAILED (exit {rc}){f'; log {run_log} (read a range, never rerun to see more)' if run_log else ''}")
                 return rc
