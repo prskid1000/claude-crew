@@ -199,9 +199,16 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert ds.run_split('grp/mc', run, {'job': 'deploy*'})['total'] == 13.0 and ds.run_split('grp/mc', run, {'job': 'nope*'})['total'] == 90.0   # a job not in the run: the whole pipeline
     jobs[2]['status'] = 'failed'   # the deploy job failed while the pipeline still runs: FAILED now
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
-    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: None if verb == 'ci.jobs' else [{**run, 'status': 'failed'}])   # its jobs could not be read: still running, not failed
-    ds.watch(['env-s'], [], [], 0)
-    assert jsonio.read_json(f)['items'][0]['status'] == 'running'
+    web = {**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}
+    for down, st, old, want in ((True, 'failed', {}, 'running'), (True, 'running', {'noJob': 'old'}, 'running'), (False, 'failed', {}, 'failed'), (False, 'success', {}, 'success')):
+        # its jobs lost on the network: asked again, an old NO JOB forgotten; no job list (Jenkins freestyle, a ci command): the pipeline decides
+        jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**web, **old}]}))
+        monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: (ds.host._fail('lost', down), None)[1] if verb == 'ci.jobs' else [{**run, 'status': st}])
+        capsys.readouterr()
+        ds.watch(['env-s'], [], [], 0)
+        row = jsonio.read_json(f)['items'][0]
+        assert (row['status'], 'noJob' in row, 'NO JOB' in capsys.readouterr().out) == (want, False, False), (down, st)
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [web]}))
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     capsys.readouterr()
     assert ds.watch(['env-s'], [], [], 0, json_=True) == 0

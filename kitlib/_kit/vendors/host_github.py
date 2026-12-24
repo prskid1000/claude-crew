@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-484 ci
+Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-486 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import html, os, re
 
@@ -441,14 +441,16 @@ def _parse_url(a, v):
 
 def _all(path, key):
     """Every row of a commit's list, page by page: green needs them all; a page that failed or is missing: counted as failed."""
-    got, p = [], None
+    got, p, top, seen = [], None, 0, set()   # top: the most any page announced; seen: a repeated or shifted row counts once
     for pg in range(1, 11):   # param-ok: page bound (1000 rows, GitHub's own check-run limit)
         p = gh_api(f"{path}?per_page=100{f'&page={pg}' if pg > 1 else ''}")
         rows = host.mr_rows(p, key)
-        got += rows
-        if len(rows) < 100 or len(got) >= int(p.get('total_count') or 0):
+        got += [x for x in rows if not (x and x.get('id') in seen)]
+        seen |= {x['id'] for x in rows if x and x.get('id')}
+        top = max(top, int((p.get('total_count') if isinstance(p, dict) else 0) or 0))
+        if len(rows) < 100 or 0 < top <= len(got):
             break
-    return [x for x in host.mr_rows({**(p if isinstance(p, dict) else {}), key: got}, key, whole=True) if x]
+    return [x for x in host.mr_rows({**(p if isinstance(p, dict) else {}), 'total_count': top, key: got}, key, whole=True) if x]
 
 
 def _status(a, v):

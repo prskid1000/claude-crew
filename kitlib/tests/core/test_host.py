@@ -341,6 +341,31 @@ def test_a_ci_of_many_checks_is_read_whole(hst, wire, monkeypatch):
         assert (v or {}).get('state') == want and hst.LAST_FAILED == bool(lost) == (not hst.MEMO), (red, lost)
 
 
+def test_a_ci_page_that_lies_is_no_green(hst, wire, monkeypatch):
+    """Both lists: a next page that announces nothing, repeats or shifts the first is no whole list; without a total the pages are read to their end."""
+    import re
+    _on(hst, monkeypatch, 'github')
+    ids = lambda a, b: list(range(a, b))
+    first, three = (250, ids(0, 100)), [(250, ids(0, 100)), (250, ids(100, 200)), (250, ids(200, 250))]
+    bare = [(None, ids(0, 100)), (None, ids(100, 150))]
+    for half in ('/check-runs?', '/status?'):
+        runs = 'runs' in half
+        for why, pages, red, want in (('empty, total 0', [first, (0, [])], None, None), ('repeated', [first] * 10, None, None), ('shifted', [first, (250, ids(90, 190)), (250, ids(190, 240))], None, None),
+                                      ('no total, red', bare, 149, 'failed'), ('no total', bare, None, 'success'), ('whole', three, None, 'success'), ('last red', three, 249, 'failed'),
+                                      ('450 rows', [(450, ids(i, min(450, i + 100))) for i in range(0, 450, 100)], None, 'success')):
+            def say(p):
+                if half not in p:
+                    return 0, '{"total_count": 0, "statuses": [], "check_runs": []}'
+                n = int((re.search(r'[?&]page=(\d+)', p) or [0, 1])[1])
+                top, rows = pages[n - 1] if n <= len(pages) else (pages[0][0], [])
+                word = lambda i: 'failure' if i == red else 'success'
+                return 0, json.dumps({**({} if top is None else {'total_count': top}), 'check_runs' if runs else 'statuses': [
+                    {'id': i + 1, **({'status': 'completed', 'conclusion': word(i)} if runs else {'state': word(i)})} for i in rows]})
+            hst.MEMO.clear()
+            wire.say(say)
+            assert (hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'}) or {}).get('state') == want and hst.LAST_FAILED == (want is None), (half, why)
+
+
 def test_a_lost_read_is_remembered_a_refused_one_is_not(hst, wire, monkeypatch):
     """Every transport tells the network's failure from a refusal: the first is not asked again for a minute."""
     import urllib.error
