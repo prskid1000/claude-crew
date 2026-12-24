@@ -7,7 +7,7 @@ import json, os, re, shlex, time
 from _kit import adapters, paths
 from _kit.config import setting
 from _kit.params import param
-from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
+from crafty.lib.guard import CD_WORDS, HASH_RX, QUOTED_RX, _HS_RX, drive_path, drop_comments, is_rooted
 from crafty.lib.guard_kill import KILL_HOW, kill_why
 from crafty.lib.guard_pyread import py_script_miss
 from crafty.lib.guard_scripts import _DOC_BODY, py_truncating_write
@@ -286,7 +286,7 @@ def format_base_call(cls, p, cwd, head):
 def split_shell_statements(text, tool):
     """Split-KitShellStatements: statements (; && || & newline), each a list of its pipeline's commands (|)."""
     out, cmds, sb, q, bash, piped = [], [], [], '', tool == 'Bash', False
-    esc = '\\' if bash else '`'
+    esc, hash_ = '\\' if bash else '`', re.compile(HASH_RX['Bash' if bash else 'PowerShell'])   # ref-ok: the tool's name
 
     def end_cmd():
         t = ''.join(sb).strip()
@@ -318,7 +318,7 @@ def split_shell_statements(text, tool):
             if nx not in '\n\r':
                 sb += [ch, nx]
             i += 1
-        elif ch == '#' and (not sb or sb[-1].isspace()):
+        elif ch == '#' and (not sb or sb[-1].isspace()) and hash_.match(text, i):
             while i + 1 < n and text[i + 1] != '\n':
                 i += 1
         else:
@@ -854,11 +854,11 @@ def check_base_tools(a, verb=None):
             say('inline', f'a {n[0]}-line here-string program {over}', 'Write, then run the file',
                 'Write <file>.py, then python -X utf8 <file>')
     body = re.sub(_HS_RX, '""', _DOC_BODY.sub(r'<<doc\3', raw))
-    loop_txt = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', body))   # loop syntax only: comments and quoted text dropped
+    loop_txt = drop_comments(_QUOTED.sub('""', body), tool)   # loop syntax only: comments and quoted text dropped
     loop_rx = r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)'
     loop_src = re.sub(r'(\b(?:ba)?sh(?:\.exe)?\s+-c\s+)(?:"((?:\\.|[^"\\])*)"|\'([^\']*)\')', lambda m: m.group(1) + (m.group(2) or m.group(3) or '').replace('\\"', '"'),
                       body)   # a bash -c script is code, in place; other quoted text is not
-    loop_src = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', loop_src))
+    loop_src = drop_comments(_QUOTED.sub('""', loop_src), tool)
     lp = re.search(loop_rx, loop_src)
     if not wf and lp and (not bg and not _short_call(loop_src, ti, lp.start()) or _wait_verb(loop_src)):   # G1: a poll loop
         say('monitor', 'a poll loop (while / until + sleep)' + ('' if bg else ' in the foreground'), 'one background wait',
@@ -1054,7 +1054,7 @@ def check_base_tools(a, verb=None):
             rf, sed_s = read_args(p) if bash and not media else (files, '')
             opt = ' '.join(x for x in av if x not in rf)
             cm, lm = re.search(r'(-c\s*|--bytes=)(\d+)\b', opt), re.search(r'(-n\s*|--lines=|^-|\s-)(\d+)\b', opt)
-            if (lf == 'tail' and rf and all(_TASK_OUT.search(x) for x in rf) and re.search(r'\b(until|sleep)\b', re.sub(r'(?m)(^|\s)#[^\n]*', '', raw))
+            if (lf == 'tail' and rf and all(_TASK_OUT.search(x) for x in rf) and re.search(r'\b(until|sleep)\b', drop_comments(raw, tool))
                     and '+' not in opt and (not cm or int(cm.group(2)) <= 4000) and (not lm or int(lm.group(2)) <= 60)):
                 rf = []   # the wait hint's own end: a capped tail of the waited-on task output (14 denied 12-21)
             cap = re.search(r'(\w+)=(?:\$\(|`)', p['text'])   # V=$(...): captured, not shown, unless the call prints $V

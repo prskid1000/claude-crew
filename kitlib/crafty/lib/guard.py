@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-267 shell parse · L270-496 ps parse · L499-1020 guard state · L1023-1042 entry"""
+Sections: L33-216 helpers · L219-275 shell parse · L278-504 ps parse · L507-1028 guard state · L1031-1050 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -24,6 +24,8 @@ _DOC_RX = rf'\.({DOC_EXT})$'
 _HS_RX = r'''(?s)@'\r?\n.*?\r?\n'@|@"\r?\n.*?\r?\n"@'''   # ref-ok: matches a typed here-string
 QUOTED_RX = r'''"(?:[^"\\]|\\.)*"|'[^']*\''''   # one quoted shell string
 C_ARG = r'''(?:^|\s)(?:-c|-Command|/c)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')'''   # a -c / -Command / /c payload after its shell word
+# an unquoted # that may start a comment: a letter in the shell when it follows a blank that is none there, an escaped blank or a word a joined line goes on
+HASH_RX = {'Bash': r'(?<![^\S \t\n])(?<!\\[ \t])(?<![^\s;&|()<>]\\\n)#', 'PowerShell': r'(?<![\x1c-\x1f])(?<!`[^\S\r])#'}   # ref-ok: the tool's name; each shell asked 2026-12-24
 CD_WORDS = r'cd|chdir|sl|Set-Location|pushd|Push-Location'   # the commands that change the working folder
 GUI_EXE = r'explorer|xdg-open|open|code|code-insiders|notepad|notepad\+\+|wordpad|mspaint|mmc|control|rundll32|mshta|wscript|Invoke-Item|ii'   # ref-ok: opener commands
 
@@ -229,8 +231,14 @@ def strip_data(t, bash=False):
     return re.sub(esc + QUOTED_RX, lambda m: m.group(0) if m.group(0)[0] == '\\' else '""', strip_docs(t))
 
 
+def drop_comments(text, tool):
+    """Shell text (quoted strings emptied) without its comments."""
+    return re.sub(r'(?<!\S)' + HASH_RX[tool] + r'[^\n]*', '', text)
+
+
 def split_command_segments(text, tool):
     """Shell text -> command segments (quote- and comment-aware)."""
+    hash_ = re.compile(HASH_RX['Bash'])
     segs, sb, quote, i, text = [], [], '', 0, text or ''
     n = len(text)
     while i < n:
@@ -250,7 +258,7 @@ def split_command_segments(text, tool):
             sb.append(ch)
             i += 1
             continue
-        if ch == '#' and tool == 'Bash' and (not sb or sb[-1].isspace()):   # a shell comment runs nothing
+        if ch == '#' and tool == 'Bash' and (not sb or sb[-1].isspace()) and hash_.match(text, i):   # a shell comment runs nothing
             nl = text.find('\n', i)
             i = n if nl < 0 else nl
             continue
@@ -574,7 +582,7 @@ class _Guard(_FileRules, _CommandRules):
         self.live = _parent(lg) if lg else None
         self.here = _s(hook.get('cwd')) or os.getcwd()
         self.live_ok = os.environ.get('KIT_LIVE_EDIT') == '1' or bool(re.search(r'''(^|[\s;])(\$env:)?KIT_LIVE_EDIT\s*=\s*['"]?1''', self.cmd, re.I))
-        self.tn = 'Bash' if _ieq(self.tool, 'Bash') else 'PowerShell'   # ref-ok: the Claude Code tool name
+        self.tn = 'PowerShell' if _ieq(self.tool, 'PowerShell') else 'Bash'   # ref-ok: the Claude Code tool name; Monitor runs bash
         rt = paths.runtime_dir()
         self.rt_full = _full(rt).rstrip('\\/')
         self.rt_leaf = osp.basename(self.rt_full)

@@ -33,6 +33,15 @@ for tool, cmd in json.load(sys.stdin):
 """
 
 
+def judge(tmp_path, calls, blank=' '):
+    """The guard's answer per (tool, command), ~ the blank, in a process that ends itself on an endless scan."""
+    p = subprocess.run([sys.executable, '-X', 'utf8', '-c', ODD_BLANKS, str(tmp_path)], input=json.dumps([(t, c.replace('~', blank)) for t, c in calls]), capture_output=True, text=True, encoding='utf-8', timeout=120,
+                       env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
+    out = [json.loads(x) for x in p.stdout.splitlines()]
+    assert p.returncode == 0, (ascii(blank), calls[len(out)], p.stderr[-300:])
+    return out
+
+
 @pytest.fixture
 def lines():
     from crafty.lib.guard_unwrap import unwrap
@@ -141,16 +150,25 @@ def test_an_odd_blank_ends_a_word_like_a_space(tmp_path):   # it was never stepp
     texts = ('echo hi~x', 'git~stash', 'git stash~x', 'git push~--force origin main', 'start~a.md', 'echo a >~x.txt', 'echo a;~git~stash', '~git stash', 'if (1) {~git~stash~}', '$x~=~1;~git stash', 'git status~', 'X=~git push --force origin main')
     calls = [('PowerShell', t) for t in texts] + [('Bash', f'pwsh -c "{t}"') for t in texts if '$' not in t]   # ref-ok: the PowerShell tool's commands
 
-    def judge(calls, blank):
-        p = subprocess.run([sys.executable, '-X', 'utf8', '-c', ODD_BLANKS, str(tmp_path)], input=json.dumps([(t, c.replace('~', blank)) for t, c in calls]), capture_output=True, text=True, encoding='utf-8', timeout=120,
-                           env={**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)})
-        out = [json.loads(x) for x in p.stdout.splitlines()]
-        assert p.returncode == 0, (ascii(blank), calls[len(out)], p.stderr[-300:])
-        return out
-    want = judge(calls, ' ')
+    want = judge(tmp_path, calls)
     assert sum(x[0] == 'deny' for x in want) >= 10
     for blank in '\u00a0\v\f\u2028\u3000':
-        assert [[x.replace(blank, ' ') for x in row] for row in judge(calls, blank)] == want, ascii(blank)
-    data, letters, comment = judge([('PowerShell', "$b = @'\nit's a~b\n'@\nkitbag.py note find x"), ('Monitor', 'echo a~b; kitbag.py note find x'), ('PowerShell', 'echo a\x1c# ; git stash')], '\u00a0')   # ref-ok: the PowerShell tool's commands
+        assert [[x.replace(blank, ' ') for x in row] for row in judge(tmp_path, calls, blank)] == want, ascii(blank)
+    data, letters, comment = judge(tmp_path, [('PowerShell', "$b = @'\nit's a~b\n'@\nkitbag.py note find x"), ('Monitor', 'echo a~b; kitbag.py note find x'), ('PowerShell', 'echo a\x1c# ; git stash')], '\u00a0')   # ref-ok: the PowerShell tool's commands
     assert 'a\u00a0b' in data[2] and 'a\u00a0b' in letters[2]   # a here-string's text and a bash word go out as typed
     assert comment[0] == 'deny'   # U+001C starts no comment: the stash runs
+
+
+@pytest.mark.real
+def test_a_comment_starts_only_where_the_shell_starts_one(tmp_path):   # each shell asked with a harmless echo, 2026-12-24
+    end = 'taskkill /F /IM a.exe'
+    hidden = [('Bash', t.replace('~', b)) for b in '\r\v\f\x1c\x1f\x85\u00a0\u2028\u3000' for t in ('echo a~# ; git stash', f'echo a~# ; {end}', 'for f in a; do echo a~# ; git stash; done', f'bash -c "echo a~# ; {end}"')]
+    hidden += [('Bash', t) for t in ('echo a\\ # ; git stash', f'echo a\\\t# ; {end}', 'echo a\\\n# ; git stash', f'cmd /c "echo a # & {end}"', f'pwsh -c "echo a\x1c# ; {end}"', f"pwsh -c 'echo a` # ; {end}'")]   # ref-ok: typed launchers
+    hidden += [('PowerShell', t) for t in ('echo a\x1c# ; git stash', f'echo a\x1f# ; {end}', f'echo a` # ; {end}', f'if (1) {{ echo a\x1c# ; {end} }}', f'echo "a # b"; {end}', "bash -c 'echo a\u00a0# ; git stash'")]   # ref-ok: the PowerShell tool's commands
+    hidden += [('Monitor', 'echo a\u00a0# ; git stash'), ('Monitor', 'echo a\x1c# ; adb kill-server')]
+    free = [(t, f'echo a{b}# ; git stash ; {end}') for t in ('Bash', 'PowerShell', 'Monitor') for b in ' \t\n'] + [('PowerShell', f'echo a{b}# ; git stash ; {end}') for b in '\u00a0\u3000']   # ref-ok: the PowerShell tool's commands
+    free += [('Bash', f'ls && \\\n# git stash ; {end}\nls'), ('Bash', f'ls a \\\n# git stash ; {end}'), ('PowerShell', f"echo 'a' # it's ; {end}")]   # ref-ok: the PowerShell tool's commands
+    assert [c for c, x in zip(hidden, judge(tmp_path, hidden)) if x[0] != 'deny'] == []
+    assert [c for c, x in zip(free, judge(tmp_path, free)) if x[0] == 'deny'] == []
+    from crafty.lib.guard_kill import kill_why   # Monitor's own way: guard_client asks this one alone
+    assert kill_why(f'echo a\u00a0# ; {end}') and kill_why(f'cmd /c "echo a # & {end}"') and not kill_why(f'echo a # ; {end}')

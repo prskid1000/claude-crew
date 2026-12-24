@@ -5,7 +5,7 @@ Sections: L15-64 helpers · L67-676 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
-from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
+from crafty.lib.guard import CD_WORDS, HASH_RX, QUOTED_RX, _HS_RX, drive_path, is_rooted
 from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _join_path, bash_words, close_paren, py_code
 
 KILL_HOW = ('TaskStop task_id <your background shell id>; in the call that starts it: <cmd> & P=$!; ...; kill $P; your own container by its name; '   # arch-ok: a hint text, runs none
@@ -24,7 +24,7 @@ _PIPE_END = re.compile(r'[;\n]|&&|\|\||(?<![>|])&(?!>)')   # 2>&1, &> and |& end
 _LOOP = re.compile(r'(?:[;\n&|({]|\b(?:do|then|else)\b)\s*(do|done)\b')
 _ARM = r'''\(?(?:"[^"]*"|'[^']*'|[^()\s;|"'])+(?:\s*\|\s*(?:"[^"]*"|'[^']*'|[^()\s;|"'])+)*\)'''   # a case arm's patterns
 _READS = re.compile(r"""(?s)[\s({]*(?:(?:then|do|else)\s+)?(?:(?:cat|tee|ls|chmod|git|rm|wc|head|tail|sed|grep|echo|printf|shellcheck|diff|stat|file)\b(?!.*\|\s*(?:\S*/)?(?:(?:ba|z|da)?sh|python\S*|node|ssh)\b)|(?:ba|z|da)?sh\s+-n\b|\S*py\S*\s.*\bpy_compile\b)""")   # a script's name here runs nothing
-_LANG = {'py': 'py', 'sh': 'sh', 'ps1': 'ps', 'js': 'js', 'mjs': 'js', 'cjs': 'js', 'bat': 'sh', 'cmd': 'sh'}
+_LANG = {'py': 'py', 'sh': 'sh', 'ps1': 'ps', 'js': 'js', 'mjs': 'js', 'cjs': 'js', 'bat': 'cmd', 'cmd': 'cmd'}
 
 
 class _Foreign(Exception):
@@ -79,7 +79,7 @@ class _Call:
     def run(self, lang, text):
         """Check a text in its language (sh, ps, py, js)."""
         if self.depth <= 8:
-            {'sh': self.shell, 'ps': self.ps_text, 'py': self.python, 'js': self.node}[lang](text)
+            {'sh': self.shell, 'cmd': lambda t: self.shell(t.replace('#', '\\#')), 'ps': self.ps_text, 'py': self.python, 'js': self.node}[lang](text)
 
     def child(self, lang, text):
         """Check a nested text."""
@@ -282,7 +282,7 @@ class _Call:
         elif lf == 'cmd':
             at = next((k for k, a in enumerate(av) if re.fullmatch(r'//?[ckCK]', a)), None)
             if at is not None:
-                self.child('sh', ' '.join(av[at + 1:]))
+                self.child('cmd', ' '.join(av[at + 1:]))
         elif lf == 'wsl':
             k = 0
             while k < len(av) and av[k].startswith('-'):
@@ -429,7 +429,7 @@ class _Call:
             return '""'
         text = re.sub(r'`\r?\n\s*', ' ', re.sub(r'(?i)\$(script|global|local|private):', '$', text))   # one line per command
         self.text = text = re.sub(_HS_RX, hs, text) if re.search(r'''\n['"]@''', text) else text   # none closed: nothing to scan for
-        code = re.sub(r'(?m)(^|\s)#[^\n]*', r'\1', text)
+        code = re.sub(r'''(?s)"(?:[^"`]|`.)*"|'[^']*'|(?<!\S)''' + HASH_RX['PowerShell'] + r'[^\n]*', lambda m: '' if m[0][0] == '#' else m[0], text)   # ref-ok: this text's shell
         flat = re.sub(QUOTED_RX, '""', code)
         binds = {}
         for m in re.finditer(r'(?i)\$(\w+)\s*\+?=\s*([^;\n]+)|\bforeach\s*\(\s*\$(\w+)\s+in\s+([^\n{]+?)\)\s*\{', flat):

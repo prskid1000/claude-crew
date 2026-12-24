@@ -9,7 +9,7 @@ from _kit import config, host, params, paths, stops
 from _kit.log import who, write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
-    _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
+    _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, drop_comments, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
     strip_data, strip_docs)
 
 
@@ -362,7 +362,7 @@ class _FileRules:
         for m in re.finditer(_SHELL_C, text):
             if self.git_stash((m.group(1) or '') + (m.group(2) or ''), 'PowerShell' if re.match('^(pwsh|powershell)', m.group(0), re.I) else 'Bash', depth + 1):   # ref-ok: typed shell launchers
                 return True
-        t = re.sub(r'(?m)(^|\s)#.*$', r'\1', strip_data(text))
+        t = drop_comments(strip_data(text), 'Bash')
         return bool(re.search(r'(?m)(^|[;&|({`\n]|\$\()\s*(\w+=\S*\s+)*(\S*[\\/])?git(\.exe)?\s+((-C|--git-dir|--work-tree|--namespace)\s+((?!-\S)\S+\s+)?|(?!(-C|--git-dir|--work-tree|--namespace)\s)-\S+\s+)*stash\b(?!\s+(list|show)\b)', t, re.I))
 
     # ---- msys: Git Bash /d/x reaches Windows programs as \d\x; MSYS skips strings, JSON, env, code

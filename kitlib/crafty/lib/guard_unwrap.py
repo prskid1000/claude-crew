@@ -1,10 +1,10 @@
 """guard_unwrap.py: the commands inside loops, blocks, functions and one-line shell strings as plain lines, for the guard's rules (guard.check_inner).
 What cannot be read for certain, or is past the work bounds, is left out: the rules' answer to the typed command stands. No disk access.
 Usage: from crafty.lib.guard_unwrap import unwrap. Exit codes: none (library).
-Sections: L27-125 words · L128-326 lexer · L329-844 reader"""
+Sections: L27-126 words · L129-327 lexer · L330-845 reader"""
 import base64, re
 
-from crafty.lib.guard import CD_WORDS, _HS_RX, _ps_parse, drive_path, is_rooted
+from crafty.lib.guard import CD_WORDS, HASH_RX, _HS_RX, _ps_parse, drive_path, is_rooted
 from crafty.lib.guard_shell import close_paren
 
 DEPTH, LINES, ITEMS, WORK, FLAT = 6, 400, 200, 1_000_000, 16_000   # param-ok: a hook's work bounds, not tunables; WORK: characters read, copied or handed on (x 20); FLAT: characters the rules get
@@ -50,8 +50,9 @@ def _close(s, i):
     return j
 
 
-_SKIP = re.compile(r"""(?s)\\.|\$?\(\((?:[^()]|\([^()]*\))*\)\)|\$'(?:[^'\\]|\\.)*'|'[^']*'|<<<|<<(-?)[ \t]*(?:\\?([\w.-]+)|'([^'\n]+)'|"([^"\n]+)")|(?<![^\s;&|()])(?:\#[^\n]*|"""
+_SKIP = re.compile(r"""(?s)\\.|\$?\(\((?:[^()]|\([^()]*\))*\)\)|\$'(?:[^'\\]|\\.)*'|'[^']*'|<<<|<<(-?)[ \t]*(?:\\?([\w.-]+)|'([^'\n]+)'|"([^"\n]+)")|(?<![^\s;&|()])(?:""" + HASH_RX['Bash'] + r"""[^\n]*|"""
                    r"""case(?=\s+(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^()]*\)|\$\{[^}\n]{0,200}\}|\$(?![({])|[^\s"'$])+\s+in\s)|esac(?![\w-]))|[\n"()]""")
+_HASH = re.compile(HASH_RX['Bash'])
 _STARTS = re.compile(r'(?:^|[;&|()\n`]|(?<![\w-])(?:then|do|else|elif|if|while|until|!|\{))\s*$')
 
 
@@ -143,7 +144,7 @@ class _Lex:
             self.i += 1
         elif s.startswith('\\\n', i):
             self.i += 2
-        elif ch == '#':
+        elif ch == '#' and _HASH.match(s, i):
             nl = s.find('\n', i)
             self.i = len(s) if nl < 0 else nl
         elif (m := _RED.match(s, i)) and not s.startswith(('<(', '>('), i):
@@ -315,7 +316,7 @@ class _Lex:
                 self.inner(s[i + 1:j])
                 put('$_')
                 i = j + 1
-            elif ch.isspace() or ch in ';|&<>()':
+            elif ch in ' \t\r\n;|&<>()':   # any other blank is a letter to bash
                 break
             else:
                 put(ch)
@@ -776,7 +777,7 @@ class _Reader:
         """PowerShell text -> a line per command."""   # ref-ok: the PowerShell tool's commands
         _pay(len(text))
         text = re.sub(_HS_RX, lambda m: "'" + m[0][2:-2].strip('\r\n').replace("'", "''") + "'", text)
-        text = re.sub(r"""(?s)`.|'[^']*(?:'|\Z)|"(?:[^"`]|`.)*(?:"|\Z)|<#.*?(?:#>|\Z)|(?<![^\s;{}()|&])#[^\n]*""", lambda m: ' ' if m[0][0] in '<#' else m[0], text)
+        text = re.sub(r"""(?s)`.|'[^']*(?:'|\Z)|"(?:[^"`]|`.)*(?:"|\Z)|<#.*?(?:#>|\Z)|(?<![^\s;{}()|&])""" + HASH_RX['PowerShell'] + r"""[^\n]*""", lambda m: ' ' if m[0][0] in '<#' else m[0], text)   # ref-ok: this text's shell
         p = _ps_parse(text)
         if p is None:
             raise _Lost
