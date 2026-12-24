@@ -186,25 +186,34 @@ def test_sweep_takes_a_holder_snapshot_per_removal(tmp_path, monkeypatch):
 
 
 @pytest.mark.real
-def test_sweep_deletes_a_branch_only_at_the_tip_it_judged(tmp_path, monkeypatch):
-    """kit_sweep, real run: a commit put on the branch right after its second verdict stays, and the line says so."""
-    repo, looked = tmp_path / 'a', []
+@pytest.mark.parametrize('how', ['rebase', 'bisect', 'alias'])
+def test_sweep_keeps_a_branch_git_itself_would_not_delete(tmp_path, monkeypatch, how):
+    """kit_sweep, real run: the branch of a paused rebase or bisect stays; a symbolic branch goes without the branch it names."""
+    repo, wt = tmp_path / 'a', tmp_path / 'side'
     git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
-    for b in ('f/moves', 'f/stays'):
-        git(repo, 'branch', b)
-
-    def verdict(rp, b, ctx, idle_hours=None, ignore_checkout=False):
-        looked.append(b)
-        if looked.count('f/moves') == 2 and b == 'f/moves':
-            new = git(repo, 'commit-tree', '-p', 'main', '-m', 'late work', 'main^{tree}').stdout.strip()
-            git(repo, 'update-ref', 'refs/heads/f/moves', new)
-        return {'branch': b, 'delete': b != 'main', 'why': 'merged into origin/main' if b != 'main' else 'protected'}
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'two')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'main')
+    git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+    if how == 'alias':
+        git(repo, 'symbolic-ref', 'refs/heads/f/x', 'refs/heads/main')
+        git(repo, 'config', 'branch.f/x.remote', 'origin')
+    else:
+        git(repo, 'worktree', 'add', '-q', '-b', 'f/x', str(wt), 'main')
+        if how == 'bisect':
+            git(wt, 'bisect', 'start')
+            git(wt, 'checkout', '-q', '--detach')
+        else:
+            git(wt, 'rebase', '-q', '--exec', 'exit 1', '--force-rebase', 'HEAD~1', check=False)
+    for m in (S, P):
+        monkeypatch.setattr(m, 'keep_branch_rx', lambda rp: '^main$')
     monkeypatch.setattr(S, 'repo_dirs', lambda: [str(repo)])
     monkeypatch.setattr(S, 'wt_held_test', lambda: lambda d: '')
-    monkeypatch.setattr(S, 'branch_verdict', verdict)
     monkeypatch.setattr(S, 'write_atomic', lambda *a, **k: None)
     monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: True)
+    real = P.branch_verdict
+    monkeypatch.setattr(S, 'branch_verdict', lambda rp, b, ctx, **kw: real(rp, b, ctx, **{**kw, 'idle_hours': 0}))
     r = P.kit_sweep([], idle_hours=1)
     left = git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').stdout.split()
-    assert left == ['f/moves', 'main'] and r['kept'] == ['f/moves in a: moved since its verdict'] and len(r['actions']) == 1, (left, r)
+    assert left == (['main'] if how == 'alias' else ['f/x', 'main']), r
+    assert 'branch.f/x' not in git(repo, 'config', '--local', '--list').stdout

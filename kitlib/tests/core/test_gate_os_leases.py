@@ -129,6 +129,9 @@ def test_os_files_links_memo_procs(kit_env, tmp_path):
     ln = str(tmp_path / 'tree' / 'ln')
     os_.dir_link(ln, str(tmp_path / 'tgt'))
     assert osp.isfile(osp.join(ln, 'f')) and os_.dir_links(str(tmp_path / 'tree')) == [ln]
+    (tmp_path / 'tree' / 'sub').mkdir()
+    (tmp_path / 'tree' / 'sub' / 'g').write_bytes(b'x' * 7)
+    assert os_.tree_size(str(tmp_path / 'tree')) == 7   # a linked folder's files are not its own
     os_.remove_dir_link(ln)
     assert not osp.lexists(ln) and (tmp_path / 'tgt' / 'f').exists()   # the target's content stays
     cache, calls = {}, []

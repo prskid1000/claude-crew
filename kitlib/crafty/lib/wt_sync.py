@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-261 sync · L264-377 pool verb · L380-650 sweep verb"""
+Sections: L21-261 sync · L264-377 pool verb · L380-647 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -630,16 +630,13 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
         for b in brs[rp]:
             bv = verdicts[rp, b]
             if bv['delete'] and not dry_run:
-                tip = git(rp, 'rev-parse', '-q', '--verify', f'refs/heads/{b}').out.strip()
                 fresh(rp)
                 bv = judge((rp, b))
-                if bv['delete'] and (not tip or git(rp, 'update-ref', '-d', f'refs/heads/{b}', tip).code):   # goes only at the tip judged
-                    bv = {'delete': False, 'why': 'moved since its verdict'}
             if bv['delete']:
                 dels += 1
                 act(0, f"local branch: {cat(bv['why'])}", f"{b} in {leaf}: {bv['why']}")
                 if not dry_run:
-                    git(rp, 'config', '--local', '--remove-section', f'branch.{b}')
+                    git(rp, 'branch', '-D', b)   # never update-ref -d: git itself refuses a branch in a paused rebase or bisect
             elif not re.match(r'^(protected|checked out)', bv['why'], re.I):
                 kept_n += 1
                 kept.append(f"{b} in {leaf}: {bv['why']}")
