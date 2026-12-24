@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-90 files · L93-174 watch · L177-321 processes · L324-389 spend · L392-539 links · L542-603 tools · L606-646 env ·
-  L649-714 flagged
+Sections: L20-90 files · L93-174 watch · L177-322 processes · L325-390 spend · L393-540 links · L543-604 tools · L607-647 env ·
+  L650-715 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -190,7 +190,7 @@ def _ps_elapsed(e):
 
 def sys_procs(name='', no_command_line=False):
     """Get-SysProcs: [{Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu}]; name = a regex on Name
-    (case-insensitive, like -match). no_command_line: faster, no CommandLine (Created: Windows only). Under a sweep memo one full scan serves all."""
+    (case-insensitive, like -match). no_command_line: faster, no CommandLine. Under a sweep memo one full scan serves all."""
     pm = PROC_MEMO
     flt = (lambda rows: [r for r in rows if re.search(name, str(r['Name'] or ''), re.I)]) if name else list
     if pm is not None and pm.get('all') is not None:
@@ -207,7 +207,7 @@ def sys_procs(name='', no_command_line=False):
             getattr(psutil.process_iter, 'cache_clear', lambda: None)()
         at = time.time()
         ppids = psutil._ppid_map() if IS_WINDOWS and hasattr(psutil, '_ppid_map') else None   # there psutil's ppid builds this whole map per process (400 processes: 4 s)
-        attrs = ['pid', 'name', 'memory_info'] + (['ppid'] if ppids is None else ['create_time']) + ([] if no_command_line else ['cmdline', 'exe', 'create_time', 'cpu_times'])
+        attrs = ['pid', 'name', 'memory_info', 'create_time'] + (['ppid'] if ppids is None else []) + ([] if no_command_line else ['cmdline', 'exe', 'cpu_times'])
         for p in psutil.process_iter(attrs, ad_value=None):
             i = p.info
             if ppids is not None:
@@ -252,7 +252,8 @@ def private_rows():
     """Every process as [(pid, name, private bytes, start)]. Windows: one system call (9 ms for 390 processes, where sys_procs takes 2.4 s);
     elsewhere resident memory where the OS names no private one."""
     if not IS_WINDOWS or sys.maxsize < 2 ** 32:
-        return [(p['Id'], p['Name'], p['Private'] or p['WorkingSet'], str(p['Created'] or '')) for p in sys_procs(no_command_line=True)]
+        rows, exact = sys_procs(no_command_line=True), 'psutil' in sys.modules   # ps tells the elapsed time: a start from it moves every pass
+        return [(p['Id'], p['Name'], p['Private'] or p['WorkingSet'], str(p['Created'] or '') if exact else '') for p in rows]
     import ctypes, struct
     nt = ctypes.WinDLL('ntdll') if os.name == 'nt' else None  # the other OSes returned above
     size, need, ask = 1 << 20, ctypes.c_ulong(), nt.NtQuerySystemInformation

@@ -396,28 +396,33 @@ def _family():
 
 
 def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
-    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': tx})
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': tx, 'coordinator': False, 'live': True})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
     sent, gb = [], 2 ** 30
-    big = [(31, 'python.exe', 49 * gb, 's'), (21, 'python.exe', 5 * gb, 's'), (22, 'python.exe', 6 * gb, 's'), (23, 'python.exe', 9 * gb, 's'), (24, 'java.exe', 9 * gb, 's'), (40, 'python.exe', 9 * gb, 's')]
+    big = [(31, 'python.exe', 49 * gb, 's'), (21, 'python.exe', 5 * gb, 's'), (22, 'python.exe', 6 * gb, 's'), (23, 'python.exe', 9 * gb, 's'), (24, 'java.exe', 9 * gb, 's'), (11, 'node.exe', 9 * gb, 's'), (40, 'python.exe', 9 * gb, 's')]
     hits = {p: {'file': f, 'cmd': c, 'at': _family()[0]['created'].isoformat(), 'shared': f == 'b2'} for p, f, c in (
         (31, 'a1', 'python D:/w/compare.py --all'), (21, 'a1', 'python D:/w/compare.py --all'), (22, 'b2', 'python D:/w/other.py --all'), (40, 'a1', 'wc -l D:/owner/model.py'))}
     go = lambda: shells.name_big(big, 4, procs=_family(), hits=hits, send=lambda *a: sent.append((a[1], a[2])))  # noqa: E731
     lines = go()
     assert [to for to, _ in sent] == ['a1', 'coordinator', 'revy-9', 'coordinator', 'coordinator']   # an owner in doubt: the coordinator alone
     assert 'python.exe pid 31 holds 49.0 GB (compare.py)' in lines[0] and 'also over it: pid 21' in lines[0] and 'Its agent ends it' in lines[0]
-    assert '(loop.py)' in lines[1] and all('the coordinator checks' in x and 'agent ends' not in x for x in lines[1:]) and not re.search(r'pid (24|40)', ' '.join(lines))   # a build's java, the owner's program
+    assert '(loop.py)' in lines[1] and all('the coordinator checks' in x and 'agent ends' not in x for x in lines[1:]) and not re.search(r'pid (11|24|40)', ' '.join(lines))   # node, a build's java, the owner's program
     assert go() == [] and len(sent) == 5
 
 
 OWN = [(12, 1, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'"), (500, 12, 'python.exe', 'python D:/w/loop.py --all')]
 ORPHAN = [(500, 900, 'python.exe', 'python D:/w/loop.py --all')]
+GONE = 'python D:/w/loop.py --all --left'
 CASES = [   # what runs (started 300 s ago), when A's call came (s ago) and what it was, B's call, whose the line says it is ('': not known, None: no line), proven
     ('own shell', OWN, (301, 'python D:/w/loop.py --all'), None, 'a', True),
     ('own, in the guard wrapper', [(12, 1, 'bash.exe', 'bash -c eval \'{ python D:/w/loop.py --all\n} | tee "D:/k/inline-1.txt" | awk "NR < 200 { print } END { a very long tail of the wrapper }"\''), OWN[1]],
      (301, 'python D:/w/loop.py --all'), None, 'a', True),
     ('own, unbuffered by the guard', [(12, 1, 'bash.exe', "bash -c eval 'cd D:/w && PYTHONUNBUFFERED=1 timeout 600 python loop_all.py --all'"), (500, 12, 'python.exe', 'python loop_all.py --all')],
      (301, 'cd D:/w && timeout 600 python loop_all.py --all'), None, 'a', True),
+    ('own, an escaped quote', [(12, 1, 'bash.exe', """bash -c eval 'python -c "x = \\"abc\\"; import loop_module_all"'"""), (500, 12, 'python.exe', 'python -c x')],
+     (301, 'python -c "x = \\"abc\\"; import loop_module_all"'), None, 'a', True),
+    ('its agent left', [(12, 1, 'bash.exe', f"bash -c eval '{GONE}'"), (500, 12, 'python.exe', GONE)], (301, GONE), None, 'a', False),
+    ('an orphan with its code from stdin', [(500, 900, 'python.exe', 'python -')], (301, 'python - <<PY'), None, '', False),
     ('two ran it', OWN, (301, 'python D:/w/loop.py --all'), (302, 'python D:/w/loop.py --all'), '', False),
     ('called after its start', OWN, (290, 'python D:/w/loop.py --all'), None, '', False),
     ('its call in no transcript, a work folder', [(12, 1, 'bash.exe', "bash -c eval 'python {work}/revy-9/loop.py'"), (500, 12, 'python.exe', 'python {work}/revy-9/loop.py')], (301, 'git status'), None, 'revy-9', False),
@@ -437,7 +442,7 @@ def test_a_line_names_the_agent_whose_call_ran_it(kit_env, monkeypatch, tmp_path
             {'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': mine[1]}}]}}]   # an untimed copy is no call
         (tmp_path / f'{name}.jsonl').write_text(''.join(json.dumps(r, separators=(',', ':')) + '\n' for r in recs), encoding='utf-8')
     monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': str(tmp_path), 'filter': '*.jsonl'})
-    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': osp.basename(tx)[0]})
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': osp.basename(tx)[0], 'coordinator': False, 'live': mine[1] != GONE})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
     work = str(sr.paths.kit_path('agents')).replace(os.sep, '/')
     procs = [dict(zip(('pid', 'ppid', 'name', 'cmd', 'created'), (*r[:3], r[3].replace('{work}', work), ago(s)))) for r, s in [((1, 0, 'claude.exe', 'claude'), 9999), *((r, 300) for r in rows)]]
@@ -446,8 +451,8 @@ def test_a_line_names_the_agent_whose_call_ran_it(kit_env, monkeypatch, tmp_path
     assert not lines or ('Its agent ends it' in lines[0], 'the coordinator checks' in lines[0]) == (sure, not sure)
 
 
-def test_a_long_heredoc_with_a_brace_is_read_at_once():
-    body = 'python - <<PY\nd = { 1: 2 }\n' + 'x = 1\n' * 24 + 'PY'
+@pytest.mark.parametrize('body', ['python - <<PY\nd = { 1: 2 }\n' + 'x = 1\n' * 24 + 'PY', 'echo ' + '{ a' * 8000], ids=['one brace', 'many'])
+def test_a_long_text_with_braces_is_read_at_once(body):
     t = time.perf_counter()
     assert shells._own_text(f"bash -c eval '{body}'") == body and time.perf_counter() - t < 1   # was: twice the time per line
 
@@ -460,9 +465,13 @@ def test_started_by_reads_the_shell_or_the_orphans_own_arguments(kit_env, monkey
     assert not shells.started_by([50], procs + [dict(procs[3], pid=50, ppid=1)])   # the CLI's own server: no agent's
 
 
-def test_private_rows_hold_this_process():
+@pytest.mark.parametrize('native', [True, False])
+def test_private_rows_hold_this_process(monkeypatch, native):
     import psutil
     from _kit import os_
-    row = next(r for r in os_.private_rows() if r[0] == os.getpid())
+    if not native:
+        monkeypatch.setattr(os_, 'IS_WINDOWS', False)
+    row, again = (next(r for r in os_.private_rows() if r[0] == os.getpid()) for _ in range(2))
+    assert row[3] and row[3] == again[3]   # the start tells a reused pid
     m = psutil.Process().memory_info()
     assert row[1].lower().startswith('python') and abs(row[2] - getattr(m, 'private', m.rss)) < 64 * 2 ** 20

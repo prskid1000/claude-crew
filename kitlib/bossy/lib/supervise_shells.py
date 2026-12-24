@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-541 memory"""
+Sections: L20-439 shells · L442-545 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -464,7 +464,10 @@ def _chain(pid, by_id):
 
 def _own_text(cl):
     """shell_command without the guard's own output wrapper (guard_basetools _filed_cut): no transcript holds that."""
-    return re.sub(r'(?s)\{ ((?:(?!\n\} \| tee ).)*)\n\} \| tee "[^"]*/inline-.*$', r'\1', shell_command(cl))
+    text = shell_command(cl)
+    if '\n} | tee "' not in text:   # the pattern is slow on a long text with many braces
+        return text
+    return re.sub(r'(?s)\{ ((?:(?!\n\} \| tee ).)*)\n\} \| tee "[^"]*/inline-.*$', r'\1', text)
 
 
 def _ran(hit, top, below):
@@ -472,7 +475,7 @@ def _ran(hit, top, below):
     only) has the orphan's program and arguments where a command starts."""
     if not hit or not hit.get('at') or not top.get('created') or top['created'] < _dt(hit['at']) - datetime.timedelta(seconds=2):
         return False
-    run, args = (re.sub(r'\s+', ' ', re.sub(r'["\']', '', _norm_dir(x.replace('PYTHONUNBUFFERED=1 ', ''))).replace('\n', ' ; ')).strip() for x in (hit['cmd'], _own_text(top['cmd'])))
+    run, args = (re.sub(r'\s+', ' ', _norm_dir(re.sub(r'\\?["\']', '', x.replace('PYTHONUNBUFFERED=1 ', ''))).replace('\n', ' ; ')).strip() for x in (hit['cmd'], _own_text(top['cmd'])))
     if below:
         return bool(run) and run in args
     prog = re.escape(re.sub(r'(?i)\.exe$', '', top['name']).lower())
@@ -492,10 +495,10 @@ def started_by(pids, procs):
 
 
 def _cwd(pid):
-    import psutil
     try:
+        import psutil
         return psutil.Process(pid).cwd()
-    except (psutil.Error, OSError):
+    except Exception:   # no psutil, ended, or no access
         return ''
 
 
@@ -518,10 +521,11 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
         hit, folder = hits.get(pid), work.search(_norm_dir(' '.join([*(p['cmd'] for p in chain), _cwd(pid)])))
         ran = _ran(hit, chain[-1], below)
         if ran and not hit.get('shared'):
-            who, sure = shell_owner(hit['file'], board)['name'], below
+            o = shell_owner(hit['file'], board)
+            who, sure = o['name'], below and bool(o['coordinator'] or o.get('live'))   # one that left ends nothing
         elif folder:   # its shell ended: the work folder it runs from
             who, sure = folder[1], False
-        elif ran or (below and SHELL.match(chain[-1]['name'])):
+        elif ran or (below and SHELL.match(chain[-1]['name'])) or (not below and re.search(r'(?:^|\s)-$', _own_text(chain[-1]['cmd']))):   # code from stdin: nothing to search for
             who, sure = '', False
         else:
             continue
@@ -533,7 +537,7 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
     for (who, sure), rows in of.items():
         more = f"; also over it: pid {', '.join(str(r[0]) for r in rows[1:])}" if rows[1:] else ''
         lines.append(f"MEMORY of {who or 'an agent not known'}: {rows[0][1]}, limit {limit_gb:g} GB (supervise.procMaxGB){more}. "
-                     + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg to the coordinator' if sure else 'Owner not proven: the coordinator checks whose it is, nobody ends it before'))
+                     + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg to the coordinator' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
         for to in dict.fromkeys([who or 'coordinator', 'coordinator']):
             send('supervise', to, lines[-1], 'rule', 'supervise.procMaxGB')
     keep = {k: v for k, v in was.items() if int(k.split('@')[0]) in by_id}
