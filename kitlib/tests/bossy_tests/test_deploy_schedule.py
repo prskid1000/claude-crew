@@ -1,5 +1,6 @@
 """deploy schedule (bossy/lib/deploy_schedule.py): manual targets, gates, watch, parallel mode, start pattern, an ssh run's own clock. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-schedule. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
+import datetime, json, os
+import os.path as osp
 
 
 def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
@@ -225,3 +226,49 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     jobs[2]['status'] = 'success'
     ra = {'repo': 'grp/mc', 'd': {'branch': 'main-c', 'job': 'deploy*'}}   # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
     assert deployed._ci_running(ra, None) is False and (deployed._ci_last(ra, None)['at'] - datetime.datetime.fromisoformat('2026-12-16T10:13:00+05:30')).total_seconds() == 0
+
+
+def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
+    """READY auto-word targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key; a hold or a person-deployed row: none."""
+    import json
+    from types import SimpleNamespace
+    from _kit import paths
+    from bossy.lib import deploy_supervise
+    now = datetime.datetime(2026, 1, 5, 12, 0, tzinfo=datetime.timezone.utc)
+    monkeypatch.setenv('KIT_NOW', now.isoformat())
+    conf = lambda **dp: kit_conf({'deploy': {'trigger': 'ask', **dp}, 'repos': [
+        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging', 'branch': 'stg'}, {'target': 'svc-prod', 'production': True, 'branch': 'prod'}]},
+        {'name': 'web', 'target': 'dev', 'deploys': [{'target': 'web-staging'}]}]})
+    ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
+    plan = lambda m: json.dumps([{'target': t, 'status': 'READY', 'mrs': [{'mr': f'{r}!2', 'mergedAt': ago(m)}, {'mr': f'{r}!1', 'mergedAt': ago(m - 5)}],
+                                  'riding': [{'mr': f'{r}!{i}'} for i in (1, 2, 3)]} for t, r in (('svc-staging', 'svc'), ('svc-prod', 'svc'), ('web-staging', 'web'))])
+
+    def flags(m):
+        pc = osp.join(paths.kit_path('deploys', create=True), 'plan-cache.json')
+        if osp.exists(pc):
+            os.remove(pc)
+        sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(m).splitlines())
+        res = deploy_supervise.supervise_flags_deploys(sw=sw)
+        return [r['what'] for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')], [r['info'] for r in res if r.get('info')]
+    conf(triggers={'svc': 'auto'})
+    assert flags(120)[0] == ['AUTO DEPLOY DUE svc-staging: 3 merged MR(s) on main not deployed for 120 min']   # web: ask; svc-prod: a group key only
+    assert flags(10)[0] == []   # under the lag
+    conf(triggers={'svc': 'auto', 'svc-prod': 'auto'})
+    assert [a.split(':')[0] for a in flags(120)[0]] == ['AUTO DEPLOY DUE svc-staging', 'AUTO DEPLOY DUE svc-prod']
+    conf(triggers={'svc': 'auto'}, hold=['svc-staging'])
+    acts, info = flags(120)
+    assert acts == [] and any(i.startswith('deploy svc-staging') and 'ready' not in i for i in info)   # a hold outranks the auto word; its line stays
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
+        {'target': 'svc-staging', 'branch': 'staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
+    sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(120).splitlines())
+    pc = osp.join(paths.kit_path('deploys'), 'plan-cache.json')
+    if osp.exists(pc):
+        os.remove(pc)
+    act = [r['action'] for r in deploy_supervise.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
+    assert len(act) == 1 and 'deploy merge -Repo svc -To svc-staging -Mr' in act[0] and 'deploy run' not in act[0]   # its row's own verb: a branch deploy merges
+    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
+        {'target': 'svc-staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
+    os.remove(pc)
+    res = deploy_supervise.supervise_flags_deploys(sw=sw)
+    assert not [r for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')]   # no deployCmd, no branch: a person deploys, no opsy word
+    assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)

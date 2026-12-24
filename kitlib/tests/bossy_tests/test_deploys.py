@@ -205,11 +205,11 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     class _Child:
         def __init__(self, skill, args):
             asked.append(args[2])
-            self.err, self.out = [], [json.dumps({'mr': m, 'state': s, 'detail': d, 'target': 'stage', **({} if s == 'NOT-MERGED' else {'mergedAt': '2026-12-22T10:00:00+00:00', 'source': 'f/T-ZZ-x' if m == 'w!41' else 'f/x'})})
+            self.err, self.out = [], [json.dumps({'mr': m, 'state': s, 'detail': d, 'target': 'stage', **({} if s == 'NOT-MERGED' else {'mergedAt': f"2026-12-{'26' if m == 'w!45' else '22'}T10:00:00+00:00", 'source': 'f/T-ZZ-x' if m == 'w!41' else 'f/x'})})
                                       for m in args[2].split(',') for s, d in [state.get(m, ('DEPLOYED', ''))]]
 
         def wait(self, cap):
-            return True
+            return 'w!47' not in asked[-1]   # w!47: the check is cut off after a first row of it
     monkeypatch.setattr(di, 'Child', _Child)
     monkeypatch.setattr(config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage', 'branch': 'stage'}]}])
     monkeypatch.setattr(di.host, 'invoke', lambda *a, **k: {})
@@ -280,7 +280,35 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
         di.mark_in_test(task=['Y1', 'Y2'])
         o = capsys.readouterr().out
         assert {x.split()[1] for x in o.splitlines() if x.startswith('MARK ')} == want and 'WAIT  Y1  w!21 not live on: any test env' in o and (want or any('WAIT  Y2  w!' in x and 'w!44 not live on: ' in x and 'w!21 not live on: ' in x for x in o.splitlines())), o
+    # an MR beside its own ones holds a task, never proves it: F1's fix MR is closed, F2's comment is older only than a linked MR's merge, F3 (on hold) links
+    # and F4 (failed testing) recorded one that is not live; F5's linked MR ships to no env
+    hold, bad = tracker.resolve_status('onHold'), tracker.resolve_status('failedTesting')
+    state.update({'w!45': ('DEPLOYED', ''), 'w!46': ('NO-TARGET', '')})
+    st.update(F1=bad, F2=P, F3=hold, F4=bad, F5=P)
+    desc.update(F2='w!45', F3='w!21', F5='w!46')
+    notes['F2'] = [('2026-12-24T09:00:00', 'Not done: part 2')]
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F1': {'task': 'F1', 'mrs': ['w!11'], 'routedMrs': ['w!11']}, 'F2': {'task': 'F2', 'mrs': ['w!10']},
+                                                        'F4': {'task': 'F4', 'mrs': ['w!44'], 'routedMrs': ['w!10']}, 'F5': {'task': 'F5', 'mrs': ['w!10']}}))
+    monkeypatch.setattr(di._Facts, '_listed', lambda self, i: ['w!10'] if i in ('F1', 'F3') else [])
+    di.mark_in_test(task=['F1', 'F2', 'F3', 'F4', 'F5'])
+    o = capsys.readouterr().out
+    assert {x.split()[1] for x in o.splitlines() if x.startswith('MARK ')} == {'F5'}, o
+    for ln in ('WAIT  F1  no merged MR: w!11', 'KEPT  F2  live (w!10 on stage) but a comment', 'WAIT  F3  w!21 not live on', 'WAIT  F4  w!44 not live on'):
+        assert ln in o, (ln, o)
+    assert 'tracker status F3 inTest -Deployed <env>' in o
     monkeypatch.setattr(di._Facts, '_listed', listed)
+    # a deploy check that did not finish is WAIT, never proof and never unsaid: its own MR (T1) or one beside its live record (T2), timed out or out of budget
+    st.update(T1=P, T2=P)
+    desc['T2'] = 'w!47'
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'task': 'T1', 'mrs': ['w!47']}, 'T2': {'task': 'T2', 'mrs': ['w!10']}}))
+    for budget, why in ((9e9, 'w!47 deployed check timed out after '), (-1, 'w!47 not checked: the probe used its ')):
+        with monkeypatch.context() as mp:
+            mp.setattr(di, 'intest_probe_sec', lambda *a, budget=budget: budget)
+            for t in ('T1', 'T2'):
+                sets.clear()
+                di.mark_in_test(apply=True, task=[t])
+                o = capsys.readouterr().out
+                assert not sets and st[t] == P and [x for x in o.splitlines() if x.startswith(f'WAIT  {t}  ') and ('timed out after ' in x or why in x)], (t, budget, o)
     # the real status write: a moved subtask does not pull up its promoted parent, whose own MR is not live
     parent.update(J1='J', J2='J1', M1='M', M2='M1')   # on three levels too; M1 and M have no MR: they follow, deepest first, brought by the named M2
     desc.update(J1='w!10', J2='w!10', M2='w!10')
@@ -295,9 +323,8 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     roll = lambda i, s: st.__setitem__(i, s) or task_status.sync_tracker_parent(parent_id=i) and st[i]
     assert roll('J', P) is None and roll('M', P) is None   # track run's rollup: a promoted parent, with a record or none
     capsys.readouterr()
-    hold = tracker.resolve_status('onHold')
-    for s in ('in progress', hold):   # its own recorded MR is not live
-        assert roll('J', s) is None and "parent J kept '" in capsys.readouterr().out, s
+    for s, way in (('in progress', 'tracker status J promoted'), (bad, 'track show -Task J'), (hold, 'deploy intest -Apply -Task J')):   # its own recorded MR is not live
+        assert roll('J', s) is None and way in capsys.readouterr().out, s
     assert roll('M', hold) == 'in test'   # no MR of its own: it follows its subtasks (owner 2026-12-21)
     st['J'] = 'in progress'
     tracker.set_status('J', 'promoted')
@@ -332,6 +359,10 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
         tk.set_status('M', 'inTest', '', 'stage')
         assert capsys.readouterr().out.count(f"M no merge request recorded: {'queued' if q else 'moved'} without a deploy proof") == 1, q
     monkeypatch.setattr(tk, 'write', real_write)
+    st.update(M=P, M1='in progress')
+    tk.set_status('M', 'inTest', '', 'stage')   # it follows its open subtask instead: no such line
+    assert st['M'] != 'in test' and 'without a deploy proof' not in capsys.readouterr().out
+    st.update(M='in test', M1='in test')
     # the merged MRs tagged with the exact id; a list that was not read is no 'none'. A commit: the oldest merge above it that names an MR
     facts, rows = di._Facts({}, P), [{'iid': 1, 'title': 't-AB: x'}, {'iid': 2, 'source_branch': 'f/T-abc'}, {'iid': 3, 'title': 'xT-ab'}]
     facts.conf = type('C', (), {'tracker_tag': 'T-', 'tracker_repos': ['w']})
@@ -348,52 +379,6 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     monkeypatch.setattr(di.util, 'git', lambda *a, cwd=None: ExeResult(124 if a[0] == 'log' else 0, '', ''))
     with pytest.raises(RuntimeError, match='git log of commit'):
         mr_of_sha('abcdef1234')
-
-
-def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
-    """READY auto-word targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key; a hold or a person-deployed row: none."""
-    import json
-    from types import SimpleNamespace
-    from _kit import paths
-    from bossy.lib import deploy_supervise
-    now = datetime.datetime(2026, 1, 5, 12, 0, tzinfo=datetime.timezone.utc)
-    monkeypatch.setenv('KIT_NOW', now.isoformat())
-    conf = lambda **dp: kit_conf({'deploy': {'trigger': 'ask', **dp}, 'repos': [
-        {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging', 'branch': 'stg'}, {'target': 'svc-prod', 'production': True, 'branch': 'prod'}]},
-        {'name': 'web', 'target': 'dev', 'deploys': [{'target': 'web-staging'}]}]})
-    ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
-    plan = lambda m: json.dumps([{'target': t, 'status': 'READY', 'mrs': [{'mr': f'{r}!2', 'mergedAt': ago(m)}, {'mr': f'{r}!1', 'mergedAt': ago(m - 5)}],
-                                  'riding': [{'mr': f'{r}!{i}'} for i in (1, 2, 3)]} for t, r in (('svc-staging', 'svc'), ('svc-prod', 'svc'), ('web-staging', 'web'))])
-
-    def flags(m):
-        pc = osp.join(paths.kit_path('deploys', create=True), 'plan-cache.json')
-        if osp.exists(pc):
-            os.remove(pc)
-        sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(m).splitlines())
-        res = deploy_supervise.supervise_flags_deploys(sw=sw)
-        return [r['what'] for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')], [r['info'] for r in res if r.get('info')]
-    conf(triggers={'svc': 'auto'})
-    assert flags(120)[0] == ['AUTO DEPLOY DUE svc-staging: 3 merged MR(s) on main not deployed for 120 min']   # web: ask; svc-prod: a group key only
-    assert flags(10)[0] == []   # under the lag
-    conf(triggers={'svc': 'auto', 'svc-prod': 'auto'})
-    assert [a.split(':')[0] for a in flags(120)[0]] == ['AUTO DEPLOY DUE svc-staging', 'AUTO DEPLOY DUE svc-prod']
-    conf(triggers={'svc': 'auto'}, hold=['svc-staging'])
-    acts, info = flags(120)
-    assert acts == [] and any(i.startswith('deploy svc-staging') and 'ready' not in i for i in info)   # a hold outranks the auto word; its line stays
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
-        {'target': 'svc-staging', 'branch': 'staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
-    sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(120).splitlines())
-    pc = osp.join(paths.kit_path('deploys'), 'plan-cache.json')
-    if osp.exists(pc):
-        os.remove(pc)
-    act = [r['action'] for r in deploy_supervise.supervise_flags_deploys(sw=sw) if r.get('what', '').startswith('AUTO DEPLOY DUE')]
-    assert len(act) == 1 and 'deploy merge -Repo svc -To svc-staging -Mr' in act[0] and 'deploy run' not in act[0]   # its row's own verb: a branch deploy merges
-    kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
-        {'target': 'svc-staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
-    os.remove(pc)
-    res = deploy_supervise.supervise_flags_deploys(sw=sw)
-    assert not [r for r in res if r.get('what', '').startswith('AUTO DEPLOY DUE')]   # no deployCmd, no branch: a person deploys, no opsy word
-    assert any('svc-staging' in r.get('info', '') and "waits for a person's deploy" in r['info'] for r in res)
 
 
 def test_ssh_last_deploy_names_the_commit_the_host_runs(monkeypatch):

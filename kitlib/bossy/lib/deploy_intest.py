@@ -1,11 +1,12 @@
 """deploy_intest: bossy.py deploy intest (lib/deploy_intest.py): promoted tasks whose MRs are live on a test env -> inTest.
 Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14] (-Env: + MRs that reached the env branches, deploy_compare.py;
- the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names). Proof: the MRs of the kit record and every other
- merged one tagged with the task's id or linked in its description and comments; a subtask without a merged one: every merged MR of its parent; else the MRs
- that brought the commits an 'already fixed by <sha>' comment names. No proof, or a comment that says not done: it stays, one line says why.
+ the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names). Proof: the task's own MRs, all live: the kit
+ record's, else those tagged with its id or linked in its description and comments; a subtask without a merged one: every merged MR of its parent;
+ else the MRs that brought the commits an 'already fixed by <sha>' comment names. Beside a record any other merged MR that names the task only
+ holds it. No proof, a check that did not finish, or a comment that says not done: it stays, one line says why.
 Exit codes: 0 ok · 1 failed.
 
-Sections: L19-690 intest"""
+Sections: L20-688 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -366,11 +367,9 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             add(KEPT_WORD, id_)
             out(f"KEPT  {id_}  promotion held: {track[id_]['holdPromotion']} (bossy.py track show -Task {id_}) | {short}")
             continue
-        kept, via, shas, by, lost, more = bool(mrs), '', [], [], [], []   # kept: the kit record names its MRs; more: the ones it lacks
+        kept, via, shas, by, lost, more = bool(mrs), '', [], [], [], []   # kept: the kit record names its MRs; more: every other one, it can hold the task, never prove it
         par = str(info.get('parent') or '') if not fix and not held else ''
         try:
-            if kept:
-                more = [m for m in _uniq([_c(x) for x in facts.get('listed', id_) + facts.linked(id_)]) if m not in [_c(x) for x in mrs]]
             if not mrs:
                 mrs = _uniq([_c(m) for m in facts.get('listed', id_) + ([] if held else facts.linked(id_))])
             if not kept and not held:
@@ -379,6 +378,8 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                     mrs = [] if lost else _uniq(by + mrs)
             if not mrs and par and not shas and (mrs := facts.parent_mrs(par)):
                 via = par
+            if kept or held:
+                more = [m for m in _uniq([_c(x) for x in facts.rec(id_) + facts.get('listed', id_) + facts.linked(id_)]) if m not in [_c(x) for x in mrs]]
         except Exception as e:
             add('unreadable', f'{id_}: {e}')
             out(f'SKIP  {id_}  not checked: {e} | {short}')
@@ -443,14 +444,6 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         return any(r.get('state') == 'NOT-MERGED' and str(r.get('detail')) == 'closed' for r in rows_of.get(_c(m)) or [])
 
     probe(_uniq([_c(m) for rd in ready for m in rd['mrs'] + rd['more']]))
-    for rd in ready:   # every MR of the kit record closed: the ones tagged with its id or linked decide
-        if rd['kept'] and not rd['fix'] and not rd['held'] and all(closed(m) for m in rd['mrs']):
-            try:
-                if own := [m for m in _uniq([_c(x) for x in facts.get('listed', rd['id']) + facts.linked(rd['id'])]) if m not in [_c(x) for x in rd['mrs']]]:
-                    rd['mrs'], rd['kept'] = own, False
-            except Exception as e:
-                rd['fail'] = f'not checked: its MRs were not read: {e}'
-    probe(_uniq([_c(m) for rd in ready for m in rd['mrs'] if _c(m) not in rows_of and _c(m) not in why_of]))
     for rd in ready:   # a subtask whose own MRs were all closed: a combined MR of its parent replaced them
         if rd['par'] and not rd['via'] and not rd.get('fail') and rd['mrs'] and all(closed(m) for m in rd['mrs']):
             try:
@@ -487,7 +480,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         return n
     for rd in sorted(ready, key=lambda x: -depth(x['id'])):   # deepest first: a parent follows its subtasks
         id_, short, mrs = rd['id'], rd['short'], rd['mrs']
-        live, why, unprobed, lacks = [], rd.get('fail'), False, []
+        live, why, unprobed, lacks, beside = [], rd.get('fail'), False, [], False
         for mr in ([] if why else _uniq(mrs + rd['more'])):
             mk, extra = _c(mr), mr not in mrs
             if mk not in rows_of:
@@ -501,6 +494,8 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             except Exception as e:
                 why = f'not checked: {e}'
                 break
+            if extra and rows and all(r.get('state') == 'NO-TARGET' for r in rows):   # its repo ships to no env
+                continue
             if closed(mr) or ((extra or rd['via']) and any(r.get('state') == 'NOT-MERGED' for r in rows)):   # of a parent, or beside its record, only the merged ones count
                 continue
             ok = [r for r in rows if r.get('state') == 'DEPLOYED' and not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
@@ -549,7 +544,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 gap = f'{mr} names no repo (bossy.py track remove -Task {id_} -Mrs {mr}, then track add -Mrs <repo>!{mr})'
             lacks.append(gap)
         if lacks:   # every MR that is missing, each with its env
-            why, unprobed = '; '.join(lacks), False
+            beside = any(x.split()[0] in rd['more'] and x.split()[0] not in mrs for x in lacks)
+            way = f' (only mentioned, no part of it: crafty.py tracker status {id_} inTest -Deployed <env>)' if beside else ''
+            why, unprobed = '; '.join(lacks) + way, False
+        live = [x for x in live if not mrs or x.split()[0] in mrs]   # its own MRs prove it, the others only hold it
         if not why and not live and rd['subs']:   # a held parent with no MRs: its open subtasks, all in test, prove it
             live = [f"{rd['subs']} open subtask(s) in test" if rd['held'] else 'its open subtasks in test']
         if not why and not live:
@@ -571,13 +569,13 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             except Exception as e:
                 why = f'not checked: {e}'
         if rd['via']:
-            why, live = why and f"by its parent {rd['via']}: {why}", [f"by its parent {rd['via']}: {'; '.join(live)}"]
+            why, live = why if beside else why and f"by its parent {rd['via']}: {why}", [f"by its parent {rd['via']}: {'; '.join(live)}"]
         elif rd['shas'] and not why:
             live = [f"already fixed by {', '.join(rd['shas'])}: {'; '.join(live)}"]
         if unprobed:
             add('not checked (time budget)', id_)
             unpr.append(id_)
-            out(f'SKIP  {id_}  not checked: {why}')
+            out(f'WAIT  {id_}  not checked: {why}')
             continue
         if why:
             add('not deployed yet', id_)
