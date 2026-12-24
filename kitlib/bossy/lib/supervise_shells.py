@@ -559,8 +559,8 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
             continue
         prog = next((p for p in reversed(chain) if not SHELL.match(p['name'])), None)
         run = _args(prog) if prog else _own_text(chain[0]['cmd'])
-        script = re.search(r'(?i)[^\s"\'\\/]+\.(?:py|[cm]?js|ts|sh|ps1)\b', run)
-        what = script[0] if script else shell_short(log.mask(hit['cmd'])) if ran else 'arguments not shown'   # the call as written: the process' own arguments hold expanded values
+        script = re.search(r'(?i)(?<![^\s"\'\\/])[^\s"\'\\/=]+\.(?:py|[cm]?js|ts|sh|ps1)\b', run)
+        what = script[0] if script else 'arguments not shown'   # they, and the call, may hold a secret
         of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})"))
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []
