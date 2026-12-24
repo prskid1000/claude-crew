@@ -1,8 +1,8 @@
 """crafty gate: run heavy commands through the machine-wide memory gate.
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
-Exit codes: the command's code · 2 refused (whole e2e suite) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-204 helpers · L207-482 run
+Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
+Sections: L20-83 kinds · L86-221 helpers · L224-502 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -148,6 +148,23 @@ def top_users(snap):
     return ', '.join(f'{n} {gb:,.1f} GB' for n, gb in sorted(by.items(), key=lambda x: -x[1])[:5])
 
 
+def cmd_escapes(c):
+    """From the first ; & | < > the caller's shell reads as quoted text and cmd.exe (only " quotes there) as its own: that part would run on this machine; '' none."""
+    sh, in_q, i = '', False, 0
+    while i < len(c):
+        esc = c[i] == '\\' and sh != "'" and i + 1 < len(c)
+        i += esc
+        ch = c[i]
+        if ch in ';&|<>' and (sh or esc) and not in_q:
+            return c[i:]
+        if ch == '"':
+            in_q = not in_q
+        if ch in ('"', "'") and not esc and sh in ('', ch):
+            sh = '' if sh else ch
+        i += 1
+    return ''
+
+
 def cmd_separators(c):
     """ConvertTo-CmdSeparators: cmd.exe has no ';' -> ' & ' outside quotes."""
     out, in_q, i = [], False, 0
@@ -224,6 +241,9 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
         _say(f'[gate] refused: {cut_line(cmd)} runs the whole e2e suite: use crafty.py check -Dir <module> -Step e2e (the diff\'s specs; whole suite: -AllTests on the owner\'s word)')
         return 2
     if IS_WIN:
+        if inner := cmd_escapes(cmd):   # 2026-12-24: the sed of a docker run ... sh -c '...; find ...' ran in the live kit
+            _say(f'[gate] refused: cmd.exe would run this quoted part on this machine: {cut_line(inner)}: Write the command to a .sh file, then -Cmd "bash <file>"')
+            return 2
         semi = cmd_separators(cmd)
         if semi != cmd:
             _say(f"[gate] cmd.exe has no ';': running {cut_line(semi)}")

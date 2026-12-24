@@ -211,6 +211,15 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.real
+def test_gate_refuses_a_quoted_part_cmd_would_run(module_kit, tmp_path):   # 2026-12-24: a container's sed ran in the live kit
+    inner = crafty(module_kit, 'gate', '-Dir', tmp_path, '-Cmd', """echo docker run img sh -c 'cd /a; echo x > host.txt; find . -name "*.py" -exec sed -i s/a/b/ {} +'""", env={'CLAUDE_GATE_KEEP_FREE_GB': '0'}).out
+    assert not (tmp_path / 'host.txt').exists() and ('refused' in inner) == (os.name == 'nt'), inner
+    esc = kitfn('crafty.lib.gate', 'cmd_escapes')
+    assert not [c for c in ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more") if esc(c)]
+    assert [esc(c) for c in (r'sh -c "a \"b\"; c"', r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b')] == ['', r'; c\" d"', '; -o b']
+
+
+@pytest.mark.real
 def test_gate_runs(module_kit, tmp_path, monkeypatch):
     sd = tmp_path / 'stack-only'
     sd.mkdir()
