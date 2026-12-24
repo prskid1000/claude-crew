@@ -382,6 +382,8 @@ def test_learny_one_judge_one_review_one_landing(wf):
     assert out['result']['applied'] == ['g-00000001: x (abc1234)'] and 'no def5678' in out['result']['rejected']
     out = go({'prep': learny_prep(), 'judge': j, **{k + t: v for t, s in (('', 'a1'), ('@2', 'a2'), ('@3', 'a3')) for k, v in (('review', rv), ('ship', fixed(s)))}})
     assert len(out['calls']) == 8 and out['result']['applied'] == [] and 'a3: fixed again after 3 reviews' in out['result']['rejected'][-1], out
+    out = go({'prep': learny_prep(), 'judge': j, 'review': rv, 'ship': fixed('abc1234'), 'review@2': {'findings': []}, 'ship@2': ship})   # a rejected blocking one, no commit: the reviewer decides
+    assert 'no abc1234' in out['calls'][4]['prompt'] and out['result']['applied'] == ['g-00000001: x (abc1234)'], out
     # no fix worth a commit: it ends after the judge; nothing to judge: after prep
     assert labels(go({'prep': learny_prep(), 'judge': verdicts(rejected=['no'])})) == ['prep', 'judge']
     out = go({'prep': learny_prep(lines=0, queue='', stamped=True, pending=2)})

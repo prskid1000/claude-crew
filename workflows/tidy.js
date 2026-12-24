@@ -235,7 +235,7 @@ const SHIP = { type: 'object', properties: { state: { type: 'string', enum: ['bo
 const ship = (n) => agentOn(`Kind fix (learny ${RUN}, ship step): ${BR} at ${sha} is reviewed; W = place.worktree of ${ST}; its items: owed there.${PATHS}${KSL}
 0. ${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject ship -Area kit (S = its SESSION, ID = its RUN-ID), then ${KS}bossy.py board check -Worktree W -Session S.
 1. Findings: ${JSON.stringify(rv.findings || [])}
- Fix each blocking${n > 1 ? ' one in W; the rest only beside a blocking one' : ' and should-fix in W'} (a test case only for code-level logic; one you reject: the reason in "rejected"). After any fix: ${COMMIT} "" (a new commit, never an amend: its review reads only what is new), then go to 3 with state fixed and its sha: a reviewer reads it before it ships. No fix: the same learny part line, so the record names you.
+ Fix each blocking${n > 1 ? ' one in W; the rest only beside a blocking one' : ' and should-fix in W'} (a test case only for code-level logic; one you reject: the reason in "rejected"; a blocking one rejected and nothing to commit: go to 3 with state fixed and sha ${sha}, the reviewer decides). After any fix: ${COMMIT} "" (a new commit, never an amend: its review reads only what is new), then go to 3 with state fixed and its sha: a reviewer reads it before it ships. No fix: the same learny part line, so the record names you.
 2. ${KS}bossy.py learny ship -Run ${RUN}: the picked tests, land board and the marks in one background job. It returns within 90 s: WAIT -> run it again, up to 5 times in all; RED or NOT READY -> fix what it names, commit as in 1, state fixed (nothing to change: run it again once); LAND BOARDED -> never touch W again; REFUSED: not the recorded commit -> the learny part commit line, again; REFUSED: went on in <run> -> state red with that line, never touch W; REFUSED: no review, or a blocking finding -> state red with that line, never a review part of your own. Never kit_tests.py or land board by hand.
 3. Still WAIT: the job boards alone when green and tells the coordinator when red. ${KS}bossy.py board leave -Session S (not boarded: add -Status open).
 Return state (boarded; waiting; red; fixed), line, sha, shipped ("<g-ids>: <change> (<sha>)" per item), rejected.`, { label: n > 1 ? `ship@${n}` : 'ship', phase: 'Ship', schema: SHIP, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`ship: ${String(e.message || e).slice(0, 160)}`), null))
@@ -252,7 +252,7 @@ for (let n = 1; ; n++) {
  if (sh.state === 'red') return held(sh.line)
  if (sh.state !== 'fixed') break
  out.rejected = (out.rejected || []).concat(said)
- if (!sh.sha || sh.sha === sha) return held('its ship step named no fix commit')
+ if (!sh.sha || (sh.sha === sha && !said.length)) return held('its ship step named no fix commit')
  last = sha; sha = sh.sha
  if (n === ROUNDS) return held(`fixed again after ${ROUNDS} reviews: this commit is not reviewed, not landed`)
 }

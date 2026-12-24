@@ -3,7 +3,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L15-91 record · L94-213 finish · L216-257 holds · L260-467 steps · L470-482 messages · L485-552 server"""
+Sections: L15-91 record · L94-213 finish · L216-257 holds · L260-474 steps · L477-489 messages · L492-559 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -299,6 +299,13 @@ def _lines(out, n=5):
     return ' | '.join(x[:160] for x in ([x for x in xs if re.search(r'\bFAIL|failed|REFUSED|TREE-MOVED|NOT READY', x)] or xs[-n:])[:n])
 
 
+def board_why(out):
+    """land board's refusal whole: the lines after it name the org terms, its end the red areas and the command."""
+    xs = [x.strip() for x in out.splitlines() if x.strip()]
+    at = next((i for i, x in enumerate(xs) if x.startswith('LAND NOT READY')), None)
+    return _lines(out) if at is None else ' | '.join(xs[at:at + 9])
+
+
 def _tests(j):
     if why := _moved(j):   # boarded by hand and landed meanwhile: the train moved HEAD
         return ('next', 'board', {}) if _entry(j) or _result(j) else ('stop', why)
@@ -335,7 +342,7 @@ def _board(j):
     import io
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         lt.land_board(j['agent'], j['session'], j['dir'], j['branch'], j['after'], False, sha=j['sha'])
-    return ('next', 'landing', {}) if _entry(j) or _result(j) else ('stop', _lines(buf.getvalue()))
+    return ('next', 'landing', {}) if _entry(j) or _result(j) else ('stop', board_why(buf.getvalue()))
 
 
 def _landing(j):

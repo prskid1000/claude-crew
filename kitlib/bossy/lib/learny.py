@@ -1004,7 +1004,7 @@ def _ship_run(s, sha):
         return 'fix', f'NOT READY {why}'
     out = _capture(lambda: lj.lt.land_board(cl['agent'], cl['session'], pl['worktree'], pl['branch'], [], False, sha=sha))
     line = next((x for x in out if x.startswith('LAND BOARDED')), '')   # also on a stopped train (exit 3)
-    return ('none', line) if line else ('fix', f"NOT READY {lj._lines(chr(10).join(out))}")
+    return ('none', line) if line else ('fix', f"NOT READY {lj.board_why(chr(10).join(out))}")
 
 
 def _ship_marks(s, sha):

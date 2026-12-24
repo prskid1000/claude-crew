@@ -198,9 +198,9 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     assert 'HEAD moved' in go('ship')[1]   # tested one commit, HEAD is another: never boarded
     monkeypatch.setattr(learny, '_head', lambda w: sha2)
     from bossy.lib import land_train
-    says, asked = ['LAND NOT READY b: area(s) x not green on HEAD'], []
+    says, asked = ['LAND NOT READY b: 1 org term(s) in its commits:\n  abc1234 zork\nRemove them' + ' x' * 100], []
     monkeypatch.setattr(land_train, 'land_board', lambda *a, sha='': (asked.append((*a, sha)), print('TRAIN line'), print(says[0]))[0])
-    assert go('ship') == (1, f'NOT READY {says[0]}\n') and learny.open_todos()   # refused: the reason, no marks
+    assert go('ship') == (1, 'NOT READY LAND NOT READY b: 1 org term(s) in its commits: | abc1234 zork | Remove them' + ' x' * 100 + '\n') and learny.open_todos()   # refused: the whole reason, no marks
     says[0] = 'LAND BOARDED #1 b on a STOPPED train'
     rc, tx = go('ship')
     assert asked[-1] == ('kitty-5', 'S', str(wt), 'kit/learny-5', [], False, sha2)   # boards the tested commit or nothing

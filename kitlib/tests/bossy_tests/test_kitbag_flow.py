@@ -110,7 +110,10 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
 def test_a_brace_in_a_js_regex_ends_no_function_later(kitbag):
     """spans_of: a change below such a function is not counted as its own (learny.js argsOf reached to the end of the file)."""
     src = ['const a = (s) => { if (!/^[{[]/.test(s)) return {}; return 1 }', 'const b = 2 / 1', 'function c() {', ' return { x: 4 / 2 }', '}', 'd()']
-    assert kitbag.plugin('flow').spans_of(src, 'js') == [(0, 0, 'a'), (2, 4, 'c')]
+    spans = lambda *a: kitbag.plugin('flow').spans_of(list(a), 'js')
+    assert spans(*src) == [(0, 0, 'a'), (2, 4, 'c')]
+    for ln in (' const u = `x=/${b / 2}`', " const v = 'a' / 2; if (y) { z = 4 / 2 }"):   # a template, a division: no regex
+        assert spans('function c() {', ln, ' return 1', '}', 'd()')[0] == (0, 3, 'c'), ln
 
 
 def test_parse_cache_appends_the_changed_files_and_heals(tmp_path, kitbag):

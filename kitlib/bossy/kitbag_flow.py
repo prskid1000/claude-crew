@@ -32,7 +32,7 @@ except (OSError, NameError):
     PARSER_KEY = str(VER)
 CODE = ('.py', '.js', '.sh')
 STR = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
-JS_RX = re.compile(r"(?<=[(=!,:&|?])\s*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/")   # a regex literal: its { is no block
+JS_RX = re.compile(r"(?<=[(=!,:&|?])\s*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|(?!\$\{)[^/\\\[\n])+/")   # a regex literal: its { is no block
 PS_STR = re.compile(r"'(?:[^'\n]|'')*'|\"(?:[^\"`\n]|`.)*\"")   # the old shell's strings ('' escapes a quote, ` in "..."); lang 'ps1' is no longer mapped
 FN = {'ps1': re.compile(r'^\s*function\s+([\w-]+)'),
  'js': re.compile(r'^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>)')}
@@ -341,7 +341,7 @@ def spans_of(lines, lg):
             continue
         depth, seen, j = 0, False, i
         while j < len(lines):
-            s = (PS_STR if lg == 'ps1' else STR).sub('', lines[j])
+            s = (PS_STR if lg == 'ps1' else STR).sub('""', lines[j])
             s = s.split('#')[0] if lg == 'ps1' else JS_RX.sub('', s)
             for ch in s:
                 if ch == '{':
