@@ -92,31 +92,33 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     cov = {'names': {'0': 'test_f[x]', '1': 'test_b'}, 'area': {'0': 'a', '1': 'b'}, 'by': {'kitlib/a.py#f': ['0'], 'kitlib/a.py#g': ['1']}}
     monkeypatch.setattr(kit_tests, 'KIT', str(tmp_path))
     monkeypatch.setattr(kit_tests, 'area_files', lambda: {'a': ['kitlib/tests/core/test_a.py'], 'b': ['kitlib/tests/core/test_b.py']})
-    monkeypatch.setattr(kit_tests, 'work_tree', lambda: ('t', True))
+    monkeypatch.setattr(kit_tests, 'work_tree', lambda: (trees.pop() if trees else 't', True))
     monkeypatch.setattr(kit_tests, 'run_temp', lambda: str(tmp_path / 'rt'))
     monkeypatch.setattr(kit_tests, 'Slots', lambda *a, **k: types.SimpleNamespace(take=lambda *a: None, release=lambda: None, dirs=['s']))
     monkeypatch.setattr(kitbag, 'plugin', lambda n: types.SimpleNamespace(load_map=lambda *a: cov))
     monkeypatch.setitem(sys.modules, 'kitbag', kitbag)
     monkeypatch.setenv('KIT_TESTS_WORKERS', '2')
-    changed = []
-    monkeypatch.setattr(proc, 'git_lines', lambda *a: changed)
+    changed, trees = [], []
+    monkeypatch.setattr(proc, 'git_lines', lambda kit, *a: changed if a[0] == 'diff' else ['worktree /other/tree', 'HEAD 1'])
     ran, broken, limits = [], [], []
     left = tmp_path / 'kit-tests-rt-x'   # conftest's folder of a pytest killed at the limit
 
     def pytest_run(args, out, env, **kw):
         m = json.loads(env.get(mutants.ENV, '{}'))
         name = m.get('name', '')
+        assert '/other/tree' in m['roots']
         limits.append((name, kw['limit']))
         ran.append((name, [a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if '::' in a]))
         os.makedirs(tmp_path / 'rt', exist_ok=True)
         if name not in ('', 'child'):
             Path(m['mark']).write_text('core/test_a.py::test_new (call)\n', encoding='utf-8')
-        if name == 'loops' or (not name and 'slow' in broken):
+        if name in ('loops', 'exits') or (not name and 'slow' in broken):
             left.mkdir(exist_ok=True)
             Path(m['mark'] + '-runtime').write_text(str(left), encoding='utf-8')
-            raise TimeoutError
-        said = {'dead': (1, f'FAILED {T.replace("/", os.sep)}test_f[a\\b - c] - assert\n1 failed'), 'none': (5, '1 deselected in 0.1s')}.get(name)
-        rc, text = said or ((1, f'FAILED {T}test_f - assert') if not name and 'red' in broken else (0, '1 passed in 1s'))
+            if name != 'exits':
+                raise TimeoutError
+        said = {'exits': (3, '..'), 'dead': (1, f'ERROR 123  printed by the test\n=== short test summary info ===\nFAILED {T.replace("/", os.sep)}test_f[a\\b - c] - assert\n1 failed'), 'none': (5, '1 deselected in 0.1s')}.get(name)
+        rc, text = said or ((1, f'ERROR 123  printed by the test\n=== short test summary info ===\nFAILED {T}test_f - assert') if not name and 'red' in broken else (0, '1 passed in 1s'))
         return types.SimpleNamespace(returncode=rc, stdout=text, stderr='')
     monkeypatch.setattr(kit_tests, 'run_pytest', pytest_run)
     spec, said = tmp_path / 's.json', []
@@ -132,6 +134,9 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     assert go([row('loops')]) == 0 and 's limit' in said[0] and ran[-1] == ('', A)   # no test named: all must pass without it
     assert go([row('loops'), row('dead')]) == 0 and limits[-2:] == [('', 2 * mutants.LIMIT), ('', mutants.LIMIT)]   # a time limit's own check: no longer than the mutant had
     assert not left.exists()
+    assert go([row('exits')]) == 0 and 'exit 3' in said[0] and not left.exists() and ran[-1] == ('', A)
+    trees[:] = ['moved', 't']
+    assert go([row('dead')]) == 1 and any('TREE-MOVED' in x for x in said)
     broken.append('red')
     assert go([row('dead')]) == go([row('loops')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
     broken.append('slow')
@@ -179,9 +184,11 @@ def test_a_mutants_run_writes_nothing_in_the_kit(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, 'addaudithook', hooks.append)   # a real one stays for the whole process
     mutants.guard([kit], [kit + '/tmp'])
     r, w = os.O_RDONLY, os.O_WRONLY | os.O_CREAT
-    for event, *args in (('open', kit + '/a', 'r', r), ('open', kit + '/tmp/a', 'w', w), ('open', kit + '-other', 'w', w), ('open', 3, 'w', w), ('os.remove', kit + '/tmp/a', -1)):
+    for event, *args in (('open', kit + '/a', 'r', r), ('open', kit + '/tmp/a', 'w', w), ('open', kit + '-other', 'w', w), ('open', 3, 'w', w), ('os.remove', kit + '/tmp/a', -1),
+                         ('_winapi.CopyFile2', kit + '/a', kit + '/tmp/a', 0)):
         hooks[0](event, args)
-    for event, *args in (('open', kit + '/a', 'w', w), ('open', kit + '/tmp/../a', None, w), ('os.remove', kit + '/a', -1), ('os.rename', kit + '/tmp/a', kit + '/a', -1, -1), ('os.mkdir', kit + '/d', 511, -1)):
+    for event, *args in (('open', kit + '/a', 'w', w), ('open', kit + '/tmp/../a', None, w), ('os.remove', kit + '/a', -1), ('os.rename', kit + '/tmp/a', kit + '/a', -1, -1), ('os.mkdir', kit + '/d', 511, -1),
+                         ('_winapi.CopyFile2', kit + '/tmp/a', kit + '/a', 0)):
         with pytest.raises(PermissionError, match='may not write'):
             hooks[0](event, args)
 
