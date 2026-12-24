@@ -171,6 +171,7 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     monkeypatch.setattr(gb, 'git_cap_chars', lambda: 20000)
     monkeypatch.setattr(gb, 'git_cap', lambda: 200)
     kit = tmp_path.as_posix()   # a kit worktree: the live kit's own scripts have no timeout cap
+    monkeypatch.setattr(gb.paths, 'KIT_DIR', str(tmp_path / 'live'))   # the idle run's temp sits inside the live kit
     for f, n in (('a.py', 50), ('b.py', 50), ('big.txt', 3000), ('d/x.py', 5), ('s/app.py', 5), ('s/kit.local.json', 5), ('e/.env', 5), ('g/.env', 1), ('g/ok.txt', 1), ('c/.aws/config', 1), *((f'many/{i}', 0) for i in range(400)),
                  ('kitlib/bossy/kitbag.py', 1), ('kitlib/bossy/bossy.py', 1), ('kitlib/crafty/crafty.py', 1)):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)

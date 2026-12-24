@@ -123,10 +123,10 @@ def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, ba
 
 
 def pytest_env(rt, slots, tree, cov=''):
-    """The environment of a run's pytest: its own temp, store and test slots."""
+    """The environment of a run's pytest: its own temp, store and test slots; never the supervise beat (KIT_API_*) that started the run."""
     from _kit.proc import pid_start
     from _kit.test_slots import RUN_ENV, run_mark
-    return {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),
+    return {**{k: v for k, v in os.environ.items() if k not in COV_ENV and not k.startswith('KIT_API_')}, **({'KIT_COV_DIR': cov} if cov else {}),
             'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])),
             'KIT_TESTS_RUNNER': str(os.getpid()), RUN_ENV: run_mark(os.getpid(), pid_start(os.getpid())), 'KIT_TESTS_DONE': osp.join(rt, 'done.txt'),
             'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '',

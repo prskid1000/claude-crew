@@ -599,6 +599,34 @@ def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
     assert 'greenAt' not in ka.jsonio.read_json(fs['file'])
 
 
+def test_a_red_idle_run_is_flagged_each_beat_a_moved_one_is_void(kit_env, monkeypatch):
+    """A red run's line comes back at every beat until the next run starts; a run the live clone changed under is no result and due again."""
+    from bossy.lib import kit_admin as ka
+    kt = osp.join(ka._root(), 'kitlib', 'tests', 'kit_tests.py')
+    os.makedirs(osp.dirname(kt))
+    open(kt, 'w').close()
+    monkeypatch.delenv('KIT_TESTS_SNAPSHOT', raising=False)
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 't1')
+    monkeypatch.setattr(ka, 'green_tree_date', lambda t: '')
+    monkeypatch.setattr(ka.util, 'fparam', lambda k, d=None: 0 if k == 'kitTests.fullEveryDays' else d)
+    cmds, now = [], ka.paths.kit_stamp()
+    monkeypatch.setattr(ka.proc, 'spawn_hidden', lambda cmd, **k: cmds.append(cmd) or type('P', (), {'pid': 1})())
+    monkeypatch.setattr(ka.proc, 'pid_start', lambda pid: now)
+    monkeypatch.setattr(ka.proc, 'pid_alive', lambda *a: False)
+    monkeypatch.setattr(ka.os, 'setpriority', lambda *a: None, raising=False)
+    fs, red = ka.full_tests_state(), '2 failure(s) in 9 area(s), 9 s, tree t1\n'
+
+    def end_run(text):
+        ka.jsonio.write_atomic(fs['file'], json.dumps({'set': 'essential', 'read': False, 'pid': 1, 'start': now, 'essAt': now, 'tree': 't1'}))
+        with open(fs['log'], 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    end_run(red)
+    beats = [ka.weekly_tests(idle) for idle in (False, True, False)]
+    assert '2 failure(s)' in beats[0][0] and beats == [beats[0]] * 3 and not cmds   # the same tree: no rerun yet
+    end_run(red + 'TREE-MOVED the working files changed\n')
+    assert ka.weekly_tests(False) == [] and ka.weekly_tests(True) == [] and len(cmds) == 1   # void: no flag, run again
+
+
 @pytest.mark.real
 def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path, monkeypatch):
     """push_revs lists commits a stale remote-tracking ref still holds; an update lists only commits past the remote sha;

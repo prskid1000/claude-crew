@@ -665,9 +665,10 @@ def test_open_file_skips_quoted_data_in_a_python_call():
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 
 
-def test_guard_paths_and_row_counts(monkeypatch):
+def test_guard_paths_and_row_counts(tmp_path, monkeypatch):
     """One resolve for the guard's path rules: Git Bash /d/x only on Windows; a 1ek count keeps its mantissa (5e4 = 50000); a SQL
     client with a typed password or a remote host is denied (_sql_cli), the local env, a prompt and quoted text pass."""
+    monkeypatch.chdir(tmp_path)   # the rg case searches its folder: the live kit's holds the logins file
     gd, gl = importlib.import_module('crafty.lib.guard'), importlib.import_module('crafty.lib.guard_localenv')
     monkeypatch.setenv('KIT_GUARD_OS', 'linux')
     assert gd.resolve('/d/x', '') == gd._full('/d/x') and gd.resolve('a$b', '/') is None
