@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-56 Guard ·
-  L58-69 Notes, resources, dashboard and adapters · L71-77 Roles · L79-87 Modes · L89-184 Switches ·
-  L186-204 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-60 Guard ·
+  L62-73 Notes, resources, dashboard and adapters · L75-81 Roles · L83-91 Modes · L93-188 Switches ·
+  L190-208 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -34,8 +34,12 @@ Gates and prechecks: `warn` prints, `block` stops. Who may start a deploy: `skil
 Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed-env and large-writes are fixed on.
 - **Base tools** (`guard.baseTools.<class>`): a shell command doing a base tool's job is denied (`on`), noted (`warn`) or
   passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch, webfetch,
-  notebook, timeout, chain, bigout, bigdiff. Default `on`; lsp and bigdiff default to `warn`; grep and glob are `off` in the
-  desktop Code tab, which has no Grep / Glob tool. `kill`: only a pid, job or named container the call itself started or
+  notebook, timeout, chain, bigout, bigdiff. Default `on`; read, grep, glob, lsp and bigdiff default to `warn`; grep and glob are
+  `off` in the desktop Code tab, which has no Grep / Glob tool. `warn` on read, grep and glob covers the Bash tool only, and
+  there only a call typed in full: one cd first, then cat, head, tail, `sed -n`, grep, rg, ls, find by name, sort, cut and
+  git reads. Any other part (a variable, a word partly in quotes, a loop, `$(..)`, `> file`, another program, a private
+  file's name) keeps the deny; so does a whole-file cat of a large file. In bypass mode a last
+  step that prints much is cut and says so. `kill`: only a pid, job or named container the call itself started or
   names; never a name, pattern, list or typed pid, also in inline code and the agent's own scripts (a pid a Python script
   reads from a file is not checked).
   A call made only of known forms (cd, cat / head / tail / `sed -n`, grep, ls, find by name, git reads, kit check verbs) runs

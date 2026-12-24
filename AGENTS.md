@@ -14,9 +14,10 @@ Main session: ROUTER.md. Crew agents: the preloaded `crew` skill.
 - Prefer scripts to agents, counts to lists, ranges to whole reads.
 
 ## Tools, files and secrets
-- **Base tools** (hard rule): Read, Write, Edit, Glob, Grep, WebFetch, the SQL MCP tool, Monitor, TaskStop, Agent; Bash only
-  runs programs. The guard names the right tool when it blocks (a bypass-mode cat or grep hint is void); a missing tool:
-  ToolSearch `select:<name>`.
+- **Base tools:** prefer Read, Glob and Grep; in Bash a plain call of reads, greps, finds and git reads runs too, with a
+  hint (long output may be cut); with a variable, a loop, `> file` or another program beside the read it is refused. Hard rule: Write, Edit,
+  WebFetch, the SQL MCP tool, Monitor, TaskStop and Agent do their own job, never the shell; the guard names the right tool
+  when it blocks. A missing tool: ToolSearch `select:<name>`.
 - **SQL:** staging and production only through the read-only SQL MCP server; never a `mysql` client with a user or password
   on the command line.
 - **Files:** write only where `crafty.py dir -Agent <id>` says; never `/tmp`, a main checkout or outside the workspace. No

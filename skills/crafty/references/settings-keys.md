@@ -407,7 +407,7 @@ exclusive.&lt;kind&gt;.processes (regex): one kind on the GPU at a time, others 
 | `gpu.exclusive` | {} | map | Build or lane kinds needing GPU alone, never beside another holder |
 
 ## guard
-heavyPatterns / e2ePatterns: commands that need the gate. `guard.baseTools.<class>`: on (default; lsp: warn) / warn / off; layout: warn (default) / block: an agent's own write into .runtime / .state outside the _paths names (crafty.py dir; kit scripts exempt). writeRoots: more folders agents may create files in; envChangeCommands: more deployed-env change commands to deny (regexes; built-in: vocab.json).
+heavyPatterns / e2ePatterns: commands that need the gate. `guard.baseTools.<class>`: on (default; read, grep, glob, lsp, bigdiff: warn) / warn / off; layout: warn (default) / block: an agent's own write into .runtime / .state outside the _paths names (crafty.py dir; kit scripts exempt). writeRoots: more folders agents may create files in; envChangeCommands: more deployed-env change commands to deny (regexes; built-in: vocab.json).
 | Key | Default | Type | Description |
 |---|---|---|---|
 | `guard.activeWorkHours` | 3 | number h | Age under which runtime work/ write marks a run in progress that guard keeps from deletion; higher = kept longer |

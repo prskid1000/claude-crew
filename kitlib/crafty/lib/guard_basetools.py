@@ -1,10 +1,10 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-476 base tools · L479-799 small reads · L802-1266 check"""
-import json, os, re, shlex, time
+Sections: L17-55 edits · L58-528 base tools · L531-851 small reads · L854-1326 check"""
+import functools, json, os, re, shlex, time
 
-from _kit import adapters, paths
+from _kit import adapters, paths, private_files
 from _kit.config import setting
 from _kit.params import param
 from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
@@ -56,8 +56,60 @@ def script_edit(path, tool_input):
 
 
 # ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, AGENTS.md "Base tools")
-# guard.baseTools.<class>: on (default; lsp: warn) | warn | off; guard.baseTools.local.<Tool>: a local model proxy's tool; KIT_GUARD_BASETOOLS: all (tests)
+# guard.baseTools.<class>: on (default; read, grep, glob, lsp, bigdiff: warn) | warn | off; guard.baseTools.local.<Tool>: a local model proxy's tool; KIT_GUARD_BASETOOLS: all (tests)
 _DEFERRED = ('webfetch', 'websearch', 'notebookedit', 'lsp', 'monitor', 'taskstop')
+
+_LOOKS = ('read', 'grep', 'glob')   # warn covers Bash alone: the other shell's reads and searches keep the deny (owner 2026-12-24)
+_WARN = ('lsp', 'bigdiff', *_LOOKS)
+_PLAIN_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|\|\||;|\||\n)|(?P<red>2>&1|<[ ]?/dev/null|[12]?>[ ]?/dev/null)(?=[\s;|]|$)|(?P<w>[\w./:@%+=,^*?-]+|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^$`\n]|\$(?=["|) ]))*"|--include=(?:'[\w.*-]+'|"[\w.*-]+"))(?=[\s;|]|$))''')
+_PLAIN_BAD = {**dict.fromkeys(('grep', 'egrep', 'fgrep', 'rg'), r'-(?!-)\w*[fTd]|--(?!include=|exclude-dir=|color=|files-with-matches$)|-(?!-)\w*e$'), **dict.fromkeys(('sort', 'uniq'), r'-(?!-)\w*[oTk]?[oT]|--'),
+              'find': r'-(?!name$|iname$|type$|maxdepth$|mindepth$|o$)', 'wc': '--', **dict.fromkeys(('cat', 'head', 'tail', 'ls', 'cut', 'tr', 'nl', 'true', 'pwd', 'date'), r'--'), 'echo': '(?!)'}
+_PLAIN_GIT = ('status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'branch', 'merge-base', 'rev-list')
+_PLAIN_SED = re.compile(r'''(?:(?:\d+|\$|/(?:[^/\\]|\\.)*/)(?:,(?:\d+|\$|/(?:[^/\\]|\\.)*/))?)?(?:[pdq]|s([/|#,])(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)[^\\]|\\.)*\1[gIp\d]*)''')
+
+
+@functools.lru_cache(maxsize=8)   # asked for each read of a call
+def _plain(raw):
+    '''True when every word of a call is typed in full and every part is a read, a search or a git read known here, after one cd at most.
+    Three reviews broke each wider list: what is not known here (a variable, a word partly in quotes, a loop, > file, another program) may open a file
+    the private-file rule does not see, so its reads keep the deny.'''
+    at, body, steps, ops = 0, raw.strip(), [[]], ['']
+    while at < len(body):
+        m = _PLAIN_TOK.match(body, at)
+        if not m:
+            return False
+        at = m.end()
+        if m.group('op'):
+            if m.group('op') != '\n' and not steps[-1] or m.group('op') == '\n' and not steps[-1] and ops[-1] not in ('', ';', '\n'):
+                return False   # a line end after | or && joins the next line
+            steps.append([])
+            ops.append(m.group('op'))
+        elif m.group('w'):
+            steps[-1].append(m.group('w'))
+    up = 0
+    for k, s in enumerate(steps):
+        for w in s[1:]:
+            bare = w.strip('"\'')
+            up += len(re.findall(r'(?:^|/)\.\.(?=/|$)', bare))
+            if s[0] == 'sed' and w in s[1:3] and w[0] in '"\'':
+                continue
+            if up > 1 or len(w) > 390 or re.match(r'/(?![A-Za-z]/|dev/null$)|[A-Za-z]:(?!/)|(?:/|[A-Za-z]:/).*/\.\.(?:/|$)', bare) or s[0] != 'echo' and re.search(r'[^./][. ]+(?:/|$)', bare) or private_files.by_name(bare) == 'holder':
+                return False
+        c, rest = (s or [''])[0], s[1:]
+        if c == 'cd':
+            if k or len(rest) != 1 or rest[0][:1] == '-' or re.search(r'[*?]|\.\.', rest[0]):
+                return False
+        elif c == 'sed':
+            rest = rest[rest[:1] == ['-n']:]
+            if not rest or not re.match(r"\d|'", rest[0]) or not all(_PLAIN_SED.fullmatch(x.strip()) for x in rest[0].strip("'").split(';')) or any(w.strip('"\'')[:1] == '-' for w in rest[1:]):
+                return False
+        elif c == 'git':
+            rest = rest[2:] if rest[:1] == ['-C'] else rest
+            if not rest or rest[0] not in _PLAIN_GIT or any(re.match(r'--(?!oneline$|stat$|cached$|name-only$|short$|porcelain$|format=|since=|abbrev-ref$)|-O|-o', w.strip('"\'')) for w in rest):
+                return False
+        elif c and (c not in _PLAIN_BAD or any(re.match(_PLAIN_BAD[c], w.strip('"\'') if w[:10] != '--include=' else w) for w in rest if w != '-')):
+            return False
+    return True
 
 
 def base_mode(cls):
@@ -69,7 +121,7 @@ def base_mode(cls):
         return m
     if cls in ('grep', 'glob') and os.environ.get('CLAUDE_CODE_ENTRYPOINT') == 'claude-desktop':
         return 'off'   # the desktop Code tab has no Grep / Glob tool: the shell is the only way (set the class 'on' to force)
-    return 'warn' if cls in ('lsp', 'bigdiff') else 'on'
+    return 'warn' if cls in _WARN else 'on'
 
 
 def base_tool(tool):
@@ -824,6 +876,8 @@ def check_base_tools(a, verb=None):
         mode = base_mode(cls).lower()
         if mode == 'off':
             return
+        if mode == 'warn' and cls in _LOOKS and (not bash or not _plain(raw)):
+            mode = 'on'
         if cls == 'inline' and not agent_writes(hook.get('agent_type')):   # revy: "Write, then run the file" named a tool it lacks (tidy-22)
             use, eg = _NO_WRITE
         if cls == 'monitor' and in_workflow(hook):
@@ -836,6 +890,8 @@ def check_base_tools(a, verb=None):
         msg = f'kit guard: {what}use {use}, e.g. {eg}{part} (base-tool {cls})'
         if mode == 'warn':
             notes.append(msg)
+            if cls in _LOOKS:   # only the call's last step can be cut without a change to the others
+                hit['long'] = cls if st is sts[-1] and not re.search(r'&&|\|\|', _QUOTED.sub('""', re.sub(r'^\s*cd\s[^&|;\n]+&&', '', raw))) and not any(_git_limited(g) for g in parsed[1:]) else ''
         else:
             hit['deny'] = msg
 
@@ -1184,6 +1240,10 @@ def check_base_tools(a, verb=None):
             notes.append(f'kit guard: long output capped ({", ".join(str(n) for _, n, told in plan if not told)} lines, {git_cap_chars()} chars): more: Read / Grep with offset (base-tool read)')
     if bypass and not bg and not hit.get('cap'):
         hit['cap'] = _filed_cut(raw, hook)
+        base_ = re.sub(r'[\s;]+$', '', raw)
+        if not hit['cap'] and hit.get('long'):   # a plain call: no !, no &, no comment, no open block; after && or || its exit code would change
+            n = {'grep': _int('guard.grepMaxLines') or 60, 'glob': _int('guard.globMaxHits')}.get(hit['long']) or git_cap()
+            hit['cap'] = f'{base_} | {_told_cut(n)}; (exit ${{PIPESTATUS[@]: -2:1}})'
     if hit.get('cap') or new:
         return {'rewrite': hit.get('cap'), 'set': new, 'why': _told_once(notes)}
     if notes:

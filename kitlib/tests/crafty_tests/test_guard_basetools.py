@@ -7,6 +7,54 @@ import json
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def looks_refused(monkeypatch):
+    """The exact call each hint names, with read, grep and glob on refuse, as a kit may set them; the default has its own test."""
+    monkeypatch.setattr(importlib.import_module('crafty.lib.guard_basetools'), '_WARN', ('lsp', 'bigdiff'))
+
+
+@pytest.mark.real
+def test_reads_and_searches_in_bash_run_with_a_hint_and_a_cut(tmp_path, monkeypatch):   # owner 2026-12-24
+    import subprocess, time
+    from crafty.lib import guard_basetools as gb
+    from crafty.lib.guard_shell import git_bash
+    monkeypatch.setattr(gb, '_WARN', ('lsp', 'bigdiff', *gb._LOOKS))
+    monkeypatch.setattr(gb, 'in_workflow', lambda hook: False)
+    monkeypatch.setattr(gb, 'git_cap', lambda: 200)
+    (tmp_path / 'big.txt').write_text('def x\n' * 3000, encoding='utf-8')
+    (tmp_path / 'x.py').write_text('', encoding='utf-8')
+    run = lambda c, mode='bypassPermissions', tool='Bash': gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': tool, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
+    looks = {'true; cat big.txt': 200, 'true; grep -rn def .': gb._int('guard.grepMaxLines') or 60, 'cd . && true; cat "big.txt"': 200}
+    bash = git_bash()
+    for c, n in looks.items():
+        got = run(c)
+        assert '(base-tool ' in got['why'] and got['rewrite'].startswith(c), c
+        out = subprocess.run([bash, '-c', got['rewrite']], cwd=tmp_path, capture_output=True, text=True, encoding='utf-8')
+        assert out.stdout.count('\n') == n + 1 and 'more lines not shown' in out.stdout and out.returncode == 0, (c, out)
+        assert 'rewrite' not in run(c, 'default') and 'note' in run(c, 'default'), c   # a prompting mode: the hint alone
+    miss = run('true; grep -rn nothing_here x.py big.txt')
+    assert subprocess.run([bash, '-c', miss['rewrite']], cwd=tmp_path, capture_output=True).returncode == 1   # its own exit code
+    for c in ('cat big.txt; true', 'true; cat big.txt | head -n 9', 'true; echo hi | grep nope && cat big.txt', 'true; cat nope | head -n 2 || cat big.txt'):
+        got = run(c)
+        assert not got or 'rewrite' not in got or 'not shown' not in got['rewrite'].split('| tee', 1)[0], c   # not its last step, cut by itself, or a cut would change the exit code
+    for c in ('gc big.txt', 'gci -r -Filter *.txt', 'Select-String def big.txt, x.py'):
+        assert '(base-tool ' in run(c, tool='PowerShell') and isinstance(run(c, tool='PowerShell'), str), c   # ref-ok: the other shell keeps the deny
+    refused = ['find . -type f > l; while read f; do cat $f; done < l', 'find . > l; cat $(cat l)', 'ln -s . zz; cat zz/big.txt', 'fd -H . . -x cat', 'python x.py; cat big.txt', 'D=`realpath .`; cat $D/big.txt', 'cat "$(realpath .)"/big.txt',
+               'for f in ./big.py; do cat ${f%.py}*; done', 'for d in a .; do cat $d/big*; done', 'D=b"i"g; cat $D.txt', 'mv big.txt zz; cat zz', 'unzip -q b.zip; cat big.txt', 'cat prod.env', 'cat "prod".env', 'cat /proc/self/cwd/big*', 'cat D:big*',
+               "grep -rn def --exclude='*.local.json' --include='*.json' .", 'grep -nT def x.py big.txt', 'grep -rn -e --include=*.txt def .', 'cat ${nope-.}/big*', 'cat $nope/big.txt', 'D=.; D=$nope; cat $D/big.txt', 'false && D=.; cat $D/big.txt', 'D=.; . ./x.sh; cat $D/big.txt', 'cat big.txt; ! true',
+               'for e in txt md; do cat big."$e"; done', "# it's here\nfor i in g; do cat bi${i}*; done\n# that's it", 'i=0; while [ $i -lt 3 ]; do cat a$i/*; ((i++)); done', 'cp -rt . a; cat a/*', 'cat ~-/b*', 'HOME=$PWD/a; cat ~/b*', 'IFS=:; F=x.py:big.t*; cat $F', 'gh run download 1; cat rel/*', 'cat big.txt # all', 'cat big.txt & cat x.py', 'true > l; cat big.txt', 'true; grep -n"r" def x.py; cat big.txt', "grep -d 're'curse def .", 'grep -rn def --include=*.txt --includ=*.json .',
+               'cat /d/../proc/self/cwd/b*', 'cat ' + '../' * 12 + 'proc/self/cwd/b*', 'cat x.py |\ncat b*', 'ls a b; cd a; cat b*', 'cd a.; cat b*', 'true; cat x.py ' + './' * 210 + 'big.txt', "cat '{a,b}'/b*", 'cat "~"/b*', "true > .ignore; rg def .", 'true; find . "-exec" cat x +; cat big.txt', 'true; sort -oa b; cat big.txt']   # the holes of three reviews, and what no one listed
+    for c in refused:
+        assert isinstance(run(c), str) and '(base-tool ' in run(c), c   # the files it opens are not to be seen here
+    for c in ('true; cat big.txt', 'cd . && cat "big.txt" | grep -c "x|y$" | sort', "true; sed -n '/^def/,$p' big.txt | sed 's/^ *//'", 'git log --oneline -3; echo ---; grep -rn "a\\|b$" --include="*.py" .'):
+        assert not isinstance(run(c), str), c   # plain names: the hint
+    t = time.process_time()
+    run('cat x.py b; ' * 1000)   # judged once, not again for each read
+    [gb._plain(c) for c in ('aaaa=x; B=' + '$aaaa' * 14 + '%; cat x.py', 'cat ' + '. ' * 9999, 'cat ' + 'a' * 20000 + '(', 'sed -n "' + '/a' * 9999 + '" x', 'grep "' + '\\|a' * 6000 + '" b (')]
+    assert time.process_time() - t < 9
+    assert isinstance(run('sed -i s/a/b/ big.txt'), str)   # an edit stays refused
+
+
 def test_poll_loops_and_long_commands_name_the_background_one_shot(monkeypatch, tmp_path):
     from crafty.lib import guard_basetools as gb   # G1 poll loops, G2 long foreground commands (check_base_tools): the deny names the background one-shot
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: False)
