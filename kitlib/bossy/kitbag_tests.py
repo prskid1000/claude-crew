@@ -717,7 +717,7 @@ def build_map(raw, project='kit', tree='', kit=None, known=None):
     late = _late(old) - ran if isinstance(old, dict) else set()
     out = {'v': MAP_V, 'late': sorted(late & set(area.values())), 'at': kit_stamp(), 'project': project, 'units': sorted(units, key=units.get),
            'tree': tree[:12],   # trees: per area the tree its rows ran on (reach_areas: which test files changed since)
-           'trees': {a: tree[:12] if a in ran else str((old.get('trees') or {}).get(a, old.get('tree')) or '') for a in sorted(set(area.values()))},
+           'trees': {a: tree[:12] if a in ran else str((old.get('trees') or {}).get(a) or '') for a in sorted(set(area.values()))},
            'known': len(known | set(units)), 'tests': {i: sorted(v) for i, v in tests.items()}, 'names': names, 'area': area}
     if project == 'kit':   # the counts the dashboard shows (proposals need the flow graph: once here, not per sweep)
         pr = proposals(kit, out, known=known)

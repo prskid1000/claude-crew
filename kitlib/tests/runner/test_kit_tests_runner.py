@@ -118,7 +118,7 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
     assert sorted(ln.split('\t')[2] for ln in Path(raw, f'py-w{os.getpid()}.tsv').read_text(encoding='utf-8').splitlines()) == ['f', 'git']   # stdlib and test code: not written
     ktb = kitbag.plugin('tests')
     mp = tmp_path / 'map.json'
-    old = {'v': ktb.MAP_V, 'tree': 't0', 'units': ['kitlib/gone.py#F', 'kitlib/bossy/a.py#old'], 'tests': {'o1': [0], 'o2': [1], 'o3': []}, 'area': {'o1': 'old', 'o2': 'b', 'o3': 'b'}, 'names': {}}
+    old = {'v': ktb.MAP_V, 'tree': 't9', 'trees': {'b': 't0'}, 'units': ['kitlib/gone.py#F', 'kitlib/bossy/a.py#old'], 'tests': {'o1': [0], 'o2': [1], 'o3': []}, 'area': {'o1': 'old', 'o2': 'b', 'o3': 'b'}, 'names': {}}
     mp.write_text(json.dumps(old), encoding='utf-8')
     monkeypatch.setattr(ktb, 'map_path', lambda project='kit', kit=None: str(mp))
     monkeypatch.setattr(ktb, 'policy', lambda project='kit', kit=None: {'on': True, 'coverage': ['python']})

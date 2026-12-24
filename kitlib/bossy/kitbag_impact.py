@@ -309,7 +309,7 @@ def reach_areas(kit, data, texts, path, mb):
     if us and far - near - ran:   # an area whose test file changed since the map was built: its row is another test's
         held = {}   # the tree their rows ran on -> areas
         for a in (far - near - ran) & set(m['area'].values()) - set(m.get('late') or ()):
-            held.setdefault((m.get('trees') or {}).get(a, m.get('tree')), set()).add(a)
+            held.setdefault((m.get('trees') or {}).get(a), set()).add(a)
         for t, them in held.items():
             rc, out, _ = git(kit, 'diff', '--name-only', t, '--', 'kitlib/tests') if t else (1, '', '')
             far -= set() if rc else them - {area_of(f) for f in out.split('\n') if AREA_RX.match(f)}
