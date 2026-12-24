@@ -1,7 +1,7 @@
 """guard_unwrap.py: the commands inside loops, blocks, functions and one-line shell strings as plain lines, for the guard's rules (guard.check_inner).
 What cannot be read for certain, or is past the work bounds, is left out: the rules' answer to the typed command stands. No disk access.
 Usage: from crafty.lib.guard_unwrap import unwrap. Exit codes: none (library).
-Sections: L27-126 words · L129-327 lexer · L330-845 reader"""
+Sections: L29-128 words · L131-329 lexer · L332-855 reader"""
 import base64, re
 
 from crafty.lib.guard import CD_WORDS, _HS_RX, _ps_parse, drive_path, is_rooted
@@ -14,6 +14,8 @@ _LAUNCH = {'env': '-[uCS]', 'command': '', 'exec': '-a', 'builtin': '', 'nohup':
 # a call with none of these is plain: the rules read it as it is
 WRAP = re.compile(r'''(?i)\b(?=[bcdefiknpstuwxz])(?:for|while|until|if|case|select|function|eval|trap|iex|invoke-expression|foreach(?:-object)?|cmd|''' + '|'.join([_SH, _PS, *_LAUNCH]) + r''')(?:\.exe)?\b(?=["'\s({;|&)<]|$)'''
                   r'''|`|[$<>]\(|\$\{[ \n|]|\w\s*\(\s*\)|(?:^|[;&|\n(){}])[ \t\r]*(?:[!({]|\w+=\S*[ \t]+\w)|(?:[-\d&=*}]>{1,2}|>&|>\||<>)(?!\s*(?:&?\d|&-|/dev/null))''')
+# a # the lexer knows as a letter to bash: after an escaped, joined or odd blank, in ${x:- # } or $'..'
+_GLUED = re.compile(r"""\\[ \t\n]\#|[^\S \t\n]\#|\$\{[^}\n]{0,200}[ \t]\#|\$'[^\n]{0,200}[ \t]\#""")
 _KEY = {'then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'}
 _END = {'fi', 'done', 'esac', '}'}
 _OP = re.compile(r';;&|;;|;&|&&|\|\||\|&|[;|&()\n]')
@@ -342,6 +344,7 @@ class _Reader:
         self.top = up.top if up else self
         self.toks, self.i, self.inside, self.late = [], 0, 0, []   # late: the traps of this text
         if not up:
+            self.more = self.used = False   # more: the second reading; used: it read something the first left out
             self.changed, self.soft, self.idle = False, False, {}   # soft: only a launcher or X=y before a command; idle: functions not called
 
     # -- texts
@@ -435,8 +438,9 @@ class _Reader:
             elif kind == 'w' and t in ('!', 'time', 'coproc'):
                 self.top.changed = True
                 self.i += 1
-                if t == 'coproc' and self.peek()[0] == 'w' and [x[1] if x[0] == 'op' else x[1].raw for x in self.toks[self.i + 1:self.i + 2] if x[0] in ('op', 'w')] in (['{'], ['(']):
+                if t == 'coproc' and self.peek()[0] == 'w' and (not self.top.more or re.fullmatch(r'[A-Za-z_]\w*', self.toks[self.i][1].val)) and [x[1] if x[0] == 'op' else x[1].raw for x in self.toks[self.i + 1:self.i + 2] if x[0] in ('op', 'w')] in [[x] for x in ('{', '(', *(('if', 'while', 'until', 'for', 'case', 'select') if self.top.more else ()))]:
                     self.i += 1   # its name
+                    self.top.used = True
                 continue
             elif [x[:2] for x in self.toks[self.i + 1:self.i + 3]] == [['op', '('], ['op', ')']]:
                 self.add(out, self.func())
@@ -824,13 +828,17 @@ class _Reader:
         return out
 
 
-def unwrap(text, ps=False, cwd=''):
+def unwrap(text, ps=False, cwd='', more=False):
     """The plain lines of a command, without the characters no path, process or answer can hold (NUL, a lone surrogate); empty when it holds
-    no wrapper or cannot be read."""
-    if not WRAP.search(text or ''):
+    no wrapper or cannot be read. more: a second reading that knows coproc NAME while, empty when none stands here; it has its own work bound,
+    so what the first reading gives is never lost to it."""
+    text = text or ''
+    wrapped, glued = WRAP.search(text), not ps and _GLUED.search(text)
+    if not ('coproc' in text if more else wrapped or glued):
         return ''
     _left[0] = WORK
     r = _Reader((cwd or '').replace('\\', '/'))
+    r.more = more
     try:
         out = r.ps(text) if ps else r.shell(text)
         out += r.late   # in the folder the call ends in
@@ -838,8 +846,10 @@ def unwrap(text, ps=False, cwd=''):
             out += ['cd "$_"', *body]
     except (_Lost, _Over, RecursionError):
         return ''
-    if not ps and not (r.changed or r.soft) and not re.search(r'[-\d&=*}]>|>&|>\||<>', text):
+    if not r.used if more else not ps and not (r.changed or r.soft or glued) and not re.search(r'[-\d&=*}]>|>&|>\||<>', text):
         return ''
+    if more or not wrapped:   # a newline inside a line stands in a quoted word: no command starts there
+        out = [x.replace('\n', ' ') for x in out]
     out = out if any(re.match(rf'(?:{CD_WORDS})\b', x) for x in out) else list(dict.fromkeys(out))
     size = 0
     return re.sub('[\0\ud800-\udfff]', '', '\n'.join(x for x in out if (size := size + len(x) + 1) <= FLAT))

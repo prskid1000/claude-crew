@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1061 guard state · L1064-1083 entry"""
+Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1065 guard state · L1068-1087 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -569,7 +569,7 @@ class _Guard(_FileRules, _CommandRules):
             self.cmd = _plain_blanks(self.cmd)
         self.cmd_in = self.cmd
         self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands or its second reading
-        self.second, self.judged = False, []   # judged: the texts whose decision is used
+        self.second, self.judged, self.waived = False, [], set()   # judged: the texts whose decision is used; waived: the no-task reasons logged
         self.rw_cmd, self.rw_why, self.rw_set = None, [], {}
         self.layout_note = None
         self.off = []
@@ -1018,9 +1018,13 @@ class _Guard(_FileRules, _CommandRules):
         functions and one-line shell strings (guard_unwrap). It only adds a refusal: what main's pass left (command, notes) is put back;
         for text that cannot be read, and out of git calls or time, its answer stands."""
         from crafty.lib import guard_unwrap
-        flat = guard_unwrap.unwrap(self.raw, self.tn != 'Bash', self.here)
-        if not flat:
-            return
+        first = guard_unwrap.unwrap(self.raw, self.tn != 'Bash', self.here)
+        for flat in (first, guard_unwrap.unwrap(self.raw, self.tn != 'Bash', self.here, more=True)):
+            if flat:
+                self.judge_flat(flat)
+
+    def judge_flat(self, flat):
+        """check_inner's rules over one reading's lines; what the pass before left is put back."""
         was, sent = (self.raw, self.cmd, self.off), self.typed
         self.judged = [*self.judged, self.raw]
         self.typed, self.raw, self.cmd, self.off = sent or self.raw, flat, strip_data(flat), []
@@ -1041,7 +1045,7 @@ class _Guard(_FileRules, _CommandRules):
         text = hash_letters(self.cmd_in, 'ps' if _ieq(self.tool, 'PowerShell') else 'sh')   # ref-ok: the Claude Code tool name
         if text != self.cmd_in:
             x = _Guard(dict(self.in_, tool_input=dict(self.ti, command=text)))
-            x.typed, x.second, x.judged = self.cmd_in, True, [self.cmd_in, *self.judged]
+            x.typed, x.second, x.judged, x.waived = self.cmd_in, True, [self.cmd_in, *self.judged], self.waived
             x.run()
 
     def judge_lines(self, flat):

@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-472 base tools · L475-795 small reads · L798-1261 check"""
+Sections: L17-55 edits · L58-476 base tools · L479-799 small reads · L802-1265 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -173,7 +173,10 @@ def format_base_call(cls, p, cwd, head):
     hl = f' head_limit {head}' if head else ''
     leaf, text = p.get('leaf') or '', p.get('text') or ''
 
+    typed = dict(reversed([*zip(p.get('words') or [], bash_words(text.replace('\\', '/')))])) if p.get('ps') else {}   # its \ is no escape: the word as typed, the first of two alike
+
     def full(f):
+        f = typed.get(f, f)
         f = drive_path(_var_path(str(f or '').strip('\'"'), p.get('raw') or ''))
         if f.startswith('$'):
             return f   # a variable the call computes: never joined to the folder
@@ -244,8 +247,9 @@ def format_base_call(cls, p, cwd, head):
         if not ext:
             pat = re.sub(r'\\([|(){}+?])|([(){}+?])', lambda m: m.group(1) if m.group(1) is not None else '\\' + m.group(2), pat or '')
         where, names = _usable(full(pths[0]) if pths else cwd.replace('\\', '/'))
-        if names.strip('*') and '.' not in names.rsplit('/', 1)[-1]:   # maybe a folder: its files too
-            names = f'{{{names},{names}/**}}'
+        names = names.replace(' ', '?')   # a blank parts two globs
+        if names.strip('*') and not re.search(r'[\w*?\]}]\.[\w*?{},]+$', names):   # maybe a folder: its files too
+            names = f'{names} {names}/**'   # Grep takes no braces in braces
         flags += f' glob "{names}"' if names and ' glob "' not in flags else ''
         more = f' (+{len(pths) - 1} more path(s): one call each, or their folder)' if len(pths) > 1 else ''
         return f'Grep pattern "{pat or ""}" path "{where}" output_mode {mode}{" -n true" if mode == "content" else ""}{flags}{hl}{more}'
@@ -967,7 +971,7 @@ def check_base_tools(a, verb=None):
                 except (OSError, ValueError):
                     kit_run = False
             any_kit = any_kit or kit_run
-            parsed.append({'text': c, 'words': w, 'at': wi, 'leaf': leaf, 'args': w[wi + 1:], 'timeout': to, 'kit': kit_run, 'raw': raw})
+            parsed.append({'text': c, 'words': w, 'at': wi, 'leaf': leaf, 'args': w[wi + 1:], 'timeout': to, 'kit': kit_run, 'raw': raw, 'ps': tool != 'Bash'})
         seg_n += len([p for p in parsed if not free_step(p)])
         head = parsed[0]
         fed = bool([p for p in parsed[1:] if not _LIMIT.match(p['leaf'])])   # piped into a program: its input

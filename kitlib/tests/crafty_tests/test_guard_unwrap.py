@@ -4,6 +4,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-unwrap. Exit codes:
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -20,6 +21,9 @@ ODD_BLANKS = r"""
 import faulthandler, json, sys
 from crafty.lib import guard as g
 g.write_log = lambda *a, **k: None
+from crafty.lib import guard_scripts as gs
+gs.bash_parse = gs.ps_parse_error = lambda text: ''   # the shells' own parsers: one start took over 5 s on a full machine
+gs.ps_cmd_asts = lambda text: []
 def judge(tool, cmd):
     faulthandler.dump_traceback_later(5, exit=True)   # an endless scan ends here, long before its memory counts
     x = g._Guard({'tool_name': tool, 'cwd': sys.argv[1], 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}})
@@ -46,7 +50,7 @@ def judge(tmp_path, calls, blank=' '):
 @pytest.fixture
 def lines():
     from crafty.lib.guard_unwrap import unwrap
-    return lambda c, ps=False: unwrap(c, ps, 'D:/w')
+    return lambda c, ps=False, more=False: unwrap(c, ps, 'D:/w', more)
 
 
 def test_every_wrapper_hands_out_its_command(lines):
@@ -79,6 +83,18 @@ def test_values_folders_and_writes_reach_the_line(lines):
         assert lines(c) == '', c
 
 
+def test_the_second_reading_knows_only_what_is_certain(lines):
+    """more: coproc NAME; what may be otherwise is left out."""
+    for c in ('coproc N while a; do rm x; done', 'coproc "N" if a; then rm x; fi'):
+        assert 'rm x' in lines(c, more=True).split('\n') and 'rm x' not in lines(c).split('\n'), c
+    for c in ('coproc a-b while a; do rm x; done', 'coproc $X for i in a; do rm x; done', 'cmd /c "rd/s/q x"', 'X=rm; $X x', '$(echo rm) x', 'echo cm0geA== | base64 -d | bash', 'ls a | xargs -I% rm a/%', 'find . -exec rm a/{} \\;'):   # from cmd on: too many ways to be another command
+        assert not re.search(r'(?m)^rm x$|^(rd|del) /|rm a/x$', lines(c, more=True)), c
+    for c in ('echo a\\ # ; rm x', 'echo a\\\n# ; rm x', 'echo ${a:- # } ; rm x', "echo $'a\\' # ' ; rm x", 'echo a\u00a0# ; rm x; pwsh -v'):   # the first reading: a # that is a letter to bash   ref-ok: guard input
+        assert 'rm x' in lines(c).split('\n'), c
+    for c, ps in (('echo a \\\n# ; rm x', False), ('echo a # b\\\n# rm x', False), ("echo 'a\\ # ; rm x'", False), ('pwsh -c "echo a\\ # ; rm x"', False), ("git commit -m 'a\\ # b\nrm x\nc'", False), ("coproc N while a; do echo 'b\nrm x\nc'; done", False), ('echo "a # b\nrm x\n"', True), ('echo a` # "\rrm x\r"', True)):   # ref-ok: guard input
+        assert 'rm x' not in lines(c, ps).split('\n') + lines(c, ps, True).split('\n'), c
+
+
 def test_any_input_is_read_within_the_bounds(lines):
     from crafty.lib import guard_unwrap as u
     deep = 'rm x'
@@ -90,11 +106,11 @@ def test_any_input_is_read_within_the_bounds(lines):
     n = 20000
     chain = 'f0() { rm "$1$1"; }; ' + ' '.join(f'f{i}() {{ f{i - 1} "$1$1"; }};' for i in range(1, 60)) + ' f59 x'
     for c in ('(' * n, '((' * n + ' rm', '$(' * n, '${' * n, '`' * n, '{ ' * n, '[[ ' * n, 'if ' * n, '<<a ' * n, '\n' * n + 'if x', 'a() ' * n, 'eval ' * n, 'X=a$X ' * n, 'X+=a; ' * n + 'eval $X', 'rm x | ' * n + 'time y', 'if a; then b; el' * n, chain,
-              'X=' + 'y' * n + '; bash -c "' + '$X' * n + '"', 'for f in ' + 'y' * n + '; do echo ' + '$f ' * n + '; done', 'for a in {1..9}; do ' * n + 'rm x' + '; done' * n, 'cmd /c "for %f in (' + 'a ' * 200 + ') do ' + 'rm %f & ' * n + '"', "bash -c '" + 'rm x; ' * n + "'"):
+              'X=' + 'y' * n + '; bash -c "' + '$X' * n + '"', 'for f in ' + 'y' * n + '; do echo ' + '$f ' * n + '; done', 'for a in {1..9}; do ' * n + 'rm x' + '; done' * n, 'cmd /c "for %f in (' + 'a ' * 200 + ') do ' + 'rm %f & ' * n + '"', "bash -c '" + 'rm x; ' * n + "'", 'X=a; $X b;' * n, 'X=a;' + '\n' * n + '$X b;' * n, 'echo "' + '$(' * n, 'find a -exec ' * n, 'base64 -d | ' * n + 'bash'):
         for ps in (False, True):
             t = time.process_time()
-            flat = lines(c, ps)
-            assert time.process_time() - t < 5 and len(flat) <= u.WORK, c[:40]
+            flat = lines(c, ps) + lines(c, ps, True)
+            assert time.process_time() - t < 5 and len(flat) <= 2 * u.WORK, c[:40]
 
 
 def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
@@ -141,6 +157,10 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
         for b in ('\r', '\n', '\r\n', '\n '):
             t = time.process_time()
             assert bool(run('echo a' + b * n + 'b')) is bad and time.process_time() - t < 3, (n, ascii(b))
+    for c in ('coproc N while a; do git push --force origin main; done', 'echo a\\ # ; git push --force origin main'):
+        assert run(c), c
+    for c in ("echo a `\n# it's\niex 'git push --force origin main' <# that's #>", "echo a` # it's\niex 'git push --force origin main'", "echo `;# it's\niex 'git push --force origin main'", "iex\r'git push --force origin main'"):   # the second reading costs the first nothing
+        assert run(c, 'PowerShell'), c   # ref-ok: the tool name
     for c in ('for f in a b; do cp $f out/; done', 'bash -c "npm run lint > o.txt 2>&1"', 'eval "$(ssh-agent)"', 'if [ -f a ]; then rm a; fi', 'x() { rm -rf build; }; x', 'for f in a; do sleep 9 & P=$!; kill $P; done', 'X=$(case "$(uname -s)" in Linux*) echo a;; esac); rm a.txt', 'X=$(cat <<\\EOF\nit is (\nEOF\n); rm a.txt', 'X=$(echo case a in b); rm a.txt', 'X=$(echo $(( (n<<2) ))); rm a.txt',
               'while read -r l; do echo "$l"; done < a.txt'):
         assert not run(c), c

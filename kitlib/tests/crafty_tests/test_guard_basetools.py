@@ -461,12 +461,14 @@ def test_a_read_hint_names_a_usable_path_and_the_rest_of_the_call(tmp_path):
     from crafty.lib import guard_basetools as gb
     at = tmp_path.as_posix()
 
-    def why(cmd):
-        return str(gb.check_base_tools({'raw': cmd, 'hook': {'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': at}}))
+    def why(cmd, tool='Bash'):
+        return str(gb.check_base_tools({'raw': cmd, 'hook': {'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': at}}))
     assert f'path "{at}/d" output_mode' in why('grep -n x d/$f.py') and 'glob "*.py"' in why('grep -n x d/$f.py')
     assert f'Glob pattern "err-*.txt" path "{at}/d"' in why('cat d/err-$m.txt') and '$m' not in why('cat d/err-$m.txt')
     assert f'path "{at}/a.py"' in why('grep -n x a.py') and 'nothing in this call ran' not in why('grep -n x a.py')
     assert 'nothing in this call ran' in why('python a.py; grep -n x a.py') and 'nothing in' not in why('for f in a b; do cat d/$f.txt; done')
-    assert 'glob "{*/src,*/src/**}"' in why('grep -rn x d/*/src')
+    for c, glob in (('d/*/src', '*/src */src/**'), ('d/{a,b}*', '{a,b}* {a,b}*/**'), ('d/*/.claude', '*/.claude */.claude/**'), ('d/*.{py,js}', '*.{py,js}'), ('"d/a b/"*/c', '*/c */c/**'), ('d/*/"a b"', '*/a?b */a?b/**')):   # each one Grep takes
+        assert f'glob "{glob}"' in why(f'grep -rn x {c}'), c
+    assert f'Glob pattern "err-*.txt" path "{at}/d"' in why('Get-Content d\\err-$m.txt', 'PowerShell') and f'"{at}/d/a.txt"' in why('Get-Content d\\a.txt; Get-Content da.txt', 'PowerShell')   # ref-ok: the PowerShell tool's commands
     assert gb._usable('D:/$x') == ('D:/', '*') and gb._usable('D:/d/$(date).txt') == ('D:/d', '*.txt')
     assert 'glob "*.py"' in why("sed -n '/x/p' d/$f.py") and '<file>' not in why("sed -n '/x/p' d/$f.py")

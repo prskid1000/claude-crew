@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-121 helpers · L124-546 file rules · L549-1089 command rules"""
+Sections: L16-121 helpers · L124-546 file rules · L549-1090 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -600,7 +600,8 @@ class _CommandRules:
             vm = em and re.match(r'''(?:"([^"]+)"|'([^']+)'|([^\s;'"]+))''', mr_j[em.end():])
             if vm:
                 no_task = (vm.group(1) or '') + (vm.group(2) or '') + (vm.group(3) or '')
-        if no_task and not self.second:   # the first reading logged it
+        if no_task and not self.waived:   # logged once a call: the second reading may spell the reason another way
+            self.waived.add(no_task)
             write_log('guard', 'no-task', {'session': _s(self.in_.get('session_id')), 'reason': no_task, 'cmd': raw[:300]})
         if no_task and not hold_set:   # KIT_NO_TASK: only the merge-hold check runs
             return

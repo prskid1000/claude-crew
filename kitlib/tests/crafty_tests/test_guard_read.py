@@ -609,6 +609,8 @@ def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl
                                                        (".get('a'))\"", ")\"; for x in a; do echo $x; done"))] == [True] * 3 + [False] * 3   # only the code reading j.json counts
     other = get.replace('-o j', '-o aj')   # it fetches aj.json: j.json is missing, no fetched page; once there it is read
     assert 'opens j.json, which does not exist' in run(other)
+    (tmp_path / 'aj.json').write_text('{}', encoding='utf-8')
+    assert run(get.replace('wc j', 'wc aj').replace("open('j", "open('aj")) is None   # the reverse: it fetches j.json and reads aj.json
     (tmp_path / 'j.json').write_text('{}', encoding='utf-8')
     assert run(other) is None
 
@@ -716,19 +718,25 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     pg = importlib.import_module('crafty.lib.process_gates')
     monkeypatch.setattr(pg, 'mr_only', lambda cfg=None: False)
     monkeypatch.setattr(pg, 'setting', lambda k, d=None: ['web'] if k == 'holdMerge' else d)
+    logged = []
+    monkeypatch.setattr(importlib.import_module('crafty.lib.guard_rules'), 'write_log', lambda *a, **k: logged.append(a))
 
     def why(cmd):
         g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': ''})
         g.raw, g.cmd, g.here, g.conf = cmd, gd.strip_data(cmd), '', types.SimpleNamespace(tracker_type='none', tracker_tag='')
         g.host_clis, g.hc_exe, g.hc_noun = [{'exe': 'glab', 'noun': 'mr'}], 'glab', 'mr'
-        try:
-            g.check_merges()
-        except gd._Done as e:
-            return str(e.out)
-        return ''
+        out = ''
+        for g.second, g.raw in ((False, cmd), (True, cmd.replace('=x', '=..'))):   # two readings of one call
+            try:
+                g.check_merges()
+            except gd._Done as e:
+                out = str(e.out)
+        return out
     for c in ('glab mr merge 12 -R grp/web', 'KIT_NO_TASK=x glab mr merge 12 -R grp/web', 'glab api -X PUT projects/grp%2Fweb/merge_requests/12/merge',
               'glab mr merge 12', 'glab api -X PUT projects/:id/merge_requests/12/merge', 'gh api -X PUT repos/{owner}/{repo}/pulls/12/merge'):   # no readable repo: held too
         assert 'holdMerge' in why(c), c
+    logged.clear()
+    assert why('KIT_NO_TASK=x glab mr merge 12 -R grp/web') and [x[1] for x in logged] == ['no-task']
     for c in ('glab mr merge 12 -R grp/api', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
         assert why(c) == '', c
 
