@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-134 crash · L137-244 plain · L247-314 warm · L317-452 context · L455-604 idle
+Sections: L25-134 crash · L137-247 plain · L250-317 warm · L320-455 context · L458-607 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -191,19 +191,22 @@ def _run_capped(cmd, data, timeout):
     p, over = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE), []
 
     def cap():
-        import guard_server as gs
-        end = time.time() + timeout
-        while p.poll() is None and time.time() < end:
-            if gs.used_mb(p.pid) > gs.LIMIT_MB:
-                over.append(f'ended past {gs.LIMIT_MB} MB')
-                p.kill()
-            time.sleep(0.2)
-    threading.Thread(target=cap, daemon=True).start()
+        try:
+            import guard_server as gs
+            end = time.time() + timeout
+            while p.poll() is None and time.time() < end:
+                if gs.used_mb(p.pid) > gs.LIMIT_MB:
+                    over.append(f'ended past {gs.LIMIT_MB} MB')
+                    p.kill()
+                time.sleep(0.2)
+        except Exception:   # noqa: BLE001 - no cap; a traceback would join the guard's stderr
+            pass
     try:
+        threading.Thread(target=cap, daemon=True).start()
         out, err = p.communicate(data, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    except BaseException:
         p.kill()
-        p.communicate()
+        p.wait()   # not communicate(): a grandchild that holds the pipes would keep this call past the hook timeout
         raise
     return subprocess.CompletedProcess(cmd, 1 if over else p.returncode, out, over[0].encode() if over else err)
 
