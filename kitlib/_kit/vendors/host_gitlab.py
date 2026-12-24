@@ -1,7 +1,7 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L14-38 glab · L41-111 git-host · L114-202 ci · L205-447 tracker
+Sections: L14-38 glab · L41-111 git-host · L114-207 ci · L210-452 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
@@ -173,6 +173,8 @@ def _config(a, v):
 def _live(a, v):
     """{sha}: the commit of the deploy job (a -like name) that ran last on the branch, over every try of every run; {why}: it cannot be told. A run's updated_at is never before the end of
     its jobs, so a run older than the last try found has none later (real runs, 2026-12-24)."""
+    if re.search(r'[*?[]', a['job']):
+        return {'why': 'deploys[].job is a pattern, not the name of one job'}
     runs, last = host.mr_rows(gp(a, f"/pipelines?ref={enc(a['ref'])}&per_page=100&order_by=updated_at")), None
     if [r for r in runs if r.get('status') not in ('success', 'failed', 'canceled', 'skipped')]:
         return {'why': 'a pipeline on the deploy branch has not finished'}
@@ -180,7 +182,10 @@ def _live(a, v):
         if last and parse(pl['updated_at']) < last[0]:
             break
         jobs = host.mr_rows(gp(a, f"/pipelines/{pl['id']}/jobs?per_page=100&include_retried=true"))
-        tries = [j for j in jobs if host.job_like(j.get('name'), a['job']) and j.get('started_at')]
+        fit = [j for j in jobs if host.job_like(j.get('name'), a['job'])]
+        if len({j['name'] for j in fit}) > 1:
+            return {'why': 'more than one job of a pipeline fits deploys[].job'}
+        tries = [j for j in fit if j.get('started_at')]
         if len(jobs) >= 100 or [j for j in tries if not j.get('finished_at')]:
             return {'why': 'the jobs of a pipeline on the deploy branch cannot be read whole'}
         last = max([(parse(j['finished_at']), j['status'] == 'success', pl['sha']) for j in tries] + [last] * bool(last), default=None)

@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-539 helpers · L542-646 list · L649-953 merge · L956-1083 mr · L1086-1187 pick · L1190-1236 resume"""
+Sections: L19-539 helpers · L542-647 list · L650-954 merge · L957-1084 mr · L1087-1188 pick · L1191-1237 resume"""
 import collections, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -570,11 +570,12 @@ def _list_row(env, rc, dep, repo, src):
     try:
         said, why = deployed.live_commit(rc, dep)
         row['from'] = c if said and (c := _rev(repo, said)).startswith(said.lower()) else ''   # a sha, never a branch or tag of that name
-        cmd = str((dep.get('ssh') or {}).get('deployCmd') or (dep.get('command') or {}).get('deploy') or '{sha}')
+        kd = deployed.deploy_kind(dep)
+        cmd = str(((dep.get('ssh') or {}).get('deployCmd') if kd == 'ssh' else (dep.get('command') or {}).get('deploy')) or '{sha}')   # the one deploy run runs
         row['why'] = 'the checkout has no full history' if util.git('rev-parse', '--is-shallow-repository', cwd=repo).out != 'false' else \
             f'what runs there is unknown: {why}' if not said else f'what runs there ({said[:12]}) is not in the checkout' if not row['from'] else \
             'its deploy command takes no {sha}: it chooses itself what ships' if '{sha}' not in cmd else \
-            'uncommitted files in the checkout go out too' if deployed.deploy_kind(dep) == 'laneApk' and util.git('status', '--porcelain', cwd=repo).out else ''
+            deployed.apk_gap(rc, dep) if kd == 'laneApk' else ''
         if base := row['from'] or (heads[1] if tb else ''):
             row['new'], row['gone'] = _commits(repo, heads, [base]), _commits(repo, [base], heads)
     except Exception as e:   # noqa: BLE001 (whatever cannot be read is said, never passed over)

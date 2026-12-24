@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-751 kinds · L754-1165 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-761 kinds · L764-1175 deployed"""
 import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -323,6 +323,16 @@ def _merge_to(a):
 def _merge_args(a):
     """A plan text's whole deploy merge words: -Repo <checkout> first (deploy merge refuses without it), then _merge_to."""
     return ['-Repo', _s(_g(a.get('repo'), 'checkout') or _g(a.get('repo'), 'name') or '<checkout>'), *_merge_to(a)]
+
+
+def apk_gap(r, d):
+    """Why a lane APK of this checkout would not be exactly the newest commit of its branch; '' when it is."""
+    co = _s(_g(r, 'checkout'))
+    if _git(co, 'status', '--porcelain').out.strip():
+        return 'uncommitted files in the checkout: commit or remove them, the build refuses them'
+    b = _s(_g(d, 'branch')) or _git(co, 'rev-parse', '--abbrev-ref', 'HEAD').out.strip()
+    tip = _git(co, 'rev-parse', '--verify', '--quiet', f'origin/{b}').out.strip()
+    return '' if tip and tip == _head(r, d) else f'the checkout is not at the newest commit of origin/{b}: update it first'
 
 
 def _merge(a, push=False):
@@ -725,10 +735,10 @@ def _apk_deploy(a, v):
     rp = a.get('repo') or {}
     if not _g(rp, 'checkout'):
         return {'note': f"repos[].checkout of {_s(_g(rp, 'name'))} unset: phoney.py build -AppDir <checkout> by hand"}
-    sha, dirty = a.get('sha'), _git(rp['checkout'], 'status', '--porcelain').out.strip()
-    if sha and (dirty or _head(rp, a['d']) != sha):
-        return {'notStarted': True, 'note': f'the checkout is no longer the commit that was checked ({sha[:8]}): run it again'}
-    code, o = kit_cmd('phoney', 'build', '-AppDir', rp['checkout'])
+    sha = a.get('sha') if a.get('decision') else ''   # the auto word has no list: that build updates the checkout itself
+    if sha and (why := apk_gap(rp, a['d']) or ('' if _head(rp, a['d']) == sha else 'the checkout moved after the check: run it again')):
+        return {'notStarted': True, 'note': why}
+    code, o = kit_cmd('phoney', 'build', '-AppDir', rp['checkout'], *(['-NoUpdate'] if sha else []))
     if code:
         return {'note': f"phoney.py build failed (exit {code}): {(o or [''])[-1]}"}
     if sha and not ((built := _s(_g(lane_apk(a['d']), 'commit'))) and sha.startswith(built)):

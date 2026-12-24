@@ -279,6 +279,9 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and len(made) == 2   # a diverged context line: a clean pick still passes
     put('a.txt', 'l1\nl2\ncrit\nl4\nown\n', 'crit own'), g('push', '-q', 'origin', '-f', 'HEAD:crit')
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not apply cleanly' in capsys.readouterr().out and len(made) == 2
+    g('push', '-q', 'origin', f'{base}:refs/heads/other')
+    monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, *a, **k: f'asked for {dep}')
+    assert dm.deploy_pick(repo=str(co), to='other', mrs=['svc!9']) == 1 and "asked for {'branch': 'other'}" in capsys.readouterr().out   # no row names it: the list still says what joins it
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
@@ -362,10 +365,16 @@ def test_a_yes_covers_only_the_list_it_was_shown_with(listed):
     assert 'differs' in k.ask(did=did) and 'differs' in k.ask(did=did, early=True) and 'GOES OUT: 3 commits' in k.out
     k.live = k.six   # another deploy went out since the yes
     assert 'differs' in k.ask('HEAD~1', did=did)
-    k.row['command'] = {'deploy': 'pull the branch'}   # it chooses itself what ships
+    k.row.update(kind='command', command={'deploy': 'pull the branch'}, ssh={'host': 'h', 'deployCmd': 'go {sha}'})   # it chooses itself what ships; the ssh one never runs
     assert k.ask() and 'list not checked: its deploy command takes no {sha}' in k.out
-    k.row.pop('command'), k.row.pop('branch')
+    [k.row.pop(x) for x in ('kind', 'command', 'ssh', 'branch')]
     assert k.ask('HEAD~2') and 'GOES OUT: 0 commits\nGOES AWAY (rollback): runs now, would not any more: 1 commits\n' in k.out
+    from pokey.lib.deployed import _head
+    assert [_head({'checkout': str(k.co)}, {'branch': 'prod', **d}) for d in ({}, {'laneApk': True})] == [k.g('rev-parse', 'origin/prod'), k.g('rev-parse', 'HEAD')]
+    k.row['laneApk'] = True   # built from the checkout: only its branch's newest commit, nothing uncommitted
+    assert k.ask() and 'not checked' not in k.out
+    (k.co / 'd').write_text('typed', encoding='utf-8')
+    assert k.ask() and 'list not checked: uncommitted files in the checkout: commit or remove them' in k.out
 
 
 @pytest.mark.real   # real git: a shallow or stale checkout
@@ -401,6 +410,8 @@ def test_every_route_asks_for_the_list(kit_env, kit_conf, monkeypatch, capsys, t
                lambda: deploys.deploy_run('s', '', [], 'd', ''), lambda: dm._merge_on_green(_ctx(decision='d'), 7, 'u', {}, 0)):
         assert go() == 1 and 'NOT SHOWN' in capsys.readouterr().out
     assert used and not any(used)
+    monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, *a, **k: f'asked for {dep}')
+    assert dm.deploy_merge(repo=str(tmp_path), to='other', from_='main', decision='d') == 1 and "asked for {'branch': 'other'}" in capsys.readouterr().out   # no row names it
 
 
 def test_what_runs_is_what_the_target_or_a_known_ci_says(kit_env, monkeypatch):
@@ -408,7 +419,7 @@ def test_what_runs_is_what_the_target_or_a_known_ci_says(kit_env, monkeypatch):
     from pokey.lib import deployed
     ci, job = ['gitlab'], {'target': 't', 'branch': 'prod', 'job': 'ship'}
     monkeypatch.setattr(deployed.host, 'ci_type', lambda *a: ci[0])
-    monkeypatch.setattr(deployed.host, 'invoke', lambda verb, a=None, **k: {'sha': 'c1'} if (verb, a['ref'], a['job']) == ('ci.live', 'prod', 'ship') else None)
+    monkeypatch.setattr(deployed.host, 'invoke', lambda verb, a=None, no_memo=False: {'sha': 'c1'} if (verb, a['ref'], a['job'], no_memo) == ('ci.live', 'prod', 'ship', True) else None)   # never an answer kept from before
     monkeypatch.setattr(deployed, 'probe', lambda d, r: 'c2')
     monkeypatch.setattr(deployed, '_ssh_last', lambda a, v: {'commit': 'c3'})
     monkeypatch.setattr(deployed, 'lane_apk', lambda d: None)
@@ -424,12 +435,12 @@ def test_what_runs_is_what_the_target_or_a_known_ci_says(kit_env, monkeypatch):
 
 
 def test_a_deploy_run_ships_the_commit_it_was_checked_at(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
-    """A push after the check: the command, the ssh command and the stack template still get the checked commit; a lane APK of another commit is refused."""
+    """A push after the check: the command, the ssh command and the stack template still get the checked commit; a lane APK is built from exactly that commit or not at all."""
     from types import SimpleNamespace as NS
     from bossy.lib import deploy_merge as dm, deploys
     from pokey.lib import deployed
     old, new = 'a' * 40, 'b' * 40
-    head, sent = [old], []
+    head, sent, tip, dirty = [old], [], [new], ['']
 
     def checked(did, env, rc, dep, repo, src, **k):
         src()
@@ -442,10 +453,10 @@ def test_a_deploy_run_ships_the_commit_it_was_checked_at(kit_env, kit_conf, monk
     monkeypatch.setattr(deployed, '_head', lambda r, d: head[0])
     monkeypatch.setattr(deployed, '_cmd', lambda d, verb, a: sent.append(a['sha']) or 'ok' if verb == 'deploy' else 'no')
     monkeypatch.setattr(deployed, 'bounded_ssh', lambda a, s: sent.append(__import__('base64').b64decode(a[-1].split()[1]).decode()) or ['KIT_DEPLOY_OK'] if 'base64' in a[-1] else [])
-    monkeypatch.setattr(deployed, '_git', lambda d, *a, **k: sent.append(a[-1]) or NS(code=1, out='') if a[0] == 'show' else NS(code=0, out=''))
+    monkeypatch.setattr(deployed, '_git', lambda d, *a, **k: sent.append(a[-1]) or NS(code=1, out='') if a[0] == 'show' else NS(code=0, out=dirty[0] if a[0] == 'status' else tip[0] if a[1] == '--verify' else 'main'))
     built = []
     monkeypatch.setattr(deployed, 'kit_cmd', lambda *a: built.append(a) or (0, ['ok']))
-    for row in ({'command': {'deploy': 'x {sha}'}}, {'ssh': {'host': 'h', 'deployCmd': 'go {sha}'}}, {'awsStack': 's', 'template': 't.yml'}):
+    for row in ({'command': {'deploy': 'x {sha}'}}, {'probe': 'x', 'command': {'deploy': 'x {sha}'}}, {'ssh': {'host': 'h', 'deployCmd': 'go {sha}'}}, {'awsStack': 's', 'template': 't.yml'}):
         head[0] = old
         sent.clear()
         kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'x', **row}]}]})
@@ -453,12 +464,18 @@ def test_a_deploy_run_ships_the_commit_it_was_checked_at(kit_env, kit_conf, monk
         assert sent and all(old in x and new not in x for x in sent), (row, sent, capsys.readouterr().out)
     head[0] = old
     kit_conf({'repos': [{'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'x', 'laneApk': True}]}]})
-    assert deploys.deploy_run('x', '', [], 'd', '') == 1 and 'no longer the commit that was checked' in capsys.readouterr().out and not built
+    assert deploys.deploy_run('x', '', [], 'd', '') == 1 and 'the checkout moved after the check' in capsys.readouterr().out and not built
     monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, repo, src, **k: src() and '')
+    for tip[0], dirty[0], why in ((old, '', 'not at the newest commit of origin/main'), ('', '', 'not at the newest commit'), (new, ' M x', 'uncommitted files')):
+        assert deploys.deploy_run('x', '', [], 'd', '') == 1 and why in capsys.readouterr().out and not built
+    dirty[0] = ''
     for stamp in (new[:9], new, old[:9], ''):
         monkeypatch.setattr(deployed, 'lane_apk', lambda d, stamp=stamp: {'commit': stamp})
         head[0] = new
         assert deploys.deploy_run('x', '', [], 'd', '') == (0 if stamp and new.startswith(stamp) else 1), stamp
+        assert built.pop()[-1] == '-NoUpdate'   # never updated after the check
+    tip[0] = old   # the auto word shows no list: the build updates the checkout itself, as ever
+    assert deploys.deploy_run('x', '', [], '', '') == 0 and '-NoUpdate' not in built.pop()
 
 
 def test_two_picks_on_one_yes_are_refused(kit_env, monkeypatch, capsys):

@@ -264,7 +264,7 @@ def _vendor_reads(hst):
 
 
 def _read_args(name):
-    return {'repo': 'o/p/r', 'n': 7, 'id': {'azure': '5/6', 'jenkins': 'b#6'}.get(name, '5'), 'sha': 's' * 40, 'ref': 'b', 'a': 'a' * 40, 'b': 'b' * 40, 'from': 'x', 'to': 'y',
+    return {'repo': 'o/p/r', 'n': 7, 'id': {'azure': '5/6', 'jenkins': 'b#6'}.get(name, '5'), 'sha': 's' * 40, 'ref': 'b', 'a': 'a' * 40, 'b': 'b' * 40, 'from': 'x', 'to': 'y', 'job': 'ship',
             'text': f"https://h.io/o/r/pipelines/results/5 https://h.io/o/r/actions/runs/5 https://h.io/o/p/_build/results?buildId=5&j={'0' * 8}-{'0' * 4}-{'0' * 4}-{'0' * 4}-{'0' * 12}"}
 
 
@@ -741,14 +741,18 @@ def test_gitlab_live_is_the_try_that_ended_last(kit_env, monkeypatch):
     at = lambda m: f'2026-12-24T{10 + m // 60}:{m % 60:02}:00Z'   # noqa: E731
     job = lambda st, m, name='ship', began=True: {'name': name, 'status': st, 'started_at': at(m - 1) if began else None, 'finished_at': None if st == 'running' else at(m)}   # noqa: E731
 
-    def live(*runs):   # (sha, status, updated, jobs), as GitLab sorts them; its pages hold 100
-        rows = sorted(runs, key=lambda r: -r[2])[:100]
-        monkeypatch.setattr(gl, 'gp', lambda a, rest: [{'id': i, 'sha': r[0], 'status': r[1], 'updated_at': at(r[2])} for i, r in enumerate(rows)] if rest.startswith('/pipelines?')
-                            else rows[int(rest.split('/')[2])][3] if 'include_retried=true' in rest else [])
-        return gl._live({'repo': 'g/svc', 'ref': 'prod', 'job': 'ship'}, 'live')
+    def live(*runs, pat='ship'):   # (sha, status, updated, jobs), as GitLab sorts them when asked to; its pages hold 100
+        rows = [{'id': i, 'sha': r[0], 'status': r[1], 'updated_at': at(r[2])} for i, r in enumerate(runs)]
+        monkeypatch.setattr(gl, 'gp', lambda a, rest: (sorted(rows, key=lambda r: r['updated_at'], reverse=True) if 'order_by=updated_at' in rest else rows)[:100]
+                            if rest.startswith('/pipelines?') else runs[int(rest.split('/')[2])][3] if 'include_retried=true' in rest else [])
+        return gl._live({'repo': 'g/svc', 'ref': 'prod', 'job': pat}, 'live')
     c5 = ('c5', 'success', 30, [job('success', 29), job('failed', 40, 'e2e')])
     assert live(c5) == {'sha': 'c5'} == live(('c6', 'failed', 35, [job('skipped', 34, began=False)]), c5)
     assert live(('c1', 'success', 50, [job('success', 50), job('success', 5)]), c5) == {'sha': 'c1'}   # an old run deployed again
+    assert all('is a pattern' in live(c5, pat=p)['why'] for p in ('ship*', 'shi?', '[s]hip'))   # another job it fits may not have deployed
+    assert 'more than one job' in live(('c5', 'success', 30, [job('success', 29), job('manual', 28, 'Ship', began=False)]))['why']
+    assert live(('c2', 'success', 20, [job('success', 19)]), ('c0', 'success', 10, []), c5) == {'sha': 'c5'}   # asked for in the order of their last update
+    assert 'whole' in live(('c5', 'success', 30, [{**job('success', 29), 'finished_at': None}]))['why']
     for st in ('failed', 'canceled'):   # .. and was tried once more: what it left there is unknown; a try that never began left c1
         assert 'did not succeed' in live(('c1', 'failed', 55, [job(st, 55), job('success', 50)]), c5)['why']
         assert live(('c1', 'failed', 55, [job(st, 55, began=False), job('success', 50)]), c5) == {'sha': 'c1'}
