@@ -10,16 +10,19 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
     import fixloop, kit_tests
     A, B = 'kitlib/tests/core/test_a.py', 'kitlib/tests/core/test_b.py'
     write_tree(tmp_path, {A: 'def test_f(): pass\n\n\ndef test_same(): pass\n', B: 'def test_same(): pass\n'})
-    have, log, trees, ran = {'a': [A], 'b': [B]}, str(tmp_path / 'x-kit-tests-last.txt'), [], []
+    have, log, trees, ran, shell = {'a': [A], 'b': [B]}, str(tmp_path / 'x-kit-tests-last.txt'), [], [], []
     red = lambda: fixloop.read_red(log)  # noqa: E731
 
     def no_record(*a, **k):
         raise AssertionError('a fix loop records nothing')
-    for name, fake in {'KIT': str(tmp_path), 'area_files': lambda: have, 'last_log': lambda *a: log, 'work_tree': lambda: (trees.pop() if trees else 't', False), 'run_temp': lambda: str(tmp_path / 'rt'),
+    real_overrides, branch = kit_tests.param_overrides, ['kit/x']   # not the branch this test itself runs on: the train and an idle run take KIT_PARAM_* off
+    monkeypatch.delenv('KIT_TESTS_WIDE', raising=False)
+    for name, fake in {'KIT': str(tmp_path), 'head_line': lambda *a: (branch[0], 's'), 'param_overrides': list, 'area_files': lambda: have, 'last_log': lambda *a: log, 'work_tree': lambda: (trees.pop() if trees else 't', False), 'run_temp': lambda: str(tmp_path / 'rt'),
                        'Slots': lambda *a, **k: types.SimpleNamespace(take=lambda *a: None, release=lambda: None, dirs=['s']), 'write_receipt': no_record, 'record_history': no_record, 'Saves': no_record}.items():
         monkeypatch.setattr(kit_tests, name, fake)
 
     def pytest_run(args, out, **kw):
+        shell.append(os.environ.get('KIT_PARAM_X'))
         ran.append([a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if 'test_' in a and '.py' in a])
         tags = {'F': '<failure>why</failure>', 'S': '<skipped message="m"/>', 'N': '<skipped message="never here: no cv2"/>', 'P': ''}
         rows = ''.join(f'<testcase classname="kitlib.tests.core.test_{m}" name="{n}" time="1">{tags[r]}</testcase>' for m, n, r in cases)
@@ -67,6 +70,12 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
         monkeypatch.setattr(kit_tests, 'param_overrides', lambda param=param: ['KIT_PARAM_X'] * param)
         assert kit_tests.run(argv, out=said.append) == code and text in '\n'.join(said) and red() == left, (argv, before, said, red())
         assert ran[n:] == ([ids] if ids else []), (argv, before, ran[n:])
+    monkeypatch.setattr(kit_tests, 'param_overrides', real_overrides)
+    monkeypatch.setenv('KIT_PARAM_X', '1')
+    cases, branch[0] = ok_b, 'kit/train'
+    write_tree(tmp_path, {'x-kit-tests-red.json': json.dumps([B])})
+    assert kit_tests.run(['--failed'], out=[].append) == 0 and red() == []   # the train tests the defaults
+    assert shell[-1] is None and os.environ['KIT_PARAM_X'] == '1'   # off during the run, back after
     assert fixloop.ended([A], 3) == [] and fixloop.slow_tests('pytestmark = pytest.mark.slow\ndef test_x(): pass') == ['test_x']   # 3: pytest itself crashed
     assert fixloop.slow_tests('def (') == []  # a file that does not parse still gets its result noted
     write_tree(tmp_path, {'x-kit-tests-red.json': json.dumps([C]), 'j.xml': '<testsuite><testcase classname="core.test_c" name="test_q" time="1"/></testsuite>'})
