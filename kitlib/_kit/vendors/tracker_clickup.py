@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-151 helpers · L154-471 tracker
+Sections: L18-152 helpers · L155-472 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -18,7 +18,8 @@ API = 'https://api.clickup.com/api/v2'
 # ---- helpers: member ids, the stored token, REST
 def _cli(*args):
     try:
-        return T.tr_cli('clickup', list(args))
+        out = T.tr_cli('clickup', list(args))
+        return re.sub(r'\s*^---\r?\nQuick actions:\r?\n(?:[ \t]+\S.*(?:\n|\Z))*\s*', '\n', out, flags=re.M).strip() if out else out   # the CLI's tips hid its result line
     except RuntimeError as e:   # an unknown or cut id ('6d9r') answers 401 Team not authorized: no token fault (2026-12-08 devy)
         if 'Team not authorized' not in str(e):
             raise

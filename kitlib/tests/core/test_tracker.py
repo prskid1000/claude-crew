@@ -523,6 +523,8 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     assert R.prio_name('3', 'A B C D') == 'C' and R.prio_name('x', 'A') == 'x' and R.base('NOPE_ENV') == '<NOPE_ENV>'
     rows = R.tag_prune_rows('s', ['a', 'b', 'kit-x'], [], lambda t: 0 if t == 'a' else 1, lambda t: None, keep='kit-')
     assert [r['result'] for r in rows] == ['would delete', 'skipped (in use)', 'skipped (status label)']
+    monkeypatch.setattr(T, 'tr_cli', lambda exe, a: "Status changed: 'Open' -> 'done'\r\n\r\n---\r\nQuick actions:\r\n  View:  clickup task view T1\r\n  JSON:  clickup task view T1 --json\r\n\nwarning: slow")
+    assert CU.status({'id': 'T1', 'status': 'done'}).split('\n') == ["Status changed: 'Open' -> 'done'", 'warning: slow']   # no CLI tips after the result
     monkeypatch.setattr(T, 'tr_cli', lambda exe, a: (_ for _ in ()).throw(RuntimeError('HTTP 401 Team not authorized')))   # an unknown id, or a token without the workspace
     for team_ok, kind in ((True, T.TaskGone), (False, RuntimeError)):
         monkeypatch.setattr(CU, 'rest', lambda m, u, b, w, _ok=team_ok: {} if _ok else (_ for _ in ()).throw(RuntimeError('401')))
