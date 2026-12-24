@@ -213,10 +213,12 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'db_password: ~', '{"newPassword":"~"}', r'{\"db_password\": \"~ b\"}', 'clientSecret: ~', 'password=[redacted] DB_PASSWORD=~', 'tool --auth ~', '_auth=~', 'API_TOKENS: ~', 'credentials=~', 'auth_check: PGPASSWORD=~', 'tool -u bob@x.com:~ x', 'tool -u bob+x:~', 'tool -u "$U":~', 'tool -u bob:/~', 'docker exec app tool -u bob:~ h', 'docker compose exec -T tool -u bob:~ h', 'tool -u bob://~ h',
                  'mysql -uroot -p/~', 'mysql -e "' + 'x' * 2100 + '" -p~', 'tool --password -~', 'tool --password ./~', 'tool --password            ~', 'x //bob:~@h/x',
                  'https://bob:p@~@h/x', 'crafty.py env set -File .env -Key COLOR -Value ~', 'crafty.py env set -Value "a ~" -Key COLOR', 'crafty.py env set -Key COLOR -v:~', 'env set -Key COLOR "-Value:~"', "env set -Key COLOR '-Value' ~", 'env set -Key COLOR -Value a\\;~',
-                 'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"'):
+                 'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"', 'password => ~', "'db_password' => '~'", '["--password","~"]', r'[\"--db-password\", \"~\"]', 'curl -su bob:~ h', 'curl -sSu "bob:~" h',
+                 'mysql -port-~', 'curl -H "Cookie: sid=1; b=~" h', '{"Cookie":"sid=~"}', 'Set-Cookie: a=~; Path=/', 'git push x; curl -u bob:~ h', 'curl https://git.h/sort -u bob:~'):
         said = log.mask(form.replace('~', v))
         assert v not in said and '[redacted]' in said, form
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
+    assert log.mask(['tool', '--password', v, '-x', '--no-password', 'a']) == ['tool', '--password', '[redacted]', '-x', '--no-password', 'a']
     assert log.mask({'key': f'tool --password {v} --run'}) == {'key': 'tool --password [redacted] --run'}
     for given in (['-Value', v], ['-Value', 'a', v], ['-v:' + v], ['-Value', '-' + v], ['-Value', '-f=' + v], ['-Value', '--file', v], ['-Value', '-k:a\n' + v], [v], ['-Vlaue=' + v], ['-Value', '-key', v], ['-Value', '-key:' + v], ['-Key', 'COLOR=' + v], ['-Key:COLOR=' + v], ['-Key', 'COLOR:' + v]):   # the calls line of the verb itself
         said = cli.call_args(cli.safe_tokens(private_files.env_, ['set', '-Key', 'COLOR', *given, '-File', '.env']))
@@ -236,7 +238,8 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'tool -u redis://localhost:6379/0', 'tool -u https://h/x', 'token_sha=7d3ff5b', 'secret_findings: 3', 'tool --token\nnext line', 'tokenizer=cl100k', 'secrets: see the vault', '--auth basic', '"cache_read_input_tokens": 1200', 'author: Bob', 'auth check',
                  'auth: ok', 'gh auth status', 'tests/test_secret.py::test_token PASSED', 'test_db_password: PASSED', 'TestSecret::test_x', 'lib/secret_store.py:12: x',
                  'sha 7d3ff5bdd0aa11bb22cc33dd44ee55ff66778899', 'OLDPWD=/d/x', 'SECRET_FILE=/run/x', 'docker run --name mysql -p 3306:3306 -u 10:10 x',
-                 'mkdir -p a/b', 'python -u D:/x/y.py', 'date -u +%H:%M:%S', 'http://localhost:3000/@scope/pkg'):
+                 'mkdir -p a/b', 'python -u D:/x/y.py', 'git push -u origin:main', 'git -C D:/x push -u origin a:b', 'sort -u a.txt:12', 'tool -u localhost:3000', 'tool -u 10.0.0.1:80/x', 'tool -u mongodb+srv://h/x', 'tool -u git+ssh://h/x',
+                 'tool -u socks5://h:1', 'tool -menu a:b', '["password","email"]', '["--password","--run"]', 'the cookie: see the header', 'mysql -port 3307 x', 'date -u +%H:%M:%S', 'http://localhost:3000/@scope/pkg'):
         assert log.mask(same) == same
 
 

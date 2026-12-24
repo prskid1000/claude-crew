@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L24-138 named · L141-162 mask, redact · L165-296 log lines"""
+Sections: L25-144 named · L147-169 mask, redact · L172-303 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -17,6 +17,7 @@ _MASKS.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b|\bcrafty(?:\.py)?{_G
                           r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from(?:[sf]\w*)?)(?:[ \t]+|:)(?:"(?:[a-z]:)?[^"\\:=]*"|'(?:[a-z]:)?[^':=]*'|(?:[a-z]:)?[\w./@~%<>\\][\w./@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
                           r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
                r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
+_MASKS.append((re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)[^"'\\\r\n]+""", re.I), r'\g<1>[redacted]', ['cookie']))   # a cookie header, to its end
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
@@ -24,7 +25,7 @@ ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log s
 # ---- named: a value after a secret name, whatever stands before or after the word in the name
 NAMES = r'passw(?:or)?d?|passphrase|pwd|secret|token|credential|(?:api|access|private)[-_ ]?key'
 _HINTS = ('passw', 'passph', 'pwd', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
-_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}})|[ \t]{{1,40}})""", re.I)
+_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=>?(?![=~>]))[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},[ \t]{{0,4}}(?=\\{{0,3}}["']))|[ \t]{{1,40}})""", re.I)
 _LEAD = re.compile(r'[\w-]*')   # on the text before the name, reversed
 _OPTION = re.compile(r'--?(?:[a-z][a-z-]*|[A-Z][a-z]+)?(?=[\s=]|$)')
 _SCHEME = re.compile(r'(?:(?:bearer|basic|digest|token|negotiate|apikey)[ \t]+(?=[^\s-]))?', re.I)
@@ -41,9 +42,10 @@ _STATE = re.compile(_NOTHING.pattern + r'|(?:ok|pass(?:ed)?|fail(?:ed|s)?|skip(?
 _PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*(?:/[a-z0-9_.-]+)+', re.S)
 _KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi|cli|gh|\d{3}', re.I)
 _SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
-_SHORT = re.compile(r'(?<=\s)(?:-p(?!ort\b|rotocol\b|rint\b|arallel\b)[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
+_SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-[A-Za-z]{0,5}u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
+_NO_LOGIN = re.compile(r"""(?:^|[\s"'(])(?:git(?:\s+-C\s+\S+)?\s+push|sort)\s""")   # here -u takes no user
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
-_URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
+_URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|git\+(?:ssh|https?)|socks[45]h?|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
 
 
@@ -79,6 +81,8 @@ def _named(v):
         lead = _LEAD.match(v[max(0, m.start() - 120):m.start()][::-1]).group()[::-1]
         if not sep and (not lead.startswith('-') or _SWITCH.match(lead) or v[start:start + 1] in tuple('<>|&;)') or _OPTION.match(v, start)):
             continue
+        if ',' in sep and (not lead.startswith('-') or _SWITCH.match(lead) or re.match(r"""\\{0,3}["']-""", v[start:start + 6])):   # ["--password","X"]
+            continue
         if sep and (word.lower() != 'auth' or '=' in sep or tail.lower().startswith('orization')):
             start = _SCHEME.match(v, start).end()
         val = _VALUE.match(v, start, start + 512) or _VALUE.match(v, start)   # judged by its start: a long value is not read for each name in it
@@ -103,6 +107,8 @@ def _short(v):
         if m.start() < at or not val:
             continue
         if m.group(1):
+            if _NO_LOGIN.search(part) or re.match(r'-[A-Za-z]+u', m.group(1)) and 'curl' not in part or re.fullmatch(r'localhost|\d+(?:\.\d+){3}', m.group(3)) and re.fullmatch(r'\d{1,5}(?:/\S*)?', val.group()):   # -su: curl only; host:port
+                continue
             if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') and _URL.fullmatch(m.group(3)):   # uid:gid, D:/x, a url
                 continue
         elif not (login and (spaced or not gap or v[m.end()] in '"\'')) or gap and v[m.end()] in '-/\\' or re.fullmatch(r'\d+:\d+(?:/\w+)?', val.group()):
@@ -125,7 +131,7 @@ def _text(v, mail=True):
         if n in low:
             v = _named(v)
             break
-    return _short(v) if '-p' in v or '-u' in v else v
+    return _short(v) if '-p' in v or '-u' in v or 'curl' in low else v
 
 
 @functools.lru_cache(4096)
@@ -148,7 +154,8 @@ def mask(v, d=0):
     if isinstance(v, dict) and d < 5:
         return {str(k): '[redacted]' if _hidden(str(k), x) else mask(x, d + 1) for k, x in v.items()}
     if isinstance(v, (list, tuple)) and d < 5:
-        return [mask(x, d + 1) for x in v]
+        return ['[redacted]' if isinstance(x, str) and x[:1] != '-' and re.fullmatch(r'--?[\w-]+', str(o)) and _named(f'{o} Zq9') != f'{o} Zq9' else mask(x, d + 1)
+                for o, x in zip([None, *v], v)]   # ['--password', X]
     return mask(str(v))
 
 

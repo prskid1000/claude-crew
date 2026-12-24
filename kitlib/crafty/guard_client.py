@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-134 crash · L137-247 plain · L250-317 warm · L320-455 context · L458-607 idle
+Sections: L25-135 crash · L138-248 plain · L251-318 warm · L321-456 context · L459-608 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -110,12 +110,13 @@ def crashed(rc, err, event='crash', path='plain'):
     why = re.sub(r'\s+', ' ', re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', str(err or ''))).strip()
     try:
         kit_proc()
+        from _kit import log
         from _kit.private_files import SHAPES   # a bare key id or token form
-        why = SHAPES.sub('[redacted]', why)
+        why = log.mask(SHAPES.sub('[redacted]', why))
     except Exception:   # noqa: BLE001 - the crash line never fails on its mask
         pass
     why = re.sub(r'(?i)(bearer|basic|token|passw\w*|secret|api[-_]?key|authoriz\w*|cookie)[^\s=:]*(?:\s*[=:]\s*|\s+)(?:(?:bearer|basic)\s+)?[^\s;]+(?:;\s*[^\s;]+)*;?',
-                 r'\1 [redacted]', why)[:160]   # Write-KitLog masks; this line skips it
+                 r'\1 [redacted]', why)[:160]   # stricter than log.mask (cookies, 'password X'), and all there is when _kit does not load
     bypass = os.environ.get('KIT_GUARD_BYPASS') == '1'
     if event == 'timeout':   # the same input slow a third time: a hang, not load
         try:
