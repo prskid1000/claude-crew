@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L28-184 named · L187-208 mask, redact · L211-342 log lines"""
+Sections: L28-183 named · L186-207 mask, redact · L210-341 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -12,12 +12,12 @@ LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
 _MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
 _GAP = r"""(?>(?:\\{1,4}n|["',\\`]|//|(?>[ \t]+)|(?<=[,\\`])\r?\n){1,12})"""   # between two words of a call: blanks, quotes, a list's comma, a continued line
-_MASKS.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:[^;|&\n]|(?<=[,\\`])\n){{0,600}}?\s[\\"']{{0,4}}--?(?:file|key|val?(?:ue?)?|from(?:store|file))\b)|\bcrafty(?:\.py)?{_GAP}env\b(?={_GAP}(?:-|set\b))(?!{_GAP}(?:show|set)\b))"""
+_MASKS.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:[^;|&\n]|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){{0,600}}?\s[\\"']{{0,4}}--?(?:file|key|val?(?:ue?)?|from(?:store|file))\b)|\bcrafty(?:\.py)?{_GAP}env\b(?={_GAP}(?:-|set\b))(?!{_GAP}(?:show|set)\b))"""
                           r"""(?=(?:[^;|&\n]|\n(?=\s*-)|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){0,600}?(?<![\w-])--?(?:do|f(?:i(?:le?)?)?|from\w*|k(?:ey?)?|v(?:a\w*|l\w*)?)(?![\w-]))"""
                           r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from(?:[sf]\w*)?)(?:[ \t]+|:)(?:"(?:[a-z]:)?[^"\\:=]*"|'(?:[a-z]:)?[^':=]*'|(?:[a-z]:)?[\w./@~%<>\\][\w./@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
                           r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
                r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
-_MASKS.append((re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;\s'\\]|$))+""", re.I), r'\g<1>[redacted]', ['cookie']))   # a cookie header, to its end
+_MASKS.append((re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;,\s'\\)&]|$))+""", re.I), r'\g<1>[redacted]', ['cookie']))   # a cookie header, to its end
 _FIELD, _TYPE = r'(?:passw(?:or)?d|pwd|(?<![a-z])(?:pass|pw)(?![a-z]))', r'(?:fill|type|press_?sequentially|send_?keys|set_?value|insert_?text)'
 _MASKS.append((re.compile(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\){{1,2}}(?:\.(?:first|last|nth)\(\d{{0,3}}\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""
                     r"""\b(?:log_?in|sign_?in|authenticate)\([^\n()]{0,80}?["'`]\s{0,8},\s{0,8}\\{0,3}["'`](?![/.#])(?=[^"'`\\\s]{0,60}[\d!@#$%^&*]))[^"'`\\\n]+""", re.I), r'\g<1>[redacted]', ['pass', 'pw', 'login', 'log_in', 'signin', 'sign_in', 'authenticate']))   # fill('#password', 'X'), login('bob', 'X')
@@ -46,7 +46,6 @@ _PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*
 _KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi|cli|gh|\d{3}', re.I)
 _SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
 _SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-[A-Za-z]{0,5}u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
-_NO_LOGIN = re.compile(r"""\s*(?:git(?:\s+-C\s+(?:"[^"]*"|[^\s"']+))?\s+push|sort)(?:\s+(?:"[^"]*"|'[^']*'|[^\s"']+))*\s+""")   # the command itself, no open quote: here -u takes no user
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
 _URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|git\+(?:ssh|https?)|socks[45]h?|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
@@ -140,7 +139,7 @@ def _short(v):
         if m.start() < at or not val:
             continue
         if m.group(1):
-            if _NO_LOGIN.fullmatch(part) or re.match(r'-[A-Za-z]+u', m.group(1)) and not 0 <= curl < m.start() or re.fullmatch(r'localhost|\d+(?:\.\d+){3}', m.group(3)) and re.fullmatch(r'\d{1,5}(?:/\S*)?', val.group()):   # -su: curl only; host:port
+            if re.match(r'-[A-Za-z]+u', m.group(1)) and not 0 <= curl < m.start() or re.fullmatch(r'localhost|\d+(?:\.\d+){3}', m.group(3)) and re.fullmatch(r'\d{1,5}(?:/\S*)?', val.group()):   # -su: curl only; host:port
                 continue
             if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') and _URL.fullmatch(m.group(3)):   # uid:gid, D:/x, a url
                 continue
