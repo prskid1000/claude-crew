@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-165 setup · L167-447 config · L449-666 recover · L669-723 release · L725-817 scan ·
-  L819-852 characters · L854-985 tools · L987-1104 org layer
+Sections: L20-56 helpers · L58-165 setup · L167-447 config · L449-669 recover · L672-726 release · L728-820 scan ·
+  L822-855 characters · L857-988 tools · L990-1107 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -463,7 +463,10 @@ def drop_landed(kit, br, on_origin, fix, path=''):
     cmds += [f'git -C {kit} push origin --delete {" ".join(on_origin)}'] if on_origin else []
     tip_of = lambda: git(kit, 'rev-parse', '-q', '--verify', f'refs/heads/{br}')[1].strip()
     tip = tip_of()   # judged again at this sha, deleted only while still at it
-    fix = fix and (not tip or content_landed(kit, tip)) and (f'wip/{br}' not in on_origin or content_landed(kit, f'origin/wip/{br}'))   # a rescue copy holds its own work: landed too, or listed only
+    if tip and not content_landed(kit, tip):
+        out('WARN', 'RECOVER-HALF', path or br, f'kit branch {br} moved since it was judged: kept', 'run audit recover again')
+        return
+    fix = fix and (f'wip/{br}' not in on_origin or content_landed(kit, f'origin/wip/{br}'))   # a rescue copy holds its own work: landed too, or listed only
     if not fix:
         out('ACT', 'RECOVER-LANDED', path or br, f'kit branch {br}: its work is on origin/main under other commits (cherry-picked or squashed)', '; '.join(cmds))
         return
@@ -475,7 +478,7 @@ def drop_landed(kit, br, on_origin, fix, path=''):
     from crafty.lib.wt_pool import delete_branch
     why = tip_of() and delete_branch(kit, br, tip)   # gone already: wt remove deleted it
     if why:
-        out('ACT', 'RECOVER-LANDED', path or br, f'kit branch {br} landed, kept: {why}', '; '.join(cmds))
+        out('ACT', 'RECOVER-LANDED', path or br, f'kit branch {br} landed, kept: {why}', 'run audit recover again: it judges the new tip')
         return
     from _kit import stops
     rc = stops.push(kit, '-q', 'origin', '--delete', *on_origin, timeout=kit_param('audit.stepTimeoutSec'), branch=br).code if on_origin else 0

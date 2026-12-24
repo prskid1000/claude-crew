@@ -202,7 +202,7 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     pt.cmd_recover(kit, False)
     assert 'push state unknown' in {r[2]: r[3] for r in rows if r[1] == 'RECOVER-HALF'}['X:/a']
     answers['ls-remote'], rows[:] = '1\trefs/heads/kit/a', []   # its work on origin/main under other commits: listed with the drop commands
-    monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip == 'kit/a')
+    monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip in ('kit/a', 'main'))   # main: the sha the fake rev-parse gives
     pt.cmd_recover(kit, False)
     landed = {r[2]: r[4] for r in rows if r[1] == 'RECOVER-LANDED'}
     assert list(landed) == ['X:/a'] and 'wt remove -Dir X:/a' in landed['X:/a'] and 'push origin --delete kit/a' in landed['X:/a']
@@ -212,10 +212,16 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     from crafty.lib import wt_pool
     monkeypatch.setattr(wt_pool, 'delete_branch', lambda repo, br, tip: calls.append(tip) or '')
     for wip_landed, want in ((False, 'ACT'), (True, 'FIX')):   # --fix: its rescue copy's own work must be on main too
-        monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip in ('kit/a', 'main') or (wip_landed and tip == 'origin/wip/kit/a'))   # main: the sha the fake rev-parse gives
+        monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip in ('kit/a', 'main') or (wip_landed and tip == 'origin/wip/kit/a'))
         rows[:], calls[:] = [], []
         pt.cmd_recover(kit, True)
         assert [r[0] for r in rows if r[1] == 'RECOVER-LANDED'] == [want] and ('push' in calls) == ('main' in calls) == wip_landed
+    for landed_tips, refused, want in ((('kit/a', 'main', 'origin/wip/kit/a'), 'not deleted: moved', 'RECOVER-LANDED'), (('kit/a', 'origin/wip/kit/a'), '', 'RECOVER-HALF')):
+        monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip in landed_tips)   # moved before the delete, or before the second look: kept here and on origin
+        monkeypatch.setattr(wt_pool, 'delete_branch', lambda repo, br, tip: refused)
+        rows[:], calls[:] = [], []
+        pt.cmd_recover(kit, True)
+        assert [(r[0], 'branch -D' in r[4]) for r in rows if r[1] == want and r[2] == 'X:/a'] == [('ACT' if refused else 'WARN', False)] and 'push' not in calls, rows
     # --fix: an untracked root file identical to its kitty work-dir copy is removed; a different one stays and is reported
     wd = tmp_path / 'kit' / '.runtime' / 'work' / 'agents' / 'kitty'
     wd.mkdir(parents=True)

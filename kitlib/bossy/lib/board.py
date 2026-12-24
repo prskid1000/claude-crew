@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-472 helpers · L475-703 check · L706-783 verbs · L786-897 handoffs"""
+Sections: L18-473 helpers · L476-704 check · L707-784 verbs · L787-898 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -401,7 +401,6 @@ def _beat(a, d, stale):
             got['taken'] = x
             return None
         x['beat'] = paths.kit_stamp()
-        x.pop('leftBy', None)   # audit recover's mark: it holds the worktree of a quiet agent only (wt_pool.quiet_rows)
         h = proc.holder()
         if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True and (_tx_moved(x) or not x.get('transcript')):
             x.update(h)   # resumed in a new session process: the row follows it (a dead holder had each health mark it crashed again)
@@ -411,6 +410,8 @@ def _beat(a, d, stale):
             x['status'] = 'working'
             for k in ('finished', 'stopped', 'paused', 'closedBy'):   # it works again: an old end mark would hide its next cut
                 x.pop(k, None)
+        if x.get('status') != 'left':   # still left (it handed off once): audit recover's mark goes on holding its worktree
+            x.pop('leftBy', None)
         if x.get('crashed') and x.get('status') != 'left':
             x['crashed'] = None
         got['me'] = x
