@@ -141,7 +141,7 @@ def _round(max_minutes, agent, grace_sec, quiet=False):
 
 # ---- stop-wait: Stop (H1) and SubagentStop (H2) hooks
 H1 = ('agents are live and no `bossy.py wake wait` runs: start `bossy.py wake wait -Loop` as one Monitor (timeout_ms 1800000), '
-      'then end your turn (skills/crew/SKILL.md "Waits", Coordinator)')
+      'then end your turn (skills/bossy/SKILL.md E1)')
 H2 = ('your wait has no waker: none of your background commands runs. Run the kit wait verb, or another command in the background (its exit wakes you), '
       'or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
 H3 = ('your spawned agent still runs and its end notice reaches only a turn a background command keeps live: start '

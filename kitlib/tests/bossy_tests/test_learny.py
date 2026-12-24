@@ -163,11 +163,11 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0   # a fix after the review: a new commit part, the review its ancestor
     real, code = learny.proc.run_exe, [1]
     head = ['']   # the branch in the main clone: the test kit may sit inside a real one
-    fake = lambda exe, a=(), **k: types.SimpleNamespace(code=0, out=head[0], err='') if '--verify' in a else (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else 'LAND BOARDED #1 b', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
+    fake = lambda exe, a=(), **k: types.SimpleNamespace(code=0, out=head[0], err='') if '--verify' in a else (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else '', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))
     monkeypatch.setattr(learny.proc, 'run_exe', fake)
     monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: (learny.run_learny('ship', prep_run='learny-5', worker=True), os.getpid())[1])   # the job ends before its pid is recorded
     rc, tx = go('ship')
-    assert rc == 1 and tx.startswith('RED kit_tests exit 1') and 'FAILED test_x' in tx and learny.open_todos()
+    assert rc == 1 and tx.startswith('RED kit_tests exit 1') and 'FAILED test_x' in tx and 'land-job-kit-learny-5.log' in tx and learny.open_todos()
     done, cap, job = learny.os_.start_detached, learny.util.fparam, learny._ship_run
     monkeypatch.setattr(learny.util, 'fparam', lambda k, *a, **o: 30 if k == 'guard.fgTimeoutMaxSec' else cap(k, *a, **o))
     monkeypatch.setattr(learny.os_, 'start_detached', lambda *a, **k: os.getpid())   # a job still at work
@@ -193,10 +193,15 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(learny, '_head', lambda w, n=iter([sha2 := git('rev-parse', 'HEAD'), sha2, 'moved']): next(n))
     assert 'HEAD moved' in go('ship')[1]   # tested one commit, HEAD is another: never boarded
     monkeypatch.setattr(learny, '_head', lambda w: sha2)
+    from bossy.lib import land_train
+    says, asked = ['LAND NOT READY b: area(s) x not green on HEAD'], []
+    monkeypatch.setattr(land_train, 'land_board', lambda *a, sha='': (asked.append((*a, sha)), print('TRAIN line'), print(says[0]))[0])
+    assert go('ship') == (1, f'NOT READY {says[0]}\n') and learny.open_todos()   # refused: the reason, no marks
+    says[0] = 'LAND BOARDED #1 b on a STOPPED train'
     rc, tx = go('ship')
+    assert asked[-1] == ('kitty-5', 'S', str(wt), 'kit/learny-5', [], False, sha2)   # boards the tested commit or nothing
     assert rc == 0 and tx.startswith('LAND BOARDED') and not learny.open_todos() and learny.ledger_read()[row['id']]['status'] == 'fixed'
     os.utime(f, (1, 1))
-    from bossy.lib import land_train
     train = {}
     monkeypatch.setattr(land_train, 'train_state', lambda fn=None: train)
     assert learny.open_run('learny-6') is None   # boarded: nothing to go on with

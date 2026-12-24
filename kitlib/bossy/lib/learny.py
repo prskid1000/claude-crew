@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-552 learny · L555-733 the issue ledger · L736-1020 the run record
+Sections: L21-552 learny · L555-733 the issue ledger · L736-1015 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -955,7 +955,7 @@ def learny_ship(run, worker=False):
         return 1
     if worker:
         try:
-            nxt, why = _ship_run(run, s, head)
+            nxt, why = _ship_run(s, head)
         except Exception as e:   # its output goes nowhere: the record and a message say it
             nxt, why = 'fix', f'RED ship job crashed: {_cut(repr(e), 300)}'
         s = part_write(run, 'land' if nxt == 'none' else '', head, why, now={'next': nxt, 'why': why, 'sha': head})
@@ -990,25 +990,20 @@ def learny_ship(run, worker=False):
     return 1
 
 
-def _ship_run(run, s, sha):
-    """The ship job: kit_tests.py (its pick) on the committed HEAD, then land board. -> (none | fix, why)"""
-    wt, cl, lf = s['place']['worktree'], s['claim'], osp.join(paths.kit_path('retros', create=True), f'{run}-ship.log')
-    py = lambda t, *a: proc.run_exe(proc.python_exe(), ['-X', 'utf8', *a], timeout=t, cwd=wt)
-    r = py(7200, osp.join(wt, 'kitlib', 'tests', 'kit_tests.py'))   # param-ok: hang bound (test slots queue)
-    tx, nxt = (r.out or '') + (r.err or ''), 'fix'
-    if r.code:
-        bad = [x for x in tx.splitlines() if re.search(r'\bFAIL|failed|REFUSED|TREE-MOVED', x)] or tx.splitlines()[-3:]
-        why = f"RED kit_tests exit {r.code} on {sha[:9]}: {' | '.join(_cut(x, 160) for x in bad[:5])} (log {lf})"
-    elif _head(wt) != sha:
-        why = f'NOT READY HEAD moved from {sha[:9]} during the tests: learny part -Part commit, then learny ship'
-    else:
-        b = py(900, osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'land', 'board', '-Agent', cl['agent'], '-Session', cl['session'], '-Dir', wt)   # param-ok: hang bound
-        tx += (b.out or '') + (b.err or '')
-        line = next((x for x in (b.out or '').splitlines() if x.startswith(('LAND BOARDED', 'LAND NOT READY'))), _cut((b.err or b.out or '').strip(), 200))
-        nxt, why = ('none', line) if line.startswith('LAND BOARDED') else ('fix', f"NOT READY {line}")
-    with contextlib.suppress(OSError), open(lf, 'w', encoding='utf-8', newline='\n') as fh:   # a lost log never turns a boarded branch red
-        fh.write(tx)
-    return nxt, why
+def _ship_run(s, sha):
+    """The ship job: land finish's test run on the committed HEAD, then land board of that very commit. -> (none | fix, why)"""
+    from bossy.lib import land_jobs as lj
+    pl, cl = s['place'], s['claim']
+    code, tx = lj._kit_tests({'dir': pl['worktree'], 'branch': pl['branch']})
+    if code:
+        return 'fix', f"RED kit_tests exit {code} on {sha[:9]}: {lj._lines(tx)} (log {lj.tests_log(pl['branch'])})"
+    if _head(pl['worktree']) != sha:
+        return 'fix', f'NOT READY HEAD moved from {sha[:9]} during the tests: learny part -Part commit, then learny ship'
+    if why := lj.lt.board_session_refusal(cl['agent'], cl['session']):
+        return 'fix', f'NOT READY {why}'
+    out = _capture(lambda: lj.lt.land_board(cl['agent'], cl['session'], pl['worktree'], pl['branch'], [], False, sha=sha))
+    line = next((x for x in out if x.startswith('LAND BOARDED')), '')   # also on a stopped train (exit 3)
+    return ('none', line) if line else ('fix', f"NOT READY {lj._lines(chr(10).join(out))}")
 
 
 def _ship_marks(s, sha):
