@@ -296,7 +296,7 @@ def sec_board(sw):
     """Sweep board entries for dead holders, quiet timeouts, stale heartbeats, and active pauses."""
     entries = json_files('board')
     sw.entries = entries
-    from bossy.lib import board, launch, units
+    from bossy.lib import board, crash_gate, launch, units
     if sw.auto_fix:
         launch.mark_cut()
     for e in entries:
@@ -369,6 +369,8 @@ def sec_board(sw):
         if sw.auto_fix and quiet(s) >= 120:
             mark_left(s)
             sw.flag('INFO', f"auto-fixed: board entry {a} ({run}) silent {int((sw.now - epoch(s.get('beat'))) / 60)} min -> marked left", 'Nothing to do.')
+    if sw.auto_fix:
+        crash_gate.look(sw)   # what was marked is in the ask, its records kept, from now on
     from _kit import stops
     for x in sr.pause_flags(stops.open_holds(), active, sw.run_total) or []:
         sw.flag(x['level'], x['what'], x['action'])
@@ -723,8 +725,8 @@ def sec_qa_bugs(sw):
         if subs is not None:
             read.append(par)
         new = [s for s in subs or [] if is_bug(s) and tracker.status_is(s.get('status'), 'open') and s.get('id') not in tracked]
-        from bossy.lib import crash
-        waits = {str(s.get('id')): why for s in new if (why := crash.ask_first(task=str(s.get('id')), once=sw))}
+        from bossy.lib import crash_gate
+        waits = {str(s.get('id')): why for s in new if (why := crash_gate.ask_first(task=str(s.get('id')), once=sw))}
         if waits:
             sw.flag('WATCH', f"{len(waits)} QA bug task(s), their cut fix waits: {', '.join(waits)}", next(iter(waits.values())))
         new = [s for s in new if str(s.get('id')) not in waits]
@@ -804,8 +806,8 @@ def sec_failed_testing(sw):
             fs[m.group(1)] = {'at': m.group(2), 'st': m.group(3)}
     live_ids = list(task_items.failed_live(ids, trk, fs) or [])
     routed = route_failed(sw, live_ids) if sw.auto_fix else []
-    from bossy.lib import crash
-    waits = {i: why for i in live_ids if i not in routed and (why := crash.ask_first(task=i, once=sw))}
+    from bossy.lib import crash_gate
+    waits = {i: why for i in live_ids if i not in routed and (why := crash_gate.ask_first(task=i, once=sw))}
     if waits:
         sw.flag('WATCH', f"{len(waits)} task(s) failed testing, their cut work waits: {', '.join(waits)}", next(iter(waits.values())), kind='FAILED TESTING', who=', '.join(waits))
     back = [f'{i} ({ft[i]})' for i in live_ids if i not in routed and i not in waits]
@@ -880,7 +882,7 @@ def sec_retro(sw):
 
 def sec_handoffs(sw):
     """Update live agent spend and flag overdue token handoffs."""
-    from bossy.lib import crash, usage
+    from bossy.lib import crash_gate, usage
     usage.update_board_spend(sw.active, paths.kit_path('board'))
     for e in sw.active:
         if e.get('budget') and (e.get('spend') or 0) >= (e.get('handoff') or 0):
@@ -889,11 +891,11 @@ def sec_handoffs(sw):
     by_wf = usage.handoff_by_workflow
     for h in usage.handoffs(24, close=sw.auto_fix) or []:
         age = int((sw.now - epoch(h.get('beat'))) / 60)
-        if age < 15 or by_wf(h) or crash.ask_first(h.get('agent'), h.get('run') or crash.NO_RUN, once=sw):   # cut before it was taken: asked first
+        if age < 15 or by_wf(h) or crash_gate.ask_first(h.get('agent'), h.get('run') or crash_gate.NO_RUN, once=sw):   # cut before it was taken: asked first
             continue
         sw.flag('ACT', f"HANDOFF {h.get('agent')} ({h.get('run')}) {age} min ago, no fresh agent yet",
                 f"Spawn a fresh {h.get('type') or 'agent'} (-Agent {h.get('agent')} -Run {h.get('run')} in its prompt): continue from {h.get('handoffBrief')}",
-                gate={'agent': h.get('agent'), 'run': h.get('run') or crash.NO_RUN}, kind='HANDOFF', who=f"{h.get('agent')} ({h.get('run')})", age=f'{age} min', problem='handed off, no fresh agent yet')
+                gate={'agent': h.get('agent'), 'run': h.get('run') or crash_gate.NO_RUN}, kind='HANDOFF', who=f"{h.get('agent')} ({h.get('run')})", age=f'{age} min', problem='handed off, no fresh agent yet')
 
 
 def sec_run_budgets(sw):
@@ -1064,8 +1066,8 @@ def _beat(sw, auto_fix):
 
 def _finish(sw, state, now, write):
     """ACT wake lines, next beat, the page, state and log."""
-    from bossy.lib import crash
-    crash.gate_flags(sw.flags, sw)   # every section's and hook's start lines, before one is stored or wakes anybody; what prints a stored one asks again
+    from bossy.lib import crash_gate
+    crash_gate.gate_flags(sw.flags, sw)   # every section's and hook's start lines, before one is stored or wakes anybody; what prints a stored one asks again
     due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours'))
     sw.wake = [tk.act_line(f) for f in due]
     from _kit import params
@@ -1223,8 +1225,8 @@ def heartbeat(brief=False, json_=False, full=False):
         j = owner_flags_now(j)
     except Exception:   # noqa: BLE001 (a stale-line filter never costs the beat)
         pass
-    from bossy.lib import crash
-    crash.gate_flags(j.get('flags'))   # stored before a crash, printed after it
+    from bossy.lib import crash_gate
+    crash_gate.gate_flags(j.get('flags'))   # stored before a crash, printed after it
     at = util.parse_at(j.get('at'))
     age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
     head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']

@@ -1,8 +1,8 @@
 """start: the owner's start word, and the answer to the one ask after a crash (crash.py). Reads each stopped or cut run's per-area
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
-Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
+Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-655 start"""
+Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-660 start"""
 import datetime, glob, json, os, re, select, socket, types
 import os.path as osp
 
@@ -376,7 +376,7 @@ def _runs(hours, pick):
 def _owed(hours):
     """Work due that no run names: QA results never published, leases and handoffs nobody holds, tracker writes that wait."""
     from _kit import tracker
-    from bossy.lib import board, crash, hooks
+    from bossy.lib import board, crash_gate, hooks
     pokey = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
     for q in lch.orphan_qa(hours):
         fl = f" (unverified FAIL in {', '.join(q['fails'])}: checky first)" if q.get('fails') else ''
@@ -386,7 +386,7 @@ def _owed(hours):
     util.emit(hooks.run('lease_lines'))   # env and phone leases with no live holder
     once = types.SimpleNamespace()
     for b in board.handoffs(hours) or []:
-        print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): no fresh agent yet, brief {b.get('handoffBrief')}{f'; {why}' if (why := crash.ask_first(b.get('agent'), b.get('run') or crash.NO_RUN, once=once)) else ''}")
+        print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): no fresh agent yet, brief {b.get('handoffBrief')}{f'; {why}' if (why := crash_gate.ask_first(b.get('agent'), b.get('run') or crash_gate.NO_RUN, once=once)) else ''}")
     for ln in tracker.flush_outbox(dry_run=True) or []:
         print(f"== tracker outbox: {ln} (the server's sweep replays it)")
 
@@ -502,7 +502,7 @@ def start_runs(run='', all_=False, picks=None, wait: float = 0, hours: int = 168
     """Each stopped or cut run of `run`, all, or picks {run: [area ids]}: its state; go: its briefs and one Workflow call."""
     global _ONCE
     from _kit import net
-    from bossy.lib import board as brd, crash, hooks, sessions
+    from bossy.lib import board as brd, crash, crash_gate, hooks, sessions
     until = util.now() + datetime.timedelta(minutes=wait)
     while go and not online():
         if util.now() >= until:
@@ -526,7 +526,7 @@ def start_runs(run='', all_=False, picks=None, wait: float = 0, hours: int = 168
         if ow := sessions.owned_line(s, go):
             print(ow)
             continue
-        if go and not picks and (why := crash.held(run=s['run'])):   # -All, or a run id: what the owner left out waits for its own word
+        if go and not picks and (why := crash_gate.held(run=s['run'])):   # -All, or a run id: what the owner left out waits for its own word
             print(f"== {s['run']} not started: {why}")
             continue
         only = next((v for k, v in (picks or {}).items() if k.lower() == str(s['run']).lower()), None) or []
@@ -577,30 +577,30 @@ def _agent_lines(rows, mine, goal='', takeover=''):
     return out
 
 
-@cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'], takeover=['Takeover'])
-def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick='', word='', takeover='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
+@cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'], drop=['Drop'], takeover=['Takeover'])
+def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick='', drop='', word='', takeover='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
     """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
-    from bossy.lib import board, crash, launch, units
+    from bossy.lib import board, crash, crash_gate, launch, units
     seen = stops.stops()
     if list_:
         for s in seen:
             print(f'{stops.names(s)}')
         start_runs(run, not run, hours=hours, max_seconds=max_seconds, go=False)
         if not run:
-            util.emit(crash.lines(hours) + crash.left_lines())
+            util.emit(crash.lines() + crash.left_lines())
             _owed(hours)
         return 0
     if ask:
-        return crash.answer(ask, pick, word, wait=wait, max_seconds=max_seconds)
+        return crash.answer(ask, pick, word, drop, wait=wait, max_seconds=max_seconds)
     if bool(run) + bool(task) + bool(all_) != 1 or agent and not run:
-        print('usage: bossy.py start -Task <id> | -Run <run> [-Agent <its one agent>] | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
+        print('usage: bossy.py start -Task <id> | -Run <run> [-Agent <its one agent>] | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2]')
         return 2
     mine = [s for s in seen if not agent and (all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower())))]   # one agent's word lifts no stop of its run
     hours = max(hours, crash.AGE) if run else hours   # a run he names, however old
     board.set_crashed()   # cut a moment ago: asked too
     launch.mark_cut()
     crash.refresh()
-    if not mine and (n := crash.unanswered(run, task) or not all_ and crash.unseen(run, task)):   # its question comes first; a stop the owner lifts here is his word already
+    if not mine and (n := crash_gate.unanswered(run, task, agent) or not all_ and crash_gate.unseen(run, task, agent)):   # its question comes first; a stop the owner lifts here is his word already
         print(n)
         return 1
     rows = [b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if agent and b.get('agent') == agent and str(b.get('run') or '').lower() == run.lower()]
@@ -619,14 +619,19 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
     if back:
         print(f"  merge when green was taken back, set it again after a look at the head (devtools.py merge): {', '.join(back)}")
     if agent:
-        if u := next((w for w in crash.whose(agent, run) if w.get('kind') == 'run' and crash.launched(w)), None):
+        if u := next((w for w in crash_gate.whose(agent, run) if crash_gate.launched(w)), None):
             print(f"NOT STARTED: {agent}'s run starts it: bossy.py start -Run {u['run']}")
             return 1
+        if took := crash.take(run, agent=agent):
+            return crash.start_units(took, wait, max_seconds)
         util.emit(_agent_lines(rows, mine, takeover=takeover) or f'no open work of {agent} in {run}: bossy.py start -List')
         return 0
     took = [] if all_ else crash.take(run, task)   # left out of an answered crash ask: this word starts them
     if task and took:
         return crash.start_units(took, wait, max_seconds)
+    if task and not mine and (why := crash_gate.held(task=task)):   # a helper whose areas are not answered or still go on
+        print(f'NOT STARTED: {why}')
+        return 1
     if task:
         ids = stops.both_ids([task])
         rows = sorted((b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
@@ -639,17 +644,17 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
         old = 24 * 60 if all_ else hours * 60   # param-ok: -All means today's work, not every old checkpoint
         return age < old or any(age < old + util.minutes_since(s.get('at'), None, 0) if s.get('scope') == 'all' else stops.covers(s, own) for s in mine)
     launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
-    solo = [u for u in took if not crash.launched(u)]
-    mates = {(a, u['run']) for u in solo for a in u['members']['agents']}
-    crash.start_units(solo, quiet=True)
-    now = crash._Now()
-    if all_ and (n := crash.unseen()):   # it waits, the others start
+    solo = [x for x in took if not mine or x[1]['run'].lower() not in launched]   # its own stop lifted: start_runs brings the whole run back
+    mates = {(m['name'], m['run']) for _, _, ms in solo for m in ms}
+    rc = crash.start_units(solo, wait, max_seconds, quiet=True)
+    now = crash_gate._Now()
+    if all_ and (n := crash_gate.unseen()):   # it waits, the others start
         print(n)
     lines = _agent_lines([b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if str(b.get('run') or '').lower() not in launched
                           and (all_ or str(b.get('run') or '').lower() == run.lower()) and recent(b) and (b.get('agent'), b.get('run') or '') not in mates
-                          and not crash.held(b.get('agent') or '', b.get('run') or crash.NO_RUN, now=now)
-                          and not (all_ and any(w['state'] == 'unseen' for w in crash.whose(b.get('agent') or '', b.get('run') or crash.NO_RUN, now=now)))], mine, takeover=takeover)
+                          and not crash_gate.held(b.get('agent') or '', b.get('run') or crash_gate.NO_RUN, now=now)
+                          and not (all_ and any(w['state'] == 'unseen' for w in crash_gate.whose(b.get('agent') or '', b.get('run') or crash_gate.NO_RUN, now=now)))], mine, takeover=takeover)
     util.emit(lines)   # agents started one by one: no launch record names them
     if (lines or solo) and run:
-        return 0
+        return rc
     return start_runs(run, all_, wait=wait, hours=hours, max_seconds=max_seconds)

@@ -78,7 +78,7 @@ def wake_file():
 
 
 def write_wake(lines, gates=()):
-    """A tick with due lines bumps seq; none -> the file is not touched (no write per quiet tick). gates: whose work each line is about (crash.ask_first's names)."""
+    """A tick with due lines bumps seq; none -> the file is not touched (no write per quiet tick). gates: whose work each line is about (crash_gate.ask_first's names)."""
     if not lines:
         return None
     f = wake_file()
@@ -119,10 +119,10 @@ def wait(poll=2.0, max_seconds=12 * 3600, since=None, out=print):
         seq0 = read_wake()[0] if since is None else int(since)
         got = wait_change(lambda: (lambda w: w if w[0] > seq0 and w[1] else None)(_wake()), [osp.dirname(wake_file())], max_seconds, poll, min_gap=poll)
         if got:   # the wake file's folder changes when the tick writes it
-            from bossy.lib import crash
+            from bossy.lib import crash_gate
             once = types.SimpleNamespace()
             for i, x in enumerate(got[1]):
-                out(crash.gate_line(x, got[2][i] if i < len(got[2]) else None, once))
+                out(crash_gate.gate_line(x, got[2][i] if i < len(got[2]) else None, once))
             out(f'WAKE seq {got[0]}: re-arm with python -X utf8 <kit>/kitlib/bossy/tick.py --wait --since {got[0]}')
             return 0
         out(f'WAITER expired after {int(max_seconds)} s: re-arm (tick.py --wait)')

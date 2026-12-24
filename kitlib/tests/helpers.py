@@ -297,7 +297,9 @@ def sweep_after(tok, hours):
 def asked():
     """The agents the open crash ask names."""
     from bossy.lib import crash
-    return [u['agent'] for u in (crash.refresh() or {'units': []})['units'] if not u.get('gone')]
+    seen = []
+    o = crash.refresh(seen)
+    return [u['agent'] for u in crash.options(o, *seen)] if o else []
 
 
 def launched(name, **k):
@@ -320,12 +322,16 @@ def cut_runs(desk):
 
 
 def answer(*picked):
-    """The owner's answer to the open ask: (agent, run) of each pick."""
-    from _kit import paths
+    """The owner's answer to the open ask: (agent, run) of each pick; nothing is printed or started."""
+    import contextlib, io
     from bossy.lib import crash
-    o, at = crash.refresh(), paths.kit_stamp()
-    for u in o['units']:
-        u['picked'] = (u['agent'], u['run']) in picked
-        u['pickedAt'] = at if u['picked'] else ''
-    o.update(status='answered', answeredAt=at)
-    crash._save(o)
+    seen = []
+    o = crash.refresh(seen)
+    ns = [str(u['n']) for u in crash.options(o, *seen) if (u['agent'], u['run']) in picked]
+    was, crash.start_units = crash.start_units, lambda *a, **k: 0
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            crash.answer(o['id'])
+            crash.answer(o['id'], ','.join(ns) or 'none')
+    finally:
+        crash.start_units = was

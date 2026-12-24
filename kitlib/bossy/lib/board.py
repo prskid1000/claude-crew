@@ -45,8 +45,8 @@ def send_to(agent, transcript='', rows_=None):
     row = max((e for e in (rows() if rows_ is None else rows_) if e.get('agent') == agent and (not transcript or str(e.get('transcript')) == str(transcript))),
               key=lambda e: (e.get('status') != 'left', bool(e.get('transcript')), str(e.get('joined') or '')), default={})
     transcript = transcript or (str(row.get('transcript') or '') if row.get('status') != 'left' else '')
-    from bossy.lib import crash
-    if why := crash.ask_first(agent, row.get('run') or (crash.NO_RUN if row else '')):   # a message by id resumes an agent that has ended
+    from bossy.lib import crash_gate
+    if why := crash_gate.ask_first(agent, row.get('run') or (crash_gate.NO_RUN if row else '')):   # a message by id resumes an agent that has ended
         return f'NOT NOW ({agent}: {why})'
     m = re.search(r'agent-(a[0-9a-f]{12,})\.jsonl$', str(transcript))
     if m and re.search(r'[\\/]workflows[\\/]', str(transcript)):
@@ -405,7 +405,6 @@ def _beat(a, d, stale):
         x['beat'] = paths.kit_stamp()
         h = proc.holder()
         if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True and (_tx_moved(x) or not x.get('transcript')):
-            x.pop('resumedAt', None)   # its new process says from here whether it lives
             x.update(h)   # resumed in a new session process: the row follows it (a dead holder had each health mark it crashed again)
         if a['status']:
             x['status'] = a['status']
@@ -416,7 +415,7 @@ def _beat(a, d, stale):
         if x.get('status') != 'left':   # still left (it handed off once): audit recover's mark goes on holding its worktree
             x.pop('leftBy', None)
         if x.get('crashed') and x.get('status') != 'left':
-            x['crashed'] = None
+            x.update(crashed=None, resumedAt=x['beat'])   # crash._event reads it: this agent is back
         got['me'] = x
         return x
     util.update_entry(f, ch)

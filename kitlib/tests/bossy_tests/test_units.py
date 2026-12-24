@@ -62,7 +62,7 @@ def test_a_cut_kitty_goes_on_from_the_unit_key_alone(desk, capsys, tmp_path):
     desk.crash()   # cut again: asked again
     assert [u['agent'] for u in crash.refresh()['units']] == ['kitty-other']
     os.remove(osp.join(board.board_dir(), f'{tok2}.json'))   # the board lost the row: the record still names the work
-    assert [u['agent'] for u in crash.refresh()['units'] if not u.get('gone')] == ['kitty-other']
+    assert asked() == ['kitty-other']
 
 
 @pytest.mark.real
@@ -188,7 +188,6 @@ def test_a_quiet_unit_is_cut_and_offered_never_closed(desk, capsys):
         sw.done_labels = [f'dev:{name}']   # a workflow step of its name has a result
         supervise.sec_board(sw)
         return work.row(tok[name]), work.read(f'{name}.kit')
-    asked = lambda: [u['agent'] for u in (crash.refresh() or {'units': []})['units'] if not u.get('gone')]
     for name, item in (('mate', ''), ('kitty-q', 'abc12345'), ('kitty-n', 'abc12346'), ('kitty-f', 'abc12347')):
         tok[name] = join(capsys, type_='kitty', agent=name, run='r1', items=[item] if item else [])[2]
         work.note(work.row(tok[name]), 'commit', 'abc', next_='the second case')
@@ -422,8 +421,10 @@ def test_one_unreadable_record_keeps_no_handoff_back(desk, capsys):
         board.board('leave', session=tok, handoff=f'D:/{n}.md')
     with open(work.unit_file('bad.kit'), 'w', encoding='utf-8') as fh:
         fh.write('{')
+    desk.crash()
+    o = crash.refresh()
     capsys.readouterr()
-    assert crash.start_units([{'kind': 'handoff', 'agent': n, 'run': n, 'what': n, 'members': {'agents': {n: []}}} for n in ('kitty-h1', 'kitty-h2')]) == 0
+    assert crash.start_units([(o, u, u['members']) for u in o['units']]) == 0
     out = capsys.readouterr().out
     assert 'NOT STARTED kitty-h1' in out and 'NOT STARTED kitty-h2' in out
 
@@ -472,7 +473,7 @@ def test_an_id_from_another_run_never_takes_its_cut_unit(desk, capsys):
     desk.crash()
     o = crash.refresh()
     _, out, new = join(capsys, type_='kitty', agent='kitty-r', run='run-b')
-    assert 'UNIT ' not in out and work.row(new)['unit'].startswith('kitty-r-2.kit#') and [u['run'] for u in crash.refresh()['units'] if not u.get('gone')] == ['run-a'] and o
+    assert 'UNIT ' not in out and work.row(new)['unit'].startswith('kitty-r-2.kit#') and [u['run'] for u in crash.refresh()['units'] if any(m['state'] == 'pending' for m in u['members'])] == ['run-a'] and o
 
 
 def test_own_transcript_is_the_callers_not_another_joiners(desk, monkeypatch, tmp_path):

@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L14-290 context"""
+Sections: L14-294 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -162,7 +162,11 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
     if not worktrees_only:
         for x in hooks.run('cleanup', ctx=ctx, dry_run=dry_run):   # test browsers, profiles, idle daemons (cleanup.idleDaemons)
             actions.append(x if isinstance(x, dict) else {'mb': 0, 'why': str(x), 'path': ''})
-        from bossy.lib import crash
+        from bossy.lib import board, crash, launch
+        if not dry_run:   # what died since the last look is asked about before its records can go
+            board.set_crashed()
+            launch.mark_cut()
+            crash.refresh()
         asked = crash.kept()   # records of units the owner was asked about: by their state, not by age
         for name, v in ((k, v) for k, v in (pm.get('keep') or {}).items() if not k.startswith('_')):   # retention: _paths.keep
             v = v if isinstance(v, list) else [v]
