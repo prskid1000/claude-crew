@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-720 kinds · L723-1124 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-731 kinds · L734-1145 deployed"""
 import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -447,18 +447,26 @@ def _ci_is_deployed(a, v):
     br = _g(d, 'branch')
     if not c.on_ref(c.sha, br):
         return c.not_live_row(d, f'not on {br} yet')
-    hit, ma = None, _g(c.mr, 'merged_at')
-    for pl in _list(c.hv('ci.runs', {'ref': br, 'per_page': 10})):
+    hit, ma, lost = None, _g(c.mr, 'merged_at'), False
+    ra = {'ref': br, 'per_page': 10}
+    runs = c.hv('ci.runs', ra)
+    if c.hv_key('ci.runs', ra) in c.lost:   # refused for good: not deployed, as before, so supervise goes on asking
+        return c.row(d, 'UNKNOWN', f'the CI runs of {br} could not be read: try again')
+    for pl in _list(runs):
         if ma and _dt(_g(pl, 'created_at')) < _dt(ma):   # a run older than the merge cannot hold it
             continue
         if _g(pl, 'sha') != c.sha and not c.on_ref(c.sha, _g(pl, 'sha'), br):
             continue
-        job = next((j for j in _list(c.hv('ci.jobs', {'id': _g(pl, 'id')})) if fnmatch.fnmatch(_s(_g(j, 'name')).lower(), _s(_g(d, 'job')).lower())), None)
+        ja = {'id': _g(pl, 'id')}
+        job = next((j for j in _list(c.hv('ci.jobs', ja)) if fnmatch.fnmatch(_s(_g(j, 'name')).lower(), _s(_g(d, 'job')).lower())), None)
         if host.ci_state(_s(_g(job, 'status'))) == 'success':
             hit = job
             break
+        lost = lost or c.hv_key('ci.jobs', ja) in c.lost
     if hit:
         return c.row(d, 'DEPLOYED', f"{_s(_g(d, 'job'))} finished {_s(_g(hit, 'finished_at'))}")
+    if lost:
+        return c.row(d, 'UNKNOWN', f'the CI jobs of {br} could not be read: try again')
     return c.not_live_row(d, f"on {br}, but no successful {_s(_g(d, 'job'))} includes it yet")
 
 
@@ -483,7 +491,10 @@ def _ci_last(a, v):
 
 
 def _ci_running(a, v):
-    for pl in _list(host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 5})):
+    runs = host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 5})
+    if runs is None:
+        return None   # not read: unknown
+    for pl in _list(runs):
         w = host.ci_word(_s(_g(pl, 'status')))
         if w == 'success':
             return False
@@ -517,8 +528,8 @@ adapters.register('deploy-kind', 'branch-mr', {   # adapter:deploy-kind/branch-m
     'isDeployed': _bm_is_deployed, 'lastDeploy': _bm_last,
     'plan': lambda a, v: f"deploy MR into {_s(_g(a['d'], 'branch'))} (bossy.py deploy merge {' '.join(_merge_args(a))} -Mr)",
     'deploy': lambda a, v: {'id': _merge(a)},
-    'isRunning': lambda a, v: any(m and _g(m, 'target_branch') == _g(a['d'], 'branch') for m in _list(host.invoke(   # in flight = an open deploy MR
-        'mr.list', {'repo': a.get('repo'), 'state': 'opened', 'target_branch': _g(a['d'], 'branch'), 'per_page': 20})))})
+    'isRunning': lambda a, v: (lambda ms: None if ms is None else any(m and _g(m, 'target_branch') == _g(a['d'], 'branch') for m in _list(ms)))(host.invoke(   # in flight = an open deploy MR
+        'mr.list', {'repo': a.get('repo'), 'state': 'opened', 'target_branch': _g(a['d'], 'branch'), 'per_page': 20}))})
 
 
 def _ssh_deploy(a, v):
@@ -730,7 +741,7 @@ class Probe:
     """Stateful probe cache holding memoized host/SSH checks, cross-beat rcache (KIT_API_BEAT), and current MR context."""
 
     def __init__(self):
-        self.memo, self.new, self.beat = {}, {}, bool(os.environ.get('KIT_API_BEAT'))
+        self.memo, self.new, self.lost, self.beat = {}, {}, set(), bool(os.environ.get('KIT_API_BEAT'))
         self.rcf = osp.join(kit_path('cache', create=True), 'deployed-rows.json')
         self.rcache = cached_rows(self.rcf) if self.beat else {}
         self.r = self.mr = None
@@ -744,14 +755,24 @@ class Probe:
         return {'mr': self.ref, 'target': _g(d, 'target'), 'state': s, 'detail': x, 'branch': _s(mr.get('target_branch')), 'mrState': _s(mr.get('state')),
                 'mergedAt': _iso(mr.get('merged_at')) if mr.get('merged_at') else '', 'source': _s(mr.get('source_branch'))}
 
-    def hv(self, verb, a=None):
-        """One host verb on this MR's repo, memoised by verb + args (a beat shares branch-level answers)."""
+    def hv_key(self, verb, a=None):
         a = {'repo': self.p, **(a or {})}
-        k = f"{verb}|{'&'.join(f'{x}={_s(a[x])}' for x in sorted(a, key=str.lower))}"
+        return f"{verb}|{'&'.join(f'{x}={_s(a[x])}' for x in sorted(a, key=str.lower))}"
+
+    def hv(self, verb, a=None):
+        """One host verb on this MR's repo, memoised by verb + args (a beat shares branch-level answers); lost: the keys the network lost (None else: refused, or no such list)."""
+        k = self.hv_key(verb, a)
+        a = {'repo': self.p, **(a or {})}
         if k not in self.memo:
-            call = lambda: host.invoke(verb, dict(a))   # noqa: E731
+            def call():
+                n = host._downs()
+                v = host.invoke(verb, dict(a))
+                return {'_lost': True} if v is None and host._downs() != n else v   # shared as such
             shared = self.beat and verb in ('ci.runs', 'ci.jobs', 'repo.commit', 'repo.compare', 'repo.base', 'mr.list')
-            self.memo[k] = beat_shared(k, call) if shared else call()
+            v = beat_shared(k, call) if shared else call()
+            gone = isinstance(v, dict) and v.get('_lost') is True
+            (self.lost.add if gone else self.lost.discard)(k)
+            self.memo[k] = None if gone else v
         return self.memo[k]
 
     def ref_sha(self, ref):

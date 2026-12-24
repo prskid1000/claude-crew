@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-395 helpers · L398-695 merge · L698-825 mr · L828-928 pick · L931-977 resume"""
+Sections: L19-395 helpers · L398-697 merge · L700-827 mr · L830-930 pick · L933-979 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -540,7 +540,9 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         ha = direct_ha or _host_ha(repo, rc)
         # a re-run after a cut wait (2026-11-23 !651): the open deploy MR of this env resumes, no second branch or MR
         try:
-            listed = list(khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': to, 'per_page': 50}, no_memo=True) or [])
+            listed = khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': to, 'per_page': 50}, no_memo=True)
+            if listed is None:
+                raise RuntimeError(khost.LAST_ERROR or 'no answer')
         except Exception as e:   # noqa: BLE001 (any host failure: nothing done)
             print(f'deploy merge: open deploy MRs unreadable ({e}): nothing done, run it again')
             return 1

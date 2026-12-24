@@ -92,8 +92,8 @@ def _compare(a, v):
     c = bb(f"repositories/{a.get('repo')}/diffstat/{enc(a.get('to'))}..{enc(a.get('from'))}?pagelen=100")
     if not c:
         return None
-    return {'diffs': [host.diff_file(_s(_g(x, 'new', 'path')) + ('' if x.get('new') else _s(_g(x, 'old', 'path'))),
-                                     _s(_g(x, 'old', 'path')) + ('' if x.get('old') else _s(_g(x, 'new', 'path')))) for x in host.mr_rows(c, 'values')]}
+    return host.compared([host.diff_file(_s(_g(x, 'new', 'path')) + ('' if x.get('new') else _s(_g(x, 'old', 'path'))),
+                                     _s(_g(x, 'old', 'path')) + ('' if x.get('old') else _s(_g(x, 'new', 'path')))) for x in host.mr_rows(c, 'values')], more=bool(c.get('next')))
 
 
 def _protect(a, v):

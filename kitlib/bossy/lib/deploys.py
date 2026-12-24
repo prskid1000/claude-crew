@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-281 helpers · L284-338 deploy · L341-499 run · L502-516 health · L519-621 restart · L624-646 moved"""
+Sections: L20-283 helpers · L286-340 deploy · L343-501 run · L504-518 health · L521-623 restart · L626-648 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -121,10 +121,12 @@ def mr_changes(c):
     if c not in _MR_CH:
         rn, _, iid = c.partition('!')
         try:
-            ch = host.invoke('mr.changes', {'repo': host.host_project(rn.split('/')[-1], raw=True), 'n': iid}) or {}
+            ch = host.invoke('mr.changes', {'repo': host.host_project(rn.split('/')[-1], raw=True), 'n': iid})
         except Exception:
+            ch = None
+        if not isinstance(ch, dict):
             return {}
-        _MR_CH[c] = ch if isinstance(ch, dict) else {}
+        _MR_CH[c] = ch
     return _MR_CH[c]
 
 

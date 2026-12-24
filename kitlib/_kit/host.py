@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-495 helpers · L498-741 verbs · L744-842 refs · L845-1095 repos
+Sections: L32-71 basics · L74-211 kinds · L214-500 helpers · L503-746 verbs · L749-847 refs · L850-1100 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -355,6 +355,11 @@ def mr_rows(o, key='', whole=False, some=False):
 def changed(rows, cap=100):
     """An mr.changes answer; overflow: as many files as one page holds, the rest is not read."""
     return {'changes': rows, **({'overflow': True} if len(rows) >= cap else {})}
+
+
+def compared(rows, cap=0, more=False):
+    """A repo.compare answer; overflow: the host's cap (cap) or a next page (more) cut it, so it proves no file unchanged."""
+    return {'diffs': rows, **({'overflow': True} if more or cap and len(rows) >= cap else {})}
 
 
 def files(fs):
