@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-940 load · L942-1137 lint ·
-  L1139-1618 lint areas · L1620-1648 report · L1650-1943 lint command · L1945-2075 audit · L2077-2111 registry ·
-  L2113-2168 runOn · L2170-2256 tools · L2258-2672 registries · L2674-2975 arch lint · L2977-2982 words · L2986-3067 budget ·
-  L3070-3203 plugins · L3205-3443 state lint · L3445-3521 main"""
+  L1139-1618 lint areas · L1620-1648 report · L1650-1945 lint command · L1947-2077 audit · L2079-2113 registry ·
+  L2115-2170 runOn · L2172-2258 tools · L2260-2674 registries · L2676-2977 arch lint · L2979-2984 words · L2988-3069 budget ·
+  L3072-3205 plugins · L3207-3445 state lint · L3447-3523 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1833,10 +1833,12 @@ ROOT_OK = re.compile(r'^(\.runtime|\.state|org|rules|scheduled_tasks\.(json|lock
 
 def root_stray_warns(kit):
     """WARN ROOT-STRAY: an untracked or ignored entry at the live clone's root outside ROOT_OK (generated output belongs under .runtime/)."""
-    code, out, _ = git(main_clone(kit), 'status', '--porcelain', '--ignored', '--', '.')
-    rows = [ln[3:].strip('"') for ln in ([] if code else out.splitlines()) if ln[:2] in ('??', '!!')]
+    top = main_clone(kit)
+    code, out, _ = git(top, '-c', 'core.quotepath=off', 'ls-files')   # never git status --ignored: it reads all of .runtime and follows folder links there
+    own = {'.git'} | {x.strip('"').split('/')[0] for x in out.splitlines()}
+    rows = [] if code else [e.name + '/' * e.is_dir() for e in os.scandir(top) if e.name not in own and not (e.is_dir() and not os.listdir(e.path))]
     return [('ROOT-STRAY', p, 'not a kit layer file: generated output goes under .runtime/ (crafty.py dir); a layer file: add it to kitbag.py ROOT_OK')
-            for p in rows if '/' not in p.rstrip('/') and not ROOT_OK.match(p)]
+            for p in sorted(rows) if not ROOT_OK.match(p)]
 
 
 def desc_near_warns(kit):

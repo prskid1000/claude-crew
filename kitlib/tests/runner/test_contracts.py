@@ -2,7 +2,7 @@
 adapter on those recordings (fake gh) answers the git-host / ci contracts; fake_host, fake_tracker and fake_exe refuse an answer that
 breaks one; the `real` tests run the same checks on the live gh, the live github adapter and the local tracker.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area contracts. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os, shutil, subprocess
+import datetime, json, os, re, shutil, subprocess
 
 import pytest
 
@@ -70,8 +70,10 @@ def _gh_ready():
     slug = contracts.origin_slug()
     if not slug or not shutil.which('gh'):
         pytest.skip('never here: the kit origin is not on github.com or gh is missing')
-    if subprocess.run([shutil.which('gh'), 'auth', 'status'], capture_output=True).returncode:
-        pytest.skip('gh is not logged in (never logged in by a test)')
+    if subprocess.run([shutil.which('gh'), 'auth', 'status'], capture_output=True).returncode:   # a network that is down reads "token is invalid" there
+        r = subprocess.run([shutil.which('gh'), 'api', 'rate_limit'], capture_output=True, text=True, encoding='utf-8', errors='replace')
+        pytest.skip('gh is not logged in (never logged in by a test)' if re.search(r'HTTP 401|gh auth login', r.stdout + r.stderr) else
+                    f'github is not reachable: {(r.stderr.strip().splitlines() or ["it answers again now"])[0]}')
     return slug
 
 

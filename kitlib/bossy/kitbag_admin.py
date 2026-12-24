@@ -9,13 +9,14 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L20-56 helpers · L58-165 setup · L167-447 config · L449-669 recover · L672-726 release · L728-820 scan ·
-  L822-855 characters · L857-988 tools · L990-1107 org layer
+Sections: L21-57 helpers · L59-166 setup · L168-448 config · L450-664 recover · L667-721 release · L723-815 scan ·
+  L817-850 characters · L852-983 tools · L985-1102 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 from _kit.config import BIRDS, claude_project_dir, mcp_servers
+from _kit.os_ import tree_size
 
 # ---- helpers: example config, child python, the live kit
 OWN = KIT_DIR
@@ -658,13 +659,7 @@ def cmd_recover(kit, fix):
     elif fix:
         out('FIX', 'RECOVER-CLEANUP', 'bossy.py cleanup', 'ran (bossy.py audit -Since 1h shows what it freed)')
     rt = kit_path('runtime', kit=kit)
-    size = 0
-    for d, _, fs in os.walk(rt):   # walk-ok: audit recover sizes the whole runtime once, on request
-        for f in fs:
-            try:
-                size += osp.getsize(osp.join(d, f))
-            except OSError:
-                pass
+    size = tree_size(rt)
     if size > kit_param('audit.runtimeMaxGB') * 1024 ** 3:
         out('WARN', 'RECOVER-RUNTIME', rt, f'runtime holds {size / 1024 ** 3:.1f} GB', 'find the folder that grows; add a prune rule to bossy.py cleanup')
 

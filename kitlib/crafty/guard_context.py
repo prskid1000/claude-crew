@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-358 read · L361-416 sql · L419-574 search · L577-744 index
+Sections: L13-358 read · L361-416 sql · L419-574 search · L577-745 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -691,7 +691,8 @@ def _runtime_index(rt, fresh=False):
         if not osp.isfile(f) or osp.getsize(f) != size:   # written since the read: the changes are against what is there now
             old, size, room = _read_index(f)
         idx = {}
-        for root, dirs, files in os.walk(rt):
+        from _kit import os_
+        for root, _, files in os_.walk(rt):
             d = idx.setdefault(_fold('/'.join(osp.relpath(root, rt).replace('\\', '/').split('/')[:3])), {})
             for n in files:
                 d[n.lower()] = d.get(n.lower(), 0) + 1

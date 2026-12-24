@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-90 files · L93-174 watch · L177-331 processes · L334-399 spend · L402-549 links · L552-613 tools · L616-656 env ·
-  L659-724 flagged
+Sections: L20-108 files · L111-192 watch · L195-349 processes · L352-417 spend · L420-567 links · L570-631 tools · L634-674 env ·
+  L677-742 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -88,6 +88,24 @@ def tree_size(p):
         except OSError:
             pass
     return n
+
+
+def walk(top):
+    """os.walk top-down (prune the folder list to skip some) that never enters or lists a folder link: a junction to a parent has no end."""
+    todo = [top]
+    while todo:
+        d, dirs, files = todo.pop(), [], []
+        try:
+            with os.scandir(d) as es:
+                for e in es:
+                    if not e.is_dir():
+                        files.append(e.name)
+                    elif not _is_link(e.path):
+                        dirs.append(e.name)
+        except OSError:
+            continue
+        yield d, dirs, files
+        todo += [osp.join(d, x) for x in reversed(dirs)]
 
 
 # ---- watch: local waits wake on a folder change or a process exit (owner 2026-12-09, note kit-waits-state-writes-event-2)

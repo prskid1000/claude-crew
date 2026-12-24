@@ -74,7 +74,7 @@ def _ctx(dry_run):
         cut = ctx.now.timestamp() - hours * 3600
         t = osp.getmtime(path)
         if osp.isdir(path) and t < cut:
-            for root, _, files in os.walk(path):
+            for root, _, files in os_.walk(path):
                 for f in files:
                     try:
                         t = max(t, osp.getmtime(osp.join(root, f)))

@@ -1,6 +1,7 @@
 """_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases); _kit.test_slots (the train first, grant order, a dead runner freed, prune).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area gate-os-leases. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
+import itertools
 import json
 import os
 import os.path as osp
@@ -131,7 +132,11 @@ def test_os_files_links_memo_procs(kit_env, tmp_path):
     assert osp.isfile(osp.join(ln, 'f')) and os_.dir_links(str(tmp_path / 'tree')) == [ln]
     (tmp_path / 'tree' / 'sub').mkdir()
     (tmp_path / 'tree' / 'sub' / 'g').write_bytes(b'x' * 7)
+    up = str(tmp_path / 'tree' / 'sub' / 'up')
+    os_.dir_link(up, str(tmp_path / 'tree'))   # a link to its own parent: the walk ends
     assert os_.tree_size(str(tmp_path / 'tree')) == 7   # a linked folder's files are not its own
+    assert list(itertools.islice(os_.walk(str(tmp_path / 'tree')), 9)) == [(str(tmp_path / 'tree'), ['sub'], []), (str(tmp_path / 'tree' / 'sub'), [], ['g'])]
+    os_.remove_dir_link(up)
     os_.remove_dir_link(ln)
     assert not osp.lexists(ln) and (tmp_path / 'tgt' / 'f').exists()   # the target's content stays
     cache, calls = {}, []
