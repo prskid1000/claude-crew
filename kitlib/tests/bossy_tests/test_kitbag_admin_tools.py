@@ -490,6 +490,11 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert [fc(f'python -c "import glob,json; [json.loads(l)[\'at\'] for f in glob.glob(\'{g}\') for l in open(f)]"', "KeyError: 'at'")[0] for g in ('~/.claude/projects/**/*.jsonl', 'a/*.jsonl')] == ['data-live', 'data-shape']   # session transcripts: rows of many kinds
     assert [fc(c, "KeyError: 'at'")[0] for c in ('python k/bossy/kitbag.py shape ~/.claude/projects/x/a.jsonl', 'ls ~/.claude/projects; python k/crafty/crafty.py check', 'grep -c x ~/.claude/projects/**/*.jsonl; python k/crafty/crafty.py check',
                                                'python -c "import json;json.load(open(\'~/.claude/projects/s/a.json\'))[\'at\']"')] == ['data-shape'] * 4   # a kit crash or one literal file stays open
+    row = "import json{} f = r'{}' for l in open(f): print(json.loads(l)['at'])"
+    t1, here = 'C:\\Users\\u\\.claude\\projects\\p\\s1.jsonl', "python -X utf8 - <<'E' {} E".format
+    assert [fc(c, "KeyError: 'at'")[0] for c in (here(row.format('', t1)), here(row.format('', '~/.claude/projects/**/*.jsonl')), f'python -c "{row.format("", t1)}"', 'python -X utf8 r/work/agents/a/own.py ' + t1)] == ['data-live'] * 4   # each form agents use
+    assert [fc(c, "KeyError: 'at'")[0] for c in (here(row.format('', 'a/s1.jsonl')), here('print(1)') + f'; ls {t1}', here(row.format('', t1)) + '; python k/crafty/crafty.py check',
+                                               'cd k/kitlib; ' + here(row.format('; from _kit import log;', t1)))] == ['data-shape'] * 4   # another file, a path outside the code, a kit program, kit modules
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
     log = tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read
