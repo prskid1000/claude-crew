@@ -1040,7 +1040,7 @@ _MOVED = {
                                'missing_roles', 'open_subtasks', 'parent_hold', 'parent_status_target', 'promoted_live_check', 'role_names', 'scope_roles',
                                'scope_status', 'scope_watch', 'scopes_check', 'send_queued_status',
                                'show_scope_roles', 'status_edge', 'status_word', 'status_write', 'status_writer',
-                               'sync_tracker_parent', 'to_scope_roles', 'tracker_key',
+                               'sync_tracker_parent', 'task_merged_mrs', 'to_scope_roles', 'tracker_key',
                                'tracker_status_key', 'unmapped_status'),
     'crafty.lib.task_files': ('FILE_LINK', 'assert_code', 'code_ok', 'format_task_order', 'held_line', 'legacy_fill',
                               'resolve_legacy_gap',

@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-489 status roles"""
+Sections: L16-516 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -307,8 +307,28 @@ def _closed_mr(ref):
         return False
 
 
+def task_merged_mrs(id, record=None):
+    """The merged MRs (trackerRepos) whose title or branch carries the task's tag; with its track record only those it lacks (tracked,
+    routed, taken off and ignored ones are known). None when a repo's search gave no answer: never "none there"."""
+    from _kit import host
+    c, out = conf(), []
+    tag = f'{c.tracker_tag}{id}'
+    rx = re.compile(rf'(?i)(?<![a-z0-9]){re.escape(tag)}(?![a-z0-9])')
+    for r in c.tracker_repos or []:
+        rows = host.invoke('mr.list', {'repo': host.host_project(r, raw=True), 'search': tag, 'state': 'merged', 'per_page': 100})
+        if rows is None:
+            return None
+        out += [f"{r}!{m['iid']}" for m in rows if _d(m).get('iid') and rx.search(f"{m.get('title')} {m.get('source_branch')}")]
+    if record is not None and out:
+        off = [_d(x).get('mr') for x in record.get('removed') or []] + list(_d(_d(read_state(kit_path('mr-ignore'))).get('mrs')))
+        known = host.mr_keys([m for m in [*(record.get('mrs') or []), *(record.get('routedMrs') or []), *off] if m])
+        out = [m for m in out if host.mr_keys([m])[0] not in known]
+    return list(dict.fromkeys(out))
+
+
 def in_test_write(id, raw, status, proof, scope, say=True):
-    """an inTest alias is refused without a deploy proof ('deploy-intest' or a deploy-log record listing its MRs)."""
+    """an inTest alias is refused without a deploy proof ('deploy-intest' or a deploy-log record listing its MRs, the merged ones its
+    record lacks too)."""
     import datetime as dt
     from _kit.host import mr_keys
     from _kit.jsonio import read_tracking
@@ -325,14 +345,21 @@ def in_test_write(id, raw, status, proof, scope, say=True):
         if not recs:
             raise RuntimeError(f'tracker: {id} not set: inTest only after a deploy: use promoted for merged work (deploy intest, or -Deployed <deploy record: its target or time>)')
         tf = _d(read_state(task_file(id)))
-        mrs = tf['track'].get('mrs') if isinstance(tf.get('track'), dict) else _d(_d(_d(read_tracking()).get('tasks')).get(id)).get('mrs')
-        mine = list(dict.fromkeys(mr_keys(mrs or [])))
+        rec = tf['track'] if isinstance(tf.get('track'), dict) else _d(_d(_d(read_tracking()).get('tasks')).get(id))
+        mine = list(dict.fromkeys(mr_keys(rec.get('mrs') or [])))
         listed = mr_keys([m for r in recs for m in (r.get('mrs') or [])])
         miss = [m for m in mine if m not in listed]
         shut = [m for m in miss if _closed_mr(m)]
         miss = miss if len(shut) == len(mine) else [m for m in miss if m not in shut]   # all closed: nothing shipped
         if miss:
             raise RuntimeError(f"tracker: {id} not set: no deploy record of '{p}' lists its MR(s) {', '.join(miss)}: deploy record -Env <target> -Mrs ... first")
+        new = task_merged_mrs(id, rec)
+        if new is None:
+            raise RuntimeError(f'tracker: {id} not set: its merged MRs were not read (the host gave no answer): try again')
+        new = [m for m in new if mr_keys([m])[0] not in listed]
+        if new:
+            raise RuntimeError(f"tracker: {id} not set: {', '.join(new)} merged with its tag, not in its record, and no deploy record of '{p}' lists it: "
+                               f"bossy.py track add -Task {id} -Mrs {','.join(new)}, then deploy record -Env <target> -Mrs ... first")
     return 'inTest'
 
 

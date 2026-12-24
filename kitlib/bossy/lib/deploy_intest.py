@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-480 intest"""
+Sections: L16-506 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -31,6 +31,7 @@ def track_blocker(task_id, trk=None, status='', opn=()):
 
 
 KEPT_SCOPE, KEPT_SUBS, KEPT_HOLD, HELD = 'kept (its scope has no inTest status)', 'kept (follows its subtasks)', 'kept (promotion held)', 'held (onHold)'
+UNREAD = 'its merged MRs were not read (the host gave no answer): the next run asks again'
 
 
 def keep_why(info):
@@ -249,14 +250,14 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         name = info.get('name') or cand[id_]['name'] or ''
         short = name[:70]
         mrs = fix or [m for m in cand[id_]['mrs'] if m]
-        conf = config.conf()
-        if not mrs and conf.tracker_repos:
-            tag = f'{conf.tracker_tag}{id_}'
-            for r in _ls(conf.tracker_repos):
-                for m in _ls(host.invoke('mr.list', {'repo': host.host_project(r, raw=True), 'search': tag, 'state': 'merged', 'per_page': 20})):
-                    if m.get('iid') and re.search(re.escape(tag), f"{m.get('title')} {m.get('source_branch')}", re.I):
-                        mrs.append(f"{r}!{m['iid']}")
-            mrs = _uniq(mrs)
+        searched = not mrs
+        if searched:
+            from crafty.lib.task_items import task_merged_mrs
+            mrs = task_merged_mrs(id_)
+            if mrs is None:
+                add('not deployed yet', id_)
+                out(f'WAIT  {id_}  {UNREAD} | {short}')
+                continue
         if not mrs and not opn and held:
             add(HELD, id_)
             out(f"HELD  {id_}  status '{st}': no MRs and no open subtask to prove it live | {short}")
@@ -265,57 +266,78 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             add('no MRs found', id_)
             out(f'SKIP  {id_}  no MRs found | {short}')
             continue
-        ready.append({'id': id_, 'short': short, 'mrs': mrs, 'fix': bool(fix), 'subs': len(opn), 'info': info})
+        ready.append({'id': id_, 'short': short, 'mrs': mrs, 'fix': bool(fix), 'subs': len(opn), 'info': info, 'searched': searched})
     # ONE deployed probe for every task's MRs; rounds re-probe what its -TimeoutSec left
     rows_of, why_of, rnd = {}, {}, 0
     probe_end = time.time() + intest_probe_sec(budget_sec, timeout_sec, t0)
-    todo = _uniq([_c(m) for rd in ready for m in rd['mrs']])
-    while todo:
-        prog(f'probe round {rnd + 1}: {len(todo)} MR(s)')
-        rnd += 1
-        cap = int(max(5.0, min(timeout_sec * 1.5 + 5.0, probe_end - time.time())))
-        ch = Child('pokey', ['deployed', '-Mrs', ','.join(todo), '-Lines', '-Exclude', no_test_rx(intest=True), '-TimeoutSec', timeout_sec])
-        t1 = time.time()
-        fin = ch.wait(cap)
-        params.add_elapsed('deploy.deployedTimeoutSec', time.time() - t1, failed=not fin)
-        got, skip, last_mr = {}, {}, None
-        for x in _rows(ch.out):
-            if not x.get('mr'):
-                continue
-            k = _c(x['mr'])
-            if x.get('state') == 'UNKNOWN' and str(x.get('detail') or '').startswith('not checked:'):
-                skip[k] = 1
-                continue
-            got.setdefault(k, []).append(x)
-            last_mr = k
-        if not fin and last_mr:
-            got.pop(last_mr, None)
-        rows_of.update(got)
-        if fin:
-            for k in todo:
-                if k not in got and k not in skip:
-                    rows_of[k] = []
-        done = len([k for k in todo if k in rows_of])
-        todo = [k for k in todo if k not in rows_of]
-        if todo and not done:
-            err = next((l for l in ''.join(ch.err).splitlines() if l.strip()), '')
-            for k in todo:
-                why_of[k] = (f'{k} deployed check timed out after {cap} s (deploy.deployedTimeoutSec, round {rnd})' if not fin
-                             else f"{k} not checked: round {rnd} checked none of {len(todo)} MR(s){f' ({err})' if err else ''}")
-            break
-        if todo and time.time() > probe_end:
-            for k in todo:
-                why_of[k] = f'{k} not checked: the probe used its {int(probe_end - t0)} s budget in {rnd} round(s); run deploy intest again'
-            break
+
+    def probe(todo):
+        """pokey deployed on these MRs, in rounds: fills rows_of, or why_of for one it could not check."""
+        nonlocal rnd
+        while todo:
+            prog(f'probe round {rnd + 1}: {len(todo)} MR(s)')
+            rnd += 1
+            cap = int(max(5.0, min(timeout_sec * 1.5 + 5.0, probe_end - time.time())))
+            ch = Child('pokey', ['deployed', '-Mrs', ','.join(todo), '-Lines', '-Exclude', no_test_rx(intest=True), '-TimeoutSec', timeout_sec])
+            t1 = time.time()
+            fin = ch.wait(cap)
+            params.add_elapsed('deploy.deployedTimeoutSec', time.time() - t1, failed=not fin)
+            got, skip, last_mr = {}, {}, None
+            for x in _rows(ch.out):
+                if not x.get('mr'):
+                    continue
+                k = _c(x['mr'])
+                if x.get('state') == 'UNKNOWN' and str(x.get('detail') or '').startswith('not checked:'):
+                    skip[k] = 1
+                    continue
+                got.setdefault(k, []).append(x)
+                last_mr = k
+            if not fin and last_mr:
+                got.pop(last_mr, None)
+            rows_of.update(got)
+            if fin:
+                for k in todo:
+                    if k not in got and k not in skip:
+                        rows_of[k] = []
+            done = len([k for k in todo if k in rows_of])
+            todo = [k for k in todo if k not in rows_of]
+            if todo and not done:
+                err = next((l for l in ''.join(ch.err).splitlines() if l.strip()), '')
+                for k in todo:
+                    why_of[k] = (f'{k} deployed check timed out after {cap} s (deploy.deployedTimeoutSec, round {rnd})' if not fin
+                                 else f"{k} not checked: round {rnd} checked none of {len(todo)} MR(s){f' ({err})' if err else ''}")
+                break
+            if todo and time.time() > probe_end:
+                for k in todo:
+                    why_of[k] = f'{k} not checked: the probe used its {int(probe_end - t0)} s budget in {rnd} round(s); run deploy intest again'
+                break
+
+    def to_check(rd):
+        """A task's MRs; once each is live, also the merged ones with its tag that its record lacks (12-24: a later fix MR was
+        never recorded, its task moved without it). The search runs only for a task that would move."""
+        yield from rd['mrs']
+        if rd['searched'] or not config.conf().tracker_repos or keep_why(rd['info']):
+            return
+        if time.time() > probe_end:
+            rd['blind'] = f'its merged MRs were not searched: the run used its {int(probe_end - t0)} s budget; run deploy intest again'
+            return
+        from crafty.lib.task_items import task_merged_mrs
+        rd['new'] = task_merged_mrs(rd['id'], track.get(rd['id']) or {})
+        if rd['new'] is None:
+            rd['new'], rd['blind'] = [], UNREAD
+        probe([_c(m) for m in rd['new'] if _c(m) not in rows_of])
+        yield from rd['new']
+
+    probe(_uniq([_c(m) for rd in ready for m in rd['mrs']]))
     if rnd > 1:
         out(f"PROBE {len(rows_of)} MR(s) checked in {rnd} round(s){f', {len(why_of)} left: ' + ', '.join(why_of) if why_of else ''}")
     ig_mr = [_c(k) for k in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]
     lanes_rx, hot_t = no_test_rx(True), intest_targets()
     from pokey.lib import deployed
     for rd in ready:
-        id_, short, mrs = rd['id'], rd['short'], rd['mrs']
+        id_, short = rd['id'], rd['short']
         live, why, unprobed = [], None, False
-        for mr in mrs:
+        for mr in to_check(rd):
             mk = _c(mr)
             if mk not in rows_of:
                 why = why_of.get(mk) or f'{mr} not checked'
@@ -367,6 +389,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             r0 = next((r for r in rows if r.get('state') not in ('DEPLOYED', 'N/A') and (not need or any(re.search(n, str(r.get('target') or '')) for n in need))), None)
             why = f"{mr} not live on: {', '.join(missing) if missing else 'a test env'}" + (f" ({r0.get('state')}: {r0.get('detail')})" if r0 else '')
             break
+        if why and mr in rd.get('new', ()):
+            why += f'; merged with its tag, not in its record (bossy.py track add -Task {id_} -Mrs {mr})'
+        elif not why and rd.get('blind'):
+            why, unprobed = rd['blind'], 'budget' in rd['blind']
         if not why and not live and rd['subs']:   # a held parent with no MRs: its open subtasks, all in test, prove it
             live = [f"{rd['subs']} open subtask(s) in test"]
         if not why and not live:

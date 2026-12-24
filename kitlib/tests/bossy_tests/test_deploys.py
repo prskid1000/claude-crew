@@ -27,6 +27,44 @@ def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
     assert [x['mr'] for x in got] == ['svc!22'] and '--name-only' in seen[-1]
 
 
+@pytest.mark.parametrize('host_rows, later, said', [
+    ([('w!21', 'fix: later (CU-U1)')], 'NOT-DEPLOYED', 'WAIT  U1  w!21 not live on: any test env'),
+    ([('w!21', 'fix: later (CU-U1)')], 'DEPLOYED', 'MARKED  U1'),
+    ([('w!21', 'fix: another task (CU-U12)')], 'NOT-DEPLOYED', 'MARKED  U1'),
+    ([('w!20', 'fix: recorded (CU-U1)'), ('w!22', 'fix: taken off (CU-U1)')], 'NOT-DEPLOYED', 'MARKED  U1'),
+    (None, 'DEPLOYED', 'WAIT  U1  its merged MRs were not read'),
+    (None, '', 'WAIT  U1  its merged MRs were not read')], ids=['not-live', 'live', 'other-tag', 'known', 'host-down', 'host-down-none-recorded'])
+def test_intest_checks_merged_mrs_the_record_lacks(failed_task, monkeypatch, capsys, host_rows, later, said):
+    """A task that would move: a merged MR with its tag that its record lacks must be live too; no search for a task that waits anyway."""
+    from _kit import jsonio
+    from bossy.lib import deploy_intest
+    _, _, sets = failed_task
+    jsonio.update_tracking(lambda t: t['tasks'].update({'U1': {'task': 'U1', 'mrs': ['w!20'] if later else [], 'done': True, 'removed': [{'mr': 'w!22'}]},
+                                                        'U2': {'task': 'U2', 'mrs': ['w!30'], 'done': True}}))
+    asked, state = [], {'w!20': 'DEPLOYED', 'w!30': 'NOT-DEPLOYED'}
+
+    class _Child:
+        def __init__(self, skill, args):
+            self.out, self.err = [json.dumps({'mr': m, 'state': state.get(m, later), 'target': 'stage'}) for m in args[2].split(',')], []
+
+        def wait(self, cap):
+            return True
+
+    def invoke(verb, a=None, no_memo=False):
+        if verb != 'mr.list':
+            return {}
+        asked.append(a['search'])
+        return None if host_rows is None else [{'iid': r.split('!')[1], 'title': t, 'source_branch': 'x', 'state': 'merged'} for r, t in host_rows]
+    monkeypatch.setattr(deploy_intest, 'Child', _Child)
+    monkeypatch.setattr(deploy_intest.host, 'invoke', invoke)
+    monkeypatch.setattr(deploy_intest.config.conf(), 'tracker_repos', ['w'])
+    monkeypatch.setattr(deploy_intest.config.conf(), 'tracker_tag', 'CU-')
+    deploy_intest.mark_in_test(apply=True, task=['U1', 'U2'])
+    o = capsys.readouterr().out
+    assert said in o and (('U1', 'inTest', '') in sets) == said.startswith('MARKED'), o
+    assert 'WAIT  U2' in o and asked == ['CU-U1']
+
+
 def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):
     """deploy intest: a failed task whose fix MRs are live moves to inTest; every skipped task is printed with its reason."""
     from _kit import jsonio, paths, tracker

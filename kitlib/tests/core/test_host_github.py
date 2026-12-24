@@ -309,6 +309,25 @@ def test_set_tracker_status_internal_proof(kit_conf, monkeypatch):
             assert task_status.in_test_write(tid, 'inTest', 'inTest', 'stage', '') == 'inTest'
 
 
+@pytest.mark.parametrize('rows, why', [([{'iid': 9, 'title': 'later (CU-T1)'}], r'web!9 merged with its tag, not in its record'),
+                                       ([{'iid': 6, 'title': 'recorded (CU-T1)'}, {'iid': 7, 'title': 'deployed (CU-T1)'}], ''),
+                                       (None, 'its merged MRs were not read')], ids=['not-deployed', 'deployed', 'host-down'])
+def test_deployed_word_covers_merged_mrs_the_record_lacks(kit_env, monkeypatch, rows, why):
+    """tracker status <id> inTest -Deployed: a merged MR with the task's tag that its record lacks needs a deploy record too."""
+    from _kit import config, host, jsonio, log
+    from crafty.lib import task_status
+    monkeypatch.setattr(config.conf(), 'tracker_repos', ['web'])
+    monkeypatch.setattr(config.conf(), 'tracker_tag', 'CU-')
+    monkeypatch.setattr(host, 'invoke', lambda verb, a=None, **k: rows if verb == 'mr.list' else {})
+    log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': ['web!6', 'web!7']})
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'task': 'T1', 'mrs': ['web!6'], 'done': True}}))
+    if why:
+        with pytest.raises(RuntimeError, match=why):
+            task_status.in_test_write('T1', 'inTest', 'inTest', 'stage', '')
+    else:
+        assert task_status.in_test_write('T1', 'inTest', 'inTest', 'stage', '') == 'inTest'
+
+
 @pytest.mark.real
 def test_intest_allowed_after_recorded_deploy(tr, kit):
     add_deploy_record(kit, 'stage')
