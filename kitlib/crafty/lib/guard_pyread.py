@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1287 json walk"""
+Sections: L12-1291 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -1114,6 +1114,9 @@ def loop_work():
     """What the unrolled loops of one call may cost: [file walks left, end time]; past either the rest runs unchecked."""
     return [60, time.monotonic() + 5]   # a hook has 30 s
 
+_PY_FIRST_OPEN = re.compile(r"""(?:\s*(?:(?:import|from)\s[^;\n#]*|\w+\s*=\s*(?:(?:collections\.)?(?:Counter|OrderedDict|list|dict|set)\(\)|\[\]|\{\}|\d+))[ \t]*[;\n])*"""
+                            r"""\s*(?:for\s+\w+\s+in\s+|with\s+|\w+\s*=\s*)?open\([^\n]*""")   # up to the end of the first open's line
+
 
 def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
     """Flag missing literal file/module reads (with near-match suggestions) or unverified direct key indexing on json.load results.
@@ -1129,10 +1132,11 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bwalk\(|listdir\(', _PY_PRINT_GLOB.sub('', code), re.I):
         return None   # the code checks or lists itself
     caught = re.search(r'\bexcept\b', code)
-    if caught:   # only an open before the first try is sure to raise (faults 2026-12-24: for l in open(<guess>): try: json.loads(l))
-        code = code[:re.search(r'\btry\s*:|\bexcept\b', code).start()]
-        if not _alone(raw, at0) or re.search(r'\b(def|lambda|if|suppress|subprocess|system)\b', code):
-            return None   # an earlier step or the code may make the file, or the open may not run or be caught
+    if caught:   # sure to raise: an open with only imports and empty values before it (faults 2026-12-24: for l in open(<guess>): try: json.loads(l))
+        sure = _PY_FIRST_OPEN.match(code) if _alone(raw, at0) else None
+        if not sure:
+            return None
+        code = sure.group(0)
     src_n = _PY_PRINT_GLOB.sub('', src)   # a printed glob guards no open and names no file twice (faults 2026-12-22)
     raw_n = raw.replace(src, src_n) if src in raw else raw
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)

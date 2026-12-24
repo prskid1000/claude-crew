@@ -555,8 +555,8 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     for named in (op, f'git ls-files | grep -i "miss.py"; {op}', f'ls sub/miss.py; {op}'):   # a read of the name writes nothing
         assert 'script-fault path-missing' in str(run(named)), named
     tried = 'python -c "\n%sfor l in open(\'sub/miss.py\'):\n    try: 0\n    except: 0\n"'
-    assert 'path-missing' in run(tried % '')
-    assert not any(run(a + tried % b) for a, b in (('a; ', ''), ('', 'try: 0\nexcept: 0\n'), ('', 'from contextlib import suppress\nwith suppress():\n '), ('', 'if 0:\n '), ('', 'import subprocess\n')))
+    assert 'path-missing' in run(tried % 'import json\nc=dict()\n')
+    assert not any(run(a + tried % b) for a, b in (('a; ', ''), ('', 'try: 0\nexcept: 0\n'), ('', 'if 0:\n '), ('', 'import os\nos.chdir(\'sub\')\n'), ('', '#')))
     for made in (f'git show HEAD:x > sub/miss.py; {op}', f'cp a sub/miss.py; {op}', f'git show HEAD:x | tee sub/miss.py; {op}',
                  f'cat a >> sub/miss.py; {op}', f'git diff --output=sub/miss.py; {op}', f'git ls-files | grep miss.py | xargs -I{{}} cp {{}} sub/; {op}'):
         assert run(made) is None, made   # an earlier step may write it
