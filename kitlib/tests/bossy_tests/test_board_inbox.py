@@ -141,6 +141,26 @@ def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board 
     assert ring() == (4, []) and len(seen['pending']) == 1   # the 60 s row still waits for its time
 
 
+def test_wake_loop_prints_each_event_and_no_empty_round(kit_env, monkeypatch, capsys):   # bossy.py wake wait -Loop, the coordinator's Monitor
+    from _kit import os_, wake as wk
+    from bossy.lib import wake
+    wake.wake(max_minutes=0)   # the first wait: from here on
+    capsys.readouterr()
+    clock, asked, todo = [0.0], [], ['one', None, 'two']   # None: a round that ends with no event
+
+    def wait_change(ready, dirs, seconds, *a, **k):
+        asked.append(seconds)
+        clock[0] += 600
+        if todo and (text := todo.pop(0)):
+            wk.post('coordinator', 'decide-answer', None, text)
+        return ready()
+    monkeypatch.setattr(os_, 'wait_change', wait_change)
+    monkeypatch.setattr(wake.time, 'monotonic', lambda: clock[0])
+    assert wake.wake(max_minutes=55, loop=True) == 0
+    assert capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-answer one', 'WAKE coordinator decide-answer two']
+    assert asked == [29 * 60, 19 * 60, 9 * 60]   # it ends itself before the Monitor's 30 min
+
+
 def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
     import json, re
     from bossy.lib.wake import stop_verdict, H1, H2, H3
@@ -148,6 +168,7 @@ def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait
     live = [{'agent': 'devy-1'}]
     assert stop_verdict({'background_tasks': []}, 'stop', live=live, holder='') == H1
     assert stop_verdict({'background_tasks': [shell]}, 'stop', live=live, holder='') == ''
+    assert stop_verdict({'background_tasks': [dict(shell, type='monitor', command='python bossy.py wake wait -Loop')]}, 'stop', live=live, holder='') == ''
     assert stop_verdict({'background_tasks': []}, 'stop', live=[], holder='') == ''   # nothing live: nothing to wait for
     assert stop_verdict({'background_tasks': [], 'stop_hook_active': True}, 'stop', live=live, holder='') == ''   # once
     assert stop_verdict({}, 'stop', live=live, holder='') == ''   # an input without background_tasks: allowed

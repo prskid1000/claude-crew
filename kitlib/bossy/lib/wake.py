@@ -1,15 +1,16 @@
 """wake: the coordinator's one event wait and the Stop / SubagentStop hooks that check a wait has a waker (skills/crew/SKILL.md "Waits").
-Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 90]   (run in the background; rerun after each return)
+Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 90] [-Loop]   (run in the background; rerun after each return)
        bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
 A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message ends no wait: it prints with the next one's end.
+-Loop (the coordinator's Monitor, timeout_ms 1800000): goes on after each event, prints nothing without one and ends itself before the Monitor would.
 Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
-stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs; H2 a
+stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs (shell or Monitor); H2 a
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
-Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
+Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun; -Loop: 0).
 
-Sections: L21-123 wait · L126-184 stop-wait"""
+Sections: L22-139 wait · L142-200 stop-wait"""
 import contextlib, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -83,8 +84,22 @@ def _line(r, me, live):
     return '' if relay.startswith(('bossy.py board msg', 'NOT NOW')) else f'WAKE {ag} {what}: {relay} "WAKE: {what}; read its output, then go on"'
 
 
-def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 90):
-    """bossy.py wake wait: the first new wake rows, one WAKE line each."""
+LOOP_MIN = 29   # a Monitor lives 30 min at most: a loop it had to kill could live on unseen and take the next one's rows
+
+
+def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 90, loop=False):
+    """bossy.py wake wait: the first new wake rows, one WAKE line each; loop: every new row until the time is up."""
+    if not loop:
+        return _round(max_minutes, agent, grace_sec)
+    end = time.monotonic() + min(max_minutes, LOOP_MIN) * 60
+    while True:
+        _round(max(0, end - time.monotonic()) / 60, agent, grace_sec, quiet=True)
+        if time.monotonic() >= end:
+            return 0
+
+
+def _round(max_minutes, agent, grace_sec, quiet=False):
+    """One wait: until the first new rows or the end of max_minutes -> 0 / 4. quiet: no line when nothing came."""
     from _kit.os_ import wait_change
     d, me = wk.wake_dir(), agent or 'coordinator'
     cf = osp.join(d, f'.seen-{me}.json')
@@ -113,7 +128,8 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
                 rung.append(r)
         return out
     wait_change(ready, [d], max_minutes * 60, min(grace_sec, 10), backstop=min(grace_sec, 10), names=False)
-    _show(out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'], rung, me)   # before the state drops them
+    if out or not quiet:
+        _show(out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'], rung, me)   # before the state drops them
     held = [r for r in pending if r.get('quiet')]
     new = _unread(me) if held else ()
     for r in held:
@@ -124,7 +140,7 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
 
 
 # ---- stop-wait: Stop (H1) and SubagentStop (H2) hooks
-H1 = ('agents are live and no `bossy.py wake wait` runs: start it as one background command (run_in_background, -MaxMinutes 55), '
+H1 = ('agents are live and no `bossy.py wake wait` runs: start `bossy.py wake wait -Loop` as one Monitor (timeout_ms 1800000), '
       'then end your turn (skills/crew/SKILL.md "Waits", Coordinator)')
 H2 = ('your wait has no waker: none of your background commands runs. Run the kit wait verb, or another command in the background (its exit wakes you), '
       'or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')

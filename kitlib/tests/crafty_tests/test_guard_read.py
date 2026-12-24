@@ -64,6 +64,11 @@ def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # war
         with pytest.raises(Denied, match='one-shot wait.*run_in_background true') as e:
             guard_client.warm_rule('Monitor', {'command': cmd, 'timeout_ms': 60000}, None)   # the coordinator too
         assert 're-arm' not in str(e.value)
+    loop = 'python -X utf8 D:/k/bossy.py wake wait -Loop'   # the coordinator's stream of wake rows
+    assert guard_client.warm_rule('Monitor', {'command': loop, 'timeout_ms': 1800000}, None) is None
+    for cmd, sub in ((loop, 'a1'), ('python bossy.py wake wait', None), (f'{loop}; python bossy.py land wait', None), ('python bossy.py wake wait; x -Loop', None)):
+        with pytest.raises(Denied, match='one-shot wait'):
+            guard_client.warm_rule('Monitor', {'command': cmd, 'timeout_ms': 60000}, sub)
     assert guard_client.warm_rule('Monitor', {'command': 'tail -f app.log | grep --line-buffered ERROR', 'timeout_ms': 60000}, 'a1') is None
     with pytest.raises(Denied, match='a Monitor is no wait.*timeout_ms <= 270000') as e:
         guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1')

@@ -33,19 +33,25 @@ def _transcript(tmp_path, name, said, lines=(), age_min=30):
 
 
 def test_waits_stalled_flags_a_wait_nothing_wakes(kit_env, tmp_path):
-    """A turn that ended saying it waits, every background job done: STALLED; a live job, no wait words, a fresh or left row: none."""
+    """A turn that ended saying it waits, every background job done or past its expiry: STALLED; a live job, no wait words, a fresh or left row: none."""
     bg = 'Command running in background with ID: b1'
     done = '<task-id>b1</task-id><status>completed</status>'
-    for agent, said, lines, age, status in (('devy-1', "I'll wait for the pipeline.", (bg, done), 30, 'working'),
+    mon = lambda m, left: json.dumps({'timestamp': ago(m), 'text': f'Monitor started (task m1, expires in {left} unless the source ends first'})   # noqa: E731
+    for agent, said, lines, age, status in (('mon-live', 'Waiting for CI.', (mon(20, '29m 30s'),), 15, 'working'),
+                                            ('mon-hour', 'Waiting for CI.', (mon(40, '1h'),), 30, 'working'),
+                                            ('mon-ended', 'Waiting for CI.', (mon(20, '29m 30s'), done.replace('b1', 'm1')), 15, 'working'),
+                                            ('mon-expired', 'Waiting for CI.', (mon(40, '4m 30s'),), 30, 'working'),   # logged no end
+                                            ('devy-1', "I'll wait for the pipeline.", (bg, done), 30, 'working'),
                                             ('devy-2', 'Waiting for the tests.', (bg,), 30, 'working'),
                                             ('devy-3', 'Done: MR opened.', (), 30, 'working'),
                                             ('devy-4', 'Waiting for CI.', (), 2, 'working'),
                                             ('devy-5', 'Waiting for CI.', (), 30, 'left')):
         _put('board', agent, {'agent': agent, 'status': status, 'transcript': _transcript(tmp_path, agent, said, lines, age)})
     got = waits.stalled_waits(NOW, 10)
-    assert [(s['agent'], s['said']) for s in got] == [('devy-1', "I'll wait for the pipeline.")] and got[0]['min'] >= 29
+    assert {s['agent']: s['said'] for s in got} == {'devy-1': "I'll wait for the pipeline.", 'mon-ended': 'Waiting for CI.', 'mon-expired': 'Waiting for CI.'}
+    assert next(s for s in got if s['agent'] == 'devy-1')['min'] >= 29
     rows = [r for r in waits.supervise_flags_waits(at=NOW) if r['kind'] == 'STALLED']
-    assert len(rows) == 1 and rows[0]['what'].startswith('STALLED: devy-1 ended its turn waiting') and rows[0]['level'] == 'ACT'
+    assert len(rows) == 3 and any(r['what'].startswith('STALLED: devy-1 ended its turn waiting') and r['level'] == 'ACT' for r in rows)
 
 
 def test_waits_over_cap_names_the_wait_and_its_holder(kit_env, monkeypatch):

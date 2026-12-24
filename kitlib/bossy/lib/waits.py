@@ -2,8 +2,9 @@
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
 STALLED (a turn ended on a wait nothing wakes). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L12-133 waits · L136-164 flags"""
+Sections: L13-138 waits · L141-169 flags"""
 import glob, json, os, os.path as osp, re
+from math import inf
 
 from _kit import gate, host as khost, jsonio, log, paths
 from bossy.lib import util
@@ -94,7 +95,7 @@ def deploy_idle(now, min_):
 
 
 _SAID = re.compile(r'(?i)\b(waiting|i.ll wait|monitor(ing)?|(will|i.ll) (follow|watch|check back|report back|resume)|once (it|the|they|both)\b.{0,40}\b(finish|complete|done)|wakes? me)\b')
-_BG = re.compile(r'background with ID: (\w+)|background \(ID: (\w+)\)|<task-id>(\w+)</task-id>.{0,400}?<status>(\w+)</status>')
+_BG = re.compile(r'background with ID: (\w+)|background \(ID: (\w+)\)|<task-id>(\w+)</task-id>.{0,400}?<status>(\w+)</status>|Monitor started \(task (\w+)(?:, expires in ([\dhms ]+))?')
 
 
 def stalled_waits(now, min_):
@@ -125,9 +126,13 @@ def stalled_waits(now, min_):
                     if h.group(4):
                         if re.fullmatch(r'completed|failed|killed|stopped|timeout|expired|error', h.group(4)):
                             on.pop(h.group(3), None)
+                    elif h.group(5):   # a Monitor may log no end status: its expiry ends it
+                        at = re.search(r'"timestamp":\s*"([^"]+)"', line)
+                        sec = sum(int(n) * {'h': 3600, 'm': 60, 's': 1}[u] for n, u in re.findall(r'(\d+)([hms])', h.group(6) or ''))
+                        on[h.group(5)] = ((at and util.parse_at(at.group(1))) or now).timestamp() + sec if sec else inf
                     else:
-                        on[h.group(1) or h.group(2)] = 1
-        if on:
+                        on[h.group(1) or h.group(2)] = inf
+        if any(end > now.timestamp() for end in on.values()):
             continue
         out.append({'agent': str(b.get('agent')), 'transcript': t, 'min': m, 'said': said[:160] + ' …' if len(said) > 160 else said})
     return out
