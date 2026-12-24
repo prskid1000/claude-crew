@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-48 small helpers · L51-350 tenants · L353-788 tenant import"""
+Sections: L18-48 small helpers · L51-350 tenants · L353-789 tenant import"""
 import collections, copy, datetime, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -684,6 +684,7 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         sk = _list(m.get('skippedData'))
         yield (f"[{e}] masked dump: {m.get('tables')} table(s), {m.get('rows')} row(s), {num_text(round(float(m.get('bytes') or 0) / 1048576, 1))} MB; "
                f"masked {len(m.get('masked') or {})} column(s), {m.get('emailsInText')} text value(s) with emails{'; data skipped: ' + ', '.join(map(str, sk)) if sk else ''}")
+        _write_text(f'{f}.meta.json', jsonio.compact({'tables': int(sz[2])}))   # the source's count: a rerun still refuses a short dump
     want = int(sz[2])
     tabs, drop = {}, set()
     if str(_sql(e, 'SELECT @@lower_case_table_names')[0][0]) != '0':   # names fold here: the last table of a case-only pair would replace the first

@@ -2,6 +2,7 @@
 db search timeouts, sql -Fix and teardown refusals, tenant plan / clone / drop and restore.after orphans, cleanup roots, mask salt;
 config merge and lane ports, log tails, cleanup's read-only SQL check.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import contextlib
 import json
 import os.path as osp
 import re
@@ -626,6 +627,10 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
                 f'--\n-- Dumping data for table `{t}`\n--\n' + (f'INSERT INTO `{t}` VALUES ({row});\n' if row else '') + code_)
 
     def load(exe, args, *a, **k):   # the server: DROP + CREATE replace a table of the same name, folded where names fold
+        if 'mask' in args:   # the dump + mask step
+            with open(args[args.index('--out') + 1], 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(srv['fresh'])
+            return types.SimpleNamespace(code=0, out='{"tables": 2}', err='')
         body = False
         for ln in open(args[-1][len('source '):], encoding='utf-8'):
             body = ln.startswith('DELIMITER ;;') or (body and not ln.startswith('DELIMITER ;'))
@@ -648,7 +653,7 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
     big, small, one, end = section('LOG', 5, body), section('log', 0), section('a', 1), f"--\n-- Dumping routines for database 'neo'\n--\n{body}-- Dump completed\n"
     kept = {'log': '5', 'a': '1'}
     with monkeypatch.context() as mp:
-        for o, n, v in ((ts, '_sql', import_sql), (ts, 'get_import_cfg', lambda e: {'template': 'Acme'}), (ts, 'get_import_source', lambda *a: {'cfg': {'maxMB': 9}}),
+        for o, n, v in ((ts, '_sql', import_sql), (ts, 'get_import_cfg', lambda e: {'template': 'Acme'}), (ts, 'get_import_source', lambda *a: {'cfg': {'maxMB': 9}, **dict.fromkeys(('host', 'port', 'user', 'password'), '')}),
                         (ts, 'src_sql', lambda c, e, q: [['1']] if 'read_only' in q else [['3', '0.5', '3']] if 'COUNT(*)' in q else [['utf8mb4', 'c']]),
                         (ts, 'get_tenant_rows', lambda e: [{'id': '1', 'name': 'Acme'}]), (ts.paths, 'kit_path', lambda *a, **k: str(tmp_path)),
                         (ts.proc, 'run_exe', load), (db_engines, 'db_conn', lambda e: {}), (config, 'env_vars', lambda *a: {}), (config, 'event', lambda *a, **k: None),
@@ -676,6 +681,12 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
                 assert loaded == want and out[-1].startswith(f'[shop] tenant neo imported: {len(want)} table(s)'), (fold, loaded, out)
                 assert json.loads(meta.read_text())['tables'] == 3   # the dump's own count: the next target may not fold
             assert not list(cache.glob('*.load'))
+        srv.update(fold='1', lost=0)
+        for parts, refresh, want in (([small, one], True, '2 of 3'), (None, False, '2 of 3'), ([small, one, section('b', 2)], True, None), (None, False, None)):
+            loaded.clear()   # a fresh dump saves the source's count: a rerun still refuses a short one, a refresh replaces the count
+            srv['fresh'] = parts and ''.join(parts) + end
+            with pytest.raises(RuntimeError, match=f'load incomplete: {want}') if want else contextlib.nullcontext():
+                list(ts.tenant_import('shop', 'src', 'neo', mask='personal', refresh=refresh))
     monkeypatch.setattr(ts, 'get_tenant_list', lambda e: [{'name': 'Acme', 'registry': True, 'keep': None}, {'name': 'Kept', 'registry': True, 'keep': 'tenants.keep'}])
     monkeypatch.setattr(state, 'read_state', lambda e: {'leases': {}, 'holds': {}})
     monkeypatch.setattr(db, 'new_mark', lambda *a: 'm1')
