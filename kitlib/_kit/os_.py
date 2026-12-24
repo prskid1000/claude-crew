@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-90 files · L93-174 watch · L177-322 processes · L325-390 spend · L393-540 links · L543-604 tools · L607-647 env ·
-  L650-715 flagged
+Sections: L20-90 files · L93-174 watch · L177-331 processes · L334-399 spend · L402-549 links · L552-613 tools · L616-656 env ·
+  L659-724 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -205,17 +205,22 @@ def sys_procs(name='', no_command_line=False):
     if psutil is not None:
         if IS_WINDOWS:   # psutil keeps a pid's name and path between scans and only its ppid call notices a reused pid
             getattr(psutil.process_iter, 'cache_clear', lambda: None)()
-        at = time.time()
-        ppids = psutil._ppid_map() if IS_WINDOWS and hasattr(psutil, '_ppid_map') else None   # there psutil's ppid builds this whole map per process (400 processes: 4 s)
-        attrs = ['pid', 'name', 'memory_info', 'create_time'] + (['ppid'] if ppids is None else []) + ([] if no_command_line else ['cmdline', 'exe', 'cpu_times'])
-        for p in psutil.process_iter(attrs, ad_value=None):
-            i = p.info
-            if ppids is not None:
-                if i['pid'] not in ppids or (i.get('create_time') or 0) >= at:   # started after the map, maybe under a reused pid
-                    at, ppids = time.time(), psutil._ppid_map()
-                    if i['pid'] not in ppids:
-                        continue   # ended during the scan
-                i['ppid'] = ppids[i['pid']]
+        native = IS_WINDOWS and sys.maxsize > 2 ** 32   # psutil reads the whole process list again for each protected process (160 of 560: 5 s a scan)
+        was = _nt_procs() if native else {}
+        attrs = ['pid', 'name'] + ([] if native else ['memory_info', 'create_time', 'ppid']) + ([] if no_command_line else ['cmdline', 'exe'] + ([] if native else ['cpu_times']))
+        infos = [p.info for p in psutil.process_iter(attrs, ad_value=None)]
+        now = _nt_procs() if native else {}
+        for i in infos:
+            if native:
+                a, b = was.get(i['pid']), now.get(i['pid'])
+                if not a or not b or a['start'] != b['start']:
+                    continue   # started or ended during the scan, maybe a reused pid
+                rows.append({'Id': i['pid'], 'ParentId': b['ppid'], 'Name': i.get('name') or '',
+                             'CommandLine': subprocess.list2cmdline(i['cmdline']) if i.get('cmdline') else None, 'Path': i.get('exe'),
+                             'WorkingSet': float(b['ws']),
+                             'Created': datetime.datetime.fromtimestamp((b['start'] - 116444736000000000) / 1e7) if b['start'] else None,
+                             'Private': float(b['private']), 'Cpu': b['cpu']})
+                continue
             mi, ct = i.get('memory_info'), i.get('cpu_times')
             cl, n = i.get('cmdline'), i.get('name') or ''
             if not IS_WINDOWS and len(n) >= 15 and cl and osp.basename(cl[0]).startswith(n):
@@ -249,13 +254,17 @@ def sys_procs(name='', no_command_line=False):
 
 
 def private_rows():
-    """Every process as [(pid, name, private bytes, start)]. Windows: one system call (9 ms for 390 processes, where sys_procs takes 2.4 s);
-    elsewhere resident memory where the OS names no private one."""
+    """Every process as [(pid, name, private bytes, start)]; resident memory where the OS names no private one."""
     if not IS_WINDOWS or sys.maxsize < 2 ** 32:
         rows, exact = sys_procs(no_command_line=True), 'psutil' in sys.modules   # ps tells the elapsed time: a start from it moves every pass
         return [(p['Id'], p['Name'], p['Private'] or p['WorkingSet'], str(p['Created'] or '') if exact else '') for p in rows]
+    return [(pid, r['name'], r['private'], str(r['start'])) for pid, r in _nt_procs().items()]
+
+
+def _nt_procs():
+    """64-bit Windows: {pid: {ppid, name, ws, private, start (FILETIME), cpu (s)}} of every process, by one system call (9 ms for 390)."""
     import ctypes, struct
-    nt = ctypes.WinDLL('ntdll') if os.name == 'nt' else None  # the other OSes returned above
+    nt = ctypes.WinDLL('ntdll') if os.name == 'nt' else None  # callers ask on Windows only
     size, need, ask = 1 << 20, ctypes.c_ulong(), nt.NtQuerySystemInformation
     for _ in range(5):   # the list may grow between two calls
         b = ctypes.create_string_buffer(size)
@@ -265,13 +274,13 @@ def private_rows():
         size = max(size, need.value) + (1 << 16)
     else:
         raise OSError(f'NtQuerySystemInformation: {rc & 0xffffffff:#x}')
-    out, at, step = [], 0, 1
+    out, at, step = {}, 0, 1
     while step:   # flow: the last entry's step is 0
         step, = struct.unpack_from('<I', b, at)
-        start, = struct.unpack_from('<q', b, at + 32)
-        chars, name, pid = struct.unpack_from('<H6xQ8xQ', b, at + 56)
-        private, = struct.unpack_from('<Q', b, at + 200)
-        out.append((pid, ctypes.wstring_at(name, chars // 2) if name else '', private, str(start)))
+        start, user, kernel, chars, name, pid, ppid = struct.unpack_from('<qqqH6xQ8xQQ', b, at + 32)
+        ws, private = struct.unpack_from('<Q48xQ', b, at + 144)
+        out[pid] = {'ppid': ppid, 'name': ctypes.wstring_at(name, chars // 2) if name else '', 'ws': ws, 'private': private, 'start': start,
+                    'cpu': (user + kernel) / 1e7}
         at += step
     return out
 

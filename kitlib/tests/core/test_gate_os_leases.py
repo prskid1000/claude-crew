@@ -340,22 +340,32 @@ def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):
 
 
 @pytest.mark.parametrize('short', [False, True])
-def test_windows_scan_reads_the_parents_once(kit_env, monkeypatch, short):
+def test_windows_scan_takes_the_numbers_from_one_system_call(kit_env, monkeypatch, short):
     import types
     import psutil
-    new = time.time() + 60
-    maps, asked, cleared = [{7: 1, 8: 1}, {7: 1, 8: 7}, {7: 1, 8: 7}], [], []
+    row = lambda start, ws=10: {'ppid': 1, 'name': 'x', 'ws': ws, 'private': 5, 'start': 133444736000000000 + start, 'cpu': 1.5}   # noqa: E731
+    maps, asked, cleared = [{7: row(1), 8: row(1), 9: row(1)}, {7: row(1, 20), 8: row(2), 10: row(3)}], [], []
 
     def scan(attrs, **kw):
         asked.append(attrs)
-        return [types.SimpleNamespace(info={k: v for k, v in {'pid': n, 'name': 'x', 'create_time': t}.items() if k in attrs}) for n, t in ((7, 5.0), (8, new), (9, 5.0))]
+        return [types.SimpleNamespace(info={k: v for k, v in {'pid': n, 'name': 'x', 'cmdline': ['x', 'a b']}.items() if k in attrs}) for n in (7, 8, 9, 10)]
     scan.cache_clear = lambda: cleared.append(1)
     monkeypatch.setattr(os_, 'IS_WINDOWS', True)
     monkeypatch.setattr(os_, 'PROC_MEMO', None)
-    monkeypatch.setattr(psutil, '_ppid_map', lambda: maps.pop(0), raising=False)
+    monkeypatch.setattr(os_, '_nt_procs', lambda: maps.pop(0))
     monkeypatch.setattr(psutil, 'process_iter', scan)
-    assert {p['Id']: p['ParentId'] for p in os_.sys_procs(no_command_line=short)} == {7: 1, 8: 7}   # 8: a reused pid, its parent read again; 9 ended during the scan
-    assert maps == [] and 'ppid' not in asked[0] and cleared == [1]   # psutil's kept rows dropped: a reused pid never shows the old name
+    p, = os_.sys_procs(no_command_line=short)   # 8: its pid was reused during the scan, 9 ended, 10 started
+    assert (p['Id'], p['ParentId'], p['WorkingSet'], p['Private'], p['Cpu'], p['CommandLine']) == (7, 1, 20.0, 5.0, 1.5, None if short else 'x "a b"')
+    assert maps == [] and set(asked[0]) <= {'pid', 'name', 'cmdline', 'exe'} and cleared == [1]   # any other field: psutil reads the whole list per protected process
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='never here: Windows only')
+def test_windows_scan_agrees_with_psutil():
+    import psutil
+    me, p = psutil.Process(), next(r for r in os_.sys_procs() if r['Id'] == os.getpid())
+    assert (p['ParentId'], p['Name'], p['Path'], p['Created'].timestamp()) == (me.ppid(), me.name(), me.exe(), pytest.approx(me.create_time(), abs=0.01))
+    m, t = me.memory_info(), me.cpu_times()
+    assert abs(p['WorkingSet'] - m.rss) < 64 * 2 ** 20 and abs(p['Private'] - m.private) < 64 * 2 ** 20 and 0 < p['Cpu'] <= t.user + t.system
 
 
 def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
