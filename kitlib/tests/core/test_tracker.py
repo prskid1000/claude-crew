@@ -38,25 +38,49 @@ def tr(kit_env, monkeypatch):
     T._ST.update(statuses=None, init=False)
 
 
-@pytest.mark.parametrize('kids', [['in test'], ['closed'], ['in test', 'blocked']], ids=['all-in-test', 'all-closed', 'one-on-hold'])
-def test_held_parent_stays_out_of_in_test(tr, monkeypatch, kids):
-    """A hold on a parent's own record (done too) stops the rollup and deploy intest's direct write, whatever its subtasks say; never its subtask."""
+@pytest.fixture
+def held_parent(tr, monkeypatch):
+    """Parent HP (promoted, held on its done record) and its subtask k0; -> (HP's view, the recorded status writes)."""
     from _kit import jsonio
-    from crafty.lib import task_status as ts
     tr('none')
     T._ST['statuses'] = {'promoted': ['promoted'], 'inTest': ['in test'], 'closed': ['closed'], 'onHold': ['blocked']}
-    views = {'HP': {'id': 'HP', 'name': 'p', 'status': 'promoted', 'subtasks': [{'id': f'k{n}', 'status': k} for n, k in enumerate(kids)]},
+    views = {'HP': {'id': 'HP', 'name': 'p', 'status': 'promoted', 'subtasks': [{'id': 'k0', 'status': 'in test'}]},
              'k0': {'id': 'k0', 'name': 'k', 'status': 'promoted', 'parent': 'HP', 'subtasks': []}}
     wrote = []
     monkeypatch.setattr(T, 'get_task', lambda i, fresh=False: views[i])
     monkeypatch.setattr(T, '_set_status_raw', lambda i, s, scope='': wrote.append((i, s)) or 'ok')
-    jsonio.update_tracking(lambda t: t['tasks'].update({'HP': {'task': 'HP', 'mrs': ['w!1'], 'done': True, 'holdPromotion': 'deferred items: x'}}))
+    jsonio.update_tracking(lambda t: t['tasks'].update({'HP': {'task': 'HP', 'mrs': ['w!1'], 'done': True, 'holdPromotion': 'deferred items: x'},
+                                                      'k0': {'task': 'k0', 'mrs': ['w!2'], 'done': True, 'holdPromotion': 'y'}}))   # no subtasks: no parent hold
+    return views['HP'], wrote
+
+
+def test_held_parent_reopened_by_qa_moves_after_its_release(held_parent):
+    """A subtask's move lifts the QA reopen (backAt) of a held parent too: once the hold is released the rollup moves it."""
+    from _kit import jsonio
+    from crafty.lib import task_status as ts
+    _, wrote = held_parent
+    jsonio.update_task_index('HP', lambda x: x.__setitem__('backAt', '2026-01-01T00:00:00Z'))
+    T.set_status('k0', 'inTest', '', 'deploy-intest')
+    assert wrote == [('k0', 'inTest')]
+    jsonio.update_tracking(lambda t: t['tasks']['HP'].pop('holdPromotion'))
+    ts.sync_tracker_parent(parent_id='HP')
+    assert wrote[1:] == [('HP', 'inTest')]
+
+
+@pytest.mark.parametrize('kids', [['in test'], ['closed'], ['in test', 'blocked']], ids=['all-in-test', 'all-closed', 'one-on-hold'])
+def test_held_parent_stays_out_of_in_test(held_parent, capsys, kids):
+    """A hold on a parent's own record (done too) stops the rollup and deploy intest's direct write, whatever its subtasks say; never its subtask."""
+    from _kit import jsonio
+    from crafty.lib import task_status as ts
+    view, wrote = held_parent
+    view['subtasks'] = [{'id': f'k{n}', 'status': k} for n, k in enumerate(kids)]
     said = T.set_status('HP', 'inTest', '', 'deploy-intest')
     assert wrote == []
     assert said == 'SKIPPED: HP not set to inTest: promotion held: deferred items: x'
     if kids == ['in test']:
         T.set_status('k0', 'inTest', '', 'deploy-intest')   # its subtask moves, the rollup after it keeps the parent
         assert wrote == [('k0', 'inTest')]
+        assert "parent HP kept 'promoted': not set to inTest: promotion held: deferred items: x" in capsys.readouterr().out
         jsonio.update_tracking(lambda t: t['tasks']['HP'].pop('holdPromotion'))
         assert ts.sync_tracker_parent(parent_id='HP') and wrote[1:] == [('HP', 'inTest')]
 

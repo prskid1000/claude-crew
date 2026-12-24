@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-487 status roles"""
+Sections: L16-489 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -467,12 +467,14 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         t = parent_status_target(frm, keys, new_child, reopen)
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
             return None
-        if t == 'inTest' and parent_hold(parent_id, {'subtasks': names}):   # its subtasks move on without it
-            return None
         if _d(read_state(task_file(parent_id))).get('backAt'):   # a QA reopen (-Back): held until one of its subtasks moves
             if not child_id or dry_run:
                 return None
             update_task_index(parent_id, lambda x: x.pop('backAt', None))
+        held = parent_hold(parent_id, {'subtasks': names}) if t == 'inTest' else ''
+        if held:   # its subtasks move on without it
+            print(f"tracker: parent {parent_id} kept '{p.get('status')}': not set to inTest: {held}")
+            return None
         plan = f"parent {parent_id}: {p.get('status')} -> {tracker.resolve_status(t)} (follows its open subtasks)"
         if dry_run:
             return plan

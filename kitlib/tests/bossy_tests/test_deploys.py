@@ -151,6 +151,11 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': (st.__setitem__('H1', 'in test') if i == 'S4' else None) or sets.append((i, s, back)) or 'ok')
     deploy_intest.mark_in_test(apply=True, task=['H1'])
     assert 'MARKED  H1  in test (its open subtasks moved it)' in (o := capsys.readouterr().out) and 'HELD  H1' not in o and 'held' not in o
+    st['H1'] = 'blocked'   # a hold on its own record too: that is the reason said; its subtask still moves
+    jsonio.update_tracking(lambda t: t['tasks'].update({'H1': {'task': 'H1', 'mrs': [], 'done': True, 'holdPromotion': 'G1'}}))
+    deploy_intest.mark_in_test(apply=True, task=['H1'])
+    o = capsys.readouterr().out
+    assert 'KEPT  H1  not set to inTest: promotion held: G1' in o and 'HELD  H1' not in o and 'MARKED  S4' in o
     # the dry run says what -Apply does: a parent that follows a lagging subtask is KEPT, and the summary counts every outcome
     jsonio.update_tracking(lambda t: t['tasks'].update({'K1': {'task': 'K1', 'mrs': ['w!9'], 'done': True}}))
     st['K1'], subs['K1'] = 'promoted', [{'id': 'S2', 'status': 'in progress'}]
