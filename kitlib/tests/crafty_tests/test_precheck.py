@@ -1,38 +1,45 @@
-"""precheck (crafty/adapters/precheck.py): the brief scope reads paths by branch or task, the typecheck memo keeps clean runs only, --kind dev-env.
+"""precheck (crafty/adapters/precheck.py): without an area it says so and walks no agent folder, the typecheck memo keeps clean runs only, --kind dev-env.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area precheck. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, re, subprocess, time
+import json, os, re
 import os.path as osp
 
 import pytest
 
-from helpers import _py, git, save_git_repo, set_json
+from helpers import _py, entry, git, save_git_repo, set_json
 
 
 @pytest.mark.real
-def test_precheck_brief_scope_reads_paths_by_branch_or_task(kit, tmp_path):
-    """brief_scope takes paths from wave briefs by branch, branches[], an area sub-task's row (spec code + parent) or the task / branch task id; no match gives []."""
+def test_precheck_without_an_area_says_so_and_walks_no_agent_folder(module_kit, tmp_path):   # 2026-12-24: 22 min at full CPU on one MR, reading every agent's folder for a wave brief
+    repo, wt = tmp_path / 'ar-repo', tmp_path / 'ar-wt'
+    repo.mkdir()
+    (repo / 'a.txt').write_text('1\n', encoding='utf-8')
+    save_git_repo(repo, 'i')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/AR1-x', str(wt))
+    (wt / 'a.txt').write_text('2\n', encoding='utf-8')
+    git(wt, 'commit', '-qam', 'feat: x')
+    deep = osp.join(module_kit, '.runtime', 'work', 'agents', 'other-1', 'copy', 'src', 'lib')
+    os.makedirs(deep)
+    set_json(osp.join(deep, 'w.args.json'), {'agents': [{'branch': 'feat/AR1-x', 'paths': ['b/**']}]})
+    spec = set_json(tmp_path / 'ar-mr.json', {'task': 'AR1', 'type': 'feat', 'scope': '', 'change': 'x', 'summary': 'x', 'changes': [{'text': 'x'}]})
+    run = tmp_path / 'count.py'   # devtools.py as it is, with each folder it lists written down
+    run.write_text("import runpy, sys\nseen = open(sys.argv[1], 'a', encoding='utf-8')\n"
+                   "sys.addaudithook(lambda e, a: seen.write(str(a[0]) + '\\n') and None if e in ('os.scandir', 'os.listdir') else None)\n"
+                   "sys.argv = sys.argv[2:]\nsys.path.insert(0, sys.argv[0].rpartition('/')[0])\nrunpy.run_path(sys.argv[0], run_name='__main__')\n", encoding='utf-8')
+    dev = osp.join(module_kit, 'kitlib', 'crafty', 'devtools.py').replace('\\', '/')
+
+    def pc(*more):
+        return entry(module_kit, 'crafty', tmp_path / 'seen.txt', dev, 'precheck', 'AR1', '--dir', wt, '--spec', spec, *more, script=str(run)).out
+    out = pc()
+    listed = (tmp_path / 'seen.txt').read_text(encoding='utf-8').splitlines()
+    assert listed and not [x for x in listed if 'copy' in re.split(r'[\\/]', x)], out
+    assert out.count('SCOPE: no area for') == 1 and ' SCOPE: 1 file' not in out, out   # one line, and the other checks go on
+    assert 'precheck AR1:' in out and ' SCOPE: 1 file' in pc('--scope', 'b/**'), out
     import importlib.util
-    (tmp_path / 'b1').mkdir()
-    (tmp_path / 'b1' / 'w.args.json').write_text(json.dumps({'agents': [{'branch': 'f/x', 'paths': ['a/**']}, {'branches': ['f/y'], 'paths': ['b/**']}]}), encoding='utf-8')
-    sp = importlib.util.spec_from_file_location('precheck_t', osp.join(kit, 'kitlib', 'crafty', 'adapters', 'precheck.py'))
-    pc = importlib.util.module_from_spec(sp)
-    sp.loader.exec_module(pc)
-    (tmp_path / 'b1' / 'v.args.json').write_text(json.dumps({'agents': [{'tasks': ['T7'], 'paths': ['c/**']}]}), encoding='utf-8')
-    bs = lambda *a: pc.brief_scope(a[0], str(tmp_path), *a[1:])
-    assert bs('f/y') == ['b/**'] and bs('f/z') == [] and bs('') == [] and bs('f/z', 'T7') == ['c/**']
-    (tmp_path / 'b1' / 'u.args.json').write_text(json.dumps({'agents': [{'id': 'a1', 'task': 'P1', 'paths': ['p1/**']}, {'id': 'a2', 'task': 'P1', 'paths': ['p2/**']}]}), encoding='utf-8')
-    from types import SimpleNamespace as NS
-    pc.DT = NS(task_of_branch=lambda b: (re.match(r'f/CU-(\w+)-', b) or [0, ''])[1], task_file=lambda t: t,
-               state_read=lambda t: {'S2': {'spec': {'code': 'a2', 'parent': 'P1'}}}.get(t))
-    assert bs('f/CU-S2-x', 'P1') == ['p2/**'] and bs('f/CU-T7-x') == ['c/**'] and bs('f/CU-S3-x', 'P1') == ['p1/**']
-    (tmp_path / 'b1' / 't.args.json').write_text(json.dumps({'agents': [{'id': 'a3', 'task': 'P1', 'paths': ['p3/**']}]}), encoding='utf-8')
-    os.utime(tmp_path / 'b1' / 't.args.json', (time.time() + 60, time.time() + 60))   # the newest brief
-    assert bs('f/CU-S2-x', 'P1') == ['p2/**'] and bs('f/CU-S3-x', 'P1') == ['p3/**']   # an older brief's area row beats a newer parent row
-    repo, wt = tmp_path / 'r', tmp_path / 'w'   # no --dir: the branch's worktree holds the scope lease, not the main checkout
-    for a in (['init', '-q', '-b', 'main', str(repo)], ['-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'],
-              ['-C', str(repo), 'worktree', 'add', '-q', '-b', 'f/x', str(wt)]):
-        subprocess.run(['git', *a], check=True)
-    assert osp.samefile(pc.branch_wt(str(repo), 'f/x'), wt) and pc.branch_wt(str(repo), 'f/none') == ''
+    sp = importlib.util.spec_from_file_location('precheck_t', osp.join(module_kit, 'kitlib', 'crafty', 'adapters', 'precheck.py'))
+    mod = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(mod)   # no --dir: the branch's worktree holds the scope lease, not the main checkout
+    assert osp.samefile(mod.branch_wt(str(repo), 'feat/AR1-x'), wt) and mod.branch_wt(str(repo), 'f/none') == ''
 
 
 @pytest.mark.real
