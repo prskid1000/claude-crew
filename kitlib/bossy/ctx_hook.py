@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-235 events · L238-292 search · L295-418 main
+Sections: L23-70 context · L73-237 events · L240-294 search · L297-420 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -140,7 +140,9 @@ def row_of(tf, board):
         if not (isinstance(r, dict) and r.get('unit') and r.get('takenOverBy')):
             break
         heir, own = _heir(r, tf, board)
-        if not own:   # a join after it that nobody stored: not replaced
+        if not own:   # another row of its own that it never left, or a join after it that nobody stored: not replaced
+            if keep := next((x for x in reversed(rows) if _live(x) and x.get('transcript') and x.get('session') != r['takenOverBy']), None):
+                return keep
             later = [x for x in _printed(_whole(tf), tf, board) if _live(x) and x.get('session') != r['takenOverBy'] and str(x.get('joined') or '') > str(r.get('joined') or '')]
             if not later:
                 GONE.append(r)
