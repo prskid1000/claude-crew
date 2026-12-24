@@ -17,11 +17,6 @@ def fake(kit_env, monkeypatch):
     return ran
 
 
-def stops_time(day):
-    from _kit.clock import parse
-    return parse(f'{day}T10:00:00Z')
-
-
 def _verbs():
     with open(paths.osp.join(paths.KITLIB, 'crafty', 'parity.json'), encoding='utf-8') as fh:
         reg = json.load(fh)['adapters']
@@ -299,19 +294,13 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     assert not inside('p1')   # another MR's pick onto that branch: the reverted one is only in its past
     git(w, 'checkout', '-q', '-b', 'p3', 'main~3'), (tmp_path / 'web' / 'seven').write_text('seven, resolved', encoding='utf-8'), commit('ctx')
     assert 'web!7' in dm.stopped_inside(w, 'web', 'p3')   # a pick with other context lines, nothing known to be live
-    mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long ago; what counts is what the deploy branch held at its last deploy
-    for at, held in (('2026-02-01T00:00:00Z', True), ('2099-01-01T00:00:00Z', False)):
-        monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': at})
-        assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, at
-        assert ('NOT CHECKED web' in capsys.readouterr().out) is not held   # it went by dates: it says so
-    assert not deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'stg'}) and 'NOT CHECKED' not in capsys.readouterr().out   # that head changes none of its files
-    for ran, held in ((c7, False), (git(w, 'rev-parse', 'main~2').stdout.strip(), True), ('f' * 40, True)):   # the target says what it runs: that counts, whatever the dates say (a rebuilt branch, a merge pushed late)
+    mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long before the last deploy
+    monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z'})
+    assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})   # a target that does not say what it runs: dates prove nothing (a rebuilt branch, a merge pushed late)
+    assert not deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'stg'})   # that head changes none of its files
+    for ran, held in ((c7, False), (git(w, 'rev-parse', 'main~2').stdout.strip(), True), ('f' * 40, True)):   # the target says what it runs: that counts, whatever the dates say
         monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z', 'commit': ran})
         assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, ran
-        assert 'NOT CHECKED' not in capsys.readouterr().out
-    monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z'})
-    mr['merged_at'] = '2099-02-01T00:00:00Z'   # merged after that deploy, its commit dated before it
-    assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})
     ff = dict(state='merged', sha=c7, diff_refs={'base_sha': git(w, 'rev-parse', 'main~2').stdout.strip()})
     mr.clear(), mr.update(ff)   # a fast-forward merge names no merge commit
     assert not dm.stopped_inside(w, 'web', 'origin/main', c7) and dm.stopped_inside(w, 'web', 'origin/main', 'main~3')
@@ -530,13 +519,13 @@ def test_a_stop_holds_the_mrs_a_deploy_merge_or_pick_carries(crew, monkeypatch, 
     s = stops.add_stop('task', 'abc12345')
     for verb in (dm.deploy_merge, dm.deploy_pick):   # refused before the checkout is read or the word is used
         assert verb(repo='no-such-checkout', to='stg', mrs=['web!8', 'web!7']) == 1 and s['id'] in capsys.readouterr().out
-    mr = {'state': 'merged', 'merge_commit_sha': 'c7', 'merged_at': '2026-12-20T10:00:00Z'}
+    mr = {'state': 'merged', 'merge_commit_sha': 'c7'}
     monkeypatch.setattr(dm.khost, 'invoke', lambda v, a, **k: mr)
     line = {('c7', 'head'), ('c7', 'later')}   # commit, tip that holds it
     monkeypatch.setattr(dm.util, 'git', lambda *a, **k: type('R', (), {'code': 0 if a[2:4] in line else 1, 'out': 'x' if a[0] == 'rev-parse' else '', 'err': ''})())
-    inside = lambda head, live='', **k: dm.stopped_inside('.', 'web', head, live, **k)   # -Mrs names another MR, the head brings the stopped one
+    inside = lambda head, live='': dm.stopped_inside('.', 'web', head, live)   # -Mrs names another MR, the head brings the stopped one
     assert 'web!7' in inside('head') and s['id'] in inside('head') and not inside('head', 'later') and not dm.stopped_inside('.', 'api', 'head')
-    assert not inside('', since=stops_time('2026-12-21')) and inside('', since=stops_time('2026-12-19'))   # deploy run: merged before or after the last deploy
+    assert 'unknown' in inside('')   # deploy run: a row whose head cannot be read waits, whenever the MR was merged
     mr.clear()
     assert 'unknown' in inside('head')   # the host does not answer
     ran = []
