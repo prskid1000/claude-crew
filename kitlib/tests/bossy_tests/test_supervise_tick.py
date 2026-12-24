@@ -485,11 +485,11 @@ def test_a_line_holds_no_expanded_value(kit_env, monkeypatch, known):
     monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'a1', 'coordinator': False, 'live': True})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
     monkeypatch.setattr(shells, '_marked', lambda pid: True)
-    base, call = _family(), 'tool --word $W --all-of-it'
+    base, call = _family(), 'tool --word $W --password=typed --all-of-it'
     procs = [base[0], dict(base[1], cmd=f"bash -c eval '{call}'"), dict(base[3], ppid=11 if known else 999, name='tool.exe', cmd='tool.exe --word expanded --all-of-it')]
     hits = {21: {'file': 'a1', 'cmd': call, 'at': base[0]['created'].isoformat()}} if known else {}
     line, = shells.name_big([(21, 'tool.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits=hits, send=lambda *a: None)
-    assert 'expanded' not in line and ('$W' in line) == known
+    assert 'expanded' not in line and 'typed' not in line and ('$W' in line) == known
 
 
 def test_the_agent_mark_is_read_from_the_process(monkeypatch):
