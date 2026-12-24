@@ -122,6 +122,30 @@ def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch
     assert sv.collect_tick(now, run, dirty=False) == 'full' and ran[-1] == []   # the sweep runs page open or not
 
 
+def test_memory_thread_names_a_big_process_once_and_retries_a_fault(sv, monkeypatch):
+    import types
+    from _kit import os_
+    from bossy.lib import supervise_shells
+    srv, passes, calls = types.SimpleNamespace(done=False), [], []
+
+    def rows():
+        passes.append(1)
+        srv.done = len(passes) == 6
+        return [(7, 'python.exe', 5 * 2 ** 30, 's'), (8, 'python.exe', 2 ** 30, 's')]
+
+    def name_big(big, limit):
+        calls.append([b[0] for b in big])
+        if len(calls) < 3:
+            raise OSError('scan failed')
+    monkeypatch.setattr(os_, 'private_rows', rows)
+    monkeypatch.setattr(supervise_shells, 'name_big', name_big)
+    monkeypatch.setattr(sv, 'kit_param', lambda k: 4)
+    sv.mem_watch(srv, every=0)
+    assert len(passes) == 6 and calls == [[7]] * 3   # two faults, then named; three later passes: silent
+    with open(osp.join(sv.kit_path('cache'), 'dash-mem.err'), encoding='utf-8') as fh:
+        assert 'OSError: scan failed' in fh.read()
+
+
 def test_failed_sweep_keeps_its_stderr_a_runs_skip_not(sv, monkeypatch):
     import types
     err = osp.join(sv.kit_path('cache'), 'dash-sweep.err')

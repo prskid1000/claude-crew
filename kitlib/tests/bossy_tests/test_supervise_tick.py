@@ -1,6 +1,6 @@
 """Supervise routing (server sweeps, heartbeat reads), ACT wake state, waiter, land-queue reap guard, tick.py pid reuse (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-tick. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 import os.path as osp
 
 import pytest
@@ -385,3 +385,55 @@ def test_sweep_calls_process_scanner_once(kit_env, monkeypatch):
     assert len(scans) == 4   # never cached across sweeps
 
 
+def _family():
+    """Two agents under one CLI: 11 -> 21 -> 31 is a1's, 12 -> 22 is b2's; 23: a1's with its shell gone; 40: the owner's program."""
+    import datetime
+    now = datetime.datetime.now(datetime.timezone.utc)
+    row = lambda pid, ppid, name, cmd: {'pid': pid, 'ppid': ppid, 'name': name, 'cmd': cmd, 'created': now}  # noqa: E731
+    return [row(1, 0, 'claude.exe', 'claude'), row(11, 1, 'bash.exe', "bash -c eval 'python D:/w/compare.py --all'"), row(12, 1, 'bash.exe', "bash -c eval 'python D:/w/other.py --all'"),
+            row(21, 11, 'python.exe', 'python D:/w/compare.py --all'), row(31, 21, 'python.exe', 'python --multiprocessing-fork x'), row(22, 12, 'python.exe', 'python D:/w/other.py --all'),
+            row(23, 999, 'python.exe', f"python {sr.paths.kit_path('agents')}/revy-9/loop.py"), row(24, 11, 'java.exe', 'java -jar build.jar'), row(40, 998, 'python.exe', 'python D:/owner/model.py')]
+
+
+def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': tx})
+    monkeypatch.setattr(shells, '_cwd', lambda pid: '')
+    sent, gb = [], 2 ** 30
+    big = [(31, 'python.exe', 49 * gb, 's'), (21, 'python.exe', 5 * gb, 's'), (22, 'python.exe', 6 * gb, 's'), (23, 'python.exe', 9 * gb, 's'), (24, 'java.exe', 9 * gb, 's'), (40, 'python.exe', 9 * gb, 's')]
+    hits = {31: {'file': 'a1'}, 21: {'file': 'a1'}, 22: {'file': 'b2', 'shared': True}, 24: {'file': 'a1'}}
+    go = lambda: shells.name_big(big, 4, procs=_family(), hits=hits, send=lambda *a: sent.append((a[1], a[2])))  # noqa: E731
+    lines = go()
+    assert [to for to, _ in sent] == ['a1', 'coordinator', 'revy-9', 'coordinator', 'coordinator']   # an owner in doubt: the coordinator alone
+    assert 'python.exe pid 31 holds 49.0 GB (compare.py)' in lines[0] and 'also over it: pid 21' in lines[0] and '-End 31' in lines[0]
+    assert '(loop.py)' in lines[1] and not re.search(r'pid (24|40)', ' '.join(lines))   # a build's java, the owner's program
+    assert go() == [] and len(sent) == 5
+
+
+def test_an_agent_ends_only_its_own_process(kit_env, monkeypatch):
+    me, a1, b2 = os.getpid(), {'file': 'D:/p/a1.jsonl'}, {'file': 'D:/p/b2.jsonl'}
+    monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: pid != 23)
+    procs = [dict(p, pid=me) if p['pid'] == 22 else p for p in _family()]
+    killed = []
+    go = lambda pid, **hits: shells.end_own(pid, procs=procs, hits={me: a1, pid: a1} | {(me if k == 'mine' else pid): v for k, v in hits.items()}, kill=lambda p, t: killed.append((p, t)))  # noqa: E731
+    assert go(21) == ''
+    assert killed == [(21, [21, 31])]
+    for pid, hits in ((21, {'its': b2}), (21, {'its': dict(a1, shared=True)}), (21, {'its': None}), (21, {'mine': None}), (21, {'mine': dict(a1, shared=True)}),
+                      (11, {}), (12, {}), (1, {}), (23, {}), (77, {})):   # 11 holds java, 12 this command, 1 is the CLI, 23 has ended, 77 is none
+        assert go(pid, **hits), (pid, hits)
+    assert len(killed) == 1
+
+
+def test_started_by_reads_the_shell_or_the_orphans_own_arguments(kit_env, monkeypatch):
+    monkeypatch.setattr(shells, 'find_shell_transcripts', lambda want: want)
+    procs = _family()
+    got = {k: v['cmd'] for k, v in shells.started_by([31, 23, 40], procs + [dict(procs[3], pid=50, ppid=1)]).items()}
+    assert got[31] == 'python D:/w/compare.py --all' and got[23].endswith('loop.py') and got[40] == 'D:/owner/model.py'
+    assert not shells.started_by([50], procs + [dict(procs[3], pid=50, ppid=1)])   # the CLI's own server: no agent's
+
+
+def test_private_rows_hold_this_process():
+    import psutil
+    from _kit import os_
+    row = next(r for r in os_.private_rows() if r[0] == os.getpid())
+    m = psutil.Process().memory_info()
+    assert row[1].lower().startswith('python') and abs(row[2] - getattr(m, 'private', m.rss)) < 64 * 2 ** 20
