@@ -773,13 +773,33 @@ def mini_kit(tmp_path_factory):
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_g.py').write_text('import os\n\n\ndef test_ok():\n    assert os.environ["KIT_TESTS_RUN"].startswith(os.environ["KIT_TESTS_RUNNER"] + "|")\n', encoding='utf-8')
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_c.py').write_text('def test_boom():\n    assert False, "boom"\n', encoding='utf-8')
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_m.py').write_text('import pathlib\n\n\ndef test_edits():\n    pathlib.Path(__file__).with_name("m.txt").write_text("x")\n', encoding='utf-8')   # an edit mid-run
+    (base / 'kitlib' / 'tests' / 'crafty' / 'test_k.py').write_text(ENDS, encoding='utf-8')
     for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base']):
         git(base, *a)
     return str(base)
 
 
-def _run(mini_kit, tmp_path, *args):
-    env = clean_env(str(tmp_path / 'home'), {'KIT_TESTS_WORKERS': '0', 'KIT_TESTS_QUEUE_MINUTES': '1'})
+ENDS = '''import pytest
+
+
+@pytest.fixture
+def ends(request, tmp_path):
+    (tmp_path / 'made.txt').write_text('x')
+    assert 'setup' not in request.node.name
+    yield
+    assert 'teardown' not in request.node.name
+
+
+def test_pass_1(ends): pass
+def test_pass_2(ends): pass
+def test_red_setup(ends): pass
+def test_red_body(ends): assert False
+def test_red_teardown(ends): pass
+'''
+
+
+def _run(mini_kit, tmp_path, *args, workers='0'):
+    env = clean_env(str(tmp_path / 'home'), {'KIT_TESTS_WORKERS': workers, 'KIT_TESTS_QUEUE_MINUTES': '1'})
     env.pop('KIT_TESTS_RUNNER', None)
     return subprocess.run([sys.executable, '-X', 'utf8', osp.join(mini_kit, 'kitlib', 'tests', 'kit_tests.py'), *args], capture_output=True, text=True, encoding='utf-8',
                           cwd=mini_kit, env=env, timeout=170)
@@ -812,6 +832,19 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     assert len(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()) == len(receipts)
     chunk = _run(mini_kit, tmp_path, '--area', 'g', '--no-reuse', '--smoke', '')   # a pick's next chunk adds its rows to the same log
     assert chunk.returncode == 0 and re.findall(r'(?m)^== (\w) \(', Path(last).read_text(encoding='utf-8')) == ['m', 'g'], chunk.stdout + chunk.stderr
+
+
+@pytest.mark.real   # two whole runs of the mini kit, one with xdist's workers
+@pytest.mark.parametrize('workers', ['0', '2'])
+def test_only_a_failed_test_keeps_its_temp_folder(mini_kit, tmp_path, workers):
+    temps = Path(mini_kit, '.runtime', 'tmp', 'kit-tests')
+    kept = lambda: {d.name: sorted(p.parent.name for p in d.rglob('made.txt')) for d in (temps.iterdir() if temps.is_dir() else [])}
+    red, was = ['test_red_body0', 'test_red_setup0', 'test_red_teardown0'], kept()
+    for n in (1, 2):   # the rerun has its own folders, the first run's stay
+        r = _run(mini_kit, tmp_path, '--area', 'k', '--no-reuse', workers=workers)
+        new = {k: v for k, v in kept().items() if k not in was}
+        assert r.returncode == 1 and list(new.values()) == [red] * n, r.stdout + r.stderr
+        assert all(any((temps / k / 'tmp').glob('popen-gw*')) == (workers == '2') for k in new)
 
 
 @pytest.mark.slow

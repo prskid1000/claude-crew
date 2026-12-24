@@ -100,6 +100,21 @@ def pytest_runtest_teardown(item):
     return res
 
 
+_RED = pytest.StashKey()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item):
+    """A passed test's tmp_path goes at once, its read-only files (git objects) at the run's end: kept, every file took a new NTFS record.
+    One that failed in setup, body or teardown keeps it (pytest's own tmp_path_retention_policy drops the first and the last)."""
+    rep = yield
+    if rep.failed:
+        item.stash[_RED] = True
+    if rep.when == 'teardown' and not item.stash.get(_RED, False) and (d := (getattr(item, 'funcargs', None) or {}).get('tmp_path')):
+        shutil.rmtree(d, ignore_errors=True)   # never rm_tree: its chmod reaches the kit template through a hard link
+    return rep
+
+
 def restore_exe(real):
     """Every module's run_exe back to the real one."""
     for mod in list(sys.modules.values()):
