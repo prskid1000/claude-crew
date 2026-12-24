@@ -294,6 +294,9 @@ def test_a_run_under_param_overrides_is_no_proof_for_the_defaults(kt, tmp_path, 
     monkeypatch.setenv('KIT_TESTS_WIDE', 'idle')
     kt.run([])
     assert seen == [['KIT_PARAM_KITTESTS_SLOTS'], [], []] and os.environ['KIT_PARAM_KITTESTS_SLOTS'] == '5'
+    for k in ('KIT_API_BEAT', 'KIT_API_LEDGER', 'KIT_API_WHO'):   # a supervise beat starts the idle run: its shared answers and ledger are not the tests'
+        monkeypatch.setenv(k, 'x')
+    assert not [k for k in kt.pytest_env(str(tmp_path / 'a' / 'b' / 'c'), None, 't') if k.startswith('KIT_API_')]
 
 
 def test_a_test_file_is_done_only_when_every_test_ended_green(kt, tmp_path):

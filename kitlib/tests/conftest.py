@@ -135,11 +135,13 @@ def restore_exe(real):
 @pytest.fixture(autouse=True)
 def real_exe():
     """No fake run_exe outlives its test: a module first imported while _kit.proc.run_exe was faked kept the fake, so a later `real` test
-    asked a fake gh."""
+    asked a fake gh. Nor does the GH_HOST that vendors/host_github.py sets for a test's own host."""
     from _kit import proc
-    real = proc.run_exe
+    real, had = proc.run_exe, 'GH_HOST' in os.environ
     yield
     restore_exe(real)
+    if not had:
+        os.environ.pop('GH_HOST', None)
 
 
 def pytest_collection_modifyitems(items):
