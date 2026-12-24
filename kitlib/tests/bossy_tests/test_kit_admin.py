@@ -279,6 +279,10 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
         capsys.readouterr()
         assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 0
         out = capsys.readouterr().out
+        ka.train_state(lambda s: [e.update(at='2026-01-01T10:00:00Z', boardedAt='2026-01-01T10:00:00Z') for e in s['boarded'] if e['branch'] == 'kit/o'])
+        assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 0
+        e = next(e for e in ka.train_state()['boarded'] if e['branch'] == 'kit/o')
+        assert e['at'] == '2026-01-01T10:00:00Z' < e['boardedAt']   # a re-board keeps its place, not its time
         assert 'LAND BOARDED' in out and 'land wait -Branch kit/o -Agent k (0 LANDED,' in out and 'arm a Monitor' not in out
         assert ka.land('wait', branch='o', max_minutes=0) == 4 and 'still boarded' in capsys.readouterr().out   # land wait: the cap
         from _kit import os_
