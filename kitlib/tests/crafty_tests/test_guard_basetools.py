@@ -228,7 +228,7 @@ def test_the_filed_cut_loses_no_failure(tmp_path, monkeypatch):
     git = shutil.which('git') or ''
     bash = next((b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b)), None)
     if not bash:
-        pytest.skip('no bash')
+        pytest.skip('never here: no bash')
     monkeypatch.setattr(gb.paths, 'kit_path', lambda *a, **k: tmp_path.as_posix())
     monkeypatch.setattr(gb, 'git_cap', lambda: 200)
     monkeypatch.setattr(gb, 'git_cap_chars', lambda: 20000)

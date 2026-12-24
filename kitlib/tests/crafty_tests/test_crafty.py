@@ -217,7 +217,7 @@ def test_gate_runs(module_kit, tmp_path, monkeypatch):
     (sd / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
     local_cfg(module_kit, {'gate': {'startHeapGB': {'gradle': 1}}})   # the heap cap is built in (lib/build_heap.py): a small one never queues
     try:
-        env = {'CLAUDE_GATE_KEEP_FREE_GB': '0', 'KIT_PARAM_GATE_HEAPMINGB': '1'}   # never waits on this machine's RAM
+        env = {'CLAUDE_GATE_KEEP_FREE_GB': '-1000', 'KIT_PARAM_GATE_HEAPMINGB': '1'}   # never waits on this machine's RAM (0: it waits while the RAM left for new starts is under the build's need)
         out = crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build', env=env).out
         long_out = crafty(module_kit, 'gate', '-Dir', sd, '-Log', tmp_path / 'long.log', '-Cmd', 'echo ok ' + 'spec ' * 400, env=env).out
         pos_out = crafty(module_kit, 'gate', 'echo gradlew build', '-Dir', sd, env=env).out   # the command may be positional
@@ -269,7 +269,7 @@ def test_check_exclusive_tests(module_kit, kit_env, tmp_path):
     (lr / 'api' / 'C.java').write_text('C\n')
     save_git_repo(lr, 'i')
     local_cfg(module_kit, {'repos': [{'name': 'lr', 'checkout': str(lr), 'exclusiveTests': [{'dir': 'api', 'match': 'BaseDb', 'lock': 'db'}]}],
-                     'gate': {'keepFreeGB': 0}})   # tests the lock, not the RAM floor
+                     'gate': {'keepFreeGB': -1000}})   # tests the lock, not the RAM floor
     from conftest import clean_env
     env = clean_env(osp.join(osp.dirname(module_kit), 'home'), {'LOCK_LOG': str(log_), 'KIT_PARAM_GATE_WAITMINUTES': '5',
                                                           'KIT_PARAM_GATE_QUEUEPOLLSEC': '0.2'})   # zero-ish waits: a 15 s lock poll before
@@ -535,7 +535,7 @@ def test_spec_shim_self_check():
     """spec.mjs --self-check: the jasmine / jest shim's matcher cases (toThrowError(Type, msg) holds both) pass under node."""   # ref-ok: spec.mjs stays JS (owner 2026-12-04)
     import shutil
     if not shutil.which('node'):
-        pytest.skip('node is not on PATH')
+        pytest.skip('never here: node is not on PATH')
     mjs = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'crafty', 'spec.mjs')   # ref-ok: node runs the .mjs
     r =subprocess.run([shutil.which('node'), mjs, '--self-check'], capture_output=True, text=True, encoding='utf-8', timeout=60)   # param-ok: hang bound
     assert r.returncode == 0 and 'self-check: 4 passed, 0 failed' in r.stdout, r.stdout + r.stderr

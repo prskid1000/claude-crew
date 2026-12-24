@@ -22,7 +22,8 @@ def read_red(log):
 
 
 def results(junit, have):
-    """{node id of a test function: 'fail' | 'skip' | 'pass'}: the worst of its cases."""
+    """{node id of a test function: 'fail' | 'skip' | 'pass' | 'never' (all its cases: this machine never runs them)}: the worst of its cases."""
+    from helpers import runs_again
     try:
         cases = list(ET.parse(junit).getroot().iter('testcase'))
     except (OSError, ET.ParseError):
@@ -32,8 +33,8 @@ def results(junit, have):
         mod, name = tc.get('classname', ''), tc.get('name', '')
         if file := files.get(tuple((mod or name).split('.')[-2:])):
             node = f"{file}::{name.split('[')[0]}" if mod else file   # no class name: the file did not load
-            got = 'fail' if tc.find('failure') is not None or tc.find('error') is not None else 'skip' if tc.find('skipped') is not None else 'pass'
-            out[node] = min(got, out.get(node, got), key=('fail', 'skip', 'pass').index)
+            got = 'fail' if tc.find('failure') is not None or tc.find('error') is not None else 'pass' if (s := tc.find('skipped')) is None else 'skip' if runs_again(f"{s.get('message')} {s.text}") else 'never'
+            out[node] = min(got, out.get(node, got), key=('fail', 'skip', 'pass', 'never').index)
     return out
 
 
@@ -49,22 +50,22 @@ def ended(ids, code, done=''):
     return [i for i in ids if not done or kt.file_key(i) in green.splitlines()]
 
 
-def note(log, junit, have, lost=(), done=(), gone=(), out=print):
+def note(log, junit, have, lost=(), done=(), gone=(), slow=False, out=print):
     """Updates the red list beside log (kit_tests.last_log) from a run's junit -> results(); lost: the areas it was to run and has no result of; only an id of
     done (ended) clears a red one: it passed, its file loads again, or (gone) no test has its name now. The last two only when all of the file ran: no test
     of it skipped, no slow one left out."""
     import kit_tests as kt
     from _kit import jsonio, locks
     res, left = results(junit, have), set()
-    for f in () if os.environ.get('KIT_TESTS_SLOW') == '1' else [x for x in done if '::' not in x]:
+    for f in () if slow else [x for x in done if '::' not in x]:
         with contextlib.suppress(OSError), open(osp.join(kt.KIT, f), encoding='utf-8') as fh:
             left |= {f} if slow_tests(fh.read()) else set()
     ran = {n.split('::')[0] for n in res if '::' in n} - {n.split('::')[0] for n, r in res.items() if r == 'skip'} - left
-    new = [n for n, r in res.items() if r == 'fail'] + [f for a in lost for f in have.get(a, [])]
+    new = [n for n, r in res.items() if r in ('fail', 'skip')] + [f for a in lost for f in have.get(a, [])]
 
     def over(n):
         file = n.split('::')[0]
-        return n in gone and n in done or (n in done or file in done) and (res.get(n) == 'pass' or file in ran and (n == file or n in gone))
+        return n in gone and n in done or (n in done or file in done) and (res.get(n) in ('pass', 'never') or file in ran and (n == file or n in gone))
     try:
         with locks.locked(red_file(log), stale=10):
             old = read_red(log)
@@ -136,14 +137,14 @@ def run(o, out):
         r = kt.run_pytest(kt.pytest_args([], ids, [], o.slow, o.detail, junit, basetemp=osp.join(rt, 'tmp')), out, cwd=kt.KIT, env=kt.pytest_env(rt, slots, tree))
         moved = (kt.work_tree()[0] or None) != tree
         slow = [] if o.slow else [f'{f}::{n}' for f in dict.fromkeys(i.split('::')[0] for i in ids) for n in slow_tests(text(f)) if f in ids or f'{f}::{n}' in ids]
-        res = note(kt.last_log(), junit, have, done=[] if moved else ended(ids, r.returncode), gone=renamed, out=out)
+        res = note(kt.last_log(), junit, have, done=[] if moved else ended(ids, r.returncode), gone=renamed, slow=o.slow, out=out)
         for a, x in kt.parse_junit(junit).items():
             for line in kt.area_print(x['out'], a, None if o.detail else kt.AREA_PRINT_LINES) if x['fail'] else []:
                 out(line)
         if r.returncode not in (0, 1, 5):
             out((r.stdout + r.stderr).strip()[-1500:])
         got = {i: [v for n, v in res.items() if n == i or n.startswith(i + '::')] for i in ids}
-        silent = list(dict.fromkeys([*(i for i, vs in got.items() if not vs or 'skip' in vs), *slow]))
+        silent = list(dict.fromkeys([*(i for i, vs in got.items() if not vs or 'skip' in vs or {*vs} == {'never'}), *slow]))
         if off := kt.param_overrides():
             out(f'{", ".join(off)} set: it proves nothing for the defaults, no test leaves the red list')
         for i in silent:

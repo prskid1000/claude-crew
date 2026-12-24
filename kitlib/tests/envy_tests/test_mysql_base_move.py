@@ -387,7 +387,7 @@ def test_rename_ids_nn(mk, ren, nn, kit_conf):
     assert get_json(nn)['localEnv']['laneIds'] == 'bird'
 
 
-@pytest.mark.skipif(os.name != 'nt', reason='an open file blocks a move only on Windows')
+@pytest.mark.skipif(os.name != 'nt', reason='never here: an open file blocks a move only on Windows')
 @pytest.mark.real
 def test_rename_fails_midway(mk, ren, nn):
     R = ren

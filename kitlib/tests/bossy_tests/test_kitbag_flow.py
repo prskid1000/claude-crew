@@ -79,6 +79,15 @@ def test_a_changed_file_brings_its_own_areas_on_every_path(monkeypatch, kitbag):
     assert areas == ['p'] and line.endswith(': p') and fl.WHY_ACT.match(line) and not any('NO OWN AREA' in w for w in pick(own, ['p'])[1])
 
 
+def test_a_new_test_file_picks_the_area_list_check_too(kitbag):
+    """Only kit-tests-runner sees an area no set lists: a new one landed green and turned main red (2026-12-24)."""
+    fl, runner = kitbag.plugin('impact'), 'kitlib/tests/runner/test_kit_tests_runner.py'
+    new, old = 'kitlib/tests/core/test_zz_new.py', 'kitlib/tests/bossy_tests/test_kitbag_flow.py'
+    texts = {runner: '', new: '', old: ''}
+    pick = lambda f: fl.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, texts, f, 'HEAD', {'areas': []}, stable=set())[0]
+    assert pick(new) == ['kit-tests-runner', 'zz-new'] and pick(old) == ['kitbag-flow']
+
+
 def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     """reach_areas (the reuse key): shared code and config touch every area; else callers, who ran the part and, uncaptured, who is two calls away."""
     fl, f, cfg = kitbag.plugin('impact'), 'kitlib/crafty/lib/zed.py', 'kitlib/crafty/kit.example.json'

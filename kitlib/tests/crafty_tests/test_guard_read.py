@@ -766,7 +766,7 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
         return False
     live = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'x'}}).live
     if not live:
-        pytest.skip('no live clone above this kit')
+        pytest.skip('never here: no live clone above this kit')
     patch = ("python -X utf8 kitlib/pokey/pokey.py results patch -Code T6 -Patch "
              "'{\"observed\":\"site 89'\\''s files; /about loads /media/<file>.jpg; shows '\\''not loaded'\\''\"}'")
     assert not denied(patch, live)   # '\'' keeps the quoted note one word

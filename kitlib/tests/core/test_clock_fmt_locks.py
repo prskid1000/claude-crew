@@ -104,7 +104,7 @@ def test_proc_hide_console_children(monkeypatch):
     import subprocess
     import pytest
     if os.name != 'nt':
-        pytest.skip('Windows-only wrapper')
+        pytest.skip('never here: Windows-only wrapper')
     assert getattr(subprocess.Popen.__init__, 'kit_orig', None) is proc.POPEN_INIT
     seen = []
     monkeypatch.setattr(proc, 'POPEN_INIT', lambda self, args, *a, **kw: seen.append(kw.get('creationflags', 0)))

@@ -137,4 +137,4 @@ def test_debate_put_line_runs_in_bash_as_printed(kit_env, tmp_path, capsys):
         assert 'DEBATE PUT A0' in r.stdout, r.stdout + r.stderr
         assert json.load(open(f, encoding='utf-8'))['rows'][0]['label'] == "it's x"
     else:
-        pytest.skip('no bash: the printed put line was not run (forward-slash path checked)')
+        pytest.skip('never here: no bash: the printed put line was not run (forward-slash path checked)')

@@ -189,7 +189,7 @@ def test_os_start_detached_routes(kit_env, tmp_path, monkeypatch):
 
 
 @pytest.mark.real   # a real process tree
-@pytest.mark.skipif(os.name != 'nt', reason='Windows only')
+@pytest.mark.skipif(os.name != 'nt', reason='never here: Windows only')
 def test_kill_tree_child_first():
     import psutil, subprocess, time
     from _kit import proc
@@ -374,7 +374,7 @@ def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
     assert not (tmp_path / 'rel2' / '.libs.json').exists()
     z, s, back = tmp_path / 'b.zip', tmp_path / 'b.kcb', tmp_path / 'back.zip'
     z.write_bytes(b'zip bytes' * 50)
-    pytest.importorskip('cryptography')
+    pytest.importorskip('cryptography', reason='never here: no cryptography')
     monkeypatch.delenv('KIT_BACKUP_PASSPHRASE', raising=False)
     with pytest.raises(ValueError, match='no passphrase'):
         os_.seal(str(z), str(s))
@@ -561,7 +561,7 @@ def test_a_process_below_the_runners_old_pid_is_not_its_child_and_a_runner_is_lo
 
 
 @pytest.mark.real   # a real job object
-@pytest.mark.skipif(os.name != 'nt', reason='job objects are Windows; elsewhere SIGTERM ends the tree')
+@pytest.mark.skipif(os.name != 'nt', reason='never here: job objects are Windows; elsewhere SIGTERM ends the tree')
 def test_a_killed_runner_takes_its_children_down():
     from _kit import proc
     p, _, child, grand = _runner('job')
@@ -611,6 +611,7 @@ W = lambda pid, agent: {'kind': 'agent', 'pid': pid, 'agent': agent, 'at': f'202
     ({'kind': 'wide', 'pid': 1, 'want': 3}, {1: {'kind': 'agent'}}, [{'kind': 'wide', 'pid': 1}], []),   # a wide run waits for agent runs
     ({'kind': 'agent', 'pid': 2, 'want': 5}, {1: {'agent': 'c'}}, [W(1, 'a'), W(2, 'b')], []),   # one free slot: the oldest
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [W(1, 'a')], [1, 2]),   # alone: every free slot but the train's
+    ({'kind': 'agent', 'pid': 1, 'want': 1}, {}, [{**W(1, 'a'), 'want': 1}], [1]),   # no more than it asks for (high RAM, KIT_TESTS_WORKERS)
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [W(1, 'a'), W(2, 'b')], [1]),   # another waits: shared
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], []),   # the agent holding the fewest, not the oldest run
     ({'kind': 'agent', 'pid': 2, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], [1]),

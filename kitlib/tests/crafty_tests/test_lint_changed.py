@@ -11,7 +11,7 @@ import lint_changed as L  # noqa: E402
 
 def test_py_names_keeps_undefined_names_only(tmp_path):
     import pytest
-    pytest.importorskip('pyflakes')
+    pytest.importorskip('pyflakes', reason='never here: no pyflakes')
     from crafty.lib import py_names
     (tmp_path / 'a.py').write_text('import os\n\n\ndef f():\n    return genie.run()\n', encoding='utf-8')   # os unused: not reported
     hits = py_names.pyflakes_names(py_names.py_files([str(tmp_path)]))

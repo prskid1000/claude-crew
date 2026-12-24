@@ -465,9 +465,9 @@ def test_served_browser(engines, monkeypatch):   # a real headless chromium: one
     except RuntimeError as e:   # no Playwright for Python: nothing to serve
         if 'is missing' not in str(e):
             raise
-        pytest.skip(str(e))
+        pytest.skip(f'never here: {e}')
     if not osp.exists(exe):
-        pytest.skip('python -m playwright install chromium')
+        pytest.skip('never here: python -m playwright install chromium')
     monkeypatch.setenv('KIT_PW_IDLE_MS', '600000')
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0))

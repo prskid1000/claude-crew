@@ -21,7 +21,7 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
 
     def pytest_run(args, out, **kw):
         ran.append([a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if 'test_' in a and '.py' in a])
-        tags = {'F': '<failure>why</failure>', 'S': '<skipped message="m"/>', 'P': ''}
+        tags = {'F': '<failure>why</failure>', 'S': '<skipped message="m"/>', 'N': '<skipped message="never here: no cv2"/>', 'P': ''}
         rows = ''.join(f'<testcase classname="kitlib.tests.core.test_{m}" name="{n}" time="1">{tags[r]}</testcase>' for m, n, r in cases)
         write_tree(tmp_path, {'rt/junit.xml': f'<testsuite>{rows}</testsuite>'})
         return types.SimpleNamespace(returncode=int(any(r == 'F' for *_, r in cases)) if cases else 5, stdout='', stderr='')
@@ -57,7 +57,8 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
             (['--failed'], [C + '::test_old'], 0, 0, ok_c, 1, [C], [C + '::test_old'], C + '::test_slow'),
             (['--failed', '--slow'], [C + '::test_old'], 0, 0, [*ok_c, ('c', 'test_slow', 'P')], 0, [C], [], ''),
             (['--failed'], [C], 0, 0, ok_c, 1, [C], [C], C + '::test_slow'),   # C did not load: its slow test is still unknown
-            (['--failed'], [A + '::test_old'], 0, 0, [('a', 'test_f', 'P'), ('a', 'test_same', 'S')], 1, [A], [A + '::test_old'], 'did not run'),   # its new name may be the skipped one
+            (['--failed'], [A + '::test_old'], 0, 0, [('a', 'test_f', 'P'), ('a', 'test_same', 'S')], 1, [A], [A + '::test_old', A + '::test_same'], 'did not run'),   # its new name may be the skipped one
+            (['--failed'], [A + '::test_f'], 0, 0, [('a', 'test_f', 'N')], 1, [A + '::test_f'], [], 'did not run'),   # this machine never runs it: off the list, no pass
             (['--failed'], [gone], 0, 0, [], 2, None, [], gone),   # its file is gone too: said once
             (['--failed'], [gone, B], 0, 0, ok_b, 1, [B], [], gone)):
         said, n = [], len(ran)
@@ -69,9 +70,9 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
     assert fixloop.ended([A], 3) == [] and fixloop.slow_tests('pytestmark = pytest.mark.slow\ndef test_x(): pass') == ['test_x']   # 3: pytest itself crashed
     assert fixloop.slow_tests('def (') == []  # a file that does not parse still gets its result noted
     write_tree(tmp_path, {'x-kit-tests-red.json': json.dumps([C]), 'j.xml': '<testsuite><testcase classname="core.test_c" name="test_q" time="1"/></testsuite>'})
-    for slow, left in (('', [C]), ('1', [])):   # an --area run's call: the slow test it left out is still unknown
-        monkeypatch.setenv('KIT_TESTS_SLOW', slow)
-        fixloop.note(log, str(tmp_path / 'j.xml'), have, done=[C])
+    monkeypatch.setenv('KIT_TESTS_SLOW', '1')   # a shell's own: only --slow runs them
+    for slow, left in ((False, [C]), (True, [])):   # an --area run's call: the slow test it left out is still unknown
+        fixloop.note(log, str(tmp_path / 'j.xml'), have, done=[C], slow=slow)
         assert red() == left, slow
     from _kit import jsonio
 

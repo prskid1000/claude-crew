@@ -19,7 +19,7 @@ def test_proc_stamp_is_this_process_only():
     assert tm.stamp_alive(s) and not tm.stamp_alive('999999:1') and not tm.stamp_alive('x')
 
 
-@pytest.mark.skipif(os.name != 'nt', reason='job breakaway is Windows-only')
+@pytest.mark.skipif(os.name != 'nt', reason='never here: job breakaway is Windows-only')
 def test_start_kit_mysql_retries_without_breakaway_on_permission_error(tmp_path, monkeypatch):
     home = tmp_path / 'home'
     (home / 'mysql').mkdir(parents=True)

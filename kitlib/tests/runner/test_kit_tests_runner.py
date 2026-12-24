@@ -184,10 +184,15 @@ def test_junit_tables_and_pending(kt, tmp_path):
     x.write_text('<testsuites><testsuite>'
                  '<testcase classname="tests.py.refs.test_tools" name="test_a" time="1.5"/>'
                  '<testcase classname="tests.py.refs.test_tools" name="test_b" time="0.5"><failure message="boom">trace</failure></testcase>'
-                 '<testcase classname="tests.py.refs.test_tools" name="test_c" time="0"><skipped type="pytest.xfail" message="awaiting core porter"/></testcase>'
+                 '<testcase classname="tests.py.refs.test_tools" name="test_c" time="0"><skipped type="pytest.xfail" message="never here: no core port"/></testcase>'
+                 '<testcase classname="tests.py.refs.test_gh" name="test_d" time="0"><skipped type="pytest.skip" message="gh is not logged in">f.py:3: gh is not logged in</skipped></testcase>'
+                 '<testcase classname="" name="tests.py.refs.test_cv" time="0"><skipped type="pytest.skip" message="collection skipped">(f.py, 9, Skipped: never here: no cv2)</skipped></testcase>'
                  '</testsuite></testsuites>', encoding='utf-8')
-    a = kt.parse_junit(str(x))['tools']
-    assert kt.not_run({'tools': a, 'x': {'waits': [('test_e', '')]}}) == ['tools::test_c (awaiting core porter)', 'x::test_e (no reason given)']
+    got = kt.parse_junit(str(x))
+    a, gh, cv = got['tools'], got['gh'], got['cv']
+    assert (gh['fail'], gh['pending'], gh['unrun']) == (1, 0, 1) and 'did not run: gh is not logged in' in gh['out'][0]   # it may run next time: not green
+    assert (cv['fail'], cv['pending']) == (0, 1) and 'no cv2' in cv['waits'][0][1]
+    assert kt.not_run({'tools': a, 'x': {'waits': [('test_e', '')]}}) == ['tools::test_c (never here: no core port)', 'x::test_e (no reason given)']
     assert (a['pass'], a['fail'], a['pending'], round(a['s'], 1)) == (1, 1, 1, 2.0) and a['out'][0].startswith('FAIL test_b') and a['checks'][1] == (0.5, 'F', 'test_b')
 
 
@@ -272,15 +277,15 @@ def test_a_run_under_param_overrides_is_no_proof_for_the_defaults(kt, tmp_path, 
 def test_a_test_file_is_done_only_when_every_test_ended_green(kt, tmp_path):
     """DonePlugin: a failure in any phase or a crashed worker ('???') keeps the file out."""
     import types
-    runs, done = dict(a=['', ''], b=['call', ''], c=['teardown'], d=['???']), tmp_path / 'done'
+    runs, done = dict(a=['', ''], b=['call', ''], c=['teardown'], d=['???'], e=['gh is not logged in'], f=['never here: no cv2']), tmp_path / 'done'
     pl, node = kt.DonePlugin(str(done)), 'crafty/test_{}.py::t{}'.format
     for _worker in range(2):   # each reports the same list
         pl.pytest_xdist_node_collection_finished(None, [node(f, i) for f, ts in runs.items() for i in range(len(ts))])
     for f, ts in runs.items():
         for i, bad in enumerate(ts):
             for when in ('???',) if bad == '???' else ('setup', 'call', 'teardown'):
-                pl.pytest_runtest_logreport(types.SimpleNamespace(nodeid=node(f, i), when=when, failed=when == bad))
-    assert done.read_text(encoding='utf-8').splitlines() == ['crafty/test_a.py', '!crafty/test_b.py', '!crafty/test_c.py', '!crafty/test_d.py']
+                pl.pytest_runtest_logreport(types.SimpleNamespace(nodeid=node(f, i), when=when, failed=when == bad, skipped=when == 'setup' and ' ' in bad, longrepr=bad))
+    assert done.read_text(encoding='utf-8').splitlines() == ['crafty/test_a.py', '!crafty/test_b.py', '!crafty/test_c.py', '!crafty/test_d.py', '!crafty/test_e.py', 'crafty/test_f.py']
 
 
 @pytest.mark.real   # git's list of tracked files
@@ -356,7 +361,7 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
     import types
     have = {'sa': ['kitlib/tests/crafty/test_sa.py'], 'sb': ['kitlib/tests/envy_tests/test_sb.py']}
     smoke = {'sm': ['kitlib/tests/crafty/test_sm.py::test_s']}
-    ran, built, bad = [], [], ['sb']
+    ran, built, bad, skip = [], [], ['sb'], {}
     for name, fake in {
             'area_files': lambda: have, 'pick': lambda: (['sa', 'sb'], [], 1, 'b'), 'work_tree': lambda kit=None: ('t1', True), 'head_line': lambda *a: ('kit/x', 's'),
             'root_line': lambda: '', 'tested_hint': lambda *a: '', 'reusable': lambda t, a: {}, 'real_smokes': lambda files, skip=(): smoke if have['sa'][0] in files else {},
@@ -375,7 +380,7 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         rows, red = '', False
         for n in names:
             red = n in bad
-            rows += f'<testcase classname="{"envy_tests" if n == "sb" else "crafty"}.test_{n}" name="t" time="1">' + ('<failure>x</failure>' if red else '') + '</testcase>'
+            rows += f'<testcase classname="{"envy_tests" if n == "sb" else "crafty"}.test_{n}" name="t" time="1">' + ('<failure>x</failure>' if red else f'<skipped message="{skip[n]}"/>' if n in skip else '') + '</testcase>'
             if red and '-x' in args:
                 break
         Path(tmp_path, 'junit.xml').write_text(f'<testsuite>{rows}</testsuite>', encoding='utf-8')
@@ -410,6 +415,28 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         saves().change(add={'sa': {**row, 'smoke': False}})
         assert kt.run([], out=seen.append) == 1 and receipt() == want and list(saves().read()) == kept, (red, smokes, seen)
         assert noted() == ['kitlib/tests/envy_tests/test_sb.py::t']   # a stopped run clears only files that ended green
+    for bad[:], want in ((['sm'], 'fail'), ([], 'pass')):   # the smoke is still red on this tree: the area alone runs it too, its own pass is no proof
+        kt.run(['--area', 'sa'], out=seen.append)
+        assert ran[-1] == ['sa', 'sm'] and receipt() == {'sa': want}, (want, seen)
+    kt.run(['--area', 'sa'], out=seen.append)
+    assert ran[-1] == ['sa']   # green again: no smoke owed
+    with monkeypatch.context() as m:   # the red smoke's own area named too: the red stays on sa
+        m.setitem(have, 'sm', ['kitlib/tests/crafty/test_sm.py'])
+        m.setattr(kt, 'real_smokes', lambda files, skip=(): smoke if have['sa'][0] in files and have['sm'][0] not in skip else {})
+        both = ['--area', 'sa,sm']
+        for argv, bad[:], want in (([], ['sm'], {'sa': 'fail'}), *[(both, ['sm'], {'sa': 'fail', 'sm': 'fail'})] * 2, (both, [], {'sa': 'pass', 'sm': 'pass'})):
+            assert kt.run(argv, out=seen.append) == int('fail' in want.values()) and {a: receipt()[a] for a in want} == want, (argv, seen)
+        import fixloop
+        slow = []
+        m.setattr(fixloop, 'note', lambda *a, **k: slow.append(k['slow']))
+        kt.run(['--area', 'sb', '--slow'], out=seen.append)
+        assert slow == [True]   # the red list hears of --slow: a slow test that passed leaves it
+    for n, why, want in (('sb', 'gh is not logged in', {'sb': 'fail'}), ('sb', 'never here: no cv2', {'sb': 'pass'}), ('sm', 'gh is not logged in', {'sa': 'fail'})):
+        skip.clear()
+        skip[n] = why
+        assert kt.run(['--area', 'sb'] if n == 'sb' else [], out=seen.append) == int('fail' in want.values()) and {a: receipt()[a] for a in want} == want, (n, why, seen)
+        assert (have['sb'][0] + '::t' in noted()) == (want.get('sb') == 'fail'), noted()
+    skip.clear()
     new = [['skills/x.py']]   # untracked as the run began, committed by its end: the row keeps it
     monkeypatch.setattr(kt, 'new_files', lambda *a: new.pop() if new else [])
     monkeypatch.setattr(kt, 'work_tree', lambda kit=None: ('t1', False))
@@ -436,9 +463,11 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         m.setitem(have, 'sm', ['kitlib/tests/crafty/test_sm.py'])
         m.setattr(kt, 'run_pytest', lambda args, out, **kw: pytest_run([a for a in args if 'test_sm' not in a], out, **kw))
         assert kt.run([], out=seen.append) == 1 and have['sm'][0] in noted()
-    with monkeypatch.context() as m:   # pytest itself crashed: what ran of an area is no pass
-        m.setattr(kt, 'run_pytest', lambda args, out, **kw: pytest_run(args, out, **kw) and types.SimpleNamespace(returncode=3, stdout='INTERNALERROR', stderr=''))
-        assert kt.run(['--area', 'sa,sb', '--no-reuse'], out=seen.append) == 1 and receipt() == {'sa': 'fail', 'sb': 'fail'}
+    for rc, skip['sb'] in ((3, 'never here: x'), (1, 'never here: x'), (1, 'gh is not logged in')):   # pytest itself crashed, or ended early (pytest.exit, exit 1 without a failed test): what ran of an area is no pass
+        with monkeypatch.context() as m:
+            m.setattr(kt, 'run_pytest', lambda args, out, rc=rc, **kw: pytest_run(args, out, **kw) and types.SimpleNamespace(returncode=rc, stdout='INTERNALERROR', stderr=''))
+            assert kt.run(['--area', 'sa,sb', '--no-reuse'], out=seen.append) == 1 and receipt() == {'sa': 'fail', 'sb': 'fail'}, (rc, skip)
+    skip.clear()
     red_file.unlink()
     saves().change(drop=have)
     monkeypatch.setattr(kt, 'run_pytest', lambda *a, **kw: Path(tmp_path, 'junit.xml').write_text('<testsuite><testcase classname="" name="envy_tests.test_sb" time="0"><error message="collection failure">ImportError: gone</error></testcase></testsuite>', encoding='utf-8')
@@ -492,7 +521,7 @@ def test_a_run_ends_what_it_started_before_its_slots_are_freed(kt, monkeypatch):
 
 
 @pytest.mark.real
-@pytest.mark.skipif(os.name == 'nt', reason='Windows: a kill, see test_a_killed_runner_takes_its_children_down')
+@pytest.mark.skipif(os.name == 'nt', reason='never here: Windows: a kill, see test_a_killed_runner_takes_its_children_down')
 def test_sigterm_ends_the_pytest_tree(mini_kit, tmp_path):
     import signal
     from _kit import proc, test_slots

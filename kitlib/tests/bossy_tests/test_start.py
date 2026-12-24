@@ -230,7 +230,7 @@ def test_the_first_ask_keeps_its_window(cut, capsys):
 @pytest.mark.parametrize('route', ['sweep', 'health', 'handoff'])
 def test_cut_work_is_offered_by_no_route_before_the_ask(desk, capsys, monkeypatch, tmp_path, route, state):
     if route == 'handoff' and state != 'cut':
-        pytest.skip('a handoff has its row and its end')
+        pytest.skip('never here: a handoff has its row and its end')
     from bossy.lib import supervise, usage
     tok = join(capsys, type_='kitty', agent='kitty-k', run='kitty-k', items=['abc12345'])[2]
     board.claim_worktree(tok, desk.wt)

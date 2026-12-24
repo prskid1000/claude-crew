@@ -27,6 +27,43 @@ def kit_import_path(*parts):
     return p
 
 
+NEVER = 'never here: '   # starts the reason of a skip this machine never lifts (another OS, a missing tool)
+
+
+def runs_again(why):
+    """Whether a skipped test may run next time (a login that is gone for now, an unknown reason): its area is not green."""
+    return NEVER not in why
+
+
+def real_smokes(files, py_root=osp.dirname(osp.abspath(__file__)), skip=()):
+    """The `smoke` tests (@pytest.mark.smoke, a module pytestmark) of each marker folder a picked file sits in, outside the picked files and skip
+    (a reused area's: green on this tree): a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}."""
+    import ast
+    out, slow = {}, bool(os.environ.get('KIT_TESTS_SLOW'))
+    for m in sorted({f.split('/')[2] for f in files if f.count('/') >= 3}):
+        d = osp.join(py_root, m)
+        for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
+            rel = f'kitlib/tests/{m}/{f}'
+            if not (f.startswith('test_') and f.endswith('.py')) or rel in files or rel in skip:
+                continue
+            with open(osp.join(d, f), encoding='utf-8') as fh:
+                tree = ast.parse(fh.read())
+            whole = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets) and 'mark.smoke' in ast.unparse(n.value)
+                        for n in tree.body)
+            ids = [rel] if whole else [f'{rel}::{n.name}' for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
+                                       and any('mark.smoke' in ast.unparse(dec) for dec in n.decorator_list)
+                                       and (slow or not any('mark.slow' in ast.unparse(dec) for dec in n.decorator_list))]   # a deselected slow smoke has no result: it read as red
+            if ids:
+                out.setdefault(f[5:-3].replace('_', '-'), []).extend(ids)
+    return out
+
+
+def smoke_areas(ids, areas, have):
+    """The picked areas sharing a marker folder with the smoke node ids (a red smoke fails them)."""
+    folders = {i.split('/')[2] for i in ids}
+    return [p for p in areas if any(f.split('/')[2] in folders for f in have.get(p, []))]
+
+
 def running_step(monkeypatch, label):
     """<label> is a running workflow step (live-steps file), so its leases stay live (_kit.leases)."""
     from _kit import leases, paths

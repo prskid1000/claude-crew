@@ -69,7 +69,7 @@ def test_a_field_that_differs_fails_loudly(fake_host, fake_tracker, fake_exe):
 def _gh_ready():
     slug = contracts.origin_slug()
     if not slug or not shutil.which('gh'):
-        pytest.skip('the kit origin is not on github.com or gh is missing')
+        pytest.skip('never here: the kit origin is not on github.com or gh is missing')
     if subprocess.run([shutil.which('gh'), 'auth', 'status'], capture_output=True).returncode:
         pytest.skip('gh is not logged in (never logged in by a test)')
     return slug

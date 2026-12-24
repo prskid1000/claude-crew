@@ -7,7 +7,7 @@ import pytest
 
 from conftest import clean_env
 
-pytest.importorskip('cv2')
+pytest.importorskip('cv2', reason='never here: no cv2')
 
 # one subprocess per test: video.py reads its config and cache root at import (the temp kit's)
 SETUP = r'''

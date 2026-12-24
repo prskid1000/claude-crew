@@ -795,7 +795,7 @@ def mysqld():
     """The ONE kit-test mysqld (kitlib/tests/mysqld.py): a started Server (.port, .sql(q)); skipped where mysqld / mysql are not on PATH."""
     from mysqld import have_mysqld, kit_mysql
     if not have_mysqld():
-        pytest.skip('mysqld / mysql not on PATH')
+        pytest.skip('never here: mysqld / mysql not on PATH')
     with kit_mysql() as srv:
         yield srv
 
