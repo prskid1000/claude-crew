@@ -68,6 +68,8 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     for new, red in (([], []), (['skills/x.py'], ['b']), (['kitlib/tests/core/test_a.py'], ['a']), (['kitlib/tests/helpers.py'], ['a', 'b'])):   # run before the commit, same files after it: only a file git
         rec = {'tree': 'T1', 'clean': False, 'untracked': new, 'areas': {'a': 'pass', 'b': 'pass'}}                                                   # did not track yet was missing in the tests' kit copies
         assert ka._red_areas(str(tmp_path), ['a', 'b'], {'skills/x.py': ['b']}, 'T1', recs=[rec], diff=diff) == red, new
+    rec = {'tree': 'T1', 'untracked': ['skills/x.py'], 'areas': {'a': 'pass', 'b': 'fail'}}   # such a file voids a pass, never a fail
+    assert ka._red_areas(str(tmp_path), ['a', 'b'], {'skills/x.py': ['b']}, 'T1', recs=[{'tree': 'T1', 'areas': {'a': 'pass', 'b': 'pass'}}, rec], diff=diff) == ['b']
     d = _repo(tmp_path, 'kit/c')[0]
     trees = [git(d, 'rev-parse', f'{_commit(d, "x", **{"x.py": t})}^{{tree}}').stdout.strip() for t in
              ('"""m\nSections: L3 f"""\ndef f():\n    """doc"""\n    return 1\n', '"""m\nSections: L4 f"""\n# why\ndef f():\n    """doc"""\n    return 1  # one\n',

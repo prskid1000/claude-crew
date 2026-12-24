@@ -1,6 +1,6 @@
 """the fix loop of the kit tests (fixloop.py): kit_tests.py --test / --failed run only the named or the still red tests and record no area.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area fixloop. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import os
+import json, os
 
 from helpers import write_tree
 
@@ -42,7 +42,33 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
         trees[:] = ['moved', 't'] if moved else []
         assert kit_tests.run(argv, out=said.append) == code and text in '\n'.join(said) and red() == left, (argv, said, red())
         assert ran[n:] == ([ids] if ids else []) and os.environ['KIT_TESTS_WORKERS'] == '3', (argv, ran[n:])
-    fixloop.note(log, 'no.xml', have, ['b'])   # an area without a result: its file; loadable again, its tests speak
-    assert red() == [B]
-    cases = [('b', 'test_same', 'P')]
-    assert kit_tests.run(['--failed'], out=said.append) == 0 and red() == []
+    C, gone = 'kitlib/tests/core/test_c.py', 'kitlib/tests/core/test_gone.py::t'
+    have['c'] = [C]
+    write_tree(tmp_path, {C: 'import pytest\n\n\n@pytest.mark.slow\ndef test_slow(): pass\n\n\ndef test_q(): pass\n'})
+    ok_a, ok_b, ok_c = [('a', 'test_f', 'P'), ('a', 'test_same', 'P')], [('b', 'test_same', 'P')], [('c', 'test_q', 'P')]
+    monkeypatch.setenv('KIT_TESTS_SLOW', '')   # --slow sets it
+    for argv, before, moved, param, cases, code, ids, left, text in (
+            (['--test', 'core/test_b.py::test_same'], [B], 0, 0, ok_b, 0, [B + '::test_same'], [B], ''),   # B did not load: one test is not the file
+            (['--failed'], [B], 1, 0, ok_b, 5, [B], [B], 'TREE-MOVED'),   # a run that proves nothing clears nothing
+            (['--failed'], [B], 0, 1, ok_b, 0, [B], [B], 'KIT_PARAM_X'),
+            (['--failed'], [B], 0, 0, ok_b, 0, [B], [], ''),   # it loads again: its tests speak
+            (['--test', 'test_c.py'], [], 0, 0, ok_c, 1, [C], [], f'--slow): {C}::test_slow'),   # left out: named
+            (['--failed'], [A + '::test_old'], 0, 0, ok_a, 0, [A], [], 'test_old'),   # renamed: its whole file
+            (['--failed'], [C + '::test_old'], 0, 0, ok_c, 1, [C], [C + '::test_old'], C + '::test_slow'),
+            (['--failed', '--slow'], [C + '::test_old'], 0, 0, [*ok_c, ('c', 'test_slow', 'P')], 0, [C], [], ''),
+            (['--failed'], [gone], 0, 0, [], 2, None, [], gone),   # its file is gone too: said once
+            (['--failed'], [gone, B], 0, 0, ok_b, 1, [B], [], gone)):
+        said, n = [], len(ran)
+        trees[:] = ['moved', 't'] if moved else []
+        write_tree(tmp_path, {'x-kit-tests-red.json': json.dumps(before)})
+        monkeypatch.setattr(kit_tests, 'param_overrides', lambda param=param: ['KIT_PARAM_X'] * param)
+        assert kit_tests.run(argv, out=said.append) == code and text in '\n'.join(said) and red() == left, (argv, before, said, red())
+        assert ran[n:] == ([ids] if ids else []), (argv, before, ran[n:])
+    assert fixloop.slow_tests('def (') == []   # a file that does not parse still gets its result noted
+    from _kit import jsonio
+
+    def refuse(*a, **k):
+        raise PermissionError('held')
+    monkeypatch.setattr(jsonio, 'write_atomic', refuse)
+    fixloop.note(log, 'no.xml', have, ['b'], out=said.append)
+    assert 'held' in said[-1]

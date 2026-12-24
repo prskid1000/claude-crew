@@ -355,6 +355,13 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path, monkeypatch): 
         fh.write(json.dumps({'tree': 't13', 'areas': {}, 'fromAreas': {'a': 'pass'}, 'from': {'kit/x': 's1'}}) + '\n')
     shas = [json.loads(x).get('sha') for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-3:]]
     assert shas == ['s1', None, None] and kt.same_tree_passes('t13', ['a'], str(tmp_path)) == []
+    last = lambda: json.loads((tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-1])
+    monkeypatch.setattr(kt, 'new_files', lambda *a: ['skills/y.py'])
+    for tree, state, new, passed in (('t14', 'pass', (), []), ('t14', 'pass', ['skills/x.py'], []), ('t15', 'pass', None, ['a']), ('t15', 'fail', (), []), ('t15', 'pass', (), [])):   # a file git did not track voids a pass, never a fail
+        kt.write_receipt(str(tmp_path), tree, new is None, 'main', {'a': state}, new=new or ())
+        assert last().get('untracked') == (None if new is None else sorted({*new, 'skills/y.py'})) and kt.same_tree_passes(tree, ['a'], str(tmp_path)) == passed, (tree, state, new)
+    monkeypatch.undo()
+    assert kt.new_files(str(tmp_path / 'no-such-repo')) == ['?']   # git failed: unknown, never none
 
 
 def test_a_run_under_param_overrides_is_no_proof_for_the_defaults(kt, tmp_path, monkeypatch):
@@ -502,10 +509,26 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         assert receipt() == {'sa': 'fail'} and saves().read() == {} and len(ran) == n + (not add), (add, seen)
     assert 'sa' in owed[-1]   # cut here, the saved area still owes the red smoke
     bad.append('sb')
-    saves().change(add={'sa': {**row, 'smoke': False}})   # no smoke of its folder is open: its green outlives the stop and the fix of sb
-    assert kt.run([], out=seen.append) == 1 and receipt() == {'sa': 'pass', 'sb': 'fail'} and saves().read() == {}
-    assert json.loads((tmp_path / 'x-kit-tests-red.json').read_text(encoding='utf-8')) == ['kitlib/tests/envy_tests/test_sb.py::t']   # what --failed runs
+    noted = lambda: json.loads((tmp_path / 'x-kit-tests-red.json').read_text(encoding='utf-8'))   # what --failed runs
+    for red, smokes, want, kept in ((['sb'], {}, {'sa': 'pass', 'sb': 'fail'}, []),   # no smoke of its folder is open: its green outlives the stop and the fix of sb
+                                    (['sb'], smoke, {'sb': 'fail'}, ['sa']),   # this run owes its folder's smoke, which never ran
+                                    (['sm'], smoke, {'sa': 'fail'}, [])):   # ... which is red
+        bad[:] = red
+        monkeypatch.setattr(kt, 'real_smokes', lambda files, skip=(), smokes=smokes: smokes)
+        saves().change(add={'sa': {**row, 'smoke': False}})
+        assert kt.run([], out=seen.append) == 1 and receipt() == want and list(saves().read()) == kept, (red, smokes, seen)
+        assert noted() == ['kitlib/tests/envy_tests/test_sb.py::t']   # a stopped run clears only files that ended green
+    new = [['skills/x.py']]   # untracked as the run began, committed by its end: the row keeps it
+    monkeypatch.setattr(kt, 'new_files', lambda *a: new.pop() if new else [])
+    monkeypatch.setattr(kt, 'work_tree', lambda kit=None: ('t1', False))
     bad.clear()
+    assert kt.run(['--area', 'sa,sb', '--no-reuse'], out=seen.append) == 0 and json.loads((tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-1])['untracked'] == ['skills/x.py']
+    assert noted() == []
+    monkeypatch.setattr(kt, 'run_pytest', lambda *a, **kw: Path(tmp_path, 'junit.xml').write_text('<testsuite><testcase classname="" name="envy_tests.test_sb" time="0"><error message="collection failure"/></testcase></testsuite>', encoding='utf-8')
+                        and types.SimpleNamespace(returncode=2, stdout='ImportError: gone', stderr=''))
+    seen.clear()
+    assert kt.run([], out=seen.append) == 1 and 'ImportError: gone' in seen and noted() == ['kitlib/tests/envy_tests/test_sb.py']   # a file that does not load
+    monkeypatch.setattr(kt, 'run_pytest', pytest_run)
     for cov, names, build in ((None, ['sa', 'sb'], []), (str(tmp_path / 'gone'), ['sa', 'sb'], []), ('', ['sb'], []), (str(tmp_path), ['sb'], [str(tmp_path)])):
         saves().change(add={'sa': {**row, 'smoke': False, 'cov': cov}})
         built.clear()

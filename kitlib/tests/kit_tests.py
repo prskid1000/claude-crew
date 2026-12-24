@@ -29,7 +29,7 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from _kit import fmt  # noqa: E402
-from helpers import rm_tree, write_fail_log  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
+from helpers import reused_lines, rm_tree, write_fail_log # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in exactly one set, a new one by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
 EXTENDED = ('crash-events', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
@@ -389,14 +389,6 @@ def reusable(tree, areas, kit=KIT):
         return {}
 
 
-def reused_lines(reused):
-    """One line per commit (or tree) the reused areas ran green on: '<n> areas reused as green from <sha>: <names>'."""
-    by = {}
-    for a, at in reused.items():
-        by.setdefault(at, []).append(a)
-    return [f'{len(xs)} area{"s" * (len(xs) != 1)} reused as green from {at}: {", ".join(sorted(xs))}' for at, xs in by.items()]
-
-
 def same_tree_passes(tree, areas, logs=None):
     """The idle essential run's cache: areas whose newest real run (not a reuse) on exactly this tree passed; [] when unknown."""
     if not tree:
@@ -409,8 +401,8 @@ def same_tree_passes(tree, areas, logs=None):
                     r = json.loads(line)
                 except ValueError:   # a torn row: skipped, the newer rows still read
                     continue
-                if isinstance(r, dict) and r.get('tree') == tree and not r.get('untracked') and isinstance(r.get('areas'), dict):
-                    last.update({a: v for a, v in r['areas'].items() if a not in (r.get('reused') or [])})
+                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get('areas'), dict):
+                    last.update({a: v for a, v in r['areas'].items() if a not in (r.get('reused') or []) and (v != 'pass' or not r.get('untracked'))})
     return [a for a in areas if last.get(a) == 'pass']
 
 
@@ -439,18 +431,18 @@ def param_overrides():
 
 
 def new_files(kit=KIT):
-    """The files git does not track yet (not the ignored ones): in the tree id, but not in the kit copies the tests ran on (conftest.py copy_kit)."""
+    """The files git does not track yet (not the ignored ones; ['?']: git failed): in the tree id, but not in the kit copies the tests ran on (conftest.py copy_kit)."""
     r = subprocess.run(['git', '-C', kit, 'ls-files', '-o', '-z', '--exclude-standard'], capture_output=True, text=True, encoding='utf-8')
-    return sorted(filter(None, r.stdout.split('\0')))
+    return ['?'] if r.returncode else sorted(filter(None, r.stdout.split('\0')))
 
 
-def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='', wait=None, pending=()):
-    """One row {at, tree, clean, untracked, branch, areas, reused, sha, pending, waitMin}: untracked = new_files (kit_admin._red_areas counts them as changed), pending = not_run,
+def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='', wait=None, pending=(), new=()):
+    """One row {at, tree, clean, untracked, branch, areas, reused, sha, pending, waitMin}: untracked = new (as the run began) + new_files now (kit_admin._red_areas counts them as changed), pending = not_run,
     waitMin the queue for test slots; reused areas are copied passes, no run for the push gate; sha (a clean checkout's HEAD) lets the land train reuse the author's run.
     Appended; cut to the newest keep rows once over keep + 10 %. Under KIT_PARAM_* overrides: no row (a pass under a set slot count landed red on the default)."""
     if param_overrides():
         return
-    f, new = osp.join(logs, 'kit-tests-areas.jsonl'), [] if clean else new_files()
+    f, new = osp.join(logs, 'kit-tests-areas.jsonl'), [] if clean else sorted({*new, *new_files()})
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
                       **({'untracked': new} if new else {}), **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({'pending': list(pending)} if pending else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
     text = ''
@@ -845,6 +837,7 @@ def _run(argv, out):
         out('no area file to run')
         return 0
     started = time.time()
+    new = new_files()   # before the tree: a git add meanwhile hides them
     tree, clean = work_tree()
     if o.tree and tree != o.tree:
         out('TREE-MOVED the working files changed since the pick started: this chunk did not run; rerun once the edits stop')
@@ -884,7 +877,7 @@ def _run(argv, out):
         smokes = real_smokes({f for a in owed for f in have[a]}, skip={f for a in [*reused, *areas] for f in have[a]}) if owed else {}
     if not areas and not smokes:
         with contextlib.suppress(Exception):
-            write_receipt(logs_dir(), tree, clean, branch, {a: 'fail' if a in o.smoke_red.split(',') else 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha)
+            write_receipt(logs_dir(), tree, clean, branch, {a: 'fail' if a in o.smoke_red.split(',') else 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha, new=new)
             saves.change(drop=saved)
         for d in covs:
             cov_build(d, tree, out)
@@ -960,7 +953,8 @@ def _run(argv, out):
     state.update({a: 'fail' for a in o.smoke_red.split(',') if a in state})
     unfinished = [a for a in unfinished if a not in state]   # a red smoke failed it: recorded
     held = {a: r for a, r in saves.read().items() if a in saved or a in unfinished} if stopped else {}
-    if whole := [a for a, r in held.items() if r.get('smoke') is False]:   # no smoke open: a run of its own, so a fix elsewhere does not lose it (a save holds for one tree)
+    owing = {*smoke_areas([i for ids in smokes.values() for i in ids], held, have), *state}
+    if whole := [a for a, r in held.items() if r.get('smoke') is False and a not in owing]:   # no smoke open, then or now: a run of its own, so a fix elsewhere does not lose it (a save holds for one tree)
         state.update(dict.fromkeys(whole, 'pass'))
         out(f'green before the stop, recorded: {",".join(whole)}')
     if held := [a for a in held if a not in state]:
@@ -969,12 +963,9 @@ def _run(argv, out):
         out(f'stopped (-x: a check failed first; not recorded, run next time): {",".join(unfinished)}')
     if saves.err:
         out(f'kit-tests: areas not saved ({saves.err}): a cut run would run them again')
-    with contextlib.suppress(ImportError):   # a bare copy (a test's mini kit)
-        import fixloop
-        fixloop.note(last_log(), junit, have, [] if stopped else [a for a in areas if a not in res])
-    if not stopped and (proc.returncode not in (0, 1) or (not res and proc.returncode)):   # a collection error / usage error of pytest itself
+    if stopped and not fails or not stopped and (proc.returncode not in (0, 1) or (not res and proc.returncode)):   # a file that does not load, a usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
-        if proc.returncode not in (0, 1):
+        if stopped or proc.returncode not in (0, 1):
             fails += 1
     for dr, before in roots0.items():
         for nw in sorted(set(os.listdir(dr)) - before):
@@ -1007,6 +998,10 @@ def _run(argv, out):
     out(f'{fails} failure(s) in {len(areas)} area(s), {n_pass} passed' + (f', {n_wait} pending' if n_wait else '') + (f', {len(reused)} area(s) reused' if reused else '') + (f', {len(saved)} area(s) from the save' if saved else '')
         + f', {int(wall)} s' + (f' (slot wait {slots.wait:g} min)' if slots else '') + f', tree {tree[:9]}')
     moved = bool(tree) and work_tree()[0] != tree
+    with contextlib.suppress(ImportError):   # a bare copy (a test's mini kit)
+        import fixloop
+        ids = [] if moved or not tree else files + [i for ids in smokes.values() for i in ids]
+        fixloop.note(last_log(), junit, have, [] if stopped else [a for a in [*areas, *smokes] if a not in res], fixloop.ended(ids, proc.returncode, osp.join(rt, 'done.txt') if stopped else ''), out=out)
     if moved:   # the receipt keys results by tree: files edited during the queue or run make them another tree's
         out(f'TREE-MOVED the working files changed since this run read tree {tree[:9]}: no receipt written (push gate, reuse, land train); rerun once the edits stop')
     # logs, receipt, history, failed-area logs (a write problem is a line, never a failed run)
@@ -1016,7 +1011,7 @@ def _run(argv, out):
             fh.write('\n'.join([*kept, *log_lines]) + '\n')
         out(f'full: {last_log()}')
         if tree and not moved:
-            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha, wait=slots.wait if slots else None, pending=pending)
+            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha, wait=slots.wait if slots else None, pending=pending, new=new)
             saves.change(drop=state)   # the receipt holds them now
         rows = []
         for a in state:

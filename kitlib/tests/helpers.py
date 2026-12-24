@@ -156,6 +156,14 @@ def write_fail_log(directory, area, info, run_info):
         return f'failed area log not written: {e}'
 
 
+def reused_lines(reused):
+    """One line per commit (or tree) the reused areas ran green on: '<n> areas reused as green from <sha>: <names>'."""
+    by = {}
+    for a, at in reused.items():
+        by.setdefault(at, []).append(a)
+    return [f'{len(xs)} area{"s" * (len(xs) != 1)} reused as green from {at}: {", ".join(sorted(xs))}' for at, xs in by.items()]
+
+
 def run_workflow(script, args, replies, timeout=60):
     """workflows/<script> (or an absolute path) under node with stubbed agent / parallel / phase / pipeline / log (WORKFLOW_JS). args: the
     workflow's args (a str stays a string); replies: {label: reply | [reply, ...]} (a list answers that label's calls in turn; {__after: label, reply} answers once that label was called). A call with no

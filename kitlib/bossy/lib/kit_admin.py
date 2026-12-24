@@ -646,7 +646,7 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
         return code_seen[t, f]
 
     def on_tree(r, a):
-        t, new = str(r.get('tree') or ''), tuple(r.get('untracked') or ())   # new: in the tree, but not in the kit copies its tests ran on
+        t, new = str(r.get('tree') or ''), tuple(r.get('untracked') or ()) if r['areas'].get(a) == 'pass' else ()   # new: in the tree, but not in the kit copies its tests ran on (voids a pass only)
         if t == tree and not new:
             return True
         if (t, a, new) not in tree_seen:
