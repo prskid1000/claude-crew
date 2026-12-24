@@ -223,12 +223,14 @@ def test_gate_refuses_a_quoted_part_cmd_would_run(module_kit, tmp_path):   # 202
     esc = kitfn('crafty.lib.gate', 'cmd_escapes')
     alike = ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more", 'exit 0 #qa-seat', 'mvn t -Dtest=A#b && b', 'go test -run "^(A|B)$" ./... > "l"',
              """sh -c 'a "b"'""", 'a || b', 'a && b || c', 'jest "src/[[...slug]]/a.ts" 2>&1 && b', 'jest src/[[...slug]]/a.ts && b', '(a && b) > "l" 2>&1', 'a;', 'x -k "p; do y" && b')
+    alike += ('cd /d D:\\x && a', 'cd ui && a', 'cd D:/x && a', 'sh -c "cd /a; b" > l')
     assert not [c for c in alike if esc(c)]
     other = ('# build & echo H', '#x; echo H', 'echo $[ 5 & 3 ]', 'echo "$["2 & echo H "]"', '[[ b > a ]] && echo Y', '((5 > 3)) && echo Y', 'echo a ^& echo H', 'echo a ^> f',
              'git diff HEAD^ && b', 'echo a || echo b && echo c', 'echo a;echo b', ': a & echo H', ':; echo H', 'false && { echo a; echo H; }', 'while false; do a; b; done',
              'f() { a; b; }', 'cat <(a; b)', 'echo a ># b & c',
              "sh -c 'a; b'", r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b', """grep -E '^"(a|b)"' f""", r"a $'it\'s; b '", r"""a \$'b\' c '; d '""", 'a # b & c',
              'sh -c "$(a "b && c")"', '"`a "b & c "`"', '"${X:-"b; c"}"', 'a\nb', """a 'say "' && b""")
+    other += ('function f { a; b; }', 'f ( ) { a; b; }', 'a.b() { a; b; }', '! [[ b > a ]] && c', '! ((5 > 3)) || c', 'time [[ b > a ]]', 'set -e; a; b', 'set -o pipefail; a | b', 'cd /c/x; a', 'cd "$T"; a')
     assert not [c for c in other if not esc(c)]
 
 
