@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-398 selftest · L401-1027 selftest helpers
+# Sections: L6-403 selftest · L406-1032 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -244,6 +244,11 @@ def selftest():
         calls.clear(); g['_host'] = fake(cfg=False, hp={'id': None, 'status': 'unknown', 'why': 'HTTP 502'})
         res = auto_merge('.', '7', max_wait=0)
         expect('a CI that could not be read is WAIT with its reason, never "no CI": no merge call', merge_word(res) == 'WAIT' and 'HTTP 502' in res and not merged())
+        no = fake(hp={'id': 1, 'status': 'running'}, put={'raw': 'null\nhost mr.merge failed: no auto merge on Azure: why'})
+        armed = lambda v, **a: {**no(v, **a), **({'merge_when_pipeline_succeeds': True} if v == 'mr.get' else {})}
+        res = [auto_merge('.', '7', max_wait=0) for g['_host'] in (no, armed)]
+        expect('a host without auto merge: NOT_MERGED with its reason, never SCHEDULED, one already on there is named', all(merge_word(r) == 'NOT_MERGED' and r.startswith('!7: no auto merge on Azure: why') for r in res)
+               and ['already on' in r for r in res] == [False, True])
         calls.clear(); g['_host'] = lambda verb, **a: calls.append((verb, a)) or {'raw': 'null'}
         res = auto_merge('.', '7', max_wait=0)
         expect('no MR state: mr.get retried once, WAIT names the project and the reply', merge_word(res) == 'WAIT' and 'g/r' in res

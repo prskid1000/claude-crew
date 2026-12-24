@@ -213,10 +213,11 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         assert [x.split(':')[0] for x in said] == (['HOLD g/web!7'] if why else [])
     for pipe, r, line in ((None, None, 'HOLD g/web!7: no check result on its head yet: not merged'),   # no merge call: nothing to judge by
                           ({'status': 'success'}, None, 'HOLD g/web!7: its checks are green, the host did not merge it (review required)'),
+                          ({'status': 'running'}, None, 'HOLD g/web!7: no auto merge on Gitea: why'),
                           ({'status': 'success'}, {'state': 'merged'}, 'merged g/web!7: its checks are green')):
         said, calls = [], []
         monkeypatch.setattr(track.host, 'LAST_FAILED', r is None)
-        monkeypatch.setattr(track.host, 'LAST_ERROR', 'review required')
+        monkeypatch.setattr(track.host, 'LAST_ERROR', 'review required' if pipe != {'status': 'running'} else 'no auto merge on Gitea: why')
         monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False, pipe=pipe, r=r: calls.append(v) or (r if v == 'mr.merge' else {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': pipe}))
         monkeypatch.setattr(t, 'say', said.append, raising=False)
         t.rearm()

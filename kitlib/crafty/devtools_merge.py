@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-368 merge
+# Sections: L6-372 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -55,13 +55,14 @@ def _failed(H, hp, iid):
 
 def _final(H, iid, put, st, proj, sha, target):
     """Re-read the MR after the merge call for head sha into target -> result text + status word."""
-    from _kit.host import diff_key
+    from _kit.host import NO_AUTO, diff_key
     m, t0, put = {}, time.monotonic(), put if isinstance(put, dict) else {}
     kit = put.get('auto_merge') == 'kit'   # emulated: nothing settles on the host, bossy.py track run merges it
+    no = NO_AUTO + why.split(NO_AUTO, 1)[1][:400] if NO_AUTO in (why := str(put.get('raw') or '')) else ''   # refused: nothing to wait for
     for i in range(4):
         m = H('mr.get')
         m = m if isinstance(m, dict) else {}
-        if m.get('state') == 'merged' or m.get('merge_when_pipeline_succeeds') or kit or i == 3:
+        if m.get('state') == 'merged' or m.get('merge_when_pipeline_succeeds') or kit or no or i == 3:
             if i and m.get('state') == 'merged':   # how long the host took to settle after the merge call
                 param_obs('merge.rereadSec', time.monotonic() - t0, unit='s')
             break
@@ -72,7 +73,7 @@ def _final(H, iid, put, st, proj, sha, target):
         return f'merged !{iid}\nMERGED'
     if kit and hp in ('failed', 'canceled'):   # red since the first read
         return _failed(H, m.get('head_pipeline'), iid)
-    if m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or kit:
+    if not no and (m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or kit):
         if not _remember_automerge(f'{proj}!{iid}', sha, diff_key(H('mr.changes'), sha), target) and kit:
             return f"!{iid}: the kit's merge list could not be written, nothing else merges it: clear that error, run merge again\nNOT_MERGED"
         from _kit import jsonio, stops
@@ -86,6 +87,9 @@ def _final(H, iid, put, st, proj, sha, target):
         return f'conflict on !{iid}: {RESOLVE}\nCONFLICT'
     if hp in ('failed', 'canceled'):
         return _failed(H, m.get('head_pipeline'), iid)
+    if no:
+        on = '; an auto merge is already on there and can merge early: turn it off' if m.get('merge_when_pipeline_succeeds') else ''
+        return f'!{iid}: {no}{on}\nNOT_MERGED'
     if hp in ('running', 'pending', 'unknown') or (not hp and st in ('running', 'pending')):   # the host merges only with required checks
         return f'!{iid}: checks still running, no merge scheduled (no required checks?): run merge again in a few minutes\nWAIT'
     return f'not merged: !{iid} is {m.get("state")} ({m.get("detailed_merge_status")}); merge reply: {str(put)[:300]}\nNOT_MERGED'

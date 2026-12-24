@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-117 refs · L120-1112 track · L1115-1159 rebuild · L1162-1176 verb"""
+Sections: L16-54 helpers · L57-117 refs · L120-1115 track · L1118-1162 rebuild · L1165-1179 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -755,6 +755,9 @@ class _Track:
                 r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': sha, 'auto': hp != 'success'}) or {}
             except stops.Stopped as e:   # this MR waits; the tasks after it do not
                 self.say(f'HOLD {ref}: {e}')
+                continue
+            if not r and host.LAST_FAILED and host.NO_AUTO in host.LAST_ERROR:
+                self.say(f'HOLD {ref}: {host.LAST_ERROR}')
                 continue
             if r.get('auto_merge') == 'kit':   # no merge-when-green on the host: this list waits for green
                 if r.get('auto_why'):

@@ -586,6 +586,17 @@ def test_bitbucket_auto_merge_waits_for_green_in_the_kit(hst, web, monkeypatch):
     assert hst.wait_green({'type': 'bitbucket', 'repo': 'o/r', 'n': 9}, {'sha': 'h'}) is None
 
 
+@pytest.mark.parametrize('name', ['azure', 'gitea'])
+def test_no_auto_merge_where_green_cannot_be_told(hst, web, monkeypatch, name):
+    """Their own merge-when-green can merge before the checks are green: refused with the reason, nothing sent; a plain merge still goes out."""
+    monkeypatch.setitem(hst._ST, 'ctx', (f'{name}.example', name))
+    web.answer = {'pullRequestId': 9, 'status': 'active', 'lastMergeSourceCommit': {'commitId': 'h'}, 'number': 9, 'state': 'open', 'head': {'sha': 'h'}}
+    a = {'repo': 'o/p/r' if name == 'azure' else 'o/r', 'n': 9, 'sha': 'h'}
+    sent = lambda: [c for c in web.calls if c[0] != 'GET']
+    assert hst.invoke('mr.merge', {**a, 'auto': True}) is None and hst.LAST_FAILED and hst.LAST_ERROR.startswith(hst.NO_AUTO) and not sent()
+    assert hst.invoke('mr.merge', {**a, 'auto': False})['iid'] == 9 and len(sent()) == 1
+
+
 def test_jenkins_runs_failure_parse(hst, web, monkeypatch):
     from _kit.vendors import ci_jenkins
     monkeypatch.setattr(ci_jenkins, 'setting', lambda k, d=None: {'ci.url': 'https://ci.x/', 'ci.job': 'job/{repo}'}.get(k, d))

@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-512 helpers · L515-758 verbs · L761-859 refs · L862-1112 repos
+Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1121 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -473,6 +473,15 @@ def wait_green(a, m):
     why = ('' if s in ('running', 'pending', 'failed', 'canceled') else f'its checks are {s}, none is green') if st else \
         f'its checks could not be read ({LAST_ERROR[:200]})' if LAST_FAILED else 'no check result on its head yet'
     return {**m, 'auto_merge': 'kit', 'auto_why': why}
+
+
+NO_AUTO = 'no auto merge on'
+
+
+def no_auto(a, name, why):
+    """mr.merge with auto refused, as any failed write: a host whose own merge-when-green can merge early, and whose API does not show every check
+    of a head (one not queued yet, a red run without a status)."""
+    _fail(f"{NO_AUTO} {name}: {why}, and the kit cannot tell that all checks are green; look at {a.get('repo')}!{a.get('n')} and merge it there once they are")
 
 
 def ci_state(word):

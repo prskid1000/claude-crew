@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-123 git-host · L126-178 ci
+Sections: L12-121 git-host · L124-176 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import re
 
@@ -43,16 +43,14 @@ def _mr_list(a, v):
 
 
 def _merge(a, v):
+    if a.get('auto'):
+        return host.no_auto(a, 'Gitea', 'merge_when_checks_succeed merges at once where no check is required')
     n = host.fails()
     gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'POST', {'Do': a['method'] if a.get('method') in ('merge', 'rebase') else 'squash',
-                                                                  'delete_branch_after_merge': host.delete_branch(a), 'head_commit_id': _s(a.get('sha')),
-                                                                  'merge_when_checks_succeed': bool(a.get('auto'))})
+                                                                  'delete_branch_after_merge': host.delete_branch(a), 'head_commit_id': _s(a.get('sha'))})
     if host.fails() != n:   # a refused merge: None (net.http set LAST_FAILED / LAST_ERROR), never the open PR
         return None
-    m = host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
-    if m and a.get('auto') and m['state'] == 'opened':
-        m['merge_when_pipeline_succeeds'] = True
-    return m
+    return host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
 
 
 def _labels(a, v):
