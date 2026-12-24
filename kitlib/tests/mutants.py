@@ -1,7 +1,8 @@
 """mutants.py: kit_tests.py --mutants <spec.json>: does a test notice each small change (mutant) of the kit's code? Per mutant only the tests that ran
 its function (the coverage map, kitbag.py tests coverage), then the test files the branch changed, up to the first failure, in one test slot
 and one temp folder removed at the end. The change is in memory only; pytest itself cannot write to a kit checkout,
-a child's write to this one is reported (TREE-MOVED); no receipt.
+a child's write to this one is reported (TREE-MOVED). A file git shows changed in another kit checkout since the start: a notice, the exit code
+stays (other sessions work there). Not seen: a child's write to a git-ignored file, one undone or committed before the end, one outside the kit's checkouts. No receipt.
 Usage: python -X utf8 <worktree>/kitlib/tests/kit_tests.py --mutants <spec.json> [--area a[,b]] (only tests of these areas; needed when the mutants reach over kitTests.maxAreas)
 Inputs: spec = [{"name", "file": "kitlib/...py", "old": <text found once>, "new"}]; more tests for one: "tests": ["kitlib/tests/...py::test_x"].
 Outputs: a line per mutant: KILLED by <test, or the time limit> | SURVIVED <n> passed | NOT REACHED (only a child process runs that code, unchanged) |
@@ -122,6 +123,26 @@ def read_spec(path, kit):
     return spec, '' if spec else 'the spec holds no mutant'
 
 
+def dirty(kits):
+    """{kit checkout: {file git shows as changed or new: (state, mtime, size)}, None when git cannot say}; takes no git lock."""
+    from concurrent.futures import ThreadPoolExecutor
+    from _kit import proc
+
+    def one(kit):
+        r = proc.git(kit, '--no-optional-locks', 'status', '--porcelain', '-z', '-uall', '--no-renames')
+        if r.code != 0:
+            return None
+        seen = {}
+        for x in filter(None, r.out.split('\0')):
+            seen[x[3:]] = (x[:2],)
+            with contextlib.suppress(OSError):   # a deleted file
+                st = os.stat(osp.join(kit, x[3:]))
+                seen[x[3:]] += (st.st_mtime_ns, st.st_size)
+        return seen
+    with ThreadPoolExecutor(8) as pool:
+        return dict(zip(kits, pool.map(one, kits)))
+
+
 def run(path, out, agent='', areas=(), slow=False):
     import kit_tests as kt
     from _kit import paths, proc
@@ -189,8 +210,11 @@ def run(path, out, agent='', areas=(), slow=False):
         at = max((i for i, x in enumerate(lines) if re.match(r'=+ short test summary info', x)), default=0)   # a test prints such lines too
         told = [x[:400] for x in lines[at:] if at and re.match(r'(FAILED|ERROR) ', x) or re.search(r'\d+ (passed|failed|error)', x)]
         return r.returncode, told or lines[-6:] or ['no output'], notes(mark)
-    killers, timed = set(), []
+    same = lambda p: osp.normcase(osp.abspath(p))  # noqa: E731
+    others = {same(d): d for d in keep['roots'] if osp.isdir(d) and same(d) != same(kt.KIT)}
+    killers, timed, before = set(), [], {}
     try:
+        before = dirty([*others.values()])
         for m in spec:
             rc, told, hits = one(m, m['run'])
             hit = re.match(r'(?:FAILED|ERROR) (.+?)(?: - |$)', told[0])
@@ -222,5 +246,11 @@ def run(path, out, agent='', areas=(), slow=False):
         kt.rm_tree(rt)
         if moved := (kt.work_tree()[0] or None) != tree:
             out("mutants: TREE-MOVED the kit files changed during the run (a mutant's child, or an edit): check git status; the results prove nothing")
+        for kit, now in dirty([*before]).items():
+            if now is None or before[kit] is None:
+                out(f'mutants: note: {kit}: git status failed, not compared')
+            elif files := sorted(f for f in {*now, *before[kit]} if now.get(f) != before[kit].get(f)):
+                out(f'mutants: note: {len(files)} file(s) changed in {kit} during the run: another session\'s work or a write by a test\'s child process, '
+                    f'this run cannot tell which: {", ".join(files[:5])}')
     out(f'{len(spec) - bad} of {len(spec)} killed')
     return int(bool(bad or moved))
